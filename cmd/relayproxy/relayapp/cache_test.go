@@ -3,7 +3,10 @@ package relayapp_test
 import (
 	"encoding/json"
 	"errors"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -166,4 +169,130 @@ func TestRunServesWhenTheCacheDirectoryCannotBeWritten(t *testing.T) {
 
 	_, metrics := get(t, rig.url+"/metrics", nil)
 	assert.Regexp(t, `semaphore_flagsource_state_saves_total\{result="error"\} [1-9]`, metrics)
+}
+
+// The cache directory holds what the relay served. After a restart with the store down, the relay serves the last
+// generation, with its values.
+func TestRunRestartsOnTheLastAppliedGenerationWhenTheStoreIsDown(t *testing.T) {
+	t.Parallel()
+
+	cacheDir := filepath.Join(t.TempDir(), "state")
+	first := startRelay(t, &rigOptions{
+		extra: "auth:\n  adminKeys: [" + adminKey + "]\n", flags: []string{"--cache-dir=" + cacheDir},
+	})
+	first.awaitGeneration(1)
+
+	// generation 2: the flag pub is public with the value 7
+	first.store.publishDocs(publicSets(openSet), map[string]string{
+		flagsObject: flagYAML(1), openObject: flagYAMLOf(publicFlag, 7),
+	})
+	first.poll()
+
+	first.cancel()
+	assert.Equal(t, bootstrap.DefaultShutdownTimeout, first.awaitTimeout())
+	assert.Equal(t, 0, first.awaitCode(), "the relay stopped after it wrote the state")
+
+	takeDown(t, first.store)
+
+	second := startRelay(t, &rigOptions{
+		extra: "auth:\n  adminKeys: [" + adminKey + "]\n", shareStore: first.store, flags: []string{"--cache-dir=" + cacheDir},
+	})
+	second.awaitRound(func(flagruntime.RoundResult) bool { return true })
+
+	status, body := doRequest(t, http.MethodPost, second.url+"/v1/feature/pub/eval", evalBody, jsonHeader())
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, body, `"value":7`, "the public flag of the last generation, with its value")
+
+	status, value := second.evaluate(tenantKey)
+	assert.Equal(t, http.StatusOK, status)
+	assert.InDelta(t, 1, value, 0, "the flag of the flag set with a key")
+}
+
+// A flag file that fails validation keeps the flag set on its last good version in the running relay. The cache
+// directory holds that version, not the bytes of the refused file: a restart serves what the relay served.
+func TestRunRestartsOnTheContentTheRuntimeHeld(t *testing.T) {
+	t.Parallel()
+
+	cacheDir := filepath.Join(t.TempDir(), "state")
+	first := startRelay(t, &rigOptions{flags: []string{"--cache-dir=" + cacheDir}})
+	first.awaitGeneration(1)
+
+	// generation 2: the public flag pub is 7
+	first.store.publishDocs(publicSets(openSet), map[string]string{
+		flagsObject: flagYAML(1), openObject: flagYAMLOf(publicFlag, 7),
+	})
+	first.poll()
+
+	// the file of pub is rewritten with a variation that does not exist: it is refused as a whole, and the flag set keeps
+	// serving the version of generation 2
+	first.store.publishDocs(publicSets(openSet), map[string]string{
+		flagsObject: flagYAML(1), openObject: "pub:\n  variations:\n    v: 8\n  defaultRule:\n    variation: nope\n",
+	})
+	first.tickRound()
+
+	status, body := doRequest(t, http.MethodPost, first.url+"/v1/feature/pub/eval", evalBody, jsonHeader())
+	require.Equal(t, http.StatusOK, status)
+	require.Contains(t, body, `"value":7`, "the running relay serves the version it holds")
+
+	first.cancel()
+	assert.Equal(t, bootstrap.DefaultShutdownTimeout, first.awaitTimeout())
+	assert.Equal(t, 0, first.awaitCode())
+
+	takeDown(t, first.store)
+
+	second := startRelay(t, &rigOptions{shareStore: first.store, flags: []string{"--cache-dir=" + cacheDir}})
+	second.awaitRound(func(flagruntime.RoundResult) bool { return true })
+
+	status, body = doRequest(t, http.MethodPost, second.url+"/v1/feature/pub/eval", evalBody, jsonHeader())
+	assert.Equal(t, http.StatusOK, status)
+	assert.Contains(t, body, `"value":7`, "the restart serves what the relay served, not the bytes of the refused file")
+
+	status, value := second.evaluate(tenantKey)
+	assert.Equal(t, http.StatusOK, status)
+	assert.InDelta(t, 1, value, 0)
+}
+
+// tickRound lets the reader poll once and waits for the end of the round, whether or not it makes a generation.
+func (r *relayRig) tickRound() {
+	r.store.t.Helper()
+
+	for idx, step := range []func() bool{
+		func() bool { return send(r.sched.release) },
+		func() bool { return recv(r.sched.entered) },
+	} {
+		if !step() {
+			require.FailNow(r.store.t, "the reader did not take its round", "step %d", idx)
+		}
+	}
+}
+
+func recv(ch chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	case <-time.After(waitBound):
+		return false
+	}
+}
+
+func send(ch chan struct{}) bool {
+	select {
+	case ch <- struct{}{}:
+		return true
+	case <-time.After(waitBound):
+		return false
+	}
+}
+
+// takeDown makes the directory of the store unreadable, as a store that is down: every listing fails. An empty store
+// is not a store that is down, its first pass is an empty generation that replaces the restored one.
+func takeDown(t *testing.T, s *store) {
+	t.Helper()
+
+	if os.Geteuid() == 0 {
+		t.Skip("a store directory that can not be read needs a user without the right to read it")
+	}
+
+	require.NoError(t, os.Chmod(s.dir, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(s.dir, 0o750) })
 }

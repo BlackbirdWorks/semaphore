@@ -1,10 +1,14 @@
 package corehttp_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -189,4 +193,41 @@ func TestUnknownFieldsInfoKeepsTheTenSmallestPaths_AllocationsBudget(t *testing.
 	}
 
 	assert.InDelta(t, allocs[0], allocs[1], 8, "allocations do not grow with the number of objects: %v", allocs)
+}
+
+// After a restart from the cache directory the relay serves the restored documents, and /info describes them: the
+// unknown fields of the flag files are there before any pass over the store.
+func TestInfo_UnknownFieldsSurviveARestartFromTheCacheDirectory(t *testing.T) {
+	t.Parallel()
+
+	cacheDir := filepath.Join(t.TempDir(), "state")
+	first := newV2With(t, &v2Options{cacheDir: cacheDir, cold: true})
+
+	first.flags[flagsObject] = unknownFlagFile("bool-flag", "future", 1)
+	first.publish(t)
+	first.tick(t)
+	first.awaitGeneration(t, 2) // generation 1 is the empty first pass of the cold start
+
+	want := configInfoOf(t, first.url).Config.UnknownFields
+	require.Len(t, want, 1)
+	assert.Equal(t, controlplane.KindFlags, want[0].Kind)
+	assert.Contains(t, want[0].Fields[0], "/bool-flag.future00")
+
+	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
+	defer cancel()
+
+	require.NoError(t, first.core.Shutdown(ctx))
+
+	if os.Geteuid() == 0 {
+		t.Skip("a store directory that can not be read needs a user without the right to read it")
+	}
+
+	// the store is down for the second start: only the cache directory has the documents
+	second := newV2With(t, &v2Options{
+		cacheDir: cacheDir, cold: true, down: true, dir: filepath.Join(t.TempDir(), "down"),
+	})
+	second.awaitGeneration(t, 2)
+
+	require.Equal(t, manifestreader.RestoreRestored, second.core.Status().Source.State.Restore)
+	assert.Equal(t, want, configInfoOf(t, second.url).Config.UnknownFields)
 }

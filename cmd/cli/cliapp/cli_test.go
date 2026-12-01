@@ -365,6 +365,122 @@ func assertOneJSON(t *testing.T, stdout, want string) {
 	assert.Equal(t, want, doc.Error.Code)
 }
 
+// TestWholeProcessStreams runs the real process. One rule for every command: stdout carries results only (and in JSON
+// mode exactly one JSON value), stderr carries every diagnostic, including the final error line. An empty want is
+// checked as exactly empty.
+func TestWholeProcessStreams(t *testing.T) {
+	t.Parallel()
+
+	v1File := filepath.Join(t.TempDir(), "v1.yaml")
+	require.NoError(t, os.WriteFile(v1File, []byte("port: 1031\n"), 0o600))
+
+	missing := filepath.Join(t.TempDir(), "missing.yaml")
+
+	tests := []struct {
+		name       string
+		wantStdout string
+		wantStderr string
+		jsonStdout string // the "error.code" of the one JSON error value
+		args       []string
+		wantExit   int
+	}{
+		{name: "version", args: []string{flagVersion}, wantStdout: "semaphore-cli"},
+		{name: "unknown root flag", args: []string{unknownFlag}, wantStderr: usageText, wantExit: 1},
+		{name: "unknown subcommand", args: []string{"bogus"}, wantStderr: "unexpected argument bogus", wantExit: 1},
+		{
+			name:       "lint failure",
+			args:       []string{cmdLint, missing, flagFormat, formatYAML},
+			wantStderr: "impossible to find",
+			wantExit:   1,
+		},
+		{
+			name:       "evaluate failure",
+			args:       []string{cmdEvaluate, "--path", missing, "--ctx", "{}", flagFormat, formatYAML},
+			wantStderr: "no such file",
+			wantExit:   1,
+		},
+		{
+			name:       "config failure, argument count",
+			args:       []string{cmdConfig, cmdValidate},
+			wantStderr: `expected "<file>"`,
+			wantExit:   1,
+		},
+		{
+			name:       "config failure, invalid file",
+			args:       []string{cmdConfig, cmdValidate, v1File},
+			wantStderr: errVersion2Req,
+			wantExit:   2,
+		},
+		{
+			name: "config unknown flag before -ojson", args: []string{cmdConfig, cmdValidate, unknownFlag, shortJSON},
+			wantStderr: unknownFlagMsg, jsonStdout: codeUsage, wantExit: 1,
+		},
+		{
+			name:       "config json parsed, then a bad flag, then text",
+			args:       []string{cmdConfig, cmdValidate, "-o", fmtJSON, unknownFlag, "-o", fmtText},
+			wantStderr: unknownFlagMsg,
+			wantExit:   1,
+		},
+		{
+			name:       "config text parsed, then a bad flag, then json",
+			args:       []string{cmdConfig, cmdValidate, "-o", fmtText, unknownFlag, "-o", fmtJSON},
+			wantStderr: unknownFlagMsg,
+			jsonStdout: codeUsage,
+			wantExit:   1,
+		},
+		{
+			name:       "config -o json before subcommand and bad flag after",
+			args:       []string{cmdConfig, "-o", fmtJSON, cmdValidate, unknownFlag},
+			wantStderr: unknownFlagMsg,
+			jsonStdout: codeUsage,
+			wantExit:   1,
+		},
+		{
+			name:       "config: missing --output value before --output=json",
+			args:       []string{cmdConfig, cmdValidate, "bootstrap.yaml", optOutput, optOutputJSON},
+			wantStderr: "expected string value",
+			jsonStdout: codeUsage,
+			wantExit:   1,
+		},
+		{
+			name: "config failure, JSON", args: []string{cmdConfig, cmdPrint, flagEffective, v1File, "-o", fmtJSON},
+			wantStderr: errVersion2Req, jsonStdout: codeInvalid, wantExit: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stdout, stderr, code := runCLIClean(t, nil, tt.args...)
+
+			assert.Equal(t, tt.wantExit, code, "stdout %q stderr %q", stdout, stderr)
+			assert.NotContains(t, stdout, fatalLine, "the final error line is never on stdout")
+			assert.NotContains(t, stdout, usageText, "usage is never on stdout")
+
+			if tt.wantStderr == "" {
+				assert.Empty(t, stderr)
+			} else {
+				assert.Contains(t, stderr, tt.wantStderr)
+			}
+
+			if tt.wantExit != 0 {
+				assert.Contains(t, stderr, fatalLine, "every failure ends with the final error line on stderr")
+			} else {
+				assert.NotContains(t, stderr, fatalLine)
+			}
+
+			switch {
+			case tt.jsonStdout != "":
+				assertOneJSON(t, stdout, tt.jsonStdout)
+			case tt.wantStdout == "":
+				assert.Empty(t, stdout)
+			default:
+				assert.Contains(t, stdout, tt.wantStdout)
+			}
+		})
+	}
+}
+
 func TestMainInjectedStreamsAndErrors(t *testing.T) {
 	t.Parallel()
 
