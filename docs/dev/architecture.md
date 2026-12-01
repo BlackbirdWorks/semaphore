@@ -367,6 +367,29 @@ segments files only.
   `manifest.json` any more: the old code starts empty without an error. Either way it reads from the stores and does
   not fail to start.
 
+## Instrumented clients
+
+Every outgoing client of the relay is built through its seam, and the seam gives it the OpenTelemetry providers. The providers are plain values, `tracing.Providers` of `pkgs/tracing` (a tracer provider, a meter provider and a propagator), that the startup wiring (`cmd/relayproxy/relayapp`) takes from the OpenTelemetry service and puts in `relaycore.Deps.Tracing`. Nothing is process-wide for them: a client never reads the global provider. With OpenTelemetry off the value is zero, `Enabled()` is false, and a client is built without any instrumentation: nothing wraps it and no call costs anything.
+
+| Family | Seam | Instrumentation (stock, with the options of the library) |
+|---|---|---|
+| `net/http` | `tracing.Providers.Transport` and `HTTPClient`, over `pkgs/httpclient` | `otelhttp.NewTransport`: client span and `traceparent` and `baggage` headers |
+| S3, SQS, STS | `internal/connection` (`Factory`, `WithTracing`) | the tracing of the AWS SDK: `smithyoteltracing.Adapt(tracerProvider)` in the options of the client |
+| Redis | `cmd/relayproxy/segmentstore` (`dial_redis.go`) | `redisotel.InstrumentTracing`, the statement is not recorded |
+| Valkey | `cmd/relayproxy/segmentstore` (`dial_valkey.go`) | `valkeyotel.NewClient` |
+
+The relay adds no span processor, sampler, propagator, exporter wrapper or attribute rewriting: what a library records is what the backend gets. Background work (a poll pass, the refresh of a segment set, a batch of queue messages) starts a span with the plain tracer API (`Providers.Start`), so that the requests it makes are children and not loose spans. Work for a request uses the context of the request, so its calls are children of the server span.
+
+`internal/archtest` (`TestClients_Repository`) fails when non-test code builds an HTTP client or transport, an AWS, Redis, Valkey, Google Cloud, Azure, Kafka, Pub/Sub, MongoDB, PostgreSQL or Kubernetes client outside its seam. The clients that have no seam yet are in the allow-list of that test, each with the reason `not instrumented yet: next pull request of #274`; the list only shrinks (an entry for a client that is gone fails too).
+
+### Adding a client
+
+1. Build the client in the package of its seam, and pass `tracing.Providers` to the function that builds it (a field of its config, or an argument). Use the instrumentation that the library offers or recommends, with its own options. Do not write a middleware, a wrapper around the spans or a propagator.
+2. With `providers.Enabled()` false build the client exactly as before, so that the allocation guards do not move.
+3. Start a span with `providers.Start` for work that no request starts, and give its context to the calls.
+4. Test it with the in-memory exporter (`tracetest.SpanRecorder`): the span, its kind, its parent, the error status of a failing call, the headers where the protocol has them, and that no attribute holds a credential. No test may change the global OpenTelemetry state.
+5. Remove the entry of the client from the allow-list of `internal/archtest/repo_clients_test.go`, or add the seam to the rules there.
+
 ## OpenTelemetry export
 
 Export is always asynchronous and non-blocking: spans go through the batch span processor (a full queue drops spans) and metrics through a periodic reader. A slow or dead collector costs dropped telemetry, never request latency, and shutdown waits at most the stop bound (3 seconds) for a final flush. `internal/archtest` fails for non-test code that references `sdktrace.WithSyncer`, `sdktrace.NewSimpleSpanProcessor` or `sdktrace.WithBlocking`; there is no allow-list.

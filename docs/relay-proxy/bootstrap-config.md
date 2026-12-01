@@ -417,10 +417,10 @@ stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for
 | `metrics.perSegmentLabels` | boolean | `false` | adds the `semaphore_segment_named_*` series labelled by segment name, see [Metrics](probes.md#metrics) |
 | `metrics.maxSegmentLabels` | integer | `100` | at least 1, and only with `perSegmentLabels: true` (an error otherwise); 0 or unset is the default; the names beyond it are counted under `segment="other"` |
 | `tracing.otlpEndpoint` | string | none | left out: `OTEL_EXPORTER_OTLP_ENDPOINT`. `host:port`, or an `http`/`https` URL, without credentials |
-| `tracing.serviceName` | string | none | left out: `OTEL_SERVICE_NAME`, then `semaphore` |
+| `tracing.serviceName` | string | none | left out: `OTEL_SERVICE_NAME`, then `service.name` of `OTEL_RESOURCE_ATTRIBUTES`, then `semaphore` |
 | `tracing.sampler` | string | none | left out: `OTEL_TRACES_SAMPLER`, then `parentbased_always_on`. One of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio` |
 
-A key set here wins over its `OTEL_*` variable (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`); a key left out lets the variable apply, and the standard variables alone switch OpenTelemetry on, see [observability](observability.md#tracing); the ratio of the `traceidratio` samplers comes from `OTEL_TRACES_SAMPLER_ARG`.
+A key set here wins over its `OTEL_*` variable (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME`, `OTEL_TRACES_SAMPLER`); a key left out lets the variable apply, and the standard variables alone switch OpenTelemetry on, see [observability](observability.md#tracing). Only an endpoint or an exporter setting (`OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_TRACES_EXPORTER`) switches a signal on: a service name or a sampler alone, from the file or from a variable, leaves OpenTelemetry off; the ratio of the `traceidratio` samplers comes from `OTEL_TRACES_SAMPLER_ARG`.
 
 ### `evaluation`
 

@@ -56,6 +56,29 @@ Precedence: a value set in the bootstrap file wins, then the `OTEL_*` variable, 
 
 See the [OpenTelemetry SDK environment variables docs](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/) for the options. The OpenTelemetry [example](https://github.com/BlackbirdWorks/semaphore/tree/main/cmd/relayproxy/testdata/opentelemetry) runs Jaeger locally.
 
+### What is traced
+
+With tracing on, the relay records a span for each call it makes to serve flags, and passes the trace on:
+
+- **A request to the relay** is a server span. Send `traceparent` and `baggage` headers and the span joins your trace. The calls the request causes are its children: for example the lookup in a Redis or Valkey segment store, with one client span for each command.
+- **Background work** has a span of its own, so its calls are never loose spans: each poll of the flag sources (`flagsource.pass`, with the list and read requests to S3 or to an HTTP source under it), the refresh of the segment sets (`segments.snapshot_refresh` and `segments.version_check`), and each batch of messages that the event accelerator reads from SQS (`eventaccel.messages`). A long poll of the queue that brings nothing has no span of the relay; the SQS client still records the request itself.
+- **HTTP sources** are traced with the standard OpenTelemetry HTTP client instrumentation, and the request carries the `traceparent` and `baggage` headers.
+- **S3 and SQS** are traced by the AWS SDK itself: one client span for each operation (`S3.GetObject`, `SQS.ReceiveMessage`), with the attempts of a retry and the HTTP call below it. The SDK does not add trace headers to its requests.
+- **Redis and Valkey** use the standard instrumentation of their clients. The commands are traced by name; the arguments (the members of a set) are not recorded.
+
+Baggage is passed on to the HTTP calls and nothing more: it never reaches the evaluation of a flag, and it is not copied onto the spans. A cancelled call is recorded as an error span, as the libraries record it. An HTTP span holds the URL of the request as it is, query string included: the relay puts no credential in a URL (the headers carry them, and no header is recorded).
+
+To see the traces of the sources and the stores, turn tracing on as above, for example:
+
+```yaml
+observability:
+  tracing:
+    otlpEndpoint: "collector:4317"
+    sampler: parentbased_traceidratio   # with OTEL_TRACES_SAMPLER_ARG=0.1 for a tenth of the traces
+```
+
+A source or a store that is not listed here is not traced yet; the exporters, the notifiers and the retrievers of the embedded engine follow.
+
 ### Standard OpenTelemetry variables
 
 | Variable | Honoured | Note |
@@ -99,7 +122,7 @@ Protocol, endpoint, and headers use standard `OTEL_EXPORTER_OTLP_*` environment 
 - `GET /info` (on the `ops` listener when there is one) has the same facts in `openTelemetry`.
 - At the `debug` level the logs of the SDK itself (exporter created, spans exported, batch dropped) go to the log of the relay; at the other levels they are silent.
 - Export is always asynchronous and non-blocking (a batch processor and a periodic reader): a slow or dead collector costs dropped telemetry, never request latency.
-- At shutdown the relay flushes the spans and metrics for at most 3 seconds. A collector that does not answer costs one `warn` line and the lost data, never a longer or failed shutdown.
+- At shutdown the relay flushes the spans and metrics after the servers have drained, for at most 3 seconds of its own: with a short `gracePeriod` the flush does not take time from the drain of the requests, and a collector that does not answer costs one `warn` line, the lost data, and at most those 3 seconds more.
 - A failing collector gives an `OTel error` line at `error` level for each failed export, one per export attempt: the batch processor exports in batches, so the rate is about one line per batch or per metric interval, not one per span.
 
 ---
