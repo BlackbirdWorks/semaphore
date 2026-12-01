@@ -2,8 +2,13 @@ package exporter_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
 	"math/rand"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -648,5 +653,523 @@ func startEventProducer(
 
 			eventStore.Add(testhelpers.NewExportableMockEvent("Hello"))
 		}
+	}
+}
+
+// TestEventStore_ProcessPendingBatchesLimitDuringExport: events that arrive while a batch is exported push the consumer
+// over its limit. What the consumer gave up is not sent afterwards, and what was in flight is not counted dropped:
+// every event is delivered once or counted dropped once.
+func TestEventStore_ProcessPendingBatchesLimitDuringExport(t *testing.T) {
+	t.Parallel()
+
+	const eventSize = 10
+
+	tests := []struct {
+		name          string
+		wantDelivered []string
+		limit         int64
+		maxBytes      int64
+		initial       int
+		during        int
+		wantDropped   int64
+		wantPending   int64
+	}{
+		{
+			name: "limit crossed during the first batch", limit: 4, maxBytes: 2 * eventSize, initial: 4, during: 4,
+			wantDelivered: []string{"a0", "a1"}, wantDropped: 2, wantPending: 4,
+		},
+		{
+			name: "limit not crossed", limit: 4, maxBytes: 2 * eventSize, initial: 4, during: 0,
+			wantDelivered: []string{"a0", "a1", "a2", "a3"}, wantDropped: 0,
+		},
+		{
+			name: "far over the limit", limit: 4, maxBytes: 2 * eventSize, initial: 4, during: 10,
+			wantDelivered: []string{"a0", "a1"}, wantDropped: 8, wantPending: 4,
+		},
+		{
+			name: "one big batch is all in flight", limit: 4, maxBytes: 100 * eventSize, initial: 4, during: 4,
+			wantDelivered: []string{"a0", "a1", "a2", "a3"}, wantDropped: 0, wantPending: 4,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := exporter.NewEventStoreWithLimit[*exporter.FeatureEvent](time.Hour, 0, nil)
+			t.Cleanup(store.Stop)
+
+			configurable, ok := store.(interface {
+				SetSizer(func(*exporter.FeatureEvent) int)
+				SetConsumerLimit(consumerID string, limit int64)
+				ProcessPendingBatches(
+					consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
+				) error
+			})
+			require.True(t, ok)
+
+			configurable.SetSizer(func(*exporter.FeatureEvent) int { return eventSize })
+			store.AddConsumer("c")
+			configurable.SetConsumerLimit("c", tt.limit)
+
+			for i := range tt.initial {
+				store.Add(bytesEvent(fmt.Sprintf("a%d", i)))
+			}
+
+			var delivered []string
+
+			during := false
+			err := configurable.ProcessPendingBatches(
+				"c", tt.maxBytes, func(_ context.Context, batch []*exporter.FeatureEvent) error {
+					for _, event := range batch {
+						delivered = append(delivered, event.Key)
+					}
+
+					if !during {
+						during = true
+
+						for i := range tt.during {
+							store.Add(bytesEvent(fmt.Sprintf("d%d", i)))
+						}
+					}
+
+					return nil
+				},
+			)
+			require.NoError(t, err)
+
+			counter, isCounter := store.(droppedCounter)
+			require.True(t, isCounter)
+
+			dropped := counter.DroppedEvents()
+			pending, pendingErr := store.GetPendingEventCount("c")
+			require.NoError(t, pendingErr)
+
+			assert.Equal(t, tt.wantDelivered, delivered)
+			assert.Equal(t, tt.wantDropped, dropped)
+			assert.Equal(t, tt.wantPending, pending)
+			assert.Equal(
+				t, int64(tt.initial+tt.during), int64(len(delivered))+dropped+pending,
+				"every event is delivered, dropped or still pending, once",
+			)
+		})
+	}
+}
+
+// TestEventStore_LaggardEvictionSparesTheBatchInFlight: a full store does not make the consumer that is furthest behind
+// give up an event of the batch it is exporting. The new event is dropped (counted once) instead, and when the batch
+// fails its events are still in the store and go out on the next flush.
+func TestEventStore_LaggardEvictionSparesTheBatchInFlight(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		wantFirst       []string
+		wantRetry       []string
+		wantLater       []string
+		failFirst       bool
+		wantFirstFailed bool
+		wantDropped     int64
+	}{
+		{
+			name: "the batch succeeds", wantFirst: []string{"a1", "a2", "a3", "a4"}, wantLater: []string{"a6"},
+			wantDropped: 1,
+		},
+		{
+			name: "the batch fails", failFirst: true, wantFirstFailed: true,
+			wantFirst: []string{"a1", "a2", "a3", "a4"},
+			wantRetry: []string{"a1", "a2", "a3", "a4"}, wantLater: []string{"a6"}, wantDropped: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := exporter.NewEventStoreWithLimit[*exporter.FeatureEvent](time.Hour, 4, nil)
+			t.Cleanup(store.Stop)
+
+			batches, ok := store.(interface {
+				ProcessPendingBatches(
+					consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
+				) error
+			})
+			require.True(t, ok)
+
+			store.AddConsumer("lagging")
+			store.AddConsumer("healthy")
+
+			for i := 1; i <= 4; i++ {
+				store.Add(bytesEvent(fmt.Sprintf("a%d", i)))
+			}
+
+			consumeAll := func(context.Context, []*exporter.FeatureEvent) error { return nil }
+
+			// the healthy consumer is up to date, the lagging one exports its batch while a new event arrives
+			require.NoError(t, store.ProcessPendingEvents("healthy", consumeAll))
+
+			run := func(fail bool, during *exporter.FeatureEvent) ([]string, error) {
+				var got []string
+
+				err := batches.ProcessPendingBatches(
+					"lagging", 1<<20, func(_ context.Context, batch []*exporter.FeatureEvent) error {
+						for _, event := range batch {
+							got = append(got, event.Key)
+						}
+
+						if during != nil {
+							store.Add(during)
+						}
+
+						if fail {
+							return assert.AnError
+						}
+
+						return nil
+					},
+				)
+
+				return got, err
+			}
+
+			first, err := run(tt.failFirst, bytesEvent("a5"))
+			assert.Equal(t, tt.wantFirstFailed, err != nil)
+			assert.Equal(t, tt.wantFirst, first)
+
+			if tt.failFirst {
+				retry, retryErr := run(false, nil)
+				require.NoError(t, retryErr)
+				assert.Equal(t, tt.wantRetry, retry, "the events of the failed batch were not given up")
+			}
+
+			require.NoError(t, store.ProcessPendingEvents("healthy", consumeAll))
+
+			// the store is not full for ever: the next event is admitted
+			store.Add(bytesEvent("a6"))
+
+			later, laterErr := run(false, nil)
+			require.NoError(t, laterErr)
+			assert.Equal(t, tt.wantLater, later)
+
+			counter, isCounter := store.(droppedCounter)
+			require.True(t, isCounter)
+			assert.Equal(t, tt.wantDropped, counter.DroppedEvents(), "the new event was dropped once, nothing else")
+		})
+	}
+}
+
+// TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit: the events that arrived while a batch was out, and that
+// the limit spared because they sat behind it, are given up when the batch fails, not at the next event. The consumer
+// then holds its limit, and what it gave up is counted dropped once.
+func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) {
+	t.Parallel()
+
+	const limit = 4
+
+	store := exporter.NewEventStoreWithLimit[*exporter.FeatureEvent](time.Hour, 0, nil)
+	t.Cleanup(store.Stop)
+
+	configurable, ok := store.(interface {
+		SetConsumerLimit(consumerID string, limit int64)
+		ProcessPendingBatches(
+			consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
+		) error
+	})
+	require.True(t, ok)
+
+	store.AddConsumer("c")
+	configurable.SetConsumerLimit("c", limit)
+
+	for i := range limit {
+		store.Add(bytesEvent(fmt.Sprintf("a%d", i)))
+	}
+
+	err := configurable.ProcessPendingBatches(
+		"c", 0, func(context.Context, []*exporter.FeatureEvent) error {
+			for i := range limit {
+				store.Add(bytesEvent(fmt.Sprintf("d%d", i)))
+			}
+
+			return errBoom
+		},
+	)
+	require.ErrorIs(t, err, errBoom)
+
+	counter, isCounter := store.(droppedCounter)
+	require.True(t, isCounter)
+
+	pending, pendingErr := store.GetPendingEventCount("c")
+	require.NoError(t, pendingErr)
+
+	assert.EqualValues(t, limit, pending, "the consumer holds its limit once the batch is no longer in flight")
+	assert.EqualValues(t, limit, counter.DroppedEvents(), "the events it gave up are counted once")
+}
+
+var (
+	errBoom          = errors.New("boom")
+	errAlwaysFailing = errors.New("always failing")
+)
+
+type droppedCounter interface{ DroppedEvents() int64 }
+
+func Test_EventStoreWithLimit(t *testing.T) {
+	t.Parallel()
+
+	process := func(
+		out *[]testhelpers.ExportableMockEvent,
+		err error,
+	) func(context.Context, []testhelpers.ExportableMockEvent) error {
+		return func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
+			if err != nil {
+				return err
+			}
+
+			*out = append(*out, events...)
+
+			return nil
+		}
+	}
+
+	tests := []struct {
+		consumeErr     error
+		name           string
+		wantConsumeErr string
+		wantOut        []string // events exported by the (successful) consume, in order
+		// steps are executed in order against a store limited to limit events
+		limit       int64
+		adds        int
+		addsAfter   int
+		wantStored  int64
+		wantDropped int64
+		consume     bool // consume everything after the adds
+	}{
+		{name: "no limit keeps everything", limit: 0, adds: 50, wantStored: 50},
+		{name: "under the limit", limit: 10, adds: 10, wantStored: 10},
+		{name: "over the limit drops the newest", limit: 10, adds: 25, wantStored: 10, wantDropped: 15},
+		{
+			name: "failing consumer never grows the store", limit: 10, adds: 25,
+			consume: true, consumeErr: errBoom, addsAfter: 25, wantStored: 10, wantDropped: 40,
+			wantConsumeErr: "boom",
+		},
+		{
+			name: "consumed events free room", limit: 10, adds: 10, consume: true, addsAfter: 10,
+			wantStored: 10, wantDropped: 0,
+			wantOut: []string{"e0", "e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8", "e9"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				onDropTotal int64
+				mu          sync.Mutex
+			)
+
+			store := exporter.NewEventStoreWithLimit[testhelpers.ExportableMockEvent](
+				time.Hour, tt.limit, func(total int64) { mu.Lock(); onDropTotal = total; mu.Unlock() })
+			defer store.Stop()
+
+			store.AddConsumer("c")
+
+			for i := range tt.adds {
+				store.Add(testhelpers.NewExportableMockEvent(fmt.Sprintf("e%d", i)))
+			}
+
+			var out []testhelpers.ExportableMockEvent
+			if tt.consume {
+				err := store.ProcessPendingEvents("c", process(&out, tt.consumeErr))
+				if tt.wantConsumeErr != "" {
+					require.EqualError(t, err, tt.wantConsumeErr)
+				} else {
+					require.NoError(t, err)
+				}
+			}
+
+			gotOut := slices.Collect(func(yield func(string) bool) {
+				for _, e := range out {
+					if !yield(e.GetKey()) {
+						return
+					}
+				}
+			})
+			assert.Equal(t, tt.wantOut, gotOut)
+
+			for i := range tt.addsAfter {
+				store.Add(testhelpers.NewExportableMockEvent(fmt.Sprintf("a%d", i)))
+			}
+
+			assert.Equal(t, tt.wantStored, store.GetTotalEventCount())
+			dc, ok := store.(droppedCounter)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantDropped, dc.DroppedEvents())
+			mu.Lock()
+			assert.Equal(t, tt.wantDropped, onDropTotal)
+			mu.Unlock()
+		})
+	}
+}
+
+// the events that are kept are the oldest ones and are delivered in order, once.
+func Test_EventStoreWithLimit_KeepsOldestInOrder(t *testing.T) {
+	t.Parallel()
+
+	store := exporter.NewEventStoreWithLimit[testhelpers.ExportableMockEvent](time.Hour, 3, nil)
+	defer store.Stop()
+
+	store.AddConsumer("c")
+
+	for i := range 6 {
+		store.Add(testhelpers.NewExportableMockEvent(fmt.Sprintf("e%d", i)))
+	}
+
+	var got []string
+
+	require.NoError(
+		t,
+		store.ProcessPendingEvents("c", func(_ context.Context, ev []testhelpers.ExportableMockEvent) error {
+			for _, e := range ev {
+				got = append(got, e.GetKey())
+			}
+
+			return nil
+		}),
+	)
+	assert.Equal(t, []string{"e0", "e1", "e2"}, got)
+}
+
+func Test_EventStoreWithLimit_ConcurrentAddsStayBounded(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		limit       int64
+		workers     int
+		perW        int
+		wantStored  int64
+		wantDropped int64
+	}{
+		{name: "small limit", limit: 100, workers: 8, perW: 2000, wantStored: 100, wantDropped: 15900},
+		{name: "limit above the volume", limit: 100000, workers: 4, perW: 1000, wantStored: 4000, wantDropped: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := exporter.NewEventStoreWithLimit[testhelpers.ExportableMockEvent](time.Hour, tt.limit, nil)
+			defer store.Stop()
+
+			store.AddConsumer("c")
+
+			var wg sync.WaitGroup
+			for range tt.workers {
+				wg.Go(func() {
+					for range tt.perW {
+						store.Add(testhelpers.NewExportableMockEvent("e"))
+						assert.LessOrEqual(t, store.GetTotalEventCount(), tt.limit)
+					}
+				})
+			}
+
+			wg.Wait()
+			assert.Equal(t, tt.wantStored, store.GetTotalEventCount())
+			dc, ok := store.(droppedCounter)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantDropped, dc.DroppedEvents())
+		})
+	}
+}
+
+// a consumer that always fails must neither grow the store, nor be called on every event.
+func Test_Manager_FailingExporterIsBounded(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		maxMem  int64
+		maxQ    int64
+		wantCap int64
+		// wantCalls is one: the first flush fails and the clock of the test never moves, so the pause never ends.
+		wantCalls int32
+	}{
+		{name: "default limit is 4x MaxEventInMemory", maxMem: 20000, wantCap: 80000, wantCalls: 1},
+		{name: "default limit has a floor", maxMem: 10, wantCap: 50000, wantCalls: 1},
+		{name: "explicit limit", maxMem: 10, maxQ: 25, wantCap: 25, wantCalls: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			exp := &failingExporter{}
+			clk := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+
+			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
+				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQ,
+				Now: clk.now,
+			}}, time.Hour, nil)
+			defer mgr.Stop()
+
+			const totalEvents = 100000
+			for range totalEvents {
+				mgr.AddEvent(&exporter.FeatureEvent{Key: "k"})
+			}
+
+			assert.Equal(t, int64(totalEvents)-tt.wantCap, mgr.DroppedEvents())
+			// Without backoff the exporter would have been called for every event above the threshold.
+			assert.Equal(t, tt.wantCalls, exp.calls.Load())
+		})
+	}
+}
+
+type failingExporter struct{ calls atomic.Int32 }
+
+func (*failingExporter) IsBulk() bool { return true }
+func (f *failingExporter) Export(context.Context, *slog.Logger, []exporter.ExportableEvent) error {
+	f.calls.Add(1)
+
+	return errAlwaysFailing
+}
+
+type queueCleaner interface{ CleanQueue() }
+
+// events are only released once every consumer has processed them, even when one of the
+// consumers has not consumed anything yet (its offset is then the initial offset).
+func Test_EventStore_CleanQueueWaitsForAllConsumers(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		consumeBoth  bool
+		wantAfterGet int64
+	}{
+		{name: "one consumer behind keeps the events", consumeBoth: false, wantAfterGet: 5},
+		{name: "all consumers done releases the events", consumeBoth: true, wantAfterGet: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := exporter.NewEventStore[testhelpers.ExportableMockEvent](time.Hour)
+			defer store.Stop()
+
+			store.AddConsumer("a")
+			store.AddConsumer("b")
+
+			for range 5 {
+				store.Add(testhelpers.NewExportableMockEvent("e"))
+			}
+
+			noop := func(context.Context, []testhelpers.ExportableMockEvent) error { return nil }
+			require.NoError(t, store.ProcessPendingEvents("a", noop))
+
+			if tt.consumeBoth {
+				require.NoError(t, store.ProcessPendingEvents("b", noop))
+			}
+
+			qc, ok := store.(queueCleaner)
+			require.True(t, ok)
+			qc.CleanQueue()
+			assert.Equal(t, tt.wantAfterGet, store.GetTotalEventCount())
+		})
 	}
 }

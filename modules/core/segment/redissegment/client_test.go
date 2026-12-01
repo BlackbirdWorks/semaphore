@@ -1,11 +1,16 @@
 package redissegment_test
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -167,7 +172,8 @@ func dialLoopback(t *testing.T, addr string, timeout time.Duration) *redissegmen
 		DisableIdentity: true,
 		ReadTimeout:     time.Hour,
 		MaxRetries:      -1,
-	}, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false),
+	}, &redissegment.Options{
+		MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 		Timeout: timeout,
 		Segments: map[string]redissegment.SegmentOptions{
 			segBeta: {},
@@ -215,7 +221,8 @@ func TestAClientEndsACallAtItsDeadlineOnTheSocket(t *testing.T) {
 
 	prov, err := redissegment.New(
 		client,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false),
+		&redissegment.Options{
+			MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 			Timeout:  50 * time.Millisecond,
 			Segments: map[string]redissegment.SegmentOptions{segBeta: {}},
 		},
@@ -545,6 +552,439 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 				}
 
 				require.NoError(t, err)
+			})
+		}
+	}
+}
+
+// readCommand reads one RESP array of bulk strings.
+func readCommand(reader *bufio.Reader) ([]string, error) {
+	head, err := reader.ReadString('\n')
+	if err != nil {
+		return nil, err
+	}
+
+	count, err := strconv.Atoi(strings.TrimSpace(head[1:]))
+	if err != nil {
+		return nil, io.ErrUnexpectedEOF
+	}
+
+	args := make([]string, 0, count)
+
+	for range count {
+		line, lineErr := reader.ReadString('\n')
+		if lineErr != nil {
+			return nil, lineErr
+		}
+
+		size, sizeErr := strconv.Atoi(strings.TrimSpace(line[1:]))
+		if sizeErr != nil {
+			return nil, io.ErrUnexpectedEOF
+		}
+
+		buf := make([]byte, size+2)
+
+		_, readErr := io.ReadFull(reader, buf)
+		if readErr != nil {
+			return nil, readErr
+		}
+
+		args = append(args, string(buf[:size]))
+	}
+
+	return args, nil
+}
+
+// TestAnExtraReplyIsAnErrorNotAPanic documents the difference with the valkey-go provider: a server that sends a
+// reply that nobody asked for does not crash go-redis. The call that follows gets a clean connection and works.
+func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
+	t.Parallel()
+
+	lc := net.ListenConfig{}
+	listener, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	var (
+		conns sync.WaitGroup
+		once  sync.Once
+	)
+
+	conns.Go(func() {
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+
+			conns.Go(func() {
+				defer conn.Close()
+
+				reader := bufio.NewReader(conn)
+
+				for {
+					args, cmdErr := readCommand(reader)
+					if cmdErr != nil {
+						return
+					}
+
+					reply := "+OK\r\n"
+
+					switch strings.ToUpper(args[0]) {
+					case "HELLO":
+						reply = "-ERR unknown command\r\n"
+					case "SMISMEMBER":
+						reply = "*" + strconv.Itoa(len(args)-2) + "\r\n" + strings.Repeat(":1\r\n", len(args)-2)
+
+						once.Do(func() { reply += ":1\r\n" }) // a reply that nobody asked for
+					}
+
+					_, _ = conn.Write([]byte(reply))
+				}
+			})
+		}
+	})
+
+	t.Cleanup(func() {
+		_ = listener.Close()
+
+		conns.Wait()
+	})
+
+	prov, err := redissegment.Dial(&redis.UniversalOptions{Addrs: []string{listener.Addr().String()}, MaxRetries: -1},
+		&redissegment.Options{
+			Timeout:    time.Second,
+			MissingKey: redissegment.MissingNotMember,
+			Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
+		})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = prov.Close() })
+
+	first := []segment.Lookup{{Segment: segBeta, ID: "alice"}}
+	require.NoError(t, prov.Contains(context.Background(), first))
+	assert.Equal(t, []segment.State{segment.Member}, []segment.State{first[0].State})
+
+	second := []segment.Lookup{{Segment: segBeta, ID: "alice"}}
+	require.NoError(t, prov.Contains(context.Background(), second), "go-redis drops the dirty connection")
+	assert.Equal(t, []segment.State{segment.Member}, []segment.State{second[0].State})
+}
+
+// ordinaryLatency is the time that each step of the link of the test takes (the dial, each reply, each write): a TLS
+// link to another region, or a loaded host. It is a tenth of MinSocketTimeout: the rows at the bound connect, the
+// rows below it do not.
+const (
+	respOK      = "+OK\r\n"
+	kindNode    = "node"
+	kindCluster = "cluster"
+)
+
+const ordinaryLatency = 100 * time.Millisecond
+
+// slowLink is a connection to a healthy store on a link with a fixed latency. It never sleeps: a read or write under
+// a deadline, when the configured timeout of that direction is shorter than the latency, fails as a timeout; one under
+// a longer timeout (or with no deadline) goes through at once. The comparison uses the configured timeouts, not the
+// time that is left until the deadline, so it does not move with the scheduling of the test.
+type slowLink struct {
+	net.Conn
+
+	readTimeout, writeTimeout time.Duration
+
+	readArmed, writeArmed atomic.Bool // a deadline is set
+}
+
+func (c *slowLink) SetReadDeadline(deadline time.Time) error {
+	c.readArmed.Store(!deadline.IsZero())
+
+	return c.Conn.SetReadDeadline(deadline)
+}
+
+func (c *slowLink) SetWriteDeadline(deadline time.Time) error {
+	c.writeArmed.Store(!deadline.IsZero())
+
+	return c.Conn.SetWriteDeadline(deadline)
+}
+
+func (c *slowLink) SetDeadline(deadline time.Time) error {
+	c.readArmed.Store(!deadline.IsZero())
+	c.writeArmed.Store(!deadline.IsZero())
+
+	return c.Conn.SetDeadline(deadline)
+}
+
+func (c *slowLink) Read(buf []byte) (int, error) {
+	if c.readArmed.Load() && c.readTimeout < ordinaryLatency {
+		return 0, os.ErrDeadlineExceeded
+	}
+
+	return c.Conn.Read(buf)
+}
+
+func (c *slowLink) Write(buf []byte) (int, error) {
+	if c.writeArmed.Load() && c.writeTimeout < ordinaryLatency {
+		return 0, os.ErrDeadlineExceeded
+	}
+
+	return c.Conn.Write(buf)
+}
+
+// serveRESP answers the commands of a connection like a store that does not know HELLO (so go-redis falls back to
+// RESP2): PING with PONG, everything else with OK. It returns when the connection ends.
+func serveRESP(conn net.Conn) {
+	defer func() { _ = conn.Close() }()
+
+	reader := bufio.NewReader(conn)
+
+	for {
+		head, err := reader.ReadString('\n')
+		if err != nil {
+			return
+		}
+
+		count, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(head, "*")))
+		if err != nil {
+			return
+		}
+
+		args := make([]string, 0, count)
+
+		for range count {
+			size, readErr := reader.ReadString('\n')
+			if readErr != nil {
+				return
+			}
+
+			length, convErr := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(size, "$")))
+			if convErr != nil {
+				return
+			}
+
+			data := make([]byte, length+2)
+
+			_, readErr = io.ReadFull(reader, data)
+			if readErr != nil {
+				return
+			}
+
+			args = append(args, string(data[:length]))
+		}
+
+		reply := respOK
+
+		switch strings.ToUpper(args[0]) {
+		case "HELLO":
+			reply = "-ERR unknown command 'HELLO'\r\n"
+		case "PING":
+			reply = "+PONG\r\n"
+		}
+
+		_, err = conn.Write([]byte(reply))
+		if err != nil {
+			return
+		}
+	}
+}
+
+// startStore starts a store on a loopback port and returns its address.
+func startStore(t *testing.T) string {
+	t.Helper()
+
+	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		conns []net.Conn
+	)
+
+	wg.Go(func() {
+		for {
+			conn, acceptErr := lis.Accept()
+			if acceptErr != nil {
+				return
+			}
+
+			mu.Lock()
+
+			conns = append(conns, conn)
+			mu.Unlock()
+
+			wg.Go(func() { serveRESP(conn) })
+		}
+	})
+
+	t.Cleanup(func() {
+		_ = lis.Close()
+
+		mu.Lock()
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+		mu.Unlock()
+
+		wg.Wait()
+	})
+
+	return lis.Addr().String()
+}
+
+// go-redis runs the handshake that opens a connection (HELLO, then the init pipeline) under ReadTimeout and
+// WriteTimeout, and the dial under DialTimeout (initConn in redis.go, dialConn in internal/pool/pool.go): a value
+// below the time that a step of the link takes fails the first command against a healthy store. The rows at
+// MinSocketTimeout must connect; the others are the control, they show that the link does delay the steps past the
+// deadlines that go-redis sets, which is what MinSocketTimeout keeps out of reach of a configuration.
+func TestClientHandshakeUnderSocketTimeouts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		options redis.Options
+	}{
+		{
+			name: "all three at the lower bound",
+			options: redis.Options{
+				DialTimeout: redissegment.MinSocketTimeout, ReadTimeout: redissegment.MinSocketTimeout,
+				WriteTimeout: redissegment.MinSocketTimeout,
+			},
+		},
+		{
+			name: "control: a read timeout below the bound",
+			options: redis.Options{
+				DialTimeout: redissegment.MinSocketTimeout, ReadTimeout: 10 * time.Millisecond,
+				WriteTimeout: redissegment.MinSocketTimeout,
+			},
+			wantErr: os.ErrDeadlineExceeded,
+		},
+		{
+			name: "control: a write timeout below the bound",
+			options: redis.Options{
+				DialTimeout: redissegment.MinSocketTimeout, ReadTimeout: redissegment.MinSocketTimeout,
+				WriteTimeout: 10 * time.Millisecond,
+			},
+			wantErr: os.ErrDeadlineExceeded,
+		},
+		{
+			name: "control: a dial timeout below the bound",
+			options: redis.Options{
+				DialTimeout: 10 * time.Millisecond, ReadTimeout: redissegment.MinSocketTimeout,
+				WriteTimeout: redissegment.MinSocketTimeout,
+			},
+			wantErr: context.DeadlineExceeded,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			addr := startStore(t)
+
+			opts := tt.options
+			opts.Addr = addr
+			opts.MaxRetries = -1
+			opts.ContextTimeoutEnabled = true
+			opts.Dialer = func(ctx context.Context, network, address string) (net.Conn, error) {
+				// the dial takes ordinaryLatency: a configured dial timeout that is shorter ends it
+				if _, ok := ctx.Deadline(); ok && opts.DialTimeout < ordinaryLatency {
+					return nil, context.DeadlineExceeded
+				}
+
+				conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
+				if err != nil {
+					return nil, err
+				}
+
+				return &slowLink{Conn: conn, readTimeout: opts.ReadTimeout, writeTimeout: opts.WriteTimeout}, nil
+			}
+
+			client := redis.NewClient(&opts)
+
+			t.Cleanup(func() { assert.NoError(t, client.Close()) })
+
+			err := client.Ping(t.Context()).Err()
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}
+
+// New and Dial refuse a read, write or dial timeout that is positive and below MinSocketTimeout, for a node and for a
+// cluster client, and name the setting. Unset (zero), -1 (the default) and the bound itself are accepted.
+func TestNewSocketTimeoutBounds(t *testing.T) {
+	t.Parallel()
+
+	const addr = "127.0.0.1:1" // never dialed
+
+	tests := []struct {
+		name        string
+		wantName    string
+		read, write time.Duration
+		dial        time.Duration
+	}{
+		{name: "all unset"},
+		{
+			name: "all at the lower bound", read: redissegment.MinSocketTimeout, write: redissegment.MinSocketTimeout,
+			dial: redissegment.MinSocketTimeout,
+		},
+		{name: "read -1 is the default", read: -1},
+		{name: "read just below", read: redissegment.MinSocketTimeout - 1, wantName: "ReadTimeout"},
+		{name: "read far below", read: time.Millisecond, wantName: "ReadTimeout"},
+		{name: "write just below", write: redissegment.MinSocketTimeout - 1, wantName: "WriteTimeout"},
+		{name: "dial just below", dial: redissegment.MinSocketTimeout - 1, wantName: "DialTimeout"},
+	}
+
+	for _, tt := range tests {
+		for _, kind := range []string{kindNode, kindCluster, "dial"} {
+			t.Run(tt.name+" "+kind, func(t *testing.T) {
+				t.Parallel()
+
+				var err error
+
+				switch kind {
+				case kindNode:
+					client := redis.NewClient(&redis.Options{
+						Addr: addr, ContextTimeoutEnabled: true, ReadTimeout: tt.read, WriteTimeout: tt.write,
+						DialTimeout: tt.dial,
+					})
+
+					t.Cleanup(func() { _ = client.Close() })
+
+					_, err = redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+				case kindCluster:
+					client := redis.NewClusterClient(&redis.ClusterOptions{
+						Addrs: []string{addr}, ContextTimeoutEnabled: true, ReadTimeout: tt.read,
+						WriteTimeout: tt.write, DialTimeout: tt.dial,
+					})
+
+					t.Cleanup(func() { _ = client.Close() })
+
+					_, err = redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+				default:
+					var prov *redissegment.Provider
+
+					prov, err = redissegment.Dial(&redis.UniversalOptions{
+						Addrs: []string{addr}, ReadTimeout: tt.read, WriteTimeout: tt.write, DialTimeout: tt.dial,
+					}, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+					if prov != nil {
+						t.Cleanup(func() { assert.NoError(t, prov.Close()) })
+					}
+				}
+
+				if tt.wantName == "" {
+					require.NoError(t, err)
+
+					return
+				}
+
+				require.ErrorIs(t, err, redissegment.ErrSocketTimeoutTooShort)
+				require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
+				assert.Contains(t, err.Error(), tt.wantName)
 			})
 		}
 	}

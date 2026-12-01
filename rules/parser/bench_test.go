@@ -1,6 +1,10 @@
 package parser_test
 
 import (
+	"fmt"
+	"maps"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -319,3 +323,415 @@ const (
 	zEqAsdada      = `z eq "asdada"`
 	jhGtOneTwoZero = `jh gt 1.2.0`
 )
+
+// BenchmarkComplexProcess measures one Process call of a complex query, as a staged rollout writes it, for a context
+// that matches and one that does not.
+func BenchmarkComplexProcess(b *testing.B) {
+	eval, err := parser.NewEvaluator(complexQuery())
+	require.NoError(b, err)
+
+	for _, tt := range []struct {
+		items map[string]any
+		name  string
+	}{{name: benchProbeHit, items: complexMatch()}, {name: benchProbeMiss, items: complexMiss()}} {
+		b.Run(tt.name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for range b.N {
+				_, _ = eval.Process(tt.items)
+			}
+		})
+	}
+}
+
+// BenchmarkComplexCompile measures NewEvaluator for the same query.
+func BenchmarkComplexCompile(b *testing.B) {
+	query := complexQuery()
+
+	b.ReportAllocs()
+
+	for range b.N {
+		_, err := parser.NewEvaluator(query)
+		require.NoError(b, err)
+	}
+}
+
+const (
+	attrAppVersion = "appVersion"
+	attrAddress    = "address"
+	attrCountry    = "country"
+	attrBeta       = "beta"
+	versionOneZero = "1.0.0"
+)
+
+// complexQuery is a rule as a customer-tier staged rollout writes it: nested groups of 3 to 4 terms, a list of 20
+// countries, a version, a nested attribute and a negation.
+func complexQuery() string {
+	countries := `["us","gb","de","fr","es","it","nl","be","se","no","dk","fi","pl","cz","at","ch","ie","pt","gr","hu"]`
+
+	return `(country in ` + countries + ` and plan eq "enterprise" and appVersion ge 2.3.0) or ` +
+		`(email ew "@example.com" and not (beta eq true)) or ` +
+		`(age gt 18 and age lt 65 and signupDate gt "2024-01-01") and ` +
+		`not (plan eq "banned" or country in ["kp","ir","sy"]) and ` +
+		`(user.address.country eq "FR" or user.profile.tier in ["gold","platinum","vip"])`
+}
+
+func complexMatch() map[string]any {
+	return map[string]any{
+		attrCountry: "fr", attrPlan: "enterprise", attrAppVersion: "2.4.1", "email": "bob@example.com",
+		attrBeta: false, attrAge: 30, "signupDate": "2025-03-01",
+		attrUser: map[string]any{attrAddress: map[string]any{attrCountry: "FR"}},
+	}
+}
+
+func complexMiss() map[string]any {
+	return map[string]any{
+		attrCountry: "jp", attrPlan: "banned", attrAppVersion: versionOneZero, "email": "bob@other.org",
+		attrBeta: true, attrAge: 10, "signupDate": "2020-01-01",
+		attrUser: map[string]any{attrAddress: map[string]any{attrCountry: "JP"}},
+	}
+}
+
+const (
+	str = "str"
+)
+
+func inBenchSizes() []int { return []int{8, 16, 32, 64, 1000, 10000, 300000} }
+
+func inBenchList(kind string, n int) string {
+	parts := make([]string, n)
+	for i := range parts {
+		if kind == str {
+			parts[i] = `"user-` + strconv.Itoa(i) + `"`
+		} else {
+			parts[i] = strconv.Itoa(i)
+		}
+	}
+
+	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+// BenchmarkIn measures one Process call on a compiled evaluator for IN and
+// NOT IN, with the looked-up value present (hit) and absent (miss). The hit
+// is the last element, the worst case for a linear scan.
+func BenchmarkIn(b *testing.B) {
+	for _, kind := range []string{str, fixtures.IntType} {
+		for _, size := range inBenchSizes() {
+			list := inBenchList(kind, size)
+
+			var hit, miss any
+			if kind == str {
+				hit, miss = "user-"+strconv.Itoa(size-1), "nobody"
+			} else {
+				hit, miss = size-1, -1
+			}
+
+			for _, operator := range []string{"in", "not in"} {
+				rule := "x " + operator + " " + list
+				if operator == "not in" {
+					rule = "not (x in " + list + ")"
+				}
+
+				eval := newBenchEvaluator(b, rule)
+
+				for _, probe := range []struct {
+					val  any
+					name string
+				}{{name: "hit", val: hit}, {name: "miss", val: miss}} {
+					input := map[string]any{"x": probe.val}
+					_, err := eval.Process(input) // compile
+					require.NoError(b, err)
+
+					name := fmt.Sprintf(
+						"%s/%s/%s/n=%d",
+						kind,
+						strings.ReplaceAll(operator, " ", ""),
+						probe.name,
+						size,
+					)
+					b.Run(name, func(b *testing.B) {
+						b.ReportAllocs()
+
+						for range b.N {
+							_, procErr := eval.Process(input)
+							if procErr != nil {
+								require.NoError(b, procErr)
+							}
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// BenchmarkInCompile measures NewEvaluator plus the first Process call, which
+// is when the rule is compiled (and the hash set built, if any).
+func BenchmarkInCompile(b *testing.B) {
+	for _, kind := range []string{str, fixtures.IntType} {
+		for _, size := range inBenchSizes() {
+			rule := xIn + inBenchList(kind, size)
+
+			input := map[string]any{"x": -1}
+			if kind == str {
+				input["x"] = "nobody"
+			}
+
+			b.Run(fmt.Sprintf("%s/n=%d", kind, size), func(b *testing.B) {
+				b.ReportAllocs()
+
+				for range b.N {
+					_, err := newBenchEvaluator(b, rule).Process(input)
+					if err != nil {
+						require.NoError(b, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+const (
+	benchPrereleaseVersion = "1.2.3-beta.1"
+	benchProbeHit          = "hit"
+	benchProbeMiss         = "miss"
+	benchNobody            = "nobody"
+)
+
+// benchOpsInput is the context of the operator benchmarks: one attribute of each type that the operators read.
+func benchOpsInput() map[string]any {
+	return map[string]any{
+		"s":   "hello world",
+		"su":  "Hello World",
+		"n":   42,
+		"n64": int64(42),
+		"f":   3.5,
+		"fi":  3.0,
+		"b":   true,
+		"v":   "1.2.3",
+		"vpr": benchPrereleaseVersion,
+		"vp":  "v1.2.3-beta.1+build5",
+		"ns":  "42",
+		"nl":  nil,
+		"a": map[string]any{
+			"s": "x",
+			"b": map[string]any{"c": map[string]any{"d": map[string]any{"e": map[string]any{"s": "deep"}}}},
+		},
+	}
+}
+
+type benchOpCase struct{ name, rule string }
+
+// benchOpCases is one rule for each operator and each shape of failure, so that a row that allocates is found.
+func benchOpCases() []benchOpCase {
+	return []benchOpCase{
+		{name: "str-eq", rule: `s eq "hello world"`},
+		{name: "str-eq-upperlit", rule: `s eq "Hello World"`},
+		{name: "str-eq-upperctx", rule: `su eq "hello world"`},
+		{name: "str-ne", rule: `s ne "other"`},
+		{name: "str-gt", rule: `s gt "abc"`},
+		{name: "str-lt", rule: `s lt "zzz"`},
+		{name: "str-ge", rule: `s ge "abc"`},
+		{name: "str-le", rule: `s le "zzz"`},
+		{name: "str-co", rule: `s co "o w"`},
+		{name: "str-co-upperlit", rule: `s co "O W"`},
+		{name: "str-sw", rule: `s sw "hello"`},
+		{name: "str-ew", rule: `s ew "world"`},
+		{name: "int-eq", rule: `n eq 42`},
+		{name: "int-gt", rule: `n gt 10`},
+		{name: "int-le", rule: `n le 100`},
+		{name: "int64-eq", rule: `n64 eq 42`},
+		{name: "float-eq", rule: `f eq 3.5`},
+		{name: "float-gt", rule: `f gt 1.5`},
+		{name: "float-ctx-int-rule-coerce", rule: `f gt 1`},
+		{name: "int-ctx-float-rule-coerce", rule: `n gt 1.5`},
+		{name: "bool-eq", rule: `b eq true`},
+		{name: "null-eq", rule: `nl eq null`},
+		{name: "present", rule: `s pr`},
+		{name: "present-missing", rule: `zzz pr`},
+		{name: "semver-gt", rule: `v gt 1.0.0`},
+		{name: "semver-eq", rule: `v eq 1.2.3`},
+		{name: "semver-ctx-v-prefix-pre", rule: `vp gt 1.0.0`},
+		{name: "semver-lt", rule: `v lt 2.0.0`},
+		{name: "semver-ctx-prerelease", rule: `vpr gt 1.0.0`},
+		{name: "path-depth1", rule: `s eq "hello world"`},
+		{name: "path-depth3", rule: `a.b.c pr`},
+		{name: "path-depth6", rule: `a.b.c.d.e.s eq "deep"`},
+		{name: "path-depth2", rule: `a.s eq "x"`},
+		{name: "missing-eq", rule: `zzz eq "x"`},
+		{name: "missing-int-gt", rule: `zzz gt 3`},
+		{name: "mismatch-str-rule-int-ctx", rule: `n eq "42"`},
+		{name: "mismatch-int-rule-str-ctx", rule: `ns eq 42`},
+		{name: "mismatch-bool", rule: `n eq true`},
+		{name: "mismatch-order-null", rule: `nl gt 3`},
+		{name: "mismatch-semver-nonstr", rule: `n gt 1.0.0`},
+		{name: "mismatch-semver-badctx", rule: `s gt 1.0.0`},
+		{name: "int-in-5", rule: `n in [1, 2, 3, 4, 42]`},
+		{name: "float-in-5", rule: `f in [1.5, 2.5, 3.5]`},
+	}
+}
+
+// BenchmarkOps measures one Process call for each operator, and for each shape that fails: a missing attribute and an
+// operand of the wrong type, which build no error.
+func BenchmarkOps(b *testing.B) {
+	input := benchOpsInput()
+
+	for _, tt := range benchOpCases() {
+		eval, err := parser.NewEvaluator(tt.rule)
+		require.NoError(b, err)
+
+		_, _ = eval.Process(input)
+
+		b.Run(tt.name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for range b.N {
+				_, _ = eval.Process(input)
+			}
+		})
+	}
+}
+
+// benchInList is the list of size values that BenchmarkOpsIn looks in, and the values it looks for.
+func benchInList(kind string, size int) (string, any, any) {
+	parts := make([]string, size)
+
+	for i := range parts {
+		if kind == str {
+			parts[i] = `"user-` + strconv.Itoa(i) + `"`
+		} else {
+			parts[i] = strconv.Itoa(i + 100)
+		}
+	}
+
+	list := "[" + strings.Join(parts, ", ") + "]"
+
+	if kind == str {
+		return list, "user-" + strconv.Itoa(size-1), benchNobody
+	}
+
+	return list, size - 1 + 100, -1
+}
+
+// BenchmarkOpsIn measures IN for lists of 1 to 1024 strings and ints, with the value looked for at the end of the
+// list (a hit) and not in it (a miss): where the hash set takes over from the scan.
+func BenchmarkOpsIn(b *testing.B) {
+	for _, kind := range []string{str, "int"} {
+		attr := "s"
+		if kind != str {
+			attr = "n"
+		}
+
+		for _, size := range []int{1, 4, 8, 16, 32, 63, 64, 1024} {
+			list, hit, miss := benchInList(kind, size)
+
+			eval, err := parser.NewEvaluator(attr + " in " + list)
+			require.NoError(b, err)
+
+			for _, probe := range []struct {
+				value any
+				name  string
+			}{{value: hit, name: benchProbeHit}, {value: miss, name: benchProbeMiss}} {
+				input := maps.Clone(benchOpsInput())
+				input[attr] = probe.value
+
+				b.Run(fmt.Sprintf("%s/%s/n=%d", kind, probe.name, size), func(b *testing.B) {
+					b.ReportAllocs()
+
+					for range b.N {
+						_, _ = eval.Process(input)
+					}
+				})
+			}
+		}
+	}
+}
+
+func BenchmarkProcessSegments(b *testing.B) {
+	items := map[string]any{attrTargetingKey: "alice", attrEmail: "a@b.c"}
+
+	benches := []struct {
+		name   string
+		rule   string
+		states []parser.SegmentState
+	}{
+		{
+			name:   "one term",
+			rule:   `targetingKey in segment("beta")`,
+			states: []parser.SegmentState{parser.SegmentMember},
+		},
+		{
+			name:   "include and exclude",
+			rule:   `targetingKey in segment("beta") and not (email in segment("churned"))`,
+			states: []parser.SegmentState{parser.SegmentMember, parser.SegmentNotMember},
+		},
+	}
+
+	for _, bench := range benches {
+		b.Run(bench.name, func(b *testing.B) {
+			evaluator, err := parser.NewEvaluator(bench.rule)
+			require.NoError(b, err)
+
+			b.ReportAllocs()
+			b.ResetTimer()
+
+			for b.Loop() {
+				_, _ = evaluator.ProcessSegments(items, bench.states)
+			}
+		})
+	}
+}
+
+// retainedHeapKiB reports the heap (KiB) kept by an evaluator after one Process
+// call and three GCs, and the evaluator itself. It reads process-wide memory
+// statistics, so it is only meaningful in a benchmark, which runs alone.
+func retainedHeapKiB(tb testing.TB, rule string) (float64, *parser.Evaluator) {
+	tb.Helper()
+	runtime.GC()
+
+	var memBefore, memAfter runtime.MemStats
+	runtime.ReadMemStats(&memBefore)
+
+	eval, err := parser.NewEvaluator(rule)
+	require.NoError(tb, err)
+	_, err = eval.Process(map[string]any{})
+	require.NoError(tb, err)
+
+	for range 3 {
+		runtime.GC()
+	}
+
+	runtime.ReadMemStats(&memAfter)
+
+	return float64(int64(memAfter.HeapAlloc)-int64(memBefore.HeapAlloc)) / 1024, eval
+}
+
+// BenchmarkInSetHeap reports the heap a compiled list keeps after NewEvaluator, one
+// Process call and three GCs. The figure includes the rule text if the
+// evaluator retains it.
+func BenchmarkInSetHeap(b *testing.B) {
+	benches := []struct {
+		name string
+		rule string
+	}{
+		{name: "str1k", rule: sIn + seqStrs(1000)},
+		{name: "int1k", rule: nIn + seqInts(1000)},
+		{name: "str300k", rule: sIn + seqStrs(300000)},
+		{name: "int300k", rule: nIn + seqInts(300000)},
+	}
+	for _, bench := range benches {
+		b.Run(bench.name, func(b *testing.B) {
+			var (
+				kib  float64
+				eval *parser.Evaluator
+			)
+			for range b.N {
+				kib, eval = retainedHeapKiB(b, bench.rule)
+			}
+
+			b.ReportMetric(kib, "retained-KiB")
+			b.ReportMetric(float64(len(bench.rule))/1024, "rule-text-KiB")
+			runtime.KeepAlive(eval)
+		})
+	}
+}
