@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -75,7 +74,7 @@ func (st *stage) buildPublic(next *state) error {
 		return nil
 	}
 
-	fset, err := mergePublic(names, sources, st.now)
+	fset, err := mergePublic(names, sources)
 	if err != nil {
 		return err
 	}
@@ -86,11 +85,16 @@ func (st *stage) buildPublic(next *state) error {
 }
 
 // mergePublic builds the public flag set. One source shares the table of its flags: nothing is copied.
-func mergePublic(names []string, sources []*FlagSet, now time.Time) (*FlagSet, error) {
-	fset := &FlagSet{Name: PublicName, State: StateServing, ModifiedAt: now}
+func mergePublic(names []string, sources []*FlagSet) (*FlagSet, error) {
+	fset := &FlagSet{Name: PublicName, State: StateServing}
 
-	// the view is dated by its own build: a view that is made again because a public flag set left or changed is never
-	// older than the one it replaces (the flag sets that stay may have been built long ago)
+	// the view is dated by the newest of its sources, so every replica that serves the same sources gives the same date
+	for _, source := range sources {
+		if source.ModifiedAt.After(fset.ModifiedAt) {
+			fset.ModifiedAt = source.ModifiedAt
+		}
+	}
+
 	if len(sources) == 1 {
 		fset.Flags, fset.Hash, fset.State = sources[0].Flags, sources[0].Hash, sources[0].State
 		fset.Segments, fset.flagSigs, fset.uses = sources[0].Segments, sources[0].flagSigs, sources[0].uses

@@ -1,6 +1,9 @@
 package flagsource
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Ref names one object of a store: a connection of the bootstrap file and a key in it.
 type Ref struct {
@@ -50,6 +53,9 @@ type File struct {
 	Marker string
 	// Bytes is the content of the file. The consumer treats it as immutable, and so must the source after it sent it.
 	Bytes []byte
+	// Modified is the modification time that the store reports for the object; zero when it does not say. It is the
+	// same for every reader of the store.
+	Modified time.Time
 }
 
 // Kind is the kind of an [Event].
@@ -92,6 +98,9 @@ const (
 
 // Event is a change that a source tells the consumer. It is plain data. Which fields are set depends on Kind.
 type Event struct {
+	// Modified is the modification time that the store reports for the flag set file ([KindSet]); zero when it does
+	// not say.
+	Modified time.Time
 	// Detail is bounded text about a problem, for the log and the status. It never holds the content of an object.
 	Detail string
 	// Reason is the typed reason of [KindUnreadable].

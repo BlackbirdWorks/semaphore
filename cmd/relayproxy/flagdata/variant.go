@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
@@ -176,16 +177,19 @@ func (c *Consumer) variantOf(event *flagsource.Event) (*variant, error) {
 				Format:     format,
 				Checksum:   sum,
 				Size:       int64(len(item.Bytes)),
+				Modified:   timePtr(item.Modified),
 			},
 			body: item.Bytes, flags: got.flags, flagKeys: got.flagKeys,
 		})
 	}
 
-	return c.finish(vari, &set, event.Set)
+	return c.finish(vari, &set, event.Set, newest(event))
 }
 
 // finish adds the document of the flag set to the variant and validates the whole.
-func (*Consumer) finish(vari *variant, set *controlplane.FlagSet, origin flagsource.Ref) (*variant, error) {
+func (*Consumer) finish(
+	vari *variant, set *controlplane.FlagSet, origin flagsource.Ref, modified time.Time,
+) (*variant, error) {
 	if len(vari.keys) == 0 {
 		for i := range vari.objs {
 			vari.flagKeys = append(vari.flagKeys, vari.objs[i].flagKeys...)
@@ -208,7 +212,7 @@ func (*Consumer) finish(vari *variant, set *controlplane.FlagSet, origin flagsou
 	vari.objs = append(vari.objs, builtObj{
 		obj: controlplane.ManifestObject{
 			Name: id, Kind: controlplane.KindFlagSets, Connection: VirtualConnection, Key: key,
-			Format: controlplane.FormatYAML, Checksum: sum, Size: int64(len(body)),
+			Format: controlplane.FormatYAML, Checksum: sum, Size: int64(len(body)), Modified: timePtr(modified),
 		},
 		body: body,
 	})
@@ -233,4 +237,27 @@ func manifestOf(objs []builtObj) *controlplane.Manifest {
 // problemf is a problem of the content of a flag set file, in the words of the change source.
 func problemf(format string, args ...any) error {
 	return fmt.Errorf("%w", flagsource.Problemf(format, args...))
+}
+
+// newest is the latest modification time that the store reported for the flag set file and the files it names: the
+// date of the flag set. Zero when the store reported none.
+func newest(event *flagsource.Event) time.Time {
+	latest := event.Modified
+
+	for i := range event.Files {
+		if event.Files[i].Modified.After(latest) {
+			latest = event.Files[i].Modified
+		}
+	}
+
+	return latest
+}
+
+// timePtr is the pointer a manifest object holds for a time: nil when there is none.
+func timePtr(when time.Time) *time.Time {
+	if when.IsZero() {
+		return nil
+	}
+
+	return &when
 }

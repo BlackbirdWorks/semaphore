@@ -60,7 +60,7 @@ body-bytes: 0
 status: 200
 Content-Type: application/json
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 109
 body-bytes: 109
@@ -70,7 +70,7 @@ body-bytes: 109
 === configuration-current
 status: 304
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 body-bytes: 0
 
@@ -78,7 +78,7 @@ body-bytes: 0
 === configuration-weak-current
 status: 304
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 body-bytes: 0
 
@@ -87,7 +87,7 @@ body-bytes: 0
 status: 200
 Content-Type: application/json
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 109
 body-bytes: 109
@@ -98,7 +98,7 @@ body-bytes: 109
 status: 200
 Content-Type: application/json
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 109
 body-bytes: 109
@@ -108,7 +108,7 @@ body-bytes: 109
 === configuration-star
 status: 304
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 body-bytes: 0
 
@@ -117,7 +117,7 @@ body-bytes: 0
 status: 200
 Content-Type: application/json
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 109
 body-bytes: 109
@@ -127,7 +127,7 @@ body-bytes: 109
 === configuration-list-current
 status: 304
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 body-bytes: 0
 
@@ -136,7 +136,7 @@ body-bytes: 0
 status: 200
 Content-Type: application/json
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 109
 body-bytes: 109
@@ -147,7 +147,7 @@ body-bytes: 109
 status: 200
 Content-Type: application/json
 Etag: "cfg-380caa424b0ef90d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 109
 body-bytes: 109
@@ -157,7 +157,7 @@ body-bytes: 109
 === configuration-messy-list-current
 status: 304
 Etag: "cfg-380caa424b0ef90d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 body-bytes: 0
 
@@ -166,7 +166,7 @@ body-bytes: 0
 status: 200
 Content-Type: application/json
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 109
 body-bytes: 109
@@ -177,7 +177,7 @@ body-bytes: 109
 status: 200
 Content-Type: application/json
 Etag: "cfg-24f616237e121b2b"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 13
 body-bytes: 13
@@ -188,7 +188,7 @@ body-bytes: 13
 status: 200
 Content-Type: application/json
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 109
 body-bytes: 109
@@ -199,7 +199,7 @@ body-bytes: 109
 status: 200
 Content-Type: application/json
 Etag: "cfg-bf160136f5214a3d"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 Content-Length: 109
 body-bytes: 109

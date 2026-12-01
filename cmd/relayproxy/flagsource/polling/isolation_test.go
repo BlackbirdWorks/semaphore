@@ -2,6 +2,7 @@ package polling_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -193,4 +194,48 @@ func escapeYAML(text string) string {
 	}
 
 	return string(out)
+}
+
+func TestSource_Poll_CarriesTheModificationTimeOfTheStore(t *testing.T) {
+	t.Parallel()
+
+	setTime := time.Date(2025, 4, 1, 10, 0, 0, 0, time.UTC)
+	fileTime := time.Date(2025, 4, 2, 10, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name string
+		set  string
+	}{
+		{name: "a flag file named by its key", set: setA},
+		{name: "flag files named by a prefix", set: "apiKeys: [key-a]\nflags:\n  - {prefix: flags/}\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": tt.set})
+			store.modified[setsPrefix+"a.yaml"] = setTime
+			store.modified[fileA] = fileTime
+
+			src := newSource(t, store, func(c *polling.Config) {
+				c.Sources = []polling.SourceSpec{{Connection: connSrc, Prefix: ""}}
+			})
+
+			events, err := pass(t, src)
+			require.NoError(t, err)
+
+			var set flagsource.Event
+
+			for _, event := range events {
+				if event.Kind == flagsource.KindSet && event.Set.Key == setsPrefix+"a.yaml" {
+					set = event
+				}
+			}
+
+			assert.Equal(t, setTime, set.Modified)
+			require.Len(t, set.Files, 1)
+			assert.Equal(t, fileTime, set.Files[0].Modified)
+		})
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
@@ -49,6 +50,8 @@ type want struct {
 	ref    flagsource.Ref
 	kind   string
 	marker string
+	// modified is the modification time that the listing gave.
+	modified time.Time
 	// preset is the content of an object that no store holds: the flag set of the bootstrap file.
 	preset []byte
 	size   int64

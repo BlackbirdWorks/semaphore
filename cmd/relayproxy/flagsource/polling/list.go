@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/ratelimit"
@@ -16,7 +17,7 @@ var errCannotList = errors.New("the connection cannot list")
 // listed is the answer of one listing, kept for the pass: the entries, the set of their keys, or the error.
 type listed struct {
 	err        error
-	keys       map[string]struct{}
+	keys       map[string]time.Time
 	connection string
 	prefix     string
 	entries    []manifestreader.ListEntry
@@ -34,21 +35,21 @@ type partialList struct {
 	entries []manifestreader.ListEntry
 }
 
-// has tells whether a listing of this pass covers the key, and if so whether the key is in it.
-func (lc *listCache) has(connection, key string) (bool, bool) {
-	covered := false
-
+// lookup tells whether a listing of this pass covers the key, whether the key is in it, and its modification time.
+func (lc *listCache) lookup(connection, key string) (covered, present bool, modified time.Time) {
 	for _, got := range lc.memo {
-		if got.err == nil && got.connection == connection && strings.HasPrefix(key, got.prefix) {
-			if _, ok := got.keys[key]; ok {
-				return true, true
-			}
+		if got.err != nil || got.connection != connection || !strings.HasPrefix(key, got.prefix) {
+			continue
+		}
 
-			covered = true
+		covered = true
+
+		if when, ok := got.keys[key]; ok {
+			return true, true, when
 		}
 	}
 
-	return covered, false
+	return covered, false, time.Time{}
 }
 
 // list lists one prefix once per pass, page by page, with at most maxKeys keys. A failure is in the answer, so that
@@ -105,9 +106,9 @@ func (s *Source) list(ctx context.Context, lists *listCache, connection, prefix 
 	if got.err != nil {
 		got.entries = nil
 	} else {
-		got.keys = make(map[string]struct{}, len(got.entries))
+		got.keys = make(map[string]time.Time, len(got.entries))
 		for _, item := range got.entries {
-			got.keys[item.Key] = struct{}{}
+			got.keys[item.Key] = item.Modified
 		}
 	}
 

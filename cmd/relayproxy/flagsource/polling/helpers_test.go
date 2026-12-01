@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -29,6 +30,7 @@ type memStore struct {
 	failErr       error
 	objects       map[string][]byte
 	denied        map[string]bool
+	modified      map[string]time.Time
 	getsByKey     map[string]int
 	tokens        []string
 	failListAfter int
@@ -42,7 +44,7 @@ type memStore struct {
 }
 
 func newMemStore(files map[string]string) *memStore {
-	store := &memStore{objects: map[string][]byte{}, getsByKey: map[string]int{}, denied: map[string]bool{}}
+	store := &memStore{objects: map[string][]byte{}, getsByKey: map[string]int{}, denied: map[string]bool{}, modified: map[string]time.Time{}}
 	for key, body := range files {
 		store.objects[key] = []byte(body)
 	}
@@ -106,6 +108,7 @@ func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) (mani
 		if strings.HasPrefix(key, req.Prefix) && key > req.Token {
 			entries = append(entries, manifestreader.ListEntry{
 				Key: key, Marker: etagOf(body) + "/" + strconv.Itoa(len(body)), Size: int64(len(body)),
+				Modified: m.modified[key],
 			})
 		}
 	}

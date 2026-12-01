@@ -43,8 +43,8 @@ const (
 type Content struct {
 	// Objects are the objects by manifest object name.
 	Objects map[string]Object
-	// CreatedAt is the createdAt of the manifest: the date of the configuration, the same on every replica. Zero when
-	// the manifest has none.
+	// CreatedAt is the date of the configuration that a change stream announces as lastModified. Zero when the
+	// content has none: the event then holds the etag only.
 	CreatedAt time.Time
 	// Generation is the manifest generation of the content, at least 1.
 	Generation uint64
@@ -67,6 +67,10 @@ type Object struct {
 	Reason string
 	// Bytes are the verified bytes; only read when the state is ok, or stale for a name never loaded.
 	Bytes []byte
+	// Modified is the modification time that the store reports for the object (for the flag set document of a flag
+	// set, the newest of the objects it is made of); zero when the store does not say. It is the same on every replica
+	// that reads the same content, so the date of a flag set derived from it is too.
+	Modified time.Time
 	// Origin identifies where the object is read from (a hash of its place), zero when the source does not know. A
 	// flags object that appears under a new name and has the origin of one that ran takes the unchanged flags of that
 	// one over (see [Builder.Build]); zero means unknown, and nothing is taken over.

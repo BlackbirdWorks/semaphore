@@ -61,7 +61,7 @@ func (c *Consumer) Seed(restored *Restored) {
 
 		objects[obj.Name] = flagruntime.Object{
 			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: body,
-			Origin: flagruntime.OriginOf(obj.Connection, obj.Key),
+			Origin: flagruntime.OriginOf(obj.Connection, obj.Key), Modified: modifiedOf(obj),
 		}
 	}
 
@@ -69,7 +69,7 @@ func (c *Consumer) Seed(restored *Restored) {
 
 	if c.applier != nil {
 		c.applier.Submit(&flagruntime.Content{
-			Objects: objects, Generation: c.gen, Revision: c.revision, CreatedAt: c.created,
+			Objects: objects, Generation: c.gen, Revision: c.revision,
 		})
 	}
 

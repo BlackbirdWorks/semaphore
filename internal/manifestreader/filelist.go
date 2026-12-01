@@ -123,7 +123,7 @@ func listItem(root *os.Root, key string, entry fs.DirEntry) (ListEntry, bool, er
 
 	marker := strconv.FormatInt(info.Size(), 10) + "/" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 
-	return ListEntry{Key: key, Size: info.Size(), Marker: marker}, true, nil
+	return ListEntry{Key: key, Size: info.Size(), Marker: marker, Modified: info.ModTime()}, true, nil
 }
 
 // statLink describes what the link at key points to inside the root, and whether it resolves.

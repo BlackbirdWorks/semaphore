@@ -522,7 +522,7 @@ func (c *Consumer) failed(ctx context.Context, err error) {
 func (c *Consumer) publish(res *result) {
 	if c.applier != nil {
 		c.applier.Submit(&flagruntime.Content{
-			Objects: res.content(), Generation: c.gen, Revision: c.revision, CreatedAt: c.created,
+			Objects: res.content(), Generation: c.gen, Revision: c.revision,
 		})
 	}
 

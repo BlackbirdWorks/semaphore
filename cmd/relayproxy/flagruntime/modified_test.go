@@ -1,122 +1,109 @@
 package flagruntime_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
-// stepClock is a clock that moves one hour at every build, so that a build is told apart from the next one.
-type stepClock struct{ builds int }
+// stamped is an object with a modification time that the store reported.
+func stamped(object flagruntime.Object, hours int) flagruntime.Object {
+	object.Modified = clocktest.Instant().Add(time.Duration(hours) * time.Hour)
 
-func (c *stepClock) Now() time.Time {
-	c.builds++
-
-	return clocktest.Instant().Add(time.Duration(c.builds) * time.Hour)
+	return object
 }
 
-// ModifiedAt is the time of the build that created the flag set (the pointer): a flag set that a later generation
-// carries over keeps it, a rebuilt one has the time of the build that rebuilt it, a flag set that only has its
-// entry changed is rebuilt too, and a pending flag set has the time of its build like the others.
+func hoursAfter(hours int) time.Time {
+	return clocktest.Instant().Add(time.Duration(hours) * time.Hour)
+}
+
+// ModifiedAt of a flag set is the newest modification time that the store reported among the document of the flag
+// set and the objects it is made of. It never depends on the clock of the process, so every replica that reads the
+// same content gives the same date; a flag set none of whose objects has a time has none.
 func TestFlagSet_ModifiedAt(t *testing.T) {
 	t.Parallel()
 
-	clk := &stepClock{}
-	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{Now: clk.Now})
+	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
+		Now: func() time.Time { return hoursAfter(1000) },
+	})
 	build := func(gen uint64, in objs) *flagruntime.Runtime {
-		built, err := builder.Build(context.Background(), content(gen, in))
-		require.NoError(t, err)
-
-		builder.Commit(built)
-
-		return built.Runtime
+		return buildAndCommit(t, builder, content(gen, in)).Runtime
 	}
-	objects := func(valueA int) objs {
+	sets := func(hours int) flagruntime.Object {
+		return stamped(setsObj(t,
+			fset("a", src("fa"), keyA), fset("b", src("fb"), keyB), fset(pendingSet, src("nope"), "key-p"),
+			fset("plain", src("fc"), "key-c")), hours)
+	}
+	objects := func(valueA, hoursA int) objs {
 		return objs{
-			"fa": flagsObj(valueA, "f"),
-			"fb": flagsObj(2, "g"),
-			setsName: setsObj(t,
-				fset("a", src("fa"), keyA), fset("b", src("fb"), keyB), fset(pendingSet, src("nope"), "key-p")),
+			"fa": stamped(flagsObj(valueA, "f"), hoursA), "fb": stamped(flagsObj(2, "g"), 3),
+			"fc": flagsObj(3, "h"), setsName: sets(2),
 		}
 	}
 
-	first := build(1, objects(1))
-	at1 := clocktest.Instant().Add(time.Hour)
+	first := build(1, objects(1, 5))
 
-	for _, name := range []string{"a", "b", pendingSet} {
-		assert.Equal(t, at1, first.FlagSets[name].ModifiedAt, name)
-	}
+	assert.Equal(t, hoursAfter(5), first.FlagSets["a"].ModifiedAt, "the newest of the document and the flag file")
+	assert.Equal(t, hoursAfter(3), first.FlagSets["b"].ModifiedAt)
+	assert.Equal(t, hoursAfter(2), first.FlagSets[pendingSet].ModifiedAt, "a pending flag set has the date of its document")
+	assert.Equal(t, hoursAfter(2), first.FlagSets["plain"].ModifiedAt, "an object with no time does not date the set")
 
-	assert.Equal(t, flagruntime.StatePending, first.FlagSets[pendingSet].State)
-
-	second := build(2, objects(10))
-	at2 := clocktest.Instant().Add(2 * time.Hour)
+	// a flag file changes: only the flag set that holds it is dated by it
+	second := build(2, objects(10, 9))
 
 	assert.Same(t, first.FlagSets["b"], second.FlagSets["b"])
-	assert.Equal(t, at1, second.FlagSets["b"].ModifiedAt, "carried over: the time of the build that made it")
-	assert.Equal(t, at1, second.FlagSets[pendingSet].ModifiedAt, "a pending flag set that is carried over keeps it too")
-	assert.NotSame(t, first.FlagSets["a"], second.FlagSets["a"])
-	assert.Equal(t, at2, second.FlagSets["a"].ModifiedAt, "rebuilt: the time of the rebuild")
+	assert.Equal(t, hoursAfter(3), second.FlagSets["b"].ModifiedAt, "carried over with its date")
+	assert.Equal(t, hoursAfter(9), second.FlagSets["a"].ModifiedAt)
 
-	// the entry of b changes (another key): rebuilt, new time
-	changed := objects(10)
-	changed[setsName] = setsObj(t,
-		fset("a", src("fa"), keyA), fset("b", src("fb"), keyB, "key-b2"), fset(pendingSet, src("nope"), "key-p"))
-
-	third := build(3, changed)
-	at3 := clocktest.Instant().Add(3 * time.Hour)
-
-	assert.Equal(t, at3, third.FlagSets["b"].ModifiedAt)
-	assert.Equal(t, at2, third.FlagSets["a"].ModifiedAt)
-}
-
-// An invalid entry that keeps the flags the flag set had, and one that never had any, are rebuilt flag sets: they
-// get the time of the build that made them.
-func TestFlagSet_ModifiedAtOfFrozenAndPlaceholder(t *testing.T) {
-	t.Parallel()
-
-	clk := &stepClock{}
-	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{Now: clk.Now})
-	build := func(gen uint64, in objs) *flagruntime.Runtime {
-		built, err := builder.Build(context.Background(), content(gen, in))
-		require.NoError(t, err)
-
-		builder.Commit(built)
-
-		return built.Runtime
-	}
-
-	first := build(1, objs{"fa": flagsObj(1, "f"), setsName: setsObj(t, fset("a", src("fa"), keyA))})
-	at1 := clocktest.Instant().Add(time.Hour)
-	assert.Equal(t, at1, first.FlagSets["a"].ModifiedAt)
-
-	// the entry now lists a source that the manifest does not have: the flag set keeps its flags (frozen), and a new
-	// flag set with the same problem has none (a placeholder)
-	second := build(2, objs{
-		"fa": flagsObj(1, "f"),
-		setsName: setsObj(t,
-			fset("a", src("fa", "absent"), keyA), fset("fresh", src("absent"), "key-fresh")),
+	// the same content in a runtime that has another history gives the same dates
+	other := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
+		Now: func() time.Time { return hoursAfter(1) },
 	})
-	at2 := clocktest.Instant().Add(2 * time.Hour)
+	fresh := buildAndCommit(t, other, content(7, objects(10, 9))).Runtime
 
-	assert.Equal(t, flagruntime.StateDegraded, second.FlagSets["a"].State)
-	assert.Len(t, second.FlagSets["a"].Flags, 1)
-	assert.Equal(t, at2, second.FlagSets["a"].ModifiedAt, "the frozen flag set is a new pointer")
-	assert.Equal(t, flagruntime.StatePending, second.FlagSets["fresh"].State)
-	assert.Equal(t, at2, second.FlagSets["fresh"].ModifiedAt)
+	for _, name := range []string{"a", "b", pendingSet, "plain"} {
+		assert.Equal(t, second.FlagSets[name].ModifiedAt, fresh.FlagSets[name].ModifiedAt, name)
+	}
 }
 
-// Without a clock of its own the builder stamps the clock of the repository.
-func TestFlagSet_ModifiedAtDefaultClock(t *testing.T) {
+// A store that reports no time gives no date, and never the clock of the process.
+func TestFlagSet_ModifiedAtNoStoreTime(t *testing.T) {
 	t.Parallel()
 
 	set := runtimeOf(t, flagsYAML(1, "f"), "yaml")
 
-	assert.Equal(t, clocktest.Instant(), set.ModifiedAt)
+	assert.True(t, set.ModifiedAt.IsZero())
+}
+
+// An invalid entry that keeps the flags the flag set had, and one that never had any, are dated by their objects too.
+func TestFlagSet_ModifiedAtOfFrozenAndPlaceholder(t *testing.T) {
+	t.Parallel()
+
+	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
+	build := func(gen uint64, in objs) *flagruntime.Runtime {
+		return buildAndCommit(t, builder, content(gen, in)).Runtime
+	}
+
+	first := build(1, objs{
+		"fa": stamped(flagsObj(1, "f"), 1), setsName: stamped(setsObj(t, fset("a", src("fa"), keyA)), 2),
+	})
+	assert.Equal(t, hoursAfter(2), first.FlagSets["a"].ModifiedAt)
+
+	// the entry now lists a source that the content does not have: the flag set keeps its flags (frozen), and a new
+	// flag set with the same problem has none (a placeholder)
+	second := build(2, objs{
+		"fa": stamped(flagsObj(1, "f"), 1),
+		setsName: stamped(setsObj(t,
+			fset("a", src("fa", "absent"), keyA), fset("fresh", src("absent"), "key-fresh")), 4),
+	})
+
+	assert.Equal(t, flagruntime.StateDegraded, second.FlagSets["a"].State)
+	assert.Len(t, second.FlagSets["a"].Flags, 1)
+	assert.Equal(t, hoursAfter(4), second.FlagSets["a"].ModifiedAt)
+	assert.Equal(t, flagruntime.StatePending, second.FlagSets["fresh"].State)
+	assert.Equal(t, hoursAfter(4), second.FlagSets["fresh"].ModifiedAt)
 }

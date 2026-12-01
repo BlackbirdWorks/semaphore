@@ -385,3 +385,43 @@ func TestConsumer_Handle_HostileTextIsBounded(t *testing.T) {
 }
 
 var _ = context.Background
+
+func TestConsumer_Handle_ContentIsTheSameOnEveryReplica(t *testing.T) {
+	t.Parallel()
+
+	stamp := time.Date(2025, 5, 1, 8, 0, 0, 0, time.UTC)
+	events := func() []flagsource.Event {
+		set := setWith("sets/a.yaml", keySet, "a")
+		set.Modified = stamp.Add(time.Hour)
+		set.Files[0].Modified = stamp
+
+		return []flagsource.Event{set, pass("sets/a.yaml")}
+	}
+
+	// two replicas that read the same store at different times
+	first, second := newRig(t), newRig(t)
+	second.clk.Advance(37 * time.Hour)
+
+	first.feed(events()...)
+	second.feed(events()...)
+
+	one, two := first.rec.all(), second.rec.all()
+	require.Len(t, one, 1)
+	require.Len(t, two, 1)
+
+	assert.Equal(t, one[0].Objects, two[0].Objects, "every object, with its modification time")
+	assert.Equal(t, one[0].Generation, two[0].Generation)
+	assert.True(t, one[0].CreatedAt.IsZero(), "no date of this process is in the content")
+	assert.True(t, two[0].CreatedAt.IsZero())
+
+	var latest time.Time
+
+	for _, object := range one[0].Objects {
+		if object.Kind == "flagSets" {
+			latest = object.Modified
+		}
+	}
+
+	assert.Equal(t, stamp.Add(time.Hour), latest, "the document of the flag set carries the newest time")
+	assert.Equal(t, first.cons.Status().ContentChecksum, second.cons.Status().ContentChecksum)
+}

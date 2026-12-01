@@ -32,7 +32,7 @@ func (r *result) content() map[string]flagruntime.Object {
 	for i := range r.objects {
 		obj := &r.objects[i]
 		out[obj.Name] = flagruntime.Object{
-			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: r.bodies[obj.Name],
+			Kind: obj.Kind, Format: obj.Format, Checksum: obj.Checksum.Value, Bytes: r.bodies[obj.Name], Modified: modifiedOf(obj),
 			Origin: flagruntime.OriginOf(obj.Connection, obj.Key),
 		}
 	}
@@ -618,7 +618,16 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 		return nil, fmt.Errorf("%w: the flag sets together: %w", ErrGeneration, err)
 	}
 
-	canonical, err := controlplane.MarshalManifest(manifest)
+	// the identity of the content leaves out the modification times: a file written again with the same bytes is no new
+	// generation
+	bare := *manifest
+	bare.Objects = slices.Clone(objects)
+
+	for i := range bare.Objects {
+		bare.Objects[i].Modified = nil
+	}
+
+	canonical, err := controlplane.MarshalManifest(&bare)
 	if err != nil {
 		return nil, fmt.Errorf("%w: marshal manifest: %w", ErrGeneration, err)
 	}
@@ -628,4 +637,13 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 	return &result{
 		objects: objects, bodies: bodies, sum: hex.EncodeToString(sum[:]), flagSets: len(docs), flags: flags,
 	}, nil
+}
+
+// modifiedOf is the modification time of a manifest object, zero when there is none.
+func modifiedOf(obj *controlplane.ManifestObject) time.Time {
+	if obj.Modified == nil {
+		return time.Time{}
+	}
+
+	return *obj.Modified
 }

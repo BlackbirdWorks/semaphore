@@ -189,6 +189,7 @@ func (s *S3Store) List(ctx context.Context, req ListRequest) (ListPage, error) {
 		etag := aws.ToString(obj.ETag)
 		page.Entries = append(page.Entries, ListEntry{
 			Key: aws.ToString(obj.Key), Marker: etag + "/" + strconv.FormatInt(size, 10), Size: size,
+			Modified: aws.ToTime(obj.LastModified),
 		})
 	}
 

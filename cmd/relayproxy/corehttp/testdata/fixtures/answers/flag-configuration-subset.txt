@@ -1,7 +1,7 @@
 status: 200
 Content-Type: application/json
 Etag: "cfg-2a921b30e2e678ee"
-Last-Modified: Sun, 15 Jun 2025 12:00:00 UTC
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 
 {"flags":{"bool-flag":{"variations":{"disabled":false,"enabled":true},"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"enabled"}],"defaultRule":{"name":"default","variation":"disabled"},"trackEvents":true,"metadata":{"defaultValue":false,"description":"a boolean","team":"core"}}}}

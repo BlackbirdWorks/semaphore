@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -20,10 +21,11 @@ import (
 
 // located is an object a flag set file names: where it is, and what the listing said of it when it came from one.
 type located struct {
-	kind   flagsource.FileKind
-	ref    flagsource.Ref
-	marker string
-	size   int64
+	modified time.Time
+	kind     flagsource.FileKind
+	ref      flagsource.Ref
+	marker   string
+	size     int64
 	// explicit tells that a flag set file named the key itself; absent, that a listing of the pass does not have it.
 	explicit bool
 	absent   bool
@@ -37,6 +39,8 @@ type unit struct {
 	marker  string
 	ref     flagsource.Ref
 	files   []located
+	// modified is the modification time of the flag set file that its listing gave.
+	modified time.Time
 }
 
 func (u *unit) failf(format string, args ...any) {
@@ -214,7 +218,7 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 		return event, signature("u", unt.marker, string(event.Reason), event.Detail)
 	}
 
-	event := flagsource.Event{Kind: flagsource.KindSet, Set: unt.ref, Marker: unt.marker, Bytes: unt.ent.body}
+	event := flagsource.Event{Kind: flagsource.KindSet, Set: unt.ref, Marker: unt.marker, Bytes: unt.ent.body, Modified: unt.modified}
 	parts := []string{"s", unt.marker}
 
 	for _, loc := range unt.files {
@@ -232,7 +236,7 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 
 		event.Files = append(
 			event.Files,
-			flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body},
+			flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body, Modified: loc.modified},
 		)
 		parts = append(parts, loc.ref.String(), ent.marker(), strconv.Itoa(len(ent.body)))
 	}
@@ -314,7 +318,7 @@ func (s *Source) pickSetFiles(src SourceSpec, entries []manifestreader.ListEntry
 
 		wants = append(wants, want{
 			kind: flagsource.KindSetFile, marker: item.Marker, size: item.Size, limit: s.cfg.MaxSetFileBytes,
-			ref: flagsource.Ref{Connection: src.Connection, Key: item.Key},
+			modified: item.Modified, ref: flagsource.Ref{Connection: src.Connection, Key: item.Key},
 		})
 	}
 
@@ -383,7 +387,7 @@ func (s *Source) units(
 		seen[key] = struct{}{}
 
 		ent := entries[key]
-		unt := &unit{ref: wants[i].ref, marker: wants[i].marker, ent: ent}
+		unt := &unit{ref: wants[i].ref, marker: wants[i].marker, ent: ent, modified: wants[i].modified}
 		units = append(units, unt)
 
 		if ent.problem != nil {
@@ -512,10 +516,11 @@ func (s *Source) resolveLoc(
 			return nil, nil
 		}
 
-		found, present := lists.has(connection, loc.Key)
+		found, present, modified := lists.lookup(connection, loc.Key)
 
 		return []located{{
 			ref: flagsource.Ref{Connection: connection, Key: loc.Key}, explicit: true, absent: found && !present,
+			modified: modified,
 		}}, nil
 	case backend.Lister == nil:
 		unt.failf("%s: the connection %s cannot list a prefix", kind, flagsource.Shown(connection))
@@ -579,6 +584,7 @@ func (s *Source) resolvePrefix(
 
 		refs = append(refs, located{
 			ref: flagsource.Ref{Connection: connection, Key: item.Key}, marker: item.Marker, size: item.Size,
+			modified: item.Modified,
 		})
 	}
 

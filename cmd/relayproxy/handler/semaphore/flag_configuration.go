@@ -252,7 +252,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 		if tag, known := tagger.ConfigTag(reqBody.Flags); known && middleware.Revalidate(ctx, tag) {
 			return &FlagConfigurationOutput{
 				Status:       http.StatusNotModified,
-				LastModified: flagset.GetCacheRefreshDate().Format(time.RFC1123),
+				LastModified: httpDate(flagset.GetCacheRefreshDate()),
 				Body: FlagConfigurationResponse{
 					Flags:                       nil,
 					EvaluationContextEnrichment: nil,
@@ -309,7 +309,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 
 	return &FlagConfigurationOutput{
 		Status:       http.StatusOK,
-		LastModified: flagset.GetCacheRefreshDate().Format(time.RFC1123),
+		LastModified: httpDate(flagset.GetCacheRefreshDate()),
 		Body: FlagConfigurationResponse{
 			EvaluationContextEnrichment: flagset.GetEvaluationContextEnrichment(),
 			Flags:                       flags,
@@ -335,7 +335,7 @@ func storedConfiguration(flagset service.FlagSet, keys []string) (*FlagConfigura
 
 	return &FlagConfigurationOutput{
 		Status:       http.StatusOK,
-		LastModified: flagset.GetCacheRefreshDate().Format(time.RFC1123),
+		LastModified: httpDate(flagset.GetCacheRefreshDate()),
 		Body: FlagConfigurationResponse{
 			Flags:                       nil,
 			EvaluationContextEnrichment: nil,
@@ -344,4 +344,14 @@ func storedConfiguration(flagset service.FlagSet, keys []string) (*FlagConfigura
 			stored:                      body,
 		},
 	}, listed, true
+}
+
+// httpDate is the value of a Last-Modified header: an HTTP date in GMT, and empty (no header) when the store reported
+// no date, never the clock of this process.
+func httpDate(when time.Time) string {
+	if when.IsZero() {
+		return ""
+	}
+
+	return when.UTC().Format(http.TimeFormat)
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"io"
 	"log/slog"
 	"maps"
@@ -368,6 +369,11 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	require.NoError(tb, os.MkdirAll(dir, 0o750))
 
+	var (
+		writes   = map[string]int{}
+		writesMu sync.Mutex
+	)
+
 	rig := &v2{
 		sched:   &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})},
 		rounds:  make(chan flagruntime.RoundResult, 256),
@@ -381,6 +387,15 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 			path := filepath.Join(dir, key)
 			require.NoError(tb, os.MkdirAll(filepath.Dir(path), 0o750))
 			require.NoError(tb, os.WriteFile(path, data, 0o600))
+
+			// a fixed modification time, one second later for each write of a key: the dates that the relay
+			// shows come from the store, so they are the same in every run
+			writesMu.Lock()
+			mtime := clocktest.Instant().Add(time.Duration(writes[key]) * time.Second)
+			writes[key]++
+			writesMu.Unlock()
+
+			require.NoError(tb, os.Chtimes(path, mtime, mtime))
 		},
 	}
 

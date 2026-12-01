@@ -52,6 +52,8 @@ type setSpec struct {
 	declKeys   []string // keys as declared
 	keys       []string // keys the flag set holds (declared minus the ones another flag set holds)
 	declHash   uint64
+	// doc is the name of the flag set document that defines the entry: its modification time dates the flag set.
+	doc string
 }
 
 // setState is a built flag set with what it was built from.

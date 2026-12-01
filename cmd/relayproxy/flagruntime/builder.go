@@ -70,7 +70,7 @@ type BuilderOptions struct {
 	Segments *SegmentEnv
 	// OnParse is called once for every object that is parsed (not for an object served from the cache).
 	OnParse func(ParseEvent)
-	// Now returns the time stamped on the flag sets that a build creates ([FlagSet.ModifiedAt]). Nil means
+	// Now returns the time of a build: when an object left the state ok. Nil means
 	// [clock.Now], read once per build.
 	Now func() time.Time
 	// WithdrawnCap is the number of withdrawn flag-set names that the status keeps; the oldest are dropped.
@@ -119,7 +119,7 @@ func (b *Builder) Commit(built *Built) {
 
 // stage is the working state of one Build.
 type stage struct {
-	now     time.Time // the clock at the start of the build: the ModifiedAt of the flag sets it rebuilds
+	now     time.Time // the clock at the start of the build: when an object left the state ok
 	b       *Builder
 	prev    *state
 	objects map[string]*objState
@@ -129,17 +129,20 @@ type stage struct {
 	byOrigin map[uint64]*objState
 	// segByOrigin is the same for the running segments objects.
 	segByOrigin map[uint64]*segState
-	built       *Built
-	manif       *controlplane.Manifest
-	changed     []string // names of objects (any kind) whose state changed or that were removed
-	chFlags     []string // names of flags objects that changed or were removed
-	chSegs      []string // names of segments objects that changed or were removed
-	gen         uint64
-	cloneO      bool
-	cloneD      bool
-	cloneS      bool
-	segGood     bool // a segments object became resolvable or stopped being so
-	docsChg     bool
+	// stamps are the modification times that the store reported, by object name: the date of a flag set is the newest
+	// of the objects it is made of, so it is the same on every replica.
+	stamps  map[string]time.Time
+	built   *Built
+	manif   *controlplane.Manifest
+	changed []string // names of objects (any kind) whose state changed or that were removed
+	chFlags []string // names of flags objects that changed or were removed
+	chSegs  []string // names of segments objects that changed or were removed
+	gen     uint64
+	cloneO  bool
+	cloneD  bool
+	cloneS  bool
+	segGood bool // a segments object became resolvable or stopped being so
+	docsChg bool
 }
 
 func (st *stage) putObj(name string, held *objState) {
@@ -201,6 +204,8 @@ func (b *Builder) Build(ctx context.Context, content *Content) (*Built, error) {
 		now:     b.now(),
 		built:   &Built{flagSet: map[string]*parsedFlags{}, docSet: map[string]*parsedDoc{}},
 	}
+
+	stg.stamps = stampsOf(content)
 
 	sums := stg.scan(content)
 
@@ -504,4 +509,31 @@ func (b *Builder) now() time.Time {
 // namesChanged tells whether a flag-set document or a segments object was added or removed.
 func (st *stage) namesChanged(sums *scanSums) bool {
 	return sums.addedDocs || sums.nDocs != len(st.prev.docs) || sums.addedSegs || sums.nSegs != len(st.prev.segs)
+}
+
+// stampsOf are the modification times of the objects of a content that have one.
+func stampsOf(content *Content) map[string]time.Time {
+	stamps := map[string]time.Time{}
+
+	for name := range content.Objects {
+		if when := content.Objects[name].Modified; !when.IsZero() {
+			stamps[name] = when
+		}
+	}
+
+	return stamps
+}
+
+// dateOf is the date of a flag set: the newest modification time among its document and the objects it is made of.
+// It is zero when the store reported none, and never the clock of this process.
+func (st *stage) dateOf(spec *setSpec) time.Time {
+	date := st.stamps[spec.doc]
+
+	for _, name := range slices.Concat(spec.sources, spec.segSources) {
+		if when := st.stamps[name]; when.After(date) {
+			date = when
+		}
+	}
+
+	return date
 }
