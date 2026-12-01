@@ -117,6 +117,9 @@ func (s *signalExporter) Export(_ context.Context, _ *slog.Logger, batch []expor
 
 const nameNoLimit = "no limit"
 
+// firstFlagKey is the key of the oldest event of the tests of the batches.
+const firstFlagKey = "flag-0"
+
 func bytesEvent(key string) *exporter.FeatureEvent {
 	return &exporter.FeatureEvent{Kind: "feature", Key: key, UserKey: "u"}
 }
@@ -151,7 +154,7 @@ func TestEventSize(t *testing.T) {
 func TestNewManager_MaxBytes(t *testing.T) {
 	t.Parallel()
 
-	one := int64(exporter.EventSize(bytesEvent("flag-0")))
+	one := int64(exporter.EventSize(bytesEvent(firstFlagKey)))
 
 	tests := []struct {
 		name      string
@@ -229,7 +232,7 @@ type batchProcessor interface {
 func TestEventStore_ProcessPendingBatches(t *testing.T) {
 	t.Parallel()
 
-	one := int64(exporter.EventSize(bytesEvent("flag-0")))
+	one := int64(exporter.EventSize(bytesEvent(firstFlagKey)))
 
 	tests := []struct {
 		name        string
@@ -256,16 +259,16 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			allKeys := []string{firstFlagKey, "flag-1", "flag-2", "flag-3", "flag-4"}
 			store := sizedStore(t, 0)
-			for _, key := range []string{"flag-0", "flag-1", "flag-2", "flag-3", "flag-4"} {
+
+			for _, key := range allKeys {
 				store.Add(bytesEvent(key))
 			}
 
 			batches, ok := store.(batchProcessor)
 			require.True(t, ok)
 			assert.Equal(t, 5*one, batches.PendingBytes("c"))
-
-			allKeys := []string{"flag-0", "flag-1", "flag-2", "flag-3", "flag-4"}
 
 			run := func(failOn int) ([]int, []string, error) {
 				got := []int{}
@@ -325,7 +328,7 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 func TestEventStore_PendingBytes(t *testing.T) {
 	t.Parallel()
 
-	one := int64(exporter.EventSize(bytesEvent("flag-0")))
+	one := int64(exporter.EventSize(bytesEvent(firstFlagKey)))
 
 	tests := []struct {
 		name      string
@@ -341,7 +344,7 @@ func TestEventStore_PendingBytes(t *testing.T) {
 			t.Parallel()
 
 			store := sizedStore(t, tt.limit)
-			for _, key := range []string{"flag-0", "flag-1", "flag-2", "flag-3"} {
+			for _, key := range []string{firstFlagKey, "flag-1", "flag-2", "flag-3"} {
 				store.Add(bytesEvent(key))
 			}
 

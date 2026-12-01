@@ -17,6 +17,10 @@ import (
 const refusedHelp = "Change streams refused with 503 and a Retry-After, by transport and reason (cap: the replica " +
 	"has as many streams as server.streams.maxConnections, draining: the replica is shutting down)."
 
+// resumeErrorsHelp is the help text of semaphore_streams_resume_state_errors_total.
+const resumeErrorsHelp = "SSE streams that resumed with a Last-Event-ID while the state of their flag set could " +
+	"not be read: they connected and got no catch-up."
+
 func TestNewStreams(t *testing.T) {
 	t.Parallel()
 
@@ -41,13 +45,16 @@ semaphore_streams_refused_total{reason="cap",transport="sse"} 0
 semaphore_streams_refused_total{reason="cap",transport="websocket"} 0
 semaphore_streams_refused_total{reason="draining",transport="sse"} 0
 semaphore_streams_refused_total{reason="draining",transport="websocket"} 0
+# HELP semaphore_streams_resume_state_errors_total ` + resumeErrorsHelp + `
+# TYPE semaphore_streams_resume_state_errors_total counter
+semaphore_streams_resume_state_errors_total 0
 `,
 		},
 		{
 			name: "open and refused streams",
 			stats: stream.Stats{
 				Max: 100, Open: [2]int64{7, 3},
-				Refused: [2][2]uint64{{5, 1}, {2, 0}},
+				Refused: [2][2]uint64{{5, 1}, {2, 0}}, ResumeStateErrors: 4,
 			},
 			want: `
 # HELP semaphore_streams_max The cap of open change streams of this replica (server.streams.maxConnections), 0 for none.
@@ -63,6 +70,9 @@ semaphore_streams_refused_total{reason="cap",transport="sse"} 5
 semaphore_streams_refused_total{reason="cap",transport="websocket"} 2
 semaphore_streams_refused_total{reason="draining",transport="sse"} 1
 semaphore_streams_refused_total{reason="draining",transport="websocket"} 0
+# HELP semaphore_streams_resume_state_errors_total ` + resumeErrorsHelp + `
+# TYPE semaphore_streams_resume_state_errors_total counter
+semaphore_streams_resume_state_errors_total 4
 `,
 		},
 	}

@@ -12,10 +12,11 @@ import (
 // handlers write atomics of the limiter and nothing else. The labels are two closed sets, the transport (sse,
 // websocket) and the reason of a refusal (cap, draining); there is no label of the key, the flag set or the client.
 type Streams struct {
-	stats    func() stream.Stats
-	open     *prom.Desc
-	refused  *prom.Desc
-	capacity *prom.Desc
+	stats        func() stream.Stats
+	open         *prom.Desc
+	refused      *prom.Desc
+	capacity     *prom.Desc
+	resumeErrors *prom.Desc
 }
 
 var _ prom.Collector = (*Streams)(nil)
@@ -33,6 +34,9 @@ func NewStreams(reg prom.Registerer, stats func() stream.Stats) (*Streams, error
 			[]string{"transport", "reason"}, nil),
 		capacity: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "max"),
 			"The cap of open change streams of this replica (server.streams.maxConnections), 0 for none.", nil, nil),
+		resumeErrors: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "resume_state_errors_total"),
+			"SSE streams that resumed with a Last-Event-ID while the state of their flag set could not be read: they "+
+				"connected and got no catch-up.", nil, nil),
 	}
 
 	err := reg.Register(collector)
@@ -50,6 +54,8 @@ func (s *Streams) Describe(descs chan<- *prom.Desc) {
 	descs <- s.refused
 
 	descs <- s.capacity
+
+	descs <- s.resumeErrors
 }
 
 // Collect implements [prom.Collector].
@@ -57,6 +63,8 @@ func (s *Streams) Collect(metrics chan<- prom.Metric) {
 	stats := s.stats()
 
 	metrics <- prom.MustNewConstMetric(s.capacity, prom.GaugeValue, float64(stats.Max))
+
+	metrics <- prom.MustNewConstMetric(s.resumeErrors, prom.CounterValue, float64(stats.ResumeStateErrors))
 
 	for _, transport := range []stream.Transport{stream.TransportSSE, stream.TransportWebsocket} {
 		metrics <- prom.MustNewConstMetric(s.open, prom.GaugeValue, float64(stats.Open[transport]), transport.String())

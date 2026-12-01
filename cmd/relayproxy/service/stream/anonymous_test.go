@@ -1,8 +1,8 @@
 package stream_test
 
 import (
-	"context"
 	"bufio"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"runtime"

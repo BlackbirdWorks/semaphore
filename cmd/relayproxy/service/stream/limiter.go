@@ -73,14 +73,16 @@ type Limiter struct {
 	refused    [transports][reasons]atomic.Uint64
 	open       [transports]atomic.Int64
 	// logged is the time of the last line about refusals, in Unix nanoseconds; unlogged counts the refusals since.
-	logged       atomic.Int64
-	unlogged     atomic.Uint64
-	total        atomic.Int64
-	max          int64
-	reconnectMin time.Duration
-	reconnectMax time.Duration
-	mu           sync.Mutex
-	draining     atomic.Bool
+	logged   atomic.Int64
+	unlogged atomic.Uint64
+	// resumeStateErrors counts the resumed streams whose state could not be read (see [WithLimiter]).
+	resumeStateErrors atomic.Uint64
+	total             atomic.Int64
+	max               int64
+	reconnectMin      time.Duration
+	reconnectMax      time.Duration
+	mu                sync.Mutex
+	draining          atomic.Bool
 }
 
 // NewLimiter returns the limiter that the options describe: [WithMaxStreams], [WithReconnectWindow], [WithJitter]
@@ -239,6 +241,9 @@ type Stats struct {
 	Refused [transports][reasons]uint64
 	// Max is the cap, zero for none.
 	Max int64
+	// ResumeStateErrors are the resumed SSE streams whose flag set state could not be read: they connected and got no
+	// catch-up.
+	ResumeStateErrors uint64
 }
 
 // Stats returns the counts now.
@@ -246,6 +251,7 @@ func (l *Limiter) Stats() Stats {
 	var out Stats
 
 	out.Max = l.max
+	out.ResumeStateErrors = l.resumeStateErrors.Load()
 
 	for t := range transports {
 		out.Open[t] = l.open[t].Load()

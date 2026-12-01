@@ -78,6 +78,8 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 		// failed is the key whose lookup fails: the handler must have tried it
 		failed  string
 		wantIDs []string
+		// wantStateErrors is the count of failed state lookups that the limiter reports.
+		wantStateErrors uint64
 	}{
 		{
 			name: "keyed, behind", manager: resolver(versioned(), nil),
@@ -109,12 +111,11 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			query: "?apiKey=" + otherKey, lastID: resumeETag, wantIDs: []string{otherETag},
 		},
 		{
-			// The handler gives no other signal of a failing lookup: no status (the stream is open), no log line, no
-			// counter. What a test sees from outside: the lookup of the key was made, it failed, and the stream
-			// still connects, serves the sentinel and sends no catch-up.
+			// The stream still connects, serves the sentinel and sends no catch-up (a client of the same flag set
+			// that can read the state is not affected); the failure is counted in the limiter, which the metrics read.
 			name:    "the lookup of the state fails",
 			manager: resolver(versioned(), map[string]error{"k": errStateLookup}),
-			query:   resumeKeyQuery, lastID: resumeOldETag, wantIDs: nil, failed: "k",
+			query:   resumeKeyQuery, lastID: resumeOldETag, wantIDs: nil, failed: "k", wantStateErrors: 1,
 		},
 	}
 	for _, tt := range tests {
@@ -123,7 +124,8 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 
 			name := cmp.Or(tt.stream, resumeSet)
 
-			sseService := stream.NewSSEService()
+			limiter := stream.NewLimiter()
+			sseService := stream.NewSSEService(stream.WithLimiter(limiter))
 			t.Cleanup(sseService.Close)
 
 			mux := http.NewServeMux()
@@ -172,6 +174,8 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantIDs, ids)
+
+			assert.Equal(t, tt.wantStateErrors, limiter.Stats().ResumeStateErrors, "the failed state lookups")
 
 			if tt.failed != "" {
 				assert.Positive(t, tt.manager.FlagSetLookups(tt.failed), "the state of the key was read")

@@ -16,21 +16,25 @@ const defaultSSEHeartbeatInterval = 30 * time.Second
 const defaultWriteTimeout = 10 * time.Second
 
 type options struct {
-	now func() time.Time
-	// jitter is the source of the reconnect delays, a value in [0, 1); it must be safe for concurrent use.
-	jitter func() float64
-	log    *slog.Logger
-	// websocketWriters is the size of the pool that writes the broadcasts to the websocket clients.
-	websocketWriters int
-	// maxStreams is the cap of open change streams; zero or less means none.
+	now                  func() time.Time
+	jitter               func() float64
+	log                  *slog.Logger
+	limiter              *Limiter
+	websocketWriters     int
 	maxStreams           int
 	sseHeartbeatInterval time.Duration
 	writeTimeout         time.Duration
-	// reconnectMin and reconnectMax are the window of the reconnect delay that a stream tells its client and that a
-	// refusal tells with Retry-After; a zero reconnectMax sends no hint (a refusal then says one second).
-	reconnectMin       time.Duration
-	reconnectMax       time.Duration
-	includeFlagDetails bool
+	reconnectMin         time.Duration
+	reconnectMax         time.Duration
+	includeFlagDetails   bool
+}
+
+// WithLimiter makes the SSE service count in the limiter the resumed streams whose state could not be read, so that
+// [Limiter.Stats] and the streams metrics report them.
+func WithLimiter(limiter *Limiter) Option {
+	return func(o *options) {
+		o.limiter = limiter
+	}
 }
 
 // WithMaxStreams sets the cap of open change streams (SSE and websocket together) of the [Limiter]. A value <= 0 means
