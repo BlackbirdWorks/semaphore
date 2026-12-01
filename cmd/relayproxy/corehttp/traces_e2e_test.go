@@ -22,11 +22,23 @@ const (
 	incomingBag    = "tenant=acme"
 )
 
-// A request that carries a traceparent and a baggage, and that causes a lookup in a real Valkey, is one trace: the
+// A request that carries a traceparent and a baggage, and that causes a lookup in a real Valkey or Redis store, is one trace: the
 // server span (a child of the incoming span), the span of the segment lookups under it, and the commands that were sent
 // to the store under that, all with the trace ID of the request. No span holds a member of the set.
 func TestE2E_TraceFollowsARequestToTheSegmentStore(t *testing.T) {
 	t.Parallel()
+
+	for _, kind := range []string{"valkey", "redis"} {
+		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+
+			traceFollowsToSegmentStore(t, kind)
+		})
+	}
+}
+
+func traceFollowsToSegmentStore(t *testing.T, kind string) {
+	t.Helper()
 
 	sink := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
@@ -34,7 +46,7 @@ func TestE2E_TraceFollowsARequestToTheSegmentStore(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	store := startValkey(t)
-	rig := valkeyRigTraced(t, store.address, provider)
+	rig := segmentRigTraced(t, kind, store.address, provider)
 
 	store.add(t, "aud", "alice-secret")
 

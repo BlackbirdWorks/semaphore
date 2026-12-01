@@ -170,17 +170,23 @@ func (s *valkeyStore) setVersion(tb testing.TB, value string) {
 func valkeyRig(tb testing.TB, address string) *v2 {
 	tb.Helper()
 
-	return valkeyRigTraced(tb, address, nil)
+	return segmentRigTraced(tb, "valkey", address, nil)
 }
 
-// valkeyRigTraced is [valkeyRig] with the tracer provider of the relay (nil: no tracing).
-func valkeyRigTraced(tb testing.TB, address string, tracer *sdktrace.TracerProvider) *v2 {
+// segmentRigTraced is [valkeyRig] for a store of the kind (redis or valkey: both speak to the same server), with the
+// tracer provider of the relay (nil: no tracing).
+func segmentRigTraced(tb testing.TB, kind, address string, tracer *sdktrace.TracerProvider) *v2 {
 	tb.Helper()
+
+	single, connect := "", "1s"
+	if kind == "valkey" {
+		single, connect = "forceSingleClient: true, ", "500ms"
+	}
 
 	rig := newV2With(tb, &v2Options{
 		tracer: tracer,
-		connections: "  audiences: {type: valkey, addresses: [\"" + address + "\"], forceSingleClient: true, " +
-			"lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n",
+		connections: "  audiences: {type: " + kind + ", addresses: [\"" + address + "\"], " + single +
+			"lookupTimeout: 300ms, timeouts: {connect: " + connect + "}}\n",
 		extra: resolverSection, cold: true,
 	})
 	rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
