@@ -21,22 +21,8 @@ const (
 	// pipeWait is how long Run waits for the output pipes after the context ended.
 	pipeWait   = 10 * time.Second
 	e2eTimeout = 5 * time.Minute
-	// buildTimeout bounds the two builds alone, apart from the run of the page: a runner with a cold build cache that
-	// also compiles the tests of other packages needs more than the run does.
-	buildTimeout = 15 * time.Minute
-	sentinel     = "@@docs-test-block@@"
+	sentinel   = "@@docs-test-block@@"
 )
-
-// build compiles a command of the repository into dir.
-func build(ctx context.Context, t *testing.T, dir, name, pkg string) {
-	t.Helper()
-
-	cmd := exec.CommandContext(ctx, "go", "build", "-o", filepath.Join(dir, name), pkg)
-	cmd.Dir = "../.."
-
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, string(out))
-}
 
 // killRelay stops the relay process that the page started, if it wrote relay.pid.
 func killRelay(work string) {
@@ -61,19 +47,14 @@ func readTrimmed(path string) string {
 }
 
 // runPage follows a page literally: every shell block of the page runs, in order, in one shell, against the binaries
-// built from this tree. The port that the page shows (examplePort) is replaced by a free port of this run, so that
-// pages and shards that run together cannot collide. The text block after a shell block is what that block prints.
+// that TestMain built from this tree (first on PATH). The port that the page shows (examplePort) is replaced by a free
+// port of this run, so that pages and shards that run together cannot collide.
+// The text block after a shell block is what that block prints.
 // cleanup removes what a failed run leaves behind besides the relay process.
 func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Context)) {
 	t.Helper()
 
-	bin, work := t.TempDir(), t.TempDir()
-
-	buildCtx, stopBuild := context.WithTimeout(t.Context(), buildTimeout)
-	defer stopBuild()
-
-	build(buildCtx, t, bin, "semaphore", "./cmd/relayproxy")
-	build(buildCtx, t, bin, "semaphore-cli", "./cmd/cli")
+	work := t.TempDir()
 
 	var script strings.Builder
 
@@ -101,7 +82,6 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 
 	runnable := strings.ReplaceAll(script.String(), examplePort, freePort(t))
 
-	// the run has its own time, which starts when the binaries are built
 	ctx, cancel := context.WithTimeout(t.Context(), e2eTimeout)
 	t.Cleanup(cancel)
 
@@ -115,7 +95,6 @@ func runPage(t *testing.T, page, examplePort string, cleanup func(ctx context.Co
 	cmd := exec.CommandContext(ctx, "bash", "-c", runnable)
 	cmd.Dir = work
 
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// a command that holds the output pipes open after the deadline cannot keep the test from its cleanup
 	cmd.WaitDelay = pipeWait
