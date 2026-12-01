@@ -169,7 +169,7 @@ func forbidden(def *jsonschema.Schema, allowed []string) *jsonschema.Schema {
 func setDurationDefaults(root *jsonschema.Schema) {
 	defaults := map[[2]string]time.Duration{
 		{"FlagSets", "pollInterval"}: DefaultPollInterval,
-		{"Timeouts", "connect"}: DefaultConnectTimeout, {"Timeouts", "request"}: DefaultRequestTimeout,
+		{"Timeouts", "connect"}:      DefaultConnectTimeout, {"Timeouts", "request"}: DefaultRequestTimeout,
 		{"Retry", "maxBackoff"}: DefaultMaxBackoff, {"Exporter", "flushInterval"}: DefaultFlushInterval,
 		{"Shutdown", "timeout"}: DefaultShutdownTimeout, {"Shutdown", "drainDelay"}: 0,
 		{"EventAccelerator", "minInterval"}: DefaultAcceleratorInterval,
