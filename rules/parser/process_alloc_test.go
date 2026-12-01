@@ -17,6 +17,11 @@ import (
 // allocSamples is how many single runs steadyAllocs measures.
 const allocSamples = 100
 
+const (
+	zEqAsdada      = `z eq "asdada"`
+	jhGtOneTwoZero = `jh gt 1.2.0`
+)
+
 // steadyAllocs is the allocations that one run of work makes by itself: the least of [allocSamples] runs, each
 // measured alone with [testing.AllocsPerRun], which counts the mallocs of the whole process. Other work of the process
 // (a goroutine, or the runtime, which refreshes its type-assertion caches at random and allocates when it does) adds to
@@ -61,8 +66,10 @@ func TestEvaluator_Process_AllocationsBudget(t *testing.T) {
 	input := newBenchInput()
 
 	tests := []struct {
-		name string
-		rule string
+		// input is the context, nil for the benchmark input
+		input map[string]any
+		name  string
+		rule  string
 		// want is the answer of the rule: a row that does not hold it measured another path.
 		want           bool
 		wantAllocs     float64
@@ -70,18 +77,57 @@ func TestEvaluator_Process_AllocationsBudget(t *testing.T) {
 	}{
 		{name: "integer equality", rule: xEqOne, want: false},
 		{name: "integer in a list of 5", rule: yInOneToFive, want: false},
-		{name: "string equality", rule: `z eq "asdada"`, want: true},
+		{name: "string equality", rule: zEqAsdada, want: true},
 		{
 			name: "string in a list of 4",
 			rule: `z in ["abcd", "efghijkl", "asdada", "asdoisahdadoihasdoisdwoqeioheqcnac"]`,
 			want: true,
 		},
 		{name: "float comparison", rule: `aa == 123123131.1232313131312312`, want: false},
-		{name: "version comparison", rule: `jh gt 1.2.0`, want: true},
+		{name: "version comparison", rule: jhGtOneTwoZero, want: true},
 		{name: "nested attribute", rule: uPlanEqProAnd, want: true},
 		{name: "logical expression", rule: `(x eq 1 or y eq 2) and (z eq "nope" or b > 100)`, want: false},
 		{name: "six conditions or-ed", rule: strings.Join(benchConditions(), orOperator), want: false},
 		{name: "string in a list of 1000", rule: "z in " + inBenchList(str, 1000), want: false},
+		{name: "attribute that is missing", rule: `zzz eq "x"`, want: false},
+		{name: "operand of the wrong type", rule: `z gt 3`, want: false},
+		{name: "upper-case literal", rule: `z eq "ASDADA"`, want: true},
+		{
+			name: "upper-case context value", rule: zEqAsdada, want: true,
+			input: map[string]any{"z": "ASDADA"}, wantAllocs: 1, wantRaceAllocs: 1,
+		},
+		{
+			name:  "version with a prerelease",
+			rule:  `jh lt 1.2.3`,
+			want:  true,
+			input: map[string]any{"jh": benchPrereleaseVersion},
+		},
+		{
+			name:  "version that is not one",
+			rule:  jhGtOneTwoZero,
+			want:  false,
+			input: map[string]any{"jh": "v" + benchPrereleaseVersion},
+		},
+		{name: "path of 6 segments", rule: pathRule(6), want: true, input: nestedInput(6)},
+		{
+			name:           "path of 12 segments",
+			rule:           pathRule(12),
+			want:           true,
+			input:          nestedInput(12),
+			wantAllocs:     1,
+			wantRaceAllocs: 1,
+		},
+		{name: "string in a list of 16", rule: "z in " + inBenchList(str, 16), want: false},
+		{name: "string in a list of 64", rule: "z in " + inBenchList(str, 64), want: false},
+		{
+			name:           "complex query that matches",
+			rule:           complexQuery(),
+			want:           true,
+			input:          complexMatch(),
+			wantAllocs:     1,
+			wantRaceAllocs: 1,
+		},
+		{name: "complex query that does not match", rule: complexQuery(), want: false, input: complexMiss()},
 	}
 
 	for _, tt := range tests {
@@ -93,7 +139,12 @@ func TestEvaluator_Process_AllocationsBudget(t *testing.T) {
 			procErr error
 		)
 
-		allocs := steadyAllocs(func() { got, procErr = eval.Process(input) })
+		in := input
+		if tt.input != nil {
+			in = tt.input
+		}
+
+		allocs := steadyAllocs(func() { got, procErr = eval.Process(in) })
 
 		require.NoError(t, procErr, tt.name)
 		assert.Equal(t, tt.want, got, "%s: the answer of the rule that is measured", tt.name)
@@ -111,4 +162,56 @@ func TestEvaluator_Process_AllocationsBudget(t *testing.T) {
 	control := steadyAllocs(func() { _ = parser.Evaluate(`x eq 1`, input) })
 
 	assert.Positive(t, control, "the control, a call that parses the rule, allocates")
+}
+
+const (
+	attrAppVersion = "appVersion"
+	attrAddress    = "address"
+	attrCountry    = "country"
+	attrBeta       = "beta"
+	versionOneZero = "1.0.0"
+)
+
+// nestedInput is a context for pathRule(segments): the attribute a, in a, in a, ... with the value 1 in the last one.
+func nestedInput(segments int) map[string]any {
+	var value any = 1
+
+	for range segments {
+		value = map[string]any{"a": value}
+	}
+
+	m, ok := value.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	return m
+}
+
+// complexQuery is a rule as a customer-tier staged rollout writes it: nested groups of 3 to 4 terms, a list of 20
+// countries, a version, a nested attribute and a negation.
+func complexQuery() string {
+	countries := `["us","gb","de","fr","es","it","nl","be","se","no","dk","fi","pl","cz","at","ch","ie","pt","gr","hu"]`
+
+	return `(country in ` + countries + ` and plan eq "enterprise" and appVersion ge 2.3.0) or ` +
+		`(email ew "@example.com" and not (beta eq true)) or ` +
+		`(age gt 18 and age lt 65 and signupDate gt "2024-01-01") and ` +
+		`not (plan eq "banned" or country in ["kp","ir","sy"]) and ` +
+		`(user.address.country eq "FR" or user.profile.tier in ["gold","platinum","vip"])`
+}
+
+func complexMatch() map[string]any {
+	return map[string]any{
+		attrCountry: "fr", attrPlan: "enterprise", attrAppVersion: "2.4.1", "email": "bob@example.com",
+		attrBeta: false, attrAge: 30, "signupDate": "2025-03-01",
+		attrUser: map[string]any{attrAddress: map[string]any{attrCountry: "FR"}},
+	}
+}
+
+func complexMiss() map[string]any {
+	return map[string]any{
+		attrCountry: "jp", attrPlan: "banned", attrAppVersion: versionOneZero, "email": "bob@other.org",
+		attrBeta: true, attrAge: 10, "signupDate": "2020-01-01",
+		attrUser: map[string]any{attrAddress: map[string]any{attrCountry: "JP"}},
+	}
 }

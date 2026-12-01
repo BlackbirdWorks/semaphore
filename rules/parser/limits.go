@@ -44,7 +44,7 @@ const (
 )
 
 // ErrQueryLimit is wrapped by the error of a query that exceeds a limit: it is refused before it is parsed, so it is
-// not a syntax error. Use errors.Is, or errors.As with [LimitError] for the limit.
+// not a syntax error. Use [errors.Is], or [errors.As] with [LimitError] for the limit.
 var ErrQueryLimit = errors.New("query exceeds a limit")
 
 // LimitError is the error of a query that exceeds a limit. It names the limit and the measured value, and never
@@ -66,8 +66,14 @@ func (e *LimitError) Error() string {
 // Unwrap returns ErrQueryLimit.
 func (*LimitError) Unwrap() error { return ErrQueryLimit }
 
-// hexDigits is the number of hexadecimal digits of a \u escape.
-const hexDigits = 4
+const (
+	// hexDigits is the number of hexadecimal digits of a \u escape.
+	hexDigits = 4
+	// pairLen is the length of a backslash and the character that it escapes.
+	pairLen = 2
+	// tokensPerElement is the tokens of an element of a list and the comma after it.
+	tokensPerElement = 2
+)
 
 // checkLimits refuses a query that exceeds a limit. It reads the text once, from the start to the end, and it keeps
 // counters only: it allocates nothing but the error. It follows the lexer of the grammar, so that what the lexer reads
@@ -80,26 +86,28 @@ func checkLimits(rule string) error {
 		return &LimitError{Limit: LimitBytes, Value: len(rule), Max: MaxQueryBytes}
 	}
 
-	var sc limitScan
+	var scan limitScan
 
 	for i := 0; i < len(rule); {
-		c := rule[i]
+		char := rule[i]
 
 		switch {
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+		case char == ' ' || char == '\t' || char == '\n' || char == '\r':
 			i++
-		case c == '"':
+		case char == '"':
 			i = skipString(rule, i+1)
-			sc.token()
-		case isWordByte(c):
-			i = sc.word(rule, i)
+
+			scan.token()
+		case isWordByte(char):
+			i = scan.word(rule, i)
 		default:
-			sc.symbol(c)
+			scan.symbol(char)
+
 			i++
 		}
 	}
 
-	return sc.err()
+	return scan.err()
 }
 
 // limitScan holds the counters of checkLimits.
@@ -111,34 +119,34 @@ type limitScan struct {
 	tokens           int // tokens outside brackets
 }
 
-func (sc *limitScan) token() {
-	if sc.brackets > 0 {
-		sc.listTokens++
+func (scan *limitScan) token() {
+	if scan.brackets > 0 {
+		scan.listTokens++
 	} else {
-		sc.tokens++
+		scan.tokens++
 	}
 }
 
-func (sc *limitScan) symbol(c byte) {
-	switch c {
+func (scan *limitScan) symbol(char byte) {
+	switch char {
 	case '(':
-		sc.parens++
+		scan.parens++
 	case '[':
-		sc.brackets++
+		scan.brackets++
 	case ')':
-		sc.parens = max(sc.parens-1, 0)
+		scan.parens = max(scan.parens-1, 0)
 	case ']':
-		sc.brackets = max(sc.brackets-1, 0)
+		scan.brackets = max(scan.brackets-1, 0)
 	}
 
-	sc.depth = max(sc.depth, sc.parens+sc.brackets)
-	sc.token()
+	scan.depth = max(scan.depth, scan.parens+scan.brackets)
+	scan.token()
 }
 
 // word reads a run of word bytes starting at i and returns the index after it. A word that starts with a letter is
 // an attribute (or a keyword): its dots separate the segments of a path. A word that starts with a digit or a minus
 // is a number or a version, whose dots are not segments.
-func (sc *limitScan) word(rule string, i int) int {
+func (scan *limitScan) word(rule string, i int) int {
 	start := i
 	dots := 0
 
@@ -151,10 +159,10 @@ func (sc *limitScan) word(rule string, i int) int {
 	}
 
 	if isLetter(rule[start]) {
-		sc.path = max(sc.path, dots+1)
+		scan.path = max(scan.path, dots+1)
 	}
 
-	sc.token()
+	scan.token()
 
 	return i
 }
@@ -189,34 +197,34 @@ func escapeLen(rule string, i int) int {
 
 	switch rule[i+1] {
 	case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
-		return 2
+		return pairLen
 	case 'u':
-		if i+2+hexDigits > len(rule) {
+		if i+pairLen+hexDigits > len(rule) {
 			return 0
 		}
 
-		for _, h := range []byte(rule[i+2 : i+2+hexDigits]) {
+		for _, h := range []byte(rule[i+pairLen : i+pairLen+hexDigits]) {
 			if !isHex(h) {
 				return 0
 			}
 		}
 
-		return 2 + hexDigits
+		return pairLen + hexDigits
 	}
 
 	return 0
 }
 
-func (sc *limitScan) err() error {
+func (scan *limitScan) err() error {
 	switch {
-	case sc.depth > MaxNestingDepth:
-		return &LimitError{Limit: LimitNesting, Value: sc.depth, Max: MaxNestingDepth}
-	case sc.path > MaxPathDepth:
-		return &LimitError{Limit: LimitPath, Value: sc.path, Max: MaxPathDepth}
-	case (sc.listTokens+1)/2 > MaxListElements:
-		return &LimitError{Limit: LimitElements, Value: (sc.listTokens + 1) / 2, Max: MaxListElements}
-	case sc.tokens > MaxTokens:
-		return &LimitError{Limit: LimitTokens, Value: sc.tokens, Max: MaxTokens}
+	case scan.depth > MaxNestingDepth:
+		return &LimitError{Limit: LimitNesting, Value: scan.depth, Max: MaxNestingDepth}
+	case scan.path > MaxPathDepth:
+		return &LimitError{Limit: LimitPath, Value: scan.path, Max: MaxPathDepth}
+	case (scan.listTokens+1)/tokensPerElement > MaxListElements:
+		return &LimitError{Limit: LimitElements, Value: (scan.listTokens + 1) / tokensPerElement, Max: MaxListElements}
+	case scan.tokens > MaxTokens:
+		return &LimitError{Limit: LimitTokens, Value: scan.tokens, Max: MaxTokens}
 	}
 
 	return nil

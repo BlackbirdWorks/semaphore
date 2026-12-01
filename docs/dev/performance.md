@@ -268,7 +268,7 @@ Every main path has a test, `Test..._AllocationsBudget`, with the number of allo
 |---|---|
 | `cmd/relayproxy/corehttp` | OFREP single and bulk, version 1 single and all flags, flag change, configuration, collector, a refused key, through the whole chain |
 | root | one evaluation (no rule, query, percentage) and the state of all flags |
-| `rules/parser` | `Process` on ten kinds of rule |
+| `rules/parser` | `Process` on ten kinds of rule, and on the shapes that allocated once (a missing attribute, an operand of the wrong type, an upper-case literal or value, a version with a prerelease or one that is not valid, paths of 6 and 12 segments, lists of 16 and 64 strings, a complex query that matches and one that does not); `NewEvaluator` for 1, 5 and 20 terms and for the worst query that each limit accepts |
 | `cmd/relayproxy/service/stream` | a broadcast to 1 and 100 clients |
 | `cmd/relayproxy/flagruntime` | the build of a generation of 1,000 flags: cold, nothing changed, 1% changed, every flag changed |
 | `cmd/relayproxy/flagdata` | the validation of a reload of 1,000 flags through the consumer: first load, nothing changed, one flag changed, every flag changed, the same bytes under a later date |
@@ -326,6 +326,32 @@ Every main path has a test, `Test..._AllocationsBudget`, with the number of allo
   So for new users the gain of a single evaluation of the relay is 2 allocations, not 3 (the key box does not help
   it), the engine's single query evaluation gains nothing, and a request that evaluates many flags (a bulk request, all
   flags) gains about 32 or 33 either way: one box serves the rest of the request.
+
+## The rules package
+
+The language is parsed by a generated ANTLR parser and compiled once for each distinct text. Hostile and realistic figures, from the benchmarks of `rules/parser` (`ops_bench_test.go`, `complex_bench_test.go`, `in_bench_test.go`). The allocation counts are exact; the times were taken one run each on a machine that was not idle, so read them as indicative.
+
+- Limits before parsing: `NewEvaluator` reads the text once and refuses a query over a limit (length 8 MiB, nesting 200, path 32 segments, 500,000 list elements, 50,000 tokens outside lists). The generated parser recurses once for each level of nesting, and 2,000,000 levels overflow the stack (a fatal error that `recover` does not catch); 200 levels use 0.5 MB. The cost of the worst query that each limit accepts is a row of `TestNewEvaluator_LimitsAllocationsBudget`:
+
+  | Worst accepted query | Allocations | Heap allocated |
+  |---|---|---|
+  | 1, 5, 20 terms | 94, 275, 878 | 0.01, 0.02, 0.06 MiB |
+  | nesting 200 | 2,096 | 0.16 MiB |
+  | path of 32 segments (27 s at 8,000 segments before) | 567 | 0.03 MiB |
+  | 500,000 equal ints | 4.5 million | 351 MiB |
+  | 500,000 strings | 4.0 million | 414 MiB |
+  | 50,000 tokens (12,500 terms) | 500,000 | 41 MiB |
+  | one string of 8 MiB | 116 | 48 MiB |
+  | 8 MiB of blanks | 94 | 8 MiB |
+
+- The scan follows the lexer, not a guess: a double-quoted string is skipped with its escapes, a backslash that is not a valid escape ends the string (the lexer fails there), and a single quote is an ordinary symbol, because the grammar has no other quote, comment or regular expression syntax.
+- The attribute path stays recursive in the grammar (`attrPath : ATTRNAME subAttr?`). The tool that generates the parser (ANTLR 4.13.2, `gen.sh`) is not installed on the build machines, and generated code is not edited by hand, so the quadratic cost is bounded by the path limit instead.
+- A list of equal elements made the hash set quadratic (500,000 equal ints took 58 s): an element that is in the table already is no longer added.
+- The debug error is not built by `Process`. A missing attribute went from 368 ns and 5 allocations to 37 ns and none, a type mismatch from 330 to 440 ns and 5 to 6 allocations to 37 to 44 ns and none. `ProcessDebug` returns it as the result of the call.
+- A string literal is lower-cased once at compile (an upper-case literal: 108 ns and 1 allocation, then 48 ns and none). The upper-case context value still allocates once.
+- A version with a prerelease is parsed in a buffer on the stack (365 ns and 4 allocations, then 209 ns and none), and one that is not a version costs 1,026 ns and 12 allocations before, 64 ns and none now.
+- The attribute stack holds 8 entries inline (a path of 6 segments allocated, now a path of up to 9 does not); a longer path reserves the rest in one allocation.
+- `IN` on strings uses the hash set from 16 elements (64 before): 16 strings, 72 ns to 44 ns (hit); the set holds less than the list from 16 (745 bytes against 880 for 16 strings, 1,641 against 2,400 for 63) and has 8% fewer allocations to build. Ints stay at 64.
 
 ## Figures
 

@@ -21,7 +21,12 @@ func TestParse(t *testing.T) {
 		want       semver.Version
 		wantResult plainversion.Result
 	}{
-		{name: "plain", raw: "1.2.3", want: semver.Version{Major: 1, Minor: 2, Patch: 3}, wantResult: plainversion.Valid},
+		{
+			name:       "plain",
+			raw:        "1.2.3",
+			want:       semver.Version{Major: 1, Minor: 2, Patch: 3},
+			wantResult: plainversion.Valid,
+		},
 		{name: "zero", raw: "0.0.0", wantResult: plainversion.Valid},
 		{
 			name: "several digits", raw: "10.20.30",
@@ -148,7 +153,12 @@ func TestParse_AgreesWithSemver(t *testing.T) {
 	// seeded random strings over the characters that matter to the parser
 	const alphabet = "0123456789..++--aZ_0"
 
-	other := semver.Version{Major: 1, Minor: 2, Patch: 3, Pre: []semver.PRVersion{{VersionStr: "beta"}, {VersionNum: 2, IsNum: true}}}
+	other := semver.Version{
+		Major: 1,
+		Minor: 2,
+		Patch: 3,
+		Pre:   []semver.PRVersion{{VersionStr: "beta"}, {VersionNum: 2, IsNum: true}},
+	}
 
 	for range randomInputs {
 		b := make([]byte, rnd.Intn(16))

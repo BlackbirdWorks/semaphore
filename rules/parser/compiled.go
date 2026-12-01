@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -20,9 +21,15 @@ const (
 
 type nodeKind int
 
-// inSetMinLen is the list length from which IN uses a hash set instead of a
-// linear scan. Below it the scan is as fast and the set only costs memory.
-const inSetMinLen = 64
+// The list length from which IN uses a hash set instead of a linear scan. Below it the scan is as fast and the set
+// only costs memory. A scan of strings costs about 2.7 ns for each element whose length is the one looked for, and a
+// lookup in the set about 40 ns: the set is faster from 16 elements, and holds less than the list from 16 elements
+// (measured: 745 bytes against 880 for 16 strings, 1,641 against 2,400 for 63, and 8% fewer allocations to build).
+// A scan of ints costs 0.3 ns for each element: the set pays from 64.
+const (
+	inSetMinStrings = 16
+	inSetMinInts    = 64
+)
 
 const (
 	nodeParen nodeKind = iota
@@ -61,26 +68,26 @@ type node struct {
 type compareNode struct {
 	node
 
-	listOp  Operand         // lists: the parsed list ([]int, []float64 or []string)
-	rightOp Operand         // valueConst: operand set for the rule value
-	valErr  error           // valueConst: error set on eval (invalid integer)
-	listErr error           // lists: parse error of the first bad element; the list then holds the elements before it
-	intSet  *hashset.IntSet // long int lists: hash index over listOp, used by IN
-	apply   func(Operand, Operand) (bool, error)
-	version *versionCompare // set instead of using apply for a pre-parsed rule version
 	// folded is the string literal of the rule, lower-cased once when the rule was compiled: the operations compare
 	// the lower-cased operands. rightOp keeps the literal as it is written, which the debug error shows.
-	folded Operand
-	// kind says which operation apply belongs to, to make the same operation again, see debugFacts.build.
-	opKind operationKind
-	strSet  *hashset.StrSet // long string lists: the packed list and its hash index, used by IN; listOp is nil then
-	// compare
+	folded   Operand
+	listOp   Operand         // lists: the parsed list ([]int, []float64 or []string)
+	rightOp  Operand         // valueConst: operand set for the rule value
+	valErr   error           // valueConst: error set on eval (invalid integer)
+	listErr  error           // lists: parse error of the first bad element; the list then holds the elements before it
+	strSet   *hashset.StrSet // long string lists: the packed list and its hash index, used by IN; listOp is nil then
+	intSet   *hashset.IntSet // long int lists: hash index over listOp, used by IN
+	version  *versionCompare // set instead of using apply for a pre-parsed rule version
+	apply    func(Operand, Operand) (bool, error)
 	attrPath string
-	path     []string
-	opType   int
+	// path is the attribute path of a present or compare node
+	path   []string
+	opType int
 	// term is the index of the segment term of a nodeSegment node, in Evaluator.terms.
 	term    int
 	valKind valueKind
+	// opKind says which operation apply belongs to, to make the same operation again, see debugFacts.build.
+	opKind operationKind
 }
 
 func newCompareNode(kind nodeKind, path []string) *compareNode {
@@ -94,12 +101,12 @@ func newCompareNode(kind nodeKind, path []string) *compareNode {
 // evalState mirrors the mutable state the visitor keeps while walking a
 // rule, including its quirks (stale leftOp/rightOp, the attribute stack).
 type evalState struct {
-	leftOp   Operand
-	rightOp  Operand
-	err      error
-	debug    debugFacts
-	item     map[string]any
-	stack    attrstack.Stack
+	leftOp  Operand
+	rightOp Operand
+	err     error
+	debug   debugFacts
+	item    map[string]any
+	stack   attrstack.Stack
 	// reached is set by the first pass of a rule with segment terms when it reaches a segment term, see evalToSegment.
 	reached bool
 }
@@ -391,12 +398,14 @@ func (n *compareNode) setIN(state *evalState) (bool, bool) {
 func (n *compareNode) setDebugErr(state *evalState, err error) {
 	// Operations return the sentinels unwrapped; the exact comparison is kept because the wrapping-aware
 	// forms measurably slow the evaluation path.
-	if err == ErrInvalidOperation { //nolint:errorlint // evaluation hot path: operations return ErrInvalidOperation unwrapped
+	switch err {
+	case ErrInvalidOperation: //nolint:errorlint // evaluation hot path: operations return ErrInvalidOperation unwrapped
 		// in case of invalid operation lets rather
 		// be conservative and return false because the rule doesn't even make
 		// sense. It can be argued that it would be false positive if we were
 		// to return true
 		state.err = err
+	default:
 	}
 
 	state.debug = debugFacts{term: n, err: err, left: state.leftOp, right: state.rightOp}
@@ -411,16 +420,16 @@ type debugFacts struct {
 
 // build is the debug error of the facts, or nil when no term failed.
 func (f *debugFacts) build() *NestedError {
-	n := f.term
-	if n == nil {
+	term := f.term
+	if term == nil {
 		return nil
 	}
 
 	err := f.err
 
-	if err == errOperand {
+	if errors.Is(err, errOperand) {
 		// the compiled operation did not build its error: the operation of the zero value does, from the same operands
-		_, err = n.strictApply()(f.left, f.right)
+		_, err = term.strictApply()(f.left, f.right)
 		if err == nil {
 			return nil
 		}
@@ -429,13 +438,13 @@ func (f *debugFacts) build() *NestedError {
 	switch err {
 	case ErrInvalidOperation: //nolint:errorlint // the operations return the sentinels unwrapped
 		return newNestedError(err, "Not a valid operation for datatypes").Set(ErrVals{
-			errValOperation:     n.opType,
+			errValOperation:     term.opType,
 			errValObjectOperand: f.left,
 			errValRuleOperand:   copyOperand(f.right),
 		})
 	case ErrEvalOperandMissing:
 		return newNestedError(err, "Eval operand missing in input object").Set(ErrVals{
-			errValAttrPath: n.attrPath,
+			errValAttrPath: term.attrPath,
 		})
 	}
 
@@ -444,7 +453,7 @@ func (f *debugFacts) build() *NestedError {
 	if eio, ok := err.(*InvalidOperandError); ok { //nolint:errorlint // operations return *InvalidOperandError unwrapped
 		msg = "operands are not the right value type"
 
-		if n.valKind != valueConst {
+		if term.valKind != valueConst {
 			// the operand may be the shared compiled list
 			c := *eio
 			c.Val = copyOperand(c.Val)
@@ -454,7 +463,7 @@ func (f *debugFacts) build() *NestedError {
 	}
 
 	return newNestedError(err, msg).Set(ErrVals{
-		errValAttrPath:      n.attrPath,
+		errValAttrPath:      term.attrPath,
 		errValObjectOperand: f.left,
 		errValRuleOperand:   copyOperand(f.right),
 	})
@@ -462,7 +471,7 @@ func (f *debugFacts) build() *NestedError {
 
 // strictApply is the operation of the term made as a caller of the package makes it, whose errors are complete.
 func (n *compareNode) strictApply() func(Operand, Operand) (bool, error) {
-	return applyFor(newOperation(n.opKind, false), n.opType)
+	return applyForKind(n.opKind, false, n.opType)
 }
 
 // copyOperand copies compiled IN lists before they are exposed through a
@@ -494,38 +503,48 @@ func cloneErr(err error) error {
 
 // compileQuery compiles the parse tree of a rule without segment terms. A tree that the compiler does not handle is
 // refused with [ErrNotCompiled].
-func compileQuery(tree antlr.ParseTree) (root *node, err error) { //nolint:nonamedreturns // recover sets the error
+func compileQuery(
+	tree antlr.ParseTree,
+) (root *node, maxPath int, err error) { //nolint:nonamedreturns // recover sets the error
 	defer func() {
 		if info := recover(); info != nil {
-			root, err = nil, fmt.Errorf("%w: %v", ErrNotCompiled, info)
+			root, maxPath, err = nil, 0, fmt.Errorf("%w: %v", ErrNotCompiled, info)
 		}
 	}()
 
-	return compileTree(tree, &sourceText{}), nil
+	src := &sourceText{}
+	root = compileTree(tree, src)
+
+	return root, src.maxPath, nil
 }
 
-// compileSegmentQuery is compileQuery for a rule that has segment() terms: it also returns the terms.
-func compileSegmentQuery(
+// compileSegmentQuery is compileQuery for a rule that has segment() terms: it sets the root and the terms of e, and
+// returns the most segments of a path.
+func (e *Evaluator) compileSegmentQuery(
 	tree antlr.ParseTree,
-) (root *node, terms []SegmentTerm, err error) { //nolint:nonamedreturns // recover sets the error
+) (maxPath int, err error) { //nolint:nonamedreturns // recover sets the error
 	seg := &segmentCompiler{}
 
 	defer func() {
 		if info := recover(); info != nil {
-			root, terms, err = nil, nil, fmt.Errorf("%w: %v", ErrNotCompiled, info)
+			e.root, e.terms, maxPath, err = nil, nil, 0, fmt.Errorf("%w: %v", ErrNotCompiled, info)
 		}
 	}()
 
-	root = compileTree(tree, &sourceText{seg: seg})
+	src := &sourceText{seg: seg}
+	root := compileTree(tree, src)
+
 	if seg.err != nil {
-		return nil, nil, seg.err
+		return 0, seg.err
 	}
 
-	return root, seg.terms, nil
+	e.root, e.terms = root, seg.terms
+
+	return src.maxPath, nil
 }
 
 // compileSegmentTerm returns the node of a "<attribute> in <marker literal>" comparison, see scanSegments.
-func compileSegmentTerm(seg *segmentCompiler, ctx *CompareExpContext) (*node, bool) {
+func compileSegmentTerm(seg *segmentCompiler, ctx *CompareExpContext, src *sourceText) (*node, bool) {
 	if ctx.op.GetTokenType() != JsonQueryParserIN {
 		return nil, false
 	}
@@ -540,7 +559,7 @@ func compileSegmentTerm(seg *segmentCompiler, ctx *CompareExpContext) (*node, bo
 		return nil, false
 	}
 
-	path := compileAttrPath(ctx.AttrPath())
+	path := compileAttrPath(ctx.AttrPath(), src)
 
 	term, err := seg.termFor(name, path)
 	if err != nil {
@@ -565,15 +584,15 @@ func compileTree(tree antlr.ParseTree, src *sourceText) *node {
 			isOr:  val.LOGICAL_OPERATOR().GetText() == "or",
 		}
 	case *PresentExpContext:
-		return &newCompareNode(nodePresent, compileAttrPath(val.AttrPath())).node
+		return &newCompareNode(nodePresent, compileAttrPath(val.AttrPath(), src)).node
 	case *CompareExpContext:
 		if src.seg != nil {
-			if segNode, ok := compileSegmentTerm(src.seg, val); ok {
+			if segNode, ok := compileSegmentTerm(src.seg, val, src); ok {
 				return segNode
 			}
 		}
 
-		cmpNode := newCompareNode(nodeCompare, compileAttrPath(val.AttrPath()))
+		cmpNode := newCompareNode(nodeCompare, compileAttrPath(val.AttrPath(), src))
 		cmpNode.attrPath = val.AttrPath().GetText()
 		cmpNode.opType = val.op.GetTokenType()
 		isVersion := compileValue(cmpNode, val.Value(), src)
@@ -595,13 +614,15 @@ func compileTree(tree antlr.ParseTree, src *sourceText) *node {
 	}
 }
 
-func compileAttrPath(ctx IAttrPathContext) []string {
+func compileAttrPath(ctx IAttrPathContext, src *sourceText) []string {
 	var path []string
 	for {
 		path = append(path, ctx.ATTRNAME().GetText())
 
 		sub := ctx.SubAttr()
 		if sub == nil || sub.IsEmpty() {
+			src.maxPath = max(src.maxPath, len(path))
+
 			return path
 		}
 
@@ -777,7 +798,7 @@ func compileValue(target *compareNode, v IValueContext, src *sourceText) bool {
 		target.opKind = kindNull
 	}
 
-	target.apply = applyFor(newOperation(target.opKind, true), target.opType)
+	target.apply = applyForKind(target.opKind, true, target.opType)
 
 	return isVersion
 }
@@ -794,25 +815,26 @@ const (
 	kindInt
 )
 
-// newOperation returns the operation of a kind. The compiler asks for compiled operations, see [NullOperation].
-func newOperation(kind operationKind, compiled bool) Operation {
+// applyForKind is applyFor for the operation of a kind. The compiler asks for compiled operations, see
+// [NullOperation].
+func applyForKind(kind operationKind, compiled bool, opType int) func(Operand, Operand) (bool, error) {
 	base := NullOperation{compiled: compiled}
 
 	switch kind {
 	case kindBool:
-		return &BoolOperation{NullOperation: base}
+		return applyFor(&BoolOperation{NullOperation: base}, opType)
 	case kindString:
-		return &StringOperation{NullOperation: base}
+		return applyFor(&StringOperation{NullOperation: base}, opType)
 	case kindFloat:
-		return &FloatOperation{NullOperation: base}
+		return applyFor(&FloatOperation{NullOperation: base}, opType)
 	case kindVersion:
-		return &VersionOperation{NullOperation: base}
+		return applyFor(&VersionOperation{NullOperation: base}, opType)
 	case kindInt:
-		return &IntOperation{NullOperation: base}
+		return applyFor(&IntOperation{NullOperation: base}, opType)
 	case kindNull:
 	}
 
-	return &base
+	return applyFor(&base, opType)
 }
 
 // compileInts pre-parses an int list into n, with a hash index when it is long.
@@ -842,7 +864,7 @@ func (n *compareNode) compileInts(ctx *ListOfIntsContext) {
 	capped := slices.Clip(ints)
 
 	n.listOp = capped
-	if len(ints) >= inSetMinLen {
+	if len(ints) >= inSetMinInts {
 		n.intSet = hashset.NewIntSet(capped)
 	}
 }
@@ -891,7 +913,7 @@ func (n *compareNode) compileStrings(ctx *ListOfStringsContext, src *sourceText)
 		sub = next
 	}
 
-	if len(tokens) >= inSetMinLen {
+	if len(tokens) >= inSetMinStrings {
 		if set := packStrings(tokens, src); set != nil {
 			n.strSet = set
 

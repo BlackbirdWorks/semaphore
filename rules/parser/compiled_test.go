@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"errors"
 	"fmt"
 	"math/rand"
 	"strconv"
@@ -32,6 +33,7 @@ const (
 	intsName               = "ints"
 	stringsName            = "strings"
 	unicodeEscapeA         = `"\u0041"`
+	waitWhat               = `"wait what"`
 	uPlanEqProAnd          = `u.plan eq "pro" and u.age gt 18`
 	xInOneTwo              = `x in [1, 2]`
 	yInOneToThree          = `y in [1, 2, 3]`
@@ -962,7 +964,12 @@ func testProcessDebugErrIsOfTheCall(t *testing.T) {
 	}{
 		{name: "clean call", items: map[string]any{"x": "a"}, wantNil: true},
 		{name: "empty items", items: map[string]any{}, wantNil: false},
-		{name: "panicking call", items: map[string]any{"x": panickingStringer{}}, wantErr: `"wait what"`, wantNil: true},
+		{
+			name:    "panicking call",
+			items:   map[string]any{"x": panickingStringer{}},
+			wantErr: waitWhat,
+			wantNil: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1053,18 +1060,64 @@ func FuzzNewEvaluator(f *testing.F) {
 		`a eq 1`, `a eq "x" and b ne 2.5`, `not (a in [1, 2, 3])`, `a.b.c pr`, `v gt 1.2.3 or w lt 2.0.0`,
 		`a co "x" or a sw "y" or a ew "z"`, `a eq true`, `a eq null`, `a in ["x", "y"] and (b gt 3)`,
 		`a. b`, `a eq`, `((a eq 1)`, `a in [1, "x"]`, `a eq 99999999999999999999`, `é eq "ü"`,
+		// the hostile shapes of the performance run: deep nesting, long paths and lists, strings that hide brackets
+		strings.Repeat("(", 300), strings.Repeat("not (", 150) + `a eq 1` + strings.Repeat(")", 150),
+		strings.Repeat("a.", 40) + `a eq 1`, `a in [` + strings.Repeat("1,", 600) + `1]`,
+		strings.Repeat(`a eq 1 or `, 400) + `a eq 1`, `a eq "` + strings.Repeat("([.,", 100) + `"`,
+		`a eq "\"` + strings.Repeat("(", 300), `a eq "\q` + strings.Repeat("(", 300), `a eq "\u12`,
+		`a eq '` + strings.Repeat("(", 300), "a eq \"\xed\xa0\x80\x00\"", strings.Repeat(")", 300),
+		`a eq 1.2.3-a.b.c.d.e`, `v1.2.3 eq a`, `a eq "X"`, `a.b.c.d.e.f.g.h.i.j.k.l eq 1`,
 	} {
 		f.Add(seed)
 	}
 
+	contexts := []map[string]any{
+		{"a": 1, "b": "x"},
+		{"a": "X", "b": 2.5, "v": benchPrereleaseVersion, "w": "v2.0.0"},
+		{"a": map[string]any{"b": map[string]any{"c": true}}},
+		{},
+	}
+
 	f.Fuzz(func(t *testing.T, rule string) {
 		evaluator, err := parser.NewEvaluator(rule)
-		require.NotErrorIs(t, err, parser.ErrNotCompiled, "a rule that parses must compile: %q", rule)
+		require.NotErrorIs(t, err, parser.ErrNotCompiled, "a rule that parses must compile: %.100q", rule)
+
+		if _, ok := errors.AsType[*parser.LimitError](err); ok {
+			// a rule over a limit is refused without being parsed, and its error never quotes it
+			require.ErrorIs(t, err, parser.ErrQueryLimit)
+			require.Less(t, len(err.Error()), 200)
+
+			return
+		}
+
+		// what the limits accept is bounded, so that the parser cannot be made to cost more than they allow
+		require.LessOrEqual(t, len(rule), parser.MaxQueryBytes)
 
 		if err != nil || evaluator.HasSegments() {
 			return
 		}
 
-		_, _ = evaluator.Process(map[string]any{"a": 1, "b": "x"})
+		for _, ctx := range contexts {
+			_, debug, _ := evaluator.ProcessDebug(ctx)
+			if debug != nil {
+				_ = debug.Error()
+			}
+		}
 	})
+}
+
+// TestEvaluator_ProcessDebug_MissingOperandOfAList checks that the debug error of a list operation on an attribute that
+// is missing can be printed: the operand has no type, and the text used to be built from the type of nil, which panics.
+func TestEvaluator_ProcessDebug_MissingOperandOfAList(t *testing.T) {
+	t.Parallel()
+
+	eval, err := parser.NewEvaluator(`x in [1, 2]`)
+	require.NoError(t, err)
+
+	got, debug, err := eval.ProcessDebug(map[string]any{})
+	require.NoError(t, err)
+	assert.False(t, got)
+	require.NotNil(t, debug)
+	assert.JSONEq(t, `{"attr_path":"x","err":"Operand <nil> is not the correct type. Expected: int, Actual: <nil>",`+
+		`"msg":"operands are not the right value type","object_path_operand":null,"rule_operand":[1,2]}`, debug.Error())
 }

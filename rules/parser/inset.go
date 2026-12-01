@@ -52,8 +52,10 @@ func packStrings(tokens []antlr.Token, src *sourceText) *hashset.StrSet {
 // sourceText gives the rule text the lexer read, once per compile.
 type sourceText struct {
 	// seg is set when the rule has segment() terms.
-	seg     *segmentCompiler
-	text    string
+	seg  *segmentCompiler
+	text string
+	// maxPath is the most segments of an attribute path of the rule.
+	maxPath int
 	done    bool
 	isASCII bool
 }

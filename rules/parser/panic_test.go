@@ -104,13 +104,13 @@ func TestEvaluatorProcessPanic(t *testing.T) {
 			name:      "compiled rule",
 			rule:      `s eq "x"`,
 			items:     map[string]any{"s": panickingStringer{}},
-			wantError: `"wait what"`,
+			wantError: waitWhat,
 		},
 		{
 			name:      "in list",
 			rule:      `s in ["x", "y"]`,
 			items:     map[string]any{"s": panickingStringer{}},
-			wantError: `"wait what"`,
+			wantError: waitWhat,
 		},
 	}
 	for _, tt := range tests {
@@ -173,7 +173,7 @@ func TestEvaluatorSegmentPassesPanic(t *testing.T) {
 			eval, err := parser.NewEvaluator(`s eq "x" and k in segment("a")`)
 			require.NoError(t, err)
 
-			require.EqualError(t, tt.call(eval), `"wait what"`)
+			require.EqualError(t, tt.call(eval), waitWhat)
 		})
 	}
 }

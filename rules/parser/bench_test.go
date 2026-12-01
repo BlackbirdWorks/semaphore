@@ -135,14 +135,14 @@ func BenchmarkProcess(b *testing.B) {
 	}{
 		{name: "IntEq", rule: xEqOne},
 		{name: "IntIn", rule: yInOneToFive},
-		{name: "StringEq", rule: `z eq "asdada"`, want: true},
+		{name: "StringEq", rule: zEqAsdada, want: true},
 		{
 			name: "StringIn",
 			rule: `z in ["abcd", "efghijkl", "asdada", "asdoisahdadoihasdoisdwoqeioheqcnac"]`,
 			want: true,
 		},
 		{name: "FloatCmp", rule: `aa == 123123131.1232313131312312`},
-		{name: "Version", rule: `jh gt 1.2.0`, want: true},
+		{name: "Version", rule: jhGtOneTwoZero, want: true},
 		{name: "Nested", rule: uPlanEqProAnd, want: true},
 		{name: "Logical", rule: `(x eq 1 or y eq 2) and (z eq "nope" or b > 100)`},
 		{name: "Mixed", rule: strings.Join(benchConditions(), orOperator)},
@@ -275,7 +275,7 @@ func TestBenchmarkVersionRule(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ev, err := parser.NewEvaluator(`jh gt 1.2.0`)
+			ev, err := parser.NewEvaluator(jhGtOneTwoZero)
 			require.NoError(t, err)
 			got, debug, err := ev.ProcessDebug(map[string]any{"jh": tt.jh})
 			require.NoError(t, err)

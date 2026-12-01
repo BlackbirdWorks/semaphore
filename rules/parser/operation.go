@@ -3,7 +3,6 @@ package parser
 import (
 	"errors"
 	"fmt"
-	"reflect"
 )
 
 func toFloat(operand Operand) (float64, bool) {
@@ -64,11 +63,9 @@ func newInvalidOperandError(val Operand, typeObj any) *InvalidOperandError {
 }
 
 func (e *InvalidOperandError) Error() string {
-	return fmt.Sprintf("Operand %v is not the correct type. Expected: %s, Actual: %s",
-		e.Val,
-		reflect.TypeOf(e.typeObj).String(),
-		reflect.TypeOf(e.Val).String(),
-	)
+	// %T prints the type as reflect.Type.String does, and "<nil>" for a missing operand, which reflect.TypeOf(nil)
+	// cannot print: it is nil
+	return fmt.Sprintf("Operand %v is not the correct type. Expected: %T, Actual: %T", e.Val, e.typeObj, e.Val)
 }
 
 // Operation compares two operands with the query operators.

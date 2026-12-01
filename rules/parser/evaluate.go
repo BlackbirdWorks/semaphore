@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+
+	"github.com/blackbirdworks/semaphore/rules/parser/internal/attrstack"
 )
 
 var (
@@ -22,6 +24,9 @@ type Evaluator struct {
 	root  *node
 	rule  string
 	terms []SegmentTerm
+	// spill is the entries that the attribute stack of an evaluation holds beyond the inline ones, for the longest
+	// path of the rule: the stack reserves them at once.
+	spill int
 }
 
 // NewEvaluator parses and compiles a JSON query rule into an Evaluator. A rule that parses but cannot be compiled is
@@ -54,15 +59,20 @@ func NewEvaluator(rule string) (ret *Evaluator, retErr error) { //nolint:nonamed
 
 	evaluator := &Evaluator{rule: rule}
 
+	var maxPath int
+
 	if hasSegments {
-		evaluator.root, evaluator.terms, err = compileSegmentQuery(parsed.tree)
+		maxPath, err = evaluator.compileSegmentQuery(parsed.tree)
 	} else {
-		evaluator.root, err = compileQuery(parsed.tree)
+		evaluator.root, maxPath, err = compileQuery(parsed.tree)
 	}
 
 	if err != nil {
 		return nil, err
 	}
+
+	// a path of n segments pushes n-1 entries
+	evaluator.spill = max(maxPath-1-attrstack.Inline, 0)
 
 	return evaluator, nil
 }
@@ -99,6 +109,8 @@ func (e *Evaluator) ProcessUntilSegment(items map[string]any) (match, reached bo
 	}
 
 	state := evalState{item: items}
+	state.stack.Reserve(e.spill)
+
 	result := e.root.evalToSegment(&state)
 
 	// an error met before the first segment term ends the pass: the rule fails as it does without segments, and
@@ -138,11 +150,13 @@ func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState)
 		return MatchUnknown, errInvalidRule2
 	}
 
-	st := evalState{item: items}
-	result := e.root.evalMatch(&st, states)
+	state := evalState{item: items}
+	state.stack.Reserve(e.spill)
 
-	if st.err != nil {
-		return MatchUnknown, st.err
+	result := e.root.evalMatch(&state, states)
+
+	if state.err != nil {
+		return MatchUnknown, state.err
 	}
 
 	return result, nil
@@ -184,7 +198,7 @@ func parseRuleText(rule, text string) (parsedRule, error) {
 func (e *Evaluator) Process(items map[string]any) (bool, error) {
 	st := evalState{item: items}
 
-	return e.process(&st)
+	return e.run(&st)
 }
 
 // ProcessDebug is Process that also returns the debug error of the call: why the last term that failed did (an
@@ -196,15 +210,15 @@ func (e *Evaluator) Process(items map[string]any) (bool, error) {
 //nolint:nonamedreturns // the names say which error is which
 func (e *Evaluator) ProcessDebug(items map[string]any) (match bool, debug *NestedError, err error) {
 	st := evalState{item: items}
-	match, err = e.process(&st)
+	match, err = e.run(&st)
 
 	return match, st.debug.build(), err
 }
 
-// process evaluates the rule with the state st. A call that panics has no debug error.
+// run evaluates the rule with the state st. A call that panics has no debug error.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) process(st *evalState) (ret bool, retErr error) {
+func (e *Evaluator) run(state *evalState) (ret bool, retErr error) {
 	// antlr lib has panics for exceptions so we have to put a recover here
 	// in the unlikely case there is an exception
 	defer func() {
@@ -212,7 +226,7 @@ func (e *Evaluator) process(st *evalState) (ret bool, retErr error) {
 		if info != nil {
 			retErr = recoveredPanicError{info: info}
 			ret = false
-			st.debug = debugFacts{}
+			state.debug = debugFacts{}
 		}
 	}()
 
@@ -224,9 +238,11 @@ func (e *Evaluator) process(st *evalState) (ret bool, retErr error) {
 		return false, errInvalidRule2
 	}
 
-	result := e.root.eval(st)
-	if st.err != nil {
-		return false, st.err
+	state.stack.Reserve(e.spill)
+
+	result := e.root.eval(state)
+	if state.err != nil {
+		return false, state.err
 	}
 
 	return result, nil

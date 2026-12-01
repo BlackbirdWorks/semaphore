@@ -29,24 +29,24 @@ func corpusValues() []any {
 	}
 }
 
-func corpusSet(m map[string]any, path string, v any) {
+func corpusSet(target map[string]any, path string, value any) {
 	parts := strings.Split(path, ".")
-	cur := m
+	current := target
 
-	for i, p := range parts {
+	for i, part := range parts {
 		if i == len(parts)-1 {
-			cur[p] = v
+			current[part] = value
 
 			return
 		}
 
-		next, ok := cur[p].(map[string]any)
+		next, ok := current[part].(map[string]any)
 		if !ok {
 			next = map[string]any{}
-			cur[p] = next
+			current[part] = next
 		}
 
-		cur = next
+		current = next
 	}
 }
 
@@ -66,7 +66,8 @@ func corpusContexts(query string) []map[string]any {
 	slices.Sort(names)
 
 	values := corpusValues()
-	contexts := []map[string]any{{}, nil}
+	contexts := make([]map[string]any, 0, len(values)+10)
+	contexts = append(contexts, map[string]any{}, nil)
 
 	for _, v := range values {
 		ctx := map[string]any{}

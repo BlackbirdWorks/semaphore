@@ -73,29 +73,29 @@ func (v *VersionOperation) GE(left, right Operand) (bool, error) {
 	return leftVer.GE(rightVer), nil
 }
 
-func (o *VersionOperation) get(left, right Operand) (semver.Version, semver.Version, error) {
+func (v *VersionOperation) get(left, right Operand) (semver.Version, semver.Version, error) {
 	var leftVer, rightVer semver.Version
 
 	leftVal, ok := left.(string)
 	if !ok {
-		return leftVer, rightVer, o.invalid(left, leftVal)
+		return leftVer, rightVer, v.invalid(left, leftVal)
 	}
 
 	rightVal, ok := right.(string)
 	if !ok {
-		return leftVer, rightVer, o.invalid(right, rightVal)
+		return leftVer, rightVer, v.invalid(right, rightVal)
 	}
 
 	var err error
 
 	leftVer, err = semver.Make(leftVal)
 	if err != nil {
-		return leftVer, rightVer, o.invalidVersion(leftVal, err)
+		return leftVer, rightVer, v.invalidVersion(leftVal, err)
 	}
 
 	rightVer, err = semver.Make(rightVal)
 	if err != nil {
-		return leftVer, rightVer, o.invalidVersion(rightVal, err)
+		return leftVer, rightVer, v.invalidVersion(rightVal, err)
 	}
 
 	return leftVer, rightVer, nil

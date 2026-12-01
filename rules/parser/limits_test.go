@@ -94,8 +94,11 @@ func TestNewEvaluator_Limits(t *testing.T) {
 			wantLimit: parser.LimitElements, wantValue: parser.MaxListElements + 1, wantMax: parser.MaxListElements,
 		},
 		{
-			name: "commas count as list elements", rule: "a in [" + strings.Repeat(",", 2*parser.MaxListElements+1) + "]",
-			wantLimit: parser.LimitElements, wantValue: parser.MaxListElements + 1, wantMax: parser.MaxListElements,
+			name:      "commas count as list elements",
+			rule:      "a in [" + strings.Repeat(",", 2*parser.MaxListElements+1) + "]",
+			wantLimit: parser.LimitElements,
+			wantValue: parser.MaxListElements + 1,
+			wantMax:   parser.MaxListElements,
 		},
 		{
 			name: "length over the limit", rule: aEqOne + strings.Repeat(" ", parser.MaxQueryBytes),
@@ -267,13 +270,38 @@ func TestNewEvaluator_LimitsAllocationsBudget(t *testing.T) {
 		{name: "1 term", rule: termsRule(1), wantAllocs: 94, wantMiB: 0.01},
 		{name: "5 terms", rule: termsRule(5), wantAllocs: 275, wantMiB: 0.02},
 		{name: "20 terms", rule: termsRule(20), wantAllocs: 878, wantMiB: 0.06},
-		{name: "nesting at the limit", rule: "not " + parenNest(parser.MaxNestingDepth), wantAllocs: 2096, wantMiB: 0.16},
+		{
+			name:       "nesting at the limit",
+			rule:       "not " + parenNest(parser.MaxNestingDepth),
+			wantAllocs: 2096,
+			wantMiB:    0.16,
+		},
 		{name: "path at the limit", rule: pathRule(parser.MaxPathDepth), wantAllocs: 567, wantMiB: 0.03},
-		{name: "list of equal ints at the limit", rule: intListRule(parser.MaxListElements), wantAllocs: 4500148, wantMiB: 351.3},
-		{name: "list of strings at the limit", rule: "a in [" + strings.Join(strList, ",") + "]", wantAllocs: 4000760, wantMiB: 413.7},
+		{
+			name:       "list of equal ints at the limit",
+			rule:       intListRule(parser.MaxListElements),
+			wantAllocs: 4500148,
+			wantMiB:    351.3,
+		},
+		{
+			name:       "list of strings at the limit",
+			rule:       "a in [" + strings.Join(strList, ",") + "]",
+			wantAllocs: 4000760,
+			wantMiB:    413.7,
+		},
 		{name: "tokens at the limit", rule: termsRule((parser.MaxTokens + 1) / 4), wantAllocs: 500113, wantMiB: 40.6},
-		{name: "one string literal at the length limit", rule: `a eq "` + strings.Repeat("x", parser.MaxQueryBytes-8) + `"`, wantAllocs: 116, wantMiB: 48},
-		{name: "whitespace at the length limit", rule: aEqOne + strings.Repeat(" ", parser.MaxQueryBytes-len(aEqOne)), wantAllocs: 94, wantMiB: 8},
+		{
+			name:       "one string literal at the length limit",
+			rule:       `a eq "` + strings.Repeat("x", parser.MaxQueryBytes-8) + `"`,
+			wantAllocs: 116,
+			wantMiB:    48,
+		},
+		{
+			name:       "whitespace at the length limit",
+			rule:       aEqOne + strings.Repeat(" ", parser.MaxQueryBytes-len(aEqOne)),
+			wantAllocs: 94,
+			wantMiB:    8,
+		},
 	}
 
 	for _, tt := range tests {
