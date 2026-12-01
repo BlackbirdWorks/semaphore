@@ -7,12 +7,19 @@ type FlagSets struct {
 	PollInterval *Duration `json:"pollInterval,omitempty" yaml:"pollInterval,omitempty"`
 	// Jitter spreads the poll interval by this fraction (0.1 is plus or minus 10 percent).
 	Jitter *float64 `json:"jitter,omitempty" jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`
-	// MaxObjects is the largest number of objects (flag set files, flag files and segments files) the relay serves.
+	// MaxObjects is the largest number of objects (flag set files, flag files and segments files) that one source reads
+	// in a look: the budget of each source. A source over its budget (or over 1 GiB) is left as it is for that look, and
+	// the other sources go on.
 	MaxObjects *int `json:"maxObjects,omitempty" jsonschema:"minimum=1,default=20000" yaml:"maxObjects,omitempty"`
 	// ClaimGrace is how long a flag set name or API key that its flag set file released (the file is gone, or no
 	// longer claims it) stays reserved for that file before another file may take it. A file that moved takes its
 	// claims at once. 0 turns the reservation off.
 	ClaimGrace *Duration `json:"claimGrace,omitempty" yaml:"claimGrace,omitempty"`
+	// StartTimeout is how long a relay that starts with no state waits for every source to be listed once. When it is
+	// set and the time is over, the relay becomes ready with the sources that were listed; the flag sets of the others
+	// are not known, so their API keys answer as unknown keys until those sources are listed. Absent, the relay waits
+	// for ever, which is the safe choice for the teams whose bucket is down.
+	StartTimeout *Duration `json:"startTimeout,omitempty" yaml:"startTimeout,omitempty"`
 	// EventAccelerator makes the relay look at the sources as soon as an S3 notification says that something changed;
 	// it is off when absent. The polling at pollInterval stays, whatever the queue does.
 	EventAccelerator *EventAccelerator `json:"eventAccelerator,omitempty" yaml:"eventAccelerator,omitempty"`

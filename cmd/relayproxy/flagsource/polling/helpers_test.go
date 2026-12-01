@@ -34,6 +34,7 @@ type memStore struct {
 	ghost         map[string]bool
 	modified      map[string]time.Time
 	getsByKey     map[string]int
+	prefixes      map[string]int
 	tokens        []string
 	failListAfter int
 	pageSize      int
@@ -49,6 +50,7 @@ func newMemStore(files map[string]string) *memStore {
 	store := &memStore{
 		objects:   map[string][]byte{},
 		getsByKey: map[string]int{},
+		prefixes:  map[string]int{},
 		denied:    map[string]bool{},
 		flaky:     map[string]bool{},
 		ghost:     map[string]bool{},
@@ -110,6 +112,7 @@ func (m *memStore) List(_ context.Context, req manifestreader.ListRequest) (mani
 
 	m.lists.Add(1)
 	m.tokens = append(m.tokens, req.Token)
+	m.prefixes[req.Prefix]++
 
 	if m.failList || (m.failListAfter > 0 && len(m.tokens) > m.failListAfter) {
 		return manifestreader.ListPage{}, m.failErr
@@ -161,6 +164,14 @@ func (m *memStore) getsOf(key string) int {
 	defer m.mu.Unlock()
 
 	return m.getsByKey[key]
+}
+
+// listsOf is the number of listings of the prefix.
+func (m *memStore) listsOf(prefix string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.prefixes[prefix]
 }
 
 func (m *memStore) listTokens() []string {

@@ -87,7 +87,7 @@ func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSo
 				"Flag set files that cannot be served as they are now; the files and reasons are in /info."),
 			contested: desc(
 				"contested_claims",
-				"Names, API keys and public flag keys that several flag set files claim and none served before: none of "+
+				"Names, API keys and public flag keys that several flag set files of one source claim and none served before: none of "+
 					"those files is served for it; the files are in /info and in the log at level ERROR.",
 			),
 			incomplete: desc(

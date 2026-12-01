@@ -42,3 +42,50 @@ func TestEngineChangeCarriesTheDateOfTheFlagSet(t *testing.T) {
 	require.NotNil(t, changed.Config)
 	assert.Equal(t, hoursAfter(9), changed.Config.ModifiedAt)
 }
+
+// The same flag data written again (a new modification time, the same bytes) moves the date of the flag set at the same
+// generation, keeps its flags, and announces no change: every replica that reads the same store gives the same date.
+func TestEngineSameBytesWrittenAgainMovesTheDateAndAnnouncesNothing(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, flagruntime.Hooks{})
+	r.start()
+
+	stamped := func(hours int) objs {
+		return objs{
+			"fa": flagsAt(hours, 1, "f"), "fb": flagsAt(3, 2, "g"),
+			setsName: setsAt(t, hours, fset("a", src("fa"), keyA), fset("b", src("fb"), keyB)),
+		}
+	}
+
+	first := content(1, stamped(5))
+	first.Revision = 1
+	r.feed(first)
+	drain(t, r, 2)
+
+	before := r.holder.Load()
+	require.Equal(t, hoursAfter(5), before.FlagSets["a"].ModifiedAt)
+
+	// the same generation and the same bytes, written later
+	again := content(1, stamped(9))
+	again.Revision = 2
+
+	res := r.feed(again)
+
+	assert.Equal(t, flagruntime.OutcomeApplied, res.Outcome, "a new date is no duplicate")
+	assert.Zero(t, res.Events, "no change is announced")
+
+	after := r.holder.Load()
+
+	assert.Equal(t, hoursAfter(9), after.FlagSets["a"].ModifiedAt)
+	assert.Equal(
+		t,
+		hoursAfter(9),
+		after.FlagSets["b"].ModifiedAt,
+		"the flag set document is shared: both sets are dated by it",
+	)
+	assert.Equal(t, before.FlagSets["a"].Flags["f"], after.FlagSets["a"].Flags["f"], "the same flags")
+	assert.Equal(t, before.FlagSets["a"].ConfigETag(), after.FlagSets["a"].ConfigETag())
+	assert.Equal(t, uint64(1), after.Generation)
+	assert.Same(t, after.FlagSets["a"], after.ByKey[keyA], "the key is routed to the flag set with the new date")
+}

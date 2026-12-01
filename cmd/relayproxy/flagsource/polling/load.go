@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -25,7 +27,9 @@ func problemf(reason flagsource.Reason, format string, args ...any) *problem {
 
 // entry is one object read: the bytes and the markers that tell when it changed.
 type entry struct {
-	problem    *problem
+	problem *problem
+	// modified is the modification time that the store reported with the content; zero when it did not say.
+	modified   time.Time
 	listMarker string
 	etag       string
 	body       []byte
@@ -58,9 +62,12 @@ type want struct {
 	preset []byte
 	size   int64
 	limit  int64
+	// rank is the precedence of the source of a flag set file.
+	rank int
 	// absent tells that a listing of this pass says the object does not exist; skipMiss, that it was missing in an
 	// earlier pass and is not asked for again yet.
 	absent   bool
+	probed   bool
 	skipMiss bool
 }
 
@@ -77,23 +84,74 @@ type miss struct {
 	interval uint64
 }
 
-// budget counts what a pass has asked for, over its reads: the pass stops as soon as a limit is passed, before the
-// rest is read.
+// budget counts what one source has asked for in a pass, over its reads.
 type budget struct {
-	mu      sync.Mutex
 	objects int
 	bytes   int64
+	over    bool
 }
 
-// take adds one object of size bytes and returns whether the limits still hold.
-func (b *budget) take(size int64, maxObjects int, maxBytes int64) bool {
+// budgets are the budgets of the sources of a pass, one for each: a source that passes its limits is over its budget for
+// the rest of the pass, and no other source is told. The flag set of the bootstrap file has a budget of its own.
+type budgets struct {
+	by         map[flagsource.Scope]*budget
+	maxObjects int
+	maxBytes   int64
+	mu         sync.Mutex
+}
+
+func newBudgets(maxObjects int, maxBytes int64) *budgets {
+	return &budgets{by: map[flagsource.Scope]*budget{}, maxObjects: maxObjects, maxBytes: maxBytes}
+}
+
+// take adds one object of size bytes to the budget of the source, and returns whether the source is still within its
+// limits.
+func (b *budgets) take(scope flagsource.Scope, size int64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	b.objects++
-	b.bytes += size
+	held := b.by[scope]
+	if held == nil {
+		held = &budget{}
+		b.by[scope] = held
+	}
 
-	return b.objects <= maxObjects && b.bytes <= maxBytes
+	held.objects++
+	held.bytes += size
+
+	if held.objects > b.maxObjects || held.bytes > b.maxBytes {
+		held.over = true
+	}
+
+	return !held.over
+}
+
+// isOver tells whether the source passed its limits in this pass.
+func (b *budgets) isOver(scope flagsource.Scope) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	held := b.by[scope]
+
+	return held != nil && held.over
+}
+
+// overScopes are the sources that passed their limits, in the order of their names.
+func (b *budgets) overScopes() []flagsource.Scope {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	var out []flagsource.Scope
+
+	for scope, held := range b.by {
+		if held.over {
+			out = append(out, scope)
+		}
+	}
+
+	slices.SortFunc(out, func(a, c flagsource.Scope) int { return strings.Compare(a.String(), c.String()) })
+
+	return out
 }
 
 // loadRun is the state of one loadAll: what the readers found, and the first failure.
@@ -157,20 +215,17 @@ func (r *loadRun) keep(key string, ent *entry) {
 }
 
 // readLoop reads the wants of the queue until it is closed.
-func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun, bud *budget) {
+func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun, bud *budgets) {
 	for w := range queue {
-		ent, err := s.readOne(ctx, w, run)
+		ent, err := s.readOne(ctx, w, run, bud)
 		if err != nil {
 			run.fail(fmt.Errorf("%w: read %s: %s", ErrPass, flagsource.Label(w.ref.String()), describe(err)))
 
 			continue
 		}
 
-		if !bud.take(int64(len(ent.body)), s.cfg.MaxObjects, s.cfg.MaxTotalBytes) {
-			run.fail(fmt.Errorf("%w: the objects pass the limit of %d objects or %d bytes", ErrPass,
-				s.cfg.MaxObjects, s.cfg.MaxTotalBytes))
-		}
-
+		// a source over its budget stops reading for itself alone: what it read is dropped with its flag sets
+		bud.take(w.scope, int64(len(ent.body)))
 		run.keep(w.cacheKey(), ent)
 	}
 }
@@ -178,9 +233,13 @@ func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun,
 // readOne reads one object. A failure that a retry may fix (the network, a 5xx, a limit of requests) is a problem of
 // the object, so that it never stops the objects of the other connections; the connection is not asked again in this
 // pass. Only a cancelled context fails the pass.
-func (s *Source) readOne(ctx context.Context, w *want, run *loadRun) (*entry, error) {
+func (s *Source) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets) (*entry, error) {
 	if detail := run.downDetail(w.ref.Connection); detail != "" && w.preset == nil && !w.known() {
 		return unavailable(detail), nil
+	}
+
+	if bud.isOver(w.scope) && w.preset == nil {
+		return unavailable("the source is over its budget"), nil
 	}
 
 	ent, err := s.read(ctx, w)
@@ -222,7 +281,11 @@ func pickWants(wants []want) map[string]int {
 // pass, also when the pass fails: the next pass does not read it again. The result is by cache key; a problem of an
 // object (a failed read of a connection included) is in its entry, and the connections that failed are the second
 // result; a passed limit or a cancelled context is the error.
-func (s *Source) loadAll(ctx context.Context, wants []want, bud *budget) (map[string]*entry, map[string]string, error) {
+func (s *Source) loadAll(
+	ctx context.Context,
+	wants []want,
+	bud *budgets,
+) (map[string]*entry, map[string]string, error) {
 	run := &loadRun{
 		stopped: make(chan struct{}), results: make(map[string]*entry, len(wants)), down: map[string]string{},
 		failures: map[string]int{},
@@ -283,7 +346,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 	if w.known() {
 		return &entry{
 			problem:   problemf(flagsource.ReasonNotFound, "the object does not exist"),
-			transient: true, missing: true, skipped: true,
+			transient: true, missing: true, skipped: !w.probed,
 		}, nil
 	}
 
@@ -326,7 +389,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 		}
 	}
 
-	return &entry{listMarker: w.marker, etag: obj.ETag, body: obj.Bytes}, nil
+	return &entry{listMarker: w.marker, etag: obj.ETag, body: obj.Bytes, modified: obj.Modified}, nil
 }
 
 // changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes

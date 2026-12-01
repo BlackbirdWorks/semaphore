@@ -246,6 +246,8 @@ func (b *Builder) Build(ctx context.Context, content *Content) (*Built, error) {
 		return nil, err
 	}
 
+	stg.redate(next)
+
 	err = stg.buildPublic(next)
 	if err != nil {
 		return nil, err
@@ -460,6 +462,7 @@ func (st *stage) stampSince(status, prev *ObjectStatus) *ObjectStatus {
 // finish completes the candidate: the state to commit, the runtime tables, the status and the counts.
 func (st *stage) finish(content *Content, next *state, namesVersion uint64) {
 	next.init = true
+	next.stamps = st.stamps
 	next.namesVer = namesVersion
 	st.built.next = next
 	st.built.Runtime = &Runtime{
@@ -536,4 +539,74 @@ func (st *stage) dateOf(spec *setSpec) time.Time {
 	}
 
 	return date
+}
+
+// redate gives the flag sets that were not rebuilt the date that the content says now. The date of a flag set is a
+// function of the modification times of the objects it is made of, so a flag set whose objects were written again with
+// the same bytes (a new time, the same checksum) keeps its flags and gets the new date, with no change to announce: the
+// flags are the same pointers.
+func (st *stage) redate(next *state) {
+	if !st.prev.init || maps.EqualFunc(st.stamps, st.prev.stamps, time.Time.Equal) {
+		return
+	}
+
+	rebuilt := make(map[string]struct{}, len(st.built.Rebuilt))
+	for i := range st.built.Rebuilt {
+		rebuilt[st.built.Rebuilt[i].Name] = struct{}{}
+	}
+
+	cloned := false
+
+	for _, name := range slices.Sorted(maps.Keys(next.sets)) {
+		held := next.sets[name]
+		if _, done := rebuilt[name]; done || held.frozen || held.placeholder {
+			continue
+		}
+
+		date := st.dateOf(held.spec)
+		if date.Equal(held.fs.ModifiedAt) {
+			continue
+		}
+
+		if !cloned {
+			next.sets, next.flagSets, next.byKey = maps.Clone(
+				next.sets,
+			), maps.Clone(
+				next.flagSets,
+			), maps.Clone(
+				next.byKey,
+			)
+			cloned = true
+		}
+
+		moved := *held
+		moved.fs = withDate(held.fs, date)
+		next.sets[name] = &moved
+		next.flagSets[name] = moved.fs
+
+		for _, key := range held.spec.keys {
+			next.byKey[key] = moved.fs
+		}
+
+		st.built.Rebuilt = append(st.built.Rebuilt, Rebuilt{Name: name, Old: held.fs, New: moved.fs})
+	}
+}
+
+// withDate is a flag set with the same flags and another date. The fields are copied one by one: a FlagSet holds a memo
+// that must not be copied.
+func withDate(old *FlagSet, date time.Time) *FlagSet {
+	return &FlagSet{
+		Flags:      old.Flags,
+		Segments:   old.Segments,
+		flagSigs:   old.flagSigs,
+		enc:        old.enc,
+		uses:       old.uses,
+		dynTerms:   old.dynTerms,
+		Name:       old.Name,
+		State:      old.State,
+		Hash:       old.Hash,
+		APIKeys:    old.APIKeys,
+		Rejected:   old.Rejected,
+		ModifiedAt: date,
+	}
 }

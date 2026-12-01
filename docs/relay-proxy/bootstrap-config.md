@@ -59,6 +59,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `flagSets.jitter` | restart | `flagSets.jitter` |
 | `flagSets.maxObjects` | restart | `flagSets.maxObjects` |
 | `flagSets.claimGrace` | restart | `flagSets.claimGrace` |
+| `flagSets.startTimeout` | restart | `flagSets.startTimeout` |
 | `flagSets.eventAccelerator` | restart | `flagSets.eventAccelerator` |
 | `exporters` | restart | `exporters` |
 | `notifiers` | restart | `notifiers` |
@@ -497,7 +498,7 @@ flags:
 - A flag set file may not be named `default`, and a flag set file that claims an API key of this flag set is the invalid
   one. `/info` shows the flag set, and names the bootstrap file as its source.
 - `flags` reloads live (`SIGHUP`); a new connection needs a restart. The settings of the look (`pollInterval`, `jitter`,
-  `maxObjects`, `claimGrace`, `eventAccelerator`) are the ones of [`flagSets`](#flagsets).
+  `maxObjects`, `claimGrace`, `startTimeout`, `eventAccelerator`) are the ones of [`flagSets`](#flagsets).
 
 ### `flagSets`
 
@@ -518,13 +519,20 @@ flagSets:
 | `sources[].prefix` | string | whole connection | a key prefix without a leading slash and without `..`; a trailing slash is added |
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
-| `maxObjects` | integer | `20000` | 1 or more; a look that finds more objects fails |
+| `maxObjects` | integer | `20000` | 1 or more; the budget of **each source** in a look (flag set files, flag files and segments files, with 1 GiB of bytes). A source over it is left as it is and the other sources go on |
 | `claimGrace` | duration | `10m` | A positive duration; how long a released flag set name, API key or public flag key stays reserved for its file |
+| `startTimeout` | duration | none (waits for ever) | A positive duration; how long a new relay waits for every source to be listed once. After it, the relay is ready with the sources that were listed, see [Sources that never complete](flag-sources.md#a-source-that-never-completes) |
 | `eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`; see [Event accelerator](event-accelerator.md) |
 | `eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
 
 - `flagSets.sources` reloads live (`SIGHUP`). A source that names a connection the running relay does not have is
   refused as a whole and logged: a new connection needs a restart.
+- **The order of `flagSets.sources` is a precedence.** When files of two sources claim the same flag set name, API key
+  or public flag key, the file of the source listed first wins and the other is invalid. The `flags` section comes
+  before every source. A team's source can never take or block a claim of a source listed before it; list the sources
+  in order of trust, or give the teams distinct names and keys. See
+  [Two files claim the same name or key](flag-sources.md#two-files-claim-the-same-name-or-key).
+- A file found under two sources that overlap belongs to the source listed first.
 - The other keys of `flagSets` need a restart.
 
 ### `controlPlane`

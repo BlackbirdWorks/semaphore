@@ -25,12 +25,13 @@ import (
 type chainStore struct {
 	manifestreader.NoLifecycle
 
-	objects map[string][]byte
-	mu      sync.Mutex
+	objects  map[string][]byte
+	modified map[string]time.Time
+	mu       sync.Mutex
 }
 
 func newChainStore(files map[string]string) *chainStore {
-	store := &chainStore{objects: map[string][]byte{}}
+	store := &chainStore{objects: map[string][]byte{}, modified: map[string]time.Time{}}
 	for key, body := range files {
 		store.objects[key] = []byte(body)
 	}
@@ -51,7 +52,9 @@ func (s *chainStore) Get(_ context.Context, req manifestreader.GetRequest) (mani
 		return manifestreader.Object{}, manifestreader.ErrTooLarge
 	}
 
-	return manifestreader.Object{Bytes: slices.Clone(body), ETag: fmt.Sprintf(`"%x"`, body)}, nil
+	return manifestreader.Object{
+		Bytes: slices.Clone(body), ETag: fmt.Sprintf(`"%x"`, body), Modified: s.modified[req.Key],
+	}, nil
 }
 
 func (s *chainStore) List(_ context.Context, req manifestreader.ListRequest) (manifestreader.ListPage, error) {
@@ -64,6 +67,7 @@ func (s *chainStore) List(_ context.Context, req manifestreader.ListRequest) (ma
 		if strings.HasPrefix(key, req.Prefix) && key > req.Token {
 			entries = append(entries, manifestreader.ListEntry{
 				Key: key, Marker: fmt.Sprintf("%x/%d", body, len(body)), Size: int64(len(body)),
+				Modified: s.modified[key],
 			})
 		}
 	}
@@ -86,6 +90,15 @@ func (s *chainStore) put(key, body string) {
 	s.objects[key] = []byte(body)
 }
 
+// putAt writes an object and gives it the modification time that the store reports.
+func (s *chainStore) putAt(key, body string, when time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.objects[key] = []byte(body)
+	s.modified[key] = when
+}
+
 func (s *chainStore) remove(key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -97,6 +110,7 @@ func (s *chainStore) remove(key string) {
 type chain struct {
 	src  *polling.Source
 	cons *flagdata.Consumer
+	rec  *recorder
 	clk  *fakeClock
 	logs *bytes.Buffer
 }
@@ -130,9 +144,11 @@ func newChainOn(
 	src, err := polling.New(cfg)
 	require.NoError(t, err)
 
+	rec := &recorder{}
+
 	return &chain{
-		src: src, clk: clk, logs: logs,
-		cons: flagdata.New(&flagdata.Config{Applier: &recorder{}, Now: clk.Now, ClaimGrace: grace, Logger: logger}),
+		src: src, clk: clk, logs: logs, rec: rec,
+		cons: flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now, ClaimGrace: grace, Logger: logger}),
 	}
 }
 
@@ -156,7 +172,7 @@ func (c *chain) pass(t *testing.T) error {
 	return nil
 }
 
-func TestChain_NothingLeaks(t *testing.T) {
+func TestChain_NoSecretIsShown(t *testing.T) {
 	t.Parallel()
 
 	const secret = "hunter2-SECRET-VALUE"

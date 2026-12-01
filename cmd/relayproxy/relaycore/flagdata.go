@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -16,9 +17,14 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 )
+
+// generationFactor is how many times the budget of every source the ceiling of a generation is: the objects that a
+// source reads, and the flag set documents that the relay builds from its flag set files.
+const generationFactor = 2
 
 // eventBuffer is the number of events that wait between the change source and the flag data. The source blocks when it
 // is full: it never drops an event.
@@ -124,12 +130,30 @@ func (c *Core) assembleFlagData(
 func (c *Core) assembleData(cfg *bootstrap.Config) {
 	sets := cfg.FlagSets
 
+	// the limits of one source are the ones of the change source; the generation holds the objects of every source (and
+	// the flag set documents that the relay builds), so its ceiling is the sum, twice
+	sources := (len(sets.Sources) + 1) * generationFactor
+
 	dcfg := &flagdata.Config{
-		Applier: c.engine, Logger: c.log, MaxObjects: pollingMaxObjects(sets),
+		Applier:       c.engine,
+		Logger:        c.log,
+		MaxObjects:    cmp.Or(pollingMaxObjects(sets), controlplane.DefaultMaxObjects) * sources,
+		MaxTotalBytes: controlplane.DefaultMaxTotalBytes * int64(sources),
 	}
 
 	if sets.ClaimGrace != nil {
 		dcfg.ClaimGrace = time.Duration(*sets.ClaimGrace)
+	}
+
+	if sets.StartTimeout != nil {
+		dcfg.StartTimeout = time.Duration(*sets.StartTimeout)
+	}
+
+	for _, spec := range sourcesOf(cfg) {
+		dcfg.Expected = append(
+			dcfg.Expected,
+			flagsource.Scope{Connection: spec.Connection, Prefix: slashed(spec.Prefix)},
+		)
 	}
 
 	if c.writer != nil {
@@ -137,6 +161,15 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 	}
 
 	c.data = flagdata.New(dcfg)
+}
+
+// slashed is a source prefix as the change source takes it: a directory ends with a slash, the whole connection is empty.
+func slashed(prefix string) string {
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		return prefix + "/"
+	}
+
+	return prefix
 }
 
 func pollingMaxObjects(sets *bootstrap.FlagSets) int {

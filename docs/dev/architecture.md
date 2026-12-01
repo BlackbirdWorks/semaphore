@@ -96,9 +96,16 @@ with no store, and that fake is the proof.
 One consumer goroutine owns the state, so there is no lock on the claims. A claim is a flag set name, an API key or a
 public flag key. Nothing is stored on disk that a rule depends on.
 
-- **Holder.** A claim belongs to the file that held it in the state that is served. A second file that claims it is
-  invalid; nothing is merged and the order of the object keys never decides.
-- **No holder, two claimants.** Neither gets it. Both are invalid, the claim is listed in `Status.Contested`, the
+- **Source precedence.** Every flag set file carries the `Rank` of its source (0 for the `flags` section, then 1, 2, ...
+  in the order of `flagSets.sources`; a file found under two sources has the lowest). The rank comes from the trusted
+  bootstrap file, never from a store. A claim between files of different ranks goes to the lowest rank, always and at
+  once: the holder, the reservation, the move rule, the clock and a stub do not matter. The files of the later ranks are
+  invalid (the reason names the earlier object) and are not counted as contested. Only the files of the lowest rank
+  that claim go on to the rules below, which keeps one team's own bucket stateful and makes the answer between
+  sources a function of the current content alone: every replica gives it.
+- **Holder.** A claim belongs to the file that held it in the state that is served. A second file of the same source
+  that claims it is invalid; nothing is merged and the order of the object keys never decides.
+- **No holder, two claimants of one source.** Neither gets it. Both are invalid, the claim is listed in `Status.Contested`, the
   consumer logs it at `ERROR` once per distinct conflict and again every five minutes while it lasts, and
   `semaphore_flagsource_contested_claims` counts it. Replicas can differ while it lasts (one that served a file before
   keeps it), and the way out is to remove the claim from one file.
@@ -134,11 +141,26 @@ files while a conflict lasts.
 
 ### Dates
 
-The date of a flag set (the `Last-Modified` header, the dates in `/info`) is the newest modification time that the
-store reported among the flag set file and the files it names, kept in the manifest object of the generation and so in
-the cache directory. It never comes from the clock of the process, so every replica that reads the same content gives
-the same date. The change stream sends that date of the flag set as `lastModified` (unix seconds), so every replica sends the same event bytes; a flag set file that is removed does not move it. The modification time is not part of the identity of
-the content: a file written again with the same bytes is no new generation.
+The date of a flag set (the `Last-Modified` header, the dates in `/info`, `lastModified` of the change stream) is a pure
+function of the store state that the relay serves: the newest modification time that the store reported among the flag
+set file and every flag file and segments file it currently uses. It never comes from the clock of the process, so every
+replica that reads the same store gives the same date, the same event bytes and the same `ETag`.
+
+- **Where the time comes from.** The listing of a pass gives the time of the objects it lists. A flag file that no
+  source prefix covers (named by `key`, or by a `prefix` entry elsewhere) is asked for alone with a listing of that one
+  key (marker, size, time), the same way as one inside a source, so it is noticed when it is written again with the
+  same bytes, and an unchanged one costs no read. A store that cannot list (http, Azure, Google) gives the time with
+  the read (`Last-Modified`, the properties of the blob), and its `ETag` moves with a rewrite.
+- **A rewrite with the same bytes** (`aws s3 sync`, a redeploy) is no new generation and no change event. The source
+  puts the times in the signature of its events, the consumer submits the same generation with the new dates, and the
+  builder gives the flag sets that it did not rebuild a copy with the new date and the same flags (same pointers). The
+  change diff of the engine is then empty, so no event is announced.
+- **The date is not monotonic.** Removing the newest file of a flag set (or restoring an older version of an object)
+  moves the date back. That is accepted: a date kept as the maximum of the past would depend on what one replica saw
+  and another did not, and equal answers on every replica matter more. `configsync.Behind` compares the
+  `ETag` first; the date decides only when no `ETag` is sent, and then a replica whose date is older than the date named
+  is waited for. The provider scenarios of `openfeature/provider_tests` send the `ETag` and the date as the stream gave
+  them, and none relies on a date that only grows.
 
 ## Ports and capabilities
 

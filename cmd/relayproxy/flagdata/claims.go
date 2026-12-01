@@ -18,8 +18,10 @@ import (
 
 // result is what a pass computed.
 type result struct {
-	bodies   map[string][]byte
-	sum      string
+	bodies map[string][]byte
+	sum    string
+	// dates is the identity of the modification times of the objects: it differs when the same bytes were written again.
+	dates    string
 	objects  []controlplane.ManifestObject
 	flagSets int
 	flags    int
@@ -89,6 +91,7 @@ type picked struct {
 	origins  []string
 	holders  []*variant
 	holdFrom []string
+	holdRank []int
 }
 
 // pick collects the chosen version of each claimant.
@@ -100,6 +103,7 @@ func pick(claimants []*claimant) *picked {
 		if chosen != nil {
 			got.holders = append(got.holders, chosen)
 			got.holdFrom = append(got.holdFrom, claim.unt.origin)
+			got.holdRank = append(got.holdRank, claim.unt.rank)
 
 			if !chosen.stub {
 				got.selected = append(got.selected, chosen)
@@ -124,6 +128,8 @@ type holder struct {
 	until  time.Time
 	id     string
 	origin string
+	// rank is the precedence of the source of the file.
+	rank int
 }
 
 // who is how a message calls the holder.
@@ -235,7 +241,7 @@ func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, err
 
 	c.lastGood = next
 
-	c.record(got.holders, got.holdFrom, now)
+	c.record(got.holders, got.holdFrom, got.holdRank, now)
 
 	return res, invalid[:min(len(invalid), maxProblems)], nil
 }
@@ -243,13 +249,13 @@ func (c *Consumer) choose(units []*unit, now time.Time) (*result, []Problem, err
 // record remembers who holds what in the pass that is now computed (the files served, and the files that hold claims
 // with nothing to serve), and keeps a name or an API key that its
 // file released for the file until the grace period is over.
-func (c *Consumer) record(selected []*variant, origins []string, now time.Time) {
+func (c *Consumer) record(selected []*variant, origins []string, ranks []int, now time.Time) {
 	owner, keyOwner, pubOwner := map[string]holder{}, map[string]holder{}, map[string]holder{}
 
 	for i, vari := range selected {
 		noteClaims(
 			vari,
-			holder{id: setObjectName(origins[i]), origin: flagsource.Label(origins[i])},
+			holder{id: setObjectName(origins[i]), origin: flagsource.Label(origins[i]), rank: ranks[i]},
 			owner,
 			keyOwner,
 			pubOwner,
@@ -434,14 +440,41 @@ func heldReason(label string, hold holder, until time.Time) string {
 		" because that file released it; the same file gets it back at once"
 }
 
-// settle decides one claim between files: the holder keeps it and the others lose it; when its file does not claim
-// it, nobody gets it while it is held for that file, except in a move; and when nobody held it, nobody gets it if
-// several files claim it.
+// settle decides one claim between files. The source decides first: when files of different sources claim it, the
+// files of the earliest source keep the claim and the files of the later sources lose it, whatever held it before,
+// whoever was read first and whatever the clock says. Among the files of that earliest source the rules are the ones of
+// one team's own bucket, see [Consumer.settleWithin].
+func (c *Consumer) settle(
+	contest []*claimant, hold holder, has bool, label string, grace time.Duration, now time.Time,
+) bool {
+	top, later := earliestSource(contest)
+
+	demoted := false
+
+	if len(later) > 0 {
+		reason := label + " is claimed by " + top[0].unt.label + " in an earlier source"
+
+		for _, claim := range later {
+			claim.demote(reason)
+		}
+
+		demoted = true
+	}
+
+	// a claim that a file of a later source held does not stand in the way of a file of an earlier source
+	has = has && hold.rank <= top[0].unt.rank
+
+	return c.settleWithin(top, hold, has, label, grace, now) || demoted
+}
+
+// settleWithin decides a claim between the files of one source: the holder keeps it and the others lose it; when its file
+// does not claim it, nobody gets it while it is held for that file, except in a move; and when nobody held it, nobody
+// gets it if several files claim it.
 //
 // A move: the file that held the claim is gone in this pass, and exactly one file that was first seen in this same pass
 // claims it. That file takes the claim at once. A file that existed before waits for the end of the grace period, and
 // two files that appeared together get nothing.
-func (c *Consumer) settle(
+func (c *Consumer) settleWithin(
 	contest []*claimant, hold holder, has bool, label string, grace time.Duration, now time.Time,
 ) bool {
 	// a reservation that is over holds nothing, whether or not a pass pruned its record
@@ -469,6 +502,29 @@ func (c *Consumer) settle(
 	}
 
 	return false
+}
+
+// earliestSource splits the files of a contest into the ones of the earliest source (the lowest rank) and the others.
+// The first of the earliest files, by its name, is the one that a message names.
+func earliestSource(contest []*claimant) ([]*claimant, []*claimant) {
+	best := contest[0].unt.rank
+	for _, claim := range contest {
+		best = min(best, claim.unt.rank)
+	}
+
+	var top, later []*claimant
+
+	for _, claim := range contest {
+		if claim.unt.rank == best {
+			top = append(top, claim)
+		} else {
+			later = append(later, claim)
+		}
+	}
+
+	slices.SortFunc(top, func(a, b *claimant) int { return strings.Compare(a.unt.label, b.unt.label) })
+
+	return top, later
 }
 
 // winnerOf is the claimant that keeps a claim: the file that holds it, or, when nobody held it, the flag set of the
@@ -595,10 +651,22 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 	return &result{
 		objects:  objects,
 		bodies:   col.bodies,
+		dates:    datesOf(objects),
 		sum:      hex.EncodeToString(sum[:]),
 		flagSets: len(col.docs),
 		flags:    col.flags,
 	}, nil
+}
+
+// datesOf is the identity of the modification times of the objects, in the order of their names.
+func datesOf(objects []controlplane.ManifestObject) string {
+	hash := sha256.New()
+
+	for i := range objects {
+		_, _ = hash.Write([]byte(objects[i].Name + "\x00" + stamp(modifiedOf(&objects[i])) + "\x00"))
+	}
+
+	return hex.EncodeToString(hash.Sum(nil))
 }
 
 // modifiedOf is the modification time of a manifest object, zero when there is none.

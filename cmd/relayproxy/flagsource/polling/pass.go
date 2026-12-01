@@ -26,9 +26,11 @@ type located struct {
 	ref      flagsource.Ref
 	marker   string
 	size     int64
-	// explicit tells that a flag set file named the key itself; absent, that a listing of the pass does not have it.
+	// explicit tells that a flag set file named the key itself; absent, that a listing of the pass does not have it (or
+	// that it was missing lately and is not looked for yet); probed, that a listing of this key alone said so.
 	explicit bool
 	absent   bool
+	probed   bool
 }
 
 // unit is one flag set file of a pass.
@@ -39,8 +41,11 @@ type unit struct {
 	file     *flagsource.SetFile
 	ent      *entry
 	marker   string
+	scope    flagsource.Scope
 	ref      flagsource.Ref
 	files    []located
+	// rank is the precedence of the source the flag set file belongs to.
+	rank int
 }
 
 func (u *unit) failf(format string, args ...any) {
@@ -65,7 +70,7 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 
 	s.misCount()
 
-	lists := &listCache{memo: map[string]*listed{}}
+	lists := &listCache{memo: map[string]*listed{}, singles: map[string]*manifestreader.ListEntry{}}
 
 	found, err := s.discover(ctx, sources, lists)
 	if err != nil {
@@ -74,7 +79,7 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 
 	setWants, ignored, incomplete := found.wants, found.ignored, found.incomplete
 
-	bud := &budget{}
+	bud := newBudgets(s.cfg.MaxObjects, s.cfg.MaxTotalBytes)
 
 	setEntries, setDown, err := s.loadAll(ctx, setWants, bud)
 	if err != nil {
@@ -86,14 +91,20 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 		return nil, err
 	}
 
-	// the claims of a flag set file that was never read are unknown: nothing of its source changes in this pass
+	// a source over its budget, and the claims of a flag set file that was never read, are unknown: nothing of that
+	// source changes in this pass, and no other source is told
+	incomplete = withOver(incomplete, bud)
+	unknown = withoutKnown(unknown, incomplete)
 	incomplete = append(incomplete, unknown...)
-	units = slices.DeleteFunc(units, func(unt *unit) bool { return inIncomplete(unknown, unt.ref) })
+	units = slices.DeleteFunc(units, func(unt *unit) bool { return inIncomplete(incomplete, unt.ref) })
 
 	fileEntries, fileDown, err := s.loadAll(ctx, s.fileWants(units), bud)
 	if err != nil {
 		return nil, err
 	}
+
+	incomplete = withOver(incomplete, bud)
+	units = slices.DeleteFunc(units, func(unt *unit) bool { return inIncomplete(incomplete, unt.ref) })
 
 	s.noteMisses(units, fileEntries)
 
@@ -128,6 +139,33 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 		events:  append(events, event),
 		trouble: troubleOf(incomplete, setDown, fileDown),
 	}, nil
+}
+
+// withOver adds the sources that are over their budget and are not in the list yet.
+func withOver(incomplete []flagsource.Incomplete, bud *budgets) []flagsource.Incomplete {
+	for _, scope := range bud.overScopes() {
+		if slices.ContainsFunc(incomplete, func(inc flagsource.Incomplete) bool { return inc.Scope == scope }) {
+			continue
+		}
+
+		incomplete = append(incomplete, flagsource.Incomplete{
+			Scope: scope, Reason: flagsource.ReasonOverBudget,
+			Detail: fmt.Sprintf(
+				"the source reads more than its budget of %d objects or %d bytes in one pass",
+				bud.maxObjects,
+				bud.maxBytes,
+			),
+		})
+	}
+
+	return incomplete
+}
+
+// withoutKnown drops the places that the list names already.
+func withoutKnown(list, known []flagsource.Incomplete) []flagsource.Incomplete {
+	return slices.DeleteFunc(slices.Clone(list), func(inc flagsource.Incomplete) bool {
+		return slices.ContainsFunc(known, func(other flagsource.Incomplete) bool { return other.Scope == inc.Scope })
+	})
 }
 
 // troubleOf words what did not work in a pass: the places that could not be listed and the connections that could
@@ -239,7 +277,7 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			event.Bytes = unt.ent.body
 		}
 
-		return event, signature("u", unt.marker, string(event.Reason), event.Detail)
+		return event, signature("u", unt.marker, string(event.Reason), event.Detail, rankText(unt.rank))
 	}
 
 	event := flagsource.Event{
@@ -248,8 +286,9 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 		Marker:   unt.marker,
 		Bytes:    unt.ent.body,
 		Modified: unt.modified,
+		Rank:     unt.rank,
 	}
-	parts := []string{"s", unt.marker}
+	parts := []string{"s", unt.marker, rankText(unt.rank), timeText(unt.modified)}
 
 	for _, loc := range unt.files {
 		w := want{kind: string(loc.kind), ref: loc.ref}
@@ -265,20 +304,44 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			return problemEv, signature("u", unt.marker, string(problemEv.Reason), problemEv.Detail)
 		}
 
+		// the listing says when the object was written; a store that does not list says it with the read
+		modified := loc.modified
+		if modified.IsZero() {
+			modified = ent.modified
+		}
+
 		event.Files = append(
 			event.Files,
-			flagsource.File{
-				Ref:      loc.ref,
-				Kind:     loc.kind,
-				Marker:   ent.marker(),
-				Bytes:    ent.body,
-				Modified: loc.modified,
-			},
+			flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body, Modified: modified},
 		)
-		parts = append(parts, loc.ref.String(), ent.marker(), strconv.Itoa(len(ent.body)))
+		parts = append(parts, loc.ref.String(), ent.marker(), strconv.Itoa(len(ent.body)), timeText(modified))
 	}
 
 	return event, signature(parts...)
+}
+
+// rankText is the rank of a source as the signature of an event holds it.
+func rankText(rank int) string { return strconv.Itoa(rank) }
+
+// timeText is a modification time as the signature of an event holds it: a file written again with the same bytes is a
+// new event, so that the date of its flag set moves on every replica.
+func timeText(when time.Time) string {
+	if when.IsZero() {
+		return ""
+	}
+
+	return strconv.FormatInt(when.UnixNano(), 10)
+}
+
+// rankOf is the precedence of the flag set file: 1 plus the position of the first source that contains it.
+func rankOf(sources []SourceSpec, ref flagsource.Ref) int {
+	for idx, src := range sources {
+		if ref.Connection == src.Connection && strings.HasPrefix(ref.Key, src.Prefix) {
+			return idx + 1
+		}
+	}
+
+	return len(sources) + 1
 }
 
 // discover lists the sources and picks the flag set files. A source whose listing fails is incomplete in this pass: its
@@ -299,12 +362,12 @@ func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *list
 			continue
 		}
 
-		wants, skipped := s.pickSetFiles(src, got.entries)
+		wants, skipped := s.pickSetFiles(src, sources, got.entries)
 
 		if len(wants) > s.cfg.MaxObjects {
 			found.incomplete = append(found.incomplete, flagsource.Incomplete{
 				Scope:  flagsource.Scope{Connection: src.Connection, Prefix: src.Prefix},
-				Reason: flagsource.ReasonUnresolved,
+				Reason: flagsource.ReasonOverBudget,
 				Detail: fmt.Sprintf("%d flag set files, the limit is %d", len(wants), s.cfg.MaxObjects),
 			})
 
@@ -326,10 +389,6 @@ func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *list
 
 	found.wants = append(found.wants, def...)
 
-	if len(found.wants) > s.cfg.MaxObjects {
-		return nil, fmt.Errorf("%w: %d flag set files, the limit is %d", ErrPass, len(found.wants), s.cfg.MaxObjects)
-	}
-
 	return found, nil
 }
 
@@ -342,7 +401,9 @@ type discovery struct {
 }
 
 // pickSetFiles turns the keys of a listing of a source into the flag set files to read, and the keys that are none.
-func (s *Source) pickSetFiles(src SourceSpec, entries []manifestreader.ListEntry) ([]want, []string) {
+func (s *Source) pickSetFiles(
+	src SourceSpec, sources []SourceSpec, entries []manifestreader.ListEntry,
+) ([]want, []string) {
 	var (
 		wants   []want
 		ignored []string
@@ -356,9 +417,10 @@ func (s *Source) pickSetFiles(src SourceSpec, entries []manifestreader.ListEntry
 			continue
 		}
 
+		ref := flagsource.Ref{Connection: src.Connection, Key: item.Key}
 		wants = append(wants, want{
 			kind: flagsource.KindSetFile, marker: item.Marker, size: item.Size, limit: s.cfg.MaxSetFileBytes,
-			modified: item.Modified, ref: flagsource.Ref{Connection: src.Connection, Key: item.Key},
+			modified: item.Modified, ref: ref, rank: rankOf(sources, ref),
 			scope: flagsource.Scope{Connection: src.Connection, Prefix: src.Prefix},
 		})
 	}
@@ -405,6 +467,7 @@ func (s *Source) defaultWant() ([]want, error) {
 
 	return []want{{
 		kind: flagsource.KindSetFile, ref: flagsource.BootstrapRef(),
+		scope:  flagsource.Scope{Connection: flagsource.BootstrapConnection},
 		marker: "bootstrap-" + strconv.FormatUint(rev, 10),
 		size:   int64(len(body)), limit: int64(len(body)), preset: body,
 	}}, nil
@@ -440,7 +503,10 @@ func (s *Source) units(
 
 		seen[key] = struct{}{}
 
-		unt := &unit{ref: wants[i].ref, marker: wants[i].marker, ent: ent, modified: wants[i].modified}
+		unt := &unit{
+			ref: wants[i].ref, marker: wants[i].marker, ent: ent, modified: wants[i].modified, rank: wants[i].rank,
+			scope: wants[i].scope,
+		}
 		units = append(units, unt)
 
 		if ent.problem != nil {
@@ -587,12 +653,7 @@ func (s *Source) resolveLoc(
 			return nil, nil
 		}
 
-		found, present, modified := lists.lookup(connection, loc.Key)
-
-		return []located{{
-			ref: flagsource.Ref{Connection: connection, Key: loc.Key}, explicit: true, absent: found && !present,
-			modified: modified,
-		}}, nil
+		return []located{s.locate(ctx, lists, unt, connection, loc.Key, kind)}, nil
 	case backend.Lister == nil:
 		unt.failf("%s: the connection %s cannot list a prefix", kind, flagsource.Shown(connection))
 	default:
@@ -600,6 +661,46 @@ func (s *Source) resolveLoc(
 	}
 
 	return nil, nil
+}
+
+// locate is the place of a flag file that a flag set file names by its key: what a listing of the pass says of it. A key
+// that a listing of a source covers is looked up in it; any other is asked for alone.
+func (s *Source) locate(
+	ctx context.Context, lists *listCache, unt *unit, connection, key, kind string,
+) located {
+	loc := located{ref: flagsource.Ref{Connection: connection, Key: key}, explicit: true}
+
+	covered, item := lists.lookup(connection, key)
+	if !covered {
+		if s.backedOff(unt, connection, key, kind) {
+			// a key that was missing is not looked for again yet: no request at all
+			loc.absent = true
+
+			return loc
+		}
+
+		covered, item = s.listOne(ctx, lists, connection, key)
+		loc.probed = true
+	}
+
+	switch {
+	case !covered:
+		loc.probed = false
+	case item == nil:
+		loc.absent = true
+	default:
+		loc.marker, loc.size, loc.modified = item.Marker, item.Size, item.Modified
+	}
+
+	return loc
+}
+
+// backedOff tells that a flag file that was missing is not asked for again yet.
+func (s *Source) backedOff(unt *unit, connection, key, kind string) bool {
+	w := want{kind: kind, ref: flagsource.Ref{Connection: connection, Key: key}}
+	prev, ok := s.misses[w.cacheKey()]
+
+	return ok && unt.marker != "" && prev.marker == unt.marker && s.roundNo < prev.retryAt
 }
 
 // failPrefix makes the failure of the listing of a prefix a problem of the flag set file that names it. Only a failure
@@ -679,7 +780,7 @@ func (s *Source) fileWants(units []*unit) []want {
 		for _, loc := range unt.files {
 			wnt := want{
 				kind: string(loc.kind), ref: loc.ref, marker: loc.marker, size: loc.size, limit: s.cfg.MaxObjectBytes,
-				absent: loc.absent,
+				absent: loc.absent, probed: loc.probed, scope: unt.scope,
 			}
 
 			if prev, ok := s.misses[wnt.cacheKey()]; ok && loc.explicit && unt.marker != "" &&

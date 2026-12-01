@@ -67,6 +67,10 @@ func (c *Consumer) Seed(restored *Restored) {
 
 	c.revision++
 
+	sorted := slices.Clone(manifest.Objects)
+	slices.SortFunc(sorted, func(a, b controlplane.ManifestObject) int { return strings.Compare(a.Name, b.Name) })
+	c.dates = datesOf(sorted)
+
 	if c.applier != nil {
 		c.applier.Submit(&flagruntime.Content{
 			Objects: objects, Generation: c.gen, Revision: c.revision,

@@ -36,14 +36,11 @@ func TestSource_Poll_Events(t *testing.T) {
 	events, err = pass(t, src)
 	require.NoError(t, err)
 	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
-	assert.Equal(t, lists+1, store.lists.Load(), "one list per source per pass")
 	assert.Equal(
-		t,
-		gets+1,
-		store.gets.Load(),
-		"the flag file is asked for conditionally, the flag set file is not read",
+		t, lists+2, store.lists.Load(), "one list per source per pass, and one for the flag file outside the source",
 	)
-	assert.Equal(t, int64(1), store.notModified.Load())
+	assert.Equal(t, gets, store.gets.Load(), "no object is read: the listings say that nothing changed")
+	assert.Zero(t, store.notModified.Load())
 
 	// a changed flag file: the flag set file that names it is sent again, with the new bytes
 	store.put(fileA, flagFile(10))

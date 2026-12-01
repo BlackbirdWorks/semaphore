@@ -130,6 +130,6 @@ semaphore_flagsource_contested_claims 1
 		rig.metrics.Registry, strings.NewReader(want), "semaphore_flagsource_contested_claims"))
 }
 
-const helpContested = "Names, API keys and public flag keys that several flag set files claim and none served " +
+const helpContested = "Names, API keys and public flag keys that several flag set files of one source claim and none served " +
 	"before: none of " +
 	"those files is served for it; the files are in /info and in the log at level ERROR."

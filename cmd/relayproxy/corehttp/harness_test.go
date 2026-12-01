@@ -193,12 +193,14 @@ func (rig *v2) write(tb testing.TB) bool {
 	put := func(key string, data []byte) {
 		kept[key] = struct{}{}
 
+		// a file is written when it differs: the same bytes written again would move the modification time, and with it
+		// the date of every flag set that the file belongs to
 		if !bytes.Equal(rig.written[key], data) {
 			changed = true
 			rig.written[key] = data
-		}
 
-		rig.put(key, data)
+			rig.put(key, data)
+		}
 	}
 
 	for name, data := range rig.flags {
@@ -337,6 +339,8 @@ type v2Options struct {
 	connections string
 	// extra is more top-level sections of the bootstrap file.
 	extra string
+	// moreSources are more sources of flagSets, one line each, listed after the one of the rig.
+	moreSources string
 	// flags is the content of the flags object of the first generation; empty keeps flagsYAML.
 	flags string
 	// streamOpts are the options of the change streams (a cap, a reconnect window, a jitter source).
@@ -425,8 +429,8 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	}
 
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + stateLine +
-		"exporters:\n  tracked: {kind: log}\n"
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
+		"  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n"
 
 	adminLine := "auth:\n  adminKeys: [" + adminKey + "]\n"
 	if opts.noAdminKeys {
@@ -434,8 +438,8 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	}
 
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + stateLine +
-		"exporters:\n  tracked: {kind: log}\n" +
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
+		"  jitter: 0\n" + stateLine + "exporters:\n  tracked: {kind: log}\n" +
 		adminLine + opts.extra
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})

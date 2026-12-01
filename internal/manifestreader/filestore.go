@@ -167,12 +167,14 @@ func (s *FileStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 
 	limit := max(req.Limit, 0)
 
-	file, size, err := s.open(ctx, req.Key)
+	file, info, err := s.open(ctx, req.Key)
 	if err != nil {
 		return Object{}, err
 	}
 
 	defer func() { _ = file.Close() }()
+
+	size := info.Size()
 
 	if size > limit {
 		return Object{}, ErrTooLarge
@@ -199,15 +201,15 @@ func (s *FileStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 		return Object{}, fileFailure(ctx, err)
 	}
 
-	return Object{Bytes: data, ETag: etagOfSum(sha256.Sum256(data))}, nil
+	return Object{Bytes: data, ETag: etagOfSum(sha256.Sum256(data)), Modified: info.ModTime()}, nil
 }
 
-// open opens the key under the root without blocking, and returns the file with the size it had. A failure is
+// open opens the key under the root without blocking, and returns the file with what it was (its size and its time). A failure is
 // already classified (see [fileFailure]).
-func (s *FileStore) open(ctx context.Context, key string) (File, int64, error) {
+func (s *FileStore) open(ctx context.Context, key string) (File, os.FileInfo, error) {
 	file, err := s.fsys.OpenFile(s.root, key)
 	if err != nil {
-		return File{}, 0, fileFailure(ctx, err)
+		return File{}, nil, fileFailure(ctx, err)
 	}
 
 	// the type is read from the open file, not from an earlier lookup: a path swapped between the two cannot
@@ -216,16 +218,16 @@ func (s *FileStore) open(ctx context.Context, key string) (File, int64, error) {
 	if err != nil {
 		_ = file.Close()
 
-		return File{}, 0, fileFailure(ctx, fmt.Errorf("stat: %w", err))
+		return File{}, nil, fileFailure(ctx, fmt.Errorf("stat: %w", err))
 	}
 
 	if !info.Mode().IsRegular() {
 		_ = file.Close()
 
-		return File{}, 0, fileFailure(ctx, fmt.Errorf("%w: %s", ErrNotRegular, info.Mode().Type()))
+		return File{}, nil, fileFailure(ctx, fmt.Errorf("%w: %s", ErrNotRegular, info.Mode().Type()))
 	}
 
-	return file, info.Size(), nil
+	return file, info, nil
 }
 
 // OpenFileRoot opens the root directory of a file store the way the reader does: the lookup requires a directory,

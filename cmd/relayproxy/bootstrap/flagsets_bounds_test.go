@@ -80,6 +80,16 @@ func TestFlagSetsBounds(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "flagSets.claimGrace",
 		},
 		{
+			name:    "start timeout zero: a duration is positive",
+			doc:     boundsFile + boundsSets("  startTimeout: 0s\n"),
+			wantErr: bootstrap.ErrInvalidDuration, wantPath: "flagSets.startTimeout",
+		},
+		{
+			name:         "start timeout of two minutes",
+			doc:          boundsFile + boundsSets("  startTimeout: 2m\n"),
+			wantInterval: time.Minute, wantJitter: 0.1,
+		},
+		{
 			name: "a source prefix on a file connection",
 			doc:  boundsFile + "flagSets:\n  sources: [{connection: disk, prefix: sets/prod/}]\n",
 		},

@@ -234,15 +234,15 @@ func TestSource_Poll_RequestCounts(t *testing.T) {
 	_, err := pass(t, src)
 	require.NoError(t, err)
 
-	assert.Equal(t, int64(2), store.lists.Load(), "two pages of one listing")
+	assert.Equal(t, int64(4), store.lists.Load(), "two pages of one listing, and one listing of each flag file")
 	assert.Equal(t, int64(4), store.gets.Load(), "two flag set files and two flag files, each read once")
 
 	_, err = pass(t, src)
 	require.NoError(t, err)
 
-	assert.Equal(t, int64(4), store.lists.Load(), "two pages again")
-	assert.Equal(t, int64(6), store.gets.Load(), "the flag set files are not read, the flag files are asked for")
-	assert.Equal(t, int64(2), store.notModified.Load())
+	assert.Equal(t, int64(8), store.lists.Load(), "the same four listings again")
+	assert.Equal(t, int64(4), store.gets.Load(), "nothing changed in the listings: no object is read again")
+	assert.Zero(t, store.notModified.Load())
 	assert.Equal(t, 1, store.getsOf(setsPrefix+"a.yaml"))
 }
 
@@ -288,7 +288,7 @@ func TestSource_Poll_ManyFlagSetFiles(t *testing.T) {
 	out := make(chan flagsource.Event, sets+2)
 	require.NoError(t, src.Poll(t.Context(), out))
 	assert.Len(t, out, sets+1, "an event for each flag set file, and the end of the pass")
-	assert.EqualValues(t, 5, store.lists.Load(), "five pages of a thousand keys")
+	assert.EqualValues(t, 6, store.lists.Load(), "five pages of a thousand keys, and the one key outside the source")
 	assert.EqualValues(t, sets+1, store.gets.Load(), "each flag set file once, the flag file they share once")
 
 	lists, gets := store.lists.Load(), store.gets.Load()
@@ -299,6 +299,73 @@ func TestSource_Poll_ManyFlagSetFiles(t *testing.T) {
 
 	require.NoError(t, src.Poll(t.Context(), out))
 	assert.Len(t, out, 1, "only the end of the pass")
-	assert.EqualValues(t, 5, store.lists.Load()-lists)
-	assert.EqualValues(t, 1, store.gets.Load()-gets, "one conditional read of the flag file they share")
+	assert.EqualValues(t, 6, store.lists.Load()-lists)
+	assert.Zero(t, store.gets.Load()-gets, "the flag file they share is unchanged in its listing: no read at all")
+}
+
+// An object that did not change costs no read, and a changed one costs one read: the request count follows the changes.
+func TestSource_Poll_UnchangedObjectsAreNotRead(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{
+		setsPrefix + "a.yaml": setA, setsPrefix + "b.yaml": setB, fileA: flagFile(1), fileB: flagFile(2),
+	})
+	src := newSource(t, store, nil)
+
+	_, err := pass(t, src)
+	require.NoError(t, err)
+
+	for _, key := range []string{setsPrefix + "a.yaml", setsPrefix + "b.yaml", fileA, fileB} {
+		assert.Equal(t, 1, store.getsOf(key), key)
+	}
+
+	for range 3 {
+		events, passErr := pass(t, src)
+		require.NoError(t, passErr)
+		assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
+	}
+
+	for _, key := range []string{setsPrefix + "a.yaml", setsPrefix + "b.yaml", fileA, fileB} {
+		assert.Equal(t, 1, store.getsOf(key), "%s: three passes with no change read nothing", key)
+	}
+
+	store.put(fileB, flagFile(20))
+
+	_, err = pass(t, src)
+	require.NoError(t, err)
+
+	assert.Equal(t, 2, store.getsOf(fileB), "the changed object is read once")
+	assert.Equal(t, 1, store.getsOf(fileA), "the others are not")
+	assert.Equal(t, 1, store.getsOf(setsPrefix+"b.yaml"))
+}
+
+// An object that the listing says is over its limit is never requested: not a byte of it is downloaded.
+func TestSource_Poll_OversizeObjectIsNotRequested(t *testing.T) {
+	t.Parallel()
+
+	large := flagFile(1) + "# " + strings.Repeat("x", 500)
+	store := newMemStore(map[string]string{
+		setsPrefix + "key.yaml":    "apiKeys: [key-k]\nflags:\n  - {key: flags/big.yaml}\n",
+		setsPrefix + "prefix.yaml": "apiKeys: [key-p]\nflags:\n  - {prefix: dir/}\n",
+		"flags/big.yaml":           large,
+		"dir/big.yaml":             large,
+	})
+	src := newSource(t, store, func(c *polling.Config) { c.MaxObjectBytes = 100 })
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+
+	reasons := map[string]flagsource.Reason{}
+
+	for i := range events {
+		if events[i].Kind == flagsource.KindUnreadable {
+			reasons[events[i].Set.Key] = events[i].Reason
+		}
+	}
+
+	assert.Equal(t, map[string]flagsource.Reason{
+		setsPrefix + "key.yaml": flagsource.ReasonTooLarge, setsPrefix + "prefix.yaml": flagsource.ReasonTooLarge,
+	}, reasons)
+	assert.Zero(t, store.getsOf("flags/big.yaml"), "named by its key: not requested")
+	assert.Zero(t, store.getsOf("dir/big.yaml"), "found under a prefix: not requested")
 }

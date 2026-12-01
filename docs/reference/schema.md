@@ -213,6 +213,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `flagSets.sources` | list of object | yes |  | live |  |  |
 | `flagSets.sources[].connection` | string | yes |  | live |  |  |
 | `flagSets.sources[].prefix` | string |  |  | live |  |  |
+| `flagSets.startTimeout` | duration |  |  | restart |  |  |
 | `flags` | object |  |  | live |  |  |
 | `flags.apiKeys` | list of string |  |  | live |  |  |
 | `flags.segments` | list of object |  |  | live |  |  |

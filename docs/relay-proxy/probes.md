@@ -13,7 +13,7 @@ curl -s http://localhost:1031/readyz
 | Endpoint | 200 | 503 |
 | --- | --- | --- |
 | `/livez` | `{"live": true}` while the process serves. Never depends on the bucket | never |
-| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets`, `waiting-for-segment-stores`, `shutting-down`) |
+| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets` with `"waiting": ["team-a/flagsets/"]`, `waiting-for-segment-stores`, `shutting-down`) |
 | `/startupz` | `{"ready": true}` once the first bootstrap round has ended | `{"ready": false, "reason": "starting"}` |
 | `/health` | `{"initialized": true}`, always | never |
 | `/info` | The status of the relay, with a `config` section | never |
@@ -26,6 +26,15 @@ curl -s http://localhost:1031/readyz
   that is down at the start keeps it waiting, so a team whose bucket is down never gets `401` from a new replica.
   A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting: one bad file blocks no
   other flag set and never delays readiness.
+- `waiting` in the body of `/readyz` names the sources still waited for (a connection and a prefix, at most ten). A
+  source that never completes (a deleted bucket, a wrong region, a permission that is not granted) has two outcomes,
+  and `flagSets.startTimeout` chooses:
+  - **Not set (default), the relay waits for ever:** no wrong answer.
+  - **Not set:** a rollout can stall until the bucket is back.
+  - **Set (for example `2m`), the relay is ready when the time is over,** with the sources that were listed: the rollout
+    proceeds.
+  - **Set:** the clients of the bucket that is down get `401` from the new replicas until it is back. A `WARN` log names
+    the sources once, and `/info` shows `startTimedOut` and `incompleteSources`.
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
@@ -43,7 +52,7 @@ curl -s http://localhost:1031/readyz
 | Field | Content |
 | --- | --- |
 | `generation`, `snapshot` | Applied generation and the local swap counter |
-| `flagSources` | The flag set files: last look (`lastPass`), `passes`, `failures`, `lastError`, the `objects` served, the `invalid` files with their reason, the counts of flag sets and flags, see [flag sets from your buckets](flag-sources.md#see-what-the-relay-holds) |
+| `flagSources` | The flag set files: last look (`lastPass`), `passes`, `failures`, `lastError`, the `objects` served, the `invalid` files with their reason, the sources still waited for (`waitingFor`), the sources that could not be listed (`incompleteSources`), `startTimedOut`, the counts of flag sets and flags, see [flag sets from your buckets](flag-sources.md#see-what-the-relay-holds) |
 | `requestLimits`, `eventAccelerator` | Per connection request limit and its refused count; the [event accelerator](event-accelerator.md) state |
 | `lastReload`, `lastApplied`, `lastRejected` | Rounds with outcome, code, generation and time. `lastRejected` stays until a later round is applied |
 | `reloads` | Rounds by outcome |

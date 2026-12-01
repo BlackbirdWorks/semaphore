@@ -98,6 +98,8 @@ const (
 	// ReasonUnresolved: what the flag set file names cannot be resolved (an unknown connection, a bad key, a prefix
 	// with too many files).
 	ReasonUnresolved Reason = "unresolved"
+	// ReasonOverBudget: a source passed its budget of objects or bytes in the pass.
+	ReasonOverBudget Reason = "over-budget"
 )
 
 // Transient tells that a retry may fix the problem: the store could not answer now, or the object changed under the
@@ -134,6 +136,11 @@ type Event struct {
 	Ignored []string
 	// IgnoredCount is the number of keys that were ignored ([KindPass]).
 	IgnoredCount int
+	// Rank is the precedence of the source the flag set file belongs to ([KindSet], [KindUnreadable]): 0 for the flag set
+	// of the bootstrap file, then 1 for the first source of flagSets.sources, 2 for the second, and so on. A file found
+	// under several sources belongs to the earliest. The consumer decides a claim between files of different ranks by it:
+	// the lower rank wins, always. It comes from the trusted bootstrap file and never from the content of a store.
+	Rank int
 	// Kind says what happened.
 	Kind Kind
 }

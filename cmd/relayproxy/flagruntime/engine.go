@@ -678,6 +678,7 @@ func withChecksums(content *Content) *Content {
 
 // runningObject is what the engine remembers of an object of the content that runs.
 type runningObject struct {
+	modified time.Time
 	kind     string
 	checksum string // only for an object that carries content (state ok)
 	reason   string
@@ -689,7 +690,7 @@ func describe(content *Content) map[string]runningObject {
 
 	for name := range content.Objects {
 		obj := content.Objects[name]
-		held := runningObject{kind: obj.Kind, state: obj.state(), reason: obj.Reason}
+		held := runningObject{kind: obj.Kind, state: obj.state(), reason: obj.Reason, modified: obj.Modified}
 
 		if held.state == ObjectOK {
 			held.checksum = obj.Checksum
@@ -708,7 +709,8 @@ const (
 	// sameContent: the same objects in the same states.
 	sameContent contentVerdict = iota
 	// stateChange: the same objects, and only the state of some of them differs (for example pending or stale to ok),
-	// or the kind of an object whose content was not current on one side (stale bytes of another kind).
+	// or the modification time (the same bytes written again), or the kind of an object whose content was not current
+	// on one side (stale bytes of another kind).
 	stateChange
 	// conflictingContent: another set of names, or another checksum for a name where both sides carry content.
 	conflictingContent
@@ -759,7 +761,7 @@ func compareObject(held *runningObject, obj *Object) contentVerdict {
 		return conflictingContent
 	}
 
-	if held.state != obj.state() || held.reason != obj.Reason {
+	if held.state != obj.state() || held.reason != obj.Reason || !held.modified.Equal(obj.Modified) {
 		return stateChange
 	}
 

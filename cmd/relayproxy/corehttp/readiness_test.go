@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
@@ -95,6 +96,26 @@ func TestReadiness(t *testing.T) {
 			{name: "one flag set", status: runtimeStatus(3, 2, serving(), okObject), wantReadyz: 200,
 				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 		}},
+		{
+			"the sources that are waited for are named",
+			[]step{
+				{
+					name: "two sources are not listed yet",
+					status: &relaycore.Status{
+						Bootstrapped: true, Source: runtimeStatus(1, 0, nil, nil).Source,
+						FlagSources: relaycore.FlagSourcesStatus{
+							Data: flagdata.Status{Waiting: []string{"team-a/flagsets/", "team-b/"}},
+						},
+					},
+					wantReadyz:   503,
+					wantStartz:   200,
+					wantStartBod: bodyStarted,
+					wantReadyBod: `{"ready":false,"reason":"waiting-for-flag-sets","waiting":["team-a/flagsets/","team-b/"]}`,
+				},
+				{name: "listed", status: runtimeStatus(2, 1, serving(), okObject), wantReadyz: 200,
+					wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
+			},
+		},
 		{"cache directory restore is ready at once", []step{
 			{name: "restored generation", status: runtimeStatus(1, 7, serving(), okObject), wantReadyz: 200,
 				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},

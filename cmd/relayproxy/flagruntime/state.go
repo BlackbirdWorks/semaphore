@@ -1,6 +1,8 @@
 package flagruntime
 
 import (
+	"time"
+
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -83,6 +85,8 @@ type state struct {
 	objects   map[string]*objState
 	setStatus map[string]*FlagSetStatus
 	public    *publicView
+	// stamps are the modification times of the content that was built, by object name.
+	stamps    map[string]time.Time
 	entries   []EntryProblem
 	withdrawn []WithdrawnSet
 	namesVer  uint64

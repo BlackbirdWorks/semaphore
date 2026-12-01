@@ -29,6 +29,10 @@
 //     its claims (a first read), the source sends no event for it and puts its place in [Event.Incomplete] for that
 //     pass. One that could not be read for a reason that no retry fixes (gone, access denied, too large, empty) is
 //     [KindUnreadable] with no bytes and a definitive reason: it claims nothing.
+//   - [Event.Rank] says which source a flag set file belongs to: 0 for the flag set of the bootstrap file, then the
+//     position of the source in the bootstrap file, counted from 1. A file that several sources contain belongs to the
+//     earliest. The consumer gives a claim between files of different ranks to the lowest, always: the order comes from
+//     the trusted bootstrap file, never from what a store holds.
 //   - [Event.Present] lists every flag set file of the places that were listed. A file that is in a listed place and
 //     not in it is gone.
 //   - [Event.Incomplete] lists the places that could not be listed ([Scope]: a connection and a key prefix). The

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/internal/ratelimit"
@@ -17,7 +16,7 @@ var errCannotList = errors.New("the connection cannot list")
 // listed is the answer of one listing, kept for the pass: the entries, the set of their keys, or the error.
 type listed struct {
 	err        error
-	keys       map[string]time.Time
+	keys       map[string]manifestreader.ListEntry
 	connection string
 	prefix     string
 	entries    []manifestreader.ListEntry
@@ -26,6 +25,9 @@ type listed struct {
 // listCache is the listings of one pass, by connection, prefix and limit.
 type listCache struct {
 	memo map[string]*listed
+	// singles are the listings of one key that no listing of the pass covers, by connection and key; nil is a key that
+	// the listing did not find, and a key that is not here was not asked for.
+	singles map[string]*manifestreader.ListEntry
 }
 
 // partialList is a listing that a request limit stopped: the pages it got and where the next one starts. The next
@@ -35,8 +37,8 @@ type partialList struct {
 	entries []manifestreader.ListEntry
 }
 
-// lookup tells whether a listing of this pass covers the key, whether the key is in it, and its modification time.
-func (lc *listCache) lookup(connection, key string) (bool, bool, time.Time) {
+// lookup tells whether a listing of this pass covers the key, and the entry of the key when it is in it.
+func (lc *listCache) lookup(connection, key string) (bool, *manifestreader.ListEntry) {
 	covered := false
 
 	for _, got := range lc.memo {
@@ -46,12 +48,48 @@ func (lc *listCache) lookup(connection, key string) (bool, bool, time.Time) {
 
 		covered = true
 
-		if when, ok := got.keys[key]; ok {
-			return true, true, when
+		if item, ok := got.keys[key]; ok {
+			return true, &item
 		}
 	}
 
-	return covered, false, time.Time{}
+	return covered, nil
+}
+
+// listOne asks the store for the one key that no listing of the pass covers: its marker, size and modification time are
+// those of a listing, so an object outside the prefix of every source is noticed like one inside it (an unchanged
+// object costs no read, and a file written again with the same bytes is noticed too). A store that cannot list, or a
+// listing that fails, says nothing: the key is read instead and its time is the one of the read.
+func (s *Source) listOne(
+	ctx context.Context,
+	lists *listCache,
+	connection, key string,
+) (bool, *manifestreader.ListEntry) {
+	memo := connection + "\x00" + key
+	if item, ok := lists.singles[memo]; ok {
+		return true, item
+	}
+
+	backend, ok := s.backends[connection]
+	if !ok || backend.Lister == nil {
+		return false, nil
+	}
+
+	// the keys are sorted: the key itself, when it exists, comes before every other key that starts with it
+	page, err := backend.Lister.List(ctx, manifestreader.ListRequest{Prefix: key, Limit: 1})
+	if err != nil {
+		return false, nil
+	}
+
+	var found *manifestreader.ListEntry
+
+	if len(page.Entries) > 0 && page.Entries[0].Key == key {
+		found = &page.Entries[0]
+	}
+
+	lists.singles[memo] = found
+
+	return true, found
 }
 
 // list lists one prefix once per pass, page by page, with at most maxKeys keys. A failure is in the answer, so that
@@ -108,9 +146,9 @@ func (s *Source) list(ctx context.Context, lists *listCache, connection, prefix 
 	if got.err != nil {
 		got.entries = nil
 	} else {
-		got.keys = make(map[string]time.Time, len(got.entries))
+		got.keys = make(map[string]manifestreader.ListEntry, len(got.entries))
 		for _, item := range got.entries {
-			got.keys[item.Key] = item.Modified
+			got.keys[item.Key] = item
 		}
 	}
 

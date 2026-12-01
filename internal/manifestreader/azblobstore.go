@@ -194,7 +194,7 @@ func (s *AzureBlobStore) Get(ctx context.Context, req GetRequest) (Object, error
 		return Object{}, withoutAddress(err)
 	}
 
-	return Object{Bytes: body, ETag: tag}, nil
+	return Object{Bytes: body, ETag: tag, Modified: valueOrZero(resp.LastModified)}, nil
 }
 
 // blobClient is the client of the blob of the request, at the version it names.
@@ -302,4 +302,13 @@ func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *a
 	throttled := bloberror.Code(code) == bloberror.ServerBusy || bloberror.Code(code) == bloberror.OperationTimedOut
 
 	return statusResult(status, retryAfter(header, MaxCloudRetryAfter), throttled)
+}
+
+// valueOrZero is the time a pointer holds, zero for none.
+func valueOrZero(when *time.Time) time.Time {
+	if when == nil {
+		return time.Time{}
+	}
+
+	return *when
 }

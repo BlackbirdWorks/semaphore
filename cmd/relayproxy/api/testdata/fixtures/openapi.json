@@ -653,6 +653,18 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "startTimedOut": {
+            "type": "boolean"
+          },
+          "waitingFor": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [

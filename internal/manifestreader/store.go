@@ -19,6 +19,10 @@ var (
 
 // Object is the content of one Get.
 type Object struct {
+	// Modified is the modification time the store reports for the object (an S3 or Azure LastModified, an HTTP
+	// Last-Modified, the mtime of a file); zero when the store does not say. It is the same for every reader of the
+	// store.
+	Modified time.Time
 	// ETag is the validator of the content as the store reports it; the reader sends it back on the next
 	// conditional Get of the same key. It is not an integrity check.
 	ETag string

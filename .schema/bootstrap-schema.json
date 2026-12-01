@@ -1412,6 +1412,9 @@
                 "claimGrace": {
                     "$ref": "#/$defs/Duration"
                 },
+                "startTimeout": {
+                    "$ref": "#/$defs/Duration"
+                },
                 "eventAccelerator": {
                     "$ref": "#/$defs/EventAccelerator"
                 },

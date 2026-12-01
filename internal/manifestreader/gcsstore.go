@@ -295,7 +295,7 @@ func (s *GCSStore) Get(ctx context.Context, req GetRequest) (Object, error) {
 		return Object{}, withoutAddress(err)
 	}
 
-	return Object{Bytes: body, ETag: strconv.FormatInt(gen, 10)}, nil
+	return Object{Bytes: body, ETag: strconv.FormatInt(gen, 10), Modified: reader.Attrs.LastModified}, nil
 }
 
 // handle is the object of the request at the version it names, with the precondition of its ETag. held is the

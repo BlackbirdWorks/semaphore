@@ -15,6 +15,7 @@ type Status struct {
 	Invalid         []Problem                     `json:"invalid,omitempty"`
 	Contested       []Contest                     `json:"contested,omitempty"`
 	Incomplete      []IncompleteSource            `json:"incompleteSources,omitempty"`
+	Waiting         []string                      `json:"waitingFor,omitempty"`
 	Objects         []controlplane.ManifestObject `json:"objects,omitempty"`
 	Passes          uint64                        `json:"passes"`
 	Failures        uint64                        `json:"failures"`
@@ -25,6 +26,7 @@ type Status struct {
 	Revision        uint64                        `json:"revision"`
 	PassesSeen      uint64                        `json:"passesSeen"`
 	Ready           bool                          `json:"ready"`
+	StartTimedOut   bool                          `json:"startTimedOut,omitempty"`
 }
 
 // Problem is a flag set file that cannot be served as it is now.
@@ -48,9 +50,10 @@ func (c *Consumer) Status() Status {
 // Ready returns a channel that is closed when the first full pass was applied.
 func (c *Consumer) Ready() <-chan struct{} { return c.ready }
 
-// Contest is a name, an API key or a public flag key that several flag set files claim and no file served before: none
-// of them is served for it, until the claim is removed from all but one. The status shows it, and so does a log line at
-// level ERROR.
+// Contest is a name, an API key or a public flag key that several flag set files of one source claim and no file served
+// before: none of them is served for it, until the claim is removed from all but one. A claim between files of different
+// sources is no contest: the earlier source wins, and the file of the later source is invalid. The status shows a
+// contest, and so does a log line at level ERROR.
 type Contest struct {
 	// Claim is what is claimed: the name, or the hash of the API key (never the key).
 	Claim string `json:"claim"`

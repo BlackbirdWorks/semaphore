@@ -76,7 +76,7 @@ func (s *S3Store) Get(ctx context.Context, req GetRequest) (Object, error) {
 		return Object{}, err
 	}
 
-	return Object{Bytes: buf, ETag: aws.ToString(out.ETag)}, nil
+	return Object{Bytes: buf, ETag: aws.ToString(out.ETag), Modified: aws.ToTime(out.LastModified)}, nil
 }
 
 // readBody reads the body within limit (see [bodyread.Read]). A transfer error, and a body that ends before its

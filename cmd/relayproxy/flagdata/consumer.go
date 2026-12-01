@@ -48,13 +48,19 @@ type Applier interface {
 
 // Config configures a [Consumer].
 type Config struct {
-	Applier       Applier
-	Logger        *slog.Logger
-	Now           func() time.Time
-	OnGeneration  func(*Generation)
-	ClaimGrace    time.Duration
+	Applier      Applier
+	Logger       *slog.Logger
+	Now          func() time.Time
+	OnGeneration func(*Generation)
+	// Expected are the places that a first look has to list: what a relay that is not ready yet is waiting for before the
+	// first look has ended.
+	Expected   []flagsource.Scope
+	ClaimGrace time.Duration
+	// MaxObjects and MaxTotalBytes are the ceiling of one generation, all the sources together.
 	MaxObjects    int
 	MaxTotalBytes int64
+	// StartTimeout is how long a start with no state waits for every source to be listed once; zero waits for ever.
+	StartTimeout time.Duration
 }
 
 // unit is one flag set file as the consumer knows it.
@@ -73,11 +79,15 @@ type unit struct {
 	version string
 	// firstPass is the number of the pass in which the flag set file was first seen.
 	firstPass uint64
+	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
+	rank int
 }
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].
 type Consumer struct {
 	created        time.Time
+	started        time.Time
+	lastPass       *flagsource.Event
 	applier        Applier
 	log            *slog.Logger
 	pubOwner       map[string]holder
@@ -99,12 +109,15 @@ type Consumer struct {
 	lastLogged     string
 	lastIncomplete string
 	sum            string
+	dates          string
 	lastInval      string
 	cfg            Config
 	stats          Status
 	pass           uint64
 	gen            uint64
 	revision       uint64
+	timedOut       bool
+	timeoutLogged  bool
 	readyOnce      sync.Once
 	mu             sync.Mutex
 	running        atomic.Bool
@@ -126,7 +139,7 @@ func New(cfg *Config) *Consumer {
 		nowFn = clock.Now
 	}
 
-	return &Consumer{
+	cons := &Consumer{
 		log:        logger,
 		applier:    conf.Applier,
 		now:        nowFn,
@@ -142,7 +155,47 @@ func New(cfg *Config) *Consumer {
 		used:       map[string]struct{}{},
 		ready:      make(chan struct{}),
 		passCh:     make(chan struct{}),
+		started:    nowFn(),
 	}
+
+	cons.stats.Waiting = waitingOf(incompleteOf(scopesAsIncomplete(conf.Expected)))
+
+	return cons
+}
+
+// scopesAsIncomplete lists places that no look has listed yet.
+func scopesAsIncomplete(scopes []flagsource.Scope) []flagsource.Incomplete {
+	out := make([]flagsource.Incomplete, 0, len(scopes))
+
+	for _, scope := range scopes {
+		out = append(out, flagsource.Incomplete{Scope: scope})
+	}
+
+	return out
+}
+
+// maxWaiting is the number of places that the status names while the relay waits for them.
+const maxWaiting = 10
+
+// waitingOf names the places that a start waits for, at most [maxWaiting].
+func waitingOf(list []IncompleteSource) []string {
+	if len(list) == 0 {
+		return nil
+	}
+
+	out := make([]string, 0, min(len(list), maxWaiting+1))
+
+	for i := range list {
+		if i == maxWaiting {
+			out = append(out, "and "+strconv.Itoa(len(list)-maxWaiting)+" more")
+
+			break
+		}
+
+		out = append(out, list[i].Source)
+	}
+
+	return out
 }
 
 // Run reacts to the events until ctx is done or in is closed, and returns nil then. It is the one goroutine that
@@ -155,15 +208,23 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 	defer c.running.Store(false)
 
 	for {
+		expired, stop := c.startTimer()
+
 		select {
 		case <-ctx.Done():
+			stop()
+
 			return nil
 		case event, open := <-events:
+			stop()
+
 			if !open {
 				return nil
 			}
 
 			c.process(ctx, &event)
+		case <-expired:
+			c.expire(ctx)
 		}
 	}
 }
@@ -190,6 +251,29 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 			return fmt.Errorf("flagdata: await: %w", context.Cause(ctx))
 		}
 	}
+}
+
+// startTimer is the timer of the start timeout: it runs while a start with no state waits for its sources, and only
+// when a timeout is set. The stop function releases it.
+func (c *Consumer) startTimer() (<-chan time.Time, func()) {
+	if c.cfg.StartTimeout <= 0 || c.gen > 0 || c.timedOut {
+		return nil, func() {}
+	}
+
+	timer := time.NewTimer(max(c.cfg.StartTimeout-c.now().Sub(c.started), 0))
+
+	return timer.C, func() { timer.Stop() }
+}
+
+// expire ends the wait of a start whose time is over: the relay goes on with the places that were listed.
+func (c *Consumer) expire(ctx context.Context) {
+	last := c.lastPass
+	if last == nil {
+		// no look ended at all: nothing was listed, and every place is waited for
+		last = &flagsource.Event{Kind: flagsource.KindPass, Incomplete: scopesAsIncomplete(c.cfg.Expected)}
+	}
+
+	c.decide(ctx, last, true)
 }
 
 func (c *Consumer) process(ctx context.Context, event *flagsource.Event) {
@@ -222,6 +306,7 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 
 func (c *Consumer) onSet(event *flagsource.Event) {
 	unt := c.touch(event.Set)
+	unt.rank = rankOf(event)
 
 	version := versionOf(event)
 	if unt.version == version && unt.cur != nil {
@@ -245,6 +330,7 @@ func (c *Consumer) onSet(event *flagsource.Event) {
 
 func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	unt := c.touch(event.Set)
+	unt.rank = rankOf(event)
 	unt.version = versionOf(event)
 	unt.cur = nil
 
@@ -261,6 +347,16 @@ func (c *Consumer) onUnreadable(event *flagsource.Event) {
 	unt.err = flagsource.Problemf("%s", event.Detail)
 }
 
+// rankOf is the precedence of the source of an event: the flag set of the bootstrap file comes first, whatever the event
+// says.
+func rankOf(event *flagsource.Event) int {
+	if event.Set == flagsource.BootstrapRef() {
+		return 0
+	}
+
+	return event.Rank
+}
+
 func (c *Consumer) onGone(event *flagsource.Event) {
 	delete(c.units, event.Set)
 }
@@ -270,25 +366,22 @@ func (c *Consumer) onGone(event *flagsource.Event) {
 func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	defer c.endPass()
 
-	present := make(map[flagsource.Ref]struct{}, len(event.Present))
-	for _, ref := range event.Present {
-		present[ref] = struct{}{}
+	c.decide(ctx, event, false)
+}
+
+// decide settles the claims of the end of a pass. A start with no state that waits for sources goes on when the time
+// of the start timeout is over (or when expire says so).
+func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired bool) {
+	if c.gen == 0 {
+		kept := *event
+		c.lastPass = &kept
 	}
 
-	for ref := range c.units {
-		if _, ok := present[ref]; !ok && !slices.ContainsFunc(event.Incomplete, func(inc flagsource.Incomplete) bool {
-			return inc.Scope.Contains(ref)
-		}) {
-			delete(c.units, ref)
-		}
-	}
+	c.prune(event)
 
 	c.incomplete = incompleteOf(event.Incomplete)
 
-	if len(c.incomplete) > 0 && c.gen == 0 {
-		// a start with no restored state is ready only after a pass in which every source was listed: a relay must not
-		// answer 401 for a team whose source was down at the start
-		c.waiting(ctx, nil)
+	if len(c.incomplete) > 0 && c.gen == 0 && c.holdStart(ctx, expired) {
 		c.pass++
 
 		return
@@ -320,9 +413,48 @@ func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	}
 
 	c.noteIgnored(ctx, event)
+	c.noteTimeout(ctx)
 
 	c.apply(ctx, res, invalid, now)
 	c.pass++
+}
+
+// startTimeoutOver tells that the start timeout is set and has passed.
+func (c *Consumer) startTimeoutOver() bool {
+	return c.cfg.StartTimeout > 0 && c.now().Sub(c.started) >= c.cfg.StartTimeout
+}
+
+// prune forgets the flag set files that the pass did not find in the places it listed. The ones in a place that it could
+// not list stay as they are.
+func (c *Consumer) prune(event *flagsource.Event) {
+	present := make(map[flagsource.Ref]struct{}, len(event.Present))
+	for _, ref := range event.Present {
+		present[ref] = struct{}{}
+	}
+
+	for ref := range c.units {
+		if _, ok := present[ref]; !ok && !slices.ContainsFunc(event.Incomplete, func(inc flagsource.Incomplete) bool {
+			return inc.Scope.Contains(ref)
+		}) {
+			delete(c.units, ref)
+		}
+	}
+}
+
+// holdStart tells that a start with no state goes on waiting for its sources. A start with no restored state is ready only
+// after a pass in which every source was listed: a relay must not answer 401 for a team whose source was down at the
+// start. When the start timeout is over the sources that were listed are served instead; the flag sets of the others are
+// not known, so their API keys answer as unknown keys until those sources are listed.
+func (c *Consumer) holdStart(ctx context.Context, expired bool) bool {
+	if !expired && !c.startTimeoutOver() {
+		c.waiting(ctx, nil)
+
+		return true
+	}
+
+	c.timedOut = true
+
+	return false
 }
 
 // waiting records a pass of a start that has no state to serve yet: nothing is applied and the relay is not ready.
@@ -332,11 +464,30 @@ func (c *Consumer) waiting(ctx context.Context, invalid []Problem) {
 	c.stats.Invalid = invalid
 	c.stats.Contested = c.contested
 	c.stats.Incomplete = c.incomplete
+	c.stats.Waiting = waitingOf(c.incomplete)
 	c.stats.LastApplied = time.Time{}
 	c.mu.Unlock()
 
 	c.noteInvalid(ctx, invalid)
 	c.noteIncomplete(ctx)
+}
+
+// noteTimeout logs, once, that the start timeout ended the wait and which sources were not listed.
+func (c *Consumer) noteTimeout(ctx context.Context) {
+	if !c.timedOut || len(c.incomplete) == 0 || c.timeoutLogged {
+		return
+	}
+
+	c.timeoutLogged = true
+
+	c.log.LogAttrs(
+		ctx,
+		slog.LevelWarn,
+		"flag data: the start timeout is over: the relay is ready without the sources that were not listed; their API keys "+
+			"answer as unknown keys until they are",
+		slog.Any("sources", waitingOf(c.incomplete)),
+		slog.Duration("startTimeout", c.cfg.StartTimeout),
+	)
 }
 
 // noteIncomplete logs the places that could not be listed, once until the set changes.
@@ -388,7 +539,7 @@ func (c *Consumer) noteContested(ctx context.Context, now time.Time) {
 		c.log.LogAttrs(
 			ctx,
 			slog.LevelError,
-			"flag data: several flag set files claim one name or API key that none served before; none is served for it",
+			"flag data: several flag set files of one source claim one name or API key that none served before; none is served for it",
 			slog.String("claim", contest.Claim),
 			slog.Any("files", contest.Files),
 		)
@@ -458,6 +609,15 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		c.created = now
 	}
 
+	// the same flag data with other dates (a file written again with the same bytes): the same generation, the dates of
+	// the flag sets move, and no change is announced
+	redated := !changed && res.dates != c.dates
+	if redated {
+		c.revision++
+	}
+
+	c.dates = res.dates
+
 	recovered := c.lastLogged != ""
 	c.lastLogged = ""
 
@@ -476,13 +636,17 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Invalid:         invalid,
 		Contested:       c.contested,
 		Incomplete:      c.incomplete,
+		StartTimedOut:   c.timedOut && len(c.incomplete) > 0,
 		Ready:           true,
 		PassesSeen:      c.stats.PassesSeen,
 	}
 	c.mu.Unlock()
 
-	if changed {
+	switch {
+	case changed:
 		c.publish(res)
+	case redated:
+		c.submit(res)
 	}
 
 	c.readyOnce.Do(func() { close(c.ready) })
@@ -531,13 +695,18 @@ func (c *Consumer) failed(ctx context.Context, err error) {
 	}
 }
 
-// publish hands the new content to the applier and to the cache directory.
-func (c *Consumer) publish(res *result) {
+// submit hands the content to the applier.
+func (c *Consumer) submit(res *result) {
 	if c.applier != nil {
 		c.applier.Submit(&flagruntime.Content{
 			Objects: res.content(), Generation: c.gen, Revision: c.revision,
 		})
 	}
+}
+
+// publish hands the new content to the applier and to the cache directory.
+func (c *Consumer) publish(res *result) {
+	c.submit(res)
 
 	if c.cfg.OnGeneration == nil {
 		return
@@ -576,16 +745,25 @@ func (c *Consumer) publish(res *result) {
 func versionOf(event *flagsource.Event) string {
 	var out strings.Builder
 
-	out.WriteString(event.Marker)
+	out.WriteString(event.Marker + "\x00" + strconv.Itoa(rankOf(event)) + "\x00" + stamp(event.Modified))
 
 	for i := range event.Files {
 		out.WriteString(
 			"\x00" + event.Files[i].Ref.String() + "\x00" + event.Files[i].Marker + "\x00" +
-				strconv.Itoa(len(event.Files[i].Bytes)),
+				strconv.Itoa(len(event.Files[i].Bytes)) + "\x00" + stamp(event.Files[i].Modified),
 		)
 	}
 
 	return out.String()
+}
+
+// stamp is a modification time as the version of an event holds it.
+func stamp(when time.Time) string {
+	if when.IsZero() {
+		return ""
+	}
+
+	return strconv.FormatInt(when.UnixNano(), 10)
 }
 
 // Generation is a generation of flag data as the cache directory keeps it: the computed manifest with its

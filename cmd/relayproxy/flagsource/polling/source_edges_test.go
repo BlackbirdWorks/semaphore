@@ -184,17 +184,18 @@ func TestSource_Poll_MissingFileBackoff(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	assert.Less(t, store.getsOf("elsewhere/a.yaml"), 8, "the look is spread out")
-	assert.Positive(t, store.getsOf("elsewhere/a.yaml"))
+	assert.Less(t, store.listsOf("elsewhere/a.yaml"), 8, "the look is spread out")
+	assert.Positive(t, store.listsOf("elsewhere/a.yaml"))
+	assert.Zero(t, store.getsOf("elsewhere/a.yaml"), "the listing says that it is missing: it is never read")
 
 	// the flag set file changes: the next pass looks again
-	before := store.getsOf("elsewhere/a.yaml")
+	before := store.listsOf("elsewhere/a.yaml")
 
 	store.put(setsPrefix+"a.yaml", "# changed\nflags:\n  - {key: elsewhere/a.yaml}\n")
 
 	_, err := pass(t, src)
 	require.NoError(t, err)
-	assert.Equal(t, before+1, store.getsOf("elsewhere/a.yaml"))
+	assert.Equal(t, before+1, store.listsOf("elsewhere/a.yaml"))
 }
 
 func TestSource_Run_JitterAndStartPhase(t *testing.T) {
