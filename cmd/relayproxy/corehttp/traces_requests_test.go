@@ -119,7 +119,7 @@ func plain(path, body string, headers http.Header) func(t *testing.T, rig *v2, t
 func notModified(t *testing.T, rig *v2, traceparent string) int {
 	t.Helper()
 
-	body := `{"context":{"targetingKey":"u"}}`
+	body := plainBody
 	_, first, _ := do(t, http.MethodPost, rig.url+pathOFREPBulk, body, keyHeader(tenantKey))
 	require.NotEmpty(t, first.Get("ETag"))
 
@@ -181,7 +181,7 @@ func TestTracing_EveryRequestHasOneServerSpan(t *testing.T) {
 	const (
 		bulk    = "POST " + pathOFREPBulk
 		one     = "POST " + pathOFREPOne + "{flagKey}"
-		oneBody = `{"context":{"targetingKey":"u"}}`
+		oneBody = plainBody
 	)
 
 	tests := []tracedCase{
@@ -278,7 +278,7 @@ func TestTracing_RequestWithoutTraceparentIsARoot(t *testing.T) {
 
 	rig, sink := tracedRig(t)
 
-	body := `{"context":{"targetingKey":"u"}}`
+	body := plainBody
 	code, _, _ := do(t, http.MethodPost, rig.url+pathOFREPBulk, body, keyHeader(tenantKey))
 	require.Equal(t, http.StatusOK, code)
 
