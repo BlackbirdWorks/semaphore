@@ -1,18 +1,14 @@
 package cache
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/notification"
@@ -97,37 +93,10 @@ func New(
 	return mgr
 }
 
-// ConvertToFlagStruct converts the flag configuration DTOs to internal flags.
-func ConvertToFlagStruct(
-	loadedFlags []byte,
-	fileFormat string,
-) (map[string]dto.DTO, error) {
-	var (
-		newFlags map[string]dto.DTO
-		err      error
-	)
-
-	switch strings.ToLower(fileFormat) {
-	case "toml":
-		err = toml.Unmarshal(loadedFlags, &newFlags)
-	case "json":
-		err = json.Unmarshal(loadedFlags, &newFlags)
-	default:
-		// default unmarshaller is YAML
-		err = yaml.Unmarshal(loadedFlags, &newFlags)
-	}
-
-	if err != nil {
-		return newFlags, DecodeFlagsError(err)
-	}
-
-	return newFlags, nil
-}
-
-// DecodeFlagsError is the error of a flag file that could not be decoded: the one [ConvertToFlagStruct] returns.
-// A reader that decodes the file by another path reports its failure the same way.
-func DecodeFlagsError(err error) error {
-	return fmt.Errorf("decoding the flags: %w", err)
+// ConvertToFlagStruct decodes a flag file into its DTOs: see [dto.ConvertToFlagStruct], which owns the format. It stays
+// for controlplane/flagcheck, which another pull request changes; it goes with that change.
+func ConvertToFlagStruct(loadedFlags []byte, fileFormat string) (map[string]dto.DTO, error) {
+	return dto.ConvertToFlagStruct(loadedFlags, fileFormat)
 }
 
 // UpdateCache replaces the cached flags with the flags of the new configuration.

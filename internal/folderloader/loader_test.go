@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -748,7 +747,7 @@ func checkOutput(t *testing.T, format string, currStep *step, got []byte, i int)
 		assert.Equal(t, currStep.wantContent, string(got), fixtures.StepFormat, i)
 	}
 
-	flags, err := cache.ConvertToFlagStruct(got, format)
+	flags, err := dto.ConvertToFlagStruct(got, format)
 	require.NoError(t, err, fixtures.StepFormat, i)
 
 	if currStep.wantFlags != nil {
@@ -767,7 +766,7 @@ func checkOutput(t *testing.T, format string, currStep *step, got []byte, i int)
 			content, rErr := os.ReadFile(f)
 			require.NoError(t, rErr)
 
-			parsed, pErr := cache.ConvertToFlagStruct(content, strings.TrimPrefix(filepath.Ext(f), "."))
+			parsed, pErr := dto.ConvertToFlagStruct(content, strings.TrimPrefix(filepath.Ext(f), "."))
 			require.NoError(t, pErr)
 			maps.Copy(want, parsed)
 		}

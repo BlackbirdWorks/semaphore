@@ -8,7 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -92,7 +92,7 @@ func TestFlagsObjectsAreParsedLikeTheEngineParser(t *testing.T) {
 			t.Parallel()
 
 			data := []byte(tt.bytes)
-			engine, engineErr := cache.ConvertToFlagStruct(data, tt.format)
+			engine, engineErr := dto.ConvertToFlagStruct(data, tt.format)
 
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
 			base := objs{"f1": flagsObj(1, "kept"), setsName: setsObj(t, fset("a", src("f1"), keyA))}
