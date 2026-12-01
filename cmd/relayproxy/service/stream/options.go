@@ -72,8 +72,8 @@ func WithJitter(source func() float64) Option {
 }
 
 // WithLogger sets the logger of the [Limiter] and of the SSE service. Each of its two warn lines comes once a minute at
-// most, whatever the number of events, and says how many events it stands for: the refusals of streams (the Limiter) and
-// the resumed streams whose state could not be read (the SSE service; its line has no stream and no key).
+// most, whatever the number of events, and says how many events it stands for: the refusals of streams (the Limiter)
+// and the resumed streams whose state could not be read (the SSE service; its line has no stream and no key).
 func WithLogger(logger *slog.Logger) Option {
 	return func(o *options) {
 		if logger != nil {
@@ -100,8 +100,8 @@ func WithSSEHeartbeatInterval(interval time.Duration) Option {
 	}
 }
 
-// WithClock sets the clock that the write deadlines of an SSE stream and the pace of its warn line about resumed streams
-// are computed from. The default is the real
+// WithClock sets the clock that the write deadlines of an SSE stream and the pace of its warn line about resumed
+// streams are computed from. The default is the real
 // time: a network deadline is enforced by the runtime, so a stream that runs against the network keeps the default.
 func WithClock(now func() time.Time) Option {
 	return func(o *options) {
