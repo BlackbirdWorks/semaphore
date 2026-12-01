@@ -1,17 +1,21 @@
 package flagruntime_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/controlplane"
 )
 
 // errRefused is what the veto hook of the tests returns.
@@ -631,4 +635,620 @@ func TestStoredStatusHasNoEventCount(t *testing.T) {
 
 	assert.JSONEq(t,
 		`{"outcome":"applied","code":"applied","detail":"","generation":1,"snapshot":1,"events":1}`, string(reported))
+}
+
+// A first configuration that changes nothing must still be the baseline of pendingRestart.
+func TestEngineFirstUnchangedBootstrapIsTheBaseline(t *testing.T) {
+	t.Parallel()
+
+	const first = "version: 2\nserver:\n  listeners:\n    - {name: api, address: \":8080\"}\n"
+
+	harness := newRig(t, flagruntime.Hooks{})
+	harness.start()
+
+	before := harness.holder.Load()
+	res := harness.reload(bootstrapFromYAML(t, first))
+
+	assert.Equal(t, flagruntime.OutcomeIgnored, res.Outcome, "the first configuration changes nothing")
+	assert.Same(t, before, harness.holder.Load())
+
+	res = harness.reload(
+		bootstrapFromYAML(t, "version: 2\nserver:\n  listeners:\n    - {name: api, address: \":9090\"}\n"),
+	)
+
+	assert.Equal(t, flagruntime.OutcomeApplied, res.Outcome)
+	assert.Equal(t, []string{flagruntime.SettingServerListeners}, harness.holder.Load().Status.PendingRestart)
+}
+
+func TestEngineResultBeforeAnyRound(t *testing.T) {
+	t.Parallel()
+
+	harness := newRig(t, flagruntime.Hooks{})
+
+	assert.Equal(t, flagruntime.RoundResult{}, harness.eng.Result())
+}
+
+// The configuration of a vetoed round is not the baseline of pendingRestart.
+func TestVetoedBootstrapIsNotTheBaseline(t *testing.T) {
+	t.Parallel()
+
+	var veto atomic.Bool
+
+	veto.Store(true)
+
+	harness := newRig(t, flagruntime.Hooks{BeforeSwap: func(*flagruntime.Runtime) error {
+		if veto.Load() {
+			return errRefused
+		}
+
+		return nil
+	}})
+	harness.start()
+
+	const template = "version: 2\nauth:\n  adminKeys: [%s]\nserver:\n  listeners:\n    - {name: api, address: \"%s\"}\n"
+
+	vetoed := harness.reload(bootstrapFromYAML(t, fmt.Sprintf(template, "k1", ":8080")))
+
+	assert.Equal(t, flagruntime.CodeVetoed, vetoed.Code)
+
+	veto.Store(false)
+
+	// the first accepted configuration has another listener: it is the baseline, so nothing is pending
+	accepted := harness.reload(bootstrapFromYAML(t, fmt.Sprintf(template, "k2", ":9090")))
+
+	assert.Equal(t, flagruntime.OutcomeApplied, accepted.Outcome)
+	assert.Empty(t, harness.holder.Load().Status.PendingRestart)
+
+	harness.reload(bootstrapFromYAML(t, fmt.Sprintf(template, "k3", ":7070")))
+
+	assert.Equal(t, []string{flagruntime.SettingServerListeners}, harness.holder.Load().Status.PendingRestart)
+}
+
+func TestEngineEqualGenerationRule(t *testing.T) {
+	t.Parallel()
+
+	base := simpleObjs(t, 1)
+	stale := func(reason string) flagruntime.Object {
+		return flagruntime.Object{Kind: flagruntime.KindFlags, State: flagruntime.ObjectStale, Reason: reason}
+	}
+	withF1 := func(object flagruntime.Object) objs { return base.with(objs{"f1": object}) }
+
+	tests := []struct {
+		first          objs
+		second         objs
+		name           string
+		wantOutcome    flagruntime.Outcome
+		wantCode       string
+		wantSetState   flagruntime.SetState
+		wantSnapshot   uint64
+		wantRunsSecond bool
+	}{
+		{
+			name: "the same content again is ignored", first: base, second: base,
+			wantOutcome: flagruntime.OutcomeIgnored, wantCode: flagruntime.CodeDuplicate,
+			wantSetState: flagruntime.StateServing, wantSnapshot: 1,
+		},
+		{
+			name:           "pending to ok is built",
+			first:          withF1(flagruntime.Object{Kind: flagruntime.KindFlags, State: flagruntime.ObjectPending}),
+			second:         base,
+			wantOutcome:    flagruntime.OutcomeApplied,
+			wantCode:       flagruntime.CodeApplied,
+			wantSetState:   flagruntime.StateServing,
+			wantSnapshot:   2,
+			wantRunsSecond: true,
+		},
+		{
+			name:           "missing to ok is built",
+			first:          withF1(flagruntime.Object{Kind: flagruntime.KindFlags, State: flagruntime.ObjectMissing}),
+			second:         base,
+			wantOutcome:    flagruntime.OutcomeApplied,
+			wantCode:       flagruntime.CodeApplied,
+			wantSetState:   flagruntime.StateServing,
+			wantSnapshot:   2,
+			wantRunsSecond: true,
+		},
+		{
+			name: "stale to ok is built", first: withF1(stale("etag")), second: base,
+			wantOutcome: flagruntime.OutcomeApplied, wantCode: flagruntime.CodeApplied,
+			wantSetState: flagruntime.StateServing, wantSnapshot: 2, wantRunsSecond: true,
+		},
+		{
+			name: "ok to stale is built and keeps the last good flags", first: base, second: withF1(stale("etag")),
+			wantOutcome: flagruntime.OutcomeApplied, wantCode: flagruntime.CodeApplied,
+			wantSetState: flagruntime.StateDegraded, wantSnapshot: 2, wantRunsSecond: true,
+		},
+		{
+			name: "ok to missing is built", first: base,
+			second:      withF1(flagruntime.Object{Kind: flagruntime.KindFlags, State: flagruntime.ObjectMissing}),
+			wantOutcome: flagruntime.OutcomeApplied, wantCode: flagruntime.CodeApplied,
+			wantSetState: flagruntime.StateDegraded, wantSnapshot: 2, wantRunsSecond: true,
+		},
+		{
+			name: "ok to pending is built", first: base,
+			second:      withF1(flagruntime.Object{Kind: flagruntime.KindFlags, State: flagruntime.ObjectPending}),
+			wantOutcome: flagruntime.OutcomeApplied, wantCode: flagruntime.CodeApplied,
+			wantSetState: flagruntime.StateDegraded, wantSnapshot: 2, wantRunsSecond: true,
+		},
+		{
+			name: "a new reason of the same state is built", first: withF1(stale("one")), second: withF1(stale("two")),
+			wantOutcome: flagruntime.OutcomeApplied, wantCode: flagruntime.CodeApplied,
+			wantSetState: flagruntime.StatePending, wantSnapshot: 2, wantRunsSecond: true,
+		},
+		{
+			name:  "stale to ok with other bytes is built: nothing carried content on the stale side",
+			first: withF1(stale("etag")), second: withF1(flagsObj(2, "x", "y")),
+			wantOutcome: flagruntime.OutcomeApplied, wantCode: flagruntime.CodeApplied,
+			wantSetState: flagruntime.StateServing, wantSnapshot: 2, wantRunsSecond: true,
+		},
+		{
+			name:  "another checksum for a name where both sides carry content is a conflict",
+			first: base, second: withF1(flagsObj(2, "x", "y")),
+			wantOutcome: flagruntime.OutcomeRejected, wantCode: flagruntime.CodeGenerationConflict,
+			wantSetState: flagruntime.StateServing, wantSnapshot: 1,
+		},
+		{
+			name:         "an additional object is a conflict",
+			first:        base,
+			second:       base.with(objs{extraName: flagsObj(1, "z")}),
+			wantOutcome:  flagruntime.OutcomeRejected,
+			wantCode:     flagruntime.CodeGenerationConflict,
+			wantSetState: flagruntime.StateServing,
+			wantSnapshot: 1,
+		},
+		{
+			name: "a missing object is a conflict", first: base.with(objs{extraName: flagsObj(1, "z")}), second: base,
+			wantOutcome: flagruntime.OutcomeRejected, wantCode: flagruntime.CodeGenerationConflict,
+			wantSetState: flagruntime.StateServing, wantSnapshot: 1,
+		},
+		{
+			name: "another object of the same count is a conflict", first: base,
+			second:      base.without("f1").with(objs{"f9": flagsObj(1, "x", "y")}),
+			wantOutcome: flagruntime.OutcomeRejected, wantCode: flagruntime.CodeGenerationConflict,
+			wantSetState: flagruntime.StateServing, wantSnapshot: 1,
+		},
+		{
+			name: "another kind for a name is a conflict", first: base,
+			second:      withF1(obj(flagruntime.KindFlagSets, flagsYAML(1, "x"))),
+			wantOutcome: flagruntime.OutcomeRejected, wantCode: flagruntime.CodeGenerationConflict,
+			wantSetState: flagruntime.StateServing, wantSnapshot: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			harness := newRig(t, flagruntime.Hooks{})
+			harness.start()
+
+			harness.feed(content(5, tt.first))
+
+			before := harness.holder.Load()
+			res := harness.feed(content(5, tt.second))
+			after := harness.holder.Load()
+
+			assert.Equal(t, tt.wantOutcome, res.Outcome)
+			assert.Equal(t, tt.wantCode, res.Code)
+			assert.Equal(t, tt.wantSnapshot, after.Snapshot)
+			assert.Equal(t, uint64(5), after.Generation)
+
+			if tt.wantRunsSecond {
+				assert.NotSame(t, before, after)
+			} else {
+				assert.Same(t, before, after, "nothing is stored")
+			}
+
+			set, ok := routedSet(after, keyA)
+			require.True(t, ok)
+			assert.Equal(t, tt.wantSetState, set.State)
+		})
+	}
+}
+
+// A name that changes kind between two generations is first reported with the kind of its fallback bytes while the
+// new object is failing, and later with its new kind, at the same generation. That is a state change of the object,
+// not another manifest: the engine applies it, and the new document is served without a third generation.
+func TestKindChange_RecoversAtTheSameGeneration(t *testing.T) {
+	t.Parallel()
+
+	harness := newRig(t, flagruntime.Hooks{})
+	harness.start()
+
+	flags := flagsObj(1, "f")
+	doc := setsObj(t, fset("z", src(flagsName), "key-z"))
+	moved := setsObj(t, fset("moved", src(flagsName), "key-moved"))
+
+	// generation 1: sharedName is a flags object
+	first := objs{flagsName: flags, sharedName: flags, setsName: doc}
+	require.Equal(t, flagruntime.OutcomeApplied, harness.feed(content(1, first)).Outcome)
+
+	// generation 2, first snapshot: the manifest lists sharedName as a document, its fetch failed, so it is stale and
+	// still carries the flags (kind flags)
+	stalled := first.with(objs{sharedName: stale(&flags)})
+	require.Equal(t, flagruntime.OutcomeApplied, harness.feed(content(2, stalled)).Outcome)
+
+	// generation 2, second snapshot: the document arrived, with its own kind
+	res := harness.feed(content(2, first.with(objs{sharedName: moved})))
+	assert.Equal(t, flagruntime.OutcomeApplied, res.Outcome, res.Detail)
+	assert.Equal(t, flagruntime.CodeApplied, res.Code)
+
+	run := harness.holder.Load()
+
+	for _, key := range []string{"key-z", "key-moved"} {
+		_, ok := routedSet(run, key)
+		assert.True(t, ok, key)
+	}
+}
+
+// Two objects that both carry their current content, with other kinds at the same generation, are a conflict: the
+// manifest of that generation is not the one that runs.
+func TestKindChange_BothCurrentIsAConflict(t *testing.T) {
+	t.Parallel()
+
+	harness := newRig(t, flagruntime.Hooks{})
+	harness.start()
+
+	doc := setsObj(t, fset("z", src(flagsName), "key-z"))
+	moved := setsObj(t, fset("moved", src(flagsName), "key-moved"))
+
+	require.Equal(
+		t,
+		flagruntime.OutcomeApplied,
+		harness.feed(
+			content(1, objs{flagsName: flagsObj(1, "f"), sharedName: flagsObj(1, "g"), setsName: doc}),
+		).Outcome,
+	)
+
+	res := harness.feed(content(1, objs{flagsName: flagsObj(1, "f"), sharedName: moved, setsName: doc}))
+
+	assert.Equal(t, flagruntime.OutcomeRejected, res.Outcome)
+	assert.Equal(t, flagruntime.CodeGenerationConflict, res.Code)
+}
+
+// A round reports whether it stored the content it took. A round that stores a bootstrap change (an admin key) and
+// rejects the content of its revision is an applied round, but not a content decision: whoever saves the applied
+// content must not save that revision.
+func TestRoundResultSaysWhetherTheContentWasStored(t *testing.T) {
+	t.Parallel()
+
+	gate := make(chan struct{})
+	entered := make(chan struct{}, 1)
+
+	harness := newRig(t, flagruntime.Hooks{AfterRound: func(res flagruntime.RoundResult) {
+		if res.Revision == 1 {
+			entered <- struct{}{}
+
+			<-gate
+		}
+	}})
+	harness.start()
+
+	// registered after the rig: the gate opens before the rig stops the engine
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+
+	harness.eng.Submit(revision(content(1, simpleObjs(t, 1)), 1))
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the engine did not end its first round")
+	}
+
+	// both wait while the engine is held: the next round takes the rejected content and the bootstrap file together
+	bad := revision(content(2, simpleObjs(t, 2).with(objs{"f1": {Kind: flagruntime.KindFlags, State: objectBogus}})), 2)
+	harness.eng.Submit(bad)
+	harness.eng.Reload(bootstrapFromYAML(t, "version: 2\nauth:\n  adminKeys: [CANARY-ADMIN-KEY-2]\n"))
+
+	close(gate)
+
+	first := harness.nextRound()
+	assert.Equal(t, uint64(1), first.Revision)
+	assert.True(t, first.ContentApplied, "the first round stored its content")
+
+	second := harness.nextRound()
+	assert.Equal(t, uint64(2), second.Revision)
+	assert.Equal(t, flagruntime.OutcomeApplied, second.Outcome, "the bootstrap change was stored")
+	assert.False(t, second.ContentApplied, "the content of the revision was not")
+	assert.Equal(t, uint64(1), harness.holder.Load().Generation, "the runtime still runs the first generation")
+}
+
+func revision(c *flagruntime.Content, n uint64) *flagruntime.Content {
+	c.Revision = n
+
+	return c
+}
+
+// await runs Await in a goroutine and returns the channel of its answer.
+func await(t *testing.T, eng *flagruntime.Engine, holder *flagruntime.Holder, rev uint64) chan flagruntime.Reload {
+	t.Helper()
+
+	out := make(chan flagruntime.Reload, 1)
+
+	go func() {
+		got, err := eng.Await(t.Context(), rev)
+		assert.NoError(t, err)
+
+		// what the call answers is what the runtime serves: the recovered flags are there when it returns
+		flagSet, ok := holder.Load().FlagSets["a"]
+		assert.True(t, ok && flagSet.Flags != nil)
+
+		if ok {
+			assert.Contains(t, flagSet.Flags, "x", "the flags served when the call returned")
+		}
+
+		out <- got
+	}()
+
+	return out
+}
+
+// Await waits for the revision of a snapshot, not for a generation: an object that recovers at the generation the
+// runtime already serves is a revision of its own, decided only when the engine applied it, and the engine that
+// keeps the latest content only answers the waiters of the revisions it dropped.
+func TestEngineAwaitsTheRevision(t *testing.T) {
+	t.Parallel()
+
+	gate := make(chan struct{})
+	entered := make(chan struct{}, 8)
+
+	harness := newRig(t, flagruntime.Hooks{BeforeSwap: func(candidate *flagruntime.Runtime) error {
+		if candidate.Snapshot >= 2 {
+			entered <- struct{}{}
+
+			<-gate
+		}
+
+		return nil
+	}})
+	harness.start()
+
+	// registered after the rig: the cleanups run last in, first out, so the gate opens before the rig stops the
+	// engine, and a run that failed ends at once
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+
+	stale := flagruntime.Object{Kind: flagruntime.KindFlags, State: flagruntime.ObjectStale, Reason: "gone"}
+	res := harness.feed(revision(content(1, simpleObjs(t, 1).with(objs{"f1": stale})), 1))
+	require.Equal(t, flagruntime.OutcomeApplied, res.Outcome)
+
+	applied, err := harness.eng.Await(t.Context(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, flagruntime.OutcomeApplied, applied.Outcome)
+
+	// the object recovers at the same generation: the runtime serves generation 1 all along, the revision 2 is not
+	// decided before the engine applied it
+	harness.eng.Submit(revision(content(1, simpleObjs(t, 1)), 2))
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the engine did not reach the swap")
+	}
+
+	// a call that is cancelled while the engine is paused is not answered with a decision: there is none yet
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = harness.eng.Await(cancelled, 2)
+	require.ErrorIs(t, err, context.Canceled, "the recovery is not decided before the engine applied it")
+
+	waited := await(t, harness.eng, harness.holder, 2)
+
+	assert.Empty(t, harness.holder.Load().FlagSets["a"].Flags, "the flag set serves no flag before the apply")
+
+	// the revisions 3 and 4 wait while the engine is paused: it keeps the latest, and both waiters are answered
+	harness.eng.Submit(revision(content(2, simpleObjs(t, 2)), 3))
+	harness.eng.Submit(revision(content(3, simpleObjs(t, 3)), 4))
+
+	third, fourth := await(t, harness.eng, harness.holder, 3), await(t, harness.eng, harness.holder, 4)
+
+	close(gate)
+
+	for name, ch := range map[string]chan flagruntime.Reload{"2": waited, "3": third, "4": fourth} {
+		select {
+		case got := <-ch:
+			assert.Equal(t, flagruntime.OutcomeApplied, got.Outcome, "revision "+name)
+		case <-time.After(5 * time.Second):
+			require.FailNow(t, "a call did not return", "revision %s", name)
+		}
+	}
+
+	assert.Contains(t, harness.holder.Load().FlagSets["a"].Flags, "x", "the flag set serves the recovered flags")
+}
+
+// A content the engine rejects is a decision too, with its code; a cancelled context ends the wait.
+func TestEngineAwaitRejectedAndCancelled(t *testing.T) {
+	t.Parallel()
+
+	harness := newRig(t, flagruntime.Hooks{})
+	harness.start()
+
+	res := harness.feed(revision(content(1, simpleObjs(t, 1)), 1))
+	require.Equal(t, flagruntime.OutcomeApplied, res.Outcome)
+
+	bad := revision(content(2, simpleObjs(t, 2).with(objs{"f1": {Kind: flagruntime.KindFlags, State: objectBogus}})), 2)
+	res = harness.feed(bad)
+	require.Equal(t, flagruntime.OutcomeRejected, res.Outcome)
+
+	rejected, err := harness.eng.Await(t.Context(), 2)
+	require.NoError(t, err)
+	assert.Equal(t, flagruntime.OutcomeRejected, rejected.Outcome)
+	assert.Equal(t, flagruntime.CodeInvalidContent, rejected.Code)
+
+	none, err := harness.eng.Await(t.Context(), 0)
+	require.NoError(t, err, "revision 0 has nothing to wait for")
+	assert.Equal(t, flagruntime.OutcomeApplied, none.Outcome)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err = harness.eng.Await(ctx, 9)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+// The decision of a revision comes with the generation the engine served when it decided: a swap that is stored after
+// the decision, and before the caller looks at the runtime, does not change the answer.
+func TestEngineAwaitDecisionHoldsTheGenerationOfTheDecision(t *testing.T) {
+	t.Parallel()
+
+	gate := make(chan struct{})
+	entered := make(chan struct{}, 8)
+
+	harness := newRig(t, flagruntime.Hooks{AfterSwap: func(candidate *flagruntime.Runtime) {
+		if candidate.Generation >= 2 {
+			entered <- struct{}{}
+
+			<-gate
+		}
+	}})
+	harness.start()
+
+	// registered after the rig: the gate opens before the rig stops the engine
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+
+	res := harness.feed(revision(content(1, simpleObjs(t, 1)), 1))
+	require.Equal(t, flagruntime.OutcomeApplied, res.Outcome)
+
+	// the generation 2 is stored, and the engine is held before it ends the round: the decision of the revision 1 is
+	// the last one
+	harness.eng.Submit(revision(content(2, simpleObjs(t, 2)), 2))
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		require.FailNow(t, "the engine did not reach the swap")
+	}
+
+	require.Equal(t, uint64(2), harness.holder.Load().Generation, "the runtime already serves the generation 2")
+
+	first, err := harness.eng.AwaitDecision(t.Context(), 1)
+	require.NoError(t, err)
+	assert.Equal(t, flagruntime.OutcomeApplied, first.Reload.Outcome)
+	assert.Equal(t, uint64(1), first.Reload.Generation)
+	assert.Equal(t, uint64(1), first.Running, "the generation of the decision, not the one stored since")
+
+	close(gate)
+
+	second, err := harness.eng.AwaitDecision(t.Context(), 2)
+	require.NoError(t, err)
+	assert.Equal(t, uint64(2), second.Running)
+}
+
+func namedSets(names ...string) []controlplane.FlagSet {
+	out := make([]controlplane.FlagSet, 0, len(names))
+	for _, name := range names {
+		out = append(out, fset(name, src("f1"), "key-"+name))
+	}
+
+	return out
+}
+
+func TestWithdrawnListIsBoundedAndNewestKept(t *testing.T) {
+	t.Parallel()
+
+	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{WithdrawnCap: 3})
+	base := objs{"f1": flagsObj(1, "x")}
+	all := []string{"s1", "s2", "s3", "s4", "s5", "s6"}
+
+	steps := []struct {
+		name string
+		sets []string
+		want []flagruntime.WithdrawnSet
+	}{
+		{name: "all present", sets: all, want: nil},
+		{
+			name: "one removed", sets: []string{"s2", "s3", "s4", "s5", "s6"},
+			want: []flagruntime.WithdrawnSet{{Name: "s1", Generation: 2}},
+		},
+		{
+			name: "two more removed in one generation",
+			sets: []string{"s4", "s5", "s6"},
+			want: []flagruntime.WithdrawnSet{
+				{Name: "s1", Generation: 2},
+				{Name: "s2", Generation: 3},
+				{Name: "s3", Generation: 3},
+			},
+		},
+		{
+			name: "the cap drops the oldest",
+			sets: []string{"s6"},
+			want: []flagruntime.WithdrawnSet{
+				{Name: "s3", Generation: 3},
+				{Name: "s4", Generation: 4},
+				{Name: "s5", Generation: 4},
+			},
+		},
+		{
+			name: "a flag set that returns leaves the list", sets: []string{"s4", "s6"},
+			want: []flagruntime.WithdrawnSet{{Name: "s3", Generation: 3}, {Name: "s5", Generation: 4}},
+		},
+	}
+
+	for idx, step := range steps {
+		built := buildAndCommit(
+			t,
+			builder,
+			content(uint64(idx+1), base.with(objs{setsName: setsObj(t, namedSets(step.sets...)...)})),
+		)
+
+		assert.Len(t, built.Runtime.FlagSets, len(step.sets), step.name)
+
+		if step.want == nil {
+			assert.Empty(t, built.Runtime.Status.Withdrawn, step.name)
+		} else {
+			assert.Equal(t, step.want, built.Runtime.Status.Withdrawn, step.name)
+		}
+	}
+}
+
+func TestWithdrawnSetsEmitARemovedEventAndFreeTheirKeys(t *testing.T) {
+	t.Parallel()
+
+	harness := newRig(t, flagruntime.Hooks{}, flagruntime.WithWithdrawnCap(2))
+	harness.start()
+
+	base := objs{"f1": flagsObj(1, "x")}
+
+	harness.feed(content(1, base.with(objs{setsName: setsObj(t, namedSets("a", "b")...)})))
+	harness.nextChange()
+	harness.nextChange()
+
+	harness.feed(content(2, base.with(objs{setsName: setsObj(t, namedSets("b")...)})))
+
+	removed := harness.nextChange()
+
+	assert.Equal(t, "a", removed.FlagSet)
+	assert.True(t, removed.Removed)
+
+	current := harness.holder.Load()
+
+	_, routed := routedSet(current, "key-a")
+	assert.False(t, routed, "the key of a withdrawn flag set is unknown")
+	assert.Equal(t, []flagruntime.WithdrawnSet{{Name: "a", Generation: 2}}, current.Status.Withdrawn)
+
+	harness.feed(
+		content(3, base.with(objs{setsName: setsObj(t, fset("c", src("f1"), "key-a"), fset("b", src("f1"), "key-b"))})),
+	)
+
+	owner, routed := routedSet(harness.holder.Load(), "key-a")
+	require.True(t, routed)
+	assert.Equal(t, "c", owner.Name, "the freed key goes to the new flag set")
 }
