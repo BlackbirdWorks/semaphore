@@ -66,13 +66,13 @@ const (
 	pkgPolling   = "cmd/relayproxy/flagsource/polling"
 	pkgBootstrap = "cmd/relayproxy/bootstrap"
 	pkgMetric    = "cmd/relayproxy/metric"
-	pkgStores    = "internal/manifestreader"
 	pkgCache     = "internal/cache"
+	pkgObjStore  = "cmd/relayproxy/flagsource/objectstore"
 )
 
 // The adapters that are one unit of several packages.
 const (
-	unitStores    = "stores"
+	unitS3        = "s3"
 	unitRelayHTTP = "relay-http"
 )
 
@@ -83,7 +83,8 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "modules/core/testhelpers/...", Layer: layerTestSupport},
 		{Path: "modules/core/segment/segmenttest/...", Layer: layerTestSupport},
 		{Path: "modules/core/segment/segmentadmin/admintest", Layer: layerTestSupport},
-		{Path: "internal/manifestreader/storetest", Layer: layerTestSupport},
+		{Path: pkgObjStore + "/storetest", Layer: layerTestSupport},
+		{Path: pkgObjStore + "/azurestore/ambientauth", Layer: layerTestSupport},
 		{Path: "internal/archtest", Layer: layerTestSupport},
 		{Path: "internal/docstest", Layer: layerTestSupport},
 		{Path: "internal/fleet", Layer: layerTestSupport},
@@ -113,6 +114,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "exporter", Layer: layerPort},
 		{Path: "notifier", Layer: layerPort},
 		{Path: "cmd/relayproxy/flagsource", Layer: layerPort},
+		{Path: pkgObjStore, Layer: layerPort},
 
 		{Path: "retriever/shared", Layer: layerSupport},
 		{Path: "exporter/filebatch", Layer: layerSupport},
@@ -121,8 +123,8 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "cmdhelpers/err", Layer: layerSupport},
 		{Path: "cmdhelpers/api/middleware", Layer: layerSupport},
 		{Path: "internal/connection/internal/...", Layer: layerSupport},
-		{Path: "internal/manifestreader/internal/...", Layer: layerSupport},
-		{Path: "internal/manifestreader/ambientauth", Layer: layerSupport},
+		{Path: pkgObjStore + "/storekit/...", Layer: layerSupport},
+		{Path: pkgObjStore + "/ratelimit", Layer: layerSupport},
 		{Path: "modules/core/segment/redisproto", Layer: layerSupport},
 
 		{Path: "retriever/...", Layer: layerAdapter, PerChild: true},
@@ -130,9 +132,10 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "notifier/...", Layer: layerAdapter, PerChild: true},
 		{Path: pkgRedis, Layer: layerAdapter},
 		{Path: pkgValkey, Layer: layerAdapter},
-		{Path: "internal/manifestreader/...", Layer: layerAdapter, Unit: unitStores},
-		{Path: "internal/connection/...", Layer: layerAdapter, Unit: unitStores},
-		{Path: "internal/ratelimit", Layer: layerAdapter, Unit: unitStores},
+		{Path: pkgObjStore + "/s3store", Layer: layerAdapter, Unit: unitS3},
+		{Path: pkgObjStore + "/...", Layer: layerAdapter, PerChild: true},
+		{Path: "internal/connection/...", Layer: layerAdapter, Unit: unitS3},
+		{Path: "internal/statedir", Layer: layerAdapter},
 		{Path: "internal/eventaccel", Layer: layerAdapter},
 		{Path: pkgPolling, Layer: layerAdapter},
 		{Path: "cmd/relayproxy/events/kafka", Layer: layerAdapter},
@@ -143,6 +146,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: ".", Layer: layerCore},
 		{Path: "controlplane/...", Layer: layerCore},
 		{Path: "internal/cache", Layer: layerCore},
+		{Path: "internal/cachestate", Layer: layerCore},
 		{Path: "internal/flagstate", Layer: layerCore},
 		{Path: "internal/notification", Layer: layerCore},
 		{Path: "internal/folderloader", Layer: layerCore},
@@ -170,8 +174,6 @@ func repositoryRules() []archtest.LayerRule {
 // fixes them. Each reason says what removes the entry. The list only shrinks: a new violation is not added here.
 func keptImports() []archtest.AllowedImport {
 	const (
-		oneStorePackage = "the stores of the flag set files are one package today (internal/manifestreader); the step " +
-			"'one package per adapter' splits it, and the consumer then names the port"
 		configNamesAdapters = "the bootstrap file holds the option types of the adapters it configures; the step 'one " +
 			"package per adapter' gives each adapter its own options package, and the bootstrap stops naming them"
 		metricsNameAdapters = "the metrics read the counters of the adapters; the adapters publish them through the " +
@@ -179,15 +181,11 @@ func keptImports() []archtest.AllowedImport {
 	)
 
 	return []archtest.AllowedImport{
-		{From: pkgPolling, To: pkgStores, Count: 4, Reason: oneStorePackage},
-		{From: pkgPolling, To: "internal/ratelimit", Count: 3, Reason: oneStorePackage},
 		{From: pkgBootstrap, To: "internal/connection", Reason: configNamesAdapters},
-		{From: pkgBootstrap, To: pkgStores, Count: 2, Reason: configNamesAdapters},
 		{From: pkgBootstrap, To: pkgRedis, Reason: configNamesAdapters},
 		{From: pkgBootstrap, To: pkgValkey, Reason: configNamesAdapters},
 		{From: pkgMetric, To: "internal/connection", Reason: metricsNameAdapters},
 		{From: pkgMetric, To: "internal/eventaccel", Reason: metricsNameAdapters},
-		{From: pkgMetric, To: pkgStores, Reason: metricsNameAdapters},
 		{
 			From: "controlplane", To: pkgCache, Count: 2,
 			Reason: "two tests decode flag files with the cache's converter; the converter moves to the domain with " +

@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/storebuild"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/connection"
@@ -65,21 +66,21 @@ func objectStores(
 
 			stores[name], listers[name] = store, store
 		case conn.HTTP != nil:
-			store, err := bootstrap.NewHTTPStore(conn.HTTP, opts)
+			store, err := storebuild.HTTP(conn.HTTP, opts)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name] = store
 		case conn.Cloud.GoogleStorage() != nil:
-			store, err := bootstrap.NewGCSStore(ctx, conn.Cloud.Google, opts)
+			store, err := storebuild.GCS(ctx, conn.Cloud.Google, opts)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name] = store
 		case conn.Cloud.AzureBlobStorage() != nil:
-			store, err := bootstrap.NewAzureBlobStore(conn.Cloud.Azure, opts)
+			store, err := storebuild.Azure(conn.Cloud.Azure, opts)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}

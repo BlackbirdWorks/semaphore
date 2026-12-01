@@ -1,14 +1,10 @@
 package bootstrap
 
 import (
-	"context"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
@@ -130,71 +126,4 @@ func (a *AzureBlobStorageConnection) validate(val *validator, path string) {
 	val.require(path+".accountName", strings.TrimSpace(a.AccountName) != "", "")
 	val.require(path+".container", strings.TrimSpace(a.Container) != "", "")
 	validateCloud(val, path, a.Prefix, a.Endpoint, a.Timeouts, a.AccountKey, "accountKey")
-}
-
-// resolveCredential reads an optional secret. A secret that is set must not resolve to nothing: an empty file would
-// otherwise fall back to the ambient credentials without a word.
-func resolveCredential(secret Secret, opts LoadOptions) (storekit.Secret, error) {
-	if !secret.IsSet() {
-		return storekit.Secret{}, nil
-	}
-
-	value, err := secret.Resolve(opts)
-	if err != nil {
-		return storekit.Secret{}, err
-	}
-
-	if strings.TrimSpace(value.Reveal()) == "" {
-		return storekit.Secret{}, fmt.Errorf("%w: the value is empty", ErrSecretUnresolved)
-	}
-
-	return storekit.NewSecret(value.Reveal()), nil
-}
-
-// NewGCSStore builds the store of a googleStorage connection. ctx is used for the lookup of ambient credentials.
-func NewGCSStore(
-	ctx context.Context,
-	conn *GoogleStorageConnection,
-	opts LoadOptions,
-) (*gcsstore.Store, error) {
-	creds, err := resolveCredential(conn.CredentialsJSON, opts)
-	if err != nil {
-		return nil, fmt.Errorf("credentialsJson: %w", err)
-	}
-
-	store, err := gcsstore.New(ctx, &gcsstore.Config{
-		Bucket: conn.Bucket, Prefix: conn.Prefix, Endpoint: conn.Endpoint, CredentialsJSON: creds,
-		RequestTimeout: cloudRequestTimeout(conn.Timeouts),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("googleStorage store: %w", err)
-	}
-
-	return store, nil
-}
-
-// NewAzureBlobStore builds the store of an azureBlobStorage connection.
-func NewAzureBlobStore(conn *AzureBlobStorageConnection, opts LoadOptions) (*azurestore.Store, error) {
-	key, err := resolveCredential(conn.AccountKey, opts)
-	if err != nil {
-		return nil, fmt.Errorf("accountKey: %w", err)
-	}
-
-	store, err := azurestore.New(&azurestore.Config{
-		AccountName: conn.AccountName, Container: conn.Container, Prefix: conn.Prefix, Endpoint: conn.Endpoint,
-		AccountKey: key, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("azureBlobStorage store: %w", err)
-	}
-
-	return store, nil
-}
-
-func cloudRequestTimeout(t *CloudTimeouts) time.Duration {
-	if t == nil {
-		return 0
-	}
-
-	return specDuration(t.Request)
 }

@@ -1,16 +1,12 @@
 package bootstrap
 
 import (
-	"bytes"
-	"crypto/tls"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
@@ -163,76 +159,4 @@ func (h *HTTPConnection) validateTimeouts(val *validator, path string) {
 			val.failf(path+"."+phase.key, ErrInvalidValue, "expected at most the request timeout")
 		}
 	}
-}
-
-// HTTPStoreConfig turns the connection into the setting of the store, with its secrets resolved and the CA bundle
-// read. The error names the setting, never a value.
-func HTTPStoreConfig(conn *HTTPConnection, opts LoadOptions) (*httpstore.Config, error) {
-	cfg := &httpstore.Config{
-		BaseURL: conn.URL, AllowCleartext: conn.AllowCleartext, MaxRedirects: -1,
-		Headers: make(map[string]string, len(conn.Headers)),
-	}
-
-	for _, name := range slices.Sorted(maps.Keys(conn.Headers)) {
-		value, err := conn.Headers[name].Resolve(opts)
-		if err != nil {
-			return nil, fmt.Errorf("headers.%s: %w", name, err)
-		}
-
-		cfg.Headers[name] = value.Reveal()
-	}
-
-	if conn.MaxRedirects != nil {
-		cfg.MaxRedirects = *conn.MaxRedirects
-	}
-
-	if t := conn.Timeouts; t != nil {
-		cfg.ConnectTimeout = specDuration(t.Connect)
-		cfg.HeaderTimeout = specDuration(t.ResponseHeader)
-		cfg.RequestTimeout = specDuration(t.Request)
-	}
-
-	if conn.TLS == nil {
-		return cfg, nil
-	}
-
-	if conn.TLS.MinVersion == TLSVersion13 {
-		cfg.MinTLSVersion = tls.VersionTLS13
-	}
-
-	if conn.TLS.CABundleFile != "" {
-		if opts.ReadFile == nil {
-			return nil, fmt.Errorf("tls.caBundleFile: %w", ErrNoReader)
-		}
-
-		pem, err := opts.ReadFile(conn.TLS.CABundleFile)
-		if err != nil {
-			return nil, fmt.Errorf("tls.caBundleFile: %w", err)
-		}
-
-		// a file that is named must hold certificates: the store treats no bytes as no bundle, which would fall back
-		// to the system roots and fail at the first connection instead
-		if len(bytes.TrimSpace(pem)) == 0 {
-			return nil, fmt.Errorf("tls.caBundleFile: %w", objectstore.ErrInvalidConfig)
-		}
-
-		cfg.CABundlePEM = pem
-	}
-
-	return cfg, nil
-}
-
-// NewHTTPStore builds the store of an http connection.
-func NewHTTPStore(conn *HTTPConnection, opts LoadOptions) (*httpstore.Store, error) {
-	cfg, err := HTTPStoreConfig(conn, opts)
-	if err != nil {
-		return nil, err
-	}
-
-	store, err := httpstore.New(cfg)
-	if err != nil {
-		return nil, fmt.Errorf("http store: %w", err)
-	}
-
-	return store, nil
 }
