@@ -78,17 +78,6 @@ func (m *manualDeadline) Err() error {
 // expire makes the deadline pass.
 func (m *manualDeadline) expire() { m.once.Do(func() { close(m.done) }) }
 
-// CaseNeeds returns the capabilities that the named case needs, and false when there is no such case.
-func CaseNeeds(name string) ([]Capability, bool) {
-	for _, current := range allCases() {
-		if current.name == name {
-			return current.needs, true
-		}
-	}
-
-	return nil, false
-}
-
 func allCases() []contractCase {
 	return []contractCase{
 		{name: "get-unconditional", run: caseGetUnconditional},
