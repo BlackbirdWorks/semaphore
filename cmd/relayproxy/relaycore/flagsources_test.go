@@ -2,11 +2,14 @@ package relaycore_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	prom "github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -299,4 +302,110 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 	_, err := harness.core.Refresh(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, passes+1, harness.core.Status().FlagSources.Source.Passes)
+}
+
+// The connections of the other store kinds (http, Google Cloud Storage, Azure Blob Storage) are built with the others:
+// the code of the stores is kept so that they can become flag sources. They can not list yet, so a flag source on one is
+// refused by the bootstrap file, and a file source next to them runs.
+func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	put := filePut(t, dir)
+
+	put("flags/a.yaml", flagsYAML(1))
+	put("flagsets/one.yaml", []byte(setFileOne))
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AZ_KEY": base64Key})
+
+	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
+		"  web: {type: http, url: \"http://127.0.0.1:1/flags\"}\n" +
+		"  gcs: {type: googleStorage, bucket: b, endpoint: \"http://127.0.0.1:1\"}\n" +
+		"  az: {type: azureBlobStorage, accountName: acct, container: c, endpoint: \"http://127.0.0.1:1\"," +
+		" accountKey: {fromEnv: AZ_KEY}}\n"
+
+	harness := startFlags(t, conns+flagTail("    - {connection: src, prefix: flagsets/}\n", ""), opts, &flagStore{})
+	harness.awaitGeneration(t, 1)
+
+	got, _ := harness.value("key-one")
+	assert.EqualValues(t, 1, got)
+
+	// the status of the core holds the work of the relay besides serving
+	status := harness.core.Status()
+	assert.Equal(t, 1, status.FlagSources.Data.FlagSets)
+	assert.Zero(t, harness.core.WorkStats().RefreshWaiting)
+
+	// a source on a connection that is not an s3 bucket or a directory is refused by the bootstrap file
+	_, err := bootstrap.Parse([]byte(conns+flagTail("    - {connection: web}\n", "")), nil, opts)
+	require.ErrorIs(t, err, bootstrap.ErrWrongConnectionType)
+	require.ErrorContains(t, err, "flagSets.sources[0].connection")
+}
+
+const base64Key = "c2VjcmV0LWtleS1mb3ItdGVzdA=="
+
+// The relay registers the series of the flag sources, and the limits of the bootstrap file reach the flag data: a file
+// with more objects than flagSets.maxObjects fails the pass, and the error of a build step names the setting.
+func TestCore_FlagSourceMetricsAndLimits(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	put := filePut(t, dir)
+
+	put("flags/a.yaml", flagsYAML(1))
+	put("flagsets/one.yaml", []byte(setFileOne))
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
+	doc := conns + strings.Replace(
+		flagTail("    - {connection: src, prefix: flagsets/}\n", filepath.Join(t.TempDir(), "cache")),
+		"flagSets:\n", "flagSets:\n  maxObjects: 3\n", 1,
+	)
+
+	deps, harness := newDeps(t, opts)
+	registry := prom.NewRegistry()
+	deps.Registerer = registry
+
+	harness.start(t, parse(t, doc, opts), deps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	families, err := registry.Gather()
+	require.NoError(t, err)
+
+	var names []string
+
+	for _, family := range families {
+		if strings.HasPrefix(family.GetName(), "semaphore_flagsource_") {
+			names = append(names, family.GetName())
+		}
+	}
+
+	assert.Contains(t, names, "semaphore_flagsource_generation")
+	assert.Contains(t, names, "semaphore_flagsource_passes_total")
+
+	// the work of the relay besides serving: the cache directory has written the first generation
+	require.Eventually(t, func() bool { return harness.core.WorkStats().StateWriter.Indexed > 0 }, waitBound, time.Millisecond)
+
+	// four flag set files are over the limit of three
+	put("flags/b.yaml", flagsYAML(2))
+	put("flagsets/two.yaml", []byte("apiKeys: [key-two]\nflags:\n  - {key: flags/b.yaml}\n"))
+	put("flagsets/three.yaml", []byte("apiKeys: [key-three]\nflags:\n  - {key: flags/a.yaml}\n"))
+	put("flagsets/four.yaml", []byte("apiKeys: [key-four]\nflags:\n  - {key: flags/b.yaml}\n"))
+	harness.poll(t)
+
+	status := harness.core.Status().FlagSources
+	assert.Equal(t, uint64(1), status.Source.Failures)
+	assert.Contains(t, status.Source.LastError, "flag set files, the limit is 3")
+
+	// a build step that fails names the setting
+	_, newErr := relaycore.New(t.Context(), parse(t, conns+flagTail("    - {connection: src}\n", ""), opts),
+		&relaycore.Deps{Registerer: registry, Secrets: opts})
+	require.Error(t, newErr, "the series are registered already")
+	assert.Contains(t, newErr.Error(), "observability.metrics")
+
+	buildErr, ok := errors.AsType[*relaycore.BuildError](newErr)
+	require.True(t, ok)
+	assert.NotEmpty(t, buildErr.Path)
 }
