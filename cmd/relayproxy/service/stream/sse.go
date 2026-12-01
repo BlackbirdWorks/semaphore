@@ -59,7 +59,9 @@ const AnonymousStreamPrefix = "anonymous:"
 
 // SSEServiceImpl is the implementation of SSEService backed by r3labs/sse.
 type SSEServiceImpl struct {
-	log             *slog.Logger
+	log *slog.Logger
+	// resumeLine is the pace of the line about resumed streams whose state could not be read.
+	resumeLine      logPace
 	jitter          func() float64
 	anonymous       map[*anonymousClient]struct{}
 	keyed           map[*keyedClient]struct{}
@@ -369,16 +371,23 @@ func (s *SSEServiceImpl) Close() {
 }
 
 // resumeStateFailed records that the state of the flag set of a stream could not be read when its client resumed: the
-// stream still connects, the client gets no catch-up and learns of the next change as usual. The line has the stream
-// (the flag set), never the key or the error, which may name the key.
-func (s *SSEServiceImpl) resumeStateFailed(ctx context.Context, streamID string) {
+// stream still connects, the client gets no catch-up and learns of the next change as usual. Every failure is counted
+// in the limiter; the log has one line a minute at most, with the number of failures since the previous line and
+// neither a stream, a key nor the error (which may name the key).
+func (s *SSEServiceImpl) resumeStateFailed(ctx context.Context) {
 	if s.limiter != nil {
 		s.limiter.resumeStateErrors.Add(1)
 	}
 
+	count, due := s.resumeLine.note(s.now())
+	if !due {
+		return
+	}
+
 	s.log.LogAttrs(ctx, slog.LevelWarn,
-		"the state of the flag set could not be read for a resumed stream: the client gets no catch-up",
-		slog.String("stream", streamID))
+		"the state of the flag set could not be read for resumed streams: the clients get no catch-up "+
+			"(one line per minute at most)",
+		slog.Uint64("failed", count))
 }
 
 func (s *SSEServiceImpl) serve(w http.ResponseWriter, r *http.Request, revoked *atomic.Bool) {
@@ -430,7 +439,7 @@ func (s *SSEServiceImpl) serve(w http.ResponseWriter, r *http.Request, revoked *
 		w = &connectedCommentWriter{
 			ResponseWriter: w, flusher: flusher, resume: newResume(r.Context(), lastID),
 			retry:       reconnectDelay(s.reconnectMin, s.reconnectMax, s.jitter),
-			stateFailed: func() { s.resumeStateFailed(ctx, streamID) },
+			stateFailed: func() { s.resumeStateFailed(ctx) },
 		}
 	}
 
@@ -479,12 +488,16 @@ func (s *SSEServiceImpl) sendHeartbeats(interval time.Duration) {
 type connectedCommentWriter struct {
 	http.ResponseWriter
 
-	flusher     http.Flusher
-	resume      *resume
+	flusher http.Flusher
+	// resume is nil for a client that did not send a Last-Event-ID.
+	resume *resume
+	// stateFailed reports that the state could not be read for the resume; nil reports nothing.
 	stateFailed func()
-	retry       time.Duration
-	status      int
-	sent        bool
+	// retry is the reconnect delay told to this client, zero for none: a value of its own for each connection, so that
+	// the clients of a replica that stops do not come back together.
+	retry  time.Duration
+	status int
+	sent   bool
 }
 
 func (w *connectedCommentWriter) WriteHeader(statusCode int) {

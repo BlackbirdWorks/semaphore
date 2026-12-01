@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -329,12 +330,54 @@ func TestSSEService_Resume(t *testing.T) {
 			assert.Equal(t, wantErrors, limiter.Stats().ResumeStateErrors)
 			assert.Equal(t, int(wantErrors), strings.Count(logs.String(), "level=WARN"))
 			assert.NotContains(t, logs.String(), "secret-key")
-
-			if tt.unknown {
-				assert.Contains(t, logs.String(), "stream="+resumeStream)
-			}
+			assert.NotContains(t, logs.String(), resumeStream)
 		})
 	}
+}
+
+func TestSSEService_ResumeStateErrorLogIsPaced(t *testing.T) {
+	t.Parallel()
+
+	var (
+		logs syncBuffer
+		tick atomic.Int64
+	)
+
+	// the write deadlines come from the same clock, so it starts at the real time and only moves forward
+	start := time.Now()
+	now := func() time.Time { return start.Add(time.Duration(tick.Load())) }
+	limiter := stream.NewLimiter()
+	svc := stream.NewSSEService(
+		stream.WithLimiter(limiter), stream.WithClock(now),
+		stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+	)
+	t.Cleanup(svc.Close)
+
+	failing := func() (stream.ConfigIdentity, error) { return stream.ConfigIdentity{}, errSecretLookup }
+
+	resumeFailing := func() {
+		awaitConnected(t, openResume(t, svc, failing, etagMoved))
+	}
+
+	// three failures within the minute: all are counted, the first one writes the line
+	resumeFailing()
+
+	tick.Store(int64(30 * time.Second))
+	resumeFailing()
+	resumeFailing()
+
+	assert.Equal(t, uint64(3), limiter.Stats().ResumeStateErrors)
+	assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN"))
+	assert.Contains(t, logs.String(), "failed=1")
+
+	// the minute has passed: one more line, for the two failures since the first one and this one
+	tick.Store(int64(time.Minute))
+	resumeFailing()
+
+	assert.Equal(t, uint64(4), limiter.Stats().ResumeStateErrors)
+	assert.Equal(t, 2, strings.Count(logs.String(), "level=WARN"))
+	assert.Contains(t, logs.String(), "failed=3")
+	assert.NotContains(t, logs.String(), "secret-key")
 }
 
 // errSecretLookup is a failed lookup whose text names a key: it must never reach the log.
