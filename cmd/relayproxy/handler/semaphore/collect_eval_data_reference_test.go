@@ -611,6 +611,8 @@ func agreesWithSamples(part string, samples []string) bool {
 		}
 	}
 
+	pool := variedFields(rows)
+
 	for line := range got {
 		fields := pieces(got[line])
 		seen := make([]map[string]struct{}, len(fields))
@@ -638,13 +640,52 @@ func agreesWithSamples(part string, samples []string) bool {
 		}
 
 		for i, piece := range fields {
-			if _, ok := seen[i][piece]; !ok {
+			if _, ok := seen[i][piece]; ok {
+				continue
+			}
+
+			// a line that the samples gave in more than one way is the one of an event with keys that are the same
+			// without case: the reference took one of them for each event at random, so a sample set may have missed
+			// the value of this event that the same field of another such event shows
+			_, varied := pool[[2]int{len(fields), i}][piece]
+			if len(whole) < 2 || !varied {
 				return false
 			}
 		}
 	}
 
 	return true
+}
+
+// variedFields is the set of pieces, by the number of fields of a line and the place of the piece, that the samples
+// gave for the lines on which they do not all agree.
+func variedFields(rows [][]string) map[[2]int]map[string]struct{} {
+	pool := map[[2]int]map[string]struct{}{}
+
+	for line := range rows[0] {
+		whole := map[string]struct{}{}
+		for _, row := range rows {
+			whole[row[line]] = struct{}{}
+		}
+
+		if len(whole) < 2 {
+			continue
+		}
+
+		for _, row := range rows {
+			sampled := pieces(row[line])
+			for i, piece := range sampled {
+				key := [2]int{len(sampled), i}
+				if pool[key] == nil {
+					pool[key] = map[string]struct{}{}
+				}
+
+				pool[key][piece] = struct{}{}
+			}
+		}
+	}
+
+	return pool
 }
 
 // modeCount is the number of flag sets a body is read for: one that tells and is public, and a plain one.
