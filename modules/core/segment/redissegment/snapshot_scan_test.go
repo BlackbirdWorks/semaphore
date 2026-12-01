@@ -147,6 +147,7 @@ func TestAMalformedPageIsAnErrorNeverTheEndOfTheScan(t *testing.T) {
 			wantMsg: notList,
 		},
 		{name: "a reply of the wrong length", reply: []any{"0"}, wantMsg: notList},
+		{name: "a reply that is not a list", reply: int64(7), wantMsg: "reading the scan reply: "},
 		{
 			name:    "a cursor that comes back",
 			reply:   []any{"5", []any{"a"}},
@@ -262,7 +263,7 @@ func TestSnapshotCallsFeedTheHealthOfTheProvider(t *testing.T) {
 		{name: "a call that works", wantReady: true},
 		{name: "a version key that does not exist", wantReady: true},
 		{name: "a server error", reply: &fakeReply{err: serverError{msg: "ERR boom"}}, wantFail: "server"},
-		{name: "an ended context", cancelCall: true, wantFail: "canceled"},
+		{name: "an ended context is no failure of the store", cancelCall: true},
 	}
 
 	for _, tt := range tests {

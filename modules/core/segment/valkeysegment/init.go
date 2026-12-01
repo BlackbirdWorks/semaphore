@@ -21,10 +21,8 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 	defer p.inflight.Done()
 
-	if ctx.Err() != nil {
-		p.record(ClassCanceled)
-
-		return fmt.Errorf("%w: %w", ErrInit, ErrCanceled)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%w: %w", ErrInit, sentinelOf(redisproto.ClassOfContext(ctxErr)))
 	}
 
 	defer func() {
@@ -39,7 +37,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 	defer cancel()
 
 	builder := p.client.B()
-	res := result{ctx: ctx, callCtx: callCtx}
+	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
 
 	// PING has no key: a cluster client refuses it in the same DoMulti as commands of keys
 	pings := p.client.DoMulti(callCtx, builder.Ping().Build())
@@ -178,10 +176,8 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 		return nil
 	}
 
-	if ctx.Err() != nil {
-		p.record(ClassCanceled)
-
-		return &LookupError{Class: ClassCanceled, Failed: asked, Total: len(names)}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return &LookupError{Class: redisproto.ClassOfContext(ctxErr), Failed: asked, Total: len(names)}
 	}
 
 	defer func() {
@@ -209,7 +205,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 	defer cancel()
 
 	results := p.client.DoMulti(callCtx, cmds...)
-	res := result{ctx: ctx, callCtx: callCtx}
+	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
 
 	if len(results) != len(cmds) {
 		res.fail(len(cmds), ClassProtocol)

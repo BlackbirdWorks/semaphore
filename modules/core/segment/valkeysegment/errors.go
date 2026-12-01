@@ -1,6 +1,7 @@
 package valkeysegment
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -44,10 +45,11 @@ const (
 )
 
 var (
-	// ErrCanceled is wrapped by a LookupError of ClassCanceled.
-	ErrCanceled = errors.New("valkey segment: context ended")
-	// ErrTimeout is wrapped by a LookupError of ClassTimeout.
-	ErrTimeout = errors.New("valkey segment: timeout")
+	// ErrCanceled is wrapped by a LookupError of ClassCanceled: the caller left. It matches [context.Canceled].
+	ErrCanceled = redisproto.NewSentinel("valkey segment: context ended", context.Canceled)
+	// ErrTimeout is wrapped by a LookupError of ClassTimeout: a deadline passed. It matches
+	// [context.DeadlineExceeded].
+	ErrTimeout = redisproto.NewSentinel("valkey segment: timeout", context.DeadlineExceeded)
 	// ErrUnavailable is wrapped by a LookupError of ClassUnavailable.
 	ErrUnavailable = errors.New("valkey segment: store unavailable")
 	// ErrServer is wrapped by a LookupError of ClassServer.
@@ -115,3 +117,12 @@ func (e *LookupError) Unwrap() error {
 // answeredError is the class of a failure in which the store answered with an error about one set: the store works
 // (see [segment.IsStoreAnswered]).
 type answeredError struct{ redisproto.AnsweredError }
+
+// sentinelOf is the sentinel of a class that stands for a context that ended.
+func sentinelOf(class Class) error {
+	if class == ClassTimeout {
+		return ErrTimeout
+	}
+
+	return ErrCanceled
+}

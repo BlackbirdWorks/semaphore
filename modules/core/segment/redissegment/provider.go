@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -353,8 +352,8 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	obs := Observation{Lookups: len(lookups)}
 
 	err := p.lookup(ctx, lookups, scr, &obs)
-	if obs.RoundTrips > 0 || obs.Failure != ClassNone {
-		p.record(obs.Failure) // a call that reached no store operation says nothing of the store
+	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable {
+		p.record(obs.Failure) // a call that reached no store operation says nothing of the store (but a client panic does)
 	}
 
 	obs.Duration = clock.Now().Sub(started)
@@ -375,6 +374,7 @@ type result struct {
 	answered  int
 	failed    int
 	class     Class
+	closed    bool // the provider was shut down when the call ended
 }
 
 // isMalformed tells whether err is a parse or protocol error: not a transport, context or connection error and not
@@ -393,8 +393,8 @@ func isMalformed(err error) bool {
 // cannot be trusted, and nothing of the call is kept. The unit is the whole call, whatever the client: a cluster
 // client has one batch per node and returns the first error, and a standalone one stamps the error on the commands
 // that follow. Keeping the call whole makes both behave alike. See also scan.
-func newResult(ctx, callCtx context.Context, execErr error) result {
-	res := result{ctx: ctx, callCtx: callCtx, execErr: execErr}
+func newResult(closed bool, ctx, callCtx context.Context, execErr error) result {
+	res := result{ctx: ctx, callCtx: callCtx, execErr: execErr, closed: closed}
 	res.note(execErr)
 
 	return res
@@ -517,28 +517,13 @@ func (r *result) cmdErr(cmd *redis.Cmd, shape int) error {
 	return nil
 }
 
+// classify gives the class of an error of the call by the rule of [redisproto.Classify].
 func (r *result) classify(err error) Class {
-	switch {
-	case r.ctx.Err() != nil:
-		return ClassCanceled
-	case errors.Is(err, ErrProtocol):
-		return ClassProtocol
-	case errors.Is(err, context.Canceled):
-		return ClassCanceled
-	case errors.Is(err, context.DeadlineExceeded), r.callCtx.Err() != nil:
-		return ClassTimeout
-	}
+	_, isReply := errors.AsType[redis.Error](err)
 
-	var netErr net.Error
-	if errors.As(err, &netErr) && netErr.Timeout() {
-		return ClassTimeout
-	}
-
-	if _, ok := errors.AsType[redis.Error](err); ok {
-		return ClassServer
-	}
-
-	return ClassUnavailable
+	return redisproto.Classify(err,
+		redisproto.Call{Caller: r.ctx.Err(), Timer: r.callCtx.Err(), Closed: r.closed},
+		redisproto.Reading{Protocol: errors.Is(err, ErrProtocol), Reply: isReply})
 }
 
 // boolToInt is 1 for true.
@@ -738,10 +723,8 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 	defer p.inflight.Done()
 
-	if ctx.Err() != nil {
-		p.record(ClassCanceled)
-
-		return fmt.Errorf("%w: %w", ErrInit, ErrCanceled)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%w: %w", ErrInit, sentinelOf(redisproto.ClassOfContext(ctxErr)))
 	}
 
 	defer func() {
@@ -815,10 +798,8 @@ func (p *Provider) Exists(ctx context.Context, names []string) ([]segment.State,
 		return out, nil
 	}
 
-	if ctx.Err() != nil {
-		p.record(ClassCanceled)
-
-		return out, &LookupError{Class: ClassCanceled, Failed: asked, Total: len(names)}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return out, &LookupError{Class: redisproto.ClassOfContext(ctxErr), Failed: asked, Total: len(names)}
 	}
 
 	err := p.askExists(ctx, names, asked, out)
@@ -861,7 +842,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, asked int, out
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	res := newResult(ctx, callCtx, execErr)
+	res := newResult(p.closed.Load(), ctx, callCtx, execErr)
 
 	for i, cmd := range cmds {
 		if cmd == nil {
@@ -952,7 +933,7 @@ func (p *Provider) probe(ctx context.Context) error {
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	res := newResult(ctx, callCtx, execErr)
+	res := newResult(p.closed.Load(), ctx, callCtx, execErr)
 
 	err := p.initFailure(&res, checks)
 	if err != nil {
@@ -1013,7 +994,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 		}
 
 		_, execErr := pipe.Exec(callCtx)
-		res := newResult(ctx, callCtx, execErr)
+		res := newResult(p.closed.Load(), ctx, callCtx, execErr)
 		err = cmd.Err()
 
 		if err == nil || errors.Is(err, redis.Nil) {
@@ -1051,7 +1032,7 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 		_, execErr := p.tx.TxPipelined(callCtx, func(pipe redis.Pipeliner) error {
 			return errors.Join(pipe.Process(callCtx, members), pipe.Process(callCtx, exists))
 		})
-		res := newResult(ctx, callCtx, execErr)
+		res := newResult(p.closed.Load(), ctx, callCtx, execErr)
 
 		err := p.initFailure(&res, []initCheck{{members, "MULTI/EXEC", 1}, {exists, "MULTI/EXEC", shapeInt}})
 		if err != nil {
@@ -1122,7 +1103,7 @@ func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	again := newResult(res.ctx, callCtx, execErr)
+	again := newResult(p.closed.Load(), res.ctx, callCtx, execErr)
 
 	err = p.initFailure(&again, plain)
 	if err != nil {
@@ -1187,9 +1168,9 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 	ctxErr := ctx.Err()
 	if ctxErr != nil {
 		obs.Unknown = len(lookups)
-		obs.Failure = ClassCanceled
+		obs.Failure = redisproto.ClassOfContext(ctxErr)
 
-		return &LookupError{Class: ClassCanceled, Failed: len(lookups), Total: len(lookups)}
+		return &LookupError{Class: obs.Failure, Failed: len(lookups), Total: len(lookups)}
 	}
 
 	callCtx, cancel := p.callContext(ctx)
@@ -1208,7 +1189,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 		obs.RoundTrips = 2
 	}
 
-	res := newResult(ctx, callCtx, execErr)
+	res := newResult(p.closed.Load(), ctx, callCtx, execErr)
 	res.note(retryErr)
 	res.scan(scr)
 
@@ -1440,8 +1421,13 @@ func (p *Provider) queue(ctx context.Context, pipelines *pipes, lookups []segmen
 	}
 }
 
-// record keeps the outcome of the last call for Status.
+// record keeps the outcome of the last call for Status. A call that the caller left (ClassCanceled) is not recorded:
+// it is no outcome of the store.
 func (p *Provider) record(failure Class) {
+	if failure == ClassCanceled {
+		return // the caller left: the store did nothing, and the health of the provider says nothing of it
+	}
+
 	p.lastFail.Store(uint32(failure))
 
 	if failure == ClassNone {

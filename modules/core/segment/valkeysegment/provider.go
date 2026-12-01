@@ -2,11 +2,9 @@ package valkeysegment
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"math"
-	"net"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -317,8 +315,8 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	obs := Observation{Lookups: len(lookups)}
 	err := p.lookup(ctx, lookups, &obs)
 
-	if obs.RoundTrips > 0 || obs.Failure != ClassNone {
-		p.record(obs.Failure) // a call that reached no store operation says nothing of the store
+	if obs.RoundTrips > 0 || obs.Failure == ClassUnavailable {
+		p.record(obs.Failure) // a call that reached no store operation says nothing of the store (but a client panic does)
 	}
 
 	obs.Duration = clock.Now().Sub(started)
@@ -337,6 +335,7 @@ type result struct {
 	answered int
 	failed   int
 	class    Class
+	closed   bool // the provider was shut down when the call ended
 }
 
 // isMalformed tells whether err is a parse or protocol error: not a transport or context error and not an error
@@ -357,28 +356,13 @@ func isTransportErr(err error) bool {
 	return redisproto.IsTransportErr(err, valkey.ErrClosing, valkey.ErrNoAddr, valkey.ErrNoSlot)
 }
 
+// classify gives the class of an error of the call by the rule of [redisproto.Classify].
 func (r *result) classify(err error) Class {
-	switch {
-	case r.ctx.Err() != nil:
-		return ClassCanceled
-	case errors.Is(err, context.Canceled):
-		return ClassCanceled
-	case errors.Is(err, context.DeadlineExceeded), errors.Is(r.callCtx.Err(), context.DeadlineExceeded):
-		return ClassTimeout
-	case isMalformed(err):
-		return ClassProtocol
-	}
+	_, isReply := valkey.IsValkeyErr(err)
 
-	netErr, isNet := errors.AsType[net.Error](err)
-	if isNet && netErr.Timeout() {
-		return ClassTimeout
-	}
-
-	if _, ok := valkey.IsValkeyErr(err); ok {
-		return ClassServer
-	}
-
-	return ClassUnavailable
+	return redisproto.Classify(err,
+		redisproto.Call{Caller: r.ctx.Err(), Timer: r.callCtx.Err(), Closed: r.closed},
+		redisproto.Reading{Protocol: isMalformed(err), Reply: isReply})
 }
 
 func (r *result) fail(n int, class Class) {
@@ -980,11 +964,11 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 		return nil
 	}
 
-	if ctx.Err() != nil {
+	if ctxErr := ctx.Err(); ctxErr != nil {
 		obs.Unknown = len(lookups)
-		obs.Failure = ClassCanceled
+		obs.Failure = redisproto.ClassOfContext(ctxErr)
 
-		return &LookupError{Class: ClassCanceled, Failed: len(lookups), Total: len(lookups)}
+		return &LookupError{Class: obs.Failure, Failed: len(lookups), Total: len(lookups)}
 	}
 
 	callCtx, cancel := p.callContext(ctx)
@@ -993,7 +977,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 	results := p.do(callCtx, steps, p.commands(lookups, steps))
 	obs.RoundTrips = 1
 
-	res := result{ctx: ctx, callCtx: callCtx}
+	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
 	res.read(lookups, steps, results)
 
 	obs.Answered = res.answered
@@ -1035,8 +1019,13 @@ func (p *Provider) callContext(ctx context.Context) (context.Context, context.Ca
 	}
 }
 
-// record keeps the outcome of the last call for Status.
+// record keeps the outcome of the last call for Status. A call that the caller left (ClassCanceled) is not recorded:
+// it is no outcome of the store.
 func (p *Provider) record(failure Class) {
+	if failure == ClassCanceled {
+		return
+	}
+
 	p.lastFail.Store(uint32(failure))
 
 	if failure == ClassNone {
