@@ -33,10 +33,14 @@ func TestValueEncoding_FixturesFromMain(t *testing.T) {
 		name      string
 		flags     string
 		responses string
+		// raw feeds the flags to the engine without the checks of the flag data: the fixtures that the checks refuse
+		raw bool
 	}{
-		{name: "rich", flags: "rich.yaml", responses: "rich.responses.json"},
-		{name: "odd", flags: "odd.yaml", responses: "odd.responses.json"},
-		{name: "dup", flags: "dup.yaml", responses: "dup.responses.json"},
+		{name: "rich", flags: "rich.yaml", responses: "rich.responses.json", raw: true},
+		{name: "odd", flags: "odd.yaml", responses: "odd.responses.json", raw: true},
+		{name: "dup", flags: "dup.yaml", responses: "dup.responses.json", raw: true},
+		// the same values as rich that the checks accept: the answers of the whole new path, byte for byte
+		{name: "valid", flags: "valid.yaml", responses: "valid.responses.json"},
 	}
 
 	for _, tt := range tests {
@@ -45,7 +49,7 @@ func TestValueEncoding_FixturesFromMain(t *testing.T) {
 
 			yaml := fixture.ReadString(t, fixturesFS, path.Join("values", tt.flags))
 
-			rig := newV2With(t, &v2Options{flags: yaml, raw: true})
+			rig := newV2With(t, &v2Options{flags: yaml, raw: tt.raw})
 			ends := newEndpoints(corehttp.NewAdapter(rig.source))
 			contexts := []evalContext{{key: "user-1", tier: tierVIP}, {key: "user-2", tier: "basic"}, {}}
 

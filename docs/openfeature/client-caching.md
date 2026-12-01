@@ -126,6 +126,9 @@ looks at the bucket, bounded, before it answers, so a client that is told of a c
 state (see [configuration parameters](ofrep.md#configuration-parameters)). A client must ignore an event whose `type` it
 does not know. A comment line (`: heartbeat`) is sent every 30 seconds to keep an idle connection open through proxies.
 
+`lastModified` is the time at which the relay that sends it made that configuration, so two replicas that serve the same
+files have two dates. The `etag` is the same on every replica and decides when a request names both.
+
 ### Resume with `Last-Event-ID`
 
 - Every event has an `id`: the `etag` of the configuration the event announces. Heartbeat and `: connected` comments have none.
