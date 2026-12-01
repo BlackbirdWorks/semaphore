@@ -380,12 +380,12 @@ Every outgoing client of the relay is built through its seam, and the seam gives
 | SQS, Kinesis, Redshift exporters | `cmd/relayproxy/events` (`Builder`), with `connection.Factory.SQSOptions`, `KinesisOptions` and `RedshiftOptions` | the same tracing of the AWS SDK, given as the option of the client; the exporter packages take `[]func(*Options)` and import no instrumentation |
 | Google Cloud Storage and Azure Blob Storage flag stores | `gcsstore.Config.Tracing`, `azurestore.Config.Tracing` | `otelhttp` on the transport the store gives the client (`azblob` starts no span, so `azotel` would record nothing) |
 | Azure exporter | `events.Builder` (`azureOptions`) | `otelhttp` on the transport, through `azblob.ClientOptions` |
-| Google Cloud exporters (Storage, Pub/Sub) | the Google API transport | the library's own `otelhttp` and `otelgrpc` with the global providers that the relay installs |
+| Google Cloud exporters (Storage, Pub/Sub, BigQuery) | the Google API transport | the library's own `otelhttp` and `otelgrpc` with the global providers that the relay installs |
 | exporter flush | `countingExporter.Export` (`cmd/relayproxy/events`) | one `exporter.flush` span with the plain tracer API: the parent of the calls of the flush |
 
 The relay adds no span processor, sampler, propagator, exporter wrapper or attribute rewriting: what a library records is what the backend gets. Background work (a poll pass, the refresh of a segment set, a batch of queue messages) starts a span with the plain tracer API (`Providers.Start`), so that the requests it makes are children and not loose spans. Work for a request uses the context of the request, so its calls are children of the server span.
 
-`internal/archtest` (`TestClients_Repository`) fails when non-test code builds an HTTP client or transport, an AWS, Redis, Valkey, Google Cloud, Azure, Kafka, Pub/Sub, MongoDB, PostgreSQL or Kubernetes client outside its seam. The clients that have no seam yet are in the allow-list of that test, each with its reason (a client that is built by a library package for an embedding program, a client of the CLI, which runs no OpenTelemetry, or one that has no stock instrumentation); the list only shrinks (an entry for a client that is gone fails too).
+`internal/archtest` (`TestClients_Repository`) fails when non-test code builds an HTTP client or transport, an AWS, Redis, Valkey, Google Cloud, Azure, Kafka, Pub/Sub, MongoDB, PostgreSQL or Kubernetes client outside its seam. The clients that have no seam yet are in the allow-list of that test, each with its reason (a client that is built by a library package for an embedding program, a client of the CLI, which runs no OpenTelemetry, or one left untraced by decision); the list only shrinks (an entry for a client that is gone fails too).
 
 ### Adding a client
 

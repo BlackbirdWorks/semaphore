@@ -52,8 +52,8 @@ const (
 	reasonHTTPStore  = "the http store builds its own transport (dial checks, redirect policy) and wraps it with its " +
 		"Tracing providers"
 	reasonCloudStore = "the store of the cloud stores wraps this transport with its Tracing providers"
-	reasonWebhookURL = "stock otelhttp records the webhook secret in url.full (the URL of the endpoint is the secret): " +
-		"no stock option removes it, so the client is left as it is"
+	reasonWebhookURL = "left untraced by decision of the owner: stock otelhttp records the webhook secret in url.full " +
+		"(the URL of the endpoint is the secret) and no stock option removes it"
 	reasonNoOTel    = "the CLI does not run OpenTelemetry: it has no providers to give the client"
 	reasonRetriever = "a retriever is built by the embedding program only (the relay reads flags through its object " +
 		"stores, the CLI runs no OpenTelemetry): it has no providers; the program passes a client it instrumented"
@@ -101,8 +101,9 @@ func clientAllowList() []clientAllowed {
 		reasoned("notifier/slacknotifier/notifier.go", clientHTTP, 1, reasonWebhookURL),
 		reasoned("notifier/webhooknotifier/notifier.go", clientHTTP, 1, reasonWebhookURL),
 		reasoned("retriever/gitlabretriever/retriever.go", clientHTTP, 1, reasonRetriever),
-		reasoned("retriever/httpretriever/retriever.go", clientHTTP, 1, "stock otelhttp records the URL, its query "+
-			"included, in url.full, and the URL of this retriever can carry a token; "+reasonRetriever),
+		reasoned("retriever/httpretriever/retriever.go", clientHTTP, 1, "left untraced by decision of the owner: "+
+			"stock otelhttp records the URL, its query included, in url.full, and the URL of this retriever can carry a token; "+
+			reasonRetriever),
 		reasoned("retriever/shared/http.go", clientHTTP, 1, reasonRetriever),
 		reasoned("cmd/relayproxy/flagsource/objectstore/gcsstore/gcsstore.go", clientGCS, 1,
 			"the HTTP client of the store, which wraps its transport with its Tracing providers"),
@@ -128,8 +129,8 @@ func clientAllowList() []clientAllowed {
 			"retriever/postgresqlretriever/postgres.go",
 			clientPostgres,
 			1,
-			"pgx has no stock tracer package at a "+
-				"version compatible with the pinned pgx; "+reasonRetriever,
+			"not built by the relay: a third-party tracer (otelpgx) exists, but the relay has no PostgreSQL retriever "+
+				"to instrument; "+reasonRetriever,
 		),
 		reasoned("retriever/redisretriever/retriever.go", clientRedis, 1, reasonRetriever),
 		reasoned("retriever/s3retrieverv2/retriever.go", clientAWS, 2, reasonRetriever),
