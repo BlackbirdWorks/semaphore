@@ -1,6 +1,7 @@
 package polling_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -238,4 +239,39 @@ func TestSource_Poll_CarriesTheModificationTimeOfTheStore(t *testing.T) {
 			assert.Equal(t, fileTime, set.Files[0].Modified)
 		})
 	}
+}
+
+// Two flag set files name one missing flag file: when it exists and one of the files changed, it is read at once, although
+// the other file waits for the end of its backoff.
+func TestSource_Poll_DueReadBeatsDeferredRead(t *testing.T) {
+	t.Parallel()
+
+	const (
+		flagX = "flags/x.yaml"
+		twoOf = "apiKeys: [%s]\nflags:\n  - {key: " + flagX + "}\n"
+	)
+
+	store := newMemStore(map[string]string{
+		setsPrefix + "one.yaml": fmt.Sprintf(twoOf, "k"), setsPrefix + "two.yaml": fmt.Sprintf(twoOf, "k"),
+	})
+	src := newSource(t, store, nil)
+
+	// passes 1 to 3 ask in 1 and 3; the wait after 3 lasts until pass 7
+	for range 4 {
+		_, err := pass(t, src)
+		require.NoError(t, err)
+	}
+
+	store.put(flagX, flagFile(1))
+	store.put(setsPrefix+"two.yaml", fmt.Sprintf(twoOf, "k2"))
+
+	events, err := pass(t, src)
+	require.NoError(t, err)
+
+	sets := map[string]flagsource.Kind{}
+	for _, event := range events {
+		sets[event.Set.Key] = event.Kind
+	}
+
+	assert.Equal(t, flagsource.KindSet, sets[setsPrefix+"two.yaml"], "the file that changed reads the flag file at once")
 }
