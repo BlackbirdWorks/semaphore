@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // TestServer_WithListener checks that the server serves on the listener it is given, which stays bound from
@@ -49,7 +50,7 @@ func TestServer_WithListener(t *testing.T) {
 	waitForServer(t, baseURL)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+v1FlagChange, http.NoBody)
 	require.NoError(t, err)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = resp.Body.Close() }()

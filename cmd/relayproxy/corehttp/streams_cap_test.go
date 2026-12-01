@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -71,7 +72,7 @@ func simultaneousStreams(t *testing.T, base string, clients int) (int, int) {
 
 			req.Header.Set(apiKeyHeader, tenantKey)
 
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := testclient.New(t).Do(req)
 			if err != nil {
 				answers <- answer{err: err}
 
@@ -189,7 +190,7 @@ func TestStreams_Limiter(t *testing.T) {
 			require.NoError(t, err)
 			req.Header.Set(tt.header, tt.key)
 
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			body, err := io.ReadAll(resp.Body)
