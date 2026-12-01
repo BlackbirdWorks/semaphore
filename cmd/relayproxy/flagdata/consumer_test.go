@@ -1,14 +1,22 @@
 package flagdata_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
 const (
@@ -553,4 +561,455 @@ func TestConsumer_Run_StopsOnClosedChannelAndMidEvent(t *testing.T) {
 			assert.False(t, rig.cons.Status().Ready)
 		})
 	}
+}
+
+// manyFlags is a flag file of count flags; the flag named changed gets the value 2.
+func manyFlags(count int, changed string) string {
+	var text strings.Builder
+
+	for i := range count {
+		name := fmt.Sprintf("flag%03d", i)
+
+		value := 1
+		if name == changed {
+			value = 2
+		}
+
+		fmt.Fprintf(&text, "%s:\n  variations: {v: %d, w: 0}\n  defaultRule: {variation: v}\n", name, value)
+	}
+
+	return text.String()
+}
+
+// Two passes of the flag data through the builder of the runtime: a pass in which one flag of a flag file changed
+// reuses the other flags of the file. The flag file is a new object (its name holds its checksum), so the builder finds
+// the object it replaces by the origin that the flag data sets: the place the file is read from.
+func TestConsumer_FlagsReused(t *testing.T) {
+	t.Parallel()
+
+	const count = 200
+
+	tests := []struct {
+		set    func(files map[string]string) flagsource.Event
+		passOf func() flagsource.Event
+		name   string
+	}{
+		{
+			name: "a flag set file",
+			set: func(files map[string]string) flagsource.Event {
+				return setEvent(setOne, setNoName, files)
+			},
+			passOf: func() flagsource.Event { return pass(setOne) },
+		},
+		{
+			name:   "the flags section of the bootstrap file",
+			set:    bootstrapSetOf,
+			passOf: func() flagsource.Event { return passWithBootstrap() },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+
+			svc := flagdef.NewService()
+			t.Cleanup(svc.Close)
+
+			builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
+
+			rig.feed(tt.set(map[string]string{fileA: manyFlags(count, "")}), tt.passOf())
+
+			contents := rig.rec.all()
+			require.Len(t, contents, 1)
+
+			first, err := builder.Build(t.Context(), contents[0])
+			require.NoError(t, err)
+			builder.Commit(first)
+			assert.Zero(t, first.Stats.FlagsReused, "a first build reuses nothing")
+
+			rig.feed(tt.set(map[string]string{fileA: manyFlags(count, "flag007")}), tt.passOf())
+
+			contents = rig.rec.all()
+			require.Len(t, contents, 2)
+
+			second, err := builder.Build(t.Context(), contents[1])
+			require.NoError(t, err)
+
+			assert.Equal(t, count-1, second.Stats.FlagsReused, "the flags of the file that did not change")
+		})
+	}
+}
+
+// The origin of every object that the flag data hands over is the hash of its connection and key, and the same file in
+// two generations has the same origin although its object has another name.
+func TestConsumer_ObjectOrigins(t *testing.T) {
+	t.Parallel()
+
+	rig := newRig(t)
+
+	rig.feed(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}), pass(setOne))
+	rig.feed(setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}), pass(setOne))
+
+	contents := rig.rec.all()
+	require.Len(t, contents, 2)
+
+	origins := func(content *flagruntime.Content) []uint64 {
+		var out []uint64
+
+		for _, obj := range content.Objects {
+			if obj.Kind == flagruntime.KindFlags {
+				out = append(out, obj.Origin)
+			}
+		}
+
+		return out
+	}
+
+	assert.Equal(t, []uint64{flagruntime.OriginOf(connSrc, fileA)}, origins(contents[0]))
+	assert.Equal(t, origins(contents[0]), origins(contents[1]))
+	assert.NotZero(t, flagruntime.OriginOf("", ""))
+}
+
+const (
+	dateSet  = "flagsets/team.yaml"
+	dateFlag = "flags/team.yaml"
+	dateBody = "apiKeys: [key-t]\nflags:\n  - {key: flags/team.yaml}\n"
+)
+
+func at(hours int) time.Time { return time.Date(2025, 1, 1, hours, 0, 0, 0, time.UTC) }
+
+// lastContent is the content that the consumer handed to the pipeline last.
+func lastContent(t *testing.T, rec *recorder) *flagruntime.Content {
+	t.Helper()
+
+	all := rec.all()
+	require.NotEmpty(t, all)
+
+	return all[len(all)-1]
+}
+
+// dateOfSet is the date of the flag set of the content: the modification time of its document.
+func dateOfSet(t *testing.T, content *flagruntime.Content) time.Time {
+	t.Helper()
+
+	for name := range content.Objects {
+		if obj := content.Objects[name]; obj.Kind == controlplane.KindFlagSets {
+			return obj.Modified
+		}
+	}
+
+	require.FailNow(t, "no flag set in the content")
+
+	return time.Time{}
+}
+
+// The date of a flag set is a function of the store and nothing else: a replica that ran through rewrites of the same
+// bytes and through changes of a flag file outside the prefix of the source says what a replica that starts now says,
+// whatever their clocks are.
+func TestConsumer_DateIsTheSameOnEveryReplica(t *testing.T) {
+	t.Parallel()
+
+	store := newChainStore(nil)
+	store.putAt(dateSet, dateBody, at(1))
+	store.putAt(dateFlag, flagFile(1), at(1))
+
+	long := newChain(t, store, nil)
+	require.NoError(t, long.pass(t))
+	assert.Equal(t, at(1), dateOfSet(t, lastContent(t, long.rec)))
+
+	// the same bytes written again, the set file and the flag file: the date moves, the generation does not
+	store.putAt(dateSet, dateBody, at(2))
+	store.putAt(dateFlag, flagFile(1), at(2))
+	long.clk.Advance(time.Hour)
+	require.NoError(t, long.pass(t))
+
+	status := long.cons.Status()
+	assert.Equal(t, uint64(1), status.Generation, "no new generation")
+	assert.Equal(t, at(2), dateOfSet(t, lastContent(t, long.rec)))
+
+	// the flag file alone (it is outside the prefix of the source) is written again with the same bytes
+	store.putAt(dateFlag, flagFile(1), at(3))
+	long.clk.Advance(time.Hour)
+	require.NoError(t, long.pass(t))
+
+	assert.Equal(t, uint64(1), long.cons.Status().Generation)
+	assert.Equal(t, at(3), dateOfSet(t, lastContent(t, long.rec)))
+
+	// the flag file alone changes
+	store.putAt(dateFlag, flagFile(2), at(4))
+	long.clk.Advance(time.Hour)
+	require.NoError(t, long.pass(t))
+
+	assert.Equal(t, uint64(2), long.cons.Status().Generation)
+	assert.Equal(t, at(4), dateOfSet(t, lastContent(t, long.rec)))
+
+	// a replica that starts now, on another clock
+	fresh := newChain(t, store, nil)
+	fresh.clk.Advance(72 * time.Hour)
+	require.NoError(t, fresh.pass(t))
+
+	want, got := lastContent(t, long.rec), lastContent(t, fresh.rec)
+	require.Len(t, got.Objects, len(want.Objects))
+
+	for name, obj := range want.Objects {
+		other, ok := got.Objects[name]
+		require.True(t, ok, name)
+		assert.Equal(t, obj.Checksum, other.Checksum, name)
+		assert.Equal(t, obj.Bytes, other.Bytes, name)
+		assert.True(t, obj.Modified.Equal(other.Modified), "%s: %v and %v", name, obj.Modified, other.Modified)
+	}
+
+	assert.Equal(t, long.cons.Status().ContentChecksum, fresh.cons.Status().ContentChecksum)
+}
+
+// A date does not have to grow: the newest file of a flag set can be removed, and the date is the one of what is
+// served.
+func TestConsumer_DateCanMoveBack(t *testing.T) {
+	t.Parallel()
+
+	store := newChainStore(nil)
+	store.putAt(dateSet, "apiKeys: [key-t]\nflags:\n  - {prefix: flags/}\n", at(1))
+	store.putAt("flags/a.yaml", flagFile(1), at(2))
+	store.putAt("flags/b.yaml", flagFile(2), at(5))
+
+	chain := newChain(t, store, nil)
+	require.NoError(t, chain.pass(t))
+	assert.Equal(t, at(5), dateOfSet(t, lastContent(t, chain.rec)))
+
+	store.remove("flags/b.yaml")
+	require.NoError(t, chain.pass(t))
+	assert.Equal(t, at(2), dateOfSet(t, lastContent(t, chain.rec)), "the date of what is served now")
+}
+
+func twoSetBody(apiKey, flagKey string) string {
+	return "apiKeys: [" + apiKey + "]\nflags:\n  - {key: flags/" + flagKey + ".yaml}\n"
+}
+
+// TestConsumer_Handle_AProblemStaysInItsFlagSet: whatever goes wrong with flag set A after it served, flag set B of the
+// same source takes a change in the same pass, the generation moves for the content of B only, and the relay stays
+// ready.
+func TestConsumer_Handle_AProblemStaysInItsFlagSet(t *testing.T) {
+	t.Parallel()
+
+	const setFileA, setFileB = "sets/a.yaml", "sets/b.yaml"
+
+	aBytes := []byte(twoSetBody("ka", "a"))
+
+	tests := []struct {
+		name  string
+		event flagsource.Event
+	}{
+		{
+			name: "the flag set file cannot be read now, after it was read once",
+			event: flagsource.Event{
+				Kind:   flagsource.KindUnreadable,
+				Set:    ref(setFileA),
+				Reason: flagsource.ReasonUnavailable,
+				Detail: textDown,
+			},
+		},
+		{
+			name:  "the flag set file is not a flag set file",
+			event: setEvent(setFileA, "not: [a flag set", nil),
+		},
+		{
+			name: "a flag file is missing",
+			event: flagsource.Event{
+				Kind:   flagsource.KindUnreadable,
+				Set:    ref(setFileA),
+				Reason: flagsource.ReasonNotFound,
+				Detail: detailGone,
+				Bytes:  aBytes,
+			},
+		},
+		{
+			name:  "a flag file is invalid",
+			event: setEvent(setFileA, string(aBytes), map[string]string{fileA: "not: [a flag"}),
+		},
+		{
+			name: "a flag file is on a connection that is down",
+			event: flagsource.Event{
+				Kind:   flagsource.KindUnreadable,
+				Set:    ref(setFileA),
+				Reason: flagsource.ReasonUnavailable,
+				Detail: textDown,
+				Bytes:  aBytes,
+			},
+		},
+		{
+			name: "the flag set file is over its own limits",
+			event: flagsource.Event{
+				Kind:   flagsource.KindUnreadable,
+				Set:    ref(setFileA),
+				Reason: flagsource.ReasonUnresolved,
+				Detail: "too many",
+				Bytes:  aBytes,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			rig.feed(
+				setEvent(setFileA, string(aBytes), map[string]string{fileA: flagFile(1)}),
+				setEvent(setFileB, twoSetBody("kb", "b"), map[string]string{fileB: flagFile(2)}),
+				pass(setFileA, setFileB),
+			)
+
+			before := rig.cons.Status()
+			require.True(t, before.Ready)
+			require.Equal(t, 2, before.FlagSets)
+
+			rig.feed(
+				tt.event,
+				setEvent(setFileB, twoSetBody("kb", "b"), map[string]string{fileB: flagFile(9)}),
+				pass(setFileA, setFileB),
+			)
+
+			after := rig.cons.Status()
+			assert.True(t, after.Ready)
+			assert.Equal(t, before.Generation+1, after.Generation, "one generation, for B")
+			assert.Equal(t, 2, after.FlagSets, "A keeps serving its last good version")
+
+			last := rig.rec.all()[len(rig.rec.all())-1]
+			served := make([]string, 0, len(last.Objects))
+
+			for _, obj := range last.Objects {
+				served = append(served, string(obj.Bytes))
+			}
+
+			joined := strings.Join(served, "\x00")
+			assert.Contains(t, joined, flagFile(9), "B took its change")
+			assert.Contains(t, joined, flagFile(1), "A is as it was")
+			assert.NotContains(t, joined, flagFile(2), "the old content of B is gone")
+			assert.NotContains(t, joined, flagFile(7), "the file that lost a claim is not served")
+		})
+	}
+}
+
+// downScope is the source that is down in these tests.
+func downScope() flagsource.Scope {
+	return flagsource.Scope{Connection: "bucket-down", Prefix: dirSets}
+}
+
+// passWithout is the end of a pass that could not list the source of downScope.
+func passWithout(keys ...string) flagsource.Event {
+	event := pass(keys...)
+	event.Incomplete = []flagsource.Incomplete{
+		{Scope: downScope(), Reason: flagsource.ReasonUnavailable, Detail: textDown},
+	}
+
+	return event
+}
+
+func newTimeoutRig(t *testing.T, timeout time.Duration) (*rig, *bytes.Buffer) {
+	t.Helper()
+
+	rec := &recorder{}
+	clk := newFakeClock()
+	logs := &bytes.Buffer{}
+
+	return &rig{
+		cons: flagdata.New(&flagdata.Config{
+			Applier:      rec,
+			Now:          clk.Now,
+			StartTimeout: timeout,
+			Expected:     []flagsource.Scope{downScope()},
+			Logger:       slog.New(slog.NewJSONHandler(logs, nil)),
+		}),
+		rec: rec, clk: clk,
+	}, logs
+}
+
+// A source that never completes keeps a new relay out for ever, unless startTimeout is set: then the relay is ready
+// with the sources that were listed, names the one that was not, and says so once in the log.
+func TestConsumer_StartTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		timeout     time.Duration
+		advance     time.Duration
+		wantFlagSet int
+		wantReady   bool
+		wantTimeout bool
+	}{
+		{name: "no timeout: waits for ever", advance: 1000 * time.Hour, wantReady: false},
+		{name: "a timeout that has not passed", timeout: 5 * time.Minute, advance: time.Minute, wantReady: false},
+		{
+			name: "a timeout that has passed", timeout: 5 * time.Minute, advance: 5 * time.Minute, wantReady: true,
+			wantFlagSet: 1, wantTimeout: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, logs := newTimeoutRig(t, tt.timeout)
+
+			assert.Equal(t, []string{downScope().String()}, rig.cons.Status().Waiting, "before the first look")
+
+			one := setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)})
+
+			rig.feed(one, passWithout(setOne))
+			assert.False(t, rig.cons.Status().Ready, "the first look is inside every timeout")
+			assert.Equal(t, []string{downScope().String()}, rig.cons.Status().Waiting)
+
+			rig.clk.Advance(tt.advance)
+			rig.feed(passWithout(setOne))
+
+			status := rig.cons.Status()
+			assert.Equal(t, tt.wantReady, status.Ready)
+			assert.Equal(t, tt.wantFlagSet, status.FlagSets)
+			assert.Equal(t, tt.wantTimeout, status.StartTimedOut)
+			assert.Len(t, status.Incomplete, 1, "the source that was not listed stays named")
+
+			if tt.wantReady {
+				assert.Empty(t, status.Waiting)
+				assert.Equal(t, 1, strings.Count(logs.String(), "the start timeout is over"))
+
+				// a later look logs nothing more, and the source that comes back is served at once
+				rig.feed(pass(setOne))
+				assert.False(t, rig.cons.Status().StartTimedOut)
+				assert.Equal(t, 1, strings.Count(logs.String(), "the start timeout is over"))
+			} else {
+				assert.Equal(t, []string{downScope().String()}, status.Waiting)
+			}
+		})
+	}
+}
+
+// The wait ends by itself when no look ends at all: the timer of the consumer, not an event, makes the relay ready.
+func TestConsumer_Run_StartTimeoutEndsTheWait(t *testing.T) {
+	t.Parallel()
+
+	rig, _ := newTimeoutRig(t, time.Millisecond)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	events := make(chan flagsource.Event)
+	done := make(chan error, 1)
+
+	go func() { done <- rig.cons.Run(ctx, events) }()
+
+	select {
+	case <-rig.cons.Ready():
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "the start timeout did not make the relay ready")
+	}
+
+	status := rig.cons.Status()
+	assert.True(t, status.Ready)
+	assert.True(t, status.StartTimedOut)
+	assert.Equal(t, 0, status.FlagSets)
+
+	cancel()
+	require.NoError(t, <-done)
 }
