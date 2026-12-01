@@ -17,6 +17,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - `modules/core/`: flag, context, evaluation, `clock` (directories of the root module, not separate modules).
 - `rules/`: the rules engine (query parser and evaluator, own `LICENSE`); `rules/parser` holds antlr generated files.
 - `internal/cache/`: flag cache. `ffcontext/`, `model/`, `utils/`: public helper packages of the engine.
+- `pkgs/`: shared helpers that know nothing of the application (one small package for each concern); look there and in the standard library before writing a helper.
 - `retriever/`, `exporter/`, `notifier/`: integrations (flag sources, evaluation-data sinks, change notifications).
 - `testhelpers/` (mocks, `gopherstack` emulator helpers), `testdata/`: test helpers and fixtures.
 - `openfeature/provider_tests/`: compatibility tests of the relay proxy against real OpenFeature providers.
@@ -60,6 +61,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
   and wrap secrets in `log.Secret`.
 - Use concrete types on the evaluation path.
 - An optional behaviour of a port (a store, a retriever, an exporter) is a method of the port, never found by a type assertion. `internal/archtest` fails for the assertion, see [docs/dev/architecture.md](docs/dev/architecture.md). A wrapper forwards every method of the port; the test cannot see a wrapper that embeds the no-op default instead, so review checks that.
+- Packages import in one direction (`pkgs`, `domain`, `ports`, `core`, `adapters`, `app`), and adapters never import each other. `internal/archtest` fails for an import against it; the layer table and the allow-list are in `internal/archtest/repo_layers_test.go`, see [docs/dev/architecture.md](docs/dev/architecture.md). Do not add to the allow-list: fix the import.
 - Return errors, do not panic. Sentinel or typed errors, never ad-hoc `errors.New` at the call site (`err113`).
 - Ask before adding dependencies. Never commit secrets. Do not edit `vendor/` or `go.work` by hand.
 

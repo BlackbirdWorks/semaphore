@@ -2,7 +2,6 @@ package nilguard_test
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"testing"
 
@@ -19,28 +18,16 @@ func TestContextOrBackground(t *testing.T) {
 
 	own := context.WithValue(context.Background(), contextKey{}, "own")
 
-	tests := []struct {
-		name string
-		in   func() context.Context
-		want context.Context
-	}{
-		{name: "nil gives the background context", in: func() context.Context { return nil }, want: context.Background()},
-		{name: "a context is returned as it is", in: func() context.Context { return own }, want: own},
-	}
+	var none context.Context
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, nilguard.ContextOrBackground(tt.in()))
-		})
-	}
+	assert.Equal(t, context.Background(), nilguard.ContextOrBackground(none), "nil gives the background context")
+	assert.Equal(t, own, nilguard.ContextOrBackground(own), "a context is returned as it is")
 }
 
 func TestLoggerOrDiscard(t *testing.T) {
 	t.Parallel()
 
-	own := slog.New(slog.NewTextHandler(io.Discard, nil))
+	own := slog.New(slog.DiscardHandler)
 
 	assert.Same(t, own, nilguard.LoggerOrDiscard(own), "a logger is returned as it is")
 

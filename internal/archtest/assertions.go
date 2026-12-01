@@ -81,6 +81,9 @@ func (f Finding) String() string {
 	return fmt.Sprintf("%s:%d: %s", f.File, f.Line, f.Message)
 }
 
+// allPackages is the pattern of every package of the module.
+const allPackages = "./..."
+
 // ErrLoad is the failure to list or type-check the packages.
 var ErrLoad = errors.New("archtest: cannot load the packages")
 
@@ -170,7 +173,7 @@ func CheckAssertions(ctx context.Context, dir string, builds []Build, allow []Al
 			continue
 		}
 
-		pkgs, listErr := list(ctx, dir, build, []string{"./..."}, []string{"-deps"})
+		pkgs, listErr := list(ctx, dir, build, []string{allPackages}, []string{"-deps"})
 		if listErr != nil {
 			return nil, listErr
 		}

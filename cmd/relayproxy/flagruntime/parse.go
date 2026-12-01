@@ -8,16 +8,54 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
-	"github.com/blackbirdworks/semaphore/internal/manifestreader"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
-func capUnknownFields(paths []string) []string {
-	return manifestreader.CapUnknownFieldPaths(paths)
+// MaxUnknownFieldPaths is the maximum number of unknown field paths kept per document in status.
+const MaxUnknownFieldPaths = 10
+
+// MaxUnknownFieldPathBytes is the maximum byte length kept for each unknown field path.
+const MaxUnknownFieldPathBytes = 128
+
+// CapUnknownFieldPaths returns at most [MaxUnknownFieldPaths] unknown field paths, each sanitized by replacing
+// control characters with spaces and truncated to [MaxUnknownFieldPathBytes] bytes on a valid UTF-8 boundary.
+func CapUnknownFieldPaths(paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+
+	limit := min(len(paths), MaxUnknownFieldPaths)
+	out := make([]string, 0, limit)
+
+	for _, path := range paths[:limit] {
+		out = append(out, sanitizeUnknownFieldPath(path, MaxUnknownFieldPathBytes))
+	}
+
+	return out
+}
+
+func sanitizeUnknownFieldPath(path string, maxBytes int) string {
+	var builder strings.Builder
+
+	for _, r := range path {
+		if unicode.IsControl(r) {
+			r = ' '
+		}
+
+		if builder.Len()+utf8.RuneLen(r) > maxBytes {
+			break
+		}
+
+		builder.WriteRune(r)
+	}
+
+	return builder.String()
 }
 
 // parsedFlags is the result of parsing one flags object. It is cached by checksum and never changed.
@@ -97,7 +135,7 @@ func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags 
 		_, info, uerr := controlplane.UnmarshalFlags(obj.Bytes, obj.Format)
 		if uerr == nil && len(info.UnknownFields) > 0 {
 			out.unknownCount = len(info.UnknownFields)
-			out.unknownFields = capUnknownFields(info.UnknownFields)
+			out.unknownFields = CapUnknownFieldPaths(info.UnknownFields)
 		}
 	}
 
@@ -132,7 +170,7 @@ func parseDoc(obj *Object) *parsedDoc {
 
 	return &parsedDoc{
 		doc:           doc,
-		unknownFields: capUnknownFields(info.UnknownFields),
+		unknownFields: CapUnknownFieldPaths(info.UnknownFields),
 		unknownCount:  len(info.UnknownFields),
 	}
 }

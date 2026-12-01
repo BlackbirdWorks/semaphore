@@ -49,19 +49,19 @@ func TestHelperConstructors(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
 		build       func() *http.Client
+		name        string
 		wantTimeout time.Duration
 	}{
 		{name: "the default client", build: httpclient.DefaultHTTPClient, wantTimeout: 10 * time.Second},
 		{
 			name:        "a client with a timeout",
-			build:       func() *http.Client { return httpclient.HTTPClientWithTimeout(3 * time.Second) },
+			build:       func() *http.Client { return httpclient.WithTimeout(3 * time.Second) },
 			wantTimeout: 3 * time.Second,
 		},
 		{
 			name:        "a client with a timeout that is not positive gets the default",
-			build:       func() *http.Client { return httpclient.HTTPClientWithTimeout(-time.Second) },
+			build:       func() *http.Client { return httpclient.WithTimeout(-time.Second) },
 			wantTimeout: 10 * time.Second,
 		},
 	}

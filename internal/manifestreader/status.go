@@ -1,17 +1,8 @@
 package manifestreader
 
 import (
-	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 )
-
-// MaxUnknownFieldPaths is the maximum number of unknown field paths kept per document in status.
-const MaxUnknownFieldPaths = 10
-
-// MaxUnknownFieldPathBytes is the maximum byte length kept for each unknown field path.
-const MaxUnknownFieldPathBytes = 128
 
 // Results of the restore of the saved state, in [StateStatus.Restore]. The set is closed.
 const (
@@ -68,39 +59,4 @@ type StateStatus struct {
 	LastSavePartial bool `json:"lastSavePartial"`
 	// Pending tells that a write is queued or running.
 	Pending bool `json:"pending"`
-}
-
-// CapUnknownFieldPaths returns at most [MaxUnknownFieldPaths] unknown field paths, each sanitized by replacing
-// control characters with spaces and truncated to [MaxUnknownFieldPathBytes] bytes on a valid UTF-8 boundary.
-func CapUnknownFieldPaths(paths []string) []string {
-	if len(paths) == 0 {
-		return nil
-	}
-
-	limit := min(len(paths), MaxUnknownFieldPaths)
-	out := make([]string, 0, limit)
-
-	for _, path := range paths[:limit] {
-		out = append(out, sanitizeUnknownFieldPath(path, MaxUnknownFieldPathBytes))
-	}
-
-	return out
-}
-
-func sanitizeUnknownFieldPath(path string, maxBytes int) string {
-	var builder strings.Builder
-
-	for _, r := range path {
-		if unicode.IsControl(r) {
-			r = ' '
-		}
-
-		if builder.Len()+utf8.RuneLen(r) > maxBytes {
-			break
-		}
-
-		builder.WriteRune(r)
-	}
-
-	return builder.String()
 }

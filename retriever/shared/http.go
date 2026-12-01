@@ -54,7 +54,7 @@ func CallHTTPAPI(
 	}
 
 	if httpClient == nil {
-		httpClient = httpclient.HTTPClientWithTimeout(timeout)
+		httpClient = httpclient.WithTimeout(timeout)
 	}
 
 	// API call

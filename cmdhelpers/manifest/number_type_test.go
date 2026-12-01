@@ -1,4 +1,4 @@
-package helper_test
+package manifest_test
 
 import (
 	"testing"
@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest/model"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -147,7 +147,7 @@ func TestFlagTypeFromVariations(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			result, err := helper.FlagTypeFromVariations(tt.variations)
+			result, err := manifest.FlagTypeFromVariations(tt.variations)
 			if tt.expectErr {
 				assert.Error(t, err)
 			} else {

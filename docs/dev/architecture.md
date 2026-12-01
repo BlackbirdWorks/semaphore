@@ -1,6 +1,6 @@
 # Ports and capabilities
 
-How the code is split into ports and implementations, and how an optional behaviour of a port is stated. The first
+How the code is split into ports and implementations, how the layers import each other, and how an optional behaviour of a port is stated. The first
 part is the change source port of the relay (issue #263); the rest is the rule of the issue #226.
 
 ## The change source and the flag data
@@ -161,6 +161,52 @@ replica that reads the same store gives the same date, the same event bytes and 
   `ETag` first; the date decides only when no `ETag` is sent, and then a replica whose date is older than the date named
   is waited for. The provider scenarios of `openfeature/provider_tests` send the `ETag` and the date as the stream gave
   them, and none relies on a date that only grows.
+
+## Layers and the import direction
+
+Every package of the module is in one layer, and a layer imports only the layers inside it. `internal/archtest` reads
+the imports of the non-test files (the same builds as the assertion check) and fails for an import against the
+direction. The table is data in `internal/archtest/repo_layers_test.go`: a path pattern for each layer, and the layers
+that each one may import.
+
+| Layer | What is in it | May import |
+|---|---|---|
+| `pkgs` | shared code that knows nothing of the application (`pkgs/...`) | `pkgs` |
+| `domain` | flag definitions, evaluation, contexts, the segment model, the rules engine, the document model (`controlplane`) | `pkgs` |
+| `ports` | the interfaces that the core owns: `retriever`, `exporter`, `notifier`, `flagsource` | `pkgs`, `domain` |
+| `core` | what the engine and the relay do with them: the engine, the cache, flag state, flag data, the config, the services | `pkgs`, `domain`, `port`, `support` |
+| `support` | helpers that several adapters share and that name no adapter | `pkgs`, `domain`, `port` |
+| `adapters` | one implementation of a port: a store, an exporter, a notifier, a retriever, a segment provider, the HTTP side | the layers above, and itself inside one unit |
+| `app` | the binaries and the wiring of the core to the adapters (`cmd/...`) | everything but `testsupport` |
+| `testsupport` | doubles, conformance suites, load and fleet tools | everything |
+
+- **Adapters never import each other.** A unit is one adapter: each package below `retriever`, `exporter` and
+  `notifier`, each segment provider, the stores, and the HTTP side of the relay. What two adapters share goes to a
+  `support` package, or to `pkgs/` when it knows nothing of the application.
+- **`pkgs/` imports nothing of the application.** It may import the standard library and third-party packages. A helper
+  that two layers need and that has no application type in its signature belongs there, one small package for each
+  concern (`ctxwait`, `jitter`, `nilguard`, `httpclient`, `urlredact`, `signer`, `stringsx`, `protocol`,
+  `googlecreds`). Before you write a small helper, look there and in the standard library (`cmp.Or`, `maps.Keys`,
+  `slices`).
+- **A package in no layer fails the check.** Add a rule for it in the table when you add a package.
+- **`cmd/...` wires.** A binary is the only place that names an adapter next to the core.
+
+### Adding an adapter
+
+1. Make a package for it below the port (`exporter/fooexporter`). It imports the port and `pkgs/`, never a sibling.
+2. If it needs something that a sibling has, move that to `pkgs/` (no application type) or to a `support` package, and
+   add the rule to the table.
+3. Wire it in the builder of the binary (`cmd/relayproxy/events`, `cmd/relayproxy/bootstrap`). The core does not name it.
+4. Run `go test ./internal/archtest/`.
+
+### The allow-list
+
+The imports that go against the direction today are listed in `keptImports` of the same file: the importing package,
+the imported package, the number of files that import it, and the reason with what removes it. The list only shrinks: a
+new violation is not added to it, it is fixed. An entry whose import is gone fails the test (remove it), and so does an
+entry with too high a count. The entries are the work of the next step of the issue #226, one package for each adapter:
+the stores of the flag set files (`internal/manifestreader`) split, the redis and valkey segment providers share a
+package, the file exporters share a package, and the bootstrap file stops naming the adapters it configures.
 
 ## Ports and capabilities
 

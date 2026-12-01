@@ -14,15 +14,15 @@ func TestTruncateRunes(t *testing.T) {
 	tests := []struct {
 		name  string
 		text  string
-		limit int
 		want  string
+		limit int
 	}{
 		{name: "shorter than the limit", text: "abc", limit: 5, want: "abc"},
 		{name: "exactly the limit", text: "abcde", limit: 5, want: "abcde"},
 		{name: "one over the limit", text: "abcdef", limit: 5, want: "abcd…"},
 		{name: "empty text", text: "", limit: 3, want: ""},
 		{name: "cuts on characters, not bytes", text: "ééééé", limit: 3, want: "éé…"},
-		{name: "a text of characters that fit", text: "日本語", limit: 3, want: "日本語"},
+		{name: "a text of characters that fit", text: "\u65e5\u672c\u8a9e", limit: 3, want: "\u65e5\u672c\u8a9e"},
 		{name: "a limit of one leaves the ellipsis", text: "ab", limit: 1, want: "…"},
 	}
 

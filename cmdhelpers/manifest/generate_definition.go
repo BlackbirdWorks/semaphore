@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest/model"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -55,7 +54,7 @@ func GenerateDefinitionFromFlags(flags map[string]flagdef.Flag, opts ...Option) 
 			continue
 		}
 
-		flagType, err := helper.FlagTypeFromVariations(*internalFlag.Variations)
+		flagType, err := FlagTypeFromVariations(*internalFlag.Variations)
 		if err != nil {
 			return definitions, fmt.Errorf("invalid configuration for flag %s: %w", flagName, err)
 		}

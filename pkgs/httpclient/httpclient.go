@@ -19,8 +19,8 @@ func DefaultHTTPClient() *http.Client {
 	return NewHTTPClient(defaultHTTPTimeout, nil)
 }
 
-// HTTPClientWithTimeout returns an HTTP client with the given timeout.
-func HTTPClientWithTimeout(timeout time.Duration) *http.Client {
+// WithTimeout returns an HTTP client with the given timeout.
+func WithTimeout(timeout time.Duration) *http.Client {
 	return NewHTTPClient(timeout, nil)
 }
 
