@@ -512,12 +512,6 @@ func (v *validator) connection(path string, conn Connection) {
 	}
 }
 
-func (v *validator) jitter(path string, j float64) {
-	if !(j >= 0 && j <= 1) {
-		v.failf(path, ErrInvalidValue, "expected a number between 0 and 1")
-	}
-}
-
 // credentialKeys returns the keys a credentials type allows besides keyType, and the ones it requires.
 func credentialKeys(kind string) ([]string, []string, bool) {
 	switch kind {

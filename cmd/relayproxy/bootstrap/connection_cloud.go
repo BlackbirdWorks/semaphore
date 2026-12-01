@@ -76,18 +76,6 @@ type AzureBlobStorageConnection struct {
 	AccountKey Secret `json:"accountKey,omitzero" yaml:"accountKey,omitempty"`
 }
 
-// cloudPrefix is the prefix of the connection, whichever its type.
-func cloudPrefix(c *CloudConnection) string {
-	switch {
-	case c.GoogleStorage() != nil:
-		return c.Google.Prefix
-	case c.AzureBlobStorage() != nil:
-		return c.Azure.Prefix
-	}
-
-	return ""
-}
-
 func (t *CloudTimeouts) applyDefaults() *CloudTimeouts {
 	if t == nil {
 		t = &CloudTimeouts{}

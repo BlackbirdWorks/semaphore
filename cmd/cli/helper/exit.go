@@ -14,7 +14,7 @@ const (
 	ExitFailure = 1
 	// ExitInvalid is the exit code of invalid input: documents, flags or a configuration file.
 	ExitInvalid = 2
-	// ExitConflict is the exit code of a lost race: another publisher changed the manifest. Nothing visible changed.
+	// ExitConflict is the exit code of a lost race: another import of the segment is running. Nothing visible changed.
 	ExitConflict = 3
 	// ExitTransport is the exit code of a failed call to the store (network, access, throttling). Repeating is safe.
 	ExitTransport = 4

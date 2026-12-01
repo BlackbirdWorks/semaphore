@@ -35,7 +35,7 @@ type LoadOptions struct {
 	// AllowInlineSecrets accepts plain strings for secrets. Development only.
 	AllowInlineSecrets bool
 	// SkipRelayChecks leaves out the checks that only starting the relay needs: the polling bounds of the manifest
-	// reader. A tool that reads the file for another purpose (publish) sets it; the relay and `config validate`
+	// reader. A tool that reads the file for another purpose (the segment command) sets it; the relay and `config validate`
 	// do not.
 	SkipRelayChecks bool
 }

@@ -113,7 +113,7 @@ type Relay struct {
 	lookupEnv func(string) (string, bool)
 	dir       string
 	loops     sync.WaitGroup
-	// generation is the manifest generation last published.
+	// generation is the number of the flag file versions written.
 	generation atomic.Uint64
 	// SinkRequests counts the requests received by the webhook sink.
 	SinkRequests atomic.Int64
@@ -204,7 +204,7 @@ func StartDocumentWithManager(
 	return r, nil
 }
 
-// Republish publishes flagsYAML as the next manifest generation, polls the control plane now (what the admin refresh
+// Republish writes flagsYAML as the next version of the flag file, polls the flag set files now (what the admin refresh
 // does) and returns once the engine decided it. It fails when the engine did not apply the generation.
 func (r *Relay) Republish(ctx context.Context, flagsYAML string) error {
 	err := r.publish(flagsYAML)

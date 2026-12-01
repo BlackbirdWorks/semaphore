@@ -89,7 +89,7 @@ func objectStores(
 }
 
 // limitRequests puts the store and lister of every connection that has maxRequestsPerSecond behind one limit: what the
-// direct way and the published way ask of the connection counts against it together. It returns the
+// listings and the reads of the change source ask of the connection count against it together. It returns the
 // limited stores by connection name, to read what they refused. now is the clock of the limits.
 func limitRequests(
 	cfg *bootstrap.Config, stores map[string]manifestreader.ObjectStore, listers map[string]manifestreader.Lister,

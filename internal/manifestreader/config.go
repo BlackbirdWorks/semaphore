@@ -25,11 +25,6 @@ var ErrNothingRestored = errors.New("manifestreader: nothing to restore")
 // ErrInvalidConfig is matched by the error of a store that is built from a configuration it cannot use.
 var ErrInvalidConfig = errors.New("manifestreader: invalid config")
 
-// ValidKey reports whether key can be an absolute bucket key: not empty and not starting with a slash.
-func ValidKey(key string) bool {
-	return key != "" && key[0] != '/'
-}
-
 // Restored is persisted state handed back at start (see [Hooks.Restore]).
 type Restored struct {
 	// ETag and Manifest are the last accepted manifest as it was saved.
