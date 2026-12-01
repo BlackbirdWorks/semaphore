@@ -614,43 +614,53 @@ func agreesWithSamples(part string, samples []string) bool {
 	pool := variedFields(rows)
 
 	for line := range got {
-		fields := pieces(got[line])
-		seen := make([]map[string]struct{}, len(fields))
-		whole := map[string]struct{}{}
-
-		for i := range seen {
-			seen[i] = map[string]struct{}{}
+		if !lineAgrees(got[line], line, rows, pool) {
+			return false
 		}
+	}
 
-		for _, row := range rows {
-			whole[row[line]] = struct{}{}
+	return true
+}
 
-			sampled := pieces(row[line])
-			if len(sampled) != len(fields) {
-				continue
-			}
+// lineAgrees tells whether one line of the part is what the samples give for that line: one of the sampled lines whole,
+// or made of fields that a sample has in the same place (or, for a line the samples vary on, that a varying line has).
+func lineAgrees(got string, line int, rows [][]string, pool map[[2]int]map[string]struct{}) bool {
+	fields := pieces(got)
+	seen := make([]map[string]struct{}, len(fields))
+	whole := map[string]struct{}{}
 
-			for i, piece := range sampled {
-				seen[i][piece] = struct{}{}
-			}
-		}
+	for i := range seen {
+		seen[i] = map[string]struct{}{}
+	}
 
-		if _, ok := whole[got[line]]; ok {
+	for _, row := range rows {
+		whole[row[line]] = struct{}{}
+
+		sampled := pieces(row[line])
+		if len(sampled) != len(fields) {
 			continue
 		}
 
-		for i, piece := range fields {
-			if _, ok := seen[i][piece]; ok {
-				continue
-			}
+		for i, piece := range sampled {
+			seen[i][piece] = struct{}{}
+		}
+	}
 
-			// a line that the samples gave in more than one way is the one of an event with keys that are the same
-			// without case: the reference took one of them for each event at random, so a sample set may have missed
-			// the value of this event that the same field of another such event shows
-			_, varied := pool[[2]int{len(fields), i}][piece]
-			if len(whole) < 2 || !varied {
-				return false
-			}
+	if _, ok := whole[got]; ok {
+		return true
+	}
+
+	for i, piece := range fields {
+		if _, ok := seen[i][piece]; ok {
+			continue
+		}
+
+		// a line that the samples gave in more than one way is the one of an event with keys that are the same
+		// without case: the reference took one of them for each event at random, so a sample set may have missed
+		// the value of this event that the same field of another such event shows
+		_, varied := pool[[2]int{len(fields), i}][piece]
+		if len(whole) < 2 || !varied {
+			return false
 		}
 	}
 
