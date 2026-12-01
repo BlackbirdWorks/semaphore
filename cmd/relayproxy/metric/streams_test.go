@@ -96,16 +96,19 @@ func TestNewWebsocketBroadcast(t *testing.T) {
 	got := map[string]float64{}
 
 	for _, family := range families {
-		for _, m := range family.GetMetric() {
-			name := family.GetName()
-			for _, label := range m.GetLabel() {
-				name += "/" + label.GetValue()
+		for _, series := range family.GetMetric() {
+			parts := make([]string, 0, 1+len(series.GetLabel()))
+			parts = append(parts, family.GetName())
+			for _, label := range series.GetLabel() {
+				parts = append(parts, label.GetValue())
 			}
 
-			if m.GetCounter() != nil {
-				got[name] = m.GetCounter().GetValue()
+			name := strings.Join(parts, "/")
+
+			if series.GetCounter() != nil {
+				got[name] = series.GetCounter().GetValue()
 			} else {
-				got[name] = m.GetGauge().GetValue()
+				got[name] = series.GetGauge().GetValue()
 			}
 		}
 	}
