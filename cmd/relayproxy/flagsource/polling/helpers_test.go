@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -206,7 +207,11 @@ func pass(t *testing.T, src *polling.Source) ([]flagsource.Event, error) {
 		events = append(events, ev)
 	}
 
-	return events, err //nolint:wrapcheck // the error of the pass is what the test looks at
+	if err != nil {
+		return events, fmt.Errorf("pass: %w", err)
+	}
+
+	return events, nil
 }
 
 // kinds is the kinds of the events, for a short assertion.

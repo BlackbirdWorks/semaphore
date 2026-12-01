@@ -84,7 +84,7 @@ func TestOpenAPIOptionalKey(t *testing.T) {
 			}
 
 			got[operation.OperationID] = requirements
-			noted[operation.OperationID] = strings.Contains(operation.Description, "published without API keys")
+			noted[operation.OperationID] = strings.Contains(operation.Description, "a flag set file has no API keys")
 		}
 	}
 
