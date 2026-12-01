@@ -177,12 +177,14 @@ func (s *Server) adminKeyAuth() middleware.KeyAuth {
 }
 
 // initRoutes builds the routers of the listeners and their middleware. The main port serves what a client SDK calls,
-// nothing else: the evaluation, the streams of changes and the data collector. The ops listener, only when there is
-// one, serves everything else: the admin API, the health, the probes, the info, the metrics, the profiler and the API
-// documents. Without an ops listener none of them is served at all.
+// nothing else but the health and the probes (always served): the evaluation, the streams of changes and the data
+// collector. The ops listener, only when there is one, serves everything else (the admin API, the info, the metrics,
+// the profiler, the API documents and the manifest) and the health and the probes too. Without an ops listener the
+// others are not served at all.
 func (s *Server) initRoutes() {
 	client := s.newRouteSet(false)
 	s.addClientRoutes(client)
+	s.addHealthRoutes(client)
 
 	httpMetrics := s.httpMetrics()
 
@@ -315,7 +317,10 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 	userAuth := s.userKeyAuth()
 	register(routes, optionalKey(userAuth, operationManifest()), cManifest.GetManifest, userAuth.Huma())
 
-	register(routes, operationHealth(), controller.NewHealth(s.services.MonitoringService).Handle)
+	// the health and the probes are served by both listeners: to serve them on the main listener only, drop this
+	// call (the API document keeps describing them, the main listener registers the operations too).
+	s.addHealthRoutes(routes)
+
 	info := controller.NewInfo(s.services.MonitoringService)
 
 	register(routes, operationInfo(), func(ctx context.Context, in *struct{}) (*controller.InfoOutput, error) {
@@ -331,8 +336,6 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 
 		return out, nil
 	})
-
-	s.addProbeRoutes(routes)
 
 	api.OpenAPI().AddOperation(operationMetrics())
 
@@ -369,6 +372,16 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 
 		routes.Handle("POST "+prefix+"/symbol", http.HandlerFunc(pprof.Symbol))
 	}
+}
+
+// healthPaths are the health and probe endpoints. The main listener serves them always, so that a load balancer or an
+// orchestrator needs no ops listener: they need no API key, they are not traced and their body is not dumped.
+func healthPaths() []string { return []string{"/health", "/livez", "/readyz", "/startupz"} }
+
+// addHealthRoutes registers the health and the probes: the routes that both listeners serve.
+func (s *Server) addHealthRoutes(routes *routeSet) {
+	register(routes, operationHealth(), controller.NewHealth(s.services.MonitoringService).Handle)
+	s.addProbeRoutes(routes)
 }
 
 // addProbeRoutes documents /livez, /readyz and /startupz and serves them. /livez answers while the process serves; the
@@ -419,12 +432,13 @@ func writeProbe(w http.ResponseWriter, code int, body any) {
 // OpenAPI returns the OpenAPI document of the relay proxy, generated from the operations it registers.
 func OpenAPI() *huma.OpenAPI {
 	// a server with all the optional endpoints, on one listener: its router holds every operation.
-	s := &Server{settings: documentedSettings(), logger: slog.New(slog.DiscardHandler)}
-	client := s.newRouteSet(false)
-	s.addClientRoutes(client)
+	srv := &Server{settings: documentedSettings(), logger: slog.New(slog.DiscardHandler)}
+	client := srv.newRouteSet(false)
+	srv.addClientRoutes(client)
+	srv.addHealthRoutes(client)
 
-	ops := s.newRouteSet(true)
-	s.addOpsRoutes(ops)
+	ops := srv.newRouteSet(true)
+	srv.addOpsRoutes(ops)
 	mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
 
 	return ops.api.OpenAPI()

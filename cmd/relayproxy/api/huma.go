@@ -32,9 +32,10 @@ const introduction = "# Introduction\n\n" +
 	"The relay proxy is a component to evaluate your feature flags remotely when using **Semaphore**.  \n" +
 	"This API is mostly used by all the OpenFeature providers.\n\n" +
 	"The endpoints that a client SDK calls (`/ofrep`, `/v1`, `/stream`, `/ws`) are served by the main listener. " +
-	"The admin, monitoring, probe, profiler and manifest endpoints (`/admin`, `/health`, `/info`, `/metrics`, " +
-	"`/livez`, `/readyz`, `/startupz`, `/debug/pprof`, `/openfeature`) are served by the ops listener only, " +
-	"which is off unless it is defined."
+	"The health and probe endpoints (`/health`, `/livez`, `/readyz`, `/startupz`) are served by the main listener, " +
+	"and by the ops listener when there is one. The admin, info, metrics, profiler and manifest endpoints " +
+	"(`/admin`, `/info`, `/metrics`, `/debug/pprof`, `/openfeature`) are served by the ops listener only, " +
+	"which is off unless it is defined. This document is served by the ops listener."
 
 // jsonFormat is the JSON format of the relay proxy: the encoding of encoding/json, the one of the responses
 // before huma (HTML characters escaped, a newline after the document).

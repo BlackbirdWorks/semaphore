@@ -235,7 +235,8 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 
 	defer func() { _ = response.Body.Close() }()
 
-	assert.Equal(t, http.StatusNotFound, response.StatusCode)
+	// the health is served by the main listener too
+	assert.Equal(t, http.StatusOK, response.StatusCode)
 
 	req6, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+metricsPath, http.NoBody)
 	require.NoError(t, err)
@@ -705,8 +706,8 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 	// Create a Unix socket HTTP client
 	client := newUnixSocketHTTPClient(socketPath)
 
-	// the socket serves the client APIs only: the ops endpoints are not served without an ops port
-	for _, target := range []string{httpUnixHealth, "http://unix/metrics", "http://unix/info"} {
+	// the socket serves the client APIs and the health: the other ops endpoints are not served without an ops port
+	for _, target := range []string{"http://unix/metrics", "http://unix/info"} {
 		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
 		require.NoError(t, reqErr)
 		response, reqErr := client.Do(req)
@@ -942,11 +943,11 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		want          int // http status code
 	}{
 		{
-			name:          "Health endpoint - not served on the socket",
+			name:          "Health endpoint - served on the socket",
 			configAPIKeys: nil,
 			endpoint:      httpUnixHealth,
 			method:        http.MethodGet,
-			want:          http.StatusNotFound,
+			want:          http.StatusOK,
 		},
 		{
 			name:          "Evaluation endpoint - with valid key",

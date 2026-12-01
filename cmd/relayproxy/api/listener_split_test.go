@@ -34,18 +34,18 @@ const (
 	readyzPath       = "/readyz"
 	startupzPath     = "/startupz"
 	routeFlagChange  = "GET /v1/flag/change"
-	notServedMessage = "The ops listener is not configured: the main listener serves the client APIs only, the ops " +
-		"endpoints are not served (define a listener with the role ops to serve them)"
+	notServedMessage = "The ops listener is not configured: the main listener serves the client APIs, the health and " +
+		"the probes only, the other ops endpoints are not served (define a listener with the role ops to serve them)"
 	settingNeedsOps   = "A setting needs the ops listener and none is configured, so it has no effect"
 	decideOwnerOfPath = "decide: client SDK API (main port) or ops"
 	catchAll          = "/"
 	heapPath          = "/debug/pprof/heap"
 )
 
-// clientRoutes are the routes of the main listener: what a client SDK (GO Feature Flag or OFREP) calls, and the
-// route that answers 404 to everything else.
-func clientRoutes() []string {
-	return []string{
+// clientRoutes are the routes of the main listener: what a client SDK (GO Feature Flag or OFREP) calls, the health
+// and the probes (probes: the probe endpoints are served), and the route that answers 404 to everything else.
+func clientRoutes(probes bool) []string {
+	out := append(healthRoutes(probes), []string{
 		catchAll,
 		"GET /stream/v1/sse/flag/change",
 		"GET /stream/v1/ws/flag/change",
@@ -57,7 +57,22 @@ func clientRoutes() []string {
 		"POST /v1/data/collector",
 		"POST /v1/feature/{flagKey}/eval",
 		"POST /v1/flag/configuration",
+	}...)
+
+	slices.Sort(out)
+
+	return out
+}
+
+// healthRoutes are the routes that both listeners serve: the health, and the probes when they are served.
+func healthRoutes(probes bool) []string {
+	out := []string{"GET /health"}
+
+	if probes {
+		out = append(out, "GET /livez", "GET /readyz", "GET /startupz")
 	}
+
+	return out
 }
 
 // opsConfig is a configuration of the ops listener.
@@ -69,7 +84,6 @@ type opsConfig struct {
 func opsRoutes(conf opsConfig) []string {
 	out := []string{
 		catchAll,
-		"GET /health",
 		"GET /info",
 		"GET /openfeature/v0/manifest",
 		"POST /admin/v1/flags/validate",
@@ -80,9 +94,7 @@ func opsRoutes(conf opsConfig) []string {
 		out = append(out, "GET /metrics")
 	}
 
-	if conf.probes {
-		out = append(out, "GET /livez", "GET /readyz", "GET /startupz")
-	}
+	out = append(out, healthRoutes(conf.probes)...)
 
 	if conf.pprof {
 		for _, name := range []string{
@@ -105,17 +117,14 @@ func opsRoutes(conf opsConfig) []string {
 	return out
 }
 
-// opsPaths are the paths that only the ops listener serves, one request each.
+// opsPaths are the paths that only the ops listener serves, one request each: the health and the probes are not
+// among them, the main listener serves them.
 func opsPaths() []string {
 	return []string{
 		"/admin/v1/retriever/refresh",
 		"/admin/v1/flags/validate",
-		healthPath,
 		info,
 		metricsPath,
-		livezPath,
-		readyzPath,
-		startupzPath,
 		"/debug/pprof/",
 		heapPath,
 		"/swagger/index.html",
@@ -271,14 +280,21 @@ func TestServer_ListenerRoutes(t *testing.T) {
 			srv := routesServer(t, tt.conf)
 			got := srv.Routes()
 
-			assert.Equal(t, clientRoutes(), got.Main, decideOwnerOfPath)
+			assert.Equal(t, clientRoutes(tt.conf.probes), got.Main, decideOwnerOfPath)
 			assert.Equal(t, opsRoutes(tt.conf), got.Ops, decideOwnerOfPath)
 
+			// the routes of both listeners are the catch-all and the health and the probes, nothing else: any other
+			// route that both hold has no owner.
+			var shared []string
+
 			for _, route := range got.Main {
-				if route != catchAll {
-					assert.NotContains(t, got.Ops, route, decideOwnerOfPath)
+				if slices.Contains(got.Ops, route) {
+					shared = append(shared, route)
 				}
 			}
+
+			allowed := append([]string{catchAll}, healthRoutes(tt.conf.probes)...)
+			assert.ElementsMatch(t, allowed, shared, decideOwnerOfPath)
 		})
 	}
 
@@ -305,7 +321,7 @@ func TestServer_ListenerRoutes(t *testing.T) {
 		srv := listenerServer(t, 0, newTestLogger(t).Slog)
 		got := srv.Routes()
 
-		assert.Equal(t, clientRoutes(), got.Main, decideOwnerOfPath)
+		assert.Equal(t, clientRoutes(true), got.Main, decideOwnerOfPath)
 		assert.Empty(t, got.Ops)
 	})
 }
@@ -335,6 +351,35 @@ func TestServer_NoOpsListener(t *testing.T) {
 	}
 }
 
+// TestServer_NoOpsListenerHealth checks that a relay without an ops port still serves the health and the probes on the
+// main listener.
+func TestServer_NoOpsListenerHealth(t *testing.T) {
+	t.Parallel()
+
+	srv := listenerServer(t, 0, newTestLogger(t).Slog)
+	unknown := ask(t, srv.Handler(), http.MethodGet, "/nope")
+
+	tests := []struct {
+		path       string
+		wantStatus int
+	}{
+		{path: healthPath, wantStatus: http.StatusOK},
+		{path: livezPath, wantStatus: http.StatusOK},
+		{path: readyzPath, wantStatus: http.StatusServiceUnavailable},
+		{path: startupzPath, wantStatus: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			t.Parallel()
+
+			got := ask(t, srv.Handler(), http.MethodGet, tt.path)
+			assert.Equal(t, tt.wantStatus, got.status, got.body)
+			assert.NotEqual(t, unknown.body, got.body)
+		})
+	}
+}
+
 // TestServer_OpsListener checks the split of a relay with both listeners: an ops endpoint is served by the ops
 // listener and unknown on the main one, a client endpoint is served by the main listener and unknown on the ops one.
 func TestServer_OpsListener(t *testing.T) {
@@ -351,16 +396,39 @@ func TestServer_OpsListener(t *testing.T) {
 		wantStatus int
 		// onOps says that the ops listener serves the path.
 		onOps bool
+		// both says that the main listener serves it too, with the same answer.
+		both bool
 	}{
-		{name: "health", method: http.MethodGet, path: healthPath, wantStatus: http.StatusOK, onOps: true},
+		{
+			name:       "health check",
+			method:     http.MethodGet,
+			path:       healthPath,
+			wantStatus: http.StatusOK,
+			onOps:      true,
+			both:       true,
+		},
 		{name: "info", method: http.MethodGet, path: "/info", wantStatus: http.StatusOK, onOps: true},
 		{name: "metrics", method: http.MethodGet, path: "/metrics", wantStatus: http.StatusOK, onOps: true},
-		{name: "livez", method: http.MethodGet, path: livezPath, wantStatus: http.StatusOK, onOps: true},
 		{
-			name: "readyz", method: http.MethodGet, path: readyzPath, wantStatus: http.StatusServiceUnavailable,
-			onOps: true,
+			name:       "live probe",
+			method:     http.MethodGet,
+			path:       livezPath,
+			wantStatus: http.StatusOK,
+			onOps:      true,
+			both:       true,
 		},
-		{name: "startupz", method: http.MethodGet, path: startupzPath, wantStatus: http.StatusOK, onOps: true},
+		{
+			name: "ready probe", method: http.MethodGet, path: readyzPath, wantStatus: http.StatusServiceUnavailable,
+			onOps: true, both: true,
+		},
+		{
+			name:       "startupz",
+			method:     http.MethodGet,
+			path:       startupzPath,
+			wantStatus: http.StatusOK,
+			onOps:      true,
+			both:       true,
+		},
 		{name: "pprof", method: http.MethodGet, path: heapPath, wantStatus: http.StatusOK, onOps: true},
 		{name: "swagger", method: http.MethodGet, path: swaggerOpenapiJSON, wantStatus: http.StatusOK, onOps: true},
 		{
@@ -413,6 +481,14 @@ func TestServer_OpsListener(t *testing.T) {
 			got := ask(t, owner, tt.method, tt.path)
 			assert.Equal(t, tt.wantStatus, got.status, got.body)
 			assert.NotEqual(t, owned.body, got.body, "the owner serves the path")
+
+			if tt.both {
+				onMain := ask(t, srv.Handler(), tt.method, tt.path)
+				assert.Equal(t, got.status, onMain.status, onMain.body)
+				assert.Equal(t, got.body, onMain.body)
+
+				return
+			}
 
 			elsewhere := ask(t, other, tt.method, tt.path)
 			assert.Equal(t, otherUnknown.status, elsewhere.status)
@@ -474,8 +550,12 @@ func TestServer_StartLog(t *testing.T) {
 				entry := notices.All()[0]
 				assert.Equal(t, slog.LevelInfo, entry.Level)
 
-				for _, endpoint := range []string{"/admin/v1/*", healthPath, "/info", "/metrics", readyzPath, "/swagger/*"} {
+				for _, endpoint := range []string{"/admin/v1/*", "/info", "/metrics", "/swagger/*"} {
 					assert.Contains(t, entry.ContextMap()["notServed"], endpoint)
+				}
+
+				for _, endpoint := range []string{healthPath, livezPath, readyzPath, startupzPath} {
+					assert.NotContains(t, entry.ContextMap()["notServed"], endpoint)
 				}
 			}
 
