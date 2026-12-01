@@ -2,6 +2,7 @@ package ofrepconformance_test
 
 import (
 	"encoding/json"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"strconv"
 	"testing"
 	"time"
@@ -18,6 +19,7 @@ func TestSequenceEventSkipsTheNotificationOfAnOlderConfiguration(t *testing.T) {
 
 	store := newLiveStore(t, nil)
 	store.generation = 2
+	store.published = clock.Now()
 
 	stale := store.createdAt().Add(-time.Minute).Unix()
 	fresh := store.createdAt().Unix()

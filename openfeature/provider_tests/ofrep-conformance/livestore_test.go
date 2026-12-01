@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 const (
@@ -27,7 +28,10 @@ type flagSetSpec struct {
 
 // liveStore is a file store that tests publish new generations to, while relays follow it.
 type liveStore struct {
-	documents  map[string]string
+	documents map[string]string
+	// published is the time of the last publish, on the clock of the relay: a configuration that the relay makes
+	// after it is dated after it.
+	published  time.Time
 	dir        string
 	generation int
 }
@@ -56,6 +60,7 @@ func (s *liveStore) publish(t *testing.T, sets []flagSetSpec) {
 	t.Helper()
 
 	s.generation++
+	s.published = clock.Now()
 
 	require.NoError(t, os.RemoveAll(filepath.Join(s.dir, "flagsets")))
 
@@ -126,7 +131,5 @@ func startLiveRelay(t *testing.T, store *liveStore, opts relayOptions) string {
 	return startRelayFromConfig(t, cfg, load, opts.Stream, store.generation)
 }
 
-// createdAt is the date of the configuration of the generation the store is at: a minute per generation.
-func (s *liveStore) createdAt() time.Time {
-	return time.Date(2026, 1, 1, 0, s.generation, 0, 0, time.UTC)
-}
+// createdAt is the time of the last publish: the configuration that the relay makes of it is dated after it.
+func (s *liveStore) createdAt() time.Time { return s.published }

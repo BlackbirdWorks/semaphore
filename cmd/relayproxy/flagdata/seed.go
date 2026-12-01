@@ -33,6 +33,11 @@ func (c *Consumer) Seed(restored *Restored) {
 	}
 
 	c.gen = manifest.Generation
+
+	if manifest.CreatedAt != nil {
+		c.created = *manifest.CreatedAt
+	}
+
 	c.sum = strings.Trim(restored.ETag, `"`)
 	c.lastGood = restoredVariants(manifest, restored.Objects)
 
@@ -62,7 +67,9 @@ func (c *Consumer) Seed(restored *Restored) {
 	c.revision++
 
 	if c.applier != nil {
-		c.applier.Submit(&flagruntime.Content{Objects: objects, Generation: c.gen, Revision: c.revision})
+		c.applier.Submit(&flagruntime.Content{
+			Objects: objects, Generation: c.gen, Revision: c.revision, CreatedAt: c.created,
+		})
 	}
 
 	c.mu.Lock()

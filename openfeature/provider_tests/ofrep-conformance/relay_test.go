@@ -2,15 +2,12 @@ package ofrepconformance_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -126,42 +123,25 @@ func writeTempFlagStore(t *testing.T, flagsYAML string, keyed bool) string {
 
 	storeDir := t.TempDir()
 
-	flagSetsYAML := "apiVersion: semaphore/v1\nkind: FlagSet\nflagSets:\n" +
-		"  - name: integration\n    sources:\n      - integration-flags\n"
-	if keyed {
-		flagSetsYAML += "    apiKeys:\n      - authorized_token\n"
-	}
-
-	writeObj := func(content string) (string, string, int) {
-		sum := sha256.Sum256([]byte(content))
-		hexSum := hex.EncodeToString(sum[:])
-		rel := filepath.Join("objects", "sha256", hexSum[:2], hexSum+".yaml")
-		full := filepath.Join(storeDir, rel)
+	write := func(key, content string) {
+		full := filepath.Join(storeDir, key)
 		require.NoError(t, os.MkdirAll(filepath.Dir(full), dirMode))
 		require.NoError(t, os.WriteFile(full, []byte(content), fileMode))
-
-		return filepath.ToSlash(rel), hexSum, len(content)
 	}
 
-	fsKey, fsSum, fsSize := writeObj(flagSetsYAML)
-	flKey, flSum, flSize := writeObj(flagsYAML)
+	flagSetFile := "name: integration\nflags:\n  - {key: flags/integration.yaml}\n"
+	if keyed {
+		flagSetFile += "apiKeys: [authorized_token]\n"
+	}
 
-	manifest := "apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\ngeneration: 1\nobjects:\n" +
-		"  - name: flagsets\n    kind: flagSets\n    connection: control\n" +
-		"    key: " + fsKey + "\n    format: yaml\n    checksum:\n      algorithm: sha256\n" +
-		"      value: " + strconv.Quote(fsSum) + "\n    size: " + strconv.Itoa(fsSize) + "\n" +
-		"  - name: integration-flags\n    kind: flags\n    connection: control\n" +
-		"    key: " + flKey + "\n    format: yaml\n    checksum:\n      algorithm: sha256\n" +
-		"      value: " + strconv.Quote(flSum) + "\n    size: " + strconv.Itoa(flSize) + "\n"
-
-	manifestPath := filepath.Join(storeDir, "manifests", "stable.yaml")
-	require.NoError(t, os.MkdirAll(filepath.Dir(manifestPath), dirMode))
-	require.NoError(t, os.WriteFile(manifestPath, []byte(manifest), fileMode))
+	write("flags/integration.yaml", flagsYAML)
+	write("flagsets/integration.yaml", flagSetFile)
 
 	return storeDir
 }
 
-// startRelayFromConfig starts the relay of the configuration and waits until it serves the generation. With
+// startRelayFromConfig starts the relay of the configuration and waits until it serves the first generation. The
+// generation argument is the generation of the store the test publishes; the relay counts its own. With
 // selfStream it advertises its own address as the flag change stream of the bulk evaluation.
 func startRelayFromConfig(
 	t *testing.T, cfg *bootstrap.Config, load bootstrap.LoadOptions, selfStream bool, generation int,
@@ -256,7 +236,7 @@ func startRelayFromConfig(
 	loops.Go(func() { _ = core.Run(ctx) })
 	loops.Go(func() { server.StartWithContext(ctx) })
 
-	waitGeneration(t, rounds, uint64(generation))
+	waitGeneration(t, rounds, 1)
 
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port)
 	waitReadyz(t, baseURL)
@@ -273,7 +253,8 @@ func waitGeneration(t *testing.T, rounds <-chan flagruntime.RoundResult, generat
 	for {
 		select {
 		case res := <-rounds:
-			if res.Generation != generation {
+			// the first generation that the relay applies: the flag set files that the store holds at its start
+			if res.Generation < generation {
 				continue
 			}
 

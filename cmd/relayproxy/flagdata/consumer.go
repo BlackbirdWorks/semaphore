@@ -101,8 +101,12 @@ type Consumer struct {
 	pass       uint64
 	gen        uint64
 	revision   uint64
-	ready      chan struct{}
-	readyOnce  sync.Once
+	// created is when this relay made the generation that is served: the date of the configuration, which the
+	// Last-Modified header and the change events carry (the ETag decides between replicas, the date is for a client
+	// that names only a date).
+	created   time.Time
+	ready     chan struct{}
+	readyOnce sync.Once
 
 	// mu guards the status and the channel that is closed at the end of each pass.
 	mu     sync.Mutex
@@ -326,6 +330,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		c.gen++
 		c.sum = res.sum
 		c.revision++
+		c.created = now
 	}
 
 	recovered := c.lastLogged != ""
@@ -414,7 +419,9 @@ type GenerationObject struct {
 // publish hands the new content to the applier and to the cache directory.
 func (c *Consumer) publish(res *result) {
 	if c.applier != nil {
-		c.applier.Submit(&flagruntime.Content{Objects: res.content(), Generation: c.gen, Revision: c.revision})
+		c.applier.Submit(&flagruntime.Content{
+			Objects: res.content(), Generation: c.gen, Revision: c.revision, CreatedAt: c.created,
+		})
 	}
 
 	if c.cfg.OnGeneration == nil {
@@ -424,6 +431,11 @@ func (c *Consumer) publish(res *result) {
 	manifest := &controlplane.Manifest{
 		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: Channel,
 		Generation: c.gen, Objects: res.objects,
+	}
+
+	if !c.created.IsZero() {
+		created := c.created
+		manifest.CreatedAt = &created
 	}
 
 	encoded, err := controlplane.MarshalManifest(manifest)
