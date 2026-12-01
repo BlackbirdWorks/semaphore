@@ -41,7 +41,8 @@ func BenchmarkWebsocketBroadcast(b *testing.B) {
 
 				svc.BroadcastFlagChanges("set", diff)
 
-				require.True(b, spinUntil(&total, target), "a broadcast did not reach all %d clients in time", clients)
+				require.True(b, spinUntil(&total, target), "a broadcast reached %d of %d deliveries in time",
+					total.Load()-(target-int64(clients)), clients)
 			}
 		})
 	}

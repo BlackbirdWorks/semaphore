@@ -59,9 +59,18 @@ server:
 
 The relay writes a change to every WebSocket client of the flag set without waiting for any of them. A client that does
 not take a message within the write timeout (ten seconds), or that has 64 messages waiting, is disconnected. It should
-reconnect and fetch the flags again: a client that reconnects loses no change. The other clients are not delayed by it. The relay has 64 writers, and a
-stalled client holds one until its write times out: only if 64 clients stall at once does a message wait for a free
-writer, for at most the write timeout.
+reconnect and fetch the flags again: a client that reconnects loses no change. A client that is only slow, not dead, is
+closed too: 64 broadcasts within the write timeout fill its queue. That is by design.
+
+The relay has 64 writers, and a stalled client holds one until its write times out. One flag set holds at most 16 of
+them (a quarter of the pool), even when no other flag set has work. So the clients of one flag set that do not read
+cannot hold the pool: the clients of the other flag sets get their messages while the 16 writers are blocked. The
+clients of the stalled flag set wait for a free one of its 16, for at most the write timeout.
+
+There is no limit of connections for each API key, only `server.streams.maxConnections` for the whole relay. A holder of
+a key can therefore open many connections to its own flag set and stall them: it can delay the other clients of that
+flag set by up to the write timeout, and it cannot delay the clients of any other flag set. Use `maxConnections` and
+the limits of your proxy to bound it.
 
 ## Metrics and logs
 
@@ -73,6 +82,8 @@ writer, for at most the write timeout.
   did not keep up (`write_timeout`, `write_error`, `queue_full`). A steady rate means clients that read too slowly.
 - `semaphore_streams_websocket_pending_messages` is the number of messages queued for clients, and
   `semaphore_streams_websocket_writers` the writer goroutines (at most 64).
+- `semaphore_streams_websocket_writes_deferred_total` counts the clients that waited for a writer because their flag set
+  already held its 16. A rising rate means a flag set with clients that do not read.
 - The log has at most one line a minute about refusals, with the count since the last line. No key is ever in it.
 
 ## Keys in headers
