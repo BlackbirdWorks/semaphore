@@ -506,7 +506,9 @@ func countersInRange(body []byte, told bool, part string) bool {
 	line := counterLine(part)
 
 	// the line of the first flag set is led by the name of the set, that of the second is not
-	_, err := fmt.Sscanf(line[strings.Index(line, "invalid="):], "invalid=%d millis=%d", &gotInvalid, &gotMillis)
+	_, values, _ := strings.Cut(line, "invalid=")
+
+	_, err := fmt.Sscanf(values, "%d millis=%d", &gotInvalid, &gotMillis)
 	if err != nil {
 		return false
 	}
