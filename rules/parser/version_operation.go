@@ -1,8 +1,6 @@
 package parser
 
 import (
-	"fmt"
-
 	"github.com/blang/semver/v4"
 )
 
@@ -75,29 +73,29 @@ func (v *VersionOperation) GE(left, right Operand) (bool, error) {
 	return leftVer.GE(rightVer), nil
 }
 
-func (*VersionOperation) get(left, right Operand) (semver.Version, semver.Version, error) {
+func (o *VersionOperation) get(left, right Operand) (semver.Version, semver.Version, error) {
 	var leftVer, rightVer semver.Version
 
 	leftVal, ok := left.(string)
 	if !ok {
-		return leftVer, rightVer, newInvalidOperandError(left, leftVal)
+		return leftVer, rightVer, o.invalid(left, leftVal)
 	}
 
 	rightVal, ok := right.(string)
 	if !ok {
-		return leftVer, rightVer, newInvalidOperandError(right, rightVal)
+		return leftVer, rightVer, o.invalid(right, rightVal)
 	}
 
 	var err error
 
 	leftVer, err = semver.Make(leftVal)
 	if err != nil {
-		return leftVer, rightVer, fmt.Errorf(parsingTheVersionQ, leftVal, err)
+		return leftVer, rightVer, o.invalidVersion(leftVal, err)
 	}
 
 	rightVer, err = semver.Make(rightVal)
 	if err != nil {
-		return leftVer, rightVer, fmt.Errorf(parsingTheVersionQ, rightVal, err)
+		return leftVer, rightVer, o.invalidVersion(rightVal, err)
 	}
 
 	return leftVer, rightVer, nil

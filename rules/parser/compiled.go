@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/blang/semver/v4"
@@ -67,6 +68,11 @@ type compareNode struct {
 	intSet  *hashset.IntSet // long int lists: hash index over listOp, used by IN
 	apply   func(Operand, Operand) (bool, error)
 	version *versionCompare // set instead of using apply for a pre-parsed rule version
+	// folded is the string literal of the rule, lower-cased once when the rule was compiled: the operations compare
+	// the lower-cased operands. rightOp keeps the literal as it is written, which the debug error shows.
+	folded Operand
+	// kind says which operation apply belongs to, to make the same operation again, see debugFacts.build.
+	opKind operationKind
 	strSet  *hashset.StrSet // long string lists: the packed list and its hash index, used by IN; listOp is nil then
 	// compare
 	attrPath string
@@ -91,7 +97,7 @@ type evalState struct {
 	leftOp   Operand
 	rightOp  Operand
 	err      error
-	debugErr error
+	debug    debugFacts
 	item     map[string]any
 	stack    attrstack.Stack
 	// reached is set by the first pass of a rule with segment terms when it reaches a segment term, see evalToSegment.
@@ -316,21 +322,15 @@ func (n *compareNode) evalCompare(state *evalState) bool {
 	if n.version != nil {
 		ret, err = n.version.compare(state.leftOp)
 	} else {
-		ret, err = n.apply(state.leftOp, state.rightOp)
+		right := state.rightOp
+		if n.folded != nil {
+			right = n.folded
+		}
+
+		ret, err = n.apply(state.leftOp, right)
 	}
 
 	if err != nil {
-		// operations return their errors unwrapped, so the exact type is checked; errors.As here costs
-		// the evaluation path (measured), and this block is inlined on purpose.
-		//nolint:errorlint // evaluation hot path: operations return *InvalidOperandError unwrapped
-		if eio, ok := err.(*InvalidOperandError); ok && n.valKind != valueConst {
-			// the operand may be the shared compiled list
-			c := *eio
-			c.Val = copyOperand(c.Val)
-			c.typeObj = copyOperand(c.typeObj)
-			err = &c
-		}
-
 		n.setDebugErr(state, err)
 
 		ret = false
@@ -385,38 +385,84 @@ func (n *compareNode) setIN(state *evalState) (bool, bool) {
 	return false, false
 }
 
+// setDebugErr records the failure of a term: the term, what the operation returned and the operands. It builds no
+// error: nobody reads it in an evaluation, and one that is asked for is built from these facts, see
+// [Evaluator.ProcessDebug]. The facts of a later failure replace these.
 func (n *compareNode) setDebugErr(state *evalState, err error) {
-	// Operations return these sentinels and *InvalidOperandError unwrapped; the exact comparisons are kept
-	// because the wrapping-aware forms measurably slow the evaluation path.
-	switch err {
-	case ErrInvalidOperation: //nolint:errorlint // evaluation hot path: operations return ErrInvalidOperation unwrapped
+	// Operations return the sentinels unwrapped; the exact comparison is kept because the wrapping-aware
+	// forms measurably slow the evaluation path.
+	if err == ErrInvalidOperation { //nolint:errorlint // evaluation hot path: operations return ErrInvalidOperation unwrapped
 		// in case of invalid operation lets rather
 		// be conservative and return false because the rule doesn't even make
 		// sense. It can be argued that it would be false positive if we were
 		// to return true
 		state.err = err
-		state.debugErr = newNestedError(err, "Not a valid operation for datatypes").Set(ErrVals{
+	}
+
+	state.debug = debugFacts{term: n, err: err, left: state.leftOp, right: state.rightOp}
+}
+
+// debugFacts is what an evaluation keeps of the last term that failed, to build its debug error when it is asked for.
+type debugFacts struct {
+	term        *compareNode
+	err         error
+	left, right Operand
+}
+
+// build is the debug error of the facts, or nil when no term failed.
+func (f *debugFacts) build() *NestedError {
+	n := f.term
+	if n == nil {
+		return nil
+	}
+
+	err := f.err
+
+	if err == errOperand {
+		// the compiled operation did not build its error: the operation of the zero value does, from the same operands
+		_, err = n.strictApply()(f.left, f.right)
+		if err == nil {
+			return nil
+		}
+	}
+
+	switch err {
+	case ErrInvalidOperation: //nolint:errorlint // the operations return the sentinels unwrapped
+		return newNestedError(err, "Not a valid operation for datatypes").Set(ErrVals{
 			errValOperation:     n.opType,
-			errValObjectOperand: state.leftOp,
-			errValRuleOperand:   copyOperand(state.rightOp),
+			errValObjectOperand: f.left,
+			errValRuleOperand:   copyOperand(f.right),
 		})
 	case ErrEvalOperandMissing:
-		state.debugErr = newNestedError(err, "Eval operand missing in input object").Set(ErrVals{
+		return newNestedError(err, "Eval operand missing in input object").Set(ErrVals{
 			errValAttrPath: n.attrPath,
 		})
-	default:
-		msg := "unknown error"
-		//nolint:errorlint // evaluation hot path: operations return *InvalidOperandError unwrapped
-		if _, ok := err.(*InvalidOperandError); ok {
-			msg = "operands are not the right value type"
-		}
-
-		state.debugErr = newNestedError(err, msg).Set(ErrVals{
-			errValAttrPath:      n.attrPath,
-			errValObjectOperand: state.leftOp,
-			errValRuleOperand:   copyOperand(state.rightOp),
-		})
 	}
+
+	msg := "unknown error"
+
+	if eio, ok := err.(*InvalidOperandError); ok { //nolint:errorlint // operations return *InvalidOperandError unwrapped
+		msg = "operands are not the right value type"
+
+		if n.valKind != valueConst {
+			// the operand may be the shared compiled list
+			c := *eio
+			c.Val = copyOperand(c.Val)
+			c.typeObj = copyOperand(c.typeObj)
+			err = &c
+		}
+	}
+
+	return newNestedError(err, msg).Set(ErrVals{
+		errValAttrPath:      n.attrPath,
+		errValObjectOperand: f.left,
+		errValRuleOperand:   copyOperand(f.right),
+	})
+}
+
+// strictApply is the operation of the term made as a caller of the package makes it, whose errors are complete.
+func (n *compareNode) strictApply() func(Operand, Operand) (bool, error) {
+	return applyFor(newOperation(n.opKind, false), n.opType)
 }
 
 // copyOperand copies compiled IN lists before they are exposed through a
@@ -631,44 +677,69 @@ func compileVersionCompare(right string, opType int) *versionCompare {
 }
 
 // compare mirrors VersionOperation.get followed by the comparison; the rule
-// operand is always the compiled version string, so only left is checked.
+// operand is always the compiled version string, so only left is checked. It returns errOperand for a left
+// operand that is not a version, see [NullOperation].
 func (c *versionCompare) compare(left Operand) (bool, error) {
 	leftVal, ok := left.(string)
 	if !ok {
-		return false, newInvalidOperandError(left, leftVal)
+		return false, errOperand
 	}
 
-	leftVer, ok := plainversion.Parse(leftVal)
-	if !ok {
-		var err error
+	leftVer, res := plainversion.Parse(leftVal, nil)
 
-		leftVer, err = semver.Make(leftVal)
-		if err != nil {
-			return false, fmt.Errorf(parsingTheVersionQ, leftVal, err)
-		}
+	switch res {
+	case plainversion.Valid:
+	case plainversion.Invalid:
+		return false, errOperand
+	case plainversion.Unsupported:
+		return c.comparePrerelease(leftVal)
 	}
 
 	return c.want(leftVer.Compare(c.right)), nil
+}
+
+// comparePrerelease is compare for a left operand that has a prerelease. It parses the version in a buffer on the
+// stack, so the buffer is here and not in compare, which would clear it on every call. A prerelease of more than
+// plainversion.MaxPrerelease identifiers is left to semver.Make.
+func (c *versionCompare) comparePrerelease(version string) (bool, error) {
+	var pre [plainversion.MaxPrerelease]semver.PRVersion
+
+	ver, res := plainversion.Parse(version, &pre)
+
+	switch res {
+	case plainversion.Valid:
+	case plainversion.Invalid:
+		return false, errOperand
+	case plainversion.Unsupported:
+		var err error
+
+		ver, err = semver.Make(version)
+		if err != nil {
+			return false, errOperand
+		}
+	}
+
+	return c.want(ver.Compare(c.right)), nil
 }
 
 // compileValue pre-parses the right-hand side of a comparison into target, wires
 // target.apply for target.opType, and reports whether the comparison is a version
 // comparison.
 func compileValue(target *compareNode, v IValueContext, src *sourceText) bool {
-	var operation Operation
-
 	isVersion := false
 
 	switch ctx := v.(type) {
 	case *BooleanContext:
 		// the BOOLEAN token only matches true or false, so this cannot fail
 		target.rightOp = ctx.GetText() == trueLiteral
-		operation = &BoolOperation{}
+		target.opKind = kindBool
 	case *NullContext:
-		operation = &NullOperation{}
+		target.opKind = kindNull
 	case *StringContext:
-		target.rightOp = getString(ctx.GetText())
-		operation = &StringOperation{}
+		text := getString(ctx.GetText())
+		target.rightOp = text
+		target.folded = strings.ToLower(text)
+		target.opKind = kindString
 	case *DoubleContext:
 		// an unparsable double leaves the operand nil without an error
 		val, err := strconv.ParseFloat(ctx.GetText(), 64)
@@ -676,10 +747,10 @@ func compileValue(target *compareNode, v IValueContext, src *sourceText) bool {
 			target.rightOp = val
 		}
 
-		operation = &FloatOperation{}
+		target.opKind = kindFloat
 	case *VersionContext:
 		target.rightOp = ctx.VERSION().GetText()
-		operation = &VersionOperation{}
+		target.opKind = kindVersion
 		isVersion = true
 	case *LongContext:
 		val, err := strconv.Atoi(ctx.GetText())
@@ -689,26 +760,59 @@ func compileValue(target *compareNode, v IValueContext, src *sourceText) bool {
 			target.rightOp = val
 		}
 
-		operation = &IntOperation{}
+		target.opKind = kindInt
 	case *ListOfIntsContext:
 		target.compileInts(ctx)
 
-		operation = &IntOperation{}
+		target.opKind = kindInt
 	case *ListOfDoublesContext:
 		target.compileDoubles(ctx)
 
-		operation = &FloatOperation{}
+		target.opKind = kindFloat
 	case *ListOfStringsContext:
 		target.compileStrings(ctx, src)
 
-		operation = &StringOperation{}
+		target.opKind = kindString
 	default:
-		operation = &NullOperation{}
+		target.opKind = kindNull
 	}
 
-	target.apply = applyFor(operation, target.opType)
+	target.apply = applyFor(newOperation(target.opKind, true), target.opType)
 
 	return isVersion
+}
+
+// operationKind is the kind of operation that compares a value: the type of the value on the right of the comparison.
+type operationKind uint8
+
+const (
+	kindNull operationKind = iota
+	kindBool
+	kindString
+	kindFloat
+	kindVersion
+	kindInt
+)
+
+// newOperation returns the operation of a kind. The compiler asks for compiled operations, see [NullOperation].
+func newOperation(kind operationKind, compiled bool) Operation {
+	base := NullOperation{compiled: compiled}
+
+	switch kind {
+	case kindBool:
+		return &BoolOperation{NullOperation: base}
+	case kindString:
+		return &StringOperation{NullOperation: base}
+	case kindFloat:
+		return &FloatOperation{NullOperation: base}
+	case kindVersion:
+		return &VersionOperation{NullOperation: base}
+	case kindInt:
+		return &IntOperation{NullOperation: base}
+	case kindNull:
+	}
+
+	return &base
 }
 
 // compileInts pre-parses an int list into n, with a hash index when it is long.

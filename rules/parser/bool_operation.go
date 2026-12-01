@@ -25,19 +25,19 @@ func (o *BoolOperation) NE(left, right Operand) (bool, error) {
 	return l != r, nil
 }
 
-func (*BoolOperation) get(left, right Operand) (bool, bool, error) {
+func (o *BoolOperation) get(left, right Operand) (bool, bool, error) {
 	if left == nil {
 		return false, false, ErrEvalOperandMissing
 	}
 
 	leftVal, ok := left.(bool)
 	if !ok {
-		return false, false, newInvalidOperandError(left, leftVal)
+		return false, false, o.invalid(left, leftVal)
 	}
 
 	rightVal, ok := right.(bool)
 	if !ok {
-		return false, false, newInvalidOperandError(right, rightVal)
+		return false, false, o.invalid(right, rightVal)
 	}
 
 	return leftVal, rightVal, nil

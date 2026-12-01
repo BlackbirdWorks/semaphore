@@ -68,15 +68,15 @@ func (o *FloatOperation) LE(left, right Operand) (bool, error) {
 }
 
 // IN reports whether the left operand is one of the values in the right operand.
-func (*FloatOperation) IN(left, right Operand) (bool, error) {
-	leftVal, err := toFloat(left)
-	if err != nil {
-		return false, err
+func (o *FloatOperation) IN(left, right Operand) (bool, error) {
+	leftVal, ok := toFloat(left)
+	if !ok {
+		return false, o.invalid(left, 0.0)
 	}
 
 	rightVal, ok := right.([]float64)
 	if !ok {
-		return false, newInvalidOperandError(right, rightVal)
+		return false, o.invalid(right, rightVal)
 	}
 
 	if slices.Contains(rightVal, leftVal) {
@@ -86,17 +86,20 @@ func (*FloatOperation) IN(left, right Operand) (bool, error) {
 	return false, nil
 }
 
-func (*FloatOperation) get(left, right Operand) (float64, float64, error) {
+func (o *FloatOperation) get(left, right Operand) (float64, float64, error) {
 	if left == nil {
 		return 0, 0, ErrEvalOperandMissing
 	}
 
-	leftVal, err := toFloat(left)
-	if err != nil {
-		return 0, 0, err
+	leftVal, ok := toFloat(left)
+	if !ok {
+		return 0, 0, o.invalid(left, 0.0)
 	}
 
-	rightVal, err := toFloat(right)
+	rightVal, ok := toFloat(right)
+	if !ok {
+		return 0, 0, o.invalid(right, 0.0)
+	}
 
-	return leftVal, rightVal, err
+	return leftVal, rightVal, nil
 }

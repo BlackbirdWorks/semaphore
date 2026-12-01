@@ -65,7 +65,7 @@ func TestEvaluatorProcess(t *testing.T) {
 		{name: "concurrent", run: testProcessConcurrent},
 		{name: "concurrent first call", run: testProcessConcurrentFirstCall},
 		{name: "version fast path", run: testProcessVersionFastPath},
-		{name: "no stale debug error", run: testProcessStaleDebugErr},
+		{name: "no stale debug error", run: testProcessDebugErrIsOfTheCall},
 		{name: "concurrent append to a stale list", run: testProcessConcurrentStaleList},
 	}
 	for _, tt := range tests {
@@ -630,10 +630,10 @@ func testProcessZeroValue(t *testing.T) {
 			wantErr := reference.Evaluate(nil, tt.items).Err
 
 			ev := &parser.Evaluator{}
-			got, err := ev.Process(tt.items)
+			got, debug, err := ev.ProcessDebug(tt.items)
 			assert.False(t, got)
 			assert.Equal(t, errString(wantErr), errString(err))
-			assert.NoError(t, ev.LastDebugErr())
+			assert.Nil(t, debug)
 		})
 	}
 }
@@ -698,11 +698,9 @@ func testProcessDoesNotLeakRuleConstants(t *testing.T) {
 
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
-			_, err = eval.Process(tt.bad)
+			_, ne, err := eval.ProcessDebug(tt.bad)
 			require.NoError(t, err)
-
-			var ne *parser.NestedError
-			require.ErrorAs(t, eval.LastDebugErr(), &ne)
+			require.NotNil(t, ne)
 			tt.mutate(t, ne.Vals["rule_operand"])
 			got, _ := eval.Process(tt.probe)
 			assert.Equal(t, tt.want, got, "rule constant was mutated through the debug error")
@@ -773,8 +771,6 @@ func testProcessConcurrent(t *testing.T) {
 						got, processErr := eval.Process(tt.items)
 						assert.Equal(t, tt.want, got)
 
-						_ = eval.LastDebugErr()
-
 						assert.NoError(t, processErr)
 					}
 				})
@@ -844,22 +840,18 @@ func testProcessDoesNotLeakRuleConstantsViaOperandErrors(t *testing.T) {
 
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
-			_, err = eval.Process(tt.items)
+			_, nestedErr, err := eval.ProcessDebug(tt.items)
 			require.NoError(t, err)
-
-			var nestedErr *parser.NestedError
-			require.ErrorAs(t, eval.LastDebugErr(), &nestedErr)
+			require.NotNil(t, nestedErr)
 
 			var eio *parser.InvalidOperandError
 			require.ErrorAs(t, nestedErr.Err, &eio)
 			tt.mut(t, eio.Val)
 
 			tt.mut(t, nestedErr.Vals["rule_operand"])
-			_, err = eval.Process(tt.items)
+			_, ne2, err := eval.ProcessDebug(tt.items)
 			require.NoError(t, err)
-
-			var ne2 *parser.NestedError
-			require.ErrorAs(t, eval.LastDebugErr(), &ne2)
+			require.NotNil(t, ne2)
 
 			var eio2 *parser.InvalidOperandError
 			require.ErrorAs(t, ne2.Err, &eio2)
@@ -955,22 +947,22 @@ func testProcessVersionFastPath(t *testing.T) {
 	}
 }
 
-func testProcessStaleDebugErr(t *testing.T) {
+// testProcessDebugErrIsOfTheCall checks that the debug error is the result of one call and not state of the
+// evaluator: a call that has none returns none, after a call that had one, and a call that panics has none.
+func testProcessDebugErrIsOfTheCall(t *testing.T) {
 	t.Helper()
 
 	bad := map[string]any{"x": 1}
-	good := map[string]any{"x": "a"}
 
 	tests := []struct {
-		clear func(eval *parser.Evaluator)
-		name  string
+		name    string
+		items   map[string]any
+		wantErr string
+		wantNil bool
 	}{
-		{name: "clean call", clear: func(eval *parser.Evaluator) { _, _ = eval.Process(good) }},
-		{name: "reset", clear: func(eval *parser.Evaluator) { eval.Reset() }},
-		{name: "panicking call", clear: func(eval *parser.Evaluator) {
-			_, err := eval.Process(map[string]any{"x": panickingStringer{}})
-			require.EqualError(t, err, `"wait what"`)
-		}},
+		{name: "clean call", items: map[string]any{"x": "a"}, wantNil: true},
+		{name: "empty items", items: map[string]any{}, wantNil: false},
+		{name: "panicking call", items: map[string]any{"x": panickingStringer{}}, wantErr: `"wait what"`, wantNil: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -980,10 +972,15 @@ func testProcessStaleDebugErr(t *testing.T) {
 			require.NoError(t, err)
 
 			for round := range 3 {
-				_, _ = eval.Process(bad)
-				require.Error(t, eval.LastDebugErr(), "round %d: want a debug error", round)
-				tt.clear(eval)
-				require.NoError(t, eval.LastDebugErr(), "round %d: stale debug error", round)
+				_, first, _ := eval.ProcessDebug(bad)
+				require.NotNil(t, first, "round %d: want a debug error", round)
+
+				_, second, secondErr := eval.ProcessDebug(tt.items)
+				assert.Equal(t, tt.wantNil, second == nil, "round %d: debug error of the second call", round)
+
+				if tt.wantErr != "" {
+					require.EqualError(t, secondErr, tt.wantErr)
+				}
 			}
 		})
 	}
@@ -1041,7 +1038,9 @@ func testProcessConcurrentStaleList(t *testing.T) {
 			}
 
 			wg.Wait()
-			assert.Equal(t, errString(wantDebug), errString(eval.LastDebugErr()), "debug err")
+
+			_, debug, _ := eval.ProcessDebug(tt.items)
+			assert.Equal(t, errString(wantDebug), debugString(debug), "debug err")
 		})
 	}
 }

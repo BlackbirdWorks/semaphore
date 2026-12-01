@@ -121,10 +121,10 @@ func TestEvaluatorProcessPanic(t *testing.T) {
 			require.NoError(t, err)
 
 			for range 2 {
-				got, processErr := eval.Process(tt.items)
+				got, debug, processErr := eval.ProcessDebug(tt.items)
 				assert.False(t, got)
 				require.EqualError(t, processErr, tt.wantError)
-				assert.NoError(t, eval.LastDebugErr())
+				assert.Nil(t, debug)
 			}
 		})
 	}
@@ -174,7 +174,6 @@ func TestEvaluatorSegmentPassesPanic(t *testing.T) {
 			require.NoError(t, err)
 
 			require.EqualError(t, tt.call(eval), `"wait what"`)
-			assert.NoError(t, eval.LastDebugErr())
 		})
 	}
 }

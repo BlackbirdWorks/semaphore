@@ -6,34 +6,30 @@ import (
 	"reflect"
 )
 
-func toFloat(operand Operand) (float64, error) {
+func toFloat(operand Operand) (float64, bool) {
 	switch val := operand.(type) {
 	case int:
-		return float64(val), nil
+		return float64(val), true
 	case float64:
-		return val, nil
+		return val, true
 	}
 
-	var exp float64
-
-	return 0, newInvalidOperandError(operand, exp)
+	return 0, false
 }
 
-func toInt(operand Operand) (int, error) {
+func toInt(operand Operand) (int, bool) {
 	switch val := operand.(type) {
 	case int:
-		return val, nil
+		return val, true
 	case float64:
-		return int(val), nil
+		return int(val), true
 	case int32:
-		return int(val), nil
+		return int(val), true
 	case int64:
-		return int(val), nil
+		return int(val), true
 	}
 
-	var exp int
-
-	return 0, newInvalidOperandError(operand, exp)
+	return 0, false
 }
 
 // Operand is a value that an operation compares, such as a string, number or boolean.
