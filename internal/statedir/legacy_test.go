@@ -3,7 +3,9 @@ package statedir_test
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -117,4 +119,41 @@ func TestStore_LegacyCache(t *testing.T) {
 		require.ErrorIs(t, err, cachestate.ErrNothingRestored)
 		assert.Nil(t, restored)
 	})
+}
+
+func TestStore_LegacyCacheRemovalFails(t *testing.T) {
+	t.Parallel()
+
+	disk := legacyDisk(t)
+
+	var logs bytes.Buffer
+
+	cfg := statedirConfig()
+	cfg.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	fsys := &memFS{disk: disk, faults: &faults{failRemove: map[string]error{legacyStateName: fs.ErrPermission}}}
+	run := openStore(t, fsys, cfg)
+
+	_, err := run.store.Hooks().Restore()
+	require.NoError(t, err)
+
+	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
+	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
+	run.close()
+
+	assert.Contains(t, disk.names(), snapshotName, "the save succeeded")
+	assert.Contains(t, disk.names(), legacyStateName, "the file stays")
+	assert.Equal(t, 1, strings.Count(logs.String(), "could not be removed"), "logged once, at WARN")
+	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), legacyStateName)
+	assert.Contains(t, logs.String(), "permission denied")
+	assert.Equal(t, 1, fsys.faults.count("remove "+legacyStateName), "tried once")
+
+	restored, _, err := restoreOf(t, &memFS{disk: disk, faults: &faults{}})
+	require.NoError(t, err)
+	assertRestored(
+		t,
+		wantRestored{etag: etagTwo, snapshot: snapshotTwo, objects: []string{contentAlpha, contentBeta}},
+		restored,
+	)
 }

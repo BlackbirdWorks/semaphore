@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"path"
 	"slices"
 
@@ -144,7 +145,7 @@ func (s *Store) write(ctx context.Context, job *job) outcome {
 		return outcome{partial: partial}
 	}
 
-	err = s.persist(job, keep, refs, staleKept, digest)
+	err = s.persist(ctx, job, keep, refs, staleKept, digest)
 
 	if errors.Is(err, fs.ErrNotExist) {
 		// something under us vanished (the objects directory, the whole directory): rebuild from nothing
@@ -152,7 +153,7 @@ func (s *Store) write(ctx context.Context, job *job) outcome {
 
 		err = s.reopen(ctx)
 		if err == nil {
-			err = s.persist(job, keep, refs, staleKept, digest)
+			err = s.persist(ctx, job, keep, refs, staleKept, digest)
 		}
 	}
 
@@ -409,7 +410,14 @@ func (s *Store) upToDate(digest string, refs []objectRef) bool {
 // an object file that is complete and named by its checksum, or a temporary file nobody reads. The order is the
 // crash-safety argument: object files, fsync of objects/, the snapshot, fsync of the directory, and only then the
 // garbage collection.
-func (s *Store) persist(job *job, keep []object, refs []objectRef, stale []staleRef, digest string) error {
+func (s *Store) persist(
+	ctx context.Context,
+	job *job,
+	keep []object,
+	refs []objectRef,
+	stale []staleRef,
+	digest string,
+) error {
 	err := s.ensureLayout()
 	if err != nil {
 		return err
@@ -463,7 +471,7 @@ func (s *Store) persist(job *job, keep []object, refs []objectRef, stale []stale
 		return fmt.Errorf("statedir: %w", err)
 	}
 
-	s.removeLegacy()
+	s.removeLegacy(ctx)
 
 	// the new snapshot is durable: what it does not name can go
 	s.disk.digest = digest
@@ -473,17 +481,25 @@ func (s *Store) persist(job *job, keep []object, refs []objectRef, stale []stale
 }
 
 // removeLegacy removes the state file of earlier versions once snapshot.json is durable. A failure is not an error:
-// the file is ignored whenever snapshot.json exists.
-func (s *Store) removeLegacy() {
+// the file is ignored whenever snapshot.json exists. It is tried once and a failure is logged once.
+func (s *Store) removeLegacy(ctx context.Context) {
 	if !s.legacy {
 		return
 	}
 
 	s.legacy = false
 
-	if s.root.Remove(legacyStateFile) == nil {
-		_ = s.root.SyncDir(".")
+	err := s.root.Remove(legacyStateFile)
+	if err != nil {
+		// once: the flag is already cleared, so a later save does not try or log again
+		s.log.LogAttrs(ctx, slog.LevelWarn,
+			"cache directory: the state file of the previous version could not be removed, it is ignored",
+			slog.String("file", legacyStateFile), slog.Any("error", err))
+
+		return
 	}
+
+	_ = s.root.SyncDir(".")
 }
 
 // writeAtomic writes content to a temporary file next to name, flushes it, and renames it over name. A failure
