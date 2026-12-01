@@ -226,6 +226,56 @@ func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error {
 	return nil
 }
 
+// ReadEntries reads the given entries of the file as [UnmarshalFlags] reads them as a part of the whole file, and
+// validates them as [ValidateFlags] does: the strict check of the format, the decode and the validation of every flag.
+// The flags are independent of each other in all three, so a reader that holds the answer for some flags of an earlier
+// read passes the others only. It returns the flags and the steps of the check of each entry, counted as the whole
+// file check counts them (see [StepsExceeded]). The entries are the ones that [FlagsTree.Entries] listed, so the keys
+// are different and no merge key or alias is anywhere. The error is not meant to be shown: a reader that needs the
+// text of the refusal reads the file by [UnmarshalFlags]. A file with a second document is refused. The check rewrites
+// time nodes: call it after every other decode of the same entries.
+func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
+	if t.second != nil {
+		return nil, nil, t.second
+	}
+
+	walk := walker{fields: t.fields, stack: t.stack[:0]}
+	steps := make([]int, len(entries))
+
+	var err error
+
+	for i := range entries {
+		before := walk.steps
+
+		err = walk.walk(childPath(nil, entries[i].Name), entries[i].value, reflect.TypeFor[Flags]().Elem(), 1)
+		if err != nil {
+			break
+		}
+
+		steps[i] = walk.steps - before
+	}
+
+	t.fields, t.stack = walk.fields, walk.stack[:0]
+
+	if err != nil {
+		return nil, nil, err
+	}
+
+	flags := make(Flags, len(entries))
+
+	err = t.DecodeEntries(entries, &flags)
+	if err != nil {
+		return nil, nil, &DecodeError{Reason: "the document does not match the format", Line: t.doc.Line}
+	}
+
+	err = ValidateFlags(flags)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return flags, steps, nil
+}
+
 // CheckEntry checks one flag of the file against the flag format, as [FlagsTree.UnknownFields] checks it as a part
 // of the file. A flag that fails the check makes the check of the whole file fail. Call it after the decode of the
 // entry: the check rewrites time nodes.

@@ -81,18 +81,22 @@ type unit struct {
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].
 type Consumer struct {
-	created        time.Time
-	started        time.Time
-	lastPass       *flagsource.Event
-	applier        Applier
-	log            *slog.Logger
-	incomplete     []IncompleteSource
-	units          map[flagsource.Ref]*unit
-	lastGood       map[string]*variant
-	passCh         chan struct{}
-	now            func() time.Time
-	used           map[string]struct{}
-	checks         map[string]*checked
+	created    time.Time
+	started    time.Time
+	lastPass   *flagsource.Event
+	applier    Applier
+	log        *slog.Logger
+	incomplete []IncompleteSource
+	units      map[flagsource.Ref]*unit
+	lastGood   map[string]*variant
+	passCh     chan struct{}
+	now        func() time.Time
+	used       map[string]struct{}
+	checks     map[string]*checked
+	// passed holds, for each flag file, the flags that passed the checks at its last good read, and usedRefs the files
+	// that the pass named.
+	passed         map[string]map[flagID]int
+	usedRefs       map[string]struct{}
 	ready          chan struct{}
 	lastIgnore     string
 	lastLogged     string
@@ -135,6 +139,8 @@ func New(cfg *Config) *Consumer {
 		units:    map[flagsource.Ref]*unit{},
 		lastGood: map[string]*variant{},
 		checks:   map[string]*checked{},
+		passed:   map[string]map[flagID]int{},
+		usedRefs: map[string]struct{}{},
 		used:     map[string]struct{}{},
 		ready:    make(chan struct{}),
 		passCh:   make(chan struct{}),
@@ -378,7 +384,14 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired 
 		}
 	}
 
+	for where := range c.passed {
+		if _, ok := c.usedRefs[where]; !ok {
+			delete(c.passed, where)
+		}
+	}
+
 	c.used = map[string]struct{}{}
+	c.usedRefs = map[string]struct{}{}
 
 	if err != nil {
 		c.failed(ctx, err)

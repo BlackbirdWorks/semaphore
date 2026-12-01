@@ -2,6 +2,8 @@ package flagdata
 
 import (
 	"cmp"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -48,6 +50,9 @@ type checked struct {
 	err      error
 	flagKeys []string
 	flags    int
+	// passed holds the flags of a flag file that passed the checks, with the steps of the check of each, so that the next
+	// version of the file does not check the flags whose text did not change.
+	passed map[flagID]int
 }
 
 // shown is a text of a flag set file as an error may repeat it.
@@ -63,15 +68,125 @@ func (c *Consumer) check(file *flagsource.File, format string, sum controlplane.
 		return got
 	}
 
-	got := validateFile(file, format)
+	// the flags of this very file that passed at the last read are not checked again; the answer is kept while the
+	// file is named by a flag set file, and goes with it
+	where := string(file.Kind) + "\x00" + file.Ref.String()
+	c.usedRefs[where] = struct{}{}
+
+	got := validateFile(file, format, c.passed[where])
 	c.checks[key] = got
+
+	if got.passed != nil {
+		c.passed[where] = got.passed
+	}
 
 	return got
 }
 
 // validateFile runs what the relay runs on one flag or segments document. The error it keeps says what is wrong
-// and where, never a value: a flag set file can name any object the relay can read.
-func validateFile(file *flagsource.File, format string) *checked {
+// and where, never a value: a flag set file can name any object the relay can read. prior is what the validation of
+// the same file at an earlier read kept (see [validateFlagsOnce]).
+func validateFile(file *flagsource.File, format string, prior map[flagID]int) *checked {
+	if file.Kind == flagsource.FileFlags && format != controlplane.FormatTOML {
+		if got := validateFlagsOnce(file.Bytes, format, prior); got != nil {
+			return got
+		}
+	}
+
+	return validateFileFully(file, format)
+}
+
+// flagID names the text of one flag of a flag file: the key and the digest of the YAML nodes of its value. Two flags
+// with the same key and digest pass or fail every check of the file in the same way, whatever the text around them.
+type flagID struct {
+	name   string
+	digest [sha256.Size]byte
+}
+
+// validateFlagsOnce validates a YAML flag file that is a plain mapping from one read of the text: the strict read of
+// the format package, the flag check of the engine and the list of the keys all use the same tree, and the decodes go
+// a chunk of flags at a time. The three checks look at one flag at a time, so a flag whose key and digest passed in
+// prior (the answer for the same file at an earlier read) is not checked again; the answer holds the flags that
+// passed now, with the steps of their check, for the next read. It answers only when the file passes. Any other
+// file (JSON text, a file that is not a plain mapping, a file that is refused, a file whose check is too long for the
+// whole file limit) gives nil, and [validateFileFully] gives the answer, with the error text.
+func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checked {
+	switch strings.ToLower(format) {
+	case "", controlplane.FormatYAML, "yml":
+	default:
+		return nil
+	}
+
+	if json.Valid(body) {
+		return nil
+	}
+
+	tree, err := controlplane.ParseFlagsTree(body)
+	if err != nil || !tree.Single() {
+		return nil
+	}
+
+	entries, plain := tree.Entries()
+	if !plain {
+		return nil
+	}
+
+	passed := make(map[flagID]int, len(entries))
+	fresh := make([]controlplane.FlagEntry, 0, len(entries))
+	total := 1 // the top level of the file
+
+	for i := range entries {
+		id := flagID{name: entries[i].Name, digest: entries[i].Digest}
+
+		if steps, held := prior[id]; held {
+			passed[id] = steps
+			total += steps
+
+			continue
+		}
+
+		fresh = append(fresh, entries[i])
+	}
+
+	if len(fresh) > 0 {
+		// the decode of the flag check reads the nodes as the text is: the strict read rewrites time nodes, so it
+		// comes second
+		decoded, err := flagcheck.DecodeTree(tree, fresh)
+		if err != nil {
+			return nil
+		}
+
+		_, steps, err := tree.ReadEntries(fresh)
+		if err != nil || decoded.Check() != nil {
+			return nil
+		}
+
+		for i := range fresh {
+			passed[flagID{name: fresh[i].Name, digest: fresh[i].Digest}] = steps[i]
+			total += steps[i]
+		}
+	}
+
+	// the margin is for what the whole file check counts besides the flags
+	if controlplane.StepsExceeded(total + stepsMargin) {
+		return nil
+	}
+
+	names := make([]string, len(entries))
+	for i := range entries {
+		names[i] = entries[i].Name
+	}
+
+	return &checked{flags: len(entries), flagKeys: names, passed: passed}
+}
+
+// stepsMargin is added to the steps of the flags before they are held against the limit of the whole file: a file
+// that is that near the limit is read by the readers of the whole file.
+const stepsMargin = 16
+
+// validateFileFully is the validation of a flag or segments file by its three readers, each reading the text:
+// [controlplane.ValidateObject], [flagcheck.Check] and [controlplane.UnmarshalFlags].
+func validateFileFully(file *flagsource.File, format string) *checked {
 	kind := string(file.Kind)
 	probe := &controlplane.ManifestObject{Kind: kind, Format: format}
 

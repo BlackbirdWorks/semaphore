@@ -110,6 +110,7 @@ func (e *ValidationError) Error() string
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
 func (t *FlagsTree) Decode(out any) error
 func (t *FlagsTree) Entries() ([]FlagEntry, bool)
+func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error)
 func (t *FlagsTree) Single() bool
 func (t *FlagsTree) UnknownFields() (DecodeInfo, error)
 func ChecksumOf(data []byte) Checksum
@@ -366,6 +367,7 @@ var (
 func (*Error) Is(target error) bool
 func (*PublicError) Is(target error) bool
 func (*ReferenceError) Is(target error) bool
+func (d *Decoded) Check() error
 func (e *Error) Error() string
 func (e *PublicError) Error() string
 func (e *ReferenceError) Error() string
@@ -376,8 +378,12 @@ func Check(body []byte, format string) error
 func CheckPublicDuplicates(sets []KeylessSet) error
 func CheckSegmentReferences(flagSet string, flags []FlagFile, sources []SegmentFile) error
 func CheckSegments(body []byte) error
+func DecodeTree(tree *"github.com/blackbirdworks/semaphore/controlplane".FlagsTree, entries []"github.com/blackbirdworks/semaphore/controlplane".FlagEntry) (*Decoded, error)
 func Definition(seg *"github.com/blackbirdworks/semaphore/controlplane".SegmentDefinition) ("github.com/blackbirdworks/semaphore/modules/core/segment".Definition, bool)
 func Winners(flags []FlagFile) map[string]string
+type Decoded struct {
+	// contains filtered or unexported fields
+}
 type Error struct {
 	Problems []FlagProblem
 }
