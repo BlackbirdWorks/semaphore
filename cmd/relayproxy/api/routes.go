@@ -303,6 +303,9 @@ func (s *Server) addMonitoringRoutes(routes *routeSet, withPprof bool) {
 
 		out.Body.Listeners = s.certs.snapshot()
 
+		described := s.otelService.Describe(&s.settings.Telemetry)
+		out.Body.OpenTelemetry = &described
+
 		return out, nil
 	})
 

@@ -15,8 +15,48 @@ type InfoResponse struct {
 	// Config is the state of the config v2 runtime: generation, reloads, flag sets and objects.
 	Config *ConfigInfo `json:"config,omitempty"`
 
+	// OpenTelemetry says whether OpenTelemetry is on, and how: per signal the exporter, the protocol and the host of the
+	// endpoint. It holds no path, query, header or credential.
+	OpenTelemetry *OpenTelemetryInfo `json:"openTelemetry,omitempty"`
+
 	// Listeners are the listeners that serve TLS, with the certificate each serves now; left out when none does.
 	Listeners []ListenerInfo `json:"listeners,omitempty"`
+}
+
+// OpenTelemetryInfo is the state of OpenTelemetry of the relay.
+type OpenTelemetryInfo struct {
+	// Traces and Metrics describe a signal that is on; they are left out for a signal that is off.
+	Traces  *OpenTelemetrySignal `json:"traces,omitempty"`
+	Metrics *OpenTelemetrySignal `json:"metrics,omitempty"`
+	// Reason is why OpenTelemetry is off; empty when it is on.
+	Reason string `json:"reason,omitempty"`
+	// ServiceName is the name of the service of the resource.
+	ServiceName string `json:"serviceName,omitempty"`
+	// ServiceNameSource says where the service name comes from: "bootstrap", "environment" or "default".
+	ServiceNameSource string `json:"serviceNameSource,omitempty"`
+	// Propagators are the headers that the propagator reads and writes.
+	Propagators []string `json:"propagators,omitempty"`
+	// Enabled is true when at least one signal is on.
+	Enabled bool `json:"enabled"`
+}
+
+// OpenTelemetrySignal is one signal (traces or metrics) that is on.
+type OpenTelemetrySignal struct {
+	// Exporter is "otlp", "console" or another exporter that OTEL_*_EXPORTER names.
+	Exporter string `json:"exporter"`
+	// Protocol is the protocol of the OTLP exporter; empty for another exporter.
+	Protocol string `json:"protocol,omitempty"`
+	// Endpoint is the host and port of the collector, nothing else; empty for an exporter without an endpoint.
+	Endpoint string `json:"endpoint,omitempty"`
+	// Sampler is the sampler of the traces: the name that selects it, with its argument when there is one.
+	Sampler string `json:"sampler,omitempty"`
+	// SamplerSource says where the sampler comes from: "bootstrap", "environment" or "default".
+	SamplerSource string `json:"samplerSource,omitempty"`
+	// SamplerConfigured is the setting as it was written, when the SDK did not take it as it is (an unknown name, a bad
+	// ratio); Sampler is what runs.
+	SamplerConfigured string `json:"samplerConfigured,omitempty"`
+	// Source says where the exporter and the endpoint come from: "environment", "bootstrap" or "default".
+	Source string `json:"source"`
 }
 
 // ListenerInfo is the certificate a TLS listener serves. It never holds a private key.

@@ -389,7 +389,7 @@ func TestDefaults(t *testing.T) {
 	assert.Equal(t, "info", cfg.Observability.Logging.Level)
 	assert.Equal(t, logFormatDefault, cfg.Observability.Logging.Format)
 	assert.True(t, *cfg.Observability.Metrics.Enabled)
-	assert.Equal(t, "parentbased_always_off", cfg.Observability.Tracing.Sampler)
+	assert.Empty(t, cfg.Observability.Tracing.Sampler)
 	assert.Equal(t, []string{bootstrap.ProtocolHTTP1}, cfg.Server.Listeners[0].Protocols)
 	assert.Equal(t, "api", cfg.Server.Listeners[0].Role)
 }

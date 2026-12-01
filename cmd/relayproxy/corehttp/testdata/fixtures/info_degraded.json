@@ -152,5 +152,9 @@
     "disabledAdminKeys": 0,
     "generation": 4,
     "snapshot": 5
+  },
+  "openTelemetry": {
+    "reason": "no endpoint or exporter configured",
+    "enabled": false
   }
 }
