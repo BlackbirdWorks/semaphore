@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/codes"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -360,5 +361,43 @@ func TestProviders_HTTPClient(t *testing.T) {
 		require.Len(t, base.requests, 1)
 		assert.Contains(t, base.requests[0].Header.Get("Traceparent"), parent.SpanContext().TraceID().String())
 		assert.Len(t, sink.Ended(), 2)
+	})
+}
+
+func TestSpan_Methods(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a zero span does nothing and has no span context", func(t *testing.T) {
+		t.Parallel()
+
+		var span tracing.Span
+
+		span.SetAttributes(attribute.String("k", "v"))
+		span.SetStatus(codes.Error, "failed")
+		span.End()
+
+		assert.False(t, span.IsRecording())
+		assert.False(t, span.SpanContext().IsValid())
+	})
+
+	t.Run("a started span records what it is given", func(t *testing.T) {
+		t.Parallel()
+
+		providers, sink, _ := newProviders(t)
+
+		_, span := providers.Start(t.Context(), "scope", "work", trace.SpanKindInternal)
+
+		assert.True(t, span.IsRecording())
+		assert.True(t, span.SpanContext().IsValid())
+
+		span.SetAttributes(attribute.String("k", "v"))
+		span.SetStatus(codes.Error, "failed")
+		span.End()
+
+		ended := sink.Ended()
+		require.Len(t, ended, 1)
+		assert.Equal(t, codes.Error, ended[0].Status().Code)
+		assert.Equal(t, "failed", ended[0].Status().Description)
+		assert.Equal(t, []attribute.KeyValue{attribute.String("k", "v")}, ended[0].Attributes())
 	})
 }
