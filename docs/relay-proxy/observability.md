@@ -98,6 +98,7 @@ Protocol, endpoint, and headers use standard `OTEL_EXPORTER_OTLP_*` environment 
   Each `*_source` is `bootstrap`, `environment` or `default`. `sampler` is the sampler that runs: an unknown `OTEL_TRACES_SAMPLER` falls back to `parentbased_always_on` (the SDK default) and `traces.sampler_configured` then shows what was written. When it is off the line says `"enabled":false` and the `reason`. The endpoint is the host and port only, never a path, query, header or credential.
 - `GET /info` (on the `ops` listener when there is one) has the same facts in `openTelemetry`.
 - At the `debug` level the logs of the SDK itself (exporter created, spans exported, batch dropped) go to the log of the relay; at the other levels they are silent.
+- Export is always asynchronous and non-blocking (a batch processor and a periodic reader): a slow or dead collector costs dropped telemetry, never request latency.
 - At shutdown the relay flushes the spans and metrics for at most 3 seconds. A collector that does not answer costs one `warn` line and the lost data, never a longer or failed shutdown.
 - A failing collector gives an `OTel error` line at `error` level for each failed export, one per export attempt: the batch processor exports in batches, so the rate is about one line per batch or per metric interval, not one per span.
 

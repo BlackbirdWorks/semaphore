@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -309,4 +310,69 @@ func TestRun_OpenTelemetryHungCollectorDoesNotBlockTheStop(t *testing.T) {
 	logs := rig.stdout.String() + rig.stderr.String()
 	assert.Equal(t, 1, strings.Count(logs, "OpenTelemetry did not stop in time"))
 	assert.NotContains(t, logs, "error stopping relay proxy")
+}
+
+// Export is asynchronous and never blocks a request: with a collector that accepts and never answers, a burst of
+// requests that is larger than the queue of the batch processor completes while the one export is still held by the
+// collector. The queue is small, so spans are dropped; the exports stay one at a time.
+func TestRun_OpenTelemetryNeverBlocksTheRequests(t *testing.T) {
+	const burst = 200
+
+	var inFlight, maxInFlight atomic.Int32
+
+	arrived := make(chan struct{}, burst)
+	release := make(chan struct{})
+
+	collector := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		now := inFlight.Add(1)
+		defer inFlight.Add(-1)
+
+		for {
+			seen := maxInFlight.Load()
+			if now <= seen || maxInFlight.CompareAndSwap(seen, now) {
+				break
+			}
+		}
+
+		_, _ = io.Copy(io.Discard, r.Body)
+
+		select {
+		case arrived <- struct{}{}:
+		default:
+		}
+
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(collector.Close)
+	t.Cleanup(func() { close(release) })
+
+	for _, name := range otlpVariables() {
+		t.Setenv(name, "")
+	}
+
+	t.Setenv(envEndpoint, collector.URL)
+	t.Setenv("OTEL_METRICS_EXPORTER", "none")
+	t.Setenv("OTEL_BSP_MAX_QUEUE_SIZE", "16")
+	t.Setenv("OTEL_BSP_MAX_EXPORT_BATCH_SIZE", "8")
+
+	rig := startRelay(t, &rigOptions{})
+	rig.awaitGeneration(1)
+
+	for range burst {
+		status, _ := get(t, rig.url+readyPath, nil)
+		require.Equal(t, http.StatusOK, status)
+	}
+
+	// the export is held by the collector, and the whole burst has been answered all the same
+	select {
+	case <-arrived:
+	case <-time.After(waitBound):
+		require.FailNow(t, "no export reached the collector")
+	}
+
+	assert.Equal(t, int32(1), inFlight.Load(), "one export at a time")
+	assert.Equal(t, int32(1), maxInFlight.Load(), "one export at a time")
 }
