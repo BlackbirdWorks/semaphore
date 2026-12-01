@@ -2,6 +2,8 @@ package semaphore_test
 
 import (
 	"bufio"
+	"cmp"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -15,7 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -25,7 +26,55 @@ const (
 	resumeETag     = "1a2b3c"
 	resumeOldETag  = "4d5e6f"
 	resumeSentinel = "5e47e1"
+	otherSet       = "other-tenant"
+	otherETag      = "7a8b9c"
+	otherKey       = "other"
 )
+
+var errStateLookup = errors.New("flag set lookup failed")
+
+// keyedResolver answers per key: the flag set, its name and the error of the lookup of the flag set (the empty key is
+// the public one). A handler that read the state of another key than the one of the request gets another answer.
+type keyedResolver struct {
+	service.NoResolverCapabilities
+
+	sets  map[string]service.FlagSet
+	names map[string]string
+	errs  map[string]error
+}
+
+//nolint:ireturn // the seam of the HTTP layer
+func (k *keyedResolver) FlagSet(apiKey string) (service.FlagSet, error) {
+	err := k.errs[apiKey]
+	if err != nil {
+		return nil, err
+	}
+
+	return k.sets[apiKey], nil
+}
+
+func (k *keyedResolver) FlagSetName(apiKey string) (string, error) { return k.names[apiKey], nil }
+
+func (*keyedResolver) IsDefaultFlagSet() bool { return false }
+
+var _ service.FlagSetResolver = (*keyedResolver)(nil)
+
+// resolver serves the tenant to the key "k" and to the public, and another tenant, with its own version, to "other".
+func resolver(sets map[string]service.FlagSet, errs map[string]error) *keyedResolver {
+	return &keyedResolver{
+		sets:  sets,
+		names: map[string]string{"k": resumeSet, "": resumeSet, otherKey: otherSet},
+		errs:  errs,
+	}
+}
+
+func versioned() map[string]service.FlagSet {
+	return map[string]service.FlagSet{
+		"k":      versionedSet{etag: resumeETag},
+		"":       versionedSet{etag: resumeETag},
+		otherKey: versionedSet{etag: otherETag},
+	}
+}
 
 // versionedSet is a flag set that knows the configuration it serves.
 type versionedSet struct {
@@ -43,39 +92,52 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		manager *mock.Resolver
+		manager *keyedResolver
+		stream  string
 		query   string
 		lastID  string
 		wantIDs []string
 	}{
 		{
-			name: "keyed, behind", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
+			name: "keyed, behind", manager: resolver(versioned(), nil),
 			query: resumeKeyQuery, lastID: resumeOldETag, wantIDs: []string{resumeETag},
 		},
 		{
-			name: "keyed, up to date", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
+			name: "keyed, up to date", manager: resolver(versioned(), nil),
 			query: resumeKeyQuery, lastID: resumeETag, wantIDs: nil,
 		},
 		{
-			name: "public, behind", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
+			name: "public, behind", manager: resolver(versioned(), nil),
 			query: "", lastID: resumeOldETag, wantIDs: []string{resumeETag},
 		},
 		{
-			name: "public, up to date", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
+			name: "public, up to date", manager: resolver(versioned(), nil),
 			query: "", lastID: resumeETag, wantIDs: nil,
 		},
 		{
-			name: "no header", manager: &mock.Resolver{Name: resumeSet, Set: versionedSet{etag: resumeETag}},
+			name: "no header", manager: resolver(versioned(), nil),
 			query: resumeKeyQuery, lastID: "", wantIDs: nil,
 		},
 		{
-			name: "flag set without versions", manager: &mock.Resolver{Name: resumeSet},
+			name: "flag set without versions", manager: resolver(nil, nil),
 			query: resumeKeyQuery, lastID: resumeOldETag, wantIDs: nil,
+		},
+		{
+			name:    "the state of the key of the request",
+			manager: resolver(versioned(), nil), stream: otherSet,
+			query: "?apiKey=" + otherKey, lastID: resumeETag, wantIDs: []string{otherETag},
+		},
+		{
+			name:    "the lookup of the state fails",
+			manager: resolver(versioned(), map[string]error{"k": errStateLookup}),
+			query:   resumeKeyQuery, lastID: resumeOldETag, wantIDs: nil,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
+			name := cmp.Or(tt.stream, resumeSet)
 
 			sseService := stream.NewSSEService()
 			t.Cleanup(sseService.Close)
@@ -108,7 +170,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			require.Equal(t, ": connected", scanner.Text())
 
 			// the sentinel ends the list: the catch-up, when there is one, was written before it
-			require.NoError(t, sseService.BroadcastConfigChange(resumeSet, stream.ConfigIdentity{ETag: resumeSentinel}))
+			require.NoError(t, sseService.BroadcastConfigChange(name, stream.ConfigIdentity{ETag: resumeSentinel}))
 
 			var ids []string
 

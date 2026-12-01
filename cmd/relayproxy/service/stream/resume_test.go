@@ -30,18 +30,50 @@ type wireEvent struct {
 	id, event, data, comment string
 }
 
+// splitLines splits at CRLF, LF or a lone CR, the three line endings of the SSE specification.
+func splitLines(data []byte, atEOF bool) (int, []byte, error) {
+	for i, c := range data {
+		switch c {
+		case '\n':
+			return i + 1, data[:i], nil
+		case '\r':
+			if i+1 == len(data) && !atEOF {
+				return 0, nil, nil // a LF may follow: ask for more
+			}
+
+			if i+1 < len(data) && data[i+1] == '\n' {
+				return i + 2, data[:i], nil
+			}
+
+			return i + 1, data[:i], nil
+		}
+	}
+
+	if atEOF && len(data) > 0 {
+		return len(data), data, nil
+	}
+
+	return 0, nil, nil
+}
+
 // readWire parses a stream the way the SSE specification says: fields split at the first colon, one leading space
 // removed, comments ignored by the event loop (reported here), an id with a NUL ignored, the last event id kept for
-// the events that follow, an event dispatched on a blank line when its data buffer is not empty.
+// the events that follow, a leading byte order mark dropped, the lines of a multi-line data joined with LF, an event
+// dispatched on a blank line when its data buffer is not empty.
 func readWire(body *bufio.Scanner, out chan<- wireEvent) {
 	defer close(out)
 
 	var event, data, lastID string
 
-	hasData := false
+	hasData, first := false, true
+
+	body.Split(splitLines)
 
 	for body.Scan() {
 		line := body.Text()
+		if first {
+			line, first = strings.TrimPrefix(line, "\ufeff"), false
+		}
 
 		switch {
 		case line == "":
@@ -65,7 +97,11 @@ func readWire(body *bufio.Scanner, out chan<- wireEvent) {
 			case "event":
 				event = value
 			case "data":
-				data, hasData = value, true
+				if hasData {
+					data += "\n"
+				}
+
+				data, hasData = data+value, true
 			case "id":
 				if !strings.ContainsRune(value, 0) {
 					lastID = value
@@ -86,7 +122,9 @@ func openResume(
 	}))
 	t.Cleanup(srv.Close)
 
-	ctx, cancel := context.WithCancel(t.Context())
+	// the one bound of every wait on the stream: when the deadline passes the read of the body fails, the channel
+	// closes and the wait reports "the stream ended"
+	ctx, cancel := context.WithTimeout(t.Context(), resumeWait)
 	t.Cleanup(cancel)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"?stream="+resumeStream, http.NoBody)
@@ -113,15 +151,11 @@ func nextEvent(t *testing.T, events <-chan wireEvent) wireEvent {
 	t.Helper()
 
 	for {
-		select {
-		case got, ok := <-events:
-			require.True(t, ok, "the stream ended")
+		got, ok := <-events
+		require.True(t, ok, "the stream ended before an event")
 
-			if got.comment == "" {
-				return got
-			}
-		case <-time.After(resumeWait):
-			require.FailNow(t, "no event")
+		if got.comment == "" {
+			return got
 		}
 	}
 }
@@ -130,12 +164,9 @@ func nextEvent(t *testing.T, events <-chan wireEvent) wireEvent {
 func awaitConnected(t *testing.T, events <-chan wireEvent) {
 	t.Helper()
 
-	select {
-	case got := <-events:
-		require.Equal(t, "connected", got.comment)
-	case <-time.After(resumeWait):
-		require.FailNow(t, "no connection comment")
-	}
+	got, ok := <-events
+	require.True(t, ok, "the stream ended before the connection comment")
+	require.Equal(t, "connected", got.comment)
 }
 
 func TestBehind(t *testing.T) {
@@ -301,18 +332,15 @@ func TestSSEService_EventIDs(t *testing.T) {
 			awaitConnected(t, events)
 
 			// a heartbeat is a comment: it has no id and does not change the id of the next event
-			select {
-			case got := <-events:
-				assert.Equal(t, wireEvent{comment: "heartbeat"}, got)
-			case <-time.After(resumeWait):
-				require.FailNow(t, "no heartbeat")
-			}
+			got, ok := <-events
+			require.True(t, ok, "the stream ended before a heartbeat")
+			assert.Equal(t, wireEvent{comment: "heartbeat"}, got)
 
 			require.NoError(t, svc.BroadcastConfigChange(resumeStream, tt.config))
 
-			got := nextEvent(t, events)
-			assert.Equal(t, tt.wantID, got.id)
-			assert.Contains(t, got.data, `"etag":"`+tt.config.ETag+`"`)
+			event := nextEvent(t, events)
+			assert.Equal(t, tt.wantID, event.id)
+			assert.Contains(t, event.data, `"etag":"`+tt.config.ETag+`"`)
 		})
 	}
 }

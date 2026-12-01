@@ -206,10 +206,13 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 
 			tt.beforeResult(release)
 
+			resultCtx, cancelResult := context.WithTimeout(t.Context(), wait)
+			defer cancelResult()
+
 			select {
 			case got := <-result:
 				require.ErrorIs(t, got, tt.wantErr)
-			case <-time.After(wait):
+			case <-resultCtx.Done():
 				require.FailNow(t, "timed out waiting for WaitDrains")
 			}
 

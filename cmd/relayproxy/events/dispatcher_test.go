@@ -338,9 +338,12 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 	// follow wait in its store, which overflows at 1000, whatever the speed of the machine
 	collect(0, 1000)
 
+	waitCtx, cancelWait := context.WithTimeout(t.Context(), wait)
+	defer cancelWait()
+
 	select {
 	case <-slow.entered:
-	case <-time.After(wait):
+	case <-waitCtx.Done():
 		require.FailNow(t, "the slow exporter was not asked to export")
 	}
 

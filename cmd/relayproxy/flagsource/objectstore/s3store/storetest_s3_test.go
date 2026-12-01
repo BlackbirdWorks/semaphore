@@ -23,11 +23,13 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // faultTransport answers the faults of the suite itself (the emulator has no permissions and no failures) and
 // holds the requests of a key that hangs; every other request goes to the emulator.
 type faultTransport struct {
+	next      http.RoundTripper
 	faults    map[string]storetest.Fault
 	hangs     map[string]*storetest.Hang
 	bodyHangs map[string]*storetest.Hang
@@ -84,7 +86,7 @@ func (f *faultTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	case storetest.FaultNone:
 	}
 
-	resp, err := http.DefaultTransport.RoundTrip(req)
+	resp, err := f.next.RoundTrip(req)
 	if err != nil || bodyHang == nil || resp.StatusCode != http.StatusOK {
 		return resp, err
 	}
@@ -186,6 +188,7 @@ func s3Fixture(t *testing.T) storetest.Fixture {
 	srv := gopherstack.Connect(t)
 	bucket := srv.CreateBucket(t, "conf")
 	transport := &faultTransport{
+		next:      testclient.New(t).Transport,
 		faults:    map[string]storetest.Fault{},
 		hangs:     map[string]*storetest.Hang{},
 		bodyHangs: map[string]*storetest.Hang{},
