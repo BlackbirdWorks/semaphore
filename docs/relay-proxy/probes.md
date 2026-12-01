@@ -1,10 +1,11 @@
 # Probes and observability
 
-The relay serves these probes on its API listener, or on its `ops` listener when it has one, next to `/health` and
-`/info`. They need no API key and never contain a key, a secret or the bytes of an object.
+The relay serves these probes on its `ops` listener, next to `/health` and `/info`, and nowhere else. Without an `ops`
+listener (a listener with the role `ops` in the bootstrap file) there are no probes. They need no API key and never
+contain a key, a secret or the bytes of an object.
 
 ```shell
-curl -s http://localhost:1031/readyz
+curl -s http://localhost:1032/readyz
 # {"ready": true, "state": "serving"}
 ```
 
@@ -152,14 +153,14 @@ flag-set key route again.
 
 ```yaml
 startupProbe:
-  httpGet: {path: /startupz, port: 1031}
+  httpGet: {path: /startupz, port: 1032}
   periodSeconds: 2
   failureThreshold: 60
 livenessProbe:
-  httpGet: {path: /livez, port: 1031}
+  httpGet: {path: /livez, port: 1032}
   periodSeconds: 10
 readinessProbe:
-  httpGet: {path: /readyz, port: 1031}
+  httpGet: {path: /readyz, port: 1032}
   periodSeconds: 5
 ```
 
