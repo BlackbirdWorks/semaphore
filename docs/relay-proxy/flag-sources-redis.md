@@ -81,8 +81,7 @@ Write the flags as before:
 redis-cli SET goff:new-checkout '{"variations":{"enabled":true,"disabled":false},"defaultRule":{"variation":"disabled"}}'
 ```
 
-The relay reads every key that starts with `goff:` and serves them as one flag file, which a flag set file can also
-name (`flags: - key: goff-flags.json`).
+The relay reads every key that starts with `goff:` and serves them as one flag file.
 
 - The flag name is the key without the prefix, once. The flags are sorted by name.
 - `goff-flags.json` is a name, not a key of the server: it ends in `.json`, and it stands in front of a key of the same name.
@@ -119,7 +118,8 @@ A connection that no flag source names is not built as a flag source.
 
 ## A read-only user
 
-The relay sends `GET` and `SCAN` and nothing else. This user can do that on the keys of the examples above:
+The relay reads with `GET` and `SCAN`. This user can do that on the keys of the examples above, and it needs no
+other permission (the handshake of the client works with it):
 
 ```shell
 redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:*' -@all +get +scan
@@ -135,7 +135,7 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
 | Step | Command |
 |---|---|
 | A flag set file or a flag file by `key` | `GET <key>` |
-| A `prefix`, one page of at most 1000 keys | `SCAN 0 MATCH <prefix>* COUNT 1000` to the end of the cursor, then `GET` of each key of the page |
+| A `prefix`, one page of at most 1000 keys | `SCAN 0 MATCH <prefix>* COUNT 1000` to the end of the cursor, then `GET` of each key of the page (a longer listing scans again for each further page) |
 | A flag file of `flagFiles` | `SCAN` of its prefix, then `GET` of each key |
 
 - `SCAN` goes through the whole keyspace, whatever the prefix: keep the database small, or give the flags a database of
@@ -143,7 +143,8 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
 - Redis keeps no version of a key: the change is found by a SHA-256 of the value. A listing therefore reads every value
   under the prefix at every poll. Keep the prefix to flag files, and `maxRequestsPerSecond` and `pollInterval` in mind.
 - A value is read whole and then checked against the size limit of the relay, see [flag sources](flag-sources.md#limits).
-- Redis keeps no time for a key: the date of a flag set is not known. Changes are found by content, so every edit is served.
+- Redis keeps no time for a key, so the relay has none for a flag set file (its modification time is left empty). Changes
+  are found by content, so every edit is served.
 - With a cluster (`cluster: true`, or several `addresses`) every master is scanned and each `GET` follows the redirect of
   its slot. Verified against a stub cluster, not a real one.
 - Redis Sentinel is not supported by the connection.
@@ -165,11 +166,11 @@ The settings of the `redis` connection are in [the configuration reference](boot
 
 | Key | Default | Meaning |
 |---|---|---|
-| `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit). Each `GET` and each `SCAN` round trip is one request |
+| `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit). A read is one request and a listing is one request, whatever number of commands it sends |
 | `flagFiles[].key`, `flagFiles[].prefix` | none | A flag file of the layout of GO Feature Flag: its name (ends in `.json`) and the prefix of its keys |
 
 `keyPrefix`, `atomic`, `script` and `lookupTimeout` are for the segments only. `timeouts.connect`, `timeouts.read` and
-`timeouts.write` bound each command. One poll of a listing is bounded at 30 seconds in all.
+`timeouts.write` bound each command. Each read and each listing is bounded at 30 seconds in all.
 
 ## If it does not work
 
