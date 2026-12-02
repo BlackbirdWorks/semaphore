@@ -3,6 +3,8 @@ package polling
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
@@ -251,7 +253,13 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			event.Bytes = unt.ent.body
 		}
 
-		return event, signature("u", unt.marker, string(event.Reason), event.Detail, rankText(unt.rank))
+		return event, signature(
+			"u",
+			identOf(unt.ent.body, unt.marker),
+			string(event.Reason),
+			event.Detail,
+			rankText(unt.rank),
+		)
 	}
 
 	event := flagsource.Event{
@@ -262,7 +270,7 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 		Modified: unt.modified,
 		Rank:     unt.rank,
 	}
-	parts := []string{"s", unt.marker, rankText(unt.rank), timeText(unt.modified)}
+	parts := []string{"s", identOf(unt.ent.body, unt.marker), rankText(unt.rank), timeText(unt.modified)}
 
 	for _, loc := range unt.files {
 		w := want{kind: string(loc.kind), ref: loc.ref}
@@ -275,7 +283,12 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 				Bytes:  unt.ent.body,
 			}
 
-			return problemEv, signature("u", unt.marker, string(problemEv.Reason), problemEv.Detail)
+			return problemEv, signature(
+				"u",
+				identOf(unt.ent.body, unt.marker),
+				string(problemEv.Reason),
+				problemEv.Detail,
+			)
 		}
 
 		// the listing says when the object was written; a store that does not list says it with the read
@@ -288,10 +301,29 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			event.Files,
 			flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body, Modified: modified},
 		)
-		parts = append(parts, loc.ref.String(), ent.marker(), strconv.Itoa(len(ent.body)), timeText(modified))
+		parts = append(parts, loc.ref.String(), identOf(ent.body, ent.marker()), timeText(modified))
 	}
 
 	return event, signature(parts...)
+}
+
+// identOf is what identifies the content of an object in the signature of a state: a digest of its bytes, so that the
+// form of a marker (a listing says `"tag"/size`, a read says `"tag"`) never makes the same content a new state. An
+// object with no bytes is identified by the entity tag of its marker.
+func identOf(body []byte, marker string) string {
+	if len(body) > 0 {
+		sum := sha256.Sum256(body)
+
+		return hex.EncodeToString(sum[:12])
+	}
+
+	if strings.HasPrefix(marker, `"`) {
+		if end := strings.Index(marker[1:], `"`); end >= 0 {
+			return marker[:end+2]
+		}
+	}
+
+	return marker
 }
 
 // rankText is the rank of a source as the signature of an event holds it.
