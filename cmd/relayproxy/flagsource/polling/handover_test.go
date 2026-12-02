@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -401,4 +402,86 @@ func TestSource_Run_ALaneThatDoesNotOwnTheFileAnyMoreSendsNothing(t *testing.T) 
 		assert.Equal(t, []int{2}, values(got), "%v", describe(got))
 		rig.stop(t)
 	})
+}
+
+// setsOf are the states of the file in the events, as they came.
+func setsOf(evs []flagsource.Event) []flagsource.Event {
+	var out []flagsource.Event
+
+	for i := range evs {
+		if evs[i].Kind == flagsource.KindSet && evs[i].Set == ownedRef() {
+			out = append(out, evs[i])
+		}
+	}
+
+	return out
+}
+
+// A source is added in front of the owner: the owner stays the owner with the next rank. A read that started under the
+// old order and ends after the change is not sent with the old rank; the state comes once, with the rank of now.
+func TestSource_Run_ARankThatChangedWhileTheOwnerReadsIsNotSentWithTheOldRank(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, prefixSpec(), keySpec())
+
+	store.slowRead(flagFile(2))
+	store.put(fileA, flagFile(2))
+	require.True(t, rig.src.Nudge())
+	awaitEntered(t, store)
+
+	_, err := rig.src.SetSources([]polling.SourceSpec{otherSpec(), prefixSpec(), keySpec()})
+	require.NoError(t, err)
+
+	store.release()
+	require.NoError(t, rig.src.Refresh(t.Context()))
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got := setsOf(drainEvents(rig.out))
+
+	require.Len(t, got, 1, "one state, not one for each rank")
+	assert.Equal(t, 2, valueOf(&got[0]))
+	assert.Equal(t, 2, got[0].Rank, "the rank of the order now")
+	rig.stop(t)
+}
+
+// The rank is part of the state: a source added in front moves the rank of the file, and the consumer is told, although
+// the content did not change.
+func TestSource_Run_ANewRankOfAnUnchangedFileIsSent(t *testing.T) {
+	t.Parallel()
+
+	rig, _ := overlapRig(t, prefixSpec(), keySpec())
+
+	_, err := rig.src.SetSources([]polling.SourceSpec{otherSpec(), prefixSpec(), keySpec()})
+	require.NoError(t, err)
+	require.NoError(t, rig.src.Refresh(t.Context()))
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got := setsOf(drainEvents(rig.out))
+
+	require.Len(t, got, 1)
+	assert.Equal(t, 1, valueOf(&got[0]))
+	assert.Equal(t, 2, got[0].Rank)
+	rig.stop(t)
+}
+
+// The date of a flag set file is part of the state: a file written again with the same bytes is a new state with its
+// new date (the date of its flag set moves on every replica).
+func TestSource_Run_AFileWrittenAgainWithTheSameBytesIsSentWithItsNewDate(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, prefixSpec())
+	when := time.Date(2026, time.December, 1, 10, 0, 0, 0, time.UTC)
+
+	store.mu.Lock()
+	store.modified[ownedKey] = when
+	store.mu.Unlock()
+
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got := setsOf(drainEvents(rig.out))
+
+	require.Len(t, got, 1)
+	assert.Equal(t, 1, valueOf(&got[0]))
+	assert.True(t, when.Equal(got[0].Modified), "the date of the file: %v", got[0].Modified)
+	rig.stop(t)
 }

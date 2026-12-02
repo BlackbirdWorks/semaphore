@@ -37,6 +37,7 @@ import (
 // holds every lane between passes) or when the source wakes it.
 
 const (
+	goneKey           = "gone"
 	modelOps          = 90
 	modelDefaultSeeds = 300
 	modelSeedsEnv     = "SEMAPHORE_MODEL_SEEDS"
@@ -463,7 +464,7 @@ func (r *modelRun) observeState(event *flagsource.Event) {
 		return
 	}
 
-	id, key := "", "gone"
+	id, key := "", goneKey
 
 	if event.Kind == flagsource.KindSet {
 		if len(event.Files) != 1 {
@@ -518,7 +519,7 @@ func (r *modelRun) observePass(event *flagsource.Event) {
 }
 
 func (r *modelRun) observeBoot(event *flagsource.Event) {
-	id, key := "", "gone"
+	id, key := "", goneKey
 
 	if event.Kind == flagsource.KindSet {
 		match := bootName.FindSubmatch(event.Bytes)

@@ -148,8 +148,9 @@ The limit: the flag sets of **one** source share that source's poll.
 
 A flag set file that two sources contain belongs to the first of them: only that source reads it.
 
-- The consumers get its states in the order they were read, also when you change the sources.
-- A change of the sources keeps the file. The new first source takes it at its next pass.
+- The consumers never get an older state of the file after a newer one, also when you change the sources: a read that
+  began before a newer state was sent is dropped, and the source reads again.
+- A change of the sources keeps the file. Every source reads again at once, so the new first source takes it then.
 
 At the start, with no restored state:
 

@@ -21,6 +21,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 )
 
+// missingFlagSet is a flag set file whose flag file is not there.
+const missingFlagSet = "apiKeys: [k]\nflags:\n  - {key: flags/missing.yaml}\n"
+
 // chainStore is a bucket in memory: one page of keys, no request counting.
 type chainStore struct {
 	objectstore.NoLifecycle
@@ -210,7 +213,7 @@ func TestChain_NeverServableFlagSetIsShown(t *testing.T) {
 	t.Parallel()
 
 	store := newChainStore(
-		map[string]string{"flagsets/a.yaml": "apiKeys: [k]\nflags:\n  - {key: flags/missing.yaml}\n"},
+		map[string]string{"flagsets/a.yaml": missingFlagSet},
 	)
 	chain := newChain(t, store, nil)
 
@@ -239,7 +242,7 @@ func TestChain_ANewUnusableFlagSetFileIsNamedOnceAndTheOldOneNotAgain(t *testing
 
 	first := "flagsets/first.yaml"
 	store := newChainStore(
-		map[string]string{first: "apiKeys: [k]\nflags:\n  - {key: flags/missing.yaml}\n"},
+		map[string]string{first: missingFlagSet},
 	)
 	chain := newChain(t, store, nil)
 
@@ -474,4 +477,32 @@ func TestChain_TwoFilesClaimOneKey(t *testing.T) {
 	require.Len(t, status.Invalid, 1)
 	assert.Contains(t, status.Invalid[0].File, "flagsets/b.yaml")
 	assert.Contains(t, status.Invalid[0].Reason, "is claimed by src/flagsets/a.yaml")
+}
+
+// A problem that goes away and comes back with the same file, reason and keptPrevious is named again; the status shows
+// it at every moment it lasts.
+func TestChain_AProblemThatComesBackIsNamedAgain(t *testing.T) {
+	t.Parallel()
+
+	const set = "flagsets/back.yaml"
+
+	body := missingFlagSet
+	store := newChainStore(map[string]string{set: body})
+	chain := newChain(t, store, nil)
+
+	require.NoError(t, chain.pass(t))
+	require.Len(t, chain.cons.Status().Invalid, 1)
+
+	store.remove(set)
+	chain.clk.Advance(time.Hour)
+	require.NoError(t, chain.pass(t))
+	require.Empty(t, chain.cons.Status().Invalid, "the file is gone: no problem")
+
+	store.put(set, body)
+	chain.clk.Advance(time.Hour)
+	require.NoError(t, chain.pass(t))
+	require.Len(t, chain.cons.Status().Invalid, 1, "the status shows it at every moment")
+
+	assert.Equal(t, 2, strings.Count(chain.logs.String(), "flag data: a flag set file is not usable"),
+		"named once for each time it begins")
 }
