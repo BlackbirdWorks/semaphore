@@ -257,7 +257,8 @@ func (s *Source) loopConfig() *poller.Config {
 		Wait:      s.cfg.Scheduler.Wait,
 		Rand:      s.jitterValue,
 		Backoff: poller.Backoff{
-			Base:   s.cfg.PollInterval * backoffFactor,
+			// a cap below the doubled interval is the first wait of a failed pass
+			Base:   min(s.cfg.PollInterval*backoffFactor, s.cfg.BackoffMax),
 			Factor: backoffFactor,
 			Max:    s.cfg.BackoffMax,
 			Floor:  backoffFloor,

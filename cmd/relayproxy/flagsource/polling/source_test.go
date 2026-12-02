@@ -253,6 +253,24 @@ func TestSource_Run_PassesAndWaits(t *testing.T) {
 	run.stop(t)
 }
 
+// TestSource_Run_BackoffCapBelowTheDoubledInterval: a cap below twice the interval is the wait after a failed pass.
+func TestSource_Run_BackoffCapBelowTheDoubledInterval(t *testing.T) {
+	t.Parallel()
+
+	sched := newWaitScheduler()
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	store.failList, store.failErr = true, errDown
+	src := newSource(t, store, func(c *polling.Config) {
+		c.Scheduler, c.DisableJitter, c.PollInterval, c.BackoffMax = sched, true, 10*time.Second, 15*time.Second
+	})
+
+	run := start(t, src)
+
+	assert.Equal(t, 15*time.Second, <-sched.waits)
+
+	run.stop(t)
+}
+
 func drain(out chan flagsource.Event) []flagsource.Event {
 	var events []flagsource.Event
 
