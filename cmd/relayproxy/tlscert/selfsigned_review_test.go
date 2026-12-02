@@ -392,6 +392,8 @@ func TestNewSelfSigned_noExpiredCertificateAcrossTheEnd(t *testing.T) {
 	var (
 		wg      sync.WaitGroup
 		release = make(chan struct{})
+		served  atomic.Int64
+		refused atomic.Int64
 	)
 
 	for i := range dialers {
@@ -407,9 +409,13 @@ func TestNewSelfSigned_noExpiredCertificateAcrossTheEnd(t *testing.T) {
 
 				cert, certErr := config.GetCertificate(&tls.ClientHelloInfo{})
 				if errors.Is(certErr, tlscert.ErrExpired) {
-					// another dialer moved the clock past the end after this handshake checked the renewal: a
-					// refusal, which is what the rule asks for (never an expired certificate)
-					continue
+					// another dialer moved the clock past the end after this handshake checked the renewal: one
+					// refusal is allowed (never an expired certificate), and the next handshake at the same
+					// instant must be served by the renewed certificate
+					refused.Add(1)
+
+					instant = time.Unix(0, now.Load())
+					cert, certErr = config.GetCertificate(&tls.ClientHelloInfo{})
 				}
 
 				if certErr != nil || cert == nil {
@@ -418,6 +424,7 @@ func TestNewSelfSigned_noExpiredCertificateAcrossTheEnd(t *testing.T) {
 					return
 				}
 
+				served.Add(1)
 				assert.False(t, instant.After(cert.Leaf.NotAfter), "a certificate that ended is never served")
 			}
 		})
@@ -428,4 +435,11 @@ func TestNewSelfSigned_noExpiredCertificateAcrossTheEnd(t *testing.T) {
 
 	assert.Equal(t, int64(1), renewals.Load())
 	assert.NotEqual(t, first, store.Info().Fingerprint)
+	assert.Equal(
+		t,
+		int64(dialers*20),
+		served.Load(),
+		"every handshake ends with a certificate, after one refusal at most",
+	)
+	assert.LessOrEqual(t, refused.Load(), int64(dialers*20))
 }
