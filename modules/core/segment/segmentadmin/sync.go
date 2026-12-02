@@ -172,7 +172,7 @@ func Sync(ctx context.Context, store Store, target *Target, src *ObjectSource, o
 		// MaxSyncInterval (the interval is at most that, so the product cannot overflow).
 		Backoff: poller.Backoff{
 			Base:   interval,
-			Factor: 2,
+			Factor: poller.DefaultFactor,
 			Max:    min(interval<<maxBackoffShift, MaxSyncInterval),
 		},
 	}

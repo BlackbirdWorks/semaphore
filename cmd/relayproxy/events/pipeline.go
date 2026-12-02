@@ -197,7 +197,14 @@ func (c *countingExporter) retryBackoff() poller.Backoff {
 	}
 
 	return poller.Backoff{
-		Base: min(max(c.pipe.Retry.InitialBackoff, 0), limit), Factor: backoffFactor, Max: limit, Floor: jitterFloor, Rand: c.rnd,
+		Base: min(
+			max(c.pipe.Retry.InitialBackoff, 0),
+			limit,
+		),
+		Factor: backoffFactor,
+		Max:    limit,
+		Floor:  jitterFloor,
+		Rand:   c.rnd,
 	}
 }
 

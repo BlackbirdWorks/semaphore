@@ -428,7 +428,7 @@ func (e *Exporter) waitForStatement(ctx context.Context, id *string) error {
 
 			lastErr = err
 
-			return err
+			return errDescribeFailed
 		}
 
 		done, statementResultErr := statementResult(id, output)
@@ -454,8 +454,16 @@ func (e *Exporter) pollStatement(ctx context.Context, describe func(ctx context.
 	ticks, stop := poller.NewTicker(e.interval())
 	defer stop()
 
-	return poller.Run(ctx, &poller.Config{Ticks: ticks, Immediate: true}, describe)
+	err := poller.Run(ctx, &poller.Config{Ticks: ticks, Immediate: true}, describe)
+	if err != nil {
+		return fmt.Errorf("redshift exporter: poll statement: %w", err)
+	}
+
+	return nil
 }
+
+// errDescribeFailed tells the poller that a describe failed: the next one comes at the next tick.
+var errDescribeFailed = errors.New("redshift exporter: describe statement failed")
 
 // cancelStatement cancels a statement that did not complete before the context was done.
 // The cancellation is asynchronous, the statement is polled until it completes: it returns nil
@@ -493,7 +501,7 @@ func (e *Exporter) finishedAfterCancel(ctx context.Context, id *string) bool {
 	_ = e.pollStatement(ctx, func(ctx context.Context) error {
 		output, err := e.client.DescribeStatement(ctx, &redshiftdata.DescribeStatementInput{Id: id})
 		if err != nil {
-			return err
+			return errDescribeFailed
 		}
 
 		if done, _ := statementResult(id, output); done {

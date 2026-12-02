@@ -21,7 +21,7 @@ import (
 // time.NewTimer, Timer.Reset, time.Sleep), is such a loop in the making, so the rule below fails for one outside
 // pkgs/poller, pkgs/ctxwait and the allow-list, which names each loop that is not a polling loop, with its reason.
 
-// pollerAllowed is a loop that may keep its own [time.Ticker]. A Path that ends with a slash is a directory and any other
+// pollerAllowed is a loop that may keep its own schedule. A Path that ends with a slash is a directory and any other
 // Path is one file: either must still have a site of the rule, or the entry is stale.
 type pollerAllowed struct {
 	Path   string
@@ -112,16 +112,22 @@ func timeImport(t *testing.T, file *ast.File) (string, bool) {
 	return name, dot
 }
 
-// timeFunc is the name of the function of the time package that call calls, or "".
-func timeFunc(call *ast.CallExpr, local string, dot bool) string {
+// timeUse is how a file refers to the time package: by Local name, or with a dot import.
+type timeUse struct {
+	Local string
+	Dot   bool
+}
+
+// funcOf is the name of the function of the time package that call calls, or "".
+func (use timeUse) funcOf(call *ast.CallExpr) string {
 	switch fun := call.Fun.(type) {
 	case *ast.SelectorExpr:
 		pkg, ok := fun.X.(*ast.Ident)
-		if ok && !dot && pkg.Name == local {
+		if ok && !use.Dot && pkg.Name == use.Local {
 			return fun.Sel.Name
 		}
 	case *ast.Ident:
-		if dot {
+		if use.Dot {
 			return fun.Name
 		}
 	}
@@ -129,71 +135,101 @@ func timeFunc(call *ast.CallExpr, local string, dot bool) string {
 	return ""
 }
 
+// isTimerType tells whether expr is the type [time.Timer] or a pointer to it.
+func (use timeUse) isTimerType(expr ast.Expr) bool {
+	if star, ok := expr.(*ast.StarExpr); ok {
+		expr = star.X
+	}
+
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Timer" {
+		return false
+	}
+
+	pkg, ok := sel.X.(*ast.Ident)
+
+	return ok && pkg.Name == use.Local
+}
+
 // exprName is the name that a variable or a field goes by: x for x and for a.x.
 func exprName(expr ast.Expr) string {
-	switch e := expr.(type) {
+	switch typed := expr.(type) {
 	case *ast.Ident:
-		return e.Name
+		return typed.Name
 	case *ast.SelectorExpr:
-		return e.Sel.Name
+		return typed.Sel.Name
 	case *ast.StarExpr:
-		return exprName(e.X)
+		return exprName(typed.X)
 	}
 
 	return ""
 }
 
-// timerNames are the names of the variables and fields that hold a [time.Timer]: assigned from time.NewTimer or
-// time.AfterFunc, or declared with the type.
-func timerNames(file *ast.File, local string, dot bool) map[string]bool {
+// timerNames are the names of the variables and fields that hold a [time.Timer]: assigned from [time.NewTimer] or
+// [time.AfterFunc], or declared with the type.
+func (use timeUse) timerNames(file *ast.File) map[string]bool {
 	names := map[string]bool{}
 
-	isTimerType := func(expr ast.Expr) bool {
-		sel, ok := expr.(*ast.SelectorExpr)
-		if star, isStar := expr.(*ast.StarExpr); isStar {
-			sel, ok = star.X.(*ast.SelectorExpr)
-		}
-
-		if !ok || sel.Sel.Name != "Timer" {
-			return false
-		}
-
-		pkg, isIdent := sel.X.(*ast.Ident)
-
-		return isIdent && pkg.Name == local
-	}
-
 	ast.Inspect(file, func(node ast.Node) bool {
-		switch n := node.(type) {
+		switch typed := node.(type) {
 		case *ast.AssignStmt:
-			for i, rhs := range n.Rhs {
-				call, ok := rhs.(*ast.CallExpr)
-				if !ok || i >= len(n.Lhs) {
-					continue
-				}
-
-				if fn := timeFunc(call, local, dot); fn == "NewTimer" || fn == "AfterFunc" {
-					names[exprName(n.Lhs[i])] = true
-				}
-			}
+			use.assigned(typed, names)
 		case *ast.Field:
-			if isTimerType(n.Type) {
-				for _, id := range n.Names {
-					names[id.Name] = true
-				}
-			}
+			use.declared(typed.Type, typed.Names, names)
 		case *ast.ValueSpec:
-			if n.Type != nil && isTimerType(n.Type) {
-				for _, id := range n.Names {
-					names[id.Name] = true
-				}
-			}
+			use.declared(typed.Type, typed.Names, names)
 		}
 
 		return true
 	})
 
 	return names
+}
+
+func (use timeUse) assigned(assign *ast.AssignStmt, names map[string]bool) {
+	for i, rhs := range assign.Rhs {
+		call, ok := rhs.(*ast.CallExpr)
+		if !ok || i >= len(assign.Lhs) {
+			continue
+		}
+
+		if name := use.funcOf(call); name == "NewTimer" || name == "AfterFunc" {
+			names[exprName(assign.Lhs[i])] = true
+		}
+	}
+}
+
+func (use timeUse) declared(typ ast.Expr, idents []*ast.Ident, names map[string]bool) {
+	if typ == nil || !use.isTimerType(typ) {
+		return
+	}
+
+	for _, ident := range idents {
+		names[ident.Name] = true
+	}
+}
+
+// classify names the shape of a call, or "": the ticker anywhere, the others only in the body of a loop.
+func (use timeUse) classify(call *ast.CallExpr, timers map[string]bool, inLoop bool) string {
+	switch name := use.funcOf(call); {
+	case name == "NewTicker" || name == "Tick":
+		return shapeTicker
+	case !inLoop:
+		return ""
+	case name == "After":
+		return shapeAfter
+	case name == "NewTimer":
+		return shapeTimer
+	case name == "Sleep":
+		return shapeSleep
+	}
+
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if ok && sel.Sel.Name == "Reset" && timers[exprName(sel.X)] {
+		return shapeReset
+	}
+
+	return ""
 }
 
 // schedulesInSource lists the shapes of a schedule in the source of a file, one entry for each site.
@@ -208,36 +244,15 @@ func schedulesInSource(t *testing.T, name string, src []byte) []string {
 		return nil
 	}
 
-	timers := timerNames(file, local, dot)
-	sites := map[token.Pos]string{}
-
-	// classify names the shape of a call, or "".
-	classify := func(call *ast.CallExpr, inLoop bool) string {
-		switch fn := timeFunc(call, local, dot); {
-		case fn == "NewTicker" || fn == "Tick":
-			return shapeTicker
-		case !inLoop:
-			return ""
-		case fn == "After":
-			return shapeAfter
-		case fn == "NewTimer":
-			return shapeTimer
-		case fn == "Sleep":
-			return shapeSleep
-		}
-
-		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Reset" && timers[exprName(sel.X)] {
-			return shapeReset
-		}
-
-		return ""
-	}
+	use := timeUse{Local: local, Dot: dot}
+	timers := use.timerNames(file)
+	sites := map[int]string{} // by position: a nested loop sees a call twice
 
 	collect := func(root ast.Node, inLoop bool) {
 		ast.Inspect(root, func(node ast.Node) bool {
 			if call, ok := node.(*ast.CallExpr); ok {
-				if shape := classify(call, inLoop); shape != "" {
-					sites[call.Pos()] = shape
+				if shape := use.classify(call, timers, inLoop); shape != "" {
+					sites[int(call.Pos())] = shape
 				}
 			}
 
@@ -269,7 +284,7 @@ func schedulesInSource(t *testing.T, name string, src []byte) []string {
 	return found
 }
 
-// scanSchedules counts the sites of a schedule (see the shapes above) in the non-test files of the tree, by relative path.
+// scanSchedules counts the sites of a schedule (see the shapes above) in the non-test files of the tree, by path.
 func scanSchedules(t *testing.T, root string) map[string]int {
 	t.Helper()
 
@@ -322,9 +337,12 @@ func scheduleProblems(found map[string]int, list []pollerAllowed) []string {
 
 	for rel := range found {
 		if !slices.ContainsFunc(list, func(entry pollerAllowed) bool { return pollerCovers(entry, rel) }) {
-			problems = append(problems, rel+": a time.NewTicker or time.Tick, or a wait on a timer (time.After, time.NewTimer, "+
-				"Timer.Reset, time.Sleep) in a for loop, outside pkgs/poller: run the loop with poller.Run, or add the "+
-				"file to the allow-list with the reason it is not a polling loop")
+			problems = append(
+				problems,
+				rel+": a time.NewTicker or time.Tick, or a wait on a timer (time.After, time.NewTimer, "+
+					"Timer.Reset, time.Sleep) in a for loop, outside pkgs/poller: run the loop with poller.Run, or add the "+
+					"file to the allow-list with the reason it is not a polling loop",
+			)
 		}
 	}
 

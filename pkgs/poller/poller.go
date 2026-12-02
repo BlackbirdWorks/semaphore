@@ -57,9 +57,9 @@ type Config struct {
 	Immediate   bool
 }
 
-// Run calls tick until ctx is done or tick returns [ErrStop]. It returns nil for a stop by tick, and an error that wraps
-// the cause of the context for the other stops. Other errors of tick are not returned: they count as a failure for the
-// backoff. A refused [Config.Interval] or [Config.Backoff] is returned before the first tick.
+// Run calls tick until ctx is done or tick returns [ErrStop]. It returns nil for a stop by tick, and an error that
+// wraps the cause of the context for the other stops. Other errors of tick are not returned: they count as a failure
+// for the backoff. A refused [Config.Interval] or [Config.Backoff] is returned before the first tick.
 func Run(ctx context.Context, cfg *Config, tick func(ctx context.Context) error) error {
 	return loop(ctx, cfg, tick)
 }
@@ -100,12 +100,12 @@ func loop(ctx context.Context, cfg *Config, tick func(ctx context.Context) error
 
 		first = false
 
-		err := tick(ctx)
+		tickErr := tick(ctx)
 
 		switch {
-		case errors.Is(err, ErrStop):
+		case errors.Is(tickErr, ErrStop):
 			return nil
-		case err != nil:
+		case tickErr != nil:
 			failures++
 		default:
 			failures = 0

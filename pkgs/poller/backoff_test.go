@@ -263,7 +263,11 @@ func TestBackoffValidate(t *testing.T) {
 		{name: "the zero value", backoff: poller.Backoff{}, valid: true},
 		{name: "zero factor is the default", backoff: poller.Backoff{Base: time.Second, Factor: 0}, valid: true},
 		{name: "a factor above one", backoff: poller.Backoff{Base: time.Second, Factor: 1.5}, valid: true},
-		{name: "a floor and a max", backoff: poller.Backoff{Base: time.Second, Max: time.Second, Floor: 0.5}, valid: true},
+		{
+			name:    "a floor and a max",
+			backoff: poller.Backoff{Base: time.Second, Max: time.Second, Floor: 0.5},
+			valid:   true,
+		},
 		{name: "factor one", backoff: poller.Backoff{Base: time.Second, Factor: 1}},
 		{name: "factor below one", backoff: poller.Backoff{Base: time.Second, Factor: 0.5}},
 		{name: "negative factor", backoff: poller.Backoff{Base: time.Second, Factor: -2}},

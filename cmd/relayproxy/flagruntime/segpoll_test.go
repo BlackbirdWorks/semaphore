@@ -36,7 +36,7 @@ func TestRunSegmentVersions_tick(t *testing.T) {
 				waits int
 			)
 
-			wait := func(ctx context.Context, _ time.Duration) error {
+			wait := func(context.Context, time.Duration) error {
 				waits++
 
 				return context.Canceled

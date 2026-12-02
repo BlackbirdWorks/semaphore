@@ -118,10 +118,8 @@ func (m *Manager) StartPolling(ctx context.Context) {
 	}
 
 	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
-	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancel()
-
-	defer context.AfterFunc(m.bgUpdater.stopped, cancel)()
+	loopCtx, release := m.bgUpdater.loopContext(ctx)
+	defer release()
 
 	cfg := poller.Config{Ticks: m.bgUpdater.ticks}
 

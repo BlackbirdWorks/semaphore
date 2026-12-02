@@ -1389,13 +1389,23 @@ func TestDispatcher_BackoffDoesNotOverflow(t *testing.T) {
 		},
 		{
 			// bootstrap refuses this config; a direct use of the package gets the cap on the first wait already
-			name:      "an initial backoff above the cap is capped on the first wait",
-			retry:     events.RetryPolicy{Drop: true, MaxAttempts: 3, InitialBackoff: 2 * time.Second, MaxBackoff: time.Second},
+			name: "an initial backoff above the cap is capped on the first wait",
+			retry: events.RetryPolicy{
+				Drop:           true,
+				MaxAttempts:    3,
+				InitialBackoff: 2 * time.Second,
+				MaxBackoff:     time.Second,
+			},
 			wantWaits: []time.Duration{750 * time.Millisecond, 750 * time.Millisecond},
 		},
 		{
-			name:      "a negative initial backoff is no wait",
-			retry:     events.RetryPolicy{Drop: true, MaxAttempts: 3, InitialBackoff: -time.Second, MaxBackoff: time.Second},
+			name: "a negative initial backoff is no wait",
+			retry: events.RetryPolicy{
+				Drop:           true,
+				MaxAttempts:    3,
+				InitialBackoff: -time.Second,
+				MaxBackoff:     time.Second,
+			},
 			wantWaits: []time.Duration{0, 0},
 		},
 	}
