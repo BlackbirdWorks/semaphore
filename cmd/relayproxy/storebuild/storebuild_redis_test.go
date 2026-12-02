@@ -9,7 +9,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/storebuild"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -160,4 +162,33 @@ func TestRedis_Tracing(t *testing.T) {
 
 	// get; scan and get (the flag file); scan and get (the listing)
 	assert.Equal(t, map[string]int{"get": 3, "scan": 2}, spans, "one client span for each command")
+}
+
+// One connection serves the segments and the flags: the segment store dials it, and the flag store reads through it, with
+// the same login and the same server.
+func TestRedis_OneConnectionForSegmentsAndFlags(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.RequireAuth(redisUser, redisPassword)
+	stub.Put("sets/a.yaml", "name: a\n")
+
+	opts := options(envMap{redisEnv: redisPassword}, nil)
+
+	cfg, err := bootstrap.Parse([]byte(redisDoc(stub.Address(), "    keyPrefix: \"acme:\"\n    atomic: true\n")), nil, opts)
+	require.NoError(t, err)
+
+	conn := cfg.Connections["r"]
+
+	handle, err := redisdial.New().Plan(&conn, segmentstore.Env{Secrets: opts}).Dial(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, handle.Close())
+
+	store, err := storebuild.Redis(conn.Redis, opts, tracing.Providers{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets/a.yaml", Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "name: a\n", string(obj.Bytes))
 }
