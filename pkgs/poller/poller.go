@@ -48,7 +48,6 @@ type Config struct {
 	Wake        <-chan struct{}
 	Wait        Waiter
 	Rand        func() float64
-	Stop        <-chan struct{}
 	Ticks       <-chan time.Time
 	Backoff     Backoff
 	Interval    time.Duration
@@ -58,38 +57,21 @@ type Config struct {
 	Immediate   bool
 }
 
-// Run calls tick until ctx is done, [Config.Stop] is closed, or tick returns [ErrStop]. It returns nil for a stop by
-// tick, and an error that wraps the cause of the context for the other stops. Other errors of tick are not returned:
-// they count as a failure for the backoff. With a Stop the tick gets a context that the Stop ends too.
+// Run calls tick until ctx is done or tick returns [ErrStop]. It returns nil for a stop by tick, and an error that wraps
+// the cause of the context for the other stops. Other errors of tick are not returned: they count as a failure for the
+// backoff. A refused [Config.Interval] or [Config.Backoff] is returned before the first tick.
 func Run(ctx context.Context, cfg *Config, tick func(ctx context.Context) error) error {
-	if cfg.Stop == nil {
-		return loop(ctx, cfg, tick)
-	}
-
-	ctx, cancel := context.WithCancel(ctx)
-	watched := make(chan struct{})
-
-	go func() {
-		defer close(watched)
-
-		select {
-		case <-cfg.Stop:
-			cancel()
-		case <-ctx.Done():
-		}
-	}()
-
-	err := loop(ctx, cfg, tick)
-
-	cancel()
-	<-watched
-
-	return err
+	return loop(ctx, cfg, tick)
 }
 
 func loop(ctx context.Context, cfg *Config, tick func(ctx context.Context) error) error {
 	if cfg.Interval < 0 {
 		return fmt.Errorf("%w: %s", ErrInterval, cfg.Interval)
+	}
+
+	err := cfg.Backoff.Validate()
+	if err != nil {
+		return err
 	}
 
 	wait := cfg.Wait

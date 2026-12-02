@@ -118,9 +118,14 @@ func (m *Manager) StartPolling(ctx context.Context) {
 	}
 
 	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
-	cfg := poller.Config{Ticks: m.bgUpdater.ticks, Stop: m.bgUpdater.updaterChan}
+	loopCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
 
-	_ = poller.Run(context.WithoutCancel(ctx), &cfg, func(context.Context) error {
+	defer context.AfterFunc(m.bgUpdater.stopped, cancel)()
+
+	cfg := poller.Config{Ticks: m.bgUpdater.ticks}
+
+	_ = poller.Run(loopCtx, &cfg, func(context.Context) error {
 		err := m.retrieveFlagsAndUpdateCache(ctx, false)
 		if err != nil {
 			m.logger.ErrorContext(

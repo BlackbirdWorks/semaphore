@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -287,16 +286,7 @@ func (s *Source) jitterValue() float64 {
 		return 0
 	}
 
-	value := s.cfg.Jitter()
-
-	switch {
-	case math.IsNaN(value) || value < 0:
-		return 0
-	case value >= 1:
-		return math.Nextafter(1, 0)
-	}
-
-	return value
+	return poller.Clamp(s.cfg.Jitter())
 }
 
 func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {
