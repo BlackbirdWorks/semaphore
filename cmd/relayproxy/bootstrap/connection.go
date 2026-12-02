@@ -22,6 +22,8 @@ const (
 	TypeBitbucket        = "bitbucket"
 	TypeGoogleStorage    = "googleStorage"
 	TypeAzureBlobStorage = "azureBlobStorage"
+	// TypeKubernetesConfigMap is a Kubernetes ConfigMap.
+	TypeKubernetesConfigMap = "kubernetesConfigMap"
 	TypeRedis            = "redis"
 	TypeValkey           = "valkey"
 )
@@ -81,6 +83,8 @@ func (c Connection) MaxRequestsPerSecond() int {
 		limit = c.Cloud.Google.MaxRequestsPerSecond
 	case c.Cloud.AzureBlobStorage() != nil:
 		limit = c.Cloud.Azure.MaxRequestsPerSecond
+	case c.Cloud.KubernetesConfigMap() != nil:
+		limit = c.Cloud.ConfigMap.MaxRequestsPerSecond
 	}
 
 	if limit == nil {
@@ -144,6 +148,8 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[GoogleStorageConnection](), nil
 	case TypeAzureBlobStorage:
 		return reflect.TypeFor[AzureBlobStorageConnection](), nil
+	case TypeKubernetesConfigMap:
+		return reflect.TypeFor[KubernetesConfigMapConnection](), nil
 	case TypeRedis:
 		return reflect.TypeFor[RedisConnection](), nil
 	case TypeValkey:
@@ -199,6 +205,10 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		c.Cloud = &CloudConnection{Azure: new(AzureBlobStorageConnection)}
 
 		return decodeVariant(node, c.Cloud.Azure)
+	case reflect.TypeFor[KubernetesConfigMapConnection]():
+		c.Cloud = &CloudConnection{ConfigMap: new(KubernetesConfigMapConnection)}
+
+		return decodeVariant(node, c.Cloud.ConfigMap)
 	case reflect.TypeFor[RedisConnection]():
 		c.Redis = new(RedisConnection)
 
@@ -266,6 +276,7 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"BitbucketConnection",
 		defGoogleStorage,
 		defAzureBlobStorage,
+		"KubernetesConfigMapConnection",
 		"RedisConnection",
 		"ValkeyConnection",
 	}

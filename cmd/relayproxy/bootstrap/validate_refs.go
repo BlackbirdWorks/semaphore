@@ -425,6 +425,7 @@ func (v *validator) flagSets() {
 			TypeFile,
 			TypeGoogleStorage,
 			TypeAzureBlobStorage,
+			TypeKubernetesConfigMap,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,

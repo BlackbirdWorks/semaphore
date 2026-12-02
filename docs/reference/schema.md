@@ -29,8 +29,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.credentials.sessionToken` | secret |  |  | restart |  | Only for `static`. |
 | `connections.<name>.credentials.tokenFile` | string | for `webIdentity` |  | restart |  | Only for `webIdentity`. |
 | `connections.<name>.credentials.type` | string |  | `chain` | restart | one of `chain`, `static`, `assumeRole`, `webIdentity` |  |
-| `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `github`, `gitlab`, `googleStorage`, `kinesis`, `redshift`, `s3`, `sqs`. |
-| `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `s3`. |
+| `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `github`, `gitlab`, `googleStorage`, `kinesis`, `kubernetesConfigMap`, `redshift`, `s3`, `sqs`. |
+| `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kubernetesConfigMap`, `s3`. |
 | `connections.<name>.pathStyle` | boolean |  |  | restart |  | Only for `s3`. |
 | `connections.<name>.region` | string | yes |  | restart | matches `\S` | Only for `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.requestChecksumCalculation` | string |  | `whenSupported` | restart | one of `whenSupported`, `whenRequired` | Only for `s3`. |
@@ -38,10 +38,10 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.retry` | object or boolean |  |  | restart |  | Only for `kinesis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.retry.maxAttempts` | integer |  | `3` | restart | at least 1; at most 20 |  |
 | `connections.<name>.retry.maxBackoff` | duration |  | `20s` | restart |  |  |
-| `connections.<name>.timeouts` | object |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `connections.<name>.timeouts` | object |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.timeouts.connect` | duration |  | `10s` | restart |  |  |
 | `connections.<name>.timeouts.request` | duration |  | `30s` | restart |  |  |
-| `connections.<name>.type` | string | yes |  | restart | one of `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `redis`, `valkey` | Only for `azureBlobStorage`, `bitbucket`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `connections.<name>.type` | string | yes |  | restart | one of `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `valkey` | Only for `azureBlobStorage`, `bitbucket`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.stream` | string |  |  | restart |  | Only for `kinesis`. |
 | `connections.<name>.queueUrl` | string |  |  | restart |  | Only for `sqs`. |
 | `connections.<name>.path` | string | yes |  | restart | matches `\S` | Only for `file`. |
@@ -49,7 +49,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.headers` | map of secret |  |  | restart |  | Only for `http`. |
 | `connections.<name>.maxRedirects` | integer |  |  | restart | at least 0; at most 10 | Only for `http`. |
 | `connections.<name>.timeouts.responseHeader` | duration |  |  | restart |  |  |
-| `connections.<name>.tls` | object |  |  | restart |  | Only for `bitbucket`, `github`, `gitlab`, `http`, `redis`, `valkey`. |
+| `connections.<name>.tls` | object |  |  | restart |  | Only for `bitbucket`, `github`, `gitlab`, `http`, `kubernetesConfigMap`, `redis`, `valkey`. |
 | `connections.<name>.tls.caBundleFile` | string |  |  | restart |  |  |
 | `connections.<name>.tls.minVersion` | string |  | `1.2` | restart | one of `1.2`, `1.3` |  |
 | `connections.<name>.url` | string | yes |  | restart | matches `\S` | Only for `http`. |
@@ -63,6 +63,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.accountKey` | secret |  |  | restart |  | Only for `azureBlobStorage`. |
 | `connections.<name>.accountName` | string | yes |  | restart | matches `\S` | Only for `azureBlobStorage`. |
 | `connections.<name>.container` | string | yes |  | restart | matches `\S` | Only for `azureBlobStorage`. |
+| `connections.<name>.configMap` | string | yes |  | restart | matches `\S` | Only for `kubernetesConfigMap`. |
+| `connections.<name>.namespace` | string | yes |  | restart | matches `\S` | Only for `kubernetesConfigMap`. |
+| `connections.<name>.tokenFile` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
 | `connections.<name>.addresses` | list of string | yes |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
 | `connections.<name>.atomic` | boolean |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.cluster` | boolean |  |  | restart |  | Only for `redis`. |

@@ -29,6 +29,7 @@ func JSONSchema() ([]byte, error) {
 		reflect.TypeFor[RedisConnection](),
 		reflect.TypeFor[ValkeyConnection](),
 		reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
+		reflect.TypeFor[KubernetesConfigMapConnection](),
 	} {
 		member := r.ReflectFromType(t)
 		maps.Copy(root.Definitions, member.Definitions)
@@ -261,7 +262,8 @@ func requireNonBlank(root *jsonschema.Schema) {
 		{"GitHubConnection", keySlug}, {"GitLabConnection", keySlug},
 		{"BitbucketConnection", keySlug},
 		{defGoogleStorage, keyBucket}, {defAzureBlobStorage, keyAccountName},
-		{defAzureBlobStorage, keyContainer}} {
+		{defAzureBlobStorage, keyContainer}, {"KubernetesConfigMapConnection", "namespace"},
+		{"KubernetesConfigMapConnection", "configMap"}} {
 		def := root.Definitions[req[0]]
 		def.Required = append(def.Required, req[1])
 

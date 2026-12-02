@@ -192,6 +192,10 @@ func (c Connection) applyDefaults() {
 		a.applyDefaults()
 	}
 
+	if k := c.Cloud.KubernetesConfigMap(); k != nil {
+		k.applyDefaults()
+	}
+
 	if k := c.Valkey; k != nil && k.Pipelining == "" {
 		k.Pipelining = PipeliningAlways
 	}

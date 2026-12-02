@@ -17,8 +17,8 @@ type CloudTimeouts struct {
 	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
-// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, github, gitlab or
-// bitbucket: exactly one of the five is set. They share one pointer so that Connection, which is passed by value,
+// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, github, gitlab,
+// bitbucket or kubernetesConfigMap: exactly one of the six is set. They share one pointer so that Connection, which is passed by value,
 // stays small.
 type CloudConnection struct {
 	Google *GoogleStorageConnection
@@ -27,6 +27,17 @@ type CloudConnection struct {
 	GitLab *GitLabConnection
 	// Bitbucket is the bitbucket member.
 	Bitbucket *BitbucketConnection
+	// ConfigMap is the kubernetesConfigMap member.
+	ConfigMap *KubernetesConfigMapConnection
+}
+
+// KubernetesConfigMap returns the kubernetesConfigMap member, or nil: it is safe on a nil receiver.
+func (c *CloudConnection) KubernetesConfigMap() *KubernetesConfigMapConnection {
+	if c == nil {
+		return nil
+	}
+
+	return c.ConfigMap
 }
 
 // BitbucketRepository returns the bitbucket member, or nil: it is safe on a nil receiver.
@@ -104,6 +115,8 @@ func (c *CloudConnection) typeName() string {
 		return TypeGoogleStorage
 	case c.AzureBlobStorage() != nil:
 		return TypeAzureBlobStorage
+	case c.KubernetesConfigMap() != nil:
+		return TypeKubernetesConfigMap
 	}
 
 	return ""
@@ -122,6 +135,8 @@ func (c *CloudConnection) member() any {
 		return c.Google
 	case c.AzureBlobStorage() != nil:
 		return c.Azure
+	case c.KubernetesConfigMap() != nil:
+		return c.ConfigMap
 	}
 
 	return nil
