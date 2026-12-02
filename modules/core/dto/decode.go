@@ -1,12 +1,14 @@
 package dto
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // ConvertToFlagStruct decodes a flag file (JSON, TOML, or YAML for any other format name) into its DTOs.
@@ -23,7 +25,7 @@ func ConvertToFlagStruct(
 	case "toml":
 		err = toml.Unmarshal(loadedFlags, &newFlags)
 	case "json":
-		err = json.Unmarshal(loadedFlags, &newFlags)
+		err = jsonv2.Unmarshal(loadedFlags, &newFlags, jsonkit.Lenient())
 	default:
 		// default unmarshaller is YAML
 		err = yaml.Unmarshal(loadedFlags, &newFlags)

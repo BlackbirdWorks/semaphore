@@ -2,7 +2,6 @@ package model
 
 import (
 	"encoding/json/jsontext"
-	"errors"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 )
@@ -29,13 +28,11 @@ type OFREPFlagBulkEvaluateSuccessResponse struct {
 	ErrorDetails string `json:"errorDetails,omitempty"`
 }
 
-// MarshalJSONTo is the streaming method of the item: see [OFREPEvaluateSuccessResponse.MarshalJSONTo]. It is defined
-// here too because the method of the embedded result would otherwise be promoted and drop the error fields.
+// MarshalJSONTo writes the item, see [OFREPEvaluateSuccessResponse.MarshalJSONTo]. It is defined here too because the
+// method of the embedded result would otherwise be promoted and drop the error fields. It writes every item itself,
+// stored value or not: encoding/json/v2 does not encode a struct that embeds a type with marshal methods by default.
 func (r *OFREPFlagBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
-	stored, ok := r.Value.(flagstate.EncodedValue)
-	if !ok || !stored.Held() {
-		return errors.ErrUnsupported
-	}
+	stored, _ := r.Value.(flagstate.EncodedValue)
 
 	return writeResult(enc, &r.OFREPEvaluateSuccessResponse, stored, r)
 }

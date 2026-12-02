@@ -2,7 +2,7 @@ package opentelemetryexporter
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -110,7 +111,7 @@ func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent,
 
 	// Value (safe stringification)
 	if event.Value != nil {
-		b, err := json.Marshal(event.Value)
+		b, err := jsonv2.Marshal(event.Value, jsonkit.Wire())
 		if err != nil {
 			if logger != nil {
 				logger.DebugContext(

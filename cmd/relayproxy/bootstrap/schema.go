@@ -1,8 +1,7 @@
 package bootstrap
 
 import (
-	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"reflect"
@@ -10,6 +9,8 @@ import (
 	"time"
 
 	"github.com/invopop/jsonschema"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // JSONSchema returns the JSON Schema of the bootstrap file, generated from the Go types, indented with 4 spaces
@@ -45,21 +46,12 @@ func JSONSchema() ([]byte, error) {
 	requireNonBlank(root)
 	storeRules(root)
 
-	raw, err := json.Marshal(root)
+	out, err := jsonv2.Marshal(root, jsonkit.Indented("    "))
 	if err != nil {
 		return nil, fmt.Errorf("marshal bootstrap schema: %w", err)
 	}
 
-	var out bytes.Buffer
-
-	err = json.Indent(&out, raw, "", "    ")
-	if err != nil {
-		return nil, fmt.Errorf("indent bootstrap schema: %w", err)
-	}
-
-	out.WriteByte('\n')
-
-	return out.Bytes(), nil
+	return append(out, '\n'), nil
 }
 
 // restrictNamedMaps limits the names of the connections, exporters and notifiers like the loader does.

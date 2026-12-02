@@ -3,7 +3,7 @@ package stream
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +17,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // WebsocketQueueDepth is the number of broadcasts that may wait for one websocket client. A message is a diff, so it
@@ -289,10 +290,12 @@ func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint
 func prepare(payload any) (*websocket.PreparedMessage, error) {
 	var buf bytes.Buffer
 
-	err := json.NewEncoder(&buf).Encode(payload)
+	err := jsonv2.MarshalWrite(&buf, payload, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the websocket message: %w", err)
 	}
+
+	buf.WriteByte('\n')
 
 	msg, err := websocket.NewPreparedMessage(websocket.TextMessage, buf.Bytes())
 	if err != nil {

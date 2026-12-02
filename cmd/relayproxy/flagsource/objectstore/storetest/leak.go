@@ -2,10 +2,12 @@ package storetest
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"runtime"
 	"runtime/pprof"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // How leaks are found.
@@ -105,7 +107,7 @@ func groupLabels(group string) map[string]string {
 
 		var labels map[string]string
 
-		err := json.Unmarshal([]byte(raw), &labels)
+		err := jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient())
 		if err == nil {
 			return labels
 		}

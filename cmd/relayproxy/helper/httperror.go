@@ -2,7 +2,6 @@ package helper
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	reqlog "github.com/blackbirdworks/semaphore/cmdhelpers/api/middleware"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -139,9 +139,14 @@ func WriteJSON(w http.ResponseWriter, code int, v any) error {
 	w.Header().Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	w.WriteHeader(code)
 
-	err := json.NewEncoder(w).Encode(v)
+	data, err := jsonkit.MarshalLine(v, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("encoding the JSON response: %w", err)
+	}
+
+	_, err = w.Write(data)
+	if err != nil {
+		return fmt.Errorf("writing the JSON response: %w", err)
 	}
 
 	return nil

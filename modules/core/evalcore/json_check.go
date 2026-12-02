@@ -1,8 +1,10 @@
 package evalcore
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // IsJSONObject checks if input is a valid JSON.
@@ -17,5 +19,5 @@ func IsJSONObject(input string) bool {
 
 	var obj map[string]any
 
-	return json.Unmarshal([]byte(input), &obj) == nil
+	return jsonv2.Unmarshal([]byte(input), &obj, jsonkit.Lenient()) == nil
 }

@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -416,7 +417,7 @@ func (s *Server) addProbeRoutes(routes *routeSet) {
 }
 
 func writeProbe(w http.ResponseWriter, code int, body any) {
-	data, err := json.Marshal(body)
+	data, err := jsonv2.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 
@@ -447,7 +448,7 @@ func OpenAPI() *huma.OpenAPI {
 // OpenAPIJSON returns the OpenAPI document as it is committed in the OpenAPI fixture: indented JSON, with a newline at
 // the end.
 func OpenAPIJSON() ([]byte, error) {
-	doc, err := json.MarshalIndent(OpenAPI(), "", "  ")
+	doc, err := jsonv2.Marshal(OpenAPI(), jsonkit.Indented("  "))
 	if err != nil {
 		return nil, fmt.Errorf("impossible to encode the OpenAPI document: %w", err)
 	}

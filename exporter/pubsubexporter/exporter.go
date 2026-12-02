@@ -2,7 +2,7 @@ package pubsubexporter
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 
@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var _ exporter.Exporter = &Exporter{}
@@ -49,7 +50,7 @@ func (e *Exporter) Export(
 	}
 
 	for _, event := range events {
-		messageBody, err := json.Marshal(event)
+		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
 		if err != nil {
 			return fmt.Errorf("marshal pubsub event: %w", err)
 		}

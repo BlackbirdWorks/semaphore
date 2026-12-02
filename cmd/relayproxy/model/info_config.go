@@ -55,7 +55,7 @@ type ConfigInfo struct {
 // reason; the detail is in the logs.
 type ReloadInfo struct {
 	// At is when the round ended; absent before the first round.
-	At         *time.Time `json:"at,omitzero"`
+	At         *time.Time `json:"at,omitzero" nullable:"false"`
 	Outcome    string     `json:"outcome"`
 	Code       string     `json:"code"`
 	Generation uint64     `json:"generation"`
@@ -64,9 +64,9 @@ type ReloadInfo struct {
 // StalenessInfo is the age of the configuration.
 type StalenessInfo struct {
 	// LastConfirmed is the last pass that confirmed the held flag data, absent when there was none.
-	LastConfirmed *time.Time `json:"lastConfirmed,omitzero"`
+	LastConfirmed *time.Time `json:"lastConfirmed,omitzero" nullable:"false"`
 	// LastSuccessfulReload is the last applied round, absent when there was none.
-	LastSuccessfulReload *time.Time `json:"lastSuccessfulReload,omitzero"`
+	LastSuccessfulReload *time.Time `json:"lastSuccessfulReload,omitzero" nullable:"false"`
 	// AgeSeconds is the time since LastConfirmed, 0 when there was none.
 	AgeSeconds float64 `json:"ageSeconds"`
 }

@@ -43,8 +43,14 @@ func writeResult(
 	w := flagstate.NewObjectWriter(enc)
 	w.Key("key")
 	w.String(r.Key)
-	w.Key("value")
-	w.Raw(stored.Raw())
+	if stored.Held() {
+		w.Key("value")
+		w.Raw(stored.Raw())
+	} else if r.Value != nil {
+		w.Key("value")
+		w.Any(r.Value)
+	}
+
 	w.Key("reason")
 	w.String(r.Reason)
 	w.Key("variant")

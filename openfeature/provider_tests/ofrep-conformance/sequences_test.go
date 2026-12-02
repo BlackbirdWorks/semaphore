@@ -19,6 +19,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -470,9 +472,9 @@ type sseClient struct {
 }
 
 type sseEvent struct {
-	Type         string      `json:"type"`
-	ETag         string      `json:"etag"`
-	LastModified json.Number `json:"lastModified"`
+	Type         string         `json:"type"`
+	ETag         string         `json:"etag"`
+	LastModified jsonkit.Number `json:"lastModified"`
 }
 
 // connect does what a provider does: it reads the stream the bulk response advertises and connects to its url.

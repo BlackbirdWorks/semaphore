@@ -3,7 +3,7 @@ package semaphore
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // FlagConfigurationAPICtrl serves the flag configuration API of the relay proxy.
@@ -79,7 +80,7 @@ func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
 			ErrorDetails string `json:"errorDetails,omitempty"`
 		}
 
-		out, err := json.Marshal(failure{ErrorCode: r.ErrorCode, ErrorDetails: r.ErrorDetails})
+		out, err := jsonv2.Marshal(failure{ErrorCode: r.ErrorCode, ErrorDetails: r.ErrorDetails}, jsonkit.Wire())
 		if err != nil {
 			return nil, fmt.Errorf("encoding the configuration error: %w", err)
 		}
@@ -92,10 +93,10 @@ func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
 		flags = map[string]flagdef.Flag{}
 	}
 
-	out, err := json.Marshal(struct {
+	out, err := jsonv2.Marshal(struct {
 		Flags                       map[string]flagdef.Flag `json:"flags"`
 		EvaluationContextEnrichment map[string]any          `json:"evaluationContextEnrichment,omitempty"`
-	}{Flags: flags, EvaluationContextEnrichment: r.EvaluationContextEnrichment})
+	}{Flags: flags, EvaluationContextEnrichment: r.EvaluationContextEnrichment}, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the configuration: %w", err)
 	}
@@ -114,15 +115,15 @@ type flagWithSegments struct {
 
 // MarshalJSON encodes the flag with its two fields added at the end.
 func (f flagWithSegments) MarshalJSON() ([]byte, error) {
-	data, err := json.Marshal(f.Flag)
+	data, err := jsonv2.Marshal(f.Flag, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag: %w", err)
 	}
 
-	extra, err := json.Marshal(struct {
+	extra, err := jsonv2.Marshal(struct {
 		Segments                 []string `json:"segments"`
 		RequiresServerEvaluation bool     `json:"requiresServerEvaluation"`
-	}{Segments: f.segments, RequiresServerEvaluation: f.requiresServer})
+	}{Segments: f.segments, RequiresServerEvaluation: f.requiresServer}, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the segments of the flag: %w", err)
 	}

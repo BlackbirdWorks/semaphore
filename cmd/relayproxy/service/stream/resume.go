@@ -2,7 +2,7 @@ package stream
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strconv"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -72,9 +73,9 @@ func eventFrame(config ConfigIdentity) (frame, error) {
 		modified = config.ModifiedAt.Unix()
 	}
 
-	data, err := json.Marshal(model.OFREPSSEEvent{
+	data, err := jsonv2.Marshal(model.OFREPSSEEvent{
 		Type: model.OFREPSSEEventTypeRefetchEvaluation, ETag: config.ETag, LastModified: modified,
-	})
+	}, jsonkit.Wire())
 	if err != nil {
 		return frame{}, fmt.Errorf("encoding the event: %w", err)
 	}

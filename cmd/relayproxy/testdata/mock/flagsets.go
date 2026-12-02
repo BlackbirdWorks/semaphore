@@ -4,7 +4,7 @@ package mock
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	cmodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 )
@@ -110,7 +111,7 @@ func (e Engine) FlagChange() (map[string]uint32, uint32, error) {
 		return nil, 0, fmt.Errorf("reading the flags: %w", err)
 	}
 
-	table, err := json.Marshal(flags)
+	table, err := jsonv2.Marshal(flags, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("encoding the flags: %w", err)
 	}
@@ -118,7 +119,7 @@ func (e Engine) FlagChange() (map[string]uint32, uint32, error) {
 	hashes := make(map[string]uint32, len(flags))
 
 	for key, flag := range flags {
-		encoded, encErr := json.Marshal(flag)
+		encoded, encErr := jsonv2.Marshal(flag, jsonkit.Wire())
 		if encErr != nil {
 			return nil, 0, fmt.Errorf("encoding the flag %q: %w", key, encErr)
 		}
@@ -136,10 +137,10 @@ func (e Engine) FlagChangeTag() (string, error) {
 		return "", err
 	}
 
-	body, err := json.Marshal(struct {
+	body, err := jsonv2.Marshal(struct {
 		Flags map[string]uint32 `json:"flags"`
 		Hash  uint32            `json:"hash"`
-	}{Flags: flags, Hash: hash})
+	}{Flags: flags, Hash: hash}, jsonkit.Wire())
 	if err != nil {
 		return "", fmt.Errorf("encoding the flag change: %w", err)
 	}
@@ -167,7 +168,7 @@ func (e Engine) ConfigTag(flagsToList []string) (string, bool) {
 		flags = listed
 	}
 
-	encoded, err := json.Marshal(flags)
+	encoded, err := jsonv2.Marshal(flags, jsonkit.Wire())
 	if err != nil {
 		return "", false
 	}

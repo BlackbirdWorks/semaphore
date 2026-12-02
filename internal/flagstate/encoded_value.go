@@ -1,10 +1,13 @@
 package flagstate
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // EncodedValue is the canonical JSON of a variation value, encoded once when the flag is loaded. A response that holds
@@ -25,7 +28,7 @@ type encoded struct {
 // EncodeValue encodes a variation value the way a response does. It fails for a value that has no JSON encoding: the
 // caller then keeps encoding that value per request, and the request gets the error it always got.
 func EncodeValue(value any) (EncodedValue, error) {
-	raw, err := json.Marshal(value)
+	raw, err := jsonv2.Marshal(value, jsonkit.Wire())
 	if err != nil {
 		return EncodedValue{}, fmt.Errorf("encoding a variation value: %w", err)
 	}
@@ -51,7 +54,7 @@ var ErrNoEncoding = errors.New("the value holds no encoding")
 // Raw returns the stored encoding as the raw JSON that a wire struct holds in its value field: the slice is shared and
 // read only, and its capacity is its length so that nothing appended to it can write into the stored bytes. It is nil
 // for the zero value.
-func (e EncodedValue) Raw() json.RawMessage {
+func (e EncodedValue) Raw() jsontext.Value {
 	if e.held == nil {
 		return nil
 	}

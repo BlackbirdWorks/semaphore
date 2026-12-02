@@ -1,12 +1,13 @@
 package flagruntime
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // fullConfigTag is the configuration tag of the answer that lists every flag of a flag set, and the hash of the
@@ -72,19 +73,19 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 		shown = &tracked
 	}
 
-	keyJSON, err := json.Marshal(key)
+	keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag key %q: %w", key, err)
 	}
 
-	data, err := json.Marshal(shown)
+	data, err := jsonv2.Marshal(shown, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag %q: %w", key, err)
 	}
 
 	names, requires := f.SegmentUse(key)
 	if len(names) > 0 {
-		extra, extraErr := json.Marshal(segmentsSuffix{Segments: names, RequiresServerEvaluation: requires})
+		extra, extraErr := jsonv2.Marshal(segmentsSuffix{Segments: names, RequiresServerEvaluation: requires}, jsonkit.Wire())
 		if extraErr != nil {
 			return nil, fmt.Errorf("encoding the segments of the flag %q: %w", key, extraErr)
 		}

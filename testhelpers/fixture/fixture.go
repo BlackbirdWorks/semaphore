@@ -2,7 +2,7 @@ package fixture
 
 import (
 	"embed"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io/fs"
 	"os"
 	"path"
@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -48,7 +50,7 @@ func JSON[T any](tb testing.TB, fsys embed.FS, name string) *T {
 
 	var out T
 
-	require.NoError(tb, json.Unmarshal(Read(tb, fsys, name), &out), "fixture %q is not valid JSON", name)
+	require.NoError(tb, jsonv2.Unmarshal(Read(tb, fsys, name), &out, jsonkit.Lenient()), "fixture %q is not valid JSON", name)
 
 	return &out
 }

@@ -1,7 +1,7 @@
 package api
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	reqlog "github.com/blackbirdworks/semaphore/cmdhelpers/api/middleware"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -54,9 +55,21 @@ func jsonFormat() huma.Format {
 				}
 			}
 
-			return json.NewEncoder(w).Encode(value)
+			data, err := jsonkit.MarshalLine(value, jsonkit.Wire())
+			if err != nil {
+				return err
+			}
+
+			_, err = w.Write(data)
+			if err != nil {
+				return fmt.Errorf("writing the body: %w", err)
+			}
+
+			return nil
 		},
-		Unmarshal: json.Unmarshal,
+		Unmarshal: func(data []byte, value any) error {
+			return jsonv2.Unmarshal(data, value, jsonkit.Lenient())
+		},
 	}
 }
 

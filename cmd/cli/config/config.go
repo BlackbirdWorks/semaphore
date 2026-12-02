@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // The values of --output.
@@ -263,10 +263,12 @@ func printValidation(w io.Writer, output string, report *jsonValidation, text st
 }
 
 func writeJSON(w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
+	data, err := jsonkit.MarshalLine(v, jsonkit.Indented("  "))
+	if err != nil {
+		return fmt.Errorf("write output: %w", err)
+	}
 
-	err := enc.Encode(v)
+	_, err = w.Write(data)
 	if err != nil {
 		return fmt.Errorf("write output: %w", err)
 	}

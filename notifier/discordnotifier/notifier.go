@@ -3,7 +3,7 @@ package discordnotifier
 import (
 	"bytes"
 	"cmp"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
@@ -71,7 +72,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 
 	reqBody := convertToDiscordMessage(diff)
 
-	payload, err := json.Marshal(reqBody)
+	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("error: (Discord Notifier) failed to create message payload; %w", err)
 	}

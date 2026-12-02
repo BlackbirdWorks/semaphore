@@ -3,7 +3,7 @@ package events
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"hash"
 	"hash/fnv"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Specs are the sections of the bootstrap file the package reads.
@@ -52,7 +53,7 @@ func newIdentity(kind string, spec any) (*identity, error) {
 	_, _ = id.sum.Write([]byte(kind + "\n"))
 
 	// the secrets of the spec marshal as their reference or as the redaction marker, never as their value.
-	raw, err := json.Marshal(spec)
+	raw, err := jsonv2.Marshal(spec, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("%w: identity: %w", ErrInvalidSettings, err)
 	}
@@ -132,7 +133,7 @@ func connectionOf(conns map[string]bootstrap.Connection, name, wantType string) 
 // connectionIdentity mixes the connection in the identity: its settings and the number of times the factory
 // built its configuration, which grows when the connection (credentials included) changes.
 func (b Builder) connectionIdentity(id *identity, name string, conn bootstrap.Connection) error {
-	raw, err := json.Marshal(conn)
+	raw, err := jsonv2.Marshal(conn, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("%w: identity: %w", ErrInvalidSettings, err)
 	}

@@ -1,15 +1,16 @@
 package notifier
 
 import (
-	"bytes"
 	"cmp"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/luci/go-render/render"
 	"github.com/r3labs/diff/v3"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // FieldChange is a single field that changed in a flag, ready to be displayed in a notification.
@@ -51,14 +52,9 @@ func FlagChanges(before, after any) ([]FieldChange, error) {
 // so pointers and time internals are not shown, and Go syntax otherwise.
 // Characters such as "<" and "&" are kept as typed, not escaped for HTML.
 func ReadableValue(value any) string {
-	var out bytes.Buffer
-
-	encoder := json.NewEncoder(&out)
-	encoder.SetEscapeHTML(false)
-
-	err := encoder.Encode(value)
+	out, err := jsonv2.Marshal(value, jsonkit.Readable())
 	if err == nil {
-		return strings.TrimSuffix(out.String(), "\n")
+		return string(out)
 	}
 
 	return render.Render(value)
