@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+
 	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest/model"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -26,7 +28,7 @@ func WithLogger(logger *slog.Logger) Option {
 }
 
 func newOptions(opts []Option) options {
-	o := options{logger: slog.New(slog.DiscardHandler)}
+	o := options{logger: nilguard.LoggerOrDiscard(nil)}
 	for _, opt := range opts {
 		opt(&o)
 	}

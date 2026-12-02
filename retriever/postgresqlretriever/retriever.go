@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"maps"
 
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -54,10 +56,7 @@ type Retriever struct {
 func (r *Retriever) Init(ctx context.Context, logger *slog.Logger, flagset *string) error {
 	r.status = retriever.RetrieverNotReady
 
-	r.logger = logger
-	if r.logger == nil {
-		r.logger = slog.New(slog.DiscardHandler)
-	}
+	r.logger = nilguard.LoggerOrDiscard(logger)
 
 	r.columnNames = r.getColumnNames()
 	r.flagset = flagset

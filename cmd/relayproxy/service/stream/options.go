@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 )
@@ -139,7 +141,7 @@ func newOptions(opts ...Option) options {
 		websocketWriters:     DefaultWebsocketWriters,
 		now:                  time.Now,
 		jitter:               jitter.Fraction,
-		log:                  slog.New(slog.DiscardHandler),
+		log:                  nilguard.LoggerOrDiscard(nil),
 	}
 	for _, opt := range opts {
 		opt(&cfg)

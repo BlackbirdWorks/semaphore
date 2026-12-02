@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
@@ -74,7 +76,7 @@ func NewService(opts ...ServiceOption) *Service {
 		queryMaps: sync.Pool{
 			New: func() any { return &queryMap{entries: make(map[string]any, queryMapSize)} },
 		},
-		logger: slog.New(slog.DiscardHandler),
+		logger: nilguard.LoggerOrDiscard(nil),
 	}
 	for _, opt := range opts {
 		opt(svc)

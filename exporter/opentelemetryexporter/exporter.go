@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -45,10 +47,7 @@ func (e *Exporter) Export(
 	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
-	if logger == nil {
-		// Noop logger to avoid any logging and nil issues
-		logger = slog.New(slog.DiscardHandler)
-	}
+	logger = nilguard.LoggerOrDiscard(logger)
 
 	e.init()
 

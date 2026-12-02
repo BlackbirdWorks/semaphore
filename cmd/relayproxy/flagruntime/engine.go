@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -149,9 +151,7 @@ type Engine struct {
 // NewEngine returns an engine that stores into holder. svc validates the flags and owns the compiled-query
 // caches; the caller owns it. A nil logger discards.
 func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts ...Option) *Engine {
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
+	logger = nilguard.LoggerOrDiscard(logger)
 
 	eng := &Engine{
 		logger:    logger,

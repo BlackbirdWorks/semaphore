@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/pprof"
 	"slices"
+
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
@@ -432,7 +433,7 @@ func writeProbe(w http.ResponseWriter, code int, body any) {
 // OpenAPI returns the OpenAPI document of the relay proxy, generated from the operations it registers.
 func OpenAPI() *huma.OpenAPI {
 	// a server with all the optional endpoints, on one listener: its router holds every operation.
-	srv := &Server{settings: documentedSettings(), logger: slog.New(slog.DiscardHandler)}
+	srv := &Server{settings: documentedSettings(), logger: nilguard.LoggerOrDiscard(nil)}
 	client := srv.newRouteSet(false)
 	srv.addClientRoutes(client)
 	srv.addHealthRoutes(client)

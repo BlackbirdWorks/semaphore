@@ -7,12 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 
 	"github.com/stretchr/testify/require"
 
@@ -47,7 +48,7 @@ func FileConfig(path string) ffclient.Config {
 	return ffclient.Config{
 		PollingInterval: pollingInterval,
 		Retriever:       &fileretriever.Retriever{Path: path},
-		LeveledLogger:   slog.New(slog.DiscardHandler),
+		LeveledLogger:   nilguard.LoggerOrDiscard(nil),
 	}
 }
 

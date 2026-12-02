@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -184,9 +186,7 @@ func New(cfg *Config) (*Accelerator, error) {
 		own.MinInterval = DefaultMinInterval
 	}
 
-	if own.Logger == nil {
-		own.Logger = slog.New(slog.DiscardHandler)
-	}
+	own.Logger = nilguard.LoggerOrDiscard(own.Logger)
 
 	if own.Wait == nil {
 		own.Wait = ctxwait.Sleep
