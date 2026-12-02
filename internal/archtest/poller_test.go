@@ -112,6 +112,11 @@ func timeImport(t *testing.T, file *ast.File) (string, bool) {
 	return name, dot
 }
 
+// isTimerMaker tells whether a function of the time package returns a timer.
+func isTimerMaker(name string) bool {
+	return name == "NewTimer" || name == "AfterFunc"
+}
+
 // timeUse is how a file refers to the time package: by Local name, or with a dot import.
 type timeUse struct {
 	Local string
@@ -139,6 +144,10 @@ func (use timeUse) funcOf(call *ast.CallExpr) string {
 func (use timeUse) isTimerType(expr ast.Expr) bool {
 	if star, ok := expr.(*ast.StarExpr); ok {
 		expr = star.X
+	}
+
+	if ident, ok := expr.(*ast.Ident); ok {
+		return use.Dot && ident.Name == "Timer"
 	}
 
 	sel, ok := expr.(*ast.SelectorExpr)
@@ -178,6 +187,7 @@ func (use timeUse) timerNames(file *ast.File) map[string]bool {
 			use.declared(typed.Type, typed.Names, names)
 		case *ast.ValueSpec:
 			use.declared(typed.Type, typed.Names, names)
+			use.initialized(typed, names)
 		}
 
 		return true
@@ -193,8 +203,22 @@ func (use timeUse) assigned(assign *ast.AssignStmt, names map[string]bool) {
 			continue
 		}
 
-		if name := use.funcOf(call); name == "NewTimer" || name == "AfterFunc" {
+		if name := use.funcOf(call); isTimerMaker(name) {
 			names[exprName(assign.Lhs[i])] = true
+		}
+	}
+}
+
+// initialized records the names of a var declaration that starts from [time.NewTimer] or [time.AfterFunc].
+func (use timeUse) initialized(spec *ast.ValueSpec, names map[string]bool) {
+	for i, value := range spec.Values {
+		call, ok := value.(*ast.CallExpr)
+		if !ok || i >= len(spec.Names) {
+			continue
+		}
+
+		if name := use.funcOf(call); isTimerMaker(name) {
+			names[spec.Names[i].Name] = true
 		}
 	}
 }
@@ -266,6 +290,15 @@ func schedulesInSource(t *testing.T, name string, src []byte) []string {
 		switch loop := node.(type) {
 		case *ast.ForStmt:
 			collect(loop.Body, true)
+
+			// the condition and the post statement repeat, the initializer does not
+			if loop.Cond != nil {
+				collect(loop.Cond, true)
+			}
+
+			if loop.Post != nil {
+				collect(loop.Post, true)
+			}
 		case *ast.RangeStmt:
 			collect(loop.Body, true)
 		}
@@ -441,6 +474,22 @@ func TestPoller_Checker(t *testing.T) {
 			"a dot import",
 			"package p\nimport . \"time\"\nfunc f() { for { Sleep(1); _ = After(1) }; _ = NewTicker(1) }\n",
 			[]string{shapeTicker, shapeAfter, shapeSleep},
+		},
+		{
+			"a sleep in the post statement of a for",
+			head + "func f() { for ; ok(); time.Sleep(1) { } }\n",
+			[]string{shapeSleep},
+		},
+		{"a sleep in the initializer of a for", head + "func f() { for time.Sleep(1); ok(); { } }\n", nil},
+		{
+			"a reset of a timer from a var declaration",
+			head + "func f() { var t = time.NewTimer(1); for { t.Reset(1) } }\n",
+			[]string{shapeReset},
+		},
+		{
+			"a reset of a dot imported timer parameter",
+			"package p\nimport . \"time\"\nfunc f(t *Timer) { for { t.Reset(1) } }\n",
+			[]string{shapeReset},
 		},
 		{
 			"a renamed import",

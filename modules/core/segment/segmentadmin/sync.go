@@ -155,12 +155,14 @@ func Sync(ctx context.Context, store Store, target *Target, src *ObjectSource, o
 	if opts.Wait != nil {
 		// A seam of a test: its failure while ctx lives only ends the pause, as it always did.
 		wait = func(ctx context.Context, delay time.Duration, _ <-chan struct{}) error {
-			waitErr := opts.Wait(ctx, delay)
-			if waitErr != nil && ctx.Err() == nil {
-				return nil
+			_ = opts.Wait(ctx, delay) // a failing seam while ctx lives only ends the pause
+
+			if ctx.Err() != nil {
+				// a round never starts after the end of ctx, whatever the seam returned
+				return fmt.Errorf("segment sync wait: %w", context.Cause(ctx))
 			}
 
-			return waitErr
+			return nil
 		}
 	}
 
