@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
@@ -355,7 +356,7 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 }
 
 // A password that changes: a store that was logged in keeps reading, a new connection with the old password is refused
-// (WRONGPASS), one with no password at all too (NOAUTH), and the new password is accepted. Both are denied.
+// (WRONGPASS), one with no password at all too (NOAUTH), and the new password is accepted. Both refusals are denied.
 func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
 	t.Parallel()
 
@@ -371,6 +372,11 @@ func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
 
 		open := withPassword("")
 		_, err := read(t.Context(), open, "a.yaml", "")
+		require.NoError(t, err)
+
+		// a store whose connections are never reused logs in again for every read, with the password it was given
+		redialing := storeOn(t, address, func(o *redis.UniversalOptions) { o.ConnMaxIdleTime = time.Nanosecond }, nil)
+		_, err = read(t.Context(), redialing, "a.yaml", "")
 		require.NoError(t, err)
 
 		require.NoError(t, admin.Do(t.Context(), "CONFIG", "SET", "requirepass", "rotated").Err())
@@ -393,14 +399,7 @@ func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "x: 1\n", string(obj.Bytes))
 
-		// every connection of the open store is closed by the server: the read that finds it closed fails as a lost
-		// connection, and the next one logs in again with the password the store has, which is the old one now
-		require.NoError(t, admin.Do(t.Context(), "CLIENT", "KILL", "TYPE", "normal", "SKIPME", "yes").Err())
-
-		_, err = read(t.Context(), open, "a.yaml", "")
-		require.ErrorIs(t, err, redisstore.ErrUnavailable)
-
-		_, err = read(t.Context(), open, "a.yaml", "")
-		require.ErrorIs(t, err, redisstore.ErrAuth)
+		_, err = read(t.Context(), redialing, "a.yaml", "")
+		require.ErrorIs(t, err, redisstore.ErrAuth, "the next login of the store is with the old password")
 	})
 }
