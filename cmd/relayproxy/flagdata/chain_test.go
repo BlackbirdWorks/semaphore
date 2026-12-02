@@ -232,6 +232,29 @@ func TestChain_NeverServableFlagSetIsShown(t *testing.T) {
 	assert.Contains(t, logs, "WARN")
 }
 
+// A second flag set file that is not usable comes after the first (the places of a source report one after the other):
+// the log names each file once, and does not name the first one again.
+func TestChain_ANewUnusableFlagSetFileIsNamedOnceAndTheOldOneNotAgain(t *testing.T) {
+	t.Parallel()
+
+	first := "flagsets/first.yaml"
+	store := newChainStore(
+		map[string]string{first: "apiKeys: [k]\nflags:\n  - {key: flags/missing.yaml}\n"},
+	)
+	chain := newChain(t, store, nil)
+
+	require.NoError(t, chain.pass(t))
+
+	store.put("flagsets/b.yaml", "apiKeys: [j]\nflags:\n  - {key: flags/missing.yaml}\n")
+	chain.clk.Advance(time.Hour)
+	require.NoError(t, chain.pass(t))
+
+	logs := chain.logs.String()
+	assert.Equal(t, 2, strings.Count(logs, "flag data: a flag set file is not usable"), "one line for each file")
+	assert.Equal(t, 1, strings.Count(logs, first), "the first file is not named again")
+	assert.Equal(t, 1, strings.Count(logs, "flagsets/b.yaml"))
+}
+
 func TestChain_ShownTextIsBounded(t *testing.T) {
 	t.Parallel()
 
