@@ -2,14 +2,14 @@
 // example S3): the flag files, the segments files and the documents that the relay builds of them (the flag-set
 // documents and the manifest of a generation, which no program writes for the relay any more).
 //
-// A program that writes a flag file or a segments file fills the exported structs, calls a Marshal function and
-// writes the bytes. The relay decodes the same bytes with an Unmarshal function and runs the same Validate
-// functions, so "valid for the writer" and "accepted by the relay" are one definition.
+// A program that checks a flag file or a segments file reads it with an Unmarshal function into the exported
+// structs and runs the Validate functions on it. The relay does the same, so "valid for the checker" and "accepted
+// by the relay" are one definition.
 //
 // # Format
 //
-// The manifest and the flag-set documents are YAML (JSON is accepted and can be written with the JSON variants)
-// and start with a header: apiVersion "semaphore/v1" and kind "Manifest" or "FlagSet". Flag objects are
+// The manifest and the flag-set documents are YAML (JSON is accepted on read) and start with a header: apiVersion
+// "semaphore/v1" and kind "Manifest" or "FlagSet". Flag objects are
 // headerless: a flag file is a top-level map keyed by flag names, which is the flag file format that the engine
 // loads today (flag format v1). Their version and text format are listed in the manifest entry.
 //

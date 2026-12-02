@@ -1,7 +1,7 @@
 # Conformance vectors, schema v1
 
 Documents for `apiVersion: semaphore/v1`. They are the conformance suite of the `controlplane` package and are meant
-to be run by any other implementation (the relay reader, the publisher, an external control plane) as well.
+to be run by any other implementation (the relay reader, an external control plane) as well.
 
 File names are `<type>-<case>.<yaml|json>` where `<type>` is `manifest`, `flagset`, `segments` or `flags`.
 
@@ -27,7 +27,7 @@ Decode without error and without unknown fields, then pass validation. Flag-set 
 - `flags-disabled-rule.yaml`: a disabled targeting rule needs no query or outcome.
 - `flags-on-error.yaml`: `onError: match` and `onError: skip` on targeting rules.
 - `flags-flow-style.yaml`, `flags-anchors.yaml`: YAML flow style, anchors and merge keys are read.
-- `manifest-size-zero.yaml`: a size of 0 is valid for the format (the reader marks such an entry invalid-size and never requests it; the publisher refuses to write one).
+- `manifest-size-zero.yaml`: a size of 0 is valid for the format (the reader marks such an entry invalid-size and never requests it).
 - `manifest-merged-header.yaml`: `apiVersion` and `kind` can come from a YAML merge key.
 
 ## invalid/
@@ -70,7 +70,7 @@ path of the field), `ErrDecode` (syntax). The document is rejected whole.
 
 ## forward-compatible/
 
-Documents with fields or per-object versions this version does not know (a later publisher added them). Each file has
+Documents with fields or per-object versions this version does not know (a later version added them). Each file has
 either a `<file>.unknown` sidecar (listing expected unknown-field paths, one per line) or a `<file>.degraded` sidecar
 (listing entry-level problems `<kind> <name> <code> <path>`, one per line). An older reader accepts the manifest,
 counts unknown fields, and degrades only the flagged objects.

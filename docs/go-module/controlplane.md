@@ -1,14 +1,14 @@
 # Flag files and segments files (`controlplane`)
 
-> **Note.** This page is for Go programs that read or write flag files and segments files with the `controlplane`
+> **Note.** This page is for Go programs that read and validate flag files and segments files with the `controlplane`
 > package. The relay proxy reads [flag set files](../relay-proxy/flag-sources.md) and the files they name, and computes
 > what it serves itself: no program writes a manifest or an index for it.
 
 The package `github.com/blackbirdworks/semaphore/controlplane` is the format of the files that the relay reads from a
 bucket.
 
-- Import one package, fill exported structs, call a `Marshal` function, write the bytes where a flag set file names them.
-- The relay decodes and validates with the same package, so "valid for the writer" is "accepted by the relay code".
+- Import one package, read a flag file or a segments file into exported structs and validate it.
+- The relay decodes and validates with the same package, so "valid for the checker" is "accepted by the relay code".
 
 ## Documents
 
@@ -102,68 +102,16 @@ segments:
   - It decodes and validates each one, keeps its last good content when a later version is invalid, shows it in `/info`, and resolves the `segmentSources` of the flag sets that list it.
   - A segment source that is unresolved (removed, or never good) degrades the flag sets that list it: they keep their last good flags, or are not served when they never had any.
   - The definitions of a good segments object are used for evaluation: the relay hands them to the engine as the segment catalog of the flag sets that list it.
-- The `flagcheck` package runs the engine checks on the documents. These are errors:
-  - a segment definition that the engine rejects
-  - a `segment("name")` of a rule of a flag that the flag set serves that no segment source of the flag set defines (the later source wins on a duplicate flag key, as in the relay)
-  - a name that two segment sources of one flag set define
-
-## Writing a flag file
-
-The code below is the `Example` test of the package (`controlplane/example_test.go`), so it compiles and runs with the
-tests, and a test keeps this block equal to its source. It validates the flags as the relay does, marshals them and reads
-them back.
-
-<!-- controlplane-doc: example -->
-```go
-// A flag file written by a Go program: validate the flags as the relay does, marshal them, and read them back.
-func Example() {
-	flags := controlplane.Flags{"new-cart": {
-		Variations:  map[string]any{"enabled": true, "disabled": false},
-		DefaultRule: &controlplane.Rule{Variation: new("disabled")},
-		Targeting: []controlplane.Rule{
-			{Name: new("pilot"), Query: new(`plan eq "pilot"`), Variation: new("enabled")},
-		},
-	}}
-
-	err := controlplane.ValidateFlags(flags)
-	if err != nil {
-		fmt.Println(err)
-
-		return
-	}
-
-	body, err := controlplane.MarshalFlags(flags)
-	if err != nil {
-		fmt.Println(err)
-
-		return
-	}
-
-	// Write body to the flag file that a flag set file names, for example flags/cart.yaml.
-	back, _, err := controlplane.UnmarshalFlags(body, controlplane.FormatYAML)
-	if err != nil {
-		fmt.Println(err)
-
-		return
-	}
-
-	fmt.Println(len(back), "flag:", back["new-cart"].Variations["enabled"])
-	// Output:
-	// 1 flag: true
-}
-```
 
 ## API
 
 | Function | Purpose |
 | --- | --- |
-| `MarshalFlags`, `MarshalSegments` | deterministic YAML (the default written format) |
-| `MarshalFlagsJSON`, `MarshalSegmentsJSON` | the same documents as indented JSON |
 | `UnmarshalFlags(data, format)`, `UnmarshalSegments(data)` | read YAML or JSON; return `DecodeInfo` |
 | `ValidateFlags(f)`, `ValidateSegments(d)` | the checks the relay runs |
 
 - `UnmarshalFlags` reads `yaml` (or an empty format) and `json`; `toml` returns `ErrUnsupportedFormat`.
-- A flag file of the relay may also be TOML: the relay reads it, this package does not write it.
+- A flag file of the relay may also be TOML: the relay reads it, this package does not.
 
 ### Errors
 
@@ -174,10 +122,7 @@ func Example() {
 - `*ValidationError` (matches `ErrInvalid`): a list of `FieldError`. Each has a stable `Code`, the `Kind` of the entry
   (`object`, `flagSet`, `flag`, `document`), its `Name` and `Index` (`NoIndex` when it has none), a `Path` and a
   `Reason`.
-- `ErrChecksumMismatch`, `ErrInvalidChecksum`, `ErrUnsupportedChecksum`, `ErrInvalidExtension`,
-  `ErrUnsupportedValue` (a Marshal function met NaN, infinity, a map with non-string keys, invalid UTF-8 or a type
-  outside the format).
-
+- `ErrInvalidChecksum`, `ErrUnsupportedChecksum`: a checksum that is not a sha256 value in lower-case hex.
 
 - An invalid flag refuses its whole flag file in the relay: the flag sets that name it keep their last good version.
 - `ValidateFlags` uses the structural rules of the engine, so an accepted flag is not dropped when the relay loads it:

@@ -7,6 +7,8 @@ import (
 )
 
 const (
+	fileManifestYAML  = "manifest.yaml"
+	fileFlagSetYAML   = "flagset.yaml"
 	nameCheckoutFlags = "checkout-flags"
 	nameFlagSets      = "flagsets"
 	channelStable     = "stable"
@@ -133,12 +135,7 @@ func fixtureFlagSet() *controlplane.FlagSetDocument {
 	}}
 }
 
-// keyOf is the object key of a checksum; an error shows in the key, so a test that compares keys fails.
+// keyOf is the key of an object of that checksum in a store: objects/sha256/<2 hex>/<hex>.yaml.
 func keyOf(sum controlplane.Checksum) string {
-	key, err := controlplane.ObjectKey(sum, controlplane.FormatYAML)
-	if err != nil {
-		return "error: " + err.Error()
-	}
-
-	return key
+	return "objects/" + sum.Algorithm + "/" + sum.Value[:2] + "/" + sum.Value + "." + controlplane.FormatYAML
 }
