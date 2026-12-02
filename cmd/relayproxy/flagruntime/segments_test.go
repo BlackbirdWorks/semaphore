@@ -619,7 +619,7 @@ negated-flag:
 func policyRuntime(t *testing.T, connection string) *flagruntime.Runtime {
 	t.Helper()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	doc := strings.ReplaceAll(policySegments, "connection: audiences", "connection: "+connection)
 
@@ -688,7 +688,7 @@ func TestManyRejectedDefinitionsAreAllCounted(t *testing.T) {
 		doc.WriteString("  - name: seg-" + strconv.Itoa(i) + "\n    connection: nowhere\n")
 	}
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	built := buildAndCommit(t, builder, content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
@@ -719,7 +719,7 @@ func BenchmarkBuildRejectedDefinitions(b *testing.B) {
 			doc.WriteString("  - name: seg-" + strconv.Itoa(i) + "\n    connection: nowhere\n")
 		}
 
-		stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
+		stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 		input := content(1, objs{
 			"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
 			segObject: segObj(doc.String()),

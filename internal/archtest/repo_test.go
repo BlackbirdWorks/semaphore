@@ -22,6 +22,14 @@ func keptAssertions() []archtest.Allowed {
 
 	kept := []archtest.Allowed{
 		{
+			File:  "cmd/relayproxy/api/huma.go",
+			Func:  "jsonFormat",
+			Type:  "helper.StoredBody",
+			Group: archtest.GroupKept,
+			Reason: "huma.Format.Marshal is a callback of the third-party library with the body as any, any response body " +
+				"goes through it: the type of the body is not ours to state",
+		},
+		{
 			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: typeUnwrapAll,
 			Group: archtest.GroupKept, Reason: unwrap,
 		},

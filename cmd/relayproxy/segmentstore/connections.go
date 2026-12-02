@@ -294,6 +294,13 @@ type lazyBinding struct {
 	defs    []flagruntime.BoundDefinition
 }
 
+// The binding states every capability that a store of a connection can have: the compiler checks that it has each.
+var (
+	_ segment.Provider       = (*lazyBinding)(nil)
+	_ segment.SnapshotSource = (*lazyBinding)(nil)
+	_ segment.Versioner      = (*lazyBinding)(nil)
+)
+
 // Contains implements [segment.Provider].
 func (l *lazyBinding) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	b, err := l.get(ctx)

@@ -115,33 +115,49 @@ func TestModeEffective(t *testing.T) {
 	}
 }
 
-// lookupOnly is a store that serves lookup and nothing else.
+// lookupOnly is a provider that serves lookup and nothing else.
 type lookupOnly struct{ segment.NoCapabilities }
 
 func (lookupOnly) Contains(context.Context, []segment.Lookup) error { return nil }
+
+func lookupStore() segment.StoreCapabilities {
+	return segment.StoreCapabilities{Provider: lookupOnly{}}
+}
+
+func memoryStore() segment.StoreCapabilities {
+	src := segment.NewMemorySource(nil)
+
+	return segment.StoreCapabilities{Provider: src, Source: src, Versioner: src}
+}
 
 func TestRequireMode(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		store   any
+		store   segment.StoreCapabilities
 		name    string
 		mode    segment.Mode
 		wantErr string
 	}{
-		{name: "lookup on a provider", store: lookupOnly{}, mode: segment.ModeLookup},
-		{name: "snapshot on a source", store: segment.NewMemorySource(nil), mode: segment.ModeSnapshot},
-		{name: "default is snapshot, source ok", store: segment.NewMemorySource(nil), mode: ""},
+		{name: "lookup on a provider", store: lookupStore(), mode: segment.ModeLookup},
+		{name: "snapshot on a source", store: memoryStore(), mode: segment.ModeSnapshot},
+		{name: "default is snapshot, source ok", store: memoryStore(), mode: ""},
 		{
-			name: "snapshot on a lookup-only store", store: lookupOnly{}, mode: segment.ModeSnapshot,
-			wantErr: `segment "alpha": mode "snapshot", store "redis"`,
+			name: "snapshot on a lookup-only store", store: lookupStore(), mode: segment.ModeSnapshot,
+			wantErr: `the store does not support the segment mode: segment "alpha": mode "snapshot", store "redis"`,
 		},
 		{
-			name: "default on a lookup-only store names snapshot", store: lookupOnly{}, mode: "",
-			wantErr: `mode "snapshot"`,
+			name: "default on a lookup-only store names snapshot", store: lookupStore(), mode: "",
+			wantErr: `the store does not support the segment mode: segment "alpha": mode "snapshot", store "redis"`,
 		},
-		{name: "lookup on a non provider", store: struct{}{}, mode: segment.ModeLookup, wantErr: `mode "lookup"`},
-		{name: "an unknown mode is unsupported", store: lookupOnly{}, mode: "stream", wantErr: `mode "stream"`},
+		{
+			name: "lookup on a store with nothing", store: segment.StoreCapabilities{}, mode: segment.ModeLookup,
+			wantErr: `the store does not support the segment mode: segment "alpha": mode "lookup", store "redis"`,
+		},
+		{
+			name: "an unknown mode is unsupported", store: lookupStore(), mode: "stream",
+			wantErr: `the store does not support the segment mode: segment "alpha": mode "stream", store "redis"`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -157,7 +173,7 @@ func TestRequireMode(t *testing.T) {
 			}
 
 			require.ErrorIs(t, err, segment.ErrUnsupportedMode)
-			require.ErrorContains(t, err, tt.wantErr)
+			require.EqualError(t, err, tt.wantErr)
 			assert.False(t, segment.SupportsMode(tt.store, tt.mode))
 		})
 	}
@@ -166,12 +182,59 @@ func TestRequireMode(t *testing.T) {
 func TestRequireVersioner(t *testing.T) {
 	t.Parallel()
 
-	require.NoError(t, segment.RequireVersioner(segAlpha, "redis", segment.NewMemorySource(nil)))
+	tests := []struct {
+		store   segment.StoreCapabilities
+		name    string
+		wantErr string
+	}{
+		{name: "a store that tells versions", store: memoryStore()},
+		{
+			name: "a lookup-only store", store: lookupStore(),
+			wantErr: `the store does not support the segment mode: segment "alpha": ` +
+				`a version key needs a store that can tell versions, store "file"`,
+		},
+	}
 
-	err := segment.RequireVersioner(segAlpha, "file", lookupOnly{})
-	require.ErrorIs(t, err, segment.ErrUnsupportedMode)
-	require.ErrorContains(t, err, `segment "alpha"`)
-	assert.ErrorContains(t, err, `store "file"`)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := segment.RequireVersioner(segAlpha, "file", tt.store)
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, segment.ErrUnsupportedMode)
+			require.EqualError(t, err, tt.wantErr)
+		})
+	}
+}
+
+func TestStore_Serves(t *testing.T) {
+	t.Parallel()
+
+	src := segment.NewMemorySource(nil)
+
+	tests := []struct {
+		store     segment.StoreCapabilities
+		name      string
+		wantServe bool
+	}{
+		{name: "zero", store: segment.StoreCapabilities{}},
+		{name: "provider", store: segment.StoreCapabilities{Provider: src}, wantServe: true},
+		{name: "source", store: segment.StoreCapabilities{Source: src}, wantServe: true},
+		{name: "versioner", store: segment.StoreCapabilities{Versioner: src}, wantServe: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.wantServe, tt.store.Serves())
+		})
+	}
 }
 
 func TestDefinitionMissingKeyAndLayout(t *testing.T) {

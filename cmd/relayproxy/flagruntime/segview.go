@@ -33,16 +33,10 @@ type BoundDefinition struct {
 	Layout segment.Layout
 }
 
-// Binding is what a connection serves for a set of definitions.
-type Binding struct {
-	// Provider answers the lookups of the definitions. It must honour the context.
-	Provider segment.Provider
-	// Versioner reads the version keys of the definitions, nil when the store cannot.
-	Versioner segment.Versioner
-	// Source reads the version and the members of a set, for the definitions in the snapshot mode; nil when the store
-	// cannot, and then a snapshot definition is not served.
-	Source segment.SnapshotSource
-}
+// Binding is what a connection serves for a set of definitions: the same three behaviours that a kind states in
+// [segment.StoreCapabilities], here as live values. A nil field is a behaviour that the store cannot serve (a snapshot
+// definition is not served without a Source, a version key needs a Versioner).
+type Binding = segment.StoreCapabilities
 
 // SegmentBinder gives a generation the providers of the process: one connection serves the definitions of any number
 // of generations, and nothing here depends on a kind of store. Bind must not block and must not fail for a store that

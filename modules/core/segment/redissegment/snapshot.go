@@ -292,3 +292,13 @@ func isWrongType(err error) bool {
 
 	return redisproto.IsWrongTypeReply(err.Error())
 }
+
+// Capabilities states what the provider serves, for the check of a definition before any connection is opened: the
+// lookup mode, the snapshot mode and the versions. The values are typed nil pointers and are only read for being set.
+func Capabilities() segment.StoreCapabilities {
+	return segment.StoreCapabilities{
+		Provider:  (*Provider)(nil),
+		Source:    (*Provider)(nil),
+		Versioner: (*Provider)(nil),
+	}
+}
