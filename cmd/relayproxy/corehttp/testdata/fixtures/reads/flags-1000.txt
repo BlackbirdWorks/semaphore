@@ -201,8 +201,8 @@ sha256: 253eb4db866bf4bfce5f6be1e9d671c624d709aa512c8628c1eb3c285bb14d4d
 status: 400
 Content-Type: application/json
 Vary: Origin
-Content-Length: 146
-body-bytes: 146
+Content-Length: 157
+body-bytes: 157
 
-{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=unexpected end of JSON input"}
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=jsontext: unexpected EOF after offset 1"}
 

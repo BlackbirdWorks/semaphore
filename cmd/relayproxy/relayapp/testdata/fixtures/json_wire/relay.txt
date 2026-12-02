@@ -35,7 +35,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request, err=unexpected end of JSON input","reason":"ERROR"}
+{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request, err=jsontext: unexpected EOF after offset 1","reason":"ERROR"}
 
 ==== ofrep_missing_flag
 POST /ofrep/v1/evaluate/flags/nope
@@ -124,7 +124,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=json: cannot unmarshal number into Go struct field FlagConfigurationRequest.flags of type []string"}
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=json: unable to unmarshal JSON number into Go []string within \"/flags\""}
 
 ==== collector_ok
 POST /v1/data/collector
@@ -334,7 +334,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"message":"could not parse file (json): decoding the flags: json: cannot unmarshal number 1e400 into Go struct field .f.variations.w of type float64"}
+{"message":"could not parse file (json): decoding the flags: flag \"f\": json: unable to unmarshal JSON number 1e400 into Go float64 within \"/variations/w\": value out of range"}
 
 ==== readyz
 GET /readyz

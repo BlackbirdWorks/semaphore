@@ -2,11 +2,8 @@ package semaphore
 
 import (
 	"bytes"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
-	"reflect"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -170,19 +167,10 @@ func (c *elementCounter) structureChar(char byte) {
 	}
 }
 
-// namedAsRequest gives an error of a value of the events the type and the path that the decoder gives it when the
-// request is decoded as a whole, so the text of a refusal says what a refusal of the whole request says.
+// namedAsRequest returns the error of a value of the events as the decoder words it. The decoder of the whole request
+// puts the path of the events in front of the one of the value, so the text of a refusal is the one of the whole request.
 func namedAsRequest(err error) error {
-	typeErr, ok := errors.AsType[*jsonv2.SemanticError](err)
-	if !ok {
-		return fmt.Errorf("decode the events: %w", err)
-	}
-
-	named := *typeErr
-	named.JSONPointer = jsontext.Pointer("/events") + typeErr.JSONPointer
-	named.GoType = reflect.TypeFor[CollectEvalDataRequest]()
-
-	return &named
+	return fmt.Errorf("%w", err)
 }
 
 // CollectEvalDataRequest is the body of a request of the data collector, decoded with a limit on its events. Its name

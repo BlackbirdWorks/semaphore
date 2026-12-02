@@ -22,12 +22,12 @@ const (
 type Exporter struct {
 	Meta                    map[string]string `json:"meta,omitempty"                    yaml:"meta,omitempty"`
 	Headers                 map[string]Secret `json:"headers,omitzero"                  yaml:"headers,omitempty"`
-	FlushInterval           *Duration         `json:"flushInterval,omitzero"           yaml:"flushInterval,omitempty"`
-	MaxEventInMemory        *int              `json:"maxEventInMemory,omitzero"        jsonschema:"minimum=1,default=100000"                                                                                                                                                     yaml:"maxEventInMemory,omitempty"` //nolint:lll // struct tags can not be wrapped
+	FlushInterval           *Duration         `json:"flushInterval,omitempty"           yaml:"flushInterval,omitempty"`
+	MaxEventInMemory        *int              `json:"maxEventInMemory,omitempty"        jsonschema:"minimum=1,default=100000"                                                                                                                                                     yaml:"maxEventInMemory,omitempty"` //nolint:lll // struct tags can not be wrapped
 	Retry                   *ExporterRetry    `json:"retry,omitzero"                   yaml:"retry,omitempty"`
-	MaxBytes                *ByteSize         `json:"maxBytes,omitzero"                yaml:"maxBytes,omitempty"`
-	BlockTimeout            *Duration         `json:"blockTimeout,omitzero"            yaml:"blockTimeout,omitempty"`
-	DrainTimeout            *Duration         `json:"drainTimeout,omitzero"            yaml:"drainTimeout,omitempty"`
+	MaxBytes                *ByteSize         `json:"maxBytes,omitempty"                yaml:"maxBytes,omitempty"`
+	BlockTimeout            *Duration         `json:"blockTimeout,omitempty"            yaml:"blockTimeout,omitempty"`
+	DrainTimeout            *Duration         `json:"drainTimeout,omitempty"            yaml:"drainTimeout,omitempty"`
 	Kafka                   *KafkaSettings    `json:"kafka,omitzero"                   yaml:"kafka,omitempty"`
 	ClusterIdentifier       string            `json:"clusterIdentifier,omitempty"       yaml:"clusterIdentifier,omitempty"`
 	StreamName              string            `json:"streamName,omitempty"              yaml:"streamName,omitempty"`
@@ -74,13 +74,13 @@ const (
 // attempts and in the time spent waiting. A batch that exhausts it is dropped and counted.
 type ExporterRetry struct {
 	// MaxAttempts counts the first attempt: 1 means no retry.
-	MaxAttempts *int `json:"maxAttempts,omitzero" yaml:"maxAttempts,omitempty"`
+	MaxAttempts *int `json:"maxAttempts,omitempty" yaml:"maxAttempts,omitempty"`
 	// InitialBackoff is the wait before the first retry; it doubles up to MaxBackoff.
-	InitialBackoff *Duration `json:"initialBackoff,omitzero" yaml:"initialBackoff,omitempty"`
+	InitialBackoff *Duration `json:"initialBackoff,omitempty" yaml:"initialBackoff,omitempty"`
 	// MaxBackoff caps one wait.
-	MaxBackoff *Duration `json:"maxBackoff,omitzero" yaml:"maxBackoff,omitempty"`
+	MaxBackoff *Duration `json:"maxBackoff,omitempty" yaml:"maxBackoff,omitempty"`
 	// MaxElapsed caps the time of the retry of one flush: its waits and its attempts.
-	MaxElapsed *Duration `json:"maxElapsed,omitzero" yaml:"maxElapsed,omitempty"`
+	MaxElapsed *Duration `json:"maxElapsed,omitempty" yaml:"maxElapsed,omitempty"`
 	// OnExhausted says what becomes of a batch that fails every attempt: keep (default) hands it back to be sent again
 	// at the next flush, drop drops it and counts it.
 	OnExhausted string `json:"onExhausted,omitempty" yaml:"onExhausted,omitempty"`

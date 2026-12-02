@@ -30,20 +30,20 @@ const (
 type Segments struct {
 	// WaitForStores makes /readyz wait for the first dial outcome (connected or failed) of every segment store that the
 	// served generation needs. Default true. False makes the relay ready as soon as a generation is applied.
-	WaitForStores *bool           `json:"waitForStores,omitzero" yaml:"waitForStores,omitempty"`
+	WaitForStores *bool           `json:"waitForStores,omitempty" yaml:"waitForStores,omitempty"`
 	Resolver      SegmentResolver `json:"resolver,omitzero"       yaml:"resolver"`
 }
 
 // SegmentResolver is the settings of the resolver that sits in front of the stores.
 type SegmentResolver struct {
 	// CallTimeout bounds the shared call to a store. Default 2s.
-	CallTimeout *Duration `json:"callTimeout,omitzero" yaml:"callTimeout,omitempty"`
+	CallTimeout *Duration `json:"callTimeout,omitempty" yaml:"callTimeout,omitempty"`
 	// ShutdownGrace bounds how long the old resolver may take to stop after a reload. Default 5s.
-	ShutdownGrace *Duration `json:"shutdownGrace,omitzero" yaml:"shutdownGrace,omitempty"`
+	ShutdownGrace *Duration `json:"shutdownGrace,omitempty" yaml:"shutdownGrace,omitempty"`
 	// MaxOverdue is the number of overdue store calls from which no new call starts. Default 8.
-	MaxOverdue *int `json:"maxOverdue,omitzero" jsonschema:"minimum=1" yaml:"maxOverdue,omitempty"`
+	MaxOverdue *int `json:"maxOverdue,omitempty" jsonschema:"minimum=1" yaml:"maxOverdue,omitempty"`
 	// MaxIDBytes is the longest id that is looked up. Default 512.
-	MaxIDBytes *int `json:"maxIdBytes,omitzero" jsonschema:"minimum=1" yaml:"maxIdBytes,omitempty"`
+	MaxIDBytes *int `json:"maxIdBytes,omitempty" jsonschema:"minimum=1" yaml:"maxIdBytes,omitempty"`
 	// Default is the cache and breaker settings of every segment.
 	Default SegmentTuning `json:"default,omitzero" yaml:"default"`
 }
@@ -51,21 +51,21 @@ type SegmentResolver struct {
 // SegmentTuning is the cache and breaker settings of the segments. An unset value takes the default.
 type SegmentTuning struct {
 	// TTL is how long a member is cached. Default 30s.
-	TTL *Duration `json:"ttl,omitzero" yaml:"ttl,omitempty"`
+	TTL *Duration `json:"ttl,omitempty" yaml:"ttl,omitempty"`
 	// NegativeTTL is how long a non-member is cached. Default 5s.
-	NegativeTTL *Duration `json:"negativeTtl,omitzero" yaml:"negativeTtl,omitempty"`
+	NegativeTTL *Duration `json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
 	// BreakerCooldown is how long the breaker stays open. Default 10s.
-	BreakerCooldown *Duration `json:"breakerCooldown,omitzero" yaml:"breakerCooldown,omitempty"`
+	BreakerCooldown *Duration `json:"breakerCooldown,omitempty" yaml:"breakerCooldown,omitempty"`
 	// MaxEntries bounds the cache of a segment. Default 10000.
-	MaxEntries *int `json:"maxEntries,omitzero" jsonschema:"minimum=1" yaml:"maxEntries,omitempty"`
+	MaxEntries *int `json:"maxEntries,omitempty" jsonschema:"minimum=1" yaml:"maxEntries,omitempty"`
 	// Shards is the number of locks of the cache. Default 16.
-	Shards *int `json:"shards,omitzero" jsonschema:"minimum=1" yaml:"shards,omitempty"`
+	Shards *int `json:"shards,omitempty" jsonschema:"minimum=1" yaml:"shards,omitempty"`
 	// BreakerFailures is the number of consecutive failed calls that open the breaker. Default 5.
-	BreakerFailures *int `json:"breakerFailures,omitzero" jsonschema:"minimum=1" yaml:"breakerFailures,omitempty"`
+	BreakerFailures *int `json:"breakerFailures,omitempty" jsonschema:"minimum=1" yaml:"breakerFailures,omitempty"`
 	// NoCache turns the cache off.
-	NoCache *bool `json:"noCache,omitzero" yaml:"noCache,omitempty"`
+	NoCache *bool `json:"noCache,omitempty" yaml:"noCache,omitempty"`
 	// NoBreaker turns the breaker off.
-	NoBreaker *bool `json:"noBreaker,omitzero" yaml:"noBreaker,omitempty"`
+	NoBreaker *bool `json:"noBreaker,omitempty" yaml:"noBreaker,omitempty"`
 	// Normalize is none (default) or trimLower, applied to the ids before the cache and the store.
 	Normalize string `json:"normalize,omitempty" jsonschema:"enum=none,enum=trimLower" yaml:"normalize,omitempty"`
 }

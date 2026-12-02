@@ -4,12 +4,12 @@ package bootstrap
 type KafkaMetadata struct {
 	Retry *KafkaRetry `json:"retry,omitzero" yaml:"retry,omitempty"`
 	// RefreshFrequency and Timeout are the sarama fields of the same names.
-	RefreshFrequency *Duration `json:"refreshFrequency,omitzero" yaml:"refreshFrequency,omitempty"`
-	Timeout          *Duration `json:"timeout,omitzero"          yaml:"timeout,omitempty"`
+	RefreshFrequency *Duration `json:"refreshFrequency,omitempty" yaml:"refreshFrequency,omitempty"`
+	Timeout          *Duration `json:"timeout,omitempty"          yaml:"timeout,omitempty"`
 	// Full, AllowAutoTopicCreation and SingleFlight are the sarama fields of the same names.
-	Full                   *bool `json:"full,omitzero"                   yaml:"full,omitempty"`
-	AllowAutoTopicCreation *bool `json:"allowAutoTopicCreation,omitzero" yaml:"allowAutoTopicCreation,omitempty"`
-	SingleFlight           *bool `json:"singleFlight,omitzero"           yaml:"singleFlight,omitempty"`
+	Full                   *bool `json:"full,omitempty"                   yaml:"full,omitempty"`
+	AllowAutoTopicCreation *bool `json:"allowAutoTopicCreation,omitempty" yaml:"allowAutoTopicCreation,omitempty"`
+	SingleFlight           *bool `json:"singleFlight,omitempty"           yaml:"singleFlight,omitempty"`
 }
 
 // KafkaProducer is sarama `Producer`. `Return.Successes` and `Return.Errors` are always true, as in version 1.
@@ -18,9 +18,9 @@ type KafkaProducer struct {
 	Flush       *KafkaFlush         `json:"flush,omitzero"       yaml:"flush,omitempty"`
 	Transaction *KafkaTransaction   `json:"transaction,omitzero" yaml:"transaction,omitempty"`
 	// Timeout is sarama `Producer.Timeout`.
-	Timeout *Duration `json:"timeout,omitzero" yaml:"timeout,omitempty"`
+	Timeout *Duration `json:"timeout,omitempty" yaml:"timeout,omitempty"`
 	// Idempotent is sarama `Producer.Idempotent`.
-	Idempotent *bool `json:"idempotent,omitzero" yaml:"idempotent,omitempty"`
+	Idempotent *bool `json:"idempotent,omitempty" yaml:"idempotent,omitempty"`
 	// RequiredAcks is sarama `Producer.RequiredAcks`: none, local or all.
 	RequiredAcks string `json:"requiredAcks,omitempty" jsonschema:"enum=none,enum=local,enum=all" yaml:"requiredAcks,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// Compression is sarama `Producer.Compression`.
@@ -34,7 +34,7 @@ type KafkaProducer struct {
 
 // KafkaFlush is sarama `Producer.Flush`.
 type KafkaFlush struct {
-	Frequency   *Duration `json:"frequency,omitzero"   yaml:"frequency,omitempty"`
+	Frequency   *Duration `json:"frequency,omitempty"   yaml:"frequency,omitempty"`
 	Bytes       int       `json:"bytes,omitzero"       yaml:"bytes,omitempty"`
 	Messages    int       `json:"messages,omitzero"    yaml:"messages,omitempty"`
 	MaxMessages int       `json:"maxMessages,omitzero" yaml:"maxMessages,omitempty"`
@@ -44,7 +44,7 @@ type KafkaFlush struct {
 type KafkaTransaction struct {
 	Retry *KafkaRetry `json:"retry,omitzero" yaml:"retry,omitempty"`
 	// Timeout is sarama `Producer.Transaction.Timeout`.
-	Timeout *Duration `json:"timeout,omitzero" yaml:"timeout,omitempty"`
+	Timeout *Duration `json:"timeout,omitempty" yaml:"timeout,omitempty"`
 	// ID is sarama `Producer.Transaction.ID`.
 	ID string `json:"id,omitempty" yaml:"id,omitempty"`
 }

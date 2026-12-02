@@ -14,7 +14,7 @@ import (
 // CloudTimeouts are the timeouts of a googleStorage or azureBlobStorage connection.
 type CloudTimeouts struct {
 	// Request bounds one Get from the request to the last byte of the body. Defaults to 30s, at most 10m.
-	Request *Duration `json:"request,omitzero" yaml:"request,omitempty"`
+	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
 // CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, kubernetesConfigMap, github,

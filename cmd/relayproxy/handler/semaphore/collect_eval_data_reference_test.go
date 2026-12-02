@@ -5,12 +5,10 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
 	"math/rand/v2"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -164,16 +162,7 @@ func referenceResolved(event map[string]any, raw jsontext.Value) map[string]any 
 }
 
 func referenceNamed(err error) error {
-	typeErr, ok := errors.AsType[*jsonv2.SemanticError](err)
-	if !ok {
-		return fmt.Errorf("decode the events: %w", err)
-	}
-
-	named := *typeErr
-	named.JSONPointer = jsontext.Pointer("/events") + typeErr.JSONPointer
-	named.GoType = reflect.TypeFor[CollectEvalDataRequest]()
-
-	return &named
+	return fmt.Errorf("%w", err)
 }
 
 // referenceCreationDate returns the date in seconds.

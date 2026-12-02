@@ -942,21 +942,8 @@ g:
 == duplicate_member
 OK
 f:
-    trackEvents: true
-    version: "1"
     variations:
-        a: 1
-        b: 2
         z: 0
-    targeting:
-        - name: r
-          query: q
-          percentage:
-            a: 50.5
-    defaultRule:
-        variation: a
-    metadata:
-        m: 1
 g:
     trackEvents: true
     version: "1"

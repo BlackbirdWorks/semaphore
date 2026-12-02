@@ -19,10 +19,10 @@ type ProgressiveRolloutStep struct {
 	Variation *string `json:"variation,omitzero" jsonschema:"required,title=variation,description=Name of the variation to apply." toml:"variation,omitempty" yaml:"variation,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// Percentage is the percentage (initial or end) for the progressive rollout
-	Percentage *float64 `json:"percentage,omitzero" jsonschema:"required,title=percentage,description=The percentage (initial or end) for the progressive rollout." toml:"percentage,omitempty" yaml:"percentage,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Percentage *float64 `json:"percentage,omitempty" jsonschema:"required,title=percentage,description=The percentage (initial or end) for the progressive rollout." toml:"percentage,omitempty" yaml:"percentage,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// Date is the time it starts or ends.
-	Date *time.Time `json:"date,omitzero" jsonschema:"required,title=date,description=Date is the time it starts or ends." toml:"date,omitempty" yaml:"date,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Date *time.Time `json:"date,omitempty" jsonschema:"required,title=date,description=Date is the time it starts or ends." toml:"date,omitempty" yaml:"date,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 }
 
 func (p *ProgressiveRolloutStep) getVariation() string {

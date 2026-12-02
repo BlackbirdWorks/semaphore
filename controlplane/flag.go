@@ -7,8 +7,8 @@ type Flags map[string]Flag
 
 // Flag is one flag of a flag file.
 type Flag struct { //nolint:govet // fieldalignment: the field order is the wire order
-	TrackEvents      *bool            `json:"trackEvents,omitzero"      yaml:"trackEvents,omitempty"`
-	Disable          *bool            `json:"disable,omitzero"          yaml:"disable,omitempty"`
+	TrackEvents      *bool            `json:"trackEvents,omitempty"      yaml:"trackEvents,omitempty"`
+	Disable          *bool            `json:"disable,omitempty"          yaml:"disable,omitempty"`
 	Version          *string          `json:"version,omitzero"          yaml:"version,omitempty"`
 	Converter        *string          `json:"converter,omitzero"        yaml:"converter,omitempty"`
 	Variations       map[string]any   `json:"variations,omitempty"       yaml:"variations,omitempty"`
@@ -23,9 +23,9 @@ type Flag struct { //nolint:govet // fieldalignment: the field order is the wire
 // ScheduledStep updates fields of a flag at a date. The flag fields are the optional fields of Flag that the
 // engine allows in a step (a nested scheduledRollout is not part of the format).
 type ScheduledStep struct { //nolint:govet // fieldalignment: the field order is the wire order
-	Date            *time.Time       `json:"date,omitzero"            yaml:"date,omitempty"`
-	TrackEvents     *bool            `json:"trackEvents,omitzero"     yaml:"trackEvents,omitempty"`
-	Disable         *bool            `json:"disable,omitzero"         yaml:"disable,omitempty"`
+	Date            *time.Time       `json:"date,omitempty"            yaml:"date,omitempty"`
+	TrackEvents     *bool            `json:"trackEvents,omitempty"     yaml:"trackEvents,omitempty"`
+	Disable         *bool            `json:"disable,omitempty"         yaml:"disable,omitempty"`
 	Version         *string          `json:"version,omitzero"         yaml:"version,omitempty"`
 	Variations      map[string]any   `json:"variations,omitempty"      yaml:"variations,omitempty"`
 	Targeting       []Rule           `json:"targeting,omitempty"       yaml:"targeting,omitempty"`
@@ -37,6 +37,6 @@ type ScheduledStep struct { //nolint:govet // fieldalignment: the field order is
 
 // Experimentation limits a flag to a time window.
 type Experimentation struct {
-	Start *time.Time `json:"start,omitzero" yaml:"start,omitempty"`
-	End   *time.Time `json:"end,omitzero"   yaml:"end,omitempty"`
+	Start *time.Time `json:"start,omitempty" yaml:"start,omitempty"`
+	End   *time.Time `json:"end,omitempty"   yaml:"end,omitempty"`
 }

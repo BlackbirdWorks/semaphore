@@ -23,7 +23,7 @@ type ForceFlagsRefresh struct {
 
 // RetrieverRefreshResponse is the response of the refresh endpoint.
 type RetrieverRefreshResponse struct {
-	Applied           *bool  `json:"applied,omitzero" nullable:"false"`
+	Applied           *bool  `json:"applied,omitempty"`
 	Result            string `json:"result,omitempty"`
 	Reason            string `json:"reason,omitempty"`
 	Rejection         string `json:"rejection,omitempty"`

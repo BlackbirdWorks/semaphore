@@ -5,9 +5,9 @@ import "time"
 // FlagSourceInfo is the state of the flag sources: the relay reads flag set files and computes what it serves.
 type FlagSourceInfo struct {
 	// LastPass is the time of the last successful pass; absent before one.
-	LastPass *time.Time `json:"lastPass,omitzero" nullable:"false"`
+	LastPass *time.Time `json:"lastPass,omitempty"`
 	// LastErrorAt is the time of LastError.
-	LastErrorAt *time.Time `json:"lastErrorAt,omitzero" nullable:"false"`
+	LastErrorAt *time.Time `json:"lastErrorAt,omitempty"`
 	// ContentChecksum is the sha256 of the computed content without its generation: the same on relays that read
 	// the same files, whatever their generation numbers are.
 	ContentChecksum string `json:"contentChecksum"`

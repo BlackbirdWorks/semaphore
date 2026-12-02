@@ -23,12 +23,12 @@ type HTTPTLS struct {
 // HTTPTimeouts are the timeouts of an http connection. Each one bounds one phase; Request bounds the whole Get.
 type HTTPTimeouts struct {
 	// Connect bounds the dial, and the TLS handshake on its own. Defaults to 10s.
-	Connect *Duration `json:"connect,omitzero" yaml:"connect,omitempty"`
+	Connect *Duration `json:"connect,omitempty" yaml:"connect,omitempty"`
 	// ResponseHeader bounds the wait for the response headers after the request was sent. Defaults to 20s, at most
 	// the request timeout.
-	ResponseHeader *Duration `json:"responseHeader,omitzero" yaml:"responseHeader,omitempty"`
+	ResponseHeader *Duration `json:"responseHeader,omitempty" yaml:"responseHeader,omitempty"`
 	// Request bounds one Get from the dial to the last byte of the body. Defaults to 30s.
-	Request *Duration `json:"request,omitzero" yaml:"request,omitempty"`
+	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
 // HTTPConnection is a connection of type http: the objects of the control plane are files below a base URL, read
@@ -42,7 +42,7 @@ type HTTPConnection struct {
 	Headers map[string]Secret `json:"headers,omitempty" yaml:"headers,omitempty"`
 	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.
 	// Default 3, 0 follows none.
-	MaxRedirects *int `json:"maxRedirects,omitzero" jsonschema:"minimum=0,maximum=10" yaml:"maxRedirects,omitempty"`
+	MaxRedirects *int `json:"maxRedirects,omitempty" jsonschema:"minimum=0,maximum=10" yaml:"maxRedirects,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=http" yaml:"type"`
 	// URL is the base URL: a key is read at <url>/<key>. https, or http for a loopback host (or with

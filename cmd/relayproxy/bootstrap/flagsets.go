@@ -4,18 +4,18 @@ package bootstrap
 // the flag files and segments files they name, and computes what it serves (see docs/relay-proxy/flag-sources.md).
 type FlagSets struct {
 	// PollInterval is the time between two looks at the sources.
-	PollInterval *Duration `json:"pollInterval,omitzero" yaml:"pollInterval,omitempty"`
+	PollInterval *Duration `json:"pollInterval,omitempty" yaml:"pollInterval,omitempty"`
 	// Jitter spreads the poll interval by this fraction (0.1 is plus or minus 10 percent).
-	Jitter *float64 `json:"jitter,omitzero" jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`
+	Jitter *float64 `json:"jitter,omitempty" jsonschema:"minimum=0,exclusiveMaximum=1,default=0.1" yaml:"jitter,omitempty"`
 	// MaxObjects is the largest number of objects (flag set files, flag files and segments files) that one source reads
 	// in a look: the budget of each source. A source over its budget (or over 1 GiB) is left as it is for that look, and
 	// the other sources go on.
-	MaxObjects *int `json:"maxObjects,omitzero" jsonschema:"minimum=1,default=20000" yaml:"maxObjects,omitempty"`
+	MaxObjects *int `json:"maxObjects,omitempty" jsonschema:"minimum=1,default=20000" yaml:"maxObjects,omitempty"`
 	// StartTimeout is how long a relay that starts with no state waits for every source to be listed once. When it is
 	// set and the time is over, the relay becomes ready with the sources that were listed; the flag sets of the others
 	// are not known, so their API keys answer as unknown keys until those sources are listed. Absent, the relay waits
 	// for ever, which is the safe choice for the teams whose bucket is down.
-	StartTimeout *Duration `json:"startTimeout,omitzero" yaml:"startTimeout,omitempty"`
+	StartTimeout *Duration `json:"startTimeout,omitempty" yaml:"startTimeout,omitempty"`
 	// EventAccelerator makes the relay look at the sources as soon as an S3 notification says that something changed;
 	// it is off when absent. The polling at pollInterval stays, whatever the queue does.
 	EventAccelerator *EventAccelerator `json:"eventAccelerator,omitzero" yaml:"eventAccelerator,omitempty"`
@@ -73,7 +73,7 @@ type FlagSetSource struct {
 type EventAccelerator struct {
 	// MinInterval is the window in which the notifications of a burst are one request, and the shortest time between
 	// two requests it makes. Default 10s, from 1s to 1h.
-	MinInterval *Duration `json:"minInterval,omitzero" yaml:"minInterval,omitempty"`
+	MinInterval *Duration `json:"minInterval,omitempty" yaml:"minInterval,omitempty"`
 	// Connection names an sqs connection that sets queueUrl: the queue of this replica.
 	Connection string `json:"connection" yaml:"connection"`
 }

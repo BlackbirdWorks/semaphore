@@ -18,7 +18,7 @@ type Logging struct {
 // Metrics is the Prometheus setup.
 type Metrics struct {
 	// Enabled defaults to true.
-	Enabled       *bool `json:"enabled,omitzero"       jsonschema:"default=true"      yaml:"enabled,omitempty"`
+	Enabled       *bool `json:"enabled,omitempty"       jsonschema:"default=true"      yaml:"enabled,omitempty"`
 	LegacyNames   bool  `json:"legacyNames,omitzero"   yaml:"legacyNames,omitempty"`
 	PerFlagLabels bool  `json:"perFlagLabels,omitzero" yaml:"perFlagLabels,omitempty"`
 	// PerSegmentLabels adds the series labelled by segment name (off by default: the default series are labelled by

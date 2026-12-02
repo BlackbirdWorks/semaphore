@@ -62,10 +62,10 @@ type InternalFlag struct {
 
 	// TrackEvents is false if you don't want to export the data in your data exporter.
 	// Default value is true
-	TrackEvents *bool `json:"trackEvents,omitzero" toml:"trackEvents,omitempty" yaml:"trackEvents,omitempty"`
+	TrackEvents *bool `json:"trackEvents,omitempty" toml:"trackEvents,omitempty" yaml:"trackEvents,omitempty"`
 
 	// Disable is true if the flag is disabled.
-	Disable *bool `json:"disable,omitzero" toml:"disable,omitempty" yaml:"disable,omitempty"`
+	Disable *bool `json:"disable,omitempty" toml:"disable,omitempty" yaml:"disable,omitempty"`
 
 	// Version (optional) This field contains the version of the flag.
 	// The version is manually managed when you configure your flags, and it is used to display the information
