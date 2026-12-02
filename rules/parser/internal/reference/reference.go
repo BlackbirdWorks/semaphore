@@ -281,9 +281,28 @@ func operationFor(operation parser.Operation, tokenType int) func(parser.Operand
 
 // VisitAttrPath resolves an attribute path against the item and records the left operand.
 func (j *visitor) VisitAttrPath(ctx *parser.AttrPathContext) any {
-	var item any
+	names := ctx.AllATTRNAME()
+	last := len(names) - 1
 
-	if ctx.SubAttr() == nil || ctx.SubAttr().IsEmpty() {
+	for i, name := range names {
+		var item any
+
+		if i < last {
+			if !j.stack.empty() {
+				item = j.stack.peek()
+			} else {
+				item = j.item
+			}
+
+			if item == nil {
+				return nil
+			}
+
+			j.stack.push(assertMap(item)[name.GetText()])
+
+			continue
+		}
+
 		if !j.stack.empty() {
 			item = j.stack.pop()
 		} else {
@@ -294,32 +313,11 @@ func (j *visitor) VisitAttrPath(ctx *parser.AttrPathContext) any {
 			return nil
 		}
 
-		m := assertMap(item)
-		j.leftOp = m[ctx.ATTRNAME().GetText()]
+		j.leftOp = assertMap(item)[name.GetText()]
 		j.stack.clear()
-
-		return nil
 	}
 
-	if !j.stack.empty() {
-		item = j.stack.peek()
-	} else {
-		item = j.item
-	}
-
-	if item == nil {
-		return nil
-	}
-
-	m := assertMap(item)
-	j.stack.push(m[ctx.ATTRNAME().GetText()])
-
-	return ctx.SubAttr().Accept(j)
-}
-
-// VisitSubAttr resolves a nested attribute path.
-func (j *visitor) VisitSubAttr(ctx *parser.SubAttrContext) any {
-	return ctx.AttrPath().Accept(j)
+	return nil
 }
 
 // VisitBoolean records a boolean literal as the right operand.

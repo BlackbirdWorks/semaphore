@@ -735,3 +735,18 @@ func BenchmarkInSetHeap(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkNewEvaluatorPath measures the compile of one condition by the number of segments of its attribute path.
+func BenchmarkNewEvaluatorPath(b *testing.B) {
+	for _, segments := range []int{1, 8, parser.MaxPathDepth} {
+		rule := strings.Repeat("a.", segments-1) + "a pr"
+
+		b.Run(strconv.Itoa(segments)+"-segments", func(b *testing.B) {
+			b.ReportAllocs()
+
+			for range b.N {
+				newBenchEvaluator(b, rule)
+			}
+		})
+	}
+}

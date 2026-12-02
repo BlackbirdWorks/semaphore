@@ -36,12 +36,9 @@ CO : 'co' | 'CO';
 SW : 'sw' | 'SW';
 EW : 'ew' | 'EW';
 
+// A loop, not a recursive rule: the depth of the parser stack does not depend on the number of segments.
 attrPath
-   : ATTRNAME subAttr?
-   ;
-
-subAttr
-   : '.' attrPath
+   : ATTRNAME ('.' ATTRNAME)*
    ;
 
 ATTRNAME
