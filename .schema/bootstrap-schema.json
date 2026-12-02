@@ -2366,6 +2366,9 @@
                 }
             ],
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "tls": {
                     "$ref": "#/$defs/StoreTLS"
                 },
@@ -2418,6 +2421,12 @@
                 },
                 "script": {
                     "type": "boolean"
+                },
+                "flagFiles": {
+                    "items": {
+                        "$ref": "#/$defs/RedisFlagFile"
+                    },
+                    "type": "array"
                 }
             },
             "additionalProperties": false,
@@ -2425,6 +2434,21 @@
             "required": [
                 "type",
                 "addresses"
+            ]
+        },
+        "RedisFlagFile": {
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "prefix": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "key"
             ]
         },
         "RedisTimeouts": {

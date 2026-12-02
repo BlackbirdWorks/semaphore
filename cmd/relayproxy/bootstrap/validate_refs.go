@@ -426,6 +426,7 @@ func (v *validator) flagSets() {
 			TypeGoogleStorage,
 			TypeAzureBlobStorage,
 			TypeKubernetesConfigMap,
+			TypeRedis,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,
@@ -451,16 +452,30 @@ func (v *validator) flagSets() {
 }
 
 // errKeyKind is why a connection that lists takes no key.
-const errKeyKind = "connection %q is not of type http, github, gitlab, bitbucket or kubernetesConfigMap: use prefix"
+const errKeyKind = "connection %q is not of type http, github, gitlab, bitbucket, kubernetesConfigMap or redis: " +
+	"use prefix"
 
 // errHTTPPrefix is why an http, github, gitlab, bitbucket or kubernetesConfigMap connection takes no prefix.
 const errHTTPPrefix = "connection %q is of type http, github, gitlab, bitbucket or kubernetesConfigMap: " +
 	"it cannot be listed, so name the file with key"
 
-// sourceKey checks the key of a flag set source: only an http, github, gitlab, bitbucket or kubernetesConfigMap
-// connection takes one, and it must take it (none can be listed, so a prefix is refused).
+// sourceKey checks the key of a flag set source: an http, github, gitlab, bitbucket or kubernetesConfigMap connection
+// must take one (none can be listed, so a prefix is refused), a redis connection may take one instead of a prefix, and
+// no other connection takes one.
 func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, known bool) {
 	if !known {
+		return
+	}
+
+	if conn.Redis != nil {
+		if src.Key != "" && src.Prefix != "" {
+			v.failf(base, ErrInvalidValue, "set key or prefix, not both")
+		}
+
+		if src.Key != "" {
+			v.setFileKey(base, src.Key)
+		}
+
 		return
 	}
 
@@ -476,14 +491,23 @@ func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, k
 		v.failf(base+".prefix", ErrNotAllowed, errHTTPPrefix, src.Connection)
 	}
 
-	lower := strings.ToLower(src.Key)
+	if src.Key == "" {
+		v.failf(base+".key", ErrMissingValue, "name the flag set file of connection %q", src.Connection)
+
+		return
+	}
+
+	v.setFileKey(base, src.Key)
+}
+
+// setFileKey checks the key of a flag set file: a format the relay reads, and a clean relative path.
+func (v *validator) setFileKey(base, key string) {
+	lower := strings.ToLower(key)
 
 	switch {
-	case src.Key == "":
-		v.failf(base+".key", ErrMissingValue, "name the flag set file of connection %q", src.Connection)
 	case !strings.HasSuffix(lower, ".yaml") && !strings.HasSuffix(lower, ".yml") && !strings.HasSuffix(lower, ".json"):
 		v.failf(base+".key", ErrInvalidValue, "expected a flag set file: .yaml, .yml or .json")
-	case strings.HasPrefix(src.Key, "/") || strings.ContainsRune(src.Key, 0) || strings.Contains(src.Key, ".."):
+	case strings.HasPrefix(key, "/") || strings.ContainsRune(key, 0) || strings.Contains(key, ".."):
 		v.failf(base+".key", ErrInvalidValue, "expected a key without a leading slash and without ..")
 	}
 }

@@ -46,7 +46,8 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
-// bitbucket, googleStorage, azureBlobStorage and kubernetesConfigMap connections. now is the clock of the wait of a
+// bitbucket, googleStorage, azureBlobStorage and kubernetesConfigMap connections, and the redis connections that a flag
+// source names. now is the clock of the wait of a
 // github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
@@ -76,6 +77,17 @@ func objectStores(
 			}
 
 			stores[name] = store
+		case conn.Redis != nil:
+			if !readsFlags(cfg, name) {
+				continue // a connection of the segment stores only: no client for it here
+			}
+
+			store, err := storebuild.Redis(conn.Redis, opts, providers)
+			if err != nil {
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+			}
+
+			stores[name], listers[name] = store, store
 		case conn.Cloud != nil:
 			err := addCloudStore(ctx, name, conn.Cloud, opts, providers, now, stores, listers)
 			if err != nil {
@@ -85,6 +97,23 @@ func objectStores(
 	}
 
 	return stores, listers, nil
+}
+
+// readsFlags reports whether a source of the flag sets or of the default flag set names the connection.
+func readsFlags(cfg *bootstrap.Config, name string) bool {
+	if cfg.FlagSets != nil && slices.ContainsFunc(cfg.FlagSets.Sources, func(src bootstrap.FlagSetSource) bool {
+		return src.Connection == name
+	}) {
+		return true
+	}
+
+	if cfg.Flags == nil {
+		return false
+	}
+
+	named := func(entry bootstrap.FlagEntry) bool { return entry.Connection == name }
+
+	return slices.ContainsFunc(cfg.Flags.Sources, named) || slices.ContainsFunc(cfg.Flags.Segments, named)
 }
 
 // addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage or kubernetesConfigMap

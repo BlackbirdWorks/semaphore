@@ -85,6 +85,8 @@ func (c Connection) MaxRequestsPerSecond() int {
 		limit = c.Cloud.Azure.MaxRequestsPerSecond
 	case c.Cloud.KubernetesConfigMap() != nil:
 		limit = c.Cloud.ConfigMap.MaxRequestsPerSecond
+	case c.Redis != nil:
+		limit = c.Redis.MaxRequestsPerSecond
 	}
 
 	if limit == nil {

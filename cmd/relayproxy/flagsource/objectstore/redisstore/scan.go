@@ -10,6 +10,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
@@ -107,5 +108,7 @@ func scanNode(ctx context.Context, node redis.Cmdable, match string, add func([]
 		cursor = next
 	}
 
-	return fmt.Errorf("scan: %w", storekit.ErrListLoop)
+	return fmt.Errorf("scan: %w", &objectstore.FetchError{
+		Err: storekit.ErrListLoop, Reason: objectstore.ReasonError, Retryable: true,
+	})
 }

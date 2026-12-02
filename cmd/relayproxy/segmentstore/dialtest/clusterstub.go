@@ -53,8 +53,8 @@ func (c *Cluster) Addresses() []string {
 // Nodes are the stubs of the cluster, in slot order.
 func (c *Cluster) Nodes() []*Stub { return c.topo.nodes }
 
-// Put sets a key on the node that owns its slot.
-func (c *Cluster) Put(key, value string) { c.topo.owner(key).Put(key, value) }
+// Put sets a key on the node that owns its slot (any node routes it).
+func (c *Cluster) Put(key, value string) { c.topo.nodes[0].Put(key, value) }
 
 // Delete removes a key from the node that owns its slot.
 func (c *Cluster) Delete(key string) { c.topo.owner(key).Delete(key) }
@@ -78,7 +78,7 @@ func (t *topology) route(self *Stub, name string, args []string) (string, bool) 
 			start, end := i*clusterSlots/len(t.nodes), (i+1)*clusterSlots/len(t.nodes)-1
 
 			out.WriteString("*3\r\n:" + strconv.Itoa(start) + "\r\n:" + strconv.Itoa(end) + "\r\n")
-			out.WriteString("*3\r\n" + bulk(host) + ":" + port + "\r\n" + bulk("node"+strconv.Itoa(i)) + "\r\n")
+			out.WriteString("*3\r\n" + bulk(host) + ":" + port + "\r\n" + bulk("node"+strconv.Itoa(i)))
 		}
 
 		return out.String(), true

@@ -44,9 +44,7 @@ type session struct{ authed bool }
 // Put sets the string value of a key, as SET does.
 func (s *Stub) Put(key, value string) {
 	if s.extra.topology != nil {
-		s.extra.topology.owner(key).Put(key, value)
-
-		return
+		s = s.extra.topology.owner(key)
 	}
 
 	s.mu.Lock()
@@ -162,10 +160,8 @@ func (s *Stub) stalledReply(conn net.Conn, key string, stall func(context.Contex
 
 	half := len(value) / halves
 
-	_, err := io.WriteString(conn, "$"+strconv.Itoa(len(value))+"\r\n"+value[:half])
-	if err != nil {
-		return "", false
-	}
+	// a client that has gone fails the write, and the hold ends at once with the context of the connection
+	_, _ = io.WriteString(conn, "$"+strconv.Itoa(len(value))+"\r\n"+value[:half])
 
 	waitHeld(conn, stall)
 
@@ -275,6 +271,8 @@ func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bo
 	}
 
 	switch name {
+	case "COMMAND":
+		return "*0\r\n", true // no command table: a client that asks does without
 	case "SCAN":
 		return s.scan(args), true
 	case "GET":
@@ -296,10 +294,6 @@ func (s *Stub) holdOf(name string, args []string) func(context.Context) {
 }
 
 func (s *Stub) getWrongType(args []string) (string, bool) {
-	if len(args) < argsOfGet {
-		return "", false
-	}
-
 	s.mu.Lock()
 	_, isSet := s.sets[args[1]]
 	s.mu.Unlock()

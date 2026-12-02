@@ -2,6 +2,12 @@ package redisstore_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/redisstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
 )
@@ -108,3 +115,40 @@ func (b backend) HangBody(key string) (*storetest.Hang, error) {
 }
 
 func (backend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }
+
+// hashHex is the ETag of a value.
+func hashHex(value string) string {
+	sum := sha256.Sum256([]byte(value))
+
+	return hex.EncodeToString(sum[:])
+}
+
+// errorAs returns the FetchError of an error.
+func errorAs(err error) (*objectstore.FetchError, bool) {
+	return errors.AsType[*objectstore.FetchError](err)
+}
+
+// lower is the commands with their names in lower case.
+func lower(commands [][]string) [][]string {
+	out := make([][]string, 0, len(commands))
+
+	for _, args := range commands {
+		out = append(out, append([]string{strings.ToLower(args[0])}, args[1:]...))
+	}
+
+	return out
+}
+
+// pad is a number of four digits.
+func pad(i int) string { return fmt.Sprintf("%04d", i) }
+
+// sorted is the strings in order.
+func sorted(in []string) []string {
+	out := slices.Clone(in)
+	slices.Sort(out)
+
+	return out
+}
+
+// errListLoop is the cause of a listing that repeats its cursor.
+func errListLoop() error { return storekit.ErrListLoop }

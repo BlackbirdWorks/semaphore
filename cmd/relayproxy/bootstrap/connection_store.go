@@ -29,8 +29,22 @@ type ValkeyTimeouts struct {
 	IO *Duration `json:"io,omitempty" yaml:"io,omitempty"`
 }
 
-// RedisConnection is a connection of type redis: a store of dynamic segments, reached through go-redis.
+// RedisFlagFile is a virtual flag file of a redis connection: the keys under a prefix, one flag for each key (the layout
+// of GO Feature Flag), read as one flag file.
+type RedisFlagFile struct {
+	// Key is the name a flag source reads the flag file by: a relative key that ends in .json, such as goff-flags.json.
+	// It is no key of the server, and it stands in front of one of the same name.
+	Key string `json:"key" yaml:"key"`
+	// Prefix is the prefix of the keys that hold one flag each: the flag is named by the key without the prefix. Empty
+	// takes every key of the database.
+	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
+}
+
+// RedisConnection is a connection of type redis: a store of dynamic segments and of flag set files and flag files,
+// reached through go-redis. One connection serves both.
 type RedisConnection struct {
+	RequestLimit `yaml:",inline"`
+
 	TLS      *StoreTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
 	Timeouts *RedisTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
@@ -55,6 +69,9 @@ type RedisConnection struct {
 	Cluster bool `json:"cluster,omitempty" yaml:"cluster,omitempty"`
 	// Script makes the atomic check one Lua script instead of MULTI/EXEC. It has no effect with atomic false.
 	Script bool `json:"script,omitempty" yaml:"script,omitempty"`
+	// FlagFiles are the flag files of the layout of GO Feature Flag: one flag for each key under a prefix. They are for
+	// flag sources only.
+	FlagFiles []RedisFlagFile `json:"flagFiles,omitempty" yaml:"flagFiles,omitempty"`
 }
 
 // Pipelining modes of a valkey connection.

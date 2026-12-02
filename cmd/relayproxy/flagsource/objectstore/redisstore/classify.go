@@ -45,6 +45,10 @@ func classify(ctx context.Context, err error) error {
 		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
 	}
 
+	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
+		return fetch // a failure of the store itself, with a cause of its own
+	}
+
 	if reply, ok := errors.AsType[redis.Error](err); ok {
 		text := reply.Error()
 

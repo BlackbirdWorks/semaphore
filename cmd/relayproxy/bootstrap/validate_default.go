@@ -51,6 +51,7 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			TypeGoogleStorage,
 			TypeAzureBlobStorage,
 			TypeKubernetesConfigMap,
+			TypeRedis,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,
