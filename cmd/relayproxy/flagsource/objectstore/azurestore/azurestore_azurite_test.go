@@ -8,9 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
-	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -239,10 +237,9 @@ func TestAzurite(t *testing.T) {
 		require.True(t, ok)
 
 		folder := "true"
-		_, err := backend.client.ServiceClient().NewContainerClient(backend.container).NewBlockBlobClient("sets").
-			Upload(t.Context(), streaming.NopCloser(strings.NewReader("")), &blockblob.UploadOptions{
-				Metadata: map[string]*string{"hdi_isfolder": &folder},
-			})
+		_, err := backend.client.UploadBuffer(t.Context(), backend.container, "sets", nil, &azblob.UploadBufferOptions{
+			Metadata: map[string]*string{"hdi_isfolder": &folder},
+		})
 		require.NoError(t, err)
 		require.NoError(t, backend.Put("sets/a.yaml", []byte("a")))
 
