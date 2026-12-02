@@ -27,8 +27,7 @@ func keyedSource(t *testing.T, store *memStore) *polling.Source {
 }
 
 // A flag set file that a source names by its key is read without any listing: an unchanged file costs a conditional
-// read that the store answers as not modified, a changed one is sent again, a missing one is gone, and a store that
-// fails keeps what was sent.
+// read that the store answers as not modified, a changed one is sent again, and a store that fails keeps what was sent.
 func TestSource_Poll_KeySource(t *testing.T) {
 	t.Parallel()
 
@@ -70,21 +69,105 @@ func TestSource_Poll_KeySource(t *testing.T) {
 	store.failGet = false
 	store.mu.Unlock()
 
-	// the flag set file is removed: it is gone, like an object that left a listing
-	store.remove(setKey)
-
-	events, err = pass(t, src)
-	require.NoError(t, err)
-	require.Equal(t, []flagsource.Kind{flagsource.KindGone, flagsource.KindPass}, kinds(events))
-	assert.Equal(t, flagsource.Ref{Connection: connSrc, Key: setKey}, events[0].Set)
-	assert.Empty(t, events[1].Present)
-
-	// and it is back
+	// the flag set file is back
 	store.put(setKey, setA)
 
 	events, err = pass(t, src)
 	require.NoError(t, err)
-	assert.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+	assert.NotContains(t, kinds(events), flagsource.KindGone)
+}
+
+// A flag set file that a source names by its key and that was served keeps what was served when the server stops
+// having it or refuses it for a while (as GO Feature Flag keeps its last flags when a retrieval fails): the file is a
+// problem of the moment, with the reason of a failed store, nothing is gone, and the file is served again when it is
+// back. Only the removal of the key from the sources removes the flag set file.
+func TestSource_Poll_KeySourceKeepsWhatWasServed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		breakIt func(*memStore)
+		fix     func(*memStore)
+		name    string
+	}{
+		{
+			name:    "not found",
+			breakIt: func(m *memStore) { m.remove(setKey) },
+			fix:     func(m *memStore) { m.put(setKey, setA) },
+		},
+		{
+			name: "refused",
+			breakIt: func(m *memStore) {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+
+				m.denied[setKey] = true
+			},
+			fix: func(m *memStore) {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+
+				delete(m.denied, setKey)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newMemStore(map[string]string{setKey: setA, fileA: flagFile(1)})
+			src := keyedSource(t, store)
+			ref := flagsource.Ref{Connection: connSrc, Key: setKey}
+
+			_, err := pass(t, src)
+			require.NoError(t, err)
+
+			tt.breakIt(store)
+
+			events, err := pass(t, src)
+			require.NoError(t, err)
+			require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
+			assert.Equal(t, ref, events[0].Set)
+			assert.Equal(t, flagsource.ReasonUnavailable, events[0].Reason)
+			assert.Empty(t, events[0].Bytes, "the claims the consumer knows stay")
+			assert.Equal(t, []flagsource.Ref{ref}, events[1].Present, "the flag set file is still present")
+
+			// the same problem again is told once
+			events, err = pass(t, src)
+			require.NoError(t, err)
+			require.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
+			assert.Equal(t, []flagsource.Ref{ref}, events[0].Present)
+
+			tt.fix(store)
+
+			events, err = pass(t, src)
+			require.NoError(t, err)
+			require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
+
+			// the operator removes the key line: now it is gone
+			changed, err := src.SetSources(nil)
+			require.NoError(t, err)
+			assert.True(t, changed)
+
+			events, err = pass(t, src)
+			require.NoError(t, err)
+			require.Equal(t, []flagsource.Kind{flagsource.KindGone, flagsource.KindPass}, kinds(events))
+			assert.Equal(t, ref, events[0].Set)
+		})
+	}
+}
+
+// A key that was never served and is refused is not there yet and claims nothing.
+func TestSource_Poll_KeySourceRefusedAtStart(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{setKey: setA, fileA: flagFile(1)})
+	store.denied[setKey] = true
+
+	events, err := pass(t, keyedSource(t, store))
+	require.NoError(t, err)
+	require.Equal(t, []flagsource.Kind{flagsource.KindUnreadable, flagsource.KindPass}, kinds(events))
+	assert.Equal(t, flagsource.ReasonRefused, events[0].Reason)
 }
 
 // A key that is missing on the first pass is not an error: the source has nothing from it yet.

@@ -47,10 +47,10 @@ func httpSources(conn string, keys ...string) string {
 // generation is the number of the generation the flag data holds.
 func generation(harness *rig) uint64 { return harness.core.Status().FlagSources.Data.Generation }
 
-// The flag sources on an http server, with each kind of validator: a flag set file that appears (a 404 before), a
-// changed flag file and a removed flag set file (a 404 again) are live after one poll; a poll over files that did not
-// change is answered 304 and reads no body when the server sends a validator, and compares the bytes when it sends
-// none, so that no generation is built; every request is one client span and the token is in none.
+// The flag sources on an http server, with each kind of validator: a flag set file that appears (a 404 before) and a
+// changed flag file are live after one poll, and a flag set file that answers 404 again keeps its flags; a poll over
+// files that did not change is answered 304 and reads no body when the server sends a validator, and compares the
+// bytes when it sends none, so that no generation is built; every request is one client span and the token is in none.
 func TestE2E_FlagSourcesHTTP(t *testing.T) {
 	t.Parallel()
 
@@ -133,13 +133,31 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 			assert.Equal(t, flagruntime.RouteFlagSet, route)
 			assert.EqualValues(t, 2, got)
 
-			// a removed flag set file removes its flag set and its key
+			// a flag set file that the server stops serving keeps its flags, and the status shows the problem
+			gen = generation(harness)
+
 			fake.Delete("flagsets/one.yaml")
 			harness.poll(t)
-			harness.awaitGeneration(t, 4)
 
-			_, route = harness.value("key-one")
-			assert.Equal(t, flagruntime.RouteUnknown, route)
+			got, route = harness.value("key-one")
+			assert.Equal(t, flagruntime.RouteFlagSet, route)
+			assert.EqualValues(t, 10, got)
+			assert.Equal(t, gen, generation(harness), "no generation is built for a problem")
+
+			invalid := harness.core.Status().FlagSources.Data.Invalid
+			require.Len(t, invalid, 1)
+			assert.Equal(t, "web/flagsets/one.yaml", invalid[0].File)
+			assert.True(t, invalid[0].KeptPrevious)
+
+			// and it follows when the file is back
+			fake.Put("flagsets/one.yaml", []byte(setFileOne))
+			fake.Put("flags/a.yaml", flagsYAML(11))
+			harness.poll(t)
+			harness.awaitGeneration(t, gen+1)
+
+			got, _ = harness.value("key-one")
+			assert.EqualValues(t, 11, got)
+			assert.Empty(t, harness.core.Status().FlagSources.Data.Invalid)
 
 			got, _ = harness.value("key-two")
 			assert.EqualValues(t, 2, got)
@@ -172,9 +190,11 @@ func assertNoURLSecret(t *testing.T, sink *spanSink) {
 	assert.Positive(t, seen, "the client spans carry the address")
 }
 
-// A flag set that sits on a server that hangs never blocks another one: the other one loads and updates, and the one
-// on the hung server keeps what it served, and follows when the server answers again.
-func TestE2E_FlagSourcesHTTPOneServerHangs(t *testing.T) {
+// A server that hangs holds its pass only up to the timeouts of its connection (here 100 ms): the pass then ends, the
+// flag set on the hung server keeps what it served, the flag set on the other server is updated by that pass, and the
+// hung one follows when the server answers again. It does not prove that a hung server leaves the other flag sets
+// alone while it waits: with the default timeouts a pass waits for the slowest read.
+func TestE2E_FlagSourcesHTTPHungServerEndsAtItsTimeout(t *testing.T) {
 	t.Parallel()
 
 	fast, slow := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
@@ -191,7 +211,7 @@ func TestE2E_FlagSourcesHTTPOneServerHangs(t *testing.T) {
 	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
-	// the request timeout of the connection ends the wait for the hung server
+	// the timeouts of the connection end the wait for the hung server
 	timeouts := "    timeouts: {connect: 100ms, responseHeader: 100ms, request: 100ms}\n"
 	doc := "version: 2\nconnections:\n  fast:\n" + httpConn(
 		fastSrv.URL,

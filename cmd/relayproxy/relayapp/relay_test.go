@@ -119,6 +119,8 @@ type remoteStore struct {
 	// sources are the entries of flagSets.sources, each line indented by four spaces; empty is the prefix flagsets/ of
 	// the connection (a connection that cannot list names its flag set files).
 	sources string
+	// keepsMissing tells that the sources name their flag set files by key: a file that disappears keeps its flags.
+	keepsMissing bool
 }
 
 func (s *store) put(key string, data []byte) {

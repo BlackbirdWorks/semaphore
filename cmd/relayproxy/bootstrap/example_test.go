@@ -70,3 +70,20 @@ func TestPrintIsIdempotent(t *testing.T) {
 	require.NoError(t, again.Print(&second))
 	assert.Equal(t, first.String(), second.String())
 }
+
+// The effective print of an http connection shows the names of its headers and never their values.
+func TestPrintShowsHeaderNamesOnly(t *testing.T) {
+	t.Parallel()
+
+	doc := "version: 2\nconnections:\n  web: {type: http, url: \"https://h.example/c\", " +
+		"headers: {X-Flags-Token: CANARY-http-header-7c1d}}\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, true))
+	require.NoError(t, err)
+
+	var printed bytes.Buffer
+	require.NoError(t, cfg.Print(&printed))
+
+	assert.Contains(t, printed.String(), "X-Flags-Token")
+	assert.NotContains(t, printed.String(), "CANARY-http-header-7c1d")
+}
