@@ -3,6 +3,8 @@ package jsonkit
 import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"fmt"
+	"time"
 )
 
 // Wire is the option set of every encoding that a client, another replica, a file or a hash can see. It gives the
@@ -16,8 +18,10 @@ import (
 //   - AllowInvalidUTF8: a string with invalid UTF-8 is written with U+FFFD instead of failing (v1 did; v2 fails).
 //   - AllowDuplicateNames: the output of a custom marshaler is not refused for a repeated name (v1 did not check).
 //   - PreserveRawStrings: a raw value (jsontext.Value, a stored encoding) keeps its escapes (v1 did).
+//   - a time.Duration is a number of nanoseconds (v1 did; v2 has no default form for it and fails).
 func Wire() jsonv2.Options {
 	return jsonv2.JoinOptions(
+		jsonv2.WithMarshalers(jsonv2.MarshalToFunc(writeDuration)),
 		jsonv2.Deterministic(true),
 		jsonv2.FormatNilSliceAsNull(true),
 		jsonv2.FormatNilMapAsNull(true),
@@ -35,8 +39,10 @@ func Wire() jsonv2.Options {
 //   - MatchCaseInsensitiveNames: "Key" and "KEY" fill the field "key" (v2 matches the exact case only).
 //   - AllowDuplicateNames: a repeated member is read, the last value wins (v2 fails).
 //   - AllowInvalidUTF8: invalid UTF-8 in a string becomes U+FFFD (v2 fails).
+//   - a time.Duration is read from a number of nanoseconds (v1 did; v2 has no default form for it and fails).
 func Lenient() jsonv2.Options {
 	return jsonv2.JoinOptions(
+		jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration)),
 		jsonv2.MatchCaseInsensitiveNames(true),
 		jsontext.AllowDuplicateNames(true),
 		jsontext.AllowInvalidUTF8(true),
@@ -59,4 +65,28 @@ func Readable() jsonv2.Options {
 // document, the schemas, the output of the command line). It has no prefix.
 func Indented(indent string) jsonv2.Options {
 	return jsonv2.JoinOptions(Wire(), jsontext.WithIndent(indent))
+}
+
+// writeDuration writes a duration as its number of nanoseconds, the form of encoding/json (v1).
+func writeDuration(enc *jsontext.Encoder, value time.Duration) error {
+	err := enc.WriteToken(jsontext.Int(int64(value)))
+	if err != nil {
+		return fmt.Errorf("write duration: %w", err)
+	}
+
+	return nil
+}
+
+// readDuration reads a duration from its number of nanoseconds, the form of encoding/json (v1).
+func readDuration(dec *jsontext.Decoder, value *time.Duration) error {
+	var nanos int64
+
+	err := jsonv2.UnmarshalDecode(dec, &nanos)
+	if err != nil {
+		return fmt.Errorf("read duration: %w", err)
+	}
+
+	*value = time.Duration(nanos)
+
+	return nil
 }

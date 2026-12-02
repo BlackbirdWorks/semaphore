@@ -21,11 +21,19 @@ type OFREPEventStream struct {
 }
 
 // OFREPFlagBulkEvaluateSuccessResponse is the result of one flag in an OFREP bulk evaluation.
+//
+// It repeats the fields of [OFREPEvaluateSuccessResponse] instead of embedding it: encoding/json/v2 does not read a
+// struct that embeds a type with marshal methods.
+//
+//nolint:govet // fieldalignment: field order is the serialized key order, which the bulk ETag depends on
 type OFREPFlagBulkEvaluateSuccessResponse struct {
-	OFREPEvaluateSuccessResponse
-
-	ErrorCode    string `json:"errorCode,omitempty"`
-	ErrorDetails string `json:"errorDetails,omitempty"`
+	Key          string         `json:"key"`
+	Value        any            `json:"value,omitzero"`
+	Reason       string         `json:"reason"`
+	Variant      string         `json:"variant"`
+	Metadata     map[string]any `json:"metadata,omitempty"`
+	ErrorCode    string         `json:"errorCode,omitempty"`
+	ErrorDetails string         `json:"errorDetails,omitempty"`
 }
 
 // MarshalJSONTo writes the item, see [OFREPEvaluateSuccessResponse.MarshalJSONTo]. It is defined here too because the
@@ -33,6 +41,9 @@ type OFREPFlagBulkEvaluateSuccessResponse struct {
 // stored value or not: encoding/json/v2 does not encode a struct that embeds a type with marshal methods by default.
 func (r *OFREPFlagBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
 	stored, _ := r.Value.(flagstate.EncodedValue)
+	item := OFREPEvaluateSuccessResponse{
+		Key: r.Key, Value: r.Value, Reason: r.Reason, Variant: r.Variant, Metadata: r.Metadata,
+	}
 
-	return writeResult(enc, &r.OFREPEvaluateSuccessResponse, stored, r)
+	return writeResult(enc, &item, stored, r)
 }

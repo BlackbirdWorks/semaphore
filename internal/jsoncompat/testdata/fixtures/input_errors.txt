@@ -1,155 +1,155 @@
 ######## all_flags_request
 == array_document
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go value of type model.AllFlagRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go model.AllFlagRequest
 == number_document
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go value of type model.AllFlagRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go model.AllFlagRequest
 == empty_input
-code=400, message=Bad Request, err=unexpected end of JSON input
+code=400, message=Bad Request, err=jsontext: unexpected EOF
 == trailing_value
-code=400, message=Bad Request, err=invalid character '{' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character '{' after top-level value after offset 110
 == trailing_garbage
-code=400, message=Bad Request, err=invalid character 'x' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character 'x' after top-level value after offset 109
 == trailing_comma
-code=400, message=Bad Request, err=invalid character '}' looking for beginning of object key string
+code=400, message=Bad Request, err=jsontext: invalid character ',' at start of value after offset 108
 == first_wrong_type_string
-code=400, message=Bad Request, err=json: cannot unmarshal string into Go struct field AllFlagRequest.evaluationContext of type model.EvaluationContextRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go model.EvaluationContextRequest within "/evaluationContext"
 == first_wrong_type_number
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go struct field AllFlagRequest.evaluationContext of type model.EvaluationContextRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go model.EvaluationContextRequest within "/evaluationContext"
 == first_empty_array
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go struct field AllFlagRequest.evaluationContext of type model.EvaluationContextRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go model.EvaluationContextRequest within "/evaluationContext"
 == leading_bom
-code=400, message=Bad Request, err=invalid character '\ufeff' looking for beginning of value
+code=400, message=Bad Request, err=jsontext: invalid character '\ufeff' at start of value
 == nesting_deep
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go struct field AllFlagRequest.evaluationContext of type model.EvaluationContextRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go model.EvaluationContextRequest within "/evaluationContext"
 == control_char_in_string
-code=400, message=Bad Request, err=invalid character '\x01' in string
+code=400, message=Bad Request, err=jsontext: invalid character '\x01' in string (expecting non-control character) within "/evaluationContext/key" after offset 30
 ######## eval_flag_request
 == array_document
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go value of type model.EvalFlagRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go model.EvalFlagRequest
 == number_document
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go value of type model.EvalFlagRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go model.EvalFlagRequest
 == empty_input
-code=400, message=Bad Request, err=unexpected end of JSON input
+code=400, message=Bad Request, err=jsontext: unexpected EOF
 == trailing_value
-code=400, message=Bad Request, err=invalid character '{' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character '{' after top-level value after offset 81
 == trailing_garbage
-code=400, message=Bad Request, err=invalid character 'x' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character 'x' after top-level value after offset 80
 == trailing_comma
-code=400, message=Bad Request, err=invalid character '}' looking for beginning of object key string
+code=400, message=Bad Request, err=jsontext: invalid character ',' at start of value after offset 79
 == first_wrong_type_string
-code=400, message=Bad Request, err=json: cannot unmarshal string into Go struct field EvalFlagRequest.evaluationContext of type model.EvaluationContextRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go model.EvaluationContextRequest within "/evaluationContext"
 == first_wrong_type_number
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go struct field EvalFlagRequest.evaluationContext of type model.EvaluationContextRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go model.EvaluationContextRequest within "/evaluationContext"
 == first_empty_array
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go struct field EvalFlagRequest.evaluationContext of type model.EvaluationContextRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go model.EvaluationContextRequest within "/evaluationContext"
 == leading_bom
-code=400, message=Bad Request, err=invalid character '\ufeff' looking for beginning of value
+code=400, message=Bad Request, err=jsontext: invalid character '\ufeff' at start of value
 == nesting_deep
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go struct field EvalFlagRequest.evaluationContext of type model.EvaluationContextRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go model.EvaluationContextRequest within "/evaluationContext"
 == control_char_in_string
-code=400, message=Bad Request, err=invalid character '\x01' in string
+code=400, message=Bad Request, err=jsontext: invalid character '\x01' in string (expecting non-control character) within "/evaluationContext/key" after offset 30
 ######## ofrep_request
 == array_document
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go value of type model.OFREPEvalFlagRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go model.OFREPEvalFlagRequest
 == number_document
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go value of type model.OFREPEvalFlagRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go model.OFREPEvalFlagRequest
 == empty_input
-code=400, message=Bad Request, err=unexpected end of JSON input
+code=400, message=Bad Request, err=jsontext: unexpected EOF
 == trailing_value
-code=400, message=Bad Request, err=invalid character '{' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character '{' after top-level value after offset 72
 == trailing_garbage
-code=400, message=Bad Request, err=invalid character 'x' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character 'x' after top-level value after offset 71
 == trailing_comma
-code=400, message=Bad Request, err=invalid character '}' looking for beginning of object key string
+code=400, message=Bad Request, err=jsontext: invalid character ',' at start of value after offset 70
 == first_wrong_type_string
-code=400, message=Bad Request, err=json: cannot unmarshal string into Go struct field OFREPEvalFlagRequest.context of type map[string]interface {}
+code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go map[string]interface {} within "/context"
 == first_wrong_type_number
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go struct field OFREPEvalFlagRequest.context of type map[string]interface {}
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go map[string]interface {} within "/context"
 == first_empty_array
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go struct field OFREPEvalFlagRequest.context of type map[string]interface {}
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go map[string]interface {} within "/context"
 == leading_bom
-code=400, message=Bad Request, err=invalid character '\ufeff' looking for beginning of value
+code=400, message=Bad Request, err=jsontext: invalid character '\ufeff' at start of value
 == nesting_deep
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go struct field OFREPEvalFlagRequest.context of type map[string]interface {}
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go map[string]interface {} within "/context"
 == huge_exponent
-code=400, message=Bad Request, err=json: cannot unmarshal number 1e400 into Go struct field OFREPEvalFlagRequest.context.f of type float64
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number 1e400 into Go float64 within "/context/f": value out of range
 == number_with_plus
-code=400, message=Bad Request, err=invalid character '+' looking for beginning of value
+code=400, message=Bad Request, err=jsontext: invalid character '+' at start of value within "/context/f" after offset 60
 == number_leading_zero
-code=400, message=Bad Request, err=invalid character '1' after object key:value pair
+code=400, message=Bad Request, err=jsontext: invalid character '1' after object value (expecting ',' or '}') within "/context" after offset 61
 == control_char_in_string
-code=400, message=Bad Request, err=invalid character '\x01' in string
+code=400, message=Bad Request, err=jsontext: invalid character '\x01' in string (expecting non-control character) within "/context/targetingKey" after offset 29
 ######## collect_request
 == array_document
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go value of type model.CollectEvalDataRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go model.CollectEvalDataRequest
 == number_document
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go value of type model.CollectEvalDataRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go model.CollectEvalDataRequest
 == empty_input
-code=400, message=Bad Request, err=unexpected end of JSON input
+code=400, message=Bad Request, err=jsontext: unexpected EOF
 == trailing_value
-code=400, message=Bad Request, err=invalid character '{' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character '{' after top-level value after offset 81
 == trailing_garbage
-code=400, message=Bad Request, err=invalid character 'x' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character 'x' after top-level value after offset 80
 == trailing_comma
-code=400, message=Bad Request, err=invalid character '}' looking for beginning of object key string
+code=400, message=Bad Request, err=jsontext: invalid character ',' at start of value after offset 79
 == first_wrong_type_string
-code=400, message=Bad Request, err=json: cannot unmarshal string into Go struct field CollectEvalDataRequest.meta of type map[string]interface {}
+code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go map[string]interface {} within "/meta"
 == first_wrong_type_number
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go struct field CollectEvalDataRequest.meta of type map[string]interface {}
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go map[string]interface {} within "/meta"
 == first_empty_array
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go struct field CollectEvalDataRequest.meta of type map[string]interface {}
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go map[string]interface {} within "/meta"
 == leading_bom
-code=400, message=Bad Request, err=invalid character '\ufeff' looking for beginning of value
+code=400, message=Bad Request, err=jsontext: invalid character '\ufeff' at start of value
 == nesting_deep
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go struct field CollectEvalDataRequest.meta of type map[string]interface {}
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go map[string]interface {} within "/meta"
 ######## flag_configuration_request
 == array_document
-code=400, message=Bad Request, err=json: cannot unmarshal array into Go value of type semaphore.FlagConfigurationRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go semaphore.FlagConfigurationRequest
 == number_document
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go value of type semaphore.FlagConfigurationRequest
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go semaphore.FlagConfigurationRequest
 == empty_input
-code=400, message=Bad Request, err=unexpected end of JSON input
+code=400, message=Bad Request, err=jsontext: unexpected EOF
 == trailing_value
-code=400, message=Bad Request, err=invalid character '{' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character '{' after top-level value after offset 26
 == trailing_garbage
-code=400, message=Bad Request, err=invalid character 'x' after top-level value
+code=400, message=Bad Request, err=jsontext: invalid character 'x' after top-level value after offset 25
 == trailing_comma
-code=400, message=Bad Request, err=invalid character '}' looking for beginning of object key string
+code=400, message=Bad Request, err=jsontext: invalid character ',' at start of value after offset 24
 == first_wrong_type_string
-code=400, message=Bad Request, err=json: cannot unmarshal string into Go struct field FlagConfigurationRequest.flags of type []string
+code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []string within "/flags"
 == first_wrong_type_number
-code=400, message=Bad Request, err=json: cannot unmarshal number into Go struct field FlagConfigurationRequest.flags of type []string
+code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go []string within "/flags"
 == first_empty_object
-code=400, message=Bad Request, err=json: cannot unmarshal object into Go struct field FlagConfigurationRequest.flags of type []string
+code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []string within "/flags"
 == leading_bom
-code=400, message=Bad Request, err=invalid character '\ufeff' looking for beginning of value
+code=400, message=Bad Request, err=jsontext: invalid character '\ufeff' at start of value
 == nesting_deep
-code=400, message=Bad Request, err=json: cannot unmarshal array into FlagConfigurationRequest.flags.0 of type string
+code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go string within "/flags/0"
 ######## dto_json
 == array_document
-decoding the flags: json: cannot unmarshal array into Go value of type map[string]dto.DTO
+decoding the flags: json: cannot unmarshal JSON array into Go map[string]dto.DTO
 == number_document
-decoding the flags: json: cannot unmarshal number into Go value of type map[string]dto.DTO
+decoding the flags: json: cannot unmarshal JSON number into Go map[string]dto.DTO
 == empty_input
-decoding the flags: unexpected end of JSON input
+decoding the flags: jsontext: unexpected EOF
 == trailing_value
-decoding the flags: invalid character '{' after top-level value
+decoding the flags: jsontext: invalid character '{' after top-level value after offset 362
 == trailing_garbage
-decoding the flags: invalid character 'x' after top-level value
+decoding the flags: jsontext: invalid character 'x' after top-level value after offset 361
 == trailing_comma
-decoding the flags: invalid character '}' looking for beginning of object key string
+decoding the flags: jsontext: invalid character ',' at start of value after offset 360
 == first_wrong_type_string
-decoding the flags: json: cannot unmarshal string into Go struct field .f of type dto.DTO
+decoding the flags: json: cannot unmarshal JSON string into Go dto.DTO within "/f"
 == first_wrong_type_number
-decoding the flags: json: cannot unmarshal number into Go struct field .f of type dto.DTO
+decoding the flags: json: cannot unmarshal JSON number into Go dto.DTO within "/f"
 == first_empty_array
-decoding the flags: json: cannot unmarshal array into Go struct field .f of type dto.DTO
+decoding the flags: json: cannot unmarshal JSON array into Go dto.DTO within "/f"
 == escaped_lone_surrogate
-decoding the flags: json: cannot unmarshal string into Go struct field .unknownS of type dto.DTO
+decoding the flags: json: cannot unmarshal JSON string into Go dto.DTO within "/unknownS"
 == leading_bom
-decoding the flags: invalid character '\ufeff' looking for beginning of value
+decoding the flags: jsontext: invalid character '\ufeff' at start of value
 == nesting_deep
-decoding the flags: json: cannot unmarshal array into Go struct field .f of type dto.DTO
+decoding the flags: json: cannot unmarshal JSON array into Go dto.DTO within "/f"
 ######## controlplane_flags_json
 == duplicate_member
 controlplane: decode: f: duplicate key
