@@ -119,6 +119,7 @@ With the default sizes, the most events the relay holds for one exporter is the 
 
 Names and labels are closed: `exporter` and `notifier` are the names in the bootstrap file, `kind` their kind. There is
 no label per flag, flag set or event value, and counters do not reset on a reload.
+A notifier counts a change as delivered after its call returns, so a receiver can hold it a moment before the counter shows it.
 
 | Metric | Labels |
 | --- | --- |

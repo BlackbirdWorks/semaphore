@@ -145,12 +145,19 @@ func TestNotifications_BlockedNotifierDelaysOnlyItself(t *testing.T) {
 		byName[n.Name] = n
 	}
 
-	assert.Equal(t, uint64(total), byName["healthy"].Delivered)
 	assert.Zero(t, byName["healthy"].Dropped)
 	assert.Equal(t, queue, byName["blocked"].Queued)
 	assert.Equal(t, uint64(total-1-queue), byName["blocked"].Dropped, "what the bounded queue could not hold")
 
+	// the healthy notifier counts a change after its call returns: its total is read after the shutdown ended it
 	close(blocked.gate)
+	require.NoError(t, notes.Shutdown(bounded(t)))
+
+	for _, n := range notes.Status().Notifiers {
+		if n.Name == "healthy" {
+			assert.Equal(t, uint64(total), n.Delivered)
+		}
+	}
 }
 
 func TestNotifications_PanicIsRecoveredLoggedOnceAndCounted(t *testing.T) {
@@ -360,7 +367,7 @@ func TestNotifications_ReloadDrainPastDeadline(t *testing.T) {
 	await(t, stuck.entered, "the notifier to take a change")
 
 	// a change without a diff is skipped: the consumer takes it only after it dispatched the four before it
-	changes <- flagruntime.Change{FlagSet: "fence"}
+	changes <- fence()
 
 	set, err := notes.Apply(context.Background(), nil)
 	require.NoError(t, err)
@@ -478,6 +485,9 @@ func TestNotifications_ShutdownDeliversWhatIsQueued(t *testing.T) {
 }
 
 // TestNotifications_CountersSurviveReloads checks that the totals of a notifier name carry across the instances.
+// A notifier counts a change after its call returns, so a receiver can hold a change a moment before the counter
+// has it. The signal that a delivery ended is the end of the drain: Apply returns after the instance it replaces or
+// removes delivered what it held.
 func TestNotifications_CountersSurviveReloads(t *testing.T) {
 	t.Parallel()
 
@@ -485,17 +495,176 @@ func TestNotifications_CountersSurviveReloads(t *testing.T) {
 
 	for gen := range 3 {
 		rec := &recordingNotifier{got: make(chan notifier.DiffCache, 4)}
-		_, err := notes.Apply(context.Background(), []events.NotifierDef{ndef("n", "gen-"+strconv.Itoa(gen), rec)})
+		set, err := notes.Apply(context.Background(), []events.NotifierDef{ndef("n", "gen-"+strconv.Itoa(gen), rec)})
 		require.NoError(t, err)
+		assert.Empty(t, set.Cut)
+
+		// the previous instance ended its drain inside Apply: its change is counted
+		assert.Equal(t, uint64(gen), delivered(t, notes), "cumulative over the instances")
 
 		changes <- change("set", gen)
 
 		await(t, rec.got, "the change")
-
-		status := notes.Status().Notifiers
-		require.Len(t, status, 1, "one entry per name")
-		assert.Equal(t, uint64(gen+1), status[0].Delivered, "cumulative over the instances")
 	}
+
+	set, err := notes.Apply(context.Background(), nil)
+	require.NoError(t, err)
+	assert.Empty(t, set.Cut)
+	assert.Equal(t, uint64(3), delivered(t, notes), "the last instance ended its drain")
+}
+
+// fence is a change without a diff: the consumer skips it, and takes it only after it dispatched the changes before.
+func fence() flagruntime.Change { return flagruntime.Change{FlagSet: "fence"} }
+
+// delivered returns the delivered counter of the only notifier name.
+func delivered(tb testing.TB, notes *events.Notifications) uint64 {
+	tb.Helper()
+
+	status := notes.Status().Notifiers
+	require.Len(tb, status, 1, "one entry per name")
+
+	return status[0].Delivered
+}
+
+// TestNotifications_CountersAcrossReloads reloads while a delivery is in flight and checks that every change is
+// counted once, as delivered, failed or dropped, whatever the instance that handled it.
+func TestNotifications_CountersAcrossReloads(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		err           error
+		name          string
+		queue         int
+		sent          int
+		reloads       int
+		wantDelivered uint64
+		wantErrors    uint64
+		wantDropped   uint64
+	}{
+		{name: "one in flight", queue: 8, sent: 1, reloads: 1, wantDelivered: 1},
+		{name: "queued behind the one in flight", queue: 8, sent: 4, reloads: 1, wantDelivered: 4},
+		{name: "two reloads in a row", queue: 8, sent: 3, reloads: 2, wantDelivered: 3},
+		{name: "failing notifier", err: errRemoteDown, queue: 8, sent: 3, reloads: 2, wantErrors: 3},
+		{name: "dropped by the bounded queue", queue: 2, sent: 5, reloads: 1, wantDelivered: 3, wantDropped: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			old := &recordingNotifier{err: tt.err, gate: newGate(t), entered: make(chan struct{}, 1)}
+			notes, changes := startNotifications(t, &events.NotificationsConfig{QueueSize: tt.queue})
+
+			_, err := notes.Apply(context.Background(), []events.NotifierDef{ndef("n", "v0", old)})
+			require.NoError(t, err)
+
+			changes <- change("set", 0)
+
+			await(t, old.entered, "the notifier to take a change")
+
+			for i := 1; i < tt.sent; i++ {
+				changes <- change("set", i)
+			}
+
+			// a change without a diff is skipped: the consumer takes it after it dispatched the ones before it
+			changes <- fence()
+
+			// the first reload starts while the call is in flight; it ends only when that call and the queue are done
+			applied := make(chan error, tt.reloads)
+
+			go func() {
+				_, applyErr := notes.Apply(context.Background(), []events.NotifierDef{
+					ndef("n", "v1", &recordingNotifier{err: tt.err}),
+				})
+				applied <- applyErr
+			}()
+
+			close(old.gate)
+			require.NoError(t, await(t, applied, "the reload"))
+
+			for i := 2; i <= tt.reloads; i++ {
+				_, err = notes.Apply(context.Background(), []events.NotifierDef{
+					ndef("n", "v"+strconv.Itoa(i), &recordingNotifier{err: tt.err}),
+				})
+				require.NoError(t, err)
+			}
+
+			status := notes.Status().Notifiers
+			require.Len(t, status, 1)
+			assert.Equal(t, tt.wantDelivered, status[0].Delivered)
+			assert.Equal(t, tt.wantErrors, status[0].Errors)
+			assert.Equal(t, tt.wantDropped, status[0].Dropped)
+			assert.Equal(t, uint64(tt.sent), status[0].Delivered+status[0].Errors+status[0].Dropped,
+				"every change is counted once")
+		})
+	}
+}
+
+// TestNotifications_CountersNeverGoDown reads the counters while changes flow and the notifier is replaced.
+func TestNotifications_CountersNeverGoDown(t *testing.T) {
+	t.Parallel()
+
+	const (
+		total   = 200
+		reloads = 20
+	)
+
+	notes, changes := startNotifications(t, &events.NotificationsConfig{QueueSize: total})
+
+	_, err := notes.Apply(context.Background(), []events.NotifierDef{ndef("n", "v0", &recordingNotifier{})})
+	require.NoError(t, err)
+
+	sent := make(chan struct{})
+	reloaded := make(chan error, 1)
+
+	go func() {
+		for i := range total {
+			changes <- change("set", i)
+		}
+
+		// a change without a diff is skipped: the consumer takes it after it dispatched the last change
+		changes <- fence()
+
+		close(sent)
+	}()
+
+	go func() {
+		var applyErr error
+
+		for i := 1; i <= reloads && applyErr == nil; i++ {
+			_, applyErr = notes.Apply(context.Background(), []events.NotifierDef{
+				ndef("n", "v"+strconv.Itoa(i), &recordingNotifier{}),
+			})
+		}
+
+		reloaded <- applyErr
+	}()
+
+	var last events.NotifierStatus
+
+	for done := false; !done; {
+		select {
+		case <-sent:
+			done = true
+		default:
+		}
+
+		for _, got := range notes.Status().Notifiers {
+			assert.GreaterOrEqual(t, got.Delivered, last.Delivered, "delivered went down")
+			assert.GreaterOrEqual(t, got.Dropped, last.Dropped, "dropped went down")
+
+			last = got
+		}
+	}
+
+	require.NoError(t, await(t, reloaded, "the reloads"))
+
+	set, err := notes.Apply(context.Background(), nil)
+	require.NoError(t, err)
+	assert.Empty(t, set.Cut)
+
+	final := notes.Status().Notifiers[0]
+	assert.Equal(t, uint64(total), final.Delivered+final.Dropped, "every change is counted once")
 }
 
 // TestNotifications_ReloadFromSpecs builds the notifiers from the specs.
