@@ -476,6 +476,12 @@ func (v *validator) connection(path string, conn Connection) {
 		return
 	}
 
+	if conn.Mongo != nil {
+		conn.Mongo.validate(v, path)
+
+		return
+	}
+
 	if conn.Redis != nil || conn.Valkey != nil {
 		v.storeConnection(path, conn)
 

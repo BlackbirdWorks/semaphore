@@ -426,6 +426,7 @@ func (v *validator) flagSets() {
 			TypeGoogleStorage,
 			TypeAzureBlobStorage,
 			TypeKubernetesConfigMap,
+			TypeMongoDB,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,
@@ -451,10 +452,10 @@ func (v *validator) flagSets() {
 }
 
 // errKeyKind is why a connection that lists takes no key.
-const errKeyKind = "connection %q is not of type http, github, gitlab, bitbucket or kubernetesConfigMap: use prefix"
+const errKeyKind = "connection %q is not of type http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb: use prefix"
 
 // errHTTPPrefix is why an http, github, gitlab, bitbucket or kubernetesConfigMap connection takes no prefix.
-const errHTTPPrefix = "connection %q is of type http, github, gitlab, bitbucket or kubernetesConfigMap: " +
+const errHTTPPrefix = "connection %q is of type http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb: " +
 	"it cannot be listed, so name the file with key"
 
 // sourceKey checks the key of a flag set source: only an http, github, gitlab, bitbucket or kubernetesConfigMap
@@ -485,5 +486,7 @@ func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, k
 		v.failf(base+".key", ErrInvalidValue, "expected a flag set file: .yaml, .yml or .json")
 	case strings.HasPrefix(src.Key, "/") || strings.ContainsRune(src.Key, 0) || strings.Contains(src.Key, ".."):
 		v.failf(base+".key", ErrInvalidValue, "expected a key without a leading slash and without ..")
+	case conn.Mongo != nil && conn.Mongo.keyProblem(src.Key) != "":
+		v.failf(base+".key", ErrInvalidValue, "%s", conn.Mongo.keyProblem(src.Key))
 	}
 }

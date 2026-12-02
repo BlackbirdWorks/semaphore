@@ -174,6 +174,10 @@ func (c Connection) applyDefaults() {
 
 	c.Cloud.applyDefaults()
 
+	if m := c.Mongo; m != nil {
+		m.applyDefaults()
+	}
+
 	if k := c.Valkey; k != nil && k.Pipelining == "" {
 		k.Pipelining = PipeliningAlways
 	}

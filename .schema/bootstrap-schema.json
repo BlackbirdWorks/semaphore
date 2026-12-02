@@ -267,6 +267,9 @@
                 },
                 {
                     "$ref": "#/$defs/ValkeyConnection"
+                },
+                {
+                    "$ref": "#/$defs/MongoDBConnection"
                 }
             ]
         },
@@ -2149,6 +2152,40 @@
             },
             "additionalProperties": false,
             "type": "object"
+        },
+        "MongoDBConnection": {
+            "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
+                "tls": {
+                    "$ref": "#/$defs/HTTPTLS"
+                },
+                "timeouts": {
+                    "$ref": "#/$defs/CloudTimeouts"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "mongodb"
+                    ]
+                },
+                "uri": {
+                    "$ref": "#/$defs/Secret",
+                    "pattern": "\\S"
+                },
+                "database": {
+                    "type": "string",
+                    "pattern": "\\S"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "uri",
+                "database"
+            ]
         },
         "Notifier": {
             "allOf": [

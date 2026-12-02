@@ -46,11 +46,11 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
-// bitbucket, googleStorage, azureBlobStorage and kubernetesConfigMap connections. now is the clock of the wait of a
-// github, gitlab or bitbucket connection after a rate limit answer.
+// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap and mongodb connections. now is the clock of the wait
+// of a github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
-	providers tracing.Providers, now func() time.Time,
+	providers tracing.Providers, now func() time.Time, logger *slog.Logger,
 ) (map[string]objectstore.ObjectStore, map[string]objectstore.Lister, error) {
 	stores := make(map[string]objectstore.ObjectStore)
 	listers := make(map[string]objectstore.Lister)
@@ -71,6 +71,13 @@ func objectStores(
 			stores[name], listers[name] = store, store
 		case conn.HTTP != nil:
 			store, err := storebuild.HTTP(conn.HTTP, opts, providers)
+			if err != nil {
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+			}
+
+			stores[name] = store
+		case conn.Mongo != nil:
+			store, err := storebuild.MongoDB(conn.Mongo, opts, providers, logger)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}

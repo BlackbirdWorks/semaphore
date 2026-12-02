@@ -26,6 +26,8 @@ const (
 	TypeKubernetesConfigMap = "kubernetesConfigMap"
 	TypeRedis               = "redis"
 	TypeValkey              = "valkey"
+	// TypeMongoDB is a MongoDB database: a collection is a flag set.
+	TypeMongoDB = "mongodb"
 )
 
 // Credential types.
@@ -54,12 +56,13 @@ type Connection struct {
 	Cloud    *CloudConnection    `json:"-" yaml:"-"`
 	Redis    *RedisConnection    `json:"-" yaml:"-"`
 	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
+	Mongo    *MongoDBConnection  `json:"-" yaml:"-"`
 }
 
-// KeyOnly reports a connection that cannot be listed (an http, github, gitlab, bitbucket or kubernetesConfigMap one): a
-// flag set file or a flag file is named by its key.
+// KeyOnly reports a connection that cannot be listed (an http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb
+// one): a flag set file or a flag file is named by its key.
 func (c Connection) KeyOnly() bool {
-	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil
+	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil || c.Mongo != nil
 }
 
 // MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
@@ -85,6 +88,8 @@ func (c Connection) MaxRequestsPerSecond() int {
 		limit = c.Cloud.Azure.MaxRequestsPerSecond
 	case c.Cloud.KubernetesConfigMap() != nil:
 		limit = c.Cloud.ConfigMap.MaxRequestsPerSecond
+	case c.Mongo != nil:
+		limit = c.Mongo.MaxRequestsPerSecond
 	}
 
 	if limit == nil {
@@ -115,6 +120,8 @@ func (c Connection) Type() string {
 		return TypeRedis
 	case c.Valkey != nil:
 		return TypeValkey
+	case c.Mongo != nil:
+		return TypeMongoDB
 	}
 
 	return ""
@@ -150,6 +157,8 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[RedisConnection](), nil
 	case TypeValkey:
 		return reflect.TypeFor[ValkeyConnection](), nil
+	case TypeMongoDB:
+		return reflect.TypeFor[MongoDBConnection](), nil
 	case "webhook", keyKafka, "postgres", "mysql", "dynamodb", "pubsub",
 		"bigquery":
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedType, name)
@@ -206,6 +215,10 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		c.Valkey = new(ValkeyConnection)
 
 		return decodeVariant(node, c.Valkey)
+	case reflect.TypeFor[MongoDBConnection]():
+		c.Mongo = new(MongoDBConnection)
+
+		return decodeVariant(node, c.Mongo)
 	default:
 		c.File = new(FileConnection)
 
@@ -234,6 +247,8 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 		return c.Redis, nil
 	case c.Valkey != nil:
 		return c.Valkey, nil
+	case c.Mongo != nil:
+		return c.Mongo, nil
 	}
 
 	return map[string]string{}, nil
@@ -268,6 +283,7 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		defKubernetesConfigMap,
 		"RedisConnection",
 		"ValkeyConnection",
+		defMongoDB,
 	}
 	one := make([]*jsonschema.Schema, 0, len(names))
 

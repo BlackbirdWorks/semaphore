@@ -103,7 +103,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		now = clock.Now
 	}
 
-	stores, listers, err := objectStores(ctx, c.factory, cfg, deps.Secrets, deps.Tracing, now)
+	stores, listers, err := objectStores(ctx, c.factory, cfg, deps.Secrets, deps.Tracing, now, c.log)
 	if err != nil {
 		return err
 	}
