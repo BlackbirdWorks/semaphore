@@ -453,8 +453,9 @@ func TestFlagSources_HTTPConnections(t *testing.T) {
 	)
 
 	for name, doc := range map[string]string{
-		"flag set files": head + web + "flagSets:\n  sources:\n    - {connection: web, key: sets/a.yaml}\n",
-		"flag files":     head + web + "flags:\n  sources:\n    - {connection: web, key: flags/a.yaml}\n",
+		"flag set files":  head + web + "flagSets:\n  sources:\n    - {connection: web, key: sets/a.yaml}\n",
+		"flag files":      head + web + "flags:\n  sources:\n    - {connection: web, key: flags/a.yaml}\n",
+		"toml flag files": head + web + "flags:\n  sources:\n    - {connection: web, key: flags/a.toml}\n",
 		"next to a listed source": head + web + bucket +
 			"flagSets:\n  sources:\n    - {connection: web, key: sets/a.json}\n" +
 			"    - {connection: s, prefix: sets/}\n",
@@ -493,6 +494,16 @@ func TestFlagSources_HTTPConnections(t *testing.T) {
 			name:    "a key on a connection that lists",
 			doc:     head + bucket + "flagSets:\n  sources:\n    - {connection: s, key: sets/a.yaml}\n",
 			wantErr: bootstrap.ErrNotAllowed, wantPath: pathSourceKey, wantLine: 6,
+		},
+		{
+			name:    "a flag file key that no extension tells the format of",
+			doc:     head + web + "flags:\n  sources:\n    - {connection: web, key: flags/current}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "flags.sources[0].key", wantLine: 6,
+		},
+		{
+			name:    "a segments file in toml",
+			doc:     head + web + "flags:\n  segments:\n    - {connection: web, key: segments/a.toml}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "flags.segments[0].key", wantLine: 6,
 		},
 		{
 			name:    "a prefix in the flags section on an http connection",

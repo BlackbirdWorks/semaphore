@@ -5,7 +5,7 @@ The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets
 changed and serves it.
 
 - You add, change and remove flag sets and flags by writing and deleting files.
-- No restart, no extra step.
+- No restart, no extra step. An HTTP server cannot be listed: there you also name each flag set file in the bootstrap file, and removing one also needs its `key` line removed and a `SIGHUP`, see [HTTP server](flag-sources-http.md).
 - This is how GO Feature Flag runs too.
 
 For a first run see [getting started](getting-started.md). Google Cloud Storage, Azure Blob Storage and HTTP work the same way:
@@ -136,7 +136,7 @@ Each entry of `flags` and `segments` is one of:
   keys once, not on every look.
 - **Keep flag files out of the flag set prefix.** A flag file under a source prefix is read as a flag set file and
   fails. Use two prefixes: `flagsets/` for the sources and `flags/` for the flag files.
-- A file removed from the bucket removes its flag set, and its keys, at the next look.
+- A file removed from the bucket removes its flag set, and its keys, at the next look. On an HTTP server, a file that the server stops serving keeps its flags: see [HTTP server](flag-sources-http.md).
 - **The relay keeps no state on disk.** After a restart it reads everything again from the buckets and is ready after
   the first look that succeeds. With the bucket unreachable at the start it is not ready until it is reachable.
 - A `prefix` entry lists one directory of at most 1000 keys, and a flag set file may have at most 16 `prefix` entries.
@@ -188,7 +188,7 @@ The relay keeps serving the last good state, and never serves half of a change.
 | A flag set file cannot be read, and the relay never read it (a start, a new file) | Its claims are unknown, so its source is left as it is for that look and the relay is not ready at a start until it is read. See [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set). |
 | A flag set file is removed, renamed, or stops claiming a name, an API key or a public flag key | Whoever else claims it has it at once, and the same file that comes back has it again if it comes first. Nothing is reserved. |
 | A flag file is added after the flag set file that lists it | The flag set that lists it fails until the flag file exists. Write the flag file first. |
-| A flag set file is removed | The flag set and its keys are gone at the next look. |
+| A flag set file is removed | The flag set and its keys are gone at the next look. (An HTTP server is the exception: a file it stops serving keeps its flags, see [HTTP server](flag-sources-http.md).) |
 
 - One bad file never blocks the other flag sets or the readiness of the relay. See
   [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set).

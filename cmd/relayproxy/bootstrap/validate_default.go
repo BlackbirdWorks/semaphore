@@ -16,8 +16,8 @@ func (v *validator) defaultFlagSet() {
 		v.failf("flags.sources", ErrMissingValue, "name at least one flag file or prefix")
 	}
 
-	v.flagEntries("flags.sources", def.Sources)
-	v.flagEntries("flags.segments", def.Segments)
+	v.flagEntries("flags.sources", def.Sources, true)
+	v.flagEntries("flags.segments", def.Segments, false)
 
 	seen := map[string]int{}
 
@@ -39,7 +39,7 @@ func (v *validator) defaultFlagSet() {
 }
 
 // flagEntries checks the entries of the sources or the segments of the default flag set.
-func (v *validator) flagEntries(path string, entries []FlagEntry) {
+func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 	for i, entry := range entries {
 		base := path + "[" + strconv.Itoa(i) + "]"
 
@@ -64,10 +64,46 @@ func (v *validator) flagEntries(path string, entries []FlagEntry) {
 			v.failf(base, ErrInvalidValue, "set exactly one of key and prefix")
 		}
 
-		for _, text := range []string{entry.Key, entry.Prefix} {
-			if strings.HasPrefix(text, "/") || strings.ContainsRune(text, 0) || strings.Contains(text, "..") {
-				v.failf(base, ErrInvalidValue, "expected a key without a leading slash and without ..")
-			}
+		v.flagEntryPlace(base, &entry, toml)
+	}
+}
+
+// flagEntryPlace checks the key and the prefix of one entry: where the files are, and the format of a key.
+func (v *validator) flagEntryPlace(base string, entry *FlagEntry, toml bool) {
+	if entry.Key != "" && !flagKeyExtension(entry.Key, toml) {
+		v.failf(base+".key", ErrInvalidValue, "expected a file the relay reads: %s", flagKeyFormats(toml))
+	}
+
+	for _, text := range []string{entry.Key, entry.Prefix} {
+		if strings.HasPrefix(text, "/") || strings.ContainsRune(text, 0) || strings.Contains(text, "..") {
+			v.failf(base, ErrInvalidValue, "expected a key without a leading slash and without ..")
 		}
 	}
+}
+
+// flagKeyExtension tells whether the relay reads a file with this key: the format comes from the extension. Flag files
+// may be toml too; the files of the segments are yaml or json.
+func flagKeyExtension(key string, toml bool) bool {
+	ext := ""
+	if dot := strings.LastIndexByte(key, '.'); dot >= 0 {
+		ext = strings.ToLower(key[dot:])
+	}
+
+	switch ext {
+	case ".yaml", ".yml", ".json":
+		return true
+	case ".toml":
+		return toml
+	}
+
+	return false
+}
+
+// flagKeyFormats names the extensions that flagKeyExtension accepts.
+func flagKeyFormats(toml bool) string {
+	if toml {
+		return ".yaml, .yml, .json or .toml"
+	}
+
+	return ".yaml, .yml or .json"
 }

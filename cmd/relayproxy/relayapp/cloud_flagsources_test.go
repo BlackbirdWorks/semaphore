@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -108,7 +109,14 @@ func runCloudRelay(t *testing.T, remote *remoteStore, env map[string]string) {
 	rig.store.remove("flagsets/second.yaml")
 
 	if remote.keepsMissing {
-		rig.tickRound()
+		// the consumer reads the events after the round: tick until the status has the problem
+		file := connName + "/flagsets/second.yaml"
+		problem := rig.tickUntilInfo(t, func(invalid map[string]model.FlagSourceInvalidInfo) bool {
+			_, found := invalid[file]
+
+			return found
+		})[file]
+		assert.True(t, problem.KeptPrevious)
 
 		status, value = rig.evaluate(cloudSecondKey)
 		assert.Equal(t, http.StatusOK, status)
