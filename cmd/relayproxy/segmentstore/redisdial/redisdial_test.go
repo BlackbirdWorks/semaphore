@@ -204,3 +204,58 @@ func TestHandle_Bind(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, binding.Provider)
 }
+
+// NewClient builds the client of a connection with no command sent: a single address is a client of one server, several
+// are a cluster client, which the flag source scans master by master; a password that cannot be read is an error that
+// names the setting.
+func TestNewClient(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		body        string
+		opts        bootstrap.LoadOptions
+		wantCluster bool
+		wantErr     string
+	}{
+		{name: "one address", body: `addresses: ["a:1"]`},
+		{name: "several addresses", body: `addresses: ["a:1", "b:2"]`, wantCluster: true},
+		{name: "a configuration endpoint", body: `addresses: ["a:1"], cluster: true`, wantCluster: true},
+		{
+			name: "a password that is not set",
+			body: `addresses: ["a:1"], password: {fromEnv: NOT_SET}`,
+			opts: bootstrap.LoadOptions{
+				LookupEnv: func(string) (string, bool) { return "", false },
+			},
+			wantErr: "password",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conn := redisConn(t, tt.body)
+
+			opts := tt.opts
+			if opts.LookupEnv == nil {
+				opts = bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv}
+			}
+
+			providers, _ := dialtest.NewTracing(t)
+
+			client, err := redisdial.NewClient(conn.Redis, opts, providers)
+
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Nil(t, client)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NoError(t, client.Close())
+			assert.Equal(t, tt.wantCluster, client.Cluster() != nil)
+		})
+	}
+}

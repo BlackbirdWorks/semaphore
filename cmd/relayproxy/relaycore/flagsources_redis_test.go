@@ -67,3 +67,62 @@ func TestFlagSourcesRedis_SegmentConnectionBuildsNoStore(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, core)
 }
+
+// The flags section names a redis connection: the store is built for it, whether it is named by a flag file or by a
+// segments file, and a connection that cannot be built is reported by name.
+func TestFlagSourcesRedis_FlagsSection(t *testing.T) {
+	t.Parallel()
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+
+	tests := []struct {
+		name     string
+		section  string
+		wantPath string
+	}{
+		{name: "a flag file", section: "flags:\n  sources:\n    - {connection: cache, key: shared/flags.yaml}\n"},
+		{
+			name: "a segments file", section: "flags:\n  sources:\n    - {connection: files, prefix: flags/}\n" +
+				"  segments:\n    - {connection: cache, key: shared/segments.yaml}\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			deps, _ := newDeps(t, opts)
+			stub := dialtest.StartStub(t, nil, nil)
+
+			doc := "version: 2\nconnections:\n  cache:\n    type: redis\n    addresses: [\"" + stub.Address() + "\"]\n" +
+				"  files: {type: file, path: " + t.TempDir() + "}\n" +
+				flagTail(
+					"    - {connection: files, prefix: flagsets/}\n",
+					"",
+				) + tt.section
+
+			core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
+			require.NoError(t, err)
+			assert.NotNil(t, core)
+		})
+	}
+
+	t.Run("a connection that cannot be built", func(t *testing.T) {
+		t.Parallel()
+
+		deps, _ := newDeps(t, opts)
+
+		doc := "version: 2\nconnections:\n  cache:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n" +
+			"    tls: {enable: true, caBundleFile: /etc/ca.pem}\n  files: {type: file, path: " + t.TempDir() + "}\n" +
+			flagTail("    - {connection: files, prefix: flagsets/}\n", "") +
+			"flags:\n  sources:\n    - {connection: files, prefix: flags/}\n" +
+			"  segments:\n    - {connection: cache, key: shared/segments.yaml}\n"
+
+		_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
+
+		buildErr, ok := errors.AsType[*relaycore.BuildError](err)
+		require.True(t, ok)
+		assert.Equal(t, "connections.cache", buildErr.Path)
+	})
+}
