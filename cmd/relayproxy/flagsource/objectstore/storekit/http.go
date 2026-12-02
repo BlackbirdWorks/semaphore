@@ -235,6 +235,11 @@ func effectivePort(u *url.URL) string {
 // RetryAfter reads a Retry-After value (seconds, or an HTTP date) as a wait, at most bound. A value that is neither
 // is no wait.
 func RetryAfter(value string, bound time.Duration) time.Duration {
+	return RetryAfterAt(value, bound, clock.Now())
+}
+
+// RetryAfterAt is [RetryAfter] for a given current time, which only the HTTP date form reads.
+func RetryAfterAt(value string, bound time.Duration, now time.Time) time.Duration {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return 0
@@ -260,7 +265,7 @@ func RetryAfter(value string, bound time.Duration) time.Duration {
 		return 0
 	}
 
-	return min(max(date.Sub(clock.Now()), 0), bound)
+	return min(max(date.Sub(now), 0), bound)
 }
 
 // TransportFailure maps an error of the client: a refused redirect is final, the rest (network, timeout, TLS,

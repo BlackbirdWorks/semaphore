@@ -84,7 +84,7 @@ func TestSchemaShape(t *testing.T) {
 		wantOneOf    int
 	}{
 		{name: "root has the version key", def: "Config", wantProperty: "version", wantRequired: []string{"version"}},
-		{name: "connection is a union", def: "Connection", wantOneOf: 10},
+		{name: "connection is a union", def: "Connection", wantOneOf: 11},
 		{
 			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: keyCredsJSON,
 			wantRequired: []string{typeKey, "bucket"},
@@ -92,6 +92,10 @@ func TestSchemaShape(t *testing.T) {
 		{
 			name: "azureBlobStorage member", def: "AzureBlobStorageConnection", wantProperty: tcAccountkey,
 			wantRequired: []string{typeKey, "accountName", "container"},
+		},
+		{
+			name: "github member", def: "GitHubConnection", wantProperty: "githubToken",
+			wantRequired: []string{typeKey, "repositorySlug"},
 		},
 		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, "region"}},
 		{name: "secret reference", def: "Secret", wantProperty: "fromEnv"},
@@ -566,6 +570,7 @@ func emptyValueCases() []emptyValueCase {
 		{setting: "RedshiftConnection.type", doc: "connections: {a: {type: \"\", region: us-east-1}}"},
 		{setting: "FileConnection.type", doc: "connections: {a: {type: \"\", path: /srv/control}}"},
 		{setting: "HTTPConnection.type", doc: "connections: {a: {type: \"\", url: \"https://h.example/c\"}}"},
+		{setting: "GitHubConnection.type", doc: "connections: {a: {type: \"\", repositorySlug: acme/flags}}"},
 		{
 			setting: "HTTPTLS.minVersion", wantAccept: true, wantDefault: "1.2",
 			doc: "connections: {a: {type: http, url: \"https://h.example/c\", tls: {minVersion: \"\"}}}",

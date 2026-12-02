@@ -96,18 +96,18 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	stores, listers, err := objectStores(ctx, c.factory, cfg, deps.Secrets, deps.Tracing)
+	now := deps.Now
+	if now == nil {
+		now = clock.Now
+	}
+
+	stores, listers, err := objectStores(ctx, c.factory, cfg, deps.Secrets, deps.Tracing, now)
 	if err != nil {
 		return err
 	}
 
 	// the core releases the stores of the connections themselves, once; the limit only wraps them
 	c.collectStores(stores)
-
-	now := deps.Now
-	if now == nil {
-		now = clock.Now
-	}
 
 	c.limits = limitRequests(cfg, stores, listers, now)
 

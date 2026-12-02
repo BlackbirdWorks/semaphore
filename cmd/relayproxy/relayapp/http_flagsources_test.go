@@ -105,71 +105,78 @@ func TestE2E_RelayHTTPSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 			fake := httpfake.New(httpfake.ETag)
 			remote, _ := httpRemote(t, fake)
 
-			rig := startRelay(t, &rigOptions{
-				remote: remote, extra: "evaluation:\n  environment: test\n",
-				lookupEnv: func(name string) (string, bool) {
-					if name == httpTokenEnv {
-						return httpToken, true
-					}
-
-					return "", false
-				},
-			})
-			rig.awaitGeneration(1)
-
-			observer := dialResume(t, testclient.New(t), rig.url, tenantKey, "")
-			observer.awaitConnected(t)
-
-			state := stateID(t, rig.url, tenantKey)
-
-			// a change, so that the reader has polled once and the stream has told the new state
-			rig.store.put("flags/"+flagsObject+".yaml", []byte(flagYAML(2)))
-			rig.store.gen++
-			rig.poll()
-
-			told := observer.nextNot(t, state)
-			require.Equal(t, stateID(t, rig.url, tenantKey), told.id)
-
-			tt.away(fake)
-
-			file := connName + "/flagsets/" + tenantSet + ".yaml"
-
-			// the consumer reads the events after the round: tick until the status has the problem
-			problem := rig.tickUntilInfo(t, func(invalid map[string]model.FlagSourceInvalidInfo) bool {
-				_, found := invalid[file]
-
-				return found
-			})[file]
-			assert.True(t, problem.KeptPrevious)
-			assert.Contains(t, problem.Reason, "the last version is kept")
-			assert.Contains(t, rig.stderr.String(), "the last version is kept")
-
-			status, value := rig.evaluate(tenantKey)
-			assert.Equal(t, http.StatusOK, status, "the flag set is still served")
-			assert.InDelta(t, 2, value, 0, "with the flags it served")
-
-			tt.back(fake)
-
-			rig.tickUntilInfo(t, func(invalid map[string]model.FlagSourceInvalidInfo) bool {
-				_, found := invalid[file]
-
-				return !found
-			})
-
-			// the problem and the recovery told the stream nothing: the next event is the next change
-			rig.store.put("flags/"+flagsObject+".yaml", []byte(flagYAML(3)))
-			rig.store.gen++
-			rig.pollNext(rig.store.gen)
-
-			status, value = rig.evaluate(tenantKey)
-			assert.Equal(t, http.StatusOK, status)
-			assert.InDelta(t, 3, value, 0)
-
-			after := observer.next(t)
-			assert.NotEqual(t, told.id, after.id)
-			assert.Equal(t, stateID(t, rig.url, tenantKey), after.id)
+			runKeptWhileAway(t, remote, map[string]string{httpTokenEnv: httpToken},
+				func() { tt.away(fake) }, func() { tt.back(fake) })
 		})
 	}
+}
+
+// runKeptWhileAway is the check of a flag set file that a source names by its key and that the store stops serving
+// for a while: away makes the store refuse or lose the file, back repairs it.
+func runKeptWhileAway(t *testing.T, remote *remoteStore, env map[string]string, away, back func()) {
+	t.Helper()
+
+	rig := startRelay(t, &rigOptions{
+		remote: remote, extra: "evaluation:\n  environment: test\n",
+		lookupEnv: func(name string) (string, bool) {
+			value, ok := env[name]
+
+			return value, ok
+		},
+	})
+	rig.awaitGeneration(1)
+
+	observer := dialResume(t, testclient.New(t), rig.url, tenantKey, "")
+	observer.awaitConnected(t)
+
+	state := stateID(t, rig.url, tenantKey)
+
+	// a change, so that the reader has polled once and the stream has told the new state
+	rig.store.put("flags/"+flagsObject+".yaml", []byte(flagYAML(2)))
+	rig.store.gen++
+	rig.poll()
+
+	told := observer.nextNot(t, state)
+	require.Equal(t, stateID(t, rig.url, tenantKey), told.id)
+
+	away()
+
+	file := connName + "/flagsets/" + tenantSet + ".yaml"
+
+	// the consumer reads the events after the round: tick until the status has the problem
+	problem := rig.tickUntilInfo(t, func(invalid map[string]model.FlagSourceInvalidInfo) bool {
+		_, found := invalid[file]
+
+		return found
+	})[file]
+	assert.True(t, problem.KeptPrevious)
+	assert.Contains(t, problem.Reason, "the last version is kept")
+	assert.Contains(t, rig.stderr.String(), "the last version is kept")
+
+	status, value := rig.evaluate(tenantKey)
+	assert.Equal(t, http.StatusOK, status, "the flag set is still served")
+	assert.InDelta(t, 2, value, 0, "with the flags it served")
+
+	back()
+
+	rig.tickUntilInfo(t, func(invalid map[string]model.FlagSourceInvalidInfo) bool {
+		_, found := invalid[file]
+
+		return !found
+	})
+
+	// the problem and the recovery told the stream nothing: the next event is the next change
+	rig.store.put("flags/"+flagsObject+".yaml", []byte(flagYAML(3)))
+	rig.store.gen++
+	rig.pollNext(rig.store.gen)
+
+	status, value = rig.evaluate(tenantKey)
+	assert.Equal(t, http.StatusOK, status)
+	assert.InDelta(t, 3, value, 0)
+
+	after := observer.next(t)
+	assert.NotEqual(t, told.id, after.id)
+	assert.Equal(t, stateID(t, rig.url, tenantKey), after.id)
 }
 
 // infoInvalid is what /info says of the flag set files that cannot be served as they are, by file.

@@ -251,7 +251,7 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 		},
 		{
 			name: "a 404 with a Retry-After is only missing", status: http.StatusNotFound,
-			header: http.Header{"Retry-After": {"60"}}, want: httpWant{notFound: true},
+			header: http.Header{headerRetryAfter: {"60"}}, want: httpWant{notFound: true},
 		},
 	}
 
@@ -327,7 +327,7 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 			value:    date(48 * time.Hour),
 			wantWait: storekit.MaxHTTPRetryAfter,
 		},
-		{name: "text", status: 503, value: "soon", wantWait: 0},
+		{name: "text", status: 503, value: valueSoon, wantWait: 0},
 		{name: "none", status: 503, value: "", wantWait: 0},
 	}
 
@@ -337,7 +337,7 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 
 			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if tt.value != "" {
-					w.Header().Set("Retry-After", tt.value)
+					w.Header().Set(headerRetryAfter, tt.value)
 				}
 
 				w.WriteHeader(tt.status)

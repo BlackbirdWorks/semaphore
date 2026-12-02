@@ -426,6 +426,7 @@ func (v *validator) flagSets() {
 			TypeGoogleStorage,
 			TypeAzureBlobStorage,
 			TypeHTTP,
+			TypeGitHub,
 		)
 		if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 			v.failf(base+".connection", ErrMissingValue, "connection %q sets no bucket", src.Connection)
@@ -446,19 +447,22 @@ func (v *validator) flagSets() {
 	}
 }
 
-// errHTTPPrefix is why an http connection takes no prefix.
-const errHTTPPrefix = "connection %q is of type http: a server cannot be listed, so name the file with key"
+// errKeyKind is why a connection that lists takes no key.
+const errKeyKind = "connection %q is not of type http or github: use prefix"
 
-// sourceKey checks the key of a flag set source: only an http connection takes one, and it must take it (a server
-// cannot be listed, so a prefix is refused).
+// errHTTPPrefix is why an http or github connection takes no prefix.
+const errHTTPPrefix = "connection %q is of type http or github: it cannot be listed, so name the file with key"
+
+// sourceKey checks the key of a flag set source: only an http or github connection takes one, and it must take it
+// (neither can be listed, so a prefix is refused).
 func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, known bool) {
 	if !known {
 		return
 	}
 
-	if conn.HTTP == nil {
+	if !conn.KeyOnly() {
 		if src.Key != "" {
-			v.failf(base+".key", ErrNotAllowed, "connection %q is not of type http: use prefix", src.Connection)
+			v.failf(base+".key", ErrNotAllowed, errKeyKind, src.Connection)
 		}
 
 		return
@@ -472,7 +476,7 @@ func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, k
 
 	switch {
 	case src.Key == "":
-		v.failf(base+".key", ErrMissingValue, "name the flag set file below the url of connection %q", src.Connection)
+		v.failf(base+".key", ErrMissingValue, "name the flag set file of connection %q", src.Connection)
 	case !strings.HasSuffix(lower, ".yaml") && !strings.HasSuffix(lower, ".yml") && !strings.HasSuffix(lower, ".json"):
 		v.failf(base+".key", ErrInvalidValue, "expected a flag set file: .yaml, .yml or .json")
 	case strings.HasPrefix(src.Key, "/") || strings.ContainsRune(src.Key, 0) || strings.Contains(src.Key, ".."):
