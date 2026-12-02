@@ -441,6 +441,10 @@ below) and runs as a Go test (`go test ./internal/archtest`, part of `go test ./
   - Also through a conversion to `any` or `interface{}`, with or without parentheses: `any(store).(io.Closer)`.
   - Also through a type parameter that a port constrains (`func f[P Port](p P) { any(p).(io.Closer) }`), and an
     assertion of a port to a type parameter (`any(store).(T)`).
+- An assertion or type switch case of a value of type `any` to an interface of this module: `store.(segment.Provider)`.
+  A function that takes `any` to look for capabilities is the same defect one step earlier: pass a typed value that
+  states them (`segment.StoreCapabilities`, built by the adapter). Not found: `context.Value` results, library interfaces
+  (`http.Flusher`), concrete types, `errors.As` targets.
 
 The allow-list is data in `internal/archtest/repo_test.go`: file, function, asserted type, group, reason. It holds
 only the group `kept`: a standard-library or third-party contract (for example `Unwrap() []error` of joined errors, or

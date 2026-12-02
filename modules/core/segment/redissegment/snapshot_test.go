@@ -986,3 +986,14 @@ func TestASnapshotErrorIsTheClassOfTheSetOnlyForAWrongType(t *testing.T) {
 		})
 	}
 }
+
+func TestStore(t *testing.T) {
+	t.Parallel()
+
+	store := redissegment.Capabilities()
+
+	assert.True(t, store.Serves())
+	assert.True(t, segment.SupportsMode(store, segment.ModeLookup))
+	assert.True(t, segment.SupportsMode(store, segment.ModeSnapshot))
+	assert.NoError(t, segment.RequireVersioner("alpha", "redis", store))
+}

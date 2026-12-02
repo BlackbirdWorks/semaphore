@@ -52,6 +52,8 @@ func (s *scanner) build(pkgs []listedPackage) error {
 				continue
 			}
 
+			s.noteContextLocals(file, res.info)
+
 			for _, decl := range file.Decls {
 				s.decl(file, decl, func(rel, name string, operand, target ast.Expr) {
 					s.assertion(rel, name, operand, target, res.info)
@@ -181,7 +183,11 @@ func (s *scanner) check(pkg *listedPackage, res *checked, results map[string]*ch
 	var info *types.Info
 
 	if own {
-		info = &types.Info{Types: map[ast.Expr]types.TypeAndValue{}}
+		info = &types.Info{
+			Types: map[ast.Expr]types.TypeAndValue{},
+			Defs:  map[*ast.Ident]types.Object{},
+			Uses:  map[*ast.Ident]types.Object{},
+		}
 	}
 
 	// the errors are collected: a file of a package that does not type-check cannot be judged
