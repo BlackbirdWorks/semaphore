@@ -157,6 +157,17 @@ func TestE2E_RelayMongoSource(t *testing.T) {
 	again := observer.next(t)
 	assert.NotEqual(t, told.id, again.id, "the next event is the next change, not a second telling")
 	assert.Equal(t, stateID(t, rig.url, ""), again.id)
+
+	// every document deleted: the collection is still there, so the flag file is empty and its flags are gone
+	rig.store.put("flags/"+mongoCollection+".yaml", []byte("{}\n"))
+	rig.store.gen++
+	rig.pollNext(rig.store.gen)
+
+	status, _ = rig.evaluate("")
+	assert.Equal(t, http.StatusNotFound, status, "the flag of a deleted document is not served")
+
+	last := observer.next(t)
+	assert.NotEqual(t, again.id, last.id)
 }
 
 // A collection that the server stops serving (the role is revoked, the server fails, the collection is dropped) keeps

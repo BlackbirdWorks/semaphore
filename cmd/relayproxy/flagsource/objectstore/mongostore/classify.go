@@ -24,7 +24,8 @@ const (
 
 // classify maps the error of a command to the results of [objectstore.ObjectStore]. A context that has ended is its own
 // cause, so that the reader tells a cancellation and a deadline from a failure of the database. A refused
-// credential or permission does not pass by a retry. Everything else may pass by itself. No result holds the error of
+// credential or permission does not pass by a retry. A timer of the driver that ends is the deadline. Everything else
+// may pass by itself. No result holds the error of
 // the driver: it names the hosts of the URI.
 func classify(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
@@ -33,6 +34,12 @@ func classify(ctx context.Context, err error) error {
 
 	if refused(err) {
 		return &objectstore.FetchError{Err: ErrAccessRefused, Reason: objectstore.ReasonDenied}
+	}
+
+	// the driver has its own timers (the selection of a server, the network): one of them can end the call a moment
+	// before the deadline of the context does, and it is the same deadline for the reader
+	if mongo.IsTimeout(err) {
+		return &objectstore.FetchError{Err: context.DeadlineExceeded, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	return &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}

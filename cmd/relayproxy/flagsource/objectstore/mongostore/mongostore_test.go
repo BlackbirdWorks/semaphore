@@ -603,3 +603,23 @@ func sha256Hex(text string) string {
 
 	return hex.EncodeToString(sum[:])
 }
+
+func TestMongoStore_Get_BSONTypes(t *testing.T) {
+	t.Parallel()
+
+	id := primitive.NewObjectID()
+	when := primitive.NewDateTimeFromTime(time.Date(2026, 12, 2, 10, 30, 0, 0, time.UTC))
+	big, err := primitive.ParseDecimal128("1.5")
+	require.NoError(t, err)
+
+	srv, store := fakeStore(t, nil)
+	srv.Set(database, collection, flagDoc(1, "types",
+		bson.E{Key: "ref", Value: id}, bson.E{Key: "date", Value: when}, bson.E{Key: "price", Value: big},
+		bson.E{Key: "nested", Value: bson.D{{Key: "list", Value: bson.A{bson.D{{Key: "k", Value: "v"}}}}}},
+	))
+
+	obj, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"types":{"date":"2026-12-02T10:30:00Z","nested":{"list":[{"k":"v"}]},"price":"1.5","ref":"`+
+		id.Hex()+`"}}`, string(obj.Bytes))
+}

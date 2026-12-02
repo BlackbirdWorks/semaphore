@@ -186,7 +186,8 @@ func scenarioFindOnly(t *testing.T, server *realMongo, _ string) {
 	require.NoError(t, server.admin.Database(database).CreateCollection(t.Context(), "only-empty"))
 
 	server.run(t, bson.D{
-		{Key: "createRole", Value: "find-only"}, {Key: rolesField, Value: bson.A{}},
+		{Key: "createRole", Value: "find-only"},
+		{Key: rolesField, Value: bson.A{}},
 		{Key: "privileges", Value: bson.A{privilege("only"), privilege("only-empty")}},
 	})
 

@@ -68,7 +68,7 @@ func ids(t *testing.T, cursor *mongo.Cursor) []any {
 	return out
 }
 
-func TestServer_Find(t *testing.T) {
+func TestMongoFakeServer_Find(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -126,7 +126,7 @@ func TestServer_Find(t *testing.T) {
 	}
 }
 
-func TestServer_ListCollections(t *testing.T) {
+func TestMongoFakeServer_ListCollections(t *testing.T) {
 	t.Parallel()
 
 	srv := mongofake.New(t)
@@ -147,7 +147,7 @@ func TestServer_ListCollections(t *testing.T) {
 	assert.Contains(t, srv.Commands(), "listCollections db")
 }
 
-func TestServer_Faults(t *testing.T) {
+func TestMongoFakeServer_Faults(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -194,7 +194,7 @@ func TestServer_Faults(t *testing.T) {
 	}
 }
 
-func TestServer_Hold(t *testing.T) {
+func TestMongoFakeServer_Hold(t *testing.T) {
 	t.Parallel()
 
 	srv := mongofake.New(t)
@@ -218,7 +218,7 @@ func TestServer_Hold(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestServer_Login(t *testing.T) {
+func TestMongoFakeServer_Login(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -259,7 +259,7 @@ func TestServer_Login(t *testing.T) {
 	}
 }
 
-func TestServer_Commands(t *testing.T) {
+func TestMongoFakeServer_Commands(t *testing.T) {
 	t.Parallel()
 
 	srv := mongofake.New(t)
@@ -272,7 +272,7 @@ func TestServer_Commands(t *testing.T) {
 	assert.Contains(t, err.Error(), "no such command")
 }
 
-func TestServer_TLS(t *testing.T) {
+func TestMongoFakeServer_TLS(t *testing.T) {
 	t.Parallel()
 
 	cert := selfSigned(t)
@@ -314,7 +314,7 @@ func header(length, op uint32) []byte {
 	return binary.LittleEndian.AppendUint32(out, op)
 }
 
-func TestServer_BadMessages(t *testing.T) {
+func TestMongoFakeServer_BadMessages(t *testing.T) {
 	t.Parallel()
 
 	doc, err := bson.Marshal(bson.D{{Key: "ping", Value: 1}})
@@ -351,7 +351,7 @@ func TestServer_BadMessages(t *testing.T) {
 	}
 }
 
-func TestServer_CloseTwice(t *testing.T) {
+func TestMongoFakeServer_CloseTwice(t *testing.T) {
 	t.Parallel()
 
 	srv := mongofake.New(t)
