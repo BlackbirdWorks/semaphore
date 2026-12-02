@@ -1,0 +1,357 @@
+==== ofrep_bulk
+POST /ofrep/v1/evaluate/flags
+body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true\",\"k\":\"a&b<c>\"}}"
+status: 200
+Content-Type: application/json
+Etag: "800-37c3ae7ae1576f5bc86c33da8c8b3d4efb9b885c"
+Cache-Control: 
+
+{"flags":[{"key":"bool-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","value":true,"reason":"SPLIT","variant":"on"},{"key":"scheduled-flag","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"base"}},{"key":"str-flag","value":"café 😀","reason":"SPLIT","variant":"uni"}]}
+
+==== ofrep_bulk_scoped
+POST /ofrep/v1/evaluate/flags
+body sent: "{\"context\":{\"key\":\"a&b<c>\"}}"
+status: 200
+Content-Type: application/json
+Etag: "980-e815fc7bffdcfb0b4005375f5b700fd11633ccf3"
+Cache-Control: 
+
+{"flags":[{"key":"bool-flag","value":false,"reason":"STATIC","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"str-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team"}]}
+
+==== ofrep_bulk_not_modified
+POST /ofrep/v1/evaluate/flags
+body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true\",\"k\":\"a&b<c>\"}}"
+status: 304
+Content-Type: 
+Etag: "800-37c3ae7ae1576f5bc86c33da8c8b3d4efb9b885c"
+Cache-Control: 
+
+
+==== ofrep_bulk_bad_body
+POST /ofrep/v1/evaluate/flags
+body sent: "{"
+status: 400
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request, err=unexpected end of JSON input","reason":"ERROR"}
+
+==== ofrep_missing_flag
+POST /ofrep/v1/evaluate/flags/nope
+body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true\",\"k\":\"a&b<c>\"}}"
+status: 404
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"errorCode":"FLAG_NOT_FOUND","errorDetails":"Error while evaluating the flag: nope","key":"nope"}
+
+==== ofrep_no_context
+POST /ofrep/v1/evaluate/flags/bool-flag
+body sent: "{}"
+status: 400
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"errorCode":"INVALID_CONTEXT","errorDetails":"Semaphore requires an evaluation context in the request.","reason":"ERROR","key":"bool-flag"}
+
+==== ofrep_bad_key
+POST /ofrep/v1/evaluate/flags/bool-flag
+body sent: "{\"context\":{\"targetingKey\":\"u1\",\"team\":\"t\",\"beta\":\"true\",\"k\":\"a&b<c>\"}}"
+status: 401
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"message":"Unauthorized"}
+
+==== all_flags
+POST /v1/allflags
+body sent: "{\"evaluationContext\":{\"key\":\"u1\",\"team\":\"t\",\"beta\":\"true\"}}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"flags":{"bool-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"empty-lists-flag":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":false,"errorCode":"","reason":"STATIC"},"obj-flag":{"value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"progressive-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"DEFAULT"},"str-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team","reason":"ERROR"}},"valid":false}
+
+==== flag_change
+GET /v1/flag/change
+body sent: ""
+status: 200
+Content-Type: application/json
+Etag: "211-3c9910d209db8adc3eb7aa8f846e0b4ed08e9914"
+Cache-Control: 
+
+{"flags":{"bool-flag":2711649768,"disabled-flag":2950051176,"empty-lists-flag":2971310039,"obj-flag":2117134766,"progressive-flag":856213401,"scheduled-flag":2372621942,"str-flag":1051525155},"hash":3751223179}
+
+==== flag_change_etag
+GET /v1/flag/change
+body sent: ""
+status: 304
+Content-Type: 
+Etag: "211-3c9910d209db8adc3eb7aa8f846e0b4ed08e9914"
+Cache-Control: 
+
+
+==== flag_configuration_all
+POST /v1/flag/configuration
+body sent: "{}"
+status: 200
+Content-Type: application/json
+Etag: "cfg-2312b76dae33f487"
+Cache-Control: 
+
+{"flags":{"bool-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"rule\u003c1\u003e\u0026","query":"key eq \"a\u0026b\u003cc\u003e\"","variation":"on"}],"defaultRule":{"variation":"off"},"trackEvents":true,"metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"disabled-flag":{"variations":{"v":1},"defaultRule":{"variation":"v"},"trackEvents":true,"disable":true},"empty-lists-flag":{"variations":{"v":1,"w":2},"targeting":[],"defaultRule":{"variation":"v"},"trackEvents":false,"disable":false,"version":"","metadata":{}},"obj-flag":{"variations":{"a":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"b":{"arr":[1,2.5,"three",true,null]},"c":{"plain":"x"}},"defaultRule":{"variation":"a"},"trackEvents":true},"progressive-flag":{"variations":{"off":false,"on":true},"defaultRule":{"name":"ramp","progressiveRollout":{"initial":{"variation":"off","percentage":0,"date":<time>},"end":{"variation":"on","percentage":100,"date":<time>}}},"trackEvents":true},"scheduled-flag":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"scheduledRollout":[{"targeting":[{"name":"base","query":"beta eq \"true\"","percentage":{"off":0,"on":100},"disable":false}],"date":<time>},{"defaultRule":{"variation":"on"},"date":<time>}],"trackEvents":true},"str-flag":{"variations":{"html":"\u003ca href=\"x\"\u003e\u0026\u003c/a\u003e","uni":"café 😀"},"bucketingKey":"team","defaultRule":{"percentage":{"html":40,"uni":60}},"trackEvents":true}}}
+
+==== flag_configuration_some
+POST /v1/flag/configuration
+body sent: "{\"flags\":[\"bool-flag\",\"nope\",\"obj-flag\"]}"
+status: 200
+Content-Type: application/json
+Etag: "cfg-7548a2f4382ac31f"
+Cache-Control: 
+
+{"flags":{"bool-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"rule\u003c1\u003e\u0026","query":"key eq \"a\u0026b\u003cc\u003e\"","variation":"on"}],"defaultRule":{"variation":"off"},"trackEvents":true,"metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"obj-flag":{"variations":{"a":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"b":{"arr":[1,2.5,"three",true,null]},"c":{"plain":"x"}},"defaultRule":{"variation":"a"},"trackEvents":true}}}
+
+==== flag_configuration_bad
+POST /v1/flag/configuration
+body sent: "{\"flags\":3}"
+status: 400
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=json: cannot unmarshal number into Go struct field FlagConfigurationRequest.flags of type []string"}
+
+==== collector_ok
+POST /v1/data/collector
+body sent: "{\"meta\":{\"app\":\"x\"},\"events\":[{\"kind\":\"feature\",\"contextKind\":\"user\",\"userKey\":\"u\",\"creationDate\":1,\"key\":\"bool-flag\",\"variation\":\"on\",\"value\":true,\"default\":false},{\"kind\":\"tracking\",\"contextKind\":\"user\",\"userKey\":\"u\",\"creationDate\":2,\"key\":\"bool-flag\",\"evaluationContext\":{\"k\":\"<>\"},\"trackingEventDetails\":{\"a\":1}}]}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"ingestedContentCount":0}
+
+==== collector_bad
+POST /v1/data/collector
+body sent: "{\"events\":[{\"kind\":\"feature\",\"creationDate\":\"x\"}]}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"ingestedContentCount":0}
+
+==== collector_wrong_case
+POST /v1/data/collector
+body sent: "{\"Meta\":{\"app\":\"x\"},\"Events\":[{\"Kind\":\"feature\",\"ContextKind\":\"user\",\"UserKey\":\"u\",\"CreationDate\":1,\"Key\":\"bool-flag\",\"Variation\":\"on\",\"Value\":true,\"Default\":false}]}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"ingestedContentCount":0}
+
+==== collector_duplicate_keys
+POST /v1/data/collector
+body sent: "{\"meta\":{\"app\":\"x\"},\"meta\":{\"app\":\"y\"},\"events\":[]}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"ingestedContentCount":0}
+
+==== collector_invalid_utf8
+POST /v1/data/collector
+body sent: "{\"meta\":{\"app\":\"x\xff\"},\"events\":[]}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"ingestedContentCount":0}
+
+==== collector_unknown_fields
+POST /v1/data/collector
+body sent: "{\"meta\":{\"app\":\"x\"},\"events\":[],\"extra\":1}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"ingestedContentCount":0}
+
+==== collector_events_null
+POST /v1/data/collector
+body sent: "{\"meta\":null,\"events\":null}"
+status: 400
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"message":"collectEvalData: invalid input data"}
+
+==== feature_eval
+POST /v1/feature/obj-flag/eval
+body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":{\"d\":[]}}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"cacheable":true}
+
+==== feature_eval_str
+POST /v1/feature/str-flag/eval
+body sent: "{\"evaluationContext\":{\"key\":\"u1\",\"team\":\"<t>\"},\"defaultValue\":\"x\"}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team","value":"x","cacheable":false}
+
+==== feature_eval_wrong_case
+POST /v1/feature/obj-flag/eval
+body sent: "{\"EvaluationContext\":{\"Key\":\"u1\"},\"DefaultValue\":1}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"trackEvents":true,"variationType":"a","failed":false,"version":"","reason":"STATIC","errorCode":"","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"cacheable":true}
+
+==== feature_eval_unknown_flag
+POST /v1/feature/nope/eval
+body sent: "{\"evaluationContext\":{\"key\":\"u1\"},\"defaultValue\":1}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"FLAG_NOT_FOUND","value":1,"cacheable":false}
+
+==== feature_eval_bad_body
+POST /v1/feature/obj-flag/eval
+body sent: "[1"
+status: 400
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"message":"Bad Request"}
+
+==== info
+GET /info
+body sent: ""
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"cacheRefresh":<time>,"flagsets":{"tenant":<time>},"config":{"flagSources":{"lastPass":<time>,"contentChecksum":"ef6265b98f2cf870e47d234beb3de243afb16a1e0f79fd042735da7fdc60a0fd","objects":[{"name":"f-f6bcf09fdd00-a2876a93","kind":"flags","connection":"control","key":"flags/flags-a.yaml","checksum":"a2876a93d33dca7408040d8d58ec1a593bd06566b281f208c3e82fe639499b9c","size":1792},{"name":"s-827b993fd9e2","kind":"flagSets","connection":"$flagsets","key":"flagsets/827b993fd9e2.yaml","checksum":"208db79f3f4ef42c31f438791a2059ef2974b140f381b94a8822b0e7670f469e","size":171}],"invalid":[],"generation":2,"passes":2,"failures":0,"flagSets":1,"flags":7},"reloads":{"applied":3,"ignored":0,"rejected":0},"staleness":{"lastConfirmed":<time>,"lastSuccessfulReload":<time>,"ageSeconds":0},"lastReload":{"at":<time>,"outcome":"applied","code":"applied","generation":2},"lastApplied":{"at":<time>,"outcome":"applied","code":"applied","generation":2},"flagSets":[{"name":"tenant","state":"ready","problems":[],"flags":7,"apiKeys":1,"rejected":0}],"objects":[{"name":"f-f6bcf09fdd00-a2876a93","kind":"flags","state":"ok","checksumHeld":"a2876a93d33dca7408040d8d58ec1a593bd06566b281f208c3e82fe639499b9c","checksumListed":"a2876a93d33dca7408040d8d58ec1a593bd06566b281f208c3e82fe639499b9c","flags":7,"rejected":0,"kept":0},{"name":"s-827b993fd9e2","kind":"flagSets","state":"ok","checksumHeld":"208db79f3f4ef42c31f438791a2059ef2974b140f381b94a8822b0e7670f469e","checksumListed":"208db79f3f4ef42c31f438791a2059ef2974b140f381b94a8822b0e7670f469e","flags":1,"rejected":0,"kept":0}],"withdrawn":[],"pendingRestart":[],"public":{"sets":[],"flags":0,"present":false},"state":{"lastSaveError":"","saves":0,"saveErrors":0,"keptFlags":0,"enabled":false},"disabledAdminKeys":0,"generation":2,"snapshot":3},"openTelemetry":{"reason":"no endpoint or exporter configured","enabled":false}}
+
+==== manifest
+GET /openfeature/v0/manifest
+body sent: ""
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"flags":[]}
+
+==== validate_ok
+POST /admin/v1/flags/validate
+body sent: "{\"f\":{\"variations\":{\"v\":1},\"defaultRule\":{\"variation\":\"v\"}}}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"version":"","errors":[],"valid":true}
+
+==== validate_bad
+POST /admin/v1/flags/validate
+body sent: "{\"f\":{\"variations\":{\"v\":1},\"defaultRule\":{\"variation\":\"x\"}}}"
+status: 422
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"version":"","errors":[{"flag":"f","message":"validating the flag: invalid variation: x does not exist"}],"valid":false}
+
+==== validate_wrong_case
+POST /admin/v1/flags/validate
+body sent: "{\"f\":{\"Variations\":{\"v\":1},\"DefaultRule\":{\"Variation\":\"v\"}}}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"version":"","errors":[],"valid":true}
+
+==== validate_duplicate_keys
+POST /admin/v1/flags/validate
+body sent: "{\"f\":{\"variations\":{\"v\":1},\"variations\":{\"w\":2},\"defaultRule\":{\"variation\":\"w\"}}}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"version":"","errors":[],"valid":true}
+
+==== validate_unknown_field
+POST /admin/v1/flags/validate
+body sent: "{\"f\":{\"variations\":{\"v\":1},\"defaultRule\":{\"variation\":\"v\"},\"bogus\":true}}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"version":"","errors":[],"valid":true}
+
+==== validate_invalid_utf8
+POST /admin/v1/flags/validate
+body sent: "{\"f\":{\"variations\":{\"v\":\"a\xff\"},\"defaultRule\":{\"variation\":\"v\"}}}"
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"version":"","errors":[],"valid":true}
+
+==== validate_numbers
+POST /admin/v1/flags/validate
+body sent: "{\"f\":{\"variations\":{\"v\":12345678901234567890,\"w\":1e400},\"defaultRule\":{\"variation\":\"v\"}}}"
+status: 400
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"message":"could not parse file (json): decoding the flags: json: cannot unmarshal number 1e400 into Go struct field .f.variations.w of type float64"}
+
+==== readyz
+GET /readyz
+body sent: ""
+status: 200
+Content-Type: application/json
+Etag: 
+Cache-Control: no-store
+
+{"state":"serving","ready":true}
+==== not_found
+GET /no/such/path
+body sent: ""
+status: 404
+Content-Type: application/json
+Etag: 
+Cache-Control: 
+
+{"message":"Not Found"}
+
