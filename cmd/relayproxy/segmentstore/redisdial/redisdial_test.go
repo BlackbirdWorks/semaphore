@@ -212,11 +212,11 @@ func TestNewClient(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		opts        bootstrap.LoadOptions
 		name        string
 		body        string
-		opts        bootstrap.LoadOptions
-		wantCluster bool
 		wantErr     string
+		wantCluster bool
 	}{
 		{name: "one address", body: `addresses: ["a:1"]`},
 		{name: "several addresses", body: `addresses: ["a:1", "b:2"]`, wantCluster: true},
