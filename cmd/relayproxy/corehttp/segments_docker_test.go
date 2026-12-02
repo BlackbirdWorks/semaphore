@@ -307,7 +307,7 @@ func TestE2E_CLIImportAndSyncFromS3(t *testing.T) {
 	assert.Contains(t, out, "swapped: true")
 
 	awaitEval(t, env.rig, "alice", isMember, "a member of the imported object is targeted")
-	awaitEval(t, env.rig, "carol", func(b evalBody) bool { return !b.Value }, "another id is not")
+	awaitEval(t, env.rig, "carol", isNotMemberHealthy, "another id is not")
 
 	before := env.store.writes(t)
 
@@ -326,7 +326,7 @@ func TestE2E_CLIImportAndSyncFromS3(t *testing.T) {
 	// the clock of the tests is frozen
 	awaitEval(t, env.rig, "carol", isMember, "the replaced object is imported by the next run")
 	awaitEval(t, env.rig, "heidi", isMember, "a member that was never asked is targeted")
-	awaitEval(t, env.rig, "bob", func(b evalBody) bool { return !b.Value }, "a member that left the object is gone")
+	awaitEval(t, env.rig, "bob", isNotMemberHealthy, "a member that left the object is gone")
 
 	before = env.store.writes(t)
 
@@ -347,7 +347,7 @@ func TestE2E_CLIImportAndSyncFromS3(t *testing.T) {
 		awaitEval(t, env.rig, member, isMember, "a member of a prefix of objects is targeted")
 	}
 
-	awaitEval(t, env.rig, "alice", func(b evalBody) bool { return !b.Value }, "the old set is replaced")
+	awaitEval(t, env.rig, "alice", isNotMemberHealthy, "the old set is replaced")
 
 	size, err := env.store.client.Do(t.Context(), env.store.client.B().Scard().Key("aud").Build()).AsInt64()
 	require.NoError(t, err)

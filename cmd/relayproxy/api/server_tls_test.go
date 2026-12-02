@@ -849,10 +849,10 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 	t.Parallel()
 
 	listener, port := testhelpers.ListenLocal(t)
-	// in flag set mode only the keys of the flag sets evaluate: authorized-evaluation-key is not one of them
+	// in flag set mode only the keys of the flag sets evaluate: authorized-evaluation-key sits in the legacy list only
 	proxyConf := &testConf{
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
-		keys:     mock.Keys{Evaluation: []string{flagSetKey}, Admin: []string{adminKey}},
+		keys:     mock.Keys{Evaluation: []string{"authorized-evaluation-key"}, Admin: []string{adminKey}},
 	}
 
 	opsOption, opsURL := withOps(t, proxyConf)

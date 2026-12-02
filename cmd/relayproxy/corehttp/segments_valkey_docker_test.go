@@ -345,6 +345,82 @@ func TestE2E_ValkeyDynamicSegmentLifecycle(t *testing.T) {
 	assert.Equal(t, "connected", cfg.SegmentStores[0].State)
 }
 
+// underLoad runs workers that send request (true when the answer is right) while the test swaps the generation: swap
+// sets the content of swap number i and the helper publishes it and waits for the engine to apply it. A request counts
+// as overlapped when the generation of the engine, read before and after it, differs: it ran while a swap was handed
+// over or applied. The swaps go on past the minimum until a request overlapped one, bounded by the test context.
+func underLoad(t *testing.T, rig *v2, request func() bool, swap func(i int)) *loadResult {
+	t.Helper()
+
+	const (
+		minSwaps = 5
+		maxSwaps = 200
+	)
+
+	res := &loadResult{}
+	stop := make(chan struct{})
+
+	var (
+		wg       sync.WaitGroup
+		stopOnce sync.Once
+	)
+
+	// idempotent: it runs before the final assertions, and from the cleanup when a fatal assertion ends the test early
+	stopWorkers := func() {
+		stopOnce.Do(func() { close(stop) })
+		wg.Wait()
+	}
+
+	t.Cleanup(stopWorkers)
+
+	generations := func() [2]uint64 {
+		source := rig.core.Status().Source
+
+		return [2]uint64{source.LastGeneration, source.Round.Generation}
+	}
+
+	for range 4 {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				before := generations()
+				ok := request()
+				after := generations()
+
+				res.requests.Add(1)
+
+				if !ok {
+					res.failures.Add(1)
+				}
+
+				if before != after {
+					res.overlapped.Add(1)
+				}
+			}
+		})
+	}
+
+	for i := 0; i < minSwaps || (res.overlapped.Load() == 0 && i < maxSwaps && t.Context().Err() == nil); i++ {
+		swap(i)
+		rig.publish(t)
+		rig.poll(t)
+	}
+
+	stopWorkers()
+
+	return res
+}
+
+// loadResult counts the requests of underLoad: all of them, the wrong ones, and those that ran during a swap.
+type loadResult struct {
+	requests, failures, overlapped atomic.Int64
+}
+
 // A reload that changes the definition swaps the generation atomically: under concurrent load no request fails and
 // the member of both generations is a member throughout.
 func TestE2E_ValkeyReloadUnderLoad(t *testing.T) {
@@ -359,56 +435,22 @@ func TestE2E_ValkeyReloadUnderLoad(t *testing.T) {
 
 	awaitEval(t, rig, "alice", isMember, "the segment serves before the load starts")
 
-	var (
-		requests, failures atomic.Int64
-		stop               = make(chan struct{})
-		wg                 sync.WaitGroup
-		stopOnce           sync.Once
-	)
+	load := underLoad(t, rig, func() bool {
+		got, err := tryEval(rig, "dyn-flag", "alice")
 
-	// idempotent: it runs before the final assertions, and from the cleanup when a fatal assertion ends the test early
-	stopWorkers := func() {
-		stopOnce.Do(func() { close(stop) })
-		wg.Wait()
-	}
-
-	t.Cleanup(stopWorkers)
-
-	for range 4 {
-		wg.Go(func() {
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-				}
-
-				got, err := tryEval(rig, "dyn-flag", "alice")
-
-				requests.Add(1)
-
-				if err != nil || !isMember(got) {
-					failures.Add(1)
-				}
-			}
-		})
-	}
-
-	for i := range 5 {
+		return err == nil && isMember(got)
+	}, func(i int) {
 		doc := valkeySegDoc
 		if i%2 == 0 {
 			doc = valkeySegDocMoved
 		}
 
 		rig.segments[segObjectName] = []byte(doc)
-		rig.publish(t)
-		rig.poll(t)
-	}
+	})
 
-	stopWorkers()
-
-	assert.Positive(t, requests.Load(), "the load ran")
-	assert.Zero(t, failures.Load(), "no request failed or lost its member across the swaps")
+	assert.Positive(t, load.requests.Load(), "the load ran")
+	assert.Positive(t, load.overlapped.Load(), "a request ran while a swap was applied")
+	assert.Zero(t, load.failures.Load(), "no request failed or lost its member across the swaps")
 }
 
 // A definition with no mode key is a snapshot segment.
@@ -509,52 +551,19 @@ func TestE2E_ValkeySnapshotReloadUnderLoad(t *testing.T) {
 
 	awaitEval(t, rig, "alice", isMember, "the segment serves before the load starts")
 
-	var (
-		requests, failures atomic.Int64
-		stop               = make(chan struct{})
-		wg                 sync.WaitGroup
-		stopOnce           sync.Once
-	)
+	load := underLoad(t, rig, func() bool {
+		got, err := tryEval(rig, "dyn-flag", "alice")
+		_, otherErr := tryEval(rig, "static-flag", "alice")
 
-	stopWorkers := func() {
-		stopOnce.Do(func() { close(stop) })
-		wg.Wait()
-	}
-
-	t.Cleanup(stopWorkers)
-
-	for range 4 {
-		wg.Go(func() {
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-				}
-
-				got, err := tryEval(rig, "dyn-flag", "alice")
-				_, otherErr := tryEval(rig, "static-flag", "alice")
-
-				requests.Add(1)
-
-				if err != nil || otherErr != nil || !isMember(got) {
-					failures.Add(1)
-				}
-			}
-		})
-	}
-
-	for i := range 5 {
+		return err == nil && otherErr == nil && isMember(got)
+	}, func(i int) {
 		rig.flags[dynFlagsObject] = []byte(dynFlagsYAML + "extra-" + string(rune('a'+i)) +
 			":\n  variations: {on: true, off: false}\n  defaultRule: {name: default, variation: on}\n")
-		rig.publish(t)
-		rig.poll(t)
-	}
+	})
 
-	stopWorkers()
-
-	assert.Positive(t, requests.Load(), "the load ran")
-	assert.Zero(t, failures.Load(), "no request failed or lost its member across the swaps")
+	assert.Positive(t, load.requests.Load(), "the load ran")
+	assert.Positive(t, load.overlapped.Load(), "a request ran while a swap was applied")
+	assert.Zero(t, load.failures.Load(), "no request failed or lost its member across the swaps")
 	assert.Equal(t, 1, infoOf(t, rig).SegmentBindings.Live, "the reloads kept the one binding")
 }
 
@@ -571,51 +580,18 @@ func TestE2E_ValkeySnapshotObjectChangeUnderLoad(t *testing.T) {
 
 	awaitEval(t, rig, "alice", isMember, "the segment serves before the load starts")
 
-	var (
-		requests, failures atomic.Int64
-		stop               = make(chan struct{})
-		wg                 sync.WaitGroup
-		stopOnce           sync.Once
-	)
+	load := underLoad(t, rig, func() bool {
+		got, err := tryEval(rig, "dyn-flag", "alice")
 
-	stopWorkers := func() {
-		stopOnce.Do(func() { close(stop) })
-		wg.Wait()
-	}
-
-	t.Cleanup(stopWorkers)
-
-	for range 4 {
-		wg.Go(func() {
-			for {
-				select {
-				case <-stop:
-					return
-				default:
-				}
-
-				got, err := tryEval(rig, "dyn-flag", "alice")
-
-				requests.Add(1)
-
-				if err != nil || !isMember(got) {
-					failures.Add(1)
-				}
-			}
-		})
-	}
-
-	for i := range 5 {
+		return err == nil && isMember(got)
+	}, func(i int) {
 		rig.segments[segObjectName] = []byte(snapshotSegDoc + "  - name: extra-" + string(rune('a'+i)) +
 			"\n    members: [alice]\n")
-		rig.publish(t)
-		rig.poll(t)
-	}
+	})
 
-	stopWorkers()
-
-	assert.Positive(t, requests.Load(), "the load ran")
-	assert.Zero(t, failures.Load(), "an unchanged snapshot segment answered from its held set across the swaps")
+	assert.Positive(t, load.requests.Load(), "the load ran")
+	assert.Positive(t, load.overlapped.Load(), "a request ran while a swap was applied")
+	assert.Zero(t, load.failures.Load(), "an unchanged snapshot segment answered from its held set across the swaps")
 }
 
 const (
@@ -636,8 +612,6 @@ func gzipText(tb testing.TB, text string) []byte {
 
 	return buf.Bytes()
 }
-
-func isNotMember(b evalBody) bool { return !b.Value }
 
 // Publishing the definition with another key replaces the segment: no version bump, no version key written. The new
 // list answers after the reload, and the old one no longer does. A snapshot segment pulls the new set at once, and a
@@ -671,14 +645,14 @@ func TestE2E_SegmentKeyChangeServesTheNewList(t *testing.T) {
 			rig.poll(t)
 
 			awaitEval(t, rig, "alice", isMember, "a member of the old list is targeted (and cached)")
-			awaitEval(t, rig, "bob", isNotMember, "a member of the new list only is not (and cached)")
+			awaitEval(t, rig, "bob", isNotMemberHealthy, "a member of the new list only is not (and cached)")
 
 			rig.segments[segObjectName] = []byte(tt.moved)
 			rig.publish(t)
 			rig.poll(t)
 
 			awaitEval(t, rig, "bob", isMember, "a member of the new list is targeted after the reload")
-			awaitEval(t, rig, "alice", isNotMember, "a member of the old list only is not")
+			awaitEval(t, rig, "alice", isNotMemberHealthy, "a member of the old list only is not")
 		})
 	}
 }
@@ -880,10 +854,12 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 				}
 			})
 
-			grant := func(user string, commands []string) {
+			grant := func(tb testing.TB, user string, commands []string) {
+				tb.Helper()
+
 				args := append([]string{user, "on", ">pw", "~*", "-@all"}, commands...)
 				cmd := store.client.B().Arbitrary("ACL", "SETUSER").Args(args...).Build()
-				require.NoError(t, store.client.Do(t.Context(), cmd).Error())
+				require.NoError(tb, store.client.Do(tb.Context(), cmd).Error())
 			}
 
 			t.Run("the line is on the page", func(t *testing.T) {
@@ -902,7 +878,7 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 			t.Run("the line is sufficient", func(t *testing.T) {
 				t.Parallel()
 
-				grant("relay", acl.line)
+				grant(t, "relay", acl.line)
 
 				rig := aclRig(t, store, acl.kind, "relay", "pw")
 
@@ -941,7 +917,8 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 					t.Parallel()
 
 					user := "no-" + strings.TrimPrefix(removed, "+")
-					grant(user, slices.DeleteFunc(slices.Clone(acl.line), func(c string) bool { return c == removed }))
+					rest := slices.DeleteFunc(slices.Clone(acl.line), func(c string) bool { return c == removed })
+					grant(t, user, rest)
 
 					rig := aclRig(t, store, acl.kind, user, "pw")
 

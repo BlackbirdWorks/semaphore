@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,8 +76,14 @@ func TestE2E_DynamicSegmentsAreObservable(t *testing.T) {
 	require.Equal(t, http.StatusOK, code, string(body))
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
-		counts, _ := segmentsInfo(t, infoOf(t, rig))
-		if !assert.NotNil(collect, counts.DynamicStates) {
+		info, infoCode, err := tryInfo(t.Context(), rig)
+		if !assert.NoError(collect, err) || !assert.Equal(collect, http.StatusOK, infoCode) ||
+			!assert.NotNil(collect, info) {
+			return
+		}
+
+		counts, _ := findSegments(info)
+		if !assert.NotNil(collect, counts) || !assert.NotNil(collect, counts.DynamicStates) {
 			return
 		}
 
@@ -170,6 +177,9 @@ func TestDocs_SegmentMetricsMatchTheCode(t *testing.T) {
 
 	var want []string
 
+	// the labels each family declares, to compare with the cell of its own row.
+	declared := map[string][]string{}
+
 	descs := make(chan *prom.Desc, 64)
 
 	go func() {
@@ -182,6 +192,15 @@ func TestDocs_SegmentMetricsMatchTheCode(t *testing.T) {
 		match := regexp.MustCompile(`fqName: "([a-z_]+)"`).FindStringSubmatch(d.String())
 		require.Len(t, match, 2)
 		want = append(want, match[1])
+
+		if vl := regexp.MustCompile(`variableLabels: \{([^}]*)\}`).FindStringSubmatch(d.String()); len(vl) == 2 {
+			for label := range strings.SplitSeq(vl[1], ",") {
+				label = strings.TrimSpace(label)
+				if label != "" {
+					declared[match[1]] = append(declared[match[1]], label)
+				}
+			}
+		}
 	}
 
 	var got []string
@@ -196,9 +215,20 @@ func TestDocs_SegmentMetricsMatchTheCode(t *testing.T) {
 	slices.Sort(got)
 	assert.Equal(t, want, got)
 
-	for _, label := range []string{"`connection`", "`result`", "`reason`", "`state`", "`segment`"} {
-		assert.Contains(t, page, label)
+	for line := range strings.SplitSeq(page, "\n") {
+		cells := strings.Split(line, "|")
+		if len(cells) < 4 || !segmentFamily.MatchString(cells[1]) {
+			continue
+		}
+
+		for _, m := range segmentFamily.FindAllStringSubmatch(cells[1], -1) {
+			for _, label := range declared[m[1]] {
+				assert.Contains(t, cells[2], "`"+label+"`", "the row of %s documents its label %s", m[1], label)
+			}
+		}
 	}
+
+	assert.NotEmpty(t, declared["semaphore_segment_breaker_transitions_total"], "the declared labels are read")
 }
 
 // The breaker gauge counts the segments in each unhealthy state of each connection.
