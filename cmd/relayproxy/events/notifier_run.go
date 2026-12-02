@@ -12,29 +12,48 @@ import (
 
 // notifierName is the notifier name: the counters that survive the reloads, and its latest instance.
 type notifierName struct {
-	latest    atomic.Pointer[notifierRun]
-	name      string
+	latest atomic.Pointer[notifierRun]
+	name   string
+	// handed counts the changes offered to an instance of the name, before they are queued or dropped.
+	handed atomic.Uint64
+	// taken counts the changes an instance took from its queue.
+	taken     atomic.Uint64
 	delivered atomic.Uint64
 	errors    atomic.Uint64
 	panics    atomic.Uint64
-	dropped   atomic.Uint64
-	last      lastError
+	// droppedFull counts the changes a full queue refused, droppedCut the ones taken or left at a cut drain.
+	droppedFull atomic.Uint64
+	droppedCut  atomic.Uint64
+	last        lastError
 }
 
+// status reads the counters in a fixed order, each later one never below the earlier ones it is compared with
+// (ended <= taken <= handed - droppedFull), so every snapshot has Handed = Delivered + Errors + Panics + Dropped +
+// Queued + InFlight with no negative part, and no total goes down.
 func (e *notifierName) status() NotifierStatus {
+	delivered := e.delivered.Load()
+	errs := e.errors.Load()
+	panics := e.panics.Load()
+	cut := e.droppedCut.Load()
+	full := e.droppedFull.Load()
+	taken := e.taken.Load()
+	handed := e.handed.Load()
+
 	out := NotifierStatus{
 		Name:      e.name,
 		LastError: e.last.get(),
-		Delivered: e.delivered.Load(),
-		Errors:    e.errors.Load(),
-		Panics:    e.panics.Load(),
-		Dropped:   e.dropped.Load(),
+		Delivered: delivered,
+		Errors:    errs,
+		Panics:    panics,
+		Dropped:   full + cut,
+		Handed:    handed,
+		Queued:    handed - full - taken,
+		InFlight:  taken - delivered - errs - panics - cut,
 	}
 
 	if latest := e.latest.Load(); latest != nil {
 		out.Kind = latest.def.Kind
 		out.State = stateName(latest.state.Load())
-		out.Queued = len(latest.queue)
 	}
 
 	return out
@@ -77,10 +96,12 @@ func newNotifierRun(
 
 // offer queues the change, or drops it when the queue is full. It never blocks.
 func (r *notifierRun) offer(change flagruntime.Change) {
+	r.name.handed.Add(1)
+
 	select {
 	case r.queue <- change:
 	default:
-		r.name.dropped.Add(1)
+		r.name.droppedFull.Add(1)
 	}
 }
 
@@ -101,14 +122,17 @@ func (r *notifierRun) loop(ctx context.Context) {
 	r.prev = nil // the chain of replaced instances does not stay in memory
 
 	for change := range r.queue {
-		select {
-		case <-r.abandon:
-			r.name.dropped.Add(1)
+		r.name.taken.Add(1)
+		r.deliver(ctx, change)
+	}
+}
 
-			continue
-		default:
-		}
-
+// deliver calls the notifier for one taken change, unless the drain was cut: then the change is dropped and counted.
+func (r *notifierRun) deliver(ctx context.Context, change flagruntime.Change) {
+	select {
+	case <-r.abandon:
+		r.name.droppedCut.Add(1)
+	default:
 		r.call(ctx, change)
 	}
 }
@@ -159,8 +183,8 @@ func (r *notifierRun) isFinished() bool {
 	}
 }
 
-// wait waits for the goroutine until the deadline of ctx. On the deadline the goroutine drops (and counts) the
-// changes still queued; a call in progress cannot be cancelled and ends by itself.
+// wait waits for the goroutine until the deadline of ctx. On the deadline the changes still queued are dropped and
+// counted at once; a call in progress cannot be cancelled, it stays in flight and ends by itself.
 func (r *notifierRun) wait(ctx context.Context) bool {
 	// a run that finished is not cut, whatever the deadline: with both ready, select would pick at random
 	if r.isFinished() {
@@ -177,7 +201,18 @@ func (r *notifierRun) wait(ctx context.Context) bool {
 	case <-ctx.Done():
 		r.abandonOnce.Do(func() { close(r.abandon) })
 		r.state.Store(stateCut)
+		r.dropQueued()
 
 		return false
+	}
+}
+
+// dropQueued counts what the queue of a cut instance still holds as dropped, at once. The call in progress stays in
+// flight until it returns. The caller closed the queue, so the range ends; the loop of the instance may take
+// changes at the same time, each change is taken once.
+func (r *notifierRun) dropQueued() {
+	for range r.queue {
+		r.name.taken.Add(1)
+		r.name.droppedCut.Add(1)
 	}
 }

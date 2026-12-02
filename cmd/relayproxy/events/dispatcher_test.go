@@ -464,3 +464,30 @@ func TestDispatcher_ContextEndShutsDown(t *testing.T) {
 	assert.False(t, disp.Collect(ev(2)))
 	assert.Equal(t, uint64(1), disp.Status().Queue.Dropped.Shutdown)
 }
+
+// TestDispatcher_DropNotPublic counts the events a caller without a key was refused before the queue.
+func TestDispatcher_DropNotPublic(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		count int
+		want  uint64
+	}{
+		{name: "some refused", count: 3, want: 3},
+		{name: "zero refused", count: 0},
+		{name: "negative is ignored", count: -2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			disp := newDispatcher(t, &events.DispatcherConfig{})
+
+			disp.DropNotPublic(tt.count)
+
+			assert.Equal(t, tt.want, disp.Status().Queue.Dropped.NotPublic)
+		})
+	}
+}
