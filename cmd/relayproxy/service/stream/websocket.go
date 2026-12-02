@@ -91,12 +91,13 @@ type OrderedWebsocketService interface {
 	BroadcastFlagChanges(flagsetName string, diff notifier.DiffCache)
 	// BroadcastChange is BroadcastFlagChanges for a change of the swap with the given snapshot (the number that only
 	// grows, see [ConfigIdentity.Snapshot]). A client never gets a message that is older than the newest it was
-	// queued, nor one that is not newer than its baseline: a late broadcast of an older swap is dropped. Zero is no
-	// order: the message is always queued.
+	// queued, nor one that is older than its baseline: a late broadcast of an older swap is dropped. The diff of the
+	// baseline's own swap is sent: the client may not have it, and a repeat names the same flags with the same values.
+	// Zero is no order: the message is always queued.
 	BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache)
 	// Baseline tells the service the snapshot of the state that a connection was given, read after it was registered:
-	// the messages of swaps that are not newer are never written to it (it has their changes already). It is for a
-	// connection of Register, RegisterAnonymous or Activate.
+	// the messages of older swaps are never written to it (it has their changes already); that of the swap itself is.
+	// It is for a connection of Register, RegisterAnonymous or Activate.
 	Baseline(c WebsocketConnector, snapshot uint64)
 }
 
@@ -141,7 +142,7 @@ type wsClient struct {
 	queue   [WebsocketQueueDepth]*wsEntry
 	conn    WebsocketConnector
 	flagset string
-	// floor is the snapshot of the state the client was given at baseline: a message that is not newer is never
+	// floor is the snapshot of the state the client was given at baseline: a message that is older is never
 	// written. newest is the newest snapshot queued for the client: an older message is never queued after it.
 	floor, newest uint64
 	head          int
@@ -347,7 +348,7 @@ func (w *WebsocketServiceImpl) Stats() WebsocketStats {
 	}
 }
 
-// Baseline fixes the snapshot of the state a connection was given: the messages of swaps that are not newer are
+// Baseline fixes the snapshot of the state a connection was given: the messages of older swaps are
 // dropped, those that wait for the connection too.
 func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64) {
 	w.mutex.RLock()
@@ -575,10 +576,10 @@ func (w *WebsocketServiceImpl) enqueue(client *wsClient, entry *wsEntry) bool {
 		return true
 	}
 
-	// a message of a swap that is not newer than what the client has is never queued; a late broadcast of an older swap
+	// a message of a swap that is older than what the client has is never queued; a late broadcast of an older swap
 	// must not reach it after a newer one
 	if snapshot != 0 {
-		if snapshot <= client.floor || snapshot < client.newest {
+		if snapshot < client.floor || snapshot < client.newest {
 			client.mu.Unlock()
 			w.countStale(1)
 
@@ -794,7 +795,7 @@ func (w *WebsocketServiceImpl) serve(client *wsClient) bool {
 	client.size--
 
 	// the baseline came after the message was queued: the client has the change already
-	if entry.snapshot != 0 && entry.snapshot <= client.floor {
+	if entry.snapshot != 0 && entry.snapshot < client.floor {
 		again := (client.size > 0 || client.closeRequested) && !client.dead
 
 		if !again {

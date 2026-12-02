@@ -54,7 +54,7 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 		baseline uint64
 		stale    uint64
 	}{
-		{name: "after the state of swap 6", baseline: 6, swaps: []uint64{5, 6, 7}, want: []string{"f7"}, stale: 2},
+		{name: "after the state of swap 6", baseline: 6, swaps: []uint64{5, 6, 7}, want: []string{"f6", "f7"}, stale: 1},
 		{name: "swap 7 then the late swap 6", baseline: 0, swaps: []uint64{7, 6}, want: []string{"f7"}, stale: 1},
 		{name: "in order", baseline: 5, swaps: []uint64{6, 7, 8}, want: []string{"f6", "f7", "f8"}},
 		{name: "no order known", baseline: 0, swaps: []uint64{0, 0}, want: []string{"f0", "f0"}},
@@ -94,8 +94,8 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 	}
 }
 
-// The baseline can come after messages were queued: a writer drops those that the state of the client has, and writes
-// the others in order.
+// The baseline can come after messages were queued: a writer drops those that are older than the state of the client,
+// and writes the others in order, the one of the swap of the baseline included.
 func TestWebsocketBaselineAfterTheMessagesWereQueued(t *testing.T) {
 	t.Parallel()
 
@@ -119,9 +119,9 @@ func TestWebsocketBaselineAfterTheMessagesWereQueued(t *testing.T) {
 	close(client.gate)
 	waitIdle(t, svc)
 
-	// swap 1 was in flight, swaps 2 and 3 are in the state of the client, swap 4 is written
-	assert.Equal(t, int64(2), client.writes.Load())
-	assert.Equal(t, uint64(2), svc.Stats().Stale)
+	// swap 1 was in flight, swap 2 is older than the state of the client, swaps 3 and 4 are written
+	assert.Equal(t, int64(3), client.writes.Load())
+	assert.Equal(t, uint64(1), svc.Stats().Stale)
 	assert.Zero(t, svc.Stats().Pending)
 }
 
@@ -145,6 +145,8 @@ func TestWebsocketStalledFlagSetDoesNotDelayTheNewestOfAnother(t *testing.T) {
 	svc.BroadcastChange("two", 4, swapDiff("f4"))
 	svc.BroadcastChange("two", 5, swapDiff("f5"))
 
+	// the swap of the baseline is sent, then the newer one
+	assert.Equal(t, string(encoded(t, swapDiff("f4"))), string(healthy.next(t)))
 	assert.Equal(t, string(encoded(t, swapDiff("f5"))), string(healthy.next(t)))
 
 	close(stalled.gate)

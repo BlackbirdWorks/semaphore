@@ -110,7 +110,7 @@ type ConfigVersioned interface {
 	// reported among its files, the same on every replica), zero when it has none.
 	ConfigModified() time.Time
 	// ConfigSnapshot is the number of the swap of the relay that produced the configuration of the flag set; it only
-	// grows. The change streams never announce a change that is not newer than the state their client connected at.
+	// grows. The change streams never announce a change that is older than the state their client connected at.
 	// Zero when unknown (embed [UnorderedConfig]).
 	ConfigSnapshot() uint64
 }

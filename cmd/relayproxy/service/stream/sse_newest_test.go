@@ -171,8 +171,11 @@ func TestSSEServiceNeverAnnouncesAStateOlderThanTheOneTheClientConnectedAt(t *te
 		lastID string
 		// catchUp is what the client is told at once
 		catchUp []string
+		// wantQueued is what it is told of the queued events 5 and 6: the event of 6 is the state it connected at, which
+		// a client that holds its id (or was told it by the catch-up) is not told again and a client without an id is
+		wantQueued []string
 	}{
-		{name: "no Last-Event-ID"},
+		{name: "no Last-Event-ID", wantQueued: []string{etagB}},
 		{name: "the id of the state served", lastID: etagB},
 		{name: "an older id", lastID: etagA, catchUp: []string{etagB}},
 		{name: "an unknown id", lastID: "zzz9", catchUp: []string{etagB}},
@@ -193,14 +196,14 @@ func TestSSEServiceNeverAnnouncesAStateOlderThanTheOneTheClientConnectedAt(t *te
 				require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagA, 5)))
 				require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 6)))
 				synctest.Wait()
-				assert.Empty(t, client.ids())
-				assert.EqualValues(t, 2, staleSSE(limiter))
+				assert.Equal(t, tt.wantQueued, nilIfEmpty(client.ids()))
+				assert.EqualValues(t, 1, staleSSE(limiter))
 
 				// the next change is the first the client hears of
 				require.NoError(t, svc.BroadcastConfigChange(resumeStream, change("ccc3", 7)))
 				synctest.Wait()
 				assert.Equal(t, []string{"ccc3"}, client.ids())
-				assert.EqualValues(t, 2, staleSSE(limiter))
+				assert.EqualValues(t, 1, staleSSE(limiter))
 			})
 		})
 	}
@@ -223,9 +226,11 @@ func TestSSEServiceKeyedAndPublicStreamsKeepTheirOwnFloor(t *testing.T) {
 		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 6)))
 		synctest.Wait()
 
-		assert.Empty(t, keyed.ids())
+		// the keyed client drops the older event and is told of the one of its state; the public one is told of the newest
+		// only
+		assert.Equal(t, []string{etagB}, keyed.ids())
 		assert.Equal(t, []string{etagB}, public.ids())
-		assert.EqualValues(t, 3, staleSSE(limiter))
+		assert.EqualValues(t, 2, staleSSE(limiter))
 	})
 }
 

@@ -121,7 +121,7 @@ type ConfigIdentity struct {
 	ModifiedAt time.Time
 	ETag       string
 	// Snapshot orders the configurations of a flag set: the number of the swap of the relay that produced it, which only
-	// grows. A stream never announces a change that is not newer than the state its client connected at, nor older than
+	// grows. A stream never announces a change that is older than the state its client connected at, nor older than
 	// one it announced already. Zero means unknown: the event is not compared with any other.
 	Snapshot uint64
 }
@@ -498,7 +498,7 @@ func (s *SSEServiceImpl) stream(w frameSink, r *http.Request, streamID string, s
 	}
 }
 
-// begin reads the state of the flag set for a client that is subscribed: the client gets no event that is not newer,
+// begin reads the state of the flag set for a client that is subscribed: the client gets no event that is older,
 // and the event of the catch-up when it resumed and is behind.
 func (s *SSEServiceImpl) begin(ctx context.Context, observer *sseObserver, start *resume, lastID string) string {
 	if start == nil {

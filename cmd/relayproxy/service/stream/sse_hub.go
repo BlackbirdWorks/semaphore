@@ -46,7 +46,7 @@ func (o *sseObserver) offer(event *sseEvent) (bool, bool) {
 	o.mu.Lock()
 
 	if event.snapshot != 0 {
-		if event.snapshot <= o.floor || event.snapshot < o.newest {
+		if event.snapshot < o.floor || event.snapshot < o.newest {
 			o.mu.Unlock()
 
 			return true, false
@@ -64,7 +64,8 @@ func (o *sseObserver) offer(event *sseEvent) (bool, bool) {
 	return false, superseded
 }
 
-// setFloor fixes the snapshot of the state the client connected at; the events that are not newer are never sent.
+// setFloor fixes the snapshot of the state the client connected at; the events that are older are never sent. The
+// event of that very swap is: the client may not have been told of it, and a repeat only costs one more fetch.
 func (o *sseObserver) setFloor(snapshot uint64) {
 	o.mu.Lock()
 	o.floor = max(o.floor, snapshot)
@@ -89,7 +90,7 @@ func (o *sseObserver) take() (*sseEvent, bool, bool) {
 	event, heartbeat := o.pending, o.heartbeat
 	o.pending, o.heartbeat = nil, false
 
-	if event != nil && event.snapshot != 0 && event.snapshot <= o.floor {
+	if event != nil && event.snapshot != 0 && event.snapshot < o.floor {
 		return nil, heartbeat, true
 	}
 
