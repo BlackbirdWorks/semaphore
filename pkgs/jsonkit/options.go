@@ -12,7 +12,7 @@ import (
 //     always has the same bytes, which ETags and signed webhook bodies rely on.
 //   - FormatNilSliceAsNull and FormatNilMapAsNull: a nil slice or map is null, not [] or {} (v2 default).
 //   - EscapeForHTML and EscapeForJS: <, > and & are written as <, > and &, and U+2028 and U+2029 as
-//       and  , as v1 did.
+//     and  , as v1 did.
 //   - AllowInvalidUTF8: a string with invalid UTF-8 is written with U+FFFD instead of failing (v1 did; v2 fails).
 //   - AllowDuplicateNames: the output of a custom marshaler is not refused for a repeated name (v1 did not check).
 //   - PreserveRawStrings: a raw value (jsontext.Value, a stored encoding) keeps its escapes (v1 did).
@@ -47,4 +47,16 @@ func Lenient() jsonv2.Options {
 // that was strict before (the DisallowUnknownFields of v1).
 func Strict() jsonv2.Options {
 	return jsonv2.JoinOptions(Lenient(), jsonv2.RejectUnknownMembers(true))
+}
+
+// Readable is [Wire] without the escaping of <, > and &, for text that people read (a change log, a redaction
+// comparison). U+2028 and U+2029 stay escaped, as v1 did when HTML escaping was off.
+func Readable() jsonv2.Options {
+	return jsonv2.JoinOptions(Wire(), jsontext.EscapeForHTML(false))
+}
+
+// Indented is [Wire] with the lines indented by indent, for documents that people read or review (the OpenAPI
+// document, the schemas, the output of the command line). It has no prefix.
+func Indented(indent string) jsonv2.Options {
+	return jsonv2.JoinOptions(Wire(), jsontext.WithIndent(indent))
 }
