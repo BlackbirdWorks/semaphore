@@ -1204,13 +1204,15 @@ func TestServer_UnixSocketNotASocket(t *testing.T) {
 		srv.StartWithContext(t.Context())
 	}()
 
+	// the exit callback closes exited before it ends the goroutine, so once the start has ended exited is closed if
+	// the callback ran (a select on both would pick one of two ready channels at random)
+	<-done
+
 	select {
 	case <-exited:
-	case <-done:
+	default:
 		require.FailNow(t, "the start returned without calling the exit callback")
 	}
-
-	<-done
 
 	assert.Contains(t, logs.String(), api.ErrNotASocket.Error())
 

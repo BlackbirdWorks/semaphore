@@ -321,7 +321,7 @@ func newStoreRig(t *testing.T, opts ...corehttp.ReadinessOption) *storeRig {
 		}
 	}
 
-	rig.conns = segmentstore.NewConnections(cfg, segmentstore.Options{Dialers: dialers})
+	rig.conns = segmentstore.NewConnections(cfg, &segmentstore.Options{Dialers: dialers})
 	rig.ready = corehttp.NewReadiness(rig.src, opts...)
 
 	ctx, cancel := context.WithCancel(t.Context())
