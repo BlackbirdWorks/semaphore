@@ -89,7 +89,7 @@ func RunSegmentVersions(ctx context.Context, holder *Holder, poll *SegmentPoll) 
 		Wait:     func(ctx context.Context, d time.Duration, _ <-chan struct{}) error { return poll.Wait(ctx, d) },
 	}
 
-	_ = poller.Run(ctx, &cfg, func(ctx context.Context) error {
+	err := poller.Run(ctx, &cfg, func(ctx context.Context) error {
 		now = now.Add(poll.Tick)
 		run.clock.Store(now.UnixNano())
 
@@ -123,6 +123,13 @@ func RunSegmentVersions(ctx context.Context, holder *Holder, poll *SegmentPoll) 
 
 		return nil
 	})
+
+	// The end of ctx or of the wait is the normal end of the loop. A tick that cannot run (a negative interval) is a
+	// bad option: the relay passes a constant, so this line is for a caller that builds its own.
+	if errors.Is(err, poller.ErrInterval) && poll.Logger != nil {
+		poll.Logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelError,
+			"the segment poll did not start: the tick is not valid", slog.String("error", err.Error()))
+	}
 }
 
 // passState is the pass of one connection: whether it runs, and since when (the time of the loop) its current operation
