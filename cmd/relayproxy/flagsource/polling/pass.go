@@ -66,7 +66,8 @@ type passResult struct {
 // compute runs one pass. A place that cannot be listed does not fail the pass: it is named in its end event and the
 // other places go on. It changes nothing that the status shows; what it reads stays in the caches for the next pass.
 func (s *lane) compute(ctx context.Context) (*passResult, error) {
-	all, sources := s.places()
+	all, sources, epoch := s.places()
+	s.noteOrder(all, epoch)
 
 	s.misCount()
 
@@ -125,12 +126,16 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	s.cache = next
 
-	present := make([]flagsource.Ref, 0, len(units))
+	// what the lane lists is present, whether it reads the file or another lane does (see [outlet])
+	present := make([]flagsource.Ref, 0, len(units)+len(found.listed))
 	for _, unt := range units {
 		present = append(present, unt.ref)
 	}
 
-	events = append(events, s.gone(present, incomplete)...)
+	present = append(present, found.listed...)
+	s.named = found.named
+
+	events = append(events, s.gone(present, found.named, incomplete)...)
 
 	event := flagsource.Event{
 		Kind: flagsource.KindPass, Present: sortedRefs(present), IgnoredCount: len(ignored), Incomplete: incomplete,
@@ -205,9 +210,9 @@ func (s *lane) misCount() { s.roundNo++ }
 
 // gone returns the events of the flag set files that were sent before and are not there now, and forgets them. A flag
 // set file in a place that could not be listed is not gone: nothing is known of it.
-func (s *lane) gone(present []flagsource.Ref, incomplete []flagsource.Incomplete) []flagsource.Event {
-	here := make(map[flagsource.Ref]struct{}, len(present))
-	for _, ref := range present {
+func (s *lane) gone(present, named []flagsource.Ref, incomplete []flagsource.Incomplete) []flagsource.Event {
+	here := make(map[flagsource.Ref]struct{}, len(present)+len(named))
+	for _, ref := range slices.Concat(present, named) {
 		here[ref] = struct{}{}
 	}
 
@@ -339,13 +344,18 @@ func timeText(when time.Time) string {
 // rankOf is the precedence of the flag set file: 1 plus the position of the first source that contains it.
 func rankOf(sources []SourceSpec, ref flagsource.Ref) int {
 	for idx, src := range sources {
-		if ref.Connection == src.Connection && (src.Key == ref.Key && src.Key != "" ||
-			src.Key == "" && strings.HasPrefix(ref.Key, src.Prefix)) {
+		if contains(src, ref) {
 			return idx + 1
 		}
 	}
 
 	return len(sources) + 1
+}
+
+// contains tells whether the source holds the flag set file.
+func contains(src SourceSpec, ref flagsource.Ref) bool {
+	return ref.Connection == src.Connection && (src.Key == ref.Key && src.Key != "" ||
+		src.Key == "" && strings.HasPrefix(ref.Key, src.Prefix))
 }
 
 // discover lists the sources and picks the flag set files. A source whose listing fails is incomplete in this pass: its
@@ -358,10 +368,12 @@ func (s *lane) discover(ctx context.Context, sources, all []SourceSpec, lists *l
 		if src.Key != "" {
 			// a source that cannot be listed names its flag set file: nothing to list, the read is conditional
 			ref := flagsource.Ref{Connection: src.Connection, Key: src.Key}
-			found.wants = append(found.wants, s.owned(src, all, []want{{
+			mine, other := s.split(src, all, []want{{
 				kind: flagsource.KindSetFile, limit: s.cfg.MaxSetFileBytes, ref: ref, rank: rankOf(all, ref),
 				scope: flagsource.Scope{Connection: src.Connection, Key: src.Key}, named: true,
-			}})...)
+			}})
+			found.wants = append(found.wants, mine...)
+			found.named = append(found.named, refsOf(other)...)
 
 			continue
 		}
@@ -389,7 +401,9 @@ func (s *lane) discover(ctx context.Context, sources, all []SourceSpec, lists *l
 			continue
 		}
 
-		found.wants = append(found.wants, s.owned(src, all, wants)...)
+		mine, other := s.split(src, all, wants)
+		found.wants = append(found.wants, mine...)
+		found.listed = append(found.listed, refsOf(other)...)
 		found.ignored = append(found.ignored, skipped...)
 	}
 
@@ -416,7 +430,11 @@ func (s *lane) discover(ctx context.Context, sources, all []SourceSpec, lists *l
 // discovery is what the listings of a pass found: the flag set files to read, the keys that are none, and the places
 // that could not be listed.
 type discovery struct {
-	wants      []want
+	wants []want
+	// listed are the flag set files that the listings found and that another source owns; named are the ones that a
+	// source names (it is not listed) and that another source owns. This lane reads none of them.
+	listed     []flagsource.Ref
+	named      []flagsource.Ref
 	ignored    []string
 	incomplete []flagsource.Incomplete
 }
@@ -936,17 +954,69 @@ func (s *lane) noteMiss(next map[string]miss, key, marker string, ent *entry) {
 	}
 }
 
-// owned keeps the flag set files that the source owns: a flag set file that two sources contain belongs to the earlier
-// one (its rank), and only the lane of that source sends it. A flag set file has one lane, so its passes follow each
-// other and a read of an older state never ends after a newer one was sent. The one pass of [Source.Poll] looks at
-// every
-// source and owns them all.
-func (s *lane) owned(src SourceSpec, all []SourceSpec, wants []want) []want {
+// split divides the flag set files that a source found: the ones it owns, and the others. A flag set file that two
+// sources contain belongs to the earlier one (its rank), and only the lane of that source reads and sends it. The one
+// pass of [Source.Poll] looks at every source and owns them all.
+func (s *lane) split(src SourceSpec, all []SourceSpec, wants []want) ([]want, []want) {
 	if s.whole {
-		return wants
+		return wants, nil
 	}
 
 	rank := slices.Index(all, src) + 1
 
-	return slices.DeleteFunc(wants, func(w want) bool { return w.rank != rank })
+	var mine, other []want
+
+	for _, wnt := range wants {
+		if wnt.rank == rank {
+			mine = append(mine, wnt)
+		} else {
+			other = append(other, wnt)
+		}
+	}
+
+	return mine, other
+}
+
+func refsOf(wants []want) []flagsource.Ref {
+	out := make([]flagsource.Ref, 0, len(wants))
+	for i := range wants {
+		out = append(out, wants[i].ref)
+	}
+
+	return out
+}
+
+// contested tells whether more than one source contains the flag set file: the one that owns it can change when the
+// order of the sources does.
+func contested(sources []SourceSpec, ref flagsource.Ref) bool {
+	n := 0
+
+	for _, src := range sources {
+		if contains(src, ref) {
+			n++
+		}
+	}
+
+	return n > 1
+}
+
+// noteOrder is the start of a pass: when the order of the sources changed more than once since the last pass, the file
+// that the lane owned may have been another lane's in between, and the consumer holds what that lane sent: the lane
+// sends what it owns again. (After one change, the rank in the signature of an event tells.)
+func (s *lane) noteOrder(all []SourceSpec, epoch uint64) {
+	// a change of the order that moved the owner of a file from this lane and back, between two passes of the lane
+	if !s.whole && s.passAll != nil && epoch > s.passEpoch+1 {
+		for ref := range s.sent {
+			s.forget(ref)
+		}
+	}
+
+	s.passAll, s.passEpoch = all, epoch
+}
+
+// forget makes the lane send a flag set file again at its next pass, and keeps it for the Gone that it owes.
+func (s *lane) forget(ref flagsource.Ref) {
+	s.sent[ref] = ""
+
+	delete(s.claimed, ref)
 }

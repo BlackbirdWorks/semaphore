@@ -39,6 +39,10 @@ type Source struct {
 	sources  []SourceSpec
 	stats    flagsource.Stats
 	cfg      Config
+	// order counts the changes of the order of the sources: a pass that started under another order is stale.
+	order uint64
+	// lanesUp is closed, and replaced, when [Source.Run] has made its lanes.
+	lanesUp chan struct{}
 	// defRev counts the changes of def: the marker of its flag set file.
 	defRev uint64
 	// emitMu orders what the lanes send: the events of a lane and the end of its pass go out together.
@@ -75,6 +79,7 @@ func New(cfg *Config) (*Source, error) {
 		lanes:    map[string]*lane{},
 		views:    map[string]*laneView{},
 		reshape:  make(chan struct{}, 1),
+		lanesUp:  make(chan struct{}),
 	}
 	src.whole = newLane(src, "", flagsource.Scope{}, nil)
 	src.whole.whole = true
@@ -94,6 +99,11 @@ func (s *Source) SetSources(sources []SourceSpec) (bool, error) {
 	s.mu.Lock()
 	changed := !slices.Equal(s.sources, next)
 	s.sources = next
+
+	if changed {
+		s.order++
+	}
+
 	s.mu.Unlock()
 
 	if changed {
@@ -147,7 +157,8 @@ func (s *Source) Nudge() bool {
 
 // Refresh implements [flagsource.Source]: it runs a pass of every place that starts after the call, and returns when
 // they all ended. A place that hangs holds the call until its pass ends or ctx does: the other places are not held
-// back in their own schedule.
+// back in their own schedule. Before [Source.Run] has made its lanes it waits for the pass of [Source.Poll] or for the
+// first pass of the lanes of Run, as it always did.
 func (s *Source) Refresh(ctx context.Context) error {
 	// the call is made under the lock that a pass takes when it starts: the pass that starts after it is the one that
 	// answers it, and the one that started before it is not mistaken for it
@@ -160,7 +171,24 @@ func (s *Source) Refresh(ctx context.Context) error {
 
 		one.wake()
 	}
+
+	up := s.lanesUp
+	idle := len(s.lanes) == 0
 	s.mu.Unlock()
+
+	if idle {
+		// no lane runs: the lane of Poll answers, or the lanes that Run makes (their first pass)
+		lanes, err := s.whole.waitEndedOrLanes(ctx, need[0], up)
+		if !lanes {
+			return err
+		}
+
+		s.mu.Lock()
+		targets = s.sortedLanes()
+		s.mu.Unlock()
+
+		need = slices.Repeat([]uint64{1}, len(targets))
+	}
 
 	var first error
 
@@ -176,6 +204,31 @@ func (s *Source) Refresh(ctx context.Context) error {
 	}
 
 	return first
+}
+
+// waitEndedOrLanes waits until the lane has ended the pass with the number, or until up is closed (the lanes of Run
+// exist). It tells which one came.
+func (s *lane) waitEndedOrLanes(ctx context.Context, need uint64, up <-chan struct{}) (bool, error) {
+	for {
+		s.mu.Lock()
+		if s.ended >= need {
+			err := s.lastErr
+			s.mu.Unlock()
+
+			return false, err
+		}
+
+		ended := s.endCh
+		s.mu.Unlock()
+
+		select {
+		case <-ended:
+		case <-up:
+			return true, nil
+		case <-ctx.Done():
+			return false, fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
+		}
+	}
 }
 
 // waitEnded waits until the lane has ended the pass with the number, and returns its error.
@@ -304,6 +357,12 @@ func (ls *laneSet) follow(ctx context.Context) {
 		delete(ls.cancels, key)
 	}
 
+	// the lanes that run keep their cached state: they look again at once, because the order of the sources or the
+	// flag set of the bootstrap file may have moved a flag set file to them
+	for _, started := range ls.cancels {
+		started.lane.wake()
+	}
+
 	for _, one := range want {
 		if _, ok := ls.cancels[one.key]; ok {
 			continue
@@ -325,6 +384,11 @@ func (ls *laneSet) follow(ctx context.Context) {
 			}
 		})
 	}
+
+	ls.src.mu.Lock()
+	close(ls.src.lanesUp)
+	ls.src.lanesUp = make(chan struct{})
+	ls.src.mu.Unlock()
 }
 
 // stopAll ends every lane and waits for them: no read is left when Run returns.

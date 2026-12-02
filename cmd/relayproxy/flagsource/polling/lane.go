@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -52,6 +51,11 @@ type lane struct {
 	// again after perKeyRetryPasses passes. Nothing is shared.
 	perKeyFolders map[string]uint64
 	sent          map[flagsource.Ref]string
+	// passAll is the order of the sources that the last pass used, and passEpoch its number; named are the flag set files
+	// that a source of this lane names and that another source owns. Only the pass of the lane reads and writes them.
+	passAll   []SourceSpec
+	named     []flagsource.Ref
+	passEpoch uint64
 	// claimed holds the flag set files whose claims the consumer knows: their own bytes were sent.
 	claimed map[flagsource.Ref]struct{}
 	// nudge asks for a pass now; endCh is closed when a pass ends.
@@ -69,7 +73,8 @@ type lane struct {
 	roundNo uint64
 	started uint64
 	ended   uint64
-	passMu  sync.Mutex
+	// slot is taken by the pass that runs: one pass at a time.
+	slot chan struct{}
 	backing atomic.Bool
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
@@ -82,7 +87,7 @@ func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec
 		Source: src, key: key, scope: scope, specs: specs,
 		cache: map[string]*entry{}, misses: map[string]miss{}, partial: map[string]*partialList{},
 		perKeyFolders: map[string]uint64{}, sent: map[flagsource.Ref]string{}, claimed: map[flagsource.Ref]struct{}{},
-		nudge: make(chan struct{}, 1), endCh: make(chan struct{}),
+		nudge: make(chan struct{}, 1), endCh: make(chan struct{}), slot: make(chan struct{}, 1),
 	}
 }
 
@@ -106,16 +111,17 @@ func (s *lane) wake() {
 }
 
 // places are every source (for the rank of a flag set file) and the ones this lane looks at.
-func (s *lane) places() ([]SourceSpec, []SourceSpec) {
+func (s *lane) places() ([]SourceSpec, []SourceSpec, uint64) {
 	s.mu.Lock()
 	all := slices.Clone(s.sources)
+	epoch := s.order
 	s.mu.Unlock()
 
 	if s.whole {
-		return all, all
+		return all, all, epoch
 	}
 
-	return all, s.specs
+	return all, s.specs, epoch
 }
 
 // usesDefault tells that the lane sends the flag set of the bootstrap file.
@@ -169,8 +175,13 @@ func (s *lane) loopConfig() *poller.Config {
 
 // runPass runs one pass of the lane and counts it. The pass that starts after a request for one answers it.
 func (s *lane) runPass(ctx context.Context, out outlet) error {
-	s.passMu.Lock()
-	defer s.passMu.Unlock()
+	select {
+	case s.slot <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("polling: the pass did not start: %w", ctx.Err())
+	}
+
+	defer func() { <-s.slot }()
 
 	s.mu.Lock()
 	s.started++
@@ -205,7 +216,7 @@ func (s *lane) pass(ctx context.Context, out outlet) error {
 		s.endPass(span, nil, err)
 
 		if ctx.Err() == nil {
-			out.failed(s)
+			out.failed(ctx, s)
 		}
 
 		return err
@@ -256,7 +267,7 @@ func (s *lane) endPass(span tracing.Span, res *passResult, err error) {
 		return
 	}
 
-	_, sources := s.places()
+	_, sources, _ := s.places()
 
 	connections := make([]string, 0, len(sources))
 	prefixes := make([]string, 0, len(sources))

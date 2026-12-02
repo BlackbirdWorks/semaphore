@@ -18,7 +18,7 @@ import (
 
 // Defaults and limits of a [Config].
 const (
-	// DefaultConcurrency is the number of objects read at the same time.
+	// DefaultConcurrency is the number of objects that one source reads at the same time.
 	DefaultConcurrency = 8
 	// DefaultPollInterval is the time between two passes.
 	DefaultPollInterval = 60 * time.Second
@@ -149,7 +149,9 @@ type Config struct {
 	MaxTotalBytes int64
 	// MaxSetFileBytes is the largest flag set file (default [DefaultMaxSetFileBytes]).
 	MaxSetFileBytes int64
-	// Concurrency is the number of objects read at the same time (default [DefaultConcurrency]).
+	// Concurrency is the number of objects that one source reads at the same time (default [DefaultConcurrency]). Every
+	// source has its own lane, so the total is the number of sources times this value; the limit of each connection still
+	// caps it.
 	Concurrency int
 	// BackoffMax caps the wait after failed passes (default [DefaultBackoffMax]).
 	BackoffMax time.Duration
