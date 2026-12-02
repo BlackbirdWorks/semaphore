@@ -262,11 +262,10 @@ func TestSSEService_Resume(t *testing.T) {
 			seam:    seam{during: moved, seen: etagMoved},
 			wantIDs: []string{etagMoved},
 		},
-		{
-			name: "change queued but not seen by the comparison: delivered live", lastID: etagCurrent,
-			seam:    seam{during: moved, seen: etagCurrent},
-			wantIDs: []string{etagMoved},
-		},
+		// "a change queued but not seen by the comparison is delivered live" is not a row of this table: the sentinel
+		// is a newer event, and a queued one that the writer has not taken yet is superseded by it (the client is told
+		// of the newest). The row is in TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn, where the
+		// writer is idle when the client reads.
 		{
 			name: "notification of the state the client has is redundant", lastID: etagCurrent,
 			seam:    seam{during: current, seen: etagCurrent},

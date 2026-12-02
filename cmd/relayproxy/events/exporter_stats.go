@@ -118,6 +118,8 @@ type instanceStats struct {
 	handed   atomic.Uint64
 	exported atomic.Uint64
 	handoff  atomic.Uint64
+	// taken is the number of events that the manager took: its queue holds them or it dropped them.
+	taken atomic.Uint64
 	// blocked and exhausted are the drops of the block deadline and of the spent retry.
 	blocked   atomic.Uint64
 	exhausted atomic.Uint64
