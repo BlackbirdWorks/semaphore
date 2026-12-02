@@ -1,12 +1,16 @@
 package semaphore_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
@@ -17,6 +21,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -389,4 +395,304 @@ func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 	assert.Equal(t, controller.FlagConfigErrorInvalidRequest, got["errorCode"])
 	assert.NotContains(t, got, "flags")
 	assert.Contains(t, got["errorDetails"], "impossible to read request body")
+}
+
+var errNoBody = errors.New("the stub flag has no body")
+
+// stubFlag is a flag that encodes as the JSON it is given.
+type stubFlag struct {
+	flagdef.Flag
+
+	body string
+}
+
+func (f stubFlag) MarshalJSON() ([]byte, error) {
+	if f.body == "" {
+		return nil, errNoBody
+	}
+
+	return []byte(f.body), nil
+}
+
+const (
+	variationsBody = `{"variations":{"on":true}}`
+	flagDyn        = "dyn"
+	flagStatic     = "static"
+	flagPlain      = "plain"
+	flagEmpty      = "empty"
+)
+
+// stubSet is a flag set of stub flags. It lists segments for the flags of use, as a flag set that implements
+// [service.SegmentUser] does.
+type stubSet struct {
+	service.FlagSet
+
+	flags map[string]flagdef.Flag
+	use   map[string]segmentUse
+}
+
+type segmentUse struct {
+	names    []string
+	requires bool
+}
+
+func (s *stubSet) GetFlagsFromCache() (map[string]flagdef.Flag, error) { return s.flags, nil }
+
+func (*stubSet) GetCacheRefreshDate() time.Time { return time.Time{} }
+
+func (*stubSet) GetEvaluationContextEnrichment() map[string]any { return nil }
+
+// segmentSet adds the SegmentUser interface to a stub set.
+type segmentSet struct {
+	*stubSet
+}
+
+func (s segmentSet) FlagSegments(flagKey string) ([]string, bool) {
+	use := s.use[flagKey]
+
+	return use.names, use.requires
+}
+
+// The flag configuration lists, for a flag whose rules use segments, the names of the segments and whether the flag
+// needs the server to be evaluated (a dynamic segment); a flag that uses none has neither field. The names of the
+// segments are all that is listed.
+func TestFlagConfigurationAPICtrl_Handle_Segments(t *testing.T) {
+	t.Parallel()
+
+	flags := func() map[string]flagdef.Flag {
+		return map[string]flagdef.Flag{
+			flagDyn:    stubFlag{body: variationsBody},
+			flagStatic: stubFlag{body: variationsBody},
+			flagPlain:  stubFlag{body: variationsBody},
+			flagEmpty:  stubFlag{body: `{}`},
+		}
+	}
+
+	uses := map[string]segmentUse{
+		flagDyn:    {names: []string{"audience", betaFlag}, requires: true},
+		flagStatic: {names: []string{betaFlag}},
+		flagEmpty:  {names: []string{betaFlag}},
+	}
+
+	tests := []struct {
+		set       service.FlagSet
+		wantFlags map[string]string
+		name      string
+	}{
+		{
+			name: "flags that use segments",
+			set:  segmentSet{&stubSet{flags: flags(), use: uses}},
+			wantFlags: map[string]string{
+				flagDyn:    `{"variations":{"on":true},"segments":["audience","beta"],"requiresServerEvaluation":true}`,
+				flagStatic: `{"variations":{"on":true},"segments":["beta"],"requiresServerEvaluation":false}`,
+				flagPlain:  variationsBody,
+				flagEmpty:  `{"segments":["beta"],"requiresServerEvaluation":false}`,
+			},
+		},
+		{
+			name: "a flag set that does not list segments",
+			set:  &stubSet{flags: flags(), use: uses},
+			wantFlags: map[string]string{
+				flagDyn:    variationsBody,
+				flagStatic: variationsBody,
+				flagPlain:  variationsBody,
+				flagEmpty:  `{}`,
+			},
+		},
+		{
+			name: "no flag uses a segment",
+			set:  segmentSet{&stubSet{flags: flags()}},
+			wantFlags: map[string]string{
+				flagDyn:    variationsBody,
+				flagStatic: variationsBody,
+				flagPlain:  variationsBody,
+				flagEmpty:  `{}`,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := controller.NewAPIFlagConfiguration(&mock.Resolver{Set: tt.set}, &metric.Metrics{})
+
+			out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
+				Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+				RawBody: []byte(`{}`),
+			})
+			require.NoError(t, err)
+			require.Equal(t, 200, out.Status)
+
+			encoded, err := json.Marshal(out.Body.Flags)
+			require.NoError(t, err)
+
+			var got map[string]json.RawMessage
+
+			require.NoError(t, json.Unmarshal(encoded, &got))
+			require.Len(t, got, len(tt.wantFlags))
+
+			for key, want := range tt.wantFlags {
+				assert.JSONEq(t, want, string(got[key]), key)
+			}
+		})
+	}
+}
+
+// A flag that is not encoded as a JSON object cannot carry the fields: the response fails to encode instead of
+// producing a document that is not valid.
+func TestFlagConfigurationAPICtrl_Handle_SegmentsOfAFlagThatIsNotAnObject(t *testing.T) {
+	t.Parallel()
+
+	set := segmentSet{&stubSet{
+		flags: map[string]flagdef.Flag{"odd": stubFlag{body: `[1]`}},
+		use:   map[string]segmentUse{"odd": {names: []string{betaFlag}}},
+	}}
+
+	ctrl := controller.NewAPIFlagConfiguration(&mock.Resolver{Set: set}, &metric.Metrics{})
+
+	out, err := ctrl.Handle(t.Context(), &controller.FlagConfigurationInput{
+		Request: controller.NewRequest("", protocol.MIMEApplicationJSON),
+		RawBody: []byte(`{}`),
+	})
+	require.NoError(t, err)
+
+	_, marshalErr := json.Marshal(out.Body.Flags)
+	require.Error(t, marshalErr)
+	assert.Contains(t, marshalErr.Error(), "the flag is not encoded as a JSON object")
+}
+
+// Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
+func (*stubSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{}
+}
+
+// Capabilities states that the set knows the segments of its flags.
+func (s segmentSet) Capabilities() service.FlagSetCapabilities {
+	return service.FlagSetCapabilities{Segments: s}
+}
+
+const statusKey = "semaphore_segmentStatus"
+
+const betaFlag = "beta"
+
+const segmentStatusFlags = `
+beta:
+  variations:
+    on: true
+    off: false
+  targeting:
+    - name: members
+      query: targetingKey in segment("beta")
+      variation: on
+  defaultRule:
+    variation: off
+own:
+  variations:
+    on: true
+    off: false
+  metadata:
+    semaphore_segmentStatus: its-own
+  defaultRule:
+    variation: on
+plain:
+  variations:
+    on: true
+    off: false
+  defaultRule:
+    variation: on
+`
+
+var errStoreDown = errors.New("the store is down")
+
+type downProvider struct{ segment.NoCapabilities }
+
+func (downProvider) Contains(context.Context, []segment.Lookup) error { return errStoreDown }
+
+// The v1 evaluation and all flags responses carry semaphore_segmentStatus for an evaluation whose segment lookups
+// were not healthy, and nothing for a flag without a segment.
+func TestSegmentStatusInTheV1Responses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		provider   segment.Provider
+		name       string
+		flag       string
+		wantStatus string
+	}{
+		{
+			name:       "store error",
+			flag:       betaFlag,
+			provider:   downProvider{},
+			wantStatus: `"semaphore_segmentStatus":"STORE_ERROR"`,
+		},
+		{name: "a flag without a segment", flag: "plain", provider: downProvider{}},
+		{name: "healthy", flag: betaFlag, provider: segment.NewMemoryProvider(map[string][]string{"beta": {"user"}})},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), "flags.yaml")
+			require.NoError(t, os.WriteFile(path, []byte(segmentStatusFlags), 0o600))
+
+			cfg := mock.FileConfig(path)
+			cfg.SegmentProvider = tt.provider
+			manager := mock.NewDefault(t, &cfg)
+			body := `{"evaluationContext": {"key": "user"}, "defaultValue": false}`
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+				"/v1/feature/"+tt.flag+"/eval", strings.NewReader(body))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			req.SetPathValue("flagKey", tt.flag)
+			require.NoError(t, controller.NewFlagEval(manager, &metric.Metrics{}).Handler(rec, req))
+			assertV1Status(t, tt.wantStatus, rec.Body.String())
+
+			all := httptest.NewRecorder()
+			allReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags",
+				strings.NewReader(`{"evaluationContext": {"key": "user"}}`))
+			allReq.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			require.NoError(t, controller.NewAllFlags(manager, &metric.Metrics{}).Handler(all, allReq))
+
+			var states struct {
+				Flags map[string]struct {
+					Metadata map[string]any `json:"metadata"`
+				} `json:"flags"`
+			}
+
+			require.NoError(t, json.Unmarshal(all.Body.Bytes(), &states))
+			require.Contains(t, states.Flags, betaFlag)
+			require.Contains(t, states.Flags, "plain")
+			require.Contains(t, states.Flags, "own")
+
+			wantBeta := ""
+			if _, down := tt.provider.(downProvider); down {
+				wantBeta = "STORE_ERROR"
+			}
+
+			assert.Equal(t, wantBeta, statusOf(states.Flags[betaFlag].Metadata), "the flag with a segment")
+			assert.Empty(t, statusOf(states.Flags["plain"].Metadata), "a flag without a segment")
+			assert.Equal(t, "its-own", states.Flags["own"].Metadata[statusKey], "a flag's own metadata is kept")
+		})
+	}
+}
+
+func assertV1Status(t *testing.T, want, body string) {
+	t.Helper()
+
+	if want == "" {
+		assert.NotContains(t, body, "semaphore_segmentStatus")
+
+		return
+	}
+
+	assert.Contains(t, body, want)
+}
+
+func statusOf(metadata map[string]any) string {
+	status, _ := metadata[statusKey].(string)
+
+	return status
 }
