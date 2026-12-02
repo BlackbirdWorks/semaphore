@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
@@ -94,7 +94,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 			errRequestTo, requestURL, resp.StatusCode, bitbucketHeaders)
 	}
 
-	body, err := boundedio.Read(resp.Body, boundedio.DefaultMaxFileBytes)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read Bitbucket response body: %w", err)
 	}

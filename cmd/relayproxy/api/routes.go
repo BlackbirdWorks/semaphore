@@ -432,7 +432,7 @@ func writeProbe(w http.ResponseWriter, code int, body any) {
 // OpenAPI returns the OpenAPI document of the relay proxy, generated from the operations it registers.
 func OpenAPI() *huma.OpenAPI {
 	// a server with all the optional endpoints, on one listener: its router holds every operation.
-	srv := &Server{settings: documentedSettings(), logger: nilguard.LoggerOrDiscard(nil)}
+	srv := &Server{settings: documentedSettings(), logger: nilguard.Discard()}
 	client := srv.newRouteSet(false)
 	srv.addClientRoutes(client)
 	srv.addHealthRoutes(client)

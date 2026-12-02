@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -100,7 +100,7 @@ func Fetch(ctx context.Context, req *Request) ([]byte, error) {
 		return nil, fmt.Errorf("%w %s failed with code %d", errRequestTo, urlredact.RedactURL(req.URL), resp.StatusCode)
 	}
 
-	body, err := boundedio.Read(resp.Body, boundedio.DefaultMaxFileBytes)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return nil, fmt.Errorf("read HTTP response body: %w", err)
 	}

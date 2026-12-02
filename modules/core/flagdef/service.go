@@ -75,7 +75,7 @@ func NewService(opts ...ServiceOption) *Service {
 		queryMaps: sync.Pool{
 			New: func() any { return &queryMap{entries: make(map[string]any, queryMapSize)} },
 		},
-		logger: nilguard.LoggerOrDiscard(nil),
+		logger: nilguard.Discard(),
 	}
 	for _, opt := range opts {
 		opt(svc)

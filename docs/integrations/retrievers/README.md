@@ -22,13 +22,6 @@ The pages below are about the retrievers of the **Go module**. The relay proxy d
 - [Redis](redis.md): load flags from Redis by key prefix.
 - [PostgreSQL](postgresql.md): load flags from a PostgreSQL database.
 
-## File size limit
-
-A retriever that reads a flag file (HTTP, file system, Google Cloud Storage, Azure Blob Storage, GitHub, GitLab, Bitbucket) reads at most 16 MiB. A larger file is refused with an error that says it is too large.
-
-- This is the same limit as the object stores of the relay proxy.
-- At exactly 16 MiB the file is read.
-
 ## Custom retriever
 
 Implement [`InitializableRetrieverWithFlagset`](https://pkg.go.dev/github.com/blackbirdworks/semaphore/retriever/#InitializableRetrieverWithFlagset) to load flags from a custom source:

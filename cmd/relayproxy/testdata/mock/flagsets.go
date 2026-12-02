@@ -48,7 +48,7 @@ func FileConfig(path string) ffclient.Config {
 	return ffclient.Config{
 		PollingInterval: pollingInterval,
 		Retriever:       &fileretriever.Retriever{Path: path},
-		LeveledLogger:   nilguard.LoggerOrDiscard(nil),
+		LeveledLogger:   nilguard.Discard(),
 	}
 }
 

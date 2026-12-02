@@ -671,6 +671,51 @@ func TestOpenOrDisable(t *testing.T) {
 			},
 		},
 		{
+			name:       "a VERSION that is too large to be one",
+			wantReason: statedir.DisabledUnsafe,
+			wantStatus: cachestate.StateStatus{
+				Restore:        cachestate.RestoreDisabled,
+				DisabledReason: statedir.DisabledUnsafe,
+			},
+			wantLogContains: []string{levelError, "reason=" + statedir.DisabledUnsafe},
+			prepare: func(*testing.T) statedir.Config {
+				disk := newMemDisk()
+				disk.write(versionName, []byte(strings.Repeat("x", 1024)))
+
+				return statedir.Config{FS: &memFS{disk: disk, faults: &faults{}}, Dir: stateDirName}
+			},
+		},
+		{
+			name:       "a VERSION that cannot be read",
+			wantReason: statedir.DisabledError,
+			wantStatus: cachestate.StateStatus{
+				Restore:        cachestate.RestoreDisabled,
+				DisabledReason: statedir.DisabledError,
+			},
+			wantLogContains: []string{levelError, "reason=" + statedir.DisabledError},
+			prepare: func(*testing.T) statedir.Config {
+				disk := newMemDisk()
+				disk.write(versionName, []byte("semaphore-snapshot-state 1\n"))
+
+				return statedir.Config{
+					FS:  &memFS{disk: disk, faults: &faults{failRead: map[string]error{versionName: errNotAvailable}}},
+					Dir: stateDirName,
+				}
+			},
+		},
+		{
+			name:       "the parent directory cannot be flushed",
+			wantReason: statedir.DisabledParentSync,
+			wantStatus: cachestate.StateStatus{
+				Restore:        cachestate.RestoreDisabled,
+				DisabledReason: statedir.DisabledParentSync,
+			},
+			wantLogContains: []string{levelError, "reason=" + statedir.DisabledParentSync},
+			prepare: func(*testing.T) statedir.Config {
+				return statedir.Config{FS: failingFS{err: statedir.ErrParentSync}, Dir: stateDirName}
+			},
+		},
+		{
 			name:       "any other failure",
 			wantReason: statedir.DisabledError,
 			wantStatus: cachestate.StateStatus{

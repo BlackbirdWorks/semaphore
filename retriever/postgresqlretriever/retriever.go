@@ -55,7 +55,10 @@ type Retriever struct {
 func (r *Retriever) Init(ctx context.Context, logger *slog.Logger, flagset *string) error {
 	r.status = retriever.RetrieverNotReady
 
-	r.logger = nilguard.LoggerOrDiscard(logger)
+	r.logger = logger
+	if r.logger == nil {
+		r.logger = nilguard.Discard()
+	}
 
 	r.columnNames = r.getColumnNames()
 	r.flagset = flagset

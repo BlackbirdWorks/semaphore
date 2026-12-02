@@ -30,7 +30,8 @@ const (
 
 	reasonNextPR = "next pull request: the package is under work in an open pull request, it moves to pkgs/boundedio " +
 		"when that one has merged"
-	reasonTestDouble = "a test double reads the request or the answer of the test that runs it"
+	reasonUnboundedRetriever = "unbounded like GO Feature Flag's retriever (owner's decision)"
+	reasonTestDouble         = "a test double reads the request or the answer of the test that runs it"
 )
 
 // readAllAllowList is every call of [io.ReadAll] in non-test code of the repository. A read of a stream that the
@@ -43,8 +44,14 @@ func readAllAllowList() []readAllAllowed {
 			Reason: "the bounded reader itself, behind io.LimitReader and " +
 				"http.MaxBytesReader",
 		},
-		{File: "retriever/githubretriever/retriever.go", Count: 1, Reason: "reads a prefix of an error answer " +
-			"through io.LimitReader to put it in the error text: a long answer is cut, not refused"},
+		{File: "retriever/githubretriever/retriever.go", Count: 3, Reason: reasonUnboundedRetriever +
+			" (two reads); the third reads a prefix of an error answer through io.LimitReader to put it in the error " +
+			"text: a long answer is cut, not refused"},
+		{File: "retriever/shared/http.go", Count: 1, Reason: reasonUnboundedRetriever},
+		{File: "retriever/shared/file.go", Count: 1, Reason: reasonUnboundedRetriever},
+		{File: "retriever/bitbucketretriever/retriever.go", Count: 1, Reason: reasonUnboundedRetriever},
+		{File: "retriever/gcstorageretriever/retriever.go", Count: 1, Reason: reasonUnboundedRetriever},
+		{File: "retriever/azblobstorageretriever/retriever.go", Count: 1, Reason: reasonUnboundedRetriever},
 		{File: "cmd/relayproxy/flagsource/objectstore/storekit/internal/bodyread/bodyread.go", Count: 1,
 			Reason: reasonNextPR},
 		{File: "modules/core/segment/segmenttest/docker.go", Count: 2, Reason: reasonNextPR},

@@ -8,10 +8,6 @@ import (
 	"net/http"
 )
 
-// DefaultMaxFileBytes is the largest flag file a retriever reads when it is given no other limit (16 MiB). It is the
-// largest object that the object stores of the relay read (controlplane.DefaultMaxObjectBytes).
-const DefaultMaxFileBytes int64 = 16 << 20
-
 // ErrTooLarge is the error of a stream that has more bytes than the limit.
 var ErrTooLarge = errors.New("too large")
 

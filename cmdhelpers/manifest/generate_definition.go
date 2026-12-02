@@ -27,7 +27,7 @@ func WithLogger(logger *slog.Logger) Option {
 }
 
 func newOptions(opts []Option) options {
-	o := options{logger: nilguard.LoggerOrDiscard(nil)}
+	o := options{logger: nilguard.Discard()}
 	for _, opt := range opts {
 		opt(&o)
 	}
