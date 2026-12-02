@@ -1,4 +1,3 @@
-// Package googlecreds tells the kind of a Google credentials JSON blob.
 package googlecreds
 
 import (

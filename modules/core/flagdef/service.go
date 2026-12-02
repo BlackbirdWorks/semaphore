@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/scheduledmemo"
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // Service owns the state that evaluating and validating flags needs, so that no package-level
@@ -74,7 +75,7 @@ func NewService(opts ...ServiceOption) *Service {
 		queryMaps: sync.Pool{
 			New: func() any { return &queryMap{entries: make(map[string]any, queryMapSize)} },
 		},
-		logger: slog.New(slog.DiscardHandler),
+		logger: nilguard.Discard(),
 	}
 	for _, opt := range opts {
 		opt(svc)

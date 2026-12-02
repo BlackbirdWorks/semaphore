@@ -6,6 +6,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest/model"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // Option configures the generation of the flag definitions.
@@ -26,7 +27,7 @@ func WithLogger(logger *slog.Logger) Option {
 }
 
 func newOptions(opts []Option) options {
-	o := options{logger: slog.New(slog.DiscardHandler)}
+	o := options{logger: nilguard.Discard()}
 	for _, opt := range opts {
 		opt(&o)
 	}

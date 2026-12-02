@@ -6,6 +6,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // defaultSSEHeartbeatInterval is the default interval between two SSE heartbeat comments.
@@ -140,7 +141,7 @@ func newOptions(opts ...Option) options {
 		websocketWriters:     DefaultWebsocketWriters,
 		now:                  time.Now,
 		jitter:               jitter.Fraction,
-		log:                  slog.New(slog.DiscardHandler),
+		log:                  nilguard.LoggerOrDiscard(nil),
 	}
 	for _, opt := range opts {
 		opt(&cfg)

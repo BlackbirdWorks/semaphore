@@ -328,11 +328,12 @@ that each one may import.
   `support` package, or to `pkgs/` when it knows nothing of the application.
 - **`pkgs/` imports nothing of the application.** It may import the standard library and third-party packages. A helper
   that two layers need and that has no application type in its signature belongs there, one small package for each
-  concern (`ctxwait`, `jitter`, `poller`, `nilguard`, `httpclient`, `urlredact`, `signer`, `stringsx`, `protocol`,
+  concern (`ctxwait`, `jitter`, `poller`, `boundedio`, `nilguard`, `httpclient`, `urlredact`, `signer`, `stringsx`, `protocol`,
   `googlecreds`). Before you write a small helper, look there and in the standard library (`cmp.Or`, `maps.Keys`,
   `slices`).
   A loop that runs on a schedule (interval, jitter, backoff, stop by context) is `pkgs/poller`: `internal/archtest` fails for a
   `time.NewTicker` or `time.Tick` in non-test code outside it, except the loops on the allow-list of `poller_test.go`.
+  A stream that the program does not trust is read with `pkgs/boundedio`, which refuses what is above the limit with a typed error: `internal/archtest` fails for an `io.ReadAll` in non-test code outside it, except the reads on the allow-list of `repo_readall_test.go`. A nil logger becomes a discard logger with `nilguard.LoggerOrDiscard`, never a handler built on the spot.
 - **`domain`, `ports` and `core` import no client library.** The check lists the SDKs of the clouds, databases and queues (`sdkModules`) and fails for an import of one from a non-test file of these layers, or of `pkgs/awsnotmodified` or `pkgs/googlecreds`,
   the two helpers of `pkgs` that carry an SDK type (no package of these layers imports them today). A test file of
   these layers is not read for this rule. Only adapters and the application import them. The allow-list for this rule is empty; `segmentadmin` was the last package that broke it.
@@ -440,6 +441,10 @@ below) and runs as a Go test (`go test ./internal/archtest`, part of `go test ./
   - Also through a conversion to `any` or `interface{}`, with or without parentheses: `any(store).(io.Closer)`.
   - Also through a type parameter that a port constrains (`func f[P Port](p P) { any(p).(io.Closer) }`), and an
     assertion of a port to a type parameter (`any(store).(T)`).
+- An assertion or type switch case of a value of type `any` to an interface of this module: `store.(segment.Provider)`.
+  A function that takes `any` to look for capabilities is the same defect one step earlier: pass a typed value that
+  states them (`segment.StoreCapabilities`, built by the adapter). Not found: `context.Value` results, library interfaces
+  (`http.Flusher`), concrete types, `errors.As` targets.
 
 The allow-list is data in `internal/archtest/repo_test.go`: file, function, asserted type, group, reason. It holds
 only the group `kept`: a standard-library or third-party contract (for example `Unwrap() []error` of joined errors, or
