@@ -193,3 +193,32 @@ func TestE2E_RelayBitbucketSourceRateLimit(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 	assert.InDelta(t, 2, value, 0, "the change is read when the limit is over")
 }
+
+// A flag file in JSON is read when Bitbucket serves it as application/json (the fake serves a .json file so): it
+// is not mistaken for the listing of a directory, and OFREP serves its flag.
+func TestE2E_RelayBitbucketSourceReadsAJSONFlagFile(t *testing.T) {
+	t.Parallel()
+
+	fake := bitbucketfake.New("/bb", bitbucketSlug, bitbucketMain, httpfake.ETag)
+	rig := startRelay(t, &rigOptions{
+		remote: bitbucketRemote(t, fake, bitbucketMain), extra: bitbucketExtra,
+		lookupEnv: func(name string) (string, bool) {
+			value, ok := bitbucketEnv()[name]
+
+			return value, ok
+		},
+	})
+	rig.awaitGeneration(1)
+
+	rig.store.put("flags/second.json", []byte(`{"f":{"variations":{"v":9},"defaultRule":{"variation":"v"}}}`))
+	rig.store.put(
+		"flagsets/second.yaml",
+		[]byte("apiKeys: ["+cloudSecondKey+"]\nflags:\n  - {key: flags/second.json}\n"),
+	)
+	rig.store.gen++
+	rig.poll()
+
+	status, value := rig.evaluate(cloudSecondKey)
+	assert.Equal(t, http.StatusOK, status)
+	assert.InDelta(t, 9, value, 0)
+}

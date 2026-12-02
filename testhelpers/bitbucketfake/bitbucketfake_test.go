@@ -35,7 +35,14 @@ func TestServer_ServeHTTP(t *testing.T) {
 		wantType   string
 		wantStatus int
 	}{
-		{name: "a file", path: src + "main/dir/a.yaml", wantStatus: http.StatusOK, wantBody: bodyOne},
+		{
+			name: "a file", path: src + "main/dir/a.yaml", wantStatus: http.StatusOK, wantBody: bodyOne,
+			wantType: "text/plain; charset=utf-8",
+		},
+		{
+			name: "a json file", path: src + "main/dir/b.JSON", wantStatus: http.StatusOK, wantBody: bodyOne,
+			wantType: "application/json", setup: func(s *bitbucketfake.Server) { s.Put("dir/b.JSON", []byte(bodyOne)) },
+		},
 		{
 			name: "a branch with a slash sent as one segment", path: src + "release%2F2/dir/a.yaml",
 			wantStatus: http.StatusOK, wantBody: bodyOne,

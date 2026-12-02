@@ -31,6 +31,8 @@ const (
 	bbSlug       = "acme/flags"
 	bbSrcPath    = "/2.0/repositories/acme/flags/src/"
 	bbBranchMain = "main"
+	headerLimit  = "X-Ratelimit-Limit"
+	bbFlagsJSON  = "flags.json"
 )
 
 func newBitbucketStore(cfg *httpstore.BitbucketConfig) (*httpstore.Store, error) {
@@ -368,8 +370,9 @@ func TestBitbucketStore_Get_RateLimit(t *testing.T) {
 	assert.Len(t, fake.Requests(), 2)
 }
 
-// The headers GOFF reads (X-RateLimit-Reset, and X-RateLimit-Limit read as the count that remains) are not the ones
-// the store trusts: no remaining requests (or a 429) plus a reset time closes the store; a limit count alone does not.
+// The headers GO Feature Flag reads (X-RateLimit-Limit as the count that remains, X-RateLimit-Reset; NearLimit is read
+// and never used) and the ones of the other kinds (X-RateLimit-Remaining, Retry-After) close the store until the reset
+// time; a count alone, a reset time that is past and NearLimit hold nothing.
 func TestBitbucketStore_Get_RateLimitHeaders(t *testing.T) {
 	t.Parallel()
 
@@ -394,9 +397,35 @@ func TestBitbucketStore_Get_RateLimitHeaders(t *testing.T) {
 			wantWait: 5 * time.Minute,
 		},
 		{
-			name: "the limit is not the remaining count", status: http.StatusTooManyRequests,
-			header: http.Header{"X-Ratelimit-Limit": {"0"}},
+			name:   "the limit of GO Feature Flag as the count, zero, with a reset time",
+			status: http.StatusTooManyRequests,
+			header: http.Header{
+				headerLimit: {"0"}, headerReset: {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
+			},
+			wantWait: 5 * time.Minute,
 		},
+		{
+			name: "the limit as the count, zero, on a 403", status: http.StatusForbidden,
+			header: http.Header{
+				headerLimit: {"0"}, headerReset: {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
+			},
+			wantWait: 5 * time.Minute,
+		},
+		{
+			name: "the limit as the count, zero, without a reset time", status: http.StatusTooManyRequests,
+			header: http.Header{headerLimit: {"0"}},
+		},
+		{
+			name: "a reset time that is past", status: http.StatusTooManyRequests,
+			header: http.Header{
+				headerLimit: {"0"}, headerReset: {strconv.FormatInt(now.Add(-time.Hour).Unix(), 10)},
+			},
+		},
+		{
+			name: "near the limit alone holds nothing", status: http.StatusTooManyRequests,
+			header: http.Header{"X-Ratelimit-Nearlimit": {"true"}},
+		},
+		{name: "a 429 without headers holds nothing", status: http.StatusTooManyRequests, header: http.Header{}},
 		{
 			name:     "a wait in seconds",
 			status:   http.StatusTooManyRequests,
@@ -553,4 +582,94 @@ func TestBitbucketStore_NeverShowsTheToken(t *testing.T) {
 	}
 
 	assert.Equal(t, base+bbSrcPath+"main/a.yaml", attrs["url.full"])
+}
+
+// GO Feature Flag reads the headers of every answer, not only the failures: a count of zero with a reset time in the
+// future closes the store after a 200 too, and the first read after the reset time goes out.
+func TestBitbucketStore_Get_RateLimitOnASuccess(t *testing.T) {
+	t.Parallel()
+
+	clk := newGateClock()
+
+	var requests atomic.Int64
+
+	reset := strconv.FormatInt(clk.Now().Add(time.Hour).Unix(), 10)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+
+		w.Header().Set(headerLimit, "0")
+		w.Header().Set(headerReset, reset)
+		_, _ = w.Write([]byte("x"))
+	}))
+	t.Cleanup(srv.Close)
+
+	store, err := newBitbucketStore(&httpstore.BitbucketConfig{RepositorySlug: bbSlug, Endpoint: srv.URL, Now: clk.Now})
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	obj, err := read(t, store, "")
+	require.NoError(t, err)
+	assert.Equal(t, "x", string(obj.Bytes), "the answer itself is served")
+
+	_, err = read(t, store, "")
+	require.ErrorIs(t, err, httpstore.ErrHTTPRateLimited)
+	assert.EqualValues(t, 1, requests.Load(), "no request before the reset time")
+
+	clk.Advance(time.Hour)
+
+	obj, err = read(t, store, "")
+	require.NoError(t, err)
+	assert.Equal(t, "x", string(obj.Bytes))
+	assert.EqualValues(t, 2, requests.Load(), "the first read after the reset time goes out")
+}
+
+// A JSON flag file is a file whatever media type it is served with. Only the paginated listing of a directory is
+// refused, by its shape: no valid flag file has it, also not one with flags called values and pagelen.
+func TestBitbucketStore_Get_Listing(t *testing.T) {
+	t.Parallel()
+
+	const flag = `{"variations":{"a":1,"b":2},"defaultRule":{"variation":"a"}}`
+
+	const listing = `{"pagelen":10,"page":1,"values":[{"path":"a.yaml","type":"commit_file"},` +
+		`{"path":"d","type":"commit_directory"}]}`
+
+	tests := []struct {
+		name    string
+		key     string
+		body    string
+		wantDir bool
+	}{
+		{name: "a json flag file", key: bbFlagsJSON, body: `{"my-flag":` + flag + `}`},
+		{
+			name: "flags called values and pagelen",
+			key:  bbFlagsJSON,
+			body: `{"pagelen":` + flag + `,"values":` + flag + `}`,
+		},
+		{name: "a list called values", key: bbFlagsJSON, body: `{"pagelen":10,"values":[{"name":"x"}]}`},
+		{name: "a json array", key: bbFlagsJSON, body: `[{"type":"commit_file"}]`},
+		{name: "a yaml flag file", key: ghFileA, body: "my-flag:\n  variations: {a: 1}\n"},
+		{name: "the listing of a directory", key: "dir.json", wantDir: true, body: listing},
+		{name: "the listing of an empty directory", key: "dir.json", wantDir: true, body: `{"pagelen":10,"values":[]}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, fake, _ := startBitbucket(t, "", httpfake.ETag, nil)
+			fake.Put(tt.key, []byte(tt.body))
+
+			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: tt.key, Limit: httpLimit})
+
+			if tt.wantDir {
+				require.ErrorIs(t, err, httpstore.ErrHTTPDirectory)
+				assert.Contains(t, err.Error(), tt.key)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.body, string(obj.Bytes))
+		})
+	}
 }

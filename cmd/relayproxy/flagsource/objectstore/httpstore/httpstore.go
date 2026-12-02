@@ -123,6 +123,16 @@ type Config struct {
 	// answers a key that is a directory with a listing of that type, and the store refuses it with [ErrHTTPDirectory].
 	// Empty means every 200 is the object.
 	DirectoryMedia string
+	// ListingBody recognises, by the shape of the body of a 200 answer, the listing that a server sends for a key that
+	// is a directory (see [ErrHTTPDirectory]). It is for a server that serves a file with any media type, so that
+	// DirectoryMedia cannot tell the two apart. It must be false for every body that a valid file can have. Nil means
+	// no body is tested.
+	ListingBody func(body []byte) bool `json:"-" yaml:"-"`
+	// RemainingHeaders are more headers that carry the number of requests that remain, next to <prefix>Remaining. A
+	// count of zero or less closes the store until the reset time on any answer, not only on a 403 or 429 (the
+	// retriever of GO Feature Flag for Bitbucket reads X-RateLimit-Limit so). Empty means none. It only counts with
+	// RateLimitHeaders.
+	RemainingHeaders []string
 	// KeySuffix is a fixed path added after the key (for example "/raw"), without credentials or query.
 	KeySuffix string
 	// RateLimitPrefix is the start of the names of the rate limit headers: <prefix>Remaining and <prefix>Reset. Empty
@@ -181,28 +191,25 @@ type Config struct {
 type Store struct {
 	objectstore.NoLifecycle
 
-	// closedUntil is the time before which no request is sent; zero when the store is open.
 	closedUntil time.Time
-
-	client *http.Client
-	// transport is the pool of the client: the instrumentation around it does not close it.
-	transport *http.Transport
-	headers   map[string]string
-	now       func() time.Time
-
-	base      string
-	origin    string
-	accept    string
-	query     string
-	directory string
-	suffix    string
-	remaining string
-	reset     string
-	maxRetry  time.Duration
-
-	mu        sync.Mutex
-	rateLimit bool
-	segment   bool
+	listing     func(body []byte) bool
+	transport   *http.Transport
+	headers     map[string]string
+	now         func() time.Time
+	client      *http.Client
+	origin      string
+	accept      string
+	query       string
+	directory   string
+	suffix      string
+	remaining   string
+	reset       string
+	base        string
+	extra       []string
+	maxRetry    time.Duration
+	mu          sync.Mutex
+	rateLimit   bool
+	segment     bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -292,6 +299,8 @@ func New(cfg *Config) (*Store, error) {
 		query:     queryOf(cfg.Query),
 		rateLimit: cfg.RateLimitHeaders,
 		directory: cfg.DirectoryMedia,
+		listing:   cfg.ListingBody,
+		extra:     canonicalNames(cfg.RemainingHeaders),
 		now:       cfg.Now,
 		suffix:    cfg.KeySuffix,
 		segment:   cfg.KeyAsSegment,
@@ -318,6 +327,16 @@ func checkTimeouts(cfg *Config) error {
 	}
 
 	return nil
+}
+
+// canonicalNames is the header names in their canonical form.
+func canonicalNames(names []string) []string {
+	out := make([]string, len(names))
+	for i, name := range names {
+		out[i] = http.CanonicalHeaderKey(name)
+	}
+
+	return out
 }
 
 // rateLimitHeader is the name of a rate limit header: the prefix (X-RateLimit- when empty) and the name.
@@ -481,7 +500,7 @@ func (s *Store) hold(resp *http.Response, wait time.Duration) {
 
 	// no request remains, or a 429 that does not say how many remain: the reset time counts
 	remaining := strings.TrimSpace(resp.Header.Get(s.remaining))
-	if remaining == "0" || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
+	if s.noneLeft(resp) || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
 		reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
 		if err == nil && reset > 0 && time.Unix(reset, 0).After(until) {
 			until = time.Unix(reset, 0)
@@ -594,11 +613,16 @@ func (s *Store) answer(
 	status := resp.StatusCode
 	wait := storekit.RetryAfterAt(resp.Header.Get("Retry-After"), s.maxRetry, s.current())
 
+	if s.rateLimit && len(s.extra) > 0 {
+		// the count is read on every answer, as GO Feature Flag does
+		s.hold(resp, 0)
+	}
+
 	switch {
 	case status == http.StatusOK && s.directory != "" && mediaType(resp) == s.directory:
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPDirectory, Reason: objectstore.ReasonDenied}
 	case status == http.StatusOK:
-		return readOK(resp, mark, held, limit)
+		return readOK(resp, mark, held, limit, s.listing)
 	case status == http.StatusNotModified && conditional:
 		// only for a request that asked for it: a 304 to an unconditional request proves nothing, and a 304 that
 		// names another ETag than the one sent says that the held object is not the current one
@@ -670,8 +694,24 @@ func (s *Store) limitReached(resp *http.Response) bool {
 		return false
 	}
 
-	return resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "" ||
-		strings.TrimSpace(resp.Header.Get(s.remaining)) == "0"
+	return resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "" || s.noneLeft(resp)
+}
+
+// noneLeft reports an answer that says no request remains: <prefix>Remaining is 0, or one of [Config.RemainingHeaders]
+// is zero or less.
+func (s *Store) noneLeft(resp *http.Response) bool {
+	if strings.TrimSpace(resp.Header.Get(s.remaining)) == "0" {
+		return true
+	}
+
+	for _, name := range s.extra {
+		left, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get(name)))
+		if err == nil && left <= 0 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // limitError is the cause of a throttling answer; it names the reset time the server gives (X-Ratelimit-Reset, a Unix
@@ -719,7 +759,9 @@ func lastModified(resp *http.Response) time.Time {
 func statusError(status int) error { return fmt.Errorf("%w: %d", ErrHTTPStatus, status) }
 
 // readOK reads a 200.
-func readOK(resp *http.Response, mark, held string, limit int64) (objectstore.Object, error) {
+func readOK(
+	resp *http.Response, mark, held string, limit int64, listing func([]byte) bool,
+) (objectstore.Object, error) {
 	encoding := strings.TrimSpace(resp.Header.Get("Content-Encoding"))
 	if encoding != "" && !strings.EqualFold(encoding, encodingNone) {
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPEncoding, Reason: objectstore.ReasonDenied}
@@ -753,6 +795,10 @@ func readOK(resp *http.Response, mark, held string, limit int64) (objectstore.Ob
 		return objectstore.Object{}, fmt.Errorf("%w", err)
 	}
 
+	if isListing(listing, body) {
+		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPDirectory, Reason: objectstore.ReasonDenied}
+	}
+
 	if serverTag != "" {
 		return objectstore.Object{Bytes: body, ETag: serverTag, Modified: lastModified(resp)}, nil
 	}
@@ -774,6 +820,9 @@ func readOK(resp *http.Response, mark, held string, limit int64) (objectstore.Ob
 
 	return objectstore.Object{Bytes: body, ETag: tag, Modified: lastModified(resp)}, nil
 }
+
+// isListing reports a body that the listing test of the store takes for the listing of a directory.
+func isListing(listing func([]byte) bool, body []byte) bool { return listing != nil && listing(body) }
 
 // unbounded reports an HTTP/1 answer whose body only the close of the connection delimits: a cut cannot be told from
 // the end. A flag set file has no checksum of its own, and the reader keeps the tag of a file it rejected.

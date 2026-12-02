@@ -1,9 +1,9 @@
 // Package bitbucketfake is a fake of the source API of Bitbucket Cloud for the tests of the bitbucket flag source: the
-// files of one repository at a branch, served at /2.0/repositories/<workspace>/<repo>/src/<ref>/<path> as the
-// documentation of Bitbucket describes it (the ref is one path segment, a directory is answered with a JSON listing,
-// a Bearer token is checked, an exhausted limit is a 429), and a record of what the relay sent. What it models is
-// from the documentation of Bitbucket and from the retriever of GO Feature Flag; it has not been compared with the
-// real service.
+// files of one repository at a branch (a .json file as application/json, any other as text/plain), served at
+// /2.0/repositories/<workspace>/<repo>/src/<ref>/<path> as the documentation of Bitbucket describes it (the ref is
+// one path segment, a directory is answered with a JSON listing, a Bearer token is checked, an exhausted limit is a
+// 429), and a record of what the relay sent. What it models is from the documentation of Bitbucket and from the
+// retriever of GO Feature Flag; it has not been compared with the real service.
 package bitbucketfake
 
 import (
@@ -128,10 +128,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"pagelen":10,"page":1,"values":[{"path":"a.yaml","type":"commit_file"}]}`))
 	default:
+		// the media type follows the extension of the file
+		w.Header().Set("Content-Type", mediaOf(target.file))
+
 		inner := r.Clone(r.Context())
 		inner.URL.Path, inner.URL.RawPath = "/"+target.file, ""
 		s.Server.ServeHTTP(w, inner)
 	}
+}
+
+// mediaOf is the media type a file is served with: application/json for a .json file, text/plain otherwise.
+func mediaOf(file string) string {
+	if strings.HasSuffix(strings.ToLower(file), ".json") {
+		return "application/json"
+	}
+
+	return "text/plain; charset=utf-8"
 }
 
 // target is what a request asks for.

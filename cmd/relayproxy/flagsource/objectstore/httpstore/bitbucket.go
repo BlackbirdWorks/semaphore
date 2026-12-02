@@ -1,6 +1,8 @@
 package httpstore
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -50,9 +52,10 @@ type BitbucketConfig struct {
 // and the branch: GET <endpoint>/2.0/repositories/<workspace>/<repo>/src/<branch>/<path>. The branch is one path
 // segment (a "/" in it is %2F) and every element of the file path is one segment too. The ETag is the validator when
 // Bitbucket sends one; the digest of the body keeps an unchanged file unchanged otherwise. A 429 is a throttling
-// answer and the store sends no request before the reset time it gives (see [Store]). A key that is a directory is
-// refused with [ErrHTTPDirectory]. A redirect to another origin is not followed, so the token never leaves the
-// endpoint.
+// answer and the store sends no request before the reset time it gives (see [Store]); so is a count of requests that
+// remain, read in X-RateLimit-Limit as GO Feature Flag does, of zero or less. A key that is a directory is refused
+// with [ErrHTTPDirectory] when the body has the shape of the listing of Bitbucket. A redirect to another origin is
+// not followed, so the token never leaves the endpoint.
 func (cfg *BitbucketConfig) StoreConfig() (*Config, error) {
 	if !storekit.ValidRepositorySlug(cfg.RepositorySlug) {
 		return nil, fmt.Errorf("%w", ErrBitbucketSlug)
@@ -74,8 +77,10 @@ func (cfg *BitbucketConfig) StoreConfig() (*Config, error) {
 		Headers:          headers,
 		BaseURL:          base,
 		RateLimitHeaders: true,
-		// a directory is answered with the JSON listing; a file is served as it is
-		DirectoryMedia: "application/json",
+		// GO Feature Flag reads X-RateLimit-Limit as the count of requests that remain
+		RemainingHeaders: []string{"X-RateLimit-Limit"},
+		// a file is served with any media type, so a directory is told by the shape of its listing
+		ListingBody:    isBitbucketListing,
 		Now:            cfg.Now,
 		CABundlePEM:    cfg.CABundlePEM,
 		ConnectTimeout: cfg.ConnectTimeout,
@@ -84,4 +89,36 @@ func (cfg *BitbucketConfig) StoreConfig() (*Config, error) {
 		MinTLSVersion:  cfg.MinTLSVersion,
 		MaxRedirects:   -1,
 	}, nil
+}
+
+// bitbucketEntry is one entry of the listing of a directory.
+type bitbucketEntry struct {
+	Type string `json:"type"`
+}
+
+// isBitbucketListing reports the paginated listing that the source API documents for a directory: a JSON object with
+// a number pagelen and a list values of entries whose type is commit_file or commit_directory. A flag file is a map of
+// flag names to flag objects, and an entry of this kind has no flag shape, so no valid flag file matches.
+func isBitbucketListing(body []byte) bool {
+	if !bytes.HasPrefix(bytes.TrimSpace(body), []byte("{")) {
+		return false
+	}
+
+	var page struct {
+		Pagelen *int              `json:"pagelen"`
+		Values  *[]bitbucketEntry `json:"values"`
+	}
+
+	err := json.Unmarshal(body, &page)
+	if err != nil || page.Pagelen == nil || page.Values == nil {
+		return false
+	}
+
+	for _, entry := range *page.Values {
+		if !strings.HasPrefix(entry.Type, "commit_") {
+			return false
+		}
+	}
+
+	return true
 }

@@ -2,7 +2,9 @@
 
 The relay can read its flag set files and flag files from files of one branch of a Bitbucket Cloud repository
 (bitbucket.org). Use a connection of type `bitbucket`. How the relay serves the flags is the same as for S3: see
-[flag sets from your buckets](flag-sources.md). The connection can also be the source of `flags.sources`.
+[flag sets from your buckets](flag-sources.md). The connection can also be the source of `flags.sources`. The Go
+module retriever and the `evaluate` command are another thing: see
+[the Bitbucket retriever](../integrations/retrievers/bitbucket.md).
 
 - You change a flag set by committing to the branch. No restart.
 - A new flag set also needs a `key` line in `flagSets.sources`, then `SIGHUP`: committing the file does not select it.
@@ -43,7 +45,12 @@ flags:
 
 Write the workspace, the repository and the file paths as they appear in Bitbucket: `acme/flags`,
 `flag sets/my flags.yaml`. The relay encodes them. A branch with a slash, such as `release/2`, is sent as one path
-segment (`release%2F2`). Not verified against the real service: that Bitbucket accepts the branch written so.
+segment (`release%2F2`).
+
+- A branch name with a slash is ambiguous in the `src` path of Bitbucket. Not verified against the real service: that
+  Bitbucket accepts the branch written so.
+- A commit hash, or a branch without a slash, is the safe choice. If a branch with a slash is not found, set `branch`
+  to the commit hash.
 
 ## The token
 
@@ -89,8 +96,9 @@ flagSets:
 
 - Every flag set file and every flag file is one path in the repository. The relay reads exactly the keys you name.
 - `flagSets.sources[].prefix` and a `prefix` entry in a flag set file are refused. The error names the setting.
-- A key that is a directory is refused: Bitbucket documents a JSON listing as the answer for a directory (not verified
-  against the real service), and the relay does not read that as a file.
+- A key that is a directory is refused when the answer has the shape of the listing that Bitbucket documents for a
+  directory (a JSON object with `pagelen` and a `values` list of `commit_file` or `commit_directory` entries). Not
+  verified against the real service. A file is never refused for its media type: JSON, YAML and TOML files are all fine.
 - To add a flag set, commit its file and add a `key` line to `flagSets.sources`, then send `SIGHUP`. A flag file needs
   no change to the bootstrap file: name it in its flag set file.
 - A key ends in `.yaml`, `.yml` or `.json` (and `.toml` for a flag file): the format is taken from the extension.
@@ -105,8 +113,12 @@ flagSets:
   time in `X-RateLimit-Reset` (a Unix time, when the answer has it) or the wait in `Retry-After`, whichever is later,
   and the flags keep being served.
 - The polls in between fail at once and are logged; the first poll after that time reads the repository again.
-- GO Feature Flag reads the same `X-RateLimit-Reset` header. It reads `X-RateLimit-Limit` as the count of requests that
-  remain; the relay reads `X-RateLimit-Remaining` for that, as the other repository sources do.
+- The relay reads what GO Feature Flag reads: `X-RateLimit-Limit` is taken as the count of requests that remain, and
+  when it is zero or less on any answer, a `200` too, the relay sends no request before `X-RateLimit-Reset`. A reset
+  time in the past holds nothing. `X-RateLimit-NearLimit` is read by GO Feature Flag and used for nothing; the relay
+  does not read it.
+- On top of that the relay reads `X-RateLimit-Remaining` and `Retry-After`, as the other repository sources do, and
+  stops on every `429`.
 - Not verified against the real service: which headers Bitbucket sends with a `429` on each plan. Without them the
   relay still stops on the `429` itself and uses `Retry-After` when it is there.
 - `maxRequestsPerSecond` caps the requests of the connection if you share the token with other tools.
@@ -127,9 +139,6 @@ flagSets:
   same host and port, with the token, and never one to another origin.
 - Not verified against the real service: whether Bitbucket sends an `ETag` for a file. If it does not, the relay
   compares the content, so an unchanged file still causes no reload.
-- Not verified against the real service: the `Content-Type` of a file. The relay refuses an answer of type
-  `application/json` as a directory listing. If Bitbucket serves your `.json` flag set file with that type, name a
-  `.yaml` file instead and report it.
 
 ## Connection settings
 
