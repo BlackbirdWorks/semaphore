@@ -385,14 +385,10 @@ func TestRunTreatsTheIdOfAnotherFlagSetAsBehind(t *testing.T) {
 	keyed.awaitConnected(t)
 	public.awaitConnected(t)
 
-	// the relay may still announce the state the observers connected to (the delivery of a generation is queued after
-	// the generation is served): such an event says nothing new, so the observers wait for an id other than it
-	tenantBefore, openBefore := stateID(t, relay.rig.url, tenantKey), stateID(t, relay.rig.url, "")
-
 	// both flag sets change: each observer gets the id of its own flag set
 	relay.publish(2, 200)
 
-	tenantID, openID := keyed.nextNot(t, tenantBefore).id, public.nextNot(t, openBefore).id
+	tenantID, openID := keyed.next(t).id, public.next(t).id
 	require.NotEqual(t, tenantID, openID)
 
 	tests := []struct {
