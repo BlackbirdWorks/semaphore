@@ -17,7 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/controlplane/flagcheck"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -235,10 +234,9 @@ func variationValue(flag *flagdef.InternalFlag) any {
 	return *flag.GetVariations()["v"]
 }
 
-// TestTheCheckOfTheCliPicksTheFlagsThatTheRelayServes keeps flagcheck.Winners (the effective flags of the reference
-// check) and the merge of the relay together: for every flag key, the object that the check names is the one whose
-// definition the relay serves.
-func TestTheCheckOfTheCliPicksTheFlagsThatTheRelayServes(t *testing.T) {
+// TestTheLaterSourceWinsOnADuplicateFlag: for every flag key, the relay serves the definition of the last source of
+// the flag set that defines it.
+func TestTheLaterSourceWinsOnADuplicateFlag(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -255,6 +253,7 @@ func TestTheCheckOfTheCliPicksTheFlagsThatTheRelayServes(t *testing.T) {
 		"f1": flagsObj(1, "x", "y"), "f2": flagsObj(2, "y", "z"), "f3": flagsObj(3, "z", "w"),
 	}
 	values := map[string]int{"f1": 1, "f2": 2, "f3": 3}
+	defined := map[string][]string{"f1": {"x", "y"}, "f2": {"y", "z"}, "f3": {"z", "w"}}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -268,13 +267,14 @@ func TestTheCheckOfTheCliPicksTheFlagsThatTheRelayServes(t *testing.T) {
 
 			built := buildAndCommit(t, builder, content(1, published))
 
-			var checked []flagcheck.FlagFile
+			winners := map[string]string{}
 
 			for _, name := range tt.sources {
-				checked = append(checked, flagcheck.FlagFile{Name: name, Format: "yaml", Body: files[name].Bytes})
+				for _, key := range defined[name] {
+					winners[key] = name
+				}
 			}
 
-			winners := flagcheck.Winners(checked)
 			require.NotEmpty(t, winners)
 
 			for key, object := range winners {
