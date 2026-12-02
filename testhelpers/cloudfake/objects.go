@@ -186,3 +186,6 @@ func serveBody(w http.ResponseWriter, r *http.Request, content []byte, stall han
 
 	_, _ = w.Write(content[half:])
 }
+
+// PutOutside writes an object at the full name, with no prefix of the fake: what a listing of the prefix never shows.
+func (o *objects) PutOutside(name string, content []byte) { o.write(name, content) }
