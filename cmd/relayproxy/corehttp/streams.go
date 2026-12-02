@@ -65,8 +65,9 @@ func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
 	limiter := stream.NewLimiter(opts...)
 
 	return NewStreamsWith(&StreamsConfig{
-		Labels:    labels,
-		Websocket: stream.NewWebsocketService(opts...),
+		Labels: labels,
+		// both services count in the limiter the events that a client skipped because it had a newer state
+		Websocket: stream.NewWebsocketService(append(slices.Clone(opts), stream.WithLimiter(limiter))...),
 		// the SSE service counts in the limiter what the metrics of the streams report
 		SSE:     stream.NewSSEService(append(slices.Clone(opts), stream.WithLimiter(limiter))...),
 		Limiter: limiter,
@@ -92,7 +93,7 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 			return
 		}
 
-		out.ws.BroadcastFlagChanges(change.FlagSet, change.Diff)
+		out.ws.BroadcastChange(change.FlagSet, change.Snapshot, change.Diff)
 	}, func() {})
 	out.lane[1] = startLane(cfg.Labels, cfg.Label+"/sse", limit, func(change *flagruntime.Change) {
 		// a change that undid itself still tells the client to fetch again: it may have fetched the flag meanwhile
@@ -101,6 +102,8 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		if change.Config != nil {
 			config = stream.ConfigIdentity{ETag: change.Config.ETag, ModifiedAt: change.Config.ModifiedAt}
 		}
+
+		config.Snapshot = change.Snapshot
 
 		_ = out.sse.BroadcastConfigChange(change.FlagSet, config)
 	}, out.sse.Close)

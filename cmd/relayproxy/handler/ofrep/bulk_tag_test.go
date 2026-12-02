@@ -695,6 +695,7 @@ var errKeyRemoved = errors.New("flagset not found for API key")
 // versionedSet is a flag set that knows the configuration it serves.
 type versionedSet struct {
 	service.FlagSet
+	service.UnorderedConfig
 
 	etag string
 }

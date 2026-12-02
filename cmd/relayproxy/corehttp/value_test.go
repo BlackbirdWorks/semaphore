@@ -67,6 +67,8 @@ func (p plainSet) ConfigETag() string { return p.versioned.ConfigETag() }
 
 func (p plainSet) ConfigModified() time.Time { return p.versioned.ConfigModified() }
 
+func (p plainSet) ConfigSnapshot() uint64 { return p.versioned.ConfigSnapshot() }
+
 const (
 	richFlagsYAML = `
 obj-flag:

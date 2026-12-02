@@ -626,8 +626,10 @@ func (c *streamClient) awaitClosed(t *testing.T) {
 func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	t.Parallel()
 
-	// the changes of the generations 1 and 2 are held back by the hook until the four clients are registered: they all
-	// get theirs, and the counts below are exact
+	// the changes of the generations 1 and 2 are held back by the hook until the four clients are registered: the
+	// clients connected at the state of generation 2, so none is told of generation 1 (older), and the clients of the
+	// flag sets that generation 2 changed are told of it (the swap of their state is delivered); the counts below are
+	// exact
 	held := make(chan struct{})
 	rig := startRelay(t, &rigOptions{
 		extra: "auth:\n  adminKeys: [" + adminKey + "]\n",
@@ -659,9 +661,8 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 
 	close(held)
 
-	// generation 1: the flag set with the key; generation 2: the public flags
-	keyedWS.awaitEvent(t, `"v":1`)
-	keyedSSE.awaitEvent(t, "refetchEvaluation")
+	// generation 1: the flag set with the key, older than the state of its clients: nothing is sent; generation 2: the
+	// public flags, the swap of the state of the clients without a key
 	keylessWS.awaitEvent(t, `"v":100`)
 	keylessSSE.awaitEvent(t, "refetchEvaluation")
 
@@ -686,12 +687,12 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	keyedWS.awaitEvent(t, `"v":2`)
 	keyedSSE.awaitEvent(t, "refetchEvaluation")
 
-	// exact counts: the clients without a key got the changes of the generations 2 and 3, the ones with a key those
-	// of the generations 1 and 4
+	// exact counts: the clients without a key got the changes of the generations 2 and 3, the ones with a key that of the
+	// generation 4 (generation 1 is older than the state they connected at)
 	assert.Equal(t, int64(2), keylessWS.received.Load(), "messages of the websocket client without a key")
 	assert.Equal(t, int64(2), keylessSSE.received.Load(), "messages of the SSE client without a key")
-	assert.Equal(t, int64(2), keyedWS.received.Load(), "messages of the websocket client with a key")
-	assert.Equal(t, int64(2), keyedSSE.received.Load(), "messages of the SSE client with a key")
+	assert.Equal(t, int64(1), keyedWS.received.Load(), "messages of the websocket client with a key")
+	assert.Equal(t, int64(1), keyedSSE.received.Load(), "messages of the SSE client with a key")
 	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 1}, "the streams that are open")
 }
 
@@ -747,8 +748,9 @@ func keyedSets(tenantKeys ...string) []controlplane.FlagSet {
 func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	t.Parallel()
 
-	// the changes of the generations 1 and 2 are held back by the hook until the clients are registered: every client
-	// gets its first change, and the counts below are exact
+	// the changes of the generations 1 and 2 are held back by the hook until the clients are registered: the clients
+	// connected at the state of generation 2: the clients of the flag set that generation 2 created are told of it, the
+	// swap of their state, and none is told of generation 1 (older); the counts below are exact
 	held := make(chan struct{})
 	rig := startRelay(t, &rigOptions{
 		extra: "auth:\n  adminKeys: [" + adminKey + "]\n",
@@ -779,8 +781,6 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 
 	close(held)
 
-	oldWS.awaitEvent(t, `"v":1`)
-	oldSSE.awaitEvent(t, "refetchEvaluation")
 	otherWS.awaitEvent(t, `"v":10`)
 	otherSSE.awaitEvent(t, "refetchEvaluation")
 
@@ -804,8 +804,8 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	oldWS.awaitClosed(t)
 	oldSSE.awaitClosed(t)
 
-	assert.Equal(t, int64(2), oldWS.received.Load(), "the websocket of the old key got the changes up to the overlap")
-	assert.Equal(t, int64(2), oldSSE.received.Load(), "the SSE stream of the old key got the changes up to the overlap")
+	assert.Equal(t, int64(1), oldWS.received.Load(), "the websocket of the old key got the change of the overlap")
+	assert.Equal(t, int64(1), oldSSE.received.Load(), "the SSE stream of the old key got the change of the overlap")
 	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 1}, "the streams that are open")
 
 	status, _ := rig.evaluate(tenantKey)

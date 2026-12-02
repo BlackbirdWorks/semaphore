@@ -48,11 +48,10 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		"SSE client connecting",
 	)
 
-	// r3labs/sse routes by the "stream" query parameter.
+	// The stream service routes by the "stream" query parameter.
 	// We need to set the "stream" query parameter to the flagset name.
-	// We also need to delete the "apiKey" query parameter.
-	// This is because the r3labs/sse server will use the "stream" query parameter to route the
-	// request to the correct flagset. After that point the apiKey is not needed anymore, so we delete it.
+	// We also need to delete the "apiKey" query parameter: the service routes the request to the
+	// correct flagset by "stream", after that point the apiKey is not needed anymore, so we delete it.
 	query := r.URL.Query()
 	if apiKey == "" {
 		// no key: the stream of the clients without a key, closed when the public flags are withdrawn
@@ -98,6 +97,8 @@ func (h *SSEFlagChange) state(apiKey string) stream.State {
 
 		versioned := set.Capabilities().Versioned
 
-		return stream.ConfigIdentity{ETag: versioned.ConfigETag(), ModifiedAt: versioned.ConfigModified()}, nil
+		return stream.ConfigIdentity{
+			ETag: versioned.ConfigETag(), ModifiedAt: versioned.ConfigModified(), Snapshot: versioned.ConfigSnapshot(),
+		}, nil
 	}
 }
