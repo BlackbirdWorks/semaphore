@@ -31,7 +31,7 @@ flag set files are, listeners, observability and admin keys. It is strict: an un
 - Stop: on `SIGTERM` or `SIGINT` the relay shuts down in the order described in [Shutdown](#shutdown).
 - Removed with the switch: the AWS Lambda mode and artifact are gone (`/admin/v1/retriever/refresh` makes the relay
   look at the flag set files now, see [advanced usage](advanced-usage.md)), and so are the retrievers other than
-  flag set files in S3, Google Cloud Storage, Azure Blob Storage or in a directory (more kinds of flag source come later, issue #57).
+  flag set files in S3, Google Cloud Storage, Azure Blob Storage, an HTTP server or in a directory (more kinds of flag source come later, issue #57).
 
 ## Reload of each setting
 
@@ -493,9 +493,9 @@ flags:
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage` or `azureBlobStorage` |
+| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage` or `http` |
 | `sources[].key` | string | none | one object; exactly one of `key` and `prefix` |
-| `sources[].prefix` | string | none | every `.yaml`, `.yml`, `.json` or `.toml` object below it, in key order |
+| `sources[].prefix` | string | none | every `.yaml`, `.yml`, `.json` or `.toml` object below it, in key order; not for `http`, a server cannot be listed |
 | `segments[].connection` | string | required | as for `sources[]`; the entries name segments files |
 | `segments[].key` | string | none | one object; exactly one of `key` and `prefix` |
 | `segments[].prefix` | string | none | every segments object below it, in key order |
@@ -524,8 +524,9 @@ flagSets:
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage` or `azureBlobStorage` |
-| `sources[].prefix` | string | whole connection | a key prefix without a leading slash and without `..`; a trailing slash is added |
+| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage` or `http` |
+| `sources[].prefix` | string | whole connection | a key prefix without a leading slash and without `..`; a trailing slash is added; not for `http` |
+| `sources[].key` | string | none | `http` only, and required there: the path of one flag set file (`.yaml`, `.yml` or `.json`) below the `url`, see [HTTP server](flag-sources-http.md) |
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `maxObjects` | integer | `20000` | 1 or more; the budget of **each source** in a look (flag set files, flag files and segments files, with 1 GiB of bytes). A source over it is left as it is and the other sources go on |
@@ -561,7 +562,7 @@ Only one key: the optional [cache directory](flag-sources.md#cache-directory).
 
 ### `connections.<name>`
 
-Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage` or `azureBlobStorage` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are accepted (`http` is not used by a feature yet). Types that are planned
+Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage` or `http` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are accepted. Types that are planned
 but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
@@ -596,7 +597,7 @@ Extra keys per type:
 | `s3` | `responseChecksumValidation` | string | `whenSupported` | `whenSupported`, `whenRequired` |
 | `file` | `path` | string | required | a directory; object keys are read below it, and no key can leave it |
 | any object store | `maxRequestsPerSecond` | integer | none | 0 or more; caps the requests through the connection (listings and reads), a request over it is refused and is retried at the next poll; shared by everything on the connection; a change needs a restart. S3 supports at least 3,500 PUT/COPY/POST/DELETE and 5,500 GET/HEAD requests per second per partitioned prefix. See [request limit](flag-sources.md#request-limit) |
-| `http` | `url` | string | required | the base URL; `https`, or `http` for a loopback host or with `allowCleartext`; no credentials, query or fragment; a key is read at `<url>/<key>` |
+| `http` | `url` | string | required | the base URL; `https`, or `http` for a loopback host or with `allowCleartext`; no credentials, query or fragment; a key is read at `<url>/<key>`, see [HTTP server](flag-sources-http.md) |
 | `http` | `allowCleartext` | boolean | `false` | lets `url` be `http://` for a host that is not a loopback address |
 | `http` | `headers` | map of secret | none | headers sent with every request; each value is `fromEnv` or `fromFile`; names the store sets itself are refused |
 | `http` | `tls.caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition |

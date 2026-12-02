@@ -29,7 +29,7 @@ Applications use standard [OpenFeature](https://openfeature.dev) SDKs with an [O
 ### Relay Proxy
 
 - Single stateless Go binary with no database dependency.
-- Polls flag set files in an S3, Google Cloud Storage or Azure Blob Storage bucket or a directory, loads the flag sets into memory, and swaps them in place when a file changes.
+- Polls flag set files in an S3, Google Cloud Storage or Azure Blob Storage bucket, an HTTP server or a directory, loads the flag sets into memory, and swaps them in place when a file changes.
 - See the [Relay Proxy docs](../relay-proxy/README.md) to get started.
 
 ### Core pipelines
