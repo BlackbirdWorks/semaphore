@@ -347,7 +347,7 @@ func TestSource_Run_ASourceRemovedAndAddedHasOnePass(t *testing.T) {
 	store.hangOn("list")
 	require.True(t, rig.src.Nudge())
 	awaitEntered(t, store)
-	assert.Equal(t, int64(1), store.inflight.Load())
+	assert.Equal(t, int64(1), store.held.Load())
 
 	_, err := rig.src.SetSources([]polling.SourceSpec{keySpec()})
 	require.NoError(t, err)
@@ -359,13 +359,13 @@ func TestSource_Run_ASourceRemovedAndAddedHasOnePass(t *testing.T) {
 		require.FailNow(t, "the request of the removed source was not stopped")
 	}
 
-	assert.Equal(t, int64(0), store.inflight.Load())
+	assert.Equal(t, int64(0), store.held.Load())
 
 	_, err = rig.src.SetSources([]polling.SourceSpec{prefixSpec(), keySpec()})
 	require.NoError(t, err)
 	awaitEntered(t, store)
 
-	assert.Equal(t, int64(1), store.inflight.Load(), "one request for the source")
+	assert.Equal(t, int64(1), store.held.Load(), "one request for the source")
 
 	snapshot := rig.src.Stats()
 	stats := statsOf(&snapshot)

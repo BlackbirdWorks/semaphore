@@ -38,11 +38,13 @@ type gatedStore struct {
 	sawCancel chan struct{}
 	slowBody  []byte
 	inflight  atomic.Int64
-	requests  atomic.Int64
-	waited    atomic.Int64
-	gmu       sync.Mutex
-	slowDone  atomic.Bool
-	blind     bool
+	// held is the number of requests that wait at the gate now.
+	held     atomic.Int64
+	requests atomic.Int64
+	waited   atomic.Int64
+	gmu      sync.Mutex
+	slowDone atomic.Bool
+	blind    bool
 }
 
 func newGatedStore(files map[string]string) *gatedStore {
@@ -193,13 +195,17 @@ func (g *gatedStore) begin(ctx context.Context, kind string) (func(), error) {
 	}
 
 	g.waited.Add(1)
+	g.held.Add(1)
 
 	g.entered <- struct{}{}
 
 	select {
 	case <-hold:
+		g.held.Add(-1)
+
 		return finish, nil
 	case <-ctx.Done():
+		g.held.Add(-1)
 		finish()
 
 		g.stopped <- struct{}{}
