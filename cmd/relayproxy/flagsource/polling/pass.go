@@ -126,13 +126,8 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	s.cache = next
 
-	// what the lane lists is present, whether it reads the file or another lane does (see [outlet])
-	present := make([]flagsource.Ref, 0, len(units)+len(found.listed))
-	for _, unt := range units {
-		present = append(present, unt.ref)
-	}
-
-	present = append(present, found.listed...)
+	// what the lane lists is present, whether it reads the file or another lane does (see [merged])
+	present := presentOf(units, found.listed)
 	s.named = found.named
 
 	events = append(events, s.gone(present, found.named, incomplete)...)
@@ -147,6 +142,16 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 		trouble: troubleOf(incomplete, setDown, fileDown),
 		listed:  lists.total(),
 	}, nil
+}
+
+// presentOf are the flag set files that the lane reads and the ones that it lists and another lane reads.
+func presentOf(units []*unit, listed []flagsource.Ref) []flagsource.Ref {
+	present := make([]flagsource.Ref, 0, len(units)+len(listed))
+	for _, unt := range units {
+		present = append(present, unt.ref)
+	}
+
+	return append(present, listed...)
 }
 
 // withOver adds the sources that are over their budget and are not in the list yet.
@@ -966,11 +971,11 @@ func (s *lane) split(src SourceSpec, all []SourceSpec, wants []want) ([]want, []
 
 	var mine, other []want
 
-	for _, wnt := range wants {
-		if wnt.rank == rank {
-			mine = append(mine, wnt)
+	for idx := range wants {
+		if wants[idx].rank == rank {
+			mine = append(mine, wants[idx])
 		} else {
-			other = append(other, wnt)
+			other = append(other, wants[idx])
 		}
 	}
 
@@ -989,15 +994,15 @@ func refsOf(wants []want) []flagsource.Ref {
 // contested tells whether more than one source contains the flag set file: the one that owns it can change when the
 // order of the sources does.
 func contested(sources []SourceSpec, ref flagsource.Ref) bool {
-	n := 0
+	holders := 0
 
 	for _, src := range sources {
 		if contains(src, ref) {
-			n++
+			holders++
 		}
 	}
 
-	return n > 1
+	return holders > 1
 }
 
 // noteOrder is the start of a pass: when the order of the sources changed more than once since the last pass, the file

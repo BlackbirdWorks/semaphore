@@ -66,7 +66,8 @@ type laneView struct {
 //     reads the file or the owner does, so a change of owner moves the file between lanes and the consumer keeps the
 //     last state until the new owner has read it. Only a lane that no longer lists it, or a source that ends and that
 //     no other source contains, makes it gone.
-//   - A lane that was stopped sends nothing more.
+//   - A lane that was stopped sends nothing more: its context ends first, and a send checks it under emitMu before it
+//     delivers; the lane is joined before retire speaks for it.
 //
 // The send holds emitMu while it waits for the consumer: a slow consumer holds the lanes back, and nothing is lost or
 // reordered. This cannot deadlock: the consumer never calls into the source from its receive loop, and the wait ends
@@ -82,13 +83,9 @@ func (m *merged) send(ctx context.Context, from *lane, events []flagsource.Event
 	src.emitMu.Lock()
 	defer src.emitMu.Unlock()
 
-	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("send: %w", err)
-	}
-
-	if !src.live(from) {
-		// the lane was stopped while its pass ran: its place is not looked at any more, and retire spoke for it
-		return nil
+	cause := ctx.Err()
+	if cause != nil {
+		return fmt.Errorf("send: %w", cause)
 	}
 
 	end := events[len(events)-1]
@@ -128,18 +125,14 @@ func (m *merged) send(ctx context.Context, from *lane, events []flagsource.Event
 	return m.deliver(ctx, append(out, src.view()))
 }
 
-// failed marks the place of the lane as incomplete. A lane that had ended a pass says it at once by sending the end of a
-// pass: the consumer knows its flag sets and keeps them, and shows the place as incomplete. A lane that fails again
+// failed marks the place of the lane as incomplete. A lane that had ended a pass says it at once by sending the end of
+// a pass: the consumer knows its flag sets and keeps them, and shows the place as incomplete. A lane that fails again
 // and again sends one view; it sends another when its next pass ends. A lane that never ended a pass sends nothing, as
 // always: the consumer knows nothing of its flag sets yet (it may hold a restored state that no pass has confirmed),
 // and the start waits for a first listing.
 func (m *merged) failed(ctx context.Context, from *lane) {
 	m.src.emitMu.Lock()
 	defer m.src.emitMu.Unlock()
-
-	if !m.src.live(from) {
-		return
-	}
 
 	view := m.src.views[from.key]
 	if view == nil {
@@ -167,14 +160,6 @@ func (m *merged) deliver(ctx context.Context, events []flagsource.Event) error {
 	}
 
 	return nil
-}
-
-// live tells whether the lane is one that [Source.Run] runs.
-func (s *Source) live(one *lane) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.lanes[one.key] == one
 }
 
 // stale tells whether the order of the sources is not the one that the pass of the lane used.

@@ -25,8 +25,8 @@ import (
 // its own, a lane: one pass at a time, on its own schedule and backoff. A place that hangs or fails holds only its own
 // lane, never the flag sets of the other places.
 type Source struct {
-	log *slog.Logger
-	now func() time.Time
+	// lanesUp is closed, and replaced, when [Source.Run] has made its lanes.
+	lanesUp chan struct{}
 	// def is the flag set of the bootstrap file, nil when the file has none.
 	def *flagsource.SetFile
 	// lanes are the loops that [Source.Run] runs, by key; whole is the lane of [Source.Poll], which looks at every place
@@ -36,13 +36,13 @@ type Source struct {
 	views    map[string]*laneView
 	backends map[string]Backend
 	reshape  chan struct{}
+	now      func() time.Time
+	log      *slog.Logger
 	sources  []SourceSpec
 	stats    flagsource.Stats
 	cfg      Config
 	// order counts the changes of the order of the sources: a pass that started under another order is stale.
 	order uint64
-	// lanesUp is closed, and replaced, when [Source.Run] has made its lanes.
-	lanesUp chan struct{}
 	// defRev counts the changes of def: the marker of its flag set file.
 	defRev uint64
 	// emitMu orders what the lanes send: the events of a lane and the end of its pass go out together.
@@ -172,13 +172,13 @@ func (s *Source) Refresh(ctx context.Context) error {
 		one.wake()
 	}
 
-	up := s.lanesUp
+	ready := s.lanesUp
 	idle := len(s.lanes) == 0
 	s.mu.Unlock()
 
 	if idle {
 		// no lane runs: the lane of Poll answers, or the lanes that Run makes (their first pass)
-		lanes, err := s.whole.waitEndedOrLanes(ctx, need[0], up)
+		lanes, err := s.whole.waitEndedOrLanes(ctx, need[0], ready)
 		if !lanes {
 			return err
 		}
@@ -206,9 +206,9 @@ func (s *Source) Refresh(ctx context.Context) error {
 	return first
 }
 
-// waitEndedOrLanes waits until the lane has ended the pass with the number, or until up is closed (the lanes of Run
+// waitEndedOrLanes waits until the lane has ended the pass with the number, or until ready is closed (the lanes of Run
 // exist). It tells which one came.
-func (s *lane) waitEndedOrLanes(ctx context.Context, need uint64, up <-chan struct{}) (bool, error) {
+func (s *lane) waitEndedOrLanes(ctx context.Context, need uint64, ready <-chan struct{}) (bool, error) {
 	for {
 		s.mu.Lock()
 		if s.ended >= need {
@@ -223,7 +223,7 @@ func (s *lane) waitEndedOrLanes(ctx context.Context, need uint64, up <-chan stru
 
 		select {
 		case <-ended:
-		case <-up:
+		case <-ready:
 			return true, nil
 		case <-ctx.Done():
 			return false, fmt.Errorf("polling: refresh: %w", context.Cause(ctx))

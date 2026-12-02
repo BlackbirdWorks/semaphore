@@ -42,39 +42,38 @@ const (
 type lane struct {
 	*Source
 
-	cache map[string]*entry
-	// misses are the flag files that were missing, and when they are asked for again.
-	misses  map[string]miss
-	partial map[string]*partialList
+	errAt        time.Time
+	runningSince time.Time
+	lastErr      error
+	slot         chan struct{} // taken by the pass that runs: one pass at a time
 	// perKeyFolders are the folders (connection and folder) whose wanted keys were not all in the pages of their listing,
 	// with the pass that found it: they are asked for one by one while a flag set file names a key in them, and listed
 	// again after perKeyRetryPasses passes. Nothing is shared.
 	perKeyFolders map[string]uint64
 	sent          map[flagsource.Ref]string
-	// passAll is the order of the sources that the last pass used, and passEpoch its number; named are the flag set files
-	// that a source of this lane names and that another source owns. Only the pass of the lane reads and writes them.
-	passAll   []SourceSpec
-	named     []flagsource.Ref
-	passEpoch uint64
+	partial       map[string]*partialList
 	// claimed holds the flag set files whose claims the consumer knows: their own bytes were sent.
 	claimed map[flagsource.Ref]struct{}
 	// nudge asks for a pass now; endCh is closed when a pass ends.
-	nudge        chan struct{}
-	endCh        chan struct{}
-	lastErr      error
-	runningSince time.Time
-	errAt        time.Time
-	scope        flagsource.Scope
-	key          string
-	errMsg       string
-	lastLogged   string
-	specs        []SourceSpec
+	nudge chan struct{}
+	endCh chan struct{}
+	// misses are the flag files that were missing, and when they are asked for again.
+	misses     map[string]miss
+	cache      map[string]*entry
+	scope      flagsource.Scope
+	lastLogged string
+	key        string
+	errMsg     string
+	// named are the flag set files that a source of this lane names and that another source owns. passAll is the order of
+	// the sources that the last pass used, and passEpoch its number. Only the pass of the lane reads and writes them.
+	named     []flagsource.Ref
+	specs     []SourceSpec
+	passAll   []SourceSpec
+	passEpoch uint64
 	// roundNo numbers the passes for the backoff of missing files.
 	roundNo uint64
 	started uint64
 	ended   uint64
-	// slot is taken by the pass that runs: one pass at a time.
-	slot chan struct{}
 	backing atomic.Bool
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
