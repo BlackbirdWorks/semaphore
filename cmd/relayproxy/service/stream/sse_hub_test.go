@@ -1,6 +1,7 @@
 package stream_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -144,4 +145,104 @@ func TestSSEServiceRevocationDuringTheDeadlineOfAWrite(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A service that is closed while a client is in a write that does not return does not wait for it, and the stream ends
+// when the write does: nothing stays behind.
+func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		svc := stream.NewSSEService()
+		t.Cleanup(svc.Close)
+
+		held := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
+		idle := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
+		release := held.holdWrites()
+
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 2)))
+		<-held.entered
+
+		svc.Close()
+		synctest.Wait()
+
+		// the idle client left at once, the held one is still in its write
+		assert.Equal(t, 1, svc.Connections())
+		assert.Equal(t, []string{etagB}, idle.ids())
+
+		release()
+		synctest.Wait()
+
+		assert.Zero(t, svc.Connections())
+		assert.Equal(t, []string{etagB}, held.ids())
+	})
+}
+
+// A service that is closed ends the streams of all its clients, whatever the number, and a broadcast after the close
+// returns at once.
+func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		svc := stream.NewSSEService()
+		t.Cleanup(svc.Close)
+
+		const clients = 50
+
+		for i := range clients {
+			name := resumeStream
+			if i%2 == 1 {
+				name = stream.AnonymousStreamPrefix + resumeStream
+			}
+
+			bubbleClient(t, svc, name, atSnapshot(etagA, 1), "")
+		}
+
+		assert.Equal(t, clients, svc.Connections())
+
+		svc.Close()
+		synctest.Wait()
+
+		assert.Zero(t, svc.Connections())
+		assert.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 2)))
+	})
+}
+
+// A client that leaves while events are published is gone from the service, the publications return, and the clients
+// that stay are told of the newest one.
+func TestSSEServiceAClientLeavingDuringPublicationsDoesNotBlockThem(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		svc := stream.NewSSEService()
+		t.Cleanup(svc.Close)
+
+		ctx, leave := context.WithCancel(t.Context())
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/?stream="+resumeStream, http.NoBody)
+		leaver := newBubbleWriter()
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			svc.ServeHTTP(leaver, req)
+		}()
+
+		stayer := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
+		release := leaver.holdWrites()
+
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 2)))
+		<-leaver.entered
+		synctest.Wait()
+
+		// the leaver is gone while it is in a write and a newer event is published
+		leave()
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change("ccc3", 3)))
+		release()
+		<-done
+		synctest.Wait()
+
+		assert.Equal(t, 1, svc.Connections())
+		assert.Equal(t, []string{etagB, "ccc3"}, stayer.ids())
+	})
 }

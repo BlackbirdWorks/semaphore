@@ -10,7 +10,6 @@ import (
 	"sync"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	sseclient "github.com/r3labs/sse/v2"
 	"github.com/stretchr/testify/assert"
@@ -347,7 +346,14 @@ func TestSSEServiceIsReadableByAThirdPartyClient(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- client.SubscribeWithContext(ctx, "", func(event *sseclient.Event) { events <- event })
+		done <- client.SubscribeWithContext(ctx, "", func(event *sseclient.Event) {
+			// the library calls this on the goroutine that reads the response: it never waits for the test once the
+			// test is over
+			select {
+			case events <- event:
+			case <-ctx.Done():
+			}
+		})
 	}()
 
 	t.Cleanup(func() {
@@ -359,19 +365,18 @@ func TestSSEServiceIsReadableByAThirdPartyClient(t *testing.T) {
 
 	<-subscribed
 
-	// the subscription exists once the callback ran; the client reads from the response the service started
-	require.Eventually(t, func() bool {
-		_ = svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: "feed1"})
+	// the client is subscribed once the callback ran: the one event waits in its place until the response is read
+	require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: "feed1"}))
 
-		select {
-		case event := <-events:
-			assert.Equal(t, "feed1", string(event.ID))
-			assert.Equal(t, "message", string(event.Event))
-			assert.JSONEq(t, `{"type":"refetchEvaluation","etag":"feed1"}`, string(event.Data))
+	waitCtx, stop := context.WithTimeout(t.Context(), resumeWait)
+	defer stop()
 
-			return true
-		default:
-			return false
-		}
-	}, resumeWait, time.Millisecond)
+	select {
+	case event := <-events:
+		assert.Equal(t, "feed1", string(event.ID))
+		assert.Equal(t, "message", string(event.Event))
+		assert.JSONEq(t, `{"type":"refetchEvaluation","etag":"feed1"}`, string(event.Data))
+	case <-waitCtx.Done():
+		require.FailNow(t, "the event was not delivered")
+	}
 }

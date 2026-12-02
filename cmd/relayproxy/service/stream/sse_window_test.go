@@ -100,6 +100,26 @@ func TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn(t *te
 			want: []string{ccc},
 		},
 		{
+			name:   "no snapshots, a swap the state read does not hold, the id of the state",
+			during: []stream.ConfigIdentity{{ETag: etagB}}, read: stream.ConfigIdentity{ETag: etagA}, lastID: etagA,
+			want: []string{etagB},
+		},
+		{
+			name:   "no snapshots, a swap the state read does not hold, no id",
+			during: []stream.ConfigIdentity{{ETag: etagB}}, read: stream.ConfigIdentity{ETag: etagA},
+			want: []string{etagB},
+		},
+		{
+			name:   "no snapshots, a swap the state read holds, the id of the swap",
+			during: []stream.ConfigIdentity{{ETag: etagB}}, read: stream.ConfigIdentity{ETag: etagB}, lastID: etagB,
+			want: nil,
+		},
+		{
+			name:   "no snapshots, a swap the state read holds, an unknown id",
+			during: []stream.ConfigIdentity{{ETag: etagB}}, read: stream.ConfigIdentity{ETag: etagB}, lastID: "zzz9",
+			want: []string{etagB},
+		},
+		{
 			name: "swap before the subscription: the state holds it, no id",
 			read: change(etagB, 6),
 			want: nil,
@@ -246,4 +266,30 @@ func TestSSEServiceDoesNotReplayEventsToANewClient(t *testing.T) {
 			})
 		})
 	}
+}
+
+// An event that waits in the place of a client is superseded by a newer one: the client is told of the event the writer
+// holds and then of the newest, never of the one in between.
+func TestSSEServiceSupersedesAWaitingEventWithTheNewestOne(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		limiter := stream.NewLimiter()
+		svc := stream.NewSSEService(stream.WithLimiter(limiter))
+		t.Cleanup(svc.Close)
+
+		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 0), etagA)
+		release := client.holdWrites()
+
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 0)))
+		<-client.entered
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagMoved, 0)))
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagSentinel, 0)))
+
+		release()
+		synctest.Wait()
+
+		assert.Equal(t, []string{etagB, etagSentinel}, client.ids())
+		assert.EqualValues(t, 1, staleSSE(limiter))
+	})
 }
