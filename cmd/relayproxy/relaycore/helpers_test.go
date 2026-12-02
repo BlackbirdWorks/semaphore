@@ -286,10 +286,17 @@ func (r *rig) poll(t *testing.T) {
 }
 
 // awaitGeneration waits for the engine to apply the generation.
-func (r *rig) awaitGeneration(t *testing.T, gen uint64) {
+func (r *rig) awaitGeneration(t *testing.T, gen uint64) { r.awaitGenerationWithin(t, gen, waitBound) }
+
+// hungBound is shorter than the 20 seconds after which the request of a hung server ends by itself: what happens within
+// it did not wait for that request.
+const hungBound = 5 * time.Second
+
+// awaitGenerationWithin waits for the engine to apply the generation, at most for the bound.
+func (r *rig) awaitGenerationWithin(t *testing.T, gen uint64, bound time.Duration) {
 	t.Helper()
 
-	timeout := time.After(waitBound)
+	timeout := time.After(bound)
 
 	for {
 		select {
@@ -420,3 +427,17 @@ func prefixCases() []prefixCase {
 
 // azureKeyEnv is the variable that holds the account key in the bootstrap files of the Azure tests.
 const azureKeyEnv = "AZKEY"
+
+// tick lets n loops of the change source that wait go on, and waits for no round: a loop whose server hangs is not one
+// of them.
+func (r *rig) tick(t *testing.T, n int) {
+	t.Helper()
+
+	for range n {
+		select {
+		case r.sched.release <- struct{}{}:
+		case <-time.After(hungBound):
+			require.FailNow(t, "no loop of the change source is waiting for a tick")
+		}
+	}
+}
