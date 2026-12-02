@@ -332,7 +332,7 @@ that each one may import.
   `googlecreds`). Before you write a small helper, look there and in the standard library (`cmp.Or`, `maps.Keys`,
   `slices`).
   A loop that runs on a schedule (interval, jitter, backoff, stop by context) is `pkgs/poller`: `internal/archtest` fails for a
-  `time.NewTicker` or `time.Tick` in non-test code outside it, except the loops on the allow-list of `poller_test.go`.
+  `time.NewTicker` or `time.Tick` in non-test code outside it. A wait on a timer (`time.After`, `time.NewTimer`, `Timer.Reset`, `time.Sleep`) inside a `for` loop fails too, outside it and `pkgs/ctxwait` (that directory is exempt from the loop waits only, not from the ticker rule). The exceptions are the loops on the allow-list of `poller_test.go`.
   A stream that the program does not trust is read with `pkgs/boundedio`, which refuses what is above the limit with a typed error: `internal/archtest` fails for an `io.ReadAll` in non-test code outside it, except the reads on the allow-list of `repo_readall_test.go`. A nil logger becomes a discard logger with `nilguard.LoggerOrDiscard`, never a handler built on the spot.
 - **`domain`, `ports` and `core` import no client library.** The check lists the SDKs of the clouds, databases and queues (`sdkModules`) and fails for an import of one from a non-test file of these layers, or of `pkgs/awsnotmodified` or `pkgs/googlecreds`,
   the two helpers of `pkgs` that carry an SDK type (no package of these layers imports them today). A test file of
@@ -492,9 +492,9 @@ The relay builds a manifest of its own for each generation: the identity of the 
 directory. No program writes one for the relay any more, and the user page of the package shows flag files and
 segments files only.
 
-- Decision: the exported API of `controlplane` stays as it is (the Go API is internal, nothing imports this module).
-  The functions that only publishing used (`ObjectKey`, the upload order, the signatures that were removed) are
-  not removed in this change: the cache directory and the tests still use the manifest types.
+- Decision: the package keeps its name. What only publishing used is gone: `ObjectKey`, `VerifyChecksum`, the JSON
+  writers, the writers of flag files and segments files, and the segment and public-name checks of `flagcheck`. The
+  cache directory and the relay still use the manifest types and the manifest and flag-set writers.
 - A later change may move the manifest types to the package that uses them.
 - The cache directory (`controlPlane.cacheDir`, optional) holds `snapshot.json` (the encoded manifest and what it
   names) and `objects/`. Earlier versions wrote `manifest.json` with the key `manifest`; a directory like that is read

@@ -15,20 +15,16 @@ var (
 	ErrWrongKind = errors.New("controlplane: wrong document kind")
 	// ErrInvalid is matched by every ValidationError, UnsupportedVersionError and KindError.
 	ErrInvalid = errors.New("controlplane: invalid document")
-	// ErrChecksumMismatch is returned by VerifyChecksum when the bytes do not match.
-	ErrChecksumMismatch = errors.New("controlplane: checksum mismatch")
 	// ErrUnsupportedChecksum is returned for a checksum algorithm other than sha256.
 	ErrUnsupportedChecksum = errors.New("controlplane: unsupported checksum algorithm")
 	// ErrInvalidChecksum is returned for a checksum value that is not 64 lower-case hex characters.
 	ErrInvalidChecksum = errors.New("controlplane: invalid checksum value")
-	// ErrInvalidExtension is returned by ObjectKey for an extension that is not [a-z0-9]+.
-	ErrInvalidExtension = errors.New("controlplane: invalid object extension")
 	// ErrNilDocument is returned when a nil document is marshalled or validated.
 	ErrNilDocument = errors.New("controlplane: nil document")
 	// ErrUnsupportedFormat is returned for a text format this package does not read (for example toml).
 	ErrUnsupportedFormat = errors.New("controlplane: unsupported format")
-	// ErrUnsupportedValue is returned by a Marshal function for a value that cannot be written: NaN, infinity,
-	// a map with non-string keys, a string that is not valid UTF-8, or a type outside the format.
+	// ErrUnsupportedValue is returned by a Marshal function for a value that cannot be written: a string that is not
+	// valid UTF-8, or a type outside the format.
 	ErrUnsupportedValue = errors.New("controlplane: unsupported value")
 	// ErrDecode is matched by every DecodeError: a document that is not readable.
 	ErrDecode = errors.New("controlplane: decode")
@@ -103,24 +99,6 @@ func (e *KindError) Error() string {
 // Is reports a match with ErrWrongKind and ErrInvalid.
 func (*KindError) Is(target error) bool {
 	return target == ErrWrongKind || target == ErrInvalid
-}
-
-// ChecksumMismatchError carries the two digests of a failed VerifyChecksum.
-type ChecksumMismatchError struct {
-	// Want is the listed value.
-	Want string
-	// Got is the computed value.
-	Got string
-}
-
-// Error implements error.
-func (e *ChecksumMismatchError) Error() string {
-	return fmt.Sprintf("controlplane: checksum mismatch: want %s, got %s", e.Want, e.Got)
-}
-
-// Is reports a match with ErrChecksumMismatch.
-func (*ChecksumMismatchError) Is(target error) bool {
-	return target == ErrChecksumMismatch
 }
 
 const maxEchoed = 64

@@ -299,15 +299,10 @@ func TestValidateSegmentsHeaderAndNil(t *testing.T) {
 	)
 }
 
-func TestMarshalSegmentsKeepsDefaultsOut(t *testing.T) {
+func TestUnmarshalSegmentsKeepsAnEmptyListApart(t *testing.T) {
 	t.Parallel()
 
-	doc := &controlplane.SegmentsDocument{Segments: []controlplane.SegmentDefinition{
-		static(),
-		dynamic(func(s *controlplane.SegmentDefinition) { s.Key = "semaphore:segment:{churned}" }),
-	}}
-
-	want := `apiVersion: semaphore/v1
+	text := `apiVersion: semaphore/v1
 kind: Segments
 segments:
   - name: beta
@@ -317,34 +312,12 @@ segments:
     key: semaphore:segment:{churned}
 `
 
-	got, err := controlplane.MarshalSegments(doc)
-	require.NoError(t, err)
-	assert.Equal(
-		t,
-		want,
-		string(got),
-		"no mode, layout or missingKey is written when it was not set, and an empty list is kept",
-	)
-
-	back, info, err := controlplane.UnmarshalSegments(got)
+	back, info, err := controlplane.UnmarshalSegments([]byte(text))
 	require.NoError(t, err)
 	assert.Empty(t, info.UnknownFields)
 	assert.NotNil(t, back.Segments[0].Members, "an empty list stays a static segment with no member")
 	assert.Nil(t, back.Segments[1].Members)
 	assert.Empty(t, back.Segments[1].Mode)
-
-	asJSON, err := controlplane.MarshalSegmentsJSON(doc)
-	require.NoError(t, err)
-
-	fromJSON, _, err := controlplane.UnmarshalSegments(asJSON)
-	require.NoError(t, err)
-	assert.Equal(t, back, fromJSON)
-
-	_, err = controlplane.MarshalSegments(nil)
-	require.ErrorIs(t, err, controlplane.ErrNilDocument)
-
-	_, err = controlplane.MarshalSegmentsJSON(&controlplane.SegmentsDocument{Kind: frozenKindManifest})
-	require.ErrorIs(t, err, controlplane.ErrWrongKind)
 }
 
 func TestUnmarshalSegmentsStrictErrorsNameThePath(t *testing.T) {

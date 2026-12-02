@@ -49,8 +49,6 @@ const (
 	DefaultMaxObjectBytes	int64	= 16 << 20
 
 	DefaultMaxTotalBytes	int64	= 1 << 30
-
-	DefaultMaxManifestBytes	int64	= 16 << 20
 )
 const (
 	EntryDocument	EntryKind	= "document"
@@ -95,13 +93,11 @@ const (
 )
 const DefaultMaxObjects = 20000
 const NoIndex = -1
-func (*ChecksumMismatchError) Is(target error) bool
 func (*DecodeError) Is(target error) bool
 func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error
 func (*KindError) Is(target error) bool
 func (*UnsupportedVersionError) Is(target error) bool
 func (*ValidationError) Is(target error) bool
-func (e *ChecksumMismatchError) Error() string
 func (e *DecodeError) Error() string
 func (e *FieldError) Error() string
 func (e *KindError) Error() string
@@ -115,14 +111,7 @@ func (t *FlagsTree) Single() bool
 func (t *FlagsTree) UnknownFields() (DecodeInfo, error)
 func ChecksumOf(data []byte) Checksum
 func MarshalFlagSet(d *FlagSetDocument) ([]byte, error)
-func MarshalFlagSetJSON(d *FlagSetDocument) ([]byte, error)
-func MarshalFlags(f Flags) ([]byte, error)
-func MarshalFlagsJSON(f Flags) ([]byte, error)
 func MarshalManifest(m *Manifest) ([]byte, error)
-func MarshalManifestJSON(m *Manifest) ([]byte, error)
-func MarshalSegments(d *SegmentsDocument) ([]byte, error)
-func MarshalSegmentsJSON(d *SegmentsDocument) ([]byte, error)
-func ObjectKey(sum Checksum, ext string) (string, error)
 func ParseFlagsTree(data []byte) (*FlagsTree, error)
 func StepsExceeded(steps int) bool
 func UnmarshalFlagSet(data []byte) (*FlagSetDocument, DecodeInfo, error)
@@ -135,17 +124,11 @@ func ValidateFlags(flags Flags) error
 func ValidateManifest(manifest *Manifest, opts ...ValidateOption) error
 func ValidateObject(entry *ManifestObject, body []byte) (DecodeInfo, *FlagSetDocument, error)
 func ValidateSegments(doc *SegmentsDocument) error
-func VerifyChecksum(data []byte, want Checksum) error
 func WithMaxObjects(limit int) ValidateOption
 type Checksum struct {
 	Algorithm	string	`json:"algorithm" yaml:"algorithm"`
 
 	Value	string	`json:"value" yaml:"value"`
-}
-type ChecksumMismatchError struct {
-	Want	string
-
-	Got	string
 }
 type Code string
 type DecodeError struct {
@@ -346,13 +329,9 @@ var (
 
 	ErrInvalid	= "errors".New("controlplane: invalid document")
 
-	ErrChecksumMismatch	= "errors".New("controlplane: checksum mismatch")
-
 	ErrUnsupportedChecksum	= "errors".New("controlplane: unsupported checksum algorithm")
 
 	ErrInvalidChecksum	= "errors".New("controlplane: invalid checksum value")
-
-	ErrInvalidExtension	= "errors".New("controlplane: invalid object extension")
 
 	ErrNilDocument	= "errors".New("controlplane: nil document")
 
@@ -365,80 +344,21 @@ var (
 
 ## controlplane/flagcheck
 func (*Error) Is(target error) bool
-func (*PublicError) Is(target error) bool
-func (*ReferenceError) Is(target error) bool
 func (d *Decoded) Check() error
 func (e *Error) Error() string
-func (e *PublicError) Error() string
-func (e *ReferenceError) Error() string
-func (e *ReferenceError) Unwrap() []error
 func (p FlagProblem) Message() string
-func (p PublicProblem) Message() string
 func Check(body []byte, format string) error
-func CheckPublicDuplicates(sets []KeylessSet) error
-func CheckSegmentReferences(flagSet string, flags []FlagFile, sources []SegmentFile) error
-func CheckSegments(body []byte) error
 func DecodeTree(tree *"github.com/blackbirdworks/semaphore/controlplane".FlagsTree, entries []"github.com/blackbirdworks/semaphore/controlplane".FlagEntry) (*Decoded, error)
-func Definition(seg *"github.com/blackbirdworks/semaphore/controlplane".SegmentDefinition) ("github.com/blackbirdworks/semaphore/modules/core/segment".Definition, bool)
-func Winners(flags []FlagFile) map[string]string
 type Decoded struct {
 	// contains filtered or unexported fields
 }
 type Error struct {
 	Problems []FlagProblem
 }
-type FlagFile struct {
-	Name	string
-
-	Format	string
-
-	Body	[]byte
-}
 type FlagProblem struct {
 	Err	error
 
 	Flag	string
 }
-type KeylessSet struct {
-	Name	string
-
-	Flags	[]FlagFile
-}
-type PublicError struct {
-	Problems []PublicProblem
-}
-type PublicOwner struct {
-	FlagSet	string
-
-	Object	string
-}
-type PublicProblem struct {
-	Flag	string
-
-	Owners	[]PublicOwner
-}
-type ReferenceError struct {
-	FlagSet	string
-
-	Problems	[]ReferenceProblem
-}
-type ReferenceProblem struct {
-	Object	string
-
-	Flag	string
-
-	Segment	string
-
-	Reason	string
-
-	Rule	int
-}
-type SegmentFile struct {
-	Doc	*"github.com/blackbirdworks/semaphore/controlplane".SegmentsDocument
-
-	Name	string
-}
 var ErrInvalid = "errors".New("flagcheck: invalid flag file")
-var ErrPublicDuplicate = "errors".New("flagcheck: a flag key is defined in two keyless flag sets")
-var ErrSegments = "errors".New("flagcheck: invalid segments")
 

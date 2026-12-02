@@ -97,26 +97,13 @@ func (v *vector) validate(t *testing.T) error {
 	}
 }
 
-// marshal writes the vector back in YAML or JSON.
-func (v *vector) marshal(asJSON bool) ([]byte, error) {
-	switch {
-	case v.manifest != nil && asJSON:
-		return controlplane.MarshalManifestJSON(v.manifest)
-	case v.manifest != nil:
+// marshal writes a manifest or a flag-set vector back in YAML: the documents that the relay builds itself.
+func (v *vector) marshal() ([]byte, error) {
+	if v.manifest != nil {
 		return controlplane.MarshalManifest(v.manifest)
-	case v.segments != nil && asJSON:
-		return controlplane.MarshalSegmentsJSON(v.segments)
-	case v.segments != nil:
-		return controlplane.MarshalSegments(v.segments)
-	case v.set != nil && asJSON:
-		return controlplane.MarshalFlagSetJSON(v.set)
-	case v.set != nil:
-		return controlplane.MarshalFlagSet(v.set)
-	case asJSON:
-		return controlplane.MarshalFlagsJSON(v.flags)
-	default:
-		return controlplane.MarshalFlags(v.flags)
 	}
+
+	return controlplane.MarshalFlagSet(v.set)
 }
 
 // check decodes and validates one vector the way the relay does and returns the unknown fields and the first
@@ -165,43 +152,38 @@ func TestConformanceValid(t *testing.T) {
 	}
 }
 
-// TestConformanceValidRoundTrip writes every valid vector back in YAML and in JSON and reads it again: the
-// result is the same document, and writing it twice gives the same bytes.
+// TestConformanceValidRoundTrip writes every valid manifest and flag-set vector back in YAML and reads it again:
+// the result is the same document, and writing it twice gives the same bytes.
 func TestConformanceValidRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	for _, file := range vectorFiles(t, "valid") {
-		t.Run(filepath.Base(file), func(t *testing.T) {
+		base := filepath.Base(file)
+		if !strings.HasPrefix(base, "manifest-") && !strings.HasPrefix(base, "flagset-") {
+			continue
+		}
+
+		t.Run(base, func(t *testing.T) {
 			t.Parallel()
 
 			first, err := load(t, file)
 			require.NoError(t, err)
 
-			for _, asJSON := range []bool{false, true} {
-				written, marshalErr := first.marshal(asJSON)
-				require.NoError(t, marshalErr)
+			written, err := first.marshal()
+			require.NoError(t, err)
 
-				path := filepath.Join(t.TempDir(), filepath.Base(file))
-				if asJSON {
-					path = strings.TrimSuffix(path, filepath.Ext(path)) + extJSON
-				} else {
-					path = strings.TrimSuffix(path, filepath.Ext(path)) + extYAML
-				}
+			path := filepath.Join(t.TempDir(), strings.TrimSuffix(base, filepath.Ext(base))+extYAML)
+			require.NoError(t, os.WriteFile(path, written, 0o600))
 
-				require.NoError(t, os.WriteFile(path, written, 0o600))
+			second, err := load(t, path)
+			require.NoError(t, err)
+			assert.Equal(t, first.manifest, second.manifest)
+			assert.Equal(t, first.set, second.set)
+			assert.Empty(t, second.unknown)
 
-				second, loadErr := load(t, path)
-				require.NoError(t, loadErr)
-				assert.Equal(t, first.manifest, second.manifest)
-				assert.Equal(t, first.set, second.set)
-				assert.Equal(t, first.segments, second.segments)
-				assert.Equal(t, first.flags, second.flags)
-				assert.Empty(t, second.unknown)
-
-				again, againErr := second.marshal(asJSON)
-				require.NoError(t, againErr)
-				assert.Equal(t, string(written), string(again))
-			}
+			again, err := second.marshal()
+			require.NoError(t, err)
+			assert.Equal(t, string(written), string(again))
 		})
 	}
 }
@@ -380,7 +362,8 @@ func assertVectorSidecars(t *testing.T, dir, name string, sidecars []string, nam
 
 // TestCompatVersion1 reads the documents of testdata/compat/v1, which were written by the marshallers of format
 // version 1 and are frozen: they are never regenerated (unlike testdata/fixtures). Every later version of this
-// package must still parse them to the same values and write them back byte for byte. A change that needs a
+// package must still parse them to the same values and, for the documents the relay writes itself (the YAML
+// manifest and flag set), write them back byte for byte. A change that needs a
 // different byte here is a change of the wire format and needs a new directory, not an edit of this one.
 func TestCompatVersion1(t *testing.T) {
 	t.Parallel()
@@ -393,29 +376,29 @@ func TestCompatVersion1(t *testing.T) {
 		wantValue any
 	}{
 		{
-			"manifest yaml", "manifest.yaml", readManifest(controlplane.MarshalManifest), wantManifestV1(),
+			"manifest yaml", fileManifestYAML, readManifest(controlplane.MarshalManifest), wantManifestV1(),
 		},
 		{
-			"manifest json", "manifest.json", readManifest(controlplane.MarshalManifestJSON), wantManifestV1(),
+			"manifest json", "manifest.json", readManifest(nil), wantManifestV1(),
 		},
 		{
-			"flag set yaml", "flagset.yaml", readFlagSet(controlplane.MarshalFlagSet), wantFlagSetV1(),
+			"flag set yaml", fileFlagSetYAML, readFlagSet(controlplane.MarshalFlagSet), wantFlagSetV1(),
 		},
 		{
-			"flag set json", "flagset.json", readFlagSet(controlplane.MarshalFlagSetJSON), wantFlagSetV1(),
+			"flag set json", "flagset.json", readFlagSet(nil), wantFlagSetV1(),
 		},
 		{
-			"segments yaml", "segments.yaml", readSegments(controlplane.MarshalSegments), wantSegmentsV1(),
+			"segments yaml", "segments.yaml", readSegments(), wantSegmentsV1(),
 		},
 		{
-			"segments json", "segments.json", readSegments(controlplane.MarshalSegmentsJSON), wantSegmentsV1(),
+			"segments json", "segments.json", readSegments(), wantSegmentsV1(),
 		},
 		{
-			"flag file yaml", "flagfile.yaml", readFlags(controlplane.FormatYAML, controlplane.MarshalFlags),
+			"flag file yaml", "flagfile.yaml", readFlags(controlplane.FormatYAML),
 			wantFlagsV1(),
 		},
 		{
-			"flag file json", "flagfile.json", readFlags(controlplane.FormatJSON, controlplane.MarshalFlagsJSON),
+			"flag file json", "flagfile.json", readFlags(controlplane.FormatJSON),
 			wantFlagsV1(),
 		},
 	}
@@ -432,7 +415,10 @@ func TestCompatVersion1(t *testing.T) {
 
 			assert.Empty(t, unknown, "a frozen document has no field the reader does not know")
 			assert.Equal(t, tt.wantValue, got)
-			assert.Equal(t, string(data), string(again), "re-marshalled bytes")
+
+			if again != nil {
+				assert.Equal(t, string(data), string(again), "re-marshalled bytes")
+			}
 		})
 	}
 }
@@ -444,7 +430,11 @@ func readManifest(marshal func(*controlplane.Manifest) ([]byte, error)) func([]b
 			return nil, nil, nil, err
 		}
 
-		out, err := marshal(doc)
+		var out []byte
+
+		if marshal != nil {
+			out, err = marshal(doc)
+		}
 
 		return doc, out, info.UnknownFields, err
 	}
@@ -459,25 +449,24 @@ func readFlagSet(
 			return nil, nil, nil, err
 		}
 
-		out, err := marshal(doc)
+		var out []byte
+
+		if marshal != nil {
+			out, err = marshal(doc)
+		}
 
 		return doc, out, info.UnknownFields, err
 	}
 }
 
-func readFlags(
-	format string,
-	marshal func(controlplane.Flags) ([]byte, error),
-) func([]byte) (any, []byte, []string, error) {
+func readFlags(format string) func([]byte) (any, []byte, []string, error) {
 	return func(data []byte) (any, []byte, []string, error) {
 		flags, info, err := controlplane.UnmarshalFlags(data, format)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 
-		out, err := marshal(flags)
-
-		return flags, out, info.UnknownFields, err
+		return flags, nil, info.UnknownFields, nil
 	}
 }
 
@@ -602,18 +591,14 @@ func wantFlagsV1() controlplane.Flags {
 	}
 }
 
-func readSegments(
-	marshal func(*controlplane.SegmentsDocument) ([]byte, error),
-) func([]byte) (any, []byte, []string, error) {
+func readSegments() func([]byte) (any, []byte, []string, error) {
 	return func(data []byte) (any, []byte, []string, error) {
 		doc, info, err := controlplane.UnmarshalSegments(data)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 
-		out, err := marshal(doc)
-
-		return doc, out, info.UnknownFields, err
+		return doc, nil, info.UnknownFields, nil
 	}
 }
 
@@ -645,8 +630,8 @@ func anyPtr(v any) *any { return new(v) }
 
 func at(day int) *time.Time { return fixtureTime(day) }
 
-// TestEngineEquivalence marshals flags with this package, loads them with the engine's loader and compares with
-// the engine's own structs, field by field and after conversion.
+// TestEngineEquivalence writes flags with the tags of their types, loads them with the engine's loader and compares
+// with the engine's own structs, field by field and after conversion: the types of this package mirror the engine's.
 func TestEngineEquivalence(t *testing.T) {
 	t.Parallel()
 
@@ -770,21 +755,17 @@ func TestEngineEquivalence(t *testing.T) {
 				Version: new(""), BucketingKey: new(""), Converter: new(""),
 				Variations: map[string]any{"": "x", "y": "z"},
 				Targeting: []controlplane.Rule{
-					{Name: new(""), Query: new(""), Variation: new(""), Percentage: map[string]float64{}},
+					{Name: new(""), Query: new(""), Variation: new("")},
 				},
-				DefaultRule:      &controlplane.Rule{Variation: new("")},
-				Metadata:         map[string]any{},
-				ScheduledRollout: []controlplane.ScheduledStep{},
+				DefaultRule: &controlplane.Rule{Variation: new("")},
 			}, "absent": {Variations: map[string]any{"a": 1}}},
 			want: map[string]dto.DTO{"e": {
 				Version: new(""), BucketingKey: new(""), Converter: new(""),
 				Variations: &map[string]*any{"": anyPtr("x"), "y": anyPtr("z")},
 				Rules: &[]flagdef.Rule{
-					{Name: new(""), Query: new(""), VariationResult: new(""), Percentages: &map[string]float64{}},
+					{Name: new(""), Query: new(""), VariationResult: new("")},
 				},
 				DefaultRule: &flagdef.Rule{VariationResult: new("")},
-				Metadata:    &map[string]any{},
-				Scheduled:   &[]flagdef.ScheduledStep{},
 			}, "absent": {Variations: &map[string]*any{"a": anyPtr(1)}}},
 		},
 		{
@@ -798,7 +779,7 @@ func TestEngineEquivalence(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			b, err := controlplane.MarshalFlags(tt.flags)
+			b, err := yaml.Marshal(tt.flags)
 			require.NoError(t, err)
 
 			got, err := dto.ConvertToFlagStruct(b, controlplane.FormatYAML)
@@ -811,7 +792,7 @@ func TestEngineEquivalence(t *testing.T) {
 			}
 
 			// The JSON form loads the same flags: compare with the engine's own JSON form of the expected flags.
-			j, err := controlplane.MarshalFlagsJSON(tt.flags)
+			j, err := json.Marshal(tt.flags)
 			require.NoError(t, err)
 
 			viaJSON, err := dto.ConvertToFlagStruct(j, controlplane.FormatJSON)
@@ -827,9 +808,9 @@ func TestEngineEquivalence(t *testing.T) {
 	}
 }
 
-// TestEngineFlagFilesRoundTrip loads every flag file under the repository testdata with the engine, passes it
-// through this package and loads the result again: the engine sees the same flags and this package knows every
-// field of the file.
+// TestEngineFlagFilesRoundTrip loads every flag file under the repository testdata with the engine, reads it with
+// this package, writes the types back with their tags and loads the result again: the engine sees the same flags
+// and this package knows every field of the file.
 func TestEngineFlagFilesRoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -876,14 +857,14 @@ func TestEngineFlagFilesRoundTrip(t *testing.T) {
 			require.NoError(t, decodeErr)
 			assert.Empty(t, info.UnknownFields, "the engine file has fields this package does not model")
 
-			out, marshalErr := controlplane.MarshalFlags(flags)
+			out, marshalErr := yaml.Marshal(flags)
 			require.NoError(t, marshalErr)
 
 			again, convertErr := dto.ConvertToFlagStruct(out, controlplane.FormatYAML)
 			require.NoError(t, convertErr)
 			assert.Equal(t, engine, again)
 
-			outJSON, jsonErr := controlplane.MarshalFlagsJSON(flags)
+			outJSON, jsonErr := json.Marshal(flags)
 			require.NoError(t, jsonErr)
 
 			viaJSON, convertJSONErr := dto.ConvertToFlagStruct(outJSON, controlplane.FormatJSON)
@@ -968,7 +949,7 @@ func TestEngineFieldParity(t *testing.T) {
 		},
 		{
 			"scheduled step", reflect.TypeFor[flagdef.ScheduledStep](), reflect.TypeFor[controlplane.ScheduledStep](),
-			map[string]string{"scheduledRollout": "a step does not nest another schedule in the published format"},
+			map[string]string{"scheduledRollout": "a step does not nest another schedule in the format"},
 		},
 	}
 

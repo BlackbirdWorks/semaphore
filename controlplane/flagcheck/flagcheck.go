@@ -5,8 +5,8 @@
 // structural rules of controlplane.ValidateFlags it compiles the targeting queries, checks the percentages,
 // the variations and the rollouts, as the engine does.
 //
-// The package imports the engine, which is heavy. It is separate from controlplane and from s3publish on
-// purpose: a publisher that only needs the document format does not pull it in.
+// The package imports the engine, which is heavy. It is separate from controlplane on purpose: a program that
+// only needs the document format does not pull it in.
 package flagcheck
 
 import (

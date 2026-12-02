@@ -1,6 +1,7 @@
 package retrievermanager
 
 import (
+	"context"
 	"math/rand/v2"
 	"time"
 
@@ -16,9 +17,32 @@ const (
 // background update of the flags.
 type backgroundUpdater struct {
 	// ticks delivers the moments of the polls; stopTicks releases whatever delivers them.
-	ticks       <-chan time.Time
-	stopTicks   func()
+	ticks     <-chan time.Time
+	stopTicks func()
+	// updaterChan is closed with the updater; the loop of the poll ends with it, not with the context of the caller.
 	updaterChan chan struct{}
+}
+
+// loopContext returns the context of the loop of the poll: it has the values of parent but not its end, and it ends
+// when the updater is closed. The returned function releases it, and must be called when the loop returns.
+func (bgu *backgroundUpdater) loopContext(parent context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
+	watched := make(chan struct{})
+
+	go func() {
+		defer close(watched)
+
+		select {
+		case <-bgu.updaterChan:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	return ctx, func() {
+		cancel()
+		<-watched
+	}
 }
 
 // Ticker is the source of the moments at which the manager polls its retrievers: it returns the channel of the
@@ -58,7 +82,7 @@ func newBackgroundUpdater(pollingInterval time.Duration, useJitter bool, newTick
 	return backgroundUpdater{ticks: ticks, stopTicks: stop, updaterChan: make(chan struct{})}
 }
 
-// close stops the ticker and closes the channel.
+// close stops the ticker and ends the loop of the poll.
 func (bgu *backgroundUpdater) close() {
 	if bgu.updaterChan != nil {
 		close(bgu.updaterChan)

@@ -2,23 +2,57 @@ package flagcheck_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/controlplane/flagcheck"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
 const (
-	layoutKeys      = "keys"
-	objFlags        = "flags"
-	flagKey         = "checkout"
-	reasonUndefined = "is not defined in the segment sources of the flag set"
-	connAudiences   = "audiences"
-	segBeta         = "beta"
-	segStaff        = "staff"
+	layoutKeys    = "keys"
+	connAudiences = "audiences"
+	segBeta       = "beta"
 )
+
+// definition converts a segment of a segments document to the definition of the engine. A segment with a
+// connection is dynamic and gets the type of a Redis store, which the engine validates like the other store
+// types; a static segment is of the type file. The second result is false when a duration does not parse: the
+// document validation reports it.
+func definition(seg *controlplane.SegmentDefinition) (segment.Definition, bool) {
+	def := segment.Definition{
+		Name:       seg.Name,
+		Type:       segment.TypeFile,
+		OnError:    segment.OnError(seg.OnError),
+		Mode:       segment.Mode(seg.Mode),
+		MissingKey: segment.MissingKey(seg.MissingKey),
+		Layout:     segment.Layout(seg.Layout),
+	}
+
+	if seg.Connection != "" {
+		def.Type = segment.TypeRedis
+	}
+
+	if seg.Version == nil {
+		return def, true
+	}
+
+	spec := &segment.VersionSpec{Value: seg.Version.Value, Key: seg.Version.Key}
+
+	if seg.Version.Interval != "" {
+		interval, err := time.ParseDuration(seg.Version.Interval)
+		if err != nil {
+			return def, false
+		}
+
+		spec.Interval = interval
+	}
+
+	def.Version = spec
+
+	return def, true
+}
 
 // TestSegmentValidationParity runs one table of segments through the validation of the controlplane package and
 // through the validation of the engine's definition, so the two cannot drift apart: for the fields that both know,
@@ -171,148 +205,11 @@ func TestSegmentValidationParity(t *testing.T) {
 				&controlplane.SegmentsDocument{Segments: []controlplane.SegmentDefinition{tt.seg}},
 			)
 
-			def, ok := flagcheck.Definition(&tt.seg)
+			def, ok := definition(&tt.seg)
 			engineErr := def.Validate()
 
 			assert.Equal(t, tt.want, docErr == nil, "the controlplane validation: %v", docErr)
 			assert.Equal(t, tt.want, ok && engineErr == nil, "the engine validation: %v", engineErr)
 		})
 	}
-}
-
-func TestCheckSegments(t *testing.T) {
-	t.Parallel()
-
-	good := "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n" +
-		"  - name: beta\n    members: [a]\n  - name: staff\n    connection: audiences\n"
-	require.NoError(t, flagcheck.CheckSegments([]byte(good)))
-
-	for name, body := range map[string]string{
-		"not a document":     "segments: [",
-		"a document problem": "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n",
-	} {
-		require.ErrorIs(t, flagcheck.CheckSegments([]byte(body)), flagcheck.ErrSegments, name)
-	}
-}
-
-const flagsWithSegments = `
-checkout:
-  variations:
-    "on": true
-    "off": false
-  targeting:
-    - name: beta rule
-      query: targetingKey in segment("beta")
-      variation: "on"
-    - name: staff rule
-      query: targetingKey in segment("staff") or targetingKey in segment("ghost")
-      variation: "on"
-  defaultRule:
-    variation: "off"
-`
-
-func TestCheckSegmentReferences(t *testing.T) {
-	t.Parallel()
-
-	segments := func(names ...string) []flagcheck.SegmentFile {
-		doc := &controlplane.SegmentsDocument{}
-		for _, name := range names {
-			doc.Segments = append(doc.Segments, controlplane.SegmentDefinition{Name: name, Members: []string{}})
-		}
-
-		return []flagcheck.SegmentFile{{Name: "segs", Doc: doc}}
-	}
-
-	flags := []flagcheck.FlagFile{{Name: objFlags, Format: "yaml", Body: []byte(flagsWithSegments)}}
-
-	tests := []struct {
-		name     string
-		wantText string
-		sources  []flagcheck.SegmentFile
-		want     []flagcheck.ReferenceProblem
-	}{
-		{name: "everything is defined", sources: segments(segBeta, segStaff, "ghost")},
-		{
-			name: "one segment is not defined", sources: segments(segBeta, segStaff),
-			want: []flagcheck.ReferenceProblem{{
-				Object: objFlags, Flag: flagKey, Rule: 1, Segment: "ghost",
-				Reason: reasonUndefined,
-			}},
-			wantText: "flag set checkout-set: flag checkout, rule 1: segment ghost: is not defined",
-		},
-		{
-			name: "no segment source at all", sources: nil,
-			want: []flagcheck.ReferenceProblem{
-				{
-					Object:  objFlags,
-					Flag:    flagKey,
-					Rule:    0,
-					Segment: segBeta,
-					Reason:  reasonUndefined,
-				},
-				{
-					Object:  objFlags,
-					Flag:    flagKey,
-					Rule:    1,
-					Segment: "ghost",
-					Reason:  reasonUndefined,
-				},
-				{
-					Object:  objFlags,
-					Flag:    flagKey,
-					Rule:    1,
-					Segment: segStaff,
-					Reason:  reasonUndefined,
-				},
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			err := flagcheck.CheckSegmentReferences("checkout-set", flags, tt.sources)
-			if tt.want == nil {
-				require.NoError(t, err)
-
-				return
-			}
-
-			require.ErrorIs(t, err, flagcheck.ErrSegments)
-
-			var refErr *flagcheck.ReferenceError
-
-			require.ErrorAs(t, err, &refErr)
-			assert.Equal(t, tt.want, refErr.Problems)
-
-			if tt.wantText != "" {
-				assert.ErrorContains(t, err, tt.wantText)
-			}
-		})
-	}
-}
-
-func TestCheckSegmentReferencesRejectsANameDefinedTwice(t *testing.T) {
-	t.Parallel()
-
-	one := &controlplane.SegmentsDocument{
-		Segments: []controlplane.SegmentDefinition{{Name: segBeta, Members: []string{}}},
-	}
-	two := &controlplane.SegmentsDocument{
-		Segments: []controlplane.SegmentDefinition{{Name: segBeta, Members: []string{"a"}}},
-	}
-
-	err := flagcheck.CheckSegmentReferences("checkout-set", nil, []flagcheck.SegmentFile{
-		{Name: "first", Doc: one}, {Name: "second", Doc: two},
-	})
-
-	var refErr *flagcheck.ReferenceError
-
-	require.ErrorAs(t, err, &refErr)
-	assert.Equal(t, []flagcheck.ReferenceProblem{{
-		Object: "second", Segment: segBeta, Rule: -1,
-		Reason: "defined twice in the segment sources of the flag set, first in first",
-	}}, refErr.Problems)
-	assert.ErrorContains(t, err, "flag set checkout-set: segment beta: defined twice")
 }

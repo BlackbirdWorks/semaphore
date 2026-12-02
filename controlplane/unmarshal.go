@@ -17,7 +17,7 @@ import (
 // DecodeInfo reports what a decoder noticed besides the document.
 type DecodeInfo struct {
 	// UnknownFields lists the paths of fields that the structs of this package do not know, for example
-	// "objects[2].extra", sorted by key within each mapping. Published documents are forward compatible:
+	// "objects[2].extra", sorted by key within each mapping. Documents are forward compatible:
 	// unknown fields are reported, not fatal.
 	UnknownFields []string
 }

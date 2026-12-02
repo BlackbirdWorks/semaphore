@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -141,9 +142,7 @@ func NewConnections(cfg *bootstrap.Config, opts Options) *Connections {
 		wake: make(chan struct{}, 1), stopped: make(chan struct{}), timer: opts.Timer,
 	}
 
-	if out.log == nil {
-		out.log = slog.New(slog.DiscardHandler)
-	}
+	out.log = nilguard.LoggerOrDiscard(out.log)
 
 	if out.retry <= 0 {
 		out.retry = DefaultRetryInterval

@@ -6,10 +6,7 @@ import (
 	"fmt"
 )
 
-const (
-	sha256HexLen = 64
-	prefixLen    = 2
-)
+const sha256HexLen = 64
 
 // ChecksumOf returns the sha256 of the exact bytes, as lower-case hex. (The function is not named Checksum
 // because that name is the wire type.)
@@ -30,55 +27,4 @@ func validChecksum(sum Checksum) error {
 	}
 
 	return nil
-}
-
-// VerifyChecksum checks that data has the checksum want. It returns ErrUnsupportedChecksum for an algorithm
-// other than sha256, ErrInvalidChecksum for a value that is not 64 lower-case hex characters (upper-case hex is
-// invalid, not a mismatch) and a *ChecksumMismatchError (matches ErrChecksumMismatch) when the digest differs.
-func VerifyChecksum(data []byte, want Checksum) error {
-	err := validChecksum(want)
-	if err != nil {
-		return err
-	}
-
-	got := ChecksumOf(data).Value
-	if got != want.Value {
-		return &ChecksumMismatchError{Want: want.Value, Got: got}
-	}
-
-	return nil
-}
-
-// ObjectKey returns the immutable content-addressed key of an object:
-// objects/sha256/<2 hex>/<hex>.<ext>. The checksum must be a valid sha256 (ErrUnsupportedChecksum,
-// ErrInvalidChecksum) and ext must match [a-z0-9]+ without a dot (ErrInvalidExtension), so a key can never
-// contain a path separator or a ".." element.
-func ObjectKey(sum Checksum, ext string) (string, error) {
-	err := validChecksum(sum)
-	if err != nil {
-		return "", err
-	}
-
-	if !validExtension(ext) {
-		return "", fmt.Errorf("%w: %q", ErrInvalidExtension, ext)
-	}
-
-	return "objects/" + sum.Algorithm + "/" + sum.Value[:prefixLen] + "/" + sum.Value + "." + ext, nil
-}
-
-func validExtension(ext string) bool {
-	if ext == "" {
-		return false
-	}
-
-	for i := range len(ext) {
-		char := ext[i]
-		if char < 'a' || char > 'z' {
-			if char < '0' || char > '9' {
-				return false
-			}
-		}
-	}
-
-	return true
 }
