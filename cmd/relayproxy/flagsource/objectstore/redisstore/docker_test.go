@@ -1,0 +1,367 @@
+//go:build docker
+
+package redisstore_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/testcontainers/testcontainers-go"
+	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/redisstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+)
+
+// The servers the rows run against: a real Redis, and a Valkey (the connection of type redis speaks to both).
+var serverImages = []struct{ name, image string }{
+	{name: "redis", image: "docker.io/redis:7-alpine"},
+	{name: "valkey", image: "docker.io/valkey/valkey:8-alpine"},
+}
+
+// startServer starts a server and returns its address.
+func startServer(t *testing.T, image string) string {
+	t.Helper()
+
+	container, err := testcontainerredis.Run(t.Context(), image)
+	testcontainers.CleanupContainer(t, container)
+	require.NoError(t, err)
+
+	address, err := container.Endpoint(t.Context(), "")
+	require.NoError(t, err)
+
+	return address
+}
+
+// eachServer runs the rows on every server, each on a server of its own.
+func eachServer(t *testing.T, run func(t *testing.T, address string)) {
+	t.Helper()
+
+	for _, server := range serverImages {
+		t.Run(server.name, func(t *testing.T) {
+			t.Parallel()
+
+			run(t, startServer(t, server.image))
+		})
+	}
+}
+
+// adminOn is a client that writes what the rows read: no store, no limit.
+func adminOn(t *testing.T, address, password string) *redis.Client {
+	t.Helper()
+
+	admin := redis.NewClient(&redis.Options{Addr: address, Password: password, DisableIdentity: true})
+
+	t.Cleanup(func() { _ = admin.Close() })
+
+	return admin
+}
+
+// namespaced is a store whose keys all live under a prefix of its own, so that the cases of a suite, which run together
+// on one server and each expect an empty server, do not see each other. A key that no store accepts is passed as it is,
+// so that the refusal is the store's.
+type namespaced struct {
+	*redisstore.Store
+
+	ns string
+}
+
+func (n namespaced) key(key string) string {
+	if !storekit.ValidCloudKey(key) {
+		return key
+	}
+
+	return n.ns + key
+}
+
+func (n namespaced) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	req.Key = n.key(req.Key)
+
+	return n.Store.Get(ctx, req)
+}
+
+func (n namespaced) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	req.Prefix = n.ns + req.Prefix
+
+	if req.Token != "" {
+		req.Token = n.ns + req.Token
+	}
+
+	page, err := n.Store.List(ctx, req)
+	if err != nil {
+		return page, err
+	}
+
+	page.Next = strings.TrimPrefix(page.Next, n.ns)
+
+	for i := range page.Entries {
+		page.Entries[i].Key = strings.TrimPrefix(page.Entries[i].Key, n.ns)
+	}
+
+	return page, nil
+}
+
+func (n namespaced) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
+	entry, err := n.Store.Head(ctx, n.key(key))
+	entry.Key = strings.TrimPrefix(entry.Key, n.ns)
+
+	return entry, err
+}
+
+// realBackend writes the keys of the namespace of a fixture.
+type realBackend struct {
+	admin *redis.Client
+	ns    string
+}
+
+func (b realBackend) Put(key string, content []byte) error {
+	err := b.admin.Set(context.Background(), b.ns+key, content, 0).Err()
+	if err != nil {
+		return fmt.Errorf("set: %w", err)
+	}
+
+	return nil
+}
+
+func (b realBackend) Overwrite(key string, content []byte) error { return b.Put(key, content) }
+
+func (b realBackend) Delete(key string) error {
+	err := b.admin.Del(context.Background(), b.ns+key).Err()
+	if err != nil {
+		return fmt.Errorf("del: %w", err)
+	}
+
+	return nil
+}
+
+func (realBackend) Fail(string, storetest.Fault) error { return storetest.ErrUnsupported }
+
+func (realBackend) Hang(string) (*storetest.Hang, error) { return nil, storetest.ErrUnsupported }
+
+func (realBackend) HangBody(string) (*storetest.Hang, error) { return nil, storetest.ErrUnsupported }
+
+func (realBackend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }
+
+const reasonOneServer = "a real server cannot be made to fail, hold or throttle the read of one key: the stub rows do"
+
+func realWaivers() storetest.Waivers {
+	return waivers().With(storetest.CapDeny, reasonOneServer).With(storetest.CapTransient, reasonOneServer).
+		With(storetest.CapHang, reasonOneServer).With(storetest.CapHangBody, reasonOneServer)
+}
+
+var fixtureIDs atomic.Int64
+
+func newNamespaced(t *testing.T, address string) (namespaced, realBackend) {
+	t.Helper()
+
+	ns := fmt.Sprintf("case%d:", fixtureIDs.Add(1))
+	store := storeOn(t, address, nil, nil)
+
+	return namespaced{Store: store, ns: ns}, realBackend{admin: adminOn(t, address, ""), ns: ns}
+}
+
+// The conformance suite of the object store, and the one of the listing, against the real servers.
+func TestDocker_RedisStore_Conformance(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, address string) {
+		t.Helper()
+
+		report := storetest.Run(t, "real", realWaivers(), func(t *testing.T) storetest.Fixture {
+			t.Helper()
+
+			store, backend := newNamespaced(t, address)
+
+			return storetest.Fixture{Store: store, Backend: backend, Unsupported: realWaivers()}
+		})
+
+		assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
+
+		storetest.RunLister(t, "real", func(t *testing.T) storetest.ListerFixture {
+			t.Helper()
+
+			store, backend := newNamespaced(t, address)
+
+			return storetest.ListerFixture{Store: store, Lister: store, Backend: backend, NoModified: reasonNoTime}
+		})
+	})
+}
+
+// A layout of GO Feature Flag, loaded the way the page shows (SET of one JSON flag for each key), read as one flag file;
+// a changed key changes the document; the glob characters of the prefix are taken as they are.
+func TestDocker_RedisStore_FlagFile(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, address string) {
+		t.Helper()
+
+		admin := adminOn(t, address, "")
+
+		flags := map[string]string{"alpha": flagOne, "beta": flagTwo}
+		for name, value := range flags {
+			require.NoError(t, admin.Set(t.Context(), "goff:"+name, value, 0).Err())
+		}
+
+		require.NoError(t, admin.Set(t.Context(), "goffxalpha", "{}", 0).Err(), "a key that is no flag of the prefix")
+		require.NoError(t, admin.Set(t.Context(), "w*:a", flagOne, 0).Err())
+		require.NoError(t, admin.Set(t.Context(), "wxx:b", flagTwo, 0).Err(), "what the pattern w*: would also match")
+
+		store := storeOn(t, address, nil, func(cfg *redisstore.Config) {
+			cfg.FlagFiles = []redisstore.FlagFile{{Key: goffKey, Prefix: "goff:"}, {Key: "star.json", Prefix: "w*:"}}
+		})
+
+		obj, err := read(t.Context(), store, goffKey, "")
+		require.NoError(t, err)
+
+		// what the retriever of GO Feature Flag builds from the same keys
+		want := map[string]any{}
+
+		for name, value := range flags {
+			var decoded any
+
+			require.NoError(t, json.Unmarshal([]byte(value), &decoded))
+
+			want[name] = decoded
+		}
+
+		wantJSON, err := json.Marshal(want)
+		require.NoError(t, err)
+		assert.JSONEq(t, string(wantJSON), string(obj.Bytes))
+
+		star, err := read(t.Context(), store, "star.json", "")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"a":`+flagOne+`}`, string(star.Bytes), "the prefix is literal")
+
+		require.NoError(t, admin.Set(t.Context(), "goff:beta", flagOne, 0).Err())
+
+		changed, err := read(t.Context(), store, goffKey, obj.ETag)
+		require.NoError(t, err)
+		assert.NotEqual(t, obj.ETag, changed.ETag)
+		assert.JSONEq(t, `{"alpha":`+flagOne+`,"beta":`+flagOne+`}`, string(changed.Bytes))
+
+		_, err = read(t.Context(), store, goffKey, changed.ETag)
+		require.ErrorIs(t, err, objectstore.ErrNotModified)
+	})
+}
+
+// The read-only user of the page: GET and SCAN on one pattern of keys. A key outside the pattern, a command that the user
+// does not have, a wrong password and a user that does not exist are refused as denied, with no text of the server.
+func TestDocker_RedisStore_ACL(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, address string) {
+		t.Helper()
+
+		admin := adminOn(t, address, "")
+
+		for _, command := range [][]any{
+			{"ACL", "SETUSER", "reader", "on", ">readerpw", "~flags:*", "-@all", "+get", "+scan"},
+			{"ACL", "SETUSER", "noscan", "on", ">readerpw", "~flags:*", "-@all", "+get"},
+			{"ACL", "SETUSER", "nokeys", "on", ">readerpw", "-@all", "+get", "+scan"},
+		} {
+			require.NoError(t, admin.Do(t.Context(), command...).Err())
+		}
+
+		require.NoError(t, admin.Set(t.Context(), "flags:a.yaml", "x: 1\n", 0).Err())
+		require.NoError(t, admin.Set(t.Context(), "secret:other", "no", 0).Err())
+
+		as := func(user, password string) *redisstore.Store {
+			return storeOn(t, address, func(o *redis.UniversalOptions) { o.Username, o.Password = user, password }, nil)
+		}
+
+		reader := as("reader", "readerpw")
+
+		obj, err := read(t.Context(), reader, "flags:a.yaml", "")
+		require.NoError(t, err)
+		assert.Equal(t, "x: 1\n", string(obj.Bytes))
+
+		page, err := reader.List(t.Context(), objectstore.ListRequest{Prefix: "flags:"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"flags:a.yaml"}, keysOf(page.Entries))
+
+		denied := []struct {
+			name string
+			run  func() error
+		}{
+			{"a key outside the pattern", func() error { _, err := read(t.Context(), reader, "secret:other", ""); return err }},
+			{"a listing that reaches it", func() error { _, err := reader.List(t.Context(), objectstore.ListRequest{}); return err }},
+			{"no SCAN", func() error {
+				_, err := as("noscan", "readerpw").List(t.Context(), objectstore.ListRequest{Prefix: "flags:"})
+
+				return err
+			}},
+			{"no key pattern", func() error { _, err := read(t.Context(), as("nokeys", "readerpw"), "flags:a.yaml", ""); return err }},
+			{"a wrong password", func() error { _, err := read(t.Context(), as("reader", "wrong"), "flags:a.yaml", ""); return err }},
+			{"a user that is not there", func() error { _, err := read(t.Context(), as("ghost", "x"), "flags:a.yaml", ""); return err }},
+		}
+
+		for _, tt := range denied {
+			err := tt.run()
+
+			fetch, ok := errorAs(err)
+			require.True(t, ok, tt.name)
+			assert.Equal(t, objectstore.ReasonDenied, fetch.Reason, tt.name)
+			require.ErrorIs(t, err, redisstore.ErrAuth, tt.name)
+			assert.NotContains(t, err.Error(), "readerpw", tt.name)
+			assert.NotContains(t, err.Error(), "NOPERM", tt.name)
+			assert.NotContains(t, err.Error(), "WRONGPASS", tt.name)
+		}
+	})
+}
+
+// A password that changes: a store that was logged in keeps reading, a new connection with the old password is refused
+// (WRONGPASS), one with no password at all too (NOAUTH), and the new password is accepted. Both are denied.
+func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
+	t.Parallel()
+
+	eachServer(t, func(t *testing.T, address string) {
+		t.Helper()
+
+		admin := adminOn(t, address, "")
+		require.NoError(t, admin.Set(t.Context(), "a.yaml", "x: 1\n", 0).Err())
+
+		withPassword := func(password string) *redisstore.Store {
+			return storeOn(t, address, func(o *redis.UniversalOptions) { o.Password = password }, nil)
+		}
+
+		open := withPassword("")
+		_, err := read(t.Context(), open, "a.yaml", "")
+		require.NoError(t, err)
+
+		require.NoError(t, admin.Do(t.Context(), "CONFIG", "SET", "requirepass", "rotated").Err())
+
+		admin = adminOn(t, address, "rotated")
+
+		_, err = read(t.Context(), open, "a.yaml", "")
+		require.NoError(t, err, "the connection that is logged in keeps its login")
+
+		for name, password := range map[string]string{"NOAUTH": "", "WRONGPASS": "old"} {
+			_, err = read(t.Context(), withPassword(password), "a.yaml", "")
+
+			fetch, ok := errorAs(err)
+			require.True(t, ok, name)
+			assert.Equal(t, objectstore.ReasonDenied, fetch.Reason, name)
+			require.ErrorIs(t, err, redisstore.ErrAuth, name)
+		}
+
+		obj, err := read(t.Context(), withPassword("rotated"), "a.yaml", "")
+		require.NoError(t, err)
+		assert.Equal(t, "x: 1\n", string(obj.Bytes))
+
+		// every connection of the open store is closed by the server: it logs in again with the password it has, which is
+		// the old one now
+		require.NoError(t, admin.Do(t.Context(), "CLIENT", "KILL", "TYPE", "normal", "SKIPME", "yes").Err())
+
+		_, err = read(t.Context(), open, "a.yaml", "")
+		require.ErrorIs(t, err, redisstore.ErrAuth)
+	})
+}
