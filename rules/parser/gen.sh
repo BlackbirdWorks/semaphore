@@ -14,14 +14,31 @@ parser_dir="$PWD"
 jar_dir="$(cd ../.. && pwd)/out/antlr"
 jar="$jar_dir/antlr4-${ANTLR_VERSION}-complete.jar"
 
+jar_url="https://repo1.maven.org/maven2/org/antlr/antlr4/${ANTLR_VERSION}/antlr4-${ANTLR_VERSION}-complete.jar"
+tmp_jar=''
+trap 'rm -f "$tmp_jar"' EXIT
+
+jar_ok() {
+    echo "${ANTLR_SHA256}  $1" | sha256sum -c - >/dev/null 2>&1
+}
+
 mkdir -p "$jar_dir"
-if [ ! -f "$jar" ]; then
-    curl -sSfL -o "$jar" "https://repo1.maven.org/maven2/org/antlr/antlr4/${ANTLR_VERSION}/antlr4-${ANTLR_VERSION}-complete.jar"
+# Never run an unverified jar: a cached jar is checked on every run, and a download is
+# checked in a temporary file next to the cache path, so a partial or wrong file is never cached.
+if [ -f "$jar" ] && ! jar_ok "$jar"; then
+    echo "Cached ${jar} does not match the expected SHA-256; downloading it again" >&2
+    rm -f "$jar"
 fi
-# Never run an unverified jar: the check is here, so it holds however the script is started.
-if ! echo "${ANTLR_SHA256}  ${jar}" | sha256sum -c - >/dev/null 2>&1; then
-    echo "Error: ${jar} does not match the expected SHA-256 ${ANTLR_SHA256}; delete it and check ANTLR_SHA256 in gen.sh" >&2
-    exit 1
+if [ ! -f "$jar" ]; then
+    tmp_jar="$(mktemp "${jar}.XXXXXX")"
+    curl --fail --location --silent --show-error -o "$tmp_jar" "$jar_url"
+    if ! jar_ok "$tmp_jar"; then
+        echo "Error: ${jar_url} does not match the expected SHA-256 ${ANTLR_SHA256}; check ANTLR_SHA256 in gen.sh" >&2
+        exit 1
+    fi
+    chmod 644 "$tmp_jar"
+    mv "$tmp_jar" "$jar"
+    tmp_jar=''
 fi
 
 DOCKER="${DOCKERCMD:-docker}"
