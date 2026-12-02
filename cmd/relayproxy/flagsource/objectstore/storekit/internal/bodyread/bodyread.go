@@ -4,8 +4,9 @@ package bodyread
 import (
 	"errors"
 	"io"
-	"math"
 	"slices"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // ErrTooLarge is the error of a body longer than the limit.
@@ -48,18 +49,12 @@ func Read(body io.Reader, contentLength *int64, limit int64) ([]byte, error) {
 
 // readUnknownLength reads a body whose length the answer did not give.
 func readUnknownLength(body io.Reader, limit int64) ([]byte, error) {
-	window := limit
-	if window < math.MaxInt64 {
-		window++
-	}
-
-	data, err := io.ReadAll(io.LimitReader(body, window))
-
-	if int64(len(data)) > limit {
-		return nil, ErrTooLarge
-	}
-
+	data, err := boundedio.Read(body, limit)
 	if err != nil {
+		if errors.Is(err, boundedio.ErrTooLarge) {
+			return nil, ErrTooLarge
+		}
+
 		return nil, err //nolint:wrapcheck // the caller classifies it
 	}
 
