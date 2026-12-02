@@ -57,7 +57,7 @@ Work through the steps in this order. Each step names the table that holds its r
      [table 4](#table-4-settings-that-load-flag-sets-remotely).
    - Else the **single form**: the top-level `retriever` and `retrievers` make one flag set.
 3. **Server.** Convert with [table 1](#table-1-the-relay-and-its-server).
-4. **Flag sources.** For each retriever, find the flag file. An `s3`, `googleStorage`, `azureBlobStorage` or `file` retriever is read where it is; any other
+4. **Flag sources.** For each retriever, find the flag file. An `s3`, `googleStorage`, `azureBlobStorage`, `http` or `file` retriever is read where it is; any other
    kind is downloaded to `flags/`. Convert with [table 5](#table-5-retrievers-the-flag-sources). The flag file content
    does not change, see [the flag file format](#the-flag-file-format).
 5. **Where the files live.** Write `connections` and `flagSets` (`sources` and the polling keys). Choose the store as in
@@ -105,7 +105,7 @@ What differs is where the relay finds the file:
 |---|---|---|
 | Any file name, for example `flags.goff.yaml` | Any key with the extension `.yaml`, `.yml`, `.json` or `.toml`, named by a `key` entry of a flag set file | Keep the name, or copy the file to `flags/flags.yaml` |
 | `fileFormat: toml` and `.toml` files | A TOML flag file is read as it is | Keep it. Report nothing |
-| One file read from a URL, bucket, repository, ... | One flag file in the bucket or the directory of `flagSets.sources` | An `s3`, `googleStorage`, `azureBlobStorage` or `file` location is read in place. For other kinds, download the file once and report that the relay no longer reads the old location |
+| One file read from a URL, bucket, repository, ... | One flag file in the bucket or the directory of `flagSets.sources` | An `s3`, `googleStorage`, `azureBlobStorage`, `http` or `file` location is read in place. For other kinds, download the file once and report that the relay no longer reads the old location |
 | Several retrievers, a later one overrides an earlier one | `flags: [a, b]` of the flag set file: a later entry wins on a duplicate flag key | Keep the order |
 | A flag set `name` | `name` of the flag set file, or its file name without the extension | Match `^[a-z][a-z0-9-]{0,62}$`; a flag set name is used once in all sources |
 
@@ -113,7 +113,7 @@ Keep flag files out of the prefix of `flagSets.sources`: every YAML or JSON file
 
 ### Where the files live
 
-The relay reads the flag set files and the flag files from `s3`, `googleStorage`, `azureBlobStorage` or `file` connections. Pick them with this rule:
+The relay reads the flag set files and the flag files from `s3`, `googleStorage`, `azureBlobStorage`, `http` or `file` connections. Pick them with this rule:
 
 | The old relay read flags from | Use | Keys |
 |---|---|---|
@@ -121,7 +121,7 @@ The relay reads the flag set files and the flag files from `s3`, `googleStorage`
 | An `s3` retriever | An `s3` connection on the same bucket: the flag file is read in place | `connections.<name>.type: s3`, `connections.<name>.region`, `connections.<name>.bucket` |
 | A `googleStorage` retriever | A `googleStorage` connection on the same bucket: the flag file is read in place | `connections.<name>.type: googleStorage`, `connections.<name>.bucket`, see [Google Cloud Storage](../relay-proxy/flag-sources-gcs.md) |
 | An `azureBlobStorage` retriever | An `azureBlobStorage` connection on the same container: the flag file is read in place | `connections.<name>.type: azureBlobStorage`, `connections.<name>.accountName`, `connections.<name>.container`, see [Azure Blob Storage](../relay-proxy/flag-sources-azure.md) |
-| An `http` retriever | The relay does not read `http` as a flag source yet. Copy the flag file to a bucket or a directory (a pipeline, or once) | see [flag sets from your buckets](../relay-proxy/flag-sources.md) |
+| An `http` retriever | An `http` connection on the base URL: the flag file is read in place, by its path as `key`. A server cannot be listed: name each flag set file in `flagSets.sources[].key`. The key must end in `.yaml`, `.yml` or `.json` (the format is taken from the extension) and cannot carry a query string: a URL such as `/api/flags` or `/flags?env=prod` needs a URL with an extension. As in GO Feature Flag, a file that the server stops answering (404, 401, 403, 5xx) keeps its last flags | `connections.<name>.type: http`, `connections.<name>.url`, see [HTTP server](../relay-proxy/flag-sources-http.md) |
 | Any other kind | Download the flag file to an `s3` bucket or a directory. Ask the user which | |
 
 - `connections.<name>.region` is required for `s3`. The old relay had no such key: ask the user, or read `AWS_REGION`.
@@ -282,7 +282,7 @@ that the relay no longer follows the remote document: a change is a change of a 
 
 ### Table 5: retrievers (the flag sources)
 
-The relay no longer reads a retriever. It reads flag set files from `s3`, `googleStorage`, `azureBlobStorage` and `file`
+The relay no longer reads a retriever. It reads flag set files from `s3`, `googleStorage`, `azureBlobStorage`, `http` and `file`
 connections, and the flag files they name. A retriever of one of these kinds is read in place; for any other kind it tells the agent where to
 download the flag file once. The keys are the same in `retriever`, `retrievers[]`, `flagsets[].retriever`
 and `flagsets[].retrievers[]`.
@@ -290,7 +290,7 @@ and `flagsets[].retrievers[]`.
 | `GO Feature Flag` key | Semaphore key | Transform | Status |
 |---|---|---|---|
 | `retriever`, `retrievers` | `flags` of a flag set file | Each retriever is one `key` entry, or one `prefix` entry in folder mode. List them in order | restructured |
-| `retrievers[].kind` | `connections.<name>.type` | `s3`, `googleStorage`, `azureBlobStorage` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
+| `retrievers[].kind` | `connections.<name>.type` | `s3`, `googleStorage`, `azureBlobStorage`, `http` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
 | `retrievers[].kind: github`, `gitlab`, `bitbucket`, `configmap`, `mongodb`, `postgresql`, `redis` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
 | `retrievers[].bucket` | `connections.<name>.bucket` | `s3` and `googleStorage`: the bucket of the connection | restructured |
 | `retrievers[].item` | `key` of a `flags` entry | `s3`: the object, read in place | restructured |
@@ -298,12 +298,12 @@ and `flagsets[].retrievers[]`.
 | `retrievers[].path` | `key` of a `flags` entry | `file`: the file, below the directory of the `file` connection. Git kinds: the path in the repository, for the download | restructured |
 | `retrievers[].prefix` | `prefix` of a `flags` entry | Folder mode of `s3`: every flag file below the prefix, in key order | restructured |
 | `retrievers[].pattern`, `retrievers[].recursive` | | A `prefix` entry always reads every flag file below the prefix. Move files that must not be read to another prefix, and report it | not supported |
-| `retrievers[].url` | none | `http`: download the file to an `s3` bucket or a directory; the relay does not read an `http` store as a flag source | restructured |
-| `retrievers[].method`, `retrievers[].body` | | Used for the download only | not needed |
-| `retrievers[].headers` | none | Used for the download only | restructured |
-| `retrievers[].timeout` | none | Used for the download only | renamed |
+| `retrievers[].url` | `connections.<name>.url` and `key` | `http`: the base URL is the connection (https, or http for a loopback host or with `allowCleartext`; no user, query or fragment) and the rest of the path is the `key` of a `flags` entry, or of `flagSets.sources[]` for a flag set file. A server cannot be listed, so there is no `prefix` | restructured |
+| `retrievers[].method`, `retrievers[].body` | | The relay only polls a file with `GET` and a conditional request (`If-None-Match`, or `If-Modified-Since` when the server sends only `Last-Modified`). A `POST` retriever cannot be read: put the file where a `GET` returns it | not needed |
+| `retrievers[].headers` | `connections.<name>.headers` | `http`: each value is a secret, `{fromEnv: NAME}` or `{fromFile: PATH}`, never written to a log or a trace. A header the relay sets itself (`If-None-Match`, `Host`, ...) is refused | restructured |
+| `retrievers[].timeout` | `connections.<name>.timeouts.request` | `http`: a duration string (`10s`), not milliseconds. GO Feature Flag defaults to 10 seconds, here the default is `30s` (`timeouts.connect` and `timeouts.responseHeader` bound the dial and the headers) | renamed |
 | `retrievers[].caCertPath` | `connections.<name>.tls.caBundleFile` | `http` store only | renamed |
-| `retrievers[].clientCertPath` | | An `http` store has no client certificate. Use `s3` or `file` | not supported |
+| `retrievers[].clientCertPath` | | An `http` connection has no client certificate. Use `s3` or `file`, or an `http` server that accepts a header token | not supported |
 | `retrievers[].clientKeyPath` | | Same | not supported |
 | `retrievers[].accountName` | `connections.<name>.accountName` | `azureBlobStorage` connection | same |
 | `retrievers[].accountKey` | `connections.<name>.accountKey` | A secret: `{fromEnv: NAME}` or `{fromFile: PATH}`. Without it the default Azure credential chain is used, as in GO Feature Flag. A connection string and a shared access signature are not settings, in either relay | restructured |

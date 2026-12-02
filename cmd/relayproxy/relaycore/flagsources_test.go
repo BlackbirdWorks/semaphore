@@ -330,6 +330,7 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 
 	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
 		"  web: {type: http, url: \"http://127.0.0.1:1/flags\"}\n" +
+		"  kin: {type: kinesis, region: us-east-1}\n" +
 		"  gcs: {type: googleStorage, bucket: b, endpoint: \"http://127.0.0.1:1\"}\n" +
 		"  az: {type: azureBlobStorage, accountName: acct, container: c, endpoint: \"http://127.0.0.1:1\"," +
 		" accountKey: {fromEnv: AZ_KEY}}\n"
@@ -345,8 +346,8 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 	assert.Equal(t, 1, status.FlagSources.Data.FlagSets)
 	assert.Zero(t, harness.core.WorkStats().RefreshWaiting)
 
-	// a source on a connection that is not an s3 bucket or a directory is refused by the bootstrap file
-	_, err := bootstrap.Parse([]byte(conns+flagTail("    - {connection: web}\n", "")), nil, opts)
+	// a source on a connection that holds no flags (a stream) is refused by the bootstrap file
+	_, err := bootstrap.Parse([]byte(conns+flagTail("    - {connection: kin}\n", "")), nil, opts)
 	require.ErrorIs(t, err, bootstrap.ErrWrongConnectionType)
 	require.ErrorContains(t, err, "flagSets.sources[0].connection")
 }

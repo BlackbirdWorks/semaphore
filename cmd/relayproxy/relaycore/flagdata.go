@@ -38,7 +38,7 @@ func sourcesOf(cfg *bootstrap.Config) []polling.SourceSpec {
 	specs := make([]polling.SourceSpec, 0, len(cfg.FlagSets.Sources))
 
 	for _, src := range cfg.FlagSets.Sources {
-		specs = append(specs, polling.SourceSpec{Connection: src.Connection, Prefix: src.Prefix})
+		specs = append(specs, polling.SourceSpec{Connection: src.Connection, Prefix: src.Prefix, Key: src.Key})
 	}
 
 	return specs
@@ -149,7 +149,7 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 	for _, spec := range sourcesOf(cfg) {
 		dcfg.Expected = append(
 			dcfg.Expected,
-			flagsource.Scope{Connection: spec.Connection, Prefix: slashed(spec.Prefix)},
+			flagsource.Scope{Connection: spec.Connection, Prefix: slashed(spec.Prefix), Key: spec.Key},
 		)
 	}
 

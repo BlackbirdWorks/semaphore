@@ -425,6 +425,7 @@ func (v *validator) flagSets() {
 			TypeFile,
 			TypeGoogleStorage,
 			TypeAzureBlobStorage,
+			TypeHTTP,
 		)
 		if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 			v.failf(base+".connection", ErrMissingValue, "connection %q sets no bucket", src.Connection)
@@ -435,10 +436,46 @@ func (v *validator) flagSets() {
 			v.failf(base+".prefix", ErrInvalidValue, "expected a key prefix without a leading slash and without ..")
 		}
 
+		v.sourceKey(base, src, conn, ok)
+
 		if first, dup := seen[src]; dup {
 			v.failf(base, ErrDuplicateKey, "same connection and prefix as flagSets.sources[%d]", first)
 		}
 
 		seen[src] = i
+	}
+}
+
+// errHTTPPrefix is why an http connection takes no prefix.
+const errHTTPPrefix = "connection %q is of type http: a server cannot be listed, so name the file with key"
+
+// sourceKey checks the key of a flag set source: only an http connection takes one, and it must take it (a server
+// cannot be listed, so a prefix is refused).
+func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, known bool) {
+	if !known {
+		return
+	}
+
+	if conn.HTTP == nil {
+		if src.Key != "" {
+			v.failf(base+".key", ErrNotAllowed, "connection %q is not of type http: use prefix", src.Connection)
+		}
+
+		return
+	}
+
+	if src.Prefix != "" {
+		v.failf(base+".prefix", ErrNotAllowed, errHTTPPrefix, src.Connection)
+	}
+
+	lower := strings.ToLower(src.Key)
+
+	switch {
+	case src.Key == "":
+		v.failf(base+".key", ErrMissingValue, "name the flag set file below the url of connection %q", src.Connection)
+	case !strings.HasSuffix(lower, ".yaml") && !strings.HasSuffix(lower, ".yml") && !strings.HasSuffix(lower, ".json"):
+		v.failf(base+".key", ErrInvalidValue, "expected a flag set file: .yaml, .yml or .json")
+	case strings.HasPrefix(src.Key, "/") || strings.ContainsRune(src.Key, 0) || strings.Contains(src.Key, ".."):
+		v.failf(base+".key", ErrInvalidValue, "expected a key without a leading slash and without ..")
 	}
 }

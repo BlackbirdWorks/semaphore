@@ -145,21 +145,28 @@ type Event struct {
 	Kind Kind
 }
 
-// Scope is a place a source lists: the flag set files of a connection whose key starts with Prefix.
+// Scope is a place a source looks at: the flag set files of a connection whose key starts with Prefix, or the one flag
+// set file that Key names (a connection that cannot be listed, such as an http one).
 type Scope struct {
 	// Connection is the connection of the bootstrap file.
 	Connection string
-	// Prefix is the key prefix, empty for the whole connection. A prefix ends with a slash.
+	// Prefix is the key prefix, empty for the whole connection. A prefix ends with a slash. It is empty when Key is set.
 	Prefix string
+	// Key is the key of the one flag set file of the place; empty for a place that is listed.
+	Key string
 }
 
 // Contains tells whether the flag set file is in the place.
 func (s Scope) Contains(ref Ref) bool {
+	if s.Key != "" {
+		return ref.Connection == s.Connection && ref.Key == s.Key
+	}
+
 	return ref.Connection == s.Connection && strings.HasPrefix(ref.Key, s.Prefix)
 }
 
 // String is how a message names the place.
-func (s Scope) String() string { return Label(s.Connection + "/" + s.Prefix) }
+func (s Scope) String() string { return Label(s.Connection + "/" + s.Prefix + s.Key) }
 
 // Incomplete is a place of a pass that could not be listed.
 type Incomplete struct {

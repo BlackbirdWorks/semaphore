@@ -211,6 +211,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `flagSets.pollInterval` | duration |  | `60s` | restart |  |  |
 | `flagSets.sources` | list of object | yes |  | live |  |  |
 | `flagSets.sources[].connection` | string | yes |  | live |  |  |
+| `flagSets.sources[].key` | string |  |  | live |  |  |
 | `flagSets.sources[].prefix` | string |  |  | live |  |  |
 | `flagSets.startTimeout` | duration |  |  | restart |  |  |
 | `flags` | object |  |  | live |  |  |

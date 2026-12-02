@@ -6,7 +6,8 @@ Use a connection of type `googleStorage`. How the relay finds and serves the fil
 
 - You add, change and remove flag sets by writing and deleting objects. No restart.
 - The relay lists the prefix of a source. An object whose generation did not change is not downloaded again.
-- Nothing is kept on disk. A restart reads the bucket again.
+- Nothing is kept on disk, unless you set the optional [cache directory](flag-sources.md#cache-directory). A restart
+  reads the bucket again.
 
 ## Example
 

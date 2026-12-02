@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -31,7 +32,8 @@ const (
 
 // runCloudRelay starts the relay from a bootstrap file whose flag set files are in a bucket or a container, and walks
 // the way of a user: flags served through OFREP, a changed flag file, a new flag set file with a flag file of its own,
-// a removed flag set file. A change stream that was open before a change is told once, with the id of the new state.
+// a removed flag set file (see remoteStore.keepsMissing). A change stream that was open before a change is told once,
+// with the id of the new state.
 func runCloudRelay(t *testing.T, remote *remoteStore, env map[string]string) {
 	t.Helper()
 
@@ -92,16 +94,37 @@ func runCloudRelay(t *testing.T, remote *remoteStore, env map[string]string) {
 	assert.InDelta(t, 2, value, 0)
 
 	told := observer.nextNot(t, state)
-	assert.NotEmpty(t, told.id)
+	assert.Equal(t, stateID(t, rig.url, tenantKey), told.id, "the stream tells the id of the new state")
 
 	// once: the next event is the next change, not a second telling of this one
 	rig.store.put("flags/"+flagsObject+".yaml", []byte(flagYAML(3)))
 	change()
 
-	assert.NotEqual(t, told.id, observer.next(t).id)
+	again := observer.next(t)
+	assert.NotEqual(t, told.id, again.id)
+	assert.Equal(t, stateID(t, rig.url, tenantKey), again.id, "the stream tells the id of the new state")
 
-	// a removed flag set file removes its key
+	// a removed flag set file removes its key, unless its source names it by key: then the flags stay, and the round
+	// makes no generation
 	rig.store.remove("flagsets/second.yaml")
+
+	if remote.keepsMissing {
+		// the consumer reads the events after the round: tick until the status has the problem
+		file := connName + "/flagsets/second.yaml"
+		problem := rig.tickUntilInfo(t, func(invalid map[string]model.FlagSourceInvalidInfo) bool {
+			_, found := invalid[file]
+
+			return found
+		})[file]
+		assert.True(t, problem.KeptPrevious)
+
+		status, value = rig.evaluate(cloudSecondKey)
+		assert.Equal(t, http.StatusOK, status)
+		assert.InDelta(t, 7, value, 0)
+
+		return
+	}
+
 	change()
 
 	status, _ = rig.evaluate(cloudSecondKey)

@@ -341,7 +341,8 @@ func timeText(when time.Time) string {
 // rankOf is the precedence of the flag set file: 1 plus the position of the first source that contains it.
 func rankOf(sources []SourceSpec, ref flagsource.Ref) int {
 	for idx, src := range sources {
-		if ref.Connection == src.Connection && strings.HasPrefix(ref.Key, src.Prefix) {
+		if ref.Connection == src.Connection && (src.Key == ref.Key && src.Key != "" ||
+			src.Key == "" && strings.HasPrefix(ref.Key, src.Prefix)) {
 			return idx + 1
 		}
 	}
@@ -356,6 +357,17 @@ func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *list
 	found := &discovery{}
 
 	for _, src := range sources {
+		if src.Key != "" {
+			// a source that cannot be listed names its flag set file: nothing to list, the read is conditional
+			ref := flagsource.Ref{Connection: src.Connection, Key: src.Key}
+			found.wants = append(found.wants, want{
+				kind: flagsource.KindSetFile, limit: s.cfg.MaxSetFileBytes, ref: ref, rank: rankOf(sources, ref),
+				scope: flagsource.Scope{Connection: src.Connection, Key: src.Key}, named: true,
+			})
+
+			continue
+		}
+
 		got := s.list(ctx, lists, src.Connection, src.Prefix, listFactor*s.cfg.MaxObjects)
 		if got.err != nil {
 			if ctx.Err() != nil {
@@ -478,6 +490,29 @@ func (s *Source) defaultWant() ([]want, error) {
 	}}, nil
 }
 
+// keepNamed holds a flag set file that its source names by its key and that was sent before: a server that now answers
+// not found or refused (a deploy, a proxy that blinks) is a problem of the moment, like a 5xx, so what was served stays
+// and the file is read again at the next pass. Only the operator removes the file, by removing its key from the sources
+// (see [Source.gone]). A flag set file that was never sent is not there yet: the entry is as it was read.
+func (s *Source) keepNamed(w *want, ent *entry) *entry {
+	if !w.named || ent == nil || ent.problem == nil {
+		return ent
+	}
+
+	if _, sent := s.sent[w.ref]; !sent {
+		return ent
+	}
+
+	if !ent.missing && ent.problem.reason != flagsource.ReasonRefused {
+		return ent
+	}
+
+	return &entry{
+		problem:   problemf(flagsource.ReasonUnavailable, "%s; the last version is kept", ent.problem.msg),
+		transient: true,
+	}
+}
+
 // units turns the flag set files into units and resolves their locations. A failure of a file is the problem of its
 // unit; only a failed listing of a source or of a store that is down is the failure of the pass. A flag set file whose
 // own bytes cannot be read now, and whose claims the consumer does not know (it was never read in this process), has no
@@ -494,11 +529,16 @@ func (s *Source) units(
 
 	for i := range wants {
 		key := wants[i].cacheKey()
-		ent := entries[key]
+		ent := s.keepNamed(&wants[i], entries[key])
 
 		if _, claimed := s.claimed[wants[i].ref]; !claimed && ent.problem != nil && ent.problem.reason.Transient() {
 			unknown = appendUnknown(unknown, &wants[i], ent.problem)
 
+			continue
+		}
+
+		if wants[i].named && ent.missing {
+			// a flag set file that its source names and the server never had: not there yet, so no unit
 			continue
 		}
 
@@ -513,6 +553,11 @@ func (s *Source) units(
 			scope: wants[i].scope,
 		}
 		units = append(units, unt)
+
+		if wants[i].named && ent.problem == nil {
+			// a flag set file that no listing dated says it with the read
+			unt.modified = ent.modified
+		}
 
 		if ent.problem != nil {
 			unt.problem = ent.problem

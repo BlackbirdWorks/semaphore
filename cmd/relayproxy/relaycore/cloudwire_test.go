@@ -89,6 +89,13 @@ func (s *spanSink) tune(d *relaycore.Deps) {
 func (s *spanSink) assertClientSpans(t *testing.T, wire *cloudWire, secrets ...string) {
 	t.Helper()
 
+	s.assertClientSpanCount(t, wire.total(), secrets...)
+}
+
+// assertClientSpanCount is [spanSink.assertClientSpans] for a server that counts its own requests.
+func (s *spanSink) assertClientSpanCount(t *testing.T, requests int64, secrets ...string) {
+	t.Helper()
+
 	var clients []sdktrace.ReadOnlySpan
 
 	passes := map[trace.SpanID]sdktrace.ReadOnlySpan{}
@@ -103,7 +110,7 @@ func (s *spanSink) assertClientSpans(t *testing.T, wire *cloudWire, secrets ...s
 	}
 
 	require.NotEmpty(t, passes)
-	assert.Len(t, clients, int(wire.total()), "one client span for each request that left the relay")
+	assert.Len(t, clients, int(requests), "one client span for each request that left the relay")
 
 	for _, call := range clients {
 		pass, ok := passes[call.Parent().SpanID()]

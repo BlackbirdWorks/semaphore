@@ -69,6 +69,8 @@ type want struct {
 	absent   bool
 	probed   bool
 	skipMiss bool
+	// named tells that a source names this flag set file by its key, so that a missing object is a gone flag set file.
+	named bool
 }
 
 // known tells that the object is known to be missing without asking for it.

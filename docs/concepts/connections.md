@@ -45,7 +45,7 @@ Every key, its default and its allowed values are in the [schema reference](../r
 | `caBundleFile` | PEM file of extra certificate authorities, for a private store |
 | `timeouts`, `retry` | Connect and request timeouts, retry attempts and backoff |
 
-A `file` connection is described in [directory as flag source](directory-flag-source.md). Flag set sources use `s3`, `file`, `googleStorage` or `azureBlobStorage` connections: see [Google Cloud Storage](../relay-proxy/flag-sources-gcs.md) and [Azure Blob Storage](../relay-proxy/flag-sources-azure.md).
+A `file` connection is described in [directory as flag source](directory-flag-source.md). Flag set sources use `s3`, `file`, `googleStorage`, `azureBlobStorage` or `http` connections: see [Google Cloud Storage](../relay-proxy/flag-sources-gcs.md), [Azure Blob Storage](../relay-proxy/flag-sources-azure.md) and [an HTTP server](../relay-proxy/flag-sources-http.md).
 
 ## Credentials
 

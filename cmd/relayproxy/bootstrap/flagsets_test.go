@@ -13,6 +13,7 @@ import (
 const (
 	pathSourceConn = "flagSets.sources[0].connection"
 	pathFlagsConn  = "flags.sources[0].connection"
+	pathSourceKey  = "flagSets.sources[0].key"
 )
 
 const directDoc = control + "flagSets:\n  sources:\n    - {connection: control, prefix: flagsets/}\n"
@@ -32,8 +33,8 @@ func TestFlagSets_Errors(t *testing.T) {
 			wantErr: bootstrap.ErrDanglingReference, wantPath: pathSourceConn, wantLine: 6,
 		},
 		{
-			name: "a source on a connection of a kind that cannot list",
-			doc: control + "  web: {type: http, url: 'https://example.com'}\n" +
+			name: "a source on a connection of a kind that is no flag source",
+			doc: control + "  web: {type: kinesis, region: us-east-1}\n" +
 				"flagSets:\n  sources:\n    - {connection: web}\n",
 			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathSourceConn, wantLine: 7,
 		},
@@ -431,11 +432,83 @@ func TestFlagSources_CloudConnections(t *testing.T) {
 			wantLine: 6,
 		},
 		{
-			name:     "a flags source on an http connection",
-			doc:      head + "  g: {type: http, url: 'https://example.com'}\n" + flags,
+			name:     "a flags source on a kinesis connection",
+			doc:      head + "  g: {type: kinesis, region: us-east-1}\n" + flags,
 			wantErr:  bootstrap.ErrWrongConnectionType,
 			wantPath: pathFlagsConn,
 			wantLine: 6,
+		},
+	})
+}
+
+// An http connection is a flag source that names its flag set files by key (a server cannot be listed): a prefix, a
+// missing key, a key that is no flag set file and a key on another kind are refused with the path of the setting.
+func TestFlagSources_HTTPConnections(t *testing.T) {
+	t.Parallel()
+
+	const (
+		web    = "  web: {type: http, url: 'https://example.com', maxRequestsPerSecond: 3}\n"
+		bucket = "  s: {type: s3, region: us-east-1, bucket: b}\n"
+		head   = "version: 2\nconnections:\n"
+	)
+
+	for name, doc := range map[string]string{
+		"flag set files":  head + web + "flagSets:\n  sources:\n    - {connection: web, key: sets/a.yaml}\n",
+		"flag files":      head + web + "flags:\n  sources:\n    - {connection: web, key: flags/a.yaml}\n",
+		"toml flag files": head + web + "flags:\n  sources:\n    - {connection: web, key: flags/a.toml}\n",
+		"next to a listed source": head + web + bucket +
+			"flagSets:\n  sources:\n    - {connection: web, key: sets/a.json}\n" +
+			"    - {connection: s, prefix: sets/}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+			assert.InDelta(t, 3, cfg.Connections["web"].MaxRequestsPerSecond(), 0)
+		})
+	}
+
+	runParseErrors(t, []parseErrorCase{
+		{
+			name:    "a prefix cannot be listed on an http connection",
+			doc:     head + web + "flagSets:\n  sources:\n    - {connection: web, prefix: sets/}\n",
+			wantErr: bootstrap.ErrNotAllowed, wantPath: "flagSets.sources[0].prefix", wantLine: 6,
+		},
+		{
+			name:    "no key on an http connection",
+			doc:     head + web + "flagSets:\n  sources:\n    - {connection: web}\n",
+			wantErr: bootstrap.ErrMissingValue, wantPath: pathSourceKey, wantLine: 6,
+		},
+		{
+			name:    "a key that is no flag set file",
+			doc:     head + web + "flagSets:\n  sources:\n    - {connection: web, key: sets/a.txt}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey, wantLine: 6,
+		},
+		{
+			name:    "a key that leaves the base url",
+			doc:     head + web + "flagSets:\n  sources:\n    - {connection: web, key: ../a.yaml}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey, wantLine: 6,
+		},
+		{
+			name:    "a key on a connection that lists",
+			doc:     head + bucket + "flagSets:\n  sources:\n    - {connection: s, key: sets/a.yaml}\n",
+			wantErr: bootstrap.ErrNotAllowed, wantPath: pathSourceKey, wantLine: 6,
+		},
+		{
+			name:    "a flag file key that no extension tells the format of",
+			doc:     head + web + "flags:\n  sources:\n    - {connection: web, key: flags/current}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "flags.sources[0].key", wantLine: 6,
+		},
+		{
+			name:    "a segments file in toml",
+			doc:     head + web + "flags:\n  segments:\n    - {connection: web, key: segments/a.toml}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "flags.segments[0].key", wantLine: 6,
+		},
+		{
+			name:    "a prefix in the flags section on an http connection",
+			doc:     head + web + "flags:\n  sources:\n    - {connection: web, prefix: flags/}\n",
+			wantErr: bootstrap.ErrNotAllowed, wantPath: "flags.sources[0].prefix", wantLine: 6,
 		},
 	})
 }
