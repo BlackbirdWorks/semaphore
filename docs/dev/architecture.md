@@ -332,7 +332,7 @@ that each one may import.
   `googlecreds`). Before you write a small helper, look there and in the standard library (`cmp.Or`, `maps.Keys`,
   `slices`).
   A loop that runs on a schedule (interval, jitter, backoff, stop by context) is `pkgs/poller`: `internal/archtest` fails for a
-  `time.NewTicker` or `time.Tick` in non-test code outside it, except the loops on the allow-list of `poller_test.go`.
+  `time.NewTicker` or `time.Tick`, or a wait on a timer (`time.After`, `time.NewTimer`, `Timer.Reset`, `time.Sleep`) inside a `for` loop, in non-test code outside it and `pkgs/ctxwait`, except the loops on the allow-list of `poller_test.go`.
 - **`domain`, `ports` and `core` import no client library.** The check lists the SDKs of the clouds, databases and queues (`sdkModules`) and fails for an import of one from a non-test file of these layers, or of `pkgs/awsnotmodified` or `pkgs/googlecreds`,
   the two helpers of `pkgs` that carry an SDK type (no package of these layers imports them today). A test file of
   these layers is not read for this rule. Only adapters and the application import them. The allow-list for this rule is empty; `segmentadmin` was the last package that broke it.
