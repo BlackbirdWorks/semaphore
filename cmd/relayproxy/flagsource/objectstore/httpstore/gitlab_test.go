@@ -56,6 +56,7 @@ func TestGitLabConfig_StoreConfig(t *testing.T) {
 		{name: "group and project", cfg: httpstore.GitLabConfig{RepositorySlug: "acme/flags"}},
 		{name: "nested groups", cfg: httpstore.GitLabConfig{RepositorySlug: "a/b/c/d/flags"}},
 		{name: "an empty slug", cfg: httpstore.GitLabConfig{}, wantErr: httpstore.ErrGitLabSlug},
+		{name: "a numeric project ID", cfg: httpstore.GitLabConfig{RepositorySlug: "12345"}},
 		{name: "no project", cfg: httpstore.GitLabConfig{RepositorySlug: "acme"}, wantErr: httpstore.ErrGitLabSlug},
 		{name: "an empty part", cfg: httpstore.GitLabConfig{RepositorySlug: "a//b"}, wantErr: httpstore.ErrGitLabSlug},
 		{
@@ -198,6 +199,27 @@ func TestGitLabStore_Get_Request(t *testing.T) {
 			assert.EqualValues(t, 1, fake.Counts().NotModified)
 		})
 	}
+}
+
+// A numeric project ID, which GitLab documents in place of the path, is sent as it is.
+func TestGitLabStore_Get_NumericProjectID(t *testing.T) {
+	t.Parallel()
+
+	fake := gitlabfake.New("", "12345", glBranchMain, httpfake.ETag)
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	store, err := newGitLabStore(&httpstore.GitLabConfig{RepositorySlug: "12345", Endpoint: srv.URL})
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	fake.Put(ghFileA, []byte("flags: {}"))
+
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: ghFileA, Limit: httpLimit})
+	require.NoError(t, err)
+	assert.Equal(t, "flags: {}", string(obj.Bytes))
+	require.Len(t, fake.Requests(), 1)
+	assert.Equal(t, "/api/v4/projects/12345/repository/files/a%2Eyaml/raw?ref=main", fake.Requests()[0].URI)
 }
 
 // The branch, tag or commit goes in ref, encoded; no branch means main; a server that sends no validator or ignores

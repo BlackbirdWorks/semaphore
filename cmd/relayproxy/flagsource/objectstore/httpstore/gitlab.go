@@ -34,7 +34,7 @@ type GitLabConfig struct {
 	// Token is the access token (a project, group or personal access token with the read_repository scope). Empty reads
 	// public projects without one. It is sent to the endpoint only, never to another host.
 	Token storekit.Secret
-	// RepositorySlug is the path of the project: group/project, or group/subgroup/project.
+	// RepositorySlug is the path of the project: group/project, or group/subgroup/project, or a numeric project ID.
 	RepositorySlug string
 	// Branch is the branch, tag or commit that is read. Empty means [GitLabDefaultBranch].
 	Branch string

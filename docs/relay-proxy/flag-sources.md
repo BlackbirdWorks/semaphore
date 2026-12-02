@@ -10,8 +10,9 @@ changed and serves it.
 
 For a first run see [getting started](getting-started.md). Google Cloud Storage, Azure Blob Storage, HTTP, GitHub and GitLab work the same way:
 see [Google Cloud Storage](flag-sources-gcs.md), [Azure Blob Storage](flag-sources-azure.md),
-[an HTTP server](flag-sources-http.md) and [a GitHub repository](flag-sources-github.md). The last two name their flag set
-files with `key` because they cannot be listed.
+[an HTTP server](flag-sources-http.md), [a GitHub repository](flag-sources-github.md) and
+[a GitLab project](flag-sources-gitlab.md). The last three name their flag set files with `key` because they cannot
+be listed.
 
 ## The plain form: flags
 

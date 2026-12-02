@@ -21,7 +21,7 @@ version: 2
 connections:
   repo:
     type: gitlab
-    repositorySlug: acme/platform/flags          # group/project, nested groups allowed
+    repositorySlug: acme/platform/flags          # group/project, nested groups allowed, or a numeric project ID
     branch: main                                 # optional, default main (a branch, tag or commit)
     gitlabToken: {fromEnv: GITLAB_TOKEN}         # optional for a public project
     maxRequestsPerSecond: 5                      # optional
@@ -42,13 +42,14 @@ flags:
 ```
 
 Write the project and the file paths as they appear in GitLab: `acme/platform/flags`, `flag sets/my flags.yaml`.
-The relay encodes them.
+The relay encodes them. The numeric project ID of the project (`"12345"`) works in place of the path.
 
 ## The token
 
 - A public project needs no token. A private one does.
 - Use a project access token, a group access token or a personal access token with the scope **`read_repository`**
-  (role Reporter or higher for a project token) and nothing else. The scope `api` also works, but gives more than needed.
+  and nothing else. GitLab documents this scope for reading repository files; check in GitLab which role your token
+  needs on the project. The scope `api` also works, but gives more than needed.
 - Write the token as `{fromEnv: NAME}` or `{fromFile: PATH}`, never as text in the bootstrap file.
 - The relay sends it in the `PRIVATE-TOKEN` header to the GitLab address of the connection only. It is never written to
   a log, an error, `/info`, `/readyz`, `/metrics` or a trace.
@@ -109,7 +110,7 @@ directory: check the token and the path before anything else.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `repositorySlug` | required | `group/project`, or `group/subgroup/project` |
+| `repositorySlug` | required | `group/project`, or `group/subgroup/project`, or the numeric project ID (write it in quotes: `"12345"`) |
 | `branch` | `main` | The branch, tag or commit that is read |
 | `gitlabToken` | none | The access token, as a secret |
 | `endpoint` | `https://gitlab.com` | The address of a self-managed GitLab, without `/api/v4` |
@@ -123,13 +124,24 @@ directory: check the token and the path before anything else.
 
 ## If it does not work
 
-The relay logs `the pass failed` with a reason, keeps the last good flag sets and tries again at the next poll.
+When a flag set never appears and nothing is logged: a flag set file that answers `404` at start is waiting for the
+file, so the relay shows nothing for it (no message, no entry in `/info`, and `/readyz` answers `200`). Check, in this
+order:
+
+1. `repositorySlug`: a typo, or the wrong group.
+2. `branch`.
+3. The `key` path, and that it is a file, not a directory.
+4. That the file is committed on that branch.
+5. That the token can read the project. GitLab answers `404`, not `403`, for a project the token cannot see.
+
+A wrong token is reported: the relay logs `the pass failed` with a reason, keeps the last good flag sets and tries
+again at the next poll.
 
 - `the store refuses the object (denied)`: GitLab answered `401` or `403`. Check the token, its expiry and its
   `read_repository` scope.
-- `the object does not exist` for a flag set file: the key, the branch or the project path is wrong, the key is a
-  directory, or the token cannot see a private project. A flag set file that was served before and now answers `404`
-  keeps its flags, and `/info` shows it as invalid with `keptPrevious`.
+- `the object does not exist` for a flag set file: only a flag set file that was served before and now answers `404`,
+  or a flag file named by a flag set, shows this. The flag set keeps its flags, and `/info` shows it as invalid with
+  `keptPrevious`. Check the same things as above.
 - `the store could not be read now (error)` at every poll: the rate limit is used up, or GitLab is down. Wait, or lower
   the number of flag set files, or use a token of its own for the relay.
 - A certificate error with a self-managed GitLab: set `tls.caBundleFile` to the authority that signed it.

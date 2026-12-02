@@ -14,7 +14,7 @@ type GitLabConnection struct {
 	Timeouts *HTTPTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=gitlab" yaml:"type"`
-	// RepositorySlug is the path of the project: group/project, or group/subgroup/project.
+	// RepositorySlug is the path of the project: group/project, or group/subgroup/project, or a numeric project ID.
 	RepositorySlug string `json:"repositorySlug,omitempty" yaml:"repositorySlug,omitempty"`
 	// Branch is the branch, tag or commit that is read. Default main.
 	Branch string `json:"branch,omitempty" jsonschema:"default=main" yaml:"branch,omitempty"`
@@ -48,7 +48,7 @@ func (g *GitLabConnection) validate(val *validator, path string) {
 	case g.RepositorySlug == "":
 		val.fail(path+".repositorySlug", ErrMissingValue)
 	case !storekit.ValidProjectSlug(g.RepositorySlug):
-		val.failf(path+".repositorySlug", ErrInvalidValue, "expected group/project")
+		val.failf(path+".repositorySlug", ErrInvalidValue, "expected group/project or a numeric project ID")
 	}
 
 	validateAPIConnection(val, path, g.Endpoint, g.TLS, g.Timeouts)

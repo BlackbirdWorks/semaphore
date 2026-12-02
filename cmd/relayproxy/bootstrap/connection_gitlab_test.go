@@ -31,6 +31,7 @@ func TestGitLabConnection_Validation(t *testing.T) {
 	}{
 		{name: "the smallest gitlab connection", doc: glDocHead + glSlug},
 		{name: "nested groups", doc: glDocHead + "    repositorySlug: acme/team/sub/flags\n"},
+		{name: "a numeric project ID", doc: glDocHead + "    repositorySlug: \"12345\"\n"},
 		{
 			name: "all the settings",
 			doc: glDocHead + glSlug + "    branch: release\n    gitlabToken: {fromEnv: TOKEN}\n" +

@@ -562,7 +562,7 @@ Only one key: the optional [cache directory](flag-sources.md#cache-directory).
 
 ### `connections.<name>`
 
-Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http` or `github` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are accepted. Types that are planned
+Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http`, `github` or `gitlab` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are accepted. Types that are planned
 but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
