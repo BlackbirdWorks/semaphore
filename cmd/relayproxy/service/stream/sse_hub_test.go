@@ -163,6 +163,8 @@ func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
 		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 2)))
 		<-held.entered
 
+		// the idle client is told of the event before the service closes
+		synctest.Wait()
 		svc.Close()
 		synctest.Wait()
 
