@@ -2,11 +2,12 @@ package controlplane
 
 import (
 	"cmp"
-	"encoding/json"
 	"math"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // DefaultMaxObjects is the default bound on the number of objects of a manifest (validation and memory). The
@@ -464,12 +465,12 @@ func isJSONNumber(text string) bool {
 		return false
 	}
 
-	return json.Valid([]byte(text))
+	return jsonkit.Valid([]byte(text))
 }
 
-// jsonNumberType types a [json.Number] as the writers would write it: a JSON number in range, and an integer
+// jsonNumberType types a [jsonkit.Number] as the writers would write it: a JSON number in range, and an integer
 // within the int64 range (the engine's YAML loader does not type a larger one).
-func jsonNumberType(number json.Number) string {
+func jsonNumberType(number jsonkit.Number) string {
 	text := number.String()
 
 	_, err := jsonNumber(text)
@@ -504,7 +505,7 @@ func variationType(value any) string {
 		return "bool"
 	case int, int8, int16, int32, int64, uint8, uint16, uint32, float32, float64:
 		return typeNumber
-	case json.Number:
+	case jsonkit.Number:
 		return jsonNumberType(typed)
 	case uint:
 		return uintType(uint64(typed))

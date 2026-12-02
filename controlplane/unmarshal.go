@@ -2,7 +2,7 @@ package controlplane
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"io"
 	"reflect"
@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // DecodeInfo reports what a decoder noticed besides the document.
@@ -152,7 +154,7 @@ func decodeNode(root *yaml.Node, out any) (DecodeInfo, error) {
 
 // parse reads one YAML or JSON document into a node tree. A nil root is an empty document.
 func parse(data []byte, requireJSON bool) (*yaml.Node, error) {
-	if json.Valid(data) {
+	if jsonkit.Valid(data) {
 		return jsonTree(data)
 	}
 
@@ -768,15 +770,14 @@ func (p *pathElem) appendTo(buf []byte) []byte {
 // jsonTree reads valid JSON into a node tree, so that JSON and YAML share the walker and the decoder. Strings
 // are double quoted nodes (always strings); numbers are ints or floats by their spelling.
 func jsonTree(data []byte) (*yaml.Node, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
+	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
 
 	node, err := buildJSON(dec, 0)
 	if err != nil {
 		return nil, err
 	}
 
-	_, err = dec.Token()
+	_, err = dec.ReadToken()
 	if !errors.Is(err, io.EOF) {
 		return nil, &DecodeError{Reason: "unexpected data after the JSON value"}
 	}
@@ -784,47 +785,48 @@ func jsonTree(data []byte) (*yaml.Node, error) {
 	return node, nil
 }
 
-func buildJSON(dec *json.Decoder, depth int) (*yaml.Node, error) {
+func buildJSON(dec *jsontext.Decoder, depth int) (*yaml.Node, error) {
 	if depth > maxDepth {
 		return nil, &DecodeError{Reason: reasonTooDeep}
 	}
 
-	tok, err := dec.Token()
+	tok, err := dec.ReadToken()
 	if err != nil {
 		return nil, &DecodeError{Reason: reasonInvalidJSON}
 	}
 
-	switch value := tok.(type) {
-	case json.Delim:
-		if value == '{' {
-			return buildJSONContainer(dec, depth, yaml.MappingNode, tagMap)
-		}
-
+	switch tok.Kind() {
+	case '{':
+		return buildJSONContainer(dec, depth, yaml.MappingNode, tagMap)
+	case '[':
 		return buildJSONContainer(dec, depth, yaml.SequenceNode, tagSeq)
-	case string:
-		return scalarNode(tagStr, value, yaml.DoubleQuotedStyle), nil
-	case json.Number:
-		return jsonNumber(value.String())
-	case bool:
-		return scalarNode(tagBool, strconv.FormatBool(value), 0), nil
+	case '"':
+		return scalarNode(tagStr, tok.String(), yaml.DoubleQuotedStyle), nil
+	case '0':
+		return jsonNumber(tok.String())
+	case 't', 'f':
+		return scalarNode(tagBool, strconv.FormatBool(tok.Bool()), 0), nil
 	default:
 		return nullNode(), nil
 	}
 }
 
-func buildJSONContainer(dec *json.Decoder, depth int, kind yaml.Kind, tag string) (*yaml.Node, error) {
+func buildJSONContainer(dec *jsontext.Decoder, depth int, kind yaml.Kind, tag string) (*yaml.Node, error) {
 	node := &yaml.Node{Kind: kind, Tag: tag}
 
-	for dec.More() {
-		if kind == yaml.MappingNode {
-			tok, err := dec.Token()
+	closing := jsontext.Kind(']')
+	if kind == yaml.MappingNode {
+		closing = '}'
+	}
 
-			name, ok := tok.(string)
-			if err != nil || !ok {
+	for dec.PeekKind() != closing {
+		if kind == yaml.MappingNode {
+			tok, err := dec.ReadToken()
+			if err != nil || tok.Kind() != '"' {
 				return nil, &DecodeError{Reason: reasonInvalidJSON}
 			}
 
-			node.Content = append(node.Content, scalarNode(tagStr, name, yaml.DoubleQuotedStyle))
+			node.Content = append(node.Content, scalarNode(tagStr, tok.String(), yaml.DoubleQuotedStyle))
 		}
 
 		child, err := buildJSON(dec, depth+1)
@@ -835,7 +837,7 @@ func buildJSONContainer(dec *json.Decoder, depth int, kind yaml.Kind, tag string
 		node.Content = append(node.Content, child)
 	}
 
-	_, err := dec.Token() // the closing delimiter
+	_, err := dec.ReadToken() // the closing delimiter
 	if err != nil {
 		return nil, &DecodeError{Reason: reasonInvalidJSON}
 	}

@@ -10,7 +10,8 @@
 package flagcheck
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"regexp"
@@ -154,8 +155,38 @@ var (
 	yamlSyntax = regexp.MustCompile(`yaml: line (\d+):`)
 	yamlTypeOf = regexp.MustCompile(`^line (\d+): cannot unmarshal (!!\w+) `)
 	goTypeName = regexp.MustCompile(`^[\w.*\[\]]+$`)
-	jsonKind   = regexp.MustCompile(`^[a-z]+`)
 )
+
+// jsonKindName names the kind of the JSON value that a decoder could not read.
+func jsonKindName(kind jsontext.Kind) string {
+	switch kind {
+	case '"':
+		return "string"
+	case '0':
+		return "number"
+	case '[':
+		return "array"
+	case '{':
+		return "object"
+	case 't', 'f':
+		return "bool"
+	case 'n':
+		return "null"
+	default:
+		return "value"
+	}
+}
+
+// jsonField is the path of a field as a dotted name ("f.variations.w"), from the JSON pointer of the failure.
+func jsonField(pointer jsontext.Pointer) string {
+	var path []string
+
+	for token := range pointer.Tokens() {
+		path = append(path, token)
+	}
+
+	return strings.Join(path, ".")
+}
 
 // decodeFacts says where and what kind of failure it is, from the position and the types the decoders report.
 func decodeFacts(format string, err error) string {
@@ -176,18 +207,15 @@ func decodeFacts(format string, err error) string {
 }
 
 func jsonFacts(err error) string {
-	if syntax, ok := errors.AsType[*json.SyntaxError](err); ok {
-		return fmt.Sprintf("invalid JSON at byte %d", syntax.Offset)
+	if syntax, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
+		return fmt.Sprintf("invalid JSON at byte %d", syntax.ByteOffset)
 	}
 
-	if typed, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-		kind := jsonKind.FindString(typed.Value)
-		if kind == "" {
-			kind = "value"
-		}
+	if typed, ok := errors.AsType[*jsonv2.SemanticError](err); ok {
+		kind := jsonKindName(typed.JSONKind)
 
 		return fmt.Sprintf("invalid JSON at byte %d: a %s where %s is expected (field %s)",
-			typed.Offset, kind, typed.Type, safeKey(typed.Field))
+			typed.ByteOffset, kind, typed.GoType, safeKey(jsonField(typed.JSONPointer)))
 	}
 
 	return "invalid JSON"
