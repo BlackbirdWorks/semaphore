@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -703,7 +704,7 @@ func recordedCollectRows(tb testing.TB) []collectRecorded {
 			results[in.Name] = describeCollect(tb, in.bytes(tb))
 		}
 
-		data, err := json.MarshalIndent(results, "", " ")
+		data, err := jsonv2.Marshal(results, jsonkit.Indented(" "))
 		require.NoError(tb, err)
 		fixture.Assert(tb, collectFixtures, collectOutputsFile, string(data)+"\n")
 	}

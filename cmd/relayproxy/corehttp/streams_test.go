@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"maps"
@@ -31,6 +31,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -186,7 +187,7 @@ func labelled(value string) []string {
 				}
 
 				var labels map[string]string
-				if json.Unmarshal([]byte(raw), &labels) == nil && strings.HasPrefix(labels[labelKey], value) {
+				if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil && strings.HasPrefix(labels[labelKey], value) {
 					left = append(left, group)
 				}
 			}

@@ -1,7 +1,7 @@
 package model_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 func TestOFREPEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
@@ -97,7 +98,7 @@ func TestOFREPEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			raw, err := json.Marshal(tt.resp)
+			raw, err := jsonv2.Marshal(tt.resp, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.wantJSON, string(raw))
 		})
@@ -153,7 +154,7 @@ func TestOFREPFlagBulkEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			raw, err := json.Marshal(tt.resp)
+			raw, err := jsonv2.Marshal(tt.resp, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.wantJSON, string(raw))
 		})
@@ -231,10 +232,10 @@ func TestOFREPResponses_StoredValueSameBytes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			want, wantErr := json.Marshal(tt.plain)
+			want, wantErr := jsonv2.Marshal(tt.plain, jsonkit.Wire())
 			require.NoError(t, wantErr)
 
-			got, gotErr := json.Marshal(tt.store)
+			got, gotErr := jsonv2.Marshal(tt.store, jsonkit.Wire())
 			require.NoError(t, gotErr)
 
 			assert.Equal(t, string(want), string(got))

@@ -1,7 +1,8 @@
 package bootstrap_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // TestCommittedSchemaIsCurrent fails when .schema/bootstrap-schema.json is stale. Regenerate it with
@@ -50,7 +52,7 @@ func TestSchemaDescribesTheContextEnrichmentValues(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	description := doc.Defs["Evaluation"].Properties["contextEnrichment"].Description
 	kinds := []string{"strings", "integers", "finite numbers", "booleans", "lists", "mappings with string keys"}
@@ -68,13 +70,13 @@ func TestSchemaShape(t *testing.T) {
 
 	var doc struct {
 		Defs map[string]struct {
-			Properties map[string]json.RawMessage `json:"properties"`
-			Required   []string                   `json:"required"`
-			OneOf      []json.RawMessage          `json:"oneOf"`
+			Properties map[string]jsontext.Value `json:"properties"`
+			Required   []string                  `json:"required"`
+			OneOf      []jsontext.Value          `json:"oneOf"`
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		name         string
@@ -296,7 +298,7 @@ func TestSchemaDefaults(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		want     any
@@ -335,7 +337,7 @@ func TestSchemaDurationPattern(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	// the pattern is written with a lookahead for "at least one non-zero digit", which the regexp package does
 	// not run: split it into the lookahead and the rest
@@ -394,7 +396,7 @@ func TestSchemaByteSizePattern(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	pattern := regexp.MustCompile(doc.Defs["ByteSize"].Pattern)
 
@@ -455,7 +457,7 @@ func TestSchemaByteSizeKnownLimitations(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	pattern := regexp.MustCompile(doc.Defs["ByteSize"].Pattern)
 
@@ -680,7 +682,7 @@ func TestEveryEnumSettingHasAnEmptyValueCase(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	acceptsEmpty, rejectsEmpty := map[string]bool{}, map[string]bool{}
 
@@ -1149,7 +1151,7 @@ type schemaObject = map[string]any
 func newSchemaChecker(raw []byte) (*schemaChecker, schemaObject, error) {
 	var doc schemaObject
 
-	err := json.Unmarshal(raw, &doc)
+	err := jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient())
 	if err != nil {
 		return nil, nil, fmt.Errorf("decode schema: %w", err)
 	}

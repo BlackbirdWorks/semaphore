@@ -3,7 +3,7 @@ package relaycore_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"os"
@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -332,7 +333,7 @@ func goroutinesLabelled(key, value string) []string {
 			}
 
 			var labels map[string]string
-			if json.Unmarshal([]byte(raw), &labels) == nil && labels[key] == value {
+			if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil && labels[key] == value {
 				out = append(out, group)
 			}
 		}

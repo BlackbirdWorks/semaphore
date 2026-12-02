@@ -3,7 +3,7 @@ package ofrepconformance_test
 import (
 	"bufio"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"maps"
@@ -91,12 +91,9 @@ func loadSequences(t *testing.T) *sequenceFile {
 	raw, err := os.ReadFile(filepath.Join("..", "ofrep-scenarios", "sequences.json"))
 	require.NoError(t, err)
 
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	dec.DisallowUnknownFields()
-
 	var file sequenceFile
 
-	require.NoError(t, dec.Decode(&file))
+	require.NoError(t, jsonv2.Unmarshal(raw, &file, jsonkit.Strict()))
 	require.NotEmpty(t, file.Sequences)
 
 	for idx := range file.Sequences {
@@ -196,7 +193,7 @@ func (r *sequenceRun) call(t *testing.T, stp *step) *request {
 	base, ok := r.relays[stp.Relay]
 	require.True(t, ok, "relay %q", stp.Relay)
 
-	body, err := json.Marshal(map[string]any{"context": r.file.Contexts[stp.Context]})
+	body, err := jsonv2.Marshal(map[string]any{"context": r.file.Contexts[stp.Context]}, jsonkit.Wire())
 	require.NoError(t, err)
 
 	target := base + bulkFlagsPath
@@ -296,7 +293,7 @@ func (r *sequenceRun) failures(res *response, stp *step) []string {
 
 	var parsed map[string]any
 
-	err := json.Unmarshal(res.body, &parsed)
+	err := jsonv2.Unmarshal(res.body, &parsed, jsonkit.Lenient())
 	if err != nil {
 		return append(out, "the body is not a JSON object: "+string(res.body))
 	}
@@ -494,7 +491,7 @@ func (r *sequenceRun) connect(t *testing.T, stp *step) {
 		} `json:"eventStreams"`
 	}
 
-	require.NoError(t, json.Unmarshal(res.body, &advertised))
+	require.NoError(t, jsonv2.Unmarshal(res.body, &advertised, jsonkit.Lenient()))
 
 	address, err := url.Parse(advertised.EventStreams[0].URL)
 	require.NoError(t, err)
@@ -542,7 +539,7 @@ func newSSEClient(resp *http.Response) (*sseClient, <-chan struct{}) {
 			}
 
 			var event sseEvent
-			if json.Unmarshal([]byte(data), &event) == nil {
+			if jsonv2.Unmarshal([]byte(data), &event, jsonkit.Lenient()) == nil {
 				client.events <- event
 			}
 		}

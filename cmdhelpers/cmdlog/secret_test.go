@@ -2,7 +2,7 @@ package cmdlog_test
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -50,7 +51,7 @@ func TestSecretIsNeverPrinted(t *testing.T) {
 		{name: protocol.FormatJSON, got: func(t *testing.T) string {
 			t.Helper()
 
-			b, err := json.Marshal(sample)
+			b, err := jsonv2.Marshal(sample, jsonkit.Wire())
 			require.NoError(t, err)
 
 			return string(b)

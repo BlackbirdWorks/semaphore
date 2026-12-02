@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"testing"
 	"time"
@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -160,7 +161,7 @@ func TestGitHubConnection_DumpsShowReferencesOnly(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, true))
 	require.NoError(t, err)
 
-	asJSON, err := json.Marshal(cfg)
+	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)

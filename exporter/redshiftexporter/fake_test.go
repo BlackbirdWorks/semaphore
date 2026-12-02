@@ -2,7 +2,7 @@ package redshiftexporter_test
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -21,6 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/redshiftexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -176,20 +177,20 @@ func (f *fakeRedshift) handle(tb testing.TB, w http.ResponseWriter, r *http.Requ
 
 	switch got.Target {
 	case targetBatch:
-		failOn(tb, json.Unmarshal(raw, &got.Batch))
+		failOn(tb, jsonv2.Unmarshal(raw, &got.Batch, jsonkit.Lenient()))
 
 		reply = f.batch(w)
 	case targetDescribe:
 		var req describeRequest
 
-		failOn(tb, json.Unmarshal(raw, &req))
+		failOn(tb, jsonv2.Unmarshal(raw, &req, jsonkit.Lenient()))
 
 		got.ID, got.WaitSeconds = req.ID, req.WaitSeconds
 		reply = f.describe(w, req.ID)
 	case targetCancel:
 		var req describeRequest
 
-		failOn(tb, json.Unmarshal(raw, &req))
+		failOn(tb, jsonv2.Unmarshal(raw, &req, jsonkit.Lenient()))
 
 		got.ID = req.ID
 		reply = f.cancel(w, req.ID)
@@ -217,7 +218,7 @@ func (f *fakeRedshift) handle(tb testing.TB, w http.ResponseWriter, r *http.Requ
 	}
 
 	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
-	failOn(tb, json.NewEncoder(w).Encode(reply))
+	failOn(tb, jsonv2.MarshalWrite(w, reply, jsonkit.Wire()))
 }
 
 func writeFault(w http.ResponseWriter, fault *apiFault) {

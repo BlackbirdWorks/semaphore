@@ -3,7 +3,7 @@ package relayapp_test
 import (
 	"bufio"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -186,7 +187,7 @@ func (c *resumeClient) until(t *testing.T, stop string) []string {
 
 		var payload model.OFREPSSEEvent
 
-		require.NoError(t, json.Unmarshal([]byte(got.data), &payload))
+		require.NoError(t, jsonv2.Unmarshal([]byte(got.data), &payload, jsonkit.Lenient()))
 		assert.Equal(t, model.OFREPSSEEventTypeRefetchEvaluation, payload.Type)
 		assert.Equal(t, got.id, payload.ETag, "the id is the etag of the configuration the event announces")
 

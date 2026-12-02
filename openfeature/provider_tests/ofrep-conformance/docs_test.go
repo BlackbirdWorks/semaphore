@@ -1,7 +1,8 @@
 package ofrepconformance_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -68,7 +71,7 @@ func npm(t *testing.T, dir, name string) string {
 		DevDependencies map[string]string `json:"devDependencies"`
 	}
 
-	require.NoError(t, json.Unmarshal([]byte(readFile(t, dir, "package.json")), &manifest))
+	require.NoError(t, jsonv2.Unmarshal([]byte(readFile(t, dir, "package.json")), &manifest, jsonkit.Lenient()))
 
 	version, ok := manifest.Dependencies[name]
 	require.True(t, ok, "%s: %s is not a dependency", dir, name)
@@ -133,11 +136,11 @@ func ofrepRows(t *testing.T) []clientRow {
 
 	var answers struct {
 		Providers map[string]struct {
-			Answers map[string]json.RawMessage `json:"answers"`
+			Answers map[string]jsontext.Value `json:"answers"`
 		} `json:"providers"`
 	}
 
-	require.NoError(t, json.Unmarshal([]byte(readFile(t, "ofrep-scenarios", "provider-answers.json")), &answers))
+	require.NoError(t, jsonv2.Unmarshal([]byte(readFile(t, "ofrep-scenarios", "provider-answers.json")), &answers, jsonkit.Lenient()))
 
 	all := fmt.Sprintf("all %d scenarios", scenarios)
 	single := all + ": value, variant, reason, error code and flag metadata"

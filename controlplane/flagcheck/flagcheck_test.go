@@ -1,7 +1,7 @@
 package flagcheck_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"strings"
@@ -414,7 +414,7 @@ func TestOriginalErrorsStayReachable(t *testing.T) {
 	t.Run("json", func(t *testing.T) {
 		t.Parallel()
 
-		var syntax *json.SyntaxError
+		var syntax *jsontext.SyntacticError
 
 		require.ErrorAs(t, flagcheck.Check([]byte(`{"f": Jq7`), formatJSON), &syntax)
 	})

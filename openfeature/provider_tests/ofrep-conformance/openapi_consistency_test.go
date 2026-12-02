@@ -1,7 +1,7 @@
 package ofrepconformance_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"os"
 	"slices"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 type object = map[string]any
@@ -40,7 +41,7 @@ func relayDocument(t *testing.T) object {
 
 	var doc object
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	return doc
 }

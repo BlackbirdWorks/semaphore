@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -649,7 +650,7 @@ func keysOfBulkBody(tb testing.TB, body string) []string {
 		} `json:"flags"`
 	}
 
-	require.NoError(tb, json.Unmarshal([]byte(body), &decoded))
+	require.NoError(tb, jsonv2.Unmarshal([]byte(body), &decoded, jsonkit.Lenient()))
 
 	keys := make([]string, 0, len(decoded.Flags))
 	for _, flag := range decoded.Flags {
@@ -789,7 +790,7 @@ func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
 				} `json:"flags"`
 			}
 
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 			require.Len(t, body.Flags, 1)
 			assert.Equal(t, tt.wantValue, body.Flags[0].Value)
 			assert.Equal(t, tt.wantRefresh, resolver.refreshes.Load())
@@ -934,7 +935,7 @@ func TestSingleEvaluationIgnoresTheConfigurationParameters(t *testing.T) {
 				Value string `json:"value"`
 			}
 
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantValue, body.Value)
 			assert.EqualValues(t, 0, resolver.refreshes.Load(), "no check starts")
 		})

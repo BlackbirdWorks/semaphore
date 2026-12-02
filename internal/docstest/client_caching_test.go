@@ -1,7 +1,8 @@
 package docstest_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"os"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -92,7 +94,7 @@ func TestClientCachingPageEndpointsMatchTheOpenAPIDocument(t *testing.T) {
 
 	var doc struct {
 		Paths map[string]map[string]struct {
-			Responses  map[string]json.RawMessage `json:"responses"`
+			Responses  map[string]jsontext.Value `json:"responses"`
 			Parameters []struct {
 				Name string `json:"name"`
 			} `json:"parameters"`
@@ -101,7 +103,7 @@ func TestClientCachingPageEndpointsMatchTheOpenAPIDocument(t *testing.T) {
 
 	raw, err := api.OpenAPIJSON()
 	require.NoError(t, err)
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		method          string

@@ -2,7 +2,8 @@ package relayapp_test
 
 import (
 	"bufio"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -35,11 +37,11 @@ const (
 func keysOf(t *testing.T, body, path string) []string {
 	t.Helper()
 
-	var doc map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(body), &doc))
+	var doc map[string]jsontext.Value
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &doc, jsonkit.Lenient()))
 
-	var inner map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(doc[path], &inner))
+	var inner map[string]jsontext.Value
+	require.NoError(t, jsonv2.Unmarshal(doc[path], &inner, jsonkit.Lenient()))
 
 	keys := make([]string, 0, len(inner))
 	for key := range inner {

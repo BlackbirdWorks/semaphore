@@ -3,7 +3,7 @@ package flagdata_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // chainStore is a bucket in memory: one page of keys, no request counting.
@@ -195,7 +196,7 @@ func TestChain_NoSecretIsShown(t *testing.T) {
 	status := chain.cons.Status()
 	require.Len(t, status.Invalid, 4)
 
-	dump, err := json.Marshal(status)
+	dump, err := jsonv2.Marshal(status, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.NotContains(t, string(dump), secret)

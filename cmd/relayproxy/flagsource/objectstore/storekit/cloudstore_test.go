@@ -3,7 +3,7 @@ package storekit_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -75,7 +76,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 			slog.New(slog.NewTextHandler(&logged, nil)).
 				LogAttrs(t.Context(), slog.LevelInfo, "x", slog.Any("value", value))
 
-			asJSON, jsonErr := json.Marshal(value)
+			asJSON, jsonErr := jsonv2.Marshal(value, jsonkit.Wire())
 			require.NoError(t, jsonErr)
 
 			asYAML, yamlErr := yaml.Marshal(value)
@@ -136,10 +137,10 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
 	t.Cleanup(other.Close)
 
-	external, err := json.Marshal(map[string]any{
+	external, err := jsonv2.Marshal(map[string]any{
 		keyType: "external_account", "audience": "x", "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
 		"token_url": other.URL + "/token", "credential_source": map[string]string{"url": other.URL + "/subject"},
-	})
+	}, jsonkit.Wire())
 	require.NoError(t, err)
 
 	file := filepath.Join(t.TempDir(), "adc.json")

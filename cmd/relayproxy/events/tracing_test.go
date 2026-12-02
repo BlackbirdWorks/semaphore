@@ -6,7 +6,7 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/redshiftexporter"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -111,7 +112,7 @@ func TestExporterFlushSpan(t *testing.T) {
 					// the client checks the digest of the body it sent
 					var sent struct{ MessageBody string }
 
-					_ = json.NewDecoder(r.Body).Decode(&sent)
+					_ = jsonv2.UnmarshalRead(r.Body, &sent, jsonkit.Lenient())
 					sum := md5.Sum([]byte(sent.MessageBody))
 
 					_, _ = w.Write([]byte(`{"MessageId":"m","MD5OfMessageBody":"` + hex.EncodeToString(sum[:]) + `"}`))

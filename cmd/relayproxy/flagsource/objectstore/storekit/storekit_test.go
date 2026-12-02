@@ -2,7 +2,7 @@ package storekit_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 func TestStatusResult(t *testing.T) {
@@ -142,7 +143,7 @@ func TestSecret(t *testing.T) {
 	assert.False(t, storekit.NewSecret("").IsSet())
 	assert.Equal(t, content, secret.Reveal())
 
-	asJSON, err := json.Marshal(secret)
+	asJSON, err := jsonv2.Marshal(secret, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(secret)

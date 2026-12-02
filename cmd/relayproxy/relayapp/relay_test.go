@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +33,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -605,7 +606,7 @@ func (r *relayRig) evaluate(key string) (int, any) {
 		Value any `json:"value"`
 	}
 
-	_ = json.Unmarshal([]byte(body), &out)
+	_ = jsonv2.Unmarshal([]byte(body), &out, jsonkit.Lenient())
 
 	return status, out.Value
 }

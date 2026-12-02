@@ -2,7 +2,7 @@ package flagdef_test
 
 import (
 	"embed"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
@@ -168,7 +169,7 @@ func collectEquivalence(t *testing.T) []equivalenceCase {
 func TestEquivalenceOfFlagsWithoutSegments(t *testing.T) {
 	t.Parallel()
 
-	got, err := json.MarshalIndent(collectEquivalence(t), "", " ")
+	got, err := jsonv2.Marshal(collectEquivalence(t), jsonkit.Indented(" "))
 	require.NoError(t, err)
 
 	fixture.Assert(t, fixturesFS, equivalenceFixture, append(got, '\n'))

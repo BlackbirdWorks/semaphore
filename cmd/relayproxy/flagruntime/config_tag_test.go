@@ -1,7 +1,8 @@
 package flagruntime_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"maps"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -271,7 +273,7 @@ func TestFlagSet_ChangeTag(t *testing.T) {
 			change, err := tt.set.Change()
 			require.NoError(t, err)
 
-			body, err := json.Marshal(change)
+			body, err := jsonv2.Marshal(change, jsonkit.Wire())
 			require.NoError(t, err)
 
 			wantBody := string(body) + "\n"
@@ -324,7 +326,7 @@ func TestFlagSet_ChangeBody(t *testing.T) {
 			change, err := tt.set.Change()
 			require.NoError(t, err)
 
-			want, err := json.Marshal(change)
+			want, err := jsonv2.Marshal(change, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.Equal(t, string(want)+"\n", string(first), "the document and its final newline")
@@ -357,8 +359,8 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 	})
 
 	type answer struct {
-		Flags      map[string]json.RawMessage `json:"flags"`
-		Enrichment map[string]any             `json:"evaluationContextEnrichment"`
+		Flags      map[string]jsontext.Value `json:"flags"`
+		Enrichment map[string]any            `json:"evaluationContextEnrichment"`
 	}
 
 	tests := []struct {
@@ -415,20 +417,20 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 
 			var got answer
 
-			require.NoError(t, json.Unmarshal(body, &got))
+			require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
 			assert.ElementsMatch(t, tt.wantFlags, slices.Collect(maps.Keys(got.Flags)))
 			assert.Equal(t, tt.wantEnrichment, got.Enrichment)
 
 			withSegments := 0
 
 			for key, raw := range got.Flags {
-				want, err := json.Marshal(tt.set.Flags[key])
+				want, err := jsonv2.Marshal(tt.set.Flags[key], jsonkit.Wire())
 				require.NoError(t, err)
 
-				var shown, plainFlag map[string]json.RawMessage
+				var shown, plainFlag map[string]jsontext.Value
 
-				require.NoError(t, json.Unmarshal(raw, &shown))
-				require.NoError(t, json.Unmarshal(want, &plainFlag))
+				require.NoError(t, jsonv2.Unmarshal(raw, &shown, jsonkit.Lenient()))
+				require.NoError(t, jsonv2.Unmarshal(want, &plainFlag, jsonkit.Lenient()))
 
 				assert.Contains(t, shown, "trackEvents", key)
 

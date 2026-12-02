@@ -1,0 +1,220 @@
+package archtest_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	importJSONv1 = "encoding/json"
+	importJSONv2 = "encoding/json/v2"
+	jsonkitPath  = "github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+)
+
+// jsonV1Imports returns the files of a Go source tree that import encoding/json (v1), with their paths relative to root. Files of every build tag and
+// every test are read: the rule holds for product code and for tests.
+func jsonV1Imports(t *testing.T, root string) []string {
+	t.Helper()
+
+	var found []string
+
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		if entry.IsDir() {
+			if entry.Name() == dirNodeModules || entry.Name() == ".git" {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
+		if !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+
+		file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
+		require.NoError(t, parseErr)
+
+		for _, spec := range file.Imports {
+			if importPath, _ := strconv.Unquote(spec.Path.Value); importPath == importJSONv1 {
+				rel, _ := filepath.Rel(root, path)
+				found = append(found, filepath.ToSlash(rel))
+			}
+		}
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	slices.Sort(found)
+
+	return found
+}
+
+// TestJSON_NoV1Import fails when a file of the repository, test or not, imports encoding/json (v1). The repository
+// uses encoding/json/v2 through the option sets of pkgs/jsonkit; there is no allow-list.
+func TestJSON_NoV1Import(t *testing.T) {
+	t.Parallel()
+
+	assert.Empty(t, jsonV1Imports(t, "../.."), "import encoding/json/v2 with pkgs/jsonkit instead of encoding/json")
+}
+
+// jsonV2Params is the number of arguments of a function of encoding/json/v2 that come before its options.
+func jsonV2Params() map[string]int {
+	return map[string]int{"Marshal": 1, "MarshalWrite": 2, "Unmarshal": 2, "UnmarshalRead": 2}
+}
+
+// callsWithoutOptions returns the calls of Marshal, MarshalWrite, Unmarshal and UnmarshalRead of encoding/json/v2 in
+// the source that pass no option, as "name at line".
+func callsWithoutOptions(t *testing.T, path string, src any) []string {
+	t.Helper()
+
+	fset := token.NewFileSet()
+
+	file, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
+	require.NoError(t, err)
+
+	names := map[string]bool{}
+
+	for _, spec := range file.Imports {
+		importPath, _ := strconv.Unquote(spec.Path.Value)
+		if importPath != importJSONv2 {
+			continue
+		}
+
+		name := "json"
+		if spec.Name != nil {
+			name = spec.Name.Name
+		}
+
+		names[name] = true
+	}
+
+	var found []string
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+
+		pkg, ok := sel.X.(*ast.Ident)
+		if !ok || !names[pkg.Name] {
+			return true
+		}
+
+		params, known := jsonV2Params()[sel.Sel.Name]
+		if known && len(call.Args) <= params {
+			found = append(found, sel.Sel.Name+" at line "+strconv.Itoa(fset.Position(call.Pos()).Line))
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// TestJSON_OptionsAreGiven fails for a call of encoding/json/v2 that has no option: the defaults of v2 differ from the
+// bytes and the leniency that clients rely on, so every call names an option set of pkgs/jsonkit (the stream forms,
+// MarshalEncode and UnmarshalDecode, take the options of their encoder or decoder and are not checked).
+func TestJSON_OptionsAreGiven(t *testing.T) {
+	t.Parallel()
+
+	var problems []string
+
+	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		if entry.IsDir() {
+			if entry.Name() == dirNodeModules || entry.Name() == ".git" {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
+		if !strings.HasSuffix(path, ".go") || strings.HasPrefix(filepath.ToSlash(path), "../../pkgs/jsonkit/") {
+			return nil
+		}
+
+		for _, call := range callsWithoutOptions(t, path, nil) {
+			problems = append(problems, filepath.ToSlash(path)+": "+call)
+		}
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	assert.Empty(t, problems, "pass jsonkit.Wire(), jsonkit.Lenient() or jsonkit.Strict()")
+}
+
+func TestCallsWithoutOptions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{
+			name: "with options",
+			src: "package p\nimport jsonv2 \"encoding/json/v2\"\n" +
+				"func f() { _, _ = jsonv2.Marshal(1, x()); _ = jsonv2.Unmarshal(nil, nil, x()) }",
+		},
+		{
+			name: "without options",
+			src: "package p\nimport jsonv2 \"encoding/json/v2\"\n" +
+				"func f() { _, _ = jsonv2.Marshal(1); _ = jsonv2.Unmarshal(nil, nil) }",
+			want: []string{"Marshal at line 3", "Unmarshal at line 3"},
+		},
+		{
+			name: "stream forms are not checked",
+			src:  "package p\nimport jsonv2 \"encoding/json/v2\"\nfunc f() { _ = jsonv2.MarshalEncode(nil, 1) }",
+		},
+		{
+			name: "another package",
+			src:  "package p\nimport \"x/y\"\nfunc f() { _ = y.Marshal(1) }",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, callsWithoutOptions(t, "p.go", tt.src))
+		})
+	}
+}
+
+func TestJSONV1Imports(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\nimport _ \"encoding/json\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "b_test.go"), []byte("package a\nimport _ \"encoding/json/v2\"\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "c_test.go"), []byte("package a_test\nimport j \"encoding/json\"\nvar _ = j.Valid\n"), 0o600))
+
+	assert.Equal(t, []string{"a.go", "c_test.go"}, jsonV1Imports(t, dir))
+}

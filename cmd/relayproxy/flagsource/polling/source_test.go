@@ -3,7 +3,7 @@ package polling_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"math"
@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -621,7 +622,7 @@ func TestSource_Poll_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
 	events, passErr := pass(t, src)
 	require.ErrorIs(t, passErr, polling.ErrPass)
 
-	status, err := json.Marshal(src.Stats())
+	status, err := jsonv2.Marshal(src.Stats(), jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.NotEmpty(t, logged.String(), "the failure is logged")
