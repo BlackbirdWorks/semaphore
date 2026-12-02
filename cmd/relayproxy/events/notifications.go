@@ -338,6 +338,11 @@ func (n *Notifications) swapSetLocked(ctx context.Context, defs []NotifierDef) (
 
 	n.swap(&notifyState{active: next, retired: slices.Concat(retired, leaving)})
 
+	// Status shows the new instance only once it takes the changes: the set is published first
+	for _, run := range next {
+		run.name.latest.Store(run)
+	}
+
 	for _, run := range leaving {
 		run.close()
 	}
@@ -364,7 +369,10 @@ func (n *Notifications) launch(ctx context.Context, def NotifierDef, prev *notif
 	}
 
 	run := newNotifierRun(ctx, def, entry, prev, &n.cfg)
-	entry.latest.Store(run)
+
+	if prev == nil {
+		entry.latest.Store(run)
+	}
 
 	return run
 }

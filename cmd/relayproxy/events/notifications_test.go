@@ -923,6 +923,9 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 	// it dispatched this one, so the fence below proves it
 	changes <- addedChange("fence")
 
+	// the consumer takes this one only after it dispatched the fence: the old queue holds changes 1 and the fence
+	changes <- fence()
+
 	applied := make(chan struct{})
 
 	go func() {
@@ -935,7 +938,7 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 		assert.NoError(t, applyErr)
 	}()
 
-	// the swap is published when the notifier of the name is the new one: the old one holds the queued changes behind
+	// the swap is published before the name shows the new instance: the old one holds the queued changes behind
 	// its gate, the new one starts with an empty queue
 	require.Eventually(t, func() bool { return notes.Status().Notifiers[0].Queued == 0 }, wait, time.Millisecond,
 		"the swap to be published")
