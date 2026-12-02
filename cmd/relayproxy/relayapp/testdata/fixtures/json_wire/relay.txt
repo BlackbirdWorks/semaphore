@@ -124,7 +124,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=json: unable to unmarshal JSON number into Go []string within \"/flags\""}
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go []string within \"/flags\""}
 
 ==== collector_ok
 POST /v1/data/collector
@@ -334,7 +334,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"message":"could not parse file (json): decoding the flags: flag \"f\": json: unable to unmarshal JSON number 1e400 into Go float64 within \"/variations/w\": value out of range"}
+{"message":"could not parse file (json): decoding the flags: flag \"f\": json: cannot unmarshal JSON number 1e400 into Go float64 within \"/variations/w\": value out of range"}
 
 ==== readyz
 GET /readyz
