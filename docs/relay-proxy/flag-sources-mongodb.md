@@ -1,0 +1,213 @@
+# Flags from MongoDB
+
+The relay can read its flags from a MongoDB collection. Use a connection of type `mongodb`. Each collection is one flag
+file: one document for each flag, as GO Feature Flag stores them. The relay serves the flags the same way as for S3:
+see [flag sets from your buckets](flag-sources.md).
+
+- You change a flag by changing its document (`updateOne`, `insertOne`, `deleteOne`). No restart.
+- The relay reads the collection at every poll, with one `find`. It does not watch it: a change reaches the relay at
+  the next poll, see `flagSets.pollInterval`. A change stream is not used (it needs a replica set).
+- A collection that did not change is never loaded twice.
+- A collection cannot be listed here: you name each one with a `key`, `<collection>.json`, never a `prefix`.
+- A collection is a **flag file**, not a flag set file. Name it in the `flags` section of the bootstrap file, or as a
+  flag file of a flag set file (`connection:` and `key:`). `flagSets.sources` does not take a `mongodb` connection.
+- Nothing is kept on disk, unless you set the optional [cache directory](flag-sources.md#cache-directory). A restart
+  reads the collection again.
+
+## Example
+
+Put one document in the collection `checkout`, in the shell `mongosh`:
+
+```js
+use flags
+db.checkout.insertOne({
+  flag: "new-checkout",                            // the name of the flag
+  variations: { enabled: true, disabled: false },  // the rest is the definition of the flag
+  defaultRule: { variation: "enabled" }
+})
+```
+
+The relay, with the URI in the environment variable `MONGODB_URI`:
+
+```yaml
+version: 2
+connections:
+  mongo:
+    type: mongodb
+    uri: {fromEnv: MONGODB_URI}        # mongodb://user:password@host:27017/?authSource=flags
+    database: flags
+    maxRequestsPerSecond: 5            # optional
+flags:
+  sources:
+    - {connection: mongo, key: checkout.json}      # the collection checkout
+```
+
+Ask for the flag:
+
+```shell
+curl -s http://127.0.0.1:1031/ofrep/v1/evaluate/flags/new-checkout -X POST \
+  -H 'content-type: application/json' -d '{"context":{"targetingKey":"u"}}'
+```
+
+A flag set file can use the collection as one of its flag files, with its own API keys:
+
+```yaml
+apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+flags:
+  - connection: mongo
+    key: checkout.json
+```
+
+## The documents
+
+- One document is one flag. The field `flag` is its name (a string). The other fields are its definition, as in
+  [create flags](../configure-flags/create-flags.md).
+- The field `_id` is left out: MongoDB adds it to every document, and it is no part of a flag.
+- A document without a `flag` field, or with one that is not a string, is left out. The relay logs it (see
+  [If it does not work](#if-it-does-not-work)); the other flags are served.
+- Two documents with the same `flag`: the one with the greater `_id` is used, and the relay logs it. With the `_id` that
+  MongoDB makes, that is the one inserted later.
+- The relay builds one JSON document from the collection, with the flags in the order of their names. The same
+  documents give the same bytes, whatever their order in the collection.
+- A collection that exists and has no document is an empty flag file: its flags are removed. A collection that does
+  not exist is not found: see [If it does not work](#if-it-does-not-work).
+- A `Date`, an `ObjectId` and a `Decimal128` are written as text (`"2026-12-02T10:30:00Z"`, the hex of the id, the
+  decimal), as in GO Feature Flag. Use plain strings for the dates of a scheduled rollout.
+- The whole file is limited in size like any flag file, see [limits](flag-sources.md#limits).
+
+## Permissions
+
+The relay only reads. Make a user with the role `read` on the database, or a role that can `find` in the collections
+it names:
+
+```js
+use flags
+db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "read", db: "flags" } ] })
+```
+
+```js
+use flags
+db.createRole({
+  role: "flagReader",
+  privileges: [ { resource: { db: "flags", collection: "checkout" }, actions: ["find"] } ],
+  roles: []
+})
+db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flagReader", db: "flags" } ] })
+```
+
+- The relay sends `find` on each collection. For a collection that returns no document it also sends `listCollections`
+  with `authorizedCollections`, to tell an empty collection from one that is not there. That needs no privilege other
+  than the `find` on that collection.
+- It never writes, and never lists the databases.
+- Put the account in the database of `authSource` in the URI (`/?authSource=flags` above).
+- Verified against MongoDB 7.0: the `read` role, the role of one collection, a wrong password, and a role that is
+  revoked while the relay runs (the next poll is refused and the flags stay).
+
+## Connection settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `uri` | required | The connection string, as a secret: `{fromEnv: NAME}` or `{fromFile: PATH}`. It holds the user and the password, and is never written inline |
+| `database` | required | The database that holds the collections |
+| `tls.caBundleFile` | none | A PEM file with the certificate authority of the server. It replaces the system roots, and turns TLS on |
+| `tls.minVersion` | `1.2` | `1.2` or `1.3`. It applies when the connection uses TLS (`tls=true` or a `mongodb+srv` URI in the URI, or a CA bundle) |
+| `timeouts.request` | `30s` | The longest one read may take, at most `10m` |
+| `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
+
+- The options of the URI (`replicaSet`, `tls`, `authSource`, `readPreference`, ...) are the ones of the MongoDB driver.
+  The relay turns the retries of the driver off: it tries again at the next poll.
+- A read never goes over `timeouts.request`. A server that cannot be reached is a failed poll after that time.
+
+## What the relay does with an answer
+
+| Answer | What happens |
+|---|---|
+| The documents | The flag file is built. An unchanged one is not loaded again |
+| No document, collection exists | An empty flag file: the flags of this collection are removed |
+| No document, no collection | A flag file that was served keeps its flags; one that was never there is not served yet |
+| `Unauthorized`, authentication failed, user not found | Refused. A flag file that was served keeps its flags |
+| A timeout, a lost connection, any other error | The flags keep what they served and the relay tries again at the next poll |
+
+- MongoDB keeps no modification time for a collection, and a time taken from one server would differ between relays.
+  The relay records none for this flag file. Changes are detected by content, so every edit is served.
+- The read is one `find`, sorted by `_id`. If documents change while the batches of a long collection are read, the
+  flag file can mix two states for one poll; the next poll reads the new state. A change of several documents is not
+  a transaction: write them together if a flag needs it.
+
+## What is not supported
+
+- A change stream or any push. The relay polls, as GO Feature Flag does. A change stream could be a later feature.
+- A `prefix`: collections are not listed.
+- A filter, a projection or an aggregation: the whole collection is the flag file.
+- `flagSets.sources`: a collection is a flag file, never a flag set file.
+- Logging in with a certificate (`MONGODB-X509`), AWS (`MONGODB-AWS`) or Kerberos: not tested. The relay passes the
+  options of the URI to the driver.
+
+## Security
+
+- The URI holds the password. It is never written to a log, an error, `/info`, `/readyz`, `/metrics` or a trace. The
+  errors of the driver name the servers, so the relay shows its own text instead.
+- A trace of a read has a span for each command (`checkout.find`). The span names the database, the collection and the
+  server address. It holds no filter, no document and no URI.
+
+## If it does not work
+
+Read the log of the relay, in this order:
+
+1. The relay stops at the start with `connections.mongo: uri: secret cannot be resolved: environment variable
+   MONGODB_URI is not set`: the secret is missing. With `mongodb store: objectstore: invalid config: the URI cannot be
+   parsed` the driver refused the URI (a user or password with `@`, `:` or `/` must be percent encoded).
+2. `flags mongo/checkout.json: the store refuses the object (denied)`: MongoDB refused the login or the `find`.
+   - `keptPrevious` is `true` when the flags of the collection were served before and are kept.
+   - Check the user, the password, `authSource`, and the role (see [Permissions](#permissions)).
+3. `flags mongo/checkout.json: the object does not exist`: the collection is not in the database (check `database` and
+   the name before `.json`). With `"keptPrevious":true` it was dropped, and the flags stay.
+4. `flags mongo/checkout.json: the store could not be read now (error)`, and `flag source: part of the pass failed, what
+   could not be read stays as it was`: the relay got no answer. The log does not say why. Check the host and the port of
+   the URI, `tls`, and that the server accepts the relay. It shows after `timeouts.request` (30s).
+5. `mongodb collection: documents without a string flag field are left out` with `documents` and `collection`: some
+   documents have no `flag`, or it is not a string. Find them:
+
+   ```js
+   db.checkout.find({ flag: { $not: { $type: "string" } } })
+   ```
+
+6. `mongodb collection: a flag name is used by several documents, the one with the greatest _id is used` with
+   `replaced`: find the names that are used twice:
+
+   ```js
+   db.checkout.aggregate([ { $group: { _id: "$flag", n: { $sum: 1 } } }, { $match: { n: { $gt: 1 } } } ])
+   ```
+
+7. Nothing is logged and the flags never appear: check `key` (`<collection>.json`) in the `flags` section, and
+   `mongosh` with the same URI: `db.checkout.countDocuments()`.
+
+A refused or failed read keeps the last good flags and the relay tries again at the next poll. See the
+[runbook](runbook.md) for a store outage.
+
+## What was verified
+
+- Against a real MongoDB 7.0 in a container (the tests with the `docker` tag, and the commands of this page, run
+  by hand with the relay): the flags served through OFREP, a changed flag, a document without a name, a role that is
+  revoked, a wrong password, a collection that is not there, many batches, the role of one collection, and a flag file
+  that is the same as what the GO Feature Flag retriever of this repository reads (the `_id` aside).
+- Against a fake server that speaks the MongoDB protocol (the tests without a tag): the lost connection, a server that
+  fails, the request timeout, TLS with a CA bundle and the lowest TLS version, and the relay with the stream and the
+  flag sets.
+- Not verified: TLS against a real `mongod`, `mongodb+srv`, a replica set or a sharded cluster, Atlas, and other
+  versions of MongoDB.
+
+## If you come from GO Feature Flag
+
+The GO Feature Flag `mongodb` retriever reads one collection. Here the database is the connection and each collection
+is a `key`:
+
+| `GO Feature Flag` | Semaphore |
+|---|---|
+| `uri` | `connections.<name>.uri`, a secret |
+| `database` | `connections.<name>.database` |
+| `collection` | the `key` of a `flags` entry: `<collection>.json` |
+
+The documents stay as they are. See
+[the configuration conversion](../migration/goff-config-conversion.md#table-5-retrievers-the-flag-sources) and the
+[MongoDB retriever](../integrations/retrievers/mongodb.md) of the Go module and the `evaluate` command.
