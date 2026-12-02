@@ -474,7 +474,7 @@ func (r *modelRun) observeState(event *flagsource.Event) {
 		}
 
 		id = string(event.Files[0].Bytes)
-		key = fmt.Sprintf("%s|%d|%s", id, event.Rank, event.Marker)
+		key = fmt.Sprintf("%s|%d", id, event.Rank)
 	}
 
 	idx, ok := pick(file.hist, file.ptr, event)
@@ -797,7 +797,8 @@ func runModel(t *testing.T, seed uint64) {
 	})
 }
 
-// modelSeeds is the number of seeds that the model runs: the default is fast; SEMAPHORE_MODEL_SEEDS runs more.
+// modelSeeds is the number of seeds that the model runs: the default is fast; SEMAPHORE_MODEL_SEEDS runs more, up to
+// modelMaxSeeds in one run (run again with SEMAPHORE_MODEL_SEED_START for the next seeds).
 func modelSeeds() int {
 	if value, ok := os.LookupEnv(modelSeedsEnv); ok {
 		count, err := strconv.Atoi(value)
@@ -824,10 +825,41 @@ func TestSource_Run_ModelSeedsOfTheReviews(t *testing.T) {
 func TestSource_Run_Model(t *testing.T) {
 	t.Parallel()
 
-	for seed := range uint64(modelSeeds()) {
-		t.Run("seed "+strconv.FormatUint(seed+1, 10), func(t *testing.T) {
+	runSeeds(t, modelSeeds(), runModel)
+}
+
+// modelSeedStart is the first seed: SEMAPHORE_MODEL_SEED_START moves a long run along the seeds.
+func modelSeedStart() uint64 {
+	value, ok := os.LookupEnv("SEMAPHORE_MODEL_SEED_START")
+	if !ok {
+		return 1
+	}
+
+	start, err := strconv.ParseUint(value, 10, 64)
+	if err != nil || start == 0 {
+		return 1
+	}
+
+	return start
+}
+
+// modelMaxSeeds is the most seeds that one run takes: the seeds are parallel subtests that wait for a CPU, so a long
+// run goes through the seeds in runs of this size, SEMAPHORE_MODEL_SEED_START moving each run along (see the comment of
+// modelSeeds), and no run holds more of them alive than the memory takes.
+const modelMaxSeeds = 4000
+
+// runSeeds runs count seeds (at most modelMaxSeeds) from the first seed on, in parallel.
+func runSeeds(t *testing.T, count int, run func(t *testing.T, seed uint64)) {
+	t.Helper()
+
+	first := modelSeedStart()
+
+	for idx := range min(count, modelMaxSeeds) {
+		seed := first + uint64(idx)
+
+		t.Run("seed "+strconv.FormatUint(seed, 10), func(t *testing.T) {
 			t.Parallel()
-			runModel(t, seed+1)
+			run(t, seed)
 		})
 	}
 }

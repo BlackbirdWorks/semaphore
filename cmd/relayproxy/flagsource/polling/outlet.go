@@ -361,8 +361,10 @@ func (s *Source) takenOver(ref flagsource.Ref) bool {
 		return true
 	}
 
-	// the owner looked before the places changed: what it saw is old. (Another lane sends a file only while it owns it,
-	// so a send that the owner's pass did not see comes before a change of the places, and this covers it.)
+	// the owner looked before the places changed: what it saw is old. (Another lane decides to send a file only while it
+	// owns it, so a send that the owner's pass did not see comes before a change of the places, and this covers it. The
+	// send can end after the change, as note runs after deliver, which waits for the consumer: the lane's own view then
+	// lists the file, and the first loop above holds it.)
 	return view.stamp < s.shaped
 }
 

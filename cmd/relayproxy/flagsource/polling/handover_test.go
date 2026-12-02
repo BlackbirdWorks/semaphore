@@ -493,7 +493,7 @@ func TestSource_Run_AnUnchangedFileThatChangesOwnerBetweenAKeyAndAPrefixSourceIs
 
 	rig, _ := overlapRig(t, prefixSpec(), keySpec())
 
-	var got []flagsource.Event
+	got := make([]flagsource.Event, 0, 10)
 
 	for idx := range 10 {
 		order := []polling.SourceSpec{keySpec(), prefixSpec()}

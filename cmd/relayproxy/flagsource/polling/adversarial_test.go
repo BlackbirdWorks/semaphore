@@ -71,7 +71,7 @@ func (s *advStore) Get(ctx context.Context, req objectstore.GetRequest) (objects
 		done = true
 
 		if err == nil {
-			tag := s.markOf(req.Key, len(obj.Bytes))
+			tag := s.tagOf(req.Key)
 			if want != "" && want == tag {
 				obj, err = objectstore.Object{}, objectstore.ErrNotModified
 			} else {
@@ -227,6 +227,14 @@ func (s *advStore) dateOf(key string) time.Time {
 	defer s.memStore.mu.Unlock()
 
 	return s.memStore.modified[key]
+}
+
+// tagOf is the tag of a read: the one of the write, without the size that a listing adds (as real stores answer).
+func (s *advStore) tagOf(key string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return fmt.Sprintf("\"g%d\"", s.gen[key])
 }
 
 func (s *advStore) markOf(key string, size int) string {
@@ -473,8 +481,8 @@ func (r *advRun) observeState(event *flagsource.Event) {
 
 	if event.Kind == flagsource.KindSet {
 		id = string(event.Files[0].Bytes)
-		sig = fmt.Sprintf("%s|%d|%s|%s|%v|%v", id, event.Rank, event.Marker, event.Files[0].Marker, event.Modified,
-			event.Files[0].Modified)
+		// the form of a marker is not part of the state: a listing and a read say the same tag in two forms
+		sig = fmt.Sprintf("%s|%d|%v|%v", id, event.Rank, event.Modified, event.Files[0].Modified)
 		r.ops = append(r.ops, fmt.Sprintf("<SET %s v%s r%d>", event.Set.Key, advVal(event.Files[0].Bytes), event.Rank))
 
 		if want := r.rank(file); want != event.Rank {
@@ -835,12 +843,13 @@ func TestSource_Run_AdversarialModel(t *testing.T) {
 	t.Parallel()
 
 	for _, biased := range []bool{false, true} {
-		for seed := 1; seed <= advSeeds(advDefaultSeeds); seed++ {
-			t.Run(fmt.Sprintf("biased=%v/seed %d", biased, seed), func(t *testing.T) {
-				t.Parallel()
-				runAdvRandom(t, uint64(seed), advSteps, biased)
+		t.Run(fmt.Sprintf("biased=%v", biased), func(t *testing.T) {
+			t.Parallel()
+			runSeeds(t, advSeeds(advDefaultSeeds), func(t *testing.T, seed uint64) {
+				t.Helper()
+				runAdvRandom(t, seed, advSteps, biased)
 			})
-		}
+		})
 	}
 }
 
@@ -1015,53 +1024,54 @@ func TestSource_Run_AdversarialExhaustive(t *testing.T) {
 func TestSource_Run_AdversarialModelNoTick(t *testing.T) {
 	t.Parallel()
 
-	for seed := 1; seed <= advSeeds(advDefaultSeeds); seed++ {
-		t.Run("seed "+strconv.Itoa(seed), func(t *testing.T) {
-			t.Parallel()
-
-			synctest.Test(t, func(t *testing.T) {
-				r, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(uint64(seed), 0x7ee))})
-				ctx, cancel := context.WithCancel(t.Context())
-				done := r.start(ctx, r.randomSources(all))
-
-				r.settle()
-
-				for range 40 {
-					ids := r.store.ids()
-
-					switch roll := r.ch.n(10); {
-					case roll < 4 && len(ids) > 0:
-						id := ids[r.ch.n(len(ids))]
-						r.ops = append(r.ops, "rel("+r.store.descOf(id)+")")
-						r.store.releaseID(id)
-					case roll < 9:
-						r.setSources(r.randomSources(all))
-					default:
-						for _, id := range ids {
-							r.store.releaseID(id)
-						}
-
-						r.ops = append(r.ops, "relall")
-					}
-
-					r.record()
-					r.settle()
-				}
-
-				r.store.heal()
-				r.ops = append(r.ops, "HEAL-NO-TICK")
-				r.settle()
-				r.check()
-
-				cancel()
-				synctest.Wait()
-				require.NoError(t, <-done)
-			})
-		})
-	}
+	runSeeds(t, advSeeds(advDefaultSeeds), runAdvNoTick)
 }
 
-// advRig runs a source over stores that answer at once (free) or hold every request (hung), on the fake clock.
+// runAdvNoTick runs one seed of the model with no tick and no put.
+func runAdvNoTick(t *testing.T, seed uint64) {
+	t.Helper()
+
+	synctest.Test(t, func(t *testing.T) {
+		run, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(seed, 0x7ee))})
+		ctx, cancel := context.WithCancel(t.Context())
+		done := run.start(ctx, run.randomSources(all))
+
+		run.settle()
+
+		for range 40 {
+			ids := run.store.ids()
+
+			switch roll := run.ch.n(10); {
+			case roll < 4 && len(ids) > 0:
+				id := ids[run.ch.n(len(ids))]
+				run.ops = append(run.ops, "rel("+run.store.descOf(id)+")")
+				run.store.releaseID(id)
+			case roll < 9:
+				run.setSources(run.randomSources(all))
+			default:
+				for _, id := range ids {
+					run.store.releaseID(id)
+				}
+
+				run.ops = append(run.ops, "relall")
+			}
+
+			run.record()
+			run.settle()
+		}
+
+		run.store.heal()
+		run.ops = append(run.ops, "HEAL-NO-TICK")
+		run.settle()
+		run.check()
+
+		cancel()
+		synctest.Wait()
+		require.NoError(t, <-done)
+	})
+}
+
+// advFreeStore is a store that answers every request at once.
 func advFreeStore(files map[string]string) *advStore {
 	store := newAdvStore()
 	store.free = true
@@ -1073,37 +1083,49 @@ func advFreeStore(files map[string]string) *advStore {
 	return store
 }
 
-// Refresh right after a SetSources that adds a source waits for the first pass of the new source.
-func TestSource_Refresh_AfterASourceWasAddedReadsIt(t *testing.T) {
+// advTwoSources runs a source over the store a, with the store b ready for a source that is added.
+func advTwoSources(t *testing.T) (*polling.Source, chan flagsource.Event, func()) {
+	t.Helper()
+
+	first := advFreeStore(map[string]string{"sets/x.yaml": setA, fileA: flagFile(1)})
+	second := advFreeStore(map[string]string{"sets/y.yaml": setB, fileB: flagFile(1)})
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{"a": {Store: first, Lister: first}, "b": {Store: second, Lister: second}},
+		Sources:  []polling.SourceSpec{{Connection: "a", Prefix: advSets}}, Concurrency: 2, DisableJitter: true,
+	})
+	require.NoError(t, err)
+
+	out := make(chan flagsource.Event, 1024)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+
+	go func() { done <- src.Run(ctx, out) }()
+
+	synctest.Wait()
+	drainEvents(out)
+
+	return src, out, func() {
+		cancel()
+		require.NoError(t, <-done)
+	}
+}
+
+// SetSources only says that the places changed: Run makes the lanes. The next pass (Nudge) reads a source that was
+// added; a Refresh at once may return before it.
+func TestSource_Nudge_AfterASourceWasAddedReadsIt(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		first := advFreeStore(map[string]string{"sets/x.yaml": setA, fileA: flagFile(1)})
-		second := advFreeStore(map[string]string{advYKey: setB, fileB: flagFile(1)})
+		src, out, stop := advTwoSources(t)
 
-		src, err := polling.New(&polling.Config{
-			Backends: map[string]polling.Backend{
-				"a": {Store: first, Lister: first},
-				"b": {Store: second, Lister: second},
-			},
-			Sources: []polling.SourceSpec{{Connection: "a", Prefix: advSets}}, Concurrency: 2, DisableJitter: true,
-		})
-		require.NoError(t, err)
-
-		out := make(chan flagsource.Event, 1024)
-		ctx, cancel := context.WithCancel(t.Context())
-		done := make(chan error, 1)
-
-		go func() { done <- src.Run(ctx, out) }()
-
-		synctest.Wait()
-		drainEvents(out)
-
-		_, err = src.SetSources(
+		_, err := src.SetSources(
 			[]polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets}},
 		)
 		require.NoError(t, err)
-		require.NoError(t, src.Refresh(ctx))
+		synctest.Wait()
+		require.True(t, src.Nudge())
+		synctest.Wait()
 
 		seen := false
 
@@ -1111,10 +1133,61 @@ func TestSource_Refresh_AfterASourceWasAddedReadsIt(t *testing.T) {
 			seen = seen || event.Kind == flagsource.KindSet && event.Set.Key == advYKey
 		}
 
-		assert.True(t, seen, "Refresh returned before the new source was read")
+		assert.True(t, seen, "the new source was not read")
 
-		cancel()
-		require.NoError(t, <-done)
+		stop()
+	})
+}
+
+// A source that is added and removed again before the lanes follow leaves nothing behind: one source in the status, no
+// place that never ended its first look, and Refresh returns.
+func TestSource_SetSources_AddedAndRemovedAgainLeavesNoLane(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		src, out, stop := advTwoSources(t)
+
+		_, err := src.SetSources(
+			[]polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets}},
+		)
+		require.NoError(t, err)
+		_, err = src.SetSources([]polling.SourceSpec{{Connection: "a", Prefix: advSets}})
+		require.NoError(t, err)
+		synctest.Wait()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+
+		require.NoError(t, src.Refresh(ctx))
+		assert.Len(t, src.Stats().Sources, 1)
+
+		for _, event := range drainEvents(out) {
+			assert.Empty(t, event.Incomplete, "a place that never ended its first look")
+		}
+
+		stop()
+	})
+}
+
+// After Run returned, no lane is left, and SetSources, Nudge and Stats neither panic nor start anything.
+func TestSource_SetSources_AfterRunReturnedLeavesNoLane(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		src, _, stop := advTwoSources(t)
+
+		stop()
+		synctest.Wait()
+
+		_, err := src.SetSources(
+			[]polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets}},
+		)
+		require.NoError(t, err)
+		synctest.Wait()
+
+		assert.Empty(t, src.Stats().Sources)
+		assert.Zero(t, src.Stats().Running)
+		assert.True(t, src.Nudge(), "Nudge reaches the lane of Poll")
 	})
 }
 
@@ -1126,11 +1199,13 @@ func TestSource_SetSources_TakesNoTimeWithAHungStore(t *testing.T) {
 		hung := newAdvStore()
 		hung.memStore.put("sets/x.yaml", setA)
 
-		live := advFreeStore(map[string]string{advYKey: setB, fileB: flagFile(1)})
+		live := advFreeStore(map[string]string{"sets/y.yaml": setB, fileB: flagFile(1)})
 
 		src, err := polling.New(&polling.Config{
-			Backends:    map[string]polling.Backend{"a": {Store: hung, Lister: hung}, "b": {Store: live, Lister: live}},
-			Sources:     []polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets}},
+			Backends: map[string]polling.Backend{"a": {Store: hung, Lister: hung}, "b": {Store: live, Lister: live}},
+			Sources: []polling.SourceSpec{
+				{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets},
+			},
 			Concurrency: 2, DisableJitter: true,
 		})
 		require.NoError(t, err)
@@ -1156,10 +1231,7 @@ func TestSource_SetSources_TakesNoTimeWithAHungStore(t *testing.T) {
 
 		synctest.Wait()
 
-		ctx2, cancel2 := context.WithCancel(ctx)
-		defer cancel2()
-
-		require.NoError(t, src.Refresh(ctx2), "the removed hung source is not waited for")
+		require.NoError(t, src.Refresh(ctx), "the removed hung source is not waited for")
 
 		cancel()
 		require.NoError(t, <-done)
