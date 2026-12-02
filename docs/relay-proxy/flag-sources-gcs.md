@@ -2,7 +2,8 @@
 
 The relay can read its flag set files and flag files from a Google Cloud Storage bucket, the way it reads them from S3.
 Use a connection of type `googleStorage`. How the relay finds and serves the files is the same as for S3: see
-[flag sets from your buckets](flag-sources.md).
+[flag sets from your buckets](flag-sources.md). The connection can also be the source of `flags.sources` in the
+same way as an S3 connection.
 
 - You add, change and remove flag sets by writing and deleting objects. No restart.
 - The relay lists the prefix of a source. An object whose generation did not change is not downloaded again.

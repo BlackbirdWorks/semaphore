@@ -2,10 +2,14 @@
 
 The relay can read its flag set files and flag files from an Azure Blob Storage container, the way it reads them from
 S3. Use a connection of type `azureBlobStorage`. How the relay finds and serves the files is the same as for S3: see
-[flag sets from your buckets](flag-sources.md).
+[flag sets from your buckets](flag-sources.md). The connection can also be the source of `flags.sources` in the
+same way as an S3 connection.
 
 - You add, change and remove flag sets by writing and deleting blobs. No restart.
 - The relay lists the prefix of a source. A blob whose ETag did not change is not downloaded again.
+- A blob that is written again with the same bytes has a new ETag: the relay reads it once more and finds it unchanged.
+- Folder blobs are not flag set files and are skipped: a name that ends in `/` and the directory entries of an account
+  with a hierarchical namespace.
 - Nothing is kept on disk. A restart reads the container again.
 
 ## Example
@@ -51,6 +55,7 @@ flags:
 - With `accountKey` the relay signs its requests with the shared key of the account.
 - Without it the relay uses the default Azure credential chain of its environment (a managed identity, a workload
   identity, the Azure CLI login).
+- A connection string and a shared access signature (SAS) token are not settings. Use the account key, or an identity.
 - The key is never written to a log, an error, `/info` or a trace.
 
 The identity needs to list and read blobs of the container. With a managed identity, give it the role
