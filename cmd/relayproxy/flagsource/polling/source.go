@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -84,10 +85,7 @@ func New(cfg *Config) (*Source, error) {
 		return nil, err
 	}
 
-	logger := conf.Logger
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
+	logger := nilguard.LoggerOrDiscard(conf.Logger)
 
 	nowFn := conf.Now
 	if nowFn == nil {
