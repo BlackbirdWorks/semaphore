@@ -17,7 +17,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - `modules/core/`: flag, context, evaluation, `clock` (directories of the root module, not separate modules).
 - `rules/`: the rules engine (query parser and evaluator, own `LICENSE`); `rules/parser` holds antlr generated files.
 - `internal/cache/`: flag cache. `ffcontext/`, `model/`, `utils/`: public helper packages of the engine.
-- `pkgs/`: shared helpers that know nothing of the application (one small package for each concern); look there and in the standard library before writing a helper. A scheduled loop (interval, jitter, backoff, stop) is `pkgs/poller`; `internal/archtest` fails for a `time.NewTicker` outside it.
+- `pkgs/`: shared helpers that know nothing of the application (one small package for each concern); look there and in the standard library before writing a helper. A scheduled loop (interval, jitter, backoff, stop) is `pkgs/poller`; `internal/archtest` fails for a `time.NewTicker` or `time.Tick` outside it, and for a `time.After`, `time.NewTimer`, `Timer.Reset` or `time.Sleep` wait inside a `for` loop outside it and `pkgs/ctxwait` (that directory is exempt from the loop waits only); the allow-list is in `internal/archtest/poller_test.go`.
 - `retriever/`, `exporter/`, `notifier/`: integrations (flag sources, evaluation-data sinks, change notifications).
 - `testhelpers/` (mocks, `gopherstack` emulator helpers), `testdata/`: test helpers and fixtures.
 - `openfeature/provider_tests/`: compatibility tests of the relay proxy against real OpenFeature providers.

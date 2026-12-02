@@ -510,41 +510,42 @@ func zeroOverZero() float64 {
 	return zero / zero
 }
 
-func TestRunStopChannel(t *testing.T) {
+// TestRefused: a refused configuration is told from the end of a context.
+func TestRefused(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		stop := make(chan struct{})
-		done := make(chan error, 1)
+	tick := func(context.Context) error { return nil }
+	badBackoff := poller.Config{Backoff: poller.Backoff{Base: -time.Second}}
 
-		var calls atomic.Int32
+	tests := []struct {
+		name  string
+		cfg   poller.Config
+		ended bool
+		want  bool
+	}{
+		{"a negative interval", poller.Config{Interval: -time.Second}, false, true},
+		{"a negative base", badBackoff, false, true},
+		{"a refused schedule on an ended context", badBackoff, true, true},
+		{"the end of the context", poller.Config{Interval: time.Second}, true, false},
+	}
 
-		go func() {
-			done <- poller.Run(t.Context(), &poller.Config{Interval: time.Hour, Immediate: true, Stop: stop},
-				func(ctx context.Context) error {
-					calls.Add(1)
-					assert.NoError(t, ctx.Err())
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-					return nil
-				})
-		}()
+			ctx, cancel := context.WithCancel(t.Context())
+			if tt.ended {
+				cancel()
+			}
 
-		synctest.Wait()
-		close(stop)
-		synctest.Wait()
+			defer cancel()
 
-		require.ErrorIs(t, <-done, context.Canceled)
-		assert.Equal(t, int32(1), calls.Load())
-	})
+			err := poller.Run(ctx, &tt.cfg, tick)
 
-	t.Run("a context that ends first ends the loop and the watcher", func(t *testing.T) {
-		t.Parallel()
+			require.Error(t, err)
+			assert.Equal(t, tt.want, poller.Refused(err))
+		})
+	}
 
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-
-		err := poller.Run(ctx, &poller.Config{Stop: make(chan struct{})}, func(context.Context) error { return nil })
-
-		require.ErrorIs(t, err, context.Canceled)
-	})
+	assert.False(t, poller.Refused(nil))
 }

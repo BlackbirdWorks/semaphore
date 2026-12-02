@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -89,7 +90,7 @@ func RunSegmentVersions(ctx context.Context, holder *Holder, poll *SegmentPoll) 
 		Wait:     func(ctx context.Context, d time.Duration, _ <-chan struct{}) error { return poll.Wait(ctx, d) },
 	}
 
-	_ = poller.Run(ctx, &cfg, func(ctx context.Context) error {
+	err := poller.Run(ctx, &cfg, func(ctx context.Context) error {
 		now = now.Add(poll.Tick)
 		run.clock.Store(now.UnixNano())
 
@@ -123,6 +124,14 @@ func RunSegmentVersions(ctx context.Context, holder *Holder, poll *SegmentPoll) 
 
 		return nil
 	})
+
+	// The end of ctx or of the wait is the normal end of the loop. Any other error is a loop that did not run (a
+	// negative tick is a bad option: the relay passes a constant, so this is for a caller that builds its own): it is
+	// logged, with a logger or without one.
+	if err != nil && (ctx.Err() == nil || poller.Refused(err)) {
+		nilguard.LoggerOrDiscard(poll.Logger).LogAttrs(context.WithoutCancel(ctx), slog.LevelError,
+			"the segment poll did not start", slog.String("error", err.Error()))
+	}
 }
 
 // passState is the pass of one connection: whether it runs, and since when (the time of the loop) its current operation
