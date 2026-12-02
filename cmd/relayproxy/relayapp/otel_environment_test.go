@@ -350,6 +350,14 @@ func TestRun_OpenTelemetryStopsAfterTheCore(t *testing.T) {
 	}})
 	rig.awaitGeneration(1)
 
+	// the loop waits for its next tick: the stop reaches it there (a loop that is still ending its pass ends without the
+	// wait, and the probe is not made)
+	select {
+	case <-rig.sched.entered:
+	case <-time.After(waitBound):
+		require.FailNow(t, "the polling loop did not wait for its next tick")
+	}
+
 	rig.cancel()
 
 	select {
