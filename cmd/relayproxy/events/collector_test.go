@@ -204,6 +204,9 @@ func TestCollector_WaitingIsPartOfQueued(t *testing.T) {
 	mgr := &limitedManager{gate: newGate(t), limit: 2}
 	disp := newLimitedDispatcher(t, mgr, &events.DispatcherConfig{HandoffSize: 2 * offered, Workers: 1})
 
+	// open before the dispatcher shuts down (cleanups run in reverse order): its shutdown never waits on a held worker
+	defer close(mgr.gate)
+
 	for i := range offered {
 		require.True(t, disp.Collect(ev(i)))
 	}
