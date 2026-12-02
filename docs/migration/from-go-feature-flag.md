@@ -211,7 +211,7 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
   not flag sources yet.
   The other retrievers (for example GitHub, GitLab, MongoDB, PostgreSQL and Redis) are not available in the relay yet.
   The Go module keeps all of them.
-- **File size.** The Go module retrievers refuse a flag file larger than 16 MiB (see [retrievers](../integrations/retrievers/README.md#file-size-limit)). GO Feature Flag reads a file of any size.
+- **File size.** The HTTP, file system, Google Cloud Storage, Azure Blob Storage, GitHub, GitLab and Bitbucket retrievers refuse a flag file larger than 16 MiB (see [retrievers](../integrations/retrievers/README.md#file-size-limit)). GO Feature Flag reads a file of any size.
 - **Flag file format.** Flag files are YAML, JSON or TOML.
 - **Per flag set settings.** A flag set file has a name, keys, flags and segments only: no per flag set retriever kind, polling interval, exporter or notifier.
 - **Changing flags.** A change in the bucket reaches the relay at its next poll (default `60s`), with no restart. The
