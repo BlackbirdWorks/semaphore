@@ -1,0 +1,178 @@
+package schemagen
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+
+	"github.com/alecthomas/kong"
+	"github.com/invopop/jsonschema"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/schemadoc"
+	"github.com/blackbirdworks/semaphore/model/dto"
+)
+
+// helpWidth is the width of the help text, so that it does not depend on the terminal.
+const helpWidth = 100
+
+// ErrEmptyLocation is the error of a --schema-location that is given empty.
+var ErrEmptyLocation = errors.New("schema-location is required")
+
+// Config is what the command writes and where.
+type Config struct {
+	// SchemaLocation is where the flag file schema is written. It is required.
+	SchemaLocation string `help:"Location where the schema will be saved." name:"schema-location" required:""`
+	// BootstrapSchemaLocation is where the bootstrap file schema is written, when given.
+	BootstrapSchemaLocation string `help:"Location where the bootstrap file schema will be saved, if given." name:"bootstrap-schema-location"`
+	// ControlPlaneSchemaDir is the directory of the schemas of the flag set and segments files, when given. It needs
+	// BootstrapSchemaLocation.
+	ControlPlaneSchemaDir string `help:"Directory of the user file schemas." name:"control-plane-schema-dir"`
+	// ReferenceLocation is where the Markdown schema reference is written, when given. It needs ControlPlaneSchemaDir.
+	ReferenceLocation string `help:"Location of the schema reference page." name:"reference-location"`
+	// Root is the path from the working directory to the root of the repository, where the Go sources are read for
+	// the comments of the control plane schemas. The command line leaves it at ".".
+	Root string `kong:"-"`
+}
+
+// Main runs the command and returns the exit code of the process: 0, or 1 after an error printed on stderr.
+func Main(args []string, stdout, stderr io.Writer) int {
+	err := Run(args, stdout, stderr)
+	if err == nil {
+		return 0
+	}
+
+	_, _ = fmt.Fprintln(stderr, err)
+
+	return 1
+}
+
+// Run parses the command line and writes the files. A help request prints the help on stdout and returns nil.
+func Run(args []string, stdout, stderr io.Writer) error {
+	cfg := Config{Root: "."}
+	helped := false
+
+	parser, err := kong.New(&cfg,
+		kong.Name("jsonschema-generator"),
+		kong.Description("Generates the JSON schemas of the relay and the schema reference page."),
+		kong.Writers(stdout, stderr),
+		kong.ConfigureHelp(kong.HelpOptions{WrapUpperBound: helpWidth}),
+		kong.Exit(func(int) { helped = true }),
+	)
+	if err != nil {
+		return fmt.Errorf("impossible to build the command line parser: %w", err)
+	}
+
+	_, err = parser.Parse(args)
+	if helped {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("impossible to parse command line parameters: %w", err)
+	}
+
+	return Generate(&cfg, stdout, stderr)
+}
+
+// Generate writes the files that cfg asks for. It prints what it writes: the path of the flag file schema on stdout,
+// the others as log lines on stderr.
+func Generate(cfg *Config, stdout, stderr io.Writer) error {
+	if cfg.SchemaLocation == "" {
+		return ErrEmptyLocation
+	}
+
+	jsonSchema, err := jsonschema.Reflect(map[string]dto.DTO{}).MarshalJSON()
+	if err != nil {
+		return fmt.Errorf("impossible to parse jsonschema: %w", err)
+	}
+
+	pretty, err := prettyString(jsonSchema)
+	if err != nil {
+		return fmt.Errorf("impossible to prettify jsonschema: %w", err)
+	}
+
+	_, _ = fmt.Fprintln(stdout, "Writing jsonschema to", cfg.SchemaLocation)
+
+	err = os.WriteFile(cfg.SchemaLocation, pretty, 0o600)
+	if err != nil {
+		return fmt.Errorf("impossible to write jsonschema file to %s: %w", cfg.SchemaLocation, err)
+	}
+
+	if cfg.BootstrapSchemaLocation == "" {
+		return nil
+	}
+
+	bootstrapSchema, err := bootstrap.JSONSchema()
+	if err != nil {
+		return fmt.Errorf("impossible to generate the bootstrap jsonschema: %w", err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	logger.Info("Writing bootstrap jsonschema", slog.String("path", cfg.BootstrapSchemaLocation))
+
+	err = os.WriteFile(cfg.BootstrapSchemaLocation, bootstrapSchema, 0o600)
+	if err != nil {
+		return fmt.Errorf("impossible to write jsonschema file to %s: %w", cfg.BootstrapSchemaLocation, err)
+	}
+
+	if cfg.ControlPlaneSchemaDir == "" {
+		return nil
+	}
+
+	return writeControlPlane(logger, cfg, bootstrapSchema)
+}
+
+// prettyString indents the JSON.
+func prettyString(raw []byte) ([]byte, error) {
+	var pretty bytes.Buffer
+
+	err := json.Indent(&pretty, raw, "", "    ")
+	if err != nil {
+		return nil, fmt.Errorf("indent: %w", err)
+	}
+
+	return pretty.Bytes(), nil
+}
+
+// writeControlPlane writes the schemas of the flag set file and the segments file into the directory of cfg and, when
+// the reference location is given, the Markdown schema reference.
+func writeControlPlane(logger *slog.Logger, cfg *Config, bootstrapSchema []byte) error {
+	controlPlane, err := schemadoc.ControlPlaneSchemas(cfg.Root)
+	if err != nil {
+		return fmt.Errorf("generate the jsonschema of a file of the users: %w", err)
+	}
+
+	for name, schema := range controlPlane {
+		path := filepath.Join(cfg.ControlPlaneSchemaDir, name)
+		logger.Info("Writing jsonschema of a file of the user", slog.String("path", path))
+
+		err = os.WriteFile(path, schema, 0o600)
+		if err != nil {
+			return fmt.Errorf("write jsonschema file to %s: %w", path, err)
+		}
+	}
+
+	if cfg.ReferenceLocation == "" {
+		return nil
+	}
+
+	reference, err := schemadoc.Render(schemadoc.Documents(bootstrapSchema, controlPlane))
+	if err != nil {
+		return fmt.Errorf("render the schema reference: %w", err)
+	}
+
+	logger.Info("Writing schema reference", slog.String("path", cfg.ReferenceLocation))
+
+	err = os.WriteFile(cfg.ReferenceLocation, reference, 0o600)
+	if err != nil {
+		return fmt.Errorf("write the schema reference to %s: %w", cfg.ReferenceLocation, err)
+	}
+
+	return nil
+}
