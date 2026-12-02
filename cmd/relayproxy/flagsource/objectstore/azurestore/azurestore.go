@@ -44,7 +44,8 @@ type Config struct {
 
 // Store is an [objectstore.ObjectStore] on an Azure Blob Storage container. The ETag is the ETag of the blob and a
 // conditional read sends If-None-Match: an unchanged blob costs one request with no body (304). A version is a blob
-// version id. It issues the Get Blob request and nothing else.
+// version id. It issues the Get Blob request, the List Blobs request of a listing (see [Store.List]) and the Get Blob
+// Properties request that describes one blob (see [Store.Head]).
 //
 // The retries of the library are off: the reader owns the retries and their budget.
 type Store struct {
