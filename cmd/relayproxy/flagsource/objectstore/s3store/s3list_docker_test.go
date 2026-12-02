@@ -414,3 +414,18 @@ func TestConformance_S3Store(t *testing.T) {
 	}, report.Unsupported)
 	assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
 }
+
+// The contract of a lister, on the S3 store. The store has no prefix of its own: the prefix is in the request.
+func TestConformance_S3Lister(t *testing.T) {
+	t.Parallel()
+
+	storetest.RunLister(t, "s3", func(t *testing.T) storetest.ListerFixture {
+		t.Helper()
+
+		fix := s3Fixture(t)
+		store, ok := fix.Store.(*s3store.Store)
+		require.True(t, ok)
+
+		return storetest.ListerFixture{Store: store, Lister: store, Backend: fix.Backend}
+	})
+}
