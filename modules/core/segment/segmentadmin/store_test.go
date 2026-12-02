@@ -15,6 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
 )
 
 type storeCase struct {
@@ -553,7 +555,7 @@ func TestNewValkey(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		return segmentadmin.NewValkey(client)
+		return valkeyadmin.NewValkey(client)
 	})
 }
 
@@ -565,7 +567,7 @@ func TestNewRedis(t *testing.T) {
 
 		srv := startStub(t, false)
 
-		return segmentadmin.NewRedis(redis.NewClient(&redis.Options{Addr: srv.addr(), MaxRetries: -1}))
+		return redisadmin.NewRedis(redis.NewClient(&redis.Options{Addr: srv.addr(), MaxRetries: -1}))
 	})
 }
 
@@ -594,10 +596,10 @@ func TestStore_unlinkFallback(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			return segmentadmin.NewValkey(client)
+			return valkeyadmin.NewValkey(client)
 		}},
 		{name: "redis", newStore: func(_ *testing.T, addr string) segmentadmin.Store {
-			return segmentadmin.NewRedis(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1}))
+			return redisadmin.NewRedis(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1}))
 		}},
 	}
 
@@ -635,10 +637,10 @@ func TestStore_serverDown(t *testing.T) {
 				return nil, fmt.Errorf("client: %w", err)
 			}
 
-			return segmentadmin.NewValkey(client), nil
+			return valkeyadmin.NewValkey(client), nil
 		}},
 		{name: "redis", newStore: func(addr string) (segmentadmin.Store, error) {
-			return segmentadmin.NewRedis(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1})), nil
+			return redisadmin.NewRedis(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1})), nil
 		}},
 	}
 

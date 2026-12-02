@@ -9,7 +9,7 @@ type KeyCounter struct {
 
 // NewKeyCounter returns a counter that keeps at most limit keys.
 func NewKeyCounter(limit int) *KeyCounter {
-	return &KeyCounter{seen: make(map[string]struct{}, min(limit, scanCount)), limit: limit}
+	return &KeyCounter{seen: make(map[string]struct{}, min(limit, ScanCount)), limit: limit}
 }
 
 // Add counts the keys and tells whether the counter is full: a key beyond the limit is not kept, and More is true.

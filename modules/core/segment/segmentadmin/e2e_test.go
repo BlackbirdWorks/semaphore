@@ -24,6 +24,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
@@ -809,7 +811,7 @@ func makers() []backendMaker {
 		prov, err := valkeysegment.New(client, &valkeysegment.Options{Segments: valkeySegs, Timeout: lookupTimeout})
 		require.NoError(tb, err)
 
-		store := segmentadmin.NewValkey(client)
+		store := valkeyadmin.NewValkey(client)
 		tb.Cleanup(store.Close)
 
 		return &backend{
@@ -831,7 +833,7 @@ func makers() []backendMaker {
 		prov, err := redissegment.New(client, &redissegment.Options{Segments: redisSegs, Timeout: lookupTimeout})
 		require.NoError(tb, err)
 
-		store := segmentadmin.NewRedis(client)
+		store := redisadmin.NewRedis(client)
 		tb.Cleanup(store.Close)
 
 		return &backend{

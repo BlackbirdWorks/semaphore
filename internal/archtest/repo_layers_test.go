@@ -63,6 +63,8 @@ const (
 	pkgRetriever = "retriever"
 	pkgRedis     = "modules/core/segment/redissegment"
 	pkgValkey    = "modules/core/segment/valkeysegment"
+	pkgRedisAdm  = "modules/core/segment/segmentadmin/redisadmin"
+	pkgValkeyAdm = "modules/core/segment/segmentadmin/valkeyadmin"
 	pkgPolling   = "cmd/relayproxy/flagsource/polling"
 	pkgBootstrap = "cmd/relayproxy/bootstrap"
 	pkgMetric    = "cmd/relayproxy/metric"
@@ -131,6 +133,8 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "notifier/...", Layer: layerAdapter, PerChild: true},
 		{Path: pkgRedis, Layer: layerAdapter},
 		{Path: pkgValkey, Layer: layerAdapter},
+		{Path: pkgRedisAdm, Layer: layerAdapter},
+		{Path: pkgValkeyAdm, Layer: layerAdapter},
 		{Path: pkgObjStore + "/...", Layer: layerAdapter, PerChild: true},
 		{Path: "internal/connection/...", Layer: layerAdapter},
 		{Path: "internal/statedir", Layer: layerAdapter},

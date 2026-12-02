@@ -19,6 +19,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
 )
 
 const (
@@ -756,11 +758,11 @@ func TestImport_lostReply(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		return segmentadmin.NewValkey(client)
+		return valkeyadmin.NewValkey(client)
 	}
 	redisStore := func(retries int) func(*testing.T, string) segmentadmin.Store {
 		return func(_ *testing.T, addr string) segmentadmin.Store {
-			return segmentadmin.NewRedis(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: retries}))
+			return redisadmin.NewRedis(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: retries}))
 		}
 	}
 
