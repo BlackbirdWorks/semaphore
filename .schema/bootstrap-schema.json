@@ -83,6 +83,45 @@
                 "container"
             ]
         },
+        "BitbucketConnection": {
+            "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
+                "tls": {
+                    "$ref": "#/$defs/HTTPTLS"
+                },
+                "timeouts": {
+                    "$ref": "#/$defs/HTTPTimeouts"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "bitbucket"
+                    ]
+                },
+                "repositorySlug": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "branch": {
+                    "type": "string",
+                    "default": "main"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "bitbucketToken": {
+                    "$ref": "#/$defs/Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "repositorySlug"
+            ]
+        },
         "ByteSize": {
             "type": "string",
             "pattern": "^(\\d+ ?[bB]?|\\d+(\\.\\d+)? ?[kKmMgGtT]i?[bB]?)$",
@@ -210,6 +249,9 @@
                 },
                 {
                     "$ref": "#/$defs/GitLabConnection"
+                },
+                {
+                    "$ref": "#/$defs/BitbucketConnection"
                 },
                 {
                     "$ref": "#/$defs/GoogleStorageConnection"

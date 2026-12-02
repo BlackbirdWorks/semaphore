@@ -32,19 +32,27 @@ type GitHubConnection struct {
 }
 
 func (g *GitHubConnection) applyDefaults() {
-	if g.TLS == nil {
-		g.TLS = &HTTPTLS{}
+	g.TLS, g.Branch, g.Timeouts = applyAPIDefaults(g.TLS, g.Branch, DefaultGitHubBranch, g.Timeouts)
+}
+
+// applyAPIDefaults gives the settings that the API connections (github, gitlab, bitbucket) share their defaults: the
+// TLS version, the branch and the timeouts.
+func applyAPIDefaults(
+	tlsCfg *HTTPTLS, branch, defaultBranch string, timeouts *HTTPTimeouts,
+) (*HTTPTLS, string, *HTTPTimeouts) {
+	if tlsCfg == nil {
+		tlsCfg = &HTTPTLS{}
 	}
 
-	if g.TLS.MinVersion == "" {
-		g.TLS.MinVersion = TLSVersion12
+	if tlsCfg.MinVersion == "" {
+		tlsCfg.MinVersion = TLSVersion12
 	}
 
-	if g.Branch == "" {
-		g.Branch = DefaultGitHubBranch
+	if branch == "" {
+		branch = defaultBranch
 	}
 
-	g.Timeouts = g.Timeouts.applyDefaults()
+	return tlsCfg, branch, timeouts.applyDefaults()
 }
 
 // validate checks the connection at the path.
@@ -60,8 +68,8 @@ func (g *GitHubConnection) validate(val *validator, path string) {
 	val.secret(path+".githubToken", g.GithubToken)
 }
 
-// validateAPIConnection checks the settings that the API connections (github, gitlab) share: the endpoint, which must
-// be an https (or loopback http) address without credentials, the TLS version and the timeouts.
+// validateAPIConnection checks the settings that the API connections (github, gitlab, bitbucket) share: the endpoint,
+// which must be an https (or loopback http) address without credentials, the TLS version and the timeouts.
 func validateAPIConnection(val *validator, path, endpoint string, tlsCfg *HTTPTLS, timeouts *HTTPTimeouts) {
 	if endpoint != "" {
 		err := storekit.ValidHTTPBaseURL(endpoint, false)

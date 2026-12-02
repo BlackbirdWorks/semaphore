@@ -478,6 +478,13 @@ func secretRules() map[string][]secretFixture {
 					value + "}\n"
 			},
 		}},
+		"BitbucketConnection.BitbucketToken": {{
+			name: "bitbucket", writes: []string{"BitbucketConnection.BitbucketToken"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: bitbucket, repositorySlug: acme/flags, bitbucketToken: " +
+					value + "}\n"
+			},
+		}},
 		posHTTPHeaders: {{
 			name:   "http",
 			writes: []string{posHTTPHeaders, posHTTPHeaders},

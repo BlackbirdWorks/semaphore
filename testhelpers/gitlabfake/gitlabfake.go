@@ -8,11 +8,10 @@ package gitlabfake
 import (
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/testhelpers/apifake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
 
@@ -35,12 +34,8 @@ type Server struct {
 	*httpfake.Server
 
 	root, slug, branch string
-	token              string
-	retryAfter         string
-	reset              time.Time
-	seen               []Request
-	mu                 sync.Mutex
-	throttled          bool
+	seen               apifake.Journal[Request]
+	gate               apifake.Gate
 }
 
 // New returns a server for the project slug (group/project) and the branch. prefix is the path of GitLab below the
@@ -55,32 +50,20 @@ func New(prefix, slug, branch string, validators httpfake.Validators) *Server {
 
 // RequireToken makes the project private: a request without a token is answered 404 and one with another token 401.
 // Empty makes the project public.
-func (s *Server) RequireToken(token string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.token = token
-}
+func (s *Server) RequireToken(token string) { s.gate.RequireToken(token) }
 
 // Throttle makes the server answer every request with 429, no request left, resetting at reset, and a Retry-After of
 // that many seconds (none for zero). A zero reset ends the throttling.
 func (s *Server) Throttle(reset time.Time, retryAfterSeconds int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.throttled, s.reset, s.retryAfter = !reset.IsZero(), reset, ""
-	if retryAfterSeconds > 0 {
-		s.retryAfter = strconv.Itoa(retryAfterSeconds)
+	if reset.IsZero() {
+		retryAfterSeconds = 0
 	}
+
+	s.gate.Throttle(http.StatusTooManyRequests, "RateLimit-", reset, retryAfterSeconds)
 }
 
 // Requests returns what the requests carried, in order.
-func (s *Server) Requests() []Request {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return append([]Request(nil), s.seen...)
-}
+func (s *Server) Requests() []Request { return s.seen.All() }
 
 // ServeHTTP implements [http.Handler].
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -91,25 +74,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.Lock()
-	s.seen = append(s.seen, Request{
+	s.seen.Add(Request{
 		Project: project, File: file, Ref: r.URL.Query().Get("ref"), Token: r.Header.Get("Private-Token"),
 		URI: r.RequestURI,
 	})
 
-	token, throttled, reset, retry := s.token, s.throttled, s.reset, s.retryAfter
-	s.mu.Unlock()
+	token := s.gate.Token()
 
 	switch {
-	case throttled:
-		w.Header().Set("Ratelimit-Remaining", "0")
-		w.Header().Set("Ratelimit-Reset", strconv.FormatInt(reset.Unix(), 10))
-
-		if retry != "" {
-			w.Header().Set("Retry-After", retry)
-		}
-
-		http.Error(w, "Retry later", http.StatusTooManyRequests)
+	case s.gate.Answered(w):
 	case project != s.slug:
 		http.NotFound(w, r)
 	case token != "" && r.Header.Get("Private-Token") == "":
