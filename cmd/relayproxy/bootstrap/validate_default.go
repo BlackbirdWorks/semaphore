@@ -52,6 +52,7 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			TypeAzureBlobStorage,
 			TypeHTTP,
 			TypeGitHub,
+			TypeGitLab,
 		)
 		if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 			v.failf(base+".connection", ErrMissingValue, "connection %q sets no bucket", entry.Connection)

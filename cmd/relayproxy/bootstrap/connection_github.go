@@ -56,8 +56,15 @@ func (g *GitHubConnection) validate(val *validator, path string) {
 		val.failf(path+".repositorySlug", ErrInvalidValue, "expected owner/repo")
 	}
 
-	if g.Endpoint != "" {
-		err := storekit.ValidHTTPBaseURL(g.Endpoint, false)
+	validateAPIConnection(val, path, g.Endpoint, g.TLS, g.Timeouts)
+	val.secret(path+".githubToken", g.GithubToken)
+}
+
+// validateAPIConnection checks the settings that the API connections (github, gitlab) share: the endpoint, which must
+// be an https (or loopback http) address without credentials, the TLS version and the timeouts.
+func validateAPIConnection(val *validator, path, endpoint string, tlsCfg *HTTPTLS, timeouts *HTTPTimeouts) {
+	if endpoint != "" {
+		err := storekit.ValidHTTPBaseURL(endpoint, false)
 		if err != nil {
 			// the message names the rule, never the URL
 			val.failf(path+".endpoint", ErrInvalidValue, "%s",
@@ -65,11 +72,9 @@ func (g *GitHubConnection) validate(val *validator, path string) {
 		}
 	}
 
-	val.secret(path+".githubToken", g.GithubToken)
-
-	if g.TLS != nil {
-		val.oneOf(path+".tls.minVersion", g.TLS.MinVersion, TLSVersion12, TLSVersion13)
+	if tlsCfg != nil {
+		val.oneOf(path+".tls.minVersion", tlsCfg.MinVersion, TLSVersion12, TLSVersion13)
 	}
 
-	validateHTTPTimeouts(val, path+".timeouts", g.Timeouts)
+	validateHTTPTimeouts(val, path+".timeouts", timeouts)
 }

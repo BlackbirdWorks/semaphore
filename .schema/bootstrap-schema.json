@@ -209,6 +209,9 @@
                     "$ref": "#/$defs/GitHubConnection"
                 },
                 {
+                    "$ref": "#/$defs/GitLabConnection"
+                },
+                {
                     "$ref": "#/$defs/GoogleStorageConnection"
                 },
                 {
@@ -1463,6 +1466,45 @@
                     "type": "string"
                 },
                 "githubToken": {
+                    "$ref": "#/$defs/Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "repositorySlug"
+            ]
+        },
+        "GitLabConnection": {
+            "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
+                "tls": {
+                    "$ref": "#/$defs/HTTPTLS"
+                },
+                "timeouts": {
+                    "$ref": "#/$defs/HTTPTimeouts"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "gitlab"
+                    ]
+                },
+                "repositorySlug": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "branch": {
+                    "type": "string",
+                    "default": "main"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "gitlabToken": {
                     "$ref": "#/$defs/Secret"
                 }
             },

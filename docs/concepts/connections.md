@@ -38,14 +38,14 @@ Every key, its default and its allowed values are in the [schema reference](../r
 
 | Key | What it does |
 |---|---|
-| `type` | `s3`, `file`, `http`, `github`, `googleStorage`, `azureBlobStorage`, `kinesis`, `sqs`, `redshift`, `redis` or `valkey` |
+| `type` | `s3`, `file`, `http`, `github`, `gitlab`, `googleStorage`, `azureBlobStorage`, `kinesis`, `sqs`, `redshift`, `redis` or `valkey` |
 | `region` | AWS region (required for AWS kinds) |
 | `endpoint`, `pathStyle` | Point an S3 kind at an emulator or S3 compatible store |
 | `credentials.type` | `chain` (default), `static`, `assumeRole` or `webIdentity` |
 | `caBundleFile` | PEM file of extra certificate authorities, for a private store |
 | `timeouts`, `retry` | Connect and request timeouts, retry attempts and backoff |
 
-A `file` connection is described in [directory as flag source](directory-flag-source.md). Flag set sources use `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http` or `github` connections: see [Google Cloud Storage](../relay-proxy/flag-sources-gcs.md), [Azure Blob Storage](../relay-proxy/flag-sources-azure.md) [an HTTP server](../relay-proxy/flag-sources-http.md) and [GitHub](../relay-proxy/flag-sources-github.md).
+A `file` connection is described in [directory as flag source](directory-flag-source.md). Flag set sources use `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http`, `github` or `gitlab` connections: see [Google Cloud Storage](../relay-proxy/flag-sources-gcs.md), [Azure Blob Storage](../relay-proxy/flag-sources-azure.md) [an HTTP server](../relay-proxy/flag-sources-http.md) [GitHub](../relay-proxy/flag-sources-github.md) and [GitLab](../relay-proxy/flag-sources-gitlab.md).
 
 ## Credentials
 

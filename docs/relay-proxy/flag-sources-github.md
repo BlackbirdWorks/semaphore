@@ -123,13 +123,19 @@ name.
 
 ## If it does not work
 
-The relay logs `the pass failed` with a reason, keeps the last good flag sets and tries again at the next poll.
+When a flag set never appears and nothing is logged: a flag set file that answers `404` at start is waiting for the
+file, so the relay shows nothing for it (no message, no entry in `/info`, and `/readyz` answers `200`). Check the
+repository name, the branch, the `key` path, that the file is committed, and that the token can see a private
+repository (GitHub answers `404`, not `403`).
+
+A wrong token is reported: the relay logs `the pass failed` with a reason, keeps the last good flag sets and tries
+again at the next poll.
 
 - `the store refuses the object (denied)`: GitHub answered `401` or `403`. Check the token, its expiry and that it can
   read the contents of the repository.
-- `the object does not exist` for a flag set file: the key, the branch or the repository name is wrong, or the token
-  cannot see a private repository. A flag set file that was served before and now answers `404` keeps its flags, and
-  `/info` shows it as invalid with `keptPrevious`.
+- `the object does not exist` for a flag set file: only a flag set file that was served before and now answers `404`,
+  or a flag file named by a flag set, shows this. The flag set keeps its flags, and `/info` shows it as invalid with
+  `keptPrevious`.
 - `the store could not be read now (error)` at every poll: the rate limit is used up, or GitHub is down. Wait, or
   lower the number of flag set files, or use a token of its own for the relay.
 - A certificate error with GitHub Enterprise Server: set `tls.caBundleFile` to the authority that signed it.

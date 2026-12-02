@@ -1,8 +1,11 @@
 package bootstrap
 
 import (
+	"reflect"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
@@ -14,12 +17,36 @@ type CloudTimeouts struct {
 	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
-// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage or github: exactly one of the
-// three is set. They share one pointer so that Connection, which is passed by value, stays small.
+// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, github or gitlab: exactly
+// one of the four is set. They share one pointer so that Connection, which is passed by value, stays small.
 type CloudConnection struct {
 	Google *GoogleStorageConnection
 	Azure  *AzureBlobStorageConnection
 	GitHub *GitHubConnection
+	GitLab *GitLabConnection
+}
+
+// GitLabProject returns the gitlab member, or nil: it is safe on a nil receiver.
+func (c *CloudConnection) GitLabProject() *GitLabConnection {
+	if c == nil {
+		return nil
+	}
+
+	return c.GitLab
+}
+
+// Repository reports a github or a gitlab member: a connection that reads the files of a repository.
+func (c *CloudConnection) Repository() bool {
+	return c.GitHubRepository() != nil || c.GitLabProject() != nil
+}
+
+// repositoryVariant is the Go type of the settings of a github or gitlab connection.
+func repositoryVariant(name string) reflect.Type {
+	if name == TypeGitLab {
+		return reflect.TypeFor[GitLabConnection]()
+	}
+
+	return reflect.TypeFor[GitHubConnection]()
 }
 
 // GitHubRepository returns the github member, or nil: it is safe on a nil receiver.
@@ -136,4 +163,28 @@ func (a *AzureBlobStorageConnection) validate(val *validator, path string) {
 	val.require(path+".accountName", strings.TrimSpace(a.AccountName) != "", "")
 	val.require(path+".container", strings.TrimSpace(a.Container) != "", "")
 	validateCloud(val, path, a.Prefix, a.Endpoint, a.Timeouts, a.AccountKey, "accountKey")
+}
+
+// decodeRepository sets the github or gitlab member from the node.
+func (c *CloudConnection) decodeRepository(node *yaml.Node, name string) error {
+	if name == TypeGitLab {
+		c.GitLab = new(GitLabConnection)
+
+		return decodeVariant(node, c.GitLab)
+	}
+
+	c.GitHub = new(GitHubConnection)
+
+	return decodeVariant(node, c.GitHub)
+}
+
+// validateRepository checks the github or gitlab member at the path.
+func (c *CloudConnection) validateRepository(val *validator, path string) {
+	if c.GitLab != nil {
+		c.GitLab.validate(val, path)
+
+		return
+	}
+
+	c.GitHub.validate(val, path)
 }

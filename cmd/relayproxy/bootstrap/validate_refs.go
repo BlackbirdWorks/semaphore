@@ -427,6 +427,7 @@ func (v *validator) flagSets() {
 			TypeAzureBlobStorage,
 			TypeHTTP,
 			TypeGitHub,
+			TypeGitLab,
 		)
 		if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 			v.failf(base+".connection", ErrMissingValue, "connection %q sets no bucket", src.Connection)
@@ -448,13 +449,13 @@ func (v *validator) flagSets() {
 }
 
 // errKeyKind is why a connection that lists takes no key.
-const errKeyKind = "connection %q is not of type http or github: use prefix"
+const errKeyKind = "connection %q is not of type http, github or gitlab: use prefix"
 
-// errHTTPPrefix is why an http or github connection takes no prefix.
-const errHTTPPrefix = "connection %q is of type http or github: it cannot be listed, so name the file with key"
+// errHTTPPrefix is why an http, github or gitlab connection takes no prefix.
+const errHTTPPrefix = "connection %q is of type http, github or gitlab: it cannot be listed, so name the file with key"
 
-// sourceKey checks the key of a flag set source: only an http or github connection takes one, and it must take it
-// (neither can be listed, so a prefix is refused).
+// sourceKey checks the key of a flag set source: only an http, github or gitlab connection takes one, and it must take
+// it (none can be listed, so a prefix is refused).
 func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, known bool) {
 	if !known {
 		return
