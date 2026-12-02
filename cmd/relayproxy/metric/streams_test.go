@@ -21,6 +21,11 @@ const refusedHelp = "Change streams refused with 503 and a Retry-After, by trans
 const resumeErrorsHelp = "SSE streams that resumed with a Last-Event-ID while the state of their flag set could " +
 	"not be read: they connected and got no catch-up."
 
+// staleHelp is the help text of semaphore_streams_stale_events_total.
+const staleHelp = "Change events that a stream did not write to a client, by transport (sse, websocket), because the " +
+	"client already had a newer state: it connected at one, or a newer event was queued for it. A client always ends " +
+	"on the newest state."
+
 func TestNewStreams(t *testing.T) {
 	t.Parallel()
 
@@ -48,6 +53,10 @@ semaphore_streams_refused_total{reason="draining",transport="websocket"} 0
 # HELP semaphore_streams_resume_state_errors_total ` + resumeErrorsHelp + `
 # TYPE semaphore_streams_resume_state_errors_total counter
 semaphore_streams_resume_state_errors_total 0
+# HELP semaphore_streams_stale_events_total ` + staleHelp + `
+# TYPE semaphore_streams_stale_events_total counter
+semaphore_streams_stale_events_total{transport="sse"} 0
+semaphore_streams_stale_events_total{transport="websocket"} 0
 `,
 		},
 		{
@@ -55,6 +64,7 @@ semaphore_streams_resume_state_errors_total 0
 			stats: stream.Stats{
 				Max: 100, Open: [2]int64{7, 3},
 				Refused: [2][2]uint64{{5, 1}, {2, 0}}, ResumeStateErrors: 4,
+				Stale: [2]uint64{9, 2},
 			},
 			want: `
 # HELP semaphore_streams_max The cap of open change streams of this replica (server.streams.maxConnections), 0 for none.
@@ -73,6 +83,10 @@ semaphore_streams_refused_total{reason="draining",transport="websocket"} 0
 # HELP semaphore_streams_resume_state_errors_total ` + resumeErrorsHelp + `
 # TYPE semaphore_streams_resume_state_errors_total counter
 semaphore_streams_resume_state_errors_total 4
+# HELP semaphore_streams_stale_events_total ` + staleHelp + `
+# TYPE semaphore_streams_stale_events_total counter
+semaphore_streams_stale_events_total{transport="sse"} 9
+semaphore_streams_stale_events_total{transport="websocket"} 2
 `,
 		},
 	}

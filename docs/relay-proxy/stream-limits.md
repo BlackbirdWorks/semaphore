@@ -72,6 +72,14 @@ a key can therefore open many connections to its own flag set and stall them: it
 flag set by up to the write timeout, and it cannot delay the clients of any other flag set. Use `maxConnections` and
 the limits of your proxy to bound it.
 
+## Order of the events
+
+A client of a change stream always ends on the newest state, and an event never goes backwards. A stream tells a client
+only of changes that are newer than the state the client connected at, so a late event of an older state is not sent.
+A client that reads slowly may skip the changes in between: an SSE event only says to fetch again, and a WebSocket
+client that falls too far behind is closed (see above) and fetches the flags when it reconnects. Over WebSocket every
+message that is sent is a diff, so none is skipped on the way.
+
 ## Metrics and logs
 
 - `semaphore_streams_open{transport}` is the number of open streams (`sse`, `websocket`).
@@ -84,6 +92,9 @@ the limits of your proxy to bound it.
   `semaphore_streams_websocket_writers` the writer goroutines (at most 64).
 - `semaphore_streams_websocket_writes_deferred_total` counts the clients that waited for a writer because their flag set
   already held its 16. A rising rate means a flag set with clients that do not read.
+- `semaphore_streams_stale_events_total{transport}` counts the events that a stream did not write to a client because
+  the client already had a newer state. A client always ends on the newest state; this is the number of events it
+  skipped.
 - `semaphore_streams_resume_state_errors_total` counts the SSE streams that resumed with a `Last-Event-ID` while the
   relay could not read the state of their flag set. The stream connects and the client gets no catch-up event, so it may
   miss a change until the next one; it is logged as a warning that carries no stream name, no key and no error text. A rising rate means

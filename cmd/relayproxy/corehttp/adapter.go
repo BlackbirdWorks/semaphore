@@ -207,14 +207,14 @@ func (a *Adapter) makeViews(prev *viewTable, current *flagruntime.Runtime) map[*
 			continue
 		}
 
-		views[set] = &view{adapter: a, set: set, date: set.ModifiedAt}
+		views[set] = &view{adapter: a, set: set, date: set.ModifiedAt, snapshot: current.Snapshot}
 	}
 
 	if public := current.Public; public != nil {
 		if old, reused := prev.viewOf(public); reused && old.date.Equal(public.ModifiedAt) {
 			views[public] = old
 		} else {
-			views[public] = &view{adapter: a, set: public, date: public.ModifiedAt}
+			views[public] = &view{adapter: a, set: public, date: public.ModifiedAt, snapshot: current.Snapshot}
 		}
 	}
 
@@ -255,20 +255,23 @@ type view struct {
 	date    time.Time
 	adapter *Adapter
 	set     *flagruntime.FlagSet
+	// snapshot is the snapshot of the swap that made the view: the one that rebuilt the flag set.
+	snapshot uint64
 }
 
 var (
-	_ service.FlagSet          = (*view)(nil)
-	_ service.EventAcceptor    = (*view)(nil)
-	_ service.FlagChanger      = (*view)(nil)
-	_ service.FlagChangeTagger = (*view)(nil)
-	_ service.FlagChangeBodier = (*view)(nil)
-	_ service.ConfigTagger     = (*view)(nil)
-	_ service.ConfigBodier     = (*view)(nil)
-	_ service.SegmentUser      = (*view)(nil)
-	_ service.ConfigVersioned  = (*view)(nil)
-	_ service.EvaluationTagger = (*view)(nil)
-	_ service.OrderedEvaluator = (*view)(nil)
+	_ service.FlagSet           = (*view)(nil)
+	_ service.ConfigSnapshotted = (*view)(nil)
+	_ service.EventAcceptor     = (*view)(nil)
+	_ service.FlagChanger       = (*view)(nil)
+	_ service.FlagChangeTagger  = (*view)(nil)
+	_ service.FlagChangeBodier  = (*view)(nil)
+	_ service.ConfigTagger      = (*view)(nil)
+	_ service.ConfigBodier      = (*view)(nil)
+	_ service.SegmentUser       = (*view)(nil)
+	_ service.ConfigVersioned   = (*view)(nil)
+	_ service.EvaluationTagger  = (*view)(nil)
+	_ service.OrderedEvaluator  = (*view)(nil)
 )
 
 // Capabilities implements [service.FlagSet]: the view has every optional behaviour of a flag set.
@@ -341,6 +344,10 @@ func (v *view) GetCacheRefreshDate() time.Time { return v.set.ModifiedAt }
 
 // ConfigETag is the identity of the configuration of the flag set.
 func (v *view) ConfigETag() string { return v.set.ConfigETag() }
+
+// ConfigSnapshot is the snapshot of the swap that produced the configuration of the flag set: the view is made when
+// the flag set is rebuilt, and kept while it is not.
+func (v *view) ConfigSnapshot() uint64 { return v.snapshot }
 
 // ConfigModified is the date of the configuration of the flag set: the newest modification time that the store
 // reported among its files, the same on every replica that serves them.

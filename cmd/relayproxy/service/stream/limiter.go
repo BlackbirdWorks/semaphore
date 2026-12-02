@@ -98,6 +98,9 @@ type Limiter struct {
 	open       [transports]atomic.Int64
 	// refusals is the pace of the line about refusals.
 	refusals logPace
+	// stale counts, by transport, the change events that a client did not get because it already had a newer one (see
+	// [Limiter.Stats]).
+	stale [transports]atomic.Uint64
 	// resumeStateErrors counts the resumed streams whose state could not be read (see [WithLimiter]).
 	resumeStateErrors atomic.Uint64
 	total             atomic.Int64
@@ -264,6 +267,10 @@ type Stats struct {
 	Refused [transports][reasons]uint64
 	// Max is the cap, zero for none.
 	Max int64
+	// Stale are the change events that were not written to a client, by transport in the order of [Transport]: the client
+	// already had a newer state (it connected at one, or was told of one), or a newer event took the place of the one
+	// that waited for it. A client always ends on the newest state; this counts the events it skipped.
+	Stale [transports]uint64
 	// ResumeStateErrors are the resumed SSE streams whose flag set state could not be read: they connected and got no
 	// catch-up.
 	ResumeStateErrors uint64
@@ -278,6 +285,7 @@ func (l *Limiter) Stats() Stats {
 
 	for t := range transports {
 		out.Open[t] = l.open[t].Load()
+		out.Stale[t] = l.stale[t].Load()
 
 		for r := range reasons {
 			out.Refused[t][r] = l.refused[t][r].Load()
@@ -340,6 +348,14 @@ func (l *Limiter) Drain(
 	}
 
 	return nil
+}
+
+// addStale counts events that a client of the transport did not get because a newer one was. A nil limiter counts
+// nothing.
+func (l *Limiter) addStale(transport Transport, count uint64) {
+	if l != nil && count > 0 {
+		l.stale[transport].Add(count)
+	}
 }
 
 // refuse counts a refusal and writes the line of the log when the last one is old enough.

@@ -8,6 +8,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 )
 
+// labelTransport is the label of the kind of stream (sse, websocket).
+const labelTransport = "transport"
+
 // Streams exposes the open change streams of the replica and the refused ones, read at scrape time: the stream
 // handlers write atomics of the limiter and nothing else. The labels are two closed sets, the transport (sse,
 // websocket) and the reason of a refusal (cap, draining); there is no label of the key, the flag set or the client.
@@ -17,6 +20,7 @@ type Streams struct {
 	refused      *prom.Desc
 	capacity     *prom.Desc
 	resumeErrors *prom.Desc
+	stale        *prom.Desc
 }
 
 var _ prom.Collector = (*Streams)(nil)
@@ -27,16 +31,20 @@ func NewStreams(reg prom.Registerer, stats func() stream.Stats) (*Streams, error
 	collector := &Streams{
 		stats: stats,
 		open: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "open"),
-			"Change streams open on this replica, by transport (sse, websocket).", []string{"transport"}, nil),
+			"Change streams open on this replica, by transport (sse, websocket).", []string{labelTransport}, nil),
 		refused: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "refused_total"),
 			"Change streams refused with 503 and a Retry-After, by transport and reason (cap: the replica has as many "+
 				"streams as server.streams.maxConnections, draining: the replica is shutting down).",
-			[]string{"transport", "reason"}, nil),
+			[]string{labelTransport, "reason"}, nil),
 		capacity: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "max"),
 			"The cap of open change streams of this replica (server.streams.maxConnections), 0 for none.", nil, nil),
 		resumeErrors: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "resume_state_errors_total"),
 			"SSE streams that resumed with a Last-Event-ID while the state of their flag set could not be read: they "+
 				"connected and got no catch-up.", nil, nil),
+		stale: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "stale_events_total"),
+			"Change events that a stream did not write to a client, by transport (sse, websocket), because the client "+
+				"already had a newer state: it connected at one, or a newer event was queued for it. A client always "+
+				"ends on the newest state.", []string{labelTransport}, nil),
 	}
 
 	err := reg.Register(collector)
@@ -56,6 +64,8 @@ func (s *Streams) Describe(descs chan<- *prom.Desc) {
 	descs <- s.capacity
 
 	descs <- s.resumeErrors
+
+	descs <- s.stale
 }
 
 // Collect implements [prom.Collector].
@@ -68,6 +78,8 @@ func (s *Streams) Collect(metrics chan<- prom.Metric) {
 
 	for _, transport := range []stream.Transport{stream.TransportSSE, stream.TransportWebsocket} {
 		metrics <- prom.MustNewConstMetric(s.open, prom.GaugeValue, float64(stats.Open[transport]), transport.String())
+
+		metrics <- prom.MustNewConstMetric(s.stale, prom.CounterValue, float64(stats.Stale[transport]), transport.String())
 
 		for _, reason := range []stream.Reason{stream.ReasonCap, stream.ReasonDraining} {
 			metrics <- prom.MustNewConstMetric(s.refused, prom.CounterValue,

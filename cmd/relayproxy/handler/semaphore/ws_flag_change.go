@@ -223,6 +223,9 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 
+	// the connection is registered: the state it is given is read now, and what is older is never written to it
+	f.websocketService.Baseline(safeConn, f.snapshot(apiKey))
+
 	logger := logging.FromContext(r.Context())
 	logger.LogAttrs(
 		r.Context(),
@@ -265,6 +268,16 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 	}
+}
+
+// snapshot is the order of the configuration that the flag set of the key serves now, zero when it is not known.
+func (f *WSFlagChange) snapshot(apiKey string) uint64 {
+	set, err := f.flagsetManager.FlagSet(apiKey)
+	if err != nil || set == nil || set.Capabilities().Versioned == nil {
+		return 0
+	}
+
+	return configSnapshot(set.Capabilities().Versioned)
 }
 
 // pingPongLoop is a keep-alive call to the client.

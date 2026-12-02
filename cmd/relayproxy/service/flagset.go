@@ -111,6 +111,14 @@ type ConfigVersioned interface {
 	ConfigModified() time.Time
 }
 
+// ConfigSnapshotted is a [ConfigVersioned] flag set that knows the order of its configurations: the change streams
+// never announce a change that is not newer than the state their client connected at.
+type ConfigSnapshotted interface {
+	// ConfigSnapshot is the number of the swap of the relay that produced the configuration of the flag set; it only
+	// grows. Zero when unknown.
+	ConfigSnapshot() uint64
+}
+
 // EventAcceptor is a [FlagSet] that tells whether it accepted an event (feature or tracking): its queue to the
 // exporters is bounded
 // and a full queue drops the event. The collector then counts only the accepted events as ingested. A flag set that

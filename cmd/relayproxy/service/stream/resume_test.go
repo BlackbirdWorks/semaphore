@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -408,8 +409,8 @@ func TestSSEService_EventIDs(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		config stream.ConfigIdentity
 		wantID string
+		config stream.ConfigIdentity
 	}{
 		{name: "the id is the ETag", config: stream.ConfigIdentity{ETag: etagCurrent}, wantID: etagCurrent},
 		{
@@ -442,26 +443,6 @@ func TestSSEService_EventIDs(t *testing.T) {
 			assert.Equal(t, tt.wantID, event.id)
 			assert.Contains(t, event.data, `"etag":"`+tt.config.ETag+`"`)
 		})
-	}
-}
-
-// collect reads the events up to the sentinel, which is published last: everything queued for the client is before it.
-func collect(t *testing.T, svc *stream.SSEServiceImpl, events <-chan wireEvent) []string {
-	t.Helper()
-
-	require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: etagSentinel}))
-
-	var ids []string
-
-	for {
-		got := nextEvent(t, events)
-		require.Equal(t, "message", got.event)
-
-		if got.id == etagSentinel {
-			return ids
-		}
-
-		ids = append(ids, got.id)
 	}
 }
 
@@ -531,23 +512,30 @@ func TestSSEService_ResumeConfigurationThatGoesBack(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewSSEService()
-			t.Cleanup(svc.Close)
+			synctest.Test(t, func(t *testing.T) {
+				svc := stream.NewSSEService()
+				t.Cleanup(svc.Close)
 
-			for _, id := range tt.before {
-				require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: id}))
-			}
+				for _, id := range tt.before {
+					require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: id}))
+				}
 
-			state := func() (stream.ConfigIdentity, error) { return stream.ConfigIdentity{ETag: tt.seen}, nil }
+				state := func() (stream.ConfigIdentity, error) { return stream.ConfigIdentity{ETag: tt.seen}, nil }
 
-			events := openResume(t, svc, state, tt.lastID)
-			awaitConnected(t, events)
+				client := bubbleClient(t, svc, resumeStream, state, tt.lastID)
 
-			for _, id := range tt.live {
-				require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: id}))
-			}
+				got := append([]string(nil), client.ids()...)
 
-			assert.Equal(t, tt.want, collect(t, svc, events))
+				// each change is read before the next one is published: none replaces another
+				for _, id := range tt.live {
+					require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: id}))
+					synctest.Wait()
+
+					got = append(got, client.ids()...)
+				}
+
+				assert.Equal(t, tt.want, got)
+			})
 		})
 	}
 }

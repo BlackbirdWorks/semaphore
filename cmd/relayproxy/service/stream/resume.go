@@ -1,7 +1,6 @@
 package stream
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,6 @@ const (
 	lastEventIDHeader = "Last-Event-ID"
 	eventName         = "message"
 	idPrefix          = "id: "
-	frameEnd          = "\n"
 
 	// MaxLastEventIDLength is the longest Last-Event-ID the service reads: an ETag is 16 characters at most, a longer
 	// value is not one of ours and is treated as unknown (the client is behind).
@@ -94,75 +92,36 @@ func (f frame) wire() string {
 	return idPrefix + f.id + "\ndata: " + string(f.data) + "\nevent: " + eventName + "\n\n"
 }
 
-// resume is the resumption of one stream: what the client said, and the one live event that it makes redundant.
+// resume reads the state of the flag set of a stream when its client is subscribed.
 type resume struct {
-	state  State
-	lastID string
-	// told is the id of the event the client has when the catch-up ran: the live event with that id, the first that
-	// follows, is redundant (the change was seen by the comparison and is queued for the subscription too).
-	told string
-	// skipping is set while the frames of a dropped event are written.
-	skipping bool
+	state State
 }
 
-// newResume returns the resumption of a request, nil when the client sent no Last-Event-ID (a stream that is not
-// resumed behaves as it always did) or when the stream has no state.
-func newResume(ctx context.Context, lastID string) *resume {
+// newResume returns the start of a request, nil when the stream has no state (a stream with no state behaves as it
+// always did: it announces every change).
+func newResume(ctx context.Context) *resume {
 	state, ok := ctx.Value(stateKey{}).(State)
-	if !ok || state == nil || lastID == "" {
+	if !ok || state == nil {
 		return nil
 	}
 
-	return &resume{state: state, lastID: lastID}
+	return &resume{state: state}
 }
 
-// catchUp compares the id of the client with the configuration served now. It returns the event to send when the
-// client is behind, nothing when it is up to date, and an error when the state could not be read. It runs after the
-// subscription: a change that lands before the comparison is seen by it, one that lands after reaches the
-// subscription, and one that does both is written once.
-func (r *resume) catchUp() (string, error) {
+// start reads the state the flag set serves now, once the client is subscribed, and reports whether the client with
+// the Last-Event-ID is behind: it has to be told of the state. A client that did not resume (empty id) is told of the
+// next change. An error says the state could not be read. The state is read after the subscription: a change that lands
+// before the read is seen by it, one that lands after reaches the subscription, and one that does both is written
+// once.
+func (r *resume) start(lastID string) (ConfigIdentity, bool, error) {
 	config, err := r.state()
 	if errors.Is(err, ErrNoConfig) {
-		return "", nil
+		return ConfigIdentity{}, false, nil
 	}
 
 	if err != nil {
-		return "", fmt.Errorf("reading the state of the flag set: %w", err)
+		return ConfigIdentity{}, false, fmt.Errorf("reading the state of the flag set: %w", err)
 	}
 
-	if !Behind(r.lastID, config.ETag) {
-		r.told = r.lastID
-
-		return "", nil
-	}
-
-	out, err := eventFrame(config)
-	if err != nil {
-		return "", err
-	}
-
-	r.told = out.id
-
-	return out.wire(), nil
-}
-
-// drop reports whether the write belongs to the live event that the client already has, and swallows it up to the
-// blank line that ends it. The first event of another id ends the suppression: the client has to hear it.
-func (r *resume) drop(data []byte) bool {
-	if r.skipping {
-		r.skipping = !bytes.Equal(data, []byte(frameEnd))
-
-		return true
-	}
-
-	if r.told == "" || !bytes.HasPrefix(data, []byte(idPrefix)) {
-		return false
-	}
-
-	id := strings.TrimSuffix(string(data[len(idPrefix):]), "\n")
-	same := id == r.told
-	r.told = ""
-	r.skipping = same
-
-	return same
+	return config, lastID != "" && Behind(lastID, config.ETag), nil
 }
