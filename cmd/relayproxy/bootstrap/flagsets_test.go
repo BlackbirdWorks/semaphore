@@ -389,3 +389,44 @@ func TestFlags_Valid(t *testing.T) {
 	assert.Equal(t, []bootstrap.FlagEntry{{Connection: connControl, Key: "segments/eu.yaml"}}, cfg.Flags.Segments)
 	assert.Equal(t, []string{"key-1", "key-2"}, cfg.Flags.APIKeys)
 }
+
+// A googleStorage connection is a flag source, in flagSets.sources and in flags.sources, with the
+// same request limit as an s3 connection; a connection of another kind is still refused, with the path of the setting.
+func TestFlagSources_CloudConnections(t *testing.T) {
+	t.Parallel()
+
+	const (
+		gcs   = "  g:\n    type: googleStorage\n    bucket: b\n    maxRequestsPerSecond: 7\n"
+		sets  = "flagSets:\n  sources:\n    - {connection: g, prefix: flagsets/}\n"
+		flags = "flags:\n  sources:\n    - {connection: g, prefix: flags/}\n"
+		head  = "version: 2\nconnections:\n"
+	)
+
+	for name, doc := range map[string]string{
+		"gcs flag sets": head + gcs + sets, "gcs flags": head + gcs + flags,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+			assert.InDelta(t, 7, cfg.Connections["g"].MaxRequestsPerSecond(), 0)
+		})
+	}
+
+	runParseErrors(t, []parseErrorCase{
+		{
+			name: "a flag set source on a gcs connection with no bucket",
+			doc:  head + "  g:\n    type: googleStorage\n" + sets, wantErr: bootstrap.ErrMissingValue,
+			wantPath: "connections.g.bucket", wantLine: 3,
+		},
+		{
+			name: "a flag set source on a kinesis connection", doc: head + "  g: {type: kinesis, region: us-east-1}\n" + sets,
+			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathSourceConn, wantLine: 6,
+		},
+		{
+			name: "a flags source on an http connection", doc: head + "  g: {type: http, url: 'https://example.com'}\n" + flags,
+			wantErr: bootstrap.ErrWrongConnectionType, wantPath: "flags.sources[0].connection", wantLine: 6,
+		},
+	})
+}
