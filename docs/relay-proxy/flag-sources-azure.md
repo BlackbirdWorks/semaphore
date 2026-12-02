@@ -55,6 +55,8 @@ flags:
 - With `accountKey` the relay signs its requests with the shared key of the account.
 - Without it the relay uses the default Azure credential chain of its environment (a managed identity, a workload
   identity, the Azure CLI login).
+- A custom `endpoint` or an emulator needs `accountKey`. Without one the default Azure credential chain is used, and its
+  token is sent to that endpoint.
 - A connection string and a shared access signature (SAS) token are not settings. Use the account key, or an identity.
 - The key is never written to a log, an error, `/info` or a trace.
 

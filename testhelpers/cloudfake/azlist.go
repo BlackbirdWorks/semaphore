@@ -119,7 +119,7 @@ func (a *Azure) listItem(name string, withMetadata bool) azListBlob {
 	item := azListBlob{
 		Name: name,
 		Properties: azListProps{
-			LastModified: azModified, ETag: azTag(blob.id), ContentLength: len(blob.content),
+			LastModified: azModified, ETag: strings.Trim(azTag(blob.id), `"`), ContentLength: len(blob.content),
 		},
 	}
 

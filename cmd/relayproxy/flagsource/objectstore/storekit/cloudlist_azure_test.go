@@ -100,6 +100,35 @@ func TestCloudStore_AzureAmbientVariablesAreInert(t *testing.T) {
 	assert.Zero(t, elsewhere.Load())
 }
 
+// With an endpoint and no account key the store uses the default Azure credential chain, and the library refuses to
+// send a token over plain http: a loopback endpoint with no key is refused and not one request reaches the server.
+func TestCloudStore_AzureEndpointWithoutKeyOverHTTPSendsNothing(t *testing.T) {
+	t.Parallel()
+
+	var hits atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+
+		azList(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	store, err := azurestore.New(&azurestore.Config{
+		AccountName: azAccount, Container: azContainer, Endpoint: srv.URL + "/" + azAccount,
+	})
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	_, listErr := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
+	require.Error(t, listErr)
+
+	_, headErr := store.Head(t.Context(), listPrefix+"a.yaml")
+	require.Error(t, headErr)
+
+	assert.Zero(t, hits.Load(), "a request reached the server")
+}
+
 const plantedAccountKey = "PLANTED-ACCOUNT-KEY-0123456789"
 
 // A failed listing and a failed properties request say nothing of the credentials: the answer of the service is made to

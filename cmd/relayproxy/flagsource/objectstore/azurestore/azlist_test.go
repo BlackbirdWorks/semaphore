@@ -60,12 +60,20 @@ func TestConformance_FakeAzureLister(t *testing.T) {
 const (
 	listPrefix = "sets/"
 	blobA      = "sets/a.yaml"
+	nextMarker = "next"
 )
 
 const listXML = `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ContainerName="control"><Blobs>` +
 	`<Blob><Name>%s</Name><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified>` +
 	`<Etag>0x8D</Etag><Content-Length>3</Content-Length></Properties></Blob>` +
 	`<Blob><Name>nil-properties</Name></Blob></Blobs><NextMarker>%s</NextMarker></EnumerationResults>`
+
+// quotedETagXML is a listing that writes the ETag with quotes, as a properties request does.
+func quotedETagXML() string {
+	quoted := strings.Replace(listXML, "<Etag>0x8D</Etag>", `<Etag>"0x8D"</Etag>`, 1)
+
+	return strings.Replace(quoted, "%s", "sets/x.yaml", 1)
+}
 
 func azStoreWith(t *testing.T, handler http.Handler, opts ...func(*azurestore.Config)) *azurestore.Store {
 	t.Helper()
@@ -121,6 +129,15 @@ func TestAzureStore_List(t *testing.T) {
 			wantKeys:   []string{"sets/x.yaml"},
 			wantMarker: "0x8D/3",
 			wantNext:   "next",
+		},
+		{
+			name:       "a list ETag with quotes gives the same marker as one without",
+			status:     http.StatusOK,
+			req:        objectstore.ListRequest{Prefix: listPrefix},
+			body:       quotedETagXML(),
+			wantKeys:   []string{"sets/x.yaml"},
+			wantMarker: "0x8D/3",
+			wantNext:   nextMarker,
 		},
 		{
 			name: "a token that comes back is a failed listing", status: http.StatusOK,

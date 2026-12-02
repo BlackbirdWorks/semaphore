@@ -42,6 +42,8 @@ func (*Azure) Endpoint(base string) string { return base + "/" + AzureAccount }
 // AzureKey is a base64 string, which is all the signature needs: the fake does not check it.
 func AzureKey() string { return base64.StdEncoding.EncodeToString([]byte(azKeyText)) }
 
+// azTag is the ETag of a blob as the response header writes it, with quotes. The list XML of the real service writes it
+// with no quotes, so the list of the fake trims them.
 func azTag(id int64) string { return `"0x` + strconv.FormatInt(id, 16) + `"` }
 
 func azVersionID(id int64) string { return "v" + strconv.FormatInt(id, 10) }
