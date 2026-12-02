@@ -296,7 +296,7 @@ and `flagsets[].retrievers[]`.
 | `retrievers[].bucket` | `connections.<name>.bucket` | `s3` and `googleStorage`: the bucket of the connection | restructured |
 | `retrievers[].item` | `key` of a `flags` entry | `s3`: the object, read in place | restructured |
 | `retrievers[].object` | `key` of a `flags` entry | `googleStorage` and `azureBlobStorage`: the object, read in place | restructured |
-| `retrievers[].path` | `key` of a `flags` entry | `file`: the file, below the directory of the `file` connection. `github`: the path in the repository, read in place, and the `key` of a `flagSets.sources[]` entry for a flag set file. Other git kinds: the path in the repository, for the download | restructured |
+| `retrievers[].path` | `key` of a `flags` entry | `file`: the file, below the directory of the `file` connection. `github`: the path in the repository, read in place. The flag set file gets a key of its own in `flagSets.sources[]`, committed to the same repository. Other git kinds: the path in the repository, for the download | restructured |
 | `retrievers[].prefix` | `prefix` of a `flags` entry | Folder mode of `s3`: every flag file below the prefix, in key order | restructured |
 | `retrievers[].pattern`, `retrievers[].recursive` | | A `prefix` entry always reads every flag file below the prefix. Move files that must not be read to another prefix, and report it | not supported |
 | `retrievers[].url` | `connections.<name>.url` and `key` | `http`: the base URL is the connection (https, or http for a loopback host or with `allowCleartext`; no user, query or fragment) and the rest of the path is the `key` of a `flags` entry, or of `flagSets.sources[]` for a flag set file. A server cannot be listed, so there is no `prefix` | restructured |
@@ -896,7 +896,7 @@ retrievers:
     repositorySlug: acme/flag-config
     branch: main
     path: flags/flags.toml
-    token: ghp_exampletoken
+    githubToken: ghp_exampletoken
 exporters:
   - kind: file
     outputDir: /goff/events
@@ -966,7 +966,7 @@ Converted
 
 Renamed or restructured
 - slackWebhookUrl -> webhookUrl
-- token -> connections.repo.githubToken (read from GITHUB_TOKEN)
+- githubToken -> connections.repo.githubToken (read from GITHUB_TOKEN)
 
 Dropped (no equivalent)
 - startWithRetrieverError: the relay always starts and retries

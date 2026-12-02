@@ -53,9 +53,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.tls.caBundleFile` | string |  |  | restart |  |  |
 | `connections.<name>.tls.minVersion` | string |  | `1.2` | restart | one of `1.2`, `1.3` |  |
 | `connections.<name>.url` | string | yes |  | restart | matches `\S` | Only for `http`. |
-| `connections.<name>.branch` | string |  |  | restart |  | Only for `github`. |
+| `connections.<name>.branch` | string |  | `main` | restart |  | Only for `github`. |
 | `connections.<name>.githubToken` | secret |  |  | restart |  | Only for `github`. |
-| `connections.<name>.repositorySlug` | string |  |  | restart |  | Only for `github`. |
+| `connections.<name>.repositorySlug` | string | yes |  | restart | matches `\S` | Only for `github`. |
 | `connections.<name>.credentialsJson` | secret |  |  | restart |  | Only for `googleStorage`. |
 | `connections.<name>.prefix` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`. |
 | `connections.<name>.accountKey` | secret |  |  | restart |  | Only for `azureBlobStorage`. |

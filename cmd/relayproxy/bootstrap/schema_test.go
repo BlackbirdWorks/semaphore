@@ -93,6 +93,10 @@ func TestSchemaShape(t *testing.T) {
 			name: "azureBlobStorage member", def: "AzureBlobStorageConnection", wantProperty: tcAccountkey,
 			wantRequired: []string{typeKey, "accountName", "container"},
 		},
+		{
+			name: "github member", def: "GitHubConnection", wantProperty: "githubToken",
+			wantRequired: []string{typeKey, "repositorySlug"},
+		},
 		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, "region"}},
 		{name: "secret reference", def: "Secret", wantProperty: "fromEnv"},
 	}

@@ -8,7 +8,7 @@ connection of type `github`. How the relay serves the flags is the same as for S
   `key` line removed from `flagSets.sources`, then `SIGHUP`: a file that GitHub stops answering is a problem of the
   moment, and the flag set keeps its last flags.
 - A repository cannot be listed here, so you name each flag set file: the source has a `key`, never a `prefix`.
-- A file that did not change is not downloaded again, and the check costs nothing against the GitHub rate limit.
+- A file that did not change is not downloaded again, and with a token the check costs nothing against the GitHub rate limit.
 - Nothing is kept on disk, unless you set the optional [cache directory](flag-sources.md#cache-directory). A restart
   reads the repository again.
 
@@ -82,9 +82,12 @@ flagSets:
 ## The rate limit
 
 - GitHub limits the requests of a token (5,000 an hour for a personal access token, 60 an hour without one).
-- The relay asks with the `ETag` of the file. An unchanged file is answered `304`, which GitHub does not count: a
-  poll that finds nothing new is free.
-- Only a changed file is downloaded and counted. A poll interval of 30 seconds is fine.
+- The relay asks with the `ETag` of the file. An unchanged file is answered `304`.
+- With a token, GitHub does not count a `304` against the limit: a poll that finds nothing new is free, and a poll
+  interval of 30 seconds is fine.
+- Without a token that exemption does not apply: a `304` can count against the 60 requests an hour. Use a token, or a
+  long poll interval, for a public repository.
+- Only a changed file is downloaded.
 - When the limit is reached, GitHub answers `403` or `429`. The relay keeps the last flags, logs the failed pass and
   asks again at the next poll with the usual wait.
 - `maxRequestsPerSecond` caps the requests of the connection if you share the token with other tools.

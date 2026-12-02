@@ -22,7 +22,7 @@ type GitHubConnection struct {
 	// RepositorySlug is the repository: owner/repo.
 	RepositorySlug string `json:"repositorySlug,omitempty" yaml:"repositorySlug,omitempty"`
 	// Branch is the branch, tag or commit that is read. Default main.
-	Branch string `json:"branch,omitempty" yaml:"branch,omitempty"`
+	Branch string `json:"branch,omitempty" jsonschema:"default=main" yaml:"branch,omitempty"`
 	// Endpoint is the API address of GitHub Enterprise Server, for example https://github.example.com/api/v3. Default
 	// https://api.github.com. https, or http for a loopback host.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
