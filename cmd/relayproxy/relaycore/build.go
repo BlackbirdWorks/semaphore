@@ -80,14 +80,14 @@ func objectStores(
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
-			stores[name] = store
+			stores[name], listers[name] = store, store
 		case conn.Cloud.AzureBlobStorage() != nil:
 			store, err := storebuild.Azure(conn.Cloud.Azure, opts, providers)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
-			stores[name] = store
+			stores[name], listers[name] = store, store
 		}
 	}
 

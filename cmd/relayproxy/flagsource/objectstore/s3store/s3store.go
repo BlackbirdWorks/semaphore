@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -166,7 +165,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 		}
 	}
 
-	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), MaxKeys: aws.Int32(maxKeys(req.Limit))}
+	input := &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), MaxKeys: aws.Int32(storekit.PageSize32(req.Limit))}
 	if req.Prefix != "" {
 		input.Prefix = aws.String(req.Prefix)
 	}
@@ -199,13 +198,10 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 
 	if aws.ToBool(out.IsTruncated) {
 		page.Next = aws.ToString(out.NextContinuationToken)
-		if page.Next == "" || page.Next == req.Token {
-			// a listing that repeats a token never ends: it is a failure of the store, not a long listing
-			return objectstore.ListPage{}, &objectstore.FetchError{
-				Err:       ErrListLoop,
-				Reason:    objectstore.ReasonError,
-				Retryable: true,
-			}
+
+		err = storekit.CheckNextToken(req.Token, page.Next)
+		if err != nil {
+			return objectstore.ListPage{}, fmt.Errorf("%w", err)
 		}
 	}
 
@@ -242,19 +238,6 @@ func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, er
 		Modified: storekit.WholeSecond(aws.ToTime(out.LastModified)),
 	}, nil
 }
-
-// maxKeys is the number of keys of a page of S3, from the limit of the request.
-func maxKeys(limit int) int32 {
-	size := objectstore.PageSize(limit)
-	if size > math.MaxInt32 || size < 0 {
-		return objectstore.MaxPage
-	}
-
-	return int32(size)
-}
-
-// ErrListLoop is the cause of a listing whose continuation token repeats.
-var ErrListLoop = errors.New("objectstore: the listing repeats a continuation token")
 
 // listPage reads one page of a listing, bounded by the request timeout of the reader.
 func listPage(ctx context.Context, client *s3.Client, input *s3.ListObjectsV2Input) (*s3.ListObjectsV2Output, error) {
