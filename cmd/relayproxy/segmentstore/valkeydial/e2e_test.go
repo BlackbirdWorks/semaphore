@@ -1,6 +1,6 @@
 //go:build docker
 
-package segmentstore_test
+package valkeydial_test
 
 import (
 	"context"
@@ -16,6 +16,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
@@ -35,17 +37,19 @@ func TestConnectionsValkeyServes(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	require.NoError(t, client.Do(t.Context(), client.B().Sadd().Key("aud").Member(memberAlice).Build()).Error())
-	require.NoError(t, client.Do(t.Context(), client.B().Set().Key("aud-version").Value("7").Build()).Error())
+	require.NoError(t, client.Do(t.Context(), client.B().Sadd().Key(segKey).Member(memberAlice).Build()).Error())
+	require.NoError(t, client.Do(t.Context(), client.B().Set().Key(segVersion).Value("7").Build()).Error())
 
 	doc := "version: 2\nconnections:\n  store: {type: valkey, addresses: [\"" + address + "\"], forceSingleClient: true}\n"
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	conns := segmentstore.NewConnections(cfg, segmentstore.Options{RetryInterval: tick})
+	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
+		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick,
+	})
 
 	binding, err := conns.Bind("store", segment.MissingNotMember, []flagruntime.BoundDefinition{
-		{Name: segAudience, Key: "aud", VersionKey: "aud-version", Layout: segment.LayoutSet},
+		{Name: segAudience, Key: segKey, VersionKey: segVersion, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)
 
@@ -58,7 +62,12 @@ func TestConnectionsValkeyServes(t *testing.T) {
 		conns.Run(ctx)
 	}()
 
-	require.Eventually(t, func() bool { return stateOf(conns, "store") == stateConnected }, waitFor, tick)
+	require.Eventually(
+		t,
+		func() bool { return dialtest.StateOf(conns, "store") == connectedState },
+		dialtest.WaitFor,
+		dialtest.Tick,
+	)
 
 	lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}, {Segment: segAudience, ID: "bob"}}
 	require.NoError(t, binding.Provider.Contains(t.Context(), lookups))
@@ -76,10 +85,10 @@ func TestConnectionsValkeyServes(t *testing.T) {
 
 	select {
 	case <-done:
-	case <-time.After(waitFor):
+	case <-time.After(dialtest.WaitFor):
 		assert.Fail(t, "the loop did not stop when its context ended")
 	}
 
 	require.NoError(t, conns.Shutdown(t.Context()))
-	assert.Equal(t, "closed", stateOf(conns, "store"), "the client is gone after Shutdown")
+	assert.Equal(t, "closed", dialtest.StateOf(conns, "store"), "the client is gone after Shutdown")
 }

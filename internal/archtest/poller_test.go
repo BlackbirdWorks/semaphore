@@ -633,13 +633,9 @@ func isPollerRun(expr ast.Expr, local string) bool {
 	return ok && pkg.Name == local && pkg.Obj == nil
 }
 
-// discardAllowed are the files that may drop the result of poller.Run, with the reason: the call cannot fail.
-func discardAllowed() map[string]string {
-	return map[string]string{
-		"cmd/relayproxy/segmentstore/connections.go": "the interval is at least one second and the backoff is zero, so " +
-			"only the end of the context can stop it",
-	}
-}
+// discardAllowed are the files that may drop the result of poller.Run, with the reason: the call cannot fail. It is
+// empty: a caller keeps the result, returns it or logs it.
+func discardAllowed() map[string]string { return map[string]string{} }
 
 func TestPoller_RunResultIsKept(t *testing.T) {
 	t.Parallel()

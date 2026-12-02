@@ -48,7 +48,7 @@ const (
 	reasonAWSFactory = "the AWS factory builds every AWS configuration of the relay, and gives its clients the tracer " +
 		"provider of the SDK's own tracing"
 	reasonAWSDerived = "the SQS client of the factory, built from the configuration of the connection"
-	reasonSegments   = "the Redis and Valkey clients of the segment stores are built here, with the tracing hook"
+	reasonSegments   = "the client of a segment store kind is built by its dial package, with the tracing hook"
 	reasonHTTPStore  = "the http store builds its own transport (dial checks, redirect policy) and wraps it with its " +
 		"Tracing providers"
 	reasonCloudStore = "the store of the cloud stores wraps this transport with its Tracing providers"
@@ -62,7 +62,7 @@ const (
 	reasonGoogle = "the Google API transport instruments the client by itself (otelhttp, otelgrpc) with the global " +
 		"OpenTelemetry providers that the relay installs"
 	reasonDial = "Dial builds a client for the embedded engine and the CLI; the relay builds its clients in " +
-		"cmd/relayproxy/segmentstore, with the tracing hook, and hands them to New"
+		"cmd/relayproxy/segmentstore/redisdial and valkeydial, with the tracing hook, and hands them to New"
 	reasonAzureExporter = "the client takes the options of the exporter, which the relay sets with an instrumented " +
 		"transport"
 )
@@ -81,8 +81,18 @@ func clientAllowList() []clientAllowed {
 			"connection: the SDK traces the operation, its attempts and the HTTP call itself, so the transport is not wrapped"},
 		{File: "internal/connection/factory.go", Kind: clientAWS, Count: 4, Reason: reasonAWSFactory},
 		{File: "internal/connection/tracing.go", Kind: clientAWS, Count: 1, Reason: reasonAWSDerived},
-		{File: "cmd/relayproxy/segmentstore/dial_redis.go", Kind: clientRedis, Count: 1, Reason: reasonSegments},
-		{File: "cmd/relayproxy/segmentstore/dial_valkey.go", Kind: clientValkey, Count: 2, Reason: reasonSegments},
+		{
+			File:   "cmd/relayproxy/segmentstore/redisdial/redisdial.go",
+			Kind:   clientRedis,
+			Count:  1,
+			Reason: reasonSegments,
+		},
+		{
+			File:   "cmd/relayproxy/segmentstore/valkeydial/valkeydial.go",
+			Kind:   clientValkey,
+			Count:  2,
+			Reason: reasonSegments,
+		},
 		{
 			File: "cmd/relayproxy/flagsource/objectstore/httpstore/httpstore.go", Kind: clientHTTP, Count: 2,
 			Reason: reasonHTTPStore,
