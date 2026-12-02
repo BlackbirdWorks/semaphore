@@ -10,7 +10,8 @@ same way as an S3 connection.
 - A blob that is written again with the same bytes has a new ETag: the relay reads it once more and finds it unchanged.
 - Folder blobs are not flag set files and are skipped: a name that ends in `/` and the directory entries of an account
   with a hierarchical namespace.
-- Nothing is kept on disk. A restart reads the container again.
+- Nothing is kept on disk, unless you set the optional [cache directory](flag-sources.md#cache-directory). A restart
+  reads the container again.
 
 ## Example
 
@@ -55,8 +56,9 @@ flags:
 - With `accountKey` the relay signs its requests with the shared key of the account.
 - Without it the relay uses the default Azure credential chain of its environment (a managed identity, a workload
   identity, the Azure CLI login).
-- A custom `endpoint` or an emulator needs `accountKey`. Without one the default Azure credential chain is used, and its
-  token is sent to that endpoint.
+- An emulator on `http` needs `accountKey`: without one the request is refused and nothing is sent. A custom `https`
+  `endpoint` (a private endpoint) works with or without a key; without one the default Azure credential chain is used,
+  and its token is sent to that endpoint.
 - A connection string and a shared access signature (SAS) token are not settings. Use the account key, or an identity.
 - The key is never written to a log, an error, `/info` or a trace.
 

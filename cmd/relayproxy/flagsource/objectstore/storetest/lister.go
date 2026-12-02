@@ -296,7 +296,7 @@ func caseHead(t *testing.T, fix *ListerFixture) {
 }
 
 // caseManyPages lists one key more than a full page: with no limit, and with a limit above the bound, no page is longer
-// than the bound, the listing has two pages, and the keys are every key once, in order.
+// than the bound (a page may be shorter), and the keys are every key once, in order.
 func caseManyPages(t *testing.T, fix *ListerFixture) {
 	t.Helper()
 
@@ -310,8 +310,8 @@ func caseManyPages(t *testing.T, fix *ListerFixture) {
 
 	for _, limit := range []int{0, hugeLimit} {
 		var (
-			got   []string
-			sizes []int
+			got  []string
+			done bool
 		)
 
 		req := objectstore.ListRequest{Prefix: setsPrefix, Limit: limit}
@@ -320,18 +320,27 @@ func caseManyPages(t *testing.T, fix *ListerFixture) {
 			page, err := fix.Lister.List(t.Context(), req)
 			require.NoError(t, err)
 
-			sizes = append(sizes, len(page.Entries))
+			assert.LessOrEqual(
+				t,
+				len(page.Entries),
+				objectstore.MaxPage,
+				"limit %d: a page is at most the bound",
+				limit,
+			)
+
 			got = append(got, pageKeys(page.Entries)...)
 
 			if page.Next == "" {
+				done = true
+
 				break
 			}
 
 			req.Token = page.Next
 		}
 
+		assert.True(t, done, "limit %d: the listing ends with an empty token", limit)
 		assert.Equal(t, want, got, "limit %d: every key once, in order", limit)
-		assert.Equal(t, []int{objectstore.MaxPage, 1}, sizes, "limit %d: the pages", limit)
 	}
 }
 

@@ -308,7 +308,7 @@ and `flagsets[].retrievers[]`.
 | `retrievers[].accountName` | `connections.<name>.accountName` | `azureBlobStorage` connection | same |
 | `retrievers[].accountKey` | `connections.<name>.accountKey` | A secret: `{fromEnv: NAME}` or `{fromFile: PATH}`. Without it the default Azure credential chain is used, as in GO Feature Flag. A connection string and a shared access signature are not settings, in either relay | restructured |
 | `retrievers[].container` | `connections.<name>.container` | `azureBlobStorage` connection | same |
-| `retrievers[].serviceURL` | `connections.<name>.endpoint` | `azureBlobStorage`: the address of the blob service, default `https://<accountName>.blob.core.windows.net`. `https`, or `http` for a loopback host | renamed |
+| `retrievers[].serviceURL` | `connections.<name>.endpoint` | `azureBlobStorage`: the address of the blob service, default `https://<accountName>.blob.core.windows.net`. `https`, or `http` for a loopback host, which needs `accountKey` | renamed |
 | `retrievers[].options` (the Google client options, such as the credentials file) | `connections.<name>.credentialsJson` | `googleStorage`: a secret, `{fromFile: PATH}` or `{fromEnv: NAME}`. Without it the application default credentials are used, as in GO Feature Flag. The key file must be a service account key and its `token_uri` must be a Google host: GO Feature Flag accepts any Google client option, here other credential kinds work through the application default credentials | restructured |
 | `retrievers[].repositorySlug` | | Git kinds: download only | not supported |
 | `retrievers[].branch` | | Git kinds: download only | not supported |
