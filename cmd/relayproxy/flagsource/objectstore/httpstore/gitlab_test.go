@@ -372,6 +372,13 @@ func TestGitLabStore_Get_RateLimitHeaders(t *testing.T) {
 			wantWait: 5 * time.Minute,
 		},
 		{
+			name: "a reset time later than the Retry-After, without a count", status: http.StatusTooManyRequests,
+			header: http.Header{
+				headerRetryAfter: {"30"}, "Ratelimit-Reset": {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
+			},
+			wantWait: 5 * time.Minute,
+		},
+		{
 			name:   "the headers of github mean nothing",
 			status: http.StatusTooManyRequests,
 			header: http.Header{

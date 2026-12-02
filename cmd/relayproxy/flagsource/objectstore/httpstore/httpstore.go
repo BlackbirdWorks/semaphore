@@ -479,7 +479,9 @@ func (s *Store) hold(resp *http.Response, wait time.Duration) {
 		until = now.Add(wait)
 	}
 
-	if strings.TrimSpace(resp.Header.Get(s.remaining)) == "0" {
+	// no request remains, or a 429 that does not say how many remain: the reset time counts
+	remaining := strings.TrimSpace(resp.Header.Get(s.remaining))
+	if remaining == "0" || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
 		reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
 		if err == nil && reset > 0 && time.Unix(reset, 0).After(until) {
 			until = time.Unix(reset, 0)

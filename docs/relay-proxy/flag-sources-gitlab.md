@@ -4,9 +4,10 @@ The relay can read its flag set files and flag files from files of one branch of
 self-managed GitLab). Use a connection of type `gitlab`. How the relay serves the flags is the same as for S3: see
 [flag sets from your buckets](flag-sources.md). The connection can also be the source of `flags.sources`.
 
-- You add, change and remove flag sets by committing to the branch. No restart. Removing a flag set also needs its
-  `key` line removed from `flagSets.sources`, then `SIGHUP`: a file that GitLab stops answering is a problem of the
-  moment, and the flag set keeps its last flags.
+- You change a flag set by committing to the branch. No restart.
+- A new flag set also needs a `key` line in `flagSets.sources`, then `SIGHUP`: committing the file does not select it.
+- Removing a flag set needs its `key` line removed, then `SIGHUP`: a file that GitLab stops answering is a problem of
+  the moment, and the flag set keeps its last flags.
 - A project cannot be listed here, so you name each flag set file: the source has a `key`, never a `prefix`.
 - A file that did not change is never loaded twice: the relay asks with the `ETag` when GitLab answers it, and compares
   the content otherwise.
