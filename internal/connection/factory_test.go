@@ -1,17 +1,25 @@
 package connection_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -748,4 +756,503 @@ func TestFactory_DefaultHTTPClientIsPerConnection(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotSame(t, a.HTTPClient, b.HTTPClient)
+}
+
+var (
+	errNoNetwork = errors.New("no network in this test")
+	errNilClient = errors.New("no client and no error")
+)
+
+// idleCloser is a transport that counts the CloseIdleConnections calls: the factory calls it when it drops or
+// replaces the client it built on the transport.
+type idleCloser struct {
+	closed atomic.Int32
+}
+
+func (*idleCloser) RoundTrip(*http.Request) (*http.Response, error) { return nil, errNoNetwork }
+func (c *idleCloser) CloseIdleConnections()                         { c.closed.Add(1) }
+
+// TestFactory_RetiredConnection: what a caller gets after its connection left the factory (removed, dropped by a
+// reload, replaced): nothing is built for the connection that is gone; the caller gets an unknown connection
+// error, or the client of the entry that took the name over; and the client that was built before is closed.
+func TestFactory_RetiredConnection(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		retire     func(*connection.Factory) error
+		wantBuilds map[string]int
+		wantErr    error
+		name       string
+		wantClosed int32
+		built      bool
+	}{
+		{
+			name:       "removed",
+			retire:     removeFrom("a"),
+			wantErr:    connection.ErrUnknownConnection,
+			wantBuilds: map[string]int{},
+		},
+		{
+			name:       "dropped by a reload",
+			retire:     func(f *connection.Factory) error { return f.Replace(map[string]connection.Spec{}) },
+			wantErr:    connection.ErrUnknownConnection,
+			wantBuilds: map[string]int{},
+		},
+		{
+			name: "removed and added again",
+			retire: func(f *connection.Factory) error {
+				f.Remove("a")
+
+				return f.Set("a", testS3())
+			},
+			wantBuilds: map[string]int{"a": 1},
+		},
+		{
+			name: "replaced by a changed spec",
+			retire: func(f *connection.Factory) error {
+				return f.Set("a", other(func(s *connection.S3Spec) { s.Bucket = "other" }))
+			},
+			wantBuilds: map[string]int{"a": 1},
+		},
+		{
+			name:       "removed after it was built: its idle connections are closed",
+			built:      true,
+			retire:     removeFrom("a"),
+			wantErr:    connection.ErrUnknownConnection,
+			wantBuilds: map[string]int{"a": 1},
+			wantClosed: 1,
+		},
+		{
+			name:  "replaced after it was built: the old client is closed, a new one is built",
+			built: true,
+			retire: func(f *connection.Factory) error {
+				return f.Set("a", other(func(s *connection.S3Spec) { s.Bucket = "other" }))
+			},
+			wantBuilds: map[string]int{"a": 2},
+			wantClosed: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			transport := &idleCloser{}
+			fac := connection.New(connection.WithRoundTripper(transport))
+			require.NoError(t, fac.Set("a", testS3()))
+
+			if tt.built {
+				_, err := fac.S3(t.Context(), "a")
+				require.NoError(t, err)
+			}
+
+			require.NoError(t, tt.retire(fac))
+
+			client, err := fac.S3(t.Context(), "a")
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, client)
+			} else {
+				require.NoError(t, err)
+				assert.NotNil(t, client)
+			}
+
+			assert.Equal(t, tt.wantBuilds, fac.Builds())
+			assert.Equal(t, tt.wantClosed, transport.closed.Load())
+		})
+	}
+}
+
+// TestFactory_RetireRacesBuild: callers build the client of a connection while it is replaced and removed over
+// and over. Every caller gets a client or an unknown connection error, and nothing is built on an entry that
+// already left: at the end every build has been closed by a retirement (a build that raced with the retirement
+// of its entry, and was not closed, would leave the count of closes below the count of builds).
+func TestFactory_RetireRacesBuild(t *testing.T) {
+	t.Parallel()
+
+	const callers, rounds = 4, 300
+
+	transport := &idleCloser{}
+	fac := connection.New(connection.WithRoundTripper(transport))
+	require.NoError(t, fac.Set("a", testS3()))
+
+	var wg sync.WaitGroup
+
+	bad := make([]error, callers)
+
+	for idx := range callers {
+		wg.Go(func() {
+			for range rounds {
+				client, err := fac.S3(t.Context(), "a")
+
+				switch {
+				case err != nil && !errors.Is(err, connection.ErrUnknownConnection):
+					bad[idx] = err
+				case err == nil && client == nil:
+					bad[idx] = errNilClient
+				}
+			}
+		})
+	}
+
+	wg.Go(func() {
+		for round := range rounds {
+			if round%3 == 0 {
+				fac.Remove("a")
+			}
+
+			_ = fac.Set("a", other(func(s *connection.S3Spec) {
+				s.Bucket = []string{"one", "two"}[round%2]
+			}))
+		}
+	})
+
+	wg.Wait()
+
+	for _, err := range bad {
+		require.NoError(t, err)
+	}
+
+	fac.Remove("a")
+	assert.Equal(t, int32(fac.Builds()["a"]), transport.closed.Load(), "every build was closed")
+}
+
+// TestTransport_HasNoProxy checks the transport the factory builds, for several settings of the spec. It does
+// not read HTTP_PROXY: the standard library resolves the proxy environment once per process, so a test that sets
+// it passes or fails depending on which test ran first. The property is that the transport has no proxy
+// function at all, so no process setting can route a connection through one; the second server below would
+// only be reached by a proxy, and a request through the production transport reaches the target.
+func TestTransport_HasNoProxy(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		mutate          func(*connection.S3Spec)
+		name            string
+		wantHeaderLimit time.Duration
+	}{
+		{name: "defaults", mutate: func(*connection.S3Spec) {}},
+		{
+			name:            "request timeout",
+			mutate:          func(s *connection.S3Spec) { s.RequestTimeout = 3 * time.Second },
+			wantHeaderLimit: 3 * time.Second,
+		},
+		{name: "connect timeout", mutate: func(s *connection.S3Spec) { s.ConnectTimeout = time.Second }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var targetHits, proxyHits atomic.Int32
+
+			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				targetHits.Add(1)
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(target.Close)
+
+			proxy := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { proxyHits.Add(1) }))
+			t.Cleanup(proxy.Close)
+
+			fac := connection.New()
+			spec := testS3()
+			spec.Endpoint = target.URL
+			tt.mutate(spec)
+			require.NoError(t, fac.Set("a", spec))
+
+			client, err := fac.S3(t.Context(), "a")
+			require.NoError(t, err)
+
+			httpClient, ok := client.Options().HTTPClient.(*http.Client)
+			require.True(t, ok)
+
+			transport, ok := httpClient.Transport.(*http.Transport)
+			require.True(t, ok)
+			assert.Nil(t, transport.Proxy)
+			assert.Equal(t, tt.wantHeaderLimit, transport.ResponseHeaderTimeout)
+
+			_, err = client.HeadObject(t.Context(), headInput())
+			require.NoError(t, err)
+			assert.Equal(t, int32(1), targetHits.Load())
+			assert.Equal(t, int32(0), proxyHits.Load())
+		})
+	}
+}
+
+func headInput() *s3.HeadObjectInput {
+	return &s3.HeadObjectInput{Bucket: aws.String("b"), Key: aws.String("k")}
+}
+
+// reentrantHandler is a slog handler that calls back into the factory, as a handler that logs through the
+// connection layer would.
+type reentrantHandler struct {
+	call  func()
+	calls atomic.Int32
+}
+
+func (*reentrantHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h *reentrantHandler) Handle(context.Context, slog.Record) error {
+	h.calls.Add(1)
+	h.call()
+
+	return nil
+}
+func (h *reentrantHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *reentrantHandler) WithGroup(string) slog.Handler      { return h }
+
+type observerFunc func(conn, operation, result string)
+
+func (f observerFunc) Observe(conn, operation, result string) { f(conn, operation, result) }
+
+// finishes runs fn and reports whether it returned within the timeout: a deadlock never returns.
+func finishes(run func()) bool {
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		run()
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	select {
+	case <-done:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// TestFactory_NoLockIsHeldAcrossACallback checks, per kind of callback, that the callback can call back into
+// the factory (the same connection included) while the factory is building or accepting a spec. It fails by
+// timing out if a lock were held across the callback, and by the count if the callback never ran.
+func TestFactory_NoLockIsHeldAcrossACallback(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		// setup returns the factory and the action that triggers the callback; calls counts the callbacks.
+		setup     func(t *testing.T, calls *atomic.Int32, errs *atomic.Value) (*connection.Factory, func() error)
+		name      string
+		wantCalls int32
+	}{
+		{
+			name: "logger during a build",
+			setup: func(t *testing.T, calls *atomic.Int32, errs *atomic.Value) (*connection.Factory, func() error) {
+				t.Helper()
+
+				var fac *connection.Factory
+
+				handler := &reentrantHandler{}
+				handler.call = func() {
+					calls.Add(1)
+
+					_, err := fac.AWSConfig(context.Background(), "a")
+					errs.Store(errBox{err})
+					assert.Equal(t, []string{"a"}, fac.Names())
+					assert.Equal(t, map[string]int{"a": 1}, fac.Builds())
+				}
+
+				fac = connection.New(connection.WithLogger(slog.New(handler)))
+				require.NoError(t, fac.Set("a", testS3()))
+
+				return fac, func() error {
+					_, err := fac.S3(context.Background(), "a")
+
+					return err
+				}
+			},
+			wantCalls: 1,
+		},
+		{
+			name: "ReadFile during a Set",
+			setup: func(t *testing.T, calls *atomic.Int32, errs *atomic.Value) (*connection.Factory, func() error) {
+				t.Helper()
+
+				authority := newTestCA(t, "CA")
+
+				var fac *connection.Factory
+
+				fac = connection.New(connection.WithReadFile(func(string) ([]byte, error) {
+					calls.Add(1)
+					errs.Store(errBox{nil})
+					assert.Equal(t, []string{"a"}, fac.Names())
+
+					return authority.pem, nil
+				}))
+				require.NoError(t, fac.Set("a", testS3()))
+
+				return fac, func() error {
+					return fac.Set("a", other(func(s *connection.S3Spec) { s.CABundleFile = testCAPath }))
+				}
+			},
+			wantCalls: 1,
+		},
+		{
+			name: "observer during a request",
+			setup: func(t *testing.T, calls *atomic.Int32, errs *atomic.Value) (*connection.Factory, func() error) {
+				t.Helper()
+
+				var fac *connection.Factory
+
+				obs := observerFunc(func(string, string, string) {
+					calls.Add(1)
+
+					_, err := fac.AWSConfig(context.Background(), "a")
+					errs.Store(errBox{err})
+				})
+				fac = connection.New(connection.WithObserver(obs),
+					connection.WithRoundTripper(newScripted(step{status: 200})))
+				require.NoError(t, fac.Set("a", testS3()))
+
+				return fac, func() error {
+					client, err := fac.S3(context.Background(), "a")
+					if err != nil {
+						return err
+					}
+
+					return headObject(t, client)
+				}
+			},
+			wantCalls: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				calls  atomic.Int32
+				errs   atomic.Value
+				actErr error
+			)
+
+			_, action := tt.setup(t, &calls, &errs)
+
+			require.True(t, finishes(func() { actErr = action() }), "a lock was held while the callback ran")
+			require.NoError(t, actErr)
+			assert.Equal(t, tt.wantCalls, calls.Load())
+
+			if box, ok := errs.Load().(errBox); ok {
+				require.NoError(t, box.err, "the callback could not use the factory")
+			}
+		})
+	}
+}
+
+// errBox lets an [atomic.Value] hold a nil error.
+type errBox struct{ err error }
+
+// TestFactory_AWSConfigIsACopy mutates one part of a returned configuration per case and checks a second call
+// does not see it. Each case fails if its part were shared with the cached configuration.
+func TestFactory_AWSConfigIsACopy(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		mutate func(*aws.Config)
+		check  func(aws.Config) any
+		want   any
+		name   string
+	}{
+		{
+			name:   "BaseEndpoint pointee",
+			mutate: func(c *aws.Config) { *c.BaseEndpoint = "http://tampered.test" },
+			check:  func(c aws.Config) any { return aws.ToString(c.BaseEndpoint) },
+			want:   testEndpoint,
+		},
+		{
+			name:   "BaseEndpoint pointer",
+			mutate: func(c *aws.Config) { c.BaseEndpoint = aws.String("http://replaced.test") },
+			check:  func(c aws.Config) any { return aws.ToString(c.BaseEndpoint) },
+			want:   testEndpoint,
+		},
+		{
+			name:   "APIOptions element",
+			mutate: func(c *aws.Config) { c.APIOptions[0] = nil },
+			check:  func(c aws.Config) any { return c.APIOptions[0] != nil },
+			want:   true,
+		},
+		{
+			name:   "APIOptions rewritten in place",
+			mutate: func(c *aws.Config) { c.APIOptions = append(c.APIOptions[:0], nil) },
+			check:  func(c aws.Config) any { return c.APIOptions[0] != nil },
+			want:   true,
+		},
+		{
+			name: "APIOptions length",
+			mutate: func(c *aws.Config) {
+				c.APIOptions = slices.Insert(c.APIOptions, 0, nil)
+			},
+			check: func(c aws.Config) any { return len(c.APIOptions) },
+			want:  1,
+		},
+		{
+			name:   "Region",
+			mutate: func(c *aws.Config) { c.Region = "moon-1" },
+			check:  func(c aws.Config) any { return c.Region },
+			want:   "us-east-1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fac := connection.New(connection.WithObserver(&recorder{}))
+			require.NoError(t, fac.Set("a", testS3()))
+
+			first, err := fac.AWSConfig(t.Context(), "a")
+			require.NoError(t, err)
+
+			tt.mutate(&first)
+
+			second, err := fac.AWSConfig(t.Context(), "a")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, tt.check(second))
+		})
+	}
+}
+
+// TestFactory_AWSConfigSharesOnlyWhatItShould guards the cases above against a new pointer, slice or map field
+// of aws.Config that the factory would set and leave shared: only the HTTP client and the credentials provider
+// (the pool and the cache of the connection) and the retryer constructor may be the same in two copies.
+func TestFactory_AWSConfigSharesOnlyWhatItShould(t *testing.T) {
+	t.Parallel()
+
+	fac := connection.New(connection.WithObserver(&recorder{}))
+	require.NoError(t, fac.Set("a", testS3()))
+
+	first, err := fac.AWSConfig(t.Context(), "a")
+	require.NoError(t, err)
+
+	second, err := fac.AWSConfig(t.Context(), "a")
+	require.NoError(t, err)
+
+	shared := map[string]bool{"HTTPClient": true, "Credentials": true, "Retryer": true}
+	valueA, valueB := reflect.ValueOf(first), reflect.ValueOf(second)
+
+	checked := 0
+
+	for i := range valueA.NumField() {
+		field := valueA.Type().Field(i)
+		fieldA, fieldB := valueA.Field(i), valueB.Field(i)
+
+		kind := fieldA.Kind()
+		if kind != reflect.Pointer && kind != reflect.Map && kind != reflect.Slice {
+			continue
+		}
+
+		if fieldA.IsNil() || shared[field.Name] {
+			continue
+		}
+
+		checked++
+
+		assert.NotEqual(t, fieldA.UnsafePointer(), fieldB.UnsafePointer(),
+			"%s aliases the cached configuration", field.Name)
+	}
+
+	assert.Equal(t, 2, checked, "BaseEndpoint and APIOptions are the pointer and slice fields set by the factory")
 }

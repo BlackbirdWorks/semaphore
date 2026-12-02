@@ -141,3 +141,10 @@ func assertHTTP(t *testing.T, want *httpWant, obj objectstore.Object, err error)
 		assert.Equal(t, want.body, string(obj.Bytes))
 	}
 }
+
+// The keys and bodies the tests of the store use.
+const (
+	helloBody       = "hello"
+	keyBackslash    = "a\\b"
+	keyParentInside = "a/../b"
+)

@@ -72,3 +72,9 @@ func azFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 		return storetest.Fixture{Store: store, Backend: backend, Unsupported: storetest.CloudWaivers()}
 	}
 }
+
+// The keys the tests of the cloud stores use.
+const (
+	keyBackslash    = "a\\b"
+	keyParentInside = "a/../b"
+)
