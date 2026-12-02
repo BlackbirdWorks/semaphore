@@ -3,8 +3,9 @@
 // documents and the manifest of a generation, which no program writes for the relay any more).
 //
 // A program that checks a flag file or a segments file reads it with an Unmarshal function into the exported
-// structs and runs the Validate functions on it. The relay does the same, so "valid for the checker" and "accepted
-// by the relay" are one definition.
+// structs and runs the Validate functions on it. The relay does the same. The Validate functions check structure
+// only: the targeting queries are compiled by the engine, which the flagcheck package runs, so a flag can pass here
+// and still be refused at load.
 //
 // # Format
 //
