@@ -19,8 +19,13 @@ func ContextOrBackground(ctx context.Context) context.Context {
 // take a logger give their components a usable one, so that none of them needs to check for nil.
 func LoggerOrDiscard(logger *slog.Logger) *slog.Logger {
 	if logger == nil {
-		return slog.New(slog.DiscardHandler)
+		return Discard()
 	}
 
 	return logger
+}
+
+// Discard returns a logger that discards everything: the default of a component that was given no logger.
+func Discard() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
 }

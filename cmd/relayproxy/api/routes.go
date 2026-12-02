@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/pprof"
@@ -21,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // routeSet is the router of one listener and the huma API that describes and serves its operations.
@@ -432,7 +432,7 @@ func writeProbe(w http.ResponseWriter, code int, body any) {
 // OpenAPI returns the OpenAPI document of the relay proxy, generated from the operations it registers.
 func OpenAPI() *huma.OpenAPI {
 	// a server with all the optional endpoints, on one listener: its router holds every operation.
-	srv := &Server{settings: documentedSettings(), logger: slog.New(slog.DiscardHandler)}
+	srv := &Server{settings: documentedSettings(), logger: nilguard.Discard()}
 	client := srv.newRouteSet(false)
 	srv.addClientRoutes(client)
 	srv.addHealthRoutes(client)

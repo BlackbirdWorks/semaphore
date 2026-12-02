@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 const (
@@ -45,10 +46,7 @@ func (e *Exporter) Export(
 	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
-	if logger == nil {
-		// Noop logger to avoid any logging and nil issues
-		logger = slog.New(slog.DiscardHandler)
-	}
+	logger = nilguard.LoggerOrDiscard(logger)
 
 	e.init()
 
