@@ -84,10 +84,13 @@ type ExporterStatus struct {
 	// LastError is the class of the error of the last flush.
 	LastError ErrorClass `json:"lastError"`
 	Dropped   Drops      `json:"dropped"`
-	// Queued is the number of events handed to the exporter that are neither exported nor dropped.
+	// Queued is everything the relay still owes the exporter: the events handed to it that are neither exported nor
+	// dropped. It is memory the relay holds. It can be above the limit of the queue of the exporter, because it
+	// counts the events on their way to that queue too (see Waiting).
 	Queued int64 `json:"queued"`
-	// Waiting is the part of Queued that the manager of the exporter has not taken yet: events in the hand-off or on
-	// their way to its queue. Queued minus Waiting is what the queue of the exporter holds, which its limit bounds.
+	// Waiting is the part of Queued that is not in the queue of the exporter yet: the events in the hand-off, in the
+	// waiting room of the block policy and in the batch on its way to the manager. Queued minus Waiting is what the
+	// queue holds (at most its limit). In every snapshot Handed = Exported + Dropped + Queued and Waiting <= Queued.
 	Waiting uint64 `json:"waiting"`
 	// Handed is the number of events handed to the exporter.
 	Handed uint64 `json:"handed"`

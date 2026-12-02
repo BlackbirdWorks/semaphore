@@ -377,20 +377,20 @@ func (m *managed) managerDropped() uint64 {
 	return uint64(max(m.mgr.DroppedEvents(), 0))
 }
 
-// waiting is what was handed to the instance and its manager has not taken yet: the events in the hand-off, in the
-// waiting room or in the batch on their way to the manager. They are neither exported nor dropped, so they are in
-// the queued count of the status too, but they are not in the queue of the manager, which its limit bounds.
-// The counters that only grow are read first and the one that counts handed last, so a reader never sees fewer
-// waiting events than there are.
-func (m *managed) waiting() uint64 {
-	taken, handoff, blocked := m.instance.taken.Load(), m.instance.handoff.Load(), m.instance.blocked.Load()
-	handed := m.instance.handed.Load()
+// queueHeld returns what the queue of the manager holds, and the events the manager dropped: the events it took, less
+// those exported or dropped. The counter of the taken events is read first and the others after it, and they only
+// grow, so the number never reads above what the queue held at some moment (which its limit bounds); it may read low
+// while events move, never negative.
+func (m *managed) queueHeld() (uint64, uint64) {
+	taken := m.instance.taken.Load()
+	exported, exhausted := m.instance.exported.Load(), m.instance.exhausted.Load()
+	dropped := m.managerDropped()
 
-	if gone := taken + handoff + blocked; handed > gone {
-		return handed - gone
+	if gone := exported + exhausted + dropped; taken > gone {
+		return taken - gone, dropped
 	}
 
-	return 0
+	return 0, dropped
 }
 
 // pending is what was handed to the instance and is neither exported nor dropped.

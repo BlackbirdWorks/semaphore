@@ -119,7 +119,7 @@ func TestDispatcher_StatusWaitingExplainsQueuedAboveTheLimit(t *testing.T) {
 			held := statusOf(t, &status, "a")
 
 			assert.EqualValues(t, offered, held.Queued)
-			assert.EqualValues(t, offered, held.Waiting, "the manager took nothing: everything is on its way to the queue")
+			assert.EqualValues(t, offered, held.Waiting, "the manager took nothing: all of it is on its way")
 			assert.Empty(t, snapshotViolation(&held, tt.limit+1), "the queue holds nothing yet")
 
 			close(mgr.gate)
@@ -179,6 +179,7 @@ func TestDispatcher_StatusIsConsistentInEverySnapshot(t *testing.T) {
 
 				for {
 					status := disp.Status()
+
 					snapshots.Add(1)
 
 					if msg := snapshotViolation(&status.Exporters[0], tt.limit); msg != "" {

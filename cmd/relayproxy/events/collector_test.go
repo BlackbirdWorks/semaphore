@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
@@ -119,8 +120,8 @@ func TestCollector(t *testing.T) {
 		"semaphore_events_queue_length", "semaphore_exporter_dropped_events_total",
 		"semaphore_exporter_enqueued_events_total", "semaphore_exporter_exported_events_total",
 		"semaphore_exporter_flush_duration_seconds", "semaphore_exporter_flush_failures_total",
-		"semaphore_exporter_queued_events", "semaphore_exporter_state", "semaphore_notifier_changes_total",
-		"semaphore_notifier_queued_changes",
+		"semaphore_exporter_queued_events", "semaphore_exporter_state", "semaphore_exporter_waiting_events",
+		"semaphore_notifier_changes_total", "semaphore_notifier_queued_changes",
 	}
 
 	names := make([]string, 0, len(metrics))
@@ -190,4 +191,30 @@ func TestCollector(t *testing.T) {
 		"the retired exporter with the name of a running one is not repeated",
 	)
 	assert.Len(t, metrics["semaphore_exporter_queued_events"], 2, "one series per exporter name")
+	assert.Len(t, metrics["semaphore_exporter_waiting_events"], 2, "one series per exporter name")
+}
+
+// TestCollector_WaitingIsPartOfQueued holds the manager of an exporter: everything handed to it is queued and
+// waits, and the two gauges say so.
+func TestCollector_WaitingIsPartOfQueued(t *testing.T) {
+	t.Parallel()
+
+	const offered = 6
+
+	mgr := &limitedManager{gate: newGate(t), limit: 2}
+	disp := newLimitedDispatcher(t, mgr, &events.DispatcherConfig{HandoffSize: 2 * offered, Workers: 1})
+
+	for i := range offered {
+		require.True(t, disp.Collect(ev(i)))
+	}
+
+	require.Eventually(t, func() bool {
+		return disp.Status().Exporters[0].Handed == offered
+	}, wait, time.Millisecond, "the events to be handed")
+
+	metrics := gather(t, disp)
+	want := map[string]string{labelExporter: "a", labelKind: kindFile}
+
+	assert.Equal(t, offered, find(t, metrics["semaphore_exporter_queued_events"], want).value)
+	assert.Equal(t, offered, find(t, metrics["semaphore_exporter_waiting_events"], want).value)
 }
