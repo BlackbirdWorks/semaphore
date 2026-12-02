@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -204,9 +205,6 @@ func (c *Connections) Bind(
 // Run dials the connections that are needed and not connected, now and every retry interval, until ctx ends. It is
 // owned by the run context of the relay.
 func (c *Connections) Run(ctx context.Context) {
-	ticker := time.NewTicker(c.retry)
-	defer ticker.Stop()
-
 	defer c.stopOnce.Do(func() { close(c.stopped) })
 
 	var dials sync.WaitGroup
@@ -214,16 +212,13 @@ func (c *Connections) Run(ctx context.Context) {
 	// the dials end with the context (see dialUntil): Run leaves nothing behind
 	defer dials.Wait()
 
-	for {
+	cfg := poller.Config{Interval: c.retry, Immediate: true, Wake: c.wake}
+
+	_ = poller.Run(ctx, &cfg, func(context.Context) error {
 		c.connect(ctx, &dials)
 
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		case <-c.wake:
-		}
-	}
+		return nil
+	})
 }
 
 // States returns the state of each connection that can serve segments, sorted by name.

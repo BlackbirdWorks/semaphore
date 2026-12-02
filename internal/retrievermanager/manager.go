@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
@@ -116,21 +117,21 @@ func (m *Manager) StartPolling(ctx context.Context) {
 		return
 	}
 
-	for {
-		select {
-		case <-m.bgUpdater.ticks:
-			err := m.retrieveFlagsAndUpdateCache(ctx, false)
-			if err != nil {
-				m.logger.ErrorContext(
-					ctx,
-					"Error while updating the cache.",
-					slog.Any(errorLiteral, err.Error()),
-				)
-			}
-		case <-m.bgUpdater.updaterChan:
-			return
+	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
+	cfg := poller.Config{Ticks: m.bgUpdater.ticks, Stop: m.bgUpdater.updaterChan}
+
+	_ = poller.Run(context.WithoutCancel(ctx), &cfg, func(context.Context) error {
+		err := m.retrieveFlagsAndUpdateCache(ctx, false)
+		if err != nil {
+			m.logger.ErrorContext(
+				ctx,
+				"Error while updating the cache.",
+				slog.Any(errorLiteral, err.Error()),
+			)
 		}
-	}
+
+		return err
+	})
 }
 
 // StopPolling stops the background updater and waits for the polling goroutine to return.
