@@ -109,7 +109,18 @@ type ConfigVersioned interface {
 	// ConfigModified is the date of the configuration of the flag set (the newest modification time that the store
 	// reported among its files, the same on every replica), zero when it has none.
 	ConfigModified() time.Time
+	// ConfigSnapshot is the number of the swap of the relay that produced the configuration of the flag set; it only
+	// grows. The change streams never announce a change that is older than the state their client connected at.
+	// Zero when unknown (embed [UnorderedConfig]).
+	ConfigSnapshot() uint64
 }
+
+// UnorderedConfig is the default of [ConfigVersioned.ConfigSnapshot] for a flag set that does not know the order of its
+// configurations: the streams then announce every change.
+type UnorderedConfig struct{}
+
+// ConfigSnapshot is zero: unknown.
+func (UnorderedConfig) ConfigSnapshot() uint64 { return 0 }
 
 // EventAcceptor is a [FlagSet] that tells whether it accepted an event (feature or tracking): its queue to the
 // exporters is bounded

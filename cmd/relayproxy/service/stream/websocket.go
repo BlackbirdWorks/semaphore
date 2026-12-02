@@ -55,6 +55,9 @@ type WebsocketStats struct {
 	WriteErrors uint64
 	// CapDeferred are the clients that waited for a writer because their flag set already held its share of the pool.
 	CapDeferred uint64
+	// Stale are the messages that were not written because the client already had a newer state: it connected at one
+	// (see [WebsocketService.Baseline]), or a newer message was queued for it before.
+	Stale uint64
 	// QueueFull are the clients closed because [WebsocketQueueDepth] messages were waiting for them.
 	QueueFull uint64
 	// Pending is the number of messages queued for a client or being written now.
@@ -80,6 +83,26 @@ type KeyedWebsocketService interface {
 	DisconnectRevoked(routes KeyRoutes) []func()
 }
 
+// OrderedWebsocketService is what a websocket service does to keep a client from getting a message that is older than
+// its state.
+// It holds both broadcasts: [OrderedWebsocketService.BroadcastFlagChanges] (no order known) and
+// [OrderedWebsocketService.BroadcastChange] (with the snapshot of the swap).
+type OrderedWebsocketService interface {
+	// BroadcastFlagChanges is sending the diff cache struct to the clients of the flagset, with no order known: the
+	// message is queued for every client, see [OrderedWebsocketService.BroadcastChange].
+	BroadcastFlagChanges(flagsetName string, diff notifier.DiffCache)
+	// BroadcastChange is BroadcastFlagChanges for a change of the swap with the given snapshot (the number that only
+	// grows, see [ConfigIdentity.Snapshot]). A client never gets a message that is older than the newest it was
+	// queued, nor one that is older than its baseline: a late broadcast of an older swap is dropped. The diff of the
+	// baseline's own swap is sent: the client may not have it, and a repeat names the same flags with the same values.
+	// Zero is no order: the message is always queued.
+	BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache)
+	// Baseline tells the service the snapshot of the state that a connection was given, read after it was registered:
+	// the messages of older swaps are never written to it (it has their changes already); that of the swap itself is.
+	// It is for a connection of Register, RegisterAnonymous or Activate.
+	Baseline(c WebsocketConnector, snapshot uint64)
+}
+
 // WebsocketMonitor is what a websocket service tells about its broadcast.
 type WebsocketMonitor interface {
 	// Stats returns the counters of the broadcast.
@@ -94,6 +117,7 @@ type WebsocketMonitor interface {
 type WebsocketService interface {
 	KeyedWebsocketService
 	WebsocketMonitor
+	OrderedWebsocketService
 
 	// Register is adding the connection to the list of open connection of the flagset.
 	Register(c WebsocketConnector, flagsetName string)
@@ -107,8 +131,7 @@ type WebsocketService interface {
 	Deregister(c WebsocketConnector)
 	// Connections is the number of open connections.
 	Connections() int
-	// BroadcastFlagChanges is sending the diff cache struct to the clients of the flagset.
-	BroadcastFlagChanges(flagsetName string, diff notifier.DiffCache)
+
 	// Close stops the writers and closes all open connections.
 	Close()
 	// WaitForCleanup waits for all connections to be properly closed
@@ -118,12 +141,15 @@ type WebsocketService interface {
 // wsClient is a connected websocket client: the connection and the messages that wait for it. The queue is a ring
 // of fixed size, so a broadcast to the client allocates nothing.
 type wsClient struct {
-	queue   [WebsocketQueueDepth]*websocket.PreparedMessage
+	queue   [WebsocketQueueDepth]*wsEntry
 	conn    WebsocketConnector
 	flagset string
-	head    int
-	size    int
-	mu      sync.Mutex
+	// floor is the snapshot of the state the client was given at baseline: a message that is older is never
+	// written. newest is the newest snapshot queued for the client: an older message is never queued after it.
+	floor, newest uint64
+	head          int
+	size          int
+	mu            sync.Mutex
 	// scheduled is set while the client is in the run queue or a writer serves it: it is there at most once, so
 	// the writes to one connection are serial and in the order of the broadcasts.
 	scheduled bool
@@ -135,6 +161,13 @@ type wsClient struct {
 	closeRequested bool
 }
 
+// wsEntry is a broadcast: the message, prepared once for every client, and the snapshot of the swap it announces (zero
+// when unknown). The clients share it, so a queue holds a pointer for each message.
+type wsEntry struct {
+	msg      *websocket.PreparedMessage
+	snapshot uint64
+}
+
 // WebsocketServiceImpl is the implementation of the interface.
 //
 // A broadcast encodes the message once and prepares it once (a [websocket.PreparedMessage], whose frame the library
@@ -144,46 +177,37 @@ type wsClient struct {
 // times out, or that has [WebsocketQueueDepth] messages waiting, is closed and removed: it reconnects, which is the
 // recovery of the protocol.
 type WebsocketServiceImpl struct {
-	clients   map[WebsocketConnector]*wsClient
-	anonymous map[WebsocketConnector]struct{}
-	keyed     map[WebsocketConnector]uint64
-	// inactive is the flag set of the connections that registered with a key and wait for Activate: they are in keyed,
-	// so a revocation reaches them, and not in clients, so no broadcast does.
-	inactive map[WebsocketConnector]string
-	mutex    *sync.RWMutex
-	closed   chan struct{}
-	log      *slog.Logger
-	// ready wakes a writer; runMu guards the run queues, the writer count and the stop flag.
-	ready *sync.Cond
-	// waiters are the callers of WaitIdle, guarded by idleMu.
-	waiters []chan struct{}
-	// sets are the run queues of the flag sets that have clients waiting or served; rotation lists the ones that
-	// have clients waiting and are under their cap, in the order they take the next writer. eligible is the number
-	// of clients waiting in the flag sets of the rotation. All guarded by runMu.
-	sets     map[string]*flagsetRun
-	rotation fifo[*flagsetRun]
-	eligible int
-	// flagsetCap is the number of writers one flag set may hold at once.
-	flagsetCap int
-	deferred   atomic.Uint64
-	writers    sync.WaitGroup
-	// started is the number of writers alive, idle the ones that wait for work. The writers start when there is
-	// work, up to maxWriters, so a service that never broadcasts has none.
-	started      int
-	writes       atomic.Uint64
-	idle         int
-	writeTimeout time.Duration
-	queueFull    atomic.Uint64
-	maxWriters   int
-	writeErrors  atomic.Uint64
-	pending      atomic.Int64
-	timeouts     atomic.Uint64
-	hasher       keyHasher
-	closeOnce    sync.Once
-	idleMu       sync.Mutex
-	runMu        sync.Mutex
-	stopped      bool
-	// stopping is set under mutex when the service closes: a connection that registers later is closed.
+	log                *slog.Logger
+	anonymous          map[WebsocketConnector]struct{}
+	keyed              map[WebsocketConnector]uint64
+	inactive           map[WebsocketConnector]string
+	mutex              *sync.RWMutex
+	closed             chan struct{}
+	ready              *sync.Cond
+	sets               map[string]*flagsetRun
+	limiter            *Limiter
+	clients            map[WebsocketConnector]*wsClient
+	waiters            []chan struct{}
+	rotation           fifo[*flagsetRun]
+	writers            sync.WaitGroup
+	writes             atomic.Uint64
+	maxWriters         int
+	started            int
+	flagsetCap         int
+	idle               int
+	writeTimeout       time.Duration
+	queueFull          atomic.Uint64
+	stale              atomic.Uint64
+	eligible           int
+	deferred           atomic.Uint64
+	writeErrors        atomic.Uint64
+	pending            atomic.Int64
+	timeouts           atomic.Uint64
+	hasher             keyHasher
+	closeOnce          sync.Once
+	idleMu             sync.Mutex
+	runMu              sync.Mutex
+	stopped            bool
 	stopping           bool
 	includeFlagDetails bool
 }
@@ -205,6 +229,7 @@ func NewWebsocketService(opts ...Option) *WebsocketServiceImpl {
 		maxWriters:         streamOpts.websocketWriters,
 		includeFlagDetails: streamOpts.includeFlagDetails,
 		writeTimeout:       streamOpts.writeTimeout,
+		limiter:            streamOpts.limiter,
 	}
 	svc.flagsetCap = max(1, svc.maxWriters/flagsetCapShare)
 	svc.ready = sync.NewCond(&svc.runMu)
@@ -221,6 +246,12 @@ func NewWebsocketService(opts ...Option) *WebsocketServiceImpl {
 // always keep the order of the calls that returned before, but concurrent callers get no order between clients: two
 // clients may see two concurrent broadcasts in different orders.
 func (w *WebsocketServiceImpl) BroadcastFlagChanges(flagsetName string, diff notifier.DiffCache) {
+	w.BroadcastChange(flagsetName, 0, diff)
+}
+
+// BroadcastChange is [WebsocketServiceImpl.BroadcastFlagChanges] for the change of a swap: a client that was queued a
+// message of a newer swap, or was given the state of one (see [WebsocketServiceImpl.Baseline]), does not get this one.
+func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache) {
 	if !w.hasClient(flagsetName) {
 		return
 	}
@@ -233,12 +264,14 @@ func (w *WebsocketServiceImpl) BroadcastFlagChanges(flagsetName string, diff not
 		return
 	}
 
+	entry := &wsEntry{msg: msg, snapshot: snapshot}
+
 	var slow []*wsClient
 
 	w.mutex.RLock()
 
 	for _, client := range w.clients {
-		if client.flagset == flagsetName && !w.enqueue(client, msg) {
+		if client.flagset == flagsetName && !w.enqueue(client, entry) {
 			slow = append(slow, client)
 		}
 	}
@@ -310,10 +343,27 @@ func (w *WebsocketServiceImpl) Stats() WebsocketStats {
 		WriteTimeouts: w.timeouts.Load(),
 		WriteErrors:   w.writeErrors.Load(),
 		CapDeferred:   w.deferred.Load(),
+		Stale:         w.stale.Load(),
 		QueueFull:     w.queueFull.Load(),
 		Pending:       w.pending.Load(),
 		Writers:       w.liveWriters(),
 	}
+}
+
+// Baseline fixes the snapshot of the state a connection was given: the messages of older swaps are
+// dropped, those that wait for the connection too.
+func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64) {
+	w.mutex.RLock()
+	client := w.clients[conn]
+	w.mutex.RUnlock()
+
+	if client == nil {
+		return
+	}
+
+	client.mu.Lock()
+	client.floor = max(client.floor, snapshot)
+	client.mu.Unlock()
 }
 
 // Register is adding the connection to the list of open connection of the flagset.
@@ -517,7 +567,9 @@ func (w *WebsocketServiceImpl) hasClient(flagsetName string) bool {
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It
 // never blocks on the connection. The message is counted as pending before a writer can see it.
-func (w *WebsocketServiceImpl) enqueue(client *wsClient, msg *websocket.PreparedMessage) bool {
+func (w *WebsocketServiceImpl) enqueue(client *wsClient, entry *wsEntry) bool {
+	snapshot := entry.snapshot
+
 	client.mu.Lock()
 
 	if client.dead {
@@ -526,13 +578,26 @@ func (w *WebsocketServiceImpl) enqueue(client *wsClient, msg *websocket.Prepared
 		return true
 	}
 
+	// a message of a swap that is older than what the client has is never queued; a late broadcast of an older swap
+	// must not reach it after a newer one
+	if snapshot != 0 {
+		if snapshot < client.floor || snapshot < client.newest {
+			client.mu.Unlock()
+			w.countStale(1)
+
+			return true
+		}
+
+		client.newest = snapshot
+	}
+
 	if client.size == WebsocketQueueDepth {
 		client.mu.Unlock()
 
 		return false
 	}
 
-	client.queue[(client.head+client.size)%WebsocketQueueDepth] = msg
+	client.queue[(client.head+client.size)%WebsocketQueueDepth] = entry
 	client.size++
 
 	w.pending.Add(1)
@@ -726,15 +791,32 @@ func (w *WebsocketServiceImpl) serve(client *wsClient) bool {
 		return false
 	}
 
-	msg := client.queue[client.head]
+	entry := client.queue[client.head]
 	client.queue[client.head] = nil
 	client.head = (client.head + 1) % WebsocketQueueDepth
 	client.size--
+
+	// the baseline came after the message was queued: the client has the change already
+	if entry.snapshot != 0 && entry.snapshot < client.floor {
+		again := (client.size > 0 || client.closeRequested) && !client.dead
+
+		if !again {
+			client.scheduled = false
+		}
+
+		client.mu.Unlock()
+
+		w.countStale(1)
+		w.done(1)
+
+		return again
+	}
+
 	client.writing = true
 
 	client.mu.Unlock()
 
-	err := client.conn.WritePrepared(msg, w.writeTimeout)
+	err := client.conn.WritePrepared(entry.msg, w.writeTimeout)
 
 	client.mu.Lock()
 	client.writing = false
@@ -983,4 +1065,10 @@ func (w *WebsocketServiceImpl) refuseLocked(conn WebsocketConnector) bool {
 	go func() { _ = conn.Close() }()
 
 	return true
+}
+
+// countStale counts messages that a client did not get because it had a newer state.
+func (w *WebsocketServiceImpl) countStale(count uint64) {
+	w.stale.Add(count)
+	w.limiter.addStale(TransportWebsocket, count)
 }

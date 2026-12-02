@@ -528,3 +528,28 @@ func TestAdapter_CapabilitiesAreStated(t *testing.T) {
 	assert.Same(t, adapter, resolver.Refresher)
 	assert.Nil(t, resolver.RefreshUnsupported)
 }
+
+// The configuration of a flag set carries the number of the swap that produced it: it grows when the flag set changes
+// and stays when only another flag set does, which is the order the change streams keep events by.
+func TestAdapter_ConfigSnapshotIsTheSwapThatRebuiltTheFlagSet(t *testing.T) {
+	t.Parallel()
+
+	rig := newV2(t)
+	adapter := corehttp.NewAdapter(rig.core)
+
+	snapshot := func() uint64 {
+		flagSet, err := adapter.FlagSet(tenantKey)
+		require.NoError(t, err)
+
+		return flagSet.Capabilities().Versioned.ConfigSnapshot()
+	}
+
+	first := snapshot()
+	assert.Positive(t, first)
+
+	rig.flags[flagsObject] = []byte(strings.Replace(flagsYAML, "a: alpha", stringFlagEdited, 1))
+	rig.publish(t)
+	rig.poll(t)
+
+	assert.Greater(t, snapshot(), first, "a rebuilt flag set has the newer snapshot")
+}

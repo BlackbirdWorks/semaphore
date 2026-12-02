@@ -36,8 +36,9 @@ type options struct {
 	includeFlagDetails bool
 }
 
-// WithLimiter makes the SSE service count in the limiter the resumed streams whose state could not be read, so that
-// [Limiter.Stats] and the streams metrics report them.
+// WithLimiter makes the SSE service count in the limiter the resumed streams whose state could not be read, and both
+// services the events that a client skipped because it had a newer state, so that [Limiter.Stats] and the streams
+// metrics report them.
 func WithLimiter(limiter *Limiter) Option {
 	return func(o *options) {
 		o.limiter = limiter

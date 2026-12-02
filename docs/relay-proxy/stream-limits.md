@@ -72,6 +72,21 @@ a key can therefore open many connections to its own flag set and stall them: it
 flag set by up to the write timeout, and it cannot delay the clients of any other flag set. Use `maxConnections` and
 the limits of your proxy to bound it.
 
+## Order of the events
+
+A change stream never goes backwards: a client is always told of every change that is newer than the state it connected
+at, and never of an older one. A late event of an older state is not sent.
+
+- The change of the state the client connected at is sent too. The client may get one redundant signal for that state:
+  an SSE event that tells it to fetch again, or a WebSocket diff it has already applied (a diff names the flags with
+  their new values, so applying it twice gives the same result). Why: the relay cannot tell whether the client's fetch
+  came before or after that change.
+- Fetch the flags after the stream is open, or resume with `Last-Event-ID` (SSE): a change that landed before the stream
+  opened is in the state you fetch, and is not replayed.
+- A client that reads slowly may skip the changes in between: an SSE event only says to fetch again, and a WebSocket
+  client that falls too far behind is closed (see above) and fetches the flags when it reconnects. Over WebSocket every
+  message that is sent is a diff, so none is skipped on the way.
+
 ## Metrics and logs
 
 - `semaphore_streams_open{transport}` is the number of open streams (`sse`, `websocket`).
@@ -84,6 +99,9 @@ the limits of your proxy to bound it.
   `semaphore_streams_websocket_writers` the writer goroutines (at most 64).
 - `semaphore_streams_websocket_writes_deferred_total` counts the clients that waited for a writer because their flag set
   already held its 16. A rising rate means a flag set with clients that do not read.
+- `semaphore_streams_stale_events_total{transport}` counts the events that a stream did not write to a client because
+  the client already had a newer state. A client always ends on the newest state; this is the number of events it
+  skipped.
 - `semaphore_streams_resume_state_errors_total` counts the SSE streams that resumed with a `Last-Event-ID` while the
   relay could not read the state of their flag set. The stream connects and the client gets no catch-up event, so it may
   miss a change until the next one; it is logged as a warning that carries no stream name, no key and no error text. A rising rate means

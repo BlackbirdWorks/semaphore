@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -410,7 +411,11 @@ type versionedSet struct {
 	service.FlagSet
 
 	etag string
+	// snapshot is the order of the configuration, zero when unknown
+	snapshot uint64
 }
+
+func (v versionedSet) ConfigSnapshot() uint64 { return v.snapshot }
 
 func (v versionedSet) ConfigETag() string { return v.etag }
 
@@ -537,4 +542,104 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 // Capabilities states what the stub has: nothing of the flag set it wraps.
 func (v versionedSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{Versioned: v}
+}
+
+// The stream is given the order of the state the flag set serves when the client connects: the event of an older swap
+// is never written to the client, over SSE and over a websocket.
+func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
+	t.Parallel()
+
+	sets := map[string]service.FlagSet{
+		"k": versionedSet{etag: resumeETag, snapshot: 6}, "": versionedSet{etag: resumeETag, snapshot: 6},
+	}
+
+	t.Run("sse", func(t *testing.T) {
+		t.Parallel()
+
+		limiter := stream.NewLimiter()
+		sseService := stream.NewSSEService(stream.WithLimiter(limiter))
+		t.Cleanup(sseService.Close)
+
+		mux := http.NewServeMux()
+		mux.Handle(
+			getStreamV1Route,
+			helper.Handle(controller.NewSSEFlagChange(sseService, resolver(sets, nil)).Handler, false),
+		)
+
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+			srv.URL+"/stream/v1/sse/flag/change"+resumeKeyQuery, http.NoBody)
+		require.NoError(t, err)
+
+		resp, err := testclient.New(t).Do(req)
+		require.NoError(t, err)
+
+		t.Cleanup(func() { _ = resp.Body.Close() })
+
+		scanner := bufio.NewScanner(resp.Body)
+		require.True(t, scanner.Scan())
+		require.Equal(t, ": connected", scanner.Text())
+
+		// the order is known before the first line: the swap 5 is older than the state the client connected at
+		require.NoError(t, sseService.BroadcastConfigChange(resumeSet, stream.ConfigIdentity{ETag: "old", Snapshot: 5}))
+		require.NoError(t, sseService.BroadcastConfigChange(resumeSet, stream.ConfigIdentity{ETag: "new", Snapshot: 7}))
+
+		for scanner.Scan() {
+			if id, ok := strings.CutPrefix(scanner.Text(), "id: "); ok {
+				assert.Equal(t, "new", id)
+
+				break
+			}
+		}
+
+		assert.EqualValues(t, 1, limiter.Stats().Stale[stream.TransportSSE])
+	})
+
+	t.Run("websocket", func(t *testing.T) {
+		t.Parallel()
+
+		websocketService := stream.NewWebsocketService()
+		t.Cleanup(websocketService.Close)
+
+		mux := http.NewServeMux()
+		mux.Handle(
+			getWsV1Route,
+			helper.Handle(controller.NewWsFlagChange(websocketService, resolver(sets, nil)).Handler, false),
+		)
+
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+
+		url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws/v1/flag/change"
+		conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+
+		t.Cleanup(func() { _ = conn.Close() })
+
+		received, firstMsg := readFirstMessage(conn)
+
+		// the broadcast of the swap 5 is counted as stale once the connection has its baseline: no luck passes it
+		assert.Eventually(t, func() bool {
+			websocketService.BroadcastChange(resumeSet, 5, swapDiff("old"))
+
+			return websocketService.Stats().Stale > 0
+		}, registerBound, time.Millisecond)
+
+		websocketService.BroadcastChange(resumeSet, 7, swapDiff("new"))
+
+		select {
+		case <-firstMsg:
+		case <-t.Context().Done():
+			require.FailNow(t, "the change did not reach the client")
+		}
+
+		assert.Contains(t, string(<-received), "new")
+	})
+}
+
+func swapDiff(name string) notifier.DiffCache {
+	return notifier.DiffCache{Added: map[string]flagdef.Flag{name: &flagdef.InternalFlag{}}}
 }

@@ -17,6 +17,8 @@ import (
 )
 
 type versioned struct {
+	service.UnorderedConfig
+
 	modified time.Time
 	etag     string
 }
