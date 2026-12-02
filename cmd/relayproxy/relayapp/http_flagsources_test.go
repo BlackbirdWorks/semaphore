@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,9 @@ import (
 )
 
 const (
+	// keptLine is in the warning of the flag data about a flag set file that keeps its last version; the warning of
+	// the polling layer, written at each round while the outage lasts, does not carry it.
+	keptLine     = `"keptPrevious":true`
 	httpTokenEnv = "WEB_TOKEN"
 	httpToken    = "Bearer PLANTED-HTTP-TOKEN-4711"
 )
@@ -152,7 +156,17 @@ func runKeptWhileAway(t *testing.T, remote *remoteStore, env map[string]string, 
 	})[file]
 	assert.True(t, problem.KeptPrevious)
 	assert.Contains(t, problem.Reason, "the last version is kept")
-	assert.Contains(t, rig.stderr.String(), "the last version is kept")
+
+	// the consumer publishes the status first and writes its log line after it (flagdata apply, then noteInvalid),
+	// and the rig has no signal for the end of that pass: wait for the line itself, woken by each write
+	require.True(t, rig.stderr.awaitContains(keptLine), "the log line of the kept flag set")
+
+	// the line is written once for the outage, not once per round
+	for range 3 {
+		rig.tickRound()
+	}
+
+	assert.Equal(t, 1, strings.Count(rig.stderr.String(), keptLine), "one log line for the outage")
 
 	status, value := rig.evaluate(tenantKey)
 	assert.Equal(t, http.StatusOK, status, "the flag set is still served")

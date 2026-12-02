@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,23 @@ func ValidRepositorySlug(slug string) bool {
 	owner, repo, ok := strings.Cut(slug, "/")
 
 	return ok && validSlugPart(owner) && validSlugPart(repo)
+}
+
+// ValidProjectSlug reports whether slug is the path of a GitLab project: group/project or group/subgroup/project, two
+// or more non-empty parts, none of them "." or "..". A single all-digit segment is a numeric project ID, which GitLab
+// documents for the same place.
+func ValidProjectSlug(slug string) bool {
+	if isNumericID(slug) {
+		return true
+	}
+
+	parts := strings.Split(slug, "/")
+
+	return len(parts) >= 2 && !slices.ContainsFunc(parts, func(part string) bool { return !validSlugPart(part) })
+}
+
+func isNumericID(s string) bool {
+	return s != "" && !strings.ContainsFunc(s, func(r rune) bool { return r < '0' || r > '9' })
 }
 
 func validSlugPart(part string) bool {

@@ -42,7 +42,7 @@ func TestGitHub_Store(t *testing.T) {
 
 	cfg.Connections["gh"].Cloud.GitHub.TLS.CABundleFile = ""
 
-	store, err = storebuild.GitHub(cfg.Connections["gh"].Cloud.GitHub, opts, tracing.Providers{}, nil)
+	store, err = storebuild.Repository(cfg.Connections["gh"].Cloud, opts, tracing.Providers{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 

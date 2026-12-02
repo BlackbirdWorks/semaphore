@@ -31,7 +31,7 @@ flag set files are, listeners, observability and admin keys. It is strict: an un
 - Stop: on `SIGTERM` or `SIGINT` the relay shuts down in the order described in [Shutdown](#shutdown).
 - Removed with the switch: the AWS Lambda mode and artifact are gone (`/admin/v1/retriever/refresh` makes the relay
   look at the flag set files now, see [advanced usage](advanced-usage.md)), and so are the retrievers other than
-  flag set files in S3, Google Cloud Storage, Azure Blob Storage, an HTTP server, a GitHub repository or in a directory (more kinds of flag source come later, issue #57).
+  flag set files in S3, Google Cloud Storage, Azure Blob Storage, an HTTP server, a GitHub repository, a GitLab project or in a directory (more kinds of flag source come later, issue #57).
 
 ## Reload of each setting
 
@@ -493,9 +493,9 @@ flags:
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http` or `github` |
+| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http`, `github` or `gitlab` |
 | `sources[].key` | string | none | one object; exactly one of `key` and `prefix` |
-| `sources[].prefix` | string | none | every `.yaml`, `.yml`, `.json` or `.toml` object below it, in key order; not for `http` or `github`, they cannot be listed |
+| `sources[].prefix` | string | none | every `.yaml`, `.yml`, `.json` or `.toml` object below it, in key order; not for `http`, `github` or `gitlab`, they cannot be listed |
 | `segments[].connection` | string | required | as for `sources[]`; the entries name segments files |
 | `segments[].key` | string | none | one object; exactly one of `key` and `prefix` |
 | `segments[].prefix` | string | none | every segments object below it, in key order |
@@ -524,9 +524,9 @@ flagSets:
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http` or `github` |
-| `sources[].prefix` | string | whole connection | a key prefix without a leading slash and without `..`; a trailing slash is added; not for `http` or `github` |
-| `sources[].key` | string | none | `http` and `github` only, and required there: the path of one flag set file (`.yaml`, `.yml` or `.json`) below the `url`, or in the repository, see [HTTP server](flag-sources-http.md) and [GitHub](flag-sources-github.md) |
+| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http`, `github` or `gitlab` |
+| `sources[].prefix` | string | whole connection | a key prefix without a leading slash and without `..`; a trailing slash is added; not for `http`, `github` or `gitlab` |
+| `sources[].key` | string | none | `http`, `github` and `gitlab` only, and required there: the path of one flag set file (`.yaml`, `.yml` or `.json`) below the `url`, or in the repository, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md) and [GitLab](flag-sources-gitlab.md) |
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `maxObjects` | integer | `20000` | 1 or more; the budget of **each source** in a look (flag set files, flag files and segments files, with 1 GiB of bytes). A source over it is left as it is and the other sources go on |
@@ -562,7 +562,7 @@ Only one key: the optional [cache directory](flag-sources.md#cache-directory).
 
 ### `connections.<name>`
 
-Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http` or `github` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are accepted. Types that are planned
+Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http`, `github` or `gitlab` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are accepted. Types that are planned
 but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
@@ -570,7 +570,7 @@ Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `googleStorage`, `azureBlobStorage`, `redis`, `valkey` |
+| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `googleStorage`, `azureBlobStorage`, `redis`, `valkey` |
 | `endpoint` | string | none (the SDK endpoint) | an `http` or `https` URL without credentials, for emulators |
 | `region` | string | required for `s3` | non-blank; never read from the environment or the shared config files |
 | `caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition, for TLS emulators and private stores |
@@ -612,6 +612,12 @@ Extra keys per type:
 | `github` | `endpoint` | string | `https://api.github.com` | the API address of GitHub Enterprise Server, `https://host/api/v3`; `https`, or `http` for a loopback host; no credentials, query or fragment |
 | `github` | `tls.caBundleFile`, `tls.minVersion` | string | system roots, `1.2` | as for `http` |
 | `github` | `timeouts.connect`, `timeouts.responseHeader`, `timeouts.request` | duration | `10s`, `20s`, `30s` | as for `http` |
+| `gitlab` | `repositorySlug` | string | required | `group/project`, nested groups allowed (`group/subgroup/project`), see [GitLab](flag-sources-gitlab.md) |
+| `gitlab` | `branch` | string | `main` | the branch, tag or commit that is read |
+| `gitlab` | `gitlabToken` | secret | none (public projects only) | `fromEnv` or `fromFile`; a token with the `read_repository` scope is enough |
+| `gitlab` | `endpoint` | string | `https://gitlab.com` | the address of a self-managed GitLab, `https://host` or `https://host/gitlab` (no `/api/v4`); `https`, or `http` for a loopback host; no credentials, query or fragment |
+| `gitlab` | `tls.caBundleFile`, `tls.minVersion` | string | system roots, `1.2` | as for `http` |
+| `gitlab` | `timeouts.connect`, `timeouts.responseHeader`, `timeouts.request` | duration | `10s`, `20s`, `30s` | as for `http` |
 | `googleStorage` | `bucket` | string | required | non-blank; a key is read at `<prefix>/<key>`, see [Google Cloud Storage](flag-sources-gcs.md) |
 | `googleStorage` | `prefix` | string | none | a clean relative path put before every key |
 | `googleStorage` | `endpoint` | string | none (Google Cloud Storage) | the JSON API address of an emulator; `https`, or `http` for a loopback host; no credentials, query or fragment |
