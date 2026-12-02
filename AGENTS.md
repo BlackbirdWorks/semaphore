@@ -62,6 +62,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - Use concrete types on the evaluation path.
 - An optional behaviour of a port (a store, a retriever, an exporter) is a method of the port, never found by a type assertion. `internal/archtest` fails for the assertion, see [docs/dev/architecture.md](docs/dev/architecture.md). A wrapper forwards every method of the port; the test cannot see a wrapper that embeds the no-op default instead, so review checks that.
 - Packages import in one direction (`pkgs`, `domain`, `ports`, `core`, `adapters`, `app`), and adapters never import each other. `internal/archtest` fails for an import against it; the layer table and the allow-list are in `internal/archtest/repo_layers_test.go`, see [docs/dev/architecture.md](docs/dev/architecture.md). Do not add to the allow-list: fix the import.
+- `domain`, `ports` and `core` never import a cloud, database or queue client library (go-redis, valkey-go, the AWS, Google and Azure SDKs, Kafka, pgx, MongoDB): only an adapter package does, one package per adapter. `internal/archtest` fails for the import; the list of libraries is `sdkModules` in `internal/archtest/repo_layers_test.go`, and the allow-list for it is empty.
 - Return errors, do not panic. Sentinel or typed errors, never ad-hoc `errors.New` at the call site (`err113`).
 - Ask before adding dependencies. Never commit secrets. Do not edit `vendor/` or `go.work` by hand.
 

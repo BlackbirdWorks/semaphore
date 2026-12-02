@@ -55,6 +55,27 @@ func repositoryLayers() *archtest.LayerSpec {
 		TestLayers:  []archtest.Layer{layerPkgs, layerDomain},
 		TestSupport: layerTestSupport,
 		Rules:       repositoryRules(),
+		// the core knows no cloud, database or queue client: an adapter package holds each one
+		NoSDK:      []archtest.Layer{layerDomain, layerPort, layerCore},
+		SDKModules: sdkModules(),
+	}
+}
+
+// sdkModules are the client libraries of clouds, databases and queues that go.mod lists. A package that imports one
+// of them is an adapter (or the application that wires it).
+func sdkModules() []string {
+	return []string{
+		"github.com/redis/go-redis",
+		pkgValkeyGo,
+		"github.com/aws/aws-sdk-go-v2",
+		"github.com/aws/smithy-go",
+		"cloud.google.com/go",
+		"google.golang.org/api",
+		"github.com/Azure/azure-sdk-for-go",
+		"github.com/IBM/sarama",
+		"github.com/jackc/pgx",
+		"go.mongodb.org/mongo-driver",
+		"k8s.io/client-go",
 	}
 }
 
@@ -70,6 +91,7 @@ const (
 	pkgMetric    = "cmd/relayproxy/metric"
 	pkgCache     = "internal/cache"
 	pkgObjStore  = "cmd/relayproxy/flagsource/objectstore"
+	pkgValkeyGo  = "github.com/valkey-io/valkey-go"
 )
 
 // The adapters that are one unit of several packages.
