@@ -280,6 +280,7 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			assert.Equal(t, uint64(tt.sent), slowStatus.Handed)
 			assert.Equal(t, tt.wantOverflow, slowStatus.Dropped.Overflow, "the drops are the slow exporter's")
 			assert.Equal(t, tt.wantQueued, slowStatus.Queued)
+			assert.EqualValues(t, tt.wantQueued, slowStatus.Waiting, "the gated manager took nothing: all of it waits")
 			assert.Zero(t, status.Queue.Dropped.QueueFull, "nothing was dropped from the shared channel")
 			assertExporterAccounting(t, &status, "while the slow exporter is gated")
 
@@ -294,6 +295,7 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			final := disp.Status()
 			assertExporterAccounting(t, &final, "after the shutdown")
 			assertGlobalAccounting(t, &final, uint64(tt.sent), "after the shutdown")
+			assert.Zero(t, statusOf(t, &final, "a-slow").Waiting, "nothing waits after the shutdown")
 		})
 	}
 }

@@ -1167,9 +1167,10 @@ func runOutage(t *testing.T, tt *outageRow) {
 	settle(t, baseline)
 }
 
-// requireSettled waits until the exporters were handed all the events that the passes sent, and the exporters that are
-// healthy flushed every full batch: the dispatcher hands events over in the background. The exporters named in
-// alsoFlushed (the flaky one, while its endpoint is up) must have flushed every full batch too.
+// requireSettled waits until the exporters were handed all the events that the passes sent and their queues took them
+// (the status says none is waiting), and the exporters that are healthy flushed every full batch: the dispatcher
+// hands events over in the background. The exporters named in alsoFlushed (the flaky one, while its endpoint is up)
+// must have flushed every full batch too.
 func requireSettled(t *testing.T, rel *relay.Relay, offered, tracked int, alsoFlushed ...string) {
 	t.Helper()
 
@@ -1177,15 +1178,15 @@ func requireSettled(t *testing.T, rel *relay.Relay, offered, tracked int, alsoFl
 		snapshot := rel.Status().Events
 
 		for _, name := range []string{flakyExporter, steadyHook, steadyFile} {
-			if exp, ok := findStatus(&snapshot, name); !ok || exp.Handed != uint64(offered) {
+			if exp, ok := findStatus(&snapshot, name); !ok || exp.Handed != uint64(offered) || exp.Waiting != 0 {
 				return false
 			}
 		}
 
 		exp, ok := findStatus(&snapshot, trackingExporter)
 
-		return ok && exp.Handed == uint64(tracked)
-	}, settleBound, settleTick, "the events of the passes are handed to every exporter")
+		return ok && exp.Handed == uint64(tracked) && exp.Waiting == 0
+	}, settleBound, settleTick, "the events of the passes are handed to every exporter and taken by its queue")
 
 	require.Eventually(t, func() bool {
 		snapshot := rel.Status().Events

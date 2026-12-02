@@ -305,22 +305,35 @@ func (d *Dispatcher) exportersFor(event Event) *atomic.Int64 {
 }
 
 // status returns the cumulative state of the name; running are the instances that may still hold events.
+//
+// Every counter that only grows is read before the counter of the events handed, which is read last, and the part of
+// Queued that sits in the queue of the managers is derived from counters read before it too. A producer that hands
+// events while this runs can therefore make Queued read a little high, never low, and Waiting (Queued minus what the
+// queues hold) absorbs it: in any snapshot Handed = Exported + Dropped + Queued, Waiting <= Queued and the queue part
+// (Queued - Waiting) is no more than the managers hold, which their limit bounds.
 func (e *nameEntry) status(running []*managed) ExporterStatus {
 	stats := &e.stats
 
 	stats.mu.Lock()
-	overflow := stats.mgrDropped + stats.handoff.Load()
+
+	var held, instanceDrops uint64
 
 	for _, inst := range running {
 		if inst.name == e && !inst.finalized.Load() {
-			overflow += inst.managerDropped()
+			instHeld, instDrops := inst.queueHeld()
+			held += instHeld
+			instanceDrops += instDrops
 		}
 	}
 
-	handed, exported, drain := stats.handed.Load(), stats.exported.Load(), stats.drain.Load()
+	overflow := stats.mgrDropped + stats.handoff.Load() + instanceDrops
+	exported, drain := stats.exported.Load(), stats.drain.Load()
+
 	stats.mu.Unlock()
 
 	blocked, exhausted := stats.blocked.Load(), stats.exhausted.Load()
+	// last: everything that leaves Queued was read before
+	handed := stats.handed.Load()
 
 	status := ExporterStatus{
 		Name:      e.name,
@@ -336,7 +349,9 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 	}
 
 	if gone := exported + overflow + drain + blocked + exhausted; handed > gone {
-		status.Queued = int64(handed - gone) //nolint:gosec // event counts do not reach 2^63
+		queued := handed - gone
+		status.Queued = int64(queued) //nolint:gosec // event counts do not reach 2^63
+		status.Waiting = queued - min(held, queued)
 	}
 
 	if latest := e.latest.Load(); latest != nil {

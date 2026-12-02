@@ -114,12 +114,11 @@ func listEntries(t *testing.T, lister objectstore.Lister, req objectstore.ListRe
 	return nil
 }
 
-// numbered is count keys below the prefix of the cases, in key order.
-func numbered(count int) []string {
+func numbered(prefix string, count int) []string {
 	keys := make([]string, 0, count)
 
 	for i := range count {
-		keys = append(keys, fmt.Sprintf("%s%03d.yaml", setsPrefix, i))
+		keys = append(keys, fmt.Sprintf("%s%03d.yaml", prefix, i))
 	}
 
 	return keys
@@ -145,7 +144,7 @@ func listerCases() []listerCase {
 func casePages(t *testing.T, fix *ListerFixture) {
 	t.Helper()
 
-	want := numbered(pagesKeys)
+	want := numbered(setsPrefix, pagesKeys)
 
 	putAll(t, fix, want...)
 	putAll(t, fix, "other/a.yaml", "sets-not/a.yaml")
@@ -163,7 +162,7 @@ func casePages(t *testing.T, fix *ListerFixture) {
 func caseToken(t *testing.T, fix *ListerFixture) {
 	t.Helper()
 
-	keys := numbered(tokenKeys)
+	keys := numbered(setsPrefix, tokenKeys)
 
 	putAll(t, fix, keys...)
 
@@ -341,7 +340,7 @@ func caseManyPages(t *testing.T, fix *ListerFixture) {
 func caseCancelled(t *testing.T, fix *ListerFixture) {
 	t.Helper()
 
-	putAll(t, fix, numbered(tokenKeys)...)
+	putAll(t, fix, numbered(setsPrefix, tokenKeys)...)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -363,7 +362,7 @@ func caseCancelled(t *testing.T, fix *ListerFixture) {
 func caseChangesBetweenPages(t *testing.T, fix *ListerFixture) {
 	t.Helper()
 
-	keys := numbered(tokenKeys)
+	keys := numbered(setsPrefix, tokenKeys)
 
 	putAll(t, fix, keys...)
 
