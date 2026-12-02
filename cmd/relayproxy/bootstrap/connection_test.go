@@ -238,6 +238,7 @@ const (
 	gcsDocHead = "version: 2\nconnections:\n  g:\n    type: googleStorage\n    bucket: control\n"
 	azDocHead  = "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n" +
 		"    container: control\n"
+	pathBucket   = "connections.g.bucket"
 	pathPrefix   = "connections.g.prefix"
 	pathEnd      = "connections.g.endpoint"
 	pathTime     = "connections.g.timeouts.request"
@@ -270,7 +271,7 @@ func TestCloudConnection_Validation(t *testing.T) {
 		},
 		{
 			name: "gcs, no bucket", doc: "version: 2\nconnections:\n  g:\n    type: googleStorage\n",
-			wantErr: bootstrap.ErrMissingValue, wantPath: "connections.g.bucket",
+			wantErr: bootstrap.ErrMissingValue, wantPath: pathBucket,
 		},
 		{
 			name:     "azure, no account",
@@ -392,7 +393,7 @@ func TestCloudConnection_Validation(t *testing.T) {
 		},
 		{
 			name: "azure, a bucket", doc: azDocHead + "    bucket: b\n",
-			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.g.bucket",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: pathBucket,
 		},
 		{
 			name: "azure, a key file", doc: azDocHead + "    credentialsJson: {fromEnv: TOKEN}\n",

@@ -31,7 +31,7 @@ flag set files are, listeners, observability and admin keys. It is strict: an un
 - Stop: on `SIGTERM` or `SIGINT` the relay shuts down in the order described in [Shutdown](#shutdown).
 - Removed with the switch: the AWS Lambda mode and artifact are gone (`/admin/v1/retriever/refresh` makes the relay
   look at the flag set files now, see [advanced usage](advanced-usage.md)), and so are the retrievers other than
-  flag set files in S3 or in a directory (more kinds of flag source come later, issue #57).
+  flag set files in S3, Google Cloud Storage or in a directory (more kinds of flag source come later, issue #57).
 
 ## Reload of each setting
 
@@ -493,7 +493,7 @@ flags:
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `sources[].connection` | string | required | name of a connection of type `s3` or `file` |
+| `sources[].connection` | string | required | name of a connection of type `s3`, `file` or `googleStorage` |
 | `sources[].key` | string | none | one object; exactly one of `key` and `prefix` |
 | `sources[].prefix` | string | none | every `.yaml`, `.yml`, `.json` or `.toml` object below it, in key order |
 | `segments[].connection` | string | required | as for `sources[]`; the entries name segments files |
@@ -524,7 +524,7 @@ flagSets:
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `sources[].connection` | string | required | name of a connection of type `s3` or `file` |
+| `sources[].connection` | string | required | name of a connection of type `s3`, `file` or `googleStorage` |
 | `sources[].prefix` | string | whole connection | a key prefix without a leading slash and without `..`; a trailing slash is added |
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
@@ -561,7 +561,7 @@ Only one key: the optional [cache directory](flag-sources.md#cache-directory).
 
 ### `connections.<name>`
 
-Every connection has a `type`. A flag set source uses an `s3` or `file` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are accepted (`http`, `googleStorage` and `azureBlobStorage` are not used by a feature yet). Types that are planned
+Every connection has a `type`. A flag set source uses an `s3`, `file` or `googleStorage` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `googleStorage`, `azureBlobStorage`, `redis` and `valkey` are accepted (`http` and `azureBlobStorage` are not used by a feature yet). Types that are planned
 but not built yet (`webhook`, `kafka`, `postgres`, `mysql`, `dynamodb`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
@@ -605,7 +605,7 @@ Extra keys per type:
 | `http` | `timeouts.responseHeader` | duration | `20s` | positive, at most `10m` and at most `timeouts.request` |
 | `http` | `timeouts.request` | duration | `30s` | positive, at most `10m`; bounds one read, body included |
 | `http` | `maxRedirects` | integer | `3` | 0 to 10; the same origin only (scheme, host and port), plus `http` on port 80 to `https` on port 443; never to a lower scheme |
-| `googleStorage` | `bucket` | string | required | non-blank; a key is read at `<prefix>/<key>`, for later flag source kinds |
+| `googleStorage` | `bucket` | string | required | non-blank; a key is read at `<prefix>/<key>`, see [Google Cloud Storage](flag-sources-gcs.md) |
 | `googleStorage` | `prefix` | string | none | a clean relative path put before every key |
 | `googleStorage` | `endpoint` | string | none (Google Cloud Storage) | the JSON API address of an emulator; `https`, or `http` for a loopback host; no credentials, query or fragment |
 | `googleStorage` | `credentialsJson` | secret | none (ambient credentials) | `fromEnv` or `fromFile`: the key file of a service account; a set value that is empty is refused |

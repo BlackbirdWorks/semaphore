@@ -21,6 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 )
 
@@ -553,7 +554,7 @@ func TestS3Store_List_RepeatedToken(t *testing.T) {
 	require.Equal(t, "same", first.Next)
 
 	_, err = store.List(t.Context(), objectstore.ListRequest{Limit: 10, Token: first.Next})
-	require.ErrorIs(t, err, s3store.ErrListLoop)
+	require.ErrorIs(t, err, storekit.ErrListLoop)
 
 	fetch := &objectstore.FetchError{}
 	require.ErrorAs(t, err, &fetch)
