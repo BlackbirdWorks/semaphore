@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
@@ -182,4 +183,43 @@ func TestReadFile_OperatingSystem(t *testing.T) {
 	got, err = shared.ReadFile(nil, filepath.Join(filepath.Dir(path), "missing.yaml"))
 	require.ErrorIs(t, err, fs.ErrNotExist)
 	assert.Nil(t, got)
+}
+
+func TestReadFile_SizeLimit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		size   int64
+		tooBig bool
+	}{
+		{name: "at the limit", size: boundedio.DefaultMaxFileBytes},
+		{name: "one byte over", size: boundedio.DefaultMaxFileBytes + 1, tooBig: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			path := filepath.Join(dir, "flags.yaml")
+
+			file, err := os.Create(path)
+			require.NoError(t, err)
+			require.NoError(t, file.Truncate(tt.size))
+			require.NoError(t, file.Close())
+
+			got, err := shared.ReadFile(nil, path)
+
+			if tt.tooBig {
+				require.ErrorIs(t, err, boundedio.ErrTooLarge)
+				assert.Nil(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, got, int(tt.size))
+		})
+	}
 }

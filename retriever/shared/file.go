@@ -3,9 +3,10 @@ package shared
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // ErrUnstable is returned when the file changed while it was being read (an in-place rewrite): the content
@@ -29,7 +30,7 @@ func ReadFile(fsys fs.FS, path string) ([]byte, error) {
 		return nil, fmt.Errorf("reading the file: %w", err)
 	}
 
-	content, err := io.ReadAll(file)
+	content, err := boundedio.Read(file, boundedio.DefaultMaxFileBytes)
 	if err != nil {
 		return nil, fmt.Errorf("reading the file: %w", err)
 	}

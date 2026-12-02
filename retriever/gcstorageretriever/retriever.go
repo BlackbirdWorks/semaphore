@@ -5,7 +5,8 @@ import (
 	"context"
 	"crypto/md5" //nolint:gosec // md5 is the checksum the GCS API reports, not a security use
 	"fmt"
-	"io"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/option"
@@ -65,7 +66,7 @@ func (retriever *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	defer func() { _ = reader.Close() }()
 
 	// Read all contents from the Reader.
-	content, err := io.ReadAll(reader)
+	content, err := boundedio.Read(reader, boundedio.DefaultMaxFileBytes)
 	if err != nil {
 		return nil,
 			fmt.Errorf(

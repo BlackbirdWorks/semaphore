@@ -1,11 +1,11 @@
 package semaphore
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 
 	"github.com/dustin/go-humanize"
 	"go.opentelemetry.io/otel"
@@ -109,11 +109,9 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 		)
 	}
 
-	body := http.MaxBytesReader(w, r.Body, maxSize)
-
-	data, err := io.ReadAll(body)
+	data, err := boundedio.ReadBody(w, r.Body, maxSize)
 	if err != nil {
-		if _, isMaxBytes := errors.AsType[*http.MaxBytesError](err); isMaxBytes {
+		if boundedio.TooLarge(err) {
 			return outcomeError, fmt.Errorf(
 				"reading the flags to validate: %w",
 				helper.NewHTTPError(http.StatusRequestEntityTooLarge, tooLargeMessage(maxSize, format)),

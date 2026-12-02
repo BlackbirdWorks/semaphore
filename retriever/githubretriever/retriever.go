@@ -19,6 +19,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -164,7 +166,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, checkResponseErrorErr
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.Read(resp.Body, boundedio.DefaultMaxFileBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read GitHub response body: %w", err)
 	}
@@ -321,7 +323,7 @@ func (r *Retriever) mintInstallationToken(ctx context.Context) (string, time.Tim
 		)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.Read(resp.Body, boundedio.DefaultMaxFileBytes)
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("read GitHub access token response: %w", err)
 	}

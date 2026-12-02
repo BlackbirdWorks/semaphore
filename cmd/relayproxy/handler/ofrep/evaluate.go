@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -507,12 +509,12 @@ func bindBody(w http.ResponseWriter, r *http.Request, target any) error {
 	}
 
 	if r.ContentLength < 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+		boundedio.LimitBody(w, r, MaxBodyBytes)
 	}
 
 	err := helper.BindBody(r, target)
 	if err != nil {
-		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		if boundedio.TooLarge(err) {
 			return fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, MaxBodyBytes)
 		}
 

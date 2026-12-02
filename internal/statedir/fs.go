@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
@@ -386,13 +388,13 @@ func (r *osRoot) ReadFile(name string, limit int64) ([]byte, error) {
 
 	defer func() { _ = file.Close() }()
 
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	data, err := boundedio.Read(file, limit)
 	if err != nil {
-		return nil, fmt.Errorf("statedir: read %s: %w", name, err)
-	}
+		if errors.Is(err, boundedio.ErrTooLarge) {
+			return nil, fmt.Errorf("%w: %s", ErrFileTooLarge, name)
+		}
 
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("%w: %s", ErrFileTooLarge, name)
+		return nil, fmt.Errorf("statedir: read %s: %w", name, err)
 	}
 
 	return data, nil
