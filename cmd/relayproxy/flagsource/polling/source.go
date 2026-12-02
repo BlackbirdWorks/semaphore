@@ -198,7 +198,8 @@ func (s *Source) Stats() flagsource.Stats {
 
 // Run implements [flagsource.Source]: it runs a pass, waits, and runs the next, until ctx is done, and returns
 // nil then.
-// A second Run while one runs returns [ErrRunning].
+// A second Run while one runs returns [ErrRunning]; a schedule the poller refuses (a negative interval) is returned,
+// never dropped: a loop that does not run must not be silent.
 func (s *Source) Run(ctx context.Context, out chan<- flagsource.Event) error {
 	if !s.running.CompareAndSwap(false, true) {
 		return ErrRunning
@@ -207,15 +208,36 @@ func (s *Source) Run(ctx context.Context, out chan<- flagsource.Event) error {
 	defer s.running.Store(false)
 
 	// the first pass follows the start phase; a failed pass waits longer and longer, a pass that works resets that
-	_ = poller.Run(ctx, s.loopConfig(), func(ctx context.Context) error {
+	err := poller.Run(ctx, s.loopConfig(), func(ctx context.Context) error {
 		err := s.Poll(ctx, out)
 
 		s.backing.Store(err != nil)
 
 		return err
 	})
+	if err != nil && (ctx.Err() == nil || poller.Refused(err)) {
+		return fmt.Errorf("polling: the poll loop did not run: %w", err)
+	}
 
 	return nil
+}
+
+// doubled is the interval times the backoff factor, saturated: a huge interval must not wrap to a negative base.
+func doubled(d time.Duration) time.Duration {
+	if d > math.MaxInt64/backoffFactor {
+		return math.MaxInt64
+	}
+
+	return d * backoffFactor
+}
+
+// backoffBase is the first wait of a failed pass: the doubled interval, at most the cap (a cap of zero is none).
+func backoffBase(interval, limit time.Duration) time.Duration {
+	if limit <= 0 {
+		return doubled(interval)
+	}
+
+	return min(doubled(interval), limit)
 }
 
 // Poll runs one pass and sends its events on out. It is what Run calls, exposed so that a caller can run a pass when
@@ -256,7 +278,8 @@ func (s *Source) loopConfig() *poller.Config {
 		Wait:      s.cfg.Scheduler.Wait,
 		Rand:      s.jitterValue,
 		Backoff: poller.Backoff{
-			Base:   s.cfg.PollInterval * backoffFactor,
+			// a cap below the doubled interval is the first wait of a failed pass
+			Base:   backoffBase(s.cfg.PollInterval, s.cfg.BackoffMax),
 			Factor: backoffFactor,
 			Max:    s.cfg.BackoffMax,
 			Floor:  backoffFloor,
@@ -285,16 +308,7 @@ func (s *Source) jitterValue() float64 {
 		return 0
 	}
 
-	value := s.cfg.Jitter()
-
-	switch {
-	case math.IsNaN(value) || value < 0:
-		return 0
-	case value >= 1:
-		return math.Nextafter(1, 0)
-	}
-
-	return value
+	return poller.Clamp(s.cfg.Jitter())
 }
 
 func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {

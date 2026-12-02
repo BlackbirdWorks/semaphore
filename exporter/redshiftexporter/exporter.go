@@ -22,6 +22,7 @@ import (
 	smithyjson "github.com/aws/smithy-go/encoding/json"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -408,33 +409,61 @@ func (e *Exporter) run(ctx context.Context, sqls []string, params []types.SqlPar
 // retried until the context is done, the statement is then cancelled. API errors that a new
 // attempt will not fix (e.g. AccessDeniedException, ValidationException) are returned immediately.
 func (e *Exporter) waitForStatement(ctx context.Context, id *string) error {
-	ticker := time.NewTicker(e.interval())
-	defer ticker.Stop()
+	var (
+		lastErr error
+		result  error
+	)
 
-	var lastErr error
-
-	for {
+	runErr := e.pollStatement(ctx, func(ctx context.Context) error {
 		output, err := e.client.DescribeStatement(ctx, &redshiftdata.DescribeStatementInput{
 			Id:              id,
 			WaitTimeSeconds: aws.Int32(describeWaitSeconds),
 		})
 		if err != nil {
 			if isPermanentAPIError(err) {
-				return fmt.Errorf("redshift exporter: describe statement %s: %w", aws.ToString(id), err)
+				result = fmt.Errorf("redshift exporter: describe statement %s: %w", aws.ToString(id), err)
+
+				return poller.ErrStop
 			}
 
 			lastErr = err
-		} else if done, statementResultErr := statementResult(id, output); done {
-			return statementResultErr
+
+			return errDescribeFailed
 		}
 
-		select {
-		case <-ctx.Done():
-			return e.cancelStatement(ctx, id, lastErr)
-		case <-ticker.C:
+		done, statementResultErr := statementResult(id, output)
+		if done {
+			result = statementResultErr
+
+			return poller.ErrStop
 		}
+
+		return nil
+	})
+	if runErr != nil {
+		return e.cancelStatement(ctx, id, lastErr)
 	}
+
+	return result
 }
+
+// pollStatement calls describe at once and then on each tick of a fixed-rate ticker (the interval counts from the start
+// of a call, not from its end: a describe is a long poll), until describe returns [poller.ErrStop] (it returns nil) or
+// ctx is done (it returns the cause).
+func (e *Exporter) pollStatement(ctx context.Context, describe func(ctx context.Context) error) error {
+	ticks, stop := poller.NewTicker(e.interval())
+	defer stop()
+
+	err := poller.Run(ctx, &poller.Config{Ticks: ticks, Immediate: true}, describe)
+	if err != nil {
+		return fmt.Errorf("redshift exporter: poll statement: %w", err)
+	}
+
+	return nil
+}
+
+// errDescribeFailed tells the poller that a describe failed: the next one comes at the next tick.
+var errDescribeFailed = errors.New("redshift exporter: describe statement failed")
 
 // cancelStatement cancels a statement that did not complete before the context was done.
 // The cancellation is asynchronous, the statement is polled until it completes: it returns nil
@@ -467,23 +496,24 @@ func (e *Exporter) cancelStatement(ctx context.Context, id *string, lastErr erro
 
 // finishedAfterCancel polls a cancelled statement until it completes and reports if it finished.
 func (e *Exporter) finishedAfterCancel(ctx context.Context, id *string) bool {
-	ticker := time.NewTicker(e.interval())
-	defer ticker.Stop()
+	finished := false
 
-	for {
+	_ = e.pollStatement(ctx, func(ctx context.Context) error {
 		output, err := e.client.DescribeStatement(ctx, &redshiftdata.DescribeStatementInput{Id: id})
-		if err == nil {
-			if done, _ := statementResult(id, output); done {
-				return output.Status == types.StatusStringFinished
-			}
+		if err != nil {
+			return errDescribeFailed
 		}
 
-		select {
-		case <-ctx.Done():
-			return false
-		case <-ticker.C:
+		if done, _ := statementResult(id, output); done {
+			finished = output.Status == types.StatusStringFinished
+
+			return poller.ErrStop
 		}
-	}
+
+		return nil
+	})
+
+	return finished
 }
 
 // isPermanentAPIError reports if err is an AWS API error that a new attempt will not fix.

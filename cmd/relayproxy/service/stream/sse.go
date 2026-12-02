@@ -12,8 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/r3labs/sse/v2"
-
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
@@ -57,7 +55,12 @@ type SSEService interface {
 // next to the one of the flag set, so that the relay can close them when the anonymous access ends.
 const AnonymousStreamPrefix = "anonymous:"
 
-// SSEServiceImpl is the implementation of SSEService backed by r3labs/sse.
+// SSEServiceImpl is the implementation of SSEService.
+//
+// Every client of a stream has one place for the event that waits for it, and the place holds the newest event only: a
+// client that reads slowly is told of the newest change and skips the ones in between (an event only tells the
+// client to fetch again, so no change is lost), and an event is never written after a newer one. A publication
+// never waits for a client.
 type SSEServiceImpl struct {
 	log           *slog.Logger
 	jitter        func() float64
@@ -66,7 +69,8 @@ type SSEServiceImpl struct {
 	done          chan struct{}
 	now           func() time.Time
 	activeStreams map[string]int
-	server        *sse.Server
+	hub           *sseHub
+	onSubscribe   atomic.Pointer[func(streamID string)]
 	limiter       *Limiter
 	heartbeats    sync.WaitGroup
 	writeTimeout  time.Duration
@@ -79,16 +83,12 @@ type SSEServiceImpl struct {
 	muActiveStreams sync.Mutex
 }
 
-// NewSSEService creates a new SSEService backed by r3labs/sse.
+// NewSSEService creates a new SSEService.
 func NewSSEService(opts ...Option) *SSEServiceImpl {
-	server := sse.New()
-	server.AutoReplay = false
-	server.AutoStream = true
-
 	cfg := newOptions(opts...)
 
 	svc := &SSEServiceImpl{
-		server:        server,
+		hub:           newSSEHub(),
 		jitter:        cfg.jitter,
 		reconnectMin:  cfg.reconnectMin,
 		reconnectMax:  cfg.reconnectMax,
@@ -120,6 +120,10 @@ func (s *SSEServiceImpl) BroadcastFlagChanges(flagsetName string, _ notifier.Dif
 type ConfigIdentity struct {
 	ModifiedAt time.Time
 	ETag       string
+	// Snapshot orders the configurations of a flag set: the number of the swap of the relay that produced it, which only
+	// grows. A stream never announces a change that is older than the state its client connected at, nor older than
+	// one it announced already. Zero means unknown: the event is not compared with any other.
+	Snapshot uint64
 }
 
 // BroadcastConfigChange sends the refetchEvaluation event with the identity of the configuration. The event id is the
@@ -130,8 +134,10 @@ func (s *SSEServiceImpl) BroadcastConfigChange(flagsetName string, config Config
 		return fmt.Errorf("sse: failed to marshal OFREP event for stream %q: %w", flagsetName, err)
 	}
 
+	event := &sseEvent{id: built.id, wire: built.wire(), snapshot: config.Snapshot}
+
 	for _, streamID := range []string{flagsetName, AnonymousStreamPrefix + flagsetName} {
-		s.server.Publish(streamID, &sse.Event{ID: []byte(built.id), Event: []byte(eventName), Data: built.data})
+		s.limiter.addStale(TransportSSE, s.hub.publish(streamID, event))
 	}
 
 	return nil
@@ -206,8 +212,6 @@ type streamWriter struct {
 
 // revokedDeadline is the write deadline of a revoked stream: in the past, so a blocked write ends at once.
 func revokedDeadline() time.Time { return time.Unix(1, 0) }
-
-func (w *streamWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 func (w *streamWriter) Write(data []byte) (int, error) {
 	if !w.arm() {
@@ -358,16 +362,16 @@ func (s *SSEServiceImpl) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // SetOnSubscribe sets the callback called when a client subscribes to a stream.
 func (s *SSEServiceImpl) SetOnSubscribe(fn func(streamID string)) {
-	s.server.OnSubscribe = func(streamID string, _ *sse.Subscriber) {
-		fn(strings.TrimPrefix(streamID, AnonymousStreamPrefix))
-	}
+	callback := func(streamID string) { fn(strings.TrimPrefix(streamID, AnonymousStreamPrefix)) }
+
+	s.onSubscribe.Store(&callback)
 }
 
 // Close closes all the SSE streams.
 func (s *SSEServiceImpl) Close() {
 	s.closeOnce.Do(func() { close(s.done) })
 	s.heartbeats.Wait()
-	s.server.Close()
+	s.hub.close()
 }
 
 // resumeStateFailed records that the state of the flag set of a stream could not be read when its client resumed: the
@@ -422,28 +426,162 @@ func (s *SSEServiceImpl) serve(w http.ResponseWriter, r *http.Request, revoked *
 		timeout:        s.writeTimeout,
 		now:            s.now,
 	}
-	w = writer
-
 	// the server writes the last chunk of the response when the handler returns, after the last write cleared its
 	// deadline: a client that stopped reading would hold the connection. The teardown keeps a deadline (the one of the
 	// revocation when there is one).
 	defer writer.teardown()
 
-	// the library answers 400 to a Last-Event-ID that is not a number, and replays nothing: the header is the
-	// service's, an id it does not know is never an error
+	// the Last-Event-ID is the service's: an id it does not know is never an error
 	lastID := r.Header.Get(lastEventIDHeader)
-	r.Header.Del(lastEventIDHeader)
 
-	if flusher, ok := w.(http.Flusher); ok {
-		ctx := r.Context()
-		w = &connectedCommentWriter{
-			ResponseWriter: w, flusher: flusher, resume: newResume(r.Context(), lastID),
-			retry:       reconnectDelay(s.reconnectMin, s.reconnectMax, s.jitter),
-			stateFailed: func() { s.resumeStateFailed(ctx) },
-		}
+	s.stream(writer, r, streamID, newResume(r.Context()), lastID)
+}
+
+// stream writes the events of the stream to the client until it leaves or the service closes. The client is
+// subscribed first, then the state of the flag set is read, then the response starts: a change that lands before the
+// read is in the state (the client is told of it by the catch-up when it resumed), one that lands after is newer than
+// the state and reaches the client, and the client never reads a response that is older than the state it was told of.
+func (s *SSEServiceImpl) stream(w frameSink, r *http.Request, streamID string, start *resume, lastID string) {
+	header := w.Header()
+	header.Set("Content-Type", "text/event-stream")
+	header.Set("Cache-Control", "no-cache")
+	header.Set("Connection", "keep-alive")
+
+	if streamID == "" {
+		http.Error(w, "Please specify a stream!", http.StatusInternalServerError)
+
+		return
 	}
 
-	s.server.ServeHTTP(w, r)
+	observer, open := s.hub.subscribe(streamID)
+	if !open {
+		return
+	}
+
+	defer s.hub.unsubscribe(streamID, observer)
+
+	if callback := s.onSubscribe.Load(); callback != nil {
+		go (*callback)(streamID)
+	}
+
+	ctx := r.Context()
+
+	catchUp := s.begin(ctx, observer, start, lastID)
+
+	w.WriteHeader(http.StatusOK)
+
+	// some browsers fire the "open" event of an EventSource only once the first bytes of the body are received
+	preamble := ": connected\n\n"
+
+	if retry := reconnectDelay(s.reconnectMin, s.reconnectMax, s.jitter); retry > 0 {
+		preamble += "retry: " + strconv.FormatInt(retry.Milliseconds(), 10) + "\n\n"
+	}
+
+	w.writeFrame(preamble + catchUp)
+
+	flush(w)
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-observer.quit:
+			return
+		case <-observer.wake:
+		}
+
+		if !s.deliver(w, observer) {
+			return
+		}
+	}
+}
+
+// begin reads the state of the flag set for a client that is subscribed: the client gets no event that is older,
+// and the event of the catch-up when it resumed and is behind.
+func (s *SSEServiceImpl) begin(ctx context.Context, observer *sseObserver, start *resume, lastID string) string {
+	if start == nil {
+		return ""
+	}
+
+	config, behind, err := start.start(lastID)
+	if err != nil && lastID != "" {
+		s.resumeStateFailed(ctx)
+	}
+
+	observer.setFloor(config.Snapshot)
+
+	if !behind {
+		// a client that holds the state is not told of the live event that repeats it: the id it has is the one served
+		if lastID != "" && err == nil {
+			observer.told = config.ETag
+		}
+
+		return ""
+	}
+
+	// the event that tells the client of the state; the client has its id from then on
+	catchUp, err := eventFrame(config)
+	if err != nil {
+		return ""
+	}
+
+	observer.told = catchUp.id
+
+	return catchUp.wire()
+}
+
+// deliver writes what waits for the client and reports whether the client still takes writes.
+func (s *SSEServiceImpl) deliver(w frameSink, observer *sseObserver) bool {
+	event, heartbeat, dropped := observer.take()
+	if dropped {
+		s.limiter.addStale(TransportSSE, 1)
+	}
+
+	// the catch-up told the client of the event with this id already
+	if event != nil && observer.redundant(event.id) {
+		event = nil
+	}
+
+	if event == nil && !heartbeat {
+		return true
+	}
+
+	var frame string
+
+	if event != nil {
+		frame = event.wire
+	}
+
+	if heartbeat {
+		frame += ": heartbeat\n\n"
+	}
+
+	if !w.writeFrame(frame) {
+		return false
+	}
+
+	flush(w)
+
+	return true
+}
+
+// writeFrame writes frames to the client and reports whether the write was taken.
+func (w *streamWriter) writeFrame(frame string) bool {
+	_, err := w.Write([]byte(frame))
+
+	return err == nil
+}
+
+// flush sends what was written to the client.
+func flush(w frameSink) { w.Flush() }
+
+// frameSink is where the frames of a stream are written: the response of the client.
+type frameSink interface {
+	http.ResponseWriter
+	// writeFrame writes the frames and reports whether the client took them.
+	writeFrame(frame string) bool
+	// Flush sends what was written to the client.
+	Flush()
 }
 
 func (s *SSEServiceImpl) trackStream(streamID string, delta int) {
@@ -467,89 +605,7 @@ func (s *SSEServiceImpl) sendHeartbeats(interval time.Duration) {
 		case <-s.done:
 			return
 		case <-ticker.C:
-			s.muActiveStreams.Lock()
-
-			streamIDs := make([]string, 0, len(s.activeStreams))
-			for streamID := range s.activeStreams {
-				streamIDs = append(streamIDs, streamID)
-			}
-			s.muActiveStreams.Unlock()
-
-			for _, streamID := range streamIDs {
-				s.server.TryPublish(streamID, &sse.Event{Comment: []byte("heartbeat")})
-			}
+			s.hub.heartbeat()
 		}
-	}
-}
-
-// connectedCommentWriter sends an SSE comment right after the response headers, and the catch-up event of a client
-// that resumes. Some browsers (e.g. Firefox) fire the EventSource "open" event only once the first bytes of the body
-// are received: without it, clients stay "connecting" until the first event.
-type connectedCommentWriter struct {
-	http.ResponseWriter
-
-	flusher http.Flusher
-	// resume is nil for a client that did not send a Last-Event-ID.
-	resume *resume
-	// stateFailed reports that the state could not be read for the resume; nil reports nothing.
-	stateFailed func()
-	// retry is the reconnect delay told to this client, zero for none: a value of its own for each connection, so that
-	// the clients of a replica that stops do not come back together.
-	retry  time.Duration
-	status int
-	sent   bool
-}
-
-func (w *connectedCommentWriter) WriteHeader(statusCode int) {
-	w.status = statusCode
-	w.ResponseWriter.WriteHeader(statusCode)
-}
-
-// Write drops the frame of the live event that the catch-up already told (see [resume.suppress]).
-func (w *connectedCommentWriter) Write(data []byte) (int, error) {
-	if w.resume != nil && w.resume.drop(data) {
-		return len(data), nil
-	}
-
-	written, err := w.ResponseWriter.Write(data)
-	if err != nil {
-		return written, fmt.Errorf("writing the stream: %w", err)
-	}
-
-	return written, nil
-}
-
-// Flush is called by the library once the client is subscribed to the stream: this is where the connection comment
-// and the catch-up are written, so a change that lands later reaches the subscription and a change that landed earlier
-// is seen by the comparison.
-func (w *connectedCommentWriter) Flush() {
-	if !w.sent && w.status == http.StatusOK {
-		w.sent = true
-		_, _ = io.WriteString(w.ResponseWriter, ": connected\n\n")
-
-		if w.retry > 0 {
-			_, _ = io.WriteString(w.ResponseWriter, "retry: "+strconv.FormatInt(w.retry.Milliseconds(), 10)+"\n\n")
-		}
-
-		w.catchUp()
-	}
-
-	w.flusher.Flush()
-}
-
-// catchUp writes the event that a resumed client is behind on; a state that could not be read is reported and the
-// client gets nothing.
-func (w *connectedCommentWriter) catchUp() {
-	if w.resume == nil {
-		return
-	}
-
-	frame, err := w.resume.catchUp()
-	if err != nil && w.stateFailed != nil {
-		w.stateFailed()
-	}
-
-	if frame != "" {
-		_, _ = io.WriteString(w.ResponseWriter, frame)
 	}
 }

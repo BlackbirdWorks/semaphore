@@ -156,6 +156,9 @@ type Config struct {
 func (c *Config) withDefaults() {
 	c.PollInterval = cmp.Or(c.PollInterval, DefaultPollInterval)
 	c.BackoffMax = cmp.Or(c.BackoffMax, DefaultBackoffMax)
+
+	// a negative cap was no cap (the backoff has none for a value that is not above zero): zero says that
+	c.BackoffMax = max(c.BackoffMax, 0)
 	c.MaxObjects = cmp.Or(c.MaxObjects, controlplane.DefaultMaxObjects)
 	c.MaxObjectBytes = cmp.Or(c.MaxObjectBytes, controlplane.DefaultMaxObjectBytes)
 	c.MaxTotalBytes = cmp.Or(c.MaxTotalBytes, controlplane.DefaultMaxTotalBytes)

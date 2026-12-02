@@ -1,11 +1,13 @@
 package poller_test
 
 import (
+	"context"
 	"math"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
@@ -177,7 +179,7 @@ func TestBackoffDelay(t *testing.T) {
 		{name: "first is the base", backoff: poller.Backoff{Base: time.Second}, failures: 1, want: time.Second},
 		{name: "default factor is two", backoff: poller.Backoff{Base: time.Second}, failures: 4, want: 8 * time.Second},
 		{
-			name:     "factor one is two",
+			name:     "factor one is the default",
 			backoff:  poller.Backoff{Base: time.Second, Factor: 1},
 			failures: 3,
 			want:     4 * time.Second,
@@ -245,5 +247,69 @@ func TestBackoffWait(t *testing.T) {
 
 			assert.Equal(t, tt.want, tt.backoff.Wait(1))
 		})
+	}
+}
+
+func TestBackoffValidate(t *testing.T) {
+	t.Parallel()
+
+	nan, inf := math.NaN(), math.Inf(1)
+
+	tests := []struct {
+		name    string
+		backoff poller.Backoff
+		valid   bool
+	}{
+		{name: "the zero value", backoff: poller.Backoff{}, valid: true},
+		{name: "zero factor is the default", backoff: poller.Backoff{Base: time.Second, Factor: 0}, valid: true},
+		{name: "a factor above one", backoff: poller.Backoff{Base: time.Second, Factor: 1.5}, valid: true},
+		{
+			name:    "a floor and a max",
+			backoff: poller.Backoff{Base: time.Second, Max: time.Second, Floor: 0.5},
+			valid:   true,
+		},
+		{name: "factor one", backoff: poller.Backoff{Base: time.Second, Factor: 1}},
+		{name: "factor below one", backoff: poller.Backoff{Base: time.Second, Factor: 0.5}},
+		{name: "negative factor", backoff: poller.Backoff{Base: time.Second, Factor: -2}},
+		{name: "NaN factor", backoff: poller.Backoff{Base: time.Second, Factor: nan}},
+		{name: "infinite factor", backoff: poller.Backoff{Base: time.Second, Factor: inf}},
+		{name: "negative base", backoff: poller.Backoff{Base: -time.Second}},
+		{name: "negative max", backoff: poller.Backoff{Base: time.Second, Max: -time.Second}},
+		{name: "max below base", backoff: poller.Backoff{Base: time.Minute, Max: time.Second}},
+		{name: "negative floor", backoff: poller.Backoff{Base: time.Second, Floor: -0.1}},
+		{name: "NaN floor", backoff: poller.Backoff{Base: time.Second, Floor: nan}},
+		{name: "infinite floor", backoff: poller.Backoff{Base: time.Second, Floor: inf}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.backoff.Validate()
+			if tt.valid {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, poller.ErrBackoff)
+
+			runErr := poller.Run(t.Context(), &poller.Config{Backoff: tt.backoff, Immediate: true},
+				func(context.Context) error {
+					require.Fail(t, "no tick")
+
+					return nil
+				})
+
+			require.ErrorIs(t, runErr, poller.ErrBackoff)
+		})
+	}
+}
+
+func TestBackoffDelayOfARefusedFactor(t *testing.T) {
+	t.Parallel()
+
+	for _, factor := range []float64{math.NaN(), math.Inf(1), -1} {
+		assert.Equal(t, 4*time.Second, poller.Backoff{Base: time.Second, Factor: factor}.Delay(3))
 	}
 }

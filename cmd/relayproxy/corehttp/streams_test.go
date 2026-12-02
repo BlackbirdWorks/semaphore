@@ -40,6 +40,8 @@ const labelKey = "corehttp_streams"
 type delivery struct {
 	diff notifier.DiffCache
 	name string
+	// snapshot is the order the service was given
+	snapshot uint64
 }
 
 // fakeWebsocket is a websocket service whose deliveries wait for the gate: a client that stopped reading.
@@ -72,12 +74,12 @@ func newFakeWebsocket(t *testing.T, gated bool) *fakeWebsocket {
 	return fake
 }
 
-func (f *fakeWebsocket) BroadcastFlagChanges(name string, diff notifier.DiffCache) {
+func (f *fakeWebsocket) BroadcastChange(name string, snapshot uint64, diff notifier.DiffCache) {
 	f.entered <- name
 
 	<-f.gate
 
-	f.got <- delivery{name: name, diff: diff}
+	f.got <- delivery{name: name, diff: diff, snapshot: snapshot}
 }
 
 func (f *fakeWebsocket) Close() { f.closeOnce.Do(func() { close(f.closed) }) }
@@ -113,12 +115,12 @@ func newFakeSSE(t *testing.T, gated bool) *fakeSSE {
 	return fake
 }
 
-func (f *fakeSSE) BroadcastConfigChange(name string, _ stream.ConfigIdentity) error {
+func (f *fakeSSE) BroadcastConfigChange(name string, config stream.ConfigIdentity) error {
 	f.entered <- name
 
 	<-f.gate
 
-	f.got <- delivery{name: name}
+	f.got <- delivery{name: name, snapshot: config.Snapshot}
 
 	return nil
 }
@@ -648,7 +650,7 @@ type gatedWebsocket struct {
 	mu      sync.Mutex
 }
 
-func (g *gatedWebsocket) BroadcastFlagChanges(flagset string, diff notifier.DiffCache) {
+func (g *gatedWebsocket) BroadcastChange(flagset string, _ uint64, diff notifier.DiffCache) {
 	g.entered <- flagset
 
 	<-g.release
@@ -1175,4 +1177,22 @@ func BenchmarkStreamCapRefusal(b *testing.B) {
 			require.Equal(b, http.StatusServiceUnavailable, sink.status)
 		}
 	}
+}
+
+// Both services are told the snapshot of the swap that the change comes from: it is the order that a stream keeps
+// an older change from reaching a client after a newer one with.
+func TestStreams_ServicesGetTheSnapshotOfTheChange(t *testing.T) {
+	t.Parallel()
+
+	socket, sse := newFakeWebsocket(t, false), newFakeSSE(t, false)
+	streams := newStreams(t, "snapshot", socket, sse, 0)
+	t.Cleanup(func() { closeStreams(t, streams) })
+
+	change := added("set", "flag", &flagdef.InternalFlag{})
+	change.Snapshot = 42
+	change.Config = &flagruntime.ConfigIdentity{ETag: "snapshot-etag"}
+	streams.Broadcast(change)
+
+	assert.EqualValues(t, 42, recv(t, socket.got, "the websocket delivery").snapshot)
+	assert.EqualValues(t, 42, recv(t, sse.got, "the SSE delivery").snapshot)
 }
