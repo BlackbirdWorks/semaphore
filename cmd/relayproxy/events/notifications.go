@@ -39,8 +39,9 @@ type NotificationsConfig struct {
 // others the timeout of the HTTP client of the engine), and a call that never returns holds only the goroutine
 // of its notifier.
 //
-// A reload that replaces a notifier keeps the order: the new instance accepts changes at once, but calls its
-// notifier only after the old instance delivered what its queue held (or the drain deadline passed).
+// The order is per notifier name. A reload that replaces or removes a notifier keeps it: a new instance of the name
+// accepts changes at once, but calls its notifier only after every older instance of that name delivered what its
+// queue held (or the drain deadline passed), also when the name was removed and added again meanwhile.
 type Notifications struct {
 	state atomic.Pointer[notifyState]
 	// names is the table of the notifier names ever used; its entries keep the counters across reloads.
@@ -315,7 +316,7 @@ func (n *Notifications) swapSetLocked(ctx context.Context, defs []NotifierDef) (
 			continue
 		}
 
-		next = append(next, n.launch(ctx, def, prev))
+		next = append(next, n.launch(ctx, def))
 
 		if prev == nil {
 			set.Added = append(set.Added, def.Name)
@@ -355,8 +356,9 @@ func (*Notifications) finishReload(drainCtx context.Context, set *ReloadSet, lea
 	set.Cut = closeRuns(drainCtx, leaving)
 }
 
-// launch starts the instance of a notifier, after prev (the instance it replaces) in the order of the calls.
-func (n *Notifications) launch(ctx context.Context, def NotifierDef, prev *notifierRun) *notifierRun {
+// launch starts the instance of a notifier. It calls its notifier after the newest earlier instance of the same
+// name, in the set or still draining, so the order of the calls is per notifier name whatever the Apply calls before.
+func (n *Notifications) launch(ctx context.Context, def NotifierDef) *notifierRun {
 	names := *n.names.Load()
 
 	entry := names[def.Name]
@@ -368,6 +370,7 @@ func (n *Notifications) launch(ctx context.Context, def NotifierDef, prev *notif
 		n.names.Store(&updated)
 	}
 
+	prev := entry.latest.Load()
 	run := newNotifierRun(ctx, def, entry, prev, &n.cfg)
 
 	if prev == nil {

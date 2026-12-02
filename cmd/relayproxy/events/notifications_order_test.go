@@ -210,6 +210,8 @@ func TestNotifications_OrderPerNameAcrossApplies(t *testing.T) {
 				if defs != nil {
 					changes <- setChange("A", seq)
 
+					changes <- fence() // the consumer dispatched the change before the next Apply
+
 					wantA = append(wantA, seq)
 					seq++
 				}
@@ -356,4 +358,12 @@ func TestNotifications_OrderUnderRandomApplies(t *testing.T) {
 			}
 		})
 	}
+}
+
+// swapPublished waits until an instance that left the set is draining: the swap of an Apply is published.
+func swapPublished(tb testing.TB, notes *events.Notifications) {
+	tb.Helper()
+
+	require.Eventually(tb, func() bool { return notes.WaitDrains(canceled()) != nil }, wait, time.Millisecond,
+		"the swap to be published")
 }
