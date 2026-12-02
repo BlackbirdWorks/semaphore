@@ -1,8 +1,11 @@
 package retrievermanager
 
 import (
+	"context"
 	"math/rand/v2"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -14,9 +17,12 @@ const (
 // background update of the flags.
 type backgroundUpdater struct {
 	// ticks delivers the moments of the polls; stopTicks releases whatever delivers them.
-	ticks       <-chan time.Time
-	stopTicks   func()
-	updaterChan chan struct{}
+	ticks     <-chan time.Time
+	stopTicks func()
+	// stopped ends when the updater is closed; it is the stop of the poller loop, which the context of Init does not
+	// end.
+	stopped    context.Context
+	stopCancel context.CancelFunc
 }
 
 // Ticker is the source of the moments at which the manager polls its retrievers: it returns the channel of the
@@ -25,9 +31,7 @@ type Ticker func(interval time.Duration) (ticks <-chan time.Time, stop func())
 
 // realTicker is the default [Ticker].
 func realTicker(interval time.Duration) (<-chan time.Time, func()) {
-	ticker := time.NewTicker(interval)
-
-	return ticker.C, ticker.Stop
+	return poller.NewTicker(interval)
 }
 
 // newBackgroundUpdater init default value for the ticker and the channel.
@@ -55,13 +59,15 @@ func newBackgroundUpdater(pollingInterval time.Duration, useJitter bool, newTick
 
 	ticks, stop := newTicker(tickerDuration)
 
-	return backgroundUpdater{ticks: ticks, stopTicks: stop, updaterChan: make(chan struct{})}
+	stopped, stopCancel := context.WithCancel(context.Background())
+
+	return backgroundUpdater{ticks: ticks, stopTicks: stop, stopped: stopped, stopCancel: stopCancel}
 }
 
 // close stops the ticker and closes the channel.
 func (bgu *backgroundUpdater) close() {
-	if bgu.updaterChan != nil {
-		close(bgu.updaterChan)
+	if bgu.stopCancel != nil {
+		bgu.stopCancel()
 	}
 
 	if bgu.stopTicks != nil {
