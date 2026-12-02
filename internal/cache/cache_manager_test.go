@@ -4,13 +4,17 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/thejerf/slogassert"
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
@@ -721,4 +725,174 @@ func TestCacheManager_UpdateCache(t *testing.T) {
 				"Cache should hold the updated flags")
 		})
 	}
+}
+
+// GetFlag and AllFlags are lock free and must see a complete cache while UpdateCache replaces it.
+func Test_CacheManager_ReadWhileUpdating(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		flags     int
+		close     bool
+		wantFlags int
+	}{
+		{name: "10 flags", flags: 10, wantFlags: 10},
+		{name: "200 flags", flags: 200, wantFlags: 200},
+		{name: "readers racing with Close", flags: 10, close: true, wantFlags: 10},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			flags := map[string]dto.DTO{}
+			maps.Copy(flags, benchFlagsMap(t, tt.flags))
+
+			mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
+			require.NoError(t, mgr.UpdateCache(flags, nil, false))
+
+			var (
+				stop atomic.Bool
+				wg   sync.WaitGroup
+			)
+			for range 4 {
+				wg.Go(func() {
+					for !stop.Load() {
+						// Only a reader racing with Close may see the "not initialised" error.
+						f, err := mgr.GetFlag(flagOne)
+						if err == nil {
+							assert.NotNil(t, f)
+						} else if !tt.close {
+							//nolint:testifylint // called inside worker goroutine where require is unsafe
+							assert.NoError(t, err)
+						}
+
+						all, err := mgr.AllFlags()
+						if err == nil {
+							assert.Len(t, all, tt.wantFlags)
+						} else if !tt.close {
+							assert.NoError(t, err)
+						}
+					}
+				})
+			}
+
+			for range 50 {
+				require.NoError(t, mgr.UpdateCache(flags, nil, false))
+			}
+
+			if tt.close {
+				mgr.Close()
+			}
+
+			stop.Store(true)
+			wg.Wait()
+		})
+	}
+}
+
+const (
+	persistYaml = "persist.yaml"
+)
+
+func persistFlags(t *testing.T) map[string]dto.DTO {
+	t.Helper()
+
+	flags := map[string]dto.DTO{}
+	require.NoError(t, yaml.Unmarshal([]byte(`f:
+  variations:
+    A: true
+    B: false
+  defaultRule:
+    variation: A
+`), &flags))
+
+	return flags
+}
+
+func TestCacheManagerPersist(t *testing.T) {
+	t.Parallel()
+
+	const sentinel = "sentinel"
+
+	tests := []struct {
+		fileInDir   func(dir string) string
+		flags       func(t *testing.T) map[string]dto.DTO
+		wantContent func(t *testing.T, path string)
+		name        string
+		wantMessage string
+		existing    bool
+	}{
+		{
+			name:        "the flags are written to the persistent file",
+			fileInDir:   func(dir string) string { return filepath.Join(dir, persistYaml) },
+			flags:       persistFlags,
+			wantMessage: "Flags cache persisted to file",
+			wantContent: func(t *testing.T, path string) {
+				t.Helper()
+
+				b, err := os.ReadFile(path)
+				require.NoError(t, err)
+				assert.Contains(t, string(b), "variations")
+			},
+		},
+		{
+			name:        "an unchanged cache does not rewrite the file",
+			fileInDir:   func(dir string) string { return filepath.Join(dir, persistYaml) },
+			existing:    true,
+			flags:       func(*testing.T) map[string]dto.DTO { return map[string]dto.DTO{} },
+			wantMessage: "No change in the cache, skipping the persist",
+			wantContent: func(t *testing.T, path string) {
+				t.Helper()
+
+				b, err := os.ReadFile(path)
+				require.NoError(t, err)
+				assert.Equal(t, sentinel, string(b))
+			},
+		},
+		{
+			name:        "a file that cannot be written is logged",
+			fileInDir:   func(dir string) string { return filepath.Join(dir, "missing-dir", persistYaml) },
+			flags:       persistFlags,
+			wantMessage: "Error while writing flags to file",
+			wantContent: func(t *testing.T, path string) {
+				t.Helper()
+
+				_, err := os.Stat(path)
+				assert.ErrorIs(t, err, os.ErrNotExist)
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := tt.fileInDir(t.TempDir())
+			if tt.existing {
+				require.NoError(t, os.WriteFile(path, []byte(sentinel), 0o600))
+			}
+
+			handler := slogassert.New(t, slog.LevelDebug, nil)
+			logger := slog.New(handler)
+			m := cache.New(notification.NewService([]notifier.Notifier{}), path, logger)
+
+			require.NoError(t, m.UpdateCache(tt.flags(t), logger, false))
+			m.Close() // waits for the persistence goroutine
+
+			handler.AssertMessage(tt.wantMessage)
+			tt.wantContent(t, path)
+		})
+	}
+}
+
+func TestCacheManagerReadsAfterClose(t *testing.T) {
+	t.Parallel()
+
+	m := cache.New(notification.NewService([]notifier.Notifier{}), "", nil)
+	m.Close()
+
+	_, err := m.AllFlags()
+	require.ErrorContains(t, err, "before the initialisation")
+	_, err = m.GetFlag("f")
+	assert.ErrorContains(t, err, "before the initialisation")
 }
