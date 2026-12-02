@@ -85,6 +85,11 @@ func TestCheckAssertions_Any(t *testing.T) {
 				"\tp, ok := ctx.Value(key{}).(Provider)\n\treturn p, ok\n}\n",
 		},
 		{
+			name: "the result of context.Value kept in a local is not found",
+			body: "type key struct{}\n\nfunc fromLocal(ctx context.Context) bool {\n\tv := ctx.Value(key{})\n" +
+				"\t_, ok := v.(Provider)\n\treturn ok\n}\n",
+		},
+		{
 			name: "a concrete type on any is not found",
 			body: "func concrete(v any) bool {\n\t_, ok := v.(*impl)\n\treturn ok\n}\n",
 		},

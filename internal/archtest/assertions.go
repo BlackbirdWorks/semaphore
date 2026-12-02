@@ -137,7 +137,9 @@ type scanner struct {
 	// pkgDirs are the files of each package of the module by import path, over all builds, for the syntactic scan.
 	pkgDirs map[string]*listedPackage
 	// ifaces caches, by import path, the interface types a package declares and its package name.
-	ifaces     map[string]*declared
+	ifaces map[string]*declared
+	// ctxLocals are the local variables that a short declaration sets from the result of context.Value.
+	ctxLocals  map[types.Object]bool
 	root       string
 	modulePath string
 	allow      []Allowed
@@ -166,6 +168,8 @@ func CheckAssertions(ctx context.Context, dir string, builds []Build, allow []Al
 		seen:    map[string]bool{},
 		pkgDirs: map[string]*listedPackage{},
 		ifaces:  map[string]*declared{},
+
+		ctxLocals: map[types.Object]bool{},
 	}
 
 	for i, build := range builds {
@@ -421,13 +425,39 @@ func (s *scanner) operandPort(operand ast.Expr, info *types.Info) string {
 // the target is an interface of the module. The result of a call of Value of a [context.Context] is exempt by rule: a
 // context carries what its owner put there, nothing was typed to state it.
 func (s *scanner) discovers(target types.Type, operand ast.Expr, info *types.Info) bool {
-	if operand == nil || s.portName(target) == "" || isContextValue(operand, info) {
+	if operand == nil || s.portName(target) == "" || isContextValue(operand, info) || s.isContextLocal(operand, info) {
 		return false
 	}
 
 	known, ok := info.Types[ast.Unparen(operand)]
 
 	return ok && known.Type != nil && isEmptyInterface(known.Type)
+}
+
+// noteContextLocals remembers the variables of the file that are declared as `v := ctx.Value(key)`.
+func (s *scanner) noteContextLocals(file *ast.File, info *types.Info) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		assign, ok := n.(*ast.AssignStmt)
+		if !ok || assign.Tok != token.DEFINE || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
+			return true
+		}
+
+		ident, isIdent := assign.Lhs[0].(*ast.Ident)
+		if isIdent && isContextValue(assign.Rhs[0], info) {
+			if obj := info.Defs[ident]; obj != nil {
+				s.ctxLocals[obj] = true
+			}
+		}
+
+		return true
+	})
+}
+
+// isContextLocal says whether the operand is a variable that holds the result of context.Value.
+func (s *scanner) isContextLocal(operand ast.Expr, info *types.Info) bool {
+	ident, ok := ast.Unparen(operand).(*ast.Ident)
+
+	return ok && s.ctxLocals[info.Uses[ident]]
 }
 
 // isContextValue says whether the operand is a call of the method Value of a [context.Context].
