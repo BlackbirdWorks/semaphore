@@ -138,7 +138,7 @@ type WebsocketService interface {
 // wsClient is a connected websocket client: the connection and the messages that wait for it. The queue is a ring
 // of fixed size, so a broadcast to the client allocates nothing.
 type wsClient struct {
-	queue   [WebsocketQueueDepth]wsEntry
+	queue   [WebsocketQueueDepth]*wsEntry
 	conn    WebsocketConnector
 	flagset string
 	// floor is the snapshot of the state the client was given at baseline: a message that is not newer is never
@@ -158,7 +158,8 @@ type wsClient struct {
 	closeRequested bool
 }
 
-// wsEntry is a message that waits for a client, and the snapshot of the swap it announces (zero when unknown).
+// wsEntry is a broadcast: the message, prepared once for every client, and the snapshot of the swap it announces (zero
+// when unknown). The clients share it, so a queue holds a pointer for each message.
 type wsEntry struct {
 	msg      *websocket.PreparedMessage
 	snapshot uint64
@@ -260,12 +261,14 @@ func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint
 		return
 	}
 
+	entry := &wsEntry{msg: msg, snapshot: snapshot}
+
 	var slow []*wsClient
 
 	w.mutex.RLock()
 
 	for _, client := range w.clients {
-		if client.flagset == flagsetName && !w.enqueue(client, msg, snapshot) {
+		if client.flagset == flagsetName && !w.enqueue(client, entry) {
 			slow = append(slow, client)
 		}
 	}
@@ -561,7 +564,9 @@ func (w *WebsocketServiceImpl) hasClient(flagsetName string) bool {
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It
 // never blocks on the connection. The message is counted as pending before a writer can see it.
-func (w *WebsocketServiceImpl) enqueue(client *wsClient, msg *websocket.PreparedMessage, snapshot uint64) bool {
+func (w *WebsocketServiceImpl) enqueue(client *wsClient, entry *wsEntry) bool {
+	snapshot := entry.snapshot
+
 	client.mu.Lock()
 
 	if client.dead {
@@ -589,7 +594,7 @@ func (w *WebsocketServiceImpl) enqueue(client *wsClient, msg *websocket.Prepared
 		return false
 	}
 
-	client.queue[(client.head+client.size)%WebsocketQueueDepth] = wsEntry{msg: msg, snapshot: snapshot}
+	client.queue[(client.head+client.size)%WebsocketQueueDepth] = entry
 	client.size++
 
 	w.pending.Add(1)
@@ -784,7 +789,7 @@ func (w *WebsocketServiceImpl) serve(client *wsClient) bool {
 	}
 
 	entry := client.queue[client.head]
-	client.queue[client.head] = wsEntry{}
+	client.queue[client.head] = nil
 	client.head = (client.head + 1) % WebsocketQueueDepth
 	client.size--
 
