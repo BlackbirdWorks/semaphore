@@ -96,6 +96,12 @@ func TestStub(t *testing.T) {
 
 			got := command(t, stub, tt.raw)
 
+			if tt.want == "" {
+				assert.Empty(t, got, "the stub closes the connection without a reply")
+
+				return
+			}
+
 			assert.True(t, strings.HasPrefix(got, tt.want), "got %q, want a prefix %q", got, tt.want)
 		})
 	}

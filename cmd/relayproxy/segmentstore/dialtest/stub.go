@@ -38,7 +38,9 @@ type Stub struct {
 	// answer is the raw reply to every command when set: a pointer to "" closes the connection at the first command.
 	answer atomic.Pointer[string]
 	wg     sync.WaitGroup
-	mu     sync.Mutex
+	// accepting is the accept loop, which ends when the listener is closed.
+	accepting sync.WaitGroup
+	mu        sync.Mutex
 }
 
 // StartStub starts a stub that holds the sets (a key and its members) and the string values (a key and its value).
@@ -85,10 +87,13 @@ func listen(t *testing.T, sets map[string][]string, values map[string]string, tl
 		}
 	}
 
-	stub.wg.Go(stub.accept)
+	stub.accepting.Go(stub.accept)
 
 	t.Cleanup(func() {
 		_ = listener.Close()
+
+		// the accept loop ends with the listener, so no connection is registered after the sweep below
+		stub.accepting.Wait()
 
 		stub.mu.Lock()
 
