@@ -14,12 +14,22 @@ type CloudTimeouts struct {
 	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
-// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage or github: exactly one of the
-// three is set. They share one pointer so that Connection, which is passed by value, stays small.
+// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, github or gitlab: exactly one of
+// the four is set. They share one pointer so that Connection, which is passed by value, stays small.
 type CloudConnection struct {
 	Google *GoogleStorageConnection
 	Azure  *AzureBlobStorageConnection
 	GitHub *GitHubConnection
+	GitLab *GitLabConnection
+}
+
+// GitLabProject returns the gitlab member, or nil: it is safe on a nil receiver.
+func (c *CloudConnection) GitLabProject() *GitLabConnection {
+	if c == nil {
+		return nil
+	}
+
+	return c.GitLab
 }
 
 // GitHubRepository returns the github member, or nil: it is safe on a nil receiver.

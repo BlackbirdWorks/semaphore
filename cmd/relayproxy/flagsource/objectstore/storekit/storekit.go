@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,14 @@ func ValidRepositorySlug(slug string) bool {
 	owner, repo, ok := strings.Cut(slug, "/")
 
 	return ok && validSlugPart(owner) && validSlugPart(repo)
+}
+
+// ValidProjectSlug reports whether slug is the path of a GitLab project: group/project or group/subgroup/project, two
+// or more non-empty parts, none of them "." or "..".
+func ValidProjectSlug(slug string) bool {
+	parts := strings.Split(slug, "/")
+
+	return len(parts) >= 2 && !slices.ContainsFunc(parts, func(part string) bool { return !validSlugPart(part) })
 }
 
 func validSlugPart(part string) bool {

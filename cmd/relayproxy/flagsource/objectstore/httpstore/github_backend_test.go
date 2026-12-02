@@ -32,6 +32,8 @@ type ghHang struct {
 // faults and hangs per key. It serves only a request that asks for the branch and the raw media type, and exactly the
 // path the store builds, so a key that is escaped wrongly is a missing object.
 type ghBackend struct {
+	// route maps a request to the key it asks for; false for a request the API does not serve.
+	route   func(r *http.Request) (string, bool)
 	objects map[string][]byte
 	faults  map[string]storetest.Fault
 	hangs   map[string]ghHang
@@ -41,7 +43,16 @@ type ghBackend struct {
 var _ storetest.Backend = (*ghBackend)(nil)
 
 func newGitHubBackend() *ghBackend {
-	return &ghBackend{objects: map[string][]byte{}, faults: map[string]storetest.Fault{}, hangs: map[string]ghHang{}}
+	return newBackend(func(r *http.Request) (string, bool) {
+		key, found := ghKeyOfPath(r.URL.EscapedPath())
+
+		return key, found && r.URL.RawQuery == "ref=main" && r.Header.Get("Accept") == ghRawMedia
+	})
+}
+
+// newBackend is a backend whose API is the route.
+func newBackend(route func(r *http.Request) (string, bool)) *ghBackend {
+	return &ghBackend{route: route, objects: map[string][]byte{}, faults: map[string]storetest.Fault{}, hangs: map[string]ghHang{}}
 }
 
 // ghKeyOfPath maps a request path back to the key: the segments are unescaped one by one.
@@ -65,8 +76,8 @@ func ghKeyOfPath(escaped string) (string, bool) {
 }
 
 func (b *ghBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	key, found := ghKeyOfPath(r.URL.EscapedPath())
-	if !found || r.URL.RawQuery != "ref=main" || r.Header.Get("Accept") != ghRawMedia {
+	key, found := b.route(r)
+	if !found {
 		http.NotFound(w, r)
 
 		return

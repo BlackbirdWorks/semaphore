@@ -18,6 +18,7 @@ const (
 	TypeFile             = "file"
 	TypeHTTP             = "http"
 	TypeGitHub           = "github"
+	TypeGitLab           = "gitlab"
 	TypeGoogleStorage    = "googleStorage"
 	TypeAzureBlobStorage = "azureBlobStorage"
 	TypeRedis            = "redis"
@@ -52,9 +53,10 @@ type Connection struct {
 	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
 }
 
-// KeyOnly reports a connection that cannot be listed (an http or a github one): a flag set file or a flag file is
+// KeyOnly reports a connection that cannot be listed (an http, github or gitlab one): a flag set file or a flag file is
 // named by its key.
-func (c Connection) KeyOnly() bool { return c.HTTP != nil || c.Cloud.GitHubRepository() != nil }
+func (c Connection) KeyOnly() bool { return c.HTTP != nil || c.Cloud.GitHubRepository() != nil || c.Cloud.GitLabProject() != nil
+}
 
 // MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
 func (c Connection) MaxRequestsPerSecond() int {
@@ -69,6 +71,8 @@ func (c Connection) MaxRequestsPerSecond() int {
 		limit = c.HTTP.MaxRequestsPerSecond
 	case c.Cloud.GitHubRepository() != nil:
 		limit = c.Cloud.GitHub.MaxRequestsPerSecond
+	case c.Cloud.GitLabProject() != nil:
+		limit = c.Cloud.GitLab.MaxRequestsPerSecond
 	case c.Cloud.GoogleStorage() != nil:
 		limit = c.Cloud.Google.MaxRequestsPerSecond
 	case c.Cloud.AzureBlobStorage() != nil:
@@ -99,6 +103,8 @@ func (c Connection) Type() string {
 		return TypeHTTP
 	case c.Cloud.GitHubRepository() != nil:
 		return TypeGitHub
+	case c.Cloud.GitLabProject() != nil:
+		return TypeGitLab
 	case c.Cloud.GoogleStorage() != nil:
 		return TypeGoogleStorage
 	case c.Cloud.AzureBlobStorage() != nil:
@@ -136,6 +142,8 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[HTTPConnection](), nil
 	case TypeGitHub:
 		return reflect.TypeFor[GitHubConnection](), nil
+	case TypeGitLab:
+		return reflect.TypeFor[GitLabConnection](), nil
 	case TypeGoogleStorage:
 		return reflect.TypeFor[GoogleStorageConnection](), nil
 	case TypeAzureBlobStorage:
@@ -186,6 +194,10 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		c.Cloud = &CloudConnection{GitHub: new(GitHubConnection)}
 
 		return decodeVariant(node, c.Cloud.GitHub)
+	case reflect.TypeFor[GitLabConnection]():
+		c.Cloud = &CloudConnection{GitLab: new(GitLabConnection)}
+
+		return decodeVariant(node, c.Cloud.GitLab)
 	case reflect.TypeFor[GoogleStorageConnection]():
 		c.Cloud = &CloudConnection{Google: new(GoogleStorageConnection)}
 
@@ -226,6 +238,8 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 		return c.HTTP, nil
 	case c.Cloud.GitHubRepository() != nil:
 		return c.Cloud.GitHub, nil
+	case c.Cloud.GitLabProject() != nil:
+		return c.Cloud.GitLab, nil
 	case c.Cloud.GoogleStorage() != nil:
 		return c.Cloud.Google, nil
 	case c.Cloud.AzureBlobStorage() != nil:
@@ -261,6 +275,7 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"FileConnection",
 		"HTTPConnection",
 		"GitHubConnection",
+		"GitLabConnection",
 		defGoogleStorage,
 		defAzureBlobStorage,
 		"RedisConnection",

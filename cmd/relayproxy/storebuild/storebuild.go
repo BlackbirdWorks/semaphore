@@ -1,6 +1,6 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the
-// connections of type googleStorage and azureBlobStorage (flag sources) http and github (flag sources); the bootstrap
+// connections of type googleStorage and azureBlobStorage (flag sources) http, github and gitlab (flag sources); the bootstrap
 // package holds the setting and its rules and names no store.
 package storebuild
 
@@ -156,6 +156,44 @@ func GitHub(
 	store, err := httpstore.New(settings)
 	if err != nil {
 		return nil, fmt.Errorf("github store: %w", err)
+	}
+
+	return store, nil
+}
+
+// GitLab builds the store of a gitlab connection. With the providers enabled its requests are traced. now is the clock
+// of the wait after a rate limit answer; nil means the clock of the module.
+func GitLab(
+	conn *bootstrap.GitLabConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+) (*httpstore.Store, error) {
+	token, err := resolveCredential(conn.GitlabToken, opts)
+	if err != nil {
+		return nil, fmt.Errorf("gitlabToken: %w", err)
+	}
+
+	cfg := &httpstore.GitLabConfig{
+		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
+		Endpoint: conn.Endpoint, Now: now,
+	}
+
+	if t := conn.Timeouts; t != nil {
+		cfg.ConnectTimeout, cfg.HeaderTimeout, cfg.RequestTimeout = duration(t.Connect), duration(t.ResponseHeader),
+			duration(t.Request)
+	}
+
+	cfg.MinTLSVersion, cfg.CABundlePEM, err = tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	settings, err := cfg.StoreConfig()
+	if err != nil {
+		return nil, fmt.Errorf("gitlab store: %w", err)
+	}
+
+	store, err := httpstore.New(settings)
+	if err != nil {
+		return nil, fmt.Errorf("gitlab store: %w", err)
 	}
 
 	return store, nil
