@@ -132,6 +132,33 @@ func TestScope(t *testing.T) {
 	assert.Equal(t, "src/sets/", scope.String())
 }
 
+// A scope with a key is the one flag set file: no other key is in it, not even one that starts with the key.
+func TestScope_Key(t *testing.T) {
+	t.Parallel()
+
+	scope := flagsource.Scope{Connection: connSrc, Key: setKey}
+
+	tests := []struct {
+		name string
+		ref  flagsource.Ref
+		want bool
+	}{
+		{name: "the key", ref: flagsource.Ref{Connection: connSrc, Key: setKey}, want: true},
+		{name: "a longer key", ref: flagsource.Ref{Connection: connSrc, Key: setKey + ".bak"}},
+		{name: "another connection", ref: flagsource.Ref{Connection: "b", Key: setKey}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, scope.Contains(tt.ref))
+		})
+	}
+
+	assert.Equal(t, "src/sets/a.yaml", scope.String())
+}
+
 func TestShownAndLabel(t *testing.T) {
 	t.Parallel()
 
