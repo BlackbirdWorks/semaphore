@@ -70,6 +70,16 @@ A slow exporter fills its own queue and loses its own events. It never slows eva
 
 `block` waits only inside the exporter: an evaluation request never waits.
 
+`queued` (also `semaphore_exporter_queued_events`) is every event the relay still owes the exporter: handed to it,
+neither exported nor dropped. `waiting` (`semaphore_exporter_waiting_events`) is the part of `queued` that is not in
+the event store of the exporter yet: it is in the queue of the exporter, in the waiting room of `block`, or in the
+batch on its way to the store. `queued` minus `waiting` is what the event store holds, and the limit of the store
+bounds that number, so `queued` can read above the limit while `waiting` is above zero.
+
+With the default sizes, the most events the relay holds for one exporter is the limit of its event store, plus the queue of the exporter
+(16384 events), plus one batch on its way to the store (256 events), plus, with `block`, up to 64 waiting batches of
+256 events (16384 events).
+
 ## Batches and retry
 
 - A batch is cut when `maxEventInMemory` events, `flushInterval` or `maxBytes` is reached. An event larger than
@@ -114,7 +124,7 @@ no label per flag, flag set or event value, and counters do not reset on a reloa
 | --- | --- |
 | `semaphore_events_queue_capacity`, `semaphore_events_queue_length`, `semaphore_events_accepted_total` | |
 | `semaphore_events_dropped_total` | `reason` (`queue_full`, `shutdown`, `no_exporter`, `drain`) |
-| `semaphore_exporter_queued_events`, `semaphore_exporter_enqueued_events_total`, `semaphore_exporter_exported_events_total`, `semaphore_exporter_flush_failures_total`, `semaphore_exporter_flush_duration_seconds` | `exporter`, `kind` |
+| `semaphore_exporter_queued_events`, `semaphore_exporter_waiting_events`, `semaphore_exporter_enqueued_events_total`, `semaphore_exporter_exported_events_total`, `semaphore_exporter_flush_failures_total`, `semaphore_exporter_flush_duration_seconds` | `exporter`, `kind` |
 | `semaphore_exporter_dropped_events_total` | `exporter`, `kind`, `reason` (`overflow`, `drain`, `block_timeout`, `retry_exhausted`) |
 | `semaphore_exporter_state` | `exporter`, `kind`, `state` (`running`, `draining`, `stopped`, `cut`) |
 | `semaphore_notifier_queued_changes` | `notifier`, `kind` |
