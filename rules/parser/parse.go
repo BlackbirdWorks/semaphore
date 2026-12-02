@@ -84,7 +84,7 @@ func quoteAround(text string, line, column int) string {
 	}
 
 	end := min(start+maxQuoted, len(text))
-	for end < len(text) && !utf8.RuneStart(text[end]) {
+	for end > start && end < len(text) && !utf8.RuneStart(text[end]) {
 		end--
 	}
 

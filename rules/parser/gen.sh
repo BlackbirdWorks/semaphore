@@ -28,3 +28,7 @@ if grep -F -- "$DUMMY_GOTO" jsonquery_parser.go >/dev/null; then
     echo "Error: ANTLR dummy unreachable goto still present in jsonquery_parser.go; update the strip pattern in gen.sh" >&2
     exit 1
 fi
+
+# ANTLR does not format its output. gofmt it, so that a regeneration with an unchanged grammar changes nothing.
+GOFMT="$(go env GOROOT)/bin/gofmt"
+"$GOFMT" -w jsonquery_lexer.go jsonquery_parser.go jsonquery_visitor.go

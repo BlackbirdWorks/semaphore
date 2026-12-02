@@ -477,6 +477,31 @@ tasks:
         done
         exit "$rc"
 
+  rules-generate:
+    desc: Regenerate the ANTLR parser of rules/parser from JsonQuery.g4 (ANTLR 4.13.2 in Docker, no Java needed)
+    vars:
+      ANTLR_VERSION: '4.13.2'
+      ANTLR_SHA1: '7df86c341abb175a0f4b76a7845074cc45f82ff8'
+      ANTLR_JRE_IMAGE: eclipse-temurin:21-jre
+      ANTLR_DIR: out/antlr
+    cmds:
+      - |
+        set -eu
+        dir="{{.ANTLR_DIR}}"
+        jar="$dir/antlr4-{{.ANTLR_VERSION}}-complete.jar"
+        mkdir -p "$dir/bin"
+        if [ ! -f "$jar" ]; then
+          curl -sSfL -o "$jar" "https://repo1.maven.org/maven2/org/antlr/antlr4/{{.ANTLR_VERSION}}/antlr4-{{.ANTLR_VERSION}}-complete.jar"
+        fi
+        echo "{{.ANTLR_SHA1}}  $jar" | sha1sum -c -
+        # gen.sh calls antlr4: a wrapper that runs the tool in the container, in the current directory
+        cat > "$dir/bin/antlr4" <<EOF
+        #!/bin/bash
+        exec {{.DOCKERCMD}} run --rm -u "\$(id -u):\$(id -g)" -v "\$PWD:/work" -v "$(cd "$dir" && pwd):/antlr:ro" -w /work {{.ANTLR_JRE_IMAGE}} java -jar /antlr/antlr4-{{.ANTLR_VERSION}}-complete.jar "\$@"
+        EOF
+        chmod +x "$dir/bin/antlr4"
+        PATH="$(cd "$dir/bin" && pwd):$PATH" bash rules/parser/gen.sh
+
   fix-check:
     desc: Fail if go fix would rewrite any module, with and without the build tags
     env:
