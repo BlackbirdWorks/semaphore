@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -207,33 +208,44 @@ func (s *Source) Run(ctx context.Context, out chan<- flagsource.Event) error {
 
 	defer s.running.Store(false)
 
-	if !s.startPhase(ctx) {
-		return nil
-	}
-
-	fails := 0
-
-	for ctx.Err() == nil {
+	// the first pass follows the start phase; a failed pass waits longer and longer, a pass that works resets that
+	_ = poller.Run(ctx, s.loopConfig(), func(ctx context.Context) error {
 		err := s.Poll(ctx, out)
-
-		var wait time.Duration
-
-		if err != nil {
-			fails++
-			wait = s.backoff(fails)
-		} else {
-			fails = 0
-			wait = s.next()
-		}
 
 		s.backing.Store(err != nil)
 
-		if !s.pause(ctx, wait, s.nudge) {
-			break
-		}
-	}
+		return err
+	})
 
 	return nil
+}
+
+// loopConfig is the schedule of the passes: the interval spread by the jitter, a backoff after a failed pass, the start
+// phase that spreads the replicas, and the nudge.
+func (s *Source) loopConfig() poller.Config {
+	cfg := poller.Config{
+		Interval:  s.cfg.PollInterval,
+		MinWait:   MinPollInterval,
+		Immediate: true,
+		Wake:      s.nudge,
+		Wait:      s.cfg.Scheduler.Wait,
+		Rand:      s.jitterValue,
+		Backoff: poller.Backoff{
+			Base:   s.cfg.PollInterval * backoffFactor,
+			Factor: backoffFactor,
+			Max:    s.cfg.BackoffMax,
+			Floor:  backoffFloor,
+			// the jitter takes up to half of the wait: the share that stays is 1 minus half of the jitter value
+			Rand: func() float64 { return 1 - s.jitterValue() },
+		},
+	}
+
+	if s.cfg.JitterFraction > 0 && !s.cfg.DisableJitter {
+		cfg.Spread = s.cfg.JitterFraction
+		cfg.StartSpread = min(s.cfg.PollInterval, maxStartPhase)
+	}
+
+	return cfg
 }
 
 // Poll runs one pass and sends its events on out. It is what Run calls, exposed so that a caller can run a pass when
@@ -263,22 +275,6 @@ func (s *Source) Poll(ctx context.Context, out chan<- flagsource.Event) error {
 	return err
 }
 
-// startPhase waits for the start phase that spreads the replicas; it tells whether to go on.
-func (s *Source) startPhase(ctx context.Context) bool {
-	if s.cfg.JitterFraction <= 0 || s.cfg.DisableJitter {
-		return true
-	}
-
-	phase := time.Duration(s.jitterValue() * float64(min(s.cfg.PollInterval, maxStartPhase)))
-
-	return phase <= 0 || s.pause(ctx, phase, nil)
-}
-
-// pause waits with the scheduler, and tells whether it ended by itself or by a nudge: false when ctx is done.
-func (s *Source) pause(ctx context.Context, wait time.Duration, wake <-chan struct{}) bool {
-	return s.cfg.Scheduler.Wait(ctx, wait, wake) == nil
-}
-
 func (s *Source) wake() {
 	select {
 	case s.nudge <- struct{}{}:
@@ -301,29 +297,6 @@ func (s *Source) jitterValue() float64 {
 	}
 
 	return value
-}
-
-// next is the wait before the next pass: the interval spread by the jitter, within its bounds.
-func (s *Source) next() time.Duration {
-	interval := float64(s.cfg.PollInterval)
-	wait := interval
-
-	if s.cfg.JitterFraction > 0 && !s.cfg.DisableJitter {
-		wait = interval * (1 + s.cfg.JitterFraction*(2*s.jitterValue()-1))
-	}
-
-	upper := time.Duration(interval * (1 + s.cfg.JitterFraction))
-
-	return min(max(time.Duration(wait), MinPollInterval), max(upper, MinPollInterval))
-}
-
-// backoff is the wait after the given number of failed passes in a row: the interval doubles, up to the cap, and the
-// jitter takes up to half of it.
-func (s *Source) backoff(fails int) time.Duration {
-	exp := min(max(fails, 0), maxBackoffExp)
-	ceiling := min(float64(s.cfg.PollInterval)*math.Pow(backoffFactor, float64(exp)), float64(s.cfg.BackoffMax))
-
-	return max(time.Duration(ceiling*(1-s.jitterValue()/2)), MinPollInterval)
 }
 
 func (s *Source) pass(ctx context.Context, out chan<- flagsource.Event) error {

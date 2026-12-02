@@ -19,7 +19,7 @@ type Backoff struct {
 	// Floor is the share of the delay that [Backoff.Wait] always keeps: a wait is in [Floor, 1] of the delay. Zero is
 	// full jitter, one is none.
 	Floor float64
-	// Rand returns a value in [0, 1) for the jitter; nil is no jitter, so the wait is the delay.
+	// Rand returns a value in [0, 1] for the jitter (a value outside is brought into it); nil is no jitter, so the wait is the delay.
 	Rand func() float64
 }
 
@@ -56,5 +56,14 @@ func (b Backoff) Wait(failures int) time.Duration {
 		return delay
 	}
 
-	return time.Duration(float64(delay) * (b.Floor + (1-b.Floor)*Clamp(b.Rand())))
+	return time.Duration(float64(delay) * (b.Floor + (1-b.Floor)*unit(b.Rand())))
+}
+
+// unit brings v into [0, 1]; a NaN is 0.
+func unit(v float64) float64 {
+	if math.IsNaN(v) {
+		return 0
+	}
+
+	return min(max(v, 0), 1)
 }

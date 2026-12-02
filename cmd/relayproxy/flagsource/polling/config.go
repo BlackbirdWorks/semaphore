@@ -47,7 +47,8 @@ const (
 	firstMissSkip = 2
 	missGrowth    = 2
 	backoffFactor = 2
-	maxBackoffExp = 30
+	// backoffFloor is the share of the backoff that the jitter never takes: it takes up to half.
+	backoffFloor = 0.5
 )
 
 // Errors of a [Config] or of a pass. Test them with [errors.Is].
