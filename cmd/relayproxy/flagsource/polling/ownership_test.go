@@ -149,7 +149,8 @@ func assertContinuous(t *testing.T, evs []flagsource.Event) {
 	}
 }
 
-// A change of the sources that moves a flag set file from one lane to another keeps it: no Gone, no pass without it.
+// A change of the sources that moves a flag set file from one lane to another keeps it: no Gone, no pass without it,
+// and the state that the consumer holds is not sent again (the content, the rank and the date are the same).
 func TestSource_Run_ChangingSourcesKeepsAFlagSet(t *testing.T) {
 	t.Parallel()
 
@@ -164,12 +165,12 @@ func TestSource_Run_ChangingSourcesKeepsAFlagSet(t *testing.T) {
 		{
 			name:    "the owner is removed: the other source takes the file",
 			initial: []polling.SourceSpec{prefixSpec(), keySpec()}, next: []polling.SourceSpec{keySpec()},
-			until: hasSet(1), wantValues: []int{1}, wantChanged: true,
+			until: passes(2), wantValues: nil, wantChanged: true,
 		},
 		{
 			name:    "an earlier source that holds the file is added: it takes the file",
 			initial: []polling.SourceSpec{keySpec()}, next: []polling.SourceSpec{prefixSpec(), keySpec()},
-			until: hasSet(1), wantValues: []int{1}, wantChanged: true,
+			until: passes(2), wantValues: nil, wantChanged: true,
 		},
 		{
 			name:    "a source that does not own the file is removed: nothing changes",
