@@ -335,8 +335,7 @@ func (s *Source) ownerLocked(ref flagsource.Ref) (string, int) {
 
 // takenOver tells whether the flag set file may still exist, so that it is not gone: a lane lists it, or the lane that
 // owns it cannot say yet (it has not ended a pass, or failed, or could not list the place of the file, or still says
-// that another lane owns it, or looked before the places changed or before another lane sent the file). The caller
-// holds emitMu.
+// that another lane owns it, or looked before the places changed). The caller holds emitMu.
 func (s *Source) takenOver(ref flagsource.Ref) bool {
 	for _, view := range s.views {
 		if slices.Contains(view.present, ref) {
@@ -352,8 +351,7 @@ func (s *Source) takenOver(ref flagsource.Ref) bool {
 		return false
 	}
 
-	owner := s.lanes[key]
-	if owner == nil {
+	if s.lanes[key] == nil {
 		return true
 	}
 
@@ -363,10 +361,9 @@ func (s *Source) takenOver(ref flagsource.Ref) bool {
 		return true
 	}
 
-	// the owner looked before the places changed, or before another lane sent the file: what it saw is old
-	rec := s.files[ref]
-
-	return view.stamp < s.shaped || rec != nil && rec.from != owner && rec.seq > view.stamp
+	// the owner looked before the places changed: what it saw is old. (Another lane sends a file only while it owns it,
+	// so a send that the owner's pass did not see comes before a change of the places, and this covers it.)
+	return view.stamp < s.shaped
 }
 
 // view is the end of a pass as the lanes say it together. The caller holds emitMu.
