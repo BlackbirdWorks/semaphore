@@ -10,6 +10,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 )
 
+// unknownID is a Last-Event-ID that no state holds.
+const unknownID = "zzz9"
+
 // swapDuringRead is the state of a flag set that is read while swaps land: each of the changes is broadcast while the
 // state is read (after the client subscribed, before the baseline is fixed), and the read returns the given state.
 func swapDuringRead(
@@ -98,6 +101,56 @@ func TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn(t *te
 			name:   "swap between subscribe and baseline, the state read is newer, an older id",
 			during: []stream.ConfigIdentity{change(etagB, 6)}, read: change(ccc, 7), lastID: etagA,
 			want: []string{ccc},
+		},
+		{
+			name:   "no snapshots, a swap the state read does not hold, the id of the state",
+			during: []stream.ConfigIdentity{{ETag: etagB}}, read: stream.ConfigIdentity{ETag: etagA}, lastID: etagA,
+			want: []string{etagB},
+		},
+		{
+			name:   "no snapshots, a swap the state read does not hold, no id",
+			during: []stream.ConfigIdentity{{ETag: etagB}}, read: stream.ConfigIdentity{ETag: etagA},
+			want: []string{etagB},
+		},
+		{
+			name:   "no snapshots, a swap the state read holds, the id of the swap",
+			during: []stream.ConfigIdentity{{ETag: etagB}}, read: stream.ConfigIdentity{ETag: etagB}, lastID: etagB,
+			want: nil,
+		},
+		{
+			name:   "no snapshots, a swap the state read holds, an unknown id",
+			during: []stream.ConfigIdentity{{ETag: etagB}}, read: stream.ConfigIdentity{ETag: etagB}, lastID: unknownID,
+			want: []string{etagB},
+		},
+		{
+			name:   "newer swap queued during the read, the state read does not hold it, an older id, no later event",
+			during: []stream.ConfigIdentity{change(ccc, 8)}, read: change(etagB, 7), lastID: etagA,
+			want: []string{etagB, ccc},
+		},
+		{
+			name:   "newer swap queued during the read, the state read does not hold it, an unknown id, no later event",
+			during: []stream.ConfigIdentity{change(ccc, 8)}, read: change(etagB, 7), lastID: unknownID,
+			want: []string{etagB, ccc},
+		},
+		{
+			name:   "content A, B, A while away: the client holding A is not told again",
+			during: []stream.ConfigIdentity{change(etagB, 8), change(etagA, 9)}, read: change(etagA, 9), lastID: etagA,
+			want: nil,
+		},
+		{
+			name:   "content A, B, A while away: the client holding B is told A once",
+			during: []stream.ConfigIdentity{change(etagB, 8), change(etagA, 9)}, read: change(etagA, 9), lastID: etagB,
+			want: []string{etagA},
+		},
+		{
+			name:   "queued swap equal to the one the catch-up told: told once, an older id",
+			during: []stream.ConfigIdentity{change(etagB, 7)}, read: change(etagB, 7), lastID: etagA,
+			want: []string{etagB},
+		},
+		{
+			name:   "queued swap equal to the one the catch-up told: told once, no id",
+			during: []stream.ConfigIdentity{change(etagB, 7)}, read: change(etagB, 7),
+			want: []string{etagB},
 		},
 		{
 			name: "swap before the subscription: the state holds it, no id",
@@ -246,4 +299,30 @@ func TestSSEServiceDoesNotReplayEventsToANewClient(t *testing.T) {
 			})
 		})
 	}
+}
+
+// An event that waits in the place of a client is superseded by a newer one: the client is told of the event the writer
+// holds and then of the newest, never of the one in between.
+func TestSSEServiceSupersedesAWaitingEventWithTheNewestOne(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		limiter := stream.NewLimiter()
+		svc := stream.NewSSEService(stream.WithLimiter(limiter))
+		t.Cleanup(svc.Close)
+
+		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 0), etagA)
+		release := client.holdWrites()
+
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 0)))
+		<-client.entered
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagMoved, 0)))
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagSentinel, 0)))
+
+		release()
+		synctest.Wait()
+
+		assert.Equal(t, []string{etagB, etagSentinel}, client.ids())
+		assert.EqualValues(t, 1, staleSSE(limiter))
+	})
 }
