@@ -2,13 +2,22 @@ package relayapp_test
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
 	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/fsouza/fake-gcs-server/fakestorage"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -114,4 +123,133 @@ func TestE2E_RelayGCSSource(t *testing.T) {
 			require.NoError(t, server.Client().Bucket(gcsBucketName).Object(key).Delete(context.Background()))
 		},
 	}, nil)
+}
+
+// plantedServiceAccount is a service account key file whose private key is generated for the test, with the token
+// endpoint at tokenURL.
+func plantedServiceAccount(t *testing.T, tokenURL string) (file, secretPart string) {
+	t.Helper()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	require.NoError(t, err)
+
+	doc, err := json.Marshal(map[string]string{
+		"type": "service_account", "project_id": "p", "private_key_id": "k", "client_email": "sa@p.example",
+		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), "token_uri": tokenURL,
+	})
+	require.NoError(t, err)
+
+	return string(doc), base64.StdEncoding.EncodeToString(der)[:40]
+}
+
+// runCredentialScan runs the relay on a cloud source whose credentials hold the planted secrets, breaks the store, lets
+// one poll fail, and looks at everything the relay prints or serves for a secret: logs, standard output, the info and
+// the metrics, the readiness answer.
+func runCredentialScan(t *testing.T, remote *remoteStore, env map[string]string, breakStore func(), secrets []string) {
+	t.Helper()
+
+	rig := startRelay(t, &rigOptions{
+		remote: remote, extra: "evaluation:\n  environment: test\nauth:\n  adminKeys: [" + adminKey + "]\n",
+		lookupEnv: func(name string) (string, bool) {
+			value, ok := env[name]
+
+			return value, ok
+		},
+	})
+	rig.awaitGeneration(1)
+
+	// the signal of the first round is taken, the store breaks, and the next poll fails
+	select {
+	case <-rig.sched.entered:
+	case <-time.After(waitBound):
+		require.FailNow(t, "the reader did not end its first round")
+	}
+
+	breakStore()
+
+	select {
+	case rig.sched.release <- struct{}{}:
+	case <-time.After(waitBound):
+		require.FailNow(t, "the reader is not waiting for a tick")
+	}
+
+	select {
+	case <-rig.sched.entered:
+	case <-time.After(waitBound):
+		require.FailNow(t, "the reader did not end its round")
+	}
+
+	outputs := []string{rig.stderr.String(), rig.stdout.String()}
+
+	for _, path := range []string{infoPath, readyPath, "/metrics"} {
+		_, body := get(t, rig.opsURL+path, http.Header{"X-Api-Key": {adminKey}})
+		outputs = append(outputs, body)
+	}
+
+	assert.Contains(t, rig.stderr.String(), "the pass failed", "the failure is in the log that is scanned")
+
+	for _, out := range outputs {
+		for _, secret := range secrets {
+			assert.NotContains(t, out, secret)
+		}
+	}
+}
+
+// The account key of an Azure connection and the key file of a Google connection never show in what the relay prints
+// or serves, also while its store fails.
+func TestE2E_RelayCloudSourceNeverShowsACredential(t *testing.T) {
+	t.Parallel()
+
+	t.Run("azure account key", func(t *testing.T) {
+		t.Parallel()
+
+		const key = "PLANTED-ACCOUNT-KEY-0123456789"
+
+		encoded := base64.StdEncoding.EncodeToString([]byte(key))
+		backend := cloudfake.NewAzure("")
+		srv := httptest.NewServer(backend)
+		t.Cleanup(srv.Close)
+
+		runCredentialScan(t, &remoteStore{
+			connection: "    type: azureBlobStorage\n    accountName: " + cloudfake.AzureAccount + "\n    container: " +
+				cloudfake.AzureContainer + "\n    endpoint: " + backend.Endpoint(srv.URL) + "\n    accountKey: {fromEnv: AZKEY}\n",
+			put:    func(k string, data []byte) { require.NoError(t, backend.Put(k, data)) },
+			remove: func(k string) { require.NoError(t, backend.Delete(k)) },
+		}, map[string]string{"AZKEY": encoded}, backend.GoDown, []string{key, encoded})
+	})
+
+	t.Run("google key file", func(t *testing.T) {
+		t.Parallel()
+
+		server, err := fakestorage.NewServerWithOptions(
+			fakestorage.Options{Scheme: "http", Host: "127.0.0.1", NoListener: false},
+		)
+		require.NoError(t, err)
+		t.Cleanup(server.Stop)
+
+		server.CreateBucketWithOpts(fakestorage.CreateBucketOpts{Name: gcsBucketName})
+
+		const token = "PLANTED-ACCESS-TOKEN-9876543210"
+
+		tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`{"access_token":"` + token + `","token_type":"Bearer","expires_in":3600}`))
+		}))
+		t.Cleanup(tokens.Close)
+
+		file, privatePart := plantedServiceAccount(t, tokens.URL+"/token")
+
+		runCredentialScan(t, &remoteStore{
+			connection: "    type: googleStorage\n    bucket: " + gcsBucketName + "\n    endpoint: " + server.URL() +
+				"/storage/v1/\n    credentialsJson: {fromEnv: GCSKEY}\n",
+			put: func(k string, data []byte) {
+				server.CreateObject(fakestorage.Object{BucketName: gcsBucketName, Name: k, Content: data})
+			},
+			remove: func(k string) {
+				require.NoError(t, server.Client().Bucket(gcsBucketName).Object(k).Delete(context.Background()))
+			},
+		}, map[string]string{"GCSKEY": file}, server.Stop, []string{token, privatePart, "PRIVATE KEY"})
+	})
 }
