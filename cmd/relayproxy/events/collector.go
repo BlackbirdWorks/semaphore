@@ -13,6 +13,7 @@ const (
 	metricAccepted       = "semaphore_events_accepted_total"
 	metricDropped        = "semaphore_events_dropped_total"
 	metricQueued         = "semaphore_exporter_queued_events"
+	metricWaiting        = "semaphore_exporter_waiting_events"
 	metricHanded         = "semaphore_exporter_enqueued_events_total"
 	metricExported       = "semaphore_exporter_exported_events_total"
 	metricExporterDrops  = "semaphore_exporter_dropped_events_total"
@@ -28,9 +29,10 @@ const (
 type Collector struct {
 	source StatusReader
 
-	queueCapacity, queueLength, accepted, dropped                *prometheus.Desc
-	queued, handed, exported, exporterDrops, failures, flushTime *prometheus.Desc
-	exporterState, notifierQueued, notifierTotal                 *prometheus.Desc
+	queueCapacity, queueLength, accepted, dropped              *prometheus.Desc
+	queued, waiting, handed, exported, exporterDrops, failures *prometheus.Desc
+	flushTime                                                  *prometheus.Desc
+	exporterState, notifierQueued, notifierTotal               *prometheus.Desc
 }
 
 // NewCollector returns the collector of the status of source.
@@ -51,7 +53,12 @@ func NewCollector(source StatusReader) *Collector {
 			"Events dropped before they reached an exporter, by reason.",
 			[]string{"reason"},
 		),
-		queued:        desc(metricQueued, "Events handed to the exporter and not yet exported or dropped.", exp),
+		queued: desc(metricQueued, "Events handed to the exporter and not yet exported or dropped.", exp),
+		waiting: desc(
+			metricWaiting,
+			"Events handed to the exporter that are not in its queue yet (part of the queued events).",
+			exp,
+		),
 		handed:        desc(metricHanded, "Events handed to the exporter.", exp),
 		exported:      desc(metricExported, "Events the exporter wrote.", exp),
 		exporterDrops: desc(metricExporterDrops, "Events the exporter dropped, by reason.", append(exp, "reason")),
@@ -74,7 +81,7 @@ func NewCollector(source StatusReader) *Collector {
 // Describe implements [prometheus.Collector].
 func (c *Collector) Describe(out chan<- *prometheus.Desc) {
 	for _, d := range []*prometheus.Desc{
-		c.queueCapacity, c.queueLength, c.accepted, c.dropped, c.queued, c.handed, c.exported, c.exporterDrops,
+		c.queueCapacity, c.queueLength, c.accepted, c.dropped, c.queued, c.waiting, c.handed, c.exported, c.exporterDrops,
 		c.failures, c.flushTime, c.exporterState, c.notifierQueued, c.notifierTotal,
 	} {
 		out <- d
@@ -121,6 +128,7 @@ func (c *Collector) collectExporter(
 	gauge func(*prometheus.Desc, float64, ...string), counter func(*prometheus.Desc, uint64, ...string),
 ) {
 	gauge(c.queued, float64(exp.Queued), exp.Name, exp.Kind)
+	gauge(c.waiting, float64(exp.Waiting), exp.Name, exp.Kind)
 	counter(c.handed, exp.Handed, exp.Name, exp.Kind)
 	counter(c.exported, exp.Exported, exp.Name, exp.Kind)
 	counter(c.exporterDrops, exp.Dropped.Overflow, exp.Name, exp.Kind, ReasonOverflow)

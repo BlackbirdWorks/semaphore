@@ -141,6 +141,8 @@ func (m *managed) run() {
 		batch = append(batch[:0], event)
 		batch = m.fill(batch)
 		m.queue(batch)
+		// counted once the manager returned: the events are in its store or counted as dropped by it
+		m.instance.taken.Add(uint64(len(batch)))
 	}
 }
 
@@ -373,6 +375,22 @@ func (m *managed) managerDropped() uint64 {
 	}
 
 	return uint64(max(m.mgr.DroppedEvents(), 0))
+}
+
+// queueHeld returns what the queue of the manager holds, and the events the manager dropped: the events it took, less
+// those exported or dropped. The counter of the taken events is read first and the others after it, and they only
+// grow, so the number never reads above what the queue held at some moment (which its limit bounds); it may read low
+// while events move, never negative.
+func (m *managed) queueHeld() (uint64, uint64) {
+	taken := m.instance.taken.Load()
+	exported, exhausted := m.instance.exported.Load(), m.instance.exhausted.Load()
+	dropped := m.managerDropped()
+
+	if gone := exported + exhausted + dropped; taken > gone {
+		return taken - gone, dropped
+	}
+
+	return 0, dropped
 }
 
 // pending is what was handed to the instance and is neither exported nor dropped.
