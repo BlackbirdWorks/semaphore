@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
-// type googleStorage and azureBlobStorage, http, github, gitlab and bitbucket (flag sources); the bootstrap package
-// holds the setting and its rules and names no store.
+// type googleStorage, azureBlobStorage, kubernetesConfigMap, http, github, gitlab and bitbucket (flag sources); the
+// bootstrap package holds the setting and its rules and names no store.
 package storebuild
 
 import (
@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
@@ -307,6 +308,27 @@ func Azure(
 	})
 	if err != nil {
 		return nil, fmt.Errorf("azureBlobStorage store: %w", err)
+	}
+
+	return store, nil
+}
+
+// ConfigMap builds the store of a kubernetesConfigMap connection. With the providers enabled its requests are traced.
+func ConfigMap(
+	conn *bootstrap.KubernetesConfigMapConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*configmapstore.Store, error) {
+	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	store, err := configmapstore.New(&configmapstore.Config{
+		Tracing: providers, Namespace: conn.Namespace, ConfigMap: conn.ConfigMap, Endpoint: conn.Endpoint,
+		TokenFile: conn.TokenFile, CABundlePEM: caBundle, MinTLSVersion: minTLS,
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("kubernetesConfigMap store: %w", err)
 	}
 
 	return store, nil

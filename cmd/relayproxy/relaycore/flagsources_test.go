@@ -333,7 +333,8 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 		"  kin: {type: kinesis, region: us-east-1}\n" +
 		"  gcs: {type: googleStorage, bucket: b, endpoint: \"http://127.0.0.1:1\"}\n" +
 		"  az: {type: azureBlobStorage, accountName: acct, container: c, endpoint: \"http://127.0.0.1:1\"," +
-		" accountKey: {fromEnv: AZ_KEY}}\n"
+		" accountKey: {fromEnv: AZ_KEY}}\n" +
+		"  cm: {type: kubernetesConfigMap, namespace: flags, configMap: sets, endpoint: \"http://127.0.0.1:1\"}\n"
 
 	harness := startFlags(t, conns+flagTail("    - {connection: src, prefix: flagsets/}\n", ""), opts, &flagStore{})
 	harness.awaitGeneration(t, 1)

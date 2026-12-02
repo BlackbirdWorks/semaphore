@@ -1,17 +1,19 @@
 # Flag sets from your buckets
 
-The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets, Azure Blob Storage containers, HTTP servers, GitHub repositories, GitLab projects, Bitbucket repositories or directories. You name the buckets in the
+The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets, Azure Blob Storage containers, HTTP servers, GitHub repositories, GitLab projects, Bitbucket repositories, Kubernetes ConfigMaps or directories. You name the buckets in the
 [bootstrap file](bootstrap-config.md). Under each prefix the relay finds **flag set files**, polls them, works out what
 changed and serves it.
 
 - You add, change and remove flag sets and flags by writing and deleting files.
-- No restart, no extra step. An HTTP server, a GitHub repository, a GitLab project and a Bitbucket repository cannot be listed: there you also name each flag set file in the bootstrap file, and removing one also needs its `key` line removed and a `SIGHUP`, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md) and [Bitbucket](flag-sources-bitbucket.md).
+- No restart, no extra step.
+  - An HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository and a Kubernetes ConfigMap cannot be listed: there you also name each flag set file in the bootstrap file.
+  - Removing one of those flag sets also needs its `key` line removed and a `SIGHUP`, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).
 - This is how GO Feature Flag runs too.
 
-For a first run see [getting started](getting-started.md). Google Cloud Storage, Azure Blob Storage, HTTP, GitHub, GitLab and Bitbucket work the same way:
+For a first run see [getting started](getting-started.md). Google Cloud Storage, Azure Blob Storage, Kubernetes ConfigMap, HTTP, GitHub, GitLab and Bitbucket work the same way:
 see [Google Cloud Storage](flag-sources-gcs.md), [Azure Blob Storage](flag-sources-azure.md),
-[an HTTP server](flag-sources-http.md), [a GitHub repository](flag-sources-github.md) and
-[a GitLab project](flag-sources-gitlab.md) and [a Bitbucket repository](flag-sources-bitbucket.md). The last four name their flag set files with `key` because they cannot
+[a Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md), [an HTTP server](flag-sources-http.md), [a GitHub repository](flag-sources-github.md) and
+[a GitLab project](flag-sources-gitlab.md) and [a Bitbucket repository](flag-sources-bitbucket.md). The last five name their flag set files with `key` because they cannot
 be listed.
 
 ## The plain form: flags
@@ -86,9 +88,9 @@ acme-team-a/
 
 | Key | Default | Meaning |
 |---|---|---|
-| `flagSets.sources[].connection` | required | A connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `http`, `github`, `gitlab` or `bitbucket` |
-| `flagSets.sources[].prefix` | whole bucket | A key prefix; a trailing slash is added. Not for `http`, `github`, `gitlab` or `bitbucket` |
-| `flagSets.sources[].key` | none | One flag set file, for an `http`, `github`, `gitlab` or `bitbucket` connection only (they cannot be listed) |
+| `flagSets.sources[].connection` | required | A connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab` or `bitbucket` |
+| `flagSets.sources[].prefix` | whole bucket | A key prefix; a trailing slash is added. Not for `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap` |
+| `flagSets.sources[].key` | none | One flag set file, for an `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap` connection only (they cannot be listed) |
 | `flagSets.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
 | `flagSets.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
 | `flagSets.maxObjects` | `20000` | The budget of **each source** in a look: the most objects (flag set files and flag files) it may read; more leaves that source as it is, see [Limits](#limits) |
@@ -138,7 +140,7 @@ Each entry of `flags` and `segments` is one of:
   keys once, not on every look.
 - **Keep flag files out of the flag set prefix.** A flag file under a source prefix is read as a flag set file and
   fails. Use two prefixes: `flagsets/` for the sources and `flags/` for the flag files.
-- A file removed from the bucket removes its flag set, and its keys, at the next look. On an HTTP server, a GitHub repository, a GitLab project or a Bitbucket repository, a file that stops being served keeps its flags: see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md) and [Bitbucket](flag-sources-bitbucket.md).
+- A file removed from the bucket removes its flag set, and its keys, at the next look. On an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository or a Kubernetes ConfigMap, a file that stops being served keeps its flags: see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).
 - **The relay keeps no state on disk.** After a restart it reads everything again from the buckets and is ready after
   the first look that succeeds. With the bucket unreachable at the start it is not ready until it is reachable.
 - A `prefix` entry lists one directory of at most 1000 keys, and a flag set file may have at most 16 `prefix` entries.
@@ -190,7 +192,7 @@ The relay keeps serving the last good state, and never serves half of a change.
 | A flag set file cannot be read, and the relay never read it (a start, a new file) | Its claims are unknown, so its source is left as it is for that look and the relay is not ready at a start until it is read. See [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set). |
 | A flag set file is removed, renamed, or stops claiming a name, an API key or a public flag key | Whoever else claims it has it at once, and the same file that comes back has it again if it comes first. Nothing is reserved. |
 | A flag file is added after the flag set file that lists it | The flag set that lists it fails until the flag file exists. Write the flag file first. |
-| A flag set file is removed | The flag set and its keys are gone at the next look. (An HTTP server, a GitHub repository, a GitLab project and a Bitbucket repository are the exception: a file they stop serving keeps its flags, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md) and [Bitbucket](flag-sources-bitbucket.md).) |
+| A flag set file is removed | The flag set and its keys are gone at the next look. (An HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository and a Kubernetes ConfigMap are the exception: a file they stop serving keeps its flags, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).) |
 
 - One bad file never blocks the other flag sets or the readiness of the relay. See
   [A problem in one flag set stays in that flag set](#a-problem-in-one-flag-set-stays-in-that-flag-set).

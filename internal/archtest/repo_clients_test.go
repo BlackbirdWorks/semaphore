@@ -133,6 +133,9 @@ func clientAllowList() []clientAllowed {
 		reasoned("modules/core/segment/valkeysegment/provider.go", clientValkey, 1, reasonDial),
 		reasoned("retriever/azblobstorageretriever/retriever.go", clientAzure, 2, reasonRetriever),
 		reasoned("retriever/gcstorageretriever/retriever.go", clientGCS, 1, reasonRetriever),
+		reasoned("cmd/relayproxy/flagsource/objectstore/configmapstore/configmapstore.go", clientKubernete, 2,
+			"the store gives the HTTP client the transport it wrapped with its Tracing providers (client-go setting "+
+				"WrapTransport); the REST client is built over that HTTP client"),
 		reasoned("retriever/k8sretriever/retriever.go", clientKubernete, 1, reasonRetriever),
 		reasoned("retriever/mongodbretriever/retriever.go", clientMongo, 1, reasonRetriever),
 		reasoned(
@@ -180,6 +183,8 @@ func clientRules() []clientRule {
 		{pkg: "go.mongodb.org/mongo-driver/v2/mongo", name: "Connect", kind: clientMongo},
 		{pkg: "github.com/jackc/pgx/v5/pgxpool", name: "New", kind: clientPostgres},
 		{pkg: "k8s.io/client-go/kubernetes", name: "NewForConfig", kind: clientKubernete},
+		{pkg: "k8s.io/client-go/rest", name: "RESTClientForConfigAndClient", kind: clientKubernete},
+		{pkg: "k8s.io/client-go/rest", name: "HTTPClientFor", kind: clientKubernete},
 		{pkg: pkgAzblob, name: funcNewClient, kind: clientAzure},
 		{pkg: pkgAzblob, name: "NewClientWithSharedKeyCredential", kind: clientAzure},
 	}

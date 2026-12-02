@@ -17,9 +17,9 @@ type CloudTimeouts struct {
 	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
-// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, github, gitlab or
-// bitbucket: exactly one of the five is set. They share one pointer so that Connection, which is passed by value,
-// stays small.
+// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, kubernetesConfigMap, github,
+// gitlab or bitbucket: exactly one of the six is set. They share one pointer so that Connection, which is passed by
+// value, stays small.
 type CloudConnection struct {
 	Google *GoogleStorageConnection
 	Azure  *AzureBlobStorageConnection
@@ -27,6 +27,17 @@ type CloudConnection struct {
 	GitLab *GitLabConnection
 	// Bitbucket is the bitbucket member.
 	Bitbucket *BitbucketConnection
+	// ConfigMap is the kubernetesConfigMap member.
+	ConfigMap *KubernetesConfigMapConnection
+}
+
+// KubernetesConfigMap returns the kubernetesConfigMap member, or nil: it is safe on a nil receiver.
+func (c *CloudConnection) KubernetesConfigMap() *KubernetesConfigMapConnection {
+	if c == nil {
+		return nil
+	}
+
+	return c.ConfigMap
 }
 
 // BitbucketRepository returns the bitbucket member, or nil: it is safe on a nil receiver.
@@ -104,6 +115,8 @@ func (c *CloudConnection) typeName() string {
 		return TypeGoogleStorage
 	case c.AzureBlobStorage() != nil:
 		return TypeAzureBlobStorage
+	case c.KubernetesConfigMap() != nil:
+		return TypeKubernetesConfigMap
 	}
 
 	return ""
@@ -122,6 +135,8 @@ func (c *CloudConnection) member() any {
 		return c.Google
 	case c.AzureBlobStorage() != nil:
 		return c.Azure
+	case c.KubernetesConfigMap() != nil:
+		return c.ConfigMap
 	}
 
 	return nil
@@ -214,6 +229,72 @@ func (a *AzureBlobStorageConnection) validate(val *validator, path string) {
 	val.require(path+".accountName", strings.TrimSpace(a.AccountName) != "", "")
 	val.require(path+".container", strings.TrimSpace(a.Container) != "", "")
 	validateCloud(val, path, a.Prefix, a.Endpoint, a.Timeouts, a.AccountKey, "accountKey")
+}
+
+// storageVariant is the Go type of the settings of a googleStorage, azureBlobStorage or kubernetesConfigMap connection.
+func storageVariant(name string) reflect.Type {
+	switch name {
+	case TypeAzureBlobStorage:
+		return reflect.TypeFor[AzureBlobStorageConnection]()
+	case TypeKubernetesConfigMap:
+		return reflect.TypeFor[KubernetesConfigMapConnection]()
+	}
+
+	return reflect.TypeFor[GoogleStorageConnection]()
+}
+
+// decodeStorage sets the googleStorage, azureBlobStorage or kubernetesConfigMap member from the node.
+func (c *CloudConnection) decodeStorage(node *yaml.Node, name string) error {
+	switch name {
+	case TypeAzureBlobStorage:
+		c.Azure = new(AzureBlobStorageConnection)
+
+		return decodeVariant(node, c.Azure)
+	case TypeKubernetesConfigMap:
+		c.ConfigMap = new(KubernetesConfigMapConnection)
+
+		return decodeVariant(node, c.ConfigMap)
+	}
+
+	c.Google = new(GoogleStorageConnection)
+
+	return decodeVariant(node, c.Google)
+}
+
+// applyDefaults gives the member that is set its defaults. It is safe on a nil receiver.
+func (c *CloudConnection) applyDefaults() {
+	switch {
+	case c == nil:
+	case c.GitHub != nil:
+		c.GitHub.applyDefaults()
+	case c.GitLab != nil:
+		c.GitLab.applyDefaults()
+	case c.Bitbucket != nil:
+		c.Bitbucket.applyDefaults()
+	case c.Google != nil:
+		c.Google.applyDefaults()
+	case c.Azure != nil:
+		c.Azure.applyDefaults()
+	case c.ConfigMap != nil:
+		c.ConfigMap.applyDefaults()
+	}
+}
+
+// validateStorage checks the googleStorage, azureBlobStorage or kubernetesConfigMap member at the path, and reports
+// whether there was one.
+func (c *CloudConnection) validateStorage(val *validator, path string) bool {
+	switch {
+	case c.GoogleStorage() != nil:
+		c.Google.validate(val, path)
+	case c.AzureBlobStorage() != nil:
+		c.Azure.validate(val, path)
+	case c.KubernetesConfigMap() != nil:
+		c.ConfigMap.validate(val, path)
+	default:
+		return false
+	}
+
+	return true
 }
 
 // decodeRepository sets the github, gitlab or bitbucket member from the node.

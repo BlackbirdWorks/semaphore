@@ -260,6 +260,9 @@
                     "$ref": "#/$defs/AzureBlobStorageConnection"
                 },
                 {
+                    "$ref": "#/$defs/KubernetesConfigMapConnection"
+                },
+                {
                     "$ref": "#/$defs/RedisConnection"
                 },
                 {
@@ -2017,6 +2020,46 @@
             "type": "object",
             "required": [
                 "type"
+            ]
+        },
+        "KubernetesConfigMapConnection": {
+            "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
+                "tls": {
+                    "$ref": "#/$defs/HTTPTLS"
+                },
+                "timeouts": {
+                    "$ref": "#/$defs/CloudTimeouts"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "kubernetesConfigMap"
+                    ]
+                },
+                "namespace": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "configMap": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "tokenFile": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "namespace",
+                "configMap"
             ]
         },
         "Listener": {
