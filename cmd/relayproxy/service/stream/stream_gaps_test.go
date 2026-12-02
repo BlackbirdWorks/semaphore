@@ -105,6 +105,7 @@ func TestLimiter_AcquireIsRefusedWhileTheDrainHoldsTheLock(t *testing.T) {
 	require.True(t, ok)
 
 	closed := make(chan struct{}, 2)
+
 	open.Bind(func() { closed <- struct{}{} })
 
 	drained := make(chan error, 1)
@@ -146,7 +147,7 @@ func TestLimiter_AcquireIsRefusedWhileTheDrainHoldsTheLock(t *testing.T) {
 
 	stats := limiter.Stats()
 	assert.EqualValues(t, 1, stats.Refused[stream.TransportWebsocket][stream.ReasonDraining])
-	assert.EqualValues(t, 1, limiter.Open(), "the closed stream keeps its slot until its handler releases it")
+	assert.Equal(t, 1, limiter.Open(), "the closed stream keeps its slot until its handler releases it")
 
 	open.Release()
 	assert.Zero(t, limiter.Open())
