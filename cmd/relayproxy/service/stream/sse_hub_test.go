@@ -178,8 +178,8 @@ func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
 	})
 }
 
-// A service that is closed ends the streams of all its clients, whatever the number, and a broadcast after the close
-// returns at once.
+// A service that is closed ends the streams of all its clients, whatever the number, without waiting for one that is in
+// a write that does not return, and a broadcast after the close returns at once.
 func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 	t.Parallel()
 
@@ -198,13 +198,24 @@ func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 			bubbleClient(t, svc, name, atSnapshot(etagA, 1), "")
 		}
 
-		assert.Equal(t, clients, svc.Connections())
+		held := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
+		release := held.holdWrites()
+
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 2)))
+		<-held.entered
+		assert.Equal(t, clients+1, svc.Connections())
 
 		svc.Close()
 		synctest.Wait()
 
+		// every stream but the one in the write is over, and a broadcast after the close returns
+		assert.Equal(t, 1, svc.Connections())
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change("ccc3", 3)))
+
+		release()
+		synctest.Wait()
+
 		assert.Zero(t, svc.Connections())
-		assert.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 2)))
 	})
 }
 
