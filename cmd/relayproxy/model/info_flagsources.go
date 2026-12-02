@@ -5,9 +5,9 @@ import "time"
 // FlagSourceInfo is the state of the flag sources: the relay reads flag set files and computes what it serves.
 type FlagSourceInfo struct {
 	// LastPass is the time of the last successful pass; absent before one.
-	LastPass *time.Time `json:"lastPass,omitempty"`
+	LastPass *time.Time `json:"lastPass,omitzero"`
 	// LastErrorAt is the time of LastError.
-	LastErrorAt *time.Time `json:"lastErrorAt,omitempty"`
+	LastErrorAt *time.Time `json:"lastErrorAt,omitzero"`
 	// ContentChecksum is the sha256 of the computed content without its generation: the same on relays that read
 	// the same files, whatever their generation numbers are.
 	ContentChecksum string `json:"contentChecksum"`
@@ -24,7 +24,7 @@ type FlagSourceInfo struct {
 	WaitingFor []string `json:"waitingFor,omitempty"`
 	// StartTimedOut says that flagSets.startTimeout ended the wait of the start: the relay is ready without the
 	// sources of incompleteSources, and the API keys of their flag sets answer as unknown keys until they are listed.
-	StartTimedOut bool `json:"startTimedOut,omitempty"`
+	StartTimedOut bool `json:"startTimedOut,omitzero"`
 	// Generation is the computed generation of this relay, not comparable between relays.
 	Generation uint64 `json:"generation"`
 	// Passes and Failures count the passes and the failed ones.

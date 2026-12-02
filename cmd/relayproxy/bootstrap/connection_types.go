@@ -11,7 +11,7 @@ type S3Connection struct {
 	RequestChecksumCalculation string `json:"requestChecksumCalculation,omitempty" jsonschema:"enum=whenSupported,enum=whenRequired,default=whenSupported" yaml:"requestChecksumCalculation,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// ResponseChecksumValidation is whenSupported (default) or whenRequired.
 	ResponseChecksumValidation string `json:"responseChecksumValidation,omitempty" jsonschema:"enum=whenSupported,enum=whenRequired,default=whenSupported" yaml:"responseChecksumValidation,omitempty"` //nolint:lll // struct tags can not be wrapped
-	PathStyle                  bool   `json:"pathStyle,omitempty"                  yaml:"pathStyle,omitempty"`
+	PathStyle                  bool   `json:"pathStyle,omitzero"                  yaml:"pathStyle,omitempty"`
 }
 
 // KinesisConnection is a connection of type kinesis.

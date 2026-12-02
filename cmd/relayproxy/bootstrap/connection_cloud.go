@@ -14,7 +14,7 @@ import (
 // CloudTimeouts are the timeouts of a googleStorage or azureBlobStorage connection.
 type CloudTimeouts struct {
 	// Request bounds one Get from the request to the last byte of the body. Defaults to 30s, at most 10m.
-	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
+	Request *Duration `json:"request,omitzero" yaml:"request,omitempty"`
 }
 
 // CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, kubernetesConfigMap, github,
@@ -147,7 +147,7 @@ func (c *CloudConnection) member() any {
 type GoogleStorageConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
+	Timeouts *CloudTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	Type     string         `json:"type"               jsonschema:"enum=googleStorage" yaml:"type"`
 	Bucket   string         `json:"bucket,omitempty"   yaml:"bucket,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
@@ -164,7 +164,7 @@ type GoogleStorageConnection struct {
 type AzureBlobStorageConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	Timeouts    *CloudTimeouts `json:"timeouts,omitempty"    yaml:"timeouts,omitempty"`
+	Timeouts    *CloudTimeouts `json:"timeouts,omitzero"    yaml:"timeouts,omitempty"`
 	Type        string         `json:"type"                  jsonschema:"enum=azureBlobStorage" yaml:"type"`
 	AccountName string         `json:"accountName,omitempty" yaml:"accountName,omitempty"`
 	Container   string         `json:"container,omitempty"   yaml:"container,omitempty"`

@@ -43,10 +43,10 @@ type SegmentCounts struct {
 	Dynamic int `json:"dynamic"`
 	// RejectedDefinitions is the number of dynamic definitions, among Dynamic, that the connections of the bootstrap
 	// file cannot serve.
-	RejectedDefinitions int `json:"rejectedDefinitions,omitempty"`
+	RejectedDefinitions int `json:"rejectedDefinitions,omitzero"`
 	// Unresolved is the number of segment names that the flags of the flag set use and that no segments object of
 	// the flag set defines (a typo, or an object that is not in segmentSources): they answer "not a member" for ever.
-	Unresolved int `json:"unresolved,omitempty"`
+	Unresolved int `json:"unresolved,omitzero"`
 }
 
 // MaxUnresolvedNames bounds the unresolved names that /info and the log list.

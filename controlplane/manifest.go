@@ -18,7 +18,7 @@ type Manifest struct { //nolint:govet // fieldalignment: the field order is the 
 	// replicas share.
 	Generation uint64 `json:"generation" yaml:"generation"`
 	// CreatedAt is informational: when the relay built this content (the last change), when set.
-	CreatedAt *time.Time `json:"createdAt,omitempty" yaml:"createdAt,omitempty"`
+	CreatedAt *time.Time `json:"createdAt,omitzero" yaml:"createdAt,omitempty"`
 	// Objects are the source objects of the generation, sorted by name.
 	Objects []ManifestObject `json:"objects" yaml:"objects"`
 }
@@ -37,7 +37,7 @@ type ManifestObject struct { //nolint:govet // fieldalignment: the field order i
 	// Format is FormatYAML, FormatJSON or (flags only) FormatTOML.
 	Format string `json:"format" yaml:"format"`
 	// Version is the version of the content schema; 0 means ObjectVersion1.
-	Version int `json:"version,omitempty" yaml:"version,omitempty"`
+	Version int `json:"version,omitzero" yaml:"version,omitempty"`
 	// Checksum is the checksum of the exact stored bytes.
 	Checksum Checksum `json:"checksum" yaml:"checksum"`
 	// Size is the size of the stored bytes.
@@ -46,7 +46,7 @@ type ManifestObject struct { //nolint:govet // fieldalignment: the field order i
 	VersionID string `json:"versionId,omitempty" yaml:"versionId,omitempty"`
 	// Modified is the modification time that the store reported for the object; zero when it did not say. The relay
 	// keeps it so that the date of a flag set is the same on every replica, and survives a restart.
-	Modified *time.Time `json:"modified,omitempty" yaml:"modified,omitempty"`
+	Modified *time.Time `json:"modified,omitzero" yaml:"modified,omitempty"`
 }
 
 // Checksum is a content checksum: an algorithm and a lower-case hex value.

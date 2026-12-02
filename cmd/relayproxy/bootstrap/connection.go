@@ -296,9 +296,9 @@ func (c Connection) aws() *AWS {
 
 // AWS holds the settings every AWS-family connection shares.
 type AWS struct {
-	Credentials *Credentials `json:"credentials,omitempty" yaml:"credentials,omitempty"`
-	Timeouts    *Timeouts    `json:"timeouts,omitempty"    yaml:"timeouts,omitempty"`
-	Retry       *Retry       `json:"retry,omitempty"       yaml:"retry,omitempty"`
+	Credentials *Credentials `json:"credentials,omitzero" yaml:"credentials,omitempty"`
+	Timeouts    *Timeouts    `json:"timeouts,omitzero"    yaml:"timeouts,omitempty"`
+	Retry       *Retry       `json:"retry,omitzero"       yaml:"retry,omitempty"`
 	// Endpoint overrides the service endpoint, for emulators.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
 	Region   string `json:"region,omitempty"   yaml:"region,omitempty"`
@@ -321,17 +321,17 @@ type Credentials struct {
 // Timeouts of the AWS client.
 type Timeouts struct {
 	// Connect defaults to 10s.
-	Connect *Duration `json:"connect,omitempty" yaml:"connect,omitempty"`
+	Connect *Duration `json:"connect,omitzero" yaml:"connect,omitempty"`
 	// Request defaults to 30s.
-	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
+	Request *Duration `json:"request,omitzero" yaml:"request,omitempty"`
 }
 
 // Retry settings of the AWS client.
 type Retry struct {
 	// MaxAttempts defaults to 3.
-	MaxAttempts *int `json:"maxAttempts,omitempty" jsonschema:"minimum=1,maximum=20,default=3" yaml:"maxAttempts,omitempty"` //nolint:lll // struct tags can not be wrapped
+	MaxAttempts *int `json:"maxAttempts,omitzero" jsonschema:"minimum=1,maximum=20,default=3" yaml:"maxAttempts,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxBackoff defaults to 20s.
-	MaxBackoff *Duration `json:"maxBackoff,omitempty" yaml:"maxBackoff,omitempty"`
+	MaxBackoff *Duration `json:"maxBackoff,omitzero" yaml:"maxBackoff,omitempty"`
 }
 
 // mappingValue returns the scalar value of key in a mapping node, or "".

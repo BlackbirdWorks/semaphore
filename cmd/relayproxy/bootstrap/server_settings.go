@@ -23,7 +23,7 @@ type Ops struct {
 // Pprof is the profiler endpoint, under /debug/pprof/ of the ops listener.
 type Pprof struct {
 	// Enabled needs a listener with the role ops. Default false.
-	Enabled bool `json:"enabled,omitempty" jsonschema:"default=false" yaml:"enabled,omitempty"`
+	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" yaml:"enabled,omitempty"`
 }
 
 // OFREPEventStream makes the OFREP bulk evaluation advertise the endpoint of the flag changes (OpenFeature ADR-0008),
@@ -33,7 +33,7 @@ type OFREPEventStream struct {
 	// absolute http or https URL without credentials, query or fragment. Empty means off.
 	BaseURL string `json:"baseUrl,omitempty" yaml:"baseUrl,omitempty"`
 	// InactivityDelaySec is the delay in seconds after which a client takes the stream as inactive; 0 omits it.
-	InactivityDelaySec int `json:"inactivityDelaySec,omitempty" jsonschema:"minimum=0" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
+	InactivityDelaySec int `json:"inactivityDelaySec,omitzero" jsonschema:"minimum=0" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
 // The defaults of the change streams.
@@ -59,20 +59,20 @@ const (
 // ValidateFlags are the limits of the body of POST /admin/v1/flags/validate, by format.
 type ValidateFlags struct {
 	// MaxJSONBodySize is the largest JSON body. Default 1MiB, applied by the endpoint when unset or zero.
-	MaxJSONBodySize *ByteSize `json:"maxJsonBodySize,omitempty" jsonschema_description:"Largest JSON body. Default 1MiB, applied by the endpoint when unset or zero." yaml:"maxJsonBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
+	MaxJSONBodySize *ByteSize `json:"maxJsonBodySize,omitzero" jsonschema_description:"Largest JSON body. Default 1MiB, applied by the endpoint when unset or zero." yaml:"maxJsonBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxYAMLBodySize is the largest YAML body. Default 64KiB, applied by the endpoint when unset or zero.
-	MaxYAMLBodySize *ByteSize `json:"maxYamlBodySize,omitempty" jsonschema_description:"Largest YAML body. Default 64KiB, applied by the endpoint when unset or zero." yaml:"maxYamlBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
+	MaxYAMLBodySize *ByteSize `json:"maxYamlBodySize,omitzero" jsonschema_description:"Largest YAML body. Default 64KiB, applied by the endpoint when unset or zero." yaml:"maxYamlBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxTOMLBodySize is the largest TOML body. Default 64KiB, applied by the endpoint when unset or zero.
-	MaxTOMLBodySize *ByteSize `json:"maxTomlBodySize,omitempty" jsonschema_description:"Largest TOML body. Default 64KiB, applied by the endpoint when unset or zero." yaml:"maxTomlBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
+	MaxTOMLBodySize *ByteSize `json:"maxTomlBodySize,omitzero" jsonschema_description:"Largest TOML body. Default 64KiB, applied by the endpoint when unset or zero." yaml:"maxTomlBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
 // Collector is the limits of a request of POST /v1/data/collector.
 type Collector struct {
 	// MaxBodySize is the largest request body. Default 16MiB, applied by the endpoint when unset or zero.
-	MaxBodySize *ByteSize `json:"maxBodySize,omitempty" jsonschema_description:"Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero." yaml:"maxBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
+	MaxBodySize *ByteSize `json:"maxBodySize,omitzero" jsonschema_description:"Largest request body of the data collector. Default 16MiB, applied by the endpoint when unset or zero." yaml:"maxBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxEvents is the largest number of events in one request. Default 20000, applied by the endpoint when unset or
 	// zero; a negative value is refused.
-	MaxEvents *EventLimit `json:"maxEvents,omitempty" yaml:"maxEvents,omitempty"`
+	MaxEvents *EventLimit `json:"maxEvents,omitzero" yaml:"maxEvents,omitempty"`
 }
 
 // EventLimit is a number of events: the setting of the most events in one request of the data collector.

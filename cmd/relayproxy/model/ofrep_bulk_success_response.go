@@ -18,7 +18,7 @@ type OFREPBulkEvaluateSuccessResponse struct {
 type OFREPEventStream struct {
 	Type               string `json:"type"`
 	URL                string `json:"url"`
-	InactivityDelaySec int    `json:"inactivityDelaySec,omitempty"`
+	InactivityDelaySec int    `json:"inactivityDelaySec,omitzero"`
 }
 
 // OFREPFlagBulkEvaluateSuccessResponse is the result of one flag in an OFREP bulk evaluation.

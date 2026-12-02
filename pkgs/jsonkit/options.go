@@ -1,0 +1,50 @@
+package jsonkit
+
+import (
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+)
+
+// Wire is the option set of every encoding that a client, another replica, a file or a hash can see. It gives the
+// bytes that encoding/json (v1) gave, so that a body, an ETag or a state id does not change:
+//
+//   - Deterministic: map members are sorted by key (v1 sorted them; v2 does not by default), so that the same value
+//     always has the same bytes, which ETags and signed webhook bodies rely on.
+//   - FormatNilSliceAsNull and FormatNilMapAsNull: a nil slice or map is null, not [] or {} (v2 default).
+//   - EscapeForHTML and EscapeForJS: <, > and & are written as <, > and &, and U+2028 and U+2029 as
+//       and  , as v1 did.
+//   - AllowInvalidUTF8: a string with invalid UTF-8 is written with U+FFFD instead of failing (v1 did; v2 fails).
+//   - AllowDuplicateNames: the output of a custom marshaler is not refused for a repeated name (v1 did not check).
+//   - PreserveRawStrings: a raw value (jsontext.Value, a stored encoding) keeps its escapes (v1 did).
+func Wire() jsonv2.Options {
+	return jsonv2.JoinOptions(
+		jsonv2.Deterministic(true),
+		jsonv2.FormatNilSliceAsNull(true),
+		jsonv2.FormatNilMapAsNull(true),
+		jsontext.EscapeForHTML(true),
+		jsontext.EscapeForJS(true),
+		jsontext.AllowInvalidUTF8(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.PreserveRawStrings(true),
+	)
+}
+
+// Lenient is the option set of input that GO Feature Flag accepts through encoding/json (v1), and so must be accepted
+// here with the same meaning: SDK requests, flag set and flag files, admin requests, documents of the control plane.
+//
+//   - MatchCaseInsensitiveNames: "Key" and "KEY" fill the field "key" (v2 matches the exact case only).
+//   - AllowDuplicateNames: a repeated member is read, the last value wins (v2 fails).
+//   - AllowInvalidUTF8: invalid UTF-8 in a string becomes U+FFFD (v2 fails).
+func Lenient() jsonv2.Options {
+	return jsonv2.JoinOptions(
+		jsonv2.MatchCaseInsensitiveNames(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+}
+
+// Strict is [Lenient] that also rejects a member that no field names (RejectUnknownMembers): the configuration input
+// that was strict before (the DisallowUnknownFields of v1).
+func Strict() jsonv2.Options {
+	return jsonv2.JoinOptions(Lenient(), jsonv2.RejectUnknownMembers(true))
+}

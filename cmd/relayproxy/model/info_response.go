@@ -6,18 +6,18 @@ import "time"
 type InfoResponse struct {
 	// LatestCacheRefresh is the last time when your flag file was read and stored in the internal cache.
 	// This field is used for backward compatibility when using the default flagset.
-	LatestCacheRefresh *time.Time `example:"2022-06-13T11:22:55.941628+02:00" json:"cacheRefresh,omitempty"`
+	LatestCacheRefresh *time.Time `example:"2022-06-13T11:22:55.941628+02:00" json:"cacheRefresh,omitzero"`
 
 	// Flagsets contains the cache refresh dates for each flagset when using multiple flagsets.
 	// The format is {"flagset name": "2022-06-13T11:22:55.941628+02:00"}
 	Flagsets map[string]time.Time `example:"{\"default\":\"2022-06-13T11:22:55.941628+02:00\"}" json:"flagsets,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// Config is the state of the config v2 runtime: generation, reloads, flag sets and objects.
-	Config *ConfigInfo `json:"config,omitempty"`
+	Config *ConfigInfo `json:"config,omitzero"`
 
 	// OpenTelemetry says whether OpenTelemetry is on, and how: per signal the exporter, the protocol and the host of the
 	// endpoint. It holds no path, query, header or credential.
-	OpenTelemetry *OpenTelemetryInfo `json:"openTelemetry,omitempty"`
+	OpenTelemetry *OpenTelemetryInfo `json:"openTelemetry,omitzero"`
 
 	// Listeners are the listeners that serve TLS, with the certificate each serves now; left out when none does.
 	Listeners []ListenerInfo `json:"listeners,omitempty"`
@@ -26,8 +26,8 @@ type InfoResponse struct {
 // OpenTelemetryInfo is the state of OpenTelemetry of the relay.
 type OpenTelemetryInfo struct {
 	// Traces and Metrics describe a signal that is on; they are left out for a signal that is off.
-	Traces  *OpenTelemetrySignal `json:"traces,omitempty"`
-	Metrics *OpenTelemetrySignal `json:"metrics,omitempty"`
+	Traces  *OpenTelemetrySignal `json:"traces,omitzero"`
+	Metrics *OpenTelemetrySignal `json:"metrics,omitzero"`
 	// Reason is why OpenTelemetry is off; empty when it is on.
 	Reason string `json:"reason,omitempty"`
 	// ServiceName is the name of the service of the resource.

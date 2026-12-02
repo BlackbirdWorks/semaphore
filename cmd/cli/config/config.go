@@ -206,7 +206,7 @@ func checkOutput(format string) error {
 type jsonValidation struct {
 	File  string     `json:"file"`
 	Valid bool       `json:"valid"`
-	Error *jsonError `json:"error,omitempty"`
+	Error *jsonError `json:"error,omitzero"`
 }
 
 // jsonError is the first error of an invalid file.
@@ -214,7 +214,7 @@ type jsonValidation struct {
 //nolint:govet // field order is the order of the JSON output
 type jsonError struct {
 	Path    string `json:"path,omitempty"`
-	Line    int    `json:"line,omitempty"`
+	Line    int    `json:"line,omitzero"`
 	Message string `json:"message"`
 }
 

@@ -23,12 +23,12 @@ type HTTPTLS struct {
 // HTTPTimeouts are the timeouts of an http connection. Each one bounds one phase; Request bounds the whole Get.
 type HTTPTimeouts struct {
 	// Connect bounds the dial, and the TLS handshake on its own. Defaults to 10s.
-	Connect *Duration `json:"connect,omitempty" yaml:"connect,omitempty"`
+	Connect *Duration `json:"connect,omitzero" yaml:"connect,omitempty"`
 	// ResponseHeader bounds the wait for the response headers after the request was sent. Defaults to 20s, at most
 	// the request timeout.
-	ResponseHeader *Duration `json:"responseHeader,omitempty" yaml:"responseHeader,omitempty"`
+	ResponseHeader *Duration `json:"responseHeader,omitzero" yaml:"responseHeader,omitempty"`
 	// Request bounds one Get from the dial to the last byte of the body. Defaults to 30s.
-	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
+	Request *Duration `json:"request,omitzero" yaml:"request,omitempty"`
 }
 
 // HTTPConnection is a connection of type http: the objects of the control plane are files below a base URL, read
@@ -36,20 +36,20 @@ type HTTPTimeouts struct {
 type HTTPConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	TLS      *HTTPTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
-	Timeouts *HTTPTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
+	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
+	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	// Headers are sent with every request, for example Authorization. Each value is a secret reference.
 	Headers map[string]Secret `json:"headers,omitempty" yaml:"headers,omitempty"`
 	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.
 	// Default 3, 0 follows none.
-	MaxRedirects *int `json:"maxRedirects,omitempty" jsonschema:"minimum=0,maximum=10" yaml:"maxRedirects,omitempty"`
+	MaxRedirects *int `json:"maxRedirects,omitzero" jsonschema:"minimum=0,maximum=10" yaml:"maxRedirects,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=http" yaml:"type"`
 	// URL is the base URL: a key is read at <url>/<key>. https, or http for a loopback host (or with
 	// allowCleartext). No credentials, query or fragment.
 	URL string `json:"url,omitempty" yaml:"url,omitempty"`
 	// AllowCleartext lets url be http:// for a host that is not a loopback address. Default false.
-	AllowCleartext bool `json:"allowCleartext,omitempty" yaml:"allowCleartext,omitempty"`
+	AllowCleartext bool `json:"allowCleartext,omitzero" yaml:"allowCleartext,omitempty"`
 }
 
 func (h *HTTPConnection) applyDefaults() {

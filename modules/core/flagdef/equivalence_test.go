@@ -33,8 +33,8 @@ var fixturesFS embed.FS
 
 type equivalenceCase struct {
 	Metadata     map[string]any           `json:"metadata,omitempty"`
-	RuleIndex    *int                     `json:"ruleIndex,omitempty"`
-	RuleName     *string                  `json:"ruleName,omitempty"`
+	RuleIndex    *int                     `json:"ruleIndex,omitzero"`
+	RuleName     *string                  `json:"ruleName,omitzero"`
 	Value        any                      `json:"value"`
 	File         string                   `json:"file"`
 	Flag         string                   `json:"flag"`
