@@ -357,9 +357,12 @@ func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "x: 1\n", string(obj.Bytes))
 
-		// every connection of the open store is closed by the server: it logs in again with the password it has, which is
-		// the old one now
+		// every connection of the open store is closed by the server: the read that finds it closed fails as a lost
+		// connection, and the next one logs in again with the password the store has, which is the old one now
 		require.NoError(t, admin.Do(t.Context(), "CLIENT", "KILL", "TYPE", "normal", "SKIPME", "yes").Err())
+
+		_, err = read(t.Context(), open, "a.yaml", "")
+		require.ErrorIs(t, err, redisstore.ErrUnavailable)
 
 		_, err = read(t.Context(), open, "a.yaml", "")
 		require.ErrorIs(t, err, redisstore.ErrAuth)
