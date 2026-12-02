@@ -1,6 +1,6 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
-// type googleStorage and azureBlobStorage, http, github and gitlab (flag sources); the bootstrap package holds the
+// type googleStorage and azureBlobStorage, http, github, gitlab and bitbucket (flag sources); the bootstrap package holds the
 // setting and its rules and names no store.
 package storebuild
 
@@ -123,7 +123,7 @@ func HTTP(
 	return store, nil
 }
 
-// apiSetting is what the connections of the API kinds (github, gitlab) take from their timeouts and TLS setting.
+// apiSetting is what the connections of the API kinds (github, gitlab, bitbucket) take from their timeouts and TLS setting.
 type apiSetting struct {
 	caBundle                 []byte
 	connect, header, request time.Duration
@@ -163,12 +163,15 @@ func openAPIStore(kind string, settings *httpstore.Config, err error) (*httpstor
 	return store, nil
 }
 
-// Repository builds the store of a github or a gitlab connection (see [GitHub] and [GitLab]).
+// Repository builds the store of a github, gitlab or bitbucket connection (see [GitHub], [GitLab] and [Bitbucket]).
 func Repository(
 	conn *bootstrap.CloudConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
 ) (*httpstore.Store, error) {
-	if conn.GitLab != nil {
+	switch {
+	case conn.GitLab != nil:
 		return GitLab(conn.GitLab, opts, providers, now)
+	case conn.Bitbucket != nil:
+		return Bitbucket(conn.Bitbucket, opts, providers, now)
 	}
 
 	return GitHub(conn.GitHub, opts, providers, now)
@@ -220,6 +223,30 @@ func GitLab(
 	}).StoreConfig()
 
 	return openAPIStore("gitlab", settings, err)
+}
+
+// Bitbucket builds the store of a bitbucket connection. With the providers enabled its requests are traced. now is the
+// clock of the wait after a rate limit answer; nil means the clock of the module.
+func Bitbucket(
+	conn *bootstrap.BitbucketConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+) (*httpstore.Store, error) {
+	token, err := resolveCredential(conn.BitbucketToken, opts)
+	if err != nil {
+		return nil, fmt.Errorf("bitbucketToken: %w", err)
+	}
+
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	settings, err := (&httpstore.BitbucketConfig{
+		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
+		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
+	}).StoreConfig()
+
+	return openAPIStore("bitbucket", settings, err)
 }
 
 // resolveCredential reads an optional secret. A secret that is set must not resolve to nothing: an empty file would

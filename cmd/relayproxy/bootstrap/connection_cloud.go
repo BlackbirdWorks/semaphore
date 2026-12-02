@@ -17,13 +17,24 @@ type CloudTimeouts struct {
 	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
-// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, github or gitlab: exactly
-// one of the four is set. They share one pointer so that Connection, which is passed by value, stays small.
+// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, github, gitlab or
+// bitbucket: exactly one of the five is set. They share one pointer so that Connection, which is passed by value, stays small.
 type CloudConnection struct {
 	Google *GoogleStorageConnection
 	Azure  *AzureBlobStorageConnection
 	GitHub *GitHubConnection
 	GitLab *GitLabConnection
+
+	Bitbucket *BitbucketConnection
+}
+
+// BitbucketRepository returns the bitbucket member, or nil: it is safe on a nil receiver.
+func (c *CloudConnection) BitbucketRepository() *BitbucketConnection {
+	if c == nil {
+		return nil
+	}
+
+	return c.Bitbucket
 }
 
 // GitLabProject returns the gitlab member, or nil: it is safe on a nil receiver.
@@ -35,15 +46,18 @@ func (c *CloudConnection) GitLabProject() *GitLabConnection {
 	return c.GitLab
 }
 
-// Repository reports a github or a gitlab member: a connection that reads the files of a repository.
+// Repository reports a github, gitlab or bitbucket member: a connection that reads the files of a repository.
 func (c *CloudConnection) Repository() bool {
-	return c.GitHubRepository() != nil || c.GitLabProject() != nil
+	return c.GitHubRepository() != nil || c.GitLabProject() != nil || c.BitbucketRepository() != nil
 }
 
-// repositoryVariant is the Go type of the settings of a github or gitlab connection.
+// repositoryVariant is the Go type of the settings of a github, gitlab or bitbucket connection.
 func repositoryVariant(name string) reflect.Type {
-	if name == TypeGitLab {
+	switch name {
+	case TypeGitLab:
 		return reflect.TypeFor[GitLabConnection]()
+	case TypeBitbucket:
+		return reflect.TypeFor[BitbucketConnection]()
 	}
 
 	return reflect.TypeFor[GitHubConnection]()
@@ -165,12 +179,17 @@ func (a *AzureBlobStorageConnection) validate(val *validator, path string) {
 	validateCloud(val, path, a.Prefix, a.Endpoint, a.Timeouts, a.AccountKey, "accountKey")
 }
 
-// decodeRepository sets the github or gitlab member from the node.
+// decodeRepository sets the github, gitlab or bitbucket member from the node.
 func (c *CloudConnection) decodeRepository(node *yaml.Node, name string) error {
-	if name == TypeGitLab {
+	switch name {
+	case TypeGitLab:
 		c.GitLab = new(GitLabConnection)
 
 		return decodeVariant(node, c.GitLab)
+	case TypeBitbucket:
+		c.Bitbucket = new(BitbucketConnection)
+
+		return decodeVariant(node, c.Bitbucket)
 	}
 
 	c.GitHub = new(GitHubConnection)
@@ -178,13 +197,14 @@ func (c *CloudConnection) decodeRepository(node *yaml.Node, name string) error {
 	return decodeVariant(node, c.GitHub)
 }
 
-// validateRepository checks the github or gitlab member at the path.
+// validateRepository checks the github, gitlab or bitbucket member at the path.
 func (c *CloudConnection) validateRepository(val *validator, path string) {
-	if c.GitLab != nil {
+	switch {
+	case c.GitLab != nil:
 		c.GitLab.validate(val, path)
-
-		return
+	case c.Bitbucket != nil:
+		c.Bitbucket.validate(val, path)
+	default:
+		c.GitHub.validate(val, path)
 	}
-
-	c.GitHub.validate(val, path)
 }

@@ -25,6 +25,7 @@ func JSONSchema() ([]byte, error) {
 		reflect.TypeFor[S3Connection](), reflect.TypeFor[KinesisConnection](),
 		reflect.TypeFor[SQSConnection](), reflect.TypeFor[RedshiftConnection](), reflect.TypeFor[FileConnection](),
 		reflect.TypeFor[HTTPConnection](), reflect.TypeFor[GitHubConnection](), reflect.TypeFor[GitLabConnection](),
+		reflect.TypeFor[BitbucketConnection](),
 		reflect.TypeFor[RedisConnection](),
 		reflect.TypeFor[ValkeyConnection](),
 		reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
@@ -258,6 +259,7 @@ func addRedshiftExclusions(def *jsonschema.Schema) {
 func requireNonBlank(root *jsonschema.Schema) {
 	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}, {"HTTPConnection", "url"},
 		{"GitHubConnection", "repositorySlug"}, {"GitLabConnection", "repositorySlug"},
+		{"BitbucketConnection", "repositorySlug"},
 		{defGoogleStorage, keyBucket}, {defAzureBlobStorage, keyAccountName},
 		{defAzureBlobStorage, keyContainer}} {
 		def := root.Definitions[req[0]]

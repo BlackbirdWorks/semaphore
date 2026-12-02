@@ -45,8 +45,8 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
-// googleStorage and azureBlobStorage connections. now is the clock of the wait of a github or gitlab connection after a
-// rate limit answer.
+// bitbucket, googleStorage and azureBlobStorage connections. now is the clock of the wait of a github, gitlab or
+// bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 	providers tracing.Providers, now func() time.Time,
