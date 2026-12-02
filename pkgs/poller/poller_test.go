@@ -1,0 +1,507 @@
+package poller_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
+)
+
+var errTick = errors.New("tick failed")
+
+// recorder is a Waiter that records the waits and cancels the context after a number of them.
+type recorder struct {
+	mu     sync.Mutex
+	waits  []time.Duration
+	wakes  []bool
+	cancel context.CancelFunc
+	after  int
+}
+
+func (r *recorder) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.waits = append(r.waits, d)
+	r.wakes = append(r.wakes, wake != nil)
+
+	if len(r.waits) >= r.after {
+		r.cancel()
+
+		return ctx.Err()
+	}
+
+	return nil
+}
+
+func sequence(values ...float64) func() float64 {
+	var mu sync.Mutex
+
+	i := 0
+
+	return func() float64 {
+		mu.Lock()
+		defer mu.Unlock()
+
+		v := values[min(i, len(values)-1)]
+		i++
+
+		return v
+	}
+}
+
+func TestRunWaits(t *testing.T) {
+	t.Parallel()
+
+	const interval = 10 * time.Second
+
+	failFirst := func(n int) func(int) error {
+		return func(call int) error {
+			if call <= n {
+				return errTick
+			}
+
+			return nil
+		}
+	}
+
+	tests := []struct {
+		name      string
+		cfg       poller.Config
+		result    func(call int) error
+		waits     int
+		want      []time.Duration
+		wantTicks int
+	}{
+		{
+			name: "no spread waits the interval", cfg: poller.Config{Interval: interval, Immediate: true},
+			result: failFirst(0), waits: 3, want: []time.Duration{interval, interval, interval}, wantTicks: 3,
+		},
+		{
+			name: "not immediate waits before the first tick", cfg: poller.Config{Interval: interval},
+			result: failFirst(0), waits: 2, want: []time.Duration{interval, interval}, wantTicks: 1,
+		},
+		{
+			name: "spread bounds", cfg: poller.Config{
+				Interval: interval, Spread: 0.1, Immediate: true, Rand: sequence(0, 0.5, 0.999999999, 2, -1),
+			},
+			result: failFirst(0), waits: 5,
+			want: []time.Duration{
+				9 * time.Second, interval, time.Duration(float64(interval) * (1 + 0.1*(2*0.999999999-1))),
+				time.Duration(float64(interval) * 1.1), 9 * time.Second,
+			},
+			wantTicks: 5,
+		},
+		{
+			name: "min wait", cfg: poller.Config{Interval: time.Millisecond, MinWait: time.Second, Immediate: true},
+			result: failFirst(0), waits: 2, want: []time.Duration{time.Second, time.Second}, wantTicks: 2,
+		},
+		{
+			name: "zero interval is a wait of zero", cfg: poller.Config{Immediate: true},
+			result: failFirst(0), waits: 2, want: []time.Duration{0, 0}, wantTicks: 2,
+		},
+		{
+			name: "backoff grows, caps and resets", cfg: poller.Config{
+				Interval: interval, Immediate: true, Backoff: poller.Backoff{Base: time.Second, Max: 5 * time.Second},
+			},
+			result: failFirst(4), waits: 7,
+			want: []time.Duration{
+				time.Second, 2 * time.Second, 4 * time.Second, 5 * time.Second, interval, interval, interval,
+			},
+			wantTicks: 7,
+		},
+		{
+			name: "backoff jitter comes from the backoff source", cfg: poller.Config{
+				Interval: interval, Immediate: true,
+				Backoff: poller.Backoff{Base: 2 * time.Second, Floor: 0.5, Rand: sequence(0.5)},
+			},
+			result: failFirst(2), waits: 3, want: []time.Duration{1500 * time.Millisecond, 3 * time.Second, interval},
+			wantTicks: 3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			rec := &recorder{cancel: cancel, after: tt.waits}
+			cfg := tt.cfg
+			cfg.Wait = rec.wait
+
+			var calls int
+
+			err := poller.Run(ctx, cfg, func(context.Context) error {
+				calls++
+
+				return tt.result(calls)
+			})
+
+			require.ErrorIs(t, err, context.Canceled)
+			assert.Equal(t, tt.want, rec.waits)
+			assert.Equal(t, tt.wantTicks, calls)
+		})
+	}
+}
+
+func TestRunRefusesNegativeInterval(t *testing.T) {
+	t.Parallel()
+
+	err := poller.Run(t.Context(), poller.Config{Interval: -time.Second}, func(context.Context) error {
+		t.Fatal("no tick")
+
+		return nil
+	})
+
+	require.ErrorIs(t, err, poller.ErrInterval)
+}
+
+func TestRunStartSpread(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		rnd     float64
+		want    []time.Duration
+		wakeNil bool
+	}{
+		{name: "a share of the spread, no wake", rnd: 0.5, want: []time.Duration{5 * time.Second, time.Minute}},
+		{name: "a zero phase is skipped", rnd: 0, want: []time.Duration{time.Minute}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			rec := &recorder{cancel: cancel, after: len(tt.want)}
+			wake := make(chan struct{}, 1)
+
+			err := poller.Run(ctx, poller.Config{
+				Interval: time.Minute, StartSpread: 10 * time.Second, Immediate: true, Wake: wake,
+				Wait: rec.wait, Rand: sequence(tt.rnd),
+			}, func(context.Context) error { return nil })
+
+			require.ErrorIs(t, err, context.Canceled)
+			assert.Equal(t, tt.want, rec.waits)
+
+			if len(tt.want) == 2 {
+				assert.Equal(t, []bool{false, true}, rec.wakes, "the start phase is not ended by a wake")
+			}
+		})
+	}
+}
+
+func TestRunStartSpreadStopped(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	rec := &recorder{cancel: cancel, after: 1}
+
+	err := poller.Run(ctx, poller.Config{
+		Interval: time.Minute, StartSpread: time.Minute, Immediate: true, Wait: rec.wait, Rand: sequence(0.5),
+	}, func(context.Context) error {
+		t.Fatal("no tick after a stop in the start phase")
+
+		return nil
+	})
+
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestRunStops(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ErrStop ends with nil", func(t *testing.T) {
+		t.Parallel()
+
+		var calls int
+
+		err := poller.Run(t.Context(), poller.Config{Immediate: true, Wait: func(context.Context, time.Duration,
+			<-chan struct{}) error {
+			return nil
+		}}, func(context.Context) error {
+			calls++
+			if calls == 3 {
+				return poller.ErrStop
+			}
+
+			return nil
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, 3, calls)
+	})
+
+	t.Run("a context that is done never ticks", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		err := poller.Run(ctx, poller.Config{Interval: time.Second, Immediate: true}, func(context.Context) error {
+			t.Fatal("no tick")
+
+			return nil
+		})
+
+		require.ErrorIs(t, err, context.Canceled)
+	})
+
+	t.Run("stop during a tick: no tick after Run returns", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+
+		var running, calls atomic.Int32
+
+		err := poller.Run(ctx, poller.Config{Interval: time.Second, Immediate: true}, func(context.Context) error {
+			running.Add(1)
+			calls.Add(1)
+
+			cancel()
+
+			running.Add(-1)
+
+			return nil
+		})
+
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, int32(0), running.Load())
+		assert.Equal(t, int32(1), calls.Load())
+	})
+
+	t.Run("stop during a wait with the default timer", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			done := make(chan error, 1)
+
+			var calls atomic.Int32
+
+			go func() {
+				done <- poller.Run(ctx, poller.Config{Interval: time.Hour, Immediate: true},
+					func(context.Context) error {
+						calls.Add(1)
+
+						return nil
+					})
+			}()
+
+			synctest.Wait()
+			assert.Equal(t, int32(1), calls.Load())
+
+			cancel()
+			synctest.Wait()
+
+			require.ErrorIs(t, <-done, context.Canceled)
+			assert.Equal(t, int32(1), calls.Load())
+		})
+	})
+}
+
+func TestRunSpacingWithTheDefaultTimer(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const interval = time.Minute
+
+		ctx, cancel := context.WithCancel(t.Context())
+		start := time.Now()
+
+		var at []time.Duration
+
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			_ = poller.Run(ctx, poller.Config{Interval: interval, Spread: 0.1, Rand: sequence(0, 1, 0.5)},
+				func(context.Context) error {
+					at = append(at, time.Since(start))
+					if len(at) == 3 {
+						cancel()
+					}
+
+					return nil
+				})
+		}()
+
+		<-done
+
+		// the first wait is 54s (spread low), the second 66s (spread high, clamped below 1), the third a minute
+		require.Len(t, at, 3)
+		assert.Equal(t, 54*time.Second, at[0])
+		assert.InDelta(t, float64(120*time.Second), float64(at[1]), float64(time.Millisecond))
+		assert.Equal(t, at[1]+interval, at[2])
+	})
+}
+
+func TestRunPokes(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a poke ends the wait", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			wake := make(chan struct{}, 1)
+			start := time.Now()
+
+			var calls atomic.Int32
+
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				_ = poller.Run(ctx, poller.Config{Interval: time.Hour, Immediate: true, Wake: wake},
+					func(context.Context) error {
+						calls.Add(1)
+
+						return nil
+					})
+			}()
+
+			synctest.Wait()
+			wake <- struct{}{}
+			synctest.Wait()
+			assert.Equal(t, int32(2), calls.Load())
+			assert.Equal(t, time.Duration(0), time.Since(start), "no time passed")
+
+			cancel()
+			<-done
+		})
+	})
+
+	t.Run("two pokes during a tick make one more tick", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			wake := make(chan struct{}, 1)
+
+			var calls atomic.Int32
+
+			done := make(chan struct{})
+
+			go func() {
+				defer close(done)
+
+				_ = poller.Run(ctx, poller.Config{Interval: time.Hour, Immediate: true, Wake: wake},
+					func(context.Context) error {
+						if calls.Add(1) == 1 {
+							for range 2 {
+								select {
+								case wake <- struct{}{}:
+								default:
+								}
+							}
+						}
+
+						return nil
+					})
+			}()
+
+			synctest.Wait()
+			assert.Equal(t, int32(2), calls.Load(), "one extra tick, not two")
+
+			cancel()
+			<-done
+		})
+	})
+}
+
+func TestRunTicks(t *testing.T) {
+	t.Parallel()
+
+	ticks := make(chan time.Time, 1)
+	wake := make(chan struct{}, 1)
+	seen := make(chan struct{}, 4)
+	done := make(chan error, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+
+	go func() {
+		done <- poller.Run(ctx, poller.Config{Ticks: ticks, Wake: wake}, func(context.Context) error {
+			seen <- struct{}{}
+
+			return errTick
+		})
+	}()
+
+	ticks <- time.Time{}
+
+	<-seen
+
+	wake <- struct{}{}
+
+	<-seen
+
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
+}
+
+func TestRunPanicIsNotSwallowed(t *testing.T) {
+	t.Parallel()
+
+	assert.PanicsWithValue(t, "boom", func() {
+		_ = poller.Run(t.Context(), poller.Config{Immediate: true}, func(context.Context) error { panic("boom") })
+	})
+}
+
+func TestWaitAndTicker(t *testing.T) {
+	t.Parallel()
+
+	t.Run("wait returns for a timer, a wake and a context", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			require.NoError(t, poller.Wait(t.Context(), time.Second, nil))
+
+			wake := make(chan struct{}, 1)
+			wake <- struct{}{}
+			require.NoError(t, poller.Wait(t.Context(), time.Hour, wake))
+
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			require.ErrorIs(t, poller.Wait(ctx, time.Hour, nil), context.Canceled)
+		})
+	})
+
+	t.Run("the ticker ticks and stops", func(t *testing.T) {
+		t.Parallel()
+
+		synctest.Test(t, func(t *testing.T) {
+			ticks, stop := poller.NewTicker(time.Second)
+			defer stop()
+
+			<-ticks
+			<-ticks
+		})
+	})
+}
+
+func TestClamp(t *testing.T) {
+	t.Parallel()
+
+	assert.InDelta(t, 0.0, poller.Clamp(-1), 0)
+	assert.InDelta(t, 0.25, poller.Clamp(0.25), 0)
+	assert.Less(t, poller.Clamp(1), 1.0)
+	assert.Less(t, poller.Clamp(7), 1.0)
+	assert.InDelta(t, 0.0, poller.Clamp(zeroOverZero()), 0)
+}
+
+func zeroOverZero() float64 {
+	var zero float64
+
+	return zero / zero
+}
