@@ -1,0 +1,347 @@
+package mongofake_test
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
+
+	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
+)
+
+const database = "db"
+
+// connect is a driver client of the server with the retries off, so that a failure is the failure of the server.
+func connect(t *testing.T, uri string, mod func(*options.ClientOptions)) *mongo.Client {
+	t.Helper()
+
+	opts := options.Client().ApplyURI(uri).SetRetryReads(false)
+	if mod != nil {
+		mod(opts)
+	}
+
+	client, err := mongo.Connect(t.Context(), opts)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = client.Disconnect(context.WithoutCancel(t.Context())) })
+
+	return client
+}
+
+func ids(t *testing.T, cursor *mongo.Cursor) []any {
+	t.Helper()
+
+	var out []any
+
+	for cursor.Next(t.Context()) {
+		id := cursor.Current.Lookup("_id")
+		if text, isText := id.StringValueOK(); isText {
+			out = append(out, text)
+
+			continue
+		}
+
+		number, _ := id.AsInt64OK()
+		out = append(out, number)
+	}
+
+	require.NoError(t, cursor.Err())
+
+	return out
+}
+
+func TestServer_Find(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		docs      []bson.D
+		batchSize int32
+		wantIDs   []any
+	}{
+		{name: "no collection documents", docs: []bson.D{}, wantIDs: nil},
+		{
+			name:    "numbers of every width sort by value",
+			docs:    []bson.D{{{Key: "_id", Value: int64(10)}}, {{Key: "_id", Value: int32(2)}}, {{Key: "_id", Value: 3}}},
+			wantIDs: []any{int64(2), int64(3), int64(10)},
+		},
+		{
+			name:    "strings sort and come after numbers",
+			docs:    []bson.D{{{Key: "_id", Value: "b"}}, {{Key: "_id", Value: "a"}}, {{Key: "_id", Value: 1}}},
+			wantIDs: []any{int64(1), "a", "b"},
+		},
+		{
+			name: "batches are read with getMore", batchSize: 2,
+			docs:    []bson.D{{{Key: "_id", Value: 3}}, {{Key: "_id", Value: 1}}, {{Key: "_id", Value: 2}}, {{Key: "_id", Value: 5}}, {{Key: "_id", Value: 4}}},
+			wantIDs: []any{int64(1), int64(2), int64(3), int64(4), int64(5)},
+		},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := mongofake.New(t)
+			srv.Set(database, "c", tcase.docs...)
+
+			cursor, err := connect(t, srv.URI(), nil).Database(database).Collection("c").
+				Find(t.Context(), bson.D{}, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetBatchSize(tcase.batchSize))
+			require.NoError(t, err)
+			assert.Equal(t, tcase.wantIDs, ids(t, cursor))
+			assert.Contains(t, srv.Commands(), "find db.c")
+
+			if tcase.batchSize > 0 {
+				assert.Contains(t, srv.Commands(), "getMore db.c")
+			}
+		})
+	}
+}
+
+func TestServer_ListCollections(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, "one", bson.D{{Key: "_id", Value: 1}})
+	srv.Set(database, "two")
+	srv.Set("other", "three")
+	srv.Drop(database, "one")
+
+	db := connect(t, srv.URI(), nil).Database(database)
+
+	names, err := db.ListCollectionNames(t.Context(), bson.D{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"two"}, names)
+
+	names, err = db.ListCollectionNames(t.Context(), bson.D{{Key: "name", Value: "nope"}})
+	require.NoError(t, err)
+	assert.Empty(t, names)
+	assert.Contains(t, srv.Commands(), "listCollections db")
+}
+
+func TestServer_Faults(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		fault    mongofake.Fault
+		wantCode int32
+		wantDrop bool
+	}{
+		{name: "unauthorized", fault: mongofake.FaultUnauthorized, wantCode: 13},
+		{name: "shutdown", fault: mongofake.FaultShutdown, wantCode: 11600},
+		{name: "drop", fault: mongofake.FaultDrop, wantDrop: true},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := mongofake.New(t)
+			srv.Set(database, "c", bson.D{{Key: "_id", Value: 1}})
+			srv.InjectOn("find", tcase.fault)
+
+			coll := connect(t, srv.URI(), nil).Database(database).Collection("c")
+
+			_, err := coll.Find(t.Context(), bson.D{})
+			require.Error(t, err)
+
+			if !tcase.wantDrop {
+				command, ok := err.(mongo.CommandError) //nolint:errorlint // the driver returns the value itself
+				require.True(t, ok, "%T", err)
+				assert.Equal(t, tcase.wantCode, command.Code)
+			}
+
+			srv.InjectOn("find", mongofake.FaultNone)
+
+			_, err = coll.Find(t.Context(), bson.D{})
+			require.NoError(t, err)
+
+			// a fault for all the data commands, and the one of a command wins
+			srv.Inject(tcase.fault)
+
+			_, err = coll.Find(t.Context(), bson.D{})
+			require.NoError(t, err, "the fault of the command wins over the general one")
+		})
+	}
+}
+
+func TestServer_Hold(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, "c")
+
+	entered := make(chan struct{}, 1)
+	srv.Hold(func(context.Context) error {
+		entered <- struct{}{}
+
+		return io.ErrClosedPipe
+	})
+
+	_, err := connect(t, srv.URI(), nil).Database(database).Collection("c").Find(t.Context(), bson.D{})
+	require.Error(t, err, "a hook that fails closes the connection")
+	<-entered
+
+	srv.Hold(nil)
+
+	_, err = connect(t, srv.URI(), nil).Database(database).Collection("c").Find(t.Context(), bson.D{})
+	require.NoError(t, err)
+}
+
+func TestServer_Login(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		uri     func(host string) string
+		wantErr bool
+	}{
+		{name: "the right password", uri: func(h string) string { return "mongodb://u:p@" + h + "/?authMechanism=PLAIN" }},
+		{name: "a wrong password", uri: func(h string) string { return "mongodb://u:x@" + h + "/?authMechanism=PLAIN" }, wantErr: true},
+		{name: "another mechanism", uri: func(h string) string { return "mongodb://u:p@" + h }, wantErr: true},
+		{name: "no login", uri: func(h string) string { return "mongodb://" + h }, wantErr: true},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := mongofake.New(t)
+			srv.Require("u", "p")
+			srv.Set(database, "c")
+
+			_, err := connect(t, tcase.uri(srv.Host()), nil).Database(database).Collection("c").Find(t.Context(), bson.D{})
+			assert.Equal(t, tcase.wantErr, err != nil, "%v", err)
+		})
+	}
+}
+
+func TestServer_Commands(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+
+	client := connect(t, srv.URI(), nil)
+	require.NoError(t, client.Ping(t.Context(), nil))
+
+	err := client.Database(database).RunCommand(t.Context(), bson.D{{Key: "nope", Value: 1}}).Err()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no such command")
+}
+
+func TestServer_TLS(t *testing.T) {
+	t.Parallel()
+
+	cert := selfSigned(t)
+
+	srv := mongofake.NewTLS(t, &tls.Config{Certificates: []tls.Certificate{cert}})
+	srv.Set(database, "c")
+
+	assert.Contains(t, srv.URI(), "tls=true")
+
+	_, err := connect(t, srv.URI(), func(opts *options.ClientOptions) {
+		opts.TLSConfig.InsecureSkipVerify = true //nolint:gosec // the certificate of the test is not signed by a root
+	}).Database(database).Collection("c").Find(t.Context(), bson.D{})
+	require.NoError(t, err)
+}
+
+// raw sends bytes to the server and reports whether it closed the connection, with what it answered.
+func raw(t *testing.T, srv *mongofake.Server, payload []byte) (answered bool) {
+	t.Helper()
+
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Host())
+	require.NoError(t, err)
+
+	defer func() { _ = conn.Close() }()
+
+	_, err = conn.Write(payload)
+	require.NoError(t, err)
+
+	buf := make([]byte, 1)
+	_, err = io.ReadFull(conn, buf)
+
+	return err == nil
+}
+
+func header(length, op uint32) []byte {
+	out := binary.LittleEndian.AppendUint32(nil, length)
+	out = binary.LittleEndian.AppendUint32(out, 1)
+	out = binary.LittleEndian.AppendUint32(out, 0)
+
+	return binary.LittleEndian.AppendUint32(out, op)
+}
+
+func TestServer_BadMessages(t *testing.T) {
+	t.Parallel()
+
+	doc, err := bson.Marshal(bson.D{{Key: "ping", Value: 1}})
+	require.NoError(t, err)
+
+	msg := func(sections ...byte) []byte {
+		body := binary.LittleEndian.AppendUint32(nil, 0)
+		body = append(body, sections...)
+
+		return append(header(uint32(16+len(body)), 2013), body...)
+	}
+
+	tests := []struct {
+		name         string
+		payload      []byte
+		wantAnswered bool
+	}{
+		{name: "a length under the header", payload: header(4, 2013)},
+		{name: "a length over the bound", payload: header(1<<30, 2013)},
+		{name: "an operation the fake does not speak", payload: append(header(16+4, 2012), 0, 0, 0, 0)},
+		{name: "an OP_MSG without a body section", payload: msg(1)},
+		{name: "an OP_QUERY that is cut", payload: append(header(16+4, 2004), 0, 0, 0, 0)},
+		{name: "a ping", payload: msg(append([]byte{0}, doc...)...), wantAnswered: true},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := mongofake.New(t)
+
+			assert.Equal(t, tcase.wantAnswered, raw(t, srv, tcase.payload), fmt.Sprint(tcase.name))
+		})
+	}
+}
+
+func TestServer_CloseTwice(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Close()
+	srv.Close()
+}
+
+// selfSigned is a certificate that the server presents; the client of the test does not check it.
+func selfSigned(t *testing.T) tls.Certificate {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "mongofake"}}
+
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}

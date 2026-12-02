@@ -1,18 +1,94 @@
 package mongostore_test
 
 import (
+	"bytes"
 	"context"
-	"time"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/bson"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/mongostore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
-const limit = 1 << 20
+// The database and the key of the tests.
+const (
+	database = "flags"
+	keyFlags = "flags.json"
+	limit    = 1 << 20
+)
 
 // read is one Get at the size limit of the tests.
 func read(ctx context.Context, store *mongostore.Store, key, etag string) (objectstore.Object, error) {
 	return store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
 }
 
-func timeFixed() time.Time { return time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC) }
+// storeOn builds a store of the database of the tests on the URI; mod adjusts the setting.
+func storeOn(t *testing.T, uri string, mod func(*mongostore.Config)) *mongostore.Store {
+	t.Helper()
+
+	cfg := &mongostore.Config{URI: storekit.NewSecret(uri), Database: database}
+	if mod != nil {
+		mod(cfg)
+	}
+
+	store, err := mongostore.New(cfg)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = store.Close() })
+
+	return store
+}
+
+// fakeStore starts a fake server and a store on it.
+func fakeStore(t *testing.T, mod func(*mongostore.Config)) (*mongofake.Server, *mongostore.Store) {
+	t.Helper()
+
+	srv := mongofake.New(t)
+
+	return srv, storeOn(t, srv.URI(), mod)
+}
+
+// flagDoc is a document of a collection of flags, as GO Feature Flag stores it.
+func flagDoc(id any, name string, rest ...bson.E) bson.D {
+	return append(bson.D{{Key: "_id", Value: id}, {Key: "flag", Value: name}}, rest...)
+}
+
+// lockedBuffer is a log destination that two goroutines can write.
+type lockedBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.Write(p) //nolint:wrapcheck // a bytes.Buffer write
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.String()
+}
+
+// capturedLogger is a logger of every level and what it wrote.
+func capturedLogger() (*slog.Logger, *lockedBuffer) {
+	out := &lockedBuffer{}
+
+	return slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug})), out
+}
+
+// urlUser is the user info of a connection string: both parts are escaped.
+func urlUser(user, password string) string { return url.UserPassword(user, password).String() }
+
+func fmtSprintf(verb string, value any) string { return fmt.Sprintf(verb, value) }

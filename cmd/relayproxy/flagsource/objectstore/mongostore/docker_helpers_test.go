@@ -4,7 +4,6 @@ package mongostore_test
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"testing"
 
@@ -100,5 +99,3 @@ func (m *realMongo) store(t *testing.T, uri string, mod func(*mongostore.Config)
 func readRole() bson.A {
 	return bson.A{bson.D{{Key: "role", Value: "read"}, {Key: "db", Value: flagsDB}}}
 }
-
-func (m *realMongo) String() string { return fmt.Sprintf("mongo(%s)", m.host) }

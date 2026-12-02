@@ -17,9 +17,10 @@ const (
 	flagField = "flag"
 	// idField is the identifier MongoDB adds to every document. It is no part of a flag and is left out.
 	idField = "_id"
-	// memberOverhead is what a member adds to the document besides its name and value: the quotes, the colon and the
-	// comma.
-	memberOverhead = 5
+	// memberOverhead is what a member adds to the document at the least besides its name and value: the two quotes of the
+	// name and the colon. The count never goes over the size of the document, so a read stops early only for a file that
+	// is over the limit.
+	memberOverhead = 3
 )
 
 // flagSet is the answer of one read: the virtual flag set file, and what was left out of it.

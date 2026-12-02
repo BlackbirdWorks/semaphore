@@ -9,6 +9,7 @@ package mongofake
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/bsontype"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -66,6 +68,8 @@ type Server struct {
 	mu       sync.Mutex
 	nextID   int64
 	fault    Fault
+	faults   map[string]Fault
+	secure   bool
 }
 
 type cursor struct {
@@ -74,16 +78,24 @@ type cursor struct {
 }
 
 // New starts the server, and closes it when the test ends.
-func New(t testing.TB) *Server {
+func New(t testing.TB) *Server { return start(t, nil) }
+
+// NewTLS starts a server that speaks TLS with the configuration (its certificate and its versions). The URI of the
+// server asks for TLS: tls=true.
+func NewTLS(t testing.TB, cfg *tls.Config) *Server { return start(t, cfg) }
+
+func start(t testing.TB, cfg *tls.Config) *Server {
 	t.Helper()
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("mongofake: listen: %v", err)
+	require.NoError(t, err)
+
+	if cfg != nil {
+		listener = tls.NewListener(listener, cfg)
 	}
 
 	srv := &Server{
-		listener: listener, done: make(chan struct{}), data: map[string][]bson.D{}, cursors: map[int64]*cursor{},
+		listener: listener, secure: cfg != nil, done: make(chan struct{}), data: map[string][]bson.D{}, cursors: map[int64]*cursor{},
 		nextID: 1,
 	}
 
@@ -99,8 +111,14 @@ func New(t testing.TB) *Server {
 // Host is the address of the server, host and port.
 func (s *Server) Host() string { return s.listener.Addr().String() }
 
-// URI is the connection string of the server, without credentials.
-func (s *Server) URI() string { return "mongodb://" + s.Host() }
+// URI is the connection string of the server, without credentials (with tls=true for a server of [NewTLS]).
+func (s *Server) URI() string {
+	if s.secure {
+		return "mongodb://" + s.Host() + "/?tls=true"
+	}
+
+	return "mongodb://" + s.Host()
+}
 
 // Require makes the server ask for a login: the user and the password of authMechanism=PLAIN. The URI of such a client
 // is "mongodb://user:password@host/?authMechanism=PLAIN".
@@ -136,6 +154,19 @@ func (s *Server) Inject(fault Fault) {
 	defer s.mu.Unlock()
 
 	s.fault = fault
+}
+
+// InjectOn is [Server.Inject] for one command (find, getMore or listCollections); the fault of the command wins over the
+// one of Inject.
+func (s *Server) InjectOn(command string, fault Fault) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.faults == nil {
+		s.faults = map[string]Fault{}
+	}
+
+	s.faults[command] = fault
 }
 
 // Hold makes the data commands wait for hook before they are answered; a hook that returns an error closes the
@@ -397,10 +428,18 @@ func (s *Server) login(command bson.Raw) (bson.D, bool) {
 func (s *Server) answerData(ctx context.Context, session *session, name string, command bson.Raw) (bson.D, bool) {
 	database, _ := command.Lookup("$db").StringValueOK()
 	collection, _ := command.Lookup(name).StringValueOK()
+	if name == "getMore" {
+		collection, _ = command.Lookup("collection").StringValueOK()
+	}
 
 	s.mu.Lock()
 	user := s.user
 	fault, hold := s.fault, s.hold
+
+	if own, found := s.faults[name]; found {
+		fault = own
+	}
+
 	s.commands = append(s.commands, record(name, database, collection))
 	s.mu.Unlock()
 

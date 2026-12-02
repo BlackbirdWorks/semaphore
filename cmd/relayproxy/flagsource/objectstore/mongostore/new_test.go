@@ -1,0 +1,243 @@
+package mongostore_test
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"math/big"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/mongostore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
+)
+
+func TestMongoStore_New(t *testing.T) {
+	t.Parallel()
+
+	const uri = "mongodb://127.0.0.1:27017"
+
+	tests := []struct {
+		name    string
+		cfg     mongostore.Config
+		wantErr error
+		wantMsg string
+	}{
+		{name: "a valid setting", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: "flags"}},
+		{
+			name: "a request timeout at the bound",
+			cfg: mongostore.Config{
+				URI: storekit.NewSecret(uri), Database: "flags", RequestTimeout: storekit.MaxCloudRequestTimeout,
+			},
+		},
+		{
+			name: "no database", cfg: mongostore.Config{URI: storekit.NewSecret(uri)},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: "database",
+		},
+		{
+			name: "a database name with a dot", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: "a.b"},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: "database",
+		},
+		{
+			name:    "no URI",
+			cfg:     mongostore.Config{Database: "flags"},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: "URI is required",
+		},
+		{
+			name: "a negative request timeout",
+			cfg: mongostore.Config{
+				URI: storekit.NewSecret(uri), Database: "flags", RequestTimeout: -time.Second,
+			},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
+		},
+		{
+			name: "a request timeout over the bound",
+			cfg: mongostore.Config{
+				URI: storekit.NewSecret(uri), Database: "flags", RequestTimeout: storekit.MaxCloudRequestTimeout + 1,
+			},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
+		},
+		{
+			name:    "a scheme that is no MongoDB scheme",
+			cfg:     mongostore.Config{URI: storekit.NewSecret("http://user:planted@host"), Database: "flags"},
+			wantErr: mongostore.ErrURI,
+		},
+		{
+			name: "an option the driver refuses",
+			cfg: mongostore.Config{
+				URI: storekit.NewSecret("mongodb://user:planted@127.0.0.1/?maxPoolSize=-5"), Database: "flags",
+			},
+			wantErr: mongostore.ErrURI,
+		},
+		{
+			name: "a CA bundle without a certificate",
+			cfg: mongostore.Config{
+				URI: storekit.NewSecret(uri), Database: "flags", CABundlePEM: []byte("not a certificate"),
+			},
+			wantErr: mongostore.ErrTLS,
+		},
+		{
+			name: "a TLS version with a TLS URI",
+			cfg: mongostore.Config{
+				URI: storekit.NewSecret(uri + "/?tls=true"), Database: "flags", MinTLSVersion: tls.VersionTLS13,
+			},
+		},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, err := mongostore.New(&tcase.cfg)
+			if tcase.wantErr == nil {
+				require.NoError(t, err)
+				require.NoError(t, store.Close())
+
+				return
+			}
+
+			require.ErrorIs(t, err, tcase.wantErr)
+			assert.Nil(t, store)
+			assert.Contains(t, err.Error(), tcase.wantMsg)
+			assert.NotContains(t, err.Error(), "planted", "an error never quotes the URI")
+		})
+	}
+}
+
+func TestMongoStore_Format(t *testing.T) {
+	t.Parallel()
+
+	store, err := mongostore.New(&mongostore.Config{
+		URI: storekit.NewSecret("mongodb://user:planted@127.0.0.1:1"), Database: "flags",
+	})
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = store.Close() })
+
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {
+		assert.Equal(t, "MongoStore{flags}", sprintf(verb, store), verb)
+	}
+}
+
+func TestMongoStore_TLS(t *testing.T) {
+	t.Parallel()
+
+	pair := longLivedPair(t)
+
+	serve := func(t *testing.T, maxVersion uint16) *mongofake.Server {
+		t.Helper()
+
+		cert, err := tls.X509KeyPair(pair.CertPEM, pair.KeyPEM)
+		require.NoError(t, err)
+
+		srv := mongofake.NewTLS(t, &tls.Config{Certificates: []tls.Certificate{cert}, MaxVersion: maxVersion})
+		srv.Set(database, "flags", goffDocs()...)
+
+		return srv
+	}
+
+	tests := []struct {
+		name       string
+		maxVersion uint16
+		mod        func(*mongostore.Config)
+		wantErr    bool
+	}{
+		{name: "the CA bundle is trusted", maxVersion: tls.VersionTLS13, mod: func(cfg *mongostore.Config) { cfg.CABundlePEM = pair.CertPEM }},
+		{
+			name: "the system roots do not know the server", maxVersion: tls.VersionTLS13, wantErr: true,
+			mod: func(cfg *mongostore.Config) { cfg.RequestTimeout = failFast },
+		},
+		{
+			name: "a server that speaks TLS 1.2 is read by default", maxVersion: tls.VersionTLS12,
+			mod: func(cfg *mongostore.Config) { cfg.CABundlePEM = pair.CertPEM },
+		},
+		{
+			name: "a lowest version of TLS 1.3 refuses a server of TLS 1.2", maxVersion: tls.VersionTLS12, wantErr: true,
+			mod: func(cfg *mongostore.Config) {
+				cfg.CABundlePEM, cfg.MinTLSVersion, cfg.RequestTimeout = pair.CertPEM, tls.VersionTLS13, failFast
+			},
+		},
+		{
+			name: "a lowest version of TLS 1.3 reads a server of TLS 1.3", maxVersion: tls.VersionTLS13,
+			mod: func(cfg *mongostore.Config) { cfg.CABundlePEM = pair.CertPEM; cfg.MinTLSVersion = tls.VersionTLS13 },
+		},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := serve(t, tcase.maxVersion)
+			store := storeOn(t, srv.URI(), tcase.mod)
+
+			obj, err := read(t.Context(), store, keyFlags, "")
+			if tcase.wantErr {
+				fetch, ok := errors.AsType[*objectstore.FetchError](err)
+				require.True(t, ok, "%v", err)
+				assert.Equal(t, objectstore.ReasonError, fetch.Reason)
+				assert.True(t, fetch.Retryable)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, goffWant, string(obj.Bytes))
+		})
+	}
+
+	t.Run("a CA bundle turns TLS on for a URI without tls=true", func(t *testing.T) {
+		t.Parallel()
+
+		srv := serve(t, tls.VersionTLS13)
+		store := storeOn(t, "mongodb://"+srv.Host(), func(cfg *mongostore.Config) { cfg.CABundlePEM = pair.CertPEM })
+
+		_, err := read(t.Context(), store, keyFlags, "")
+		require.NoError(t, err)
+	})
+}
+
+// failFast is the request timeout of a read that is meant to fail: the driver tries to connect until the timeout.
+const failFast = 300 * time.Millisecond
+
+// longLivedPair is a self-signed certificate for 127.0.0.1 that is valid from 2000 to 2100: the driver checks it
+// against the real clock, which the tests do not control.
+func longLivedPair(t *testing.T) pairPEM {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "semaphore-test"},
+		NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true, IsCA: true, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	require.NoError(t, err)
+
+	return pairPEM{
+		CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		KeyPEM:  pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}),
+	}
+}
+
+type pairPEM struct{ CertPEM, KeyPEM []byte }
+
+func sprintf(verb string, value any) string { return strings.TrimSpace(fmtSprintf(verb, value)) }
