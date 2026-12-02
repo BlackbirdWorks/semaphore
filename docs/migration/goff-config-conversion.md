@@ -285,7 +285,7 @@ that the relay no longer follows the remote document: a change is a change of a 
 
 ### Table 5: retrievers (the flag sources)
 
-The relay no longer reads a retriever. It reads flag set files from `s3`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab`, `bitbucket` and `file`
+The relay no longer reads a retriever. It reads flag set files from `s3`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `http`, `github`, `gitlab`, `bitbucket` and `file`
 connections, and the flag files they name. A retriever of one of these kinds is read in place; for any other kind it tells the agent where to
 download the flag file once. The keys are the same in `retriever`, `retrievers[]`, `flagsets[].retriever`
 and `flagsets[].retrievers[]`.
@@ -293,9 +293,10 @@ and `flagsets[].retrievers[]`.
 | `GO Feature Flag` key | Semaphore key | Transform | Status |
 |---|---|---|---|
 | `retriever`, `retrievers` | `flags` of a flag set file | Each retriever is one `key` entry, or one `prefix` entry in folder mode. List them in order | restructured |
-| `retrievers[].kind` | `connections.<name>.type` | `s3`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab`, `bitbucket` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
+| `retrievers[].kind` | `connections.<name>.type` | `s3`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `http`, `github`, `gitlab`, `bitbucket` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
 | `retrievers[].kind: configmap` | `connections.<name>.type: kubernetesConfigMap` | One connection for each ConfigMap, see [Kubernetes ConfigMap](../relay-proxy/flag-sources-kubernetes-configmap.md) | restructured |
-| `retrievers[].kind: mongodb`, `postgresql`, `redis` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
+| `retrievers[].kind: redis` | `connections.<name>.type: redis` | One connection for each server, see [Redis](../relay-proxy/flag-sources-redis.md) | restructured |
+| `retrievers[].kind: mongodb`, `postgresql` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
 | `retrievers[].bucket` | `connections.<name>.bucket` | `s3` and `googleStorage`: the bucket of the connection | restructured |
 | `retrievers[].item` | `key` of a `flags` entry | `s3`: the object, read in place | restructured |
 | `retrievers[].object` | `key` of a `flags` entry | `googleStorage` and `azureBlobStorage`: the object, read in place | restructured |
@@ -328,11 +329,19 @@ and `flagsets[].retrievers[]`.
 | (none: `GO Feature Flag` reads the cluster with `rest.InClusterConfig`) | `connections.<name>.endpoint`, `tokenFile`, `tls` | `configmap`: a pod needs none of them. They are for a relay outside the cluster | not needed |
 | `retrievers[].uri`, `retrievers[].table`, `retrievers[].columns` | | `postgresql`: build the flag file from the rows, then put it in the bucket | not supported |
 | `retrievers[].database`, `retrievers[].collection` | | `mongodb`: build the flag file from the documents, then put it in the bucket | not supported |
-| `retrievers[].redisPrefix` | | `redis`: build the flag file from the keys, then put it in the bucket | not supported |
-| `retrievers[].redisOptions.addr`, `redisOptions.network`, `redisOptions.username`, `redisOptions.password`, `redisOptions.db`, `redisOptions.protocol`, `redisOptions.clientName`, `redisOptions.tlsEnabled` | | `redis` kind: used for the download only | not supported |
-| `redisOptions.maxRetries`, `redisOptions.minRetryBackoff`, `redisOptions.maxRetryBackoff`, `redisOptions.dialTimeout`, `redisOptions.readTimeout`, `redisOptions.writeTimeout`, `redisOptions.contextTimeoutEnabled` | | `redis` kind: used for the download only | not supported |
-| `redisOptions.poolFIFO`, `redisOptions.poolSize`, `redisOptions.poolTimeout`, `redisOptions.minIdleConns`, `redisOptions.maxIdleConns`, `redisOptions.connMaxIdleTime`, `redisOptions.connMaxLifetime` | | `redis` kind: used for the download only | not supported |
-| `redisOptions.disableIdentity`, `redisOptions.disableIndentity`, `redisOptions.identitySuffix` | | `redis` kind: used for the download only | not supported |
+| `retrievers[].redisPrefix` | `connections.<name>.flagFiles[].prefix` | `redis`: one flag for each key under the prefix, as in `GO Feature Flag`. `flagFiles[].key` is the name (ends in `.json`) that a `key` of a `flags` entry reads the flag file by, see [Redis](../relay-proxy/flag-sources-redis.md). The prefix is literal here, and no key under it is a flag file that is not there yet | restructured |
+| `retrievers[].redisOptions.addr` | `connections.<name>.addresses` | `redis`: a list of `host:port`; several are a cluster | renamed |
+| `retrievers[].redisOptions.username`, `redisOptions.password` | `connections.<name>.username`, `password` | `redis`: the password is a secret, `{fromEnv: NAME}` or `{fromFile: PATH}`, never the password itself | renamed |
+| `retrievers[].redisOptions.db` | `connections.<name>.db` | `redis`: the database number; not for a cluster | same |
+| `retrievers[].redisOptions.tlsEnabled` | `connections.<name>.tls.enable` | `redis`: `tls.caBundleFile` and `tls.serverName` are new | restructured |
+| `redisOptions.maxRetries` | `connections.<name>.maxRetries` | `redis`: `-1` turns the retries off, as in go-redis | same |
+| `redisOptions.dialTimeout`, `redisOptions.readTimeout`, `redisOptions.writeTimeout` | `connections.<name>.timeouts.connect`, `timeouts.read`, `timeouts.write` | `redis`: durations (`2s`) of 1s or more, not milliseconds | renamed |
+| `redisOptions.poolSize` | `connections.<name>.poolSize` | `redis` | same |
+| `redisOptions.contextTimeoutEnabled` | | The relay always takes the deadline of the read | not needed |
+| `redisOptions.network`, `redisOptions.protocol`, `redisOptions.clientName` | | `redis`: TCP only, and the protocol and the name of the client are the defaults of go-redis | not supported |
+| `redisOptions.minRetryBackoff`, `redisOptions.maxRetryBackoff` | | `redis`: the backoff of go-redis is kept | not supported |
+| `redisOptions.poolFIFO`, `redisOptions.poolTimeout`, `redisOptions.minIdleConns`, `redisOptions.maxIdleConns`, `redisOptions.connMaxIdleTime`, `redisOptions.connMaxLifetime` | | `redis`: the pool settings of go-redis are kept | not supported |
+| `redisOptions.disableIdentity`, `redisOptions.disableIndentity`, `redisOptions.identitySuffix` | | `redis`: the client identifies itself with the defaults of go-redis | not supported |
 
 Tell the user for every retriever of another kind than `s3` and `file`: the relay no longer reads the old location.
 Propose a pipeline that copies the flag file to the bucket when the source changes.

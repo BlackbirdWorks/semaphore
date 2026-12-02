@@ -1,6 +1,6 @@
 # Flag sets from your buckets
 
-The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets, Azure Blob Storage containers, HTTP servers, GitHub repositories, GitLab projects, Bitbucket repositories, Kubernetes ConfigMaps or directories. You name the buckets in the
+The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets, Azure Blob Storage containers, HTTP servers, GitHub repositories, GitLab projects, Bitbucket repositories, Kubernetes ConfigMaps, Redis servers or directories. You name the buckets in the
 [bootstrap file](bootstrap-config.md). Under each prefix the relay finds **flag set files**, polls them, works out what
 changed and serves it.
 
@@ -10,9 +10,9 @@ changed and serves it.
   - Removing one of those flag sets also needs its `key` line removed and a `SIGHUP`, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).
 - This is how GO Feature Flag runs too.
 
-For a first run see [getting started](getting-started.md). Google Cloud Storage, Azure Blob Storage, Kubernetes ConfigMap, HTTP, GitHub, GitLab and Bitbucket work the same way:
+For a first run see [getting started](getting-started.md). Google Cloud Storage, Azure Blob Storage, Kubernetes ConfigMap, Redis, HTTP, GitHub, GitLab and Bitbucket work the same way:
 see [Google Cloud Storage](flag-sources-gcs.md), [Azure Blob Storage](flag-sources-azure.md),
-[a Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md), [an HTTP server](flag-sources-http.md), [a GitHub repository](flag-sources-github.md) and
+[a Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md), [Redis](flag-sources-redis.md), [an HTTP server](flag-sources-http.md), [a GitHub repository](flag-sources-github.md) and
 [a GitLab project](flag-sources-gitlab.md) and [a Bitbucket repository](flag-sources-bitbucket.md). The last five name their flag set files with `key` because they cannot
 be listed.
 
@@ -88,9 +88,9 @@ acme-team-a/
 
 | Key | Default | Meaning |
 |---|---|---|
-| `flagSets.sources[].connection` | required | A connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab` or `bitbucket` |
-| `flagSets.sources[].prefix` | whole bucket | A key prefix; a trailing slash is added. Not for `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap` |
-| `flagSets.sources[].key` | none | One flag set file, for an `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap` connection only (they cannot be listed) |
+| `flagSets.sources[].connection` | required | A connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `http`, `github`, `gitlab` or `bitbucket` |
+| `flagSets.sources[].prefix` | whole bucket | A key prefix; a trailing slash is added. Not for `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap`; a `redis` connection takes `prefix` or `key` |
+| `flagSets.sources[].key` | none | One flag set file, for an `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap` connection (they cannot be listed), or a `redis` connection instead of a `prefix` |
 | `flagSets.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
 | `flagSets.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
 | `flagSets.maxObjects` | `20000` | The budget of **each source** in a look: the most objects (flag set files and flag files) it may read; more leaves that source as it is, see [Limits](#limits) |
