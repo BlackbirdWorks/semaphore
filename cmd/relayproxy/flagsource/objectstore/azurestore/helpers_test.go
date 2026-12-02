@@ -12,6 +12,21 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
+const (
+	gcsBucket      = cloudfake.GCSBucket
+	azAccount      = cloudfake.AzureAccount
+	azContainer    = cloudfake.AzureContainer
+	nameGCS        = "gcs"
+	nameAzure      = "azure"
+	keyYAML        = "m.yaml"
+	keyUnclean     = "a//b"
+	bodyABC        = "abc"
+	loopback       = "http://127.0.0.1:1/"
+	hdrContentType = "Content-Type"
+)
+
+func azKey() string { return cloudfake.AzureKey() }
+
 // azFixtureOf serves a store with the prefix (empty: none) on the fake of the Blob service.
 func azFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 	return func(t *testing.T) storetest.Fixture {

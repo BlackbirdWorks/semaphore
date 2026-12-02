@@ -1,17 +1,31 @@
 package httpstore_test
 
 import (
+	"bytes"
+	"context"
 	"crypto/tls"
+	"encoding/json"
 	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/baggage"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -254,4 +268,230 @@ func TestHTTPStore_NeverPrintsAHeaderOrACredential(t *testing.T) {
 	assert.Equal(t, "HTTPStore{https://files.example.com/control}", fmt.Sprintf("%v", store))
 	assert.Equal(t, "HTTPStore{https://files.example.com/control}", fmt.Sprintf(verbPlus, store))
 	assert.NotContains(t, fmt.Sprintf(verbSharp, store), "Authorization")
+}
+
+// rawServer answers every connection with the bytes of reply and closes it. The listener is open from the start.
+func rawServer(t *testing.T, reply string) string {
+	t.Helper()
+
+	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lis.Close() })
+
+	go func() {
+		for {
+			conn, acceptErr := lis.Accept()
+			if acceptErr != nil {
+				return
+			}
+
+			go func() {
+				defer func() { _ = conn.Close() }()
+
+				buf := make([]byte, 4096)
+				_, _ = conn.Read(buf)
+				_, _ = conn.Write([]byte(reply))
+			}()
+		}
+	}()
+
+	return "http://" + lis.Addr().String()
+}
+
+// TestHTTPStore_BodyEnd: a body is complete only when the protocol says so. One that only the close of the connection
+// delimits cannot be told from a cut one, and the flag set file has no checksum of its own, so it is refused.
+func TestHTTPStore_BodyEnd(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		reply string
+		want  httpWant
+	}{
+		{
+			name:  "delimited by the close of the connection (HTTP/1.1)",
+			reply: "HTTP/1.1 200 OK\r\nConnection: close\r\nETag: \"v1\"\r\n\r\n{\"generation\": 1, \"obj",
+			want: httpWant{
+				fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPUnboundedBody,
+			},
+		},
+		{
+			name:  "delimited by the close of the connection (HTTP/1.0)",
+			reply: "HTTP/1.0 200 OK\r\n\r\n{\"generation\": 1, \"obj",
+			want: httpWant{
+				fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPUnboundedBody,
+			},
+		},
+		{
+			name:  "chunked, cut before the last chunk",
+			reply: "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n",
+			want:  httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true},
+		},
+		{
+			name:  "chunked, complete",
+			reply: "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n",
+			want:  httpWant{body: helloBody},
+		},
+		{
+			name:  "announced length, complete",
+			reply: "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello",
+			want:  httpWant{body: helloBody},
+		},
+		{
+			name:  "announced length, cut",
+			reply: "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhello",
+			want:  httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := storeOn(t, rawServer(t, tt.reply), nil)
+
+			obj, err := getHTTP(t.Context(), store, "a", "")
+
+			assertHTTP(t, &tt.want, obj, err)
+		})
+	}
+}
+
+// TestHTTPStore_ConcurrentUse: one store serves many readers at once (run with -race).
+func TestHTTPStore_ConcurrentUse(t *testing.T) {
+	t.Parallel()
+
+	srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"`+r.URL.Path+`"`)
+
+		if r.Header.Get("If-None-Match") == `"`+r.URL.Path+`"` {
+			w.WriteHeader(http.StatusNotModified)
+
+			return
+		}
+
+		_, _ = w.Write([]byte(r.URL.Path))
+	}))
+	store := storeOn(t, srv.URL, nil)
+
+	const workers = 16
+
+	var wg sync.WaitGroup
+
+	for i := range workers {
+		wg.Go(func() {
+			key := "k" + strconv.Itoa(i%4)
+
+			for range 20 {
+				obj, err := getHTTP(t.Context(), store, key, "")
+				if assert.NoError(t, err) {
+					assert.Equal(t, "/"+key, string(obj.Bytes))
+				}
+
+				_, err = getHTTP(t.Context(), store, key, obj.ETag)
+				assert.ErrorIs(t, err, objectstore.ErrNotModified)
+			}
+		})
+	}
+
+	wg.Wait()
+	assert.Equal(t, workers*20*2, log.count())
+}
+
+// TestHTTPStoreConfig_PrintsNoHeaderValue: the setting that holds the resolved secrets shows none in any format.
+func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
+	t.Parallel()
+
+	cfg := &httpstore.Config{
+		BaseURL: "https://example.test", Headers: map[string]string{headerAuth: secretAuth},
+	}
+
+	var logged bytes.Buffer
+
+	slog.New(slog.NewJSONHandler(&logged, nil)).LogAttrs(t.Context(), slog.LevelInfo, "setting", slog.Any("cfg", cfg))
+
+	encoded, err := json.Marshal(cfg.Headers)
+	require.NoError(t, err)
+
+	yamlHeaders, err := yaml.Marshal(cfg.Headers)
+	require.NoError(t, err)
+
+	for name, out := range map[string]string{
+		"%v":      fmt.Sprintf("%v", cfg),
+		verbPlus:  fmt.Sprintf(verbPlus, *cfg),
+		verbSharp: fmt.Sprintf(verbSharp, *cfg),
+		"%s":      fmt.Sprintf("%s", cfg.Headers),
+		"json":    string(encoded),
+		"yaml":    string(yamlHeaders),
+		"slog":    logged.String(),
+	} {
+		assert.NotContains(t, out, "CANARY", name)
+		assert.Contains(t, out, "redacted", name)
+	}
+}
+
+const secretHeader = "Bearer very-secret-token"
+
+// With tracing on, a read is a client span, a child of the span of the call, and the request carries the trace
+// context and the baggage; no attribute holds the credentials of the headers or the key of the object.
+func TestHTTPStore_Get_Tracing(t *testing.T) {
+	t.Parallel()
+
+	sink := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	srv, log := startHTTP(t, serveBody("flags: {}"))
+	store := storeOn(t, srv.URL+"/control", func(cfg *httpstore.Config) {
+		cfg.Tracing = tracing.New(provider, nil, nil)
+		cfg.Headers = httpstore.HTTPHeaders{headerAuth: secretHeader}
+		cfg.AllowCleartext = true
+	})
+
+	member, err := baggage.NewMember("tenant", "acme")
+	require.NoError(t, err)
+
+	bag, err := baggage.New(member)
+	require.NoError(t, err)
+
+	ctx, parent := provider.Tracer("test").Start(baggage.ContextWithBaggage(t.Context(), bag), "parent")
+
+	_, err = store.Get(ctx, objectstore.GetRequest{Key: "manifests/stable.yaml", Limit: httpLimit})
+	require.NoError(t, err)
+	parent.End()
+
+	seen := log.all()
+	require.Len(t, seen, 1)
+	assert.Contains(t, seen[0].header.Get("Traceparent"), parent.SpanContext().TraceID().String())
+	assert.Equal(t, "tenant=acme", seen[0].header.Get("Baggage"))
+	assert.Equal(t, secretHeader, seen[0].header.Get(headerAuth), "the request itself is not changed")
+
+	var span sdktrace.ReadOnlySpan
+
+	for _, ended := range sink.Ended() {
+		if ended.Name() == "HTTP GET" {
+			span = ended
+		}
+	}
+
+	require.NotNil(t, span)
+	assert.Equal(t, trace.SpanKindClient, span.SpanKind())
+	assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
+
+	for _, kv := range span.Attributes() {
+		assert.NotContains(t, kv.Value.String(), "very-secret-token")
+	}
+
+	assert.Equal(t, http.StatusOK, int(srvStatus(span)))
+}
+
+func srvStatus(span sdktrace.ReadOnlySpan) int64 {
+	for _, kv := range span.Attributes() {
+		if kv.Key == "http.response.status_code" {
+			return kv.Value.AsInt64()
+		}
+	}
+
+	return 0
 }
