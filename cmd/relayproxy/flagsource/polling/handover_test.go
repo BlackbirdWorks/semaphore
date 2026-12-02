@@ -385,10 +385,13 @@ func TestSource_Run_ALaneThatDoesNotOwnTheFileAnyMoreSendsNothing(t *testing.T) 
 		require.True(t, rig.src.Nudge())
 		awaitEntered(t, store)
 
+		// the new owner is held at its first request: it is held before the sources change, so that it cannot read the
+		// file while the change is made
+		store.hangOn("get", "head")
+
 		_, err := rig.src.SetSources([]polling.SourceSpec{keySpec(), prefixSpec()})
 		require.NoError(t, err)
 
-		store.hangOn("get", "head")
 		store.release()
 		synctest.Wait()
 
