@@ -1,0 +1,488 @@
+package polling_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
+)
+
+// One flag set file that two sources contain (a prefix and a key): for every flag set file, the states that the
+// consumer receives are in the order in which the versions of the file were read, whatever SetSources does and however
+// the lanes are timed, and a file that a live lane lists is never gone.
+
+const ownedKey = setsPrefix + "x.yaml"
+
+func ownedRef() flagsource.Ref { return flagsource.Ref{Connection: "c", Key: ownedKey} }
+
+func prefixSpec() polling.SourceSpec { return polling.SourceSpec{Connection: "c", Prefix: setsPrefix} }
+
+func keySpec() polling.SourceSpec { return polling.SourceSpec{Connection: "c", Key: ownedKey} }
+
+// overlapRig runs the sources on one store and waits for the first state of the flag set file.
+func overlapRig(t *testing.T, specs ...polling.SourceSpec) (*laneRig, *gatedStore) {
+	t.Helper()
+
+	store := newGatedStore(map[string]string{fileA: flagFile(1), ownedKey: setA})
+	rig := startLanes(t, map[string]*gatedStore{"c": store}, specs)
+	rig.awaitSet(t, ownedRef(), 1)
+	// every lane has ended a pass: what is left on the channel belongs to the first look
+	require.NoError(t, rig.src.Refresh(t.Context()))
+	drainEvents(rig.out)
+
+	return rig, store
+}
+
+func describe(evs []flagsource.Event) []string {
+	out := make([]string, 0, len(evs))
+
+	for i := range evs {
+		switch evs[i].Kind {
+		case flagsource.KindSet, flagsource.KindGone:
+			out = append(out, fmt.Sprintf("kind%d %s %d", evs[i].Kind, evs[i].Set, valueOf(&evs[i])))
+		default:
+			out = append(out, fmt.Sprintf("pass present=%v incomplete=%d", evs[i].Present, len(evs[i].Incomplete)))
+		}
+	}
+
+	return out
+}
+
+// valueOf is the value of the flag file that a Set event holds, 0 when it holds none of the known values.
+func valueOf(event *flagsource.Event) int {
+	if len(event.Files) != 1 {
+		return 0
+	}
+
+	for value := 1; value <= 9; value++ {
+		if string(event.Files[0].Bytes) == flagFile(value) {
+			return value
+		}
+	}
+
+	return 0
+}
+
+// collect reads events until done says so, and returns all of them.
+func collect(t *testing.T, rig *laneRig, done func([]flagsource.Event) bool) []flagsource.Event {
+	t.Helper()
+
+	var got []flagsource.Event
+
+	timeout := time.After(lanesBound)
+
+	for !done(got) {
+		select {
+		case event := <-rig.out:
+			got = append(got, event)
+		case <-timeout:
+			require.FailNow(t, "the events did not come", "%v", describe(got))
+		}
+	}
+
+	return got
+}
+
+func hasSet(value int) func([]flagsource.Event) bool {
+	return func(got []flagsource.Event) bool {
+		return slices.ContainsFunc(got, func(event flagsource.Event) bool {
+			return event.Kind == flagsource.KindSet && event.Set == ownedRef() && valueOf(&event) == value
+		})
+	}
+}
+
+func passes(n int) func([]flagsource.Event) bool {
+	return func(got []flagsource.Event) bool {
+		count := 0
+
+		for i := range got {
+			if got[i].Kind == flagsource.KindPass {
+				count++
+			}
+		}
+
+		return count >= n
+	}
+}
+
+// values are the states of the flag set file in the order that the consumer got them.
+func values(evs []flagsource.Event) []int {
+	var out []int
+
+	for i := range evs {
+		if evs[i].Kind == flagsource.KindSet && evs[i].Set == ownedRef() {
+			out = append(out, valueOf(&evs[i]))
+		}
+	}
+
+	return out
+}
+
+// assertContinuous: the flag set file is never gone, and no end of a pass leaves it out (the consumer drops a flag set
+// that the end of a pass does not list).
+func assertContinuous(t *testing.T, evs []flagsource.Event) {
+	t.Helper()
+
+	for i := range evs {
+		assert.False(t, evs[i].Kind == flagsource.KindGone && evs[i].Set == ownedRef(),
+			"the flag set file is gone while a source holds it: %v", describe(evs))
+
+		if evs[i].Kind == flagsource.KindPass {
+			assert.Contains(t, evs[i].Present, ownedRef(), "the end of a pass leaves out the flag set: %v", describe(evs))
+		}
+	}
+}
+
+// A change of the sources that moves a flag set file from one lane to another keeps it: no Gone, no pass without it.
+func TestSource_Run_ChangingSourcesKeepsAFlagSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		initial     []polling.SourceSpec
+		next        []polling.SourceSpec
+		until       func([]flagsource.Event) bool
+		wantValues  []int
+		wantChanged bool
+	}{
+		{
+			name:    "the owner is removed: the other source takes the file",
+			initial: []polling.SourceSpec{prefixSpec(), keySpec()}, next: []polling.SourceSpec{keySpec()},
+			until: hasSet(1), wantValues: []int{1}, wantChanged: true,
+		},
+		{
+			name:    "an earlier source that holds the file is added: it takes the file",
+			initial: []polling.SourceSpec{keySpec()}, next: []polling.SourceSpec{prefixSpec(), keySpec()},
+			until: hasSet(1), wantValues: []int{1}, wantChanged: true,
+		},
+		{
+			name:    "a source that does not own the file is removed: nothing changes",
+			initial: []polling.SourceSpec{prefixSpec(), keySpec()}, next: []polling.SourceSpec{prefixSpec()},
+			until: passes(2), wantValues: nil, wantChanged: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig, _ := overlapRig(t, tt.initial...)
+
+			changed, err := rig.src.SetSources(tt.next)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantChanged, changed)
+
+			got := collect(t, rig, tt.until)
+			require.NoError(t, rig.src.Refresh(t.Context()))
+
+			got = append(got, drainEvents(rig.out)...)
+
+			assertContinuous(t, got)
+			assert.Equal(t, tt.wantValues, values(got), "%v", describe(got))
+			rig.stop(t)
+		})
+	}
+}
+
+// The order of two sources that contain the same file is swapped while the read of the old owner is slow: the late
+// state of the old owner must not replace the newer one of the new owner.
+func TestSource_Run_ASwapOfTheOrderNeverBringsAStaleState(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, prefixSpec(), keySpec())
+
+	store.slowRead(flagFile(2))
+	store.put(fileA, flagFile(2))
+	require.True(t, rig.src.Nudge())
+	awaitEntered(t, store)
+
+	changed, err := rig.src.SetSources([]polling.SourceSpec{keySpec(), prefixSpec()})
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	store.put(fileA, flagFile(3))
+	require.True(t, rig.src.Nudge())
+
+	got := collect(t, rig, hasSet(3))
+
+	store.release()
+	require.NoError(t, rig.src.Refresh(t.Context()))
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got = append(got, drainEvents(rig.out)...)
+
+	states := values(got)
+	require.NotEmpty(t, states, "%v", describe(got))
+	assert.True(t, slices.IsSorted(states), "a state came after a newer one: %v", describe(got))
+	assert.Equal(t, 3, states[len(states)-1], "the consumer ends on a stale state: %v", describe(got))
+	assertContinuous(t, got)
+	rig.stop(t)
+}
+
+// The owner is hung on its listing while the sources are reordered: the healthy lane is served, and the late answer
+// of the hung lane is dropped.
+func TestSource_Run_AHungOwnerDoesNotHoldTheFileWhenItMoves(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, prefixSpec(), keySpec())
+
+	store.hangOn("list")
+	store.put(fileA, flagFile(2))
+	require.True(t, rig.src.Nudge())
+	awaitEntered(t, store)
+
+	changed, err := rig.src.SetSources([]polling.SourceSpec{keySpec(), prefixSpec()})
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	got := collect(t, rig, hasSet(2))
+
+	// the file moves on while the hung lane waits, and then it answers
+	store.put(fileA, flagFile(3))
+	store.open()
+	require.True(t, rig.src.Nudge())
+
+	got = append(got, collect(t, rig, hasSet(3))...)
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got = append(got, drainEvents(rig.out)...)
+
+	states := values(got)
+	assert.True(t, slices.IsSorted(states), "a state came after a newer one: %v", describe(got))
+	assert.Equal(t, 3, states[len(states)-1], "%v", describe(got))
+	assertContinuous(t, got)
+	rig.stop(t)
+}
+
+// The file goes back and forth between two lanes twice, and changes in between: each state is sent, in order, and the
+// lane that gets the file back sends it again whatever it sent before.
+func TestSource_Run_AFileThatMovesBackAndForthKeepsItsOrder(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, prefixSpec(), keySpec())
+	orders := [][]polling.SourceSpec{
+		{keySpec(), prefixSpec()}, {prefixSpec(), keySpec()}, {keySpec(), prefixSpec()}, {prefixSpec(), keySpec()},
+	}
+
+	var got []flagsource.Event
+
+	for idx, order := range orders {
+		value := idx + 2
+
+		_, err := rig.src.SetSources(order)
+		require.NoError(t, err)
+
+		store.put(fileA, flagFile(value))
+		require.True(t, rig.src.Nudge())
+
+		got = append(got, collect(t, rig, hasSet(value))...)
+	}
+
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got = append(got, drainEvents(rig.out)...)
+
+	assert.Equal(t, []int{2, 3, 4, 5}, slices.Compact(values(got)), "%v", describe(got))
+	assertContinuous(t, got)
+	rig.stop(t)
+}
+
+// A lane that was stopped and answers late sends nothing: the read of the old owner ignores its context and ends after
+// the source was removed.
+func TestSource_Run_ARetiredLanesLateAnswerIsDropped(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, prefixSpec(), keySpec())
+
+	store.slowReadBlind(flagFile(2))
+	store.put(fileA, flagFile(2))
+	require.True(t, rig.src.Nudge())
+	awaitEntered(t, store)
+
+	_, err := rig.src.SetSources([]polling.SourceSpec{keySpec()})
+	require.NoError(t, err)
+
+	select {
+	case <-store.sawCancel:
+	case <-time.After(lanesBound):
+		require.FailNow(t, "the lane was not stopped")
+	}
+
+	store.put(fileA, flagFile(3))
+	store.release()
+
+	got := collect(t, rig, hasSet(3))
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got = append(got, drainEvents(rig.out)...)
+
+	assert.Equal(t, []int{3}, values(got), "the old lane's late state was sent: %v", describe(got))
+	assertContinuous(t, got)
+	rig.stop(t)
+}
+
+// A source that is removed and added again has one pass at a time: the pass of the first lane ended before the second
+// lane starts.
+func TestSource_Run_ASourceRemovedAndAddedHasOnePass(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, prefixSpec(), keySpec())
+
+	store.hangOn("list")
+	require.True(t, rig.src.Nudge())
+	awaitEntered(t, store)
+	assert.Equal(t, int64(1), store.inflight.Load())
+
+	_, err := rig.src.SetSources([]polling.SourceSpec{keySpec()})
+	require.NoError(t, err)
+
+	// the retired lane ended: its request is gone
+	select {
+	case <-store.stopped:
+	case <-time.After(lanesBound):
+		require.FailNow(t, "the request of the removed source was not stopped")
+	}
+
+	assert.Equal(t, int64(0), store.inflight.Load())
+
+	_, err = rig.src.SetSources([]polling.SourceSpec{prefixSpec(), keySpec()})
+	require.NoError(t, err)
+	awaitEntered(t, store)
+
+	assert.Equal(t, int64(1), store.inflight.Load(), "one request for the source")
+
+	snapshot := rig.src.Stats()
+	stats := statsOf(&snapshot)
+
+	assert.Equal(t, uint64(1), stats[flagsource.Scope{Connection: "c", Prefix: setsPrefix}.String()].Attempts)
+	assert.True(t, stats[flagsource.Scope{Connection: "c", Prefix: setsPrefix}.String()].Running)
+
+	store.open()
+	rig.stop(t)
+}
+
+// A pass that fails says so at once, with one lane too: the end of a pass names the place as incomplete, and a lane that
+// keeps failing does not send it again.
+func TestSource_Run_AFailedPassIsSentAtOnce(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, prefixSpec())
+
+	store.mu.Lock()
+	store.failList, store.failErr = true, errDown
+	store.mu.Unlock()
+
+	require.Error(t, rig.src.Refresh(t.Context()))
+
+	got := drainEvents(rig.out)
+	require.Len(t, got, 1, "%v", describe(got))
+	assert.Equal(t, flagsource.KindPass, got[0].Kind)
+	assert.Contains(t, got[0].Present, ownedRef(), "the flag set stays")
+	require.Len(t, got[0].Incomplete, 1)
+	assert.Equal(t, flagsource.Scope{Connection: "c", Prefix: setsPrefix}, got[0].Incomplete[0].Scope)
+
+	require.Error(t, rig.src.Refresh(t.Context()))
+	assert.Empty(t, drainEvents(rig.out), "the same failure is not sent twice")
+
+	// the store is back: the next pass ends the incomplete state
+	store.mu.Lock()
+	store.failList = false
+	store.mu.Unlock()
+
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got = drainEvents(rig.out)
+	require.Len(t, got, 1, "%v", describe(got))
+	assert.Empty(t, got[0].Incomplete)
+	rig.stop(t)
+}
+
+// Refresh before the lanes exist waits for their first pass instead of waiting for a lane that nobody runs.
+func TestSource_Refresh_BeforeRunWaitsForTheFirstPass(t *testing.T) {
+	t.Parallel()
+
+	store := newGatedStore(map[string]string{fileA: flagFile(1), ownedKey: setA})
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{"c": {Store: store, Lister: store}},
+		Sources:  []polling.SourceSpec{prefixSpec()}, Concurrency: 2, DisableJitter: true,
+	})
+	require.NoError(t, err)
+
+	refreshed := make(chan error, 1)
+
+	// Refresh is asked before Run makes its lanes. Whether it comes first or not, it returns after the first pass of the
+	// lanes of Run.
+	go func() { refreshed <- src.Refresh(t.Context()) }()
+
+	out := make(chan flagsource.Event, 64)
+	done := make(chan error, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+
+	defer cancel()
+
+	go func() { done <- src.Run(ctx, out) }()
+
+	select {
+	case err := <-refreshed:
+		require.NoError(t, err)
+	case <-time.After(lanesBound):
+		require.FailNow(t, "Refresh waits for a lane that nobody runs")
+	}
+
+	assert.GreaterOrEqual(t, src.Stats().Passes, uint64(1))
+
+	cancel()
+	require.NoError(t, <-done)
+}
+
+// A lane has one pass at a time: while a pass waits for the store, the next call of Poll waits for it and makes no
+// request of its own, and when it ends it finds the state that the first one sent.
+func TestSource_Poll_OnePassAtATime(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newGatedStore(map[string]string{fileA: flagFile(1), ownedKey: setA})
+		src, err := polling.New(&polling.Config{
+			Backends: map[string]polling.Backend{"c": {Store: store, Lister: store}},
+			Sources:  []polling.SourceSpec{prefixSpec()}, Concurrency: 2,
+		})
+		require.NoError(t, err)
+
+		store.hangOn("list")
+
+		out := make(chan flagsource.Event, 64)
+
+		var wg sync.WaitGroup
+
+		for range 2 {
+			wg.Go(func() { assert.NoError(t, src.Poll(t.Context(), out)) })
+		}
+
+		// both calls wait: one on the store, the other for the first
+		synctest.Wait()
+		assert.Equal(t, int64(1), store.inflight.Load(), "two passes at once")
+		assert.Equal(t, int64(1), store.waited.Load())
+
+		store.open()
+		wg.Wait()
+
+		sets := 0
+
+		for _, event := range drainEvents(out) {
+			if event.Kind == flagsource.KindSet {
+				sets++
+			}
+		}
+
+		assert.Equal(t, 1, sets, "the second pass sent what the first one had sent")
+	})
+}

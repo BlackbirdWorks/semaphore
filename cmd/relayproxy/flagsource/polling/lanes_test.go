@@ -28,20 +28,25 @@ var errHeld = errors.New("the request was held")
 type gatedStore struct {
 	*memStore
 
-	entered  chan struct{}
+	entered chan struct{}
+	// stopped gets a token when a held request ended because its context ended.
+	stopped  chan struct{}
 	hold     chan struct{}
 	ops      map[string]bool
 	slowGate chan struct{}
-	slowBody []byte
+	// sawCancel is closed when a slow read that ignores its context saw the context end (see slowReadBlind).
+	sawCancel chan struct{}
+	slowBody  []byte
 	inflight atomic.Int64
 	requests atomic.Int64
 	waited   atomic.Int64
 	gmu      sync.Mutex
 	slowDone atomic.Bool
+	blind    bool
 }
 
 func newGatedStore(files map[string]string) *gatedStore {
-	return &gatedStore{memStore: newMemStore(files), entered: make(chan struct{}, 64)}
+	return &gatedStore{memStore: newMemStore(files), entered: make(chan struct{}, 64), stopped: make(chan struct{}, 64)}
 }
 
 // Get implements objectstore.ObjectStore.
@@ -59,7 +64,7 @@ func (g *gatedStore) Get(ctx context.Context, req objectstore.GetRequest) (objec
 	}
 
 	g.gmu.Lock()
-	slow, gate := g.slowBody, g.slowGate
+	slow, gate, blind, saw := g.slowBody, g.slowGate, g.blind, g.sawCancel
 	g.gmu.Unlock()
 
 	if gate != nil && bytes.Equal(obj.Bytes, slow) && g.slowDone.CompareAndSwap(false, true) {
@@ -68,6 +73,14 @@ func (g *gatedStore) Get(ctx context.Context, req objectstore.GetRequest) (objec
 		select {
 		case <-gate:
 		case <-ctx.Done():
+			if blind {
+				// a client that does not stop for its context: it answers late, when the gate opens
+				close(saw)
+				<-gate
+
+				return obj, nil
+			}
+
 			return objectstore.Object{}, &objectstore.FetchError{
 				Err: fmt.Errorf("%w: %w", errHeld, ctx.Err()), Reason: objectstore.ReasonError, Retryable: true,
 			}
@@ -142,6 +155,17 @@ func (g *gatedStore) slowRead(body string) {
 	g.slowDone.Store(false)
 }
 
+// slowReadBlind is slowRead for a read that does not stop when its context ends: sawCancel is closed when it saw the
+// end, and the read still waits for release.
+func (g *gatedStore) slowReadBlind(body string) {
+	g.slowRead(body)
+
+	g.gmu.Lock()
+	defer g.gmu.Unlock()
+
+	g.blind, g.sawCancel = true, make(chan struct{})
+}
+
 func (g *gatedStore) release() {
 	g.gmu.Lock()
 	defer g.gmu.Unlock()
@@ -177,6 +201,8 @@ func (g *gatedStore) begin(ctx context.Context, kind string) (func(), error) {
 		return finish, nil
 	case <-ctx.Done():
 		finish()
+
+		g.stopped <- struct{}{}
 
 		return func() {}, fmt.Errorf("%w: %w", errHeld, ctx.Err())
 	}
