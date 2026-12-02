@@ -1,0 +1,147 @@
+package stream_test
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+)
+
+var errBroken = errors.New("the client went away")
+
+// brokenWriter is a response whose writes fail once the opening of the stream was taken.
+type brokenWriter struct {
+	*bubbleWriter
+
+	writes atomic.Int32
+}
+
+func (w *brokenWriter) Write(data []byte) (int, error) {
+	if w.writes.Add(1) > 1 {
+		return 0, errBroken
+	}
+
+	return w.bubbleWriter.Write(data)
+}
+
+// A client that does not take a write is not served any more: the stream ends, and the client is gone.
+func TestSSEServiceEndsTheStreamOfAClientThatDoesNotTakeAWrite(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		svc := stream.NewSSEService()
+		t.Cleanup(svc.Close)
+
+		writer := &brokenWriter{bubbleWriter: newBubbleWriter()}
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?stream="+resumeStream, http.NoBody)
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			svc.ServeHTTP(writer, req)
+		}()
+
+		synctest.Wait()
+		assert.Equal(t, 1, svc.Connections())
+
+		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagA, 1)))
+		<-done
+
+		assert.Zero(t, svc.Connections())
+	})
+}
+
+// A service that is closed takes no new client: the request ends at once and nothing is written.
+func TestSSEServiceTakesNoClientOnceClosed(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		svc := stream.NewSSEService()
+		svc.Close()
+
+		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
+
+		assert.Empty(t, client.ids())
+		assert.Zero(t, client.status)
+		assert.Zero(t, svc.Connections())
+	})
+}
+
+// deadlineHook is a response that revokes the key of its stream while the service sets its Nth write deadline: the
+// moment a revocation can come between the check of the writer and the write.
+type deadlineHook struct {
+	*bubbleWriter
+
+	revoke func()
+	calls  atomic.Int32
+	at     int32
+}
+
+func (w *deadlineHook) SetWriteDeadline(time.Time) error {
+	if w.calls.Add(1) == w.at {
+		w.revoke()
+	}
+
+	return nil
+}
+
+// A key that is revoked while the service sets the deadline of a write ends the stream: the write is refused (arm) or
+// the deadline of the revocation is the last one set (disarm).
+func TestSSEServiceRevocationDuringTheDeadlineOfAWrite(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// at is the number of the deadline call that triggers the revocation
+		at int32
+	}{
+		{name: "while the deadline of the opening is set", at: 1},
+		{name: "while the deadline of the opening is cleared", at: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				svc := stream.NewSSEService()
+				t.Cleanup(svc.Close)
+
+				writer := &deadlineHook{
+					bubbleWriter: newBubbleWriter(), at: tt.at,
+					revoke: func() { svc.DisconnectRevoked(routesOf(nil)) },
+				}
+				req := httptest.NewRequestWithContext(
+					t.Context(), http.MethodGet, "/?stream="+setOne, http.NoBody,
+				)
+				done := make(chan struct{})
+
+				go func() {
+					defer close(done)
+
+					svc.ServeKeyed(writer, req, keyOne, func() bool { return true })
+				}()
+
+				synctest.Wait()
+
+				select {
+				case <-done:
+				default:
+					require.FailNow(t, "the revoked stream is still served")
+				}
+
+				assert.Zero(t, svc.Connections())
+				assert.GreaterOrEqual(t, writer.calls.Load(), tt.at)
+			})
+		})
+	}
+}
+

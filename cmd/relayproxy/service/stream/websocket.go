@@ -85,6 +85,8 @@ type KeyedWebsocketService interface {
 
 // OrderedWebsocketService is what a websocket service does to keep a client from getting a message that is older than
 // its state.
+// It holds both broadcasts: [OrderedWebsocketService.BroadcastFlagChanges] (no order known) and
+// [OrderedWebsocketService.BroadcastChange] (with the snapshot of the swap).
 type OrderedWebsocketService interface {
 	// BroadcastFlagChanges is sending the diff cache struct to the clients of the flagset, with no order known: the
 	// message is queued for every client, see [OrderedWebsocketService.BroadcastChange].

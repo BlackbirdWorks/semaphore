@@ -213,8 +213,6 @@ type streamWriter struct {
 // revokedDeadline is the write deadline of a revoked stream: in the past, so a blocked write ends at once.
 func revokedDeadline() time.Time { return time.Unix(1, 0) }
 
-func (w *streamWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
 func (w *streamWriter) Write(data []byte) (int, error) {
 	if !w.arm() {
 		return 0, io.ErrClosedPipe

@@ -90,6 +90,16 @@ func TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn(t *te
 			want: nil,
 		},
 		{
+			name: "swap between subscribe and baseline, the state read is newer, no id",
+			during: []stream.ConfigIdentity{change(etagB, 6)}, read: change(ccc, 7),
+			want: nil,
+		},
+		{
+			name: "swap between subscribe and baseline, the state read is newer, an older id",
+			during: []stream.ConfigIdentity{change(etagB, 6)}, read: change(ccc, 7), lastID: etagA,
+			want: []string{ccc},
+		},
+		{
 			name: "swap before the subscription: the state holds it, no id",
 			read: change(etagB, 6),
 			want: nil,
@@ -198,3 +208,43 @@ func TestWebsocketDeliversTheDiffOfTheSwapOfTheBaseline(t *testing.T) {
 	}
 }
 
+
+// Events published before a client subscribes are never replayed to it: the preamble is all it reads, and the next
+// event arrives. The client-caching page says so.
+func TestSSEServiceDoesNotReplayEventsToANewClient(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		before []stream.ConfigIdentity
+		lastID string
+	}{
+		{name: "no event before", before: nil},
+		{name: "one event before", before: []stream.ConfigIdentity{change(etagA, 5)}},
+		{name: "five events before, an id", before: []stream.ConfigIdentity{
+			change(etagA, 1), change(etagB, 2), change("ccc3", 3), change("ddd4", 4), change("eee5", 5),
+		}, lastID: etagA},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				svc := stream.NewSSEService()
+				t.Cleanup(svc.Close)
+
+				for _, config := range tt.before {
+					require.NoError(t, svc.BroadcastConfigChange(resumeStream, config))
+				}
+
+				// no state is known: nothing is caught up either
+				client := bubbleClient(t, svc, resumeStream, nil, tt.lastID)
+				assert.Empty(t, client.ids())
+
+				require.NoError(t, svc.BroadcastConfigChange(resumeStream, change("fff6", 6)))
+				synctest.Wait()
+				assert.Equal(t, []string{"fff6"}, client.ids())
+			})
+		})
+	}
+}
