@@ -443,6 +443,16 @@ func failureRows() []struct {
 			wantReason: objectstore.ReasonError, wantRequests: 3, wantRetryable: true, wantThrottled: true,
 		},
 		{
+			name: "429 without an error body is throttled by its status", steps: attempts3(httpStep{status: 429}),
+			wantReason: objectstore.ReasonError, wantRequests: 3, wantRetryable: true, wantThrottled: true,
+		},
+		{
+			name: "503 ServiceUnavailable is retryable and not throttled",
+			steps: attempts3(httpStep{status: 503, body: xmlHead +
+				`<Error><Code>ServiceUnavailable</Code><Message>x</Message></Error>`}),
+			wantReason: objectstore.ReasonError, wantRequests: 3, wantRetryable: true,
+		},
+		{
 			name:  "a connection that fails is retryable and not throttled",
 			steps: attempts3(httpStep{err: io.ErrUnexpectedEOF}), wantReason: objectstore.ReasonError,
 			wantRequests: 3, wantRetryable: true,
