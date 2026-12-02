@@ -39,7 +39,7 @@ type DefaultFlagSet struct {
 // FlagEntry is one line of the sources or segments of the default flag set: one object or every object below a prefix
 // of a connection.
 type FlagEntry struct {
-	// Connection names a connection of type s3 or file.
+	// Connection names a connection of type s3, file or googleStorage.
 	Connection string `json:"connection" yaml:"connection"`
 	// Key is the key of one object.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
@@ -54,7 +54,7 @@ func (c *Config) HasFlagSources() bool {
 
 // FlagSetSource is one place that holds flag set files.
 type FlagSetSource struct {
-	// Connection names a connection of type s3 or file.
+	// Connection names a connection of type s3, file or googleStorage.
 	Connection string `json:"connection" yaml:"connection"`
 	// Prefix is a key prefix (a directory below the root of a file connection). Empty means the whole connection.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
