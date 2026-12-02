@@ -91,7 +91,8 @@ func (w *deadlineHook) SetWriteDeadline(time.Time) error {
 		w.revoke()
 	}
 
-	return nil
+	// a plain response sets no deadline; the service ignores the answer
+	return http.ErrNotSupported
 }
 
 // A key that is revoked while the service sets the deadline of a write ends the stream: the write is refused (arm) or
@@ -144,4 +145,3 @@ func TestSSEServiceRevocationDuringTheDeadlineOfAWrite(t *testing.T) {
 		})
 	}
 }
-

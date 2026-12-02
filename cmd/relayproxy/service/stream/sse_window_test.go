@@ -45,57 +45,57 @@ func TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn(t *te
 		want []string
 	}{
 		{
-			name: "swap between subscribe and baseline, no id",
+			name:   "swap between subscribe and baseline, no id",
 			during: []stream.ConfigIdentity{change(etagB, 6)}, read: change(etagB, 6),
 			want: []string{etagB},
 		},
 		{
-			name: "swap between subscribe and baseline, the id of the swap before",
+			name:   "swap between subscribe and baseline, the id of the swap before",
 			during: []stream.ConfigIdentity{change(etagB, 6)}, read: change(etagB, 6), lastID: etagA,
 			want: []string{etagB},
 		},
 		{
-			name: "swap between subscribe and baseline, the id of that swap",
+			name:   "swap between subscribe and baseline, the id of that swap",
 			during: []stream.ConfigIdentity{change(etagB, 6)}, read: change(etagB, 6), lastID: etagB,
 			want: nil,
 		},
 		{
-			name: "swap after the state was read, no id",
+			name:   "swap after the state was read, no id",
 			during: []stream.ConfigIdentity{change(etagB, 7)}, read: change(etagA, 6),
 			want: []string{etagB},
 		},
 		{
-			name: "swap after the state was read, the id of the state",
+			name:   "swap after the state was read, the id of the state",
 			during: []stream.ConfigIdentity{change(etagB, 7)}, read: change(etagA, 6), lastID: etagA,
 			want: []string{etagB},
 		},
 		{
-			name: "two swaps, the state read is the first, no id",
+			name:   "two swaps, the state read is the first, no id",
 			during: []stream.ConfigIdentity{change(etagB, 6), change(ccc, 7)}, read: change(etagB, 6),
 			want: []string{ccc},
 		},
 		{
-			name: "two swaps, the state read is the second, no id",
+			name:   "two swaps, the state read is the second, no id",
 			during: []stream.ConfigIdentity{change(etagB, 6), change(ccc, 7)}, read: change(ccc, 7),
 			want: []string{ccc},
 		},
 		{
-			name: "two swaps, the state read is the second, the id of the first",
+			name:   "two swaps, the state read is the second, the id of the first",
 			during: []stream.ConfigIdentity{change(etagB, 6), change(ccc, 7)}, read: change(ccc, 7), lastID: etagB,
 			want: []string{ccc},
 		},
 		{
-			name: "two swaps, the state read is the second, the id of the second",
+			name:   "two swaps, the state read is the second, the id of the second",
 			during: []stream.ConfigIdentity{change(etagB, 6), change(ccc, 7)}, read: change(ccc, 7), lastID: ccc,
 			want: nil,
 		},
 		{
-			name: "swap between subscribe and baseline, the state read is newer, no id",
+			name:   "swap between subscribe and baseline, the state read is newer, no id",
 			during: []stream.ConfigIdentity{change(etagB, 6)}, read: change(ccc, 7),
 			want: nil,
 		},
 		{
-			name: "swap between subscribe and baseline, the state read is newer, an older id",
+			name:   "swap between subscribe and baseline, the state read is newer, an older id",
 			during: []stream.ConfigIdentity{change(etagB, 6)}, read: change(ccc, 7), lastID: etagA,
 			want: []string{ccc},
 		},
@@ -119,8 +119,8 @@ func TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn(t *te
 				t.Cleanup(svc.Close)
 
 				client := bubbleClient(t, svc, resumeStream, swapDuringRead(t, svc, tt.during, tt.read), tt.lastID)
-				synctest.Wait()
 
+				synctest.Wait()
 				assert.Equal(t, tt.want, nilIfEmpty(client.ids()))
 			})
 		})
@@ -165,12 +165,12 @@ func TestWebsocketDeliversTheDiffOfTheSwapOfTheBaseline(t *testing.T) {
 		name string
 		// before are the swaps broadcast between the registration and the baseline
 		before []uint64
-		// baseline is the snapshot of the state the connection was given
-		baseline uint64
 		// after are the swaps broadcast after the baseline
 		after []uint64
 		// want are the swaps the connection is sent, in order
 		want []uint64
+		// baseline is the snapshot of the state the connection was given
+		baseline uint64
 	}{
 		{name: "swap between registration and baseline", before: []uint64{6}, baseline: 6, want: []uint64{6}},
 		{name: "two swaps, the state is the first", before: []uint64{6, 7}, baseline: 6, want: []uint64{6, 7}},
@@ -208,7 +208,6 @@ func TestWebsocketDeliversTheDiffOfTheSwapOfTheBaseline(t *testing.T) {
 	}
 }
 
-
 // Events published before a client subscribes are never replayed to it: the preamble is all it reads, and the next
 // event arrives. The client-caching page says so.
 func TestSSEServiceDoesNotReplayEventsToANewClient(t *testing.T) {
@@ -216,8 +215,8 @@ func TestSSEServiceDoesNotReplayEventsToANewClient(t *testing.T) {
 
 	tests := []struct {
 		name   string
-		before []stream.ConfigIdentity
 		lastID string
+		before []stream.ConfigIdentity
 	}{
 		{name: "no event before", before: nil},
 		{name: "one event before", before: []stream.ConfigIdentity{change(etagA, 5)}},

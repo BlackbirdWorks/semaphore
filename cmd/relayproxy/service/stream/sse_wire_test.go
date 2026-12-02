@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,7 +97,7 @@ func (c *wireClient) head() string {
 		}
 	}
 
-	sort.Strings(lines)
+	slices.Sort(lines)
 
 	return strings.Join(lines, "\n") + "\n"
 }
@@ -107,10 +107,11 @@ func (c *wireClient) transcript() string {
 }
 
 func newWireService(opts ...stream.Option) *stream.SSEServiceImpl {
-	base := []stream.Option{
+	base := make([]stream.Option, 0, 2+len(opts))
+	base = append(base,
 		stream.WithJitter(func() float64 { return 0.5 }),
 		stream.WithReconnectWindow(2*time.Second, 4*time.Second),
-	}
+	)
 
 	return stream.NewSSEService(append(base, opts...)...)
 }
@@ -132,6 +133,8 @@ func TestSSEServiceWritesTheBytesOfTheLibraryServer(t *testing.T) {
 		{
 			name: "open and one event", fixture: "sse_open_event.txt",
 			run: func(t *testing.T) string {
+				t.Helper()
+
 				svc := newWireService()
 				t.Cleanup(svc.Close)
 
@@ -146,6 +149,8 @@ func TestSSEServiceWritesTheBytesOfTheLibraryServer(t *testing.T) {
 		{
 			name: "resume of a client that is behind", fixture: "sse_resume_catch_up.txt",
 			run: func(t *testing.T) string {
+				t.Helper()
+
 				svc := newWireService()
 				t.Cleanup(svc.Close)
 
@@ -160,6 +165,8 @@ func TestSSEServiceWritesTheBytesOfTheLibraryServer(t *testing.T) {
 		{
 			name: "heartbeat", fixture: "sse_heartbeat.txt",
 			run: func(t *testing.T) string {
+				t.Helper()
+
 				svc := newWireService(stream.WithSSEHeartbeatInterval(5 * time.Millisecond))
 				t.Cleanup(svc.Close)
 
@@ -189,7 +196,7 @@ type plainWriter struct {
 	status int
 }
 
-func (w *plainWriter) Header() http.Header { return w.header }
+func (w *plainWriter) Header() http.Header    { return w.header }
 func (w *plainWriter) WriteHeader(status int) { w.status = status }
 
 func (w *plainWriter) Write(data []byte) (int, error) { return w.body.Write(data) }
