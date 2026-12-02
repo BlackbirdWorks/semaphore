@@ -37,12 +37,12 @@ type gatedStore struct {
 	// sawCancel is closed when a slow read that ignores its context saw the context end (see slowReadBlind).
 	sawCancel chan struct{}
 	slowBody  []byte
-	inflight atomic.Int64
-	requests atomic.Int64
-	waited   atomic.Int64
-	gmu      sync.Mutex
-	slowDone atomic.Bool
-	blind    bool
+	inflight  atomic.Int64
+	requests  atomic.Int64
+	waited    atomic.Int64
+	gmu       sync.Mutex
+	slowDone  atomic.Bool
+	blind     bool
 }
 
 func newGatedStore(files map[string]string) *gatedStore {

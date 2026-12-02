@@ -46,12 +46,13 @@ func describe(evs []flagsource.Event) []string {
 	out := make([]string, 0, len(evs))
 
 	for i := range evs {
-		switch evs[i].Kind {
-		case flagsource.KindSet, flagsource.KindGone:
-			out = append(out, fmt.Sprintf("kind%d %s %d", evs[i].Kind, evs[i].Set, valueOf(&evs[i])))
-		default:
+		if evs[i].Kind == flagsource.KindPass {
 			out = append(out, fmt.Sprintf("pass present=%v incomplete=%d", evs[i].Present, len(evs[i].Incomplete)))
+
+			continue
 		}
+
+		out = append(out, fmt.Sprintf("kind%d %s %d", evs[i].Kind, evs[i].Set, valueOf(&evs[i])))
 	}
 
 	return out
@@ -100,7 +101,7 @@ func hasSet(value int) func([]flagsource.Event) bool {
 	}
 }
 
-func passes(n int) func([]flagsource.Event) bool {
+func passes(want int) func([]flagsource.Event) bool {
 	return func(got []flagsource.Event) bool {
 		count := 0
 
@@ -110,7 +111,7 @@ func passes(n int) func([]flagsource.Event) bool {
 			}
 		}
 
-		return count >= n
+		return count >= want
 	}
 }
 
@@ -137,7 +138,13 @@ func assertContinuous(t *testing.T, evs []flagsource.Event) {
 			"the flag set file is gone while a source holds it: %v", describe(evs))
 
 		if evs[i].Kind == flagsource.KindPass {
-			assert.Contains(t, evs[i].Present, ownedRef(), "the end of a pass leaves out the flag set: %v", describe(evs))
+			assert.Contains(
+				t,
+				evs[i].Present,
+				ownedRef(),
+				"an end of a pass leaves out the flag set: %v",
+				describe(evs),
+			)
 		}
 	}
 }
@@ -273,7 +280,7 @@ func TestSource_Run_AFileThatMovesBackAndForthKeepsItsOrder(t *testing.T) {
 		{keySpec(), prefixSpec()}, {prefixSpec(), keySpec()}, {keySpec(), prefixSpec()}, {prefixSpec(), keySpec()},
 	}
 
-	var got []flagsource.Event
+	got := make([]flagsource.Event, 0, len(orders))
 
 	for idx, order := range orders {
 		value := idx + 2
@@ -370,8 +377,8 @@ func TestSource_Run_ASourceRemovedAndAddedHasOnePass(t *testing.T) {
 	rig.stop(t)
 }
 
-// A pass that fails says so at once, with one lane too: the end of a pass names the place as incomplete, and a lane that
-// keeps failing does not send it again.
+// A pass that fails says so at once, with one lane too: the end of a pass names the place as incomplete, and a lane
+// that keeps failing does not send it again.
 func TestSource_Run_AFailedPassIsSentAtOnce(t *testing.T) {
 	t.Parallel()
 
@@ -406,42 +413,150 @@ func TestSource_Run_AFailedPassIsSentAtOnce(t *testing.T) {
 	rig.stop(t)
 }
 
-// Refresh before the lanes exist waits for their first pass instead of waiting for a lane that nobody runs.
-func TestSource_Refresh_BeforeRunWaitsForTheFirstPass(t *testing.T) {
+// Two prefixes that list the same file: the owner is removed, and the other source, which lists the file too, keeps it.
+func TestSource_Run_ARemovedOwnerThatAnotherPrefixListsLeavesTheFile(t *testing.T) {
+	t.Parallel()
+
+	nested := polling.SourceSpec{Connection: "c", Prefix: setsPrefix + "sub/"}
+	key := setsPrefix + "sub/y.yaml"
+	ref := flagsource.Ref{Connection: "c", Key: key}
+	store := newGatedStore(map[string]string{fileA: flagFile(1), key: setA})
+	rig := startLanes(t, map[string]*gatedStore{"c": store}, []polling.SourceSpec{prefixSpec(), nested})
+
+	rig.awaitSet(t, ref, 1)
+	require.NoError(t, rig.src.Refresh(t.Context()))
+	drainEvents(rig.out)
+
+	_, err := rig.src.SetSources([]polling.SourceSpec{nested})
+	require.NoError(t, err)
+
+	got := collect(t, rig, func(got []flagsource.Event) bool {
+		return slices.ContainsFunc(got, func(event flagsource.Event) bool {
+			return event.Kind == flagsource.KindSet && event.Set == ref
+		})
+	})
+
+	for i := range got {
+		assert.NotEqual(
+			t,
+			flagsource.KindGone,
+			got[i].Kind,
+			"the file is listed by the other source: %v",
+			describe(got),
+		)
+
+		if got[i].Kind == flagsource.KindPass {
+			assert.Contains(t, got[i].Present, ref, "%v", describe(got))
+		}
+	}
+
+	rig.stop(t)
+}
+
+// The source that takes the file could not list yet: the file stays, as the place of that source is not known.
+func TestSource_Run_ARemovedOwnerKeepsTheFileWhenTheOtherSourceCannotList(t *testing.T) {
 	t.Parallel()
 
 	store := newGatedStore(map[string]string{fileA: flagFile(1), ownedKey: setA})
-	src, err := polling.New(&polling.Config{
-		Backends: map[string]polling.Backend{"c": {Store: store, Lister: store}},
-		Sources:  []polling.SourceSpec{prefixSpec()}, Concurrency: 2, DisableJitter: true,
-	})
+	store.mu.Lock()
+	store.failList, store.failErr = true, errDown
+	store.mu.Unlock()
+
+	rig := startLanes(t, map[string]*gatedStore{"c": store}, []polling.SourceSpec{keySpec(), prefixSpec()})
+	rig.awaitSet(t, ownedRef(), 1)
+	require.Error(t, rig.src.Refresh(t.Context()))
+	drainEvents(rig.out)
+
+	_, err := rig.src.SetSources([]polling.SourceSpec{prefixSpec()})
 	require.NoError(t, err)
 
-	refreshed := make(chan error, 1)
+	got := collect(t, rig, passes(1))
 
-	// Refresh is asked before Run makes its lanes. Whether it comes first or not, it returns after the first pass of the
-	// lanes of Run.
-	go func() { refreshed <- src.Refresh(t.Context()) }()
-
-	out := make(chan flagsource.Event, 64)
-	done := make(chan error, 1)
-	ctx, cancel := context.WithCancel(t.Context())
-
-	defer cancel()
-
-	go func() { done <- src.Run(ctx, out) }()
-
-	select {
-	case err := <-refreshed:
-		require.NoError(t, err)
-	case <-time.After(lanesBound):
-		require.FailNow(t, "Refresh waits for a lane that nobody runs")
+	for i := range got {
+		assert.NotEqual(
+			t,
+			flagsource.KindGone,
+			got[i].Kind,
+			"the other source has not listed the place: %v",
+			describe(got),
+		)
 	}
 
-	assert.GreaterOrEqual(t, src.Stats().Passes, uint64(1))
+	rig.stop(t)
+}
 
-	cancel()
-	require.NoError(t, <-done)
+// Refresh before the lanes exist waits for the first pass of the lanes of Run, for the pass of Poll, or for its
+// context: never for a lane that nobody runs.
+func TestSource_Refresh_BeforeRun(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		after   func(t *testing.T, src *polling.Source, cancel context.CancelFunc)
+		name    string
+		wantErr bool
+	}{
+		{
+			name: "Run makes the lanes",
+			after: func(t *testing.T, src *polling.Source, _ context.CancelFunc) {
+				t.Helper()
+
+				go func() { _ = src.Run(t.Context(), make(chan flagsource.Event, 64)) }()
+			},
+		},
+		{
+			name: "a pass of Poll answers",
+			after: func(t *testing.T, src *polling.Source, _ context.CancelFunc) {
+				t.Helper()
+
+				assert.NoError(t, src.Poll(t.Context(), make(chan flagsource.Event, 64)))
+			},
+		},
+		{
+			name:    "the context ends",
+			after:   func(_ *testing.T, _ *polling.Source, cancel context.CancelFunc) { cancel() },
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				store := newGatedStore(map[string]string{fileA: flagFile(1), ownedKey: setA})
+				src, err := polling.New(&polling.Config{
+					Backends: map[string]polling.Backend{"c": {Store: store, Lister: store}},
+					Sources:  []polling.SourceSpec{prefixSpec()}, Concurrency: 2, DisableJitter: true,
+				})
+				require.NoError(t, err)
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+
+				refreshed := make(chan error, 1)
+
+				go func() { refreshed <- src.Refresh(ctx) }()
+
+				// Refresh waits: nothing runs yet
+				synctest.Wait()
+				assert.Empty(t, refreshed)
+
+				tt.after(t, src, cancel)
+				synctest.Wait()
+
+				if tt.wantErr {
+					require.Error(t, <-refreshed)
+
+					return
+				}
+
+				require.NoError(t, <-refreshed)
+				assert.GreaterOrEqual(t, src.Stats().Passes, uint64(1))
+				cancel()
+				synctest.Wait()
+			})
+		})
+	}
 }
 
 // A lane has one pass at a time: while a pass waits for the store, the next call of Poll waits for it and makes no
@@ -485,4 +600,38 @@ func TestSource_Poll_OnePassAtATime(t *testing.T) {
 
 		assert.Equal(t, 1, sets, "the second pass sent what the first one had sent")
 	})
+}
+
+// A source that holds the file is added before the one that reads it, while that read is slow: the late state of the
+// old owner must not replace the newer one of the new owner.
+func TestSource_Run_AnEarlierSourceAddedDuringASlowReadWins(t *testing.T) {
+	t.Parallel()
+
+	rig, store := overlapRig(t, keySpec())
+
+	store.slowRead(flagFile(2))
+	store.put(fileA, flagFile(2))
+	require.True(t, rig.src.Nudge())
+	awaitEntered(t, store)
+
+	_, err := rig.src.SetSources([]polling.SourceSpec{prefixSpec(), keySpec()})
+	require.NoError(t, err)
+
+	store.put(fileA, flagFile(3))
+	require.True(t, rig.src.Nudge())
+
+	got := collect(t, rig, hasSet(3))
+
+	store.release()
+	require.NoError(t, rig.src.Refresh(t.Context()))
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got = append(got, drainEvents(rig.out)...)
+
+	states := values(got)
+	require.NotEmpty(t, states, "%v", describe(got))
+	assert.True(t, slices.IsSorted(states), "a state came after a newer one: %v", describe(got))
+	assert.Equal(t, 3, states[len(states)-1], "%v", describe(got))
+	assertContinuous(t, got)
+	rig.stop(t)
 }

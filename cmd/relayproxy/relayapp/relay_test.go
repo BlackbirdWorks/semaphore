@@ -66,12 +66,12 @@ type tickScheduler struct {
 	// onStop runs when the polling loop is told to stop, that is during the stop of the core.
 	onStop func()
 	gate   chan struct{}
-	// lanes is the number of loops that wait together; zero is one.
-	lanes int
 	// waiting are the loops that wait now, each named by its wake channel (one for each loop): a loop that comes back
 	// before the others cannot count twice.
 	waiting map[<-chan struct{}]struct{}
-	mu      sync.Mutex
+	// lanes is the number of loops that wait together; zero is one.
+	lanes int
+	mu    sync.Mutex
 }
 
 func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {

@@ -97,11 +97,11 @@ func (s *tickScheduler) count() int {
 	return len(s.waiting)
 }
 
-// await waits until at least n loops wait.
-func (s *tickScheduler) await(n int, bound time.Duration) bool {
+// await waits until at least want loops wait.
+func (s *tickScheduler) await(want int, bound time.Duration) bool {
 	timeout := time.After(bound)
 
-	for s.count() < n {
+	for s.count() < want {
 		select {
 		case <-s.entered:
 		case <-timeout:
@@ -112,20 +112,16 @@ func (s *tickScheduler) await(n int, bound time.Duration) bool {
 	return true
 }
 
-// tick lets the loops that wait go on, one tick for each, and tells how many it was.
-func (s *tickScheduler) tick() int {
+// tick lets the loops that wait go on, one tick for each.
+func (s *tickScheduler) tick() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	n := len(s.waiting)
 
 	for wake, tick := range s.waiting {
 		tick <- struct{}{}
 
 		delete(s.waiting, wake)
 	}
-
-	return n
 }
 
 // recorder is the exporter manager of the tests: it keeps the events it is given.
