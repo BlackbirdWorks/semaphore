@@ -57,7 +57,8 @@ var errPortInUse = errors.New("address already in use")
 
 // tickScheduler is the scheduler of the reader that the test drives: a round per tick, no timer.
 //
-// The change source runs a loop for each source; the scheduler is a barrier for them: it reports one round when every loop
+// The change source runs a loop for each source; the scheduler is a barrier for them: it reports one round when every
+// loop
 // has ended its own, and one tick lets every loop go on.
 type tickScheduler struct {
 	entered chan struct{}
