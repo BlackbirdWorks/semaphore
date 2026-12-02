@@ -341,7 +341,8 @@ func timeText(when time.Time) string {
 // rankOf is the precedence of the flag set file: 1 plus the position of the first source that contains it.
 func rankOf(sources []SourceSpec, ref flagsource.Ref) int {
 	for idx, src := range sources {
-		if ref.Connection == src.Connection && strings.HasPrefix(ref.Key, src.Prefix) {
+		if ref.Connection == src.Connection && (src.Key == ref.Key && src.Key != "" ||
+			src.Key == "" && strings.HasPrefix(ref.Key, src.Prefix)) {
 			return idx + 1
 		}
 	}
@@ -356,6 +357,17 @@ func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *list
 	found := &discovery{}
 
 	for _, src := range sources {
+		if src.Key != "" {
+			// a source that cannot be listed names its flag set file: nothing to list, the read is conditional
+			ref := flagsource.Ref{Connection: src.Connection, Key: src.Key}
+			found.wants = append(found.wants, want{
+				kind: flagsource.KindSetFile, limit: s.cfg.MaxSetFileBytes, ref: ref, rank: rankOf(sources, ref),
+				scope: flagsource.Scope{Connection: src.Connection, Key: src.Key}, named: true,
+			})
+
+			continue
+		}
+
 		got := s.list(ctx, lists, src.Connection, src.Prefix, listFactor*s.cfg.MaxObjects)
 		if got.err != nil {
 			if ctx.Err() != nil {
@@ -502,6 +514,12 @@ func (s *Source) units(
 			continue
 		}
 
+		if wants[i].named && ent.missing {
+			// a flag set file that its source names and the server does not have is gone, like an object that left a
+			// listing: no unit, so it is not present
+			continue
+		}
+
 		if _, dup := seen[key]; dup {
 			continue
 		}
@@ -513,6 +531,11 @@ func (s *Source) units(
 			scope: wants[i].scope,
 		}
 		units = append(units, unt)
+
+		if wants[i].named && ent.problem == nil {
+			// a flag set file that no listing dated says it with the read
+			unt.modified = ent.modified
+		}
 
 		if ent.problem != nil {
 			unt.problem = ent.problem

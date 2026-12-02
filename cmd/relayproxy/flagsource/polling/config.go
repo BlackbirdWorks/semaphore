@@ -55,7 +55,7 @@ const (
 var (
 	// ErrInvalidSpec is returned for sources that cannot be used.
 	ErrInvalidSpec = errors.New("polling: invalid sources")
-	// ErrNoLister is returned when a source names a connection whose kind cannot list a prefix.
+	// ErrNoLister is returned when a source names a prefix of a connection whose kind cannot list; such a connection takes a key.
 	ErrNoLister = errors.New("polling: the connection cannot list keys")
 	// ErrUnknownConnection is returned for a connection that is not one of the backends.
 	ErrUnknownConnection = errors.New("polling: unknown connection")
@@ -81,11 +81,15 @@ type Backend struct {
 	ReadTwice bool
 }
 
-// SourceSpec is a place to look: the flag set files found under a prefix of a connection.
+// SourceSpec is a place to look: the flag set files found under a prefix of a connection, or the one flag set file that
+// Key names. Key is for a connection that cannot list (an http one): it is read, never listed.
 type SourceSpec struct {
 	Connection string
-	// Prefix is the key prefix; empty means the whole connection. A prefix that does not end with a slash gets one.
+	// Prefix is the key prefix; empty means the whole connection. A prefix that does not end with a slash gets one. It is
+	// empty when Key is set.
 	Prefix string
+	// Key is the key of one flag set file; empty for a source that is listed.
+	Key string
 }
 
 // Scheduler is the clock seam of the polling loop: the one place that waits.
@@ -184,6 +188,18 @@ func normalize(sources []SourceSpec, backends map[string]Backend) ([]SourceSpec,
 		switch {
 		case !known:
 			return nil, fmt.Errorf("%w: flagSets.sources: %q", ErrUnknownConnection, src.Connection)
+		case src.Key != "" && src.Prefix != "":
+			return nil, fmt.Errorf("%w: flagSets.sources: connection %q sets both key and prefix", ErrInvalidSpec, src.Connection)
+		case src.Key != "":
+			if _, ok := flagsource.FormatOf(src.Key, flagsource.KindSetFile); !ok || keyProblem(src.Key) != "" {
+				return nil, fmt.Errorf("%w: flagSets.sources: connection %q has a key that is no flag set file", ErrInvalidSpec, src.Connection)
+			}
+
+			if !slices.Contains(out, src) {
+				out = append(out, src)
+			}
+
+			continue
 		case backend.Lister == nil:
 			return nil, fmt.Errorf("%w: flagSets.sources: connection %q", ErrNoLister, src.Connection)
 		}

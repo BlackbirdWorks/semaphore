@@ -383,7 +383,7 @@ func (s *Source) endPass(span tracing.Span, res *passResult, err error) {
 			connections = append(connections, src.Connection)
 		}
 
-		prefixes = append(prefixes, src.Prefix)
+		prefixes = append(prefixes, src.Prefix+src.Key)
 	}
 
 	attrs := []attribute.KeyValue{

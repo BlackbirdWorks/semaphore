@@ -1383,6 +1383,9 @@
                 },
                 "prefix": {
                     "type": "string"
+                },
+                "key": {
+                    "type": "string"
                 }
             },
             "additionalProperties": false,

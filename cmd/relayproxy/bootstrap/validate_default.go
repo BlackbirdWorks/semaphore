@@ -50,9 +50,14 @@ func (v *validator) flagEntries(path string, entries []FlagEntry) {
 			TypeFile,
 			TypeGoogleStorage,
 			TypeAzureBlobStorage,
+			TypeHTTP,
 		)
 		if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 			v.failf(base+".connection", ErrMissingValue, "connection %q sets no bucket", entry.Connection)
+		}
+
+		if ok && conn.HTTP != nil && entry.Prefix != "" {
+			v.failf(base+".prefix", ErrNotAllowed, errHTTPPrefix, entry.Connection)
 		}
 
 		if (entry.Key == "") == (entry.Prefix == "") {
