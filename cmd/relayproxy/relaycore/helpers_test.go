@@ -39,26 +39,93 @@ const (
 )
 
 // tickScheduler is the scheduler of the reader that the test drives: a round per tick, no timer.
+//
+// The change source runs a loop for each source. Each loop that waits is named by its wake channel (one for each
+// loop), so the test knows which loops wait and a loop that comes back before the others cannot count twice. A tick
+// goes to the loops that wait now, one tick for each.
 type tickScheduler struct {
+	// entered says that a loop began to wait: it holds one token at most, and the reader of it looks at who waits.
 	entered chan struct{}
-	release chan struct{}
+	waiting map[<-chan struct{}]chan struct{}
+	mu      sync.Mutex
 }
 
 func newTickScheduler() *tickScheduler {
-	return &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})}
+	return &tickScheduler{entered: make(chan struct{}, 1), waiting: map[<-chan struct{}]chan struct{}{}}
 }
 
 func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
-	s.entered <- struct{}{}
+	tick := make(chan struct{}, 1)
+
+	s.mu.Lock()
+	s.waiting[wake] = tick
+	s.mu.Unlock()
+
+	select {
+	case s.entered <- struct{}{}:
+	default:
+	}
 
 	select {
 	case <-wake:
+		s.leave(wake, tick)
+
 		return nil
 	case <-ctx.Done():
+		s.leave(wake, tick)
+
 		return fmt.Errorf("tick scheduler: %w", ctx.Err())
-	case <-s.release:
+	case <-tick:
 		return nil
 	}
+}
+
+// leave removes the loop from the ones that wait, unless a tick did.
+func (s *tickScheduler) leave(wake <-chan struct{}, tick chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.waiting[wake] == tick {
+		delete(s.waiting, wake)
+	}
+}
+
+func (s *tickScheduler) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.waiting)
+}
+
+// await waits until at least n loops wait.
+func (s *tickScheduler) await(n int, bound time.Duration) bool {
+	timeout := time.After(bound)
+
+	for s.count() < n {
+		select {
+		case <-s.entered:
+		case <-timeout:
+			return false
+		}
+	}
+
+	return true
+}
+
+// tick lets the loops that wait go on, one tick for each, and tells how many it was.
+func (s *tickScheduler) tick() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	n := len(s.waiting)
+
+	for wake, tick := range s.waiting {
+		tick <- struct{}{}
+
+		delete(s.waiting, wake)
+	}
+
+	return n
 }
 
 // recorder is the exporter manager of the tests: it keeps the events it is given.
@@ -270,12 +337,8 @@ func boolInt(b bool) int {
 func (r *rig) settle(t *testing.T) {
 	t.Helper()
 
-	for range max(r.lanes, 1) {
-		select {
-		case <-r.sched.entered:
-		case <-time.After(waitBound):
-			require.FailNow(t, "the reader did not end its round")
-		}
+	if !r.sched.await(max(r.lanes, 1), waitBound) {
+		require.FailNow(t, "the reader did not end its round")
 	}
 }
 
@@ -283,14 +346,11 @@ func (r *rig) settle(t *testing.T) {
 func (r *rig) poll(t *testing.T) {
 	t.Helper()
 
-	for range max(r.lanes, 1) {
-		select {
-		case r.sched.release <- struct{}{}:
-		case <-time.After(waitBound):
-			require.FailNow(t, "the change source is not waiting for a tick")
-		}
+	if !r.sched.await(max(r.lanes, 1), waitBound) {
+		require.FailNow(t, "the change source is not waiting for a tick")
 	}
 
+	r.sched.tick()
 	r.settle(t)
 
 	// the end of the pass is handled by the flag data on its own goroutine
@@ -453,11 +513,9 @@ const azureKeyEnv = "AZKEY"
 func (r *rig) tick(t *testing.T, n int) {
 	t.Helper()
 
-	for range n {
-		select {
-		case r.sched.release <- struct{}{}:
-		case <-time.After(hungBound):
-			require.FailNow(t, "no loop of the change source is waiting for a tick")
-		}
+	if !r.sched.await(n, hungBound) {
+		require.FailNow(t, "no loop of the change source is waiting for a tick")
 	}
+
+	r.sched.tick()
 }

@@ -67,8 +67,10 @@ type tickScheduler struct {
 	onStop func()
 	gate   chan struct{}
 	// lanes is the number of loops that wait together; zero is one.
-	lanes   int
-	waiting int
+	lanes int
+	// waiting are the loops that wait now, each named by its wake channel (one for each loop): a loop that comes back
+	// before the others cannot count twice.
+	waiting map[<-chan struct{}]struct{}
 	mu      sync.Mutex
 }
 
@@ -79,9 +81,13 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan s
 		s.gate = make(chan struct{})
 	}
 
+	if s.waiting == nil {
+		s.waiting = map[<-chan struct{}]struct{}{}
+	}
+
 	gate := s.gate
-	s.waiting++
-	last := s.waiting >= max(s.lanes, 1)
+	s.waiting[wake] = struct{}{}
+	last := len(s.waiting) >= max(s.lanes, 1)
 	s.mu.Unlock()
 
 	if last {
@@ -98,7 +104,7 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan s
 	case <-s.release:
 		// the loop that receives the tick lets the others go
 		s.mu.Lock()
-		s.waiting = 0
+		clear(s.waiting)
 		s.gate = nil
 		s.mu.Unlock()
 		close(gate)
@@ -108,7 +114,7 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan s
 		return nil
 	case <-wake:
 		s.mu.Lock()
-		s.waiting--
+		delete(s.waiting, wake)
 		s.mu.Unlock()
 
 		return nil
