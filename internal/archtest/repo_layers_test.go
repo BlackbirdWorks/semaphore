@@ -55,6 +55,30 @@ func repositoryLayers() *archtest.LayerSpec {
 		TestLayers:  []archtest.Layer{layerPkgs, layerDomain},
 		TestSupport: layerTestSupport,
 		Rules:       repositoryRules(),
+		// the core knows no cloud, database or queue client: an adapter package holds each one
+		NoSDK:      []archtest.Layer{layerDomain, layerPort, layerCore},
+		SDKModules: sdkModules(),
+		// the two helpers of pkgs that hand an SDK type to their caller
+		SDKPackages: []string{"pkgs/awsnotmodified", "pkgs/googlecreds"},
+	}
+}
+
+// sdkModules are the client libraries of clouds, databases and queues that go.mod lists. A package that imports one
+// of them is an adapter (or the application that wires it).
+func sdkModules() []string {
+	return []string{
+		"github.com/redis/go-redis",
+		pkgValkeyGo,
+		"github.com/aws/aws-sdk-go-v2",
+		"github.com/aws/smithy-go",
+		"cloud.google.com/go",
+		"google.golang.org/api",
+		"github.com/Azure/azure-sdk-for-go",
+		"github.com/IBM/sarama",
+		"github.com/jackc/pgx",
+		"go.mongodb.org/mongo-driver",
+		"k8s.io/client-go",
+		"github.com/atc0005/go-teams-notify",
 	}
 }
 
@@ -63,11 +87,14 @@ const (
 	pkgRetriever = "retriever"
 	pkgRedis     = "modules/core/segment/redissegment"
 	pkgValkey    = "modules/core/segment/valkeysegment"
+	pkgRedisAdm  = "modules/core/segment/segmentadmin/redisadmin"
+	pkgValkeyAdm = "modules/core/segment/segmentadmin/valkeyadmin"
 	pkgPolling   = "cmd/relayproxy/flagsource/polling"
 	pkgBootstrap = "cmd/relayproxy/bootstrap"
 	pkgMetric    = "cmd/relayproxy/metric"
 	pkgCache     = "internal/cache"
 	pkgObjStore  = "cmd/relayproxy/flagsource/objectstore"
+	pkgValkeyGo  = "github.com/valkey-io/valkey-go"
 )
 
 // The adapters that are one unit of several packages.
@@ -131,6 +158,8 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "notifier/...", Layer: layerAdapter, PerChild: true},
 		{Path: pkgRedis, Layer: layerAdapter},
 		{Path: pkgValkey, Layer: layerAdapter},
+		{Path: pkgRedisAdm, Layer: layerAdapter},
+		{Path: pkgValkeyAdm, Layer: layerAdapter},
 		{Path: pkgObjStore + "/...", Layer: layerAdapter, PerChild: true},
 		{Path: "internal/connection/...", Layer: layerAdapter},
 		{Path: "internal/statedir", Layer: layerAdapter},

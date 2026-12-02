@@ -1,9 +1,90 @@
-# Ports and capabilities
+# Architecture: core, ports and adapters
 
-How the code is split into ports and implementations, how the layers import each other, and how an optional behaviour of a port is stated. The first
-part is the change source port of the relay (issue #263); the rest is the rule of the issue #226.
+Semaphore is built as a hexagon. The **core** holds what the product does and knows no store, cloud or database. It
+talks to the outside only through **ports**, interfaces that it owns. An **adapter** is one implementation of a port,
+in a package of its own, on top of one client library. The **application** layer (`cmd/...`) is the only place that
+picks an adapter and gives it to the core.
 
-## The change source and the flag data
+```mermaid
+flowchart TB
+    subgraph app["app: cmd/..., cmdhelpers/... (wires the core to the adapters)"]
+        direction LR
+        wiring["relay proxy, CLI, builders"]
+    end
+    subgraph adapters["adapters: one package each, never import each other"]
+        direction LR
+        retrievers["retriever/*"]
+        exporters["exporter/*, notifier/*"]
+        stores["object stores, segment providers,\nsegmentadmin/redisadmin, valkeyadmin"]
+    end
+    subgraph core["core (no client library)"]
+        direction LR
+        engine["engine, cache, flag state, flag data,\nservices, segmentadmin.Store"]
+    end
+    subgraph ports["ports: interfaces the core owns"]
+        direction LR
+        portlist["retriever, exporter, notifier,\nflagsource, objectstore"]
+    end
+    domain["domain: flag model, evaluation, rules, segments"]
+    pkgs["pkgs: shared helpers that know nothing of the application"]
+    sdk[("client libraries: AWS, Google, Azure,\ngo-redis, valkey-go, Kafka, pgx, MongoDB")]
+
+    app -->|imports| adapters
+    adapters -->|imports| core
+    core -->|imports| ports
+    ports -->|imports| domain
+    domain -->|imports| pkgs
+    adapters -->|only adapters and app| sdk
+```
+
+An arrow means "may import", and a layer may also import every layer further in (an adapter may import a port and the
+domain; the `support` layer of shared helpers sits between ports and core). Nothing imports against an arrow.
+
+## Overview
+
+| Layer | In one sentence |
+|---|---|
+| `pkgs` | Small shared helpers (context waits, jitter, HTTP clients, URL redaction) that know nothing of the application. |
+| `domain` | The flag model, the evaluation, the rules engine, the segment model and the control-plane documents. |
+| `ports` | The interfaces the core owns: `retriever`, `exporter`, `notifier`, the change source `flagsource`, the object store. |
+| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, and the segment admin package `segmentadmin` (its `Store` interface, the import and the edits). |
+| `adapters` | One implementation of a port on one client library or protocol, one package each. |
+| `app` | The binaries and the builders that choose an adapter for a connection. |
+| `testsupport` | Doubles, conformance suites (`storetest`, `segmenttest`, `admintest`) and tools that run the whole system. |
+
+Three rules are enforced by tests in `internal/archtest`, and they run with `go test ./...`:
+
+1. **Import direction.** A package imports only the layers inside its own, and adapters never import each other. A
+   package that is in no layer fails. The table is `repositoryRules` in `internal/archtest/repo_layers_test.go`; the
+   allow-list for a known violation is empty and only shrinks.
+2. **No capability discovery by type assertion.** An optional behaviour of a port is a method of the port, never found
+   with `x.(interface{ ... })` or by asserting a port to a wider interface. A wrapper forwards every method.
+3. **No client library in the core.** `domain`, `ports` and `core` never import a cloud, database or queue SDK
+   (`sdkModules` in the same file: go-redis, valkey-go, the AWS, Google and Azure SDKs, Kafka, pgx, MongoDB, the
+   Teams client), nor the two packages of `pkgs` that hand an SDK type to their caller (`pkgs/awsnotmodified`,
+   `pkgs/googlecreds`). Only an adapter does. The allow-list for this rule is empty.
+
+### Where a new adapter goes
+
+1. Make one package for it below its port (`exporter/fooexporter`, `retriever/barretriever`), or next to the core
+   interface it implements (`modules/core/segment/segmentadmin/fooadmin`; `segmentadmin.Store` is a core interface, the
+   layer table below has it in `core`). It imports the interface, the domain and `pkgs/`, never a
+   sibling adapter.
+2. Share nothing with a sibling by importing it. Move the shared code to the port package when it names no client
+   library (the Lua scripts of the segment admin are in `segmentadmin` for this reason), to a `support` package, or to
+   `pkgs/` when it has no application type in its signature.
+3. Add the path to the layer table in `internal/archtest/repo_layers_test.go` as an adapter, and a conformance suite
+   run if the port has one.
+4. Wire it in the builder of the binary (`cmd/relayproxy/events`, `cmd/relayproxy/bootstrap`, `cmd/cli/segment`). The
+   core never names it.
+5. Run `go test ./internal/archtest/`.
+
+## Reference
+
+The rest of this page is the detailed reference: the change source of the relay, the layer table, the object store
+port, how an optional behaviour of a port is stated, and the instrumented clients.
+
+### The change source and the flag data
 
 The relay has one way to learn what to serve: a **change source** finds changes in the stores, and the **flag data**
 reacts to them. Nothing is published to the relay.
@@ -17,7 +98,7 @@ store (S3, directory) --> change source --events on a channel--> flag data --> e
 - Package `cmd/relayproxy/flagsource/polling` is the one source today. It knows the store.
 - Package `cmd/relayproxy/flagdata` is the consumer. It knows nothing about stores.
 
-### The port
+#### The port
 
 `flagsource.Source` has four methods, and every capability is one of them (no type assertion):
 
@@ -27,7 +108,7 @@ store (S3, directory) --> change source --events on a channel--> flag data --> e
 - `Nudge()`: ask for a look now, never blocking; false when the source is waiting after failed passes.
 - `Stats()`: what the source did, for `/info` and the metrics.
 
-### The events
+#### The events
 
 An event is plain data with four kinds:
 
@@ -41,7 +122,7 @@ An event is plain data with four kinds:
   listed, `Incomplete` lists the places (a connection and a key prefix) that it could not list, each with a closed
   reason and bounded detail.
 
-### The contract of a source
+#### The contract of a source
 
 What a source (polling or push) must do for the consumer to be right:
 
@@ -71,7 +152,7 @@ Rules of the contract:
 - An event never holds an API key in a message or the text of a file in its detail.
 - The consumer never reads a store: the bytes are in the event.
 
-### What is on each side
+#### What is on each side
 
 | Polling source (adapter) | Flag data (consumer) |
 |---|---|
@@ -90,13 +171,13 @@ is not validated again, and a changed YAML flag file is read once into a tree, w
 from the last good read. What is refused, and the text of the refusal, are the same as when each check read the file. See
 [Performance](performance.md#the-validation-before-the-build).
 
-### Swap the source
+#### Swap the source
 
 A source that is told about changes (a queue, a notification service) implements the same four methods and sends the
 same events. The consumer, the claim rules and the engine do not change. The consumer tests run against a fake source
 with no store, and that fake is the proof.
 
-### The claim rules in brief
+#### The claim rules in brief
 
 One consumer goroutine owns the state, so there is no lock on the claims. A claim is a flag set name, an API key or a
 public flag key. This follows GO Feature Flag: API keys are unique across flag sets and a tie is broken by a fixed order.
@@ -144,7 +225,7 @@ What is guaranteed: a claim goes to the first file in the order, the same on eve
 cannot be read for a definitive reason claims nothing; the public flag keys of a public flag set that cannot read its
 flag files are unprotected; a replica that has a last good version of a file serves its content where a fresh one has none (see Replicas agree).
 
-### Dates
+#### Dates
 
 The date of a flag set (the `Last-Modified` header, the dates in `/info`, `lastModified` of the change stream) is a pure
 function of the store state that the relay serves: the newest modification time that the store reported among the flag
@@ -175,7 +256,7 @@ replica that reads the same store gives the same date, the same event bytes and 
   is waited for. The provider scenarios of `openfeature/provider_tests` send the `ETag` and the date as the stream gave
   them, and none relies on a date that only grows.
 
-## The broadcast to WebSocket clients
+### The broadcast to WebSocket clients
 
 A change of a flag set reaches the WebSocket clients of that flag set (and only them: a client belongs to the flag set
 of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never waits for a client.
@@ -223,7 +304,7 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
   progress on it; queued messages are dropped; it returns when the writers ended. A connection that registers after
   the close is closed at once.
 
-## Layers and the import direction
+### Layers and the import direction
 
 Every package of the module is in one layer, and a layer imports only the layers inside it. `internal/archtest` reads
 the imports of the non-test files (the same builds as the assertion check) and fails for an import against the
@@ -238,12 +319,12 @@ that each one may import.
 | `ports` | the interfaces that the core owns: `retriever`, `exporter`, `notifier`, `flagsource`, `flagsource/objectstore` | `pkgs`, `domain` |
 | `core` | what the engine and the relay do with them: the engine, the cache, flag state, flag data, the config, the services | `pkgs`, `domain`, `port`, `support` |
 | `support` | helpers that several adapters share and that name no adapter | `pkgs`, `domain`, `port` |
-| `adapters` | one implementation of a port: a store, an exporter, a notifier, a retriever, a segment provider, the HTTP side | the layers above, and itself inside one unit |
+| `adapters` | one implementation of a port: a store, an exporter, a notifier, a retriever, a segment provider, a segment admin store, the HTTP side | the layers above, and itself inside one unit |
 | `app` | the binaries and the wiring of the core to the adapters (`cmd/...`) | everything but `testsupport` |
 | `testsupport` | doubles, conformance suites, load and fleet tools | everything |
 
 - **Adapters never import each other.** A unit is one adapter: each package below `retriever`, `exporter` and
-  `notifier`, each segment provider, the stores, and the HTTP side of the relay. What two adapters share goes to a
+  `notifier`, each segment provider, each segment admin store (`segmentadmin/redisadmin`, `segmentadmin/valkeyadmin`), the stores, and the HTTP side of the relay. What two adapters share goes to a
   `support` package, or to `pkgs/` when it knows nothing of the application.
 - **`pkgs/` imports nothing of the application.** It may import the standard library and third-party packages. A helper
   that two layers need and that has no application type in its signature belongs there, one small package for each
@@ -253,10 +334,13 @@ that each one may import.
   A loop that runs on a schedule (interval, jitter, backoff, stop by context) is `pkgs/poller`: `internal/archtest` fails for a
   `time.NewTicker` or `time.Tick` in non-test code outside it, except the loops on the allow-list of `poller_test.go`.
   A stream that the program does not trust is read with `pkgs/boundedio`, which refuses what is above the limit with a typed error: `internal/archtest` fails for an `io.ReadAll` in non-test code outside it, except the reads on the allow-list of `repo_readall_test.go`. A nil logger becomes a discard logger with `nilguard.LoggerOrDiscard`, never a handler built on the spot.
+- **`domain`, `ports` and `core` import no client library.** The check lists the SDKs of the clouds, databases and queues (`sdkModules`) and fails for an import of one from a non-test file of these layers, or of `pkgs/awsnotmodified` or `pkgs/googlecreds`,
+  the two helpers of `pkgs` that carry an SDK type (no package of these layers imports them today). A test file of
+  these layers is not read for this rule. Only adapters and the application import them. The allow-list for this rule is empty; `segmentadmin` was the last package that broke it.
 - **A package in no layer fails the check.** Add a rule for it in the table when you add a package.
-- **`cmd/...` wires.** A binary is the only place that names an adapter next to the core.
+- **`cmd/...` wires.** A binary is the only place that names an adapter next to the core. `cmd/cli/segment` picks `redisadmin` or `valkeyadmin` for a connection; `segmentadmin` itself imports no client library.
 
-### Adding an adapter
+#### Adding an adapter
 
 1. Make a package for it below the port (`exporter/fooexporter`). It imports the port and `pkgs/`, never a sibling.
 2. If it needs something that a sibling has, move that to `pkgs/` (no application type) or to a `support` package, and
@@ -264,7 +348,7 @@ that each one may import.
 3. Wire it in the builder of the binary (`cmd/relayproxy/events`, `cmd/relayproxy/bootstrap`). The core does not name it.
 4. Run `go test ./internal/archtest/`.
 
-### The allow-list
+#### The allow-list
 
 The imports that go against the direction today are listed in `keptImports` of the same file: the importing package,
 the imported package, the number of files that import it, and the reason with what removes it. The list only shrinks: a
@@ -277,7 +361,7 @@ changes.
 The segment providers share `modules/core/segment/redisproto`, the object-store exporters share `exporter/filebatch`,
 the retrievers that fetch over HTTP share `retriever/shared`, and the object stores share `flagsource/objectstore/storekit`.
 
-### The object store port and its stores
+#### The object store port and its stores
 
 The polling flag source (`cmd/relayproxy/flagsource/polling`) is the code that calls the read port of the object
 stores, so the port lives under `flagsource`, next to the change source it serves, and the stores are its adapters.
@@ -296,9 +380,9 @@ bootstrap file into a store or a connection spec; `cmd/relayproxy/adaptermetric`
 counters of the adapters. The retriever manager is `internal/retrievermanager` (core): the `retriever` package is the
 port only.
 
-## Ports and capabilities
+### Ports and capabilities
 
-## The rule
+### The rule
 
 A port is an interface that the core or the application layer owns: the object store, the retriever, the exporter,
 the event store, the segment provider, the websocket connection. An implementation of a port may have behaviour that
@@ -309,7 +393,7 @@ others do not: releasing a client, closing idle connections, counting dropped ev
   `x.(interface{ CloseIdleConnections() })`).
 - Why: a wrapper that forgets the behaviour hides it without an error, and an implementation that forgets it passes the build.
 
-## Adding a capability to a port
+### Adding a capability to a port
 
 Pick the form that reads best for the port.
 
@@ -329,7 +413,7 @@ Pick the form that reads best for the port.
 - Add `var _ Port = (*Impl)(nil)` next to every implementation.
 - No reflection and no `any` to look for the capability.
 
-## Wrappers forward every capability
+### Wrappers forward every capability
 
 A wrapper (metrics, logging, caching, retry, counting, redaction) implements the whole port and forwards each method
 to the value it wraps. It never embeds the no-op default: when a method is added to the port, the build of a wrapper
@@ -346,7 +430,7 @@ One exception: a wrapper that does not own the store it wraps embeds `NoLifecycl
 An owner that stops using several stores calls `objectstore.ReleaseStores`: the idle connections of every store, then
 the client of every store, each once, in the given order.
 
-## The check
+### The check
 
 `internal/archtest` type-checks the non-test, non-generated Go files of the module (several builds, see the limits
 below) and runs as a Go test (`go test ./internal/archtest`, part of `go test ./...`). It fails for:
@@ -371,7 +455,7 @@ matches no assertion fails the test, so remove the entry with the assertion.
 Assertions to a concrete type (`err.(*FetchError)`), and from `any` or from a standard-library interface to a
 standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not flagged.
 
-### Limits of the check
+#### Limits of the check
 
 - A port handed to a helper that takes `any` and asserts there is not found: `func helper(v any) bool { _, ok :=
   v.(io.Closer); ... }` called as `helper(port)`. The helper alone is an assertion from `any` to a standard-library
@@ -398,7 +482,7 @@ standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not fl
   has an allow-list entry with that reason.
 - Type switches and assertions in test files are not checked: tests may use them.
 
-### The `controlplane` package after publishing went away
+#### The `controlplane` package after publishing went away
 
 The relay builds a manifest of its own for each generation: the identity of the content and the format of the cache
 directory. No program writes one for the relay any more, and the user page of the package shows flag files and
@@ -418,7 +502,7 @@ segments files only.
   `manifest.json` any more: the old code starts empty without an error. Either way it reads from the stores and does
   not fail to start.
 
-## Instrumented clients
+### Instrumented clients
 
 Every outgoing client of the relay is built through its seam, and the seam gives it the OpenTelemetry providers. The providers are plain values, `tracing.Providers` of `pkgs/tracing` (a tracer provider, a meter provider and a propagator), that the startup wiring (`cmd/relayproxy/relayapp`) takes from the OpenTelemetry service and puts in `relaycore.Deps.Tracing`. Nothing is process-wide for them: a client never reads the global provider. With OpenTelemetry off the value is zero, `Enabled()` is false, and a client is built without any instrumentation: nothing wraps it and no call costs anything.
 
@@ -438,7 +522,7 @@ The relay adds no span processor, sampler, propagator, exporter wrapper or attri
 
 `internal/archtest` (`TestClients_Repository`) fails when non-test code builds an HTTP client or transport, an AWS, Redis, Valkey, Google Cloud, Azure, Kafka, Pub/Sub, MongoDB, PostgreSQL or Kubernetes client outside its seam. The clients that have no seam yet are in the allow-list of that test, each with its reason (a client that is built by a library package for an embedding program, a client of the CLI, which runs no OpenTelemetry, or one left untraced by decision); the list only shrinks (an entry for a client that is gone fails too).
 
-### Adding a client
+#### Adding a client
 
 1. Build the client in the package of its seam, and pass `tracing.Providers` to the function that builds it (a field of its config, or an argument). Use the instrumentation that the library offers or recommends, with its own options. Do not write a middleware, a wrapper around the spans or a propagator.
 2. With `providers.Enabled()` false build the client exactly as before.
@@ -446,6 +530,6 @@ The relay adds no span processor, sampler, propagator, exporter wrapper or attri
 4. Test it with the in-memory exporter (`tracetest.SpanRecorder`): the span, its kind, its parent, the error status of a failing call, the headers where the protocol has them, and that no attribute holds a credential. No test may change the global OpenTelemetry state.
 5. Remove the entry of the client from the allow-list of `internal/archtest/repo_clients_test.go`, or add the seam to the rules there.
 
-## OpenTelemetry export
+### OpenTelemetry export
 
 Export is always asynchronous and non-blocking: spans go through the batch span processor (a full queue drops spans) and metrics through a periodic reader. A slow or dead collector costs dropped telemetry, never request latency, and OpenTelemetry stops last, after the core, and waits at most its own stop bound (3 seconds) for a final flush. `internal/archtest` fails for non-test code that references `sdktrace.WithSyncer`, `sdktrace.NewSimpleSpanProcessor` or `sdktrace.WithBlocking`; there is no allow-list.

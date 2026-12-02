@@ -39,8 +39,6 @@ var (
 	// ErrKeyOverlap is returned when a key that an import of the segment derives (its lock, its temporary keys) can be
 	// the key of another segment, or when the keys of two segments are the same.
 	ErrKeyOverlap = errors.New("the keys of the segments overlap")
-	// ErrUnsupportedClient is returned for a go-redis client that is neither a node nor a cluster: it cannot be scanned.
-	ErrUnsupportedClient = errors.New("the client cannot be scanned")
 	// ErrNoSlotTag is returned for a key that cannot get a temporary key in its cluster slot.
 	ErrNoSlotTag = errors.New("the key has a hash tag that cannot be shared by a temporary key")
 	// ErrBadOptions is returned for options out of their bounds.
@@ -52,26 +50,27 @@ var (
 )
 
 const (
-	// scanCount is the COUNT hint of a SCAN call.
-	scanCount = 1000
-	// ttlMissing and ttlNone are the replies of PTTL for a missing key and a key without expiry.
-	ttlMissing = -2
-	ttlNone    = -1
+	// ScanCount is the COUNT hint of a SCAN call.
+	ScanCount = 1000
+	// TTLMissing is the reply of PTTL for a missing key.
+	TTLMissing = -2
+	// TTLNone is the reply of PTTL for a key without expiry.
+	TTLNone = -1
 	// stageLockLost and stageTempGone are the codes of the stage script.
 	stageLockLost = -1
 	stageTempGone = -2
 )
 
-// pttlOf reads the reply of PTTL in milliseconds: whether the key exists, and its ttl (zero for none).
-func pttlOf(millis int64) (bool, time.Duration, error) {
+// PTTLOf reads the reply of PTTL in milliseconds: whether the key exists, and its ttl (zero for none).
+func PTTLOf(millis int64) (bool, time.Duration) {
 	switch millis {
-	case ttlMissing:
-		return false, 0, nil
-	case ttlNone:
-		return true, 0, nil
+	case TTLMissing:
+		return false, 0
+	case TTLNone:
+		return true, 0
 	}
 
-	return true, max(time.Duration(millis)*time.Millisecond, time.Millisecond), nil
+	return true, max(time.Duration(millis)*time.Millisecond, time.Millisecond)
 }
 
 // Mutator is the commands that change a segment. Every method takes the keys it touches as they are; a method that
@@ -224,8 +223,8 @@ func globEscape(prefix string) string {
 // ScanPattern is the SCAN MATCH pattern of the keys that start with prefix.
 func ScanPattern(prefix string) string { return globEscape(prefix) + "*" }
 
-// flag is the script argument of a boolean.
-func flag(on bool) string {
+// ScriptFlag is the script argument of a boolean.
+func ScriptFlag(on bool) string {
 	if on {
 		return "1"
 	}
@@ -233,8 +232,8 @@ func flag(on bool) string {
 	return "0"
 }
 
-// editVerb is the first argument of the edit script.
-func editVerb(remove bool) string {
+// ScriptVerb is the first argument of the edit script.
+func ScriptVerb(remove bool) string {
 	if remove {
 		return "rem"
 	}
@@ -242,14 +241,14 @@ func editVerb(remove bool) string {
 	return "add"
 }
 
-// stageOf reads what the stage script returns.
-func stageOf(code int64) (int64, StageResult, error) {
+// StageOf reads what the stage script returns.
+func StageOf(code int64) (int64, StageResult) {
 	switch code {
 	case stageLockLost:
-		return 0, StageLockLost, nil
+		return 0, StageLockLost
 	case stageTempGone:
-		return 0, StageTempGone, nil
+		return 0, StageTempGone
 	}
 
-	return code, Staged, nil
+	return code, Staged
 }
