@@ -1,6 +1,7 @@
 package relaycore_test
 
 import (
+	"errors"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -222,4 +223,27 @@ func TestE2E_FlagSourcesGitHubRequestLimit(t *testing.T) {
 
 	got, _ := harness.value("key-one")
 	assert.EqualValues(t, 7, got)
+}
+
+// A token that cannot be read when the stores are built stops the start, names the connection, and leaves the token
+// out of the error.
+func TestFlagSourcesGitHub_BuildFailureNamesTheConnection(t *testing.T) {
+	t.Parallel()
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{githubTokenEnv: githubToken, hookEnv: hookURL})
+	deps, _ := newDeps(t, opts)
+	deps.Secrets = secretOptions(map[string]string{hookEnv: hookURL})
+
+	doc := "version: 2\nconnections:\n  repo:\n" + githubConn("https://github.example.com", "") +
+		flagTail(httpSources("repo", "flagsets/one.yaml"), "")
+
+	_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
+	require.Error(t, err)
+
+	buildErr, ok := errors.AsType[*relaycore.BuildError](err)
+	require.True(t, ok)
+	assert.Equal(t, "connections.repo", buildErr.Path)
+	assert.Contains(t, err.Error(), "githubToken")
+	assert.NotContains(t, err.Error(), githubToken)
 }
