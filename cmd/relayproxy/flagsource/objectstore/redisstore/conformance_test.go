@@ -48,7 +48,12 @@ func TestConformance_RedisStoreLister(t *testing.T) {
 		stub := dialtest.StartStub(t, nil, nil)
 		store := storeOn(t, stub.Address(), nil, nil)
 
-		return storetest.ListerFixture{Store: store, Lister: store, Backend: backend{stub: stub}, NoModified: reasonNoTime}
+		return storetest.ListerFixture{
+			Store:      store,
+			Lister:     store,
+			Backend:    backend{stub: stub},
+			NoModified: reasonNoTime,
+		}
 	})
 }
 

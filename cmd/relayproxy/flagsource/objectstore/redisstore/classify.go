@@ -27,9 +27,12 @@ var (
 	ErrNotJSON = errors.New("redis: a value of a flag file is not JSON")
 )
 
-// refusal are the first words of the errors of the server that a retry does not fix without a change of the setting or
+// refused reports whether the error of the server is one that a retry does not fix without a change of the setting or
 // of the ACL of the user.
-var refusal = []string{"NOAUTH", "WRONGPASS", "NOPERM"}
+func refused(text string) bool {
+	return strings.HasPrefix(text, "NOAUTH") || strings.HasPrefix(text, "WRONGPASS") ||
+		strings.HasPrefix(text, "NOPERM")
+}
 
 // isWrongType reports whether the server answered that the key holds no string.
 func isWrongType(err error) bool {
@@ -45,27 +48,24 @@ func classify(ctx context.Context, err error) error {
 		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
 	}
 
-	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
+	fetch, own := errors.AsType[*objectstore.FetchError](err)
+	if own {
 		return fetch // a failure of the store itself, with a cause of its own
 	}
 
-	if reply, ok := errors.AsType[redis.Error](err); ok {
-		text := reply.Error()
+	reply, replied := errors.AsType[redis.Error](err)
 
-		for _, word := range refusal {
-			if strings.HasPrefix(text, word) {
-				return &objectstore.FetchError{Err: ErrAuth, Reason: objectstore.ReasonDenied}
-			}
-		}
-
+	switch {
+	case replied && refused(reply.Error()):
+		return &objectstore.FetchError{Err: ErrAuth, Reason: objectstore.ReasonDenied}
+	case replied:
 		return &objectstore.FetchError{Err: ErrServer, Reason: objectstore.ReasonError, Retryable: true}
+	case errors.Is(dialkit.DialClass(err, ErrUnavailable), dialkit.ErrCertificate):
+		return &objectstore.FetchError{Err: dialkit.ErrCertificate, Reason: objectstore.ReasonDenied}
 	}
 
-	if cause := dialkit.DialClass(err, ErrUnavailable); errors.Is(cause, dialkit.ErrCertificate) {
-		return &objectstore.FetchError{Err: cause, Reason: objectstore.ReasonDenied}
-	}
-
-	if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() || errors.Is(err, context.DeadlineExceeded) {
+	netErr, isNet := errors.AsType[net.Error](err)
+	if isNet && netErr.Timeout() || errors.Is(err, context.DeadlineExceeded) {
 		return &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonTimeout, Retryable: true}
 	}
 

@@ -45,6 +45,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 	}
 
 	next := ""
+
 	if size := objectstore.PageSize(req.Limit); len(names) > size {
 		names = names[:size]
 		next = names[size-1]
@@ -53,13 +54,13 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 	page := objectstore.ListPage{Next: next, Entries: make([]objectstore.ListEntry, 0, len(names))}
 
 	for _, name := range names {
-		entry, err := s.describe(ctx, name)
+		entry, descErr := s.describe(ctx, name)
 
 		switch {
-		case errors.Is(err, objectstore.ErrNotFound):
+		case errors.Is(descErr, objectstore.ErrNotFound):
 			continue
-		case err != nil:
-			return objectstore.ListPage{}, err
+		case descErr != nil:
+			return objectstore.ListPage{}, descErr
 		}
 
 		page.Entries = append(page.Entries, entry)
@@ -114,7 +115,7 @@ func (s *Store) describe(ctx context.Context, name string) (objectstore.ListEntr
 }
 
 // CanHead implements [objectstore.Lister]: Head is a GET.
-func (s *Store) CanHead() bool { return true }
+func (*Store) CanHead() bool { return true }
 
 // Head implements [objectstore.Lister].
 func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {

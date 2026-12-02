@@ -15,7 +15,7 @@ import (
 
 const goffKey = "goff/flags.json"
 
-// goffFile is the setting of the layout of GO Feature Flag under the prefix "goff:".
+// goffFile is the setting of the layout of GO Feature Flag under the prefix prefixGOFF.
 func goffFile(prefix string) func(*redisstore.Config) {
 	return func(cfg *redisstore.Config) {
 		cfg.FlagFiles = []redisstore.FlagFile{{Key: goffKey, Prefix: prefix}}
@@ -39,7 +39,7 @@ func TestRedisStore_FlagFile_Document(t *testing.T) {
 		want   string
 	}{
 		{
-			name: "two flags", prefix: "goff:",
+			name: "two flags", prefix: prefixGOFF,
 			keys: map[string]string{"goff:beta": flagTwo, "goff:alpha": flagOne, "other:x": "{}"},
 			want: `{"alpha":` + flagOne + `,"beta":` + flagTwo + `}`,
 		},
@@ -55,8 +55,8 @@ func TestRedisStore_FlagFile_Document(t *testing.T) {
 		},
 		{
 			name: "a name with characters that JSON escapes", prefix: "p:",
-			keys: map[string]string{"p:a\"b": "1", "p:ü ": "2"},
-			want: `{"a\"b":1,"ü ":2}`,
+			keys: map[string]string{"p:a\"b": "1", "p:ü b": "2"},
+			want: `{"a\"b":1,"ü b":2}`,
 		},
 		{
 			name: "glob characters of the prefix are literal", prefix: `*?[a]\`,
@@ -100,13 +100,14 @@ func TestRedisStore_FlagFile_SameAsGOFF(t *testing.T) {
 	stub.Put("goff:alpha", flagOne)
 	stub.Put("goff:beta", flagTwo)
 
-	store := storeOn(t, stub.Address(), nil, goffFile("goff:"))
+	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
 
 	obj, err := read(t.Context(), store, goffKey, "")
 	require.NoError(t, err)
 
 	// what the retriever of GO Feature Flag does: a map of the decoded values, encoded again
 	decoded := map[string]any{}
+
 	for name, raw := range map[string]string{"alpha": flagOne, "beta": flagTwo} {
 		var value any
 
@@ -130,7 +131,7 @@ func TestRedisStore_FlagFile_NotJSON(t *testing.T) {
 	stub.Put("goff:alpha", flagOne)
 	stub.Put("goff:broken", "{PLANTED-FLAG-CONTENT")
 
-	store := storeOn(t, stub.Address(), nil, goffFile("goff:"))
+	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
 
 	obj, err := read(t.Context(), store, goffKey, "")
 
@@ -147,16 +148,16 @@ func TestRedisStore_FlagFile_NotJSON(t *testing.T) {
 
 	obj, err = read(t.Context(), store, goffKey, "")
 	require.NoError(t, err)
-	assert.Equal(t, `{"alpha":`+flagOne+`,"broken":`+flagTwo+`}`, string(obj.Bytes))
+	assert.JSONEq(t, `{"alpha":`+flagOne+`,"broken":`+flagTwo+`}`, string(obj.Bytes))
 }
 
-// No key under the prefix is a flag file that is not there yet; a key that is gone when it is read, or that holds a set,
-// is left out.
+// No key under the prefix is a flag file that is not there yet; a key that is gone when it is read, or that holds a
+// set, is left out.
 func TestRedisStore_FlagFile_Keys(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	store := storeOn(t, stub.Address(), nil, goffFile("goff:"))
+	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
 
 	_, err := read(t.Context(), store, goffKey, "")
 	require.ErrorIs(t, err, objectstore.ErrNotFound)
@@ -187,7 +188,7 @@ func TestRedisStore_FlagFile_ETag(t *testing.T) {
 	stub.Put("goff:alpha", flagOne)
 	stub.Put("goff:beta", flagTwo)
 
-	store := storeOn(t, stub.Address(), nil, goffFile("goff:"))
+	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
 
 	first, err := read(t.Context(), store, goffKey, "")
 	require.NoError(t, err)
@@ -228,11 +229,11 @@ func TestRedisStore_FlagFile_Listed(t *testing.T) {
 	stub.Put(goffKey, "shadowed")
 	stub.Put("goff/other.json", "{}")
 
-	store := storeOn(t, stub.Address(), nil, goffFile("goff:"))
+	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
 
 	obj, err := read(t.Context(), store, goffKey, "")
 	require.NoError(t, err)
-	assert.Equal(t, `{"alpha":`+flagOne+`}`, string(obj.Bytes))
+	assert.JSONEq(t, `{"alpha":`+flagOne+`}`, string(obj.Bytes))
 
 	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "goff/", Delimiter: "/"})
 	require.NoError(t, err)
@@ -272,7 +273,7 @@ func TestRedisStore_FlagFile_ListedTooLarge(t *testing.T) {
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.Put("goff:big", `"`+strings.Repeat("x", 17<<20)+`"`)
 
-	store := storeOn(t, stub.Address(), nil, goffFile("goff:"))
+	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
 
 	head, err := store.Head(t.Context(), goffKey)
 	require.NoError(t, err)

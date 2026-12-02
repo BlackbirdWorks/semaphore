@@ -37,7 +37,12 @@ func (s *Store) assemble(ctx context.Context, prefix string, limit int64) ([]byt
 			continue
 		}
 
-		name, _ := json.Marshal(strings.TrimPrefix(key, prefix))
+		name, nameErr := json.Marshal(strings.TrimPrefix(key, prefix))
+		if nameErr != nil {
+			return nil, &objectstore.FetchError{
+				Err: fmt.Errorf("%w", ErrNotJSON), Reason: objectstore.ReasonError, Retryable: true,
+			}
+		}
 
 		if flags > 0 {
 			doc.WriteByte(',')

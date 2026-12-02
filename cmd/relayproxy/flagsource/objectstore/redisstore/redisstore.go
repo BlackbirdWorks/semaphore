@@ -30,8 +30,10 @@ type FlagFile struct {
 // Config is the setting of a [Store].
 type Config struct {
 	// Client is the go-redis client of the connection, with its tracing hook. The store owns it from New: Close closes
-	// it. A cluster client is scanned master by master.
+	// it.
 	Client redis.UniversalClient
+	// Cluster is the same client as a cluster client, nil for a single server. A cluster is scanned master by master.
+	Cluster *redis.ClusterClient
 	// FlagFiles are the virtual flag files of the layout of GO Feature Flag.
 	FlagFiles []FlagFile
 	// RequestTimeout bounds one Get or List, every command of it together. Zero means
@@ -43,8 +45,8 @@ type Config struct {
 //
 // A key is an object: its value is the content. Get is GET, List is SCAN with MATCH on the prefix (every key under it,
 // a slash is only a character, the glob characters of the prefix taken as they are). A key that holds no string (a
-// set of the segments, say) is no object. Redis keeps no version and no time for a key, so the ETag, and the marker of a
-// listing, is the SHA-256 of the value: an unchanged value is never loaded twice, and the modification time is zero
+// set of the segments, say) is no object. Redis keeps no version and no time for a key, so the ETag, and the marker of
+// a listing, is the SHA-256 of the value: an unchanged value is never loaded twice, and the modification time is zero
 // (a time of the server would differ between replicas, and Redis has none). A listing reads every value under the
 // prefix to give that marker: use a prefix that holds flag files only.
 //
@@ -54,6 +56,7 @@ type Config struct {
 // for GO Feature Flag, so that a half-parsed document is never served.
 type Store struct {
 	client  redis.UniversalClient
+	cluster *redis.ClusterClient
 	virtual map[string]string
 	timeout time.Duration
 }
@@ -80,7 +83,8 @@ func New(cfg *Config) (*Store, error) {
 
 		switch {
 		case !storekit.ValidCloudKey(file.Key) || !strings.HasSuffix(strings.ToLower(file.Key), ".json"):
-			return nil, fmt.Errorf("%w: a flag file key is a clean relative key that ends in .json", objectstore.ErrInvalidConfig)
+			return nil, fmt.Errorf("%w: a flag file key is a clean relative key that ends in .json",
+				objectstore.ErrInvalidConfig)
 		case dup:
 			return nil, fmt.Errorf("%w: two flag files have the same key", objectstore.ErrInvalidConfig)
 		case !validPrefix(file.Prefix):
@@ -95,7 +99,7 @@ func New(cfg *Config) (*Store, error) {
 		timeout = storekit.DefaultCloudRequestTimeout
 	}
 
-	return &Store{client: cfg.Client, virtual: virtual, timeout: timeout}, nil
+	return &Store{client: cfg.Client, cluster: cfg.Cluster, virtual: virtual, timeout: timeout}, nil
 }
 
 // validPrefix reports whether a prefix of keys can be asked for: no control character, and short enough to name a key.
@@ -104,7 +108,7 @@ func validPrefix(prefix string) bool {
 }
 
 // Format implements [fmt.Formatter]: every verb prints the kind of the store and nothing of the setting.
-func (s *Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("RedisStore{}")) }
+func (*Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("RedisStore{}")) }
 
 // Close closes the client.
 func (s *Store) Close() error {
@@ -117,7 +121,7 @@ func (s *Store) Close() error {
 }
 
 // CloseIdleConnections does nothing: the pool of go-redis reaps its idle connections itself.
-func (s *Store) CloseIdleConnections() {}
+func (*Store) CloseIdleConnections() {}
 
 // hashOf is the ETag and the marker of a value.
 func hashOf(value []byte) string {

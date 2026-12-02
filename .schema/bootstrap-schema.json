@@ -2404,6 +2404,12 @@
                 "password": {
                     "$ref": "#/$defs/Secret"
                 },
+                "flagFiles": {
+                    "items": {
+                        "$ref": "#/$defs/RedisFlagFile"
+                    },
+                    "type": "array"
+                },
                 "addresses": {
                     "items": {
                         "type": "string",
@@ -2421,12 +2427,6 @@
                 },
                 "script": {
                     "type": "boolean"
-                },
-                "flagFiles": {
-                    "items": {
-                        "$ref": "#/$defs/RedisFlagFile"
-                    },
-                    "type": "array"
                 }
             },
             "additionalProperties": false,

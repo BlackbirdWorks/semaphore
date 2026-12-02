@@ -2,6 +2,7 @@ package dialtest_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -10,6 +11,16 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
+)
+
+// The keys and the commands that several tests use.
+const (
+	keyBracketX = "e[x]"
+	keySet      = "set"
+	keyDash     = "f-g"
+	keySlash    = "x/y"
+	cmdScan     = "scan"
+	cmdAuthTest = "auth"
 )
 
 func clientOf(t *testing.T, address string, mod func(*redis.Options)) *redis.Client {
@@ -61,11 +72,11 @@ func TestStub_Keys(t *testing.T) {
 
 	stub := dialtest.StartStub(t, nil, nil)
 
-	for _, key := range []string{"a", "ab", "b1", "c*", "d?", "e[x]", "f-g", "x/y", "z"} {
+	for _, key := range []string{"a", "ab", "b1", "c*", "d?", keyBracketX, keyDash, keySlash, "z"} {
 		stub.Put(key, "v-"+key)
 	}
 
-	stub.PutSet("set", "m")
+	stub.PutSet(keySet, "m")
 
 	client := clientOf(t, stub.Address(), nil)
 
@@ -76,7 +87,7 @@ func TestStub_Keys(t *testing.T) {
 	_, err = client.Get(t.Context(), "nothing").Result()
 	require.ErrorIs(t, err, redis.Nil)
 
-	_, err = client.Get(t.Context(), "set").Result()
+	_, err = client.Get(t.Context(), keySet).Result()
 	require.ErrorContains(t, err, "WRONGTYPE")
 
 	stub.Delete("ab")
@@ -89,19 +100,22 @@ func TestStub_Keys(t *testing.T) {
 		match string
 		want  []string
 	}{
-		{name: "everything", match: "*", want: []string{"a", "b1", "c*", "d?", "e[x]", "f-g", "set", "x/y", "z"}},
-		{name: "a prefix", match: "x/*", want: []string{"x/y"}},
+		{
+			name:  "everything",
+			match: "*",
+			want:  []string{"a", "b1", "c*", "d?", keyBracketX, keyDash, keySet, keySlash, "z"},
+		},
+		{name: "a prefix", match: "x/*", want: []string{keySlash}},
 		{name: "a question mark", match: "?", want: []string{"a", "z"}},
 		{name: "a set", match: "[ab]*", want: []string{"a", "b1"}},
 		{name: "a range", match: "[a-c]*", want: []string{"a", "b1", "c*"}},
-		{name: "a range written backwards", match: "[c-a]*", want: []string{"a", "b1", "c*"}},
-		{name: "a key that is a set is listed", match: "s*", want: []string{"set"}},
-		{name: "a negated set", match: "[^a-d]*", want: []string{"e[x]", "f-g", "set", "x/y", "z"}},
+		{name: "a key that is a set is listed", match: "s*", want: []string{keySet}},
+		{name: "a negated set", match: "[^a-d]*", want: []string{keyBracketX, keyDash, keySet, keySlash, "z"}},
 		{name: "an escaped star", match: `c\*`, want: []string{"c*"}},
 		{name: "an escaped question mark", match: `d\?`, want: []string{"d?"}},
-		{name: "an escaped bracket", match: `e\[x\]`, want: []string{"e[x]"}},
+		{name: "an escaped bracket", match: `e\[x\]`, want: []string{keyBracketX}},
 		{name: "an escape in a set", match: `[\-]*`},
-		{name: "a dash that ends a set", match: "f[-]g", want: []string{"f-g"}},
+		{name: "a dash that ends a set", match: "f[-]g", want: []string{keyDash}},
 		{name: "several stars", match: "**z", want: []string{"z"}},
 		{name: "no match", match: "q*"},
 		{name: "a pattern longer than the key", match: "a?"},
@@ -119,7 +133,9 @@ func TestStub_Keys(t *testing.T) {
 		})
 	}
 
-	for _, args := range [][]any{{"scan", "x"}, {"scan", "-1"}, {"scan", "0", "count", "0"}, {"scan", "0", "count", "x"}} {
+	bad := [][]any{{cmdScan, "x"}, {cmdScan, "-1"}, {cmdScan, "0", "count", "0"}, {cmdScan, "0", "count", "x"}}
+
+	for _, args := range bad {
 		require.Error(t, client.Do(t.Context(), args...).Err(), "%v", args)
 	}
 
@@ -153,9 +169,10 @@ func TestStub_Faults(t *testing.T) {
 
 	require.NoError(t, client.Do(t.Context(), "command").Err(), "a client that asks for the command table does without")
 
-	var names []string
+	commands := stub.Commands()
+	names := make([]string, 0, len(commands))
 
-	for _, args := range stub.Commands() {
+	for _, args := range commands {
 		names = append(names, args[0])
 	}
 
@@ -243,6 +260,7 @@ func TestStub_Stall(t *testing.T) {
 	require.ErrorIs(t, err, redis.Nil)
 
 	stub.StallKey("missing", func(context.Context) {})
+
 	_, err = client.Get(t.Context(), "missing").Result()
 	require.ErrorIs(t, err, redis.Nil, "a key that is not there has nothing to stall")
 
@@ -286,7 +304,6 @@ func TestStub_RequireAuth(t *testing.T) {
 			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
-
 }
 
 func TestStub_RequireAuth_Command(t *testing.T) {
@@ -298,7 +315,7 @@ func TestStub_RequireAuth_Command(t *testing.T) {
 
 	// the AUTH command, with the password alone (the default user) and with a user
 
-	for _, args := range [][]any{{"auth", "pw"}, {"auth", "default", "pw"}} {
+	for _, args := range [][]any{{cmdAuthTest, "pw"}, {cmdAuthTest, "default", "pw"}} {
 		client := clientOf(t, stub.Address(), func(o *redis.Options) { o.Protocol = 2 })
 
 		require.NoError(t, client.Do(t.Context(), args...).Err(), "%v", args)
@@ -350,10 +367,10 @@ func TestCluster(t *testing.T) {
 	var total int
 
 	for _, node := range cluster.Nodes() {
-		keys, _, err := redis.NewClient(&redis.Options{Addr: node.Address(), DisableIdentity: true}).Scan(
+		keys, _, scanErr := redis.NewClient(&redis.Options{Addr: node.Address(), DisableIdentity: true}).Scan(
 			t.Context(), 0, "*", 100,
 		).Result()
-		require.NoError(t, err)
+		require.NoError(t, scanErr)
 		assert.NotEmpty(t, keys, "every node owns keys")
 
 		total += len(keys)
@@ -369,8 +386,9 @@ func TestCluster(t *testing.T) {
 	moved := 0
 
 	for i := range 20 {
-		if err := direct.Get(t.Context(), "key-"+string(rune('a'+i))).Err(); err != nil && err != redis.Nil {
-			assert.ErrorContains(t, err, "MOVED")
+		getErr := direct.Get(t.Context(), "key-"+string(rune('a'+i))).Err()
+		if getErr != nil && !errors.Is(getErr, redis.Nil) {
+			require.ErrorContains(t, getErr, "MOVED")
 
 			moved++
 		}

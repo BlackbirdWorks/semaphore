@@ -3,7 +3,9 @@ package dialtest
 import (
 	"context"
 	"io"
+	"maps"
 	"net"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,12 +32,12 @@ type extras struct {
 	faultCmd map[string]string
 	held     map[string]func(context.Context)
 	stalled  map[string]func(context.Context)
+	topology *topology
 	user     string
 	password string
-	needAuth bool
 	log      [][]string
-	topology *topology
 	mu       sync.Mutex
+	needAuth bool
 }
 
 // session is the state of one connection.
@@ -218,52 +220,67 @@ func (s *Stub) Commands() [][]string {
 	return out
 }
 
-// dispatch answers one command: the faults and the login rules first, then SCAN, then what the segment providers use.
+// intake is what the stub decides about a command while it holds the lock of the arrangements: the faults that apply,
+// whether a login is due, and the hold or stall of the key.
+type intake struct {
+	hold     func(context.Context)
+	stall    func(context.Context)
+	fault    string
+	needAuth bool
+}
+
+// take logs the command and reads the arrangements that apply to it.
+func (s *Stub) take(name string, args []string) intake {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	s.extra.log = append(s.extra.log, slices.Clone(args))
+
+	plan := intake{needAuth: s.extra.needAuth, fault: s.extra.faultCmd[name]}
+
+	if name == cmdGet && len(args) >= argsOfGet {
+		plan.hold, plan.stall = s.extra.held[args[1]], s.extra.stalled[args[1]]
+
+		if plan.fault == "" {
+			plan.fault = s.extra.faultKey[args[1]]
+		}
+	}
+
+	return plan
+}
+
+// dispatch answers one command: the login rules and the faults first, then SCAN, then what the segment providers use.
 func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bool) {
 	name := strings.ToUpper(args[0])
-
-	s.extra.mu.Lock()
-	s.extra.log = append(s.extra.log, slices.Clone(args))
-	needAuth := s.extra.needAuth
-	fault, faulted := s.extra.faultCmd[name]
-	hold := s.holdOf(name, args)
-
-	var stall func(context.Context)
-	if name == "GET" && len(args) >= argsOfGet {
-		stall = s.extra.stalled[args[1]]
-	}
-
-	var keyFault string
-	if name == "GET" && len(args) >= argsOfGet {
-		keyFault = s.extra.faultKey[args[1]]
-	}
-	s.extra.mu.Unlock()
+	plan := s.take(name, args)
 
 	if raw := s.answer.Load(); raw != nil {
 		return *raw, *raw != ""
 	}
 
-	if needAuth && !sess.authed {
+	if plan.needAuth && !sess.authed {
 		if reply, handled := s.login(sess, name, args); handled {
 			return reply, true
 		}
 	}
 
-	switch {
-	case faulted:
-		return fault, true
-	case keyFault != "":
-		return keyFault, true
+	if plan.fault != "" {
+		return plan.fault, true
 	}
 
-	if hold != nil {
-		waitHeld(conn, hold)
+	if plan.hold != nil {
+		waitHeld(conn, plan.hold)
 	}
 
-	if stall != nil {
-		return s.stalledReply(conn, args[1], stall)
+	if plan.stall != nil {
+		return s.stalledReply(conn, args[1], plan.stall)
 	}
 
+	return s.serveCommand(name, args)
+}
+
+// serveCommand answers a command that no arrangement took.
+func (s *Stub) serveCommand(name string, args []string) (string, bool) {
 	if t := s.extra.topology; t != nil {
 		if reply, handled := t.route(s, name, args); handled {
 			return reply, true
@@ -275,22 +292,13 @@ func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bo
 		return "*0\r\n", true // no command table: a client that asks does without
 	case "SCAN":
 		return s.scan(args), true
-	case "GET":
+	case cmdGet:
 		if reply, handled := s.getWrongType(args); handled {
 			return reply, true
 		}
 	}
 
 	return s.reply(args)
-}
-
-// holdOf is the hold of a GET; s.extra.mu is held.
-func (s *Stub) holdOf(name string, args []string) func(context.Context) {
-	if name != "GET" || len(args) < argsOfGet {
-		return nil
-	}
-
-	return s.extra.held[args[1]]
 }
 
 func (s *Stub) getWrongType(args []string) (string, bool) {
@@ -310,13 +318,13 @@ func (s *Stub) login(sess *session, name string, args []string) (string, bool) {
 	user, password, given := "", "", false
 
 	switch {
-	case name == "HELLO" && len(args) >= helloAuthLen && strings.EqualFold(args[helloAuthAt], "AUTH"):
+	case name == cmdHello && len(args) >= helloAuthLen && strings.EqualFold(args[helloAuthAt], "AUTH"):
 		user, password, given = args[helloAuthAt+1], args[helloAuthAt+2], true
-	case name == "AUTH" && len(args) == argsOfGet:
+	case name == cmdAuth && len(args) == argsOfGet:
 		user, password, given = "default", args[1], true
-	case name == "AUTH" && len(args) > argsOfGet:
+	case name == cmdAuth && len(args) > argsOfGet:
 		user, password, given = args[1], args[2], true
-	case name == "HELLO":
+	case name == cmdHello:
 		return "-NOAUTH HELLO must be called with the client already authenticated\r\n", true
 	}
 
@@ -341,52 +349,61 @@ func (s *Stub) login(sess *session, name string, args []string) (string, bool) {
 	return "", false
 }
 
-// scan answers SCAN cursor [MATCH pattern] [COUNT n] over the string keys and the sets: the cursor is the position in
-// the sorted keys, so a listing is the same one on every call, and a key that is added or removed between two calls
-// moves the later ones, as it may on a server.
-func (s *Stub) scan(args []string) string {
+// scanRequest is a SCAN: where it starts, which keys it wants and how many it looks at.
+type scanRequest struct {
+	pattern string
+	cursor  int
+	count   int
+}
+
+// scanArgs reads SCAN cursor [MATCH pattern] [COUNT n]; the second result is the error reply of a bad command.
+func scanArgs(args []string) (scanRequest, string) {
 	cursor, err := strconv.Atoi(args[1])
 	if err != nil || cursor < 0 {
-		return "-ERR invalid cursor\r\n"
+		return scanRequest{}, "-ERR invalid cursor\r\n"
 	}
 
-	pattern, count := "*", defaultScanCount
+	req := scanRequest{pattern: "*", cursor: cursor, count: defaultScanCount}
 
 	for i := scanArgsFirst; i+1 < len(args); i += 2 {
 		switch strings.ToUpper(args[i]) {
 		case "MATCH":
-			pattern = args[i+1]
+			req.pattern = args[i+1]
 		case "COUNT":
-			count, err = strconv.Atoi(args[i+1])
-			if err != nil || count < 1 {
-				return "-ERR syntax error\r\n"
+			req.count, err = strconv.Atoi(args[i+1])
+			if err != nil || req.count < 1 {
+				return scanRequest{}, "-ERR syntax error\r\n"
 			}
 		}
 	}
 
+	return req, ""
+}
+
+// scan answers SCAN over the string keys and the sets: the cursor is the position in the sorted keys, so a listing is
+// the same one on every call, and a key that is added or removed between two calls moves the later ones, as it may on a
+// server.
+func (s *Stub) scan(args []string) string {
+	req, bad := scanArgs(args)
+	if bad != "" {
+		return bad
+	}
+
 	s.mu.Lock()
-	keys := make([]string, 0, len(s.values)+len(s.sets))
-
-	for key := range s.values {
-		keys = append(keys, key)
-	}
-
-	for key := range s.sets {
-		keys = append(keys, key)
-	}
+	keys := slices.Collect(maps.Keys(s.values))
+	keys = slices.AppendSeq(keys, maps.Keys(s.sets))
 	s.mu.Unlock()
 
 	slices.Sort(keys)
 
-	end := min(cursor+count, len(keys))
-	if cursor > len(keys) {
-		cursor = len(keys)
-	}
+	cursor := min(req.cursor, len(keys))
+	end := min(cursor+req.count, len(keys))
+	matcher := globRegexp(req.pattern)
 
 	var matched []string
 
 	for _, key := range keys[cursor:end] {
-		if globMatch(pattern, key) {
+		if matcher != nil && matcher.MatchString(key) {
 			matched = append(matched, key)
 		}
 	}
@@ -398,9 +415,7 @@ func (s *Stub) scan(args []string) string {
 
 	var out strings.Builder
 
-	out.WriteString("*2\r\n")
-	out.WriteString(bulk(strconv.Itoa(next)))
-	out.WriteString("*" + strconv.Itoa(len(matched)) + "\r\n")
+	out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(len(matched)) + "\r\n")
 
 	for _, key := range matched {
 		out.WriteString(bulk(key))
@@ -411,97 +426,69 @@ func (s *Stub) scan(args []string) string {
 
 func bulk(value string) string { return "$" + strconv.Itoa(len(value)) + "\r\n" + value + "\r\n" }
 
-// globMatch is the pattern of MATCH: * and ? and [set] with ranges and ^, and \ to take the next byte as it is.
-func globMatch(pattern, text string) bool {
-	for len(pattern) > 0 {
-		switch pattern[0] {
+// globRegexp is the pattern of MATCH (* ? [set] [^set] and \ to take the next character as it is) as a regular
+// expression over the whole key; nil for a pattern that is none (a set that is not closed).
+func globRegexp(pattern string) *regexp.Regexp {
+	var out strings.Builder
+
+	out.WriteString("(?s)^")
+
+	runes := []rune(pattern)
+
+	for i := 0; i < len(runes); i++ {
+		switch char := runes[i]; char {
 		case '*':
-			for len(pattern) > 1 && pattern[1] == '*' {
-				pattern = pattern[1:]
-			}
-
-			if len(pattern) == 1 {
-				return true
-			}
-
-			for i := 0; i <= len(text); i++ {
-				if globMatch(pattern[1:], text[i:]) {
-					return true
-				}
-			}
-
-			return false
+			out.WriteString(".*")
 		case '?':
-			if text == "" {
-				return false
-			}
-
-			pattern, text = pattern[1:], text[1:]
+			out.WriteString(".")
 		case '[':
-			if text == "" {
-				return false
-			}
+			class, end := globClass(runes, i+1)
+			out.WriteString(class)
 
-			ok, rest := matchSet(pattern[1:], text[0])
-			if !ok {
-				return false
-			}
-
-			pattern, text = rest, text[1:]
+			i = end
 		case '\\':
-			if len(pattern) > 1 {
-				pattern = pattern[1:]
-			}
+			i = min(i+1, len(runes)-1)
 
-			if text == "" || pattern[0] != text[0] {
-				return false
-			}
-
-			pattern, text = pattern[1:], text[1:]
+			out.WriteString(regexp.QuoteMeta(string(runes[i])))
 		default:
-			if text == "" || pattern[0] != text[0] {
-				return false
-			}
-
-			pattern, text = pattern[1:], text[1:]
+			out.WriteString(regexp.QuoteMeta(string(char)))
 		}
 	}
 
-	return text == ""
+	out.WriteString("$")
+
+	matcher, err := regexp.Compile(out.String())
+	if err != nil {
+		return nil
+	}
+
+	return matcher
 }
 
-// matchSet matches one byte against the set that starts after its "[", and returns what is left of the pattern after
-// its "]".
-func matchSet(pattern string, char byte) (bool, string) {
-	negate := len(pattern) > 0 && pattern[0] == '^'
-	if negate {
-		pattern = pattern[1:]
+// globClass is the set that starts at from (after its "[") as a class of a regular expression, and where its "]" is.
+func globClass(pattern []rune, from int) (string, int) {
+	var out strings.Builder
+
+	out.WriteString("[")
+
+	i := from
+	if i < len(pattern) && pattern[i] == '^' {
+		out.WriteString("^")
+
+		i++
 	}
 
-	matched := false
+	for ; i < len(pattern) && pattern[i] != ']'; i++ {
+		if pattern[i] == '\\' && i+1 < len(pattern) {
+			i++
 
-	for len(pattern) > 0 && pattern[0] != ']' {
-		switch {
-		case pattern[0] == '\\' && len(pattern) > 1:
-			matched = matched || pattern[1] == char
-			pattern = pattern[2:]
-		case len(pattern) > 2 && pattern[1] == '-' && pattern[2] != ']':
-			low, high := pattern[0], pattern[2]
-			if low > high {
-				low, high = high, low
-			}
-
-			matched = matched || (char >= low && char <= high)
-			pattern = pattern[3:]
-		default:
-			matched = matched || pattern[0] == char
-			pattern = pattern[1:]
+			out.WriteString(`\`)
 		}
+
+		out.WriteRune(pattern[i])
 	}
 
-	if len(pattern) > 0 {
-		pattern = pattern[1:]
-	}
+	out.WriteString("]")
 
-	return matched != negate, pattern
+	return out.String(), i
 }

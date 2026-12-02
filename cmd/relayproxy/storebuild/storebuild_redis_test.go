@@ -17,6 +17,7 @@ import (
 )
 
 const (
+	redisSetKey   = "sets/a.yaml"
 	redisPassword = "PLANTED-REDIS-PASSWORD-5521"
 	redisUser     = "planted-reader-9930"
 	redisContent  = "PLANTED-FLAG-CONTENT-4417"
@@ -35,7 +36,7 @@ func TestRedis_Store(t *testing.T) {
 
 	stub, caPEM := dialtest.StartTLSStub(t, nil, nil)
 	stub.RequireAuth(redisUser, redisPassword)
-	stub.Put("sets/a.yaml", "name: a\n")
+	stub.Put(redisSetKey, "name: a\n")
 	stub.Put("goff:alpha", `{"variations":{"v":1}}`)
 
 	opts := options(envMap{redisEnv: redisPassword}, fileMap{caPath: string(caPEM)})
@@ -49,7 +50,7 @@ func TestRedis_Store(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets/a.yaml", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 
@@ -74,7 +75,7 @@ func TestRedis_StoreFailures(t *testing.T) {
 			wantContain: "password",
 		},
 		{
-			name: "a bundle that cannot be read", extra: tlsOn, opts: options(envMap{redisEnv: "x"}, fileMap{}),
+			name: "a CA bundle that cannot be read", extra: tlsOn, opts: options(envMap{redisEnv: "x"}, fileMap{}),
 			wantContain: caBundleKey,
 		},
 		{
@@ -122,13 +123,16 @@ func TestRedis_Tracing(t *testing.T) {
 
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.RequireAuth(redisUser, redisPassword)
-	stub.Put("sets/a.yaml", "name: "+redisContent+"\n")
+	stub.Put(redisSetKey, "name: "+redisContent+"\n")
 	stub.Put("goff:"+redisContent, `{"variations":{"v":"`+redisContent+`"}}`)
 
 	opts := options(envMap{redisEnv: redisPassword}, nil)
 
-	cfg, err := bootstrap.Parse([]byte(redisDoc(stub.Address(), "    flagFiles: [{key: goff.json, prefix: \"goff:\"}]\n")),
-		nil, opts)
+	cfg, err := bootstrap.Parse(
+		[]byte(redisDoc(stub.Address(), "    flagFiles: [{key: goff.json, prefix: \"goff:\"}]\n")),
+		nil,
+		opts,
+	)
 	require.NoError(t, err)
 
 	providers, sink := dialtest.NewTracing(t)
@@ -138,7 +142,7 @@ func TestRedis_Tracing(t *testing.T) {
 
 	ctx, parent := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
 
-	_, err = store.Get(ctx, objectstore.GetRequest{Key: "sets/a.yaml", Limit: 1 << 20})
+	_, err = store.Get(ctx, objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)
 
 	_, err = store.Get(ctx, objectstore.GetRequest{Key: "goff.json", Limit: 1 << 20})
@@ -150,7 +154,7 @@ func TestRedis_Tracing(t *testing.T) {
 	parent.End()
 	require.NoError(t, store.Close())
 
-	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), redisPassword, redisUser, redisContent, "sets/a.yaml")
+	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), redisPassword, redisUser, redisContent, redisSetKey)
 
 	spans := map[string]int{}
 
@@ -164,18 +168,22 @@ func TestRedis_Tracing(t *testing.T) {
 	assert.Equal(t, map[string]int{"get": 3, "scan": 2}, spans, "one client span for each command")
 }
 
-// One connection serves the segments and the flags: the segment store dials it, and the flag store reads through it, with
-// the same login and the same server.
+// One connection serves the segments and the flags: the segment store dials it, and the flag store reads through it,
+// with the same login and the same server.
 func TestRedis_OneConnectionForSegmentsAndFlags(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.RequireAuth(redisUser, redisPassword)
-	stub.Put("sets/a.yaml", "name: a\n")
+	stub.Put(redisSetKey, "name: a\n")
 
 	opts := options(envMap{redisEnv: redisPassword}, nil)
 
-	cfg, err := bootstrap.Parse([]byte(redisDoc(stub.Address(), "    keyPrefix: \"acme:\"\n    atomic: true\n")), nil, opts)
+	cfg, err := bootstrap.Parse(
+		[]byte(redisDoc(stub.Address(), "    keyPrefix: \"acme:\"\n    atomic: true\n")),
+		nil,
+		opts,
+	)
 	require.NoError(t, err)
 
 	conn := cfg.Connections["r"]
@@ -188,7 +196,7 @@ func TestRedis_OneConnectionForSegmentsAndFlags(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets/a.yaml", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 }

@@ -1,7 +1,6 @@
 package relayapp_test
 
 import (
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"net/http"
 	"strconv"
 	"sync"
@@ -10,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -187,6 +187,7 @@ func TestE2E_RelayRedisSourceKeepsFlagsWhenAPassFails(t *testing.T) {
 
 	remote.stub.FailCommand("SCAN", "")
 	remote.stub.FailCommand("GET", "")
+
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
@@ -244,8 +245,8 @@ func goffFlag(value int) string {
 }
 
 // A GO Feature Flag layout: one flag for each key under a prefix. The relay serves the flags, one changed key is one
-// new state with that flag changed, an unchanged poll is no event, a broken value keeps the flags, and a stream that was
-// open before a change is told once with the id of the new state.
+// new state with that flag changed, an unchanged poll is no event, a broken value keeps the flags, and a stream that
+// was open before a change is told once with the id of the new state.
 func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	t.Parallel()
 
@@ -263,7 +264,7 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	assert.InDelta(t, 1, value, 0)
 
 	status, body := doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/g", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, "X-Api-Key": {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Equal(t, http.StatusOK, status)
 	assert.Contains(t, body, `"value":5`)
 
@@ -281,6 +282,7 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 
 	// one flag key changed: one new state, with that flag changed and the other as it was
 	remote.stub.Put("goff:f", goffFlag(2))
+
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
@@ -292,13 +294,16 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	assert.InDelta(t, 2, value, 0)
 
 	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/g", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, "X-Api-Key": {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Contains(t, body, `"value":5`)
 
 	// a value that is not JSON fails the whole document: the flags stay as they were, the status says so
 	remote.stub.Put("goff:g", "{broken")
 
-	invalid := rig.tickUntilInfo(t, func(invalid map[string]model.FlagSourceInvalidInfo) bool { return len(invalid) > 0 })
+	invalid := rig.tickUntilInfo(
+		t,
+		func(invalid map[string]model.FlagSourceInvalidInfo) bool { return len(invalid) > 0 },
+	)
 	for _, problem := range invalid {
 		assert.True(t, problem.KeptPrevious)
 	}
@@ -309,19 +314,21 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	// repaired, and a new flag key: both served after the next poll
 	remote.stub.Put("goff:g", goffFlag(6))
 	remote.stub.Put("goff:h", goffFlag(7))
+
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
 	_, body = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/h", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, "X-Api-Key": {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Contains(t, body, `"value":7`)
 
 	// a flag key that is deleted is a flag that is gone
 	remote.stub.Delete("goff:h")
+
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
 	status, _ = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/h", ofrepBody,
-		http.Header{headerContentType: {mimeJSON}, "X-Api-Key": {tenantKey}})
+		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Equal(t, http.StatusNotFound, status)
 }

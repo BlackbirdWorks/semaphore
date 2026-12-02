@@ -22,15 +22,30 @@ func TestRedisStore_List_Prefix(t *testing.T) {
 		wantPattern string
 		wantKeys    []string
 	}{
-		{name: "plain", prefix: "flags/", wantPattern: "flags/*", wantKeys: []string{"flags/a.yaml", "flags/b.yaml"}},
+		{name: "plain", prefix: "flags/", wantPattern: "flags/*", wantKeys: []string{keyFlagsA, keyFlagsB}},
 		{name: "empty", prefix: "", wantPattern: "*", wantKeys: validKeys()},
-		{name: "a star", prefix: "a*", wantPattern: `a\**`, wantKeys: []string{"a*b.yaml"}},
-		{name: "a question mark", prefix: "a?", wantPattern: `a\?*`, wantKeys: []string{"a?c.yaml"}},
-		{name: "a bracket set", prefix: "a[", wantPattern: `a\[*`, wantKeys: []string{"a[bc].yaml"}},
-		{name: "a closing bracket", prefix: "a[bc]", wantPattern: `a\[bc\]*`, wantKeys: []string{"a[bc].yaml"}},
-		{name: "every meta character but the backslash", prefix: `*?[]`, wantPattern: `\*\?\[\]*`, wantKeys: []string{"*?[]x.yaml"}},
-		{name: "a caret and a dash are no meta character here", prefix: "^-", wantPattern: "^-*", wantKeys: []string{"^-x.yaml"}},
-		{name: "a space and a multibyte letter", prefix: "ü a/", wantPattern: "ü a/*", wantKeys: []string{"ü a/k.yaml"}},
+		{name: "a star", prefix: "a*", wantPattern: `a\**`, wantKeys: []string{keyStar}},
+		{name: "a question mark", prefix: "a?", wantPattern: `a\?*`, wantKeys: []string{keyQuery}},
+		{name: "a bracket set", prefix: "a[", wantPattern: `a\[*`, wantKeys: []string{keyBracket}},
+		{name: "a closing bracket", prefix: "a[bc]", wantPattern: `a\[bc\]*`, wantKeys: []string{keyBracket}},
+		{
+			name:        "every meta character but the backslash",
+			prefix:      `*?[]`,
+			wantPattern: `\*\?\[\]*`,
+			wantKeys:    []string{keyMeta},
+		},
+		{
+			name:        "a caret and a dash are no meta character here",
+			prefix:      "^-",
+			wantPattern: "^-*",
+			wantKeys:    []string{keyCaret},
+		},
+		{
+			name:        "a space and a multibyte letter",
+			prefix:      "ü a/",
+			wantPattern: "ü a/*",
+			wantKeys:    []string{keyUml},
+		},
 		{name: "no key", prefix: "nothing/", wantPattern: "nothing/*"},
 	}
 
@@ -50,26 +65,30 @@ func TestRedisStore_List_Prefix(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantKeys, keysOf(page.Entries))
-			assert.Equal(t, [][]string{{"scan", "0", "match", tt.wantPattern, "count", "1000"}}, dataCommandsOf(stub, "SCAN"))
+			assert.Equal(
+				t,
+				[][]string{{"scan", "0", "match", tt.wantPattern, "count", "1000"}},
+				dataCommandsOf(stub, "SCAN"),
+			)
 		})
 	}
 }
 
 func allKeys() []string {
 	return []string{
-		"^-x.yaml", "a*b.yaml", "a?c.yaml", "a[bc].yaml", "*?[]x.yaml", "flags/a.yaml", "flags/b.yaml", "ü a/k.yaml",
+		keyCaret, keyStar, keyQuery, keyBracket, keyMeta, keyFlagsA, keyFlagsB, keyUml,
 	}
 }
 
 // validKeys are the keys of allKeys that a Get can read: a backslash is in no clean key.
 func validKeys() []string {
 	return []string{
-		"*?[]x.yaml", "^-x.yaml", "a*b.yaml", "a?c.yaml", "a[bc].yaml", "flags/a.yaml", "flags/b.yaml", "ü a/k.yaml",
+		keyMeta, keyCaret, keyStar, keyQuery, keyBracket, keyFlagsA, keyFlagsB, keyUml,
 	}
 }
 
 func keysOf(entries []objectstore.ListEntry) []string {
-	var keys []string
+	keys := make([]string, 0, len(entries))
 
 	for _, entry := range entries {
 		keys = append(keys, entry.Key)
@@ -101,10 +120,10 @@ func TestRedisStore_List_Cursor(t *testing.T) {
 
 	stub := dialtest.StartStub(t, nil, nil)
 
-	var want []string
+	want := make([]string, 0, 2500)
 
 	for i := range 2500 {
-		key := "sets/" + pad(i) + ".yaml"
+		key := prefixSets + pad(i) + ".yaml"
 
 		want = append(want, key)
 		stub.Put(key, "x: 1\n")
@@ -112,7 +131,7 @@ func TestRedisStore_List_Cursor(t *testing.T) {
 
 	store := storeOn(t, stub.Address(), nil, nil)
 
-	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/", Limit: 5000})
+	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets, Limit: 5000})
 	require.NoError(t, err)
 
 	assert.Equal(t, sorted(want[:objectstore.MaxPage]), keysOf(page.Entries), "a page is at most the bound")
@@ -152,7 +171,7 @@ func TestRedisStore_List_Skips(t *testing.T) {
 
 	store := storeOn(t, stub.Address(), nil, nil)
 
-	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"sets/a.yaml"}, keysOf(page.Entries))

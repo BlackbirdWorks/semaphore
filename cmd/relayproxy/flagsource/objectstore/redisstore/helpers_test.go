@@ -24,6 +24,21 @@ import (
 // limit is the size limit of the reads of the tests.
 const limit = 1 << 20
 
+// The prefixes and keys that several tests use.
+const (
+	prefixGOFF = "goff:"
+	prefixSets = "sets/"
+	keyFlagsA  = "flags/a.yaml"
+	keyFlagsB  = "flags/b.yaml"
+	keyStar    = "a*b.yaml"
+	keyQuery   = "a?c.yaml"
+	keyBracket = "a[bc].yaml"
+	keyMeta    = "*?[]x.yaml"
+	keyCaret   = "^-x.yaml"
+	keyUml     = "ü a/k.yaml"
+	keyGJSON   = "g.json"
+)
+
 // The answers of a server that refuses, or cannot serve, a command.
 const (
 	replyNoPerm  = "-NOPERM this user has no permissions to run the 'get' command\r\n"
@@ -32,7 +47,7 @@ const (
 
 // clientOn is a go-redis client of the address with no retry of its own, so that every test sees one command for one
 // call.
-func clientOn(address string, mod func(*redis.UniversalOptions)) redis.UniversalClient {
+func clientOn(address string, mod func(*redis.UniversalOptions)) *redis.Client {
 	opts := &redis.UniversalOptions{
 		Addrs: []string{address}, ContextTimeoutEnabled: true, MaxRetries: -1, DisableIdentity: true,
 		ReadTimeout: time.Second, DialTimeout: time.Second,
@@ -41,7 +56,7 @@ func clientOn(address string, mod func(*redis.UniversalOptions)) redis.Universal
 		mod(opts)
 	}
 
-	return redis.NewUniversalClient(opts)
+	return redis.NewClient(opts.Simple())
 }
 
 // storeOn builds a store on a client of the address; mod adjusts the setting of the client, cfg the store.
@@ -102,6 +117,7 @@ func (b backend) Fail(key string, fault storetest.Fault) error {
 
 func (b backend) Hang(key string) (*storetest.Hang, error) {
 	hang := storetest.NewHang()
+
 	b.stub.HoldKey(key, func(ctx context.Context) { _ = hang.Block(ctx) })
 
 	return hang, nil
@@ -109,6 +125,7 @@ func (b backend) Hang(key string) (*storetest.Hang, error) {
 
 func (b backend) HangBody(key string) (*storetest.Hang, error) {
 	hang := storetest.NewHang()
+
 	b.stub.StallKey(key, func(ctx context.Context) { _ = hang.Block(ctx) })
 
 	return hang, nil

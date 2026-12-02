@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
-// type googleStorage, azureBlobStorage, kubernetesConfigMap, redis, http, github, gitlab and bitbucket (flag sources); the
-// bootstrap package holds the setting and its rules and names no store.
+// type googleStorage, azureBlobStorage, kubernetesConfigMap, redis, http, github, gitlab and bitbucket (flag sources);
+// the bootstrap package holds the setting and its rules and names no store.
 package storebuild
 
 import (
@@ -331,7 +331,7 @@ func Redis(
 		files = append(files, redisstore.FlagFile{Key: file.Key, Prefix: file.Prefix})
 	}
 
-	store, err := redisstore.New(&redisstore.Config{Client: client, FlagFiles: files})
+	store, err := redisstore.New(&redisstore.Config{Client: client, Cluster: client.Cluster(), FlagFiles: files})
 	if err != nil {
 		_ = client.Close()
 

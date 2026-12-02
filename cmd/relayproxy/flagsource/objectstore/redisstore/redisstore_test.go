@@ -58,13 +58,13 @@ func TestNew(t *testing.T) {
 		{
 			name: "two flag files with one key",
 			cfg: redisstore.Config{
-				Client: client, FlagFiles: []redisstore.FlagFile{{Key: "g.json"}, {Key: "g.json", Prefix: "x"}},
+				Client: client, FlagFiles: []redisstore.FlagFile{{Key: keyGJSON}, {Key: keyGJSON, Prefix: "x"}},
 			},
 		},
 		{
 			name: "a flag file prefix with a control character",
 			cfg: redisstore.Config{
-				Client: client, FlagFiles: []redisstore.FlagFile{{Key: "g.json", Prefix: "a\x00"}},
+				Client: client, FlagFiles: []redisstore.FlagFile{{Key: keyGJSON, Prefix: "a\x00"}},
 			},
 		},
 	}
@@ -94,30 +94,47 @@ func TestRedisStore_Get(t *testing.T) {
 	known := objectstore.GetRequest{Key: "flagsets/a.yaml", Limit: limit}
 
 	tests := []struct {
-		name      string
-		req       objectstore.GetRequest
 		wantErr   error
+		name      string
 		wantBytes string
+		req       objectstore.GetRequest
 	}{
 		{name: "a key", req: known, wantBytes: "flags: yes\n"},
 		{name: "a value of any bytes", req: objectstore.GetRequest{Key: "bin.json", Limit: limit}, wantBytes: binary},
 		{name: "an empty value", req: objectstore.GetRequest{Key: "empty.json", Limit: limit}},
-		{name: "a missing key", req: objectstore.GetRequest{Key: "none.yaml", Limit: limit}, wantErr: objectstore.ErrNotFound},
+		{
+			name:    "a missing key",
+			req:     objectstore.GetRequest{Key: "none.yaml", Limit: limit},
+			wantErr: objectstore.ErrNotFound,
+		},
 		{
 			name: "a key that holds a set", req: objectstore.GetRequest{Key: "set.yaml", Limit: limit},
 			wantErr: objectstore.ErrNotFound,
 		},
-		{name: "a version", req: objectstore.GetRequest{Key: known.Key, VersionID: "v1", Limit: limit}, wantErr: objectstore.ErrNotFound},
-		{name: "a value over the limit", req: objectstore.GetRequest{Key: known.Key, Limit: 3}, wantErr: objectstore.ErrTooLarge},
 		{
-			name: "the current ETag", req: objectstore.GetRequest{Key: known.Key, ETag: hashHex("flags: yes\n"), Limit: limit},
+			name:    "a version",
+			req:     objectstore.GetRequest{Key: known.Key, VersionID: "v1", Limit: limit},
+			wantErr: objectstore.ErrNotFound,
+		},
+		{
+			name:    "a value over the limit",
+			req:     objectstore.GetRequest{Key: known.Key, Limit: 3},
+			wantErr: objectstore.ErrTooLarge,
+		},
+		{
+			name:    "the current ETag",
+			req:     objectstore.GetRequest{Key: known.Key, ETag: hashHex("flags: yes\n"), Limit: limit},
 			wantErr: objectstore.ErrNotModified,
 		},
 		{
 			name: "the current ETag and a limit below the value", wantErr: objectstore.ErrNotModified,
 			req: objectstore.GetRequest{Key: known.Key, ETag: hashHex("flags: yes\n"), Limit: 1},
 		},
-		{name: "another ETag", req: objectstore.GetRequest{Key: known.Key, ETag: "other", Limit: limit}, wantBytes: "flags: yes\n"},
+		{
+			name:      "another ETag",
+			req:       objectstore.GetRequest{Key: known.Key, ETag: "other", Limit: limit},
+			wantBytes: "flags: yes\n",
+		},
 	}
 
 	for _, tt := range tests {

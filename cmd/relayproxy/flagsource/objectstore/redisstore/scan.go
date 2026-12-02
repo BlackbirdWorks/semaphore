@@ -62,8 +62,8 @@ func (s *Store) scan(ctx context.Context, prefix string) ([]string, error) {
 
 	var err error
 
-	if cluster, ok := s.client.(*redis.ClusterClient); ok {
-		err = cluster.ForEachMaster(ctx, func(ctx context.Context, node *redis.Client) error {
+	if s.cluster != nil {
+		err = s.cluster.ForEachMaster(ctx, func(ctx context.Context, node *redis.Client) error {
 			return scanNode(ctx, node, match, add)
 		})
 	} else {

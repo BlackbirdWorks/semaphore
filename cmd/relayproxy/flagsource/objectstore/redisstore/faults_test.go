@@ -27,18 +27,22 @@ func TestRedisStore_Failures(t *testing.T) {
 
 	tests := []struct {
 		arrange    func(*dialtest.Stub)
+		wantCause  error
 		name       string
 		wantReason string
-		wantCause  error
 		wantRetry  bool
 	}{
 		{
-			name: "NOPERM", arrange: func(s *dialtest.Stub) { s.FailCommand("GET", replyNoPerm); s.FailCommand("SCAN", replyNoPerm) },
-			wantReason: objectstore.ReasonDenied, wantCause: redisstore.ErrAuth,
+			name:       "NOPERM",
+			arrange:    func(s *dialtest.Stub) { s.FailCommand("GET", replyNoPerm); s.FailCommand("SCAN", replyNoPerm) },
+			wantReason: objectstore.ReasonDenied,
+			wantCause:  redisstore.ErrAuth,
 		},
 		{
-			name: "NOAUTH: the server wants a password", arrange: func(s *dialtest.Stub) { s.RequireAuth("", "secret") },
-			wantReason: objectstore.ReasonDenied, wantCause: redisstore.ErrAuth,
+			name:       "NOAUTH: the server wants a password",
+			arrange:    func(s *dialtest.Stub) { s.RequireAuth("", "secret") },
+			wantReason: objectstore.ReasonDenied,
+			wantCause:  redisstore.ErrAuth,
 		},
 		{
 			name: "a refused login",
@@ -49,8 +53,11 @@ func TestRedisStore_Failures(t *testing.T) {
 			wantReason: objectstore.ReasonDenied, wantCause: redisstore.ErrAuth,
 		},
 		{
-			name: "LOADING", arrange: func(s *dialtest.Stub) { s.FailCommand("GET", replyLoading); s.FailCommand("SCAN", replyLoading) },
-			wantReason: objectstore.ReasonError, wantCause: redisstore.ErrServer, wantRetry: true,
+			name:       "LOADING",
+			arrange:    func(s *dialtest.Stub) { s.FailCommand("GET", replyLoading); s.FailCommand("SCAN", replyLoading) },
+			wantReason: objectstore.ReasonError,
+			wantCause:  redisstore.ErrServer,
+			wantRetry:  true,
 		},
 		{
 			name: "any other error of the server", wantReason: objectstore.ReasonError, wantCause: redisstore.ErrServer,
@@ -109,7 +116,12 @@ func TestRedisStore_Failures_Ended(t *testing.T) {
 		stub.Put("a.yaml", "x: 1\n")
 		stub.HoldKey("a.yaml", func(ctx context.Context) { <-ctx.Done() })
 
-		store := storeOn(t, stub.Address(), func(o *redis.UniversalOptions) { o.ReadTimeout = 50 * time.Millisecond }, nil)
+		store := storeOn(
+			t,
+			stub.Address(),
+			func(o *redis.UniversalOptions) { o.ReadTimeout = 50 * time.Millisecond },
+			nil,
+		)
 
 		_, err := read(t.Context(), store, "a.yaml", "")
 
@@ -159,10 +171,10 @@ func TestRedisStore_TLS(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		trust      bool
 		wantErr    error
+		name       string
 		wantReason string
+		trust      bool
 	}{
 		{name: "the CA that signed the certificate", trust: true},
 		{name: "another CA", wantErr: dialkit.ErrCertificate, wantReason: objectstore.ReasonDenied},
@@ -208,19 +220,29 @@ func TestRedisStore_Cluster(t *testing.T) {
 
 	cluster := dialtest.StartCluster(t, 3)
 
-	var want []string
+	want := make([]string, 0, 30)
 
 	for i := range 30 {
-		key := "sets/" + pad(i) + ".yaml"
+		key := prefixSets + pad(i) + ".yaml"
 
 		want = append(want, key)
 		cluster.Put(key, fmt.Sprintf("n: %d\n", i))
 		cluster.Put(fmt.Sprintf("goff:f%02d", i), fmt.Sprintf(`{"variations":{"v":%d}}`, i))
 	}
 
-	store := storeOn(t, cluster.Addresses()[0], func(o *redis.UniversalOptions) { o.Addrs = cluster.Addresses() }, goffFile("goff:"))
+	client := redis.NewClusterClient(&redis.ClusterOptions{
+		Addrs: cluster.Addresses(), ContextTimeoutEnabled: true, MaxRetries: -1, DisableIdentity: true,
+		ReadTimeout: time.Second, DialTimeout: time.Second,
+	})
 
-	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+	store, err := redisstore.New(&redisstore.Config{
+		Client: client, Cluster: client, FlagFiles: []redisstore.FlagFile{{Key: goffKey, Prefix: prefixGOFF}},
+	})
+	require.NoError(t, err)
+
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
 	require.NoError(t, err)
 	assert.Equal(t, want, keysOf(page.Entries), "the keys of every node")
 
@@ -240,7 +262,7 @@ func TestRedisStore_Cluster(t *testing.T) {
 	// a master that cannot be scanned fails the listing: the keys of the others are not served as the whole
 	cluster.Nodes()[1].FailCommand("SCAN", replyNoPerm)
 
-	_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+	_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
 
 	fetch, ok := errorAs(err)
 	require.True(t, ok)
@@ -260,7 +282,12 @@ func TestRedisStore_NoCredentialInOutput(t *testing.T) {
 	stub := dialtest.StartStub(t, nil, nil)
 	stub.RequireAuth("other", "other-password")
 
-	store := storeOn(t, stub.Address(), func(o *redis.UniversalOptions) { o.Username, o.Password = user, password }, nil)
+	store := storeOn(
+		t,
+		stub.Address(),
+		func(o *redis.UniversalOptions) { o.Username, o.Password = user, password },
+		nil,
+	)
 
 	_, getErr := read(t.Context(), store, "a.yaml", "")
 	_, listErr := store.List(t.Context(), objectstore.ListRequest{})
@@ -270,7 +297,7 @@ func TestRedisStore_NoCredentialInOutput(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 
-	var outputs []string
+	outputs := make([]string, 0, 21)
 
 	for _, value := range []any{getErr, listErr, headErr, store} {
 		require.NotNil(t, value)
@@ -279,7 +306,8 @@ func TestRedisStore_NoCredentialInOutput(t *testing.T) {
 			outputs = append(outputs, fmt.Sprintf(verb, value))
 		}
 
-		logger.Error("failed", "value", value, "text", fmt.Sprint(value))
+		logger.LogAttrs(t.Context(), slog.LevelError, "failed", slog.Any("value", value),
+			slog.String("text", fmt.Sprint(value)))
 	}
 
 	outputs = append(outputs, logs.String())

@@ -12,8 +12,10 @@ import (
 )
 
 const (
-	redisDocHead = "version: 2\nconnections:\n  r:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n"
-	redisSets    = "flagSets:\n  sources:\n"
+	pathFlagFileKey  = "connections.r.flagFiles[0].key"
+	pathFlagFileKey2 = "connections.r.flagFiles[1].key"
+	redisDocHead     = "version: 2\nconnections:\n  r:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n"
+	redisSets        = "flagSets:\n  sources:\n"
 )
 
 // The flag source settings of a redis connection: the request limit, the virtual flag files, and the sources that name
@@ -46,32 +48,32 @@ func TestRedisConnection_FlagSource(t *testing.T) {
 		{
 			name:    "a key that is no flag set file",
 			doc:     redisDocHead + redisSets + "    - {connection: r, key: flags}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.sources[0].key",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey,
 		},
 		{
 			name:    "a key that climbs out",
 			doc:     redisDocHead + redisSets + "    - {connection: r, key: ../a.yaml}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.sources[0].key",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey,
 		},
 		{
 			name:    "a flag file with no key",
 			doc:     redisDocHead + "    flagFiles: [{prefix: \"a:\"}]\n",
-			wantErr: bootstrap.ErrMissingValue, wantPath: "connections.r.flagFiles[0].key",
+			wantErr: bootstrap.ErrMissingValue, wantPath: pathFlagFileKey,
 		},
 		{
 			name:    "a flag file that is not json",
 			doc:     redisDocHead + "    flagFiles: [{key: goff.yaml, prefix: \"a:\"}]\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.r.flagFiles[0].key",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathFlagFileKey,
 		},
 		{
 			name:    "a flag file key that is not clean",
 			doc:     redisDocHead + "    flagFiles: [{key: \"/goff.json\"}]\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.r.flagFiles[0].key",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathFlagFileKey,
 		},
 		{
 			name:    "two flag files with one key",
 			doc:     redisDocHead + "    flagFiles: [{key: g.json, prefix: \"a:\"}, {key: g.json, prefix: \"b:\"}]\n",
-			wantErr: bootstrap.ErrDuplicateKey, wantPath: "connections.r.flagFiles[1].key",
+			wantErr: bootstrap.ErrDuplicateKey, wantPath: pathFlagFileKey2,
 		},
 		{
 			name:    "a prefix with a control character",
@@ -84,9 +86,11 @@ func TestRedisConnection_FlagSource(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.r.flagFiles[0].prefix",
 		},
 		{
-			name:    "a connection of another type takes no key",
-			doc:     "version: 2\nconnections:\n  f: {type: file, path: /tmp}\n" + redisSets + "    - {connection: f, key: a.yaml}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantPath: "flagSets.sources[0].key",
+			name: "a connection of another type takes no key",
+			doc: "version: 2\nconnections:\n  f: {type: file, path: /tmp}\n" + redisSets +
+				"    - {connection: f, key: a.yaml}\n",
+			wantErr:  bootstrap.ErrNotAllowed,
+			wantPath: pathSourceKey,
 		},
 	}
 

@@ -122,7 +122,7 @@ func dial(
 		}
 
 		return &redisHandle{
-			client:  client,
+			client:  client.UniversalClient,
 			prefix:  conn.KeyPrefix,
 			atomic:  conn.Atomic,
 			script:  conn.Script,
@@ -131,21 +131,30 @@ func dial(
 	}
 }
 
+// Client is the go-redis client of a connection.
+type Client struct {
+	redis.UniversalClient
+
+	cluster *redis.ClusterClient
+}
+
 // NewClient builds the go-redis client of a connection, with the tracing hook when the providers are enabled. It
 // sends nothing: go-redis connects on the first command. The segment store and the flag source read the one setting
 // of a connection through it, so a connection that serves both is dialled the same way. The caller closes the client.
 func NewClient(
 	conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
-) (redis.UniversalClient, error) {
+) (*Client, error) {
 	opts, err := Options(conn, secrets)
 	if err != nil {
 		return nil, err
 	}
 
-	client := redis.NewUniversalClient(opts)
+	universal := redis.NewUniversalClient(opts)
+	cluster, _ := universal.(*redis.ClusterClient)
+	client := &Client{UniversalClient: universal, cluster: cluster}
 
 	if providers.Enabled() {
-		err = redisotel.InstrumentTracing(client, redisTracing(providers)...)
+		err = redisotel.InstrumentTracing(universal, redisTracing(providers)...)
 		if err != nil {
 			_ = client.Close()
 
@@ -155,6 +164,9 @@ func NewClient(
 
 	return client, nil
 }
+
+// Cluster is the same client as a cluster client, nil for a single server: what scans every master of a cluster.
+func (c *Client) Cluster() *redis.ClusterClient { return c.cluster }
 
 // redisTracing are the options of the tracing hook of go-redis: a client span for each command and pipeline, a child of
 // the span of the context of the call. The statement is not recorded (go-redis records the whole command, the values of
