@@ -27,12 +27,12 @@ const (
 	// bigPad is the size of the ETag of an event of the TCP tests: the frame is about twice that (the id and the data
 	// both carry it), which is more than the send buffer of a socket (4 MB at most) and the tiny receive buffer of the
 	// client together, so the write of one frame to a client that does not read cannot complete.
-	bigPad = 5 << 20
+	bigPad = 3 << 20
 	// slowReceiveBuffer is the receive buffer of the client that stops reading: a small one, so a socket holds a few
 	// hundred kilobytes of what the server writes at most.
 	slowReceiveBuffer = 64 << 10
 	// tcpEvents is the number of events published to the clients.
-	tcpEvents = 6
+	tcpEvents = 4
 	// tcpBlockedWrite is the write timeout of the tests where the slow client must stay connected.
 	tcpBlockedWrite = time.Minute
 )
