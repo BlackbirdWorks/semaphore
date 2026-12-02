@@ -104,9 +104,25 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan s
 	case <-s.release:
 		// the loop that receives the tick lets the others go
 		s.mu.Lock()
-		clear(s.waiting)
-		s.gate = nil
+		current := s.gate == gate
+
+		if current {
+			clear(s.waiting)
+			s.gate = nil
+		}
+
 		s.mu.Unlock()
+
+		if !current {
+			// a loop that was let go already and is late: the tick belongs to the loops of the round that waits now
+			select {
+			case s.release <- struct{}{}:
+			case <-ctx.Done():
+			}
+
+			return nil
+		}
+
 		close(gate)
 
 		return nil
