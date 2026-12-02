@@ -48,6 +48,15 @@ type LayerSpec struct {
 	TestSupport Layer
 	// Rules put the packages into layers.
 	Rules []LayerRule
+	// NoSDK lists the layers whose non-test files may not import a package of SDKModules: the core never names a
+	// cloud, database or queue client library, only an adapter does.
+	NoSDK []Layer
+	// SDKModules lists the import paths of the client libraries. An entry matches the package of that path and every
+	// package below it ("github.com/redis/go-redis" matches "github.com/redis/go-redis/v9").
+	SDKModules []string
+	// SDKPackages lists packages of the module, relative to its root, that carry a client library of SDKModules for
+	// the code that imports them (a helper that wraps an SDK type). A layer of NoSDK may not import them either.
+	SDKPackages []string
 }
 
 // AllowedImport is one import that breaks the rule and is let through until it is fixed. An entry matches the files
@@ -57,7 +66,7 @@ type LayerSpec struct {
 type AllowedImport struct {
 	// From is the importing package, relative to the root of the module.
 	From string
-	// To is the imported package, relative to the root of the module.
+	// To is the imported package, relative to the root of the module; for an SDK import it is the full import path.
 	To string
 	// Reason is the one-line reason of the entry, and what removes it.
 	Reason string
@@ -119,14 +128,29 @@ func (s *LayerSpec) permitsSite(site *importSite, from Layer, fromUnit string, t
 	return s.permits(from, fromUnit, to, toUnit) || (site.test && to == s.TestSupport)
 }
 
-// importSite is one import of a package of the module by a file of the module.
+// importSite is one import by a file of the module: of a package of the module, or (sdk) of a client library that
+// the spec lists.
 type importSite struct {
 	from string
 	to   string
 	file string
 	line int
 	test bool
+	sdk  bool
 }
+
+// isSDK tells whether an import path is a package of a client library of the spec.
+func (s *LayerSpec) isSDK(importPath string) bool {
+	return slices.ContainsFunc(s.SDKModules, func(module string) bool {
+		return importPath == module || strings.HasPrefix(importPath, module+"/")
+	})
+}
+
+// isSDKPackage tells whether a package of the module is one that carries a client library.
+func (s *LayerSpec) isSDKPackage(rel string) bool { return slices.Contains(s.SDKPackages, rel) }
+
+// forbidsSDK tells whether the layer may not import a client library.
+func (s *LayerSpec) forbidsSDK(layer Layer) bool { return slices.Contains(s.NoSDK, layer) }
 
 // CheckLayers reads the imports of the non-test files of the module in dir (and the test files of the layers of
 // the spec's TestLayers), over the builds, and reports every import
@@ -166,6 +190,13 @@ func CheckLayers(
 
 	for _, site := range sites {
 		fromLayer, fromUnit, okFrom := spec.layerOf(site.from)
+
+		if site.sdk {
+			out = appendSDK(out, &site, spec, fromLayer, okFrom, allow, used)
+
+			continue
+		}
+
 		toLayer, toUnit, okTo := spec.layerOf(site.to)
 
 		if !okFrom || !okTo || spec.permitsSite(&site, fromLayer, fromUnit, toLayer, toUnit) {
@@ -188,6 +219,46 @@ func CheckLayers(
 	}
 
 	return append(out, staleImports(allow, used)...), nil
+}
+
+// appendSDK adds the finding of one import of a client library, when the layer of the importer may not have it and the
+// allow-list does not list it.
+func appendSDK(
+	out []Finding,
+	site *importSite,
+	spec *LayerSpec,
+	layer Layer,
+	known bool,
+	allow []AllowedImport,
+	used []int,
+) []Finding {
+	if !known || site.test || !spec.forbidsSDK(layer) {
+		return out
+	}
+
+	idx := slices.IndexFunc(allow, func(entry AllowedImport) bool {
+		return entry.From == site.from && entry.To == site.to
+	})
+	if idx >= 0 && used[idx] < allow[idx].want() {
+		used[idx]++
+
+		return out
+	}
+
+	kind := "the client library"
+	if spec.isSDKPackage(site.to) {
+		kind = "the package that carries a client library:"
+	}
+
+	what := fmt.Sprintf("%s (%s) imports %s %s", site.from, layer, kind, site.to)
+	if idx >= 0 {
+		what += ": one more than the allow-list says. Do not raise the count: fix the import"
+	} else {
+		what += ": only an adapter names a cloud, database or queue client. Move the code into an adapter package " +
+			"and define the interface on the importing side"
+	}
+
+	return append(out, Finding{File: site.file, Line: site.line, Func: site.from, Type: site.to, Message: what})
 }
 
 // violationMessage is the text for the developer about one import against the direction.
@@ -311,7 +382,7 @@ func (r *importReader) read(pkgs []listedPackage) error {
 
 			r.seen[path] = true
 
-			found, err := fileImports(r.fset, r.root, pkg.Module.Path, rel, path)
+			found, err := fileImports(r.fset, r.root, pkg.Module.Path, rel, path, r.spec)
 			if err != nil {
 				return err
 			}
@@ -328,7 +399,7 @@ func (r *importReader) read(pkgs []listedPackage) error {
 }
 
 // fileImports returns the imports of the module that one file declares.
-func fileImports(fset *token.FileSet, root, modPath, from, path string) ([]importSite, error) {
+func fileImports(fset *token.FileSet, root, modPath, from, path string, spec *LayerSpec) ([]importSite, error) {
 	file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly|parser.SkipObjectResolution)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrLoad, err)
@@ -341,18 +412,37 @@ func fileImports(fset *token.FileSet, root, modPath, from, path string) ([]impor
 
 	var out []importSite
 
-	for _, spec := range file.Imports {
-		target, unquoteErr := strconv.Unquote(spec.Path.Value)
-		if unquoteErr != nil || (target != modPath && !strings.HasPrefix(target, modPath+"/")) {
+	for _, imp := range file.Imports {
+		target, unquoteErr := strconv.Unquote(imp.Path.Value)
+		if unquoteErr != nil {
 			continue
 		}
 
+		if target != modPath && !strings.HasPrefix(target, modPath+"/") {
+			if spec.isSDK(target) {
+				out = append(out, importSite{
+					from: from, to: target, sdk: true,
+					file: filepath.ToSlash(rel), line: fset.Position(imp.Pos()).Line,
+				})
+			}
+
+			continue
+		}
+
+		dest := relativePath(modPath, target)
 		out = append(out, importSite{
 			from: from,
-			to:   relativePath(modPath, target),
+			to:   dest,
 			file: filepath.ToSlash(rel),
-			line: fset.Position(spec.Pos()).Line,
+			line: fset.Position(imp.Pos()).Line,
 		})
+
+		if spec.isSDKPackage(dest) {
+			out = append(out, importSite{
+				from: from, to: dest, sdk: true,
+				file: filepath.ToSlash(rel), line: fset.Position(imp.Pos()).Line,
+			})
+		}
 	}
 
 	return out, nil

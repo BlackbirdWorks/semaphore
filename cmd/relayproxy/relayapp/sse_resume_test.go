@@ -380,11 +380,19 @@ func TestRunTreatsTheIdOfAnotherFlagSetAsBehind(t *testing.T) {
 	relay := startResumeRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	relay.publish(1, 100)
 
-	// both flag sets change: the id of each is the one of the state its relay serves. Observers that wait for the next
-	// event would race with the queued delivery of the first generation.
+	keyed := dialResume(t, testclient.New(t), relay.rig.url, tenantKey, "")
+	public := dialResume(t, testclient.New(t), relay.rig.url, "", "")
+	keyed.awaitConnected(t)
+	public.awaitConnected(t)
+
+	// the relay may still announce the state the observers connected to (the delivery of a generation is queued after
+	// the generation is served): such an event says nothing new, so the observers wait for an id other than it
+	tenantBefore, openBefore := stateID(t, relay.rig.url, tenantKey), stateID(t, relay.rig.url, "")
+
+	// both flag sets change: each observer gets the id of its own flag set
 	relay.publish(2, 200)
 
-	tenantID, openID := stateID(t, relay.rig.url, tenantKey), stateID(t, relay.rig.url, "")
+	tenantID, openID := keyed.nextNot(t, tenantBefore).id, public.nextNot(t, openBefore).id
 	require.NotEqual(t, tenantID, openID)
 
 	tests := []struct {

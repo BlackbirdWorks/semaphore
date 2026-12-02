@@ -1,0 +1,586 @@
+package admintest
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+)
+
+// The keys of the cases, as the tests of the import name them.
+const (
+	liveKey      = "semaphore:segment:{vip}"
+	versionKey   = "semaphore:segment:vip:version"
+	runToken     = "t1"
+	tmpKey       = liveKey + ":import:" + runToken + ":new"
+	oldKey       = liveKey + ":import:" + runToken + ":old"
+	lockKey      = liveKey + ":import:lock"
+	committedKey = liveKey + ":import:committed"
+	sourceKey    = liveKey + ":import:source"
+	lastKey      = liveKey + ":import:last"
+	memberPrefix = "semaphore:segment:members:"
+	memberJunk   = "junk"
+	countLimit   = 10
+)
+
+// CaseFunc is the body of a case: it does the work on a store and returns a text.
+type CaseFunc func(ctx context.Context, tb testing.TB, store segmentadmin.Store) string
+
+// StoreCase is one behaviour that every store has: Run does it on a store and returns a text, that is Want.
+type StoreCase struct {
+	Run  CaseFunc
+	Name string
+	Want string
+}
+
+// StoreCases are the behaviours that every Store must have, each as a function of the store that returns a text.
+func StoreCases() []StoreCase {
+	return []StoreCase{
+		{Name: "ping", Want: "ok", Run: casePing},
+		{Name: "sadd counts the new members and sets the expiry", Want: "2 1 true ttl=true", Run: caseSAdd},
+		{Name: "srem and scard", Want: "1 1", Run: caseSRem},
+		{Name: "commit puts the new set live and keeps the old one", Want: "0 1 true false", Run: caseCommit},
+		{Name: "commit without a live key", Want: "0 1", Run: caseCommitNoLive},
+		{
+			Name: "commit refused when the lock is not the run's", Want: "1 live=3 old=false",
+			Run: caseCommitRefused(false, "other", false),
+		},
+		{
+			Name: "commit refused when the temporary key is gone", Want: "2 live=3 old=false",
+			Run: caseCommitRefused(false, runToken, true),
+		},
+		{
+			Name: "commit refused when the cardinality differs", Want: "3 live=3 old=false",
+			Run: caseCommitRefused(true, runToken, false),
+		},
+		{Name: "the same swap sent twice is answered already committed", Want: "0 then 4 live=1", Run: caseCommitTwice},
+		{
+			Name: "a batch after the first never recreates the temporary key", Want: "later=2 exists=false again=1",
+			Run: caseStageLater,
+		},
+		{
+			Name: "an edit is refused while the import lock is held",
+			Want: "2 false 1 refused=true card=1",
+			Run:  caseEdit,
+		},
+		{
+			Name: "a swap sent again after the lock was taken is still answered already committed",
+			Want: "0 then 4", Run: caseCommitAfterTakeover,
+		},
+		{Name: "the lock is idempotent by its token", Want: "first=true again=true other=false", Run: caseLockAgain},
+		{
+			Name: "a claim of a run without the lock removes nothing",
+			Want: "foreign=false stale=true owned=true after=false " + tmpKey,
+			Run:  caseClaim,
+		},
+		{Name: "commit of an empty import removes the live key", Want: "0 false", Run: caseCommitEmpty},
+		{
+			Name: "lock is taken once and released by its holder only",
+			Want: "true false t1 locked=false last=false",
+			Run:  caseLock,
+		},
+		{
+			Name: "a batch is refused when the lock is not the run's",
+			Want: "0 result=1 exists=false",
+			Run:  caseStageLost,
+		},
+		{Name: "unlink counts what existed", Want: "1 false", Run: caseUnlink},
+		{Name: "values", Want: "v true  false", Run: caseValues},
+		{Name: "member keys are created once and counted by prefix", Want: "2 1 2 false 1 true", Run: caseKeys},
+		{Name: "a missing key has no ttl", Want: "false 0", Run: caseMissing},
+	}
+}
+
+func casePing(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	err := store.Ping(ctx)
+	require.NoError(tb, err)
+
+	return "ok"
+}
+
+func caseSAdd(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	first, err := store.SAdd(ctx, liveKey, []string{"a", "b"}, time.Hour)
+	require.NoError(tb, err)
+
+	second, err := store.SAdd(ctx, liveKey, []string{"b", "c"}, 0)
+	require.NoError(tb, err)
+
+	exists, ttl, err := store.KeyTTL(ctx, liveKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d %d %t ttl=%t", first, second, exists, ttl > 0)
+}
+
+func caseSRem(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SAdd(ctx, liveKey, []string{"a", "b"}, 0)
+	require.NoError(tb, err)
+
+	removed, err := store.SRem(ctx, liveKey, []string{"a", "zz"})
+	require.NoError(tb, err)
+
+	card, err := store.SCard(ctx, liveKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d %d", removed, card)
+}
+
+func tokenCommit(want int64, token string, empty bool) *segmentadmin.Commit {
+	return &segmentadmin.Commit{
+		Lock:      lockKey,
+		Tmp:       tmpKey,
+		Live:      liveKey,
+		Old:       oldKey,
+		Committed: committedKey,
+		Source:    sourceKey,
+		Token:     token,
+		Want:      want,
+		OldTTL:    time.Hour,
+		Empty:     empty,
+	}
+}
+
+// stage takes the lock and writes the members of a temporary key, as an import does.
+func stage(ctx context.Context, tb testing.TB, store segmentadmin.Store, members ...string) {
+	tb.Helper()
+
+	ok, err := store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+	require.True(tb, ok, "lock")
+
+	_, result, err := store.StageAdd(ctx, lockKey, tmpKey, runToken, members, time.Hour, true)
+	require.NoError(tb, err)
+	require.Equal(tb, segmentadmin.Staged, result, "stage")
+}
+
+func caseCommit(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SAdd(ctx, liveKey, []string{"a", "b", "c"}, 0)
+	require.NoError(tb, err)
+
+	stage(ctx, tb, store, "b")
+
+	result, _, err := store.Commit(ctx, tokenCommit(1, runToken, false))
+	require.NoError(tb, err)
+
+	live, err := store.SCard(ctx, liveKey)
+	require.NoError(tb, err)
+
+	oldExists, oldTTL, err := store.KeyTTL(ctx, oldKey)
+	require.NoError(tb, err)
+
+	_, liveTTL, err := store.KeyTTL(ctx, liveKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d %d %t %t", result, live, oldExists && oldTTL > 0, liveTTL > 0)
+}
+
+func caseCommitNoLive(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	stage(ctx, tb, store, "b")
+
+	result, _, err := store.Commit(ctx, tokenCommit(1, runToken, false))
+	require.NoError(tb, err)
+
+	card, err := store.SCard(ctx, liveKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d %d", result, card)
+}
+
+// caseCommitRefused runs a commit that must not change anything and returns its result and the live cardinality.
+// With mismatch the swap wants one member more than the temporary key holds.
+func caseCommitRefused(mismatch bool, token string, drop bool) CaseFunc {
+	return func(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+		tb.Helper()
+
+		want := int64(1)
+		if mismatch {
+			want++
+		}
+
+		_, err := store.SAdd(ctx, liveKey, []string{"a", "b", "c"}, 0)
+		require.NoError(tb, err)
+
+		stage(ctx, tb, store, "b")
+
+		if drop {
+			_, _, err = store.Unlink(ctx, tmpKey)
+			require.NoError(tb, err)
+		}
+
+		result, _, err := store.Commit(ctx, tokenCommit(want, token, false))
+		require.NoError(tb, err)
+
+		live, err := store.SCard(ctx, liveKey)
+		require.NoError(tb, err)
+
+		oldExists, _, err := store.KeyTTL(ctx, oldKey)
+		require.NoError(tb, err)
+
+		return fmt.Sprintf("%d live=%d old=%t", result, live, oldExists)
+	}
+}
+
+// caseCommitTwice sends the swap of one run twice, as a client does after a lost reply.
+func caseCommitTwice(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SAdd(ctx, liveKey, []string{"a", "b", "c"}, 0)
+	require.NoError(tb, err)
+
+	stage(ctx, tb, store, "b")
+
+	first, _, err := store.Commit(ctx, tokenCommit(1, runToken, false))
+	require.NoError(tb, err)
+
+	second, _, err := store.Commit(ctx, tokenCommit(1, runToken, false))
+	require.NoError(tb, err)
+
+	live, err := store.SCard(ctx, liveKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d then %d live=%d", first, second, live)
+}
+
+// caseStageLater sends a batch after the first one found the temporary key gone, and a first batch again.
+func caseStageLater(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	stage(ctx, tb, store, "a", "b")
+
+	_, _, err := store.Unlink(ctx, tmpKey)
+	require.NoError(tb, err)
+
+	_, later, err := store.StageAdd(ctx, lockKey, tmpKey, runToken, []string{"c"}, time.Hour, false)
+	require.NoError(tb, err)
+
+	exists, _, err := store.KeyTTL(ctx, tmpKey)
+	require.NoError(tb, err)
+
+	again, _, err := store.StageAdd(ctx, lockKey, tmpKey, runToken, []string{"c"}, time.Hour, true)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("later=%d exists=%t again=%d", later, exists, again)
+}
+
+// caseEdit edits the live set, then again while the import lock is held.
+func caseEdit(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	added, locked, err := store.EditSet(ctx, lockKey, liveKey, []string{"a", "b"}, false)
+	require.NoError(tb, err)
+
+	removed, _, err := store.EditSet(ctx, lockKey, liveKey, []string{"a", "zz"}, true)
+	require.NoError(tb, err)
+
+	_, err = store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+
+	_, refused, err := store.EditSet(ctx, lockKey, liveKey, []string{"c"}, false)
+	require.NoError(tb, err)
+
+	card, err := store.SCard(ctx, liveKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d %t %d refused=%t card=%d", added, locked, removed, refused, card)
+}
+
+// caseCommitAfterTakeover sends the swap of a run again after its lock was taken by another Run: the answer is still
+// that the swap was applied, because the token is checked in the committed key before the lock.
+func caseCommitAfterTakeover(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	stage(ctx, tb, store, "b")
+
+	first, _, err := store.Commit(ctx, tokenCommit(1, runToken, false))
+	require.NoError(tb, err)
+
+	err = store.SetValue(ctx, lockKey, "other") // the lock is taken
+	require.NoError(tb, err)
+
+	again, _, err := store.Commit(ctx, tokenCommit(1, runToken, false))
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d then %d", first, again)
+}
+
+// caseLockAgain takes the lock twice with the token, then with another one, and claims the temporary key.
+func caseLockAgain(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	first, err := store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+
+	again, err := store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+
+	other, err := store.Lock(ctx, lockKey, "other", time.Hour)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("first=%t again=%t other=%t", first, again, other)
+}
+
+// caseClaim claims with the lock, removing a stale key, then claims without it and removes nothing.
+func caseClaim(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	stale := liveKey + ":import:dead:new"
+
+	_, err := store.SAdd(ctx, stale, []string{memberJunk}, time.Hour)
+	require.NoError(tb, err)
+
+	_, err = store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+
+	foreign, err := store.Claim(ctx, lockKey, lastKey, stale, tmpKey, "other") // not the holder: nothing happens
+	require.NoError(tb, err)
+
+	staleThere, _, err := store.KeyTTL(ctx, stale)
+	require.NoError(tb, err)
+
+	owned, err := store.Claim(ctx, lockKey, lastKey, stale, tmpKey, runToken)
+	require.NoError(tb, err)
+
+	staleAfter, _, err := store.KeyTTL(ctx, stale)
+	require.NoError(tb, err)
+
+	last, _, err := store.Value(ctx, lastKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("foreign=%t stale=%t owned=%t after=%t %s", foreign, staleThere, owned, staleAfter, last)
+}
+
+func caseCommitEmpty(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SAdd(ctx, liveKey, []string{"a"}, 0)
+	require.NoError(tb, err)
+
+	ok, err := store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+	require.True(tb, ok, "lock")
+
+	result, _, err := store.Commit(ctx, tokenCommit(0, runToken, true))
+	require.NoError(tb, err)
+
+	exists, _, err := store.KeyTTL(ctx, liveKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d %t", result, exists)
+}
+
+func caseLock(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	first, err := store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+
+	second, err := store.Lock(ctx, lockKey, "other", time.Hour)
+	require.NoError(tb, err)
+
+	err = store.SetValue(ctx, lastKey, tmpKey)
+	require.NoError(tb, err)
+
+	err = store.Unlock(ctx, lockKey, lastKey, committedKey, "other") // not the holder: nothing is removed
+	require.NoError(tb, err)
+
+	held, _, err := store.Value(ctx, lockKey)
+	require.NoError(tb, err)
+
+	err = store.Unlock(ctx, lockKey, lastKey, committedKey, runToken)
+	require.NoError(tb, err)
+
+	_, stillLocked, err := store.Value(ctx, lockKey)
+	require.NoError(tb, err)
+
+	_, stillLast, err := store.Value(ctx, lastKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%t %t %s locked=%t last=%t", first, second, held, stillLocked, stillLast)
+}
+
+func caseStageLost(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	ok, err := store.Lock(ctx, lockKey, "other", time.Hour)
+	require.NoError(tb, err)
+	require.True(tb, ok, "lock")
+
+	added, result, err := store.StageAdd(ctx, lockKey, tmpKey, runToken, []string{"a"}, time.Hour, true)
+	require.NoError(tb, err)
+
+	exists, _, err := store.KeyTTL(ctx, tmpKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d result=%d exists=%t", added, result, exists)
+}
+
+func caseUnlink(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	_, err := store.SAdd(ctx, liveKey, []string{"a"}, 0)
+	require.NoError(tb, err)
+
+	removed, fell, err := store.Unlink(ctx, liveKey, oldKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d %t", removed, fell)
+}
+
+func caseValues(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	err := store.SetValue(ctx, versionKey, "v")
+	require.NoError(tb, err)
+
+	val, ok, err := store.Value(ctx, versionKey)
+	require.NoError(tb, err)
+
+	none, found, err := store.Value(ctx, versionKey+"x")
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%s %t %s %t", val, ok, none, found)
+}
+
+func caseKeys(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	first, err := store.SetKeys(ctx, []string{memberPrefix + "a", memberPrefix + "b"})
+	require.NoError(tb, err)
+
+	again, err := store.SetKeys(ctx, []string{memberPrefix + "a", memberPrefix + "c"})
+	require.NoError(tb, err)
+
+	count, more, err := store.CountKeys(ctx, memberPrefix, countLimit)
+	require.NoError(tb, err)
+
+	limited, over, err := store.CountKeys(ctx, memberPrefix, 1)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%d %d %d %t %d %t", first, again, count-1, more, limited, over)
+}
+
+func caseMissing(ctx context.Context, tb testing.TB, store segmentadmin.Store) string {
+	tb.Helper()
+
+	exists, ttl, err := store.KeyTTL(ctx, liveKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%t %d", exists, ttl)
+}
+
+// RunStoreCases runs every case of [StoreCases] as a parallel subtest on a store that newStore makes (it is closed
+// when the subtest ends).
+func RunStoreCases(t *testing.T, newStore func(t *testing.T) segmentadmin.Store) {
+	t.Helper()
+
+	for _, tt := range StoreCases() {
+		t.Run(tt.Name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newStore(t)
+			t.Cleanup(store.Close)
+
+			assert.Equal(t, tt.Want, tt.Run(t.Context(), t, store))
+		})
+	}
+}
+
+// RunUnlinkFallback checks that a store whose server has no UNLINK (newStore gets the address of a stub without it)
+// removes with DEL, and says so.
+func RunUnlinkFallback(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
+	t.Helper()
+
+	srv := StartStub(t, true)
+	store := newStore(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	_, err := store.SAdd(t.Context(), liveKey, []string{"a"}, 0)
+	require.NoError(t, err)
+
+	removed, fell, err := store.Unlink(t.Context(), liveKey)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), removed)
+	assert.True(t, fell)
+}
+
+// RunServerDown checks that every command of a store, called with a canceled context, fails with
+// [segmentadmin.ErrStore], while the store works with a live one.
+func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
+	t.Helper()
+
+	srv := StartStub(t, false)
+	store := newStore(t, srv.Addr())
+	t.Cleanup(store.Close)
+	require.NoError(t, store.Ping(t.Context()))
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.ErrorIs(t, store.Ping(ctx), segmentadmin.ErrStore)
+
+	_, err := store.SAdd(ctx, liveKey, []string{"a"}, time.Hour)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, _, stageErr := store.StageAdd(ctx, lockKey, tmpKey, runToken, []string{"a"}, time.Hour, true)
+	require.ErrorIs(t, stageErr, segmentadmin.ErrStore)
+
+	_, _, commitErr := store.Commit(ctx, tokenCommit(1, runToken, false))
+	require.ErrorIs(t, commitErr, segmentadmin.ErrStore)
+
+	_, locked := store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.ErrorIs(t, locked, segmentadmin.ErrStore)
+	require.ErrorIs(t, store.Unlock(ctx, lockKey, lastKey, committedKey, runToken), segmentadmin.ErrStore)
+
+	_, _, err = store.CountKeys(ctx, memberPrefix, countLimit)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	runDownMore(ctx, t, store)
+}
+
+// runDownMore is the rest of the commands of RunServerDown.
+func runDownMore(ctx context.Context, t *testing.T, store segmentadmin.Store) {
+	t.Helper()
+
+	_, err := store.SRem(ctx, liveKey, []string{"a"})
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, err = store.SetKeys(ctx, []string{memberPrefix + "a"})
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, err = store.SCard(ctx, liveKey)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, _, err = store.KeyTTL(ctx, liveKey)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, _, err = store.Value(ctx, versionKey)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	require.ErrorIs(t, store.SetValue(ctx, versionKey, "v"), segmentadmin.ErrStore)
+
+	_, _, err = store.Unlink(ctx, liveKey)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, err = store.Claim(ctx, lockKey, lastKey, "stale", tmpKey, runToken)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, err = store.Claim(ctx, lockKey, lastKey, "", tmpKey, runToken)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+
+	_, _, err = store.EditSet(ctx, lockKey, liveKey, []string{"a"}, true)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+}

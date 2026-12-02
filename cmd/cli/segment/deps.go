@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
 )
 
 // writeTimeout is the write timeout of the valkey-go connection: a batch is bigger than a lookup.
@@ -66,14 +68,14 @@ func connector() Connector {
 				return nil, fmt.Errorf("valkey: %w", segmentadmin.ErrStore) // the error holds an address
 			}
 
-			return segmentadmin.NewValkey(client), nil
+			return valkeyadmin.New(client), nil
 		case conn.Redis != nil:
 			opts, err := segmentstore.RedisOptions(conn.Redis, secrets)
 			if err != nil {
 				return nil, fmt.Errorf("redis: %w", err)
 			}
 
-			return segmentadmin.NewRedis(redis.NewUniversalClient(opts)), nil
+			return redisadmin.New(redis.NewUniversalClient(opts)), nil
 		}
 
 		return nil, ErrNotStore

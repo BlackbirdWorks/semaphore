@@ -25,6 +25,9 @@ const (
 	fixTestFile    = "domain/domain_test.go"
 	fixAdapterAPkg = "adapter/a"
 	fixDomainPkg   = "domain"
+	fixCorePkg     = "core"
+	fixWrapPkg     = "pkgs/wrap"
+	fixWrapFile    = "pkgs/wrap/wrap.go"
 	keptReason     = "kept"
 	fixTagged      = "tagged"
 	notice         = ": a layer may import only the layers that the table lists for it. Move the code, or define " +
@@ -76,7 +79,7 @@ func fixtureSpec() *archtest.LayerSpec {
 			{Path: "pkgs/...", Layer: layerPkgs},
 			{Path: fixDomainPkg, Layer: layerDomain},
 			{Path: "port", Layer: layerPort},
-			{Path: "core", Layer: layerCore},
+			{Path: fixCorePkg, Layer: layerCore},
 			{Path: "adapter/...", Layer: layerAdapter, PerChild: true},
 			{Path: "shared/...", Layer: layerAdapter, Unit: "shared-unit"},
 		},
@@ -95,7 +98,7 @@ func TestCheckLayers(t *testing.T) {
 		fixPkgsFile:   pkgSource("x"),
 		fixDomainFile: pkgSource(fixDomainPkg),
 		fixPortFile:   pkgSource("port", fixDomainPkg),
-		fixCoreFile:   pkgSource("core", fixDomainPkg),
+		fixCoreFile:   pkgSource(fixCorePkg, fixDomainPkg),
 		fixAdapterA:   pkgSource("a", "pkgs/x"),
 		fixAdapterB:   pkgSource("b", "pkgs/x"),
 	}
@@ -122,7 +125,7 @@ func TestCheckLayers(t *testing.T) {
 		},
 		{
 			name:  "a port imports the core",
-			files: with(map[string]string{fixPortFile: pkgSource("port", "core")}),
+			files: with(map[string]string{fixPortFile: pkgSource("port", fixCorePkg)}),
 			want:  []string{"port/port.go:3: port (ports) imports core (core)" + notice},
 		},
 		{
@@ -246,7 +249,7 @@ func TestCheckLayers_TestFilesOfTheInnerLayers(t *testing.T) {
 		fixDomainFile:     pkgSource(fixDomainPkg),
 		fixAdapterA:       pkgSource("a", "pkgs/x"),
 		"doubles/d.go":    pkgSource("doubles", fixDomainPkg),
-		"core/core.go":    pkgSource("core", fixDomainPkg),
+		"core/core.go":    pkgSource(fixCorePkg, fixDomainPkg),
 		"port/port.go":    pkgSource("port", fixDomainPkg),
 		"adapter/b/b.go":  pkgSource("b", "pkgs/x"),
 		"domain/other.go": pkgSource(fixDomainPkg),
@@ -269,12 +272,12 @@ func TestCheckLayers_TestFilesOfTheInnerLayers(t *testing.T) {
 		},
 		{
 			name:  "an external test of the domain imports the core",
-			extra: map[string]string{"domain/ext_test.go": pkgSource("domain_test", "core")},
+			extra: map[string]string{"domain/ext_test.go": pkgSource("domain_test", fixCorePkg)},
 			want:  []string{"domain/ext_test.go:3: domain (domain) imports core (core)" + notice},
 		},
 		{
 			name:  "a test of an adapter is not looked at",
-			extra: map[string]string{"adapter/a/a_test.go": pkgSource("a", "adapter/b", "core")},
+			extra: map[string]string{"adapter/a/a_test.go": pkgSource("a", "adapter/b", fixCorePkg)},
 		},
 	}
 
@@ -287,6 +290,152 @@ func TestCheckLayers_TestFilesOfTheInnerLayers(t *testing.T) {
 
 			findings, err := archtest.CheckLayers(
 				t.Context(), writeTree(t, files), []archtest.Build{{}}, testedSpec(), nil)
+			require.NoError(t, err)
+
+			got := make([]string, 0, len(findings))
+			for _, finding := range findings {
+				got = append(got, finding.String())
+			}
+
+			assert.ElementsMatch(t, tt.want, got)
+		})
+	}
+}
+
+// sdkTree is a module whose packages may import the client library example.com/sdk, a module of its own that the
+// fixture requires.
+func sdkTree(extra map[string]string) map[string]string {
+	files := map[string]string{
+		"go.mod": "module fixture\n\ngo 1.21\n\nrequire example.com/sdk v0.0.0\n\n" +
+			"replace example.com/sdk => ./sdkmod\n",
+		"sdkmod/go.mod":   "module example.com/sdk\n\ngo 1.21\n",
+		"sdkmod/sdk.go":   "package sdk\n",
+		"sdkmod/v2/v2.go": "package v2\n",
+		fixPkgsFile:       pkgSource("x"),
+		fixWrapFile:       pkgSource("wrap"),
+		fixDomainFile:     pkgSource(fixDomainPkg),
+		fixPortFile:       pkgSource("port", fixDomainPkg),
+		fixCoreFile:       pkgSource(fixCorePkg, fixDomainPkg),
+		fixAdapterA:       pkgSource("a", "pkgs/x"),
+	}
+
+	maps.Copy(files, extra)
+
+	return files
+}
+
+// sdkSource is a package that imports the client libraries of the list.
+func sdkSource(name string, imports ...string) string {
+	var src strings.Builder
+
+	src.WriteString("package " + name + "\n")
+
+	for _, path := range imports {
+		src.WriteString("\nimport _ \"" + path + "\"\n")
+	}
+
+	return src.String()
+}
+
+func TestCheckLayers_SDK(t *testing.T) {
+	t.Parallel()
+
+	const sdk = "example.com/sdk"
+
+	const forbidden = ": only an adapter names a cloud, database or queue client. Move the code into an adapter " +
+		"package and define the interface on the importing side"
+
+	tests := []struct {
+		name  string
+		extra map[string]string
+		allow []archtest.AllowedImport
+		want  []string
+	}{
+		{name: "no package imports a client", extra: nil},
+		{
+			name:  "an adapter may import a client",
+			extra: map[string]string{fixAdapterA: sdkSource("a", sdk)},
+		},
+		{
+			name:  "the core imports a client",
+			extra: map[string]string{fixCoreFile: sdkSource(fixCorePkg, sdk)},
+			want:  []string{"core/core.go:3: core (core) imports the client library example.com/sdk" + forbidden},
+		},
+		{
+			name:  "a package below the client counts",
+			extra: map[string]string{fixPortFile: sdkSource("port", sdk+"/v2")},
+			want:  []string{"port/port.go:3: port (ports) imports the client library example.com/sdk/v2" + forbidden},
+		},
+		{
+			name:  "the domain imports a client",
+			extra: map[string]string{fixDomainFile: sdkSource(fixDomainPkg, sdk)},
+			want: []string{
+				"domain/domain.go:3: domain (domain) imports the client library example.com/sdk" + forbidden,
+			},
+		},
+		{
+			name:  "a layer that is not listed may import a client",
+			extra: map[string]string{fixPkgsFile: sdkSource("x", sdk)},
+		},
+		{
+			name:  "the core imports a package of the module that carries a client",
+			extra: map[string]string{fixCoreFile: pkgSource(fixCorePkg, fixDomainPkg, fixWrapPkg)},
+			want: []string{
+				"core/core.go:5: core (core) imports the package that carries a client library: " + fixWrapPkg + forbidden,
+			},
+		},
+		{
+			name:  "the domain imports a package of the module that carries a client",
+			extra: map[string]string{fixDomainFile: pkgSource(fixDomainPkg, fixWrapPkg)},
+			want: []string{
+				"domain/domain.go:3: domain (domain) imports the package that carries a client library: " +
+					fixWrapPkg + forbidden,
+			},
+		},
+		{
+			name:  "an adapter may import a package that carries a client",
+			extra: map[string]string{fixAdapterA: pkgSource("a", fixWrapPkg)},
+		},
+		{
+			name:  "a package that carries no client is no finding",
+			extra: map[string]string{fixCoreFile: pkgSource(fixCorePkg, fixDomainPkg, "pkgs/x")},
+		},
+		{
+			name:  "an allow-list entry lets the import through",
+			extra: map[string]string{fixCoreFile: sdkSource(fixCorePkg, sdk)},
+			allow: []archtest.AllowedImport{{From: fixCorePkg, To: sdk, Reason: keptReason}},
+		},
+		{
+			name: "a second file past the count is reported",
+			extra: map[string]string{
+				fixCoreFile:    sdkSource(fixCorePkg, sdk),
+				"core/more.go": sdkSource(fixCorePkg, sdk),
+			},
+			allow: []archtest.AllowedImport{{From: fixCorePkg, To: sdk, Reason: keptReason}},
+			want: []string{
+				"core/more.go:3: core (core) imports the client library example.com/sdk: one more than the " +
+					"allow-list says. Do not raise the count: fix the import",
+			},
+		},
+		{
+			name:  "an entry whose import is gone is stale",
+			allow: []archtest.AllowedImport{{From: fixCorePkg, To: sdk, Reason: keptReason}},
+			want:  []string{"stale allow-list entry: core does not import example.com/sdk any more. Remove the entry"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			spec := fixtureSpec()
+			spec.NoSDK = []archtest.Layer{layerDomain, layerPort, layerCore}
+			spec.SDKModules = []string{sdk}
+			spec.SDKPackages = []string{fixWrapPkg}
+
+			findings, err := archtest.CheckLayers(
+				t.Context(), writeTree(t, sdkTree(tt.extra)), []archtest.Build{{}}, spec, tt.allow,
+			)
 			require.NoError(t, err)
 
 			got := make([]string, 0, len(findings))
