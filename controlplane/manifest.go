@@ -2,8 +2,10 @@ package controlplane
 
 import "time"
 
-// Manifest lists the objects of one channel at one generation. It is the pointer to the current state and is
-// written last by a publisher.
+// Manifest lists the source objects (flag set files, flag files, segment files) that make up the flag data of a
+// channel at one generation. The relay computes it itself, from the flag set files it reads on each pass, to
+// validate the files together, to tell whether the content changed and to hand the content on (the cache
+// directory); no publisher writes it to a store any more.
 type Manifest struct { //nolint:govet // fieldalignment: the field order is the wire order
 	// APIVersion is the document version, "semaphore/v1". Empty means the current version when marshalling.
 	APIVersion string `json:"apiVersion" yaml:"apiVersion"`
@@ -11,15 +13,18 @@ type Manifest struct { //nolint:govet // fieldalignment: the field order is the 
 	Kind string `json:"kind" yaml:"kind"`
 	// Channel names the channel (environment) of the manifest.
 	Channel string `json:"channel" yaml:"channel"`
-	// Generation increases strictly with every publication of a channel, starting at 1.
+	// Generation counts the contents the relay has built since it started, starting at 1: it increases by one each time
+	// the files on one pass differ from the previous pass. It is a local counter of that relay, not a sequence that
+	// replicas share.
 	Generation uint64 `json:"generation" yaml:"generation"`
-	// CreatedAt is informational.
+	// CreatedAt is informational: when the relay built this content (the last change), when set.
 	CreatedAt *time.Time `json:"createdAt,omitempty" yaml:"createdAt,omitempty"`
-	// Objects are the source objects.
+	// Objects are the source objects of the generation, sorted by name.
 	Objects []ManifestObject `json:"objects" yaml:"objects"`
 }
 
-// ManifestObject is one source object of a manifest.
+// ManifestObject is one source object of a manifest: a file that the relay read from a connection, with the
+// checksum and size of the bytes it read.
 type ManifestObject struct { //nolint:govet // fieldalignment: the field order is the wire order
 	// Name is the logical name, unique in the manifest; flag sets reference objects by it.
 	Name string `json:"name" yaml:"name"`

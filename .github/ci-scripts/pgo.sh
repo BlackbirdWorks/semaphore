@@ -60,6 +60,9 @@ profile() {
 	trap 'rm -rf "$tmp"' RETURN
 	[[ -n "$dir" ]] || dir=$tmp
 	mkdir -p "$dir"
+	# absolute: a test binary runs in its package directory (internal/fleet), so a relative SEMAPHORE_PGO_PROFILE would
+	# name a directory that does not exist there (the failure of PGO_PROFILE_DIR=out/pgo/groups in the weekly run)
+	dir=$(cd "$dir" && pwd)
 	for spec in "${profile_groups[@]}"; do
 		IFS='|' read -r name tags pattern <<< "$spec"
 		# the steady test starts its own CPU profile (after its warm-up): go test cannot profile it as well
