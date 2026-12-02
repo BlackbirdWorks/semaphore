@@ -222,15 +222,20 @@ func TestSSEServiceKeyedAndPublicStreamsKeepTheirOwnFloor(t *testing.T) {
 		keyed := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, 6), "")
 		public := bubbleClient(t, svc, stream.AnonymousStreamPrefix+resumeStream, atSnapshot(etagA, 5), "")
 
+		// the public client is in the write of the event of its own state when the next one comes: it gets both, in order
+		release := public.holdWrites()
+
 		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagA, 5)))
+		<-public.entered
 		require.NoError(t, svc.BroadcastConfigChange(resumeStream, change(etagB, 6)))
+
+		release()
 		synctest.Wait()
 
-		// the keyed client drops the older event and is told of the one of its state; the public one is told of the newest
-		// only
+		// the keyed client drops the older event and is told of the one of its state
 		assert.Equal(t, []string{etagB}, keyed.ids())
-		assert.Equal(t, []string{etagB}, public.ids())
-		assert.EqualValues(t, 2, staleSSE(limiter))
+		assert.Equal(t, []string{etagA, etagB}, public.ids())
+		assert.EqualValues(t, 1, staleSSE(limiter))
 	})
 }
 
