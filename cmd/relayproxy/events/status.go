@@ -109,8 +109,13 @@ type NotifierStatus struct {
 	Kind      string     `json:"kind"`
 	State     string     `json:"state"`
 	LastError ErrorClass `json:"lastError"`
-	// Queued is the number of changes waiting in the queue of the notifier.
-	Queued    int    `json:"queued"`
+	// Queued is the number of changes waiting in the queues of the notifier name, across its instances: an instance
+	// that a reload replaced and that still drains counts. InFlight is the number of calls in progress.
+	// In every snapshot Handed = Delivered + Errors + Panics + Dropped + Queued + InFlight.
+	Queued   uint64 `json:"queued"`
+	InFlight uint64 `json:"inFlight"`
+	// Handed is the number of changes offered to the notifier, whatever became of them.
+	Handed    uint64 `json:"handed"`
 	Delivered uint64 `json:"delivered"`
 	Errors    uint64 `json:"errors"`
 	Panics    uint64 `json:"panics"`
