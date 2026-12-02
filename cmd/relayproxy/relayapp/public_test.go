@@ -627,8 +627,9 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	t.Parallel()
 
 	// the changes of the generations 1 and 2 are held back by the hook until the four clients are registered: the
-	// clients connected at the state of generation 2, so none of them is told of those older changes, and the counts
-	// below are exact
+	// clients connected at the state of generation 2, so none is told of generation 1 (older), and the clients of the
+	// flag sets that generation 2 changed are told of it (the swap of their state is delivered); the counts below are
+	// exact
 	held := make(chan struct{})
 	rig := startRelay(t, &rigOptions{
 		extra: "auth:\n  adminKeys: [" + adminKey + "]\n",
@@ -660,7 +661,11 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 
 	close(held)
 
-	// generation 1: the flag set with the key; generation 2: the public flags: the clients have those states already
+	// generation 1: the flag set with the key, older than the state of its clients: nothing is sent; generation 2: the
+	// public flags, the swap of the state of the clients without a key
+	keylessWS.awaitEvent(t, `"v":100`)
+	keylessSSE.awaitEvent(t, "refetchEvaluation")
+
 	// generation 3: the public flags change, nothing else does
 	rig.store.publishDocs(publicSets(openSet), map[string]string{
 		flagsObject: flagYAML(1), openObject: flagYAML(101),
@@ -682,10 +687,10 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	keyedWS.awaitEvent(t, `"v":2`)
 	keyedSSE.awaitEvent(t, "refetchEvaluation")
 
-	// exact counts: the clients without a key got the change of the generation 3, the ones with a key that of the
-	// generation 4
-	assert.Equal(t, int64(1), keylessWS.received.Load(), "messages of the websocket client without a key")
-	assert.Equal(t, int64(1), keylessSSE.received.Load(), "messages of the SSE client without a key")
+	// exact counts: the clients without a key got the changes of the generations 2 and 3, the ones with a key that of the
+	// generation 4 (generation 1 is older than the state they connected at)
+	assert.Equal(t, int64(2), keylessWS.received.Load(), "messages of the websocket client without a key")
+	assert.Equal(t, int64(2), keylessSSE.received.Load(), "messages of the SSE client without a key")
 	assert.Equal(t, int64(1), keyedWS.received.Load(), "messages of the websocket client with a key")
 	assert.Equal(t, int64(1), keyedSSE.received.Load(), "messages of the SSE client with a key")
 	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 1}, "the streams that are open")
@@ -744,7 +749,8 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	t.Parallel()
 
 	// the changes of the generations 1 and 2 are held back by the hook until the clients are registered: the clients
-	// connected at the state of generation 2, so none is told of them, and the counts below are exact
+	// connected at the state of generation 2: the clients of the flag set that generation 2 created are told of it, the
+	// swap of their state, and none is told of generation 1 (older); the counts below are exact
 	held := make(chan struct{})
 	rig := startRelay(t, &rigOptions{
 		extra: "auth:\n  adminKeys: [" + adminKey + "]\n",
@@ -774,6 +780,9 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 2, SSE: 2}, "the four clients are registered")
 
 	close(held)
+
+	otherWS.awaitEvent(t, `"v":10`)
+	otherSSE.awaitEvent(t, "refetchEvaluation")
 
 	// generation 3: the new key is added, the old one is still valid, and the flag changes: nobody is disconnected
 	rig.store.publishDocs(
@@ -816,8 +825,8 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	otherSSE.awaitClosed(t)
 	newWS.awaitEvent(t, `"v":4`)
 
-	assert.Zero(t, otherWS.received.Load(), "the other flag set did not change after the clients connected")
-	assert.Zero(t, otherSSE.received.Load())
+	assert.Equal(t, int64(1), otherWS.received.Load(), "the other flag set did not change after its first change")
+	assert.Equal(t, int64(1), otherSSE.received.Load())
 	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 0}, "the streams that are open")
 }
 
