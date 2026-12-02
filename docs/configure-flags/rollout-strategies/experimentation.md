@@ -10,6 +10,8 @@ Set `experimentation` with `start` and `end` timestamps on the flag.
 
 - Between `start` and `end`, the flag evaluates normally.
 - Outside that window, Semaphore considers the flag inactive and returns the caller's default value.
+- Both ends are included: the flag is active at `start` and at `end`.
+- An `end` before the `start` is accepted and the flag is never active; the relay logs a warning.
 
 ## Format
 
@@ -36,6 +38,10 @@ experimentation-flag:
     start: 2021-03-20T00:00:00.1-05:00
     end: 2021-03-21T00:00:00.1-05:00
 ```
+
+## Dates and clients
+
+Date formats, and how clients see the window open and close (polling clients see it, stream clients are not told), are on the [scheduled rollout](scheduled.md#date-formats) page.
 
 ## A/B testing
 

@@ -15,7 +15,7 @@ Add `scheduledRollout` as an array of **steps**. Each step includes a `date` and
 
 | Field | Description |
 |---|---|
-| `steps` | Each step requires `date` (**steps without `date` are skipped**). Any other fields in the step override the corresponding fields on the flag when `date` is reached. |
+| `steps` | Each step needs a `date`. A step without `date` never applies: the file still loads, and the relay logs a warning. Any other fields in the step override the corresponding fields on the flag when `date` is reached. |
 
 ## Example
 
@@ -48,3 +48,33 @@ scheduled-flag:
         - name: rule1
           query: beta eq "false"
 ```
+
+## Date formats
+
+Write every date with a time zone, in RFC 3339 form: `2030-01-01T12:00:00Z` or `2030-01-01T12:00:00+02:00`. This holds for
+`scheduledRollout`, `experimentation` and `progressiveRollout` alike.
+
+| Where | Read as |
+|---|---|
+| JSON, or a quoted YAML or TOML value | RFC 3339 with a time zone. Nothing else is read. |
+| Unquoted YAML | RFC 3339, and also `2030-01-01 12:00:00` or `2030-01-01`, read as UTC. |
+| Unquoted TOML | A TOML date-time. Without an offset it is read in the local time zone of the relay process: always give an offset. |
+
+- A date that is not read (for example `2030-01-01T12:00:00` in YAML or JSON, with no zone) makes the relay reject the whole flag set file.
+- Why: the date decoders are the ones of GO Feature Flag, so a file that loads there loads here, in the same zone.
+- For a YAML file the rejection message of the relay gives the line of the problem. `semaphore-cli lint` shows the decoder error.
+
+## When the change reaches your clients
+
+The value switches at the date, for every evaluation: an evaluation at the date or after it uses the step, one before it does not.
+Nothing is edited and nothing is reloaded.
+
+- **Polling clients** get the new value at their next request. The bulk `ETag` of `POST /ofrep/v1/evaluate/flags` changes
+  when a value changes, so a request that holds the old tag gets `200` with the new body, not `304`.
+- **Stream clients** are not told when a date passes. The change streams and `GET /v1/flag/change` only move when a flag
+  file changes (the same as GO Feature Flag).
+- **In-process SDKs** can evaluate the schedule themselves: `POST /v1/flag/configuration` serves `scheduledRollout`,
+  `experimentation` and `progressiveRollout` as they are in the file.
+
+For a time-based rollout use polling, or a short cache TTL: see [client caching](../../openfeature/client-caching.md).
+To test a schedule, send `currentDateTime` in the evaluation context, see [evaluation context](../../concepts/evaluation-context.md).

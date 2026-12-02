@@ -348,9 +348,15 @@ func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth i
 	}
 }
 
+// reasonTimestamp is the reason of a date that is not read, and says which forms are: what GO Feature Flag reads. JSON
+// and a quoted YAML or TOML value take RFC 3339 with a time zone. An unquoted YAML value is also read as a YAML
+// timestamp (a date, or a date and time without a zone, which is UTC).
+const reasonTimestamp = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
+	"2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
+
 func (w *walker) walkTime(path *pathElem, node *yaml.Node) error {
 	if node.Kind != yaml.ScalarNode {
-		return w.fail(path, node, "expected a timestamp")
+		return w.fail(path, node, reasonTimestamp)
 	}
 
 	if node.Tag == tagStr {
@@ -358,14 +364,14 @@ func (w *walker) walkTime(path *pathElem, node *yaml.Node) error {
 
 		// A node with an anchor is shared with its aliases: it is not turned into a timestamp for all of them.
 		if err != nil || node.Anchor != "" {
-			return w.fail(path, node, "expected a timestamp")
+			return w.fail(path, node, reasonTimestamp)
 		}
 
 		node.Tag, node.Style = tagTimestamp, 0
 	}
 
 	if node.Tag != tagTimestamp {
-		return w.fail(path, node, "expected a timestamp")
+		return w.fail(path, node, reasonTimestamp)
 	}
 
 	return nil
