@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // ErrNoStreams is returned by [New] when the configuration has no streams: the server does not make services

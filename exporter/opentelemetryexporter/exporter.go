@@ -8,14 +8,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 const (

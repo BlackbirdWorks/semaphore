@@ -27,9 +27,9 @@ var ErrEmptyLocation = errors.New("schema-location is required")
 // Config is what the command writes and where.
 type Config struct {
 	// SchemaLocation is where the flag file schema is written. It is required.
-	SchemaLocation string `help:"Location where the schema will be saved." name:"schema-location" required:""`
+	SchemaLocation string `help:"Location where the schema will be saved." name:"schema-location" required:"true"`
 	// BootstrapSchemaLocation is where the bootstrap file schema is written, when given.
-	BootstrapSchemaLocation string `help:"Location where the bootstrap file schema will be saved, if given." name:"bootstrap-schema-location"`
+	BootstrapSchemaLocation string `help:"Where the bootstrap schema is saved, if given." name:"bootstrap-schema-location"`
 	// ControlPlaneSchemaDir is the directory of the schemas of the flag set and segments files, when given. It needs
 	// BootstrapSchemaLocation.
 	ControlPlaneSchemaDir string `help:"Directory of the user file schemas." name:"control-plane-schema-dir"`
@@ -69,6 +69,7 @@ func Run(args []string, stdout, stderr io.Writer) error {
 	}
 
 	_, err = parser.Parse(args)
+
 	if helped {
 		return nil
 	}

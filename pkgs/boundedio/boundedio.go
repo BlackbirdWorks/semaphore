@@ -27,7 +27,7 @@ func (e *LimitError) Error() string {
 }
 
 // Is reports whether target is [ErrTooLarge].
-func (e *LimitError) Is(target error) bool { return target == ErrTooLarge }
+func (*LimitError) Is(target error) bool { return target == ErrTooLarge }
 
 // Read reads r to its end and returns what it read. It reads at most limit bytes: a stream with one byte more is a
 // [*LimitError], and nothing is returned. A read error is returned as it is.

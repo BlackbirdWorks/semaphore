@@ -4,10 +4,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // defaultSSEHeartbeatInterval is the default interval between two SSE heartbeat comments.

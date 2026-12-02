@@ -9,8 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
@@ -26,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // New builds the core of a validated bootstrap file. The context bounds the build (the exporters and notifiers); it

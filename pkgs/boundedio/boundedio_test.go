@@ -16,6 +16,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
+const (
+	nameAtLimit = "at the limit"
+	nameOver    = "one byte over"
+	atLimit     = "abcd"
+)
+
 var errBroken = errors.New("broken stream")
 
 type failing struct{}
@@ -26,17 +32,17 @@ func TestRead(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
 		input   io.Reader
-		limit   int64
-		want    string
-		tooBig  bool
 		failure error
+		name    string
+		want    string
+		limit   int64
+		tooBig  bool
 	}{
 		{name: "empty", input: strings.NewReader(""), limit: 4},
 		{name: "below the limit", input: strings.NewReader("abc"), limit: 4, want: "abc"},
-		{name: "at the limit", input: strings.NewReader("abcd"), limit: 4, want: "abcd"},
-		{name: "one byte over", input: strings.NewReader("abcde"), limit: 4, tooBig: true},
+		{name: nameAtLimit, input: strings.NewReader(atLimit), limit: 4, want: atLimit},
+		{name: nameOver, input: strings.NewReader("abcde"), limit: 4, tooBig: true},
 		{name: "zero limit, empty", input: strings.NewReader(""), limit: 0},
 		{name: "zero limit, one byte", input: strings.NewReader("a"), limit: 0, tooBig: true},
 		{name: "no limit in practice", input: strings.NewReader("abc"), limit: math.MaxInt64, want: "abc"},
@@ -74,14 +80,14 @@ func TestReadBody(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
 		body    io.Reader
+		failure error
+		name    string
 		want    string
 		tooBig  bool
-		failure error
 	}{
-		{name: "at the limit", body: strings.NewReader("abcd"), want: "abcd"},
-		{name: "one byte over", body: strings.NewReader("abcde"), tooBig: true},
+		{name: nameAtLimit, body: strings.NewReader(atLimit), want: atLimit},
+		{name: nameOver, body: strings.NewReader("abcde"), tooBig: true},
 		{name: "read error", body: failing{}, failure: errBroken},
 	}
 
@@ -115,15 +121,15 @@ func TestLimitBody(t *testing.T) {
 		body   string
 		tooBig bool
 	}{
-		{name: "at the limit", body: "abcd"},
-		{name: "one byte over", body: "abcde", tooBig: true},
+		{name: nameAtLimit, body: atLimit},
+		{name: nameOver, body: "abcde", tooBig: true},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader([]byte(tt.body)))
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", bytes.NewReader([]byte(tt.body)))
 
 			boundedio.LimitBody(httptest.NewRecorder(), req, 4)
 

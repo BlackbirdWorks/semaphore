@@ -7,8 +7,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
@@ -16,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/scheduledmemo"
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // Service owns the state that evaluating and validating flags needs, so that no package-level

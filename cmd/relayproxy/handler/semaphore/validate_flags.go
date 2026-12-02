@@ -5,8 +5,6 @@ import (
 	"mime"
 	"net/http"
 
-	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
-
 	"github.com/dustin/go-humanize"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -14,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 

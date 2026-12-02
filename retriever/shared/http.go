@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
-
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"

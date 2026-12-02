@@ -9,9 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
-
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )

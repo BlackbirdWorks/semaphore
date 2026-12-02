@@ -11,8 +11,6 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
-
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -28,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // EvaluateCtrl serves the OFREP evaluation requests of the relay proxy.

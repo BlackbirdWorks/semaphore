@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// readAllAllowed is a use of io.ReadAll that the check lets through: File calls it Count times, for the Reason. The
+// readAllAllowed is a use of [io.ReadAll] that the check lets through: File calls it Count times, for the Reason. The
 // check fails for more (a read with no limit) and for fewer (the list only shrinks).
 type readAllAllowed struct {
 	File   string
@@ -24,17 +24,25 @@ type readAllAllowed struct {
 }
 
 const (
+	dirNodeModules = "node_modules"
+	fileA          = "a.go"
+	fileB          = "b.go"
+
 	reasonNextPR = "next pull request: the package is under work in an open pull request, it moves to pkgs/boundedio " +
 		"when that one has merged"
 	reasonTestDouble = "a test double reads the request or the answer of the test that runs it"
 )
 
-// readAllAllowList is every call of io.ReadAll in non-test code of the repository. A read of a stream that the
+// readAllAllowList is every call of [io.ReadAll] in non-test code of the repository. A read of a stream that the
 // program does not trust goes through pkgs/boundedio, which refuses what is above its limit.
 func readAllAllowList() []readAllAllowed {
 	return []readAllAllowed{
-		{File: "pkgs/boundedio/boundedio.go", Count: 2, Reason: "the bounded reader itself, behind io.LimitReader and " +
-			"http.MaxBytesReader"},
+		{
+			File:  "pkgs/boundedio/boundedio.go",
+			Count: 2,
+			Reason: "the bounded reader itself, behind io.LimitReader and " +
+				"http.MaxBytesReader",
+		},
 		{File: "retriever/githubretriever/retriever.go", Count: 1, Reason: "reads a prefix of an error answer " +
 			"through io.LimitReader to put it in the error text: a long answer is cut, not refused"},
 		{File: "cmd/relayproxy/flagsource/objectstore/storekit/internal/bodyread/bodyread.go", Count: 1,
@@ -47,7 +55,7 @@ func readAllAllowList() []readAllAllowed {
 	}
 }
 
-// readAllCount counts the calls of io.ReadAll (and the deprecated ioutil.ReadAll) in the source of one file.
+// readAllCount counts the calls of [io.ReadAll] (and the deprecated [io/ioutil.ReadAll]) in the source of one file.
 func readAllCount(t *testing.T, path string, src any) int {
 	t.Helper()
 
@@ -95,7 +103,7 @@ func readAllCount(t *testing.T, path string, src any) int {
 	return count
 }
 
-// scanReadAll counts the calls of io.ReadAll of every non-test file of the repository, by file.
+// scanReadAll counts the calls of [io.ReadAll] of every non-test file of the repository, by file.
 func scanReadAll(t *testing.T, root string) map[string]int {
 	t.Helper()
 
@@ -114,8 +122,7 @@ func scanReadAll(t *testing.T, root string) map[string]int {
 		rel = filepath.ToSlash(rel)
 
 		if entry.IsDir() {
-			skipped := (strings.HasPrefix(entry.Name(), ".") && rel != ".") ||
-				slices.Contains([]string{"vendor", "node_modules", "docs"}, entry.Name())
+			skipped := (strings.HasPrefix(entry.Name(), ".") && rel != ".") || entry.Name() == dirNodeModules
 			if skipped {
 				return filepath.SkipDir
 			}
@@ -170,7 +177,7 @@ func readAllProblems(found map[string]int, list []readAllAllowed) []string {
 	return problems
 }
 
-// TestReadAll_Repository fails when non-test code reads a stream with io.ReadAll outside pkgs/boundedio: such a read
+// TestReadAll_Repository fails when non-test code reads a stream with [io.ReadAll] outside pkgs/boundedio: such a read
 // has no limit, and each copy of a limit has its own way to tell that the stream is too large. A read that is safe
 // without the package is in the allow-list with its reason.
 func TestReadAll_Repository(t *testing.T) {
@@ -197,10 +204,18 @@ func TestReadAllCount(t *testing.T) {
 	}{
 		{name: "io.ReadAll", src: "package p\nimport \"io\"\nfunc f(r io.Reader) { _, _ = io.ReadAll(r) }", want: 1},
 		{name: "ioutil", src: "package p\nimport \"io/ioutil\"\nfunc f() { _, _ = ioutil.ReadAll(nil) }", want: 1},
-		{name: "renamed import", src: "package p\nimport stdio \"io\"\nfunc f() { _, _ = stdio.ReadAll(nil) }", want: 1},
-		{name: "twice", src: "package p\nimport \"io\"\nfunc f() { _, _ = io.ReadAll(nil); _, _ = io.ReadAll(nil) }", want: 2},
+		{
+			name: "renamed import",
+			src:  "package p\nimport stdio \"io\"\nfunc f() { _, _ = stdio.ReadAll(nil) }",
+			want: 1,
+		},
+		{name: "twice", src: "package p\nimport \"io\"\nfunc f() { _, _ = io.ReadAll(nil); io.ReadAll(nil) }", want: 2},
 		{name: "another ReadAll", src: "package p\nimport \"x/y\"\nfunc f() { _, _ = y.ReadAll(nil) }", want: 0},
-		{name: "io without ReadAll", src: "package p\nimport \"io\"\nfunc f(r io.Reader) { _ = io.NopCloser(r) }", want: 0},
+		{
+			name: "io without ReadAll",
+			src:  "package p\nimport \"io\"\nfunc f(r io.Reader) { _ = io.NopCloser(r) }",
+			want: 0,
+		},
 		{name: "method named ReadAll", src: "package p\nfunc f(v T) { v.ReadAll() }", want: 0},
 	}
 
@@ -216,32 +231,32 @@ func TestReadAllCount(t *testing.T) {
 func TestReadAllProblems(t *testing.T) {
 	t.Parallel()
 
-	list := []readAllAllowed{{File: "a.go", Count: 1, Reason: "r"}, {File: "b.go", Count: 2, Reason: "r"}}
+	list := []readAllAllowed{{File: fileA, Count: 1, Reason: "r"}, {File: fileB, Count: 2, Reason: "r"}}
 
 	tests := []struct {
 		name  string
 		found map[string]int
 		want  []string
 	}{
-		{name: "as listed", found: map[string]int{"a.go": 1, "b.go": 2}},
+		{name: "as listed", found: map[string]int{fileA: 1, fileB: 2}},
 		{
 			name:  "unlisted file",
-			found: map[string]int{"a.go": 1, "b.go": 2, "c.go": 1},
+			found: map[string]int{fileA: 1, fileB: 2, "c.go": 1},
 			want:  []string{"c.go calls io.ReadAll 1 times: read through pkgs/boundedio, or list it with a reason"},
 		},
 		{
 			name:  "more than listed",
-			found: map[string]int{"a.go": 2, "b.go": 2},
+			found: map[string]int{fileA: 2, fileB: 2},
 			want:  []string{"a.go calls io.ReadAll 2 times, the list says 1: fix the list"},
 		},
 		{
 			name:  "fewer than listed",
-			found: map[string]int{"a.go": 1, "b.go": 1},
+			found: map[string]int{fileA: 1, fileB: 1},
 			want:  []string{"b.go calls io.ReadAll 1 times, the list says 2: fix the list"},
 		},
 		{
 			name:  "entry without a call",
-			found: map[string]int{"a.go": 1},
+			found: map[string]int{fileA: 1},
 			want:  []string{"b.go no longer calls io.ReadAll: remove the entry"},
 		},
 	}

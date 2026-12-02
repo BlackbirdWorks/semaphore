@@ -8,11 +8,10 @@ import (
 	"log/slog"
 	"maps"
 
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )

@@ -9,8 +9,6 @@ import (
 	"net/http/pprof"
 	"slices"
 
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -22,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // routeSet is the router of one listener and the huma API that describes and serves its operations.

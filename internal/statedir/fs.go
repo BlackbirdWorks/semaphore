@@ -11,9 +11,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
-
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // Errors of opening a cache directory.

@@ -12,7 +12,11 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/jsonschema-generator/schemagen"
 )
 
-const repoRoot = "../../.."
+const (
+	repoRoot      = "../../.."
+	fileFlag      = "flag.json"
+	fileBootstrap = "bootstrap.json"
+)
 
 // TestGenerate_MatchesCommittedFiles pins the output of the command: the files it writes are the committed ones.
 func TestGenerate_MatchesCommittedFiles(t *testing.T) {
@@ -23,20 +27,20 @@ func TestGenerate_MatchesCommittedFiles(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	err := schemagen.Generate(&schemagen.Config{
-		SchemaLocation:          filepath.Join(dir, "flag.json"),
-		BootstrapSchemaLocation: filepath.Join(dir, "bootstrap.json"),
+		SchemaLocation:          filepath.Join(dir, fileFlag),
+		BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
 		ControlPlaneSchemaDir:   dir,
 		ReferenceLocation:       filepath.Join(dir, "schema.md"),
 		Root:                    repoRoot,
 	}, &stdout, &stderr)
 	require.NoError(t, err)
 
-	assert.Equal(t, "Writing jsonschema to "+filepath.Join(dir, "flag.json")+"\n", stdout.String())
+	assert.Equal(t, "Writing jsonschema to "+filepath.Join(dir, fileFlag)+"\n", stdout.String())
 	assert.Contains(t, stderr.String(), "Writing schema reference")
 
 	for written, committed := range map[string]string{
-		"flag.json":               ".schema/flag-schema.json",
-		"bootstrap.json":          ".schema/bootstrap-schema.json",
+		fileFlag:                  ".schema/flag-schema.json",
+		fileBootstrap:             ".schema/bootstrap-schema.json",
 		"flagsetfile-schema.json": ".schema/flagsetfile-schema.json",
 		"segments-schema.json":    ".schema/segments-schema.json",
 		"schema.md":               "docs/reference/schema.md",
@@ -55,34 +59,34 @@ func TestGenerate_Parts(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		cfg   func(dir string) schemagen.Config
 		name  string
 		files []string
-		cfg   func(dir string) schemagen.Config
 	}{
 		{
 			name:  "flag schema only",
-			files: []string{"flag.json"},
+			files: []string{fileFlag},
 			cfg: func(dir string) schemagen.Config {
-				return schemagen.Config{SchemaLocation: filepath.Join(dir, "flag.json")}
+				return schemagen.Config{SchemaLocation: filepath.Join(dir, fileFlag)}
 			},
 		},
 		{
 			name:  "with the bootstrap schema",
-			files: []string{"flag.json", "bootstrap.json"},
+			files: []string{fileFlag, fileBootstrap},
 			cfg: func(dir string) schemagen.Config {
 				return schemagen.Config{
-					SchemaLocation:          filepath.Join(dir, "flag.json"),
-					BootstrapSchemaLocation: filepath.Join(dir, "bootstrap.json"),
+					SchemaLocation:          filepath.Join(dir, fileFlag),
+					BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
 				}
 			},
 		},
 		{
 			name:  "with the control plane schemas, no reference",
-			files: []string{"flag.json", "bootstrap.json", "flagsetfile-schema.json", "segments-schema.json"},
+			files: []string{fileFlag, fileBootstrap, "flagsetfile-schema.json", "segments-schema.json"},
 			cfg: func(dir string) schemagen.Config {
 				return schemagen.Config{
-					SchemaLocation:          filepath.Join(dir, "flag.json"),
-					BootstrapSchemaLocation: filepath.Join(dir, "bootstrap.json"),
+					SchemaLocation:          filepath.Join(dir, fileFlag),
+					BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
 					ControlPlaneSchemaDir:   dir,
 					Root:                    repoRoot,
 				}
@@ -102,7 +106,8 @@ func TestGenerate_Parts(t *testing.T) {
 			entries, err := os.ReadDir(dir)
 			require.NoError(t, err)
 
-			var names []string
+			names := make([]string, 0, len(entries))
+
 			for _, entry := range entries {
 				names = append(names, entry.Name())
 			}
@@ -128,7 +133,7 @@ func TestGenerate_Errors(t *testing.T) {
 		{
 			name: "flag schema not writable",
 			cfg: func(dir string) schemagen.Config {
-				return schemagen.Config{SchemaLocation: filepath.Join(dir, "missing", "flag.json")}
+				return schemagen.Config{SchemaLocation: filepath.Join(dir, "missing", fileFlag)}
 			},
 			wantErr: "impossible to write jsonschema file to",
 		},
@@ -136,8 +141,8 @@ func TestGenerate_Errors(t *testing.T) {
 			name: "bootstrap schema not writable",
 			cfg: func(dir string) schemagen.Config {
 				return schemagen.Config{
-					SchemaLocation:          filepath.Join(dir, "flag.json"),
-					BootstrapSchemaLocation: filepath.Join(dir, "missing", "bootstrap.json"),
+					SchemaLocation:          filepath.Join(dir, fileFlag),
+					BootstrapSchemaLocation: filepath.Join(dir, "missing", fileBootstrap),
 				}
 			},
 			wantErr: "impossible to write jsonschema file to",
@@ -146,8 +151,8 @@ func TestGenerate_Errors(t *testing.T) {
 			name: "sources not found from the root",
 			cfg: func(dir string) schemagen.Config {
 				return schemagen.Config{
-					SchemaLocation:          filepath.Join(dir, "flag.json"),
-					BootstrapSchemaLocation: filepath.Join(dir, "bootstrap.json"),
+					SchemaLocation:          filepath.Join(dir, fileFlag),
+					BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
 					ControlPlaneSchemaDir:   dir,
 					Root:                    filepath.Join(dir, "nowhere"),
 				}
@@ -158,8 +163,8 @@ func TestGenerate_Errors(t *testing.T) {
 			name: "control plane directory not writable",
 			cfg: func(dir string) schemagen.Config {
 				return schemagen.Config{
-					SchemaLocation:          filepath.Join(dir, "flag.json"),
-					BootstrapSchemaLocation: filepath.Join(dir, "bootstrap.json"),
+					SchemaLocation:          filepath.Join(dir, fileFlag),
+					BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
 					ControlPlaneSchemaDir:   filepath.Join(dir, "missing"),
 					Root:                    repoRoot,
 				}
@@ -170,8 +175,8 @@ func TestGenerate_Errors(t *testing.T) {
 			name: "reference not writable",
 			cfg: func(dir string) schemagen.Config {
 				return schemagen.Config{
-					SchemaLocation:          filepath.Join(dir, "flag.json"),
-					BootstrapSchemaLocation: filepath.Join(dir, "bootstrap.json"),
+					SchemaLocation:          filepath.Join(dir, fileFlag),
+					BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
 					ControlPlaneSchemaDir:   dir,
 					ReferenceLocation:       filepath.Join(dir, "missing", "schema.md"),
 					Root:                    repoRoot,
@@ -197,12 +202,12 @@ func TestRun(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
 		args       func(dir string) []string
+		name       string
 		wantErr    string
 		wantStdout string
-		wantCode   int
 		wantFiles  []string
+		wantCode   int
 	}{
 		{
 			name:       "help is not an error",
@@ -234,9 +239,9 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "writes the flag schema",
-			args:       func(dir string) []string { return []string{"--schema-location", filepath.Join(dir, "flag.json")} },
+			args:       func(dir string) []string { return []string{"--schema-location", filepath.Join(dir, fileFlag)} },
 			wantStdout: "Writing jsonschema to ",
-			wantFiles:  []string{"flag.json"},
+			wantFiles:  []string{fileFlag},
 		},
 	}
 

@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-
 	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest/model"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // Option configures the generation of the flag definitions.
