@@ -89,7 +89,7 @@ func RunSegmentVersions(ctx context.Context, holder *Holder, poll *SegmentPoll) 
 		Wait:     func(ctx context.Context, d time.Duration, _ <-chan struct{}) error { return poll.Wait(ctx, d) },
 	}
 
-	_ = poller.Run(ctx, cfg, func(ctx context.Context) error {
+	_ = poller.Run(ctx, &cfg, func(ctx context.Context) error {
 		now = now.Add(poll.Tick)
 		run.clock.Store(now.UnixNano())
 

@@ -169,7 +169,6 @@ func (c *countingExporter) exportBatch(
 		case <-ctx.Done():
 			return err
 		}
-
 	}
 }
 

@@ -19,11 +19,11 @@ var errTick = errors.New("tick failed")
 
 // recorder is a Waiter that records the waits and cancels the context after a number of them.
 type recorder struct {
-	mu     sync.Mutex
+	cancel context.CancelFunc
 	waits  []time.Duration
 	wakes  []bool
-	cancel context.CancelFunc
 	after  int
+	mu     sync.Mutex
 }
 
 func (r *recorder) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
@@ -74,11 +74,11 @@ func TestRunWaits(t *testing.T) {
 	}
 
 	tests := []struct {
-		name      string
-		cfg       poller.Config
 		result    func(call int) error
-		waits     int
+		name      string
 		want      []time.Duration
+		cfg       poller.Config
+		waits     int
 		wantTicks int
 	}{
 		{
@@ -139,7 +139,7 @@ func TestRunWaits(t *testing.T) {
 
 			var calls int
 
-			err := poller.Run(ctx, cfg, func(context.Context) error {
+			err := poller.Run(ctx, &cfg, func(context.Context) error {
 				calls++
 
 				return tt.result(calls)
@@ -155,8 +155,8 @@ func TestRunWaits(t *testing.T) {
 func TestRunRefusesNegativeInterval(t *testing.T) {
 	t.Parallel()
 
-	err := poller.Run(t.Context(), poller.Config{Interval: -time.Second}, func(context.Context) error {
-		t.Fatal("no tick")
+	err := poller.Run(t.Context(), &poller.Config{Interval: -time.Second}, func(context.Context) error {
+		require.Fail(t, "no tick")
 
 		return nil
 	})
@@ -169,8 +169,8 @@ func TestRunStartSpread(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		rnd     float64
 		want    []time.Duration
+		rnd     float64
 		wakeNil bool
 	}{
 		{name: "a share of the spread, no wake", rnd: 0.5, want: []time.Duration{5 * time.Second, time.Minute}},
@@ -185,7 +185,7 @@ func TestRunStartSpread(t *testing.T) {
 			rec := &recorder{cancel: cancel, after: len(tt.want)}
 			wake := make(chan struct{}, 1)
 
-			err := poller.Run(ctx, poller.Config{
+			err := poller.Run(ctx, &poller.Config{
 				Interval: time.Minute, StartSpread: 10 * time.Second, Immediate: true, Wake: wake,
 				Wait: rec.wait, Rand: sequence(tt.rnd),
 			}, func(context.Context) error { return nil })
@@ -206,10 +206,10 @@ func TestRunStartSpreadStopped(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	rec := &recorder{cancel: cancel, after: 1}
 
-	err := poller.Run(ctx, poller.Config{
+	err := poller.Run(ctx, &poller.Config{
 		Interval: time.Minute, StartSpread: time.Minute, Immediate: true, Wait: rec.wait, Rand: sequence(0.5),
 	}, func(context.Context) error {
-		t.Fatal("no tick after a stop in the start phase")
+		require.Fail(t, "no tick after a stop in the start phase")
 
 		return nil
 	})
@@ -225,8 +225,9 @@ func TestRunStops(t *testing.T) {
 
 		var calls int
 
-		err := poller.Run(t.Context(), poller.Config{Immediate: true, Wait: func(context.Context, time.Duration,
-			<-chan struct{}) error {
+		err := poller.Run(t.Context(), &poller.Config{Immediate: true, Wait: func(context.Context, time.Duration,
+			<-chan struct{},
+		) error {
 			return nil
 		}}, func(context.Context) error {
 			calls++
@@ -247,8 +248,8 @@ func TestRunStops(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		err := poller.Run(ctx, poller.Config{Interval: time.Second, Immediate: true}, func(context.Context) error {
-			t.Fatal("no tick")
+		err := poller.Run(ctx, &poller.Config{Interval: time.Second, Immediate: true}, func(context.Context) error {
+			require.Fail(t, "no tick")
 
 			return nil
 		})
@@ -263,7 +264,7 @@ func TestRunStops(t *testing.T) {
 
 		var running, calls atomic.Int32
 
-		err := poller.Run(ctx, poller.Config{Interval: time.Second, Immediate: true}, func(context.Context) error {
+		err := poller.Run(ctx, &poller.Config{Interval: time.Second, Immediate: true}, func(context.Context) error {
 			running.Add(1)
 			calls.Add(1)
 
@@ -289,7 +290,7 @@ func TestRunStops(t *testing.T) {
 			var calls atomic.Int32
 
 			go func() {
-				done <- poller.Run(ctx, poller.Config{Interval: time.Hour, Immediate: true},
+				done <- poller.Run(ctx, &poller.Config{Interval: time.Hour, Immediate: true},
 					func(context.Context) error {
 						calls.Add(1)
 
@@ -318,17 +319,17 @@ func TestRunSpacingWithTheDefaultTimer(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		start := time.Now()
 
-		var at []time.Duration
+		var times []time.Duration
 
 		done := make(chan struct{})
 
 		go func() {
 			defer close(done)
 
-			_ = poller.Run(ctx, poller.Config{Interval: interval, Spread: 0.1, Rand: sequence(0, 1, 0.5)},
+			_ = poller.Run(ctx, &poller.Config{Interval: interval, Spread: 0.1, Rand: sequence(0, 1, 0.5)},
 				func(context.Context) error {
-					at = append(at, time.Since(start))
-					if len(at) == 3 {
+					times = append(times, time.Since(start))
+					if len(times) == 3 {
 						cancel()
 					}
 
@@ -339,10 +340,10 @@ func TestRunSpacingWithTheDefaultTimer(t *testing.T) {
 		<-done
 
 		// the first wait is 54s (spread low), the second 66s (spread high, clamped below 1), the third a minute
-		require.Len(t, at, 3)
-		assert.Equal(t, 54*time.Second, at[0])
-		assert.InDelta(t, float64(120*time.Second), float64(at[1]), float64(time.Millisecond))
-		assert.Equal(t, at[1]+interval, at[2])
+		require.Len(t, times, 3)
+		assert.Equal(t, 54*time.Second, times[0])
+		assert.InDelta(t, float64(120*time.Second), float64(times[1]), float64(time.Millisecond))
+		assert.Equal(t, times[1]+interval, times[2])
 	})
 }
 
@@ -364,7 +365,7 @@ func TestRunPokes(t *testing.T) {
 			go func() {
 				defer close(done)
 
-				_ = poller.Run(ctx, poller.Config{Interval: time.Hour, Immediate: true, Wake: wake},
+				_ = poller.Run(ctx, &poller.Config{Interval: time.Hour, Immediate: true, Wake: wake},
 					func(context.Context) error {
 						calls.Add(1)
 
@@ -373,7 +374,9 @@ func TestRunPokes(t *testing.T) {
 			}()
 
 			synctest.Wait()
+
 			wake <- struct{}{}
+
 			synctest.Wait()
 			assert.Equal(t, int32(2), calls.Load())
 			assert.Equal(t, time.Duration(0), time.Since(start), "no time passed")
@@ -397,7 +400,7 @@ func TestRunPokes(t *testing.T) {
 			go func() {
 				defer close(done)
 
-				_ = poller.Run(ctx, poller.Config{Interval: time.Hour, Immediate: true, Wake: wake},
+				_ = poller.Run(ctx, &poller.Config{Interval: time.Hour, Immediate: true, Wake: wake},
 					func(context.Context) error {
 						if calls.Add(1) == 1 {
 							for range 2 {
@@ -431,7 +434,7 @@ func TestRunTicks(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 
 	go func() {
-		done <- poller.Run(ctx, poller.Config{Ticks: ticks, Wake: wake}, func(context.Context) error {
+		done <- poller.Run(ctx, &poller.Config{Ticks: ticks, Wake: wake}, func(context.Context) error {
 			seen <- struct{}{}
 
 			return errTick
@@ -454,7 +457,7 @@ func TestRunPanicIsNotSwallowed(t *testing.T) {
 	t.Parallel()
 
 	assert.PanicsWithValue(t, "boom", func() {
-		_ = poller.Run(t.Context(), poller.Config{Immediate: true}, func(context.Context) error { panic("boom") })
+		_ = poller.Run(t.Context(), &poller.Config{Immediate: true}, func(context.Context) error { panic("boom") })
 	})
 }
 
@@ -469,6 +472,7 @@ func TestWaitAndTicker(t *testing.T) {
 
 			wake := make(chan struct{}, 1)
 			wake <- struct{}{}
+
 			require.NoError(t, poller.Wait(t.Context(), time.Hour, wake))
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -480,7 +484,7 @@ func TestWaitAndTicker(t *testing.T) {
 	t.Run("the ticker ticks and stops", func(t *testing.T) {
 		t.Parallel()
 
-		synctest.Test(t, func(t *testing.T) {
+		synctest.Test(t, func(*testing.T) {
 			ticks, stop := poller.NewTicker(time.Second)
 			defer stop()
 
@@ -504,4 +508,43 @@ func zeroOverZero() float64 {
 	var zero float64
 
 	return zero / zero
+}
+
+func TestRunStopChannel(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		stop := make(chan struct{})
+		done := make(chan error, 1)
+
+		var calls atomic.Int32
+
+		go func() {
+			done <- poller.Run(t.Context(), &poller.Config{Interval: time.Hour, Immediate: true, Stop: stop},
+				func(ctx context.Context) error {
+					calls.Add(1)
+					assert.NoError(t, ctx.Err())
+
+					return nil
+				})
+		}()
+
+		synctest.Wait()
+		close(stop)
+		synctest.Wait()
+
+		require.ErrorIs(t, <-done, context.Canceled)
+		assert.Equal(t, int32(1), calls.Load())
+	})
+
+	t.Run("a context that ends first ends the loop and the watcher", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		err := poller.Run(ctx, &poller.Config{Stop: make(chan struct{})}, func(context.Context) error { return nil })
+
+		require.ErrorIs(t, err, context.Canceled)
+	})
 }

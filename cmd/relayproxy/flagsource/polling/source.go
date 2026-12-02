@@ -220,34 +220,6 @@ func (s *Source) Run(ctx context.Context, out chan<- flagsource.Event) error {
 	return nil
 }
 
-// loopConfig is the schedule of the passes: the interval spread by the jitter, a backoff after a failed pass, the start
-// phase that spreads the replicas, and the nudge.
-func (s *Source) loopConfig() poller.Config {
-	cfg := poller.Config{
-		Interval:  s.cfg.PollInterval,
-		MinWait:   MinPollInterval,
-		Immediate: true,
-		Wake:      s.nudge,
-		Wait:      s.cfg.Scheduler.Wait,
-		Rand:      s.jitterValue,
-		Backoff: poller.Backoff{
-			Base:   s.cfg.PollInterval * backoffFactor,
-			Factor: backoffFactor,
-			Max:    s.cfg.BackoffMax,
-			Floor:  backoffFloor,
-			// the jitter takes up to half of the wait: the share that stays is 1 minus half of the jitter value
-			Rand: func() float64 { return 1 - s.jitterValue() },
-		},
-	}
-
-	if s.cfg.JitterFraction > 0 && !s.cfg.DisableJitter {
-		cfg.Spread = s.cfg.JitterFraction
-		cfg.StartSpread = min(s.cfg.PollInterval, maxStartPhase)
-	}
-
-	return cfg
-}
-
 // Poll runs one pass and sends its events on out. It is what Run calls, exposed so that a caller can run a pass when
 // it wants one. A failed pass sends nothing and returns an error that wraps [ErrPass].
 func (s *Source) Poll(ctx context.Context, out chan<- flagsource.Event) error {
@@ -273,6 +245,34 @@ func (s *Source) Poll(ctx context.Context, out chan<- flagsource.Event) error {
 	s.mu.Unlock()
 
 	return err
+}
+
+// loopConfig is the schedule of the passes: the interval spread by the jitter, a backoff after a failed pass, the start
+// phase that spreads the replicas, and the nudge.
+func (s *Source) loopConfig() *poller.Config {
+	cfg := &poller.Config{
+		Interval:  s.cfg.PollInterval,
+		MinWait:   MinPollInterval,
+		Immediate: true,
+		Wake:      s.nudge,
+		Wait:      s.cfg.Scheduler.Wait,
+		Rand:      s.jitterValue,
+		Backoff: poller.Backoff{
+			Base:   s.cfg.PollInterval * backoffFactor,
+			Factor: backoffFactor,
+			Max:    s.cfg.BackoffMax,
+			Floor:  backoffFloor,
+			// the jitter takes up to half of the wait: the share that stays is 1 minus half of the jitter value
+			Rand: func() float64 { return 1 - s.jitterValue() },
+		},
+	}
+
+	if s.cfg.JitterFraction > 0 && !s.cfg.DisableJitter {
+		cfg.Spread = s.cfg.JitterFraction
+		cfg.StartSpread = min(s.cfg.PollInterval, maxStartPhase)
+	}
+
+	return cfg
 }
 
 func (s *Source) wake() {

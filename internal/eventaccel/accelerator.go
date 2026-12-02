@@ -298,7 +298,8 @@ type consumer struct {
 	deletesFailing bool
 }
 
-// backoff is the wait after failed receives: it starts at a second, doubles up to a minute, and keeps half to all of it.
+// backoff is the wait after failed receives: it starts at a second, doubles up to a minute, and keeps half to all
+// of it.
 func (a *Accelerator) backoff() poller.Backoff {
 	return poller.Backoff{
 		Base: initialBackoff, Factor: backoffGrowth, Max: maxBackoff, Floor: backoffFloor, Rand: a.cfg.Jitter,

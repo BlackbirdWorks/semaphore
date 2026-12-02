@@ -70,22 +70,33 @@ func TestBackoffMatchesTheFormerFunctions(t *testing.T) {
 	jitters := []float64{0, 0.25, 0.5, 0.75, 0.999}
 
 	tests := []struct {
+		run  func(t *testing.T, failures int, jitterValue float64)
 		name string
-		run  func(t *testing.T, failures int, jv float64)
 	}{
-		{"polling source", func(t *testing.T, failures int, jv float64) {
+		{name: "polling source", run: func(t *testing.T, failures int, jitterValue float64) {
 			t.Helper()
 
 			for _, limit := range []time.Duration{5 * time.Minute, 20 * time.Second} {
 				b := poller.Backoff{
-					Base: 30 * time.Second * 2, Factor: 2, Max: limit, Floor: 0.5, Rand: func() float64 { return 1 - jv },
+					Base:   30 * time.Second * 2,
+					Factor: 2,
+					Max:    limit,
+					Floor:  0.5,
+					Rand:   func() float64 { return 1 - jitterValue },
 				}
 				got := max(b.Wait(failures), time.Second)
 
-				assert.Equal(t, refPolling(30*time.Second, limit, failures, jv), got, "failures %d limit %s", failures, limit)
+				assert.Equal(
+					t,
+					refPolling(30*time.Second, limit, failures, jitterValue),
+					got,
+					"failures %d limit %s",
+					failures,
+					limit,
+				)
 			}
 		}},
-		{"event pipeline", func(t *testing.T, failures int, jv float64) {
+		{name: "event pipeline", run: func(t *testing.T, failures int, jitterValue float64) {
 			t.Helper()
 
 			for _, limit := range []time.Duration{0, 10 * time.Second, 7 * time.Second} {
@@ -94,13 +105,19 @@ func TestBackoffMatchesTheFormerFunctions(t *testing.T) {
 					ceiling = time.Hour
 				}
 
-				b := poller.Backoff{Base: 3 * time.Second, Factor: 2, Max: ceiling, Floor: 0.5, Rand: func() float64 { return jv }}
+				b := poller.Backoff{
+					Base:   3 * time.Second,
+					Factor: 2,
+					Max:    ceiling,
+					Floor:  0.5,
+					Rand:   func() float64 { return jitterValue },
+				}
 
-				assert.Equal(t, refPipeline(3*time.Second, limit, failures, jv), b.Wait(failures),
+				assert.Equal(t, refPipeline(3*time.Second, limit, failures, jitterValue), b.Wait(failures),
 					"attempt %d limit %s", failures, limit)
 			}
 		}},
-		{"kinesis", func(t *testing.T, failures int, _ float64) {
+		{name: "kinesis", run: func(t *testing.T, failures int, _ float64) {
 			t.Helper()
 
 			for _, pair := range [][2]time.Duration{
@@ -111,7 +128,7 @@ func TestBackoffMatchesTheFormerFunctions(t *testing.T) {
 				assert.Equal(t, refKinesis(pair[0], pair[1], failures), got, "attempt %d", failures)
 			}
 		}},
-		{"segment admin", func(t *testing.T, failures int, _ float64) {
+		{name: "segment admin", run: func(t *testing.T, failures int, _ float64) {
 			t.Helper()
 
 			interval, limit := 15*time.Second, 5*time.Minute
@@ -122,14 +139,14 @@ func TestBackoffMatchesTheFormerFunctions(t *testing.T) {
 
 			assert.Equal(t, refSegmentAdmin(interval, failures, limit), got, "failures %d", failures)
 		}},
-		{"event accelerator", func(t *testing.T, failures int, jv float64) {
+		{name: "event accelerator", run: func(t *testing.T, failures int, jitterValue float64) {
 			t.Helper()
 
 			b := poller.Backoff{
-				Base: time.Second, Factor: 2, Max: time.Minute, Floor: 0.5, Rand: func() float64 { return jv },
+				Base: time.Second, Factor: 2, Max: time.Minute, Floor: 0.5, Rand: func() float64 { return jitterValue },
 			}
 
-			assert.Equal(t, refEventAccel(failures, jv), b.Wait(failures), "failures %d", failures)
+			assert.Equal(t, refEventAccel(failures, jitterValue), b.Wait(failures), "failures %d", failures)
 		}},
 	}
 
@@ -138,8 +155,8 @@ func TestBackoffMatchesTheFormerFunctions(t *testing.T) {
 			t.Parallel()
 
 			for failures := 1; failures <= steps; failures++ {
-				for _, jv := range jitters {
-					tt.run(t, failures, jv)
+				for _, jitterValue := range jitters {
+					tt.run(t, failures, jitterValue)
 				}
 			}
 		})
@@ -155,14 +172,29 @@ func TestBackoffDelay(t *testing.T) {
 		failures int
 		want     time.Duration
 	}{
-		{"no failure", poller.Backoff{Base: time.Second}, 0, 0},
-		{"no base", poller.Backoff{}, 3, 0},
-		{"first is the base", poller.Backoff{Base: time.Second}, 1, time.Second},
-		{"default factor is two", poller.Backoff{Base: time.Second}, 4, 8 * time.Second},
-		{"factor one is two", poller.Backoff{Base: time.Second, Factor: 1}, 3, 4 * time.Second},
-		{"own factor", poller.Backoff{Base: time.Second, Factor: 3}, 3, 9 * time.Second},
-		{"capped", poller.Backoff{Base: time.Second, Max: 5 * time.Second}, 10, 5 * time.Second},
-		{"no cap does not overflow", poller.Backoff{Base: time.Hour}, 1000, time.Duration(math.MaxInt64)},
+		{name: "no failure", backoff: poller.Backoff{Base: time.Second}, failures: 0, want: 0},
+		{name: "no base", backoff: poller.Backoff{}, failures: 3, want: 0},
+		{name: "first is the base", backoff: poller.Backoff{Base: time.Second}, failures: 1, want: time.Second},
+		{name: "default factor is two", backoff: poller.Backoff{Base: time.Second}, failures: 4, want: 8 * time.Second},
+		{
+			name:     "factor one is two",
+			backoff:  poller.Backoff{Base: time.Second, Factor: 1},
+			failures: 3,
+			want:     4 * time.Second,
+		},
+		{name: "own factor", backoff: poller.Backoff{Base: time.Second, Factor: 3}, failures: 3, want: 9 * time.Second},
+		{
+			name:     "capped",
+			backoff:  poller.Backoff{Base: time.Second, Max: 5 * time.Second},
+			failures: 10,
+			want:     5 * time.Second,
+		},
+		{
+			name:     "no cap does not overflow",
+			backoff:  poller.Backoff{Base: time.Hour},
+			failures: 1000,
+			want:     time.Duration(math.MaxInt64),
+		},
 	}
 
 	for _, tt := range tests {
@@ -182,17 +214,29 @@ func TestBackoffWait(t *testing.T) {
 		backoff poller.Backoff
 		want    time.Duration
 	}{
-		{"no source is no jitter", poller.Backoff{Base: 10 * time.Second, Floor: 0.5}, 10 * time.Second},
-		{"floor one is no jitter", poller.Backoff{
-			Base: 10 * time.Second, Floor: 1, Rand: func() float64 { return 0 },
-		}, 10 * time.Second},
-		{"full jitter at zero", poller.Backoff{Base: 10 * time.Second, Rand: func() float64 { return 0 }}, 0},
-		{"a value above one is one", poller.Backoff{
-			Base: 10 * time.Second, Floor: 0.5, Rand: func() float64 { return 9 },
-		}, 10 * time.Second},
-		{"a NaN is zero", poller.Backoff{
-			Base: 10 * time.Second, Floor: 0.5, Rand: func() float64 { return math.NaN() },
-		}, 5 * time.Second},
+		{
+			name: "no source is no jitter", backoff: poller.Backoff{Base: 10 * time.Second, Floor: 0.5},
+			want: 10 * time.Second,
+		},
+		{
+			name:    "floor one is no jitter",
+			backoff: poller.Backoff{Base: 10 * time.Second, Floor: 1, Rand: func() float64 { return 0 }},
+			want:    10 * time.Second,
+		},
+		{
+			name:    "full jitter at zero",
+			backoff: poller.Backoff{Base: 10 * time.Second, Rand: func() float64 { return 0 }},
+		},
+		{
+			name:    "a value above one is one",
+			backoff: poller.Backoff{Base: 10 * time.Second, Floor: 0.5, Rand: func() float64 { return 9 }},
+			want:    10 * time.Second,
+		},
+		{
+			name:    "a NaN is zero",
+			backoff: poller.Backoff{Base: 10 * time.Second, Floor: 0.5, Rand: math.NaN},
+			want:    5 * time.Second,
+		},
 	}
 
 	for _, tt := range tests {

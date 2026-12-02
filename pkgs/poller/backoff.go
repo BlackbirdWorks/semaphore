@@ -7,17 +7,11 @@ import (
 
 // Backoff is the wait after failures in a row: Base for the first, growing by Factor for each next one, up to Max.
 type Backoff struct {
-	// Base is the delay after the first failure. Zero means no backoff.
-	Base time.Duration
-	// Factor is the growth for each failure; 1 or less is 2.
+	Rand   func() float64
+	Base   time.Duration
 	Factor float64
-	// Max caps the delay; zero means no cap besides the range of a duration.
-	Max time.Duration
-	// Floor is the share of the delay that [Backoff.Wait] always keeps: a wait is in [Floor, 1] of the delay. Zero is
-	// full jitter, one is none.
-	Floor float64
-	// Rand returns a value in [0, 1] for the jitter (a value outside is brought into it); nil is no jitter, so the wait is the delay.
-	Rand func() float64
+	Max    time.Duration
+	Floor  float64
 }
 
 // Delay is the delay after the given number of failures in a row (1 is the first), without jitter. It never

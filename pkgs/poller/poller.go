@@ -37,7 +37,7 @@ func Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
 
 // NewTicker returns the channel of a [time.Ticker] and the function that stops it: the default source of a caller that
 // keeps a seam for [Config.Ticks].
-func NewTicker(interval time.Duration) (ticks <-chan time.Time, stop func()) {
+func NewTicker(interval time.Duration) (<-chan time.Time, func()) {
 	ticker := time.NewTicker(interval)
 
 	return ticker.C, ticker.Stop
@@ -45,35 +45,49 @@ func NewTicker(interval time.Duration) (ticks <-chan time.Time, stop func()) {
 
 // Config configures [Run].
 type Config struct {
-	// Interval is the wait between the end of a tick and the start of the next. Zero is a wait of zero, through Wait.
-	Interval time.Duration
-	// Spread is the jitter of the interval, in [0, 1): a wait is the interval times 1 plus or minus Spread. Zero draws
-	// nothing.
-	Spread float64
-	// MinWait is the least wait of any kind; zero means none.
-	MinWait time.Duration
-	// StartSpread, when above zero, adds a first wait of a random share of it (no wake ends it) before the first tick.
+	Wake        <-chan struct{}
+	Wait        Waiter
+	Rand        func() float64
+	Stop        <-chan struct{}
+	Ticks       <-chan time.Time
+	Backoff     Backoff
+	Interval    time.Duration
+	Spread      float64
+	MinWait     time.Duration
 	StartSpread time.Duration
-	// Immediate runs the first tick without a wait (after the start spread); otherwise the first tick comes after one
-	// wait.
-	Immediate bool
-	// Backoff, when it has a Base, sets the wait after a failed tick instead of the interval. The failures in a row
-	// are counted by the loop and reset by a tick that works.
-	Backoff Backoff
-	// Wake ends a wait at once. The caller owns it; a buffered channel of one coalesces pokes.
-	Wake <-chan struct{}
-	// Wait is the one timer of the loop; nil is [Wait].
-	Wait Waiter
-	// Rand returns a value in [0, 1) for the spread of the start and of the interval; nil is [jitter.Fraction].
-	Rand func() float64
-	// Ticks, when set, replaces the timer: the loop ticks when it delivers (or when Wake does), and Interval, Spread,
-	// Backoff and Wait are not used. The caller owns the source and stops it after Run returns.
-	Ticks <-chan time.Time
+	Immediate   bool
 }
 
-// Run calls tick until ctx is done or tick returns [ErrStop]. It returns nil for a stop by tick, and the error of ctx
-// for a stop by context. Other errors of tick are not returned: they count as a failure for the backoff.
-func Run(ctx context.Context, cfg Config, tick func(ctx context.Context) error) error {
+// Run calls tick until ctx is done, [Config.Stop] is closed, or tick returns [ErrStop]. It returns nil for a stop by
+// tick, and an error that wraps the cause of the context for the other stops. Other errors of tick are not returned:
+// they count as a failure for the backoff. With a Stop the tick gets a context that the Stop ends too.
+func Run(ctx context.Context, cfg *Config, tick func(ctx context.Context) error) error {
+	if cfg.Stop == nil {
+		return loop(ctx, cfg, tick)
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	watched := make(chan struct{})
+
+	go func() {
+		defer close(watched)
+
+		select {
+		case <-cfg.Stop:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	err := loop(ctx, cfg, tick)
+
+	cancel()
+	<-watched
+
+	return err
+}
+
+func loop(ctx context.Context, cfg *Config, tick func(ctx context.Context) error) error {
 	if cfg.Interval < 0 {
 		return fmt.Errorf("%w: %s", ErrInterval, cfg.Interval)
 	}
@@ -88,11 +102,8 @@ func Run(ctx context.Context, cfg Config, tick func(ctx context.Context) error) 
 		rnd = jitter.Fraction
 	}
 
-	if cfg.Ticks == nil && cfg.StartSpread > 0 {
-		phase := time.Duration(Clamp(rnd()) * float64(cfg.StartSpread))
-		if phase > 0 && wait(ctx, phase, nil) != nil {
-			return ctxErr(ctx)
-		}
+	if !startPhase(ctx, cfg, wait, rnd) {
+		return ctxErr(ctx)
 	}
 
 	failures := 0
@@ -100,7 +111,7 @@ func Run(ctx context.Context, cfg Config, tick func(ctx context.Context) error) 
 
 	for ctx.Err() == nil {
 		if !first || !cfg.Immediate {
-			if !pause(ctx, &cfg, wait, rnd, failures) {
+			if !pause(ctx, cfg, wait, rnd, failures) {
 				return ctxErr(ctx)
 			}
 		}
@@ -123,11 +134,23 @@ func Run(ctx context.Context, cfg Config, tick func(ctx context.Context) error) 
 }
 
 func ctxErr(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
+	err := ctx.Err()
+	if err != nil {
 		return fmt.Errorf("poller: stopped: %w", context.Cause(ctx))
 	}
 
 	return nil
+}
+
+// startPhase waits for the start spread, which no wake ends; it tells whether to go on.
+func startPhase(ctx context.Context, cfg *Config, wait Waiter, rnd func() float64) bool {
+	if cfg.Ticks != nil || cfg.StartSpread <= 0 {
+		return true
+	}
+
+	phase := time.Duration(Clamp(rnd()) * float64(cfg.StartSpread))
+
+	return phase <= 0 || wait(ctx, phase, nil) == nil
 }
 
 // pause waits before a tick; it tells whether to go on.
@@ -167,13 +190,13 @@ func next(cfg *Config, rnd func() float64, failures int) time.Duration {
 }
 
 // Clamp returns v in [0, 1): a NaN or a negative value is 0, and a value of 1 or more is the largest value below 1.
-func Clamp(v float64) float64 {
+func Clamp(value float64) float64 {
 	switch {
-	case math.IsNaN(v) || v < 0:
+	case math.IsNaN(value) || value < 0:
 		return 0
-	case v >= 1:
+	case value >= 1:
 		return math.Nextafter(1, 0)
 	}
 
-	return v
+	return value
 }
