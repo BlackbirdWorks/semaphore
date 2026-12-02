@@ -18,13 +18,14 @@ type CloudTimeouts struct {
 }
 
 // CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, github, gitlab or
-// bitbucket: exactly one of the five is set. They share one pointer so that Connection, which is passed by value, stays small.
+// bitbucket: exactly one of the five is set. They share one pointer so that Connection, which is passed by value,
+// stays small.
 type CloudConnection struct {
 	Google *GoogleStorageConnection
 	Azure  *AzureBlobStorageConnection
 	GitHub *GitHubConnection
 	GitLab *GitLabConnection
-
+	// Bitbucket is the bitbucket member.
 	Bitbucket *BitbucketConnection
 }
 
@@ -88,6 +89,42 @@ func (c *CloudConnection) AzureBlobStorage() *AzureBlobStorageConnection {
 	}
 
 	return c.Azure
+}
+
+// typeName is the type of the set member, or "" when none is set.
+func (c *CloudConnection) typeName() string {
+	switch {
+	case c.GitHubRepository() != nil:
+		return TypeGitHub
+	case c.GitLabProject() != nil:
+		return TypeGitLab
+	case c.BitbucketRepository() != nil:
+		return TypeBitbucket
+	case c.GoogleStorage() != nil:
+		return TypeGoogleStorage
+	case c.AzureBlobStorage() != nil:
+		return TypeAzureBlobStorage
+	}
+
+	return ""
+}
+
+// member is the set member, or nil when none is set.
+func (c *CloudConnection) member() any {
+	switch {
+	case c.GitHubRepository() != nil:
+		return c.GitHub
+	case c.GitLabProject() != nil:
+		return c.GitLab
+	case c.BitbucketRepository() != nil:
+		return c.Bitbucket
+	case c.GoogleStorage() != nil:
+		return c.Google
+	case c.AzureBlobStorage() != nil:
+		return c.Azure
+	}
+
+	return nil
 }
 
 // GoogleStorageConnection is a connection of type googleStorage: the objects of the control plane are objects of one

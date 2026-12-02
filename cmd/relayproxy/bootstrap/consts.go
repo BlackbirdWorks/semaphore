@@ -35,6 +35,7 @@ const (
 	keyBucket            = "bucket"
 	keyContainer         = "container"
 	keyAccountName       = "accountName"
+	keySlug              = "repositorySlug"
 	keyConnect           = "connect"
 	keyEndpointURL       = "endpointUrl"
 	keyGoogleCredentials = "googleCredentials"

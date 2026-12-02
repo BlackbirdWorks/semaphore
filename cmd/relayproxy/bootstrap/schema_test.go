@@ -95,15 +95,15 @@ func TestSchemaShape(t *testing.T) {
 		},
 		{
 			name: "github member", def: "GitHubConnection", wantProperty: "githubToken",
-			wantRequired: []string{typeKey, "repositorySlug"},
+			wantRequired: []string{typeKey, slugKey},
 		},
 		{
 			name: "gitlab member", def: "GitLabConnection", wantProperty: "gitlabToken",
-			wantRequired: []string{typeKey, "repositorySlug"},
+			wantRequired: []string{typeKey, slugKey},
 		},
 		{
 			name: "bitbucket member", def: "BitbucketConnection", wantProperty: "bitbucketToken",
-			wantRequired: []string{typeKey, "repositorySlug"},
+			wantRequired: []string{typeKey, slugKey},
 		},
 		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, "region"}},
 		{name: "secret reference", def: "Secret", wantProperty: "fromEnv"},
@@ -580,7 +580,10 @@ func emptyValueCases() []emptyValueCase {
 		{setting: "HTTPConnection.type", doc: "connections: {a: {type: \"\", url: \"https://h.example/c\"}}"},
 		{setting: "GitHubConnection.type", doc: "connections: {a: {type: \"\", repositorySlug: acme/flags}}"},
 		{setting: "GitLabConnection.type", doc: "connections: {a: {type: \"\", repositorySlug: acme/flags}}"},
-		{setting: "BitbucketConnection.type", doc: "connections: {a: {type: \"\", repositorySlug: acme/flags}}"},
+		{
+			setting: "BitbucketConnection.type",
+			doc:     "connections: {a: {type: \"\", repositorySlug: acme/flags, branch: dev}}",
+		},
 		{
 			setting: "HTTPTLS.minVersion", wantAccept: true, wantDefault: "1.2",
 			doc: "connections: {a: {type: http, url: \"https://h.example/c\", tls: {minVersion: \"\"}}}",
@@ -714,7 +717,10 @@ const (
 	keyAutoMigrate = "autoMigrate"
 )
 
-const envRef = "{fromEnv: X}"
+const (
+	envRef  = "{fromEnv: X}"
+	slugKey = "repositorySlug"
+)
 
 // yamlKeys lists the yaml keys of a struct, with a sample value and an empty value of the type of each.
 type keyCase struct {

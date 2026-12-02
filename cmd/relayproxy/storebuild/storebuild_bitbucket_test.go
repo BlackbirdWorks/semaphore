@@ -17,13 +17,13 @@ import (
 
 const bbDocHead = "version: 2\nconnections:\n  bb:\n    type: bitbucket\n    repositorySlug: acme/flags\n"
 
-// The store of a bitbucket connection reads the repository, the branch and the endpoint of the setting with the token it
-// resolved, and the timeouts and the TLS setting are the ones of the file.
+// The store of a bitbucket connection reads the repository, the branch and the endpoint of the setting with the token
+// it resolved, and the timeouts and the TLS setting are the ones of the file.
 func TestBitbucket_Store(t *testing.T) {
 	t.Parallel()
 
 	fake := bitbucketfake.New("/bb", "acme/flags", "release", httpfake.ETag)
-	fake.Put("sets/a.yaml", []byte("name: a\n"))
+	fake.Put("sets/bb.yaml", []byte("name: a\n"))
 	fake.RequireToken(canaryToken)
 
 	srv := httptest.NewServer(fake)
@@ -47,7 +47,7 @@ func TestBitbucket_Store(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets/a.yaml", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets/bb.yaml", Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 }
@@ -73,8 +73,9 @@ func TestBitbucket_StoreFailures(t *testing.T) {
 			wantContain: caBundleKey,
 		},
 		{
-			name: "a slug the store refuses", opts: options(envMap{envToken: canaryToken}, fileMap{caPath: pemText}),
-			mod:         func(c *bootstrap.BitbucketConnection) { c.RepositorySlug = "acme" },
+			name:        "bitbucket: a slug the store refuses",
+			opts:        options(envMap{envToken: canaryToken}, fileMap{caPath: pemText}),
+			mod:         func(c *bootstrap.BitbucketConnection) { c.RepositorySlug = "workspace" },
 			wantContain: "bitbucket store",
 		},
 	}

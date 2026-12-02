@@ -54,8 +54,8 @@ type Connection struct {
 	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
 }
 
-// KeyOnly reports a connection that cannot be listed (an http, github, gitlab or bitbucket one): a flag set file or a flag file is
-// named by its key.
+// KeyOnly reports a connection that cannot be listed (an http, github, gitlab or bitbucket one): a flag set file or a
+// flag file is named by its key.
 func (c Connection) KeyOnly() bool {
 	return c.HTTP != nil || c.Cloud.Repository()
 }
@@ -105,16 +105,8 @@ func (c Connection) Type() string {
 		return TypeFile
 	case c.HTTP != nil:
 		return TypeHTTP
-	case c.Cloud.GitHubRepository() != nil:
-		return TypeGitHub
-	case c.Cloud.GitLabProject() != nil:
-		return TypeGitLab
-	case c.Cloud.BitbucketRepository() != nil:
-		return TypeBitbucket
-	case c.Cloud.GoogleStorage() != nil:
-		return TypeGoogleStorage
-	case c.Cloud.AzureBlobStorage() != nil:
-		return TypeAzureBlobStorage
+	case c.Cloud.typeName() != "":
+		return c.Cloud.typeName()
 	case c.Redis != nil:
 		return TypeRedis
 	case c.Valkey != nil:
@@ -194,7 +186,8 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		c.HTTP = new(HTTPConnection)
 
 		return decodeVariant(node, c.HTTP)
-	case reflect.TypeFor[GitHubConnection](), reflect.TypeFor[GitLabConnection](), reflect.TypeFor[BitbucketConnection]():
+	case reflect.TypeFor[GitHubConnection](), reflect.TypeFor[GitLabConnection](),
+		reflect.TypeFor[BitbucketConnection]():
 		c.Cloud = &CloudConnection{}
 
 		return c.Cloud.decodeRepository(node, name)
@@ -236,16 +229,8 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 		return c.File, nil
 	case c.HTTP != nil:
 		return c.HTTP, nil
-	case c.Cloud.GitHubRepository() != nil:
-		return c.Cloud.GitHub, nil
-	case c.Cloud.GitLabProject() != nil:
-		return c.Cloud.GitLab, nil
-	case c.Cloud.BitbucketRepository() != nil:
-		return c.Cloud.Bitbucket, nil
-	case c.Cloud.GoogleStorage() != nil:
-		return c.Cloud.Google, nil
-	case c.Cloud.AzureBlobStorage() != nil:
-		return c.Cloud.Azure, nil
+	case c.Cloud.member() != nil:
+		return c.Cloud.member(), nil
 	case c.Redis != nil:
 		return c.Redis, nil
 	case c.Valkey != nil:

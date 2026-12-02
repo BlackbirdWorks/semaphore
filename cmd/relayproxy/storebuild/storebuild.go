@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
-// type googleStorage and azureBlobStorage, http, github, gitlab and bitbucket (flag sources); the bootstrap package holds the
-// setting and its rules and names no store.
+// type googleStorage and azureBlobStorage, http, github, gitlab and bitbucket (flag sources); the bootstrap package
+// holds the setting and its rules and names no store.
 package storebuild
 
 import (
@@ -123,7 +123,8 @@ func HTTP(
 	return store, nil
 }
 
-// apiSetting is what the connections of the API kinds (github, gitlab, bitbucket) take from their timeouts and TLS setting.
+// apiSetting is what the connections of the API kinds (github, gitlab, bitbucket) take from their timeouts and TLS
+// setting.
 type apiSetting struct {
 	caBundle                 []byte
 	connect, header, request time.Duration

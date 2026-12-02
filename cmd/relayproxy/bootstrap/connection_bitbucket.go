@@ -26,19 +26,7 @@ type BitbucketConnection struct {
 }
 
 func (b *BitbucketConnection) applyDefaults() {
-	if b.TLS == nil {
-		b.TLS = &HTTPTLS{}
-	}
-
-	if b.TLS.MinVersion == "" {
-		b.TLS.MinVersion = TLSVersion12
-	}
-
-	if b.Branch == "" {
-		b.Branch = DefaultBitbucketBranch
-	}
-
-	b.Timeouts = b.Timeouts.applyDefaults()
+	b.TLS, b.Branch, b.Timeouts = applyAPIDefaults(b.TLS, b.Branch, DefaultBitbucketBranch, b.Timeouts)
 }
 
 // validate checks the connection at the path.

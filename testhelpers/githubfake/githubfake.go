@@ -29,13 +29,13 @@ type Request struct {
 
 // Server is an [http.Handler] for /<prefix>/repos/<slug>/contents/<path>?ref=<branch>.
 type Server struct {
-	files   *httpfake.Server
-	dirs    map[string]bool
-	root    string
-	branch  string
-	seen    apifake.Journal[Request]
-	gate    apifake.Gate
-	dirMu   sync.Mutex
+	files  *httpfake.Server
+	dirs   map[string]bool
+	root   string
+	branch string
+	seen   apifake.Journal[Request]
+	gate   apifake.Gate
+	dirMu  sync.Mutex
 }
 
 // New returns a server for the repository slug (owner/repo) and the branch. prefix is the path of the API below the

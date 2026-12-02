@@ -35,10 +35,10 @@ func (j *Journal[T]) All() []T {
 
 // Gate is the access token and the request limit of a fake. The zero value is a public repository without a limit.
 type Gate struct {
+	reset      time.Time
 	token      string
 	prefix     string
 	retryAfter string
-	reset      time.Time
 	status     int
 	mu         sync.Mutex
 }

@@ -52,14 +52,20 @@ func TestServer_ServeHTTP(t *testing.T) {
 			name: "another repository", path: "/bb/2.0/repositories/acme/other/src/main/dir/a.yaml",
 			wantStatus: http.StatusNotFound,
 		},
-		{name: "another prefix", path: "/2.0/repositories/acme/flags/src/main/dir/a.yaml", wantStatus: http.StatusNotFound},
+		{
+			name:       "another prefix",
+			path:       "/2.0/repositories/acme/flags/src/main/dir/a.yaml",
+			wantStatus: http.StatusNotFound,
+		},
 		{
 			name: "a directory", path: src + "main/dir", wantStatus: http.StatusOK, wantType: "application/json",
 			setup: func(s *bitbucketfake.Server) { s.Dir("dir") },
 		},
 		{
-			name: "a private repository without a token", path: src + "main/dir/a.yaml", wantStatus: http.StatusUnauthorized,
-			setup: func(s *bitbucketfake.Server) { s.RequireToken("tok") },
+			name:       "a private repository without a token",
+			path:       src + "main/dir/a.yaml",
+			wantStatus: http.StatusUnauthorized,
+			setup:      func(s *bitbucketfake.Server) { s.RequireToken("tok") },
 		},
 		{
 			name: "a wrong token", path: src + "main/dir/a.yaml", wantStatus: http.StatusUnauthorized,

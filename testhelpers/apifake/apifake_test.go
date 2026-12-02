@@ -54,11 +54,11 @@ func TestGate_Throttle(t *testing.T) {
 	reset := time.Unix(1_900_000_000, 0)
 
 	tests := []struct {
-		name       string
 		reset      time.Time
+		want       map[string]string
+		name       string
 		retry      int
 		wantAnswer bool
-		want       map[string]string
 	}{
 		{name: "not throttled"},
 		{

@@ -100,7 +100,7 @@ func (s *Server) Requests() []Request { return s.seen.All() }
 
 // ServeHTTP implements [http.Handler].
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	workspace, repo, ref, file, ok := s.route(r)
+	target, ok := s.route(r)
 	if !ok {
 		http.NotFound(w, r)
 
@@ -110,46 +110,56 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get("Authorization")
 
 	s.seen.Add(Request{
-		Workspace: workspace, Repo: repo, Ref: ref, Path: file, Authorization: token, URI: r.RequestURI,
+		Workspace: target.workspace, Repo: target.repo, Ref: target.ref, Path: target.file, Authorization: token,
+		URI: r.RequestURI,
 	})
 
 	s.mu.Lock()
-	known, dir := s.refs[ref], s.dirs[file]
+	known, dir := s.refs[target.ref], s.dirs[target.file]
 	s.mu.Unlock()
 
 	switch {
 	case s.gate.Answered(w):
 	case s.gate.Token() != "" && token != "Bearer "+s.gate.Token():
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-	case workspace != s.workspace || repo != s.repo || !known:
+	case target.workspace != s.workspace || target.repo != s.repo || !known:
 		http.NotFound(w, r)
 	case dir:
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"pagelen":10,"page":1,"values":[{"path":"a.yaml","type":"commit_file"}]}`))
 	default:
 		inner := r.Clone(r.Context())
-		inner.URL.Path, inner.URL.RawPath = "/"+file, ""
+		inner.URL.Path, inner.URL.RawPath = "/"+target.file, ""
 		s.Server.ServeHTTP(w, inner)
 	}
 }
 
+// target is what a request asks for.
+type target struct {
+	workspace, repo, ref, file string
+}
+
+// routeParts is the number of parts of <workspace>/<repo>/src/<ref>/<path>.
+const routeParts = 5
+
 // route splits the escaped path into the repository, the ref and the file: <workspace>/<repo>/src/<ref>/<path>, the
 // ref being one segment. A "/" in a branch that was not sent as %2F makes the first part the ref and the rest the
 // path, as on Bitbucket.
-func (s *Server) route(r *http.Request) (workspace, repo, ref, file string, ok bool) {
+func (s *Server) route(r *http.Request) (target, bool) {
 	rest, found := strings.CutPrefix(r.URL.EscapedPath(), s.root)
 
-	parts := strings.SplitN(rest, "/", 5)
-	if !found || r.Method != http.MethodGet || len(parts) != 5 || parts[2] != "src" || parts[4] == "" {
-		return "", "", "", "", false
+	parts := strings.SplitN(rest, "/", routeParts)
+	if !found || r.Method != http.MethodGet || len(parts) != routeParts || parts[2] != "src" || parts[4] == "" {
+		return target{}, false
 	}
 
 	// the path was parsed by net/http, so every escape in it is valid
-	workspace, _ = url.PathUnescape(parts[0])
-	repo, _ = url.PathUnescape(parts[1])
+	var got target
 
-	ref, _ = url.PathUnescape(parts[3])
-	file, _ = url.PathUnescape(parts[4])
+	got.workspace, _ = url.PathUnescape(parts[0])
+	got.repo, _ = url.PathUnescape(parts[1])
+	got.ref, _ = url.PathUnescape(parts[3])
+	got.file, _ = url.PathUnescape(parts[4])
 
-	return workspace, repo, ref, file, true
+	return got, true
 }

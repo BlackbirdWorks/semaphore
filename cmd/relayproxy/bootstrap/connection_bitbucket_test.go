@@ -31,14 +31,17 @@ func TestBitbucketConnection_Validation(t *testing.T) {
 	}{
 		{name: "the smallest bitbucket connection", doc: bbDocHead + bbSlug},
 		{
-			name: "all the settings",
+			name: "bitbucket: all the settings",
 			doc: bbDocHead + bbSlug + "    branch: release\n    bitbucketToken: {fromEnv: TOKEN}\n" +
 				"    endpoint: https://example.com/bitbucket\n    maxRequestsPerSecond: 2\n" +
 				"    tls: {caBundleFile: /etc/ca.pem, minVersion: \"1.3\"}\n" +
 				"    timeouts: {connect: 2s, responseHeader: 5s, request: 9s}\n",
 		},
-		{name: "a loopback endpoint in cleartext", doc: bbDocHead + bbSlug + "    endpoint: http://127.0.0.1:8080\n"},
-		{name: "no slug", doc: bbDocHead, wantErr: bootstrap.ErrMissingValue, wantPath: bbPathSlug},
+		{
+			name: "bitbucket: a loopback endpoint in cleartext",
+			doc:  bbDocHead + bbSlug + "    endpoint: http://127.0.0.1:8080\n",
+		},
+		{name: "bitbucket: no slug", doc: bbDocHead, wantErr: bootstrap.ErrMissingValue, wantPath: bbPathSlug},
 		{
 			name: "a slug without a repository", doc: bbDocHead + "    repositorySlug: acme\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: bbPathSlug,
@@ -56,7 +59,7 @@ func TestBitbucketConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: bbPathSlug,
 		},
 		{
-			name:    "an endpoint in cleartext",
+			name:    "bitbucket: an endpoint in cleartext",
 			doc:     bbDocHead + bbSlug + "    endpoint: http://bitbucket.example.com\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.bb.endpoint",
 		},
@@ -66,7 +69,7 @@ func TestBitbucketConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.bb.endpoint",
 		},
 		{
-			name: "an inline token", doc: bbDocHead + bbSlug + "    bitbucketToken: CANARY\n",
+			name: "bitbucket: an inline token", doc: bbDocHead + bbSlug + "    bitbucketToken: CANARY\n",
 			wantErr: bootstrap.ErrInlineSecret, wantPath: "connections.bb.bitbucketToken",
 		},
 		{
@@ -182,7 +185,7 @@ func TestFlagSources_BitbucketConnections(t *testing.T) {
 			wantErr: bootstrap.ErrNotAllowed, wantPath: ghPathPrefix, wantLine: 6,
 		},
 		{
-			name:    "a prefix in the flags section",
+			name:    "bitbucket: a prefix in the flags section",
 			doc:     head + repo + "flags:\n  sources:\n    - {connection: bb, prefix: flags/}\n",
 			wantErr: bootstrap.ErrNotAllowed, wantPath: bbPathFlagsPrefix, wantLine: 6,
 		},

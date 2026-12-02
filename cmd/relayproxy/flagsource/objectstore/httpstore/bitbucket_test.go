@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -50,12 +51,24 @@ func TestBitbucketConfig_StoreConfig(t *testing.T) {
 		cfg     httpstore.BitbucketConfig
 	}{
 		{name: "workspace and repository", cfg: httpstore.BitbucketConfig{RepositorySlug: bbSlug}},
-		{name: "an empty slug", cfg: httpstore.BitbucketConfig{}, wantErr: httpstore.ErrBitbucketSlug},
-		{name: "no repository", cfg: httpstore.BitbucketConfig{RepositorySlug: "acme"}, wantErr: httpstore.ErrBitbucketSlug},
-		{name: "a third part", cfg: httpstore.BitbucketConfig{RepositorySlug: "a/b/c"}, wantErr: httpstore.ErrBitbucketSlug},
-		{name: "a parent part", cfg: httpstore.BitbucketConfig{RepositorySlug: "a/.."}, wantErr: httpstore.ErrBitbucketSlug},
+		{name: "bitbucket: an empty slug", cfg: httpstore.BitbucketConfig{}, wantErr: httpstore.ErrBitbucketSlug},
 		{
-			name:    "an endpoint with a query",
+			name:    "no repository",
+			cfg:     httpstore.BitbucketConfig{RepositorySlug: "workspace"},
+			wantErr: httpstore.ErrBitbucketSlug,
+		},
+		{
+			name:    "a third part",
+			cfg:     httpstore.BitbucketConfig{RepositorySlug: "a/b/c"},
+			wantErr: httpstore.ErrBitbucketSlug,
+		},
+		{
+			name:    "a parent part",
+			cfg:     httpstore.BitbucketConfig{RepositorySlug: "a/.."},
+			wantErr: httpstore.ErrBitbucketSlug,
+		},
+		{
+			name:    "bitbucket: an endpoint with a query",
 			cfg:     httpstore.BitbucketConfig{RepositorySlug: bbSlug, Endpoint: "https://bb.example.com?x=1"},
 			wantErr: objectstore.ErrInvalidConfig,
 		},
@@ -67,12 +80,12 @@ func TestBitbucketConfig_StoreConfig(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig,
 		},
 		{
-			name:    "a cleartext endpoint on another host",
+			name:    "bitbucket: a cleartext endpoint on another host",
 			cfg:     httpstore.BitbucketConfig{RepositorySlug: bbSlug, Endpoint: "http://bb.example.com"},
 			wantErr: objectstore.ErrInvalidConfig,
 		},
 		{
-			name: "a token that cannot be sent",
+			name: "bitbucket: a token that cannot be sent",
 			cfg: httpstore.BitbucketConfig{
 				RepositorySlug: bbSlug, Token: storekit.NewSecret("a\r\nX-Evil: " + bbPlanted),
 			},
@@ -135,15 +148,15 @@ func TestBitbucketStore_Get_Request(t *testing.T) {
 		prefix   string
 		wantPath string
 	}{
-		{name: "a file", key: "a.yaml", wantPath: "a.yaml"},
-		{name: "nested directories", key: "flagsets/team/a.yaml", wantPath: "flagsets/team/a.yaml"},
-		{name: "a space", key: "flag sets/team a.yaml", wantPath: "flag%20sets/team%20a.yaml"},
+		{name: "a file", key: ghFileA, wantPath: ghFileA},
+		{name: "nested directories", key: "flagsets/team/b.yaml", wantPath: "flagsets/team/b.yaml"},
+		{name: "bitbucket: a space", key: "flag sets/team a.yaml", wantPath: "flag%20sets/team%20a.yaml"},
 		{name: "a hash and a question mark", key: "a#b/c?d.yaml", wantPath: "a%23b/c%3Fd.yaml"},
 		{name: "a percent", key: "100%/a%2Fb.yaml", wantPath: "100%25/a%252Fb.yaml"},
-		{name: "a plus", key: "a+b.yaml", wantPath: "a+b.yaml"},
+		{name: "a plus", key: "b+c.yaml", wantPath: "b+c.yaml"},
 		{name: "unicode", key: "é/ß.yaml", wantPath: "%C3%A9/%C3%9F.yaml"},
-		{name: "a dot-file", key: "dir/.flags.yaml", wantPath: "dir/.flags.yaml"},
-		{name: "an endpoint with a path prefix", key: "a.yaml", prefix: "/bb/api", wantPath: "a.yaml"},
+		{name: "a dot-file", key: "dir/.bb.yaml", wantPath: "dir/.bb.yaml"},
+		{name: "an endpoint with a path prefix", key: ghFileA, prefix: "/bb/api", wantPath: ghFileA},
 	}
 
 	for _, tt := range tests {
@@ -191,10 +204,10 @@ func TestBitbucketStore_Get_Branch(t *testing.T) {
 		wantRef  string
 		wantPath string
 	}{
-		{name: "no branch means main", wantRef: bbBranchMain, wantPath: "main"},
-		{name: "a branch with a slash", branch: "release/2", wantRef: "release/2", wantPath: "release%2F2"},
+		{name: "bitbucket: no branch means main", wantRef: bbBranchMain, wantPath: "main"},
+		{name: "bitbucket: a branch with a slash", branch: "release/2", wantRef: "release/2", wantPath: "release%2F2"},
 		{name: "a branch with a hash and a space", branch: "a#b c", wantRef: "a#b c", wantPath: "a%23b%20c"},
-		{name: "a tag", branch: "v9.9.9", wantRef: "v9.9.9", wantPath: "v9.9.9"},
+		{name: "bitbucket: a tag", branch: glTag, wantRef: glTag, wantPath: glTag},
 	}
 
 	for _, tt := range tests {
@@ -254,7 +267,7 @@ func TestBitbucketStore_Get_Refusals(t *testing.T) {
 		wantMissed bool
 	}{
 		{
-			name:       "a wrong token",
+			name:       "bitbucket: a wrong token",
 			setup:      func(f *bitbucketfake.Server) { f.RequireToken("other") },
 			mod:        func(c *httpstore.BitbucketConfig) { c.Token = storekit.NewSecret(bbPlanted) },
 			wantReason: objectstore.ReasonDenied,
@@ -264,7 +277,11 @@ func TestBitbucketStore_Get_Refusals(t *testing.T) {
 			setup:      func(f *bitbucketfake.Server) { f.RequireToken("other") },
 			wantReason: objectstore.ReasonDenied,
 		},
-		{name: "a file that is away", setup: func(f *bitbucketfake.Server) { f.Delete(ghFileA) }, wantMissed: true},
+		{
+			name:       "bitbucket: a file that is away",
+			setup:      func(f *bitbucketfake.Server) { f.Delete(ghFileA) },
+			wantMissed: true,
+		},
 		{
 			name: "a repository that does not exist", wantMissed: true,
 			mod: func(c *httpstore.BitbucketConfig) { c.RepositorySlug = "acme/other" },
@@ -367,20 +384,25 @@ func TestBitbucketStore_Get_RateLimitHeaders(t *testing.T) {
 		{
 			name: "the reset time", status: http.StatusTooManyRequests,
 			header: http.Header{
-				headerRemaining: {"0"}, "X-Ratelimit-Reset": {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
+				headerRemaining: {"0"}, headerReset: {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
 			},
 			wantWait: 5 * time.Minute,
 		},
 		{
 			name: "a 429 with a reset time and no count", status: http.StatusTooManyRequests,
-			header:   http.Header{"X-Ratelimit-Reset": {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)}},
+			header:   http.Header{headerReset: {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)}},
 			wantWait: 5 * time.Minute,
 		},
 		{
 			name: "the limit is not the remaining count", status: http.StatusTooManyRequests,
 			header: http.Header{"X-Ratelimit-Limit": {"0"}},
 		},
-		{name: "seconds", status: http.StatusTooManyRequests, header: http.Header{headerRetryAfter: {"30"}}, wantWait: 30 * time.Second},
+		{
+			name:     "a wait in seconds",
+			status:   http.StatusTooManyRequests,
+			header:   http.Header{headerRetryAfter: {"30"}},
+			wantWait: 30 * time.Second,
+		},
 		{name: "a 403 is a refusal", status: http.StatusForbidden, header: http.Header{}},
 	}
 
@@ -393,9 +415,7 @@ func TestBitbucketStore_Get_RateLimitHeaders(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				requests.Add(1)
 
-				for name, values := range tt.header {
-					w.Header()[name] = values
-				}
+				maps.Copy(w.Header(), tt.header)
 
 				w.WriteHeader(tt.status)
 			}))
@@ -504,9 +524,9 @@ func TestBitbucketStore_NeverShowsTheToken(t *testing.T) {
 	)
 
 	for name, out := range map[string]string{
-		"error": err.Error(), "plus": fmt.Sprintf("%+v", err),
+		"the error": err.Error(), "with verbs": fmt.Sprintf("%+v", err),
 		"the store":   fmt.Sprintf("%v %+v %#v %s", store, store, store, store),
-		"the setting": fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg), "log": logged.String(),
+		"the setting": fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg), "the log": logged.String(),
 	} {
 		assert.NotContains(t, out, bbPlanted, name)
 	}
