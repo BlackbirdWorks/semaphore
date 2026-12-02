@@ -324,15 +324,21 @@ func TestSource_Run_ARetiredLanesLateAnswerIsDropped(t *testing.T) {
 		require.FailNow(t, "the lane was not stopped")
 	}
 
+	// the lane that stays owns the file now and reads it (the state of the file is 2); then the file changes, and the old
+	// lane answers with its late read of the state 2
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	got := drainEvents(rig.out)
+
 	store.put(fileA, flagFile(3))
 	store.release()
 
-	got := collect(t, rig, hasSet(3))
+	got = append(got, collect(t, rig, hasSet(3))...)
 	require.NoError(t, rig.src.Refresh(t.Context()))
 
 	got = append(got, drainEvents(rig.out)...)
 
-	assert.Equal(t, []int{3}, values(got), "the old lane's late state was sent: %v", describe(got))
+	assert.Equal(t, []int{2, 3}, values(got), "the old lane's late state was sent: %v", describe(got))
 	assertContinuous(t, got)
 	rig.stop(t)
 }
