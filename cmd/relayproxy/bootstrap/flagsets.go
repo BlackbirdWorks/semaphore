@@ -39,11 +39,12 @@ type DefaultFlagSet struct {
 // FlagEntry is one line of the sources or segments of the default flag set: one object or every object below a prefix
 // of a connection.
 type FlagEntry struct {
-	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage or http.
+	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, http or github.
 	Connection string `json:"connection" yaml:"connection"`
 	// Key is the key of one object.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
-	// Prefix names a directory: every object below it is used, in key order. An http connection cannot be listed.
+	// Prefix names a directory: every object below it is used, in key order. An http or github connection cannot be
+	// listed.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
 }
 
@@ -54,13 +55,13 @@ func (c *Config) HasFlagSources() bool {
 
 // FlagSetSource is one place that holds flag set files.
 type FlagSetSource struct {
-	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage or http.
+	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, http or github.
 	Connection string `json:"connection" yaml:"connection"`
 	// Prefix is a key prefix (a directory below the root of a file connection). Empty means the whole connection. An
-	// http connection cannot be listed: it takes key instead.
+	// http or github connection cannot be listed: it takes key instead.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
-	// Key is the path of one flag set file below the url of an http connection (a server cannot be listed). Only an
-	// http connection takes it.
+	// Key is the path of one flag set file below the url of an http connection, or in the repository of a github
+	// connection (neither can be listed). Only those two take it.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
 }
 

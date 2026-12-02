@@ -1,6 +1,6 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the
-// connections of type googleStorage and azureBlobStorage (flag sources) and http (flag sources); the bootstrap
+// connections of type googleStorage and azureBlobStorage (flag sources) http and github (flag sources); the bootstrap
 // package holds the setting and its rules and names no store.
 package storebuild
 
@@ -53,40 +53,54 @@ func HTTPConfig(conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions) (*ht
 		cfg.MaxRedirects = *conn.MaxRedirects
 	}
 
+	var err error
+
 	if t := conn.Timeouts; t != nil {
 		cfg.ConnectTimeout = duration(t.Connect)
 		cfg.HeaderTimeout = duration(t.ResponseHeader)
 		cfg.RequestTimeout = duration(t.Request)
 	}
 
-	if conn.TLS == nil {
-		return cfg, nil
-	}
-
-	if conn.TLS.MinVersion == bootstrap.TLSVersion13 {
-		cfg.MinTLSVersion = tls.VersionTLS13
-	}
-
-	if conn.TLS.CABundleFile != "" {
-		if opts.ReadFile == nil {
-			return nil, fmt.Errorf("tls.caBundleFile: %w", bootstrap.ErrNoReader)
-		}
-
-		pem, err := opts.ReadFile(conn.TLS.CABundleFile)
-		if err != nil {
-			return nil, fmt.Errorf("tls.caBundleFile: %w", err)
-		}
-
-		// a file that is named must hold certificates: the store treats no bytes as no bundle, which would fall back
-		// to the system roots and fail at the first connection instead
-		if len(bytes.TrimSpace(pem)) == 0 {
-			return nil, fmt.Errorf("tls.caBundleFile: %w", objectstore.ErrInvalidConfig)
-		}
-
-		cfg.CABundlePEM = pem
+	cfg.MinTLSVersion, cfg.CABundlePEM, err = tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
 	}
 
 	return cfg, nil
+}
+
+// tlsSetting is the lowest TLS version (zero for the default) and the CA bundle (nil for none) of the TLS setting of
+// a connection.
+func tlsSetting(tlsCfg *bootstrap.HTTPTLS, opts bootstrap.LoadOptions) (uint16, []byte, error) {
+	if tlsCfg == nil {
+		return 0, nil, nil
+	}
+
+	var minVersion uint16
+	if tlsCfg.MinVersion == bootstrap.TLSVersion13 {
+		minVersion = tls.VersionTLS13
+	}
+
+	if tlsCfg.CABundleFile == "" {
+		return minVersion, nil, nil
+	}
+
+	if opts.ReadFile == nil {
+		return 0, nil, fmt.Errorf("tls.caBundleFile: %w", bootstrap.ErrNoReader)
+	}
+
+	pem, err := opts.ReadFile(tlsCfg.CABundleFile)
+	if err != nil {
+		return 0, nil, fmt.Errorf("tls.caBundleFile: %w", err)
+	}
+
+	// a file that is named must hold certificates: the store treats no bytes as no bundle, which would fall back
+	// to the system roots and fail at the first connection instead
+	if len(bytes.TrimSpace(pem)) == 0 {
+		return 0, nil, fmt.Errorf("tls.caBundleFile: %w", objectstore.ErrInvalidConfig)
+	}
+
+	return minVersion, pem, nil
 }
 
 // HTTP builds the store of an http connection. With the providers enabled its requests are traced (see
@@ -104,6 +118,44 @@ func HTTP(
 	store, err := httpstore.New(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("http store: %w", err)
+	}
+
+	return store, nil
+}
+
+// GitHub builds the store of a github connection. With the providers enabled its requests are traced. now is the clock
+// of the wait after a rate limit answer; nil means the clock of the module.
+func GitHub(
+	conn *bootstrap.GitHubConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+) (*httpstore.Store, error) {
+	token, err := resolveCredential(conn.GithubToken, opts)
+	if err != nil {
+		return nil, fmt.Errorf("githubToken: %w", err)
+	}
+
+	cfg := &httpstore.GitHubConfig{
+		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
+		Endpoint: conn.Endpoint, Now: now,
+	}
+
+	if t := conn.Timeouts; t != nil {
+		cfg.ConnectTimeout, cfg.HeaderTimeout, cfg.RequestTimeout = duration(t.Connect), duration(t.ResponseHeader),
+			duration(t.Request)
+	}
+
+	cfg.MinTLSVersion, cfg.CABundlePEM, err = tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	settings, err := cfg.StoreConfig()
+	if err != nil {
+		return nil, fmt.Errorf("github store: %w", err)
+	}
+
+	store, err := httpstore.New(settings)
+	if err != nil {
+		return nil, fmt.Errorf("github store: %w", err)
 	}
 
 	return store, nil

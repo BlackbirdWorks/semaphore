@@ -102,11 +102,12 @@ type FetchError struct {
 	Reason string
 	// Retryable tells whether trying again can succeed without a change of configuration.
 	Retryable bool
-	// Throttled marks a throttling answer (429, SlowDown): the reader backs off one step further than for
-	// another error.
+	// Throttled marks a throttling answer (429, SlowDown). The store only reports it; what the reader does with it is
+	// up to the reader (today it counts as a failed pass, with the usual backoff between passes).
 	Throttled bool
 	// RetryAfter is the wait the backend asked for (an HTTP Retry-After), already bounded by the store; zero for
-	// none. The reader waits at least that long (at most BackoffMax) before its next try.
+	// none. It is information: the reader does not read it. A store that must not be called again before a time
+	// (the github store after a rate limit answer) enforces that itself, by answering at once without a request.
 	RetryAfter time.Duration
 }
 

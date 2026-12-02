@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
@@ -39,6 +40,12 @@ var (
 	// ErrHTTPUnboundedBody is the cause of an HTTP/1 answer whose end is marked by nothing but the close of the
 	// connection (no Content-Length, not chunked): a body cut short would look complete.
 	ErrHTTPUnboundedBody = errors.New("objectstore: http body is not delimited")
+	// ErrHTTPRateLimited is the cause of an answer that says the request limit of the server is used up (see
+	// [Config.RateLimitHeaders]). The error text names the time the server gives for the reset, when it gives one.
+	ErrHTTPRateLimited = errors.New("objectstore: http request limit reached")
+	// ErrHTTPDirectory is the cause of a key that the server answers with a directory listing instead of the object
+	// (see [Config.DirectoryMedia]). The text names the key. It is not retryable.
+	ErrHTTPDirectory = errors.New("objectstore: the key is a directory")
 )
 
 const (
@@ -102,8 +109,20 @@ type Config struct {
 	// Headers are sent with every request, for example Authorization. The values are secrets: the store never
 	// prints them, and never sends them to another host.
 	Headers HTTPHeaders
+	// Now is the clock of the wait after a throttling answer (see [Store]); nil means [clock.Now].
+	Now func() time.Time `json:"-" yaml:"-"`
 	// BaseURL is the address the keys are resolved below: https://host/prefix. No credentials, query or fragment.
 	BaseURL string
+	// Accept is the Accept header of every request. Empty means "*/*".
+	Accept string
+	// Query is a fixed, already encoded query (a=b&c=d) added to the address of every key, without the "?". It is not
+	// secret: the span of every request records the address as it is (url.full), and the error texts of the store can
+	// name it. A caller must never put a credential in it; send a credential as a header.
+	Query string
+	// DirectoryMedia is a media type (for example application/json) that a 200 answer must not have: the server
+	// answers a key that is a directory with a listing of that type, and the store refuses it with [ErrHTTPDirectory].
+	// Empty means every 200 is the object.
+	DirectoryMedia string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
 	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means
@@ -122,6 +141,10 @@ type Config struct {
 	MinTLSVersion uint16
 	// AllowCleartext lets the store use http:// for a host that is not a loopback address.
 	AllowCleartext bool
+	// RateLimitHeaders makes the store read the headers of a server that tells its request limit
+	// (X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After): a 403 that says the limit is used up is a throttling
+	// answer, not a refusal.
+	RateLimitHeaders bool
 }
 
 // Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
@@ -138,18 +161,36 @@ type Config struct {
 // than two seconds older than the answer is not used as a validator (the digest of the body alone is), so a second
 // write within the same second is seen.
 //
-// VersionID is not supported: a request for one is answered with [objectstore.ErrNotFound]. The store holds no state
-// besides its connection pool and is safe for concurrent use.
+// With [Config.RateLimitHeaders] an answer that says the request limit is used up also closes the store for a while,
+// like the retriever of GO Feature Flag, which does not call GitHub before the reset time: the store remembers, in
+// memory, the time the server gives (the X-RateLimit-Reset time when no request remains, or now plus the Retry-After
+// wait; the later one when both are given). Until then every Get returns the same retryable throttling error at once
+// and sends no request, and after it the next Get goes out normally. The time is taken as the server gives it: no
+// upper bound is applied to the reset time, as GO Feature Flag has none; a reset that is already past closes nothing.
+//
+// VersionID is not supported: a request for one is answered with [objectstore.ErrNotFound]. Besides its connection
+// pool and that closing time the store holds no state and is safe for concurrent use.
 type Store struct {
 	objectstore.NoLifecycle
+
+	// closedUntil is the time before which no request is sent; zero when the store is open.
+	closedUntil time.Time
 
 	client *http.Client
 	// transport is the pool of the client: the instrumentation around it does not close it.
 	transport *http.Transport
 	headers   map[string]string
+	now       func() time.Time
+
 	base      string
 	origin    string
+	accept    string
+	query     string
+	directory string
 	maxRetry  time.Duration
+
+	mu        sync.Mutex
+	rateLimit bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -235,6 +276,8 @@ func New(cfg *Config) (*Store, error) {
 		base:     strings.TrimRight(base.EscapedPath(), "/"),
 		origin:   base.Scheme + "://" + base.Host,
 		maxRetry: positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
+		accept:   cfg.Accept, query: queryOf(cfg.Query), rateLimit: cfg.RateLimitHeaders,
+		directory: cfg.DirectoryMedia, now: cfg.Now,
 	}, nil
 }
 
@@ -253,6 +296,23 @@ func checkTimeouts(cfg *Config) error {
 	}
 
 	return nil
+}
+
+// queryOf is the query as it ends the address of a key: the setting with its "?", or nothing.
+func queryOf(query string) string {
+	if query == "" {
+		return ""
+	}
+
+	return "?" + query
+}
+
+func positiveString(value, fallback string) string {
+	if value != "" {
+		return value
+	}
+
+	return fallback
 }
 
 func positiveOr(value, fallback time.Duration) time.Duration {
@@ -317,6 +377,11 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
+	err = s.closed()
+	if err != nil {
+		return objectstore.Object{}, err
+	}
+
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, s.keyURL(req.Key), http.NoBody)
 	if err != nil {
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPKeyRefused, Reason: objectstore.ReasonDenied}
@@ -326,7 +391,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		httpReq.Header.Set(name, value)
 	}
 
-	httpReq.Header.Set("Accept", "*/*")
+	httpReq.Header.Set("Accept", positiveString(s.accept, "*/*"))
 	httpReq.Header.Set("Accept-Encoding", encodingNone)
 	httpReq.Header.Set("User-Agent", storekit.UserAgent)
 
@@ -336,7 +401,74 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		obj, err = s.fetch(httpReq, "", max(req.Limit, 0))
 	}
 
+	if errors.Is(err, ErrHTTPDirectory) {
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: fmt.Errorf("%w: %q", ErrHTTPDirectory, req.Key), Reason: objectstore.ReasonDenied,
+		}
+	}
+
 	return obj, err
+}
+
+// current is the time of the store.
+func (s *Store) current() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+
+	return clock.Now()
+}
+
+// closed returns the throttling error while the store must not call the server, else nil.
+func (s *Store) closed() error {
+	s.mu.Lock()
+	until := s.closedUntil
+	s.mu.Unlock()
+
+	if until.IsZero() {
+		return nil
+	}
+
+	left := until.Sub(s.current())
+	if left <= 0 {
+		return nil
+	}
+
+	return &objectstore.FetchError{
+		Err:       fmt.Errorf("%w: no request before %s", ErrHTTPRateLimited, until.UTC().Format(time.RFC3339)),
+		Reason:    objectstore.ReasonError,
+		Retryable: true, Throttled: true,
+		RetryAfter: min(left, s.maxRetry),
+	}
+}
+
+// hold remembers that the server asked for no request before the reset time or the wait of the answer, whichever
+// is the later. A time that is not in the future closes nothing.
+func (s *Store) hold(resp *http.Response, wait time.Duration) {
+	now := s.current()
+
+	var until time.Time
+	if wait > 0 {
+		until = now.Add(wait)
+	}
+
+	if strings.TrimSpace(resp.Header.Get("X-Ratelimit-Remaining")) == "0" {
+		reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get("X-Ratelimit-Reset")), 10, 64)
+		if err == nil && reset > 0 && time.Unix(reset, 0).After(until) {
+			until = time.Unix(reset, 0)
+		}
+	}
+
+	if !until.After(now) {
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if until.After(s.closedUntil) {
+		s.closedUntil = until
+	}
 }
 
 // errValidatorMoved says that a 304 came from another address than the one the held validator was recorded for.
@@ -387,7 +519,7 @@ func (s *Store) keyURL(key string) string {
 		parts[i] = url.PathEscape(part)
 	}
 
-	return s.origin + s.base + "/" + strings.Join(parts, "/")
+	return s.origin + s.base + "/" + strings.Join(parts, "/") + s.query
 }
 
 // setValidator makes the request conditional from the tag the reader holds, and reports whether it did. A tag the
@@ -421,9 +553,11 @@ func (s *Store) answer(
 	resp *http.Response, mark, held string, conditional bool, limit int64,
 ) (objectstore.Object, error) {
 	status := resp.StatusCode
-	wait := storekit.RetryAfter(resp.Header.Get("Retry-After"), s.maxRetry)
+	wait := storekit.RetryAfterAt(resp.Header.Get("Retry-After"), s.maxRetry, s.current())
 
 	switch {
+	case status == http.StatusOK && s.directory != "" && mediaType(resp) == s.directory:
+		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPDirectory, Reason: objectstore.ReasonDenied}
 	case status == http.StatusOK:
 		return readOK(resp, mark, held, limit)
 	case status == http.StatusNotModified && conditional:
@@ -444,6 +578,22 @@ func (s *Store) answer(
 		return objectstore.Object{}, objectstore.ErrNotModified
 	case status == http.StatusNotFound, status == http.StatusGone:
 		return objectstore.Object{}, objectstore.ErrNotFound
+	}
+
+	return s.failure(resp, wait)
+}
+
+// failure maps an answer that is neither the object, nor unchanged, nor missing.
+func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Object, error) {
+	status := resp.StatusCode
+
+	switch {
+	case s.limitReached(resp):
+		s.hold(resp, wait)
+
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: limitError(resp), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
+		}
 	case status == http.StatusUnauthorized, status == http.StatusForbidden:
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
 	case status == http.StatusTooManyRequests:
@@ -468,6 +618,30 @@ func (s *Store) answer(
 	return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonError}
 }
 
+// limitReached reports a 403 or 429 of a server that tells its request limit and says it is used up: no requests
+// remain, or it asks for a wait. A plain 403 is a refusal. Without [Config.RateLimitHeaders] only a 429 is throttling.
+func (s *Store) limitReached(resp *http.Response) bool {
+	if !s.rateLimit || resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+
+	return resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "" ||
+		strings.TrimSpace(resp.Header.Get("X-Ratelimit-Remaining")) == "0"
+}
+
+// limitError is the cause of a throttling answer; it names the reset time the server gives (X-Ratelimit-Reset, a Unix
+// time) and nothing else of the answer.
+func limitError(resp *http.Response) error {
+	reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get("X-Ratelimit-Reset")), 10, 64)
+	if err != nil || reset <= 0 {
+		return fmt.Errorf("%w: %d", ErrHTTPRateLimited, resp.StatusCode)
+	}
+
+	at := time.Unix(reset, 0).UTC().Format(time.RFC3339)
+
+	return fmt.Errorf("%w: %d, resets at %s", ErrHTTPRateLimited, resp.StatusCode, at)
+}
+
 // contradicts reports a 304 whose ETag differs (weak comparison) from the ETag the request carried.
 func contradicts(answered, held string) bool {
 	held, _ = splitTag(held)
@@ -478,6 +652,13 @@ func contradicts(answered, held string) bool {
 	}
 
 	return strings.TrimPrefix(answered, "W/") != strings.TrimPrefix(held[len(tagETag):], "W/")
+}
+
+// mediaType is the media type of the Content-Type of the response, lower case, without parameters.
+func mediaType(resp *http.Response) string {
+	media, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
+
+	return strings.ToLower(strings.TrimSpace(media))
 }
 
 // lastModified is the Last-Modified header of a response, zero when it has none or does not parse.

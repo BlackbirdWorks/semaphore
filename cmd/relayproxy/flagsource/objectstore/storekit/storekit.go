@@ -16,6 +16,18 @@ func ValidKey(key string) bool {
 	return fs.ValidPath(key) && key != "." && !strings.ContainsAny(key, "\\\x00")
 }
 
+// ValidRepositorySlug reports whether slug is owner/repo: two non-empty parts, none of them "." or "..". It is the one
+// rule of the bootstrap validation and of the GitHub store, so that a refusal does not depend on where it is made.
+func ValidRepositorySlug(slug string) bool {
+	owner, repo, ok := strings.Cut(slug, "/")
+
+	return ok && validSlugPart(owner) && validSlugPart(repo)
+}
+
+func validSlugPart(part string) bool {
+	return part != "" && part != "." && part != ".." && !strings.Contains(part, "/")
+}
+
 // Interrupted is the result of a Get whose context ended: the same shape as an S3 request that was cancelled.
 func Interrupted(err error) error {
 	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}

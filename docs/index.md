@@ -25,7 +25,7 @@ features:
     details: Single Go binary or container image with zero database dependencies, hot reloading, Flag Sets, and FIPS 140-3 builds.
   - icon: 🗄️
     title: Store Flags Anywhere
-    details: Put YAML, JSON, or TOML flag files in S3, Google Cloud Storage, Azure Blob Storage, an HTTP server or a directory for the relay proxy; the Go module reads many more sources.
+    details: Put YAML, JSON, or TOML flag files in S3, Google Cloud Storage, Azure Blob Storage, an HTTP server, a GitHub repository or a directory for the relay proxy; the Go module reads many more sources.
   - icon: 🎯
     title: Rich Rollout Strategies
     details: Target users with query rules, consistent percentage splits, progressive ramps, scheduled rollouts, experimentation windows, and custom bucketing keys.
@@ -55,4 +55,4 @@ curl -s http://localhost:1031/ofrep/v1/evaluate/flags/flag-only-for-admin -X POS
   --data-raw '{"context": {"targetingKey": "user-123", "admin": true}}'
 ```
 
-Put your flags and flag set files in an S3, Google Cloud Storage or Azure Blob Storage bucket, an HTTP server or a directory and the relay serves them: see [Getting started](relay-proxy/getting-started.md) (or [without an emulator](relay-proxy/getting-started-file-store.md)). To roll back, put the old file back.
+Put your flags and flag set files in an S3, Google Cloud Storage or Azure Blob Storage bucket, an HTTP server, a GitHub repository or a directory and the relay serves them: see [Getting started](relay-proxy/getting-started.md) (or [without an emulator](relay-proxy/getting-started-file-store.md)). To roll back, put the old file back.

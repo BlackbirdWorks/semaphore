@@ -60,14 +60,21 @@ func (h *HTTPConnection) applyDefaults() {
 		h.TLS.MinVersion = TLSVersion12
 	}
 
-	if h.Timeouts == nil {
-		h.Timeouts = &HTTPTimeouts{}
+	h.Timeouts = h.Timeouts.applyDefaults()
+	h.MaxRedirects = orDefault(h.MaxRedirects, storekit.DefaultHTTPMaxRedirects)
+}
+
+// applyDefaults returns the timeouts with the defaults filled in (a nil receiver gives the defaults).
+func (t *HTTPTimeouts) applyDefaults() *HTTPTimeouts {
+	if t == nil {
+		t = &HTTPTimeouts{}
 	}
 
-	h.Timeouts.Connect = orDefault(h.Timeouts.Connect, Duration(storekit.DefaultHTTPConnectTimeout))
-	h.Timeouts.ResponseHeader = orDefault(h.Timeouts.ResponseHeader, Duration(storekit.DefaultHTTPHeaderTimeout))
-	h.Timeouts.Request = orDefault(h.Timeouts.Request, Duration(storekit.DefaultHTTPRequestTimeout))
-	h.MaxRedirects = orDefault(h.MaxRedirects, storekit.DefaultHTTPMaxRedirects)
+	t.Connect = orDefault(t.Connect, Duration(storekit.DefaultHTTPConnectTimeout))
+	t.ResponseHeader = orDefault(t.ResponseHeader, Duration(storekit.DefaultHTTPHeaderTimeout))
+	t.Request = orDefault(t.Request, Duration(storekit.DefaultHTTPRequestTimeout))
+
+	return t
 }
 
 // validate checks the connection at the path.
@@ -84,7 +91,7 @@ func (h *HTTPConnection) validate(val *validator, path string) {
 			storekit.MaxHTTPRedirects)
 	}
 
-	h.validateTimeouts(val, path+".timeouts")
+	validateHTTPTimeouts(val, path+".timeouts", h.Timeouts)
 }
 
 func (h *HTTPConnection) validateURL(val *validator, path string) {
@@ -132,8 +139,7 @@ func (h *HTTPConnection) validateHeaders(val *validator, path string) {
 	}
 }
 
-func (h *HTTPConnection) validateTimeouts(val *validator, path string) {
-	timeouts := h.Timeouts
+func validateHTTPTimeouts(val *validator, path string, timeouts *HTTPTimeouts) {
 	if timeouts == nil {
 		return
 	}

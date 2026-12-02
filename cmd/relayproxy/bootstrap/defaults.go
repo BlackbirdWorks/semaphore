@@ -172,6 +172,10 @@ func (c Connection) applyDefaults() {
 		h.applyDefaults()
 	}
 
+	if gh := c.Cloud.GitHubRepository(); gh != nil {
+		gh.applyDefaults()
+	}
+
 	if g := c.Cloud.GoogleStorage(); g != nil {
 		g.applyDefaults()
 	}

@@ -206,6 +206,9 @@
                     "$ref": "#/$defs/HTTPConnection"
                 },
                 {
+                    "$ref": "#/$defs/GitHubConnection"
+                },
+                {
                     "$ref": "#/$defs/GoogleStorageConnection"
                 },
                 {
@@ -1429,6 +1432,45 @@
             "type": "object",
             "required": [
                 "sources"
+            ]
+        },
+        "GitHubConnection": {
+            "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
+                "tls": {
+                    "$ref": "#/$defs/HTTPTLS"
+                },
+                "timeouts": {
+                    "$ref": "#/$defs/HTTPTimeouts"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "github"
+                    ]
+                },
+                "repositorySlug": {
+                    "type": "string",
+                    "pattern": "\\S"
+                },
+                "branch": {
+                    "type": "string",
+                    "default": "main"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "githubToken": {
+                    "$ref": "#/$defs/Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "repositorySlug"
             ]
         },
         "GoogleStorageConnection": {
