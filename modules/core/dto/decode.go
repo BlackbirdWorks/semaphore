@@ -45,11 +45,15 @@ func decodeJSONFlags(data []byte) (map[string]DTO, error) {
 	var raw map[string]jsontext.Value
 
 	err := jsonv2.Unmarshal(data, &raw, jsonkit.Lenient())
-	if err != nil || raw == nil {
+	if err != nil {
 		return nil, fmt.Errorf("decode the JSON flags: %w", err)
 	}
 
-	flags := make(map[string]DTO, len(raw))
+	var flags map[string]DTO // nil for a JSON null, as it always was
+
+	if raw != nil {
+		flags = make(map[string]DTO, len(raw))
+	}
 
 	for key, text := range raw {
 		var flag DTO
