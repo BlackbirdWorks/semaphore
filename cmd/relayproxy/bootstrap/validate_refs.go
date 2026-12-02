@@ -418,7 +418,14 @@ func (v *validator) flagSets() {
 	for i, src := range sources {
 		base := "flagSets.sources[" + strconv.Itoa(i) + "]"
 
-		conn, ok := v.connectionRef(base+".connection", src.Connection, TypeS3, TypeFile, TypeGoogleStorage)
+		conn, ok := v.connectionRef(
+			base+".connection",
+			src.Connection,
+			TypeS3,
+			TypeFile,
+			TypeGoogleStorage,
+			TypeAzureBlobStorage,
+		)
 		if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 			v.failf(base+".connection", ErrMissingValue, "connection %q sets no bucket", src.Connection)
 		}

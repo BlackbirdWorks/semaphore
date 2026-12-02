@@ -12,6 +12,7 @@ import (
 	"runtime/pprof"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -398,3 +399,24 @@ func (b *syncBuffer) String() string {
 
 	return b.buf.String()
 }
+
+// steppedClock is the clock of the request limits: it moves when the test moves it.
+type steppedClock struct{ at atomic.Int64 }
+
+func (c *steppedClock) Now() time.Time { return time.Unix(0, c.at.Load()).UTC() }
+
+func (c *steppedClock) Advance(d time.Duration) { c.at.Add(int64(d)) }
+
+// prefixCase is one row of the flag source tests of a cloud store: the connection has no prefix, or this one.
+type prefixCase struct {
+	name   string
+	prefix string
+}
+
+// prefixCases are the rows of the flag source tests of the cloud stores.
+func prefixCases() []prefixCase {
+	return []prefixCase{{name: "no connection prefix"}, {name: "a connection prefix", prefix: "teams/a"}}
+}
+
+// azureKeyEnv is the variable that holds the account key in the bootstrap files of the Azure tests.
+const azureKeyEnv = "AZKEY"

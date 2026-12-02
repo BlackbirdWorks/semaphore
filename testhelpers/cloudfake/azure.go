@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
@@ -21,14 +22,19 @@ const (
 	azCode     = "X-Ms-Error-Code"
 )
 
-// Azure is the fake of the Blob service: Get Blob with If-None-Match and versionid. It is a [storetest.Backend] and
-// an [http.Handler].
+// Azure is the fake of the Blob service: Get Blob with If-None-Match and versionid, Get Blob Properties and List
+// Blobs. It is a [storetest.Backend] and an [http.Handler].
 type Azure struct {
 	*objects
+
+	dirs  map[string]bool
+	dirMu sync.Mutex
 }
 
 // NewAzure returns a fake whose blobs live below the prefix (empty: none).
-func NewAzure(prefix string) *Azure { return &Azure{objects: newObjects(prefix, azVersionID)} }
+func NewAzure(prefix string) *Azure {
+	return &Azure{objects: newObjects(prefix, azVersionID), dirs: map[string]bool{}}
+}
 
 // Endpoint is the service address of the fake served at base.
 func (*Azure) Endpoint(base string) string { return base + "/" + AzureAccount }
@@ -36,6 +42,8 @@ func (*Azure) Endpoint(base string) string { return base + "/" + AzureAccount }
 // AzureKey is a base64 string, which is all the signature needs: the fake does not check it.
 func AzureKey() string { return base64.StdEncoding.EncodeToString([]byte(azKeyText)) }
 
+// azTag is the ETag of a blob as the response header writes it, with quotes. The list XML of the real service writes it
+// with no quotes, so the list of the fake trims them.
 func azTag(id int64) string { return `"0x` + strconv.FormatInt(id, 16) + `"` }
 
 func azVersionID(id int64) string { return "v" + strconv.FormatInt(id, 10) }
@@ -83,6 +91,12 @@ func azVersion(r *http.Request) (int64, bool) {
 
 // ServeHTTP implements [http.Handler].
 func (a *Azure) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.EscapedPath() == strings.TrimSuffix(azBlobPath, "/") && r.URL.Query().Get("comp") == "list" {
+		a.serveList(w, r)
+
+		return
+	}
+
 	rest, found := strings.CutPrefix(r.URL.EscapedPath(), azBlobPath)
 	name, err := url.PathUnescape(rest)
 	want, validVersion := azVersion(r)
@@ -96,7 +110,7 @@ func (a *Azure) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		azError(w, http.StatusNotFound, "ContainerNotFound", nil)
 
 		return
-	case err != nil || r.Method != http.MethodGet:
+	case err != nil || (r.Method != http.MethodGet && r.Method != http.MethodHead):
 		azError(w, http.StatusBadRequest, "InvalidUri", nil)
 
 		return
@@ -122,6 +136,15 @@ func (a *Azure) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("If-None-Match") == azTag(blob.id) {
 		w.Header().Set(azCode, "ConditionNotMet")
 		w.WriteHeader(http.StatusNotModified)
+
+		return
+	}
+
+	w.Header().Set("Last-Modified", azModified)
+
+	if r.Method == http.MethodHead {
+		w.Header().Set("Content-Length", strconv.Itoa(len(blob.content)))
+		w.WriteHeader(http.StatusOK)
 
 		return
 	}

@@ -147,13 +147,6 @@ func TestE2E_FlagSourcesS3Restart(t *testing.T) {
 	})
 }
 
-// steppedClock is the clock of the request limits: it moves when the test moves it.
-type steppedClock struct{ at atomic.Int64 }
-
-func (c *steppedClock) Now() time.Time { return time.Unix(0, c.at.Load()).UTC() }
-
-func (c *steppedClock) Advance(d time.Duration) { c.at.Add(int64(d)) }
-
 // s3Doc is a bootstrap file with one S3 connection to the emulator, named src, and the rest of the file.
 func s3Doc(srv *gopherstack.Server, bucket, extra, rest string) string {
 	return "version: 2\nconnections:\n  src:\n    type: s3\n    endpoint: " + srv.Endpoint +

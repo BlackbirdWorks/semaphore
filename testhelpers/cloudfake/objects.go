@@ -101,6 +101,9 @@ func (o *objects) Hang(key string) (*storetest.Hang, error) { return o.arrange(k
 // HangBody makes the reads of the key stall in the middle of the body.
 func (o *objects) HangBody(key string) (*storetest.Hang, error) { return o.arrange(key, true), nil }
 
+// PutOutside writes an object at the full name, with no prefix of the fake: what a listing of the prefix never shows.
+func (o *objects) PutOutside(name string, content []byte) { o.write(name, content) }
+
 func (o *objects) write(name string, content []byte) int64 {
 	o.mu.Lock()
 	defer o.mu.Unlock()

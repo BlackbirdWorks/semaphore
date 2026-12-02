@@ -1,6 +1,6 @@
 # Flag sets from your buckets
 
-The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets or directories. You name the buckets in the
+The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets, Azure Blob Storage containers or directories. You name the buckets in the
 [bootstrap file](bootstrap-config.md). Under each prefix the relay finds **flag set files**, polls them, works out what
 changed and serves it.
 
@@ -8,7 +8,8 @@ changed and serves it.
 - No restart, no extra step.
 - This is how GO Feature Flag runs too.
 
-For a first run see [getting started](getting-started.md). Google Cloud Storage works the same way: see [Google Cloud Storage](flag-sources-gcs.md).
+For a first run see [getting started](getting-started.md). Google Cloud Storage and Azure Blob Storage work the same way:
+see [Google Cloud Storage](flag-sources-gcs.md) and [Azure Blob Storage](flag-sources-azure.md).
 
 ## The plain form: flags
 
@@ -82,7 +83,7 @@ acme-team-a/
 
 | Key | Default | Meaning |
 |---|---|---|
-| `flagSets.sources[].connection` | required | A connection of type `s3`, `file` or `googleStorage` |
+| `flagSets.sources[].connection` | required | A connection of type `s3`, `file`, `googleStorage` or `azureBlobStorage` |
 | `flagSets.sources[].prefix` | whole bucket | A key prefix; a trailing slash is added |
 | `flagSets.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
 | `flagSets.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |

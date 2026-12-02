@@ -87,7 +87,7 @@ func objectStores(
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
-			stores[name] = store
+			stores[name], listers[name] = store, store
 		}
 	}
 

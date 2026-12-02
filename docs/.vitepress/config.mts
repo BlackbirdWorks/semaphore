@@ -180,6 +180,7 @@ export default withMermaid({
           { text: 'Bootstrap File', link: '/relay-proxy/bootstrap-config' },
           { text: 'Flag Sets from Your Buckets', link: '/relay-proxy/flag-sources' },
           { text: 'Flag Sets from Google Cloud Storage', link: '/relay-proxy/flag-sources-gcs' },
+          { text: 'Flag Sets from Azure Blob Storage', link: '/relay-proxy/flag-sources-azure' },
           { text: 'Schema Reference', link: '/reference/schema' },
           { text: 'Relay Core', link: '/relay-proxy/relay-core' },
           { text: 'Probes', link: '/relay-proxy/probes' },

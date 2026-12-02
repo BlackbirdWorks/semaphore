@@ -1,6 +1,7 @@
 package storetest
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -19,6 +20,10 @@ const (
 	tokenKeys, tokenLimit             = 9, 4
 	// getLimit is the size limit of the reads the cases make.
 	getLimit = 100
+	// manyKeys is one key more than a page holds: a listing with no limit has two pages, the second with one key.
+	manyKeys = objectstore.MaxPage + 1
+	// hugeLimit is a limit above what a page may hold.
+	hugeLimit = 5 * objectstore.MaxPage
 )
 
 // ListerFixture is one store that lists, with the backend that arranges its objects.
@@ -43,7 +48,9 @@ type listerCase struct {
 // RunLister runs the contract of a [objectstore.Lister] as parallel subtests of t named after backend: the pages
 // together are every key under the prefix, sorted, each page is at most the limit, a token resumes where its page
 // ended, a marker moves when the object is written again and stays when it is not, a deleted object is gone from the
-// next listing, a delimiter keeps a listing to one folder, and the key of an entry is the key a Get takes.
+// next listing, a delimiter keeps a listing to one folder, the key of an entry is the key a Get takes, more keys than a
+// page holds come in pages of at most the bound, a cancelled context ends a listing with an error, and a listing that
+// changes between two pages repeats no key.
 func RunLister(t *testing.T, backend string, factory ListerFactory) {
 	t.Helper()
 
@@ -107,11 +114,11 @@ func listEntries(t *testing.T, lister objectstore.Lister, req objectstore.ListRe
 	return nil
 }
 
-func numbered(prefix string, count int) []string {
+func numbered(count int) []string {
 	keys := make([]string, 0, count)
 
 	for i := range count {
-		keys = append(keys, fmt.Sprintf("%s%03d.yaml", prefix, i))
+		keys = append(keys, fmt.Sprintf("%s%03d.yaml", setsPrefix, i))
 	}
 
 	return keys
@@ -128,13 +135,16 @@ func listerCases() []listerCase {
 		{name: "a-deleted-object-is-gone-from-the-next-listing", run: caseVanished},
 		{name: "an-entry-describes-the-object-a-get-reads", run: caseEntry},
 		{name: "head-agrees-with-the-listing-when-offered", run: caseHead},
+		{name: "more-keys-than-a-page-holds-come-in-pages-of-at-most-the-bound", run: caseManyPages},
+		{name: "a-cancelled-context-ends-the-listing-with-an-error", run: caseCancelled},
+		{name: "a-listing-that-changes-between-pages-repeats-no-key", run: caseChangesBetweenPages},
 	}
 }
 
 func casePages(t *testing.T, fix *ListerFixture) {
 	t.Helper()
 
-	want := numbered(setsPrefix, pagesKeys)
+	want := numbered(pagesKeys)
 
 	putAll(t, fix, want...)
 	putAll(t, fix, "other/a.yaml", "sets-not/a.yaml")
@@ -152,7 +162,7 @@ func casePages(t *testing.T, fix *ListerFixture) {
 func caseToken(t *testing.T, fix *ListerFixture) {
 	t.Helper()
 
-	keys := numbered(setsPrefix, tokenKeys)
+	keys := numbered(tokenKeys)
 
 	putAll(t, fix, keys...)
 
@@ -283,4 +293,115 @@ func caseHead(t *testing.T, fix *ListerFixture) {
 
 	_, err = fix.Lister.Head(t.Context(), "sets/missing.yaml")
 	require.ErrorIs(t, err, objectstore.ErrNotFound)
+}
+
+// caseManyPages lists one key more than a full page: with no limit, and with a limit above the bound, no page is longer
+// than the bound (a page may be shorter), and the keys are every key once, in order.
+func caseManyPages(t *testing.T, fix *ListerFixture) {
+	t.Helper()
+
+	want := make([]string, 0, manyKeys)
+
+	for i := range manyKeys {
+		want = append(want, fmt.Sprintf("%s%04d.yaml", setsPrefix, i))
+	}
+
+	putAll(t, fix, want...)
+
+	for _, limit := range []int{0, hugeLimit} {
+		var (
+			got  []string
+			done bool
+		)
+
+		req := objectstore.ListRequest{Prefix: setsPrefix, Limit: limit}
+
+		for range manyKeys {
+			page, err := fix.Lister.List(t.Context(), req)
+			require.NoError(t, err)
+
+			assert.LessOrEqual(
+				t,
+				len(page.Entries),
+				objectstore.MaxPage,
+				"limit %d: a page is at most the bound",
+				limit,
+			)
+
+			got = append(got, pageKeys(page.Entries)...)
+
+			if page.Next == "" {
+				done = true
+
+				break
+			}
+
+			req.Token = page.Next
+		}
+
+		assert.True(t, done, "limit %d: the listing ends with an empty token", limit)
+		assert.Equal(t, want, got, "limit %d: every key once, in order", limit)
+	}
+}
+
+// caseCancelled ends a listing between two pages by cancelling its context: the next request returns an error that
+// says the context ended and no entries.
+func caseCancelled(t *testing.T, fix *ListerFixture) {
+	t.Helper()
+
+	putAll(t, fix, numbered(tokenKeys)...)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	first, err := fix.Lister.List(ctx, objectstore.ListRequest{Prefix: setsPrefix, Limit: tokenLimit})
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Next)
+
+	cancel()
+
+	page, err := fix.Lister.List(ctx, objectstore.ListRequest{Prefix: setsPrefix, Limit: tokenLimit, Token: first.Next})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, page.Entries)
+}
+
+// caseChangesBetweenPages writes and deletes objects between two pages of one listing. The result is defined: no key
+// is in the pages twice, a key that was there all along is in them once, and a key deleted before its page is not in
+// them. A key written after the position of the token is in them; one written before it is not.
+func caseChangesBetweenPages(t *testing.T, fix *ListerFixture) {
+	t.Helper()
+
+	keys := numbered(tokenKeys)
+
+	putAll(t, fix, keys...)
+
+	req := objectstore.ListRequest{Prefix: setsPrefix, Limit: tokenLimit}
+
+	first, err := fix.Lister.List(t.Context(), req)
+	require.NoError(t, err)
+	require.NotEmpty(t, first.Next)
+
+	// before the position of the token: written, and deleted
+	require.NoError(t, fix.Backend.Put(setsPrefix+"000a.yaml", []byte("new")))
+	require.NoError(t, fix.Backend.Delete(keys[1]))
+	// after it: deleted, and written
+	require.NoError(t, fix.Backend.Delete(keys[tokenLimit+1]))
+	require.NoError(t, fix.Backend.Put(setsPrefix+"zzz.yaml", []byte("new")))
+
+	got := pageKeys(first.Entries)
+	req.Token = first.Next
+
+	rest := listEntries(t, fix.Lister, req)
+
+	got = append(got, pageKeys(rest)...)
+
+	want := append(
+		slices.Clone(keys[:tokenLimit]),
+		slices.DeleteFunc(
+			slices.Clone(keys[tokenLimit:]),
+			func(key string) bool { return key == keys[tokenLimit+1] },
+		)...)
+	want = append(want, setsPrefix+"zzz.yaml")
+
+	assert.Equal(t, want, got)
 }
