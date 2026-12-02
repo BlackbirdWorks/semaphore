@@ -419,7 +419,8 @@ func TestNewEvaluator_HostileQueries(t *testing.T) {
 //	query (parenExp)         bounded by the nesting limit: each level is a "(" token
 //	query (logicalExp)       the operands of "and" and "or" are a loop in the parser, and a deep tree needs a "(" for
 //	                         each level: the nesting limit; a flat chain is bounded by the token limit
-//	attrPath and subAttr     the path limit: the longest chain of attribute names joined by "."
+//	attrPath                 a loop in the grammar since #275, still bounded by the path limit: the longest chain of
+//	                         attribute names joined by "."
 //	subListOfInts            the list element limit: each element is two tokens
 //	subListOfDoubles         the same
 //	subListOfStrings         the same
@@ -446,7 +447,7 @@ func TestNewEvaluator_RecursiveRules(t *testing.T) {
 		},
 		{name: "attrPath without parentheses", rule: repeatToLimit("a.") + "a pr", wantLimit: parser.LimitPath},
 		{name: "attrPath with parentheses", rule: repeatToLimit("(a.") + "a pr", wantLimit: parser.LimitNesting},
-		{name: "subAttr after not", rule: repeatToLimit("not (a.") + "a pr", wantLimit: parser.LimitNesting},
+		{name: "attrPath after not", rule: repeatToLimit("not (a.") + "a pr", wantLimit: parser.LimitNesting},
 		{
 			name:      "subListOfInts without parentheses",
 			rule:      "a in [" + repeatToLimit("1,") + "1]",

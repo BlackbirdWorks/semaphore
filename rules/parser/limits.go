@@ -200,7 +200,7 @@ func (l *limitScan) countListToken(kind int) error {
 	return nil
 }
 
-// trackPath follows the rules attrPath and subAttr of the grammar: a path is an attribute name, and a dot and an
+// trackPath follows the rule attrPath of the grammar: a path is an attribute name, and a dot and an
 // attribute name any number of times. pathNames is the number of names of the path that the last token ends.
 func (l *limitScan) trackPath(kind int) {
 	switch kind {

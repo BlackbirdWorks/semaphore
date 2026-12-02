@@ -23,9 +23,6 @@ type JsonQueryVisitor interface {
 	// Visit a parse tree produced by JsonQueryParser#attrPath.
 	VisitAttrPath(ctx *AttrPathContext) interface{}
 
-	// Visit a parse tree produced by JsonQueryParser#subAttr.
-	VisitSubAttr(ctx *SubAttrContext) interface{}
-
 	// Visit a parse tree produced by JsonQueryParser#boolean.
 	VisitBoolean(ctx *BooleanContext) interface{}
 

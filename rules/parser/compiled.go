@@ -626,19 +626,16 @@ func compileTree(tree antlr.ParseTree, src *sourceText) *node {
 }
 
 func compileAttrPath(ctx IAttrPathContext, src *sourceText) []string {
-	var path []string
-	for {
-		path = append(path, ctx.ATTRNAME().GetText())
+	names := ctx.AllATTRNAME()
+	path := make([]string, len(names))
 
-		sub := ctx.SubAttr()
-		if sub == nil || sub.IsEmpty() {
-			src.maxPath = max(src.maxPath, len(path))
-
-			return path
-		}
-
-		ctx = sub.AttrPath()
+	for i, name := range names {
+		path[i] = name.GetText()
 	}
+
+	src.maxPath = max(src.maxPath, len(path))
+
+	return path
 }
 
 func applyFor(operation Operation, opType int) func(Operand, Operand) (bool, error) {

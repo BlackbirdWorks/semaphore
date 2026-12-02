@@ -477,6 +477,11 @@ tasks:
         done
         exit "$rc"
 
+  rules-generate:
+    desc: Regenerate the ANTLR parser of rules/parser from JsonQuery.g4 (ANTLR in Docker, jar verified by SHA-256 in gen.sh)
+    cmds:
+      - DOCKERCMD={{.DOCKERCMD}} bash rules/parser/gen.sh
+
   fix-check:
     desc: Fail if go fix would rewrite any module, with and without the build tags
     env:
