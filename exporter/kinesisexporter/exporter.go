@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 var (
@@ -330,7 +331,7 @@ func (e *Exporter) backoff(attempt int) time.Duration {
 		ceiling = defaultMaxBackoff
 	}
 
-	d := min(base<<(attempt-1), ceiling)
+	d := poller.Backoff{Base: base, Max: ceiling}.Delay(attempt)
 
 	return rand.N(d) + 1 //nolint:gosec // jitter does not need a CSPRNG
 }

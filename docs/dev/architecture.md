@@ -247,9 +247,11 @@ that each one may import.
   `support` package, or to `pkgs/` when it knows nothing of the application.
 - **`pkgs/` imports nothing of the application.** It may import the standard library and third-party packages. A helper
   that two layers need and that has no application type in its signature belongs there, one small package for each
-  concern (`ctxwait`, `jitter`, `nilguard`, `httpclient`, `urlredact`, `signer`, `stringsx`, `protocol`,
+  concern (`ctxwait`, `jitter`, `poller`, `nilguard`, `httpclient`, `urlredact`, `signer`, `stringsx`, `protocol`,
   `googlecreds`). Before you write a small helper, look there and in the standard library (`cmp.Or`, `maps.Keys`,
   `slices`).
+  A loop that runs on a schedule (interval, jitter, backoff, stop by context) is `pkgs/poller`: `internal/archtest` fails for a
+  `time.NewTicker` or `time.Tick` in non-test code outside it, except the loops on the allow-list of `poller_test.go`.
 - **A package in no layer fails the check.** Add a rule for it in the table when you add a package.
 - **`cmd/...` wires.** A binary is the only place that names an adapter next to the core.
 

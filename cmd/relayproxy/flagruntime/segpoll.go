@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // SegmentPoll configures [RunSegmentVersions].
@@ -82,11 +83,13 @@ func RunSegmentVersions(ctx context.Context, holder *Holder, poll *SegmentPoll) 
 
 	defer run.join(ctx)
 
-	for {
-		if poll.Wait(ctx, poll.Tick) != nil {
-			return
-		}
+	// a wait that fails (the context ended, or the wait of a test) ends the loop
+	cfg := poller.Config{
+		Interval: poll.Tick,
+		Wait:     func(ctx context.Context, d time.Duration, _ <-chan struct{}) error { return poll.Wait(ctx, d) },
+	}
 
+	_ = poller.Run(ctx, &cfg, func(ctx context.Context) error {
 		now = now.Add(poll.Tick)
 		run.clock.Store(now.UnixNano())
 
@@ -117,7 +120,9 @@ func RunSegmentVersions(ctx context.Context, holder *Holder, poll *SegmentPoll) 
 			run.checkHung(ctx, name, byConn[name], now)
 			run.report(ctx, name, byConn[name])
 		}
-	}
+
+		return nil
+	})
 }
 
 // passState is the pass of one connection: whether it runs, and since when (the time of the loop) its current operation

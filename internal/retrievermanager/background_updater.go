@@ -3,6 +3,8 @@ package retrievermanager
 import (
 	"math/rand/v2"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -25,9 +27,7 @@ type Ticker func(interval time.Duration) (ticks <-chan time.Time, stop func())
 
 // realTicker is the default [Ticker].
 func realTicker(interval time.Duration) (<-chan time.Time, func()) {
-	ticker := time.NewTicker(interval)
-
-	return ticker.C, ticker.Stop
+	return poller.NewTicker(interval)
 }
 
 // newBackgroundUpdater init default value for the ticker and the channel.

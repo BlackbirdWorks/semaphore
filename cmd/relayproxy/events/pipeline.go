@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // Pipeline is the behaviour of the queue of one exporter: what a full queue does, the limit of a batch in bytes, the
@@ -142,7 +143,7 @@ func (c *countingExporter) exportBatch(
 	}
 
 	start := c.flushStart(ctx)
-	backoff := retry.InitialBackoff
+	backoff := c.retryBackoff()
 
 	for attempt := 1; ; attempt++ {
 		// after the drain deadline no attempt starts; one in flight may finish
@@ -155,7 +156,7 @@ func (c *countingExporter) exportBatch(
 			return nil
 		}
 
-		wait := c.jitter(backoff)
+		wait := backoff.Wait(attempt)
 
 		if attempt >= retry.MaxAttempts || retry.MaxElapsed > 0 && c.now().Sub(start)+wait > retry.MaxElapsed {
 			return c.exhaust(ctx, logger, len(events), attempt, err)
@@ -168,8 +169,6 @@ func (c *countingExporter) exportBatch(
 		case <-ctx.Done():
 			return err
 		}
-
-		backoff = nextBackoff(backoff, retry.MaxBackoff)
 	}
 }
 
@@ -187,22 +186,17 @@ func (c *countingExporter) single(ctx context.Context, logger *slog.Logger, even
 	return err
 }
 
-// nextBackoff doubles the backoff up to the cap (an hour when there is none), without overflowing.
-func nextBackoff(backoff, limit time.Duration) time.Duration {
+// retryBackoff is the wait between the attempts of a batch: it starts at InitialBackoff, doubles up to MaxBackoff (an
+// hour when there is none), and keeps half to all of it.
+func (c *countingExporter) retryBackoff() poller.Backoff {
+	limit := c.pipe.Retry.MaxBackoff
 	if limit <= 0 {
 		limit = time.Hour
 	}
 
-	if backoff >= limit/backoffFactor {
-		return limit
+	return poller.Backoff{
+		Base: c.pipe.Retry.InitialBackoff, Factor: backoffFactor, Max: limit, Floor: jitterFloor, Rand: c.rnd,
 	}
-
-	return backoff * backoffFactor
-}
-
-// jitter is the wait before a retry: half of the backoff, plus a random share of the other half.
-func (c *countingExporter) jitter(backoff time.Duration) time.Duration {
-	return time.Duration(float64(backoff) * (jitterFloor + (1-jitterFloor)*c.rnd()))
 }
 
 // exhaust ends the retry of a batch: with the policy drop the batch is dropped and counted, otherwise the error goes

@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -280,7 +281,7 @@ func (a *Accelerator) safely(ctx context.Context, name string, loop func(context
 
 // consume reads the queue: long polls, one message after the other, until ctx ends.
 func (a *Accelerator) consume(ctx context.Context) {
-	state := consumer{delay: initialBackoff}
+	state := consumer{}
 
 	for ctx.Err() == nil {
 		if !a.receiveOnce(ctx, &state) {
@@ -291,9 +292,18 @@ func (a *Accelerator) consume(ctx context.Context) {
 
 // consumer is what the loop of [Accelerator.consume] keeps from one receive to the next.
 type consumer struct {
-	delay time.Duration
+	// failures is the number of failed receives in a row.
+	failures int
 	// deletesFailing is true from a failed delete until a delete works: a receive in between proves nothing about it.
 	deletesFailing bool
+}
+
+// backoff is the wait after failed receives: it starts at a second, doubles up to a minute, and keeps half to all
+// of it.
+func (a *Accelerator) backoff() poller.Backoff {
+	return poller.Backoff{
+		Base: initialBackoff, Factor: backoffGrowth, Max: maxBackoff, Floor: backoffFloor, Rand: a.cfg.Jitter,
+	}
 }
 
 // receiveOnce is one turn of the loop: a receive, then the handling and the delete of what it brought. It tells whether
@@ -310,18 +320,12 @@ func (a *Accelerator) receiveOnce(ctx context.Context, state *consumer) bool {
 		a.setState(ctx, StateUnreachable, err)
 
 		// a wait that grows to a minute, spread so that the replicas of a fleet do not come back together
-		wait := time.Duration(float64(state.delay) * (backoffFloor + (1-backoffFloor)*clampFraction(a.cfg.Jitter())))
+		state.failures++
 
-		if a.cfg.Wait(ctx, wait) != nil {
-			return false
-		}
-
-		state.delay = min(state.delay*backoffGrowth, maxBackoff)
-
-		return true
+		return a.cfg.Wait(ctx, a.backoff().Wait(state.failures)) == nil
 	}
 
-	state.delay = initialBackoff
+	state.failures = 0
 
 	// a queue whose deletes fail stays degraded until a delete works, whatever the receives in between did
 	if state.deletesFailing {
