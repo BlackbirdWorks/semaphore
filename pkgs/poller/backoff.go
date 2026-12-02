@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// maxDelay is the largest delay: half the range of a duration, so that a delay never overflows.
-const maxDelay = time.Duration(math.MaxInt64 / 2)
-
 // Backoff is the wait after failures in a row: Base for the first, growing by Factor for each next one, up to Max.
 type Backoff struct {
 	// Base is the delay after the first failure. Zero means no backoff.
@@ -35,7 +32,7 @@ func (b Backoff) Delay(failures int) time.Duration {
 		factor = 2
 	}
 
-	ceiling := float64(maxDelay)
+	ceiling := float64(math.MaxInt64)
 	if b.Max > 0 {
 		ceiling = float64(b.Max)
 	}
@@ -46,7 +43,12 @@ func (b Backoff) Delay(failures int) time.Duration {
 		delay *= factor
 	}
 
-	return time.Duration(min(delay, ceiling))
+	delay = min(delay, ceiling)
+	if delay >= float64(math.MaxInt64) {
+		return time.Duration(math.MaxInt64)
+	}
+
+	return time.Duration(delay)
 }
 
 // Wait is the delay after the failures, spread by the jitter: delay times Floor plus a random share of the rest.
