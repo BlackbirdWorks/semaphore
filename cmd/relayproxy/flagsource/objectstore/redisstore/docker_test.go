@@ -59,10 +59,10 @@ func eachServer(t *testing.T, run func(t *testing.T, address string)) {
 }
 
 // adminOn is a client that writes what the rows read: no store, no limit.
-func adminOn(t *testing.T, address, password string) *redis.Client {
+func adminOn(t *testing.T, address string) *redis.Client {
 	t.Helper()
 
-	admin := redis.NewClient(&redis.Options{Addr: address, Password: password, DisableIdentity: true})
+	admin := redis.NewClient(&redis.Options{Addr: address, DisableIdentity: true})
 
 	t.Cleanup(func() { _ = admin.Close() })
 
@@ -176,7 +176,7 @@ func newNamespaced(t *testing.T, address string) (namespaced, realBackend) {
 	ns := "case" + rand.Text() + ":"
 	store := storeOn(t, address, nil, nil)
 
-	return namespaced{Store: store, ns: ns}, realBackend{admin: adminOn(t, address, ""), ns: ns}
+	return namespaced{Store: store, ns: ns}, realBackend{admin: adminOn(t, address), ns: ns}
 }
 
 // The conformance suite of the object store, and the one of the listing, against the real servers.
@@ -214,7 +214,7 @@ func TestDocker_RedisStore_FlagFile(t *testing.T) {
 	eachServer(t, func(t *testing.T, address string) {
 		t.Helper()
 
-		admin := adminOn(t, address, "")
+		admin := adminOn(t, address)
 
 		flags := map[string]string{"alpha": flagOne, "beta": flagTwo}
 		for name, value := range flags {
@@ -272,7 +272,7 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 	eachServer(t, func(t *testing.T, address string) {
 		t.Helper()
 
-		admin := adminOn(t, address, "")
+		admin := adminOn(t, address)
 
 		for _, command := range [][]any{
 			{
@@ -363,7 +363,7 @@ func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
 	eachServer(t, func(t *testing.T, address string) {
 		t.Helper()
 
-		admin := adminOn(t, address, "")
+		admin := adminOn(t, address)
 		require.NoError(t, admin.Set(t.Context(), "a.yaml", "x: 1\n", 0).Err())
 
 		withPassword := func(password string) *redisstore.Store {
@@ -380,8 +380,6 @@ func TestDocker_RedisStore_PasswordRotation(t *testing.T) {
 		require.NoError(t, err)
 
 		require.NoError(t, admin.Do(t.Context(), "CONFIG", "SET", "requirepass", "rotated").Err())
-
-		admin = adminOn(t, address, "rotated")
 
 		_, err = read(t.Context(), open, "a.yaml", "")
 		require.NoError(t, err, "the connection that is logged in keeps its login")
