@@ -176,6 +176,10 @@ func (c Connection) applyDefaults() {
 		gh.applyDefaults()
 	}
 
+	if gl := c.Cloud.GitLabProject(); gl != nil {
+		gl.applyDefaults()
+	}
+
 	if g := c.Cloud.GoogleStorage(); g != nil {
 		g.applyDefaults()
 	}

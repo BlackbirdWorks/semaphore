@@ -123,6 +123,11 @@ type Config struct {
 	// answers a key that is a directory with a listing of that type, and the store refuses it with [ErrHTTPDirectory].
 	// Empty means every 200 is the object.
 	DirectoryMedia string
+	// KeySuffix is a fixed path added after the key (for example "/raw"), without credentials or query.
+	KeySuffix string
+	// RateLimitPrefix is the start of the names of the rate limit headers: <prefix>Remaining and <prefix>Reset. Empty
+	// means "X-RateLimit-" (GitHub); "RateLimit-" is the GitLab one. It only counts with RateLimitHeaders.
+	RateLimitPrefix string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
 	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means
@@ -145,6 +150,9 @@ type Config struct {
 	// (X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After): a 403 that says the limit is used up is a throttling
 	// answer, not a refusal.
 	RateLimitHeaders bool
+	// KeyAsSegment sends the whole key as one path segment: every "/" of the key is sent as %2F (and "." as %2E, "+"
+	// as %2B), as the repository files API of GitLab wants it. Otherwise each element of the key is a path segment.
+	KeyAsSegment bool
 }
 
 // Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
@@ -187,10 +195,14 @@ type Store struct {
 	accept    string
 	query     string
 	directory string
+	suffix    string
+	remaining string
+	reset     string
 	maxRetry  time.Duration
 
 	mu        sync.Mutex
 	rateLimit bool
+	segment   bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -272,12 +284,22 @@ func New(cfg *Config) (*Store, error) {
 			Timeout:       positiveOr(cfg.RequestTimeout, storekit.DefaultHTTPRequestTimeout),
 			CheckRedirect: storekit.HTTPRedirectPolicy(redirects),
 		},
-		headers:  headers,
-		base:     strings.TrimRight(base.EscapedPath(), "/"),
-		origin:   base.Scheme + "://" + base.Host,
-		maxRetry: positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
-		accept:   cfg.Accept, query: queryOf(cfg.Query), rateLimit: cfg.RateLimitHeaders,
-		directory: cfg.DirectoryMedia, now: cfg.Now,
+		headers:   headers,
+		base:      strings.TrimRight(base.EscapedPath(), "/"),
+		origin:    base.Scheme + "://" + base.Host,
+		maxRetry:  positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
+		accept:    cfg.Accept,
+		query:     queryOf(cfg.Query),
+		rateLimit: cfg.RateLimitHeaders,
+		directory: cfg.DirectoryMedia,
+		now:       cfg.Now,
+		suffix:    cfg.KeySuffix,
+		segment:   cfg.KeyAsSegment,
+		remaining: rateLimitHeader(
+			cfg.RateLimitPrefix,
+			"Remaining",
+		),
+		reset: rateLimitHeader(cfg.RateLimitPrefix, "Reset"),
 	}, nil
 }
 
@@ -296,6 +318,11 @@ func checkTimeouts(cfg *Config) error {
 	}
 
 	return nil
+}
+
+// rateLimitHeader is the name of a rate limit header: the prefix (X-RateLimit- when empty) and the name.
+func rateLimitHeader(prefix, name string) string {
+	return positiveString(prefix, "X-RateLimit-") + name
 }
 
 // queryOf is the query as it ends the address of a key: the setting with its "?", or nothing.
@@ -452,8 +479,10 @@ func (s *Store) hold(resp *http.Response, wait time.Duration) {
 		until = now.Add(wait)
 	}
 
-	if strings.TrimSpace(resp.Header.Get("X-Ratelimit-Remaining")) == "0" {
-		reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get("X-Ratelimit-Reset")), 10, 64)
+	// no request remains, or a 429 that does not say how many remain: the reset time counts
+	remaining := strings.TrimSpace(resp.Header.Get(s.remaining))
+	if remaining == "0" || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
+		reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
 		if err == nil && reset > 0 && time.Unix(reset, 0).After(until) {
 			until = time.Unix(reset, 0)
 		}
@@ -514,12 +543,22 @@ func splitTag(tag string) (string, string) {
 // ";" in a key is data and never a delimiter, and the key cannot leave the base path (a valid key has no "." or ".."
 // element and does not start with a slash: see [ValidHTTPKey]).
 func (s *Store) keyURL(key string) string {
+	if s.segment {
+		return s.origin + s.base + "/" + segmentOf(key) + s.suffix + s.query
+	}
+
 	parts := strings.Split(key, "/")
 	for i, part := range parts {
 		parts[i] = url.PathEscape(part)
 	}
 
-	return s.origin + s.base + "/" + strings.Join(parts, "/") + s.query
+	return s.origin + s.base + "/" + strings.Join(parts, "/") + s.suffix + s.query
+}
+
+// segmentOf escapes a key as one path segment: "/" is %2F, and "." and "+" are sent encoded too, which a server that
+// reads the segment as a file name needs and which it decodes to the same bytes.
+func segmentOf(key string) string {
+	return strings.NewReplacer(".", "%2E", "+", "%2B").Replace(url.PathEscape(key))
 }
 
 // setValidator makes the request conditional from the tag the reader holds, and reports whether it did. A tag the
@@ -592,7 +631,13 @@ func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Ob
 		s.hold(resp, wait)
 
 		return objectstore.Object{}, &objectstore.FetchError{
-			Err: limitError(resp), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
+			Err: s.limitError(
+				resp,
+			),
+			Reason:     objectstore.ReasonError,
+			Retryable:  true,
+			Throttled:  true,
+			RetryAfter: wait,
 		}
 	case status == http.StatusUnauthorized, status == http.StatusForbidden:
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
@@ -626,13 +671,13 @@ func (s *Store) limitReached(resp *http.Response) bool {
 	}
 
 	return resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "" ||
-		strings.TrimSpace(resp.Header.Get("X-Ratelimit-Remaining")) == "0"
+		strings.TrimSpace(resp.Header.Get(s.remaining)) == "0"
 }
 
 // limitError is the cause of a throttling answer; it names the reset time the server gives (X-Ratelimit-Reset, a Unix
 // time) and nothing else of the answer.
-func limitError(resp *http.Response) error {
-	reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get("X-Ratelimit-Reset")), 10, 64)
+func (s *Store) limitError(resp *http.Response) error {
+	reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
 	if err != nil || reset <= 0 {
 		return fmt.Errorf("%w: %d", ErrHTTPRateLimited, resp.StatusCode)
 	}

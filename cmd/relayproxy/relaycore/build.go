@@ -44,8 +44,9 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 	return nil
 }
 
-// objectStores builds the store of every connection that can hold objects: the S3, file, http, github, googleStorage
-// and azureBlobStorage connections. now is the clock of the wait of a github connection after a rate limit answer.
+// objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
+// googleStorage and azureBlobStorage connections. now is the clock of the wait of a github or gitlab connection after a
+// rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 	providers tracing.Providers, now func() time.Time,
@@ -74,8 +75,8 @@ func objectStores(
 			}
 
 			stores[name] = store
-		case conn.Cloud.GitHubRepository() != nil:
-			store, err := storebuild.GitHub(conn.Cloud.GitHub, opts, providers, now)
+		case conn.Cloud.Repository():
+			store, err := storebuild.Repository(conn.Cloud, opts, providers, now)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
