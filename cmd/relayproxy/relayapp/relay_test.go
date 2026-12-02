@@ -82,15 +82,21 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan s
 
 // syncBuffer is a log sink that the test can read while the relay writes to it.
 type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
+	wrote chan struct{}
+	buf   bytes.Buffer
+	mu    sync.Mutex
 }
 
-func (b *syncBuffer) Write(p []byte) (int, error) {
+func (b *syncBuffer) Write(data []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return b.buf.Write(p)
+	if b.wrote != nil {
+		close(b.wrote)
+		b.wrote = nil
+	}
+
+	return b.buf.Write(data)
 }
 
 func (b *syncBuffer) String() string {
@@ -98,6 +104,34 @@ func (b *syncBuffer) String() string {
 	defer b.mu.Unlock()
 
 	return b.buf.String()
+}
+
+// awaitContains waits until the log holds text and reports whether it did within waitBound. It wakes on each write.
+func (b *syncBuffer) awaitContains(text string) bool {
+	deadline := time.After(waitBound)
+
+	for {
+		b.mu.Lock()
+
+		if strings.Contains(b.buf.String(), text) {
+			b.mu.Unlock()
+
+			return true
+		}
+
+		if b.wrote == nil {
+			b.wrote = make(chan struct{})
+		}
+
+		wrote := b.wrote
+		b.mu.Unlock()
+
+		select {
+		case <-wrote:
+		case <-deadline:
+			return false
+		}
+	}
 }
 
 // store is a directory that a publisher fills: the objects by content, and the manifest last.

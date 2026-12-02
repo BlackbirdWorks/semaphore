@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
-// the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the
-// connections of type googleStorage and azureBlobStorage (flag sources) http and github (flag sources); the bootstrap
-// package holds the setting and its rules and names no store.
+// the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
+// type googleStorage and azureBlobStorage, http, github and gitlab (flag sources); the bootstrap package holds the
+// setting and its rules and names no store.
 package storebuild
 
 import (
@@ -123,6 +123,57 @@ func HTTP(
 	return store, nil
 }
 
+// apiSetting is what the connections of the API kinds (github, gitlab) take from their timeouts and TLS setting.
+type apiSetting struct {
+	caBundle                 []byte
+	connect, header, request time.Duration
+	minTLS                   uint16
+}
+
+func apiSettingOf(
+	timeouts *bootstrap.HTTPTimeouts,
+	tlsCfg *bootstrap.HTTPTLS,
+	opts bootstrap.LoadOptions,
+) (apiSetting, error) {
+	var set apiSetting
+
+	if timeouts != nil {
+		set.connect, set.header, set.request = duration(timeouts.Connect), duration(timeouts.ResponseHeader),
+			duration(timeouts.Request)
+	}
+
+	var err error
+
+	set.minTLS, set.caBundle, err = tlsSetting(tlsCfg, opts)
+
+	return set, err
+}
+
+// openAPIStore is the store of the settings of an API kind; kind names it in an error.
+func openAPIStore(kind string, settings *httpstore.Config, err error) (*httpstore.Store, error) {
+	if err != nil {
+		return nil, fmt.Errorf("%s store: %w", kind, err)
+	}
+
+	store, err := httpstore.New(settings)
+	if err != nil {
+		return nil, fmt.Errorf("%s store: %w", kind, err)
+	}
+
+	return store, nil
+}
+
+// Repository builds the store of a github or a gitlab connection (see [GitHub] and [GitLab]).
+func Repository(
+	conn *bootstrap.CloudConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+) (*httpstore.Store, error) {
+	if conn.GitLab != nil {
+		return GitLab(conn.GitLab, opts, providers, now)
+	}
+
+	return GitHub(conn.GitHub, opts, providers, now)
+}
+
 // GitHub builds the store of a github connection. With the providers enabled its requests are traced. now is the clock
 // of the wait after a rate limit answer; nil means the clock of the module.
 func GitHub(
@@ -133,32 +184,42 @@ func GitHub(
 		return nil, fmt.Errorf("githubToken: %w", err)
 	}
 
-	cfg := &httpstore.GitHubConfig{
-		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
-		Endpoint: conn.Endpoint, Now: now,
-	}
-
-	if t := conn.Timeouts; t != nil {
-		cfg.ConnectTimeout, cfg.HeaderTimeout, cfg.RequestTimeout = duration(t.Connect), duration(t.ResponseHeader),
-			duration(t.Request)
-	}
-
-	cfg.MinTLSVersion, cfg.CABundlePEM, err = tlsSetting(conn.TLS, opts)
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
 
-	settings, err := cfg.StoreConfig()
+	settings, err := (&httpstore.GitHubConfig{
+		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
+		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
+	}).StoreConfig()
+
+	return openAPIStore("github", settings, err)
+}
+
+// GitLab builds the store of a gitlab connection. With the providers enabled its requests are traced. now is the clock
+// of the wait after a rate limit answer; nil means the clock of the module.
+func GitLab(
+	conn *bootstrap.GitLabConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+) (*httpstore.Store, error) {
+	token, err := resolveCredential(conn.GitlabToken, opts)
 	if err != nil {
-		return nil, fmt.Errorf("github store: %w", err)
+		return nil, fmt.Errorf("gitlabToken: %w", err)
 	}
 
-	store, err := httpstore.New(settings)
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
 	if err != nil {
-		return nil, fmt.Errorf("github store: %w", err)
+		return nil, err
 	}
 
-	return store, nil
+	settings, err := (&httpstore.GitLabConfig{
+		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
+		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
+	}).StoreConfig()
+
+	return openAPIStore("gitlab", settings, err)
 }
 
 // resolveCredential reads an optional secret. A secret that is set must not resolve to nothing: an empty file would

@@ -471,6 +471,13 @@ func secretRules() map[string][]secretFixture {
 					value + "}\n"
 			},
 		}},
+		"GitLabConnection.GitlabToken": {{
+			name: "gitlab", writes: []string{"GitLabConnection.GitlabToken"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: gitlab, repositorySlug: acme/flags, gitlabToken: " +
+					value + "}\n"
+			},
+		}},
 		posHTTPHeaders: {{
 			name:   "http",
 			writes: []string{posHTTPHeaders, posHTTPHeaders},

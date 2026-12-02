@@ -112,10 +112,15 @@ connections:
 
 ## If it does not work
 
-The relay logs `the pass failed` with a reason, keeps the last good flag sets and tries again at the next poll.
+When a flag set never appears and nothing is logged: a flag set file that answers `404` at start is waiting for the
+file, so the relay shows nothing for it (no message, no entry in `/info`, and `/readyz` answers `200`). Check the `url`,
+the `key` path and that the server serves the file.
+
+When the server fails or refuses, the relay logs `the pass failed` with a reason, keeps the last good flag sets and
+tries again at the next poll.
 
 - `the store refuses the object (denied)`: the server answered `401` or `403`. Check the header and its value.
-- `the object does not exist` for a flag set file: the key is wrong (a `404`); the flag set is not served. A flag set file that was served before and now answers `404` keeps its flags, and `/info` shows it as invalid with `keptPrevious`.
+- `the object does not exist` for a flag set file: only a flag set file that was served before and now answers `404`, or a flag file named by a flag set, shows this. The flag set keeps its flags, and `/info` shows it as invalid with `keptPrevious`.
 - A certificate error: set `tls.caBundleFile` to the authority that signed the server.
 - A server that never answers: the request ends at `timeouts.responseHeader` (the server sends no headers) or `timeouts.request` (it stops in the middle of the file). A poll waits for all its reads, so a slow server delays the flag sets of that poll by up to these timeouts, at every poll while it stays slow. Set short timeouts on a connection whose server may hang, for example `timeouts: {responseHeader: 2s, request: 5s}`; the flag sets keep what they served meanwhile.
 - The same message, with a `200` answer: the relay asks for an uncompressed file (`Accept-Encoding: identity`). A server that compresses although it was asked not to is refused, with the reason `refused`. Turn the compression off for these files.
