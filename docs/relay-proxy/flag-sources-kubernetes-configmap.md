@@ -58,7 +58,7 @@ flagSets:
     - {connection: cm, key: flagset-checkout.yaml}
 ```
 
-The `key` of a flag set source ends in `.yaml`, `.yml` or `.json`: the format is taken from the extension, and a `key`
+A `key` cannot contain `..`. The `key` of a flag set source ends in `.yaml`, `.yml` or `.json`: the format is taken from the extension, and a `key`
 without one, such as `flags`, is refused. Rename the data key.
 
 ## Permissions

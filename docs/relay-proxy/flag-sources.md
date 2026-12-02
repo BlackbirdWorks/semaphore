@@ -5,7 +5,9 @@ The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets
 changed and serves it.
 
 - You add, change and remove flag sets and flags by writing and deleting files.
-- No restart, no extra step. An HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository and a Kubernetes ConfigMap cannot be listed: there you also name each flag set file in the bootstrap file, and removing one also needs its `key` line removed and a `SIGHUP`, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md) and [Bitbucket](flag-sources-bitbucket.md).
+- No restart, no extra step.
+  - An HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository and a Kubernetes ConfigMap cannot be listed: there you also name each flag set file in the bootstrap file.
+  - Removing one of those flag sets also needs its `key` line removed and a `SIGHUP`, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).
 - This is how GO Feature Flag runs too.
 
 For a first run see [getting started](getting-started.md). Google Cloud Storage, Azure Blob Storage, Kubernetes ConfigMap, HTTP, GitHub, GitLab and Bitbucket work the same way:

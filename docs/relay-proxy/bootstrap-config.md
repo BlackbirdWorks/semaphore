@@ -526,7 +526,7 @@ flagSets:
 |---|---|---|---|
 | `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab` or `bitbucket` |
 | `sources[].prefix` | string | whole connection | a key prefix without a leading slash and without `..`; a trailing slash is added; not for `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap` |
-| `sources[].key` | string | none | `http`, `github`, `gitlab` and `bitbucket` only, and required there: the path of one flag set file (`.yaml`, `.yml` or `.json`) below the `url`, or in the repository, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md) and [Bitbucket](flag-sources-bitbucket.md) |
+| `sources[].key` | string | none | `http`, `github`, `gitlab`, `bitbucket` and `kubernetesConfigMap` only, and required there: the path of one flag set file (`.yaml`, `.yml` or `.json`) below the `url`, or in the repository, or the data key of the ConfigMap (no `..` in it), see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md) |
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `maxObjects` | integer | `20000` | 1 or more; the budget of **each source** in a look (flag set files, flag files and segments files, with 1 GiB of bytes). A source over it is left as it is and the other sources go on |
