@@ -35,6 +35,8 @@ type Stub struct {
 	values map[string]string
 	ln     net.Listener
 	conns  map[net.Conn]struct{}
+	// extra is what the flag source tests arrange: faults, credentials, the log of commands, a cluster.
+	extra extras
 	// answer is the raw reply to every command when set: a pointer to "" closes the connection at the first command.
 	answer atomic.Pointer[string]
 	wg     sync.WaitGroup
@@ -77,6 +79,10 @@ func listen(t *testing.T, sets map[string][]string, values map[string]string, tl
 
 	stub := &Stub{
 		ln: listener, sets: map[string]map[string]bool{}, values: values, conns: map[net.Conn]struct{}{},
+	}
+
+	if stub.values == nil {
+		stub.values = map[string]string{}
 	}
 
 	for key, members := range sets {
@@ -135,13 +141,15 @@ func (s *Stub) serve(conn net.Conn) {
 
 	reader := bufio.NewReader(conn)
 
+	var sess session
+
 	for {
 		args, err := readCommand(reader)
 		if err != nil {
 			return
 		}
 
-		reply, ok := s.reply(args)
+		reply, ok := s.dispatch(conn, &sess, args)
 		if !ok {
 			return
 		}
@@ -183,7 +191,10 @@ func (s *Stub) reply(args []string) (string, bool) {
 
 		return out.String(), true
 	case "GET":
+		s.mu.Lock()
 		value, found := s.values[args[1]]
+		s.mu.Unlock()
+
 		if !found {
 			return "$-1\r\n", true
 		}

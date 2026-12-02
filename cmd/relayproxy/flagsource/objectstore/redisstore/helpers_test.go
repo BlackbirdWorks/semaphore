@@ -1,0 +1,110 @@
+package redisstore_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/redisstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
+)
+
+// limit is the size limit of the reads of the tests.
+const limit = 1 << 20
+
+// The answers of a server that refuses, or cannot serve, a command.
+const (
+	replyNoPerm  = "-NOPERM this user has no permissions to run the 'get' command\r\n"
+	replyLoading = "-LOADING Redis is loading the dataset in memory\r\n"
+)
+
+// clientOn is a go-redis client of the address with no retry of its own, so that every test sees one command for one
+// call.
+func clientOn(address string, mod func(*redis.UniversalOptions)) redis.UniversalClient {
+	opts := &redis.UniversalOptions{
+		Addrs: []string{address}, ContextTimeoutEnabled: true, MaxRetries: -1, DisableIdentity: true,
+		ReadTimeout: time.Second, DialTimeout: time.Second,
+	}
+	if mod != nil {
+		mod(opts)
+	}
+
+	return redis.NewUniversalClient(opts)
+}
+
+// storeOn builds a store on a client of the address; mod adjusts the setting of the client, cfg the store.
+func storeOn(
+	t *testing.T, address string, mod func(*redis.UniversalOptions), cfg func(*redisstore.Config),
+) *redisstore.Store {
+	t.Helper()
+
+	conf := &redisstore.Config{Client: clientOn(address, mod)}
+	if cfg != nil {
+		cfg(conf)
+	}
+
+	store, err := redisstore.New(conf)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { require.NoError(t, store.Close()) })
+
+	return store
+}
+
+// read is one Get at the size limit of the tests.
+func read(ctx context.Context, store objectstore.ObjectStore, key, etag string) (objectstore.Object, error) {
+	return store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+}
+
+// backend arranges the keys of a stub for the conformance suites.
+type backend struct{ stub *dialtest.Stub }
+
+func (b backend) Put(key string, content []byte) error {
+	b.stub.Put(key, string(content))
+
+	return nil
+}
+
+func (b backend) Overwrite(key string, content []byte) error { return b.Put(key, content) }
+
+func (b backend) Delete(key string) error {
+	b.stub.Delete(key)
+
+	return nil
+}
+
+func (b backend) Fail(key string, fault storetest.Fault) error {
+	switch fault {
+	case storetest.FaultDenied:
+		b.stub.FailKey(key, replyNoPerm)
+	case storetest.FaultTransient:
+		b.stub.FailKey(key, replyLoading)
+	case storetest.FaultNone:
+		b.stub.FailKey(key, "")
+	case storetest.FaultThrottled:
+		return storetest.ErrUnsupported
+	}
+
+	return nil
+}
+
+func (b backend) Hang(key string) (*storetest.Hang, error) {
+	hang := storetest.NewHang()
+	b.stub.HoldKey(key, func(ctx context.Context) { _ = hang.Block(ctx) })
+
+	return hang, nil
+}
+
+func (b backend) HangBody(key string) (*storetest.Hang, error) {
+	hang := storetest.NewHang()
+	b.stub.StallKey(key, func(ctx context.Context) { _ = hang.Block(ctx) })
+
+	return hang, nil
+}
+
+func (backend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }

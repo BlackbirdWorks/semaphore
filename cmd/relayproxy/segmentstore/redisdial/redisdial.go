@@ -107,22 +107,11 @@ func dial(
 	conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
 ) segmentstore.Dialer {
 	return func(ctx context.Context) (segmentstore.Handle, error) {
-		opts, err := Options(conn, secrets)
-		if err != nil {
-			return nil, err
-		}
-
 		// go-redis connects on the first command, so one probe tells a store that cannot be reached (the connection is
 		// an error and the loop dials again) from one that can: a store that nothing contacted must not read healthy.
-		client := redis.NewUniversalClient(opts)
-
-		if providers.Enabled() {
-			err = redisotel.InstrumentTracing(client, redisTracing(providers)...)
-			if err != nil {
-				_ = client.Close()
-
-				return nil, fmt.Errorf("instrument the redis client: %w", err)
-			}
+		client, err := NewClient(conn, secrets, providers)
+		if err != nil {
+			return nil, err
 		}
 
 		err = client.Ping(ctx).Err()
@@ -140,6 +129,31 @@ func dial(
 			timeout: dialkit.LookupTimeout(conn.LookupTimeout),
 		}, nil
 	}
+}
+
+// NewClient builds the go-redis client of a connection, with the tracing hook when the providers are enabled. It
+// sends nothing: go-redis connects on the first command. The segment store and the flag source read the one setting
+// of a connection through it, so a connection that serves both is dialled the same way. The caller closes the client.
+func NewClient(
+	conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
+) (redis.UniversalClient, error) {
+	opts, err := Options(conn, secrets)
+	if err != nil {
+		return nil, err
+	}
+
+	client := redis.NewUniversalClient(opts)
+
+	if providers.Enabled() {
+		err = redisotel.InstrumentTracing(client, redisTracing(providers)...)
+		if err != nil {
+			_ = client.Close()
+
+			return nil, fmt.Errorf("instrument the redis client: %w", err)
+		}
+	}
+
+	return client, nil
 }
 
 // redisTracing are the options of the tracing hook of go-redis: a client span for each command and pipeline, a child of
