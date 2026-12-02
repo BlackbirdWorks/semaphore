@@ -49,12 +49,10 @@ func (g *GitHubConnection) applyDefaults() {
 
 // validate checks the connection at the path.
 func (g *GitHubConnection) validate(val *validator, path string) {
-	owner, repo, ok := strings.Cut(g.RepositorySlug, "/")
-
 	switch {
 	case g.RepositorySlug == "":
 		val.fail(path+".repositorySlug", ErrMissingValue)
-	case !ok || owner == "" || repo == "" || strings.Contains(repo, "/") || strings.Contains(g.RepositorySlug, ".."):
+	case !storekit.ValidRepositorySlug(g.RepositorySlug):
 		val.failf(path+".repositorySlug", ErrInvalidValue, "expected owner/repo")
 	}
 

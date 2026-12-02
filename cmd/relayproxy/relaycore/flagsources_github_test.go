@@ -225,6 +225,71 @@ func TestE2E_FlagSourcesGitHubRequestLimit(t *testing.T) {
 	assert.EqualValues(t, 7, got)
 }
 
+// After an answer that says the request limit is used up, the relay does not call the repository before the reset time:
+// the polls in between send no request, the flag sets keep their flags, the status shows the failed passes, and the
+// first poll after the time reads the repository again and serves the change.
+func TestE2E_FlagSourcesGitHubWaitsForTheReset(t *testing.T) {
+	t.Parallel()
+
+	fake := githubfake.New("/api/v3", "acme/flags", "main")
+	fake.RequireToken(githubToken)
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	clk := &steppedClock{}
+	clk.at.Store(clock.Now().UnixNano())
+
+	fake.Put("flags/a.yaml", flagsYAML(1))
+	fake.Put("flags/b.yaml", flagsYAML(2))
+	fake.Put("flagsets/one.yaml", []byte(setFileOne))
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{githubTokenEnv: githubToken, hookEnv: hookURL})
+	deps, harness := newDeps(t, opts)
+	deps.Now = clk.Now
+
+	doc := "version: 2\nconnections:\n  repo:\n" + githubConn(srv.URL, "") +
+		flagTail(httpSources("repo", "flagsets/one.yaml"), "")
+
+	harness.start(t, parse(t, doc, opts), deps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	fake.Put("flags/a.yaml", flagsYAML(10))
+	fake.Throttle(clk.Now().Add(time.Hour))
+	harness.poll(t)
+
+	gated := fake.Counts().Requests
+	failures := harness.core.Status().FlagSources.Source.Failures
+
+	assert.Positive(t, failures, "the pass failed")
+	assert.NotEmpty(t, harness.core.Status().FlagSources.Source.LastError, "the status shows the problem")
+	assert.NotContains(t, harness.core.Status().FlagSources.Source.LastError, githubToken)
+
+	// the repository is fine again, but the relay keeps to the reset time it was given
+	fake.Throttle(time.Time{})
+
+	for range 3 {
+		harness.poll(t)
+	}
+
+	assert.Equal(t, gated, fake.Counts().Requests, "no request before the reset time")
+	assert.Greater(t, harness.core.Status().FlagSources.Source.Failures, failures)
+
+	got, route := harness.value("key-one")
+	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	assert.EqualValues(t, 1, got, "the flags it had are still served")
+
+	clk.Advance(time.Hour)
+	harness.poll(t)
+	harness.awaitGeneration(t, 2)
+
+	got, _ = harness.value("key-one")
+	assert.EqualValues(t, 10, got)
+	assert.Empty(t, harness.core.Status().FlagSources.Source.LastError)
+}
+
 // A token that cannot be read when the stores are built stops the start, names the connection, and leaves the token
 // out of the error.
 func TestFlagSourcesGitHub_BuildFailureNamesTheConnection(t *testing.T) {

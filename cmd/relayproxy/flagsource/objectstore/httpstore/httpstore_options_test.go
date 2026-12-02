@@ -12,7 +12,13 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 )
 
-const headerRemaining = "X-Ratelimit-Remaining"
+const (
+	headerRemaining  = "X-Ratelimit-Remaining"
+	headerReset      = "X-Ratelimit-Reset"
+	headerRetryAfter = "Retry-After"
+	valueSoon        = "soon"
+	mimeJSON         = "application/json"
+)
 
 // Accept and Query are sent with every request, and the key stays below the base path.
 func TestHTTPStore_Get_AcceptAndQuery(t *testing.T) {
@@ -68,16 +74,16 @@ func TestHTTPStore_Get_RateLimitHeaders(t *testing.T) {
 	}{
 		{
 			name: "no request left", status: http.StatusForbidden, flag: true,
-			headers:  map[string]string{headerRemaining: "0", "X-Ratelimit-Reset": "1900000000"},
+			headers:  map[string]string{headerRemaining: "0", headerReset: "1900000000"},
 			wantText: "403, resets at 2030-03-17T17:46:40Z",
 		},
 		{
 			name: "a wait is asked", status: http.StatusForbidden, flag: true,
-			headers: map[string]string{"Retry-After": "9"}, wantText: "403", wantRetry: 9 * time.Second,
+			headers: map[string]string{headerRetryAfter: "9"}, wantText: "403", wantRetry: 9 * time.Second,
 		},
 		{
 			name: "a 429 with a reset that is no time", status: http.StatusTooManyRequests, flag: true,
-			headers: map[string]string{"X-Ratelimit-Reset": "soon"}, wantText: "429",
+			headers: map[string]string{headerReset: valueSoon}, wantText: "429",
 		},
 		{
 			name: "a refusal that says nothing of a limit", status: http.StatusForbidden, flag: true,

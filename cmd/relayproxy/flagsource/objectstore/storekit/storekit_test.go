@@ -217,6 +217,61 @@ func TestReadBody(t *testing.T) {
 	}
 }
 
+func TestValidRepositorySlug(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		slug string
+		want bool
+	}{
+		{slug: "owner/repo", want: true},
+		{slug: "my-org.io/flags.v2_x-y", want: true},
+		{slug: "a..b/repo", want: true},
+		{slug: noInput},
+		{slug: "owner"},
+		{slug: "owner/"},
+		{slug: "/repo"},
+		{slug: "./repo"},
+		{slug: "owner/."},
+		{slug: "owner/.."},
+		{slug: "../repo"},
+		{slug: "owner/repo/extra"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.slug, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, storekit.ValidRepositorySlug(tt.slug))
+		})
+	}
+}
+
+func TestRetryAfterAt(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2030, time.March, 15, 10, 30, 0, 0, time.UTC)
+
+	tests := []struct {
+		name  string
+		input string
+		want  time.Duration
+	}{
+		{name: "a date ahead", input: now.Add(30 * time.Second).Format(http.TimeFormat), want: 30 * time.Second},
+		{name: "a date behind", input: now.Add(-time.Minute).Format(http.TimeFormat), want: 0},
+		{name: "a date over the bound", input: now.Add(time.Hour).Format(http.TimeFormat), want: time.Minute},
+		{name: "seconds", input: "12", want: 12 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, storekit.RetryAfterAt(tt.input, time.Minute, now))
+		})
+	}
+}
+
 func TestWholeSecond(t *testing.T) {
 	t.Parallel()
 

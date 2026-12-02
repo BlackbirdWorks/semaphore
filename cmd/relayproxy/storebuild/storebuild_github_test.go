@@ -36,13 +36,13 @@ func TestGitHub_Store(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
 
-	store, err := storebuild.GitHub(cfg.Connections["gh"].Cloud.GitHub, opts, tracing.Providers{})
+	store, err := storebuild.GitHub(cfg.Connections["gh"].Cloud.GitHub, opts, tracing.Providers{}, nil)
 	require.ErrorContains(t, err, "CA bundle", "the bundle of the test is no certificate")
 	assert.Nil(t, store)
 
 	cfg.Connections["gh"].Cloud.GitHub.TLS.CABundleFile = ""
 
-	store, err = storebuild.GitHub(cfg.Connections["gh"].Cloud.GitHub, opts, tracing.Providers{})
+	store, err = storebuild.GitHub(cfg.Connections["gh"].Cloud.GitHub, opts, tracing.Providers{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 
@@ -102,7 +102,7 @@ func TestGitHub_StoreFailures(t *testing.T) {
 				tt.mod(conn)
 			}
 
-			store, err := storebuild.GitHub(conn, tt.opts, tracing.Providers{})
+			store, err := storebuild.GitHub(conn, tt.opts, tracing.Providers{}, nil)
 
 			require.Error(t, err)
 			assert.Nil(t, store)

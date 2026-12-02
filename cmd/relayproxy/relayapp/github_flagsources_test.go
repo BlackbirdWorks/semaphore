@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 )
 
@@ -164,7 +165,9 @@ func TestE2E_RelayGitHubSourceRateLimit(t *testing.T) {
 
 	require.True(t, recv(rig.sched.entered), "the reader did not end its first round")
 
-	fake.Throttle(time.Unix(1_900_000_000, 0))
+	// the reset time is already past on the clock of the test, so the answer closes nothing (the wait itself is tested
+	// with the clock of the relay core and of the store)
+	fake.Throttle(clocktest.Instant().Add(-time.Hour))
 	rig.store.put("flags/"+flagsObject+".yaml", []byte(flagYAML(2)))
 	rig.tickRound()
 

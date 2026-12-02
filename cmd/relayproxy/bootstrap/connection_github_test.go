@@ -48,6 +48,27 @@ func TestGitHubConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathSlug,
 		},
 		{
+			name: "a current segment as owner", doc: ghDocHead + "    repositorySlug: ./repo\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathSlug,
+		},
+		{
+			name: "a current segment as repo", doc: ghDocHead + "    repositorySlug: owner/.\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathSlug,
+		},
+		{
+			name: "no repository after the slash", doc: ghDocHead + "    repositorySlug: owner/\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathSlug,
+		},
+		{
+			name: "no owner before the slash", doc: ghDocHead + "    repositorySlug: /repo\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathSlug,
+		},
+		{
+			name: "a third part", doc: ghDocHead + "    repositorySlug: owner/repo/extra\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathSlug,
+		},
+		{name: "dots, dashes and underscores", doc: ghDocHead + "    repositorySlug: my-org.io/flags.v2_x-y\n"},
+		{
 			name: "a slug that leaves the repository", doc: ghDocHead + "    repositorySlug: acme/..\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathSlug,
 		},

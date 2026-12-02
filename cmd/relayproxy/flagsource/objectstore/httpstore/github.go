@@ -28,6 +28,8 @@ var ErrGitHubSlug = errors.New("objectstore: expected a github repository slug o
 type GitHubConfig struct {
 	// Tracing are the OpenTelemetry providers: every request has a client span (see [Config.Tracing]).
 	Tracing tracing.Providers
+	// Now is the clock of the wait after a rate limit answer; nil means the clock of the module.
+	Now func() time.Time `json:"-" yaml:"-"`
 	// Token is the access token (a personal access token, fine-grained with read access to Contents). Empty reads
 	// public repositories without one. It is sent to the endpoint only, never to another host.
 	Token storekit.Secret
@@ -50,12 +52,15 @@ type GitHubConfig struct {
 // StoreConfig checks the setting and returns the [Config] of the [Store] that reads the contents API of the repository
 // and the branch. The ETag of GitHub is the validator: an unchanged file costs a 304, which GitHub does not count
 // against the rate limit. A 403 or 429 that says the request limit is used up is a retryable throttling answer, not a
-// refusal. A redirect to another origin is not followed, so the token never leaves the endpoint.
+// refusal, and the store sends no request before the reset time it gives (see [Store]). A key that is a directory is
+// refused with [ErrHTTPDirectory]. A redirect to another origin is not followed, so the token never leaves the
+// endpoint.
 func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
-	owner, repo, ok := strings.Cut(cfg.RepositorySlug, "/")
-	if !ok || !validGitHubSegment(owner) || !validGitHubSegment(repo) {
+	if !storekit.ValidRepositorySlug(cfg.RepositorySlug) {
 		return nil, fmt.Errorf("%w", ErrGitHubSlug)
 	}
+
+	owner, repo, _ := strings.Cut(cfg.RepositorySlug, "/")
 
 	branch := cfg.Branch
 	if branch == "" {
@@ -82,15 +87,14 @@ func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 		Accept:           ghRawMedia,
 		Query:            url.Values{"ref": {branch}}.Encode(),
 		RateLimitHeaders: true,
-		CABundlePEM:      cfg.CABundlePEM,
-		ConnectTimeout:   cfg.ConnectTimeout,
-		HeaderTimeout:    cfg.HeaderTimeout,
-		RequestTimeout:   cfg.RequestTimeout,
-		MinTLSVersion:    cfg.MinTLSVersion,
-		MaxRedirects:     -1,
+		// a directory is answered with the JSON listing, whatever Accept asked for; a file is served as raw
+		DirectoryMedia: "application/json",
+		Now:            cfg.Now,
+		CABundlePEM:    cfg.CABundlePEM,
+		ConnectTimeout: cfg.ConnectTimeout,
+		HeaderTimeout:  cfg.HeaderTimeout,
+		RequestTimeout: cfg.RequestTimeout,
+		MinTLSVersion:  cfg.MinTLSVersion,
+		MaxRedirects:   -1,
 	}, nil
-}
-
-func validGitHubSegment(s string) bool {
-	return s != "" && s != "." && s != ".." && !strings.Contains(s, "/")
 }

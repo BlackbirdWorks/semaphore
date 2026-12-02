@@ -54,6 +54,27 @@ func TestGitHubConfig_StoreConfig(t *testing.T) {
 		{name: "no owner", cfg: httpstore.GitHubConfig{RepositorySlug: "/flags"}, wantErr: httpstore.ErrGitHubSlug},
 		{name: "three parts", cfg: httpstore.GitHubConfig{RepositorySlug: "a/b/c"}, wantErr: httpstore.ErrGitHubSlug},
 		{
+			name: "a current segment as owner", cfg: httpstore.GitHubConfig{RepositorySlug: "./repo"},
+			wantErr: httpstore.ErrGitHubSlug,
+		},
+		{
+			name: "no repo after the slash", cfg: httpstore.GitHubConfig{RepositorySlug: "owner/"},
+			wantErr: httpstore.ErrGitHubSlug,
+		},
+		{
+			name: "no owner before the slash", cfg: httpstore.GitHubConfig{RepositorySlug: "/repo"},
+			wantErr: httpstore.ErrGitHubSlug,
+		},
+		{
+			name: "a third part", cfg: httpstore.GitHubConfig{RepositorySlug: "owner/repo/extra"},
+			wantErr: httpstore.ErrGitHubSlug,
+		},
+		{
+			name: "a current segment as repo", cfg: httpstore.GitHubConfig{RepositorySlug: "acme/."},
+			wantErr: httpstore.ErrGitHubSlug,
+		},
+		{name: "dots and dashes", cfg: httpstore.GitHubConfig{RepositorySlug: "my-org.io/flags.v2-x_y"}},
+		{
 			name:    "a parent segment",
 			cfg:     httpstore.GitHubConfig{RepositorySlug: "acme/.."},
 			wantErr: httpstore.ErrGitHubSlug,
@@ -141,6 +162,11 @@ func TestGitHubStore_Get_Request(t *testing.T) {
 		{
 			name: "a token", branch: ghBranchMain, wantRef: ghBranchMain, wantAuth: "Bearer " + ghPlanted,
 			mod: func(c *httpstore.GitHubConfig) { c.Token = storekit.NewSecret(ghPlanted) },
+		},
+		{name: "a tag", branch: "v1.2.3", wantRef: "v1.2.3"},
+		{
+			name: "a commit", branch: "4396ffe3a5b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5",
+			wantRef: "4396ffe3a5b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5",
 		},
 		{name: "an enterprise endpoint", prefix: "/api/v3", branch: ghBranchMain, wantRef: ghBranchMain},
 	}

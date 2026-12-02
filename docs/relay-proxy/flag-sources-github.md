@@ -88,8 +88,9 @@ flagSets:
 - Without a token that exemption does not apply: a `304` can count against the 60 requests an hour. Use a token, or a
   long poll interval, for a public repository.
 - Only a changed file is downloaded.
-- When the limit is reached, GitHub answers `403` or `429`. The relay keeps the last flags, logs the failed pass and
-  asks again at the next poll with the usual wait.
+- When the limit is reached, GitHub answers `403` or `429` with the time it resets (or a `Retry-After`). The relay does
+  not call GitHub again before that time, and the flags keep being served.
+- The polls in between fail at once and are logged; the first poll after the reset time reads the repository again.
 - `maxRequestsPerSecond` caps the requests of the connection if you share the token with other tools.
 
 ## What the relay does with an answer
@@ -100,7 +101,7 @@ flagSets:
 | `304` | Unchanged |
 | `404` | A flag set file that was served keeps its flags and the status shows the problem; a flag set file that was never there is not served yet. A missing flag file is a problem of the flag sets that name it |
 | `401`, or `403` without a rate limit | Refused: the token is wrong, expired or has no access. A flag set file that was served keeps its flags |
-| `403` or `429` with the rate limit used up, `5xx`, a timeout, a network error | The flag sets keep what they served and the relay tries again at the next poll, with the usual backoff |
+| `403` or `429` with the rate limit used up, `5xx`, a timeout, a network error | The flag sets keep what they served and the relay tries again at the next poll, with the usual backoff. After a rate limit answer it sends no request before the reset time |
 
 GitHub answers `404`, not `401`, for a private repository that the token cannot see: check the token before the
 name.
@@ -138,4 +139,5 @@ See the [runbook](runbook.md) for a store outage.
 ## If you come from GO Feature Flag
 
 The GO Feature Flag `github` retriever reads one file. Here the repository is the connection and each file is a
-`key`. See [the configuration conversion](../migration/goff-config-conversion.md#table-5-retrievers-the-flag-sources).
+`key`. As in GO Feature Flag, nothing is sent to GitHub before the reset time of the rate limit.
+See [the configuration conversion](../migration/goff-config-conversion.md#table-5-retrievers-the-flag-sources).

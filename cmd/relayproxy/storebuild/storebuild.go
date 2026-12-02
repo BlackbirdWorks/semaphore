@@ -123,9 +123,10 @@ func HTTP(
 	return store, nil
 }
 
-// GitHub builds the store of a github connection. With the providers enabled its requests are traced.
+// GitHub builds the store of a github connection. With the providers enabled its requests are traced. now is the clock
+// of the wait after a rate limit answer; nil means the clock of the module.
 func GitHub(
-	conn *bootstrap.GitHubConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	conn *bootstrap.GitHubConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
 ) (*httpstore.Store, error) {
 	token, err := resolveCredential(conn.GithubToken, opts)
 	if err != nil {
@@ -134,7 +135,7 @@ func GitHub(
 
 	cfg := &httpstore.GitHubConfig{
 		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
-		Endpoint: conn.Endpoint,
+		Endpoint: conn.Endpoint, Now: now,
 	}
 
 	if t := conn.Timeouts; t != nil {

@@ -100,6 +100,11 @@ func TestServer_ServeHTTP(t *testing.T) {
 			},
 		},
 		{
+			name: "a directory", path: contents + "a.yaml?ref=main", wantStatus: http.StatusOK,
+			wantBody: `[{"name":"a.yaml","type":"file"}]`,
+			setup:    func(s *githubfake.Server) { s.Dir("a.yaml") },
+		},
+		{
 			name: "a removed file", path: contents + "a.yaml?ref=main", wantStatus: http.StatusNotFound,
 			setup: func(s *githubfake.Server) { s.Delete("a.yaml") },
 		},

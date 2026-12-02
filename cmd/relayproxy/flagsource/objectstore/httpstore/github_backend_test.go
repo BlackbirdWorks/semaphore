@@ -135,7 +135,8 @@ func ghFailWith(w http.ResponseWriter, fault storetest.Fault) bool {
 	case storetest.FaultTransient:
 		http.Error(w, "unavailable", http.StatusServiceUnavailable)
 	case storetest.FaultThrottled:
-		w.Header().Set("Retry-After", "30")
+		// no Retry-After and no reset time: the suite arranges a fault of one key and reads another key at once, but the
+		// store closes for the whole repository when the server names a time (see TestGitHubStore_Get_Gate)
 		http.Error(w, "slow down", http.StatusTooManyRequests)
 	case storetest.FaultNone:
 		return false

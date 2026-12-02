@@ -35,6 +35,7 @@ type Server struct {
 	token    string
 	limit    string
 	reset    time.Time
+	dirs     map[string]bool
 	seen     []Request
 	mu       sync.Mutex
 	statusOn int
@@ -91,6 +92,19 @@ func (s *Server) Secondary(seconds int) {
 	}
 }
 
+// Dir makes the path a directory: the contents API answers a key that is a directory with the JSON listing, also when
+// the raw media type was asked for.
+func (s *Server) Dir(path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.dirs == nil {
+		s.dirs = map[string]bool{}
+	}
+
+	s.dirs[path] = true
+}
+
 // Requests returns what the requests carried, in order.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
@@ -117,7 +131,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Accept: r.Header.Get("Accept"), RawQuery: r.URL.RawQuery,
 	})
 
-	token, status, reset, retry := s.token, s.statusOn, s.reset, s.limit
+	token, status, reset, retry, dir := s.token, s.statusOn, s.reset, s.limit, s.dirs[path]
 	s.mu.Unlock()
 
 	switch {
@@ -132,6 +146,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bad credentials", http.StatusUnauthorized)
 	case r.URL.Query().Get("ref") != s.branch:
 		http.NotFound(w, r)
+	case dir:
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = w.Write([]byte(`[{"name":"a.yaml","type":"file"}]`))
 	default:
 		inner := r.Clone(r.Context())
 		inner.URL.Path = "/" + path
