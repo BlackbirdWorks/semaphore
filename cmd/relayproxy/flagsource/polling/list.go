@@ -108,7 +108,7 @@ func folderOf(key string) string { return key[:strings.LastIndex(key, "/")+1] }
 // prefetch asks the store about the flag files that no listing of the pass covers, folder by folder. The answers are
 // kept for the pass in lists, so the units resolved afterwards find them: one list for a folder with several such
 // files, one request for a folder with one. It reads nothing and decides nothing for a flag set file.
-func (s *Source) prefetch(ctx context.Context, lists *listCache, keys wanted) {
+func (s *lane) prefetch(ctx context.Context, lists *listCache, keys wanted) {
 	groups := uncoveredByFolder(lists, keys)
 
 	// a folder stays per key only while some flag set file still names a key in it (a file waiting in the backoff of a
@@ -170,7 +170,7 @@ func uncoveredByFolder(lists *listCache, keys wanted) map[string][]string {
 // listFolder lists a folder for the keys wanted in it, at most [maxGroupPages] pages, and stops early when every wanted
 // key was seen. A key that the pages did not show, while the listing did not end, is asked for alone: the folder holds
 // more foreign keys than the pages cover. It tells whether that happened.
-func (s *Source) listFolder(
+func (s *lane) listFolder(
 	ctx context.Context, lists *listCache, connection, folder string, members []string,
 ) bool {
 	backend, known := s.backends[connection]
@@ -246,7 +246,7 @@ func scanFolder(
 // object costs no read, and a file written again with the same bytes is noticed too). The cheapest request that says it
 // is used: a HEAD when the store has one, else a listing of the one key. A failed request says nothing: the key is read
 // instead and its time is the one of the read.
-func (s *Source) probe(ctx context.Context, lists *listCache, connection, key string) {
+func (s *lane) probe(ctx context.Context, lists *listCache, connection, key string) {
 	memo := connection + "\x00" + key
 	if _, ok := lists.singles[memo]; ok {
 		return
@@ -307,7 +307,7 @@ func (s *Source) probe(ctx context.Context, lists *listCache, connection, key st
 // names a missing bucket, and then the key is refused (read instead, and the read reports the store error) and the
 // rest of the connection costs nothing for the pass. Once a request of the connection succeeded, a 404 is a missing
 // key.
-func (s *Source) confirmAbsent(ctx context.Context, lists *listCache, connection, memo, key string) {
+func (s *lane) confirmAbsent(ctx context.Context, lists *listCache, connection, memo, key string) {
 	if _, ok := lists.alive[connection]; ok {
 		lists.singles[memo] = nil
 
@@ -345,7 +345,7 @@ func (lc *listCache) single(connection, key string) (bool, *objectstore.ListEntr
 // list lists one prefix once per pass, page by page, with at most maxKeys keys. A failure is in the answer, so that
 // the caller can tell a problem of the prefix from a failed store. A listing that the request limit of the connection
 // refused keeps its pages, and the next call resumes from the last one.
-func (s *Source) list(ctx context.Context, lists *listCache, connection, prefix string, maxKeys int) *listed {
+func (s *lane) list(ctx context.Context, lists *listCache, connection, prefix string, maxKeys int) *listed {
 	memo := fmt.Sprintf("%s\x00%s\x00%d", connection, prefix, maxKeys)
 	if found, ok := lists.memo[memo]; ok {
 		return found
@@ -411,7 +411,7 @@ func (s *Source) list(ctx context.Context, lists *listCache, connection, prefix 
 
 // keepPartial remembers the pages of a listing that the request limit refused; any other failure forgets them, as the
 // listing starts again.
-func (s *Source) keepPartial(memo string, err error, token string, entries []objectstore.ListEntry) {
+func (s *lane) keepPartial(memo string, err error, token string, entries []objectstore.ListEntry) {
 	if errors.Is(err, ratelimit.ErrRateLimited) {
 		s.partial[memo] = &partialList{token: token, entries: entries}
 

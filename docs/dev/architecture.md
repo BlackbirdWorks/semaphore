@@ -132,7 +132,9 @@ What a source (polling or push) must do for the consumer to be right:
   store. Text that comes from an object (a key, a connection name) is passed through `flagsource.Shown` or
   `flagsource.Label` before it enters a detail, a log line or the status.
 - **What `Pass` means.** A pass ends when the source has a complete listing of every place it looks at. A polling source
-  sends one after each look. A push source sends `Set`, `Unreadable` and `Gone` as notifications arrive, and sends
+  runs a lane (a poll loop) for each place, so a place that hangs holds only its own lane; each look of a lane sends the
+  `Set`, `Unreadable` and `Gone` events of its place and then a `Pass` that merges what every lane said (`Present` of all
+  places that reported, `Incomplete` for a place whose lane failed or has not ended its first look). A push source sends `Set`, `Unreadable` and `Gone` as notifications arrive, and sends
   `Pass` with the complete list after its first full listing and then again at an interval: only `Pass` makes the
   consumer decide claims and build a generation. A source that never sends `Pass` applies nothing.
 - **`Present` is complete per place.** A flag set file in a place that was listed and is not in `Present` is gone, so a

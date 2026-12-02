@@ -28,23 +28,85 @@ var errHeld = errors.New("the request was held")
 type gatedStore struct {
 	*memStore
 
-	// entered gets a token each time a request starts to wait at the gate.
 	entered  chan struct{}
 	hold     chan struct{}
 	ops      map[string]bool
-	slowBody []byte
 	slowGate chan struct{}
-	gmu      sync.Mutex
+	slowBody []byte
 	inflight atomic.Int64
-	peak     atomic.Int64
 	requests atomic.Int64
+	waited   atomic.Int64
+	gmu      sync.Mutex
 	slowDone atomic.Bool
-	// waited counts the requests that waited at the gate.
-	waited atomic.Int64
 }
 
 func newGatedStore(files map[string]string) *gatedStore {
 	return &gatedStore{memStore: newMemStore(files), entered: make(chan struct{}, 64)}
+}
+
+// Get implements objectstore.ObjectStore.
+func (g *gatedStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	finish, err := g.begin(ctx, "get")
+	if err != nil {
+		return objectstore.Object{}, &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
+	}
+
+	defer finish()
+
+	obj, err := g.memStore.Get(ctx, req)
+	if err != nil {
+		return obj, err
+	}
+
+	g.gmu.Lock()
+	slow, gate := g.slowBody, g.slowGate
+	g.gmu.Unlock()
+
+	if gate != nil && bytes.Equal(obj.Bytes, slow) && g.slowDone.CompareAndSwap(false, true) {
+		g.entered <- struct{}{}
+
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return objectstore.Object{}, &objectstore.FetchError{
+				Err: fmt.Errorf("%w: %w", errHeld, ctx.Err()), Reason: objectstore.ReasonError, Retryable: true,
+			}
+		}
+	}
+
+	return obj, nil
+}
+
+// List implements objectstore.Lister.
+func (g *gatedStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	finish, err := g.begin(ctx, "list")
+	if err != nil {
+		return objectstore.ListPage{}, &objectstore.FetchError{
+			Err:       err,
+			Reason:    objectstore.ReasonError,
+			Retryable: true,
+		}
+	}
+
+	defer finish()
+
+	return g.memStore.List(ctx, req)
+}
+
+// Head implements objectstore.Lister.
+func (g *gatedStore) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
+	finish, err := g.begin(ctx, "head")
+	if err != nil {
+		return objectstore.ListEntry{}, &objectstore.FetchError{
+			Err:       err,
+			Reason:    objectstore.ReasonError,
+			Retryable: true,
+		}
+	}
+
+	defer finish()
+
+	return g.memStore.Head(ctx, key)
 }
 
 // hangOn shuts the gate for the kinds of request ("get", "list", "head").
@@ -91,17 +153,15 @@ func (g *gatedStore) release() {
 }
 
 // begin counts a request and waits at the gate; the returned function ends the request.
-func (g *gatedStore) begin(ctx context.Context, op string) (func(), error) {
+func (g *gatedStore) begin(ctx context.Context, kind string) (func(), error) {
 	g.requests.Add(1)
 
-	now := g.inflight.Add(1)
-	for peak := g.peak.Load(); now > peak && !g.peak.CompareAndSwap(peak, now); peak = g.peak.Load() {
-	}
+	g.inflight.Add(1)
 
 	finish := func() { g.inflight.Add(-1) }
 
 	g.gmu.Lock()
-	hold, held := g.hold, g.ops[op]
+	hold, held := g.hold, g.ops[kind]
 	g.gmu.Unlock()
 
 	if hold == nil || !held {
@@ -109,6 +169,7 @@ func (g *gatedStore) begin(ctx context.Context, op string) (func(), error) {
 	}
 
 	g.waited.Add(1)
+
 	g.entered <- struct{}{}
 
 	select {
@@ -121,63 +182,6 @@ func (g *gatedStore) begin(ctx context.Context, op string) (func(), error) {
 	}
 }
 
-// Get implements objectstore.ObjectStore.
-func (g *gatedStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
-	finish, err := g.begin(ctx, "get")
-	if err != nil {
-		return objectstore.Object{}, &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
-	}
-
-	defer finish()
-
-	obj, err := g.memStore.Get(ctx, req)
-	if err != nil {
-		return obj, err
-	}
-
-	g.gmu.Lock()
-	slow, gate := g.slowBody, g.slowGate
-	g.gmu.Unlock()
-
-	if gate != nil && bytes.Equal(obj.Bytes, slow) && g.slowDone.CompareAndSwap(false, true) {
-		g.entered <- struct{}{}
-
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			return objectstore.Object{}, &objectstore.FetchError{
-				Err: fmt.Errorf("%w: %w", errHeld, ctx.Err()), Reason: objectstore.ReasonError, Retryable: true,
-			}
-		}
-	}
-
-	return obj, nil
-}
-
-// List implements objectstore.Lister.
-func (g *gatedStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
-	finish, err := g.begin(ctx, "list")
-	if err != nil {
-		return objectstore.ListPage{}, &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
-	}
-
-	defer finish()
-
-	return g.memStore.List(ctx, req)
-}
-
-// Head implements objectstore.Lister.
-func (g *gatedStore) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
-	finish, err := g.begin(ctx, "head")
-	if err != nil {
-		return objectstore.ListEntry{}, &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
-	}
-
-	defer finish()
-
-	return g.memStore.Head(ctx, key)
-}
-
 // laneRig is a running source with the events it sent.
 type laneRig struct {
 	src    *polling.Source
@@ -186,6 +190,7 @@ type laneRig struct {
 	cancel context.CancelFunc
 	// seen are the Set events that were read while another one was waited for.
 	seen []flagsource.Event
+	log  []string
 }
 
 func startLanes(t *testing.T, stores map[string]*gatedStore, specs []polling.SourceSpec) *laneRig {
@@ -215,8 +220,9 @@ func (r *laneRig) awaitSet(t *testing.T, set flagsource.Ref, value int) {
 
 	want := flagFile(value)
 	timeout := time.After(lanesBound)
-	matches := func(ev *flagsource.Event) bool {
-		return ev.Kind == flagsource.KindSet && ev.Set == set && len(ev.Files) == 1 && string(ev.Files[0].Bytes) == want
+	matches := func(event *flagsource.Event) bool {
+		return event.Kind == flagsource.KindSet && event.Set == set && len(event.Files) == 1 &&
+			string(event.Files[0].Bytes) == want
 	}
 
 	for i := range r.seen {
@@ -229,16 +235,27 @@ func (r *laneRig) awaitSet(t *testing.T, set flagsource.Ref, value int) {
 
 	for {
 		select {
-		case ev := <-r.out:
-			if matches(&ev) {
+		case event := <-r.out:
+			if matches(&event) {
 				return
 			}
 
-			if ev.Kind == flagsource.KindSet {
-				r.seen = append(r.seen, ev)
+			r.log = append(r.log, fmt.Sprintf("%d %s %d", event.Kind, event.Set, len(event.Files)))
+
+			if event.Kind == flagsource.KindSet {
+				r.seen = append(r.seen, event)
 			}
 		case <-timeout:
-			require.FailNow(t, "the flag set was not delivered", "%s with the flag file of value %d", set, value)
+			require.FailNow(
+				t,
+				"the flag set was not delivered",
+				"%s with the flag file of value %d; seen %d, log %v, stats %+v",
+				set,
+				value,
+				len(r.seen),
+				r.log,
+				r.src.Stats(),
+			)
 		}
 	}
 }
@@ -264,6 +281,19 @@ func (r *laneRig) stop(t *testing.T) {
 	case <-time.After(lanesBound):
 		require.FailNow(t, "Run did not end with its context")
 	}
+}
+
+func scopeA() flagsource.Scope { return flagsource.Scope{Connection: "a", Prefix: setsPrefix} }
+
+func scopeB() flagsource.Scope { return flagsource.Scope{Connection: "b", Prefix: setsPrefix} }
+
+func statsOf(stats *flagsource.Stats) map[string]flagsource.SourceStats {
+	out := map[string]flagsource.SourceStats{}
+	for _, one := range stats.Sources {
+		out[one.Source] = one
+	}
+
+	return out
 }
 
 func twoSources(t *testing.T) (*laneRig, *gatedStore, *gatedStore) {
@@ -321,8 +351,25 @@ func TestSource_Run_AHungSourceDoesNotHoldTheOthers(t *testing.T) {
 				rig.awaitSet(t, refB, value)
 			}
 
-			assert.Equal(t, int64(1), storeA.waited.Load(), "the hung source has one request that waits, never a second")
+			assert.Equal(
+				t,
+				int64(1),
+				storeA.waited.Load(),
+				"the hung source has one request that waits, never a second",
+			)
 			assert.Equal(t, int64(1), storeA.inflight.Load())
+
+			snapshot := rig.src.Stats()
+			stats := statsOf(&snapshot)
+			assert.True(t, stats[scopeA().String()].Running, "the status shows the pass that does not end")
+			assert.False(t, stats[scopeA().String()].RunningSince.IsZero())
+			assert.Equal(
+				t,
+				uint64(2),
+				stats[scopeA().String()].Attempts,
+				"one pass before the hang, one that waits: no pile",
+			)
+			assert.GreaterOrEqual(t, stats[scopeB().String()].Attempts, uint64(4), "the others keep their passes")
 
 			storeA.open()
 			rig.awaitSet(t, refA, 9)
@@ -331,9 +378,11 @@ func TestSource_Run_AHungSourceDoesNotHoldTheOthers(t *testing.T) {
 	}
 }
 
-// A slow read of an older state that ends after a newer state of the same flag set file was sent never replaces it.
-// Two sources look at the same flag set file here, so two passes read it at the same time.
-func TestSource_Run_AStaleReadNeverOverwritesANewerState(t *testing.T) {
+// A flag set file that two sources contain has one lane, and one pass of it at a time: a slow read of an older state
+// ends
+// before the pass that reads the newer one starts, so the states reach the consumer in the order they were read and an
+// older one never replaces a newer one. The file is sent once for each state, not once by each source.
+func TestSource_Run_StatesOfAFlagSetFileComeInOrder(t *testing.T) {
 	t.Parallel()
 
 	store := newGatedStore(map[string]string{fileA: flagFile(1), setsPrefix + "s.yaml": setA})
@@ -344,26 +393,36 @@ func TestSource_Run_AStaleReadNeverOverwritesANewerState(t *testing.T) {
 
 	rig.awaitSet(t, set, 1)
 
-	// the first read of the second state is slow: it was read, and it arrives late
+	// the read of the second state is slow: it was read, and it arrives late; the third state exists meanwhile
 	store.slowRead(flagFile(2))
 	store.put(fileA, flagFile(2))
 	require.True(t, rig.src.Nudge())
 	awaitEntered(t, store)
-	rig.awaitSet(t, set, 2)
 
-	// a third state is sent while that read is still waiting
 	store.put(fileA, flagFile(3))
 	require.True(t, rig.src.Nudge())
-	rig.awaitSet(t, set, 3)
 
 	store.release()
+
+	var states []string
+
+	for len(states) < 2 {
+		select {
+		case event := <-rig.out:
+			if event.Kind == flagsource.KindSet && event.Set == set {
+				states = append(states, string(event.Files[0].Bytes))
+			}
+		case <-time.After(lanesBound):
+			require.FailNow(t, "the states did not arrive", "%d of 2", len(states))
+		}
+	}
+
 	require.NoError(t, rig.src.Refresh(t.Context()))
 
-	for _, ev := range drainEvents(rig.out) {
-		if ev.Kind == flagsource.KindSet && ev.Set == set {
-			require.Len(t, ev.Files, 1)
-			assert.Equal(t, flagFile(3), string(ev.Files[0].Bytes), "no event of the set tells an older state")
-		}
+	assert.Equal(t, []string{flagFile(2), flagFile(3)}, states, "the older state first, the newer one last")
+
+	for _, event := range drainEvents(rig.out) {
+		assert.NotEqual(t, flagsource.KindSet, event.Kind, "a state that was sent is not sent again by another source")
 	}
 
 	rig.stop(t)
@@ -374,8 +433,8 @@ func drainEvents(out chan flagsource.Event) []flagsource.Event {
 
 	for {
 		select {
-		case ev := <-out:
-			events = append(events, ev)
+		case event := <-out:
+			events = append(events, event)
 		default:
 			return events
 		}
@@ -398,4 +457,111 @@ func TestSource_Run_ShutdownEndsAHungRead(t *testing.T) {
 	rig.stop(t)
 
 	assert.Equal(t, int64(0), storeA.inflight.Load(), "no request is left")
+	assert.Zero(t, rig.src.Stats().Running, "no pass is left")
+	assert.Empty(t, rig.src.Stats().Sources)
+}
+
+// A start whose first look at one source never ends: the pass of the others says that the place is not listed yet, so
+// that the flag data waits for it like for a source that failed, and removes nothing.
+func TestSource_Run_AFirstLookThatHangsIsIncomplete(t *testing.T) {
+	t.Parallel()
+
+	storeA := newGatedStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	storeB := newGatedStore(map[string]string{fileB: flagFile(2), setsPrefix + "b.yaml": setB})
+
+	storeA.hangOn("list")
+
+	rig := startLanes(t, map[string]*gatedStore{"a": storeA, "b": storeB}, []polling.SourceSpec{
+		{Connection: "a", Prefix: setsPrefix}, {Connection: "b", Prefix: setsPrefix},
+	})
+
+	refB := flagsource.Ref{Connection: "b", Key: setsPrefix + "b.yaml"}
+	rig.awaitSet(t, refB, 2)
+
+	end := rig.awaitPass(t)
+	assert.Equal(t, []flagsource.Ref{refB}, end.Present)
+	require.Len(t, end.Incomplete, 1)
+	assert.Equal(t, scopeA(), end.Incomplete[0].Scope)
+
+	rig.stop(t)
+}
+
+// A source whose listing fails keeps its flag sets: nothing of it is gone, and its place is reported incomplete, while
+// the others go on. A source that is taken out of the sources sends its flag sets as gone.
+func TestSource_Run_AFailedListingRemovesNothing(t *testing.T) {
+	t.Parallel()
+
+	rig, storeA, storeB := twoSources(t)
+	refA := flagsource.Ref{Connection: "a", Key: setsPrefix + "a.yaml"}
+	refB := flagsource.Ref{Connection: "b", Key: setsPrefix + "b.yaml"}
+
+	storeA.mu.Lock()
+	storeA.failList, storeA.failErr = true, errDown
+	storeA.mu.Unlock()
+
+	storeB.put(fileB, flagFile(3))
+	require.Error(t, rig.src.Refresh(t.Context()), "the pass of the source that cannot be listed failed")
+	rig.awaitSet(t, refB, 3)
+
+	// the next pass of the others comes after the failure was noted
+	require.Error(t, rig.src.Refresh(t.Context()))
+
+	end := rig.awaitPass(t)
+	assert.Contains(t, end.Present, refA, "the flag set of the place that cannot be listed is not removed")
+	require.Len(t, end.Incomplete, 1)
+	assert.Equal(t, scopeA(), end.Incomplete[0].Scope)
+
+	storeA.mu.Lock()
+	storeA.failList = false
+	storeA.mu.Unlock()
+
+	changed, err := rig.src.SetSources([]polling.SourceSpec{scopeBSpec()})
+	require.NoError(t, err)
+	require.True(t, changed)
+
+	assert.Equal(t, flagsource.KindGone, rig.awaitKind(t, flagsource.KindGone).Kind)
+
+	end = rig.awaitPass(t)
+	assert.Equal(t, []flagsource.Ref{refB}, end.Present)
+	assert.Empty(t, end.Incomplete)
+
+	rig.stop(t)
+}
+
+func scopeBSpec() polling.SourceSpec { return polling.SourceSpec{Connection: "b", Prefix: setsPrefix} }
+
+// awaitKind reads events until one of the kind.
+func (r *laneRig) awaitKind(t *testing.T, kind flagsource.Kind) flagsource.Event {
+	t.Helper()
+
+	timeout := time.After(lanesBound)
+
+	for {
+		select {
+		case event := <-r.out:
+			if event.Kind == kind {
+				return event
+			}
+		case <-timeout:
+			require.FailNow(t, "no event of the kind came", "%d", kind)
+		}
+	}
+}
+
+// awaitPass reads events until the end of a pass, and returns it: the last one that is there.
+func (r *laneRig) awaitPass(t *testing.T) flagsource.Event {
+	t.Helper()
+
+	end := r.awaitKind(t, flagsource.KindPass)
+
+	for {
+		select {
+		case event := <-r.out:
+			if event.Kind == flagsource.KindPass {
+				end = event
+			}
+		default:
+			return end
+		}
+	}
 }

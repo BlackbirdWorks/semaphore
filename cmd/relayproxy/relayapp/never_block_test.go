@@ -37,7 +37,7 @@ func TestE2E_RelayHungHTTPServerDoesNotHoldTheOtherFlagSets(t *testing.T) {
 	remote.lanes = 2
 
 	rig := startRelay(t, &rigOptions{
-		remote: remote, extra: "evaluation:\n  environment: test\n",
+		remote: remote, extra: "evaluation: {environment: test}\n",
 		lookupEnv: func(name string) (string, bool) {
 			if name == httpTokenEnv {
 				return httpToken, true
@@ -63,6 +63,7 @@ func TestE2E_RelayHungHTTPServerDoesNotHoldTheOtherFlagSets(t *testing.T) {
 
 	rig.store.put("flags/"+flagsObject+".yaml", []byte(flagYAML(2)))
 	rig.store.gen++
+
 	other.Put("flags/second.yaml", []byte(flagYAML(8)))
 
 	tick(t, rig)
@@ -89,6 +90,7 @@ func TestE2E_RelayHungHTTPServerDoesNotHoldTheOtherFlagSets(t *testing.T) {
 	}
 
 	rig.store.gen++
+
 	other.Put("flags/second.yaml", []byte(flagYAML(9)))
 	tick(t, rig)
 	awaitApplied(t, rig, rig.store.gen)

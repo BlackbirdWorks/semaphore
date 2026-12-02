@@ -129,6 +129,18 @@ Each entry of `flags` and `segments` is one of:
 - No flag set file, no flag set: a bucket that holds flag files alone serves nothing.
 - A flag file is the [flag format](../configure-flags/create-flags.md).
 
+## A slow source holds only its own flag sets
+
+Each entry of `flagSets.sources`, and the `flags` section of the bootstrap file, is polled on its own schedule. A source
+that hangs or fails delays only the flag sets found in it (and the ones whose files it holds): the others are read, applied
+and told to open change streams at their own interval, and a source has one request in flight, never one for each
+interval. A flag set that is already served keeps its last flags meanwhile. A flag set file that two sources contain is
+read by the first of them. `/info` lists the sources with the pass that runs (`runningSince`) and how many passes started
+(`attempts`).
+
+At the start the rule above is the one of "A source that never completes": a source whose first look has not ended counts
+as one that is not listed yet, so a relay with no `startTimeout` waits for it, exactly as for a source that fails.
+
 ## How the relay finds files
 
 - The relay lists every source recursively on each look.

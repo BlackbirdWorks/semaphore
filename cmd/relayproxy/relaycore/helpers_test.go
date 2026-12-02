@@ -191,14 +191,14 @@ func parse(t *testing.T, doc string, opts bootstrap.LoadOptions) *bootstrap.Conf
 
 // rig is a core that runs on a bootstrap file, with the reader driven by the test.
 type rig struct {
-	core    *relaycore.Core
-	sched   *tickScheduler
-	rounds  chan flagruntime.RoundResult
-	exports *recorder
-	runDone chan error
-	cancel  context.CancelFunc
-	// wantShutdownErr is the error the cleanup expects from Shutdown; nil means none.
 	wantShutdownErr error
+	core            *relaycore.Core
+	sched           *tickScheduler
+	rounds          chan flagruntime.RoundResult
+	exports         *recorder
+	runDone         chan error
+	cancel          context.CancelFunc
+	lanes           int
 }
 
 // newDeps are the dependencies of a rig; the caller can adjust them before New.
@@ -230,6 +230,10 @@ func (r *rig) start(t *testing.T, cfg *bootstrap.Config, deps *relaycore.Deps) {
 	ctx, cancel := context.WithCancel(t.Context())
 	r.cancel = cancel
 
+	// the change source runs a loop for each source, and one for the flags section of the file; a file with none has
+	// one loop that says so
+	r.lanes = max(len(cfg.FlagSets.Sources)+boolInt(cfg.Flags != nil), 1)
+
 	core, err := relaycore.New(ctx, cfg, deps)
 	require.NoError(t, err)
 
@@ -254,14 +258,24 @@ func (r *rig) start(t *testing.T, cfg *bootstrap.Config, deps *relaycore.Deps) {
 	})
 }
 
-// settle waits until the reader ended a round and waits for its next tick.
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
+// settle waits until every loop of the reader ended a round and waits for its next tick.
 func (r *rig) settle(t *testing.T) {
 	t.Helper()
 
-	select {
-	case <-r.sched.entered:
-	case <-time.After(waitBound):
-		require.FailNow(t, "the reader did not end its round")
+	for range max(r.lanes, 1) {
+		select {
+		case <-r.sched.entered:
+		case <-time.After(waitBound):
+			require.FailNow(t, "the reader did not end its round")
+		}
 	}
 }
 
@@ -269,10 +283,12 @@ func (r *rig) settle(t *testing.T) {
 func (r *rig) poll(t *testing.T) {
 	t.Helper()
 
-	select {
-	case r.sched.release <- struct{}{}:
-	case <-time.After(waitBound):
-		require.FailNow(t, "the change source is not waiting for a tick")
+	for range max(r.lanes, 1) {
+		select {
+		case r.sched.release <- struct{}{}:
+		case <-time.After(waitBound):
+			require.FailNow(t, "the change source is not waiting for a tick")
+		}
 	}
 
 	r.settle(t)
@@ -286,7 +302,11 @@ func (r *rig) poll(t *testing.T) {
 }
 
 // awaitGeneration waits for the engine to apply the generation.
-func (r *rig) awaitGeneration(t *testing.T, gen uint64) { r.awaitGenerationWithin(t, gen, waitBound) }
+func (r *rig) awaitGeneration(t *testing.T, gen uint64) {
+	t.Helper()
+
+	r.awaitGenerationWithin(t, gen, waitBound)
+}
 
 // hungBound is shorter than the 20 seconds after which the request of a hung server ends by itself: what happens within
 // it did not wait for that request.

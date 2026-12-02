@@ -65,10 +65,8 @@ type passResult struct {
 
 // compute runs one pass. A place that cannot be listed does not fail the pass: it is named in its end event and the
 // other places go on. It changes nothing that the status shows; what it reads stays in the caches for the next pass.
-func (s *Source) compute(ctx context.Context) (*passResult, error) {
-	s.mu.Lock()
-	sources := slices.Clone(s.sources)
-	s.mu.Unlock()
+func (s *lane) compute(ctx context.Context) (*passResult, error) {
+	all, sources := s.places()
 
 	s.misCount()
 
@@ -76,7 +74,7 @@ func (s *Source) compute(ctx context.Context) (*passResult, error) {
 		refused: map[string]struct{}{}, named: map[string]struct{}{}, alive: map[string]struct{}{},
 		dead: map[string]struct{}{}}
 
-	found, err := s.discover(ctx, sources, lists)
+	found, err := s.discover(ctx, sources, all, lists)
 	if err != nil {
 		return nil, err
 	}
@@ -203,11 +201,11 @@ func troubleOf(incomplete []flagsource.Incomplete, downs ...map[string]string) [
 
 // misCount advances the number of the pass for the backoff of missing files (the number of the events is the one of
 // the delivered passes).
-func (s *Source) misCount() { s.roundNo++ }
+func (s *lane) misCount() { s.roundNo++ }
 
 // gone returns the events of the flag set files that were sent before and are not there now, and forgets them. A flag
 // set file in a place that could not be listed is not gone: nothing is known of it.
-func (s *Source) gone(present []flagsource.Ref, incomplete []flagsource.Incomplete) []flagsource.Event {
+func (s *lane) gone(present []flagsource.Ref, incomplete []flagsource.Incomplete) []flagsource.Event {
 	here := make(map[flagsource.Ref]struct{}, len(present))
 	for _, ref := range present {
 		here[ref] = struct{}{}
@@ -238,7 +236,7 @@ func inIncomplete(incomplete []flagsource.Incomplete, ref flagsource.Ref) bool {
 
 // events builds the events of the units, in the order of their keys, and records what was sent. An event is sent only
 // when its flag set file is not as the last one sent said.
-func (s *Source) events(units []*unit, files map[string]*entry) []flagsource.Event {
+func (s *lane) events(units []*unit, files map[string]*entry) []flagsource.Event {
 	slices.SortFunc(units, func(a, b *unit) int { return strings.Compare(a.ref.String(), b.ref.String()) })
 
 	var out []flagsource.Event
@@ -261,7 +259,7 @@ func (s *Source) events(units []*unit, files map[string]*entry) []flagsource.Eve
 
 // noteClaimed records whether the consumer knows the claims of the flag set file after the event: its own bytes were
 // sent, or the event is a definitive problem of it (no claims). A transient problem changes nothing.
-func (s *Source) noteClaimed(ref flagsource.Ref, event *flagsource.Event) {
+func (s *lane) noteClaimed(ref flagsource.Ref, event *flagsource.Event) {
 	switch {
 	case event.Kind == flagsource.KindSet || len(event.Bytes) > 0:
 		s.claimed[ref] = struct{}{}
@@ -353,17 +351,17 @@ func rankOf(sources []SourceSpec, ref flagsource.Ref) int {
 // discover lists the sources and picks the flag set files. A source whose listing fails is incomplete in this pass: its
 // flag set files are left as they are, and the other sources go on. Only a cancelled context fails the pass, and so
 // does a pass where nothing at all could be listed.
-func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *listCache) (*discovery, error) {
+func (s *lane) discover(ctx context.Context, sources, all []SourceSpec, lists *listCache) (*discovery, error) {
 	found := &discovery{}
 
 	for _, src := range sources {
 		if src.Key != "" {
 			// a source that cannot be listed names its flag set file: nothing to list, the read is conditional
 			ref := flagsource.Ref{Connection: src.Connection, Key: src.Key}
-			found.wants = append(found.wants, want{
-				kind: flagsource.KindSetFile, limit: s.cfg.MaxSetFileBytes, ref: ref, rank: rankOf(sources, ref),
+			found.wants = append(found.wants, s.owned(src, all, []want{{
+				kind: flagsource.KindSetFile, limit: s.cfg.MaxSetFileBytes, ref: ref, rank: rankOf(all, ref),
 				scope: flagsource.Scope{Connection: src.Connection, Key: src.Key}, named: true,
-			})
+			}})...)
 
 			continue
 		}
@@ -379,7 +377,7 @@ func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *list
 			continue
 		}
 
-		wants, skipped := s.pickSetFiles(src, sources, got.entries)
+		wants, skipped := s.pickSetFiles(src, all, got.entries)
 
 		if len(wants) > s.cfg.MaxObjects {
 			found.incomplete = append(found.incomplete, flagsource.Incomplete{
@@ -391,13 +389,19 @@ func (s *Source) discover(ctx context.Context, sources []SourceSpec, lists *list
 			continue
 		}
 
-		found.wants = append(found.wants, wants...)
+		found.wants = append(found.wants, s.owned(src, all, wants)...)
 		found.ignored = append(found.ignored, skipped...)
 	}
 
-	def, err := s.defaultWant()
-	if err != nil {
-		return nil, err
+	var def []want
+
+	if s.usesDefault() {
+		var err error
+
+		def, err = s.defaultWant()
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	if len(sources) > 0 && len(found.incomplete) == len(sources) && def == nil {
@@ -418,7 +422,7 @@ type discovery struct {
 }
 
 // pickSetFiles turns the keys of a listing of a source into the flag set files to read, and the keys that are none.
-func (s *Source) pickSetFiles(
+func (s *lane) pickSetFiles(
 	src SourceSpec, sources []SourceSpec, entries []objectstore.ListEntry,
 ) ([]want, []string) {
 	var (
@@ -466,7 +470,7 @@ func incompleteOf(src SourceSpec, err error) flagsource.Incomplete {
 // defaultWant is the flag set of the `flags` section of the bootstrap file, when there is one: it is a flag set file
 // whose content is the section, so nothing is read from a store for it, and its flag files are listed and read like the
 // ones of any other.
-func (s *Source) defaultWant() ([]want, error) {
+func (s *lane) defaultWant() ([]want, error) {
 	s.mu.Lock()
 	def, rev := s.def, s.defRev
 	s.mu.Unlock()
@@ -494,7 +498,7 @@ func (s *Source) defaultWant() ([]want, error) {
 // not found or refused (a deploy, a proxy that blinks) is a problem of the moment, like a 5xx, so what was served stays
 // and the file is read again at the next pass. Only the operator removes the file, by removing its key from the sources
 // (see [Source.gone]). A flag set file that was never sent is not there yet: the entry is as it was read.
-func (s *Source) keepNamed(w *want, ent *entry) *entry {
+func (s *lane) keepNamed(w *want, ent *entry) *entry {
 	if !w.named || ent == nil || ent.problem == nil {
 		return ent
 	}
@@ -517,7 +521,7 @@ func (s *Source) keepNamed(w *want, ent *entry) *entry {
 // unit; only a failed listing of a source or of a store that is down is the failure of the pass. A flag set file whose
 // own bytes cannot be read now, and whose claims the consumer does not know (it was never read in this process), has no
 // unit: its source is the second result, the places whose claims are unknown in this pass.
-func (s *Source) units(
+func (s *lane) units(
 	ctx context.Context, wants []want, entries map[string]*entry, lists *listCache,
 ) ([]*unit, []flagsource.Incomplete, error) {
 	var (
@@ -587,7 +591,7 @@ func (s *Source) units(
 // resolveFiles resolves the entries of every decoded flag set file. It looks twice: the first time it only notes the
 // flag files that no listing covers (prefix entries are listed as they come, once), then asks the store about them
 // folder by folder ([Source.prefetch]), and the second time it resolves every file with those answers.
-func (s *Source) resolveFiles(ctx context.Context, units []*unit, lists *listCache) error {
+func (s *lane) resolveFiles(ctx context.Context, units []*unit, lists *listCache) error {
 	lists.collect = wanted{}
 
 	for _, unt := range units {
@@ -636,7 +640,7 @@ func appendUnknown(list []flagsource.Incomplete, w *want, prob *problem) []flags
 }
 
 // resolveAll resolves the entries of a flag set file.
-func (s *Source) resolveAll(ctx context.Context, unt *unit, lists *listCache) error {
+func (s *lane) resolveAll(ctx context.Context, unt *unit, lists *listCache) error {
 	file := unt.file
 
 	switch {
@@ -714,7 +718,7 @@ func keyProblem(text string) string {
 }
 
 // resolveLoc resolves one entry. A problem of the entry is recorded on the unit; only a failed store is an error.
-func (s *Source) resolveLoc(
+func (s *lane) resolveLoc(
 	ctx context.Context, unt *unit, loc *flagsource.Entry, kind string, lists *listCache,
 ) ([]located, error) {
 	connection := cmp.Or(loc.Connection, unt.ref.Connection)
@@ -752,7 +756,7 @@ func (s *Source) resolveLoc(
 
 // locate is the place of a flag file that a flag set file names by its key: what a listing of the pass says of it. A
 // key // that a listing of a source covers is looked up in it; any other is asked for alone.
-func (s *Source) locate(
+func (s *lane) locate(
 	ctx context.Context, lists *listCache, unt *unit, connection, key, kind string,
 ) located {
 	loc := located{ref: flagsource.Ref{Connection: connection, Key: key}, explicit: true}
@@ -796,7 +800,7 @@ func (s *Source) locate(
 }
 
 // backedOff tells that a flag file that was missing is not asked for again yet.
-func (s *Source) backedOff(unt *unit, connection, key, kind string) bool {
+func (s *lane) backedOff(unt *unit, connection, key, kind string) bool {
 	w := want{kind: kind, ref: flagsource.Ref{Connection: connection, Key: key}}
 	prev, ok := s.misses[w.cacheKey()]
 
@@ -827,7 +831,7 @@ func failPrefix(unt *unit, kind string, err error, where string) error {
 // resolvePrefix lists the flag files below a prefix of a flag set file. The prefix is a directory: a slash ends it, as
 // for the prefix of a source. The markers and sizes of the listing go with the files, so an unchanged file costs no
 // read. A prefix that holds too many keys or that the store refuses to list is a problem of this flag set file only.
-func (s *Source) resolvePrefix(
+func (s *lane) resolvePrefix(
 	ctx context.Context, unt *unit, connection, prefix, kind string, lists *listCache,
 ) ([]located, error) {
 	if !strings.HasSuffix(prefix, "/") {
@@ -869,7 +873,7 @@ func (s *Source) resolvePrefix(
 	return refs, nil
 }
 
-func (s *Source) fileWants(units []*unit) []want {
+func (s *lane) fileWants(units []*unit) []want {
 	var wants []want
 
 	for _, unt := range units {
@@ -897,7 +901,7 @@ func (s *Source) fileWants(units []*unit) []want {
 
 // noteMisses remembers the flag files this pass found missing, and forgets the ones that are there now or are no
 // longer named.
-func (s *Source) noteMisses(units []*unit, entries map[string]*entry) {
+func (s *lane) noteMisses(units []*unit, entries map[string]*entry) {
 	next := map[string]miss{}
 
 	for _, unt := range units {
@@ -915,7 +919,7 @@ func (s *Source) noteMisses(units []*unit, entries map[string]*entry) {
 }
 
 // noteMiss carries or renews the record of one flag file that a flag set file with this marker names.
-func (s *Source) noteMiss(next map[string]miss, key, marker string, ent *entry) {
+func (s *lane) noteMiss(next map[string]miss, key, marker string, ent *entry) {
 	prev, had := s.misses[key]
 
 	switch {
@@ -930,4 +934,19 @@ func (s *Source) noteMiss(next map[string]miss, key, marker string, ent *entry) 
 
 		next[key] = miss{marker: marker, retryAt: s.roundNo + interval, interval: interval}
 	}
+}
+
+// owned keeps the flag set files that the source owns: a flag set file that two sources contain belongs to the earlier
+// one (its rank), and only the lane of that source sends it. A flag set file has one lane, so its passes follow each
+// other and a read of an older state never ends after a newer one was sent. The one pass of [Source.Poll] looks at
+// every
+// source and owns them all.
+func (s *lane) owned(src SourceSpec, all []SourceSpec, wants []want) []want {
+	if s.whole {
+		return wants
+	}
+
+	rank := slices.Index(all, src) + 1
+
+	return slices.DeleteFunc(wants, func(w want) bool { return w.rank != rank })
 }

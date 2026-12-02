@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
@@ -190,7 +191,8 @@ func assertNoURLSecret(t *testing.T, sink *spanSink) {
 	assert.Positive(t, seen, "the client spans carry the address")
 }
 
-// A server that accepts a request and never answers it holds nothing but its own flag sets, with the default timeouts of
+// A server that accepts a request and never answers it holds nothing but its own flag sets, with the default timeouts
+// of
 // the connection (the request ends after 20 seconds: the test never waits for that). The flag set on the server that
 // answers is updated at once, pass after pass, and the one on the hung server keeps what it served until the server
 // answers. The hung server gets one request, not one for each pass.
@@ -239,6 +241,20 @@ func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 		got, _ = harness.value("key-two")
 		assert.EqualValues(t, 2, got, "the flag set on the hung server keeps what it served")
 	}
+
+	// the status shows the one pass that does not end, and that the hung server was asked once
+	var hung []flagsource.SourceStats
+
+	for _, one := range harness.core.Status().FlagSources.Source.Sources {
+		if strings.HasPrefix(one.Source, "slow/") {
+			hung = append(hung, one)
+		}
+	}
+
+	require.Len(t, hung, 1)
+	assert.True(t, hung[0].Running)
+	assert.False(t, hung[0].RunningSince.IsZero())
+	assert.Equal(t, uint64(2), hung[0].Attempts, "the first pass, and the one whose request waits: none piles up")
 
 	// the request that waited is answered, and its pass ends with what the server holds now
 	release()
