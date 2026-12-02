@@ -187,7 +187,9 @@ func (c *countingExporter) single(ctx context.Context, logger *slog.Logger, even
 }
 
 // retryBackoff is the wait between the attempts of a batch: it starts at InitialBackoff, doubles up to MaxBackoff (an
-// hour when there is none), and keeps half to all of it.
+// hour when there is none), and keeps half to all of it. An InitialBackoff above the limit is capped by it already on
+// the first wait (bootstrap refuses that config; only a direct use of the package gets here), and a negative one is
+// no wait.
 func (c *countingExporter) retryBackoff() poller.Backoff {
 	limit := c.pipe.Retry.MaxBackoff
 	if limit <= 0 {
@@ -195,7 +197,7 @@ func (c *countingExporter) retryBackoff() poller.Backoff {
 	}
 
 	return poller.Backoff{
-		Base: c.pipe.Retry.InitialBackoff, Factor: backoffFactor, Max: limit, Floor: jitterFloor, Rand: c.rnd,
+		Base: min(max(c.pipe.Retry.InitialBackoff, 0), limit), Factor: backoffFactor, Max: limit, Floor: jitterFloor, Rand: c.rnd,
 	}
 }
 
