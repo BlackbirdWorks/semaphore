@@ -2,6 +2,7 @@ package relayapp_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,9 @@ type remoteStore struct {
 	remove func(key string)
 	// connection is the body of the connection named connName, each line indented by four spaces.
 	connection string
+	// sources are the entries of flagSets.sources, each line indented by four spaces; empty is the prefix flagsets/ of
+	// the connection (a connection that cannot list names its flag set files).
+	sources string
 }
 
 func (s *store) put(key string, data []byte) {
@@ -463,8 +467,9 @@ func (r *relayRig) writeConfig(extra string) {
 
 	doc := bootstrapDoc(dir, extra)
 	if r.store.remote != nil {
+		sources := cmp.Or(r.store.remote.sources, "    - {connection: "+connName+", prefix: flagsets/}\n")
 		doc = "version: 2\nconnections:\n  " + connName + ":\n" + r.store.remote.connection +
-			"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + extra
+			"flagSets:\n  sources:\n" + sources + "  jitter: 0\n" + extra
 	}
 
 	if r.plain != "" {
