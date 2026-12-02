@@ -89,6 +89,7 @@ const (
 	pkgValkey    = "modules/core/segment/valkeysegment"
 	pkgRedisAdm  = "modules/core/segment/segmentadmin/redisadmin"
 	pkgValkeyAdm = "modules/core/segment/segmentadmin/valkeyadmin"
+	pkgSegStore  = "cmd/relayproxy/segmentstore"
 	pkgPolling   = "cmd/relayproxy/flagsource/polling"
 	pkgBootstrap = "cmd/relayproxy/bootstrap"
 	pkgMetric    = "cmd/relayproxy/metric"
@@ -100,6 +101,10 @@ const (
 // The adapters that are one unit of several packages.
 const (
 	unitRelayHTTP = "relay-http"
+	// A segment provider and the dial package that builds its client for the relay are one adapter: the dial package
+	// states the provider's own capabilities and error classes.
+	unitRedisSegment  = "redis-segment"
+	unitValkeySegment = "valkey-segment"
 )
 
 func repositoryRules() []archtest.LayerRule {
@@ -109,6 +114,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "modules/core/testhelpers/...", Layer: layerTestSupport},
 		{Path: "modules/core/segment/segmenttest/...", Layer: layerTestSupport},
 		{Path: "modules/core/segment/segmentadmin/admintest", Layer: layerTestSupport},
+		{Path: pkgSegStore + "/dialtest", Layer: layerTestSupport},
 		{Path: pkgObjStore + "/storetest", Layer: layerTestSupport},
 		{Path: pkgObjStore + "/azurestore/ambientauth", Layer: layerTestSupport},
 		{Path: "internal/archtest", Layer: layerTestSupport},
@@ -156,8 +162,10 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "retriever/...", Layer: layerAdapter, PerChild: true},
 		{Path: "exporter/...", Layer: layerAdapter, PerChild: true},
 		{Path: "notifier/...", Layer: layerAdapter, PerChild: true},
-		{Path: pkgRedis, Layer: layerAdapter},
-		{Path: pkgValkey, Layer: layerAdapter},
+		{Path: pkgRedis, Layer: layerAdapter, Unit: unitRedisSegment},
+		{Path: pkgSegStore + "/redisdial", Layer: layerAdapter, Unit: unitRedisSegment},
+		{Path: pkgValkey, Layer: layerAdapter, Unit: unitValkeySegment},
+		{Path: pkgSegStore + "/valkeydial", Layer: layerAdapter, Unit: unitValkeySegment},
 		{Path: pkgRedisAdm, Layer: layerAdapter},
 		{Path: pkgValkeyAdm, Layer: layerAdapter},
 		{Path: pkgObjStore + "/...", Layer: layerAdapter, PerChild: true},
@@ -190,6 +198,9 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "cmd/relayproxy/configsync", Layer: layerCore},
 		{Path: "cmd/relayproxy/modeldocs", Layer: layerCore},
 		{Path: "cmd/relayproxy/segmentobs", Layer: layerCore},
+		// the connections of the segment stores: a core that knows no client library, one adapter package per kind
+		{Path: pkgSegStore, Layer: layerCore},
+		{Path: pkgSegStore + "/dialkit", Layer: layerCore},
 		{Path: "cmdhelpers/configfile", Layer: layerCore},
 		{Path: "cmdhelpers/manifest/...", Layer: layerCore},
 

@@ -14,7 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -33,7 +32,13 @@ var (
 	ErrUnknownConnection = errors.New("not a connection of the bootstrap file")
 	// ErrCannotServe is returned by Bind for a connection whose kind cannot serve segments.
 	ErrCannotServe = errors.New("the connection cannot serve segments")
+	// ErrUnavailable is wrapped by the error of a dial that did not end within its bound: the store did not answer in
+	// time, like a store that cannot be reached.
+	ErrUnavailable = errors.New("segment store unavailable")
 )
+
+// The bounds of a connection whose kind gives none (a test dialer for a kind that is not registered).
+const defaultDialBound = 5 * time.Second
 
 // Handle is a connected store: the client of one connection, shared by every generation. It binds the definitions of
 // a generation to a provider that reads through the client; closing the provider of a generation never closes it.
@@ -50,18 +55,21 @@ type Dialer func(ctx context.Context) (Handle, error)
 // Options configure [Connections].
 type Options struct {
 	// Tracing are the OpenTelemetry providers that the clients of the connections are built with: with them enabled
-	// every command of a Redis or Valkey client has a client span. The zero value builds the clients as they were.
+	// every command of a client has a client span. The zero value builds the clients without tracing.
 	Tracing *tracing.Providers
 	// Logger receives the connect and the failure of a connection. Nil discards.
 	Logger *slog.Logger
 	// Dialers replaces the dialer of a connection by name (a test, an embedder); a connection without one is
-	// dialled by the kind it names.
+	// dialled as the plan of its kind says.
 	Dialers map[string]Dialer
 	// Timer replaces the timer of the wait for a first dial ([time.After] when nil); a test drives it. The wait is
 	// bounded by the lookupTimeout of the connection and by the context of the lookup.
 	Timer func(time.Duration) <-chan time.Time
 	// Secrets reads the secrets and the files of the connections.
 	Secrets bootstrap.LoadOptions
+	// Kinds are the kinds of store that the relay serves, each in its own package: a connection whose type is not
+	// among them cannot serve segments. A later kind replaces an earlier one of the same type.
+	Kinds []Kind
 	// RetryInterval is how often the connections that are needed and down are dialled. Zero means
 	// [DefaultRetryInterval].
 	RetryInterval time.Duration
@@ -136,10 +144,17 @@ type connection struct {
 type handleBox struct{ h Handle }
 
 // NewConnections describes the connections of the bootstrap file and prepares their dialers. It opens nothing.
-func NewConnections(cfg *bootstrap.Config, opts Options) *Connections {
+func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 	out := &Connections{
-		StoreTable: New(cfg), conns: map[string]*connection{}, log: opts.Logger, retry: opts.RetryInterval,
-		wake: make(chan struct{}, 1), stopped: make(chan struct{}), timer: opts.Timer,
+		StoreTable: New(
+			cfg,
+			opts.Kinds...),
+		conns:   map[string]*connection{},
+		log:     opts.Logger,
+		retry:   opts.RetryInterval,
+		wake:    make(chan struct{}, 1),
+		stopped: make(chan struct{}),
+		timer:   opts.Timer,
 	}
 
 	out.log = nilguard.LoggerOrDiscard(out.log)
@@ -148,13 +163,22 @@ func NewConnections(cfg *bootstrap.Config, opts Options) *Connections {
 		out.retry = DefaultRetryInterval
 	}
 
+	kinds := kindsByType(opts.Kinds)
+	env := Env{Tracing: tracingOf(opts.Tracing), Secrets: opts.Secrets}
+
 	for name := range cfg.Connections {
 		conn := cfg.Connections[name]
 		kind := conn.Type()
 
+		var plan Plan
+
+		if k, ok := kinds[kind]; ok {
+			plan = k.Plan(&conn, env)
+		}
+
 		dial := opts.Dialers[name]
 		if dial == nil {
-			dial = dialerOf(&conn, opts.Secrets, tracingOf(opts.Tracing))
+			dial = plan.Dial
 		}
 
 		if dial != nil {
@@ -165,9 +189,9 @@ func NewConnections(cfg *bootstrap.Config, opts Options) *Connections {
 				owner:  out,
 				first:  make(chan struct{}),
 				gaveUp: make(chan struct{}),
-				wait:   lookupBound(&conn),
+				wait:   orDuration(plan.LookupBound, bootstrap.DefaultLookupTimeout),
 
-				dialBound: dialBound(&conn),
+				dialBound: orDuration(plan.DialBound, defaultDialBound),
 			}
 		}
 	}
@@ -213,11 +237,16 @@ func (c *Connections) Run(ctx context.Context) {
 
 	cfg := poller.Config{Interval: c.retry, Immediate: true, Wake: c.wake}
 
-	_ = poller.Run(ctx, &cfg, func(context.Context) error {
+	err := poller.Run(ctx, &cfg, func(context.Context) error {
 		c.connect(ctx, &dials)
 
 		return nil
 	})
+	// the end of the context is the normal end of the loop; only a refused schedule is a failure
+	if poller.Refused(err) {
+		c.log.LogAttrs(ctx, slog.LevelError, "the segment store dial loop did not run: no connection is dialled",
+			slog.Any("error", err))
+	}
 }
 
 // States returns the state of each connection that can serve segments, sorted by name.
@@ -421,7 +450,7 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 
 	if res.err != nil && ctx.Err() == nil && dialCtx.Err() != nil {
 		// the bound ended the dial: the store did not answer in time, like a store that cannot be reached
-		res.err = fmt.Errorf("%w: the dial did not end within %s", valkeysegment.ErrUnavailable, conn.dialBound)
+		res.err = fmt.Errorf("%w: the dial did not end within %s", ErrUnavailable, conn.dialBound)
 	}
 
 	// the first outcome, whichever it is, ends the wait of the lookups; a retry later waits for nobody
@@ -569,50 +598,13 @@ func (l *lazyBinding) get(ctx context.Context) (*flagruntime.Binding, error) {
 	return l.inner.Load(), nil
 }
 
-// DefaultDialBound is the bound of one dial when timeouts.connect is unset: the default dial timeout of go-redis and
-// valkey-go. DefaultReadBound is the default read timeout of go-redis.
-const (
-	DefaultDialBound = 5 * time.Second
-	DefaultReadBound = 3 * time.Second
-)
-
-// dialBound is the bound of one dial attempt: timeouts.connect of the connection ([DefaultDialBound] when unset), and
-// for redis, which probes with a PING after the dial, timeouts.read ([DefaultReadBound] when unset) on top.
-func dialBound(conn *bootstrap.Connection) time.Duration {
-	switch {
-	case conn.Redis != nil:
-		connect, read := DefaultDialBound, DefaultReadBound
-
-		if t := conn.Redis.Timeouts; t != nil {
-			connect, read = orBound(t.Connect, connect), orBound(t.Read, read)
-		}
-
-		return connect + read
-	case conn.Valkey != nil && conn.Valkey.Timeouts != nil:
-		return orBound(conn.Valkey.Timeouts.Connect, DefaultDialBound)
-	}
-
-	return DefaultDialBound
-}
-
-func orBound(d *bootstrap.Duration, def time.Duration) time.Duration {
-	if v := durationOf(d); v > 0 {
-		return v
+// orDuration is d, or def when d is not positive.
+func orDuration(d, def time.Duration) time.Duration {
+	if d > 0 {
+		return d
 	}
 
 	return def
-}
-
-// lookupBound is the lookupTimeout of a redis or valkey connection: 100ms when unset.
-func lookupBound(conn *bootstrap.Connection) time.Duration {
-	switch {
-	case conn.Redis != nil:
-		return lookupTimeout(conn.Redis.LookupTimeout)
-	case conn.Valkey != nil:
-		return lookupTimeout(conn.Valkey.LookupTimeout)
-	}
-
-	return bootstrap.DefaultLookupTimeout
 }
 
 // tracingOf returns the providers of the options, the zero value (tracing off) when there are none.

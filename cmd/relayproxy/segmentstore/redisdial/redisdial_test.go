@@ -1,0 +1,206 @@
+package redisdial_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialkit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/redisdial"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+)
+
+const addrA = "a:1"
+
+// redisConn parses the connection "store" of a bootstrap file that holds only it.
+func redisConn(t *testing.T, body string) *bootstrap.Connection {
+	t.Helper()
+
+	cfg, err := bootstrap.Parse(
+		[]byte("version: 2\nconnections:\n  store: {type: redis, "+body+"}\n"), nil,
+		bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv},
+	)
+	require.NoError(t, err)
+
+	conn := cfg.Connections["store"]
+
+	return &conn
+}
+
+// The cases that every kind of segment store passes.
+func TestDialer(t *testing.T) {
+	t.Parallel()
+
+	dialtest.Run(t, dialtest.Suite{Kind: redisdial.New(), Unavailable: redissegment.ErrUnavailable})
+}
+
+// A redis connection is a connection of type redis, and serves what the provider package says.
+func TestDialer_Type(t *testing.T) {
+	t.Parallel()
+
+	kind := redisdial.New()
+
+	assert.Equal(t, bootstrap.TypeRedis, kind.Type())
+	assert.Equal(t, redissegment.Capabilities(), kind.Capabilities())
+}
+
+// The dial bound is timeouts.connect (5s when unset) plus timeouts.read (3s when unset), for the probe that follows
+// the dial.
+func TestDialer_Plan(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		body          string
+		wantDialBound time.Duration
+	}{
+		{
+			name:          "defaults",
+			body:          `addresses: ["a:1"]`,
+			wantDialBound: dialkit.DefaultDialBound + dialkit.DefaultReadBound,
+		},
+		{
+			name:          "both set",
+			body:          `addresses: ["a:1"], timeouts: {connect: 1s, read: 2s}`,
+			wantDialBound: 3 * time.Second,
+		},
+		{
+			name:          "connect only",
+			body:          `addresses: ["a:1"], timeouts: {connect: 1s}`,
+			wantDialBound: time.Second + dialkit.DefaultReadBound,
+		},
+		{
+			name:          "write only",
+			body:          `addresses: ["a:1"], timeouts: {write: 1s}`,
+			wantDialBound: dialkit.DefaultDialBound + dialkit.DefaultReadBound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			plan := redisdial.New().Plan(redisConn(t, tt.body), segmentstore.Env{})
+
+			assert.Equal(t, tt.wantDialBound, plan.DialBound)
+		})
+	}
+}
+
+// Options carries the addresses, the credentials, TLS and the timeouts of the connection to go-redis.
+func TestOptions(t *testing.T) {
+	t.Parallel()
+
+	secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv, ReadFile: dialtest.CABundles(t)}
+
+	tests := []struct {
+		wantPassword string
+		body         string
+		name         string
+		wantAddrs    []string
+		wantDial     time.Duration
+		wantDB       int
+		wantRetries  int
+		wantPool     int
+		wantRead     time.Duration
+		wantWrite    time.Duration
+		wantCluster  bool
+		wantErr      bool
+		wantTLS      bool
+	}{
+		{name: "plain", body: `addresses: ["a:1", "b:2"]`, wantAddrs: []string{addrA, "b:2"}},
+		{
+			name: "credentials and settings",
+			body: `addresses: ["a:1"], username: u, password: {fromEnv: SEGPASS}, db: 2, maxRetries: -1, ` +
+				`poolSize: 4, timeouts: {connect: 1s, read: 2s, write: 3s}`,
+			wantAddrs: []string{addrA}, wantPassword: dialtest.Password, wantDB: 2,
+			wantRetries: -1, wantPool: 4, wantDial: time.Second, wantRead: 2 * time.Second, wantWrite: 3 * time.Second,
+		},
+		{
+			name: "cluster", body: `addresses: ["a:1", "b:2"], cluster: true`,
+			wantAddrs: []string{addrA, "b:2"}, wantCluster: true,
+		},
+		{
+			name: "TLS", body: `addresses: ["a:1"], tls: {enable: true, serverName: x, caBundleFile: /ca.pem}`,
+			wantAddrs: []string{addrA}, wantTLS: true,
+		},
+		{name: "TLS off", body: `addresses: ["a:1"], tls: {enable: false}`, wantAddrs: []string{addrA}},
+		{name: "unset password", body: `addresses: ["a:1"], password: {fromEnv: MISSING}`, wantErr: true},
+		{
+			name: "unreadable CA bundle", body: `addresses: ["a:1"], tls: {enable: true, caBundleFile: /nowhere}`,
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conn := redisConn(t, tt.body)
+
+			opts, err := redisdial.Options(conn.Redis, secrets)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Nil(t, opts)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantAddrs, opts.Addrs)
+			assert.Equal(t, tt.wantPassword, opts.Password)
+			assert.Equal(t, tt.wantDB, opts.DB)
+			assert.Equal(t, tt.wantCluster, opts.IsClusterMode)
+			assert.Equal(t, tt.wantRetries, opts.MaxRetries)
+			assert.Equal(t, tt.wantPool, opts.PoolSize)
+			assert.Equal(t, tt.wantDial, opts.DialTimeout)
+			assert.Equal(t, tt.wantRead, opts.ReadTimeout)
+			assert.Equal(t, tt.wantWrite, opts.WriteTimeout)
+			assert.True(t, opts.ContextTimeoutEnabled)
+			assert.Equal(t, tt.wantTLS, opts.TLSConfig != nil)
+		})
+	}
+}
+
+// A dial that the context ends is an error of the class unavailable; Close of a handle that is closed already says so.
+func TestDialer_Dial_Context(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	plan := redisdial.New().Plan(redisConn(t, `addresses: ["`+stub.Address()+`"]`), segmentstore.Env{})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	handle, err := plan.Dial(ctx)
+	require.ErrorIs(t, err, redissegment.ErrUnavailable)
+	assert.Nil(t, handle)
+
+	handle, err = plan.Dial(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, handle.Close())
+	require.Error(t, handle.Close(), "the client is closed already")
+}
+
+// A binding of no definition is a binding that serves nothing.
+func TestHandle_Bind(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	plan := redisdial.New().Plan(redisConn(t, `addresses: ["`+stub.Address()+`"]`), segmentstore.Env{})
+
+	handle, err := plan.Dial(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { assert.NoError(t, handle.Close()) })
+
+	binding, err := handle.Bind(segment.MissingNotMember, nil)
+	require.NoError(t, err)
+	assert.NotNil(t, binding.Provider)
+}

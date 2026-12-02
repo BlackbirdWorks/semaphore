@@ -2,17 +2,9 @@ package segmentstore_test
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/x509"
-	"crypto/x509/pkix"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/big"
-	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,16 +13,19 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
 	connFast       = "fast"
 	kindRedis      = "redis"
+	kindValkey     = "valkey"
 	segAudience    = "audience"
 	connCache      = "cache"
 	kindFile       = "file"
@@ -45,16 +40,7 @@ connections:
     timeouts: {connect: 200ms, io: 2s}}
   tuned: {type: redis, addresses: ["127.0.0.1:1"], db: 2, maxRetries: -1, poolSize: 4, lookupTimeout: 50ms,
     keyPrefix: "p:", atomic: true, timeouts: {connect: 1s, read: 1s, write: 1s}}
-  nopass: {type: redis, addresses: ["127.0.0.1:1"], password: {fromEnv: MISSING}}
-  goodca:
-    type: valkey
-    addresses: ["127.0.0.1:1"]
-    forceSingleClient: true
-    tls: {enable: true, serverName: x, caBundleFile: /ca.pem}
-    timeouts: {connect: 200ms}
-  notpem: {type: redis, addresses: ["127.0.0.1:1"], tls: {enable: true, caBundleFile: /notpem}}
   quick: {type: redis, addresses: ["127.0.0.1:1"], lookupTimeout: 10ms}
-  badca: {type: redis, addresses: ["127.0.0.1:1"], tls: {enable: true, caBundleFile: /no/such/ca.pem}}
 `
 	waitFor = 10 * time.Second
 	tick    = 5 * time.Millisecond
@@ -107,31 +93,6 @@ func secretEnv(name string) (string, bool) {
 	return "", false
 }
 
-// readFile serves the CA bundles of the test: a real certificate, and a file that is not PEM.
-func readFile(t *testing.T) func(string) ([]byte, error) {
-	t.Helper()
-
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	require.NoError(t, err)
-
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "ca"}, IsCA: true}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	require.NoError(t, err)
-
-	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-
-	return func(name string) ([]byte, error) {
-		switch name {
-		case "/ca.pem":
-			return pemBytes, nil
-		case "/notpem":
-			return []byte("not a certificate"), nil
-		}
-
-		return nil, errDial
-	}
-}
-
 func parseDoc(tb testing.TB) *bootstrap.Config {
 	tb.Helper()
 
@@ -170,7 +131,7 @@ func TestConnectionsBind(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{})
+			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds()})
 			binding, err := conns.Bind(tt.conn, "", nil)
 
 			if tt.wantErr != nil {
@@ -198,7 +159,7 @@ func TestConnectionsRun(t *testing.T) {
 	)
 
 	cfg := parseDoc(t)
-	conns := segmentstore.NewConnections(cfg, segmentstore.Options{
+	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: testKinds(),
 		RetryInterval: tick,
 		Dialers: map[string]segmentstore.Dialer{
 			connCache: func(context.Context) (segmentstore.Handle, error) {
@@ -270,7 +231,7 @@ func TestConnectionsRunDialsAtOnceWhenBound(t *testing.T) {
 	t.Parallel()
 
 	handle := &fakeHandle{source: segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})}
-	conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
 		RetryInterval: time.Hour,
 		Dialers: map[string]segmentstore.Dialer{
 			connCache: func(context.Context) (segmentstore.Handle, error) { return handle, nil },
@@ -307,62 +268,6 @@ func TestConnectionsRunDialsAtOnceWhenBound(t *testing.T) {
 		"the bound connection is dialled without waiting for the retry interval")
 }
 
-// The real dialers of the kinds: a redis dial probes the store once (go-redis connects on the first command), and
-// valkey-go connects when the client is created, so an unreachable store of either kind is an error state, retried; a
-// CA bundle that cannot be read is an error state too.
-func TestConnectionsDialKinds(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name      string
-		conn      string
-		wantState string
-	}{
-		{name: "redis unreachable", conn: connCache, wantState: stateError},
-		{name: "valkey unreachable", conn: connFast, wantState: stateError},
-		{name: "unreadable CA bundle", conn: "badca", wantState: stateError},
-		{name: "redis with settings, unreachable", conn: "tuned", wantState: stateError},
-		{name: "unset password", conn: "nopass", wantState: stateError},
-		{name: "CA bundle that is not PEM", conn: "notpem", wantState: stateError},
-		{name: "valkey with a CA bundle", conn: "goodca", wantState: stateError},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
-				RetryInterval: time.Hour,
-				Secrets:       bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: readFile(t)},
-			})
-
-			binding, err := conns.Bind(
-				tt.conn,
-				segment.MissingNotMember,
-				[]flagruntime.BoundDefinition{{Name: segAudience}},
-			)
-			require.NoError(t, err)
-
-			ctx, cancel := context.WithCancel(t.Context())
-			done := make(chan struct{})
-
-			go func() {
-				defer close(done)
-
-				conns.Run(ctx)
-			}()
-
-			require.Eventually(t, func() bool { return stateOf(conns, tt.conn) == tt.wantState }, waitFor, tick)
-
-			assert.NotNil(t, binding.Provider)
-
-			cancel()
-			<-done
-			require.NoError(t, conns.Shutdown(t.Context()))
-		})
-	}
-}
-
 // A dial that ignores its context does not hold the loop: Run returns when its context ends, and the client that
 // arrives later is closed, never left open. The same when Shutdown comes while the dial runs.
 func TestConnectionsDialThatBlocks(t *testing.T) {
@@ -394,7 +299,7 @@ func TestConnectionsDialThatBlocks(t *testing.T) {
 				release = make(chan struct{})
 			)
 
-			conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
+			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
 				RetryInterval: tick,
 				Dialers: map[string]segmentstore.Dialer{
 					connCache: func(context.Context) (segmentstore.Handle, error) {
@@ -538,7 +443,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 			t.Parallel()
 
 			tt.handle.source = segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})
-			conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
+			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
 				RetryInterval: tick,
 				Dialers: map[string]segmentstore.Dialer{
 					connCache: func(context.Context) (segmentstore.Handle, error) { return tt.handle, nil },
@@ -590,7 +495,7 @@ func TestConnectionsDialInParallel(t *testing.T) {
 		slow    = &fakeHandle{source: segment.NewMemorySource(nil)}
 	)
 
-	conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
 		RetryInterval: tick,
 		Dialers: map[string]segmentstore.Dialer{
 			connCache: func(ctx context.Context) (segmentstore.Handle, error) {
@@ -647,7 +552,7 @@ func TestConnectionsDialInParallel(t *testing.T) {
 func TestConnectionsMembersBeforeTheConnectionIsUp(t *testing.T) {
 	t.Parallel()
 
-	conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{})
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds()})
 
 	binding, err := conns.Bind(connCache, segment.MissingNotMember, nil)
 	require.NoError(t, err)
@@ -660,113 +565,6 @@ func TestConnectionsMembersBeforeTheConnectionIsUp(t *testing.T) {
 
 	require.Len(t, errs, 1)
 	require.ErrorIs(t, errs[0], segmentstore.ErrNotConnected)
-}
-
-// respStub is a store that answers every command with reply, or closes every connection while reply is empty.
-type respStub struct {
-	reply   atomic.Pointer[string]
-	address string
-}
-
-func startRespStub(t *testing.T) *respStub {
-	t.Helper()
-
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	stub := &respStub{address: listener.Addr().String()}
-
-	t.Cleanup(func() { _ = listener.Close() })
-
-	go func() {
-		for {
-			conn, acceptErr := listener.Accept()
-			if acceptErr != nil {
-				return
-			}
-
-			go stub.serve(conn)
-		}
-	}()
-
-	return stub
-}
-
-func (r *respStub) serve(conn net.Conn) {
-	defer conn.Close()
-
-	buf := make([]byte, 4096)
-
-	for {
-		read, err := conn.Read(buf)
-		if err != nil {
-			return
-		}
-
-		reply := r.reply.Load()
-		if reply == nil {
-			return
-		}
-
-		// one reply for each command of the chunk: a command is an array, which starts a line with "*"
-		for line := range strings.SplitSeq(string(buf[:read]), "\r\n") {
-			if strings.HasPrefix(line, "*") {
-				_, _ = conn.Write([]byte(*reply))
-			}
-		}
-	}
-}
-
-// A redis store is connected when it answers the probe, with any reply (the documented read-only ACL has no PING), and
-// an error, retried, while it cannot be reached; it connects without a restart when the store appears.
-func TestConnectionsRedisProbe(t *testing.T) {
-	t.Parallel()
-
-	const noPerm = "-NOPERM this user has no permissions to run the 'ping' command\r\n"
-
-	stub := startRespStub(t)
-
-	doc := "version: 2\nconnections:\n  control: {type: file, path: /tmp/control}\n  probe: {type: redis, addresses: [\"" +
-		stub.address + "\"], timeouts: {connect: 1s, read: 1s, write: 1s}}\n"
-
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
-	require.NoError(t, err)
-
-	conns := segmentstore.NewConnections(cfg, segmentstore.Options{RetryInterval: tick})
-
-	binding, err := conns.Bind("probe", segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
-	require.NoError(t, err)
-
-	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan struct{})
-
-	go func() {
-		defer close(done)
-
-		conns.Run(ctx)
-	}()
-
-	require.Eventually(t, func() bool { return stateOf(conns, "probe") == stateError }, waitFor, tick,
-		"a store that closes the connection is an error, retried")
-
-	reply := noPerm
-	stub.reply.Store(&reply)
-
-	require.Eventually(t, func() bool { return stateOf(conns, "probe") == stateConnected }, waitFor, tick,
-		"a permission error is a reply of the store: it is reachable")
-
-	// the lookups reach the store, which refuses them: not answered, and the provider says why
-	lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}}
-	require.Error(t, binding.Provider.Contains(t.Context(), lookups))
-	assert.Equal(t, segment.Unknown, lookups[0].State)
-
-	reporter := binding.Provider.Capabilities().Health
-	require.NotNil(t, reporter)
-	assert.NotEmpty(t, reporter.Health().Failure)
-
-	cancel()
-	<-done
-	require.NoError(t, conns.Shutdown(t.Context()))
 }
 
 // gatedDial is a dialer that blocks on a channel: every call announces itself on entered, then waits for the test to
@@ -823,7 +621,7 @@ func gatedRig(
 	// a probe connection shows that the loop runs: it is dialled by the first pass
 	probed := make(chan struct{}, 1)
 
-	conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
 		RetryInterval: tick, Timer: timer,
 		Dialers: map[string]segmentstore.Dialer{
 			conn: gated.dial,
@@ -991,7 +789,7 @@ func TestLookupsDoNotWaitAfterTheFirstDialEnded(t *testing.T) {
 // that the wait for a first dial could add.
 func BenchmarkLookupOnAConnectedStore(b *testing.B) {
 	gated := newGatedDial()
-	conns := segmentstore.NewConnections(parseDoc(b), segmentstore.Options{
+	conns := segmentstore.NewConnections(parseDoc(b), &segmentstore.Options{Kinds: testKinds(),
 		RetryInterval: tick, Dialers: map[string]segmentstore.Dialer{connCache: gated.dial},
 	})
 
@@ -1157,7 +955,7 @@ connections:
 		logs       = &lockedBuffer{}
 	)
 
-	conns := segmentstore.NewConnections(cfg, segmentstore.Options{
+	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: testKinds(),
 		RetryInterval: tick,
 		Dialers: map[string]segmentstore.Dialer{"slow": func(context.Context) (segmentstore.Handle, error) {
 			dialerDone.Add(1)
@@ -1252,7 +1050,7 @@ func TestConnectionsFirstDialIsNotPendingOnceTheLoopEnded(t *testing.T) {
 	t.Parallel()
 
 	gated := newGatedDial()
-	conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
 		RetryInterval: tick, Dialers: map[string]segmentstore.Dialer{connCache: gated.dial},
 	})
 
@@ -1288,4 +1086,42 @@ func TestConnectionsFirstDialIsNotPendingOnceTheLoopEnded(t *testing.T) {
 	<-done
 
 	assert.False(t, pending())
+}
+
+// The plan of a connection is built when the connections are described, with the secrets and the tracing providers of
+// the options; a plan without a dialer is a connection that cannot be dialled, unless the options replace its dialer.
+func TestNewConnections_Plan(t *testing.T) {
+	t.Parallel()
+
+	got := make(chan segmentstore.Env, 3)
+	providers := tracing.New(sdktrace.NewTracerProvider(), nil, nil)
+
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
+		Kinds:   []segmentstore.Kind{envKind{got: got}},
+		Secrets: bootstrap.LoadOptions{LookupEnv: secretEnv},
+		Tracing: &providers,
+	})
+
+	// the three redis connections of the file ask their kind for a plan, with the same environment
+	for range 3 {
+		env := <-got
+		assert.True(t, env.Tracing.Enabled())
+
+		password, found := env.Secrets.LookupEnv("SEGPASS")
+		assert.True(t, found)
+		assert.Equal(t, "secret", password)
+	}
+
+	_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+	require.ErrorIs(t, err, segmentstore.ErrCannotServe, "the plan has no dialer")
+
+	replaced := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
+		Kinds: []segmentstore.Kind{envKind{got: got}},
+		Dialers: map[string]segmentstore.Dialer{
+			connCache: func(context.Context) (segmentstore.Handle, error) { return nil, errDial },
+		},
+	})
+
+	_, err = replaced.Bind(connCache, segment.MissingNotMember, nil)
+	require.NoError(t, err, "the options replace the dialer")
 }

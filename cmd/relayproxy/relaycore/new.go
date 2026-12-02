@@ -18,6 +18,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/redisdial"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -175,7 +177,10 @@ func (c *Core) newEngine(
 
 	c.segs = segmentstore.NewConnections(
 		cfg,
-		segmentstore.Options{Logger: c.log, Secrets: deps.Secrets, Tracing: &deps.Tracing},
+		&segmentstore.Options{
+			Logger: c.log, Secrets: deps.Secrets, Tracing: &deps.Tracing,
+			Kinds: []segmentstore.Kind{redisdial.New(), valkeydial.New()},
+		},
 	)
 
 	// the series of every connection that can serve segments exist from the start, at zero

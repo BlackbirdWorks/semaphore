@@ -1,0 +1,215 @@
+package dialtest
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	// maxArgs bounds the arguments of one command that the stub reads, and the size of one argument.
+	maxArgs = 1 << 12
+	// beforeMembers is the arguments of SMISMEMBER before its members: the command and the key.
+	beforeMembers = 2
+	// crlf is the end of a bulk string.
+	crlf = 2
+)
+
+var errProtocol = errors.New("not a command")
+
+// Stub is a loopback store. Its listener is open from the start and it is closed when the test ends. It speaks the
+// handshake of go-redis and valkey-go (HELLO, CLIENT, SELECT, CLUSTER, PING) and the commands of the segment
+// providers (SMISMEMBER, GET) over the sets and values it was given; [Stub.Answer] replaces every reply.
+type Stub struct {
+	sets   map[string]map[string]bool
+	values map[string]string
+	ln     net.Listener
+	conns  map[net.Conn]struct{}
+	// answer is the raw reply to every command when set: a pointer to "" closes the connection at the first command.
+	answer atomic.Pointer[string]
+	wg     sync.WaitGroup
+	mu     sync.Mutex
+}
+
+// StartStub starts a stub that holds the sets (a key and its members) and the string values (a key and its value).
+func StartStub(t *testing.T, sets map[string][]string, values map[string]string) *Stub {
+	t.Helper()
+
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	stub := &Stub{
+		ln: listener, sets: map[string]map[string]bool{}, values: values, conns: map[net.Conn]struct{}{},
+	}
+
+	for key, members := range sets {
+		stub.sets[key] = map[string]bool{}
+
+		for _, member := range members {
+			stub.sets[key][member] = true
+		}
+	}
+
+	stub.wg.Go(stub.accept)
+
+	t.Cleanup(func() {
+		_ = listener.Close()
+
+		stub.mu.Lock()
+
+		for conn := range stub.conns {
+			_ = conn.Close()
+		}
+
+		stub.mu.Unlock()
+		stub.wg.Wait()
+	})
+
+	return stub
+}
+
+// Address is the host:port of the stub.
+func (s *Stub) Address() string { return s.ln.Addr().String() }
+
+// Answer makes the stub reply to every command, the handshake included, with raw (RESP bytes); an empty reply makes
+// it close the connection at the first command, like a store that is not a store.
+func (s *Stub) Answer(raw string) { s.answer.Store(&raw) }
+
+func (s *Stub) accept() {
+	for {
+		conn, err := s.ln.Accept()
+		if err != nil {
+			return
+		}
+
+		s.mu.Lock()
+		s.conns[conn] = struct{}{}
+		s.mu.Unlock()
+
+		s.wg.Go(func() { s.serve(conn) })
+	}
+}
+
+func (s *Stub) serve(conn net.Conn) {
+	defer conn.Close()
+
+	reader := bufio.NewReader(conn)
+
+	for {
+		args, err := readCommand(reader)
+		if err != nil {
+			return
+		}
+
+		reply, ok := s.reply(args)
+		if !ok {
+			return
+		}
+
+		_, err = io.WriteString(conn, reply)
+		if err != nil {
+			return
+		}
+	}
+}
+
+// reply is the answer to one command; false closes the connection.
+func (s *Stub) reply(args []string) (string, bool) {
+	if raw := s.answer.Load(); raw != nil {
+		return *raw, *raw != ""
+	}
+
+	switch strings.ToUpper(args[0]) {
+	case "HELLO":
+		if len(args) > 1 && args[1] == "2" {
+			return "*2\r\n$6\r\nserver\r\n$6\r\nvalkey\r\n", true
+		}
+
+		return "%1\r\n+server\r\n+valkey\r\n", true
+	case "CLIENT", "SELECT", "AUTH":
+		return "+OK\r\n", true
+	case "CLUSTER":
+		return "-ERR This instance has cluster support disabled\r\n", true // a standalone store
+	case "PING":
+		return "+PONG\r\n", true
+	case "SMISMEMBER":
+		var out strings.Builder
+
+		out.WriteString("*" + strconv.Itoa(len(args)-beforeMembers) + "\r\n")
+
+		for _, member := range args[beforeMembers:] {
+			out.WriteString(":" + strconv.Itoa(boolInt(s.sets[args[1]][member])) + "\r\n")
+		}
+
+		return out.String(), true
+	case "GET":
+		value, found := s.values[args[1]]
+		if !found {
+			return "$-1\r\n", true
+		}
+
+		return "$" + strconv.Itoa(len(value)) + "\r\n" + value + "\r\n", true
+	}
+
+	return "-ERR unknown command\r\n", true
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
+// readCommand reads one command: an array of bulk strings.
+func readCommand(reader *bufio.Reader) ([]string, error) {
+	count, err := readLength(reader, "*", maxArgs)
+	if err != nil || count < 1 {
+		return nil, fmt.Errorf("command header: %w", errors.Join(err, errProtocol))
+	}
+
+	args := make([]string, 0, count)
+
+	for range count {
+		size, sizeErr := readLength(reader, "$", maxArgs)
+		if sizeErr != nil {
+			return nil, sizeErr
+		}
+
+		buf := make([]byte, size+crlf)
+
+		_, readErr := io.ReadFull(reader, buf)
+		if readErr != nil {
+			return nil, fmt.Errorf("argument: %w", readErr)
+		}
+
+		args = append(args, string(buf[:size]))
+	}
+
+	return args, nil
+}
+
+// readLength reads a line that is a prefix and a number, at most limit.
+func readLength(reader *bufio.Reader, prefix string, limit int) (int, error) {
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		return 0, fmt.Errorf("line: %w", err)
+	}
+
+	size, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, prefix)))
+	if err != nil || size < 0 || size > limit {
+		return 0, fmt.Errorf("length: %w", errProtocol)
+	}
+
+	return size, nil
+}

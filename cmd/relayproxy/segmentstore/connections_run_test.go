@@ -20,7 +20,7 @@ func TestConnectionsRunWithTheVersionFailing(t *testing.T) {
 	handle := &fakeHandle{source: segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})}
 	handle.source.Fail(segment.OpVersion, errDial)
 
-	conns := segmentstore.NewConnections(parseDoc(t), segmentstore.Options{
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
 		RetryInterval: tick,
 		Dialers: map[string]segmentstore.Dialer{
 			connCache: func(context.Context) (segmentstore.Handle, error) { return handle, nil },

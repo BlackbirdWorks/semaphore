@@ -1,4 +1,6 @@
-package segmentstore
+// Package redisdial is the go-redis adapter of the segment store port: the [segmentstore.Kind] of the connections of
+// type redis. It is the only place of the relay that builds a go-redis client for the segments, with its tracing hook.
+package redisdial
 
 import (
 	"context"
@@ -12,12 +14,48 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-var errNoCertificate = errors.New("no certificate in the file")
+// Dialer is the [segmentstore.Kind] of the connections of type redis.
+type Dialer struct{}
+
+var _ segmentstore.Kind = Dialer{}
+
+// New returns the Kind of the redis connections: the line that registers it in the relay.
+func New() Dialer { return Dialer{} }
+
+// Type implements [segmentstore.Kind].
+func (Dialer) Type() string { return bootstrap.TypeRedis }
+
+// Capabilities implements [segmentstore.Kind].
+func (Dialer) Capabilities() segment.StoreCapabilities { return redissegment.Capabilities() }
+
+// Plan implements [segmentstore.Kind]: the dialer of the connection, bounded by timeouts.connect
+// ([dialkit.DefaultDialBound] when unset) plus, for the probe that follows the dial, timeouts.read
+// ([dialkit.DefaultReadBound] when unset).
+func (Dialer) Plan(conn *bootstrap.Connection, env segmentstore.Env) segmentstore.Plan {
+	cfg := conn.Redis
+	if cfg == nil {
+		return segmentstore.Plan{}
+	}
+
+	connect, read := dialkit.DefaultDialBound, dialkit.DefaultReadBound
+
+	if t := cfg.Timeouts; t != nil {
+		connect, read = dialkit.Bound(t.Connect, connect), dialkit.Bound(t.Read, read)
+	}
+
+	return segmentstore.Plan{
+		Dial:        dial(cfg, env.Secrets, env.Tracing),
+		DialBound:   connect + read,
+		LookupBound: dialkit.LookupTimeout(cfg.LookupTimeout),
+	}
+}
 
 // redisHandle is a go-redis client shared by every generation.
 type redisHandle struct {
@@ -28,9 +66,9 @@ type redisHandle struct {
 	script  bool
 }
 
-// RedisOptions is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts. The relay
+// Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts. The relay
 // and the segment tool of the CLI dial with it.
-func RedisOptions(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*redis.UniversalOptions, error) {
+func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*redis.UniversalOptions, error) {
 	password, err := conn.Password.Resolve(secrets)
 	if err != nil && conn.Password.IsSet() {
 		return nil, fmt.Errorf("password: %w", err)
@@ -38,10 +76,10 @@ func RedisOptions(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions
 
 	var tlsCfg *tls.Config
 
-	if tlsEnabled(conn.TLS) {
-		tlsCfg, err = tlsConfig(conn.TLS, secrets)
+	if dialkit.TLSEnabled(conn.TLS) {
+		tlsCfg, err = dialkit.TLSConfig(conn.TLS, secrets)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("tls.caBundleFile: %w", err)
 		}
 	}
 
@@ -58,16 +96,18 @@ func RedisOptions(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions
 	}
 
 	if t := conn.Timeouts; t != nil {
-		opts.DialTimeout, opts.ReadTimeout, opts.WriteTimeout = durationOf(t.Connect), durationOf(t.Read),
-			durationOf(t.Write)
+		opts.DialTimeout, opts.ReadTimeout, opts.WriteTimeout = dialkit.Duration(t.Connect), dialkit.Duration(t.Read),
+			dialkit.Duration(t.Write)
 	}
 
 	return opts, nil
 }
 
-func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions, providers tracing.Providers) Dialer {
-	return func(ctx context.Context) (Handle, error) {
-		opts, err := RedisOptions(conn, secrets)
+func dial(
+	conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
+) segmentstore.Dialer {
+	return func(ctx context.Context) (segmentstore.Handle, error) {
+		opts, err := Options(conn, secrets)
 		if err != nil {
 			return nil, err
 		}
@@ -89,7 +129,7 @@ func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions,
 		if err != nil && !serverReplied(err) {
 			_ = client.Close()
 
-			return nil, fmt.Errorf("probe the redis store: %w", dialClass(err))
+			return nil, fmt.Errorf("probe the redis store: %w", dialkit.DialClass(err, redissegment.ErrUnavailable))
 		}
 
 		return &redisHandle{
@@ -97,7 +137,7 @@ func redisDialer(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions,
 			prefix:  conn.KeyPrefix,
 			atomic:  conn.Atomic,
 			script:  conn.Script,
-			timeout: lookupTimeout(conn.LookupTimeout),
+			timeout: dialkit.LookupTimeout(conn.LookupTimeout),
 		}, nil
 	}
 }
@@ -122,15 +162,7 @@ func serverReplied(err error) bool {
 	return errors.As(err, &reply)
 }
 
-func durationOf(d *bootstrap.Duration) time.Duration {
-	if d == nil {
-		return 0
-	}
-
-	return time.Duration(*d)
-}
-
-// Bind implements [Handle].
+// Bind implements [segmentstore.Handle].
 func (h *redisHandle) Bind(
 	missing segment.MissingKey,
 	defs []flagruntime.BoundDefinition,
@@ -157,7 +189,7 @@ func (h *redisHandle) Bind(
 	return &flagruntime.Binding{Provider: prov, Versioner: prov, Source: prov}, nil
 }
 
-// Close implements [Handle].
+// Close implements [segmentstore.Handle].
 func (h *redisHandle) Close() error {
 	err := h.client.Close()
 	if err != nil {
@@ -165,13 +197,4 @@ func (h *redisHandle) Close() error {
 	}
 
 	return nil
-}
-
-// lookupTimeout is the timeout of one lookup call: the setting of the connection, 100ms when unset.
-func lookupTimeout(d *bootstrap.Duration) time.Duration {
-	if d == nil {
-		return bootstrap.DefaultLookupTimeout
-	}
-
-	return time.Duration(*d)
 }
