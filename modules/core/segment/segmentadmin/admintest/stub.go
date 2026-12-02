@@ -1,7 +1,8 @@
-package segmentadmin_test
+package admintest
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"net"
 	"slices"
@@ -15,12 +16,24 @@ import (
 
 const (
 	protoMax = 1 << 20
-	respOK   = "+OK\r\n"
+	crlfLen  = 2
+
+	// The replies of the commit script that the stub gives.
+	replyTempGone      = 2
+	replyCountMismatch = 3
+	replyAlready       = 5
+	respOK             = "+OK\r\n"
+
+	opSADD   = "SADD"
+	opSREM   = "SREM"
+	opSET    = "SET"
+	opGET    = "GET"
+	opUnlink = "UNLINK"
 )
 
-// stubServer is a loopback server that speaks the RESP of the commands that the write side sends, over a small
+// Stub is a loopback server that speaks the RESP of the commands that the write side sends, over a small
 // keyspace. Its listener is open from the start. It lets the two client implementations run without a container.
-type stubServer struct {
+type Stub struct {
 	ln          net.Listener
 	writeCounts map[string]int
 	sets        map[string]map[string]bool
@@ -36,13 +49,15 @@ type stubServer struct {
 	noUnlink    bool
 }
 
-func startStub(t *testing.T, noUnlink bool) *stubServer {
+// StartStub starts a stub server on a loopback port, closed when the test ends. With noUnlink it answers UNLINK as an
+// unknown command, as an old server does.
+func StartStub(t *testing.T, noUnlink bool) *Stub {
 	t.Helper()
 
 	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	srv := &stubServer{
+	srv := &Stub{
 		ln: lis, sets: map[string]map[string]bool{}, strs: map[string]string{}, ttl: map[string]string{},
 		conns: map[net.Conn]struct{}{}, noUnlink: noUnlink, writeCounts: map[string]int{},
 	}
@@ -68,9 +83,26 @@ func startStub(t *testing.T, noUnlink bool) *stubServer {
 	return srv
 }
 
-func (s *stubServer) addr() string { return s.ln.Addr().String() }
+// Addr is the address that a client connects to.
+func (s *Stub) Addr() string { return s.ln.Addr().String() }
 
-func (s *stubServer) accept() {
+// DropReplyOfEval makes the server apply the nth EVAL and then close the connection without answering.
+func (s *Stub) DropReplyOfEval(nth int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.dropAt = nth
+}
+
+// Writes is how many times SET wrote a key.
+func (s *Stub) Writes(key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.writeCounts[key]
+}
+
+func (s *Stub) accept() {
 	defer s.accepting.Done()
 
 	for {
@@ -91,7 +123,7 @@ func (s *stubServer) accept() {
 func readCommand(reader *bufio.Reader) ([]string, error) {
 	line, err := reader.ReadString('\n')
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read command: %w", err)
 	}
 
 	count, err := strconv.Atoi(strings.TrimSpace(line[1:]))
@@ -104,7 +136,7 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	for range count {
 		head, headErr := reader.ReadString('\n')
 		if headErr != nil {
-			return nil, headErr
+			return nil, fmt.Errorf("read size: %w", headErr)
 		}
 
 		size, sizeErr := strconv.Atoi(strings.TrimSpace(head[1:]))
@@ -112,11 +144,11 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 			return nil, io.ErrUnexpectedEOF
 		}
 
-		buf := make([]byte, size+2)
+		buf := make([]byte, size+crlfLen)
 
 		_, readErr := io.ReadFull(reader, buf)
 		if readErr != nil {
-			return nil, readErr
+			return nil, fmt.Errorf("read argument: %w", readErr)
 		}
 
 		args = append(args, string(buf[:size]))
@@ -125,7 +157,7 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	return args, nil
 }
 
-func (s *stubServer) serve(conn net.Conn) {
+func (s *Stub) serve(conn net.Conn) {
 	defer s.wg.Done()
 	defer conn.Close()
 
@@ -171,7 +203,7 @@ func (s *stubServer) serve(conn net.Conn) {
 }
 
 // takeDrop tells whether the reply of the command that just ran must be dropped.
-func (s *stubServer) takeDrop() bool {
+func (s *Stub) takeDrop() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -181,27 +213,11 @@ func (s *stubServer) takeDrop() bool {
 	return drop
 }
 
-// dropReplyOfEval makes the server apply the nth EVAL and then close the connection without answering.
-func (s *stubServer) dropReplyOfEval(nth int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.dropAt = nth
-}
-
-// writes is how many times SET wrote a key.
-func (s *stubServer) writes(key string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.writeCounts[key]
-}
-
 func integer(n int) string { return ":" + strconv.Itoa(n) + "\r\n" }
 
 func bulk(val string) string { return "$" + strconv.Itoa(len(val)) + "\r\n" + val + "\r\n" }
 
-func (s *stubServer) run(name string, args []string) string {
+func (s *Stub) run(name string, args []string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -220,7 +236,7 @@ func (s *stubServer) run(name string, args []string) string {
 }
 
 // runData runs the commands on the keyspace. The caller holds the lock.
-func (s *stubServer) runData(name string, args []string) string {
+func (s *Stub) runData(name string, args []string) string {
 	switch name {
 	case opSADD:
 		return s.sadd(args, false)
@@ -247,7 +263,7 @@ func (s *stubServer) runData(name string, args []string) string {
 	return s.runDelete(name, args)
 }
 
-func (s *stubServer) runKey(name string, args []string) string {
+func (s *Stub) runKey(name string, args []string) string {
 	switch name {
 	case opGET:
 		if val, ok := s.strs[args[1]]; ok {
@@ -270,7 +286,7 @@ func (s *stubServer) runKey(name string, args []string) string {
 	return integer(1)
 }
 
-func (s *stubServer) runDelete(name string, args []string) string {
+func (s *Stub) runDelete(name string, args []string) string {
 	switch {
 	case name == opUnlink && s.noUnlink:
 		return "-ERR unknown command 'UNLINK'\r\n"
@@ -281,14 +297,14 @@ func (s *stubServer) runDelete(name string, args []string) string {
 	return "-ERR unknown command '" + name + "'\r\n"
 }
 
-func (s *stubServer) exists(key string) bool {
+func (s *Stub) exists(key string) bool {
 	_, set := s.sets[key]
 	_, str := s.strs[key]
 
 	return set || str
 }
 
-func (s *stubServer) sadd(args []string, remove bool) string {
+func (s *Stub) sadd(args []string, remove bool) string {
 	if remove {
 		return s.srem(args)
 	}
@@ -311,7 +327,7 @@ func (s *stubServer) sadd(args []string, remove bool) string {
 	return integer(added)
 }
 
-func (s *stubServer) srem(args []string) string {
+func (s *Stub) srem(args []string) string {
 	removed := 0
 
 	for _, member := range args[2:] {
@@ -325,7 +341,7 @@ func (s *stubServer) srem(args []string) string {
 	return integer(removed)
 }
 
-func (s *stubServer) set(args []string) string {
+func (s *Stub) set(args []string) string {
 	s.writeCounts[args[1]]++
 
 	if slices.ContainsFunc(args[3:], func(arg string) bool { return strings.EqualFold(arg, "NX") }) &&
@@ -338,7 +354,7 @@ func (s *stubServer) set(args []string) string {
 	return respOK
 }
 
-func (s *stubServer) rename(from, dest string) string {
+func (s *Stub) rename(from, dest string) string {
 	if set, ok := s.sets[from]; ok {
 		delete(s.sets, from)
 		s.sets[dest] = set
@@ -351,7 +367,7 @@ func (s *stubServer) rename(from, dest string) string {
 	return "-ERR no such key\r\n"
 }
 
-func (s *stubServer) del(key string) string {
+func (s *Stub) del(key string) string {
 	existed := 0
 	if s.exists(key) {
 		existed = 1
@@ -364,7 +380,7 @@ func (s *stubServer) del(key string) string {
 	return integer(existed)
 }
 
-func (s *stubServer) pttl(key string) string {
+func (s *Stub) pttl(key string) string {
 	switch {
 	case !s.exists(key):
 		return integer(-2)
@@ -378,7 +394,7 @@ func (s *stubServer) pttl(key string) string {
 }
 
 // scan answers every matching key in one page: the pattern is a prefix, then *.
-func (s *stubServer) scan(args []string) string {
+func (s *Stub) scan(args []string) string {
 	prefix := ""
 
 	for i := 2; i+1 < len(args); i++ {
@@ -410,7 +426,7 @@ func (s *stubServer) scan(args []string) string {
 }
 
 // eval runs, natively, the scripts of the write side: they are told apart by what they call.
-func (s *stubServer) eval(args []string) string {
+func (s *Stub) eval(args []string) string {
 	count, _ := strconv.Atoi(args[2])
 	keys, argv := args[3:3+count], args[3+count:]
 
@@ -437,7 +453,7 @@ func (s *stubServer) eval(args []string) string {
 	return reply
 }
 
-func (s *stubServer) evalLock(keys, argv []string) string {
+func (s *Stub) evalLock(keys, argv []string) string {
 	holder, held := s.strs[keys[0]]
 
 	switch {
@@ -455,7 +471,7 @@ func (s *stubServer) evalLock(keys, argv []string) string {
 	return integer(0)
 }
 
-func (s *stubServer) evalClaim(keys, argv []string) string {
+func (s *Stub) evalClaim(keys, argv []string) string {
 	if s.strs[keys[0]] != argv[0] {
 		return integer(0)
 	}
@@ -469,7 +485,7 @@ func (s *stubServer) evalClaim(keys, argv []string) string {
 	return integer(1)
 }
 
-func (s *stubServer) evalUnlock(keys, argv []string) string {
+func (s *Stub) evalUnlock(keys, argv []string) string {
 	removed := 0
 
 	if s.strs[keys[0]] == argv[0] {
@@ -488,7 +504,7 @@ func (s *stubServer) evalUnlock(keys, argv []string) string {
 	return integer(removed)
 }
 
-func (s *stubServer) evalEdit(keys, argv []string) string {
+func (s *Stub) evalEdit(keys, argv []string) string {
 	if s.exists(keys[0]) {
 		return integer(-1)
 	}
@@ -501,7 +517,7 @@ func (s *stubServer) evalEdit(keys, argv []string) string {
 	return s.sadd(append([]string{verb, keys[1]}, argv[1:]...), verb == opSREM)
 }
 
-func (s *stubServer) evalStage(keys, argv []string) string {
+func (s *Stub) evalStage(keys, argv []string) string {
 	switch {
 	case s.strs[keys[0]] != argv[0]:
 		return integer(-1)
@@ -515,12 +531,12 @@ func (s *stubServer) evalStage(keys, argv []string) string {
 	return reply
 }
 
-func (s *stubServer) evalCommit(keys, argv []string) string {
+func (s *Stub) evalCommit(keys, argv []string) string {
 	want, _ := strconv.Atoi(argv[1])
 
 	switch {
 	case s.strs[keys[4]] == argv[0]:
-		return integer(5)
+		return integer(replyAlready)
 	case s.strs[keys[0]] != argv[0]:
 		return integer(1)
 	case argv[3] == "1":
@@ -529,9 +545,9 @@ func (s *stubServer) evalCommit(keys, argv []string) string {
 
 		return integer(0)
 	case !s.exists(keys[1]):
-		return integer(2)
+		return integer(replyTempGone)
 	case len(s.sets[keys[1]]) < want:
-		return integer(3)
+		return integer(replyCountMismatch)
 	}
 
 	if s.exists(keys[2]) {
@@ -547,7 +563,7 @@ func (s *stubServer) evalCommit(keys, argv []string) string {
 	return integer(0)
 }
 
-func (s *stubServer) record(keys, argv []string) {
+func (s *Stub) record(keys, argv []string) {
 	s.strs[keys[4]] = argv[0]
 
 	if argv[4] == "" {

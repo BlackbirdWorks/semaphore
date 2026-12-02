@@ -161,7 +161,7 @@ func clientRules() []clientRule {
 		{pkg: httpSeam, name: "DefaultHTTPClient", kind: clientHTTP},
 		{pkg: httpSeam, name: "WithTimeout", kind: clientHTTP},
 		{pkg: httpSeam, name: "NewHTTPClient", kind: clientHTTP},
-		{pkg: "github.com/valkey-io/valkey-go", name: funcNewClient, kind: clientValkey},
+		{pkg: pkgValkeyGo, name: funcNewClient, kind: clientValkey},
 		{pkg: "github.com/valkey-io/valkey-go/valkeyotel", name: funcNewClient, kind: clientValkey},
 		{pkg: "cloud.google.com/go/storage", name: funcNewClient, kind: clientGCS},
 		{pkg: "cloud.google.com/go/pubsub", name: funcNewClient, kind: clientPubSub},
@@ -187,7 +187,7 @@ func clientRules() []clientRule {
 // clientPackageNames are the packages whose name is not the last element of their import path.
 func clientPackageNames() map[string]string {
 	return map[string]string{
-		"github.com/valkey-io/valkey-go":       "valkey",
+		pkgValkeyGo:                            "valkey",
 		"github.com/redis/go-redis/v9":         "redis",
 		"go.mongodb.org/mongo-driver/mongo":    "mongo",
 		"go.mongodb.org/mongo-driver/v2/mongo": "mongo",
