@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
-// s3Series reads the count of semaphore_s3_requests_total{connection="control",operation,result="ok"} from the registry.
+// s3Series reads the count of the series of the connection, an operation and the result ok.
 func s3Series(t *testing.T, reg *prom.Registry, operation string) float64 {
 	t.Helper()
 
