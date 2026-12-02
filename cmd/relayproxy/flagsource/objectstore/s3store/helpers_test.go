@@ -19,3 +19,19 @@ func getQuery(extra ...string) url.Values {
 
 // helloBody is the body the tests of the store read.
 const helloBody = "hello"
+
+const (
+	// listPrefix is the prefix the listing tests list below.
+	listPrefix = "sets/"
+	// flagsA is a flag file key.
+	flagsA = "flags/a.yaml"
+	// firstSetKey is the first key of the buckets of fakeWithKeys.
+	firstSetKey = listPrefix + "00000.yaml"
+	// etagHeader is the response header of the ETag.
+	etagHeader = "Etag"
+	// opList and opHead name an operation of the store in a table.
+	opList = "list"
+	opHead = "head"
+	// spanGet is the name of the span of a GetObject request.
+	spanGet = "S3.GetObject"
+)
