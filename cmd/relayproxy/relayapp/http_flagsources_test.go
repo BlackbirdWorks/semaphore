@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -151,6 +152,16 @@ func runKeptWhileAway(t *testing.T, remote *remoteStore, env map[string]string, 
 	})[file]
 	assert.True(t, problem.KeptPrevious)
 	assert.Contains(t, problem.Reason, "the last version is kept")
+
+	// the log line is written by the consumer, apart from the status: tick until it is there
+	for range 20 {
+		if strings.Contains(rig.stderr.String(), "the last version is kept") {
+			break
+		}
+
+		rig.tickRound()
+	}
+
 	assert.Contains(t, rig.stderr.String(), "the last version is kept")
 
 	status, value := rig.evaluate(tenantKey)

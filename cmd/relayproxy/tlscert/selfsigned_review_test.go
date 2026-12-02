@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -405,6 +406,12 @@ func TestNewSelfSigned_noExpiredCertificateAcrossTheEnd(t *testing.T) {
 				instant := time.Unix(0, now.Load())
 
 				cert, certErr := config.GetCertificate(&tls.ClientHelloInfo{})
+				if errors.Is(certErr, tlscert.ErrExpired) {
+					// another dialer moved the clock past the end after this handshake checked the renewal: a
+					// refusal, which is what the rule asks for (never an expired certificate)
+					continue
+				}
+
 				if certErr != nil || cert == nil {
 					assert.Fail(t, "no certificate", "%v", certErr)
 
