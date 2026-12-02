@@ -180,6 +180,10 @@ func (c Connection) applyDefaults() {
 		gl.applyDefaults()
 	}
 
+	if bb := c.Cloud.BitbucketRepository(); bb != nil {
+		bb.applyDefaults()
+	}
+
 	if g := c.Cloud.GoogleStorage(); g != nil {
 		g.applyDefaults()
 	}

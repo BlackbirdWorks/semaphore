@@ -39,12 +39,13 @@ type DefaultFlagSet struct {
 // FlagEntry is one line of the sources or segments of the default flag set: one object or every object below a prefix
 // of a connection.
 type FlagEntry struct {
-	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, http, github or gitlab.
+	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, http, github, gitlab or
+	// bitbucket.
 	Connection string `json:"connection" yaml:"connection"`
 	// Key is the key of one object.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
-	// Prefix names a directory: every object below it is used, in key order. An http, github or gitlab connection cannot
-	// be listed.
+	// Prefix names a directory: every object below it is used, in key order. An http, github, gitlab or bitbucket
+	// connection cannot be listed.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
 }
 
@@ -55,13 +56,14 @@ func (c *Config) HasFlagSources() bool {
 
 // FlagSetSource is one place that holds flag set files.
 type FlagSetSource struct {
-	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, http, github or gitlab.
+	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, http, github, gitlab or
+	// bitbucket.
 	Connection string `json:"connection" yaml:"connection"`
 	// Prefix is a key prefix (a directory below the root of a file connection). Empty means the whole connection. An
-	// http, github or gitlab connection cannot be listed: it takes key instead.
+	// http, github, gitlab or bitbucket connection cannot be listed: it takes key instead.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
-	// Key is the path of one flag set file below the url of an http connection, or in the repository of a github
-	// or gitlab connection (none of them can be listed). Only those take it.
+	// Key is the path of one flag set file below the url of an http connection, or in the repository of a github,
+	// gitlab or bitbucket connection (none of them can be listed). Only those take it.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
 }
 

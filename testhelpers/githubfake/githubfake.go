@@ -6,11 +6,11 @@ package githubfake
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/testhelpers/apifake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
 
@@ -29,16 +29,13 @@ type Request struct {
 
 // Server is an [http.Handler] for /<prefix>/repos/<slug>/contents/<path>?ref=<branch>.
 type Server struct {
-	files    *httpfake.Server
-	root     string
-	branch   string
-	token    string
-	limit    string
-	reset    time.Time
-	dirs     map[string]bool
-	seen     []Request
-	mu       sync.Mutex
-	statusOn int
+	files  *httpfake.Server
+	dirs   map[string]bool
+	root   string
+	branch string
+	seen   apifake.Journal[Request]
+	gate   apifake.Gate
+	dirMu  sync.Mutex
 }
 
 // New returns a server for the repository slug (owner/repo) and the branch. prefix is the path of the API below the
@@ -61,42 +58,25 @@ func (s *Server) Delete(path string) { s.files.Delete(path) }
 func (s *Server) Redirect(path, address string) { s.files.Redirect(path, address) }
 
 // RequireToken makes the server answer 401 to a request that does not carry "Bearer <token>". Empty removes the rule.
-func (s *Server) RequireToken(token string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.token = token
-}
+func (s *Server) RequireToken(token string) { s.gate.RequireToken(token) }
 
 // Throttle makes the server answer every request with 403 and no request left, resetting at reset. A zero reset ends
 // the throttling.
 func (s *Server) Throttle(reset time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.reset, s.statusOn = reset, http.StatusForbidden
-	if reset.IsZero() {
-		s.statusOn = 0
-	}
+	s.gate.Throttle(http.StatusForbidden, "X-RateLimit-", reset, 0)
 }
 
 // Secondary makes the server answer every request with 403 and a Retry-After of that many seconds (the secondary
 // limit of GitHub). Zero ends it.
 func (s *Server) Secondary(seconds int) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.limit = ""
-	if seconds > 0 {
-		s.limit = strconv.Itoa(seconds)
-	}
+	s.gate.Throttle(http.StatusForbidden, "X-RateLimit-", time.Time{}, seconds)
 }
 
 // Dir makes the path a directory: the contents API answers a key that is a directory with the JSON listing, also when
 // the raw media type was asked for.
 func (s *Server) Dir(path string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.dirMu.Lock()
+	defer s.dirMu.Unlock()
 
 	if s.dirs == nil {
 		s.dirs = map[string]bool{}
@@ -106,12 +86,7 @@ func (s *Server) Dir(path string) {
 }
 
 // Requests returns what the requests carried, in order.
-func (s *Server) Requests() []Request {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return append([]Request(nil), s.seen...)
-}
+func (s *Server) Requests() []Request { return s.seen.All() }
 
 // Counts returns what the file server answered: requests, bodies and 304 answers.
 func (s *Server) Counts() httpfake.Counts { return s.files.Counts() }
@@ -125,23 +100,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.Lock()
-	s.seen = append(s.seen, Request{
+	s.seen.Add(Request{
 		Path: path, Ref: r.URL.Query().Get("ref"), Authorization: r.Header.Get("Authorization"),
 		Accept: r.Header.Get("Accept"), RawQuery: r.URL.RawQuery,
 	})
 
-	token, status, reset, retry, dir := s.token, s.statusOn, s.reset, s.limit, s.dirs[path]
-	s.mu.Unlock()
+	s.dirMu.Lock()
+	dir := s.dirs[path]
+	s.dirMu.Unlock()
+
+	token := s.gate.Token()
 
 	switch {
-	case status != 0:
-		w.Header().Set("X-Ratelimit-Remaining", "0")
-		w.Header().Set("X-Ratelimit-Reset", strconv.FormatInt(reset.Unix(), 10))
-		http.Error(w, "API rate limit exceeded", status)
-	case retry != "":
-		w.Header().Set("Retry-After", retry)
-		http.Error(w, "secondary rate limit", http.StatusForbidden)
+	case s.gate.Answered(w):
 	case token != "" && r.Header.Get("Authorization") != "Bearer "+token:
 		http.Error(w, "Bad credentials", http.StatusUnauthorized)
 	case r.URL.Query().Get("ref") != s.branch:

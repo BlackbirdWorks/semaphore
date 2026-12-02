@@ -27,19 +27,7 @@ type GitLabConnection struct {
 }
 
 func (g *GitLabConnection) applyDefaults() {
-	if g.TLS == nil {
-		g.TLS = &HTTPTLS{}
-	}
-
-	if g.TLS.MinVersion == "" {
-		g.TLS.MinVersion = TLSVersion12
-	}
-
-	if g.Branch == "" {
-		g.Branch = DefaultGitLabBranch
-	}
-
-	g.Timeouts = g.Timeouts.applyDefaults()
+	g.TLS, g.Branch, g.Timeouts = applyAPIDefaults(g.TLS, g.Branch, DefaultGitLabBranch, g.Timeouts)
 }
 
 // validate checks the connection at the path.
