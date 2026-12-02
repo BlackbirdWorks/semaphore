@@ -177,7 +177,7 @@ func TestSSEServiceNeverAnnouncesAStateOlderThanTheOneTheClientConnectedAt(t *te
 		{name: "no Last-Event-ID", wantQueued: []string{etagB}},
 		{name: "the id of the state served", lastID: etagB},
 		{name: "an older id", lastID: etagA, catchUp: []string{etagB}},
-		{name: "an unknown id", lastID: "zzz9", catchUp: []string{etagB}},
+		{name: "an unknown id", lastID: unknownID, catchUp: []string{etagB}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
