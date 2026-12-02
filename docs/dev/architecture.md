@@ -492,9 +492,9 @@ The relay builds a manifest of its own for each generation: the identity of the 
 directory. No program writes one for the relay any more, and the user page of the package shows flag files and
 segments files only.
 
-- Decision: the exported API of `controlplane` stays as it is (the Go API is internal, nothing imports this module).
-  The functions that only publishing used (`ObjectKey`, the upload order, the signatures that were removed) are
-  not removed in this change: the cache directory and the tests still use the manifest types.
+- Decision: the package keeps its name. What only publishing used is gone: `ObjectKey`, `VerifyChecksum`, the JSON
+  writers, the writers of flag files and segments files, and the segment and public-name checks of `flagcheck`. The
+  cache directory and the relay still use the manifest types and the manifest and flag-set writers.
 - A later change may move the manifest types to the package that uses them.
 - The cache directory (`controlPlane.cacheDir`, optional) holds `snapshot.json` (the encoded manifest and what it
   names) and `objects/`. Earlier versions wrote `manifest.json` with the key `manifest`; a directory like that is read

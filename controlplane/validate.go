@@ -13,15 +13,12 @@ import (
 // relay makes it a setting with the same default; pass WithMaxObjects to change it.
 const DefaultMaxObjects = 20000
 
-// The limits the relay reader applies to what it downloads. A publisher must stay inside them, or the reader
-// rejects what was published.
+// The limits the relay reader applies to what it downloads.
 const (
 	// DefaultMaxObjectBytes is the largest size of one object (16 MiB).
 	DefaultMaxObjectBytes int64 = 16 << 20
 	// DefaultMaxTotalBytes is the largest sum of the sizes of the distinct objects of a manifest (1 GiB).
 	DefaultMaxTotalBytes int64 = 1 << 30
-	// DefaultMaxManifestBytes is the largest size of the marshalled manifest (16 MiB).
-	DefaultMaxManifestBytes int64 = 16 << 20
 )
 
 const (
@@ -459,6 +456,16 @@ func (c *flagCheck) variationTypes(path string, variations map[string]any) {
 }
 
 const typeNumber = "number"
+
+// isJSONNumber reports whether text is exactly a JSON number (no sign other than "-", no leading zeros, not a
+// string, list or literal).
+func isJSONNumber(text string) bool {
+	if text == "" || text[0] != '-' && (text[0] < '0' || text[0] > '9') {
+		return false
+	}
+
+	return json.Valid([]byte(text))
+}
 
 // jsonNumberType types a [json.Number] as the writers would write it: a JSON number in range, and an integer
 // within the int64 range (the engine's YAML loader does not type a larger one).

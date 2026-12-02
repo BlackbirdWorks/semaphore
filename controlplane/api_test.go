@@ -250,8 +250,8 @@ func docBlock(t *testing.T, page, name string) string {
 	return block
 }
 
-// TestDocsExamplesAreWhatTheCodeProduces: the YAML example of the flag file on the documentation page is exactly the
-// output of the Marshal function and it validates.
+// TestDocsExamplesAreWhatTheCodeProduces: the YAML example of the flag file on the documentation page is read as
+// the flag file it shows, and it validates.
 func TestDocsExamplesAreWhatTheCodeProduces(t *testing.T) {
 	t.Parallel()
 
@@ -260,17 +260,13 @@ func TestDocsExamplesAreWhatTheCodeProduces(t *testing.T) {
 
 	page := string(raw)
 
-	flagsBody, err := controlplane.MarshalFlags(docFlags())
-	require.NoError(t, err)
-
-	assert.Equal(t, string(flagsBody), docBlock(t, page, "flags"))
-
 	flags, _, err := controlplane.UnmarshalFlags([]byte(docBlock(t, page, "flags")), controlplane.FormatYAML)
 	require.NoError(t, err)
+	assert.Equal(t, docFlags(), flags)
 	require.NoError(t, controlplane.ValidateFlags(flags))
 }
 
-// TestSegmentsDocsExamples: the segments document of the format page is what MarshalSegments writes, and the YAML
+// TestSegmentsDocsExamples: the segments document of the format page is the one the tests build, and the YAML
 // examples of the segment pages (marked <!-- segments-doc -->) decode and validate.
 func TestSegmentsDocsExamples(t *testing.T) {
 	t.Parallel()
@@ -278,9 +274,9 @@ func TestSegmentsDocsExamples(t *testing.T) {
 	raw, err := os.ReadFile(docsPage)
 	require.NoError(t, err)
 
-	want, err := controlplane.MarshalSegments(wantSegmentsV1())
+	got, _, err := controlplane.UnmarshalSegments([]byte(docBlock(t, string(raw), "segments")))
 	require.NoError(t, err)
-	assert.Equal(t, string(want), docBlock(t, string(raw), "segments"))
+	assert.Equal(t, wantSegmentsV1(), got)
 
 	pages := []string{
 		"../docs/configure-flags/segments-static.md", "../docs/configure-flags/segments-dynamic.md",
@@ -312,33 +308,4 @@ func TestSegmentsDocsExamples(t *testing.T) {
 			require.NoError(t, controlplane.ValidateSegments(doc), page)
 		}
 	}
-}
-
-// TestDocsExampleIsTheExampleTest: the code block of the page is the source of the Example test of the package, so the
-// sample compiles, runs and keeps its output.
-func TestDocsExampleIsTheExampleTest(t *testing.T) {
-	t.Parallel()
-
-	raw, err := os.ReadFile(docsPage)
-	require.NoError(t, err)
-
-	source, err := os.ReadFile("example_test.go")
-	require.NoError(t, err)
-
-	_, after, found := strings.Cut(string(source), "// A flag file written by a Go program")
-	require.True(t, found)
-
-	body, _, found := strings.Cut(after, "\n}\n")
-	require.True(t, found)
-
-	want := "// A flag file written by a Go program" + body + "\n}\n"
-
-	_, block, found := strings.Cut(string(raw), "<!-- controlplane-doc: example -->\n```go\n")
-	require.True(t, found, "the page marks the example block")
-
-	got, _, found := strings.Cut(block, "```")
-	require.True(t, found)
-
-	assert.Equal(t, want, got)
-	assert.Contains(t, want, "// Output:", "the sample is checked by its output")
 }

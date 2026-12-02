@@ -82,7 +82,7 @@ func TestValidateManifest(t *testing.T) {
 		{name: "valid manifest", mutate: func(*controlplane.Manifest) {}},
 		{name: "empty objects is valid", mutate: func(m *controlplane.Manifest) { m.Objects = nil }},
 		{
-			name:   "size zero is valid: the reader marks the entry, the publisher refuses to write it",
+			name:   "size zero is valid: the reader marks the entry",
 			mutate: func(m *controlplane.Manifest) { m.Objects[0].Size = 0 },
 		},
 		{

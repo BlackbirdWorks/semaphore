@@ -28,8 +28,7 @@ const (
 	fileA          = "a.go"
 	fileB          = "b.go"
 
-	reasonNextPR = "next pull request: the package is under work in an open pull request, it moves to pkgs/boundedio " +
-		"when that one has merged"
+	reasonTestContainer      = "a test helper reads the output of a command that it ran in its own test container"
 	reasonUnboundedRetriever = "unbounded like GO Feature Flag's retriever (owner's decision)"
 	reasonTestDouble         = "a test double reads the request or the answer of the test that runs it"
 )
@@ -52,9 +51,7 @@ func readAllAllowList() []readAllAllowed {
 		{File: "retriever/bitbucketretriever/retriever.go", Count: 1, Reason: reasonUnboundedRetriever},
 		{File: "retriever/gcstorageretriever/retriever.go", Count: 1, Reason: reasonUnboundedRetriever},
 		{File: "retriever/azblobstorageretriever/retriever.go", Count: 1, Reason: reasonUnboundedRetriever},
-		{File: "cmd/relayproxy/flagsource/objectstore/storekit/internal/bodyread/bodyread.go", Count: 1,
-			Reason: reasonNextPR},
-		{File: "modules/core/segment/segmenttest/docker.go", Count: 2, Reason: reasonNextPR},
+		{File: "modules/core/segment/segmenttest/docker.go", Count: 2, Reason: reasonTestContainer},
 		{File: "testhelpers/gopherstack/s3.go", Count: 1, Reason: reasonTestDouble},
 		{File: "testhelpers/httpsink/httpsink.go", Count: 1, Reason: reasonTestDouble},
 		{File: "internal/loadtest/relay/target.go", Count: 2, Reason: "the load generator reads the answers of the " +

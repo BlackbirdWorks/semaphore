@@ -3,8 +3,6 @@ package controlplane
 import (
 	"cmp"
 	"reflect"
-
-	"gopkg.in/yaml.v3"
 )
 
 const yamlIndent = 2
@@ -17,18 +15,7 @@ func MarshalManifest(m *Manifest) ([]byte, error) {
 		return nil, err
 	}
 
-	return marshal(doc, writeYAML)
-}
-
-// MarshalManifestJSON writes m as deterministic indented JSON: the same document, field order and number
-// types as MarshalManifest.
-func MarshalManifestJSON(m *Manifest) ([]byte, error) {
-	doc, err := headedManifest(m)
-	if err != nil {
-		return nil, err
-	}
-
-	return marshal(doc, writeJSON)
+	return marshal(doc)
 }
 
 // MarshalFlagSet writes d as deterministic YAML. See MarshalManifest for the header rules.
@@ -38,44 +25,16 @@ func MarshalFlagSet(d *FlagSetDocument) ([]byte, error) {
 		return nil, err
 	}
 
-	return marshal(doc, writeYAML)
+	return marshal(doc)
 }
 
-// MarshalFlagSetJSON writes d as deterministic indented JSON.
-func MarshalFlagSetJSON(d *FlagSetDocument) ([]byte, error) {
-	doc, err := headedFlagSet(d)
-	if err != nil {
-		return nil, err
-	}
-
-	return marshal(doc, writeJSON)
-}
-
-// MarshalFlags writes a flag file as deterministic YAML. The file has no header.
-func MarshalFlags(f Flags) ([]byte, error) {
-	if f == nil {
-		return nil, ErrNilDocument
-	}
-
-	return marshal(f, writeYAML)
-}
-
-// MarshalFlagsJSON writes a flag file as deterministic indented JSON.
-func MarshalFlagsJSON(f Flags) ([]byte, error) {
-	if f == nil {
-		return nil, ErrNilDocument
-	}
-
-	return marshal(f, writeJSON)
-}
-
-func marshal(value any, write func(*yaml.Node) ([]byte, error)) ([]byte, error) {
+func marshal(value any) ([]byte, error) {
 	root, err := encoder{}.encode("", reflect.ValueOf(value))
 	if err != nil {
 		return nil, err
 	}
 
-	return write(root)
+	return writeYAML(root)
 }
 
 // headedManifest returns a copy of m with the header filled in.

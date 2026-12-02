@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // ErrNoInput is the failure of add or remove without an id and without --from.
@@ -86,7 +87,7 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 		return nil, err
 	}
 
-	logger := slog.New(slog.DiscardHandler)
+	logger := nilguard.Discard()
 	if debug {
 		logger = slog.New(slog.NewTextHandler(streams.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}

@@ -113,42 +113,6 @@ func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error) {
 	return &doc, info, nil
 }
 
-// MarshalSegments writes d as deterministic YAML. See MarshalManifest for the header rules.
-func MarshalSegments(d *SegmentsDocument) ([]byte, error) {
-	doc, err := headedSegments(d)
-	if err != nil {
-		return nil, err
-	}
-
-	return marshal(doc, writeYAML)
-}
-
-// MarshalSegmentsJSON writes d as deterministic indented JSON.
-func MarshalSegmentsJSON(d *SegmentsDocument) ([]byte, error) {
-	doc, err := headedSegments(d)
-	if err != nil {
-		return nil, err
-	}
-
-	return marshal(doc, writeJSON)
-}
-
-// headedSegments returns a copy of d with the header filled in.
-func headedSegments(d *SegmentsDocument) (*SegmentsDocument, error) {
-	if d == nil {
-		return nil, ErrNilDocument
-	}
-
-	doc := *d
-
-	err := fillHeader(&doc.APIVersion, &doc.Kind, DocumentKindSegments)
-	if err != nil {
-		return nil, err
-	}
-
-	return &doc, nil
-}
-
 // ValidateSegments checks a segments document (an empty header means the current one). Header failures are returned
 // as for ValidateManifest; the other problems are a *ValidationError whose problems have Kind EntrySegment, so a
 // caller can keep the good segments. Of two segments with one name the first keeps it. It mirrors the validation of

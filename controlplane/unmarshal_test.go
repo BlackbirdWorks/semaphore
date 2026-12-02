@@ -188,6 +188,14 @@ func TestUnmarshalFlags(t *testing.T) {
 	}
 }
 
+func TestUnmarshalFlagsNamesTheUnsupportedFormat(t *testing.T) {
+	t.Parallel()
+
+	_, _, err := controlplane.UnmarshalFlags([]byte("[f]\n"), controlplane.FormatTOML)
+	require.ErrorIs(t, err, controlplane.ErrUnsupportedFormat)
+	assert.EqualError(t, err, `controlplane: unsupported format: "toml"`)
+}
+
 const manifestHead = "apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\n"
 
 func TestDecodeRulesOfBothFormats(t *testing.T) {
@@ -368,13 +376,6 @@ func TestJSONIsReadLikeYAML(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, got["base"].Variations, got["copy"].Variations)
 		assert.Equal(t, "2", *got["copy"].Version)
-
-		written, err := controlplane.MarshalFlags(got)
-		require.NoError(t, err)
-
-		for _, forbidden := range []string{"&", "*", "<<"} {
-			assert.NotContains(t, string(written), forbidden, "never written")
-		}
 	})
 
 	t.Run("an alias bomb is refused", func(t *testing.T) {
