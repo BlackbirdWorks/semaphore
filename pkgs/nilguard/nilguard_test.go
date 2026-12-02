@@ -35,3 +35,11 @@ func TestLoggerOrDiscard(t *testing.T) {
 	require.NotNil(t, got)
 	assert.False(t, got.Enabled(context.Background(), slog.LevelError), "the logger of nil discards everything")
 }
+
+func TestDiscard(t *testing.T) {
+	t.Parallel()
+
+	got := nilguard.Discard()
+	require.NotNil(t, got)
+	assert.False(t, got.Enabled(context.Background(), slog.LevelError), "the logger discards everything")
+}

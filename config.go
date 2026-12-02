@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -126,10 +127,7 @@ func (c *Config) Initialize() {
 	}
 
 	// initialize internal logger
-	c.internalLogger = c.LeveledLogger
-	if c.internalLogger == nil {
-		c.internalLogger = slog.New(slog.DiscardHandler)
-	}
+	c.internalLogger = nilguard.LoggerOrDiscard(c.LeveledLogger)
 }
 
 // adjustPollingInterval is a function that will check the polling interval and set it to the minimum value if it is

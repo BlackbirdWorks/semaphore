@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -184,9 +185,7 @@ func New(cfg *Config) (*Accelerator, error) {
 		own.MinInterval = DefaultMinInterval
 	}
 
-	if own.Logger == nil {
-		own.Logger = slog.New(slog.DiscardHandler)
-	}
+	own.Logger = nilguard.LoggerOrDiscard(own.Logger)
 
 	if own.Wait == nil {
 		own.Wait = ctxwait.Sleep

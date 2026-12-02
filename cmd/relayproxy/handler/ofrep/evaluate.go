@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // EvaluateCtrl serves the OFREP evaluation requests of the relay proxy.
@@ -507,12 +508,12 @@ func bindBody(w http.ResponseWriter, r *http.Request, target any) error {
 	}
 
 	if r.ContentLength < 0 {
-		r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
+		boundedio.LimitBody(w, r, MaxBodyBytes)
 	}
 
 	err := helper.BindBody(r, target)
 	if err != nil {
-		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+		if boundedio.TooLarge(err) {
 			return fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, MaxBodyBytes)
 		}
 

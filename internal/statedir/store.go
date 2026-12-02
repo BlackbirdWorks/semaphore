@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // Names of the files of the layout (version 1).
@@ -146,10 +147,7 @@ func New(cfg Config) (*Store, error) {
 		fsys = NewOSFS()
 	}
 
-	logger := cfg.Logger
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
+	logger := nilguard.LoggerOrDiscard(cfg.Logger)
 
 	root, err := openOwned(context.Background(), fsys, cfg.Dir, logger)
 	if err != nil {
@@ -342,10 +340,7 @@ func OpenOrDisable(cfg Config) (*Store, cachestate.Hooks, string) {
 		reason = DisabledParentSync
 	}
 
-	logger := cfg.Logger
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
+	logger := nilguard.LoggerOrDiscard(cfg.Logger)
 
 	logger.LogAttrs(context.Background(), slog.LevelError,
 		"cache directory refused: the relay runs without one", slog.String("reason", reason))

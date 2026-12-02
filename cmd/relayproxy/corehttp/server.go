@@ -8,6 +8,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // ErrNoStreams is returned by [New] when the configuration has no streams: the server does not make services
@@ -38,9 +39,7 @@ func New(src Source, cfg *Config, opts ...api.Option) (api.Server, error) {
 	adapter := NewAdapter(src)
 
 	logger := cfg.Logger
-	if logger == nil {
-		logger = slog.New(slog.DiscardHandler)
-	}
+	logger = nilguard.LoggerOrDiscard(logger)
 
 	streams := cfg.Streams
 	if streams == nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
@@ -56,7 +57,7 @@ func (r *Retriever) Init(ctx context.Context, logger *slog.Logger, flagset *stri
 
 	r.logger = logger
 	if r.logger == nil {
-		r.logger = slog.New(slog.DiscardHandler)
+		r.logger = nilguard.Discard()
 	}
 
 	r.columnNames = r.getColumnNames()
