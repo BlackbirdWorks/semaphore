@@ -4,6 +4,7 @@
 package httpfake
 
 import (
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -95,7 +96,7 @@ func (s *Server) RequireHeader(name, value string) {
 }
 
 // Hang makes every later request wait until release is called (or the client gives up).
-func (s *Server) Hang() (release func()) {
+func (s *Server) Hang() func() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -127,11 +128,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	found, ok := s.files[key]
 	target, redirected := s.redirects[key]
 	gate := s.hang
-	required := make(map[string]string, len(s.required))
-
-	for name, value := range s.required {
-		required[name] = value
-	}
+	required := maps.Clone(s.required)
 
 	s.mu.Unlock()
 

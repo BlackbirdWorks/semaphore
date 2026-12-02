@@ -13,6 +13,7 @@ import (
 const (
 	pathSourceConn = "flagSets.sources[0].connection"
 	pathFlagsConn  = "flags.sources[0].connection"
+	pathSourceKey  = "flagSets.sources[0].key"
 )
 
 const directDoc = control + "flagSets:\n  sources:\n    - {connection: control, prefix: flagsets/}\n"
@@ -446,15 +447,16 @@ func TestFlagSources_HTTPConnections(t *testing.T) {
 	t.Parallel()
 
 	const (
-		web  = "  web: {type: http, url: 'https://example.com', maxRequestsPerSecond: 3}\n"
-		s3   = "  s: {type: s3, region: us-east-1, bucket: b}\n"
-		head = "version: 2\nconnections:\n"
+		web    = "  web: {type: http, url: 'https://example.com', maxRequestsPerSecond: 3}\n"
+		bucket = "  s: {type: s3, region: us-east-1, bucket: b}\n"
+		head   = "version: 2\nconnections:\n"
 	)
 
 	for name, doc := range map[string]string{
 		"flag set files": head + web + "flagSets:\n  sources:\n    - {connection: web, key: sets/a.yaml}\n",
-		"flag files": head + web + "flags:\n  sources:\n    - {connection: web, key: flags/a.yaml}\n",
-		"both": head + web + s3 + "flagSets:\n  sources:\n    - {connection: web, key: sets/a.json}\n" +
+		"flag files":     head + web + "flags:\n  sources:\n    - {connection: web, key: flags/a.yaml}\n",
+		"next to a listed source": head + web + bucket +
+			"flagSets:\n  sources:\n    - {connection: web, key: sets/a.json}\n" +
 			"    - {connection: s, prefix: sets/}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -468,33 +470,33 @@ func TestFlagSources_HTTPConnections(t *testing.T) {
 
 	runParseErrors(t, []parseErrorCase{
 		{
-			name: "a prefix cannot be listed on an http connection",
-			doc:  head + web + "flagSets:\n  sources:\n    - {connection: web, prefix: sets/}\n",
+			name:    "a prefix cannot be listed on an http connection",
+			doc:     head + web + "flagSets:\n  sources:\n    - {connection: web, prefix: sets/}\n",
 			wantErr: bootstrap.ErrNotAllowed, wantPath: "flagSets.sources[0].prefix", wantLine: 6,
 		},
 		{
-			name: "no key on an http connection",
-			doc:  head + web + "flagSets:\n  sources:\n    - {connection: web}\n",
-			wantErr: bootstrap.ErrMissingValue, wantPath: "flagSets.sources[0].key", wantLine: 6,
+			name:    "no key on an http connection",
+			doc:     head + web + "flagSets:\n  sources:\n    - {connection: web}\n",
+			wantErr: bootstrap.ErrMissingValue, wantPath: pathSourceKey, wantLine: 6,
 		},
 		{
-			name: "a key that is no flag set file",
-			doc:  head + web + "flagSets:\n  sources:\n    - {connection: web, key: sets/a.txt}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.sources[0].key", wantLine: 6,
+			name:    "a key that is no flag set file",
+			doc:     head + web + "flagSets:\n  sources:\n    - {connection: web, key: sets/a.txt}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey, wantLine: 6,
 		},
 		{
-			name: "a key that leaves the base url",
-			doc:  head + web + "flagSets:\n  sources:\n    - {connection: web, key: ../a.yaml}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "flagSets.sources[0].key", wantLine: 6,
+			name:    "a key that leaves the base url",
+			doc:     head + web + "flagSets:\n  sources:\n    - {connection: web, key: ../a.yaml}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey, wantLine: 6,
 		},
 		{
-			name: "a key on a connection that lists",
-			doc:  head + s3 + "flagSets:\n  sources:\n    - {connection: s, key: sets/a.yaml}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantPath: "flagSets.sources[0].key", wantLine: 6,
+			name:    "a key on a connection that lists",
+			doc:     head + bucket + "flagSets:\n  sources:\n    - {connection: s, key: sets/a.yaml}\n",
+			wantErr: bootstrap.ErrNotAllowed, wantPath: pathSourceKey, wantLine: 6,
 		},
 		{
-			name: "a prefix in the flags section on an http connection",
-			doc:  head + web + "flags:\n  sources:\n    - {connection: web, prefix: flags/}\n",
+			name:    "a prefix in the flags section on an http connection",
+			doc:     head + web + "flags:\n  sources:\n    - {connection: web, prefix: flags/}\n",
 			wantErr: bootstrap.ErrNotAllowed, wantPath: "flags.sources[0].prefix", wantLine: 6,
 		},
 	})

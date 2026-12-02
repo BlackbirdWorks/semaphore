@@ -55,7 +55,7 @@ const (
 var (
 	// ErrInvalidSpec is returned for sources that cannot be used.
 	ErrInvalidSpec = errors.New("polling: invalid sources")
-	// ErrNoLister is returned when a source names a prefix of a connection whose kind cannot list; such a connection takes a key.
+	// ErrNoLister is returned when a source names a prefix of a connection whose kind cannot list (it takes a key).
 	ErrNoLister = errors.New("polling: the connection cannot list keys")
 	// ErrUnknownConnection is returned for a connection that is not one of the backends.
 	ErrUnknownConnection = errors.New("polling: unknown connection")
@@ -189,10 +189,18 @@ func normalize(sources []SourceSpec, backends map[string]Backend) ([]SourceSpec,
 		case !known:
 			return nil, fmt.Errorf("%w: flagSets.sources: %q", ErrUnknownConnection, src.Connection)
 		case src.Key != "" && src.Prefix != "":
-			return nil, fmt.Errorf("%w: flagSets.sources: connection %q sets both key and prefix", ErrInvalidSpec, src.Connection)
+			return nil, fmt.Errorf(
+				"%w: flagSets.sources: connection %q sets both key and prefix",
+				ErrInvalidSpec,
+				src.Connection,
+			)
 		case src.Key != "":
 			if _, ok := flagsource.FormatOf(src.Key, flagsource.KindSetFile); !ok || keyProblem(src.Key) != "" {
-				return nil, fmt.Errorf("%w: flagSets.sources: connection %q has a key that is no flag set file", ErrInvalidSpec, src.Connection)
+				return nil, fmt.Errorf(
+					"%w: flagSets.sources: connection %q has a key that is no flag set file",
+					ErrInvalidSpec,
+					src.Connection,
+				)
 			}
 
 			if !slices.Contains(out, src) {

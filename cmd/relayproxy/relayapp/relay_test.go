@@ -466,6 +466,7 @@ func (r *relayRig) writeConfig(extra string) {
 	}
 
 	doc := bootstrapDoc(dir, extra)
+
 	if r.store.remote != nil {
 		sources := cmp.Or(r.store.remote.sources, "    - {connection: "+connName+", prefix: flagsets/}\n")
 		doc = "version: 2\nconnections:\n  " + connName + ":\n" + r.store.remote.connection +

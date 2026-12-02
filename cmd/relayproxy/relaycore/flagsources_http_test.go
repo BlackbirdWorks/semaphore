@@ -6,12 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel/semconv/v1.26.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
@@ -28,18 +29,19 @@ const (
 
 // httpConn is the body of an http connection named by the tests: the base URL and the token as a header.
 func httpConn(url, more string) string {
-	return "    type: http\n    url: " + url + "\n    headers:\n      Authorization: {fromEnv: " + httpTokenEnv + "}\n" + more
+	return "    type: http\n    url: " + url + "\n    headers:\n      Authorization: {fromEnv: " +
+		httpTokenEnv + "}\n" + more
 }
 
 // httpSources are the key entries of flagSets.sources, on the connection.
 func httpSources(conn string, keys ...string) string {
-	var out string
+	var out strings.Builder
 
 	for _, key := range keys {
-		out += "    - {connection: " + conn + ", key: " + key + "}\n"
+		out.WriteString("    - {connection: " + conn + ", key: " + key + "}\n")
 	}
 
-	return out
+	return out.String()
 }
 
 // generation is the number of the generation the flag data holds.
@@ -191,8 +193,17 @@ func TestE2E_FlagSourcesHTTPOneServerHangs(t *testing.T) {
 
 	// the request timeout of the connection ends the wait for the hung server
 	timeouts := "    timeouts: {connect: 100ms, responseHeader: 100ms, request: 100ms}\n"
-	doc := "version: 2\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" + httpConn(slowSrv.URL, timeouts) +
-		flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
+	doc := "version: 2\nconnections:\n  fast:\n" + httpConn(
+		fastSrv.URL,
+		"",
+	) + "  slow:\n" + httpConn(
+		slowSrv.URL,
+		timeouts,
+	) +
+		flagTail(
+			httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"),
+			"",
+		)
 
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)
@@ -262,8 +273,8 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		wantRoute    flagruntime.Route
 		wantFailures uint64
+		wantRoute    flagruntime.Route
 		withCA       bool
 	}{
 		{name: "the bundle holds the authority", withCA: true, wantRoute: flagruntime.RouteFlagSet},
@@ -310,7 +321,6 @@ func TestE2E_FlagSourcesHTTPTLS(t *testing.T) {
 			assert.Equal(t, tt.wantFailures, harness.core.Status().FlagSources.Source.Failures)
 		})
 	}
-
 }
 
 // The request limit of an http connection counts the reads of the flag set file and the flag files together: a flag
@@ -374,7 +384,11 @@ func TestFlagSourcesHTTP_PrefixIsRefused(t *testing.T) {
 	doc := "version: 2\nconnections:\n  web:\n" + httpConn("https://flags.example.com", "") +
 		flagTail("    - {connection: web, prefix: sets/}\n", "")
 
-	_, err := bootstrap.Parse([]byte(doc), nil, secretOptions(map[string]string{httpTokenEnv: "x", hookEnv: "http://h"}))
+	_, err := bootstrap.Parse(
+		[]byte(doc),
+		nil,
+		secretOptions(map[string]string{httpTokenEnv: "x", hookEnv: "http://h"}),
+	)
 	require.ErrorIs(t, err, bootstrap.ErrNotAllowed)
 	assert.Contains(t, err.Error(), "flagSets.sources[0].prefix")
 	assert.Contains(t, err.Error(), "cannot be listed")

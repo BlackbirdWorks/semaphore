@@ -3,6 +3,7 @@ package httpfake_test
 import (
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,9 +20,7 @@ func get(t *testing.T, url string, header http.Header) (int, string, http.Header
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, http.NoBody)
 	require.NoError(t, err)
 
-	for name, values := range header {
-		req.Header[name] = values
-	}
+	maps.Copy(req.Header, header)
 
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
@@ -40,13 +39,18 @@ func TestServer_ServeHTTP(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		validator  httpfake.Validators
 		name       string
 		header     string
 		wantHeader string
+		validator  httpfake.Validators
 	}{
 		{name: "etag", validator: httpfake.ETag, header: "ETag", wantHeader: "If-None-Match"},
-		{name: "last modified", validator: httpfake.LastModified, header: "Last-Modified", wantHeader: "If-Modified-Since"},
+		{
+			name:       "last modified",
+			validator:  httpfake.LastModified,
+			header:     "Last-Modified",
+			wantHeader: "If-Modified-Since",
+		},
 		{name: "none", validator: httpfake.None},
 	}
 
