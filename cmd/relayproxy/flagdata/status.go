@@ -24,6 +24,11 @@ type Status struct {
 	Flags           int                           `json:"flags"`
 	Revision        uint64                        `json:"revision"`
 	PassesSeen      uint64                        `json:"passesSeen"`
+	// FilesChecked counts the flag and segments files that were validated since the start, FilesCheckedLastPass the ones
+	// that the last pass validated: a file whose bytes were validated before, and are still served, is not counted
+	// again, so a pass in which no file changed counts none.
+	FilesChecked         uint64 `json:"filesChecked"`
+	FilesCheckedLastPass int    `json:"filesCheckedLastPass"`
 	Ready           bool                          `json:"ready"`
 	StartTimedOut   bool                          `json:"startTimedOut,omitempty"`
 }

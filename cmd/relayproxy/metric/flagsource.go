@@ -25,6 +25,10 @@ type FlagSourceStatus struct {
 	Invalid  int
 	FlagSets int
 	Flags    int
+	// FilesChecked counts the flag and segments files validated since the start, FilesCheckedLastPass the ones the last
+	// applied pass validated (a file that did not change is not).
+	FilesChecked         uint64
+	FilesCheckedLastPass int
 	// IncompleteSources counts the places the last pass could not list: their flag sets stay as they were.
 	IncompleteSources int
 }
@@ -45,6 +49,8 @@ type flagSourceDescs struct {
 	flagSets     *prom.Desc
 	flags        *prom.Desc
 	lastPass     *prom.Desc
+	checked      *prom.Desc
+	checkedLast  *prom.Desc
 	saves        *prom.Desc
 	restore      *prom.Desc
 }
@@ -91,6 +97,10 @@ func NewFlagSource(reg prom.Registerer, status func() FlagSourceStatus) (*FlagSo
 				"last_pass_timestamp_seconds",
 				"Unix time of the last successful pass; 0 when there was none.",
 			),
+			checked: desc("files_checked_total",
+				"Flag and segments files validated since the start. A file whose bytes did not change is not validated again."),
+			checkedLast: desc("files_checked_last_pass",
+				"Flag and segments files that the last applied pass validated: 0 when no file changed."),
 			saves: desc("state_saves_total",
 				"Writes of the cache directory by result (ok, partial, error); a failed write never stops polling. "+
 					"partial is a write that kept only part of the objects because of the byte budget.", "result"),
@@ -113,7 +123,7 @@ func (m *FlagSource) Describe(descs chan<- *prom.Desc) {
 	for _, desc := range []*prom.Desc{
 		m.desc.generation, m.desc.passes, m.desc.passFailures, m.desc.invalid, m.desc.incomplete,
 		m.desc.flagSets, m.desc.flags,
-		m.desc.lastPass, m.desc.saves, m.desc.restore,
+		m.desc.lastPass, m.desc.checked, m.desc.checkedLast, m.desc.saves, m.desc.restore,
 	} {
 		descs <- desc
 	}
@@ -143,6 +153,8 @@ func (m *FlagSource) Collect(metrics chan<- prom.Metric) {
 	gauge(m.desc.flagSets, float64(status.FlagSets))
 	gauge(m.desc.flags, float64(status.Flags))
 	gauge(m.desc.lastPass, last)
+	counter(m.desc.checked, float64(status.FilesChecked))
+	gauge(m.desc.checkedLast, float64(status.FilesCheckedLastPass))
 
 	m.collectState(&status, counter)
 }

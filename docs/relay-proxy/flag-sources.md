@@ -371,7 +371,8 @@ key.
   - Removing the newest file moves it back.
 - Metrics: `semaphore_flagsource_passes_total`, `semaphore_flagsource_pass_failures_total`,
   `semaphore_flagsource_invalid_files`,
-  `semaphore_flagsource_incomplete_sources`, `semaphore_flagsource_flag_sets`, `semaphore_flagsource_flags` and
+  `semaphore_flagsource_incomplete_sources`, `semaphore_flagsource_flag_sets`, `semaphore_flagsource_flags`,
+  `semaphore_flagsource_files_checked_total`, `semaphore_flagsource_files_checked_last_pass` and
   `semaphore_flagsource_last_pass_timestamp_seconds`. The requests to the bucket are in the request metric of the
   connection.
 

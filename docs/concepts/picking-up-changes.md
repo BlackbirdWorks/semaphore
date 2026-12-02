@@ -76,6 +76,7 @@ content at once, even while the bucket is down. See [flag sets from your buckets
 | `semaphore_flagsource_invalid_files` | Flag set files that cannot be served as they are |
 | `semaphore_flagsource_incomplete_sources` | Sources that the last look could not list: their flag sets stay as they were |
 | `semaphore_flagsource_flag_sets`, `semaphore_flagsource_flags` | Flag sets and flags served |
+| `semaphore_flagsource_files_checked_total`, `semaphore_flagsource_files_checked_last_pass` | Flag and segments files validated since the start, and by the last pass: a file with the same bytes as before is not validated again, so a look at which nothing changed shows 0 |
 | `semaphore_flagsource_last_pass_timestamp_seconds` | Unix time of the last look that worked, 0 when none |
 | `semaphore_flagsource_state_saves_total{result}` | Cache directory writes: `ok`, `partial`, `error` |
 | `semaphore_flagsource_state_restore_total{result}` | Restore at start: `restored`, `partial`, `empty`, `failed`, `disabled` |

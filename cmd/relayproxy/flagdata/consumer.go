@@ -93,6 +93,11 @@ type Consumer struct {
 	now        func() time.Time
 	used       map[string]struct{}
 	checks     map[string]*checked
+	// checkedPass counts the files that the pass in hand validated (a file whose answer was kept is not counted);
+	// checkedTotal counts them since the start.
+	checkedPass  int
+	checkedLast  int
+	checkedTotal uint64
 	// passed holds, for each flag file, the flags that passed the checks at its last good read.
 	passed         map[string]map[flagID]int
 	ready          chan struct{}
@@ -416,6 +421,12 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired 
 
 	c.used = map[string]struct{}{}
 
+	c.checkedLast, c.checkedPass = c.checkedPass, 0
+
+	c.mu.Lock()
+	c.stats.FilesChecked, c.stats.FilesCheckedLastPass = c.checkedTotal, c.checkedLast
+	c.mu.Unlock()
+
 	if err != nil {
 		c.failed(ctx, err)
 
@@ -611,6 +622,8 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		StartTimedOut:   c.timedOut && len(c.incomplete) > 0,
 		Ready:           true,
 		PassesSeen:      c.stats.PassesSeen,
+
+		FilesChecked: c.checkedTotal, FilesCheckedLastPass: c.checkedLast,
 	}
 	c.mu.Unlock()
 

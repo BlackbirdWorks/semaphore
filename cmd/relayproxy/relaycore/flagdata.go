@@ -313,6 +313,7 @@ func (c *Core) flagSourceMetrics() metric.FlagSourceStatus {
 		LastPass: pass.LastPass, Passes: pass.Passes, PassFailures: pass.Failures + data.Failures,
 		Generation: data.Generation, Invalid: len(data.Invalid),
 		IncompleteSources: len(data.Incomplete), FlagSets: data.FlagSets, Flags: data.Flags,
+		FilesChecked: data.FilesChecked, FilesCheckedLastPass: data.FilesCheckedLastPass,
 	}
 
 	if c.hooks.StateStatus != nil {

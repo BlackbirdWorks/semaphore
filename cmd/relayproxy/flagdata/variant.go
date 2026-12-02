@@ -72,6 +72,9 @@ func (c *Consumer) check(file *flagsource.File, format string, sum controlplane.
 	// set serves the file (see [Consumer.prunePassed]), and goes with it
 	where := passedKey(file.Kind, file.Ref)
 
+	c.checkedPass++
+	c.checkedTotal++
+
 	got := validateFile(file, format, c.passed[where])
 	c.checks[key] = got
 
