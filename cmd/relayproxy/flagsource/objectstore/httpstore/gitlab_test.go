@@ -150,20 +150,20 @@ func TestGitLabStore_Get_Request(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		key        string
-		prefix     string
-		wantSegent string
+		name        string
+		key         string
+		prefix      string
+		wantSegment string
 	}{
-		{name: "a file", key: "a.yaml", wantSegent: "a%2Eyaml"},
-		{name: "nested directories", key: "flagsets/team/a.yaml", wantSegent: "flagsets%2Fteam%2Fa%2Eyaml"},
-		{name: "a space", key: "flag sets/team a.yaml", wantSegent: "flag%20sets%2Fteam%20a%2Eyaml"},
-		{name: "a hash and a question mark", key: "a#b/c?d.yaml", wantSegent: "a%23b%2Fc%3Fd%2Eyaml"},
-		{name: "a percent", key: "100%/a%2Fb.yaml", wantSegent: "100%25%2Fa%252Fb%2Eyaml"},
-		{name: "a plus", key: "a+b.yaml", wantSegent: "a%2Bb%2Eyaml"},
-		{name: "unicode", key: "é/ß.yaml", wantSegent: "%C3%A9%2F%C3%9F%2Eyaml"},
-		{name: "a dot-file", key: "dir/.flags.yaml", wantSegent: "dir%2F%2Eflags%2Eyaml"},
-		{name: "a self-managed prefix", key: "a.yaml", prefix: "/gitlab", wantSegent: "a%2Eyaml"},
+		{name: "a file", key: "a.yaml", wantSegment: "a%2Eyaml"},
+		{name: "nested directories", key: "flagsets/team/a.yaml", wantSegment: "flagsets%2Fteam%2Fa%2Eyaml"},
+		{name: "a space", key: "flag sets/team a.yaml", wantSegment: "flag%20sets%2Fteam%20a%2Eyaml"},
+		{name: "a hash and a question mark", key: "a#b/c?d.yaml", wantSegment: "a%23b%2Fc%3Fd%2Eyaml"},
+		{name: "a percent", key: "100%/a%2Fb.yaml", wantSegment: "100%25%2Fa%252Fb%2Eyaml"},
+		{name: "a plus", key: "a+b.yaml", wantSegment: "a%2Bb%2Eyaml"},
+		{name: "unicode", key: "é/ß.yaml", wantSegment: "%C3%A9%2F%C3%9F%2Eyaml"},
+		{name: "a dot-file", key: "dir/.flags.yaml", wantSegment: "dir%2F%2Eflags%2Eyaml"},
+		{name: "a self-managed prefix", key: "a.yaml", prefix: "/gitlab", wantSegment: "a%2Eyaml"},
 	}
 
 	for _, tt := range tests {
@@ -187,7 +187,7 @@ func TestGitLabStore_Get_Request(t *testing.T) {
 			require.Len(t, seen, 2)
 
 			for _, req := range seen {
-				assert.Equal(t, tt.prefix+glFilesPath+tt.wantSegent+"/raw?ref=main", req.URI)
+				assert.Equal(t, tt.prefix+glFilesPath+tt.wantSegment+"/raw?ref=main", req.URI)
 				assert.Equal(t, glSlug, req.Project)
 				assert.Equal(t, tt.key, req.File)
 				assert.Equal(t, glBranchMain, req.Ref)
