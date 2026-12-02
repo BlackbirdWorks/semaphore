@@ -9,29 +9,73 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 )
 
-// outlet is where the passes of the lanes send their events.
+// outlet is where the passes of the lanes send what they read.
 type outlet interface {
-	// send delivers the events of one pass of a lane. The last one is the end of the pass.
-	send(ctx context.Context, from *lane, events []flagsource.Event) error
+	// send delivers what one pass of a lane read: its offers (the states of the flag set files it reads) and its end.
+	send(ctx context.Context, from *lane, res *passResult) error
 	// failed tells that a pass of the lane failed before it found anything to say.
 	failed(ctx context.Context, from *lane)
 }
 
-// direct sends the events of a pass as they are: the pass of [Source.Poll] looks at every place.
+// sentFile is what the outlet knows of a flag set file: the lane that sent its last state, the signature of that state
+// (the version it stands for), the value of the counter after the send, and whether the consumer knows the claims of
+// the file (its own bytes were sent).
+type sentFile struct {
+	from    *lane
+	sig     string
+	seq     uint64
+	claimed bool
+}
+
+// offerVerdict is what the outlet decides about an offer.
+type offerVerdict int
+
+const (
+	offerSkip  offerVerdict = iota // the lane is not the owner, or the state was sent already
+	offerSend                      // the state goes out
+	offerStale                     // the pass read it before a newer state went out: it reads again
+)
+
+// direct sends the states of a pass as they are: the pass of [Source.Poll] looks at every place and owns every file.
 type direct struct {
 	out chan<- flagsource.Event
 }
 
-func (d *direct) send(ctx context.Context, _ *lane, events []flagsource.Event) error {
-	for i := range events {
-		select {
-		case d.out <- events[i]:
-		case <-ctx.Done():
-			return fmt.Errorf("send: %w", ctx.Err())
+func (d *direct) send(ctx context.Context, from *lane, res *passResult) error {
+	src := from.Source
+
+	src.emitMu.Lock()
+	defer src.emitMu.Unlock()
+
+	for i := range res.offers {
+		if rec := src.files[res.offers[i].event.Set]; rec != nil && rec.sig == res.offers[i].sig {
+			continue
+		}
+
+		err := deliver(ctx, d.out, &res.offers[i].event)
+		if err != nil {
+			return err
+		}
+
+		src.note(from, &res.offers[i])
+
+		res.changed++
+	}
+
+	var gone []flagsource.Ref
+
+	for ref := range src.files {
+		if !slices.Contains(res.end.Present, ref) && !inIncomplete(res.end.Incomplete, ref) {
+			gone = append(gone, ref)
 		}
 	}
 
-	return nil
+	err := sendGone(ctx, d.out, src, gone)
+	if err != nil {
+		return err
+	}
+
+	return deliver(ctx, d.out, &res.end)
 }
 
 func (*direct) failed(context.Context, *lane) {}
@@ -48,26 +92,31 @@ type laneView struct {
 	ignoredCount int
 	// failed tells that the last pass of the lane failed: its place is incomplete, whatever it found before.
 	failed bool
+	// stamp is the number of states the outlet had sent when that pass started.
+	stamp uint64
 }
 
-// merged sends the events of the lanes on one channel. Each lane says what it found in its own places; the end of a
-// pass that goes out is the view of all lanes together: the flag set files that every lane found, and every place that
-// is not known to be complete (a lane that failed or has not ended its first pass). The consumer takes it for the end
-// of a pass, and so never removes the flag sets of a place whose lane did not report.
+// merged sends what the lanes read on one channel. Each lane says what it found in its own places; the end of a pass
+// that goes out is the view of all lanes together: the flag set files that every lane found, and every place that is
+// not known to be complete (a lane that failed or has not ended its first pass). The consumer takes it for the end of a
+// pass, and so never removes the flag sets of a place whose lane did not report.
 //
-// The order of the states of a flag set file, whatever [Source.SetSources] and [Source.SetDefault] do and however the
-// lanes are timed:
-//   - For every flag set file, the states that the consumer receives are in the order in which the file's versions
-//     were read. A flag set file that two sources contain is read and sent by the lane of the earlier source only.
-//     When the order of the sources changes, a pass that started under the old order may end after the new owner sent
-//     a newer state: its events for the files that more than one source contains are dropped (under emitMu, so no
-//     state goes out between the check and the send), and the lane sends them again in its next pass if it owns them.
-//   - A flag set file that any live lane lists is never reported gone. A lane says present what it lists, whether it
-//     reads the file or the owner does, so a change of owner moves the file between lanes and the consumer keeps the
-//     last state until the new owner has read it. Only a lane that no longer lists it, or a source that ends and that
-//     no other source contains, makes it gone.
-//   - A lane that was stopped sends nothing more: its context ends first, and a send checks it under emitMu before it
-//     delivers; the lane is joined before retire speaks for it.
+// The states of a flag set file, whatever [Source.SetSources] and [Source.SetDefault] do and however the lanes are
+// timed. The lanes keep no memory of what they sent: at the end of a pass a lane offers the state of every flag set
+// file it reads, and the outlet decides, one offer at a time, under emitMu (no state goes out between the decision and
+// the send):
+//   - Ownership: the offer is taken only from the lane that owns the file now, the one of the first source (in the
+//     order of the sources now) that contains it, and only when it was built with the rank that the file has now. The
+//     offer of any other lane is ignored: a lane that becomes the owner, or whose rank changes, reads again at once
+//     (a change of the sources wakes every lane), so its next pass is taken.
+//   - Never twice: a state with the signature of the last one sent for the file is not sent again, whichever lane sent
+//     it. A different one is always sent, so a file that moves between lanes and goes back to an earlier content is
+//     sent.
+//   - Never older: a pass notes the counter of the states sent when it starts. An offer of a pass that started before
+//     the last state that another lane sent for the file may hold a version older than that state, so it is ignored and
+//     the lane reads again (one more pass: that pass starts after the send).
+//   - Gone: a flag set file that was sent is gone, once, when no lane lists it and the lane that owns it can say so
+//     (see [Source.takenOver]); the outlet then forgets the file.
 //
 // The send holds emitMu while it waits for the consumer: a slow consumer holds the lanes back, and nothing is lost or
 // reordered. This cannot deadlock: the consumer never calls into the source from its receive loop, and the wait ends
@@ -77,7 +126,7 @@ type merged struct {
 	out chan<- flagsource.Event
 }
 
-func (m *merged) send(ctx context.Context, from *lane, events []flagsource.Event) error {
+func (m *merged) send(ctx context.Context, from *lane, res *passResult) error {
 	src := m.src
 
 	src.emitMu.Lock()
@@ -88,41 +137,37 @@ func (m *merged) send(ctx context.Context, from *lane, events []flagsource.Event
 		return fmt.Errorf("send: %w", cause)
 	}
 
-	end := events[len(events)-1]
+	end := &res.end
 	src.views[from.key] = &laneView{
 		present: end.Present, named: from.named, incomplete: end.Incomplete, ignored: end.Ignored,
-		ignoredCount: end.IgnoredCount,
+		ignoredCount: end.IgnoredCount, stamp: res.stamp,
 	}
 
-	out := make([]flagsource.Event, 0, len(events))
-	stale := src.stale(from)
-	dropped := false
-
-	for i := range events[:len(events)-1] {
-		switch {
-		case events[i].Kind == flagsource.KindGone:
-			// a flag set file that another lane finds (its source has moved to it) is not gone
-			if src.listedElsewhere(from.key, events[i].Set) {
-				continue
+	for i := range res.offers {
+		switch src.admit(from, &res.offers[i], res.stamp) {
+		case offerSend:
+			err := deliver(ctx, m.out, &res.offers[i].event)
+			if err != nil {
+				return err
 			}
-		case stale && (contested(from.passAll, events[i].Set) || src.contestedNow(events[i].Set)):
-			// the pass read under an order that is not the order now: another lane may own the file and have sent a newer
-			// state
-			from.forget(events[i].Set)
 
-			dropped = true
+			src.note(from, &res.offers[i])
 
-			continue
+			res.changed++
+		case offerStale:
+			from.wake()
+		case offerSkip:
 		}
-
-		out = append(out, events[i])
 	}
 
-	if dropped {
-		from.wake()
+	err := m.sendGone(ctx)
+	if err != nil {
+		return err
 	}
 
-	return m.deliver(ctx, append(out, src.view()))
+	view := src.view()
+
+	return deliver(ctx, m.out, &view)
 }
 
 // failed marks the place of the lane as incomplete. A lane that had ended a pass says it at once by sending the end of
@@ -147,78 +192,181 @@ func (m *merged) failed(ctx context.Context, from *lane) {
 
 	view.failed = true
 
-	_ = m.deliver(ctx, []flagsource.Event{m.src.view()})
+	end := m.src.view()
+	_ = deliver(ctx, m.out, &end)
 }
 
-func (m *merged) deliver(ctx context.Context, events []flagsource.Event) error {
-	for i := range events {
-		select {
-		case m.out <- events[i]:
-		case <-ctx.Done():
-			return fmt.Errorf("send: %w", ctx.Err())
+// sendGone sends the flag set files that were sent and that nothing holds any more, and forgets them. The caller holds
+// emitMu.
+func (m *merged) sendGone(ctx context.Context) error {
+	var gone []flagsource.Ref
+
+	for ref := range m.src.files {
+		if !m.src.takenOver(ref) {
+			gone = append(gone, ref)
 		}
+	}
+
+	return sendGone(ctx, m.out, m.src, gone)
+}
+
+// sendGone sends the Gone event of each flag set file, in key order, and forgets what was sent of it.
+func sendGone(ctx context.Context, out chan<- flagsource.Event, src *Source, gone []flagsource.Ref) error {
+	slices.SortFunc(gone, func(a, b flagsource.Ref) int { return strings.Compare(a.String(), b.String()) })
+
+	for _, ref := range gone {
+		err := deliver(ctx, out, &flagsource.Event{Kind: flagsource.KindGone, Set: ref})
+		if err != nil {
+			return err
+		}
+
+		src.mu.Lock()
+		delete(src.files, ref)
+		src.mu.Unlock()
 	}
 
 	return nil
 }
 
-// stale tells whether the order of the sources is not the one that the pass of the lane used.
-func (s *Source) stale(one *lane) bool {
+func deliver(ctx context.Context, out chan<- flagsource.Event, event *flagsource.Event) error {
+	select {
+	case out <- *event:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("send: %w", ctx.Err())
+	}
+}
+
+// admit decides about the offer of a lane. The caller holds emitMu.
+func (s *Source) admit(from *lane, one *offer, stamp uint64) offerVerdict {
+	rec := s.files[one.event.Set]
+	key, rank := s.ownerOf(one.event.Set)
+
+	switch {
+	case key != from.key || rank != one.rank:
+		return offerSkip
+	case rec == nil:
+		return offerSend
+	case rec.sig == one.sig:
+		return offerSkip
+	case rec.from != from && rec.seq > stamp:
+		return offerStale
+	}
+
+	return offerSend
+}
+
+// note records a state that went out. The caller holds emitMu.
+func (s *Source) note(from *lane, one *offer) {
+	event := &one.event
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.order != one.passEpoch
+	rec := s.files[event.Set]
+	if rec == nil {
+		rec = &sentFile{}
+		s.files[event.Set] = rec
+	}
+
+	rec.from, rec.sig, rec.seq = from, one.sig, s.seq.Add(1)
+
+	switch {
+	case event.Kind == flagsource.KindSet || len(event.Bytes) > 0:
+		rec.claimed = true
+	case event.Kind == flagsource.KindUnreadable && !event.Reason.Transient():
+		rec.claimed = false
+	}
 }
 
-// contestedNow tells whether more than one source contains the flag set file.
-func (s *Source) contestedNow(ref flagsource.Ref) bool {
+// forgetFiles drops what was sent of every flag set file. The caller holds emitMu.
+func (s *Source) forgetFiles() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return contested(s.sources, ref)
+	s.files = map[flagsource.Ref]*sentFile{}
 }
 
-// listedElsewhere tells whether a lane other than the one with the key lists the flag set file. The caller holds
-// emitMu.
-func (s *Source) listedElsewhere(key string, ref flagsource.Ref) bool {
-	for other, view := range s.views {
-		if other != key && slices.Contains(view.present, ref) {
+// sentBefore tells whether a state of the flag set file was sent and the file is not gone since.
+func (s *Source) sentBefore(ref flagsource.Ref) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.files[ref] != nil
+}
+
+// claims tells whether the consumer knows the claims of the flag set file: its own bytes were sent.
+func (s *Source) claims(ref flagsource.Ref) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	rec := s.files[ref]
+
+	return rec != nil && rec.claimed
+}
+
+// ownerOf is the key of the lane that owns the flag set file now, and the rank of the file: the position of the first
+// source that contains it (the rank of the bootstrap file's flag set is 0, and its lane is the owner while the file has
+// one). The key is empty when no place holds the file.
+func (s *Source) ownerOf(ref flagsource.Ref) (string, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.ownerLocked(ref)
+}
+
+func (s *Source) ownerLocked(ref flagsource.Ref) (string, int) {
+	if ref == flagsource.BootstrapRef() {
+		if s.def == nil {
+			return "", 0
+		}
+
+		return defaultLaneKey, 0
+	}
+
+	for idx, spec := range s.sources {
+		if contains(spec, ref) {
+			return laneKeyOf(spec), idx + 1
+		}
+	}
+
+	return "", 0
+}
+
+// takenOver tells whether the flag set file may still exist, so that it is not gone: a lane lists it, or the lane that
+// owns it cannot say yet (it has not ended a pass, or failed, or could not list the place of the file, or still says
+// that another lane owns it, or looked before the places changed or before another lane sent the file). The caller
+// holds emitMu.
+func (s *Source) takenOver(ref flagsource.Ref) bool {
+	for _, view := range s.views {
+		if slices.Contains(view.present, ref) {
 			return true
 		}
 	}
 
-	return false
-}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-// takenOver tells whether a source of another lane still holds the flag set file, so that a lane that ends does not
-// make it gone: that lane lists it, or names it, or did not say yet what it lists (or could not list). The caller holds
-// emitMu.
-func (s *Source) takenOver(key string, ref flagsource.Ref) bool {
-	if s.listedElsewhere(key, ref) {
+	key, _ := s.ownerLocked(ref)
+	if key == "" {
+		return false
+	}
+
+	owner := s.lanes[key]
+	if owner == nil {
 		return true
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	for other, one := range s.lanes {
-		if other == key || !slices.ContainsFunc(one.specs, func(spec SourceSpec) bool { return contains(spec, ref) }) {
-			continue
-		}
-
-		view, known := s.views[other]
-		if !known || view.failed || slices.ContainsFunc(view.incomplete, func(inc flagsource.Incomplete) bool {
-			return inc.Scope.Contains(ref)
-		}) {
-			return true
-		}
-
-		if slices.Contains(view.named, ref) {
-			return true
-		}
+	view, known := s.views[key]
+	if !known || view.failed || slices.Contains(view.named, ref) ||
+		slices.ContainsFunc(view.incomplete, func(inc flagsource.Incomplete) bool { return inc.Scope.Contains(ref) }) {
+		return true
 	}
 
-	return false
+	// the owner looked before the places changed, or before another lane sent the file: what it saw is old
+	rec := s.files[ref]
+
+	return view.stamp < s.shaped || rec != nil && rec.from != owner && rec.seq > view.stamp
 }
 
 // view is the end of a pass as the lanes say it together. The caller holds emitMu.
@@ -255,30 +403,30 @@ func (s *Source) view() flagsource.Event {
 		event.IgnoredCount += seen.ignoredCount
 	}
 
+	// a flag set file that was sent and is not gone is present, whatever the lanes said last
+	for ref := range s.files {
+		event.Present = append(event.Present, ref)
+	}
+
 	event.Present = slices.Compact(sortedRefs(event.Present))
 	event.Ignored = event.Ignored[:min(len(event.Ignored), flagsource.MaxIgnored)]
 
 	return event
 }
 
-// retire ends the part of a lane that was stopped (its place is not looked at any more): the flag set files that it
-// sent
-// and that no other lane finds are gone.
+// retire ends the part of a lane that was stopped (its place is not looked at any more): the flag set files that no
+// other lane holds are gone.
 func (s *Source) retire(ctx context.Context, gone *lane, out *merged) {
 	s.emitMu.Lock()
 	defer s.emitMu.Unlock()
 
 	delete(s.views, gone.key)
 
-	var events []flagsource.Event
-
-	for ref := range gone.sent {
-		if !s.takenOver(gone.key, ref) {
-			events = append(events, flagsource.Event{Kind: flagsource.KindGone, Set: ref})
-		}
+	err := out.sendGone(ctx)
+	if err != nil {
+		return
 	}
 
-	slices.SortFunc(events, func(a, b flagsource.Event) int { return strings.Compare(a.Set.String(), b.Set.String()) })
-
-	_ = out.deliver(ctx, append(events, s.view()))
+	end := s.view()
+	_ = deliver(ctx, out.out, &end)
 }

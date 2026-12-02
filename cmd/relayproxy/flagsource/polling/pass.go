@@ -57,17 +57,26 @@ func (u *unit) failf(format string, args ...any) {
 // passResult is what a pass found: the events, ending with the event of the end of the pass, and what did not work in
 // a way that a retry may fix (the places that could not be listed, the connections that could not be read).
 type passResult struct {
-	events  []flagsource.Event
+	offers  []offer
 	trouble []string
-	// listed is the number of objects that the listings of the pass returned.
-	listed int
+	end     flagsource.Event
+	listed  int
+	stamp   uint64
+	changed int
+}
+
+// offer is the state of one flag set file as a pass read it, and its signature (the version it stands for).
+type offer struct {
+	sig   string
+	event flagsource.Event
+	rank  int
 }
 
 // compute runs one pass. A place that cannot be listed does not fail the pass: it is named in its end event and the
 // other places go on. It changes nothing that the status shows; what it reads stays in the caches for the next pass.
 func (s *lane) compute(ctx context.Context) (*passResult, error) {
-	all, sources, epoch := s.places()
-	s.noteOrder(all, epoch)
+	stamp := s.seq.Load()
+	all, sources := s.places()
 
 	s.misCount()
 
@@ -111,7 +120,7 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	s.noteMisses(units, fileEntries)
 
-	events := s.events(units, fileEntries)
+	offers := offersOf(units, fileEntries)
 
 	// the cache keeps what this pass used
 	next := map[string]*entry{}
@@ -130,15 +139,13 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 	present := presentOf(units, found.listed)
 	s.named = found.named
 
-	events = append(events, s.gone(present, found.named, incomplete)...)
-
 	event := flagsource.Event{
 		Kind: flagsource.KindPass, Present: sortedRefs(present), IgnoredCount: len(ignored), Incomplete: incomplete,
 	}
 	event.Ignored = ignored[:min(len(ignored), flagsource.MaxIgnored)]
 
 	return &passResult{
-		events:  append(events, event),
+		end: event, offers: offers, stamp: stamp,
 		trouble: troubleOf(incomplete, setDown, fileDown),
 		listed:  lists.total(),
 	}, nil
@@ -213,69 +220,23 @@ func troubleOf(incomplete []flagsource.Incomplete, downs ...map[string]string) [
 // the delivered passes).
 func (s *lane) misCount() { s.roundNo++ }
 
-// gone returns the events of the flag set files that were sent before and are not there now, and forgets them. A flag
-// set file in a place that could not be listed is not gone: nothing is known of it.
-func (s *lane) gone(present, named []flagsource.Ref, incomplete []flagsource.Incomplete) []flagsource.Event {
-	here := make(map[flagsource.Ref]struct{}, len(present)+len(named))
-	for _, ref := range slices.Concat(present, named) {
-		here[ref] = struct{}{}
-	}
-
-	var out []flagsource.Event
-
-	for ref := range s.sent {
-		if _, ok := here[ref]; ok || inIncomplete(incomplete, ref) {
-			continue
-		}
-
-		delete(s.sent, ref)
-		delete(s.claimed, ref)
-
-		out = append(out, flagsource.Event{Kind: flagsource.KindGone, Set: ref})
-	}
-
-	slices.SortFunc(out, func(a, b flagsource.Event) int { return strings.Compare(a.Set.String(), b.Set.String()) })
-
-	return out
-}
-
 // inIncomplete tells whether a flag set file is in a place that could not be listed.
 func inIncomplete(incomplete []flagsource.Incomplete, ref flagsource.Ref) bool {
 	return slices.ContainsFunc(incomplete, func(inc flagsource.Incomplete) bool { return inc.Scope.Contains(ref) })
 }
 
-// events builds the events of the units, in the order of their keys, and records what was sent. An event is sent only
-// when its flag set file is not as the last one sent said.
-func (s *lane) events(units []*unit, files map[string]*entry) []flagsource.Event {
+// offersOf builds the state of every unit, in the order of the keys. The outlet decides which of them go out.
+func offersOf(units []*unit, files map[string]*entry) []offer {
 	slices.SortFunc(units, func(a, b *unit) int { return strings.Compare(a.ref.String(), b.ref.String()) })
 
-	var out []flagsource.Event
+	out := make([]offer, 0, len(units))
 
 	for _, unt := range units {
 		event, sig := eventOf(unt, files)
-		s.noteClaimed(unt.ref, &event)
-
-		if prev, had := s.sent[unt.ref]; had && prev == sig {
-			continue
-		}
-
-		s.sent[unt.ref] = sig
-
-		out = append(out, event)
+		out = append(out, offer{event: event, sig: sig, rank: unt.rank})
 	}
 
 	return out
-}
-
-// noteClaimed records whether the consumer knows the claims of the flag set file after the event: its own bytes were
-// sent, or the event is a definitive problem of it (no claims). A transient problem changes nothing.
-func (s *lane) noteClaimed(ref flagsource.Ref, event *flagsource.Event) {
-	switch {
-	case event.Kind == flagsource.KindSet || len(event.Bytes) > 0:
-		s.claimed[ref] = struct{}{}
-	case event.Kind == flagsource.KindUnreadable && !event.Reason.Transient():
-		delete(s.claimed, ref)
-	}
 }
 
 func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
@@ -526,7 +487,7 @@ func (s *lane) keepNamed(w *want, ent *entry) *entry {
 		return ent
 	}
 
-	if _, sent := s.sent[w.ref]; !sent {
+	if !s.sentBefore(w.ref) {
 		return ent
 	}
 
@@ -558,7 +519,7 @@ func (s *lane) units(
 		key := wants[i].cacheKey()
 		ent := s.keepNamed(&wants[i], entries[key])
 
-		if _, claimed := s.claimed[wants[i].ref]; !claimed && ent.problem != nil && ent.problem.reason.Transient() {
+		if !s.claims(wants[i].ref) && ent.problem != nil && ent.problem.reason.Transient() {
 			unknown = appendUnknown(unknown, &wants[i], ent.problem)
 
 			continue
@@ -989,39 +950,4 @@ func refsOf(wants []want) []flagsource.Ref {
 	}
 
 	return out
-}
-
-// contested tells whether more than one source contains the flag set file: the one that owns it can change when the
-// order of the sources does.
-func contested(sources []SourceSpec, ref flagsource.Ref) bool {
-	holders := 0
-
-	for _, src := range sources {
-		if contains(src, ref) {
-			holders++
-		}
-	}
-
-	return holders > 1
-}
-
-// noteOrder is the start of a pass: when the order of the sources changed more than once since the last pass, the file
-// that the lane owned may have been another lane's in between, and the consumer holds what that lane sent: the lane
-// sends what it owns again. (After one change, the rank in the signature of an event tells.)
-func (s *lane) noteOrder(all []SourceSpec, epoch uint64) {
-	// a change of the order that moved the owner of a file from this lane and back, between two passes of the lane
-	if !s.whole && s.passAll != nil && epoch > s.passEpoch+1 {
-		for ref := range s.sent {
-			s.forget(ref)
-		}
-	}
-
-	s.passAll, s.passEpoch = all, epoch
-}
-
-// forget makes the lane send a flag set file again at its next pass, and keeps it for the Gone that it owes.
-func (s *lane) forget(ref flagsource.Ref) {
-	s.sent[ref] = ""
-
-	delete(s.claimed, ref)
 }

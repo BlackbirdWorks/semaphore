@@ -145,8 +145,10 @@ The limit: the flag sets of **one** source share that source's poll.
 - If one flag set of a source has flag files on another connection that is slow or hangs, the other flag sets of that
   source wait for it. Put flag sets whose flag files live on a different connection in a source of their own.
 
-A flag set file that two sources contain is read by the first of them. The consumers get its states in the order they
-were read, also when you change the sources: the file is kept, and the new owner takes it at its next pass.
+A flag set file that two sources contain belongs to the first of them: only that source reads it.
+
+- The consumers get its states in the order they were read, also when you change the sources.
+- A change of the sources keeps the file. The new first source takes it at its next pass.
 
 At the start, with no restored state:
 

@@ -31,9 +31,11 @@ type Source struct {
 	def *flagsource.SetFile
 	// lanes are the loops that [Source.Run] runs, by key; whole is the lane of [Source.Poll], which looks at every place
 	// in one pass.
-	lanes    map[string]*lane
-	whole    *lane
-	views    map[string]*laneView
+	lanes map[string]*lane
+	whole *lane
+	views map[string]*laneView
+	// files is what the outlet sent of each flag set file; seq counts what it sent. Written under emitMu and mu.
+	files    map[flagsource.Ref]*sentFile
 	backends map[string]Backend
 	reshape  chan struct{}
 	now      func() time.Time
@@ -41,8 +43,10 @@ type Source struct {
 	sources  []SourceSpec
 	stats    flagsource.Stats
 	cfg      Config
-	// order counts the changes of the order of the sources: a pass that started under another order is stale.
-	order uint64
+	// seq counts the states that the outlet sent and the changes of the places to look at: a pass notes it when it
+	// starts. shaped is its value after the last change of the places: what a pass that started before it saw is old.
+	seq    atomic.Uint64
+	shaped uint64
 	// defRev counts the changes of def: the marker of its flag set file.
 	defRev uint64
 	// emitMu orders what the lanes send: the events of a lane and the end of its pass go out together.
@@ -78,6 +82,7 @@ func New(cfg *Config) (*Source, error) {
 		sources:  sources,
 		lanes:    map[string]*lane{},
 		views:    map[string]*laneView{},
+		files:    map[flagsource.Ref]*sentFile{},
 		reshape:  make(chan struct{}, 1),
 		lanesUp:  make(chan struct{}),
 	}
@@ -101,7 +106,7 @@ func (s *Source) SetSources(sources []SourceSpec) (bool, error) {
 	s.sources = next
 
 	if changed {
-		s.order++
+		s.shaped = s.seq.Add(1)
 	}
 
 	s.mu.Unlock()
@@ -125,6 +130,11 @@ func (s *Source) SetDefault(def *flagsource.SetFile) bool {
 
 	hadDefault := s.def != nil
 	s.def = def
+
+	if hadDefault != (def != nil) {
+		s.shaped = s.seq.Add(1)
+	}
+
 	s.mu.Unlock()
 
 	if hadDefault != (def != nil) {
@@ -198,6 +208,11 @@ func (s *Source) Refresh(ctx context.Context) error {
 			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
 		}
 
+		if one.isRetired() {
+			// its place is not looked at any more: what its last pass said is no answer to the call
+			continue
+		}
+
 		if err != nil && first == nil {
 			first = err
 		}
@@ -231,7 +246,8 @@ func (s *lane) waitEndedOrLanes(ctx context.Context, need uint64, ready <-chan s
 	}
 }
 
-// waitEnded waits until the lane has ended the pass with the number, and returns its error.
+// waitEnded waits until the lane has ended the pass with the number, and returns its error. It stops waiting for a lane
+// that is retired: that lane never starts the pass.
 func (s *lane) waitEnded(ctx context.Context, need uint64) error {
 	for {
 		s.mu.Lock()
@@ -247,9 +263,21 @@ func (s *lane) waitEnded(ctx context.Context, need uint64) error {
 
 		select {
 		case <-ended:
+		case <-s.retired:
+			return nil
 		case <-ctx.Done():
 			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
 		}
+	}
+}
+
+// isRetired tells that the lane was stopped because its place is not looked at any more.
+func (s *lane) isRetired() bool {
+	select {
+	case <-s.retired:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -350,6 +378,7 @@ func (ls *laneSet) follow(ctx context.Context) {
 		delete(ls.src.lanes, key)
 		ls.src.mu.Unlock()
 
+		close(started.lane.retired)
 		started.cancel()
 		<-started.done
 
@@ -405,6 +434,7 @@ func (ls *laneSet) stopAll() {
 
 	ls.src.emitMu.Lock()
 	ls.src.views = map[string]*laneView{}
+	ls.src.forgetFiles()
 	ls.src.emitMu.Unlock()
 }
 
@@ -467,8 +497,7 @@ func (s *Source) desired() []*lane {
 	}
 
 	for _, spec := range s.sources {
-		scope := flagsource.Scope{Connection: spec.Connection, Prefix: spec.Prefix, Key: spec.Key}
-		get(scope.String(), scope, []SourceSpec{spec}, false)
+		get(laneKeyOf(spec), scopeOf(spec), []SourceSpec{spec}, false)
 	}
 
 	if s.def != nil {
@@ -506,6 +535,14 @@ func (s *Source) jitterValue() float64 {
 	}
 
 	return poller.Clamp(s.cfg.Jitter())
+}
+
+// laneKeyOf is the key of the lane of a source.
+func laneKeyOf(spec SourceSpec) string { return scopeOf(spec).String() }
+
+// scopeOf is the place a source looks at.
+func scopeOf(spec SourceSpec) flagsource.Scope {
+	return flagsource.Scope{Connection: spec.Connection, Prefix: spec.Prefix, Key: spec.Key}
 }
 
 // signature of the state a flag set file was sent in.

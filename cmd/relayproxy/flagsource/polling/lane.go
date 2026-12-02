@@ -50,13 +50,12 @@ type lane struct {
 	// with the pass that found it: they are asked for one by one while a flag set file names a key in them, and listed
 	// again after perKeyRetryPasses passes. Nothing is shared.
 	perKeyFolders map[string]uint64
-	sent          map[flagsource.Ref]string
 	partial       map[string]*partialList
-	// claimed holds the flag set files whose claims the consumer knows: their own bytes were sent.
-	claimed map[flagsource.Ref]struct{}
-	// nudge asks for a pass now; endCh is closed when a pass ends.
-	nudge chan struct{}
-	endCh chan struct{}
+	// nudge asks for a pass now; endCh is closed when a pass ends; retired is closed when the lane is stopped for good
+	// (its place is not looked at any more).
+	nudge   chan struct{}
+	endCh   chan struct{}
+	retired chan struct{}
 	// misses are the flag files that were missing, and when they are asked for again.
 	misses     map[string]miss
 	cache      map[string]*entry
@@ -64,12 +63,10 @@ type lane struct {
 	lastLogged string
 	key        string
 	errMsg     string
-	// named are the flag set files that a source of this lane names and that another source owns. passAll is the order of
-	// the sources that the last pass used, and passEpoch its number. Only the pass of the lane reads and writes them.
-	named     []flagsource.Ref
-	specs     []SourceSpec
-	passAll   []SourceSpec
-	passEpoch uint64
+	// named are the flag set files that a source of this lane names and that another source owns. Only the pass of the
+	// lane reads and writes them.
+	named []flagsource.Ref
+	specs []SourceSpec
 	// roundNo numbers the passes for the backoff of missing files.
 	roundNo uint64
 	started uint64
@@ -85,8 +82,11 @@ func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec
 	return &lane{
 		Source: src, key: key, scope: scope, specs: specs,
 		cache: map[string]*entry{}, misses: map[string]miss{}, partial: map[string]*partialList{},
-		perKeyFolders: map[string]uint64{}, sent: map[flagsource.Ref]string{}, claimed: map[flagsource.Ref]struct{}{},
-		nudge: make(chan struct{}, 1), endCh: make(chan struct{}), slot: make(chan struct{}, 1),
+		perKeyFolders: map[string]uint64{},
+		nudge: make(
+			chan struct{},
+			1,
+		), endCh: make(chan struct{}), retired: make(chan struct{}), slot: make(chan struct{}, 1),
 	}
 }
 
@@ -110,17 +110,16 @@ func (s *lane) wake() {
 }
 
 // places are every source (for the rank of a flag set file) and the ones this lane looks at.
-func (s *lane) places() ([]SourceSpec, []SourceSpec, uint64) {
+func (s *lane) places() ([]SourceSpec, []SourceSpec) {
 	s.mu.Lock()
 	all := slices.Clone(s.sources)
-	epoch := s.order
 	s.mu.Unlock()
 
 	if s.whole {
-		return all, all, epoch
+		return all, all
 	}
 
-	return all, s.specs, epoch
+	return all, s.specs
 }
 
 // usesDefault tells that the lane sends the flag set of the bootstrap file.
@@ -221,7 +220,7 @@ func (s *lane) pass(ctx context.Context, out outlet) error {
 		return err
 	}
 
-	err = out.send(ctx, s, res.events)
+	err = out.send(ctx, s, res)
 	if err != nil {
 		err = fmt.Errorf("polling: %w", err)
 		s.endPass(span, res, err)
@@ -266,7 +265,7 @@ func (s *lane) endPass(span tracing.Span, res *passResult, err error) {
 		return
 	}
 
-	_, sources, _ := s.places()
+	_, sources := s.places()
 
 	connections := make([]string, 0, len(sources))
 	prefixes := make([]string, 0, len(sources))
@@ -301,7 +300,7 @@ func (s *lane) endPass(span tracing.Span, res *passResult, err error) {
 		// the last event of a pass is its end: the others are what changed
 		attrs = append(attrs,
 			attribute.Int(attrListed, res.listed),
-			attribute.Int(attrChanged, max(len(res.events)-1, 0)),
+			attribute.Int(attrChanged, res.changed),
 			attribute.Int(attrIncomplete, len(res.trouble)))
 	}
 

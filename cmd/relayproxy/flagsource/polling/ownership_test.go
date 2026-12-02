@@ -430,11 +430,9 @@ func TestSource_Run_ARemovedOwnerThatAnotherPrefixListsLeavesTheFile(t *testing.
 	_, err := rig.src.SetSources([]polling.SourceSpec{nested})
 	require.NoError(t, err)
 
-	got := collect(t, rig, func(got []flagsource.Event) bool {
-		return slices.ContainsFunc(got, func(event flagsource.Event) bool {
-			return event.Kind == flagsource.KindSet && event.Set == ref
-		})
-	})
+	// the retired lane ends with one view, and the lane that owns the file now ends a pass: the state of the file is the
+	// same, so it is not sent again
+	got := collect(t, rig, passes(2))
 
 	for i := range got {
 		assert.NotEqual(
