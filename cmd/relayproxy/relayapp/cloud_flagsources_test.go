@@ -69,7 +69,10 @@ func runCloudRelay(t *testing.T, remote *remoteStore, env map[string]string) {
 
 	// a new flag set file with a flag file of its own appears after the next poll
 	rig.store.put("flags/second.yaml", []byte(flagYAML(7)))
-	rig.store.put("flagsets/second.yaml", []byte("apiKeys: ["+cloudSecondKey+"]\nflags:\n  - {key: flags/second.yaml}\n"))
+	rig.store.put(
+		"flagsets/second.yaml",
+		[]byte("apiKeys: ["+cloudSecondKey+"]\nflags:\n  - {key: flags/second.yaml}\n"),
+	)
 	change()
 
 	status, value = rig.evaluate(cloudSecondKey)
@@ -114,7 +117,8 @@ func TestE2E_RelayGCSSource(t *testing.T) {
 	server.CreateBucketWithOpts(fakestorage.CreateBucketOpts{Name: gcsBucketName})
 
 	runCloudRelay(t, &remoteStore{
-		connection: "    type: googleStorage\n    bucket: " + gcsBucketName + "\n    endpoint: " + server.URL() + "/storage/v1/\n",
+		connection: "    type: googleStorage\n    bucket: " + gcsBucketName + "\n    endpoint: " + server.URL() +
+			"/storage/v1/\n",
 		put: func(key string, data []byte) {
 			server.CreateObject(fakestorage.Object{BucketName: gcsBucketName, Name: key, Content: data})
 		},
@@ -126,7 +130,7 @@ func TestE2E_RelayGCSSource(t *testing.T) {
 
 // plantedServiceAccount is a service account key file whose private key is generated for the test, with the token
 // endpoint at tokenURL.
-func plantedServiceAccount(t *testing.T, tokenURL string) (file, secretPart string) {
+func plantedServiceAccount(t *testing.T, tokenURL string) (string, string) {
 	t.Helper()
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -181,7 +185,8 @@ func runCredentialScan(t *testing.T, remote *remoteStore, env map[string]string,
 		require.FailNow(t, "the reader did not end its round")
 	}
 
-	outputs := []string{rig.stderr.String(), rig.stdout.String()}
+	outputs := make([]string, 0, 5)
+	outputs = append(outputs, rig.stderr.String(), rig.stdout.String())
 
 	for _, path := range []string{infoPath, readyPath, "/metrics"} {
 		_, body := get(t, rig.opsURL+path, http.Header{"X-Api-Key": {adminKey}})

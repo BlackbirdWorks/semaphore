@@ -77,13 +77,6 @@ func (m *memLister) Get(_ context.Context, req objectstore.GetRequest) (objectst
 	return objectstore.Object{Bytes: slices.Clone(content)}, nil
 }
 
-func (m *memLister) entry(key string) objectstore.ListEntry {
-	return objectstore.ListEntry{
-		Key: key, Marker: strconv.Itoa(m.version[key]), Size: int64(len(m.objects[key])),
-		Modified: time.Unix(1, 0),
-	}
-}
-
 func (m *memLister) List(_ context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -129,6 +122,13 @@ func (m *memLister) Head(_ context.Context, key string) (objectstore.ListEntry, 
 	}
 
 	return m.entry(key), nil
+}
+
+func (m *memLister) entry(key string) objectstore.ListEntry {
+	return objectstore.ListEntry{
+		Key: key, Marker: strconv.Itoa(m.version[key]), Size: int64(len(m.objects[key])),
+		Modified: time.Unix(1, 0),
+	}
 }
 
 func TestRunLister(t *testing.T) {

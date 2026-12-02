@@ -10,7 +10,10 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 )
 
-const pathSourceConn = "flagSets.sources[0].connection"
+const (
+	pathSourceConn = "flagSets.sources[0].connection"
+	pathFlagsConn  = "flags.sources[0].connection"
+)
 
 const directDoc = control + "flagSets:\n  sources:\n    - {connection: control, prefix: flagsets/}\n"
 
@@ -276,12 +279,12 @@ func TestFlags_Errors(t *testing.T) {
 			name:     "a source on a connection that is not there",
 			doc:      control + "flags:\n  sources:\n    - {connection: nope, key: a.yaml}\n",
 			wantErr:  bootstrap.ErrDanglingReference,
-			wantPath: "flags.sources[0].connection",
+			wantPath: pathFlagsConn,
 			wantLine: 6,
 		},
 		{
 			name: "a source with no connection", doc: control + "flags:\n  sources:\n    - {key: a.yaml}\n",
-			wantErr: bootstrap.ErrMissingValue, wantPath: "flags.sources[0].connection", wantLine: 6,
+			wantErr: bootstrap.ErrMissingValue, wantPath: pathFlagsConn, wantLine: 6,
 		},
 		{
 			name:     "a source with a key and a prefix",
@@ -418,15 +421,21 @@ func TestFlagSources_CloudConnections(t *testing.T) {
 		{
 			name: "a flag set source on a gcs connection with no bucket",
 			doc:  head + "  g:\n    type: googleStorage\n" + sets, wantErr: bootstrap.ErrMissingValue,
-			wantPath: "connections.g.bucket", wantLine: 3,
+			wantPath: pathBucket, wantLine: 3,
 		},
 		{
-			name: "a flag set source on a kinesis connection", doc: head + "  g: {type: kinesis, region: us-east-1}\n" + sets,
-			wantErr: bootstrap.ErrWrongConnectionType, wantPath: pathSourceConn, wantLine: 6,
+			name:     "a flag set source on a kinesis connection",
+			doc:      head + "  g: {type: kinesis, region: us-east-1}\n" + sets,
+			wantErr:  bootstrap.ErrWrongConnectionType,
+			wantPath: pathSourceConn,
+			wantLine: 6,
 		},
 		{
-			name: "a flags source on an http connection", doc: head + "  g: {type: http, url: 'https://example.com'}\n" + flags,
-			wantErr: bootstrap.ErrWrongConnectionType, wantPath: "flags.sources[0].connection", wantLine: 6,
+			name:     "a flags source on an http connection",
+			doc:      head + "  g: {type: http, url: 'https://example.com'}\n" + flags,
+			wantErr:  bootstrap.ErrWrongConnectionType,
+			wantPath: pathFlagsConn,
+			wantLine: 6,
 		},
 	})
 }

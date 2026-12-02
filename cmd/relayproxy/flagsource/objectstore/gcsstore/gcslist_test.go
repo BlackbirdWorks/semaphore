@@ -2,7 +2,6 @@ package gcsstore_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
+
+// listPrefix is the prefix the tests list below.
+const listPrefix = "sets/"
 
 // prefixedBackend writes below the prefix of the connection, as a publisher of the bucket does.
 type prefixedBackend struct {
@@ -117,38 +119,40 @@ func TestGCSStore_List(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		pages      map[string]string
 		wantErr    error
+		pages      map[string]string
 		name       string
 		prefix     string
-		req        objectstore.ListRequest
-		wantKeys   []string
 		wantNext   string
 		wantMarker string
+		req        objectstore.ListRequest
+		wantKeys   []string
 	}{
 		{
-			name:       "the keys are below the prefix of the connection, a folder placeholder is left out",
-			prefix:     "teams/a",
-			req:        objectstore.ListRequest{Prefix: "sets/"},
-			pages:      map[string]string{"": `{"items":[` + item("teams/a/sets/", 1, 0) + `,` + item("teams/a/sets/x.yaml", 7, 3) + `]}`},
+			name:   "the keys are below the prefix of the connection, a folder placeholder is left out",
+			prefix: "teams/a",
+			req:    objectstore.ListRequest{Prefix: listPrefix},
+			pages: map[string]string{
+				"": `{"items":[` + item("teams/a/sets/", 1, 0) + `,` + item("teams/a/sets/x.yaml", 7, 3) + `]}`,
+			},
 			wantKeys:   []string{"sets/x.yaml"},
 			wantMarker: "7/3",
 		},
 		{
 			name:     "a token goes on to the next page",
-			req:      objectstore.ListRequest{Prefix: "sets/", Limit: 1},
+			req:      objectstore.ListRequest{Prefix: listPrefix, Limit: 1},
 			pages:    map[string]string{"": `{"items":[` + item("sets/a.yaml", 1, 1) + `],"nextPageToken":"t1"}`},
 			wantKeys: []string{"sets/a.yaml"}, wantNext: "t1", wantMarker: "1/1",
 		},
 		{
 			name:    "a token that comes back is a failed listing",
-			req:     objectstore.ListRequest{Prefix: "sets/", Token: "t1"},
+			req:     objectstore.ListRequest{Prefix: listPrefix, Token: "t1"},
 			pages:   map[string]string{"t1": `{"items":[` + item("sets/a.yaml", 1, 1) + `],"nextPageToken":"t1"}`},
 			wantErr: storekit.ErrListLoop,
 		},
 		{
 			name:    "a missing bucket is a configuration failure",
-			req:     objectstore.ListRequest{Prefix: "sets/"},
+			req:     objectstore.ListRequest{Prefix: listPrefix},
 			pages:   map[string]string{"other": ""},
 			wantErr: storekit.ErrCloudNoContainer,
 		},
@@ -203,13 +207,24 @@ func TestGCSStore_List_Failures(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		status        int
 		wantReason    string
+		status        int
 		wantRetryable bool
 		wantThrottled bool
 	}{
-		{name: "throttled", status: http.StatusTooManyRequests, wantReason: objectstore.ReasonError, wantRetryable: true, wantThrottled: true},
-		{name: "unavailable", status: http.StatusServiceUnavailable, wantReason: objectstore.ReasonError, wantRetryable: true},
+		{
+			name:          "throttled",
+			status:        http.StatusTooManyRequests,
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+			wantThrottled: true,
+		},
+		{
+			name:          "unavailable",
+			status:        http.StatusServiceUnavailable,
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+		},
 		{name: "denied", status: http.StatusForbidden, wantReason: objectstore.ReasonDenied},
 	}
 
@@ -223,7 +238,7 @@ func TestGCSStore_List_Failures(t *testing.T) {
 				_, _ = w.Write([]byte(`{"error":{"code":` + strconv.Itoa(tt.status) + `,"message":"no"}}`))
 			}))
 
-			_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+			_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 
 			var fetchErr *objectstore.FetchError
 
@@ -241,6 +256,7 @@ func TestGCSStore_List_Trace(t *testing.T) {
 
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
 	handler := &listHandler{pages: map[string]string{"": `{"items":[` + item("sets/a.yaml", 1, 1) + `]}`}}
@@ -254,18 +270,18 @@ func TestGCSStore_List_Trace(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = store.Close() })
 
-	_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+	_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 	require.NoError(t, err)
 
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 1, "one client span for one call")
 
 	for _, attr := range spans[0].Attributes {
-		assert.NotContains(t, strings.ToLower(attr.Value.Emit()), "bearer")
+		assert.NotContains(t, strings.ToLower(attr.Value.String()), "bearer")
 	}
 
 	assert.False(t, store.CanHead())
 
 	_, err = store.Head(t.Context(), "sets/a.yaml")
-	require.True(t, errors.Is(err, objectstore.ErrHeadUnsupported))
+	require.ErrorIs(t, err, objectstore.ErrHeadUnsupported)
 }

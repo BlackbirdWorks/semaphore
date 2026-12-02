@@ -22,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 )
 
+// listPrefix is the prefix the tests list below.
+const listPrefix = "sets/"
+
 const gcsListOK = `{"items":[{"name":"sets/a.yaml","generation":"3","size":"2","updated":"2026-01-02T03:04:05Z"}]}`
 
 func gcsList(w http.ResponseWriter, _ *http.Request) {
@@ -30,7 +33,7 @@ func gcsList(w http.ResponseWriter, _ *http.Request) {
 }
 
 // gcsListerOn builds the Google store on the handler, with the service account key file the test plants (empty: none).
-func gcsListerOn(t *testing.T, handler http.Handler, keyFile string) objectstore.Lister {
+func gcsListerOn(t *testing.T, handler http.Handler, keyFile string) *gcsstore.Store {
 	t.Helper()
 
 	srv := httptest.NewServer(handler)
@@ -59,7 +62,7 @@ func TestCloudStore_ListRedirectToAnotherHostIsRefused(t *testing.T) {
 		http.Redirect(w, r, other+"/elsewhere", http.StatusTemporaryRedirect)
 	}), "")
 
-	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 
 	require.ErrorIs(t, err, storekit.ErrHTTPRedirectRefused)
 	assert.Zero(t, hits.Load(), "the other host saw a request")
@@ -75,13 +78,9 @@ func TestCloudStore_ListAmbientVariablesAreInert(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
 	t.Cleanup(other.Close)
 
-	for name, value := range map[string]string{
-		"GCE_METADATA_HOST": other.Listener.Addr().String(),
-		"HTTP_PROXY":        other.URL,
-		"HTTPS_PROXY":       other.URL,
-	} {
-		t.Setenv(name, value)
-	}
+	t.Setenv("GCE_METADATA_HOST", other.Listener.Addr().String())
+	t.Setenv("HTTP_PROXY", other.URL)
+	t.Setenv("HTTPS_PROXY", other.URL)
 
 	auth := make(chan string, 1)
 	store := gcsListerOn(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -90,7 +89,7 @@ func TestCloudStore_ListAmbientVariablesAreInert(t *testing.T) {
 		gcsList(w, r)
 	}), "")
 
-	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 	require.NoError(t, err)
 	require.Len(t, page.Entries, 1)
 
@@ -101,7 +100,7 @@ func TestCloudStore_ListAmbientVariablesAreInert(t *testing.T) {
 // Plants of the redaction test: a service account key file with a distinctive token.
 const plantedToken = "PLANTED-ACCESS-TOKEN-9876543210"
 
-func plantedServiceAccount(t *testing.T, tokenURL string) (file, privateKey string) {
+func plantedServiceAccount(t *testing.T, tokenURL string) (string, string) {
 	t.Helper()
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -142,7 +141,7 @@ func TestCloudStore_ListFailureNeverShowsACredential(t *testing.T) {
 		_, _ = fmt.Fprintf(w, "%s %v", r.URL.String(), r.Header)
 	}), keyFile)
 
-	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 	require.Error(t, err)
 	assert.True(t, signed.Load(), "the request carried the token the test looks for")
 

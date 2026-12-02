@@ -24,9 +24,11 @@ import (
 // the requests that describe one object, and the requests that read one. It sits on the network, so what it counts
 // is what left the relay.
 type cloudWire struct {
-	lists, heads, reads atomic.Int64
 	// URL is the address of the proxy.
-	URL string
+	URL   string
+	lists atomic.Int64
+	heads atomic.Int64
+	reads atomic.Int64
 }
 
 func startCloudWire(t *testing.T, target string) *cloudWire {
@@ -110,7 +112,7 @@ func (s *spanSink) assertClientSpans(t *testing.T, wire *cloudWire, secrets ...s
 
 		for _, attr := range call.Attributes() {
 			for _, secret := range secrets {
-				assert.NotContains(t, attr.Value.Emit(), secret)
+				assert.NotContains(t, attr.Value.String(), secret)
 			}
 		}
 	}

@@ -56,7 +56,10 @@ func TestE2E_FlagSourcesGCS(t *testing.T) {
 					server.CreateObject(fakestorage.Object{BucketName: gcsFlagBucket, Name: below(key), Content: data})
 				},
 				remove: func(key string) {
-					require.NoError(t, server.Client().Bucket(gcsFlagBucket).Object(below(key)).Delete(context.Background()))
+					require.NoError(
+						t,
+						server.Client().Bucket(gcsFlagBucket).Object(below(key)).Delete(context.Background()),
+					)
 				},
 				doc: "version: 2\nconnections:\n  src:\n" + conn +
 					flagTail("    - {connection: src, prefix: flagsets/}\n", ""),

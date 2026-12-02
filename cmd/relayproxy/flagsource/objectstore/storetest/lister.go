@@ -11,6 +11,16 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 )
 
+const (
+	// setsPrefix is the prefix the cases list below.
+	setsPrefix = "sets/"
+	// The sizes of the listings of the cases: more keys than a page holds, so that a listing has several pages.
+	pagesKeys, pagesLimit, wholeLimit = 23, 5, 7
+	tokenKeys, tokenLimit             = 9, 4
+	// getLimit is the size limit of the reads the cases make.
+	getLimit = 100
+)
+
 // ListerFixture is one store that lists, with the backend that arranges its objects.
 type ListerFixture struct {
 	// Store reads the objects the Lister lists: the key of an entry is the key of a Get.
@@ -124,16 +134,16 @@ func listerCases() []listerCase {
 func casePages(t *testing.T, fix *ListerFixture) {
 	t.Helper()
 
-	want := numbered("sets/", 23)
+	want := numbered(setsPrefix, pagesKeys)
 
 	putAll(t, fix, want...)
 	putAll(t, fix, "other/a.yaml", "sets-not/a.yaml")
 
-	got := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: "sets/", Limit: 5})
+	got := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: setsPrefix, Limit: pagesLimit})
 
 	assert.Equal(t, want, pageKeys(got))
 
-	whole := listEntries(t, fix.Lister, objectstore.ListRequest{Limit: 7})
+	whole := listEntries(t, fix.Lister, objectstore.ListRequest{Limit: wholeLimit})
 
 	assert.Equal(t, slices.Sorted(slices.Values(append(slices.Clone(want), "other/a.yaml", "sets-not/a.yaml"))),
 		pageKeys(whole))
@@ -142,20 +152,23 @@ func casePages(t *testing.T, fix *ListerFixture) {
 func caseToken(t *testing.T, fix *ListerFixture) {
 	t.Helper()
 
-	keys := numbered("sets/", 9)
+	keys := numbered(setsPrefix, tokenKeys)
 
 	putAll(t, fix, keys...)
 
-	first, err := fix.Lister.List(t.Context(), objectstore.ListRequest{Prefix: "sets/", Limit: 4})
+	first, err := fix.Lister.List(t.Context(), objectstore.ListRequest{Prefix: setsPrefix, Limit: tokenLimit})
 	require.NoError(t, err)
 	require.NotEmpty(t, first.Next, "more keys than a page holds")
-	assert.Equal(t, keys[:4], pageKeys(first.Entries))
+	assert.Equal(t, keys[:tokenLimit], pageKeys(first.Entries))
 
 	// a caller that lost the answer asks again with the same token and gets the same page
 	for range 2 {
-		second, err := fix.Lister.List(t.Context(), objectstore.ListRequest{Prefix: "sets/", Limit: 4, Token: first.Next})
-		require.NoError(t, err)
-		assert.Equal(t, keys[4:8], pageKeys(second.Entries))
+		second, again := fix.Lister.List(
+			t.Context(),
+			objectstore.ListRequest{Prefix: setsPrefix, Limit: tokenLimit, Token: first.Next},
+		)
+		require.NoError(t, again)
+		assert.Equal(t, keys[tokenLimit:2*tokenLimit], pageKeys(second.Entries))
 	}
 }
 
@@ -185,7 +198,7 @@ func caseDelimiter(t *testing.T, fix *ListerFixture) {
 
 	putAll(t, fix, "sets/a.yaml", "sets/b.yaml", "sets/deep/c.yaml", "sets/deep/er/d.yaml")
 
-	got := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: "sets/", Delimiter: "/", Limit: 1})
+	got := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: setsPrefix, Delimiter: "/", Limit: 1})
 
 	assert.Equal(t, []string{"sets/a.yaml", "sets/b.yaml"}, pageKeys(got))
 }
@@ -198,7 +211,7 @@ func caseMarker(t *testing.T, fix *ListerFixture) {
 	list := func() map[string]string {
 		markers := map[string]string{}
 
-		for _, entry := range listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: "sets/"}) {
+		for _, entry := range listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: setsPrefix}) {
 			markers[entry.Key] = entry.Marker
 		}
 
@@ -225,7 +238,7 @@ func caseVanished(t *testing.T, fix *ListerFixture) {
 	putAll(t, fix, "sets/a.yaml", "sets/b.yaml")
 	require.NoError(t, fix.Backend.Delete("sets/a.yaml"))
 
-	got := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: "sets/"})
+	got := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: setsPrefix})
 
 	assert.Equal(t, []string{"sets/b.yaml"}, pageKeys(got))
 }
@@ -237,14 +250,14 @@ func caseEntry(t *testing.T, fix *ListerFixture) {
 
 	require.NoError(t, fix.Backend.Put("sets/a.yaml", content))
 
-	got := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: "sets/"})
+	got := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: setsPrefix})
 	require.Len(t, got, 1)
 
 	assert.Equal(t, "sets/a.yaml", got[0].Key)
 	assert.EqualValues(t, len(content), got[0].Size)
 	assert.False(t, got[0].Modified.IsZero(), "the store reports a modification time")
 
-	obj, err := fix.Store.Get(t.Context(), objectstore.GetRequest{Key: got[0].Key, Limit: 100})
+	obj, err := fix.Store.Get(t.Context(), objectstore.GetRequest{Key: got[0].Key, Limit: getLimit})
 	require.NoError(t, err)
 	assert.Equal(t, content, obj.Bytes)
 }
@@ -254,7 +267,7 @@ func caseHead(t *testing.T, fix *ListerFixture) {
 
 	putAll(t, fix, "sets/a.yaml")
 
-	listed := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: "sets/"})
+	listed := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: setsPrefix})
 	require.Len(t, listed, 1)
 
 	if !fix.Lister.CanHead() {
