@@ -85,7 +85,7 @@ func TestFixturesAreRead(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
 
-			got, info, err := controlplane.UnmarshalManifest(readFixture(t, file))
+			got, info, err := controlplane.UnmarshalManifest(fixture.Read(t, fixturesFS, file))
 			require.NoError(t, err)
 			assert.Empty(t, info.UnknownFields)
 			assert.Equal(t, wantManifest, got)
@@ -96,7 +96,7 @@ func TestFixturesAreRead(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
 
-			got, info, err := controlplane.UnmarshalFlagSet(readFixture(t, file))
+			got, info, err := controlplane.UnmarshalFlagSet(fixture.Read(t, fixturesFS, file))
 			require.NoError(t, err)
 			assert.Empty(t, info.UnknownFields)
 			assert.Equal(t, wantSet, got)
@@ -107,7 +107,7 @@ func TestFixturesAreRead(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
 
-			got, info, err := controlplane.UnmarshalSegments(readFixture(t, file))
+			got, info, err := controlplane.UnmarshalSegments(fixture.Read(t, fixturesFS, file))
 			require.NoError(t, err)
 			assert.Empty(t, info.UnknownFields)
 			assert.Equal(t, wantSegments, got)
@@ -120,21 +120,12 @@ func TestFixturesAreRead(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
 
-			got, info, err := controlplane.UnmarshalFlags(readFixture(t, file), format)
+			got, info, err := controlplane.UnmarshalFlags(fixture.Read(t, fixturesFS, file), format)
 			require.NoError(t, err)
 			assert.Empty(t, info.UnknownFields)
 			assert.Equal(t, fixtureFlags(), got)
 		})
 	}
-}
-
-func readFixture(t *testing.T, name string) []byte {
-	t.Helper()
-
-	data, err := fixturesFS.ReadFile("testdata/fixtures/" + name)
-	require.NoError(t, err)
-
-	return data
 }
 
 func roundTripManifest(
