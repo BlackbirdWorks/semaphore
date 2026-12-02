@@ -68,14 +68,14 @@ func connector() Connector {
 				return nil, fmt.Errorf("valkey: %w", segmentadmin.ErrStore) // the error holds an address
 			}
 
-			return valkeyadmin.NewValkey(client), nil
+			return valkeyadmin.New(client), nil
 		case conn.Redis != nil:
 			opts, err := segmentstore.RedisOptions(conn.Redis, secrets)
 			if err != nil {
 				return nil, fmt.Errorf("redis: %w", err)
 			}
 
-			return redisadmin.NewRedis(redis.NewUniversalClient(opts)), nil
+			return redisadmin.New(redis.NewUniversalClient(opts)), nil
 		}
 
 		return nil, ErrNotStore

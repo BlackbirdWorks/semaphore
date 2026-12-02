@@ -54,6 +54,9 @@ type LayerSpec struct {
 	// SDKModules lists the import paths of the client libraries. An entry matches the package of that path and every
 	// package below it ("github.com/redis/go-redis" matches "github.com/redis/go-redis/v9").
 	SDKModules []string
+	// SDKPackages lists packages of the module, relative to its root, that carry a client library of SDKModules for
+	// the code that imports them (a helper that wraps an SDK type). A layer of NoSDK may not import them either.
+	SDKPackages []string
 }
 
 // AllowedImport is one import that breaks the rule and is let through until it is fixed. An entry matches the files
@@ -142,6 +145,9 @@ func (s *LayerSpec) isSDK(importPath string) bool {
 		return importPath == module || strings.HasPrefix(importPath, module+"/")
 	})
 }
+
+// isSDKPackage tells whether a package of the module is one that carries a client library.
+func (s *LayerSpec) isSDKPackage(rel string) bool { return slices.Contains(s.SDKPackages, rel) }
 
 // forbidsSDK tells whether the layer may not import a client library.
 func (s *LayerSpec) forbidsSDK(layer Layer) bool { return slices.Contains(s.NoSDK, layer) }
@@ -239,7 +245,12 @@ func appendSDK(
 		return out
 	}
 
-	what := fmt.Sprintf("%s (%s) imports the client library %s", site.from, layer, site.to)
+	kind := "the client library"
+	if spec.isSDKPackage(site.to) {
+		kind = "the package that carries a client library:"
+	}
+
+	what := fmt.Sprintf("%s (%s) imports %s %s", site.from, layer, kind, site.to)
 	if idx >= 0 {
 		what += ": one more than the allow-list says. Do not raise the count: fix the import"
 	} else {
@@ -418,12 +429,20 @@ func fileImports(fset *token.FileSet, root, modPath, from, path string, spec *La
 			continue
 		}
 
+		dest := relativePath(modPath, target)
 		out = append(out, importSite{
 			from: from,
-			to:   relativePath(modPath, target),
+			to:   dest,
 			file: filepath.ToSlash(rel),
 			line: fset.Position(imp.Pos()).Line,
 		})
+
+		if spec.isSDKPackage(dest) {
+			out = append(out, importSite{
+				from: from, to: dest, sdk: true,
+				file: filepath.ToSlash(rel), line: fset.Position(imp.Pos()).Line,
+			})
+		}
 	}
 
 	return out, nil

@@ -58,6 +58,8 @@ func repositoryLayers() *archtest.LayerSpec {
 		// the core knows no cloud, database or queue client: an adapter package holds each one
 		NoSDK:      []archtest.Layer{layerDomain, layerPort, layerCore},
 		SDKModules: sdkModules(),
+		// the two helpers of pkgs that hand an SDK type to their caller
+		SDKPackages: []string{"pkgs/awsnotmodified", "pkgs/googlecreds"},
 	}
 }
 
@@ -76,6 +78,7 @@ func sdkModules() []string {
 		"github.com/jackc/pgx",
 		"go.mongodb.org/mongo-driver",
 		"k8s.io/client-go",
+		"github.com/atc0005/go-teams-notify",
 	}
 }
 

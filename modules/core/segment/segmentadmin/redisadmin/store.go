@@ -15,8 +15,8 @@ import (
 // ErrUnsupportedClient is returned for a go-redis client that is neither a node nor a cluster: it cannot be scanned.
 var ErrUnsupportedClient = errors.New("the client cannot be scanned")
 
-// RedisStore is a [segmentadmin.Store] over go-redis: a single node or a cluster.
-type RedisStore struct {
+// Store is a [segmentadmin.Store] over go-redis: a single node or a cluster.
+type Store struct {
 	client redis.UniversalClient
 	stage  *redis.Script
 	commit *redis.Script
@@ -26,11 +26,11 @@ type RedisStore struct {
 	claim  *redis.Script
 }
 
-var _ segmentadmin.Store = (*RedisStore)(nil)
+var _ segmentadmin.Store = (*Store)(nil)
 
-// NewRedis returns a [segmentadmin.Store] over a go-redis client. Close closes the client.
-func NewRedis(client redis.UniversalClient) *RedisStore {
-	return &RedisStore{
+// New returns a [segmentadmin.Store] over a go-redis client. Close closes the client.
+func New(client redis.UniversalClient) *Store {
+	return &Store{
 		client: client,
 		stage:  redis.NewScript(segmentadmin.StageScript),
 		commit: redis.NewScript(segmentadmin.CommitScript),
@@ -46,10 +46,10 @@ func storeErr(op string, err error) error {
 }
 
 // Close implements [segmentadmin.Store].
-func (s *RedisStore) Close() { _ = s.client.Close() }
+func (s *Store) Close() { _ = s.client.Close() }
 
 // Ping implements [segmentadmin.Store].
-func (s *RedisStore) Ping(ctx context.Context) error {
+func (s *Store) Ping(ctx context.Context) error {
 	err := s.client.Ping(ctx).Err()
 	if err != nil {
 		return storeErr("PING", err)
@@ -59,7 +59,7 @@ func (s *RedisStore) Ping(ctx context.Context) error {
 }
 
 // SAdd implements [segmentadmin.Store].
-func (s *RedisStore) SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
+func (s *Store) SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
 	pipe := s.client.Pipeline()
 	add := pipe.SAdd(ctx, key, toAny(members)...)
 
@@ -85,7 +85,7 @@ func toAny(members []string) []any {
 }
 
 // SRem implements [segmentadmin.Store].
-func (s *RedisStore) SRem(ctx context.Context, key string, members []string) (int64, error) {
+func (s *Store) SRem(ctx context.Context, key string, members []string) (int64, error) {
 	removed, err := s.client.SRem(ctx, key, toAny(members)...).Result()
 	if err != nil {
 		return 0, storeErr("SREM", err)
@@ -95,7 +95,7 @@ func (s *RedisStore) SRem(ctx context.Context, key string, members []string) (in
 }
 
 // SetKeys implements [segmentadmin.Store].
-func (s *RedisStore) SetKeys(ctx context.Context, keys []string) (int64, error) {
+func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 	pipe := s.client.Pipeline()
 	sets := make([]*redis.BoolCmd, len(keys))
 
@@ -120,7 +120,7 @@ func (s *RedisStore) SetKeys(ctx context.Context, keys []string) (int64, error) 
 }
 
 // Lock implements [segmentadmin.Store].
-func (s *RedisStore) Lock(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
+func (s *Store) Lock(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
 	held, err := s.lock.Run(ctx, s.client, []string{key}, token, ttl.Milliseconds()).Int64()
 	if err != nil {
 		return false, storeErr("EVAL", err)
@@ -130,13 +130,13 @@ func (s *RedisStore) Lock(ctx context.Context, key, token string, ttl time.Durat
 }
 
 // Claim implements [segmentadmin.Store].
-func (s *RedisStore) Claim(ctx context.Context, lock, last, stale, tmp, token string) (bool, error) {
+func (s *Store) Claim(ctx context.Context, lock, last, stale, tmp, token string) (bool, error) {
 	keys := []string{lock, last, stale}
 	if stale == "" {
 		keys[2] = last // a key of the slot that the script does not touch
 	}
 
-	held, err := s.claim.Run(ctx, s.client, keys, token, tmp, segmentadmin.Flag(stale != "")).Int64()
+	held, err := s.claim.Run(ctx, s.client, keys, token, tmp, segmentadmin.ScriptFlag(stale != "")).Int64()
 	if err != nil {
 		return false, storeErr("EVAL", err)
 	}
@@ -145,7 +145,7 @@ func (s *RedisStore) Claim(ctx context.Context, lock, last, stale, tmp, token st
 }
 
 // Unlock implements [segmentadmin.Store].
-func (s *RedisStore) Unlock(ctx context.Context, lock, last, committed, token string) error {
+func (s *Store) Unlock(ctx context.Context, lock, last, committed, token string) error {
 	err := s.unlock.Run(ctx, s.client, []string{lock, last, committed}, token).Err()
 	if err != nil {
 		return storeErr("EVAL", err)
@@ -155,10 +155,10 @@ func (s *RedisStore) Unlock(ctx context.Context, lock, last, committed, token st
 }
 
 // StageAdd implements [segmentadmin.Store].
-func (s *RedisStore) StageAdd(
+func (s *Store) StageAdd(
 	ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool,
 ) (int64, segmentadmin.StageResult, error) {
-	args := append([]any{token, ttl.Milliseconds(), segmentadmin.Flag(first)}, toAny(members)...)
+	args := append([]any{token, ttl.Milliseconds(), segmentadmin.ScriptFlag(first)}, toAny(members)...)
 
 	added, err := s.stage.Run(ctx, s.client, []string{lock, tmp}, args...).Int64()
 	if err != nil {
@@ -171,10 +171,10 @@ func (s *RedisStore) StageAdd(
 }
 
 // EditSet implements [segmentadmin.Store].
-func (s *RedisStore) EditSet(
+func (s *Store) EditSet(
 	ctx context.Context, lock, key string, members []string, remove bool,
 ) (int64, bool, error) {
-	args := append([]any{segmentadmin.EditVerb(remove)}, toAny(members)...)
+	args := append([]any{segmentadmin.ScriptVerb(remove)}, toAny(members)...)
 
 	changed, err := s.edit.Run(ctx, s.client, []string{lock, key}, args...).Int64()
 	if err != nil {
@@ -185,11 +185,11 @@ func (s *RedisStore) EditSet(
 }
 
 // Commit implements [segmentadmin.Store].
-func (s *RedisStore) Commit(ctx context.Context, commit *segmentadmin.Commit) (segmentadmin.CommitResult, bool, error) {
+func (s *Store) Commit(ctx context.Context, commit *segmentadmin.Commit) (segmentadmin.CommitResult, bool, error) {
 	keys := []string{commit.Lock, commit.Tmp, commit.Live, commit.Old, commit.Committed, commit.Source}
 
 	code, err := s.commit.Run(ctx, s.client, keys, commit.Token, commit.Want, commit.OldTTL.Milliseconds(),
-		segmentadmin.Flag(commit.Empty), commit.Fingerprint).Int64()
+		segmentadmin.ScriptFlag(commit.Empty), commit.Fingerprint).Int64()
 	if err != nil {
 		return segmentadmin.LockLost, false, storeErr("EVAL", err)
 	}
@@ -200,7 +200,7 @@ func (s *RedisStore) Commit(ctx context.Context, commit *segmentadmin.Commit) (s
 }
 
 // Unlink implements [segmentadmin.Store].
-func (s *RedisStore) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
+func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
 	var (
 		removed int64
 		fell    bool
@@ -224,7 +224,7 @@ func (s *RedisStore) Unlink(ctx context.Context, keys ...string) (int64, bool, e
 }
 
 // SetValue implements [segmentadmin.Store].
-func (s *RedisStore) SetValue(ctx context.Context, key, value string) error {
+func (s *Store) SetValue(ctx context.Context, key, value string) error {
 	err := s.client.Set(ctx, key, value, 0).Err()
 	if err != nil {
 		return storeErr("SET", err)
@@ -234,7 +234,7 @@ func (s *RedisStore) SetValue(ctx context.Context, key, value string) error {
 }
 
 // Value implements [segmentadmin.Store].
-func (s *RedisStore) Value(ctx context.Context, key string) (string, bool, error) {
+func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
 	val, err := s.client.Get(ctx, key).Result()
 	if errors.Is(err, redis.Nil) {
 		return "", false, nil
@@ -248,7 +248,7 @@ func (s *RedisStore) Value(ctx context.Context, key string) (string, bool, error
 }
 
 // SCard implements [segmentadmin.Store].
-func (s *RedisStore) SCard(ctx context.Context, key string) (int64, error) {
+func (s *Store) SCard(ctx context.Context, key string) (int64, error) {
 	card, err := s.client.SCard(ctx, key).Result()
 	if err != nil {
 		return 0, storeErr("SCARD", err)
@@ -258,7 +258,7 @@ func (s *RedisStore) SCard(ctx context.Context, key string) (int64, error) {
 }
 
 // KeyTTL implements [segmentadmin.Store].
-func (s *RedisStore) KeyTTL(ctx context.Context, key string) (bool, time.Duration, error) {
+func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, error) {
 	// go-redis turns the replies -2 and -1 into durations of -2 and -1 nanoseconds
 	ttl, err := s.client.PTTL(ctx, key).Result()
 	if err != nil {
@@ -277,7 +277,7 @@ func (s *RedisStore) KeyTTL(ctx context.Context, key string) (bool, time.Duratio
 }
 
 // CountKeys implements [segmentadmin.Store].
-func (s *RedisStore) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
+func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
 	var (
 		mu      sync.Mutex
 		counter = segmentadmin.NewKeyCounter(limit)

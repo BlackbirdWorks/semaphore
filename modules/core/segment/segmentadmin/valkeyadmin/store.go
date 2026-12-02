@@ -11,8 +11,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
-// ValkeyStore is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
-type ValkeyStore struct {
+// scriptArgs is how many arguments the stage script takes before the members.
+const scriptArgs = 3
+
+// Store is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
+type Store struct {
 	client valkey.Client
 	stage  *valkey.Lua
 	commit *valkey.Lua
@@ -22,11 +25,11 @@ type ValkeyStore struct {
 	claim  *valkey.Lua
 }
 
-var _ segmentadmin.Store = (*ValkeyStore)(nil)
+var _ segmentadmin.Store = (*Store)(nil)
 
-// NewValkey returns a [segmentadmin.Store] over a valkey-go client. Close closes the client.
-func NewValkey(client valkey.Client) *ValkeyStore {
-	return &ValkeyStore{
+// New returns a [segmentadmin.Store] over a valkey-go client. Close closes the client.
+func New(client valkey.Client) *Store {
+	return &Store{
 		client: client,
 		stage:  valkey.NewLuaScript(segmentadmin.StageScript),
 		commit: valkey.NewLuaScript(segmentadmin.CommitScript),
@@ -42,10 +45,10 @@ func storeErr(op string, err error) error {
 }
 
 // Close implements [segmentadmin.Store].
-func (s *ValkeyStore) Close() { s.client.Close() }
+func (s *Store) Close() { s.client.Close() }
 
 // Ping implements [segmentadmin.Store].
-func (s *ValkeyStore) Ping(ctx context.Context) error {
+func (s *Store) Ping(ctx context.Context) error {
 	err := s.client.Do(ctx, s.client.B().Ping().Build()).Error()
 	if err != nil {
 		return storeErr("PING", err)
@@ -55,7 +58,7 @@ func (s *ValkeyStore) Ping(ctx context.Context) error {
 }
 
 // SAdd implements [segmentadmin.Store].
-func (s *ValkeyStore) SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
+func (s *Store) SAdd(ctx context.Context, key string, members []string, ttl time.Duration) (int64, error) {
 	cmds := valkey.Commands{s.client.B().Sadd().Key(key).Member(members...).Build()}
 	if ttl > 0 {
 		cmds = append(cmds, s.client.B().Pexpire().Key(key).Milliseconds(ttl.Milliseconds()).Build())
@@ -78,7 +81,7 @@ func (s *ValkeyStore) SAdd(ctx context.Context, key string, members []string, tt
 }
 
 // SRem implements [segmentadmin.Store].
-func (s *ValkeyStore) SRem(ctx context.Context, key string, members []string) (int64, error) {
+func (s *Store) SRem(ctx context.Context, key string, members []string) (int64, error) {
 	removed, err := s.client.Do(ctx, s.client.B().Srem().Key(key).Member(members...).Build()).AsInt64()
 	if err != nil {
 		return 0, storeErr("SREM", err)
@@ -88,7 +91,7 @@ func (s *ValkeyStore) SRem(ctx context.Context, key string, members []string) (i
 }
 
 // SetKeys implements [segmentadmin.Store].
-func (s *ValkeyStore) SetKeys(ctx context.Context, keys []string) (int64, error) {
+func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 	cmds := make(valkey.Commands, len(keys))
 	for i, key := range keys {
 		cmds[i] = s.client.B().Set().Key(key).Value("1").Nx().Build()
@@ -111,7 +114,7 @@ func (s *ValkeyStore) SetKeys(ctx context.Context, keys []string) (int64, error)
 }
 
 // Lock implements [segmentadmin.Store].
-func (s *ValkeyStore) Lock(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
+func (s *Store) Lock(ctx context.Context, key, token string, ttl time.Duration) (bool, error) {
 	args := []string{token, strconv.FormatInt(ttl.Milliseconds(), 10)}
 
 	held, err := s.lock.Exec(ctx, s.client, []string{key}, args).AsInt64()
@@ -123,13 +126,13 @@ func (s *ValkeyStore) Lock(ctx context.Context, key, token string, ttl time.Dura
 }
 
 // Claim implements [segmentadmin.Store].
-func (s *ValkeyStore) Claim(ctx context.Context, lock, last, stale, tmp, token string) (bool, error) {
+func (s *Store) Claim(ctx context.Context, lock, last, stale, tmp, token string) (bool, error) {
 	keys := []string{lock, last, stale}
 	if stale == "" {
 		keys[2] = last // a key of the slot that the script does not touch
 	}
 
-	held, err := s.claim.Exec(ctx, s.client, keys, []string{token, tmp, segmentadmin.Flag(stale != "")}).AsInt64()
+	held, err := s.claim.Exec(ctx, s.client, keys, []string{token, tmp, segmentadmin.ScriptFlag(stale != "")}).AsInt64()
 	if err != nil {
 		return false, storeErr("EVAL", err)
 	}
@@ -138,7 +141,7 @@ func (s *ValkeyStore) Claim(ctx context.Context, lock, last, stale, tmp, token s
 }
 
 // Unlock implements [segmentadmin.Store].
-func (s *ValkeyStore) Unlock(ctx context.Context, lock, last, committed, token string) error {
+func (s *Store) Unlock(ctx context.Context, lock, last, committed, token string) error {
 	err := s.unlock.Exec(ctx, s.client, []string{lock, last, committed}, []string{token}).Error()
 	if err != nil {
 		return storeErr("EVAL", err)
@@ -148,10 +151,12 @@ func (s *ValkeyStore) Unlock(ctx context.Context, lock, last, committed, token s
 }
 
 // StageAdd implements [segmentadmin.Store].
-func (s *ValkeyStore) StageAdd(
+func (s *Store) StageAdd(
 	ctx context.Context, lock, tmp, token string, members []string, ttl time.Duration, first bool,
 ) (int64, segmentadmin.StageResult, error) {
-	args := append([]string{token, strconv.FormatInt(ttl.Milliseconds(), 10), segmentadmin.Flag(first)}, members...)
+	args := make([]string, 0, len(members)+scriptArgs)
+	args = append(args, token, strconv.FormatInt(ttl.Milliseconds(), 10), segmentadmin.ScriptFlag(first))
+	args = append(args, members...)
 
 	added, err := s.stage.Exec(ctx, s.client, []string{lock, tmp}, args).AsInt64()
 	if err != nil {
@@ -164,10 +169,10 @@ func (s *ValkeyStore) StageAdd(
 }
 
 // EditSet implements [segmentadmin.Store].
-func (s *ValkeyStore) EditSet(
+func (s *Store) EditSet(
 	ctx context.Context, lock, key string, members []string, remove bool,
 ) (int64, bool, error) {
-	args := append([]string{segmentadmin.EditVerb(remove)}, members...)
+	args := append([]string{segmentadmin.ScriptVerb(remove)}, members...)
 
 	changed, err := s.edit.Exec(ctx, s.client, []string{lock, key}, args).AsInt64()
 	if err != nil {
@@ -178,13 +183,13 @@ func (s *ValkeyStore) EditSet(
 }
 
 // Commit implements [segmentadmin.Store].
-func (s *ValkeyStore) Commit(
+func (s *Store) Commit(
 	ctx context.Context,
 	commit *segmentadmin.Commit,
 ) (segmentadmin.CommitResult, bool, error) {
 	args := []string{
 		commit.Token, strconv.FormatInt(commit.Want, 10), strconv.FormatInt(commit.OldTTL.Milliseconds(), 10),
-		segmentadmin.Flag(commit.Empty), commit.Fingerprint,
+		segmentadmin.ScriptFlag(commit.Empty), commit.Fingerprint,
 	}
 	keys := []string{commit.Lock, commit.Tmp, commit.Live, commit.Old, commit.Committed, commit.Source}
 
@@ -199,7 +204,7 @@ func (s *ValkeyStore) Commit(
 }
 
 // Unlink implements [segmentadmin.Store].
-func (s *ValkeyStore) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
+func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
 	var (
 		removed int64
 		fell    bool
@@ -223,7 +228,7 @@ func (s *ValkeyStore) Unlink(ctx context.Context, keys ...string) (int64, bool, 
 }
 
 // SetValue implements [segmentadmin.Store].
-func (s *ValkeyStore) SetValue(ctx context.Context, key, value string) error {
+func (s *Store) SetValue(ctx context.Context, key, value string) error {
 	err := s.client.Do(ctx, s.client.B().Set().Key(key).Value(value).Build()).Error()
 	if err != nil {
 		return storeErr("SET", err)
@@ -233,7 +238,7 @@ func (s *ValkeyStore) SetValue(ctx context.Context, key, value string) error {
 }
 
 // Value implements [segmentadmin.Store].
-func (s *ValkeyStore) Value(ctx context.Context, key string) (string, bool, error) {
+func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
 	val, err := s.client.Do(ctx, s.client.B().Get().Key(key).Build()).ToString()
 	if valkey.IsValkeyNil(err) {
 		return "", false, nil
@@ -247,7 +252,7 @@ func (s *ValkeyStore) Value(ctx context.Context, key string) (string, bool, erro
 }
 
 // SCard implements [segmentadmin.Store].
-func (s *ValkeyStore) SCard(ctx context.Context, key string) (int64, error) {
+func (s *Store) SCard(ctx context.Context, key string) (int64, error) {
 	card, err := s.client.Do(ctx, s.client.B().Scard().Key(key).Build()).AsInt64()
 	if err != nil {
 		return 0, storeErr("SCARD", err)
@@ -257,7 +262,7 @@ func (s *ValkeyStore) SCard(ctx context.Context, key string) (int64, error) {
 }
 
 // KeyTTL implements [segmentadmin.Store].
-func (s *ValkeyStore) KeyTTL(ctx context.Context, key string) (bool, time.Duration, error) {
+func (s *Store) KeyTTL(ctx context.Context, key string) (bool, time.Duration, error) {
 	ms, err := s.client.Do(ctx, s.client.B().Pttl().Key(key).Build()).AsInt64()
 	if err != nil {
 		return false, 0, storeErr("PTTL", err)
@@ -269,7 +274,7 @@ func (s *ValkeyStore) KeyTTL(ctx context.Context, key string) (bool, time.Durati
 }
 
 // CountKeys implements [segmentadmin.Store].
-func (s *ValkeyStore) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
+func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, bool, error) {
 	nodes := []valkey.Client{s.client}
 
 	if s.client.Mode() == valkey.ClientModeCluster {

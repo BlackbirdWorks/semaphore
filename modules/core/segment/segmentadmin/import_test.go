@@ -758,11 +758,11 @@ func TestImport_lostReply(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		return valkeyadmin.NewValkey(client)
+		return valkeyadmin.New(client)
 	}
 	redisStore := func(retries int) func(*testing.T, string) segmentadmin.Store {
 		return func(_ *testing.T, addr string) segmentadmin.Store {
-			return redisadmin.NewRedis(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: retries}))
+			return redisadmin.New(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: retries}))
 		}
 	}
 
@@ -785,14 +785,14 @@ func TestImport_lostReply(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := startStub(t, false)
-			store := tt.store(t, srv.addr())
+			srv := admintest.StartStub(t, false)
+			store := tt.store(t, srv.Addr())
 			t.Cleanup(store.Close)
 
 			_, err := store.SAdd(t.Context(), liveKey, []string{"old"}, 0)
 			require.NoError(t, err)
 
-			srv.dropReplyOfEval(tt.eval)
+			srv.DropReplyOfEval(tt.eval)
 
 			reader, err := segmentadmin.NewReader(strings.NewReader("a\nb\n"), segmentadmin.ReaderOptions{})
 			require.NoError(t, err)
@@ -804,7 +804,7 @@ func TestImport_lostReply(t *testing.T) {
 			card, err := store.SCard(t.Context(), liveKey)
 			require.NoError(t, err)
 			assert.Equal(t, int64(2), card, "the live set is the new one")
-			assert.Equal(t, 1, srv.writes(versionKey), "the version is bumped exactly once")
+			assert.Equal(t, 1, srv.Writes(versionKey), "the version is bumped exactly once")
 
 			member, _, err := store.Value(t.Context(), versionKey)
 			require.NoError(t, err)

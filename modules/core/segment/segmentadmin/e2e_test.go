@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
@@ -718,13 +719,11 @@ func e2eContract(t *testing.T, back *backend) {
 		memberPrefix + "c",
 	}
 
-	for _, tt := range storeCases() {
+	for _, tt := range admintest.StoreCases() {
 		_, _, err := back.store.Unlink(ctx, keys...)
 		require.NoError(t, err)
 
-		got, err := tt.run(ctx, back.store)
-		require.NoError(t, err, tt.name)
-		assert.Equal(t, tt.want, got, tt.name)
+		assert.Equal(t, tt.Want, tt.Run(ctx, t, back.store), tt.Name)
 	}
 
 	_, _, err := back.store.Unlink(ctx, keys...)
@@ -811,7 +810,7 @@ func makers() []backendMaker {
 		prov, err := valkeysegment.New(client, &valkeysegment.Options{Segments: valkeySegs, Timeout: lookupTimeout})
 		require.NoError(tb, err)
 
-		store := valkeyadmin.NewValkey(client)
+		store := valkeyadmin.New(client)
 		tb.Cleanup(store.Close)
 
 		return &backend{
@@ -833,7 +832,7 @@ func makers() []backendMaker {
 		prov, err := redissegment.New(client, &redissegment.Options{Segments: redisSegs, Timeout: lookupTimeout})
 		require.NoError(tb, err)
 
-		store := redisadmin.NewRedis(client)
+		store := redisadmin.New(client)
 		tb.Cleanup(store.Close)
 
 		return &backend{

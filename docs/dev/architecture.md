@@ -19,11 +19,11 @@ flowchart TB
     end
     subgraph core["core (no client library)"]
         direction LR
-        engine["engine, cache, flag state,\nflag data, services"]
+        engine["engine, cache, flag state, flag data,\nservices, segmentadmin.Store"]
     end
     subgraph ports["ports: interfaces the core owns"]
         direction LR
-        portlist["retriever, exporter, notifier,\nflagsource, objectstore, segmentadmin.Store"]
+        portlist["retriever, exporter, notifier,\nflagsource, objectstore"]
     end
     domain["domain: flag model, evaluation, rules, segments"]
     pkgs["pkgs: shared helpers that know nothing of the application"]
@@ -46,8 +46,8 @@ domain; the `support` layer of shared helpers sits between ports and core). Noth
 |---|---|
 | `pkgs` | Small shared helpers (context waits, jitter, HTTP clients, URL redaction) that know nothing of the application. |
 | `domain` | The flag model, the evaluation, the rules engine, the segment model and the control-plane documents. |
-| `ports` | The interfaces the core owns: `retriever`, `exporter`, `notifier`, the change source `flagsource`, the object store, the segment admin `Store`. |
-| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services. |
+| `ports` | The interfaces the core owns: `retriever`, `exporter`, `notifier`, the change source `flagsource`, the object store. |
+| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, and the segment admin package `segmentadmin` (its `Store` interface, the import and the edits). |
 | `adapters` | One implementation of a port on one client library or protocol, one package each. |
 | `app` | The binaries and the builders that choose an adapter for a connection. |
 | `testsupport` | Doubles, conformance suites (`storetest`, `segmenttest`, `admintest`) and tools that run the whole system. |
@@ -60,13 +60,15 @@ Three rules are enforced by tests in `internal/archtest`, and they run with `go 
 2. **No capability discovery by type assertion.** An optional behaviour of a port is a method of the port, never found
    with `x.(interface{ ... })` or by asserting a port to a wider interface. A wrapper forwards every method.
 3. **No client library in the core.** `domain`, `ports` and `core` never import a cloud, database or queue SDK
-   (`sdkModules` in the same file: go-redis, valkey-go, the AWS, Google and Azure SDKs, Kafka, pgx, MongoDB). Only an
-   adapter does. The allow-list for this rule is empty.
+   (`sdkModules` in the same file: go-redis, valkey-go, the AWS, Google and Azure SDKs, Kafka, pgx, MongoDB, the
+   Teams client), nor the two packages of `pkgs` that hand an SDK type to their caller (`pkgs/awsnotmodified`,
+   `pkgs/googlecreds`). Only an adapter does. The allow-list for this rule is empty.
 
 ### Where a new adapter goes
 
-1. Make one package for it below its port (`exporter/fooexporter`, `retriever/barretriever`), or next to the port it
-   implements (`modules/core/segment/segmentadmin/fooadmin`). It imports the port, the domain and `pkgs/`, never a
+1. Make one package for it below its port (`exporter/fooexporter`, `retriever/barretriever`), or next to the core
+   interface it implements (`modules/core/segment/segmentadmin/fooadmin`; `segmentadmin.Store` is a core interface, the
+   layer table below has it in `core`). It imports the interface, the domain and `pkgs/`, never a
    sibling adapter.
 2. Share nothing with a sibling by importing it. Move the shared code to the port package when it names no client
    library (the Lua scripts of the segment admin are in `segmentadmin` for this reason), to a `support` package, or to
@@ -81,9 +83,6 @@ Three rules are enforced by tests in `internal/archtest`, and they run with `go 
 
 The rest of this page is the detailed reference: the change source of the relay, the layer table, the object store
 port, how an optional behaviour of a port is stated, and the instrumented clients.
-
-How the code is split into ports and implementations, how the layers import each other, and how an optional behaviour of a port is stated. The first
-part is the change source port of the relay (issue #263); the rest is the rule of the issue #226.
 
 ### The change source and the flag data
 
@@ -332,7 +331,9 @@ that each one may import.
   concern (`ctxwait`, `jitter`, `nilguard`, `httpclient`, `urlredact`, `signer`, `stringsx`, `protocol`,
   `googlecreds`). Before you write a small helper, look there and in the standard library (`cmp.Or`, `maps.Keys`,
   `slices`).
-- **`domain`, `ports` and `core` import no client library.** The check lists the SDKs of the clouds, databases and queues (`sdkModules`) and fails for an import of one from a non-test file of these layers. Only adapters and the application import them. The allow-list for this rule is empty; `segmentadmin` was the last package that broke it.
+- **`domain`, `ports` and `core` import no client library.** The check lists the SDKs of the clouds, databases and queues (`sdkModules`) and fails for an import of one from a non-test file of these layers, or of `pkgs/awsnotmodified` or `pkgs/googlecreds`,
+  the two helpers of `pkgs` that carry an SDK type (no package of these layers imports them today). A test file of
+  these layers is not read for this rule. Only adapters and the application import them. The allow-list for this rule is empty; `segmentadmin` was the last package that broke it.
 - **A package in no layer fails the check.** Add a rule for it in the table when you add a package.
 - **`cmd/...` wires.** A binary is the only place that names an adapter next to the core. `cmd/cli/segment` picks `redisadmin` or `valkeyadmin` for a connection; `segmentadmin` itself imports no client library.
 

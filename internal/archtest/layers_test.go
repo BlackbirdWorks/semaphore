@@ -26,6 +26,8 @@ const (
 	fixAdapterAPkg = "adapter/a"
 	fixDomainPkg   = "domain"
 	fixCorePkg     = "core"
+	fixWrapPkg     = "pkgs/wrap"
+	fixWrapFile    = "pkgs/wrap/wrap.go"
 	keptReason     = "kept"
 	fixTagged      = "tagged"
 	notice         = ": a layer may import only the layers that the table lists for it. Move the code, or define " +
@@ -310,6 +312,7 @@ func sdkTree(extra map[string]string) map[string]string {
 		"sdkmod/sdk.go":   "package sdk\n",
 		"sdkmod/v2/v2.go": "package v2\n",
 		fixPkgsFile:       pkgSource("x"),
+		fixWrapFile:       pkgSource("wrap"),
 		fixDomainFile:     pkgSource(fixDomainPkg),
 		fixPortFile:       pkgSource("port", fixDomainPkg),
 		fixCoreFile:       pkgSource(fixCorePkg, fixDomainPkg),
@@ -375,6 +378,29 @@ func TestCheckLayers_SDK(t *testing.T) {
 			extra: map[string]string{fixPkgsFile: sdkSource("x", sdk)},
 		},
 		{
+			name:  "the core imports a package of the module that carries a client",
+			extra: map[string]string{fixCoreFile: pkgSource(fixCorePkg, fixDomainPkg, fixWrapPkg)},
+			want: []string{
+				"core/core.go:5: core (core) imports the package that carries a client library: " + fixWrapPkg + forbidden,
+			},
+		},
+		{
+			name:  "the domain imports a package of the module that carries a client",
+			extra: map[string]string{fixDomainFile: pkgSource(fixDomainPkg, fixWrapPkg)},
+			want: []string{
+				"domain/domain.go:3: domain (domain) imports the package that carries a client library: " +
+					fixWrapPkg + forbidden,
+			},
+		},
+		{
+			name:  "an adapter may import a package that carries a client",
+			extra: map[string]string{fixAdapterA: pkgSource("a", fixWrapPkg)},
+		},
+		{
+			name:  "a package that carries no client is no finding",
+			extra: map[string]string{fixCoreFile: pkgSource(fixCorePkg, fixDomainPkg, "pkgs/x")},
+		},
+		{
 			name:  "an allow-list entry lets the import through",
 			extra: map[string]string{fixCoreFile: sdkSource(fixCorePkg, sdk)},
 			allow: []archtest.AllowedImport{{From: fixCorePkg, To: sdk, Reason: keptReason}},
@@ -405,6 +431,7 @@ func TestCheckLayers_SDK(t *testing.T) {
 			spec := fixtureSpec()
 			spec.NoSDK = []archtest.Layer{layerDomain, layerPort, layerCore}
 			spec.SDKModules = []string{sdk}
+			spec.SDKPackages = []string{fixWrapPkg}
 
 			findings, err := archtest.CheckLayers(
 				t.Context(), writeTree(t, sdkTree(tt.extra)), []archtest.Build{{}}, spec, tt.allow,

@@ -223,8 +223,8 @@ func globEscape(prefix string) string {
 // ScanPattern is the SCAN MATCH pattern of the keys that start with prefix.
 func ScanPattern(prefix string) string { return globEscape(prefix) + "*" }
 
-// Flag is the script argument of a boolean.
-func Flag(on bool) string {
+// ScriptFlag is the script argument of a boolean.
+func ScriptFlag(on bool) string {
 	if on {
 		return "1"
 	}
@@ -232,8 +232,8 @@ func Flag(on bool) string {
 	return "0"
 }
 
-// EditVerb is the first argument of the edit script.
-func EditVerb(remove bool) string {
+// ScriptVerb is the first argument of the edit script.
+func ScriptVerb(remove bool) string {
 	if remove {
 		return "rem"
 	}
