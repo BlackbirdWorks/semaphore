@@ -247,6 +247,35 @@ func TestValidRepositorySlug(t *testing.T) {
 	}
 }
 
+func TestValidProjectSlug(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		slug string
+		want bool
+	}{
+		{slug: "group/project", want: true},
+		{slug: "group/sub/sub2/project", want: true},
+		{slug: "my-org.io/flags.v2_x-y", want: true},
+		{slug: noInput},
+		{slug: "group"},
+		{slug: "group/"},
+		{slug: "/project"},
+		{slug: "group//project"},
+		{slug: "group/./project"},
+		{slug: "group/../project"},
+		{slug: "group/sub/.."},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.slug, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, storekit.ValidProjectSlug(tt.slug))
+		})
+	}
+}
+
 func TestRetryAfterAt(t *testing.T) {
 	t.Parallel()
 

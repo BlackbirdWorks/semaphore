@@ -183,6 +183,7 @@ export default withMermaid({
           { text: 'Flag Sets from Azure Blob Storage', link: '/relay-proxy/flag-sources-azure' },
           { text: 'Flag Sets from an HTTP Server', link: '/relay-proxy/flag-sources-http' },
           { text: 'Flag Sets from GitHub', link: '/relay-proxy/flag-sources-github' },
+          { text: 'Flag Sets from GitLab', link: '/relay-proxy/flag-sources-gitlab' },
           { text: 'Schema Reference', link: '/reference/schema' },
           { text: 'Relay Core', link: '/relay-proxy/relay-core' },
           { text: 'Probes', link: '/relay-proxy/probes' },

@@ -466,14 +466,8 @@ func (v *validator) connection(path string, conn Connection) {
 		return
 	}
 
-	if conn.Cloud.GitHubRepository() != nil {
-		conn.Cloud.GitHub.validate(v, path)
-
-		return
-	}
-
-	if conn.Cloud.GitLabProject() != nil {
-		conn.Cloud.GitLab.validate(v, path)
+	if conn.Cloud.Repository() {
+		conn.Cloud.validateRepository(v, path)
 
 		return
 	}

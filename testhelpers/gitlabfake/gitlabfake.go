@@ -1,8 +1,8 @@
 // Package gitlabfake is a fake of the repository files API of GitLab for the tests of the gitlab flag source: the raw
 // files of one branch of one project, served as GitLab serves them (the project and the file path are each one path
 // segment with "/" sent as %2F, a 404 for a file or a project that is not there, a 401 for a wrong token, a 404 for a
-// private project without a token, the PRIVATE-TOKEN header, the rate limit answers with the RateLimit-* headers), and a
-// record of what the relay sent.
+// private project without a token, the PRIVATE-TOKEN header, the rate limit answers with the RateLimit-* headers), and
+// a record of what the relay sent.
 package gitlabfake
 
 import (
@@ -82,27 +82,6 @@ func (s *Server) Requests() []Request {
 	return append([]Request(nil), s.seen...)
 }
 
-// route splits the escaped path into the project and the file: exactly <slug>/repository/files/<path>/raw, each of the
-// two names one segment. A "/" that was not sent as %2F makes more segments and no route, as on GitLab.
-func (s *Server) route(r *http.Request) (project, file string, ok bool) {
-	rest, found := strings.CutPrefix(r.URL.EscapedPath(), s.root)
-
-	parts := strings.Split(rest, "/")
-	if !found || r.Method != http.MethodGet || len(parts) != 5 || parts[1] != "repository" || parts[2] != "files" ||
-		parts[4] != "raw" {
-		return "", "", false
-	}
-
-	project, err := url.PathUnescape(parts[0])
-	if err != nil {
-		return "", "", false
-	}
-
-	file, err = url.PathUnescape(parts[3])
-
-	return project, file, err == nil
-}
-
 // ServeHTTP implements [http.Handler].
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	project, file, ok := s.route(r)
@@ -114,7 +93,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	s.seen = append(s.seen, Request{
-		Project: project, File: file, Ref: r.URL.Query().Get("ref"), Token: r.Header.Get("PRIVATE-TOKEN"),
+		Project: project, File: file, Ref: r.URL.Query().Get("ref"), Token: r.Header.Get("Private-Token"),
 		URI: r.RequestURI,
 	})
 
@@ -123,8 +102,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case throttled:
-		w.Header().Set("RateLimit-Remaining", "0")
-		w.Header().Set("RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
+		w.Header().Set("Ratelimit-Remaining", "0")
+		w.Header().Set("Ratelimit-Reset", strconv.FormatInt(reset.Unix(), 10))
 
 		if retry != "" {
 			w.Header().Set("Retry-After", retry)
@@ -133,9 +112,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Retry later", http.StatusTooManyRequests)
 	case project != s.slug:
 		http.NotFound(w, r)
-	case token != "" && r.Header.Get("PRIVATE-TOKEN") == "":
+	case token != "" && r.Header.Get("Private-Token") == "":
 		http.NotFound(w, r)
-	case token != "" && r.Header.Get("PRIVATE-TOKEN") != token:
+	case token != "" && r.Header.Get("Private-Token") != token:
 		http.Error(w, "401 Unauthorized", http.StatusUnauthorized)
 	case r.URL.Query().Get("ref") != s.branch:
 		http.NotFound(w, r)
@@ -144,4 +123,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		inner.URL.Path, inner.URL.RawPath = "/"+file, ""
 		s.Server.ServeHTTP(w, inner)
 	}
+}
+
+// route splits the escaped path into the project and the file: exactly <slug>/repository/files/<path>/raw, each of the
+// two names one segment. A "/" that was not sent as %2F makes more segments and no route, as on GitLab.
+func (s *Server) route(r *http.Request) (string, string, bool) {
+	rest, found := strings.CutPrefix(r.URL.EscapedPath(), s.root)
+
+	parts := strings.Split(rest, "/")
+	if !found || r.Method != http.MethodGet || len(parts) != 5 || parts[1] != "repository" || parts[2] != "files" ||
+		parts[4] != "raw" {
+		return "", "", false
+	}
+
+	// the path was parsed by net/http, so every escape in it is valid
+	project, _ := url.PathUnescape(parts[0])
+	file, _ := url.PathUnescape(parts[3])
+
+	return project, file, true
 }

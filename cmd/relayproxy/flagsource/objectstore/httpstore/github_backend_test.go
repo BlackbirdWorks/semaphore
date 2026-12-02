@@ -52,7 +52,12 @@ func newGitHubBackend() *ghBackend {
 
 // newBackend is a backend whose API is the route.
 func newBackend(route func(r *http.Request) (string, bool)) *ghBackend {
-	return &ghBackend{route: route, objects: map[string][]byte{}, faults: map[string]storetest.Fault{}, hangs: map[string]ghHang{}}
+	return &ghBackend{
+		route:   route,
+		objects: map[string][]byte{},
+		faults:  map[string]storetest.Fault{},
+		hangs:   map[string]ghHang{},
+	}
 }
 
 // ghKeyOfPath maps a request path back to the key: the segments are unescaped one by one.

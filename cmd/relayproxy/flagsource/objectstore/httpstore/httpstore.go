@@ -123,6 +123,11 @@ type Config struct {
 	// answers a key that is a directory with a listing of that type, and the store refuses it with [ErrHTTPDirectory].
 	// Empty means every 200 is the object.
 	DirectoryMedia string
+	// KeySuffix is a fixed path added after the key (for example "/raw"), without credentials or query.
+	KeySuffix string
+	// RateLimitPrefix is the start of the names of the rate limit headers: <prefix>Remaining and <prefix>Reset. Empty
+	// means "X-RateLimit-" (GitHub); "RateLimit-" is the GitLab one. It only counts with RateLimitHeaders.
+	RateLimitPrefix string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
 	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means
@@ -141,11 +146,6 @@ type Config struct {
 	MinTLSVersion uint16
 	// AllowCleartext lets the store use http:// for a host that is not a loopback address.
 	AllowCleartext bool
-	// KeySuffix is a fixed path added after the key (for example "/raw"), without credentials or query.
-	KeySuffix string
-	// RateLimitPrefix is the start of the names of the rate limit headers: <prefix>Remaining and <prefix>Reset. Empty
-	// means "X-RateLimit-" (GitHub); "RateLimit-" is the GitLab one. It only counts with RateLimitHeaders.
-	RateLimitPrefix string
 	// RateLimitHeaders makes the store read the headers of a server that tells its request limit
 	// (X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After): a 403 that says the limit is used up is a throttling
 	// answer, not a refusal.
@@ -284,13 +284,22 @@ func New(cfg *Config) (*Store, error) {
 			Timeout:       positiveOr(cfg.RequestTimeout, storekit.DefaultHTTPRequestTimeout),
 			CheckRedirect: storekit.HTTPRedirectPolicy(redirects),
 		},
-		headers:  headers,
-		base:     strings.TrimRight(base.EscapedPath(), "/"),
-		origin:   base.Scheme + "://" + base.Host,
-		maxRetry: positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
-		accept:   cfg.Accept, query: queryOf(cfg.Query), rateLimit: cfg.RateLimitHeaders,
-		directory: cfg.DirectoryMedia, now: cfg.Now, suffix: cfg.KeySuffix, segment: cfg.KeyAsSegment,
-		remaining: rateLimitHeader(cfg.RateLimitPrefix, "Remaining"), reset: rateLimitHeader(cfg.RateLimitPrefix, "Reset"),
+		headers:   headers,
+		base:      strings.TrimRight(base.EscapedPath(), "/"),
+		origin:    base.Scheme + "://" + base.Host,
+		maxRetry:  positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
+		accept:    cfg.Accept,
+		query:     queryOf(cfg.Query),
+		rateLimit: cfg.RateLimitHeaders,
+		directory: cfg.DirectoryMedia,
+		now:       cfg.Now,
+		suffix:    cfg.KeySuffix,
+		segment:   cfg.KeyAsSegment,
+		remaining: rateLimitHeader(
+			cfg.RateLimitPrefix,
+			"Remaining",
+		),
+		reset: rateLimitHeader(cfg.RateLimitPrefix, "Reset"),
 	}, nil
 }
 
@@ -620,7 +629,13 @@ func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Ob
 		s.hold(resp, wait)
 
 		return objectstore.Object{}, &objectstore.FetchError{
-			Err: s.limitError(resp), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
+			Err: s.limitError(
+				resp,
+			),
+			Reason:     objectstore.ReasonError,
+			Retryable:  true,
+			Throttled:  true,
+			RetryAfter: wait,
 		}
 	case status == http.StatusUnauthorized, status == http.StatusForbidden:
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}

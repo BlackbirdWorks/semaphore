@@ -5,8 +5,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -30,6 +32,8 @@ const (
 	glSlug       = "acme/team/flags"
 	glFilesPath  = "/api/v4/projects/acme%2Fteam%2Fflags/repository/files/"
 	glBranchMain = "main"
+	glOld        = "old.yaml"
+	glTag        = "v9.9.9"
 )
 
 func newGitLabStore(cfg *httpstore.GitLabConfig) (*httpstore.Store, error) {
@@ -54,17 +58,32 @@ func TestGitLabConfig_StoreConfig(t *testing.T) {
 		{name: "an empty slug", cfg: httpstore.GitLabConfig{}, wantErr: httpstore.ErrGitLabSlug},
 		{name: "no project", cfg: httpstore.GitLabConfig{RepositorySlug: "acme"}, wantErr: httpstore.ErrGitLabSlug},
 		{name: "an empty part", cfg: httpstore.GitLabConfig{RepositorySlug: "a//b"}, wantErr: httpstore.ErrGitLabSlug},
-		{name: "a trailing slash", cfg: httpstore.GitLabConfig{RepositorySlug: "a/b/"}, wantErr: httpstore.ErrGitLabSlug},
-		{name: "a parent part", cfg: httpstore.GitLabConfig{RepositorySlug: "a/../b"}, wantErr: httpstore.ErrGitLabSlug},
-		{name: "a current part", cfg: httpstore.GitLabConfig{RepositorySlug: "a/./b"}, wantErr: httpstore.ErrGitLabSlug},
+		{
+			name:    "a trailing slash",
+			cfg:     httpstore.GitLabConfig{RepositorySlug: "a/b/"},
+			wantErr: httpstore.ErrGitLabSlug,
+		},
+		{
+			name:    "a parent part",
+			cfg:     httpstore.GitLabConfig{RepositorySlug: "a/../b"},
+			wantErr: httpstore.ErrGitLabSlug,
+		},
+		{
+			name:    "a current part",
+			cfg:     httpstore.GitLabConfig{RepositorySlug: "a/./b"},
+			wantErr: httpstore.ErrGitLabSlug,
+		},
 		{
 			name:    "an endpoint with a query",
 			cfg:     httpstore.GitLabConfig{RepositorySlug: glSlug, Endpoint: "https://gl.example.com/gitlab?x=1"},
 			wantErr: objectstore.ErrInvalidConfig,
 		},
 		{
-			name:    "credentials in the endpoint",
-			cfg:     httpstore.GitLabConfig{RepositorySlug: glSlug, Endpoint: "https://user:" + glPlanted + "@gl.example.com"},
+			name: "credentials in the endpoint",
+			cfg: httpstore.GitLabConfig{
+				RepositorySlug: glSlug,
+				Endpoint:       "https://user:" + glPlanted + "@gl.example.com",
+			},
 			wantErr: objectstore.ErrInvalidConfig,
 		},
 		{
@@ -142,7 +161,7 @@ func TestGitLabStore_Get_Request(t *testing.T) {
 		{name: "a hash and a question mark", key: "a#b/c?d.yaml", wantSegent: "a%23b%2Fc%3Fd%2Eyaml"},
 		{name: "a percent", key: "100%/a%2Fb.yaml", wantSegent: "100%25%2Fa%252Fb%2Eyaml"},
 		{name: "a plus", key: "a+b.yaml", wantSegent: "a%2Bb%2Eyaml"},
-		{name: "unicode", key: "é/日本.yaml", wantSegent: "%C3%A9%2F%E6%97%A5%E6%9C%AC%2Eyaml"},
+		{name: "unicode", key: "é/ß.yaml", wantSegent: "%C3%A9%2F%C3%9F%2Eyaml"},
 		{name: "a dot-file", key: "dir/.flags.yaml", wantSegent: "dir%2F%2Eflags%2Eyaml"},
 		{name: "a self-managed prefix", key: "a.yaml", prefix: "/gitlab", wantSegent: "a%2Eyaml"},
 	}
@@ -194,7 +213,7 @@ func TestGitLabStore_Get_Ref(t *testing.T) {
 	}{
 		{name: "no branch means main", wantRef: glBranchMain, wantRawRef: "main"},
 		{name: "a branch with a slash", branch: "release/1.2", wantRef: "release/1.2", wantRawRef: "release%2F1.2"},
-		{name: "a tag", branch: "v1.2.3", wantRef: "v1.2.3", wantRawRef: "v1.2.3"},
+		{name: "a tag", branch: glTag, wantRef: glTag, wantRawRef: glTag},
 	}
 
 	for _, tt := range tests {
@@ -205,7 +224,9 @@ func TestGitLabStore_Get_Ref(t *testing.T) {
 			srv := httptest.NewServer(fake)
 			t.Cleanup(srv.Close)
 
-			store, err := newGitLabStore(&httpstore.GitLabConfig{RepositorySlug: glSlug, Branch: tt.branch, Endpoint: srv.URL})
+			store, err := newGitLabStore(
+				&httpstore.GitLabConfig{RepositorySlug: glSlug, Branch: tt.branch, Endpoint: srv.URL},
+			)
 			require.NoError(t, err)
 			t.Cleanup(store.CloseIdleConnections)
 
@@ -346,15 +367,24 @@ func TestGitLabStore_Get_RateLimitHeaders(t *testing.T) {
 		{
 			name: "the reset time", status: http.StatusTooManyRequests,
 			header: http.Header{
-				"Ratelimit-Remaining": {"0"}, "Ratelimit-Reset": {fmt.Sprint(now.Add(5 * time.Minute).Unix())},
+				"Ratelimit-Remaining": {"0"}, "Ratelimit-Reset": {strconv.FormatInt(now.Add(5*time.Minute).Unix(), 10)},
 			},
 			wantWait: 5 * time.Minute,
 		},
 		{
-			name: "the headers of github mean nothing", status: http.StatusTooManyRequests,
-			header: http.Header{headerRemaining: {"0"}, "X-Ratelimit-Reset": {fmt.Sprint(now.Add(time.Hour).Unix())}},
+			name:   "the headers of github mean nothing",
+			status: http.StatusTooManyRequests,
+			header: http.Header{
+				headerRemaining:     {"0"},
+				"X-Ratelimit-Reset": {strconv.FormatInt(now.Add(time.Hour).Unix(), 10)},
+			},
 		},
-		{name: "seconds", status: http.StatusTooManyRequests, header: http.Header{headerRetryAfter: {"30"}}, wantWait: 30 * time.Second},
+		{
+			name:     "seconds",
+			status:   http.StatusTooManyRequests,
+			header:   http.Header{headerRetryAfter: {"30"}},
+			wantWait: 30 * time.Second,
+		},
 		{name: "a 403 is a refusal", status: http.StatusForbidden, header: http.Header{}},
 	}
 
@@ -367,16 +397,16 @@ func TestGitLabStore_Get_RateLimitHeaders(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				requests.Add(1)
 
-				for name, values := range tt.header {
-					w.Header()[name] = values
-				}
+				maps.Copy(w.Header(), tt.header)
 
 				w.WriteHeader(tt.status)
 			}))
 			t.Cleanup(srv.Close)
 
 			clk := newGateClock()
-			store, err := newGitLabStore(&httpstore.GitLabConfig{RepositorySlug: glSlug, Endpoint: srv.URL, Now: clk.Now})
+			store, err := newGitLabStore(
+				&httpstore.GitLabConfig{RepositorySlug: glSlug, Endpoint: srv.URL, Now: clk.Now},
+			)
 			require.NoError(t, err)
 			t.Cleanup(store.CloseIdleConnections)
 
@@ -449,9 +479,9 @@ func TestGitLabStore_Get_Redirect(t *testing.T) {
 
 		store, fake, _ := startGitLab(t, "", httpfake.ETag, withToken)
 		fake.Put("new.yaml", []byte("moved"))
-		fake.Redirect("old.yaml", glFilesPath+"new%2Eyaml/raw?ref=main")
+		fake.Redirect(glOld, glFilesPath+"new%2Eyaml/raw?ref=main")
 
-		obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "old.yaml", Limit: httpLimit})
+		obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: glOld, Limit: httpLimit})
 		require.NoError(t, err)
 		assert.Equal(t, "moved", string(obj.Bytes))
 
@@ -469,9 +499,9 @@ func TestGitLabStore_Get_Redirect(t *testing.T) {
 		t.Cleanup(elsewhere.Close)
 
 		store, fake, _ := startGitLab(t, "", httpfake.ETag, withToken)
-		fake.Redirect("old.yaml", elsewhere.URL+"/x")
+		fake.Redirect(glOld, elsewhere.URL+"/x")
 
-		_, err := store.Get(t.Context(), objectstore.GetRequest{Key: "old.yaml", Limit: httpLimit})
+		_, err := store.Get(t.Context(), objectstore.GetRequest{Key: glOld, Limit: httpLimit})
 		require.ErrorIs(t, err, storekit.ErrHTTPRedirectRefused)
 		assert.Zero(t, other.Load(), "the other origin was not asked")
 		assert.NotContains(t, err.Error(), glPlanted)
@@ -507,8 +537,8 @@ func TestGitLabStore_NeverShowsTheToken(t *testing.T) {
 
 	for name, out := range map[string]string{
 		"error": err.Error(), "plus": fmt.Sprintf("%+v", err),
-		"store": fmt.Sprintf("%v %+v %#v %s", store, store, store, store),
-		"cfg":   fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg), "log": logged.String(),
+		"the store":   fmt.Sprintf("%v %+v %#v %s", store, store, store, store),
+		"the setting": fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg), "log": logged.String(),
 	} {
 		assert.NotContains(t, out, glPlanted, name)
 	}

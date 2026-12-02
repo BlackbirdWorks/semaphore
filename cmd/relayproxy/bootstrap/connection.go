@@ -55,7 +55,8 @@ type Connection struct {
 
 // KeyOnly reports a connection that cannot be listed (an http, github or gitlab one): a flag set file or a flag file is
 // named by its key.
-func (c Connection) KeyOnly() bool { return c.HTTP != nil || c.Cloud.GitHubRepository() != nil || c.Cloud.GitLabProject() != nil
+func (c Connection) KeyOnly() bool {
+	return c.HTTP != nil || c.Cloud.GitHubRepository() != nil || c.Cloud.GitLabProject() != nil
 }
 
 // MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
@@ -140,10 +141,8 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[FileConnection](), nil
 	case TypeHTTP:
 		return reflect.TypeFor[HTTPConnection](), nil
-	case TypeGitHub:
-		return reflect.TypeFor[GitHubConnection](), nil
-	case TypeGitLab:
-		return reflect.TypeFor[GitLabConnection](), nil
+	case TypeGitHub, TypeGitLab:
+		return repositoryVariant(name), nil
 	case TypeGoogleStorage:
 		return reflect.TypeFor[GoogleStorageConnection](), nil
 	case TypeAzureBlobStorage:
@@ -190,14 +189,10 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		c.HTTP = new(HTTPConnection)
 
 		return decodeVariant(node, c.HTTP)
-	case reflect.TypeFor[GitHubConnection]():
-		c.Cloud = &CloudConnection{GitHub: new(GitHubConnection)}
+	case reflect.TypeFor[GitHubConnection](), reflect.TypeFor[GitLabConnection]():
+		c.Cloud = &CloudConnection{}
 
-		return decodeVariant(node, c.Cloud.GitHub)
-	case reflect.TypeFor[GitLabConnection]():
-		c.Cloud = &CloudConnection{GitLab: new(GitLabConnection)}
-
-		return decodeVariant(node, c.Cloud.GitLab)
+		return c.Cloud.decodeRepository(node, name)
 	case reflect.TypeFor[GoogleStorageConnection]():
 		c.Cloud = &CloudConnection{Google: new(GoogleStorageConnection)}
 

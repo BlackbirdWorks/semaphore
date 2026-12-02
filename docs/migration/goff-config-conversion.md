@@ -113,7 +113,7 @@ Keep flag files out of the prefix of `flagSets.sources`: every YAML or JSON file
 
 ### Where the files live
 
-The relay reads the flag set files and the flag files from `s3`, `googleStorage`, `azureBlobStorage`, `http`, `github` or `file` connections. Pick them with this rule:
+The relay reads the flag set files and the flag files from `s3`, `googleStorage`, `azureBlobStorage`, `http`, `github`, `gitlab` or `file` connections. Pick them with this rule:
 
 | The old relay read flags from | Use | Keys |
 |---|---|---|
@@ -123,6 +123,7 @@ The relay reads the flag set files and the flag files from `s3`, `googleStorage`
 | An `azureBlobStorage` retriever | An `azureBlobStorage` connection on the same container: the flag file is read in place | `connections.<name>.type: azureBlobStorage`, `connections.<name>.accountName`, `connections.<name>.container`, see [Azure Blob Storage](../relay-proxy/flag-sources-azure.md) |
 | An `http` retriever | An `http` connection on the base URL: the flag file is read in place, by its path as `key`. A server cannot be listed: name each flag set file in `flagSets.sources[].key`. The key must end in `.yaml`, `.yml` or `.json` (the format is taken from the extension) and cannot carry a query string: a URL such as `/api/flags` or `/flags?env=prod` needs a URL with an extension. As in GO Feature Flag, a file that the server stops answering (404, 401, 403, 5xx) keeps its last flags | `connections.<name>.type: http`, `connections.<name>.url`, see [HTTP server](../relay-proxy/flag-sources-http.md) |
 | A `github` retriever | A `github` connection on the same repository and branch: the flag file is read in place, by its path as `key`. A repository cannot be listed: name each flag set file in `flagSets.sources[].key`, and commit it to the repository. The key must end in `.yaml`, `.yml` or `.json` (`.toml` for a flag file). As in GO Feature Flag, a file that GitHub stops answering keeps its last flags | `connections.<name>.type: github`, `connections.<name>.repositorySlug`, `connections.<name>.branch`, see [GitHub](../relay-proxy/flag-sources-github.md) |
+| A `gitlab` retriever | A `gitlab` connection on the same project and branch: the flag file is read in place, by its path as `key`. A project cannot be listed: name each flag set file in `flagSets.sources[].key`, and commit it to the project. The key must end in `.yaml`, `.yml` or `.json` (`.toml` for a flag file). As in GO Feature Flag, a file that GitLab stops answering keeps its last flags | `connections.<name>.type: gitlab`, `connections.<name>.repositorySlug`, `connections.<name>.branch`, see [GitLab](../relay-proxy/flag-sources-gitlab.md) |
 | Any other kind | Download the flag file to an `s3` bucket or a directory. Ask the user which | |
 
 - `connections.<name>.region` is required for `s3`. The old relay had no such key: ask the user, or read `AWS_REGION`.
@@ -283,7 +284,7 @@ that the relay no longer follows the remote document: a change is a change of a 
 
 ### Table 5: retrievers (the flag sources)
 
-The relay no longer reads a retriever. It reads flag set files from `s3`, `googleStorage`, `azureBlobStorage`, `http`, `github` and `file`
+The relay no longer reads a retriever. It reads flag set files from `s3`, `googleStorage`, `azureBlobStorage`, `http`, `github`, `gitlab` and `file`
 connections, and the flag files they name. A retriever of one of these kinds is read in place; for any other kind it tells the agent where to
 download the flag file once. The keys are the same in `retriever`, `retrievers[]`, `flagsets[].retriever`
 and `flagsets[].retrievers[]`.
@@ -291,18 +292,18 @@ and `flagsets[].retrievers[]`.
 | `GO Feature Flag` key | Semaphore key | Transform | Status |
 |---|---|---|---|
 | `retriever`, `retrievers` | `flags` of a flag set file | Each retriever is one `key` entry, or one `prefix` entry in folder mode. List them in order | restructured |
-| `retrievers[].kind` | `connections.<name>.type` | `s3`, `googleStorage`, `azureBlobStorage`, `http`, `github` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
-| `retrievers[].kind: gitlab`, `bitbucket`, `configmap`, `mongodb`, `postgresql`, `redis` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
+| `retrievers[].kind` | `connections.<name>.type` | `s3`, `googleStorage`, `azureBlobStorage`, `http`, `github`, `gitlab` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
+| `retrievers[].kind: bitbucket`, `configmap`, `mongodb`, `postgresql`, `redis` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
 | `retrievers[].bucket` | `connections.<name>.bucket` | `s3` and `googleStorage`: the bucket of the connection | restructured |
 | `retrievers[].item` | `key` of a `flags` entry | `s3`: the object, read in place | restructured |
 | `retrievers[].object` | `key` of a `flags` entry | `googleStorage` and `azureBlobStorage`: the object, read in place | restructured |
-| `retrievers[].path` | `key` of a `flags` entry | `file`: the file, below the directory of the `file` connection. `github`: the path in the repository, read in place. The flag set file gets a key of its own in `flagSets.sources[]`, committed to the same repository. Other git kinds: the path in the repository, for the download | restructured |
+| `retrievers[].path` | `key` of a `flags` entry | `file`: the file, below the directory of the `file` connection. `github` and `gitlab`: the path in the repository, read in place. The flag set file gets a key of its own in `flagSets.sources[]`, committed to the same repository. Other git kinds: the path in the repository, for the download | restructured |
 | `retrievers[].prefix` | `prefix` of a `flags` entry | Folder mode of `s3`: every flag file below the prefix, in key order | restructured |
 | `retrievers[].pattern`, `retrievers[].recursive` | | A `prefix` entry always reads every flag file below the prefix. Move files that must not be read to another prefix, and report it | not supported |
 | `retrievers[].url` | `connections.<name>.url` and `key` | `http`: the base URL is the connection (https, or http for a loopback host or with `allowCleartext`; no user, query or fragment) and the rest of the path is the `key` of a `flags` entry, or of `flagSets.sources[]` for a flag set file. A server cannot be listed, so there is no `prefix` | restructured |
 | `retrievers[].method`, `retrievers[].body` | | The relay only polls a file with `GET` and a conditional request (`If-None-Match`, or `If-Modified-Since` when the server sends only `Last-Modified`). A `POST` retriever cannot be read: put the file where a `GET` returns it | not needed |
 | `retrievers[].headers` | `connections.<name>.headers` | `http`: each value is a secret, `{fromEnv: NAME}` or `{fromFile: PATH}`, never written to a log or a trace. A header the relay sets itself (`If-None-Match`, `Host`, ...) is refused | restructured |
-| `retrievers[].timeout` | `connections.<name>.timeouts.request` | `http` and `github`: a duration string (`10s`), not milliseconds. GO Feature Flag defaults to 10 seconds, here the default is `30s` (`timeouts.connect` and `timeouts.responseHeader` bound the dial and the headers) | renamed |
+| `retrievers[].timeout` | `connections.<name>.timeouts.request` | `http`, `github` and `gitlab`: a duration string (`10s`), not milliseconds. GO Feature Flag defaults to 10 seconds, here the default is `30s` (`timeouts.connect` and `timeouts.responseHeader` bound the dial and the headers) | renamed |
 | `retrievers[].caCertPath` | `connections.<name>.tls.caBundleFile` | `http` store only | renamed |
 | `retrievers[].clientCertPath` | | An `http` connection has no client certificate. Use `s3` or `file`, or an `http` server that accepts a header token | not supported |
 | `retrievers[].clientKeyPath` | | Same | not supported |
@@ -311,13 +312,13 @@ and `flagsets[].retrievers[]`.
 | `retrievers[].container` | `connections.<name>.container` | `azureBlobStorage` connection | same |
 | `retrievers[].serviceURL` | `connections.<name>.endpoint` | `azureBlobStorage`: the address of the blob service, default `https://<accountName>.blob.core.windows.net`. `https`, or `http` for a loopback host, which needs `accountKey` | renamed |
 | `retrievers[].options` (the Google client options, such as the credentials file) | `connections.<name>.credentialsJson` | `googleStorage`: a secret, `{fromFile: PATH}` or `{fromEnv: NAME}`. Without it the application default credentials are used, as in GO Feature Flag. The key file must be a service account key and its `token_uri` must be a Google host: GO Feature Flag accepts any Google client option, here other credential kinds work through the application default credentials | restructured |
-| `retrievers[].repositorySlug` | `connections.<name>.repositorySlug` | `github`: `owner/repo`, the same text. Other git kinds: download only | same |
-| `retrievers[].branch` | `connections.<name>.branch` | `github`: default `main`, as in GO Feature Flag. A tag or a commit works too | same |
+| `retrievers[].repositorySlug` | `connections.<name>.repositorySlug` | `github`: `owner/repo`, the same text. `gitlab`: `group/project`, or `group/subgroup/project`, written as in GitLab (not URL encoded). Other git kinds: download only | same |
+| `retrievers[].branch` | `connections.<name>.branch` | `github` and `gitlab`: default `main`, as in GO Feature Flag. A tag or a commit works too | same |
 | `retrievers[].githubToken` | `connections.<name>.githubToken` | `github`: a secret, `{fromEnv: NAME}` or `{fromFile: PATH}`, never the token itself. A fine-grained token with read access to Contents is enough | restructured |
-| `retrievers[].token` | | Other git kinds: use for the download. Never copy a token to the new file | not supported |
+| `retrievers[].token` | `connections.<name>.gitlabToken` | `gitlab`: a secret, `{fromEnv: NAME}` or `{fromFile: PATH}`, never the token itself. A token with the `read_repository` scope is enough; GitLab accepts a project, group or personal access token. Other git kinds: use for the download. Never copy a token to the new file | restructured |
 | `retrievers[].githubAppId`, `retrievers[].githubInstallationId` | | The relay does not sign a GitHub App token. Create the installation token outside the relay and give it as `githubToken`, or use a personal access token | not supported |
 | `retrievers[].githubAppPrivateKey`, `retrievers[].githubAppPrivateKeyFile` | | Same: the private key is not read by the relay | not supported |
-| `retrievers[].baseUrl` | `connections.<name>.endpoint` | `github` on GitHub Enterprise Server: the API address, `https://host/api/v3`; default `https://api.github.com`. Other git kinds: download only | renamed |
+| `retrievers[].baseUrl` | `connections.<name>.endpoint` | `github` on GitHub Enterprise Server: the API address, `https://host/api/v3`; default `https://api.github.com`. `gitlab` on a self-managed GitLab: the address of the instance, `https://host` or `https://host/gitlab` (without `/api/v4`); default `https://gitlab.com`. Other git kinds: download only | renamed |
 | `retrievers[].namespace`, `retrievers[].configmap`, `retrievers[].key` | | `configmap`: download only | not supported |
 | `retrievers[].uri`, `retrievers[].table`, `retrievers[].columns` | | `postgresql`: build the flag file from the rows, then put it in the bucket | not supported |
 | `retrievers[].database`, `retrievers[].collection` | | `mongodb`: build the flag file from the documents, then put it in the bucket | not supported |

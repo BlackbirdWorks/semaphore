@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	glDocHead  = "version: 2\nconnections:\n  gl:\n    type: gitlab\n"
-	glSlug     = "    repositorySlug: acme/flags\n"
-	glPathSlug = "connections.gl.repositorySlug"
+	glDocHead         = "version: 2\nconnections:\n  gl:\n    type: gitlab\n"
+	glSlug            = "    repositorySlug: acme/flags\n"
+	glPathSlug        = "connections.gl.repositorySlug"
+	glPathFlagsPrefix = "flags.sources[0].prefix"
 )
 
 func TestGitLabConnection_Validation(t *testing.T) {
@@ -28,7 +29,7 @@ func TestGitLabConnection_Validation(t *testing.T) {
 		wantErr  error
 		wantPath string
 	}{
-		{name: "the smallest", doc: glDocHead + glSlug},
+		{name: "the smallest gitlab connection", doc: glDocHead + glSlug},
 		{name: "nested groups", doc: glDocHead + "    repositorySlug: acme/team/sub/flags\n"},
 		{
 			name: "all the settings",
@@ -66,12 +67,15 @@ func TestGitLabConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInlineSecret, wantPath: "connections.gl.gitlabToken",
 		},
 		{
-			name: "a TLS version that does not exist", doc: glDocHead + glSlug + "    tls: {minVersion: \"1.1\"}\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.gl.tls.minVersion",
+			name:     "gitlab: a TLS version that does not exist",
+			doc:      glDocHead + glSlug + "    tls: {minVersion: \"1.1\"}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "connections.gl.tls.minVersion",
 		},
 		{
-			name: "a connect timeout above the request timeout",
-			doc:  glDocHead + glSlug + "    timeouts: {connect: 10s, request: 5s}\n", wantErr: bootstrap.ErrInvalidValue,
+			name:     "gitlab: a connect timeout above the request timeout",
+			doc:      glDocHead + glSlug + "    timeouts: {connect: 10s, request: 5s}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: "connections.gl.timeouts.connect",
 		},
 		{
@@ -139,7 +143,7 @@ func TestGitLabConnection_DumpsShowReferencesOnly(t *testing.T) {
 	conn := cfg.Connections["gl"]
 
 	for name, out := range map[string]string{
-		"as json": string(asJSON), "as yaml": string(asYAML), fmtPlus: fmt.Sprintf(fmtPlus, conn),
+		"gitlab as json": string(asJSON), "gitlab as yaml": string(asYAML), fmtPlus: fmt.Sprintf(fmtPlus, conn),
 		fmtGo: fmt.Sprintf(fmtGo, conn.Cloud.GitLab.GitlabToken), "%v": fmt.Sprintf("%v", conn.Cloud.GitLab),
 	} {
 		assert.NotContains(t, out, "CANARY", name)
@@ -156,8 +160,8 @@ func TestFlagSources_GitLabConnections(t *testing.T) {
 	)
 
 	for name, doc := range map[string]string{
-		"flag set files": head + repo + "flagSets:\n  sources:\n    - {connection: gl, key: sets/a.yaml}\n",
-		"flag files":     head + repo + "flags:\n  sources:\n    - {connection: gl, key: flags/a.toml}\n",
+		"gitlab flag set files": head + repo + "flagSets:\n  sources:\n    - {connection: gl, key: sets/a.yaml}\n",
+		"gitlab flag files":     head + repo + "flags:\n  sources:\n    - {connection: gl, key: flags/a.toml}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -177,7 +181,7 @@ func TestFlagSources_GitLabConnections(t *testing.T) {
 		{
 			name:    "a prefix in the flags section",
 			doc:     head + repo + "flags:\n  sources:\n    - {connection: gl, prefix: flags/}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantPath: "flags.sources[0].prefix", wantLine: 6,
+			wantErr: bootstrap.ErrNotAllowed, wantPath: glPathFlagsPrefix, wantLine: 6,
 		},
 	})
 }

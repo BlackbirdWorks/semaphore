@@ -454,8 +454,8 @@ const errKeyKind = "connection %q is not of type http, github or gitlab: use pre
 // errHTTPPrefix is why an http, github or gitlab connection takes no prefix.
 const errHTTPPrefix = "connection %q is of type http, github or gitlab: it cannot be listed, so name the file with key"
 
-// sourceKey checks the key of a flag set source: only an http, github or gitlab connection takes one, and it must take it
-// (none can be listed, so a prefix is refused).
+// sourceKey checks the key of a flag set source: only an http, github or gitlab connection takes one, and it must take
+// it (none can be listed, so a prefix is refused).
 func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, known bool) {
 	if !known {
 		return
