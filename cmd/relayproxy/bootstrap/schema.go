@@ -262,8 +262,8 @@ func requireNonBlank(root *jsonschema.Schema) {
 		{"GitHubConnection", keySlug}, {"GitLabConnection", keySlug},
 		{"BitbucketConnection", keySlug},
 		{defGoogleStorage, keyBucket}, {defAzureBlobStorage, keyAccountName},
-		{defAzureBlobStorage, keyContainer}, {"KubernetesConfigMapConnection", "namespace"},
-		{"KubernetesConfigMapConnection", "configMap"}} {
+		{defAzureBlobStorage, keyContainer}, {defKubernetesConfigMap, "namespace"},
+		{defKubernetesConfigMap, "configMap"}} {
 		def := root.Definitions[req[0]]
 		def.Required = append(def.Required, req[1])
 

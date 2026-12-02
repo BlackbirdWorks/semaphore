@@ -53,7 +53,7 @@ func caOf(srv *httptest.Server) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 }
 
-func TestStore_Get_Token(t *testing.T) {
+func TestConfigMapStore_Get_Token(t *testing.T) {
 	t.Parallel()
 
 	api, srv := startAPI(t)
@@ -81,15 +81,15 @@ func TestStore_Get_Token(t *testing.T) {
 	assert.Equal(t, "Bearer "+tokenNew, last.Authorization)
 }
 
-func TestStore_Get_TLS(t *testing.T) {
+func TestConfigMapStore_Get_TLS(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name       string
+		wantErr    string
+		minTLS     uint16
 		wrongCA    bool
 		noCA       bool
-		minTLS     uint16
-		wantErr    string
 		wantServed bool
 	}{
 		{name: "the CA of the server", wantServed: true},
@@ -102,17 +102,17 @@ func TestStore_Get_TLS(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			api, srv, ca := startTLS(t)
+			api, srv, bundle := startTLS(t)
 			api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
 
-			store := storeOn(t, srv.URL, func(c *configmapstore.Config) {
-				c.MinTLSVersion = tt.minTLS
+			store := storeOn(t, srv.URL, func(cfg *configmapstore.Config) {
+				cfg.MinTLSVersion = tt.minTLS
 
 				switch {
 				case tt.wrongCA:
-					c.CABundlePEM = tlstest.NewPair(t, 7).CertPEM
+					cfg.CABundlePEM = tlstest.NewPair(t, 7).CertPEM
 				case !tt.noCA:
-					c.CABundlePEM = []byte(ca)
+					cfg.CABundlePEM = []byte(bundle)
 				}
 			})
 
@@ -134,7 +134,7 @@ func TestStore_Get_TLS(t *testing.T) {
 }
 
 // serviceAccount writes the files of a pod: token and ca.crt.
-func serviceAccount(t *testing.T, token, ca string) string {
+func serviceAccount(t *testing.T, token, bundle string) string {
 	t.Helper()
 
 	dir := t.TempDir()
@@ -143,8 +143,8 @@ func serviceAccount(t *testing.T, token, ca string) string {
 		writeFile(t, dir, "token", token)
 	}
 
-	if ca != "" {
-		writeFile(t, dir, "ca.crt", ca)
+	if bundle != "" {
+		writeFile(t, dir, "ca.crt", bundle)
 	}
 
 	return dir
@@ -166,17 +166,16 @@ func envOf(t *testing.T, srv *httptest.Server) func(string) (string, bool) {
 	}
 }
 
-func TestNew_InCluster(t *testing.T) {
+func TestNewConfigMapStore_InCluster(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr   error
 		name      string
 		token     string
-		wrongCA   bool
+		wantToken string
 		noCA      bool
 		noEnv     bool
-		wantErr   error
-		wantToken string
 	}{
 		{name: "a pod", token: tokenOld + "\n", wantToken: "Bearer " + tokenOld},
 		{name: "no token file", wantErr: configmapstore.ErrServiceAccount},
@@ -189,7 +188,7 @@ func TestNew_InCluster(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			api, srv, ca := startTLS(t)
+			api, srv, bundle := startTLS(t)
 			api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
 
 			cfg := &configmapstore.Config{Namespace: nsName, ConfigMap: cmName, LookupEnv: envOf(t, srv)}
@@ -198,10 +197,10 @@ func TestNew_InCluster(t *testing.T) {
 			}
 
 			if tt.noCA {
-				ca = ""
+				bundle = ""
 			}
 
-			cfg.ServiceAccountDir = serviceAccount(t, tt.token, ca)
+			cfg.ServiceAccountDir = serviceAccount(t, tt.token, bundle)
 
 			store, err := configmapstore.New(cfg)
 
@@ -224,7 +223,7 @@ func TestNew_InCluster(t *testing.T) {
 }
 
 // TestNew_InClusterWrongCA: the CA file of the pod is the one that is trusted, not the system roots.
-func TestNew_InClusterWrongCA(t *testing.T) {
+func TestNewConfigMapStore_InClusterWrongCA(t *testing.T) {
 	t.Parallel()
 
 	api, srv, _ := startTLS(t)
@@ -245,7 +244,7 @@ func TestNew_InClusterWrongCA(t *testing.T) {
 }
 
 // TestStore_Get_Redirect: a redirect to another host is refused and the other host sees nothing, the token included.
-func TestStore_Get_Redirect(t *testing.T) {
+func TestConfigMapStore_Get_Redirect(t *testing.T) {
 	t.Parallel()
 
 	var hits atomic.Int32
@@ -270,7 +269,7 @@ func TestStore_Get_Redirect(t *testing.T) {
 
 // TestStore_Get_TokenFileGone: a token file that disappears fails the request, and the error holds neither the path
 // nor an address.
-func TestStore_Get_TokenFileGone(t *testing.T) {
+func TestConfigMapStore_Get_TokenFileGone(t *testing.T) {
 	t.Parallel()
 
 	api, srv := startAPI(t)

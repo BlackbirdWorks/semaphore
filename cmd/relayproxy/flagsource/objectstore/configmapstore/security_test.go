@@ -24,7 +24,7 @@ const planted = "planted-secret-token-3f9a"
 
 // TestStore_NoTokenInOutput: the planted token, which the API server of the test echoes in its answers as a careless
 // proxy may, is in no error, in no way of printing the store and the errors, and in no log line.
-func TestStore_NoTokenInOutput(t *testing.T) {
+func TestConfigMapStore_NoTokenInOutput(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -91,7 +91,7 @@ func countRequests(seen []kubefakeRequest, authorization string) int {
 
 // TestStore_Tracing: one client span for each request, parented on the span of the call, and no token in its
 // attributes; with tracing off, no span and no trace header.
-func TestStore_Tracing(t *testing.T) {
+func TestConfigMapStore_Tracing(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -161,7 +161,7 @@ func TestStore_Tracing(t *testing.T) {
 			assert.Contains(t, sent, clients[0].SpanContext().TraceID().String())
 
 			for _, attr := range clients[0].Attributes() {
-				assert.NotContains(t, attr.Value.Emit(), planted, string(attr.Key))
+				assert.NotContains(t, attr.Value.String(), planted, string(attr.Key))
 			}
 
 			assert.Contains(t, attrOf(clients[0], "url.full"), "/api/v1/namespaces/"+nsName+"/configmaps/"+cmName)
@@ -172,7 +172,7 @@ func TestStore_Tracing(t *testing.T) {
 func attrOf(span sdktrace.ReadOnlySpan, key string) string {
 	for _, attr := range span.Attributes() {
 		if attr.Key == attribute.Key(key) {
-			return attr.Value.Emit()
+			return attr.Value.String()
 		}
 	}
 

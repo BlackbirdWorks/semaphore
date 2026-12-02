@@ -185,6 +185,7 @@ export default withMermaid({
           { text: 'Flag Sets from GitHub', link: '/relay-proxy/flag-sources-github' },
           { text: 'Flag Sets from GitLab', link: '/relay-proxy/flag-sources-gitlab' },
           { text: 'Flag Sets from Bitbucket', link: '/relay-proxy/flag-sources-bitbucket' },
+          { text: 'Flag Sets from a Kubernetes ConfigMap', link: '/relay-proxy/flag-sources-kubernetes-configmap' },
           { text: 'Schema Reference', link: '/reference/schema' },
           { text: 'Relay Core', link: '/relay-proxy/relay-core' },
           { text: 'Probes', link: '/relay-proxy/probes' },

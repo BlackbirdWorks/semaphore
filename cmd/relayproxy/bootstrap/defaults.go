@@ -172,29 +172,7 @@ func (c Connection) applyDefaults() {
 		h.applyDefaults()
 	}
 
-	if gh := c.Cloud.GitHubRepository(); gh != nil {
-		gh.applyDefaults()
-	}
-
-	if gl := c.Cloud.GitLabProject(); gl != nil {
-		gl.applyDefaults()
-	}
-
-	if bb := c.Cloud.BitbucketRepository(); bb != nil {
-		bb.applyDefaults()
-	}
-
-	if g := c.Cloud.GoogleStorage(); g != nil {
-		g.applyDefaults()
-	}
-
-	if a := c.Cloud.AzureBlobStorage(); a != nil {
-		a.applyDefaults()
-	}
-
-	if k := c.Cloud.KubernetesConfigMap(); k != nil {
-		k.applyDefaults()
-	}
+	c.Cloud.applyDefaults()
 
 	if k := c.Valkey; k != nil && k.Pipelining == "" {
 		k.Pipelining = PipeliningAlways

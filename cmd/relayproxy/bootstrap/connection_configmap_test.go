@@ -38,9 +38,17 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 				"    tokenFile: /run/token\n    maxRequestsPerSecond: 2\n" +
 				"    tls: {caBundleFile: /etc/ca.pem, minVersion: \"1.3\"}\n    timeouts: {request: 9s}\n",
 		},
-		{name: "a loopback endpoint in cleartext", doc: cmDocHead + cmNames + "    endpoint: http://127.0.0.1:8001\n"},
+		{
+			name: "kubernetesConfigMap: a loopback endpoint in cleartext",
+			doc:  cmDocHead + cmNames + "    endpoint: http://127.0.0.1:8001\n",
+		},
 		{name: "a minimum TLS version for a pod", doc: cmDocHead + cmNames + "    tls: {minVersion: \"1.3\"}\n"},
-		{name: "no namespace", doc: cmDocHead + "    configMap: a\n", wantErr: bootstrap.ErrMissingValue, wantPath: cmPathNS},
+		{
+			name:     "no namespace",
+			doc:      cmDocHead + "    configMap: a\n",
+			wantErr:  bootstrap.ErrMissingValue,
+			wantPath: cmPathNS,
+		},
 		{
 			name: "no ConfigMap", doc: cmDocHead + "    namespace: a\n",
 			wantErr: bootstrap.ErrMissingValue, wantPath: cmPathName,
@@ -58,12 +66,12 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: cmPathName,
 		},
 		{
-			name:    "an endpoint in cleartext",
+			name:    "kubernetesConfigMap: an endpoint in cleartext",
 			doc:     cmDocHead + cmNames + "    endpoint: http://kube.example.com\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.cm.endpoint",
 		},
 		{
-			name:    "an endpoint with a token in its user-info",
+			name:    "kubernetesConfigMap: an endpoint with a token in its user-info",
 			doc:     cmDocHead + cmNames + "    endpoint: https://u:CANARY@kube.example.com\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.cm.endpoint",
 		},
@@ -78,7 +86,7 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 			wantErr: bootstrap.ErrNotAllowed, wantPath: cmPathCA,
 		},
 		{
-			name:     "a TLS version that does not exist",
+			name:     "kubernetesConfigMap: a TLS version that does not exist",
 			doc:      cmDocHead + cmNames + "    tls: {minVersion: \"1.1\"}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: "connections.cm.tls.minVersion",
@@ -90,8 +98,10 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 			wantPath: "connections.cm.timeouts.request",
 		},
 		{
-			name: "the key of another kind", doc: cmDocHead + cmNames + "    githubToken: {fromEnv: T}\n",
-			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.cm.githubToken",
+			name:     "kubernetesConfigMap: the key of another kind",
+			doc:      cmDocHead + cmNames + "    githubToken: {fromEnv: T}\n",
+			wantErr:  bootstrap.ErrUnknownKey,
+			wantPath: "connections.cm.githubToken",
 		},
 	}
 
@@ -132,7 +142,7 @@ func TestKubernetesConfigMapConnection_Defaults(t *testing.T) {
 	assert.Empty(t, conn.TokenFile)
 	assert.Equal(t, bootstrap.TLSVersion12, conn.TLS.MinVersion)
 	assert.Equal(t, 30*time.Second, time.Duration(*conn.Timeouts.Request))
-	assert.False(t, cfg.Connections["cm"].KeyOnly(), "a ConfigMap can be listed")
+	assert.True(t, cfg.Connections["cm"].KeyOnly())
 	assert.Zero(t, cfg.Connections["cm"].MaxRequestsPerSecond())
 }
 
@@ -157,7 +167,7 @@ func TestKubernetesConfigMapConnection_Dumps(t *testing.T) {
 	assert.Equal(t, "Connection{kubernetesConfigMap}", fmt.Sprintf("%v", cfg.Connections["cm"]))
 }
 
-// A kubernetesConfigMap connection can be listed: a source names a prefix, and the request limit applies.
+// A kubernetesConfigMap connection names its flag set files and flag files by key, and takes the request limit.
 func TestFlagSources_KubernetesConfigMapConnections(t *testing.T) {
 	t.Parallel()
 
@@ -167,9 +177,10 @@ func TestFlagSources_KubernetesConfigMapConnections(t *testing.T) {
 	)
 
 	for name, doc := range map[string]string{
-		"flag set files from the whole ConfigMap": head + conn + "flagSets:\n  sources:\n    - {connection: cm}\n",
-		"flag set files by a prefix":              head + conn + "flagSets:\n  sources:\n    - {connection: cm, prefix: team-}\n",
-		"flag files":                              head + conn + "flags:\n  sources:\n    - {connection: cm, prefix: flags-}\n",
+		"kubernetesConfigMap flag set files": head + conn +
+			"flagSets:\n  sources:\n    - {connection: cm, key: team-a.yaml}\n",
+		"kubernetesConfigMap flag files": head + conn +
+			"flags:\n  sources:\n    - {connection: cm, key: flags-a.toml}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -182,9 +193,14 @@ func TestFlagSources_KubernetesConfigMapConnections(t *testing.T) {
 
 	runParseErrors(t, []parseErrorCase{
 		{
-			name:    "a key is for the connections that cannot be listed",
-			doc:     head + conn + "flagSets:\n  sources:\n    - {connection: cm, key: sets.yaml}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantPath: "flagSets.sources[0].key", wantLine: 6,
+			name:    "a prefix cannot be listed on a kubernetesConfigMap connection",
+			doc:     head + conn + "flagSets:\n  sources:\n    - {connection: cm, prefix: sets/}\n",
+			wantErr: bootstrap.ErrNotAllowed, wantPath: ghPathPrefix, wantLine: 6,
+		},
+		{
+			name:    "kubernetesConfigMap: a prefix in the flags section",
+			doc:     head + conn + "flags:\n  sources:\n    - {connection: cm, prefix: flags/}\n",
+			wantErr: bootstrap.ErrNotAllowed, wantPath: bbPathFlagsPrefix, wantLine: 6,
 		},
 	})
 }

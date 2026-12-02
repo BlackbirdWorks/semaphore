@@ -55,8 +55,8 @@ type Config struct {
 	RequestTimeout time.Duration
 }
 
-// Store is an [objectstore.ObjectStore] and [objectstore.Lister] on the data of one Kubernetes ConfigMap. Every call
-// is one GET of the ConfigMap (`get` on that one ConfigMap is the permission it needs): the keys of its data are the
+// Store is an [objectstore.ObjectStore] on the data of one Kubernetes ConfigMap. Every Get is one GET of the ConfigMap
+// (`get` on that one ConfigMap is the permission it needs, never `list`): the keys of its data are the
 // objects, and the key of a Get is the key of the data entry. The ETag, and the marker of a listing, is a hash of the
 // value, so a write to another key of the ConfigMap changes nothing for this one. Kubernetes keeps no time for a single
 // key: the modification time is the creation time of the ConfigMap.
@@ -64,8 +64,6 @@ type Config struct {
 // A key of binaryData is read like one of data (a ConfigMap holds no key in both). The retries of client-go are off:
 // the reader owns the retries and their budget, so a throttled answer is not waited for inside the call.
 type Store struct {
-	objectstore.NoHead
-
 	client    rest.Interface
 	transport *http.Transport
 	namespace string
@@ -73,10 +71,7 @@ type Store struct {
 	timeout   time.Duration
 }
 
-var (
-	_ objectstore.ObjectStore = (*Store)(nil)
-	_ objectstore.Lister      = (*Store)(nil)
-)
+var _ objectstore.ObjectStore = (*Store)(nil)
 
 // New checks the setting and returns the store. It sends no request.
 func New(cfg *Config) (*Store, error) {
@@ -145,12 +140,12 @@ func (s *Store) CloseIdleConnections() { s.transport.CloseIdleConnections() }
 
 // configMap is the part of the answer the store reads.
 type configMap struct {
-	Kind     string `json:"kind"`
 	Metadata struct {
 		Created time.Time `json:"creationTimestamp"`
 	} `json:"metadata"`
 	Data       map[string]string `json:"data"`
 	BinaryData map[string][]byte `json:"binaryData"`
+	Kind       string            `json:"kind"`
 }
 
 // value returns the value of a key of data or binaryData.
@@ -165,45 +160,13 @@ func (c *configMap) value(key string) ([]byte, bool) {
 	return raw, ok
 }
 
-// each visits every key of data and binaryData.
-func (c *configMap) each(visit func(key string, value []byte)) {
-	for key, text := range c.Data {
-		visit(key, []byte(text))
-	}
-
-	for key, raw := range c.BinaryData {
-		visit(key, raw)
-	}
-}
-
-// fetch reads the ConfigMap with one request (client-go retries nothing). A missing ConfigMap is [objectstore.ErrNotFound].
-func (s *Store) fetch(ctx context.Context) (*configMap, error) {
-	ctx, cancel := context.WithTimeout(storekit.WithOneRequest(ctx), s.timeout)
-	defer cancel()
-
-	body, err := s.client.Get().Namespace(s.namespace).Resource("configmaps").Name(s.name).
-		SetHeader("Accept", "application/json").MaxRetries(0).Do(ctx).Raw()
-	if err != nil {
-		return nil, classify(ctx, err)
-	}
-
-	var doc configMap
-
-	err = json.Unmarshal(body, &doc)
-	if err != nil || doc.Kind != "ConfigMap" {
-		return nil, &objectstore.FetchError{Err: ErrNotConfigMap, Reason: objectstore.ReasonError, Retryable: true}
-	}
-
-	return &doc, nil
-}
-
-// ErrNotConfigMap is the cause of an answer that is no ConfigMap: something other than the API server answered.
-var ErrNotConfigMap = errors.New("objectstore: the answer is not a ConfigMap")
-
 // Get implements [objectstore.ObjectStore]. See [Store] for the rules.
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if !storekit.ValidCloudKey(req.Key) {
-		return objectstore.Object{}, &objectstore.FetchError{Err: storekit.ErrCloudKeyRefused, Reason: objectstore.ReasonDenied}
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:    storekit.ErrCloudKeyRefused,
+			Reason: objectstore.ReasonDenied,
+		}
 	}
 
 	if req.VersionID != "" {
@@ -231,6 +194,31 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	return objectstore.Object{Bytes: value, ETag: etag, Modified: storekit.WholeSecond(doc.Metadata.Created)}, nil
 }
+
+// fetch reads the ConfigMap with one request (client-go retries nothing). A missing ConfigMap is
+// [objectstore.ErrNotFound].
+func (s *Store) fetch(ctx context.Context) (*configMap, error) {
+	ctx, cancel := context.WithTimeout(storekit.WithOneRequest(ctx), s.timeout)
+	defer cancel()
+
+	body, err := s.client.Get().Namespace(s.namespace).Resource("configmaps").Name(s.name).
+		SetHeader("Accept", "application/json").MaxRetries(0).Do(ctx).Raw()
+	if err != nil {
+		return nil, classify(ctx, err)
+	}
+
+	var doc configMap
+
+	err = json.Unmarshal(body, &doc)
+	if err != nil || doc.Kind != "ConfigMap" {
+		return nil, &objectstore.FetchError{Err: ErrNotConfigMap, Reason: objectstore.ReasonError, Retryable: true}
+	}
+
+	return &doc, nil
+}
+
+// ErrNotConfigMap is the cause of an answer that is no ConfigMap: something other than the API server answered.
+var ErrNotConfigMap = errors.New("objectstore: the answer is not a ConfigMap")
 
 // hashOf is the ETag and the marker of a value.
 func hashOf(value []byte) string {

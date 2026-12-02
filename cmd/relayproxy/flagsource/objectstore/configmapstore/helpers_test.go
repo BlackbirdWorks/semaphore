@@ -1,9 +1,9 @@
 package configmapstore_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"context"
 	"net/http/httptest"
 	"testing"
 

@@ -472,21 +472,7 @@ func (v *validator) connection(path string, conn Connection) {
 		return
 	}
 
-	if conn.Cloud.GoogleStorage() != nil {
-		conn.Cloud.Google.validate(v, path)
-
-		return
-	}
-
-	if conn.Cloud.AzureBlobStorage() != nil {
-		conn.Cloud.Azure.validate(v, path)
-
-		return
-	}
-
-	if conn.Cloud.KubernetesConfigMap() != nil {
-		conn.Cloud.ConfigMap.validate(v, path)
-
+	if conn.Cloud != nil && conn.Cloud.validateStorage(v, path) {
 		return
 	}
 

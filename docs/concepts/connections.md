@@ -38,7 +38,7 @@ Every key, its default and its allowed values are in the [schema reference](../r
 
 | Key | What it does |
 |---|---|
-| `type` | `s3`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kinesis`, `sqs`, `redshift`, `redis` or `valkey` |
+| `type` | `s3`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `kinesis`, `sqs`, `redshift`, `redis` or `valkey` |
 | `region` | AWS region (required for AWS kinds) |
 | `endpoint`, `pathStyle` | Point an S3 kind at an emulator or S3 compatible store |
 | `credentials.type` | `chain` (default), `static`, `assumeRole` or `webIdentity` |

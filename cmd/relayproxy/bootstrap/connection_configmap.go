@@ -82,10 +82,18 @@ func (k *KubernetesConfigMapConnection) validate(val *validator, path string) {
 // its CA.
 func (k *KubernetesConfigMapConnection) withoutEndpoint(val *validator, path string) {
 	if k.TokenFile != "" {
-		val.failf(path+".tokenFile", ErrNotAllowed, "a service account brings its own token: set endpoint to use a token file")
+		val.failf(
+			path+".tokenFile",
+			ErrNotAllowed,
+			"a service account brings its own token: set endpoint to use a token file",
+		)
 	}
 
 	if k.TLS != nil && k.TLS.CABundleFile != "" {
-		val.failf(path+".tls.caBundleFile", ErrNotAllowed, "a service account brings its own CA: set endpoint to use a CA bundle")
+		val.failf(
+			path+".tls.caBundleFile",
+			ErrNotAllowed,
+			"a service account brings its own CA: set endpoint to use a CA bundle",
+		)
 	}
 }

@@ -5,7 +5,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
 
@@ -23,38 +22,20 @@ func waivers() storetest.Waivers {
 		With(storetest.CapThrottle, reasonWhole)
 }
 
-func fixture(t *testing.T) (storetest.Fixture, *configmapstore.Store) {
+func fixture(t *testing.T) storetest.Fixture {
 	t.Helper()
 
 	api, srv := startAPI(t)
 	store := storeOn(t, srv.URL, nil)
 
-	return storetest.Fixture{Store: store, Backend: backend{api: api}, Unsupported: waivers()}, store
+	return storetest.Fixture{Store: store, Backend: backend{api: api}, Unsupported: waivers()}
 }
 
-func TestConformance_Store(t *testing.T) {
+func TestConformance_ConfigMapStore(t *testing.T) {
 	t.Parallel()
 
-	report := storetest.Run(t, "kubefake", waivers(), func(t *testing.T) storetest.Fixture {
-		t.Helper()
-
-		got, _ := fixture(t)
-
-		return got
-	})
+	report := storetest.Run(t, "kubefake", waivers(), fixture)
 
 	assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
 	assert.Contains(t, report.Ran, storetest.CaseKeyRefusal)
-}
-
-func TestConformance_Lister(t *testing.T) {
-	t.Parallel()
-
-	storetest.RunLister(t, "kubefake", func(t *testing.T) storetest.ListerFixture {
-		t.Helper()
-
-		got, store := fixture(t)
-
-		return storetest.ListerFixture{Store: got.Store, Lister: store, Backend: got.Backend}
-	})
 }

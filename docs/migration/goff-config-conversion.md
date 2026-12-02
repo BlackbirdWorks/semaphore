@@ -285,7 +285,7 @@ that the relay no longer follows the remote document: a change is a change of a 
 
 ### Table 5: retrievers (the flag sources)
 
-The relay no longer reads a retriever. It reads flag set files from `s3`, `googleStorage`, `azureBlobStorage`, `http`, `github`, `gitlab`, `bitbucket` and `file`
+The relay no longer reads a retriever. It reads flag set files from `s3`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab`, `bitbucket` and `file`
 connections, and the flag files they name. A retriever of one of these kinds is read in place; for any other kind it tells the agent where to
 download the flag file once. The keys are the same in `retriever`, `retrievers[]`, `flagsets[].retriever`
 and `flagsets[].retrievers[]`.
@@ -293,8 +293,9 @@ and `flagsets[].retrievers[]`.
 | `GO Feature Flag` key | Semaphore key | Transform | Status |
 |---|---|---|---|
 | `retriever`, `retrievers` | `flags` of a flag set file | Each retriever is one `key` entry, or one `prefix` entry in folder mode. List them in order | restructured |
-| `retrievers[].kind` | `connections.<name>.type` | `s3`, `googleStorage`, `azureBlobStorage`, `http`, `github`, `gitlab`, `bitbucket` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
-| `retrievers[].kind: configmap`, `mongodb`, `postgresql`, `redis` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
+| `retrievers[].kind` | `connections.<name>.type` | `s3`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab`, `bitbucket` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
+| `retrievers[].kind: configmap` | `connections.<name>.type: kubernetesConfigMap` | One connection for each ConfigMap, see [Kubernetes ConfigMap](../relay-proxy/flag-sources-kubernetes-configmap.md) | restructured |
+| `retrievers[].kind: mongodb`, `postgresql`, `redis` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
 | `retrievers[].bucket` | `connections.<name>.bucket` | `s3` and `googleStorage`: the bucket of the connection | restructured |
 | `retrievers[].item` | `key` of a `flags` entry | `s3`: the object, read in place | restructured |
 | `retrievers[].object` | `key` of a `flags` entry | `googleStorage` and `azureBlobStorage`: the object, read in place | restructured |
@@ -321,7 +322,10 @@ and `flagsets[].retrievers[]`.
 | `retrievers[].githubAppId`, `retrievers[].githubInstallationId` | | The relay does not sign a GitHub App token. Create the installation token outside the relay and give it as `githubToken`, or use a personal access token | not supported |
 | `retrievers[].githubAppPrivateKey`, `retrievers[].githubAppPrivateKeyFile` | | Same: the private key is not read by the relay | not supported |
 | `retrievers[].baseUrl` | `connections.<name>.endpoint` | `github` on GitHub Enterprise Server: the API address, `https://host/api/v3`; default `https://api.github.com`. `gitlab` on a self-managed GitLab: the address of the instance, `https://host` or `https://host/gitlab` (without `/api/v4`); default `https://gitlab.com`. `bitbucket`: the address of the API without `/2.0`, default `https://api.bitbucket.org` (Bitbucket Server and Data Center have another API and are not supported). Other git kinds: download only | renamed |
-| `retrievers[].namespace`, `retrievers[].configmap`, `retrievers[].key` | | `configmap`: download only | not supported |
+| `retrievers[].namespace` | `connections.<name>.namespace` | `configmap`: the namespace of the ConfigMap. Required, as in `GO Feature Flag` | renamed |
+| `retrievers[].configmap` | `connections.<name>.configMap` | `configmap`: the name of the ConfigMap. Required, as in `GO Feature Flag` | renamed |
+| `retrievers[].key` | `key` of a `flags` entry, or `prefix` of a `flagSets.sources` entry | `configmap`: the data key. It needs a readable extension (`flags.yaml`, `.yml`, `.json`, `.toml`): the relay takes the format from it, there is no `fileFormat`. Rename a key such as `flags` in the ConfigMap | restructured |
+| (none: `GO Feature Flag` reads the cluster with `rest.InClusterConfig`) | `connections.<name>.endpoint`, `tokenFile`, `tls` | `configmap`: a pod needs none of them. They are for a relay outside the cluster | not needed |
 | `retrievers[].uri`, `retrievers[].table`, `retrievers[].columns` | | `postgresql`: build the flag file from the rows, then put it in the bucket | not supported |
 | `retrievers[].database`, `retrievers[].collection` | | `mongodb`: build the flag file from the documents, then put it in the bucket | not supported |
 | `retrievers[].redisPrefix` | | `redis`: build the flag file from the keys, then put it in the bucket | not supported |

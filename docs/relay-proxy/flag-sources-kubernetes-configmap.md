@@ -1,0 +1,210 @@
+# Flag sets from a Kubernetes ConfigMap
+
+The relay can read its flag set files and flag files from the data keys of one Kubernetes ConfigMap. Use a connection
+of type `kubernetesConfigMap`. How the relay serves the flags is the same as for S3: see
+[flag sets from your buckets](flag-sources.md). The connection can also be the source of `flags.sources`. The Go module
+retriever and the `evaluate` command are another thing: see
+[the Kubernetes ConfigMap retriever](../integrations/retrievers/kubernetes-configmap.md).
+
+- You change a flag set by changing the ConfigMap (`kubectl apply`). No restart.
+- The relay asks the API server for the ConfigMap at every poll. It does not watch it, so a change reaches the relay at
+  the next poll: see `flagSets.pollInterval`.
+- A new flag set also needs a `key` line in `flagSets.sources`, then `SIGHUP`: adding the data key does not select it.
+- Removing a flag set needs its `key` line removed, then `SIGHUP`: a data key that is gone is a problem of the moment,
+  and the flag set keeps its last flags.
+- A ConfigMap cannot be listed here, so you name each flag set file: the source has a `key`, never a `prefix`.
+- A data key that did not change is never loaded twice, even when another key of the same ConfigMap changed.
+- Nothing is kept on disk, unless you set the optional [cache directory](flag-sources.md#cache-directory). A restart
+  reads the ConfigMap again.
+
+## Example
+
+A ConfigMap with one flag set file and its flag file. The data keys are flat names: Kubernetes allows letters, digits,
+`-`, `_` and `.` in a key, and no `/`.
+
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flag-sets
+  namespace: flags
+data:
+  flagset-checkout.yaml: |
+    apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+    flags:
+      - key: flags-checkout.yaml                # a data key of the same ConfigMap
+  flags-checkout.yaml: |
+    new-checkout:
+      variations:
+        enabled: true
+        disabled: false
+      defaultRule:
+        variation: disabled
+```
+
+The relay, running in a pod of the cluster:
+
+```yaml
+version: 2
+connections:
+  cm:
+    type: kubernetesConfigMap
+    namespace: flags                            # the namespace of the ConfigMap
+    configMap: flag-sets                        # the name of the ConfigMap
+    maxRequestsPerSecond: 5                     # optional
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: cm, key: flagset-checkout.yaml}
+```
+
+The `key` of a flag set source ends in `.yaml`, `.yml` or `.json`: the format is taken from the extension, and a `key`
+without one, such as `flags`, is refused. Rename the data key.
+
+## Permissions
+
+The relay sends one request: `GET /api/v1/namespaces/<namespace>/configmaps/<name>`. It needs the verb `get` on that
+ConfigMap, and nothing else:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-flag-sets
+  namespace: flags
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["flag-sets"]                # only this ConfigMap
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: read-flag-sets
+  namespace: flags
+subjects:
+  - kind: ServiceAccount
+    name: semaphore
+    namespace: relay
+roleRef:
+  kind: Role
+  name: read-flag-sets
+  apiGroup: rbac.authorization.k8s.io
+```
+
+- The relay never lists ConfigMaps and never watches them: do not grant `list` or `watch`.
+- Not verified against a real cluster: that this Role is accepted as written. The relay was tested against a fake of
+  the API, which does not check permissions.
+
+## How the relay reaches the cluster
+
+- **In a pod** (the default). With no `endpoint`, the relay reads the service address from the environment of the pod
+  (`KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT`) and the token and the certificate authority of the service
+  account from `/var/run/secrets/kubernetes.io/serviceaccount`. This is what GO Feature Flag does.
+- The token file is read at every request, so a token that the kubelet rotates is used by the next request.
+- **Outside the cluster, or through a proxy.** Set `endpoint` to the address of the API server (`https`, or `http` for a
+  loopback host), and `tokenFile` to a file that holds a bearer token. `tls.caBundleFile` is the certificate authority
+  that signed the server; it replaces the system roots.
+- `tokenFile` and `tls.caBundleFile` are for an `endpoint` only. A pod brings its own.
+- A kubeconfig file is not supported.
+
+```yaml
+version: 2
+connections:
+  cm:
+    type: kubernetesConfigMap
+    namespace: flags
+    configMap: flag-sets
+    endpoint: https://kube.example.com:6443
+    tokenFile: /etc/semaphore/kube-token
+    tls:
+      caBundleFile: /etc/semaphore/kube-ca.pem
+flagSets:
+  sources:
+    - {connection: cm, key: flagset-checkout.yaml}
+```
+
+- The relay sends the token to the address of the connection only. A redirect to another host is refused.
+- The token is never written to a log, an error, `/info`, `/readyz`, `/metrics` or a trace.
+- Not verified: a relay on a laptop through `kubectl proxy` (`endpoint: http://127.0.0.1:8001`, no `tokenFile`).
+
+## What is not supported
+
+- A watch. The relay polls, as GO Feature Flag does.
+- A kubeconfig file, and the plugins (exec, auth provider) that a kubeconfig can name.
+- A `prefix`: a ConfigMap is not listed.
+- A secret instead of a ConfigMap.
+
+## Size
+
+- A ConfigMap holds at most 1 MiB in all its keys. That is a limit of Kubernetes, not of the relay.
+- A larger set of flags goes into several ConfigMaps, one connection for each. A flag set file can name a flag file of
+  another connection (`connection: other`, see [the flag set file](flag-sources.md#the-flag-set-file)).
+- The limits of the relay on the size of a flag set file and of a flag file are in [flag sources](flag-sources.md#limits).
+- The relay reads the whole ConfigMap for each data key it asks for. Keep the ConfigMap small and `pollInterval` long
+  enough, or set `maxRequestsPerSecond`.
+
+## What the relay does with an answer
+
+| Answer | What happens |
+|---|---|
+| `200` with the data key | The value is read. An unchanged value is not loaded again |
+| `200` without the data key | A flag set file that was served keeps its flags; one that was never there is not served yet |
+| `404` | The ConfigMap is not there: same as a missing key |
+| `401`, `403` | Refused: the token is wrong, expired or has no access. A flag set file that was served keeps its flags |
+| `429`, `5xx`, a timeout, a network error | The flag sets keep what they served and the relay tries again at the next poll. The relay never waits for a `Retry-After` inside a poll |
+
+- Every value of a ConfigMap is text or binary data (`data` and `binaryData`); the relay reads both.
+- Kubernetes keeps no time for one key. The relay uses the creation time of the ConfigMap as the time of every file.
+
+## Connection settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `namespace` | required | The namespace of the ConfigMap |
+| `configMap` | required | The name of the ConfigMap |
+| `endpoint` | the service account of the pod | The address of the API server |
+| `tokenFile` | none | With `endpoint`: the file with the bearer token |
+| `tls.caBundleFile` | none | With `endpoint`: a PEM file with the certificate authority of the server |
+| `tls.minVersion` | `1.2` | `1.2` or `1.3` |
+| `timeouts.request` | `30s` | The longest one read may take, at most `10m` |
+| `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
+
+## If it does not work
+
+When a flag set never appears and nothing is logged: a flag set file whose data key is not there at start is waiting
+for it, so the relay shows nothing for it. Check, in this order:
+
+1. `namespace` and `configMap`: a typo gives a `404`.
+2. The `key` of the source: it is the name of the data key, with its extension.
+3. `kubectl get configmap <name> -n <namespace> -o yaml` shows the data key.
+4. The Role: `get` on that ConfigMap, bound to the service account of the relay pod.
+
+A refused read is reported: the relay logs `the pass failed` with a reason, keeps the last good flag sets and tries
+again at the next poll.
+
+- `the store refuses the object (denied)`: the API server answered `401` or `403`. Check the Role, the binding and, with
+  `endpoint`, the token file.
+- `not running in a cluster`: the relay is not in a pod and has no `endpoint`.
+- `the service account token or CA file cannot be read`: the pod does not mount its service account (for example
+  `automountServiceAccountToken: false`).
+- `certificate signed by unknown authority`: set `tls.caBundleFile` to the authority of the API server.
+- `the store could not be read now (error)` at every poll: the API server is down or throttling. A `429` is not
+  retried inside the poll.
+
+See the [runbook](runbook.md) for a store outage.
+
+## If you come from GO Feature Flag
+
+The GO Feature Flag `configmap` retriever reads one data key of one ConfigMap, with the service account of the pod.
+Here the ConfigMap is the connection and each data key is a `key`:
+
+| `GO Feature Flag` | Semaphore |
+|---|---|
+| `namespace` | `connections.<name>.namespace` |
+| `configmap` | `connections.<name>.configMap` |
+| `key` | `key` of a `flagSets.sources` or `flags` entry |
+
+A data key without an extension (`flags`) has no format here: rename it, for example `flags.yaml`. See
+[the configuration conversion](../migration/goff-config-conversion.md#table-5-retrievers-the-flag-sources).

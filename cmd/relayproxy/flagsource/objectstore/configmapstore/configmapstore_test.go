@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
-func TestNew(t *testing.T) {
+func TestNewConfigMapStore(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -139,7 +139,7 @@ func TestNew(t *testing.T) {
 	}
 }
 
-func TestStore_Get_Wire(t *testing.T) {
+func TestConfigMapStore_Get_Wire(t *testing.T) {
 	t.Parallel()
 
 	longName := strings.Repeat("a", 63) + "." + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63) + "." +
@@ -176,7 +176,11 @@ func TestStore_Get_Wire(t *testing.T) {
 			api, srv := startAPI(t)
 			api.Create(tt.namespace, tt.configMap, map[string]string{keyFlags: bodyFlags})
 
-			store := storeOn(t, srv.URL, func(c *configmapstore.Config) { c.Namespace, c.ConfigMap = tt.namespace, tt.configMap })
+			store := storeOn(
+				t,
+				srv.URL,
+				func(c *configmapstore.Config) { c.Namespace, c.ConfigMap = tt.namespace, tt.configMap },
+			)
 
 			obj, err := read(t.Context(), store, keyFlags, "")
 			require.NoError(t, err)
@@ -193,7 +197,7 @@ func TestStore_Get_Wire(t *testing.T) {
 	}
 }
 
-func TestStore_Get_Answers(t *testing.T) {
+func TestConfigMapStore_Get_Answers(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -276,7 +280,7 @@ func TestStore_Get_Answers(t *testing.T) {
 
 // TestStore_Get_Throttled: a 429 is one request, however long the API server asks to wait: client-go does not wait
 // and retry inside the call, and the wait handed on is bounded.
-func TestStore_Get_Throttled(t *testing.T) {
+func TestConfigMapStore_Get_Throttled(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -311,33 +315,16 @@ func TestStore_Get_Throttled(t *testing.T) {
 	}
 }
 
-func TestStore_Get_Ended(t *testing.T) {
+func TestConfigMapStore_Get_Ended(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		ctx     func(t *testing.T) (context.Context, context.CancelFunc)
+		wantErr error
 		name    string
 		timeout time.Duration
-		wantErr error
 	}{
-		{
-			name: "cancelled",
-			ctx: func(t *testing.T) (context.Context, context.CancelFunc) {
-				t.Helper()
-
-				return context.WithCancel(t.Context())
-			},
-			wantErr: context.Canceled,
-		},
-		{
-			name: "the request timeout of the store",
-			ctx: func(t *testing.T) (context.Context, context.CancelFunc) {
-				t.Helper()
-
-				return context.WithCancel(t.Context())
-			},
-			timeout: time.Millisecond, wantErr: context.DeadlineExceeded,
-		},
+		{name: "cancelled", wantErr: context.Canceled},
+		{name: "the request timeout of the store", timeout: time.Millisecond, wantErr: context.DeadlineExceeded},
 	}
 
 	for _, tt := range tests {
@@ -348,7 +335,9 @@ func TestStore_Get_Ended(t *testing.T) {
 			api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
 
 			store := storeOn(t, srv.URL, func(c *configmapstore.Config) { c.RequestTimeout = tt.timeout })
-			ctx, cancel := tt.ctx(t)
+			ctx, cancel := context.WithCancel(t.Context())
+
+			t.Cleanup(cancel)
 
 			if tt.timeout == 0 {
 				cancel()
@@ -359,7 +348,6 @@ func TestStore_Get_Ended(t *testing.T) {
 
 					return ctx.Err()
 				})
-				t.Cleanup(cancel)
 			}
 
 			_, err := read(ctx, store, keyFlags, "")
@@ -374,19 +362,26 @@ func TestStore_Get_Ended(t *testing.T) {
 }
 
 // TestStore_Get_Content: the value, the ETag, the modification time and what moves them.
-func TestStore_Get_Content(t *testing.T) {
+const keyA = "a.yaml"
+
+func TestConfigMapStore_Get_Content(t *testing.T) {
 	t.Parallel()
 
 	api, srv := startAPI(t)
-	api.Create(nsName, cmName, map[string]string{"a.yaml": "a: 1\n", "b.yaml": "b: 1\n"})
+	api.Create(nsName, cmName, map[string]string{keyA: "a: 1\n", "b.yaml": "b: 1\n"})
 	api.SetKey(nsName, cmName, "bin.dat", []byte{0xff, 0xfe, 0x00})
 
 	store := storeOn(t, srv.URL, nil)
 
-	first, err := read(t.Context(), store, "a.yaml", "")
+	first, err := read(t.Context(), store, keyA, "")
 	require.NoError(t, err)
 	assert.Equal(t, "a: 1\n", string(first.Bytes))
-	assert.Equal(t, clocktest.Instant(), first.Modified, "the creation time of the ConfigMap: Kubernetes has none per key")
+	assert.Equal(
+		t,
+		clocktest.Instant(),
+		first.Modified,
+		"the creation time of the ConfigMap: Kubernetes has none per key",
+	)
 	assert.NotEmpty(t, first.ETag)
 
 	binary, err := read(t.Context(), store, "bin.dat", "")
@@ -399,40 +394,40 @@ func TestStore_Get_Content(t *testing.T) {
 	api.SetKey(nsName, cmName, "b.yaml", []byte("b: 2\n"))
 	assert.NotEqual(t, before, api.ResourceVersion(nsName, cmName))
 
-	_, err = read(t.Context(), store, "a.yaml", first.ETag)
+	_, err = read(t.Context(), store, keyA, first.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotModified, "another key changed: this one is unchanged")
 
-	api.SetKey(nsName, cmName, "a.yaml", []byte("a: 2\n"))
+	api.SetKey(nsName, cmName, keyA, []byte("a: 2\n"))
 
-	changed, err := read(t.Context(), store, "a.yaml", first.ETag)
+	changed, err := read(t.Context(), store, keyA, first.ETag)
 	require.NoError(t, err)
 	assert.Equal(t, "a: 2\n", string(changed.Bytes))
 	assert.NotEqual(t, first.ETag, changed.ETag)
 
 	// the same bytes written again: a new resourceVersion, the same ETag
-	api.SetKey(nsName, cmName, "a.yaml", []byte("a: 2\n"))
+	api.SetKey(nsName, cmName, keyA, []byte("a: 2\n"))
 
-	_, err = read(t.Context(), store, "a.yaml", changed.ETag)
+	_, err = read(t.Context(), store, keyA, changed.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
 	// the limit
-	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "a.yaml", Limit: 2})
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyA, Limit: 2})
 	require.ErrorIs(t, err, objectstore.ErrTooLarge)
 
 	// a ConfigMap that was deleted and made again
 	api.DeleteConfigMap(nsName, cmName)
 
-	_, err = read(t.Context(), store, "a.yaml", changed.ETag)
+	_, err = read(t.Context(), store, keyA, changed.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotFound)
 
-	api.Create(nsName, cmName, map[string]string{"a.yaml": "a: 2\n"})
+	api.Create(nsName, cmName, map[string]string{keyA: "a: 2\n"})
 
-	_, err = read(t.Context(), store, "a.yaml", changed.ETag)
+	_, err = read(t.Context(), store, keyA, changed.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotModified, "the same content in a new ConfigMap is the same state")
 }
 
 // TestStore_Get_NotAConfigMap: an answer that is no ConfigMap is a failure of the moment, never content.
-func TestStore_Get_NotAConfigMap(t *testing.T) {
+func TestConfigMapStore_Get_NotAConfigMap(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -468,7 +463,7 @@ func TestStore_Get_NotAConfigMap(t *testing.T) {
 	}
 }
 
-func TestStore_Format(t *testing.T) {
+func TestConfigMapStore_Format(t *testing.T) {
 	t.Parallel()
 
 	_, srv := startAPI(t)

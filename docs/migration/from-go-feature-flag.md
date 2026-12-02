@@ -175,7 +175,7 @@ An exporter or notifier keeps its `kind` and most keys, but a few change form:
 
 ## Kinds that exist on one side only
 
-- Retrievers: `bitbucket`, `configmap`, `mongodb`, `postgresql` and `redis` are not available in the relay yet; the Go module has them. The relay reads flag set files from `s3` and `file` connections.
+- Retrievers: `mongodb`, `postgresql` and `redis` are not available in the relay yet; the Go module has them. The `configmap` retriever is the `kubernetesConfigMap` connection, see [Kubernetes ConfigMap](../relay-proxy/flag-sources-kubernetes-configmap.md).
 - Exporters: every old kind is there. `redshift` is new in Semaphore.
 - Notifiers: `slack`, `microsoftteams`, `discord` and `webhook` are the same kinds on both sides.
 
@@ -208,8 +208,8 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
   relay could set exporters and notifiers per flag set; Semaphore cannot. When teams must not receive each other's events, run one
   relay for each team.
 - **Stores.** The relay reads from an S3 bucket, a Google Cloud Storage bucket, an Azure Blob Storage container, an
-  HTTP server (one URL for each flag set file), a GitHub repository, a GitLab project or a Bitbucket repository (one path for each flag set file) or a directory.
-  The other retrievers (for example Bitbucket, MongoDB, PostgreSQL and Redis) are not available in the relay yet.
+  HTTP server (one URL for each flag set file), a GitHub repository, a GitLab project or a Bitbucket repository (one path for each flag set file), a Kubernetes ConfigMap (its data keys) or a directory.
+  The other retrievers (for example MongoDB, PostgreSQL and Redis) are not available in the relay yet.
   The Go module keeps all of them.
 - **Flag file format.** Flag files are YAML, JSON or TOML.
 - **Per flag set settings.** A flag set file has a name, keys, flags and segments only: no per flag set retriever kind, polling interval, exporter or notifier.

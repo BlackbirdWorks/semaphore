@@ -451,14 +451,14 @@ func (v *validator) flagSets() {
 }
 
 // errKeyKind is why a connection that lists takes no key.
-const errKeyKind = "connection %q is not of type http, github, gitlab or bitbucket: use prefix"
+const errKeyKind = "connection %q is not of type http, github, gitlab, bitbucket or kubernetesConfigMap: use prefix"
 
-// errHTTPPrefix is why an http, github, gitlab or bitbucket connection takes no prefix.
-const errHTTPPrefix = "connection %q is of type http, github, gitlab or bitbucket: it cannot be listed, " +
-	"so name the file with key"
+// errHTTPPrefix is why an http, github, gitlab, bitbucket or kubernetesConfigMap connection takes no prefix.
+const errHTTPPrefix = "connection %q is of type http, github, gitlab, bitbucket or kubernetesConfigMap: " +
+	"it cannot be listed, so name the file with key"
 
-// sourceKey checks the key of a flag set source: only an http, github, gitlab or bitbucket connection takes one, and
-// it must take it (none can be listed, so a prefix is refused).
+// sourceKey checks the key of a flag set source: only an http, github, gitlab, bitbucket or kubernetesConfigMap
+// connection takes one, and it must take it (none can be listed, so a prefix is refused).
 func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, known bool) {
 	if !known {
 		return

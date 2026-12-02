@@ -1,8 +1,8 @@
 package configmapstore
 
 import (
-	"errors"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -33,12 +33,13 @@ var (
 		"%w: tokenFile and the CA bundle go with endpoint", objectstore.ErrInvalidConfig)
 	// ErrNotInCluster is the cause of an in-cluster setting outside a cluster: the service address is not set.
 	ErrNotInCluster = fmt.Errorf(
-		"%w: not running in a cluster (%s and %s are not set): set endpoint or kubeconfigFile",
+		"%w: not running in a cluster (%s and %s are not set): set endpoint",
 		objectstore.ErrInvalidConfig, hostEnv, portEnv)
 	// ErrServiceAccount is the cause of a service account directory without a readable token or CA file.
 	ErrServiceAccount = fmt.Errorf(
 		"%w: the service account token or CA file cannot be read", objectstore.ErrInvalidConfig)
-	// ErrTLS is the cause of a TLS setting that cannot be used (a CA bundle that holds no certificate). The cause is dropped: it may quote a key.
+	// ErrTLS is the cause of a TLS setting that cannot be used (a CA bundle that holds no certificate). The cause is
+	// dropped: it may quote a key.
 	ErrTLS = fmt.Errorf("%w: the TLS setting cannot be used", objectstore.ErrInvalidConfig)
 )
 
@@ -104,9 +105,9 @@ func (c *Config) inCluster() (*rest.Config, string, error) {
 	return cfg, tokenFile, nil
 }
 
-// withTransport gives the client its own transport: the TLS setting of cfg is turned into one tls.Config (the CA bundle
-// replaces the system roots, as in a pod), a cleartext address is dialled over loopback only, and the transport is
-// the one the store closes. It returns the transport. The credentials stay in cfg: client-go adds the token (read
+// withTransport gives the client its own transport: the TLS setting of cfg is turned into one [tls.Config] (the CA
+// bundle replaces the system roots, as in a pod), a cleartext address is dialled over loopback only, and the transport
+// is the one the store closes. It returns the transport. The credentials stay in cfg: client-go adds the token (read
 // from its file) and the client certificate.
 func (c *Config) withTransport(cfg *rest.Config, tokenFile string) (*http.Transport, error) {
 	tlsCfg, err := rest.TLSConfigFor(cfg)
@@ -125,6 +126,7 @@ func (c *Config) withTransport(cfg *rest.Config, tokenFile string) (*http.Transp
 
 	cfg.TLSClientConfig = rest.TLSClientConfig{}
 	cfg.Transport = answerCap{next: storekit.WholeObjectsOnly(base)}
+
 	if tokenFile != "" {
 		cfg.Transport = fileToken{next: cfg.Transport, path: tokenFile}
 	}

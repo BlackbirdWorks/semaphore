@@ -44,8 +44,8 @@ type FlagEntry struct {
 	Connection string `json:"connection" yaml:"connection"`
 	// Key is the key of one object.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
-	// Prefix names a directory: every object below it is used, in key order. An http, github, gitlab or bitbucket
-	// connection cannot be listed.
+	// Prefix names a directory: every object below it is used, in key order. An http, github, gitlab, bitbucket or
+	// kubernetesConfigMap connection cannot be listed.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
 }
 
@@ -60,10 +60,11 @@ type FlagSetSource struct {
 	// gitlab or bitbucket.
 	Connection string `json:"connection" yaml:"connection"`
 	// Prefix is a key prefix (a directory below the root of a file connection). Empty means the whole connection. An
-	// http, github, gitlab or bitbucket connection cannot be listed: it takes key instead.
+	// http, github, gitlab, bitbucket or kubernetesConfigMap connection cannot be listed: it takes key instead.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
 	// Key is the path of one flag set file below the url of an http connection, or in the repository of a github,
-	// gitlab or bitbucket connection (none of them can be listed). Only those take it.
+	// gitlab or bitbucket connection, or the data key of a kubernetesConfigMap connection (none of them can be listed).
+	// Only those take it.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
 }
 

@@ -1,13 +1,14 @@
 // Package kubefake is a fake of the Kubernetes API for the tests of the ConfigMap flag source: it serves
 // GET /api/v1/namespaces/<namespace>/configmaps/<name> as the API server does (a ConfigMap document with its
-// resourceVersion that moves on every write, a Status document for 401, 403, 404, 429 and 5xx), checks a bearer token,
-// and records what the client sent. What it models is from the documentation of the API; it has not been compared with a
-// real API server.
+// resourceVersion that moves on every write, a Status document for 401, 403, 404, 429 and 5xx), checks a bearer
+// token, and records what the client sent. What it models is from the documentation of the API; it has not been
+// compared with a real API server.
 package kubefake
 
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -36,14 +37,41 @@ type Request struct {
 
 // state is the part of a ConfigMap the fake keeps.
 type state struct {
-	Data map[string]string
-	BinaryData map[string][]byte
-	ResourceVersion string
-	Created time.Time
+	created         time.Time
+	data            map[string]string
+	binaryData      map[string][]byte
+	resourceVersion string
 }
 
-// Server is an [http.Handler] for the ConfigMap API. The documents are served by the embedded [httpfake.Server] (Hang
-// and Counts).
+// metadata is the metadata of the document of a ConfigMap.
+type metadata struct {
+	Name            string `json:"name"`
+	Namespace       string `json:"namespace"`
+	ResourceVersion string `json:"resourceVersion"`
+	Created         string `json:"creationTimestamp"`
+}
+
+// configMapDoc is the document of a ConfigMap as the API server sends it.
+type configMapDoc struct {
+	Data       map[string]string `json:"data"`
+	BinaryData map[string][]byte `json:"binaryData"`
+	Kind       string            `json:"kind"`
+	APIVersion string            `json:"apiVersion"`
+	Metadata   metadata          `json:"metadata"`
+}
+
+// statusDoc is the document of a failed answer.
+type statusDoc struct {
+	Kind       string `json:"kind"`
+	APIVersion string `json:"apiVersion"`
+	Status     string `json:"status"`
+	Message    string `json:"message"`
+	Reason     string `json:"reason"`
+	Code       int    `json:"code"`
+}
+
+// Server is an [http.Handler] for the ConfigMap API. The documents are served by the embedded [httpfake.Server] (its
+// Counts).
 type Server struct {
 	*httpfake.Server
 
@@ -67,69 +95,44 @@ func path(namespace, name string) string {
 	return "api/v1/namespaces/" + namespace + "/configmaps/" + name
 }
 
-// document is the JSON of a ConfigMap as the API server sends it.
-func document(namespace, name string, cm *state) []byte {
-	out, _ := json.Marshal(map[string]any{
-		"kind": "ConfigMap", "apiVersion": "v1",
-		"metadata": map[string]any{
-			"name": name, "namespace": namespace, "resourceVersion": cm.ResourceVersion,
-			"creationTimestamp": cm.Created.UTC().Format(time.RFC3339),
-		},
-		"data": cm.Data, "binaryData": cm.BinaryData,
-	})
-
-	return out
-}
-
-// publish stores the document of the ConfigMap, with a new resourceVersion. The caller holds the lock.
-func (s *Server) publish(namespace, name string, cm *state) {
-	s.version++
-	cm.ResourceVersion = strconv.Itoa(s.version)
-	doc := document(namespace, name, cm)
-	s.docs[path(namespace, name)] = doc
-	s.Server.Put(path(namespace, name), doc)
-}
-
 // Create makes the ConfigMap, or replaces it by a new one (a deleted and created ConfigMap has a new creation time).
 func (s *Server) Create(namespace, name string, data map[string]string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cm := &state{Data: map[string]string{}, BinaryData: map[string][]byte{}, Created: clock.Now()}
-	for key, value := range data {
-		cm.Data[key] = value
-	}
+	entry := &state{data: map[string]string{}, binaryData: map[string][]byte{}, created: clock.Now()}
+	maps.Copy(entry.data, data)
 
-	s.maps[path(namespace, name)] = cm
-	s.publish(namespace, name, cm)
+	s.maps[path(namespace, name)] = entry
+	s.publish(namespace, name, entry)
 }
 
-// SetKey writes one key of an existing ConfigMap: text goes to data when it is valid UTF-8, as the API requires, and to
+// SetKey writes one key of a ConfigMap: text goes to data when it is valid UTF-8, as the API requires, and to
 // binaryData otherwise. The ConfigMap is created when it does not exist.
 func (s *Server) SetKey(namespace, name, key string, value []byte) {
 	s.mu.Lock()
-	cm := s.maps[path(namespace, name)]
+	entry := s.maps[path(namespace, name)]
 	s.mu.Unlock()
 
-	if cm == nil {
+	if entry == nil {
 		s.Create(namespace, name, nil)
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cm = s.maps[path(namespace, name)]
+	entry = s.maps[path(namespace, name)]
 
-	delete(cm.Data, key)
-	delete(cm.BinaryData, key)
+	delete(entry.data, key)
+	delete(entry.binaryData, key)
 
 	if utf8.Valid(value) {
-		cm.Data[key] = string(value)
+		entry.data[key] = string(value)
 	} else {
-		cm.BinaryData[key] = append([]byte(nil), value...)
+		entry.binaryData[key] = append([]byte(nil), value...)
 	}
 
-	s.publish(namespace, name, cm)
+	s.publish(namespace, name, entry)
 }
 
 // RemoveKey deletes one key of a ConfigMap.
@@ -137,14 +140,14 @@ func (s *Server) RemoveKey(namespace, name, key string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	cm := s.maps[path(namespace, name)]
-	if cm == nil {
+	entry := s.maps[path(namespace, name)]
+	if entry == nil {
 		return
 	}
 
-	delete(cm.Data, key)
-	delete(cm.BinaryData, key)
-	s.publish(namespace, name, cm)
+	delete(entry.data, key)
+	delete(entry.binaryData, key)
+	s.publish(namespace, name, entry)
 }
 
 // DeleteConfigMap deletes the ConfigMap: it is answered 404.
@@ -162,8 +165,8 @@ func (s *Server) ResourceVersion(namespace, name string) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if cm := s.maps[path(namespace, name)]; cm != nil {
-		return cm.ResourceVersion
+	if entry := s.maps[path(namespace, name)]; entry != nil {
+		return entry.resourceVersion
 	}
 
 	return ""
@@ -206,17 +209,6 @@ func (s *Server) Stall(stall func(context.Context) error) {
 // Requests returns what the requests carried, in order.
 func (s *Server) Requests() []Request { return s.seen.All() }
 
-// status writes the Status document of a failure. The message echoes the Authorization header of the request, as a
-// careless proxy may: a client that quotes the message of a failed answer would leak the token.
-func status(w http.ResponseWriter, code int, reason, echo string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-
-	_ = json.NewEncoder(w).Encode(map[string]any{
-		"kind": "Status", "apiVersion": "v1", "status": "Failure", "message": reason + " " + echo, "reason": reason, "code": code,
-	})
-}
-
 // ServeHTTP implements [http.Handler].
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get("Authorization")
@@ -245,6 +237,40 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status(w, http.StatusNotFound, "NotFound", token)
 	default:
 		s.answer(w, r, hold, stall, doc)
+	}
+}
+
+// publish stores the document of the ConfigMap, with a new resourceVersion. The caller holds the lock.
+func (s *Server) publish(namespace, name string, entry *state) {
+	s.version++
+	entry.resourceVersion = strconv.Itoa(s.version)
+
+	doc, err := json.Marshal(configMapDoc{
+		Kind: "ConfigMap", APIVersion: "v1", Data: entry.data, BinaryData: entry.binaryData,
+		Metadata: metadata{
+			Name: name, Namespace: namespace, ResourceVersion: entry.resourceVersion,
+			Created: entry.created.UTC().Format(time.RFC3339),
+		},
+	})
+	if err != nil {
+		return // the document holds strings and byte slices only: it always encodes
+	}
+
+	s.docs[path(namespace, name)] = doc
+	s.Server.Put(path(namespace, name), doc)
+}
+
+// status writes the Status document of a failure. The message echoes the Authorization header of the request, as a
+// careless proxy may: a client that quotes the message of a failed answer would leak the token.
+func status(w http.ResponseWriter, code int, reason, echo string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+
+	body, err := json.Marshal(statusDoc{
+		Kind: "Status", APIVersion: "v1", Status: "Failure", Message: reason + " " + echo, Reason: reason, Code: code,
+	})
+	if err == nil { // the document holds strings and an integer only: it always encodes
+		_, _ = w.Write(body)
 	}
 }
 
