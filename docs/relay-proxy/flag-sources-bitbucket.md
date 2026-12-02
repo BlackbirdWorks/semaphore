@@ -43,12 +43,13 @@ flags:
 
 Write the workspace, the repository and the file paths as they appear in Bitbucket: `acme/flags`,
 `flag sets/my flags.yaml`. The relay encodes them. A branch with a slash, such as `release/2`, is sent as one path
-segment (`release%2F2`).
+segment (`release%2F2`). Not verified against the real service: that Bitbucket accepts the branch written so.
 
 ## The token
 
 - A public repository needs no token. A private one does.
-- Use a repository access token or a workspace access token with the scope **Repositories: Read**, and nothing more.
+- Use a repository access token or a workspace access token with read access to the repository, and nothing more.
+  Check in Bitbucket which scope that is called.
 - The relay sends it as `Authorization: Bearer <token>`, as GO Feature Flag does.
 - App passwords (a user name and a password) use Basic authentication. The relay does not send that, and neither does
   GO Feature Flag. Use an access token instead.
@@ -98,8 +99,9 @@ flagSets:
 
 ## The rate limit
 
-- Bitbucket limits the requests a user or an address may send in an hour. The limits depend on the plan.
-- When the limit is reached, Bitbucket answers `429`. The relay then does not call Bitbucket again before the reset
+- Bitbucket limits the requests you may send. The numbers depend on the plan and are not given here (not verified
+  against the real service).
+- When the limit is reached, Bitbucket is expected to answer `429`. The relay then does not call Bitbucket again before the reset
   time in `X-RateLimit-Reset` (a Unix time, when the answer has it) or the wait in `Retry-After`, whichever is later,
   and the flags keep being served.
 - The polls in between fail at once and are logged; the first poll after that time reads the repository again.
@@ -120,7 +122,8 @@ flagSets:
 | `401`, `403` | Refused: the token is wrong, expired or has no access. A flag set file that was served keeps its flags |
 | `429`, `5xx`, a timeout, a network error | The flag sets keep what they served and the relay tries again at the next poll, with the usual backoff. After a `429` it sends no request before the reset time |
 
-- Bitbucket may answer a branch name with a redirect to the address of the commit. The relay follows a redirect to the
+- Bitbucket may answer a branch name with a redirect to the address of the commit (not verified against the real
+  service). The relay follows a redirect to the
   same host and port, with the token, and never one to another origin.
 - Not verified against the real service: whether Bitbucket sends an `ETag` for a file. If it does not, the relay
   compares the content, so an unchanged file still causes no reload.
