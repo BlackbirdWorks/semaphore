@@ -485,3 +485,31 @@ func TestSource_Run_AFileWrittenAgainWithTheSameBytesIsSentWithItsNewDate(t *tes
 	assert.True(t, when.Equal(got[0].Modified), "the date of the file: %v", got[0].Modified)
 	rig.stop(t)
 }
+
+// A file that does not change is sent once, however often its owner alternates between a key source (which reads the
+// file and gets its tag as the store says it) and a prefix source (which gets the tag from a listing, with the size).
+func TestSource_Run_AnUnchangedFileThatChangesOwnerBetweenAKeyAndAPrefixSourceIsSentOnce(t *testing.T) {
+	t.Parallel()
+
+	rig, _ := overlapRig(t, prefixSpec(), keySpec())
+
+	var got []flagsource.Event
+
+	for idx := range 10 {
+		order := []polling.SourceSpec{keySpec(), prefixSpec()}
+		if idx%2 == 1 {
+			order = []polling.SourceSpec{prefixSpec(), keySpec()}
+		}
+
+		_, err := rig.src.SetSources(order)
+		require.NoError(t, err)
+		require.NoError(t, rig.src.Refresh(t.Context()))
+		require.NoError(t, rig.src.Refresh(t.Context()))
+
+		got = append(got, drainEvents(rig.out)...)
+	}
+
+	assert.Empty(t, setsOf(got), "an unchanged file was sent again: %v", describe(got))
+	assertContinuous(t, got)
+	rig.stop(t)
+}
