@@ -186,6 +186,7 @@ if [[ "$1" == test ]]; then
   done
   if [[ -n "${SEMAPHORE_PGO_PROFILE:-}" && -z "${STUB_NO_PROFILE:-}" && "$*" != *-cpuprofile* ]]; then echo steady > "$SEMAPHORE_PGO_PROFILE"; fi
   echo "env size=$SEMAPHORE_FLEET_SIZE requests=${SEMAPHORE_PGO_REQUESTS:-}" >> "$STUB_LOG"
+  echo "env profile=${SEMAPHORE_PGO_PROFILE:-}" >> "$STUB_LOG"
 elif [[ "$1 $2" == "tool pprof" ]]; then
   args=("$@")
   for i in "${!args[@]}"; do
@@ -271,6 +272,19 @@ exit 0
         for name in ("steady", "stores", "exporters", "failing", "docker"):
             self.assertIn(name + ".pprof", names)
             self.assertIn(name + ".relay.pb.gz", names)
+
+    def test_a_relative_directory_reaches_go_test_as_an_absolute_path(self):
+        # the weekly run sets PGO_PROFILE_DIR=out/pgo/groups: a test binary runs in its package directory, where a
+        # relative path names nothing
+        keep = os.path.join(self.dir, "groups")
+        res, calls, _ = self.profile(PGO_PROFILE_DIR=os.path.relpath(keep, ROOT))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(sorted(c for c in calls if c.startswith("env profile=") and not os.path.isabs(c[len("env profile="):])), [])
+        self.assertEqual(len([c for c in calls if c.startswith("env profile=" + keep + "/")]), 5)
+        for call in (c for c in calls if c.startswith("test ")):
+            for word in call.split():
+                self.assertFalse(word.startswith("../") or word.startswith("out/"), call)
+        self.assertTrue(os.path.exists(os.path.join(keep, "steady.relay.pb.gz")))
 
     def test_a_failing_group_fails_the_command(self):
         res, calls, out = self.profile(STUB_FAIL="Kafka")
