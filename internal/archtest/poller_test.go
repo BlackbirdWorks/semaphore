@@ -128,7 +128,8 @@ func (use timeUse) funcOf(call *ast.CallExpr) string {
 	switch fun := call.Fun.(type) {
 	case *ast.SelectorExpr:
 		pkg, ok := fun.X.(*ast.Ident)
-		if ok && !use.Dot && pkg.Name == use.Local {
+		// an identifier that the parser resolved to a declaration of the file is a local that shadows the package
+		if ok && !use.Dot && pkg.Name == use.Local && pkg.Obj == nil {
 			return fun.Sel.Name
 		}
 	case *ast.Ident:
@@ -157,7 +158,7 @@ func (use timeUse) isTimerType(expr ast.Expr) bool {
 
 	pkg, ok := sel.X.(*ast.Ident)
 
-	return ok && pkg.Name == use.Local
+	return ok && pkg.Name == use.Local && pkg.Obj == nil
 }
 
 // exprName is the name that a variable or a field goes by: x for x and for a.x.
@@ -274,6 +275,11 @@ func schedulesInSource(t *testing.T, name string, src []byte) []string {
 
 	collect := func(root ast.Node, inLoop bool) {
 		ast.Inspect(root, func(node ast.Node) bool {
+			// a function literal that the loop declares is not run by it: a loop inside it is found on its own
+			if _, lit := node.(*ast.FuncLit); lit && inLoop && node != root {
+				return false
+			}
+
 			if call, ok := node.(*ast.CallExpr); ok {
 				if shape := use.classify(call, timers, inLoop); shape != "" {
 					sites[int(call.Pos())] = shape
@@ -497,6 +503,26 @@ func TestPoller_Checker(t *testing.T) {
 			[]string{shapeSleep},
 		},
 		{
+			"a local that shadows the time package",
+			head + "func f() { time := clock{}; for { time.Sleep(1); _ = time.After(1) } }\n",
+			nil,
+		},
+		{
+			"a parameter that shadows the time package",
+			head + "func f(time clock) { for { time.Sleep(1) } }\n",
+			nil,
+		},
+		{
+			"a sleep in a function literal that a loop declares",
+			head + "func f() { for { go func() { time.Sleep(1) }() } }\n",
+			nil,
+		},
+		{
+			"a loop in a function literal that a loop declares",
+			head + "func f() { for { _ = func() { for { time.Sleep(1) } } } }\n",
+			[]string{shapeSleep},
+		},
+		{
 			"a local named like the package, with another import",
 			"package p\nimport \"time\"\nfunc f() { for { clock.Sleep(1) } }\n",
 			nil,
@@ -522,4 +548,185 @@ func TestPoller_Problems(t *testing.T) {
 	assert.Contains(t, problems[0], "c.go: the entry is stale")
 	assert.Contains(t, problems[1], "d.go: a time.NewTicker")
 	assert.Contains(t, problems[2], "e/: the entry is stale")
+}
+
+const pollerImport = "github.com/blackbirdworks/semaphore/pkgs/poller"
+
+// discardedRuns counts the calls of poller.Run in the source whose result is dropped: a call statement, a go or defer
+// statement, or an assignment to the blank identifier. A loop that does not run must not be silent: the error is
+// returned or logged.
+func discardedRuns(t *testing.T, name string, src []byte) int {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), name, src, 0)
+	require.NoError(t, err)
+
+	local := ""
+
+	for _, spec := range file.Imports {
+		importPath, unquoteErr := strconv.Unquote(spec.Path.Value)
+		require.NoError(t, unquoteErr)
+
+		if importPath == pollerImport {
+			local = "poller"
+			if spec.Name != nil {
+				local = spec.Name.Name
+			}
+		}
+	}
+
+	count := 0
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		for _, dropped := range droppedCalls(node) {
+			if isPollerRun(dropped, local) {
+				count++
+			}
+		}
+
+		return true
+	})
+
+	return count
+}
+
+// droppedCalls are the expressions of a statement whose value is dropped: a call statement, the call of a go or defer
+// statement, and the right side of an assignment to the blank identifier.
+func droppedCalls(node ast.Node) []ast.Expr {
+	switch stmt := node.(type) {
+	case *ast.ExprStmt:
+		return []ast.Expr{stmt.X}
+	case *ast.GoStmt:
+		return []ast.Expr{stmt.Call}
+	case *ast.DeferStmt:
+		return []ast.Expr{stmt.Call}
+	case *ast.AssignStmt:
+		var dropped []ast.Expr
+
+		for i, rhs := range stmt.Rhs {
+			blank, ok := stmt.Lhs[min(i, len(stmt.Lhs)-1)].(*ast.Ident)
+			if ok && blank.Name == "_" {
+				dropped = append(dropped, rhs)
+			}
+		}
+
+		return dropped
+	}
+
+	return nil
+}
+
+// isPollerRun tells whether expr is a call of Run on the poller package imported under local.
+func isPollerRun(expr ast.Expr, local string) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Run" {
+		return false
+	}
+
+	pkg, ok := sel.X.(*ast.Ident)
+
+	return ok && pkg.Name == local && pkg.Obj == nil
+}
+
+// discardAllowed are the files that may drop the result of poller.Run, with the reason: the call cannot fail.
+func discardAllowed() map[string]string {
+	return map[string]string{
+		"cmd/relayproxy/segmentstore/connections.go": "the interval is at least one second and the backoff is zero, so " +
+			"only the end of the context can stop it",
+	}
+}
+
+func TestPoller_RunResultIsKept(t *testing.T) {
+	t.Parallel()
+
+	const head = "package p\nimport \"" + pollerImport + "\"\nvar tick func(context.Context) error\n"
+
+	tests := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{"blank assignment", head + "func f() { _ = poller.Run(ctx, cfg, tick) }\n", 1},
+		{"call statement", head + "func f() { poller.Run(ctx, cfg, tick) }\n", 1},
+		{"defer", head + "func f() { defer poller.Run(ctx, cfg, tick) }\n", 1},
+		{"go statement", head + "func f() { go poller.Run(ctx, cfg, tick) }\n", 1},
+		{"kept in a variable", head + "func f() { err := poller.Run(ctx, cfg, tick); _ = err }\n", 0},
+		{"returned", head + "func f() error { return poller.Run(ctx, cfg, tick) }\n", 0},
+		{"checked in an if", head + "func f() { if poller.Run(ctx, cfg, tick) != nil { log() } }\n", 0},
+		{
+			"renamed import",
+			"package p\nimport pl \"" + pollerImport + "\"\nfunc f() { _ = pl.Run(ctx, cfg, tick) }\n",
+			1,
+		},
+		{"another package named poller", "package p\nfunc f() { _ = poller.Run(ctx, cfg, tick) }\n", 0},
+		{"another function of the package", head + "func f() { _ = poller.Wait(ctx, 1, nil) }\n", 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, discardedRuns(t, "x.go", []byte(tt.src)))
+		})
+	}
+}
+
+// TestPoller_NoDiscardedRun fails when non-test code drops the result of poller.Run.
+func TestPoller_NoDiscardedRun(t *testing.T) {
+	t.Parallel()
+
+	root := "../.."
+	skipped := clientSkipped()
+	allowed := discardAllowed()
+	seen := map[string]bool{}
+
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+
+		rel = filepath.ToSlash(rel)
+
+		if entry.IsDir() {
+			if (strings.HasPrefix(entry.Name(), ".") && rel != ".") || slices.Contains(skipped, rel) {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
+		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
+			return nil
+		}
+
+		src, readErr := os.ReadFile(path)
+		require.NoError(t, readErr)
+
+		if discardedRuns(t, rel, src) == 0 {
+			return nil
+		}
+
+		seen[rel] = true
+
+		if _, ok := allowed[rel]; !ok {
+			assert.Fail(t, rel+": the result of poller.Run is dropped: return the error, or log it at error level")
+		}
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	for rel := range allowed {
+		assert.True(t, seen[rel], "%s: the entry is stale, the file keeps the result: remove it", rel)
+	}
 }

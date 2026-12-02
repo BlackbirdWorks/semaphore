@@ -22,7 +22,9 @@ func TestRunSegmentVersions_tick(t *testing.T) {
 		name      string
 		tick      time.Duration
 		wantError bool
+		noLogger  bool
 	}{
+		{name: "a negative tick without a logger is still a loop that did not run", tick: -time.Second, noLogger: true},
 		{name: "a negative tick", tick: -time.Second, wantError: true},
 		{name: "a valid tick ends with its wait", tick: time.Second},
 	}
@@ -45,8 +47,19 @@ func TestRunSegmentVersions_tick(t *testing.T) {
 			log := slog.New(slog.NewTextHandler(&logs, nil))
 			holder := &flagruntime.Holder{}
 
+			if tt.noLogger {
+				log = nil
+			}
+
 			flagruntime.RunSegmentVersions(t.Context(), holder,
 				&flagruntime.SegmentPoll{Wait: wait, Tick: tt.tick, Logger: log})
+
+			if tt.noLogger {
+				assert.Zero(t, waits, "the loop did not start, and nothing panicked on the missing logger")
+				assert.Empty(t, logs.String())
+
+				return
+			}
 
 			if tt.wantError {
 				assert.Zero(t, waits)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -23,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -269,6 +271,68 @@ func TestSource_Run_BackoffCapBelowTheDoubledInterval(t *testing.T) {
 	assert.Equal(t, 15*time.Second, <-sched.waits)
 
 	run.stop(t)
+}
+
+// TestSource_Run_BackoffEdges: a huge interval does not wrap the base of the backoff to a negative one (the wait of a
+// failed pass is the cap), and a negative cap is no cap (the waits double without a ceiling, as they always did).
+func TestSource_Run_BackoffEdges(t *testing.T) {
+	t.Parallel()
+
+	huge := time.Duration(math.MaxInt64/2 + 1)
+	capped := []time.Duration{polling.DefaultBackoffMax}
+	doubling := []time.Duration{20 * time.Second, 40 * time.Second, 80 * time.Second}
+
+	tests := []struct {
+		name     string
+		want     []time.Duration
+		interval time.Duration
+		limit    time.Duration
+	}{
+		{name: "an interval that doubles past the maximum", interval: huge, want: capped},
+		{name: "the largest interval", interval: math.MaxInt64, want: capped},
+		{name: "a negative cap", interval: 10 * time.Second, limit: -time.Second, want: doubling},
+		{
+			name: "a cap that stops the doubling", interval: 10 * time.Second, limit: 30 * time.Second,
+			want: []time.Duration{20 * time.Second, 30 * time.Second},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sched := newWaitScheduler()
+			store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+			store.failList, store.failErr = true, errDown
+			src := newSource(t, store, func(c *polling.Config) {
+				c.Scheduler, c.DisableJitter, c.PollInterval, c.BackoffMax = sched, true, tt.interval, tt.limit
+			})
+
+			run := start(t, src)
+
+			for i, want := range tt.want {
+				if i > 0 {
+					sched.release <- struct{}{}
+				}
+
+				assert.Equal(t, want, <-sched.waits)
+			}
+
+			run.stop(t)
+		})
+	}
+}
+
+// TestSource_Run_RefusedScheduleIsReturned: a schedule that the poller refuses is an error of Run, never a quiet end.
+func TestSource_Run_RefusedScheduleIsReturned(t *testing.T) {
+	t.Parallel()
+
+	store := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+	src := newSource(t, store, func(c *polling.Config) { c.PollInterval = -time.Second })
+
+	err := src.Run(t.Context(), make(chan flagsource.Event, 4))
+
+	require.ErrorIs(t, err, poller.ErrInterval)
 }
 
 func drain(out chan flagsource.Event) []flagsource.Event {

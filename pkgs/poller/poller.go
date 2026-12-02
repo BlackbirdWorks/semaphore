@@ -64,6 +64,12 @@ func Run(ctx context.Context, cfg *Config, tick func(ctx context.Context) error)
 	return loop(ctx, cfg, tick)
 }
 
+// Refused tells whether the error of [Run] is a refused configuration ([ErrInterval] or [ErrBackoff]): the loop did not
+// run, which is a failure to report; any other error of Run is the end of the context.
+func Refused(err error) bool {
+	return errors.Is(err, ErrInterval) || errors.Is(err, ErrBackoff)
+}
+
 func loop(ctx context.Context, cfg *Config, tick func(ctx context.Context) error) error {
 	if cfg.Interval < 0 {
 		return fmt.Errorf("%w: %s", ErrInterval, cfg.Interval)

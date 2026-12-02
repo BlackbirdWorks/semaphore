@@ -123,7 +123,7 @@ func (m *Manager) StartPolling(ctx context.Context) {
 
 	cfg := poller.Config{Ticks: m.bgUpdater.ticks}
 
-	_ = poller.Run(loopCtx, &cfg, func(context.Context) error {
+	err := poller.Run(loopCtx, &cfg, func(context.Context) error {
 		err := m.retrieveFlagsAndUpdateCache(ctx, false)
 		if err != nil {
 			m.logger.ErrorContext(
@@ -135,6 +135,9 @@ func (m *Manager) StartPolling(ctx context.Context) {
 
 		return err
 	})
+	if err != nil && (loopCtx.Err() == nil || poller.Refused(err)) {
+		m.logger.ErrorContext(ctx, "The polling loop did not run.", slog.Any(errorLiteral, err.Error()))
+	}
 }
 
 // StopPolling stops the background updater and waits for the polling goroutine to return.

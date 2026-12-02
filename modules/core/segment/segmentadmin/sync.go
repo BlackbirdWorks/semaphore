@@ -139,7 +139,7 @@ func runRound(ctx context.Context, store Store, target *Target, src *ObjectSourc
 // Sync runs rounds until ctx ends. A round that fails keeps the live set, and the next one comes after a longer pause
 // (the interval doubled for each failure in a row, up to sixteen intervals and never above [MaxSyncInterval]); any
 // other round is followed by the interval. It returns when ctx ends: the round in flight has stopped before its swap,
-// or finished it. The error is a bad option.
+// or finished it. The error is a bad option or a loop that did not run.
 func Sync(ctx context.Context, store Store, target *Target, src *ObjectSource, opts *SyncOptions) error {
 	err := opts.Validate()
 	if err != nil {
@@ -171,24 +171,37 @@ func Sync(ctx context.Context, store Store, target *Target, src *ObjectSource, o
 		Interval:  interval,
 		Immediate: true,
 		// The interval doubled for each failure in a row, up to 1<<maxBackoffShift intervals and never above
-		// MaxSyncInterval (the interval is at most that, so the product cannot overflow).
+		// MaxSyncInterval.
 		Backoff: poller.Backoff{
 			Base:   interval,
 			Factor: poller.DefaultFactor,
-			Max:    min(interval<<maxBackoffShift, MaxSyncInterval),
+			Max:    backoffCap(interval),
 		},
 	}
 
-	// Run returns the end of ctx, which is the normal end of a sync; a bad option was refused above.
-	_ = poller.Run(ctx, cfg, func(ctx context.Context) error {
+	// The end of ctx is the normal end of a sync; any other error is a loop that did not run.
+	err = poller.Run(ctx, cfg, func(ctx context.Context) error {
 		if SyncRound(ctx, store, target, src, opts).Outcome == OutcomeFailed {
 			return errRoundFailed
 		}
 
 		return nil
 	})
+	if err != nil && (ctx.Err() == nil || poller.Refused(err)) {
+		return fmt.Errorf("segment sync: %w", err)
+	}
 
 	return nil
+}
+
+// backoffCap is the longest pause after failures: sixteen intervals, never above [MaxSyncInterval]. It saturates, so an
+// interval that no option check bounded cannot wrap to a negative cap.
+func backoffCap(interval time.Duration) time.Duration {
+	if interval > MaxSyncInterval>>maxBackoffShift {
+		return MaxSyncInterval
+	}
+
+	return interval << maxBackoffShift
 }
 
 // errRoundFailed tells the poller that a round failed, which makes the next pause longer.

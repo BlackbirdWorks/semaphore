@@ -509,3 +509,43 @@ func zeroOverZero() float64 {
 
 	return zero / zero
 }
+
+// TestRefused: a refused configuration is told from the end of a context.
+func TestRefused(t *testing.T) {
+	t.Parallel()
+
+	tick := func(context.Context) error { return nil }
+	badBackoff := poller.Config{Backoff: poller.Backoff{Base: -time.Second}}
+
+	tests := []struct {
+		name  string
+		cfg   poller.Config
+		ended bool
+		want  bool
+	}{
+		{"a negative interval", poller.Config{Interval: -time.Second}, false, true},
+		{"a negative base", badBackoff, false, true},
+		{"a refused schedule on an ended context", badBackoff, true, true},
+		{"the end of the context", poller.Config{Interval: time.Second}, true, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			if tt.ended {
+				cancel()
+			}
+
+			defer cancel()
+
+			err := poller.Run(ctx, &tt.cfg, tick)
+
+			require.Error(t, err)
+			assert.Equal(t, tt.want, poller.Refused(err))
+		})
+	}
+
+	assert.False(t, poller.Refused(nil))
+}
