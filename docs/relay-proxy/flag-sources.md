@@ -133,14 +133,27 @@ Each entry of `flags` and `segments` is one of:
 ## A slow source holds only its own flag sets
 
 Each entry of `flagSets.sources`, and the `flags` section of the bootstrap file, is polled on its own schedule. A source
-that hangs or fails delays only the flag sets found in it (and the ones whose files it holds): the others are read, applied
-and told to open change streams at their own interval, and a source has one request in flight, never one for each
-interval. A flag set that is already served keeps its last flags meanwhile. A flag set file that two sources contain is
-read by the first of them. `/info` lists the sources with the pass that runs (`runningSince`) and how many passes started
-(`attempts`).
+that hangs or fails does not hold the other sources:
 
-At the start the rule above is the one of "A source that never completes": a source whose first look has not ended counts
-as one that is not listed yet, so a relay with no `startTimeout` waits for it, exactly as for a source that fails.
+- The flag sets of the other sources are read, applied and told to open change streams at their own interval.
+- A source has one request in flight, never one for each interval.
+- A flag set that is already served keeps its last flags meanwhile.
+- `/info` lists the sources with the pass that runs (`runningSince`) and how many passes started (`attempts`).
+
+The limit: the flag sets of **one** source share that source's poll.
+
+- If one flag set of a source has flag files on another connection that is slow or hangs, the other flag sets of that
+  source wait for it. Put flag sets whose flag files live on a different connection in a source of their own.
+
+A flag set file that two sources contain is read by the first of them. The consumers get its states in the order they
+were read, also when you change the sources: the file is kept, and the new owner takes it at its next pass.
+
+At the start, with no restored state:
+
+- The relay is not ready until every source was listed. A source whose first look has not ended, or failed, counts as one
+  that is not listed yet.
+- With no `flagSets.startTimeout` the relay waits for ever, and serves no flag set meanwhile, not even those of the
+  sources that are healthy. See [A source that never completes](#a-source-that-never-completes).
 
 ## How the relay finds files
 
