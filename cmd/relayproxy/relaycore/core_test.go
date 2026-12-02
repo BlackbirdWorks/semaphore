@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -1113,6 +1114,45 @@ func TestNewBuildsEveryAcceptedFlagSetsSetting(t *testing.T) {
 				strings.TrimSuffix(tcase.settings, "")
 
 			core, err := relaycore.New(t.Context(), parse(t, doc, secretOptions(nil)), &relaycore.Deps{})
+			require.NoError(t, err)
+			require.NoError(t, core.Shutdown(t.Context()))
+		})
+	}
+}
+
+// Two kinds of segment store of one type fail the core, with the type in the error; the default kinds do not.
+func TestNew_SegmentKinds(t *testing.T) {
+	t.Parallel()
+
+	opts := secretOptions(map[string]string{hookEnv: deadURL})
+
+	tests := []struct {
+		wantErr error
+		name    string
+		kinds   []segmentstore.Kind
+	}{
+		{name: "the default kinds", kinds: nil},
+		{
+			name:    "a type twice",
+			kinds:   []segmentstore.Kind{redisdial.New(), redisdial.New()},
+			wantErr: segmentstore.ErrDuplicateKind,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			core, err := relaycore.New(t.Context(), parse(t, fileDoc(t.TempDir(), ""), opts), &relaycore.Deps{
+				Secrets: opts, SegmentKinds: tt.kinds,
+			})
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Contains(t, err.Error(), `"redis"`)
+
+				return
+			}
+
 			require.NoError(t, err)
 			require.NoError(t, core.Shutdown(t.Context()))
 		})

@@ -26,7 +26,7 @@ connections:
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	table := segmentstore.New(cfg)
+	table := segmentstore.New(cfg, testKinds(t))
 	require.Len(t, table, 3)
 
 	tests := []struct {
@@ -38,7 +38,7 @@ connections:
 		wantNoStore  bool
 	}{
 		{name: kindRedis, conn: connCache, wantKind: kindRedis, wantLookup: true, wantSnapshot: true},
-		{name: "valkey", conn: connFast, wantKind: "valkey", wantLookup: true, wantSnapshot: true},
+		{name: "valkey", conn: connFast, wantKind: kindValkey, wantLookup: true, wantSnapshot: true},
 		{name: kindFile, conn: "control", wantKind: kindFile, wantNoStore: true},
 	}
 
@@ -59,9 +59,102 @@ connections:
 	assert.False(t, found, "a name that the file does not have")
 }
 
+// A kind that is not registered cannot serve segments, whatever its type.
+func TestNew_Kinds(t *testing.T) {
+	t.Parallel()
+
+	const doc = `version: 2
+connections:
+  cache: {type: redis, addresses: ["127.0.0.1:6379"]}
+  fast: {type: valkey, addresses: ["127.0.0.1:6380"]}
+`
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	tests := []struct {
+		kinds      segmentstore.Kinds
+		wantServes map[string]bool
+		name       string
+	}{
+		{name: "none registered", kinds: nil, wantServes: map[string]bool{connCache: false, connFast: false}},
+		{
+			name: "one registered", kinds: kindsOf(t, fakeKind{typ: bootstrap.TypeRedis}),
+			wantServes: map[string]bool{connCache: true, connFast: false},
+		},
+		{
+			name: "a kind that serves nothing", kinds: kindsOf(t, noStoreKind{typ: bootstrap.TypeRedis}),
+			wantServes: map[string]bool{connCache: false, connFast: false},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			table := segmentstore.New(cfg, tt.kinds)
+
+			for conn, wantServes := range tt.wantServes {
+				facts, found := table.SegmentStore(conn)
+				require.True(t, found)
+				assert.Equal(t, map[string]string{connCache: kindRedis, connFast: kindValkey}[conn], facts.Kind)
+				assert.Equal(t, wantServes, facts.Capabilities.Serves(), conn)
+			}
+		})
+	}
+}
+
+// Two kinds of one type are an error that names the type.
+func TestNewKinds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr   error
+		name      string
+		wantText  string
+		kinds     []segmentstore.Kind
+		wantTypes []string
+	}{
+		{name: "none", kinds: nil, wantTypes: nil},
+		{
+			name:      "two types",
+			kinds:     []segmentstore.Kind{fakeKind{typ: kindRedis}, fakeKind{typ: kindValkey}},
+			wantTypes: []string{kindRedis, kindValkey},
+		},
+		{
+			name:     "a type twice",
+			kinds:    []segmentstore.Kind{fakeKind{typ: kindRedis}, noStoreKind{typ: kindRedis}},
+			wantErr:  segmentstore.ErrDuplicateKind,
+			wantText: `"redis"`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := segmentstore.NewKinds(tt.kinds...)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Contains(t, err.Error(), tt.wantText)
+				assert.Nil(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Len(t, got, len(tt.wantTypes))
+
+			for _, typ := range tt.wantTypes {
+				assert.Contains(t, got, typ)
+			}
+		})
+	}
+}
+
 // A file without connections gives an empty table.
 func TestNew_NoConnections(t *testing.T) {
 	t.Parallel()
 
-	assert.Empty(t, segmentstore.New(&bootstrap.Config{}))
+	assert.Empty(t, segmentstore.New(&bootstrap.Config{}, nil))
 }

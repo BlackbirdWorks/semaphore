@@ -11,7 +11,8 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/redisdial"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
@@ -56,7 +57,7 @@ func connector() Connector {
 	return func(_ context.Context, conn *bootstrap.Connection, secrets bootstrap.LoadOptions) (segmentadmin.Store, error) {
 		switch {
 		case conn.Valkey != nil:
-			opt, _, err := segmentstore.ValkeyClientOption(conn.Valkey, secrets)
+			opt, _, err := valkeydial.ClientOption(conn.Valkey, secrets)
 			if err != nil {
 				return nil, fmt.Errorf("valkey: %w", err)
 			}
@@ -70,7 +71,7 @@ func connector() Connector {
 
 			return valkeyadmin.New(client), nil
 		case conn.Redis != nil:
-			opts, err := segmentstore.RedisOptions(conn.Redis, secrets)
+			opts, err := redisdial.Options(conn.Redis, secrets)
 			if err != nil {
 				return nil, fmt.Errorf("redis: %w", err)
 			}

@@ -15,11 +15,11 @@ flowchart TB
         direction LR
         retrievers["retriever/*"]
         exporters["exporter/*, notifier/*"]
-        stores["object stores, segment providers,\nsegmentadmin/redisadmin, valkeyadmin"]
+        stores["object stores, segment providers,\nsegmentadmin/redisadmin, valkeyadmin,\nsegmentstore/redisdial, valkeydial"]
     end
     subgraph core["core (no client library)"]
         direction LR
-        engine["engine, cache, flag state, flag data,\nservices, segmentadmin.Store"]
+        engine["engine, cache, flag state, flag data,\nservices, segmentadmin.Store,\nsegmentstore (connections, Kind port)"]
     end
     subgraph ports["ports: interfaces the core owns"]
         direction LR
@@ -47,7 +47,7 @@ domain; the `support` layer of shared helpers sits between ports and core). Noth
 | `pkgs` | Small shared helpers (context waits, jitter, HTTP clients, URL redaction) that know nothing of the application. |
 | `domain` | The flag model, the evaluation, the rules engine, the segment model and the control-plane documents. |
 | `ports` | The interfaces the core owns: `retriever`, `exporter`, `notifier`, the change source `flagsource`, the object store. |
-| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, and the segment admin package `segmentadmin` (its `Store` interface, the import and the edits). |
+| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, the segment admin package `segmentadmin` (its `Store` interface, the import and the edits), and `cmd/relayproxy/segmentstore` (the connections of the segment stores and the `Kind` port, with `dialkit`, the SDK-free helpers the kinds share). |
 | `adapters` | One implementation of a port on one client library or protocol, one package each. |
 | `app` | The binaries and the builders that choose an adapter for a connection. |
 | `testsupport` | Doubles, conformance suites (`storetest`, `segmenttest`, `admintest`) and tools that run the whole system. |
@@ -63,6 +63,36 @@ Three rules are enforced by tests in `internal/archtest`, and they run with `go 
    (`sdkModules` in the same file: go-redis, valkey-go, the AWS, Google and Azure SDKs, Kafka, pgx, MongoDB, the
    Teams client), nor the two packages of `pkgs` that hand an SDK type to their caller (`pkgs/awsnotmodified`,
    `pkgs/googlecreds`). Only an adapter does. The allow-list for this rule is empty.
+
+### Adding a segment store kind
+
+The connections of the segment stores (`cmd/relayproxy/segmentstore`) are core and know no client library. A kind of
+store is an adapter package that implements `segmentstore.Kind`: its bootstrap type, the
+`segment.StoreCapabilities` of its provider package, and a `Plan` for each connection (the dialer, the dial bound and
+the lookup bound). `redisdial` and `valkeydial` are the two kinds today.
+
+1. Make the package `segmentstore/<kind>dial`, with `New()` returning its `Kind`. It is the only place that imports the
+   client library, and it builds the client with the tracing hook. Share SDK-free code through `segmentstore/dialkit`,
+   never by importing a sibling kind.
+2. Give the bootstrap file the kind: a field of `bootstrap.Connection` for its settings and a case in
+   `Connection.Type()` (`cmd/relayproxy/bootstrap`). `Plan` receives the `*bootstrap.Connection`, so this schema
+   step is needed, and it is outside the segment store packages.
+3. Add the package to the layer table in `internal/archtest/repo_layers_test.go` (adapter, in the unit of its
+   provider package when it imports it), and its client construction to the client allow-list in
+   `internal/archtest/repo_clients_test.go`.
+4. Run `dialtest.Run` in the tests of the package (the shared cases: capabilities, plan, refused and served dials,
+   tracing, TLS) and add the cases of the kind.
+5. Register it: one more argument to `segmentstore.NewKinds` where the relay builds its stores
+   (`cmd/relayproxy/relaycore/new.go`). Two kinds of one type are an error (`ErrDuplicateKind`). Nothing in the core
+   changes.
+
+The catalog of the segment definitions (`flagruntime/segcatalog.go`) still gives a dynamic segment the domain type
+`segment.TypeRedis` as a placeholder until the connection tells its kind; it is a value of the domain enum, not a
+client, and the enum has no "dynamic" value.
+
+The rule that keeps the core free of client libraries is the layer rule "No client library in the core"
+(`TestCheckLayers_Repository`): `segmentstore` and `dialkit` are `core`, so an import of go-redis or valkey-go there
+fails the test.
 
 ### Where a new adapter goes
 
@@ -529,8 +559,8 @@ Every outgoing client of the relay is built through its seam, and the seam gives
 |---|---|---|
 | `net/http` | `tracing.Providers.Transport` and `HTTPClient`, over `pkgs/httpclient` | `otelhttp.NewTransport`: client span and `traceparent` and `baggage` headers |
 | S3, SQS, STS | `internal/connection` (`Factory`, `WithTracing`) | the tracing of the AWS SDK: `smithyoteltracing.Adapt(tracerProvider)` in the options of the client |
-| Redis | `cmd/relayproxy/segmentstore` (`dial_redis.go`) | `redisotel.InstrumentTracing`, the statement is not recorded |
-| Valkey | `cmd/relayproxy/segmentstore` (`dial_valkey.go`) | `valkeyotel.NewClient` |
+| Redis | `cmd/relayproxy/segmentstore/redisdial` | `redisotel.InstrumentTracing`, the statement is not recorded |
+| Valkey | `cmd/relayproxy/segmentstore/valkeydial` | `valkeyotel.NewClient` |
 | SQS, Kinesis, Redshift exporters | `cmd/relayproxy/events` (`Builder`), with `connection.Factory.SQSOptions`, `KinesisOptions` and `RedshiftOptions` | the same tracing of the AWS SDK, given as the option of the client; the exporter packages take `[]func(*Options)` and import no instrumentation |
 | Google Cloud Storage and Azure Blob Storage flag stores | `gcsstore.Config.Tracing`, `azurestore.Config.Tracing` | `otelhttp` on the transport the store gives the client (`azblob` starts no span, so `azotel` would record nothing) |
 | Azure exporter | `events.Builder` (`azureOptions`) | `otelhttp` on the transport, through `azblob.ClientOptions` |

@@ -1,0 +1,290 @@
+package valkeydial_test
+
+import (
+	"context"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialkit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/valkeydial"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+)
+
+const (
+	stateError     = "error"
+	segAudience    = "audience"
+	segKey         = "aud"
+	segVersion     = "aud-version"
+	memberAlice    = "alice"
+	stubNoPerm     = "-NOPERM this user has no permissions to run the command\r\n"
+	suiteSettings  = "forceSingleClient: true, timeouts: {connect: 200ms}"
+	connectedState = "connected"
+)
+
+// valkeyConn parses the connection "store" of a bootstrap file that holds only it.
+func valkeyConn(t *testing.T, body string) *bootstrap.Connection {
+	t.Helper()
+
+	cfg, err := bootstrap.Parse(
+		[]byte("version: 2\nconnections:\n  store: {type: valkey, "+body+"}\n"), nil,
+		bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv},
+	)
+	require.NoError(t, err)
+
+	conn := cfg.Connections["store"]
+
+	return &conn
+}
+
+// The cases that every kind of segment store passes.
+func TestDialer(t *testing.T) {
+	t.Parallel()
+
+	dialtest.Run(t, dialtest.Suite{
+		Kind: valkeydial.New(), Unavailable: valkeysegment.ErrUnavailable, Settings: suiteSettings,
+	})
+}
+
+// A valkey connection is a connection of type valkey, and serves what the provider package says.
+func TestDialer_Type(t *testing.T) {
+	t.Parallel()
+
+	kind := valkeydial.New()
+
+	assert.Equal(t, bootstrap.TypeValkey, kind.Type())
+	assert.Equal(t, valkeysegment.Capabilities(), kind.Capabilities())
+}
+
+// The dial bound is timeouts.connect, 5s when unset (valkey-go connects when the client is created, with no probe).
+func TestDialer_Plan(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		body          string
+		wantDialBound time.Duration
+	}{
+		{name: "default", body: `addresses: ["a:1"]`, wantDialBound: dialkit.DefaultDialBound},
+		{name: "set", body: `addresses: ["a:1"], timeouts: {connect: 1s}`, wantDialBound: time.Second},
+		{name: "io only", body: `addresses: ["a:1"], timeouts: {io: 1s}`, wantDialBound: dialkit.DefaultDialBound},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			plan := valkeydial.New().Plan(valkeyConn(t, tt.body), segmentstore.Env{})
+
+			assert.Equal(t, tt.wantDialBound, plan.DialBound)
+		})
+	}
+}
+
+// ClientOption carries the addresses, the credentials, TLS, the pipelining and the timeouts of the connection to
+// valkey-go, and the lookup timeout that the provider is given.
+func TestClientOption(t *testing.T) {
+	t.Parallel()
+
+	secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv, ReadFile: dialtest.CABundles(t)}
+	defaultWrite := valkeysegment.DefaultConnWriteTimeout(bootstrap.DefaultLookupTimeout)
+
+	tests := []struct {
+		wantUser            string
+		body                string
+		name                string
+		wantPassword        string
+		wantWrite           time.Duration
+		wantTimeout         time.Duration
+		wantDial            time.Duration
+		wantBlocking        int
+		wantErr             bool
+		wantSingle          bool
+		wantRetryDisabled   bool
+		wantAlwaysPipelined bool
+		wantTLS             bool
+	}{
+		{
+			name: "defaults", body: `addresses: ["a:1"]`, wantTimeout: bootstrap.DefaultLookupTimeout,
+			wantWrite: defaultWrite, wantBlocking: math.MaxInt, wantRetryDisabled: true, wantAlwaysPipelined: true,
+		},
+		{
+			name: "credentials and settings",
+			body: `addresses: ["a:1"], username: u, password: {fromEnv: SEGPASS}, forceSingleClient: true, retry: true, ` +
+				`pipelining: auto, blockingPipeline: 7, lookupTimeout: 50ms, timeouts: {connect: 1s, io: 2s}`,
+			wantUser:     "u",
+			wantPassword: dialtest.Password,
+			wantSingle:   true,
+			wantBlocking: 7,
+			wantTimeout:  50 * time.Millisecond,
+			wantWrite:    2 * time.Second,
+			wantDial:     time.Second,
+		},
+		{
+			name:                "pipelining always",
+			body:                `addresses: ["a:1"], pipelining: always`,
+			wantTimeout:         bootstrap.DefaultLookupTimeout,
+			wantWrite:           defaultWrite,
+			wantBlocking:        math.MaxInt,
+			wantRetryDisabled:   true,
+			wantAlwaysPipelined: true,
+		},
+		{
+			name: "connect only", body: `addresses: ["a:1"], timeouts: {connect: 1s}`,
+			wantTimeout: bootstrap.DefaultLookupTimeout, wantWrite: defaultWrite, wantDial: time.Second,
+			wantBlocking: math.MaxInt, wantRetryDisabled: true, wantAlwaysPipelined: true,
+		},
+		{
+			name: "TLS", body: `addresses: ["a:1"], tls: {enable: true, serverName: x, caBundleFile: /ca.pem}`,
+			wantTimeout: bootstrap.DefaultLookupTimeout, wantWrite: defaultWrite, wantBlocking: math.MaxInt,
+			wantRetryDisabled: true, wantAlwaysPipelined: true, wantTLS: true,
+		},
+		{name: "unset password", body: `addresses: ["a:1"], password: {fromEnv: MISSING}`, wantErr: true},
+		{
+			name: "unreadable CA bundle", body: `addresses: ["a:1"], tls: {enable: true, caBundleFile: /nowhere}`,
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conn := valkeyConn(t, tt.body)
+
+			opt, timeout, err := valkeydial.ClientOption(conn.Valkey, secrets)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Zero(t, timeout)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, []string{"a:1"}, opt.InitAddress)
+			assert.Equal(t, tt.wantUser, opt.Username)
+			assert.Equal(t, tt.wantPassword, opt.Password)
+			assert.Equal(t, tt.wantTimeout, timeout)
+			assert.Equal(t, tt.wantWrite, opt.ConnWriteTimeout)
+			assert.Equal(t, tt.wantDial, opt.Dialer.Timeout)
+			assert.Equal(t, tt.wantBlocking, opt.BlockingPipeline)
+			assert.Equal(t, tt.wantSingle, opt.ForceSingleClient)
+			assert.Equal(t, tt.wantRetryDisabled, opt.DisableRetry)
+			assert.Equal(t, tt.wantAlwaysPipelined, opt.AlwaysPipelining)
+			assert.True(t, opt.DisableCache, "the lookups are never cached by the client")
+			assert.Equal(t, tt.wantTLS, opt.TLSConfig != nil)
+		})
+	}
+}
+
+// A handle closes once without an error, and a binding of no definition serves nothing.
+func TestHandle(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	plan := valkeydial.New().Plan(valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true`),
+		segmentstore.Env{})
+
+	handle, err := plan.Dial(t.Context())
+	require.NoError(t, err)
+
+	binding, err := handle.Bind(segment.MissingNotMember, nil)
+	require.NoError(t, err)
+	assert.NotNil(t, binding.Provider)
+
+	require.NoError(t, handle.Close())
+}
+
+// A Valkey connection is dialled with the client of valkeyotel when tracing is on; the stub does not speak the
+// protocol of the handshake, so the dial fails, with the class of the failure only.
+func TestConnectionsValkeyTracing(t *testing.T) {
+	t.Parallel()
+
+	providers, _ := dialtest.NewTracing(t)
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Answer(stubNoPerm)
+
+	doc := "version: 2\nconnections:\n  fast: {type: valkey, addresses: [\"" + stub.Address() + "\"], " +
+		"forceSingleClient: true, timeouts: {connect: 1s, io: 1s}}\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
+		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick, Tracing: &providers,
+	})
+
+	_, err = conns.Bind("fast", segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		conns.Run(ctx)
+	}()
+
+	require.Eventually(t, func() bool { return dialtest.StateOf(conns, "fast") == stateError },
+		dialtest.WaitFor, dialtest.Tick)
+
+	cancel()
+	<-done
+	require.NoError(t, conns.Shutdown(t.Context()))
+	assert.NotContains(t, dialtest.StateOf(conns, "fast"), dialtest.Password)
+}
+
+// The dial loop of the relay serves a valkey connection that answers: it is connected, and the lookups of a bound
+// generation are answered.
+func TestConnectionsValkeyServesStub(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, map[string][]string{segKey: {memberAlice}}, map[string]string{segVersion: "7"})
+
+	doc := "version: 2\nconnections:\n  store: {type: valkey, addresses: [\"" + stub.Address() + "\"], " +
+		"forceSingleClient: true}\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
+		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick,
+	})
+
+	binding, err := conns.Bind("store", segment.MissingNotMember, []flagruntime.BoundDefinition{
+		{Name: segAudience, Key: segKey, VersionKey: segVersion, Layout: segment.LayoutSet},
+	})
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		conns.Run(ctx)
+	}()
+
+	require.Eventually(t, func() bool { return dialtest.StateOf(conns, "store") == connectedState },
+		dialtest.WaitFor, dialtest.Tick)
+
+	lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}, {Segment: segAudience, ID: "bob"}}
+	require.NoError(t, binding.Provider.Contains(t.Context(), lookups))
+
+	assert.Equal(t, []segment.State{segment.Member, segment.NotMember},
+		[]segment.State{lookups[0].State, lookups[1].State})
+
+	cancel()
+	<-done
+	require.NoError(t, conns.Shutdown(t.Context()))
+	assert.Equal(t, "closed", dialtest.StateOf(conns, "store"))
+}
