@@ -207,8 +207,8 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
 - **Exporters and notifiers.** They belong to the whole relay: every exporter gets the events of every flag set. The old
   relay could set exporters and notifiers per flag set; Semaphore cannot. When teams must not receive each other's events, run one
   relay for each team.
-- **Stores.** The relay reads from an S3 bucket or a directory. HTTP, Google Cloud Storage and Azure Blob Storage are
-  not flag sources yet.
+- **Stores.** The relay reads from an S3 bucket, a Google Cloud Storage bucket or a directory. HTTP and Azure Blob
+  Storage are not flag sources yet.
   The other retrievers (for example GitHub, GitLab, MongoDB, PostgreSQL and Redis) are not available in the relay yet.
   The Go module keeps all of them.
 - **Flag file format.** Flag files are YAML, JSON or TOML.

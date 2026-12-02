@@ -369,10 +369,10 @@ stores, so the port lives under `flagsource`, next to the change source it serve
 | Package (below `cmd/relayproxy/flagsource/objectstore`) | Layer | What it is |
 |---|---|---|
 | `objectstore` | port | `ObjectStore`, `Lister` (`ListRequest`, `ListEntry`, `CanHead`, `Head`), `FetchError`, the sentinel errors, `NoLifecycle`, `NoHead`, `ReleaseStores`. It imports no SDK. |
-| `s3store`, `filestore`, `httpstore`, `gcsstore`, `azurestore` | adapters | One store each, on its SDK or the standard library. Only S3 and file are wired as flag sources; the others are kept for the issue #266. `s3store` asks the connection factory (`internal/connection`) for the client through its own `S3Provider` port, so the two are separate units; the one helper they share, the 304 test of the SDK, is `pkgs/awsnotmodified`. |
+| `s3store`, `filestore`, `httpstore`, `gcsstore`, `azurestore` | adapters | One store each, on its SDK or the standard library. S3, file and GCS are flag sources (each an `objectstore.Lister`; the paging helpers they share are in `storekit`); `azurestore` and `httpstore` are not wired yet (issue #266). `s3store` asks the connection factory (`internal/connection`) for the client through its own `S3Provider` port, so the two are separate units; the one helper they share, the 304 test of the SDK, is `pkgs/awsnotmodified`. |
 | `storekit` | support | What several stores share and that names no SDK: key rules, the bounded body read, the whole-second time rule, the rules of the HTTP and cloud settings. The bootstrap file checks its settings against them. |
 | `ratelimit` | support | A decorator of the port: it limits the requests of a store and forwards every capability. |
-| `storetest` | testsupport | The conformance suite every store passes. |
+| `storetest` | testsupport | The conformance suites every store passes: `Run` for reads, `RunLister` for the stores that list. |
 
 The cache directory has its own packages: `internal/cachestate` (core) holds what it saves and restores and its status,
 and `internal/statedir` (adapter) is the implementation. `cmd/relayproxy/storebuild` (app) turns a connection of the
@@ -492,9 +492,9 @@ The relay builds a manifest of its own for each generation: the identity of the 
 directory. No program writes one for the relay any more, and the user page of the package shows flag files and
 segments files only.
 
-- Decision: the package keeps its name. What only publishing used is gone: `ObjectKey`, `VerifyChecksum`, the JSON
-  writers, the writers of flag files and segments files, and the segment and public-name checks of `flagcheck`. The
-  cache directory and the relay still use the manifest types and the manifest and flag-set writers.
+- Decision: the exported API of `controlplane` stays as it is (the Go API is internal, nothing imports this module).
+  The functions that only publishing used (`ObjectKey`, the upload order, the signatures that were removed) are
+  not removed in this change: the cache directory and the tests still use the manifest types.
 - A later change may move the manifest types to the package that uses them.
 - The cache directory (`controlPlane.cacheDir`, optional) holds `snapshot.json` (the encoded manifest and what it
   names) and `objects/`. Earlier versions wrote `manifest.json` with the key `manifest`; a directory like that is read
