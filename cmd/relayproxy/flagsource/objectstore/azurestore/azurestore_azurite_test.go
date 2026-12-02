@@ -8,12 +8,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/streaming"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blockblob"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/azure/azurite"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
@@ -138,9 +141,13 @@ func (b prefixedAzuriteBackend) Put(key string, content []byte) error {
 	return b.azuriteBackend.Put(b.prefix+key, content)
 }
 
-func (b prefixedAzuriteBackend) Overwrite(key string, content []byte) error { return b.Put(key, content) }
+func (b prefixedAzuriteBackend) Overwrite(key string, content []byte) error {
+	return b.Put(key, content)
+}
 
-func (b prefixedAzuriteBackend) Delete(key string) error { return b.azuriteBackend.Delete(b.prefix + key) }
+func (b prefixedAzuriteBackend) Delete(key string) error {
+	return b.azuriteBackend.Delete(b.prefix + key)
+}
 
 // startAzurite runs the emulator.
 func startAzurite(t *testing.T) *azuriteEmulator {
@@ -222,5 +229,26 @@ func TestAzurite(t *testing.T) {
 
 		storetest.RunLister(t, "azurite", emulator.lister(""))
 		storetest.RunLister(t, "azurite with a prefix", emulator.lister("teams/a"))
+	})
+	t.Run("directory entries", func(t *testing.T) {
+		t.Parallel()
+
+		// the emulator has no hierarchical namespace: a blob with the metadata of a directory stands for its entry
+		fix := emulator.lister("")(t)
+		backend, ok := fix.Backend.(*azuriteBackend)
+		require.True(t, ok)
+
+		folder := "true"
+		_, err := backend.client.ServiceClient().NewContainerClient(backend.container).NewBlockBlobClient("sets").
+			Upload(t.Context(), streaming.NopCloser(strings.NewReader("")), &blockblob.UploadOptions{
+				Metadata: map[string]*string{"hdi_isfolder": &folder},
+			})
+		require.NoError(t, err)
+		require.NoError(t, backend.Put("sets/a.yaml", []byte("a")))
+
+		page, err := fix.Lister.List(t.Context(), objectstore.ListRequest{Prefix: "sets"})
+		require.NoError(t, err)
+		require.Len(t, page.Entries, 1)
+		assert.Equal(t, "sets/a.yaml", page.Entries[0].Key)
 	})
 }

@@ -75,19 +75,15 @@ func TestCloudStore_AzureAmbientVariablesAreInert(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
 	t.Cleanup(other.Close)
 
-	for name, value := range map[string]string{
-		"IDENTITY_ENDPOINT":    other.URL,
-		"IDENTITY_HEADER":      "x",
-		"MSI_ENDPOINT":         other.URL,
-		"IMDS_ENDPOINT":        other.URL,
-		"AZURE_AUTHORITY_HOST": other.URL,
-		"AZURE_CLIENT_ID":      "client",
-		"AZURE_TENANT_ID":      "tenant",
-		"HTTP_PROXY":           other.URL,
-		"HTTPS_PROXY":          other.URL,
-	} {
-		t.Setenv(name, value)
-	}
+	t.Setenv("IDENTITY_ENDPOINT", other.URL)
+	t.Setenv("IDENTITY_HEADER", "x")
+	t.Setenv("MSI_ENDPOINT", other.URL)
+	t.Setenv("IMDS_ENDPOINT", other.URL)
+	t.Setenv("AZURE_AUTHORITY_HOST", other.URL)
+	t.Setenv("AZURE_CLIENT_ID", "client")
+	t.Setenv("AZURE_TENANT_ID", "tenant")
+	t.Setenv("HTTP_PROXY", other.URL)
+	t.Setenv("HTTPS_PROXY", other.URL)
 
 	auth := make(chan string, 2)
 	store := azListerOn(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

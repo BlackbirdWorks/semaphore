@@ -17,15 +17,7 @@ const gcsFlagBucket = "flags"
 func TestE2E_FlagSourcesGCS(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name   string
-		prefix string
-	}{
-		{name: "no connection prefix"},
-		{name: "a connection prefix", prefix: "teams/a"},
-	}
-
-	for _, tt := range tests {
+	for _, tt := range prefixCases() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 

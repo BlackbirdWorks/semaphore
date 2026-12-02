@@ -17,8 +17,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
+
+// azureKeyEnv is the variable that holds the account key in the bootstrap files of the Azure tests.
+const azureKeyEnv = "AZKEY"
 
 const (
 	cloudSecondKey = "22222222-2222-4222-8222-222222222222"
@@ -233,4 +237,40 @@ func TestE2E_RelayCloudSourceNeverShowsACredential(t *testing.T) {
 			require.NoError(t, server.Client().Bucket(gcsBucketName).Object(k).Delete(context.Background()))
 		},
 	}, map[string]string{"GCSKEY": file}, server.Stop, []string{token, privatePart, "PRIVATE KEY"})
+}
+
+// azureRemote is the flag store of a relay on the fake of the Blob service, with the account key the environment holds.
+func azureRemote(t *testing.T, backend *cloudfake.Azure) *remoteStore {
+	t.Helper()
+
+	srv := httptest.NewServer(backend)
+	t.Cleanup(srv.Close)
+
+	return &remoteStore{
+		connection: "    type: azureBlobStorage\n    accountName: " + cloudfake.AzureAccount + "\n    container: " +
+			cloudfake.AzureContainer + "\n    endpoint: " + backend.Endpoint(srv.URL) +
+			"\n    accountKey: {fromEnv: " + azureKeyEnv + "}\n",
+		put:    func(k string, data []byte) { require.NoError(t, backend.Put(k, data)) },
+		remove: func(k string) { require.NoError(t, backend.Delete(k)) },
+	}
+}
+
+// The relay on Azure Blob Storage (the fake of the Blob service, in process).
+func TestE2E_RelayAzureFakeSource(t *testing.T) {
+	t.Parallel()
+
+	runCloudRelay(t, azureRemote(t, cloudfake.NewAzure("")), map[string]string{azureKeyEnv: cloudfake.AzureKey()})
+}
+
+// The account key of an Azure connection never shows in what the relay prints or serves, also while its store fails.
+func TestE2E_RelayAzureSourceNeverShowsACredential(t *testing.T) {
+	t.Parallel()
+
+	const key = "PLANTED-ACCOUNT-KEY-0123456789"
+
+	encoded := base64.StdEncoding.EncodeToString([]byte(key))
+	backend := cloudfake.NewAzure("")
+
+	runCredentialScan(t, azureRemote(t, backend), map[string]string{azureKeyEnv: encoded}, backend.GoDown,
+		[]string{key, encoded})
 }

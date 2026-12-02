@@ -37,27 +37,19 @@ func TestE2E_FlagSourcesAzure(t *testing.T) {
 	client, err := azblob.NewClientWithSharedKeyCredential(base+"/"+azurite.AccountName, cred, nil)
 	require.NoError(t, err)
 
-	tests := []struct {
-		name   string
-		prefix string
-	}{
-		{name: "no connection prefix"},
-		{name: "a connection prefix", prefix: "teams/a"},
-	}
-
-	for _, tt := range tests {
+	for _, tt := range prefixCases() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			container := "c" + strings.ToLower(rand.Text())
-			_, err := client.CreateContainer(t.Context(), container, nil)
-			require.NoError(t, err)
+			_, createErr := client.CreateContainer(t.Context(), container, nil)
+			require.NoError(t, createErr)
 
 			wire := startCloudWire(t, base)
 			below := func(key string) string { return key }
 
 			conn := "    type: azureBlobStorage\n    accountName: " + azurite.AccountName + "\n    container: " + container +
-				"\n    endpoint: " + wire.URL + "/" + azurite.AccountName + "\n    accountKey: {fromEnv: AZKEY}\n"
+				"\n    endpoint: " + wire.URL + "/" + azurite.AccountName + "\n    accountKey: {fromEnv: " + azureKeyEnv + "}\n"
 
 			if tt.prefix != "" {
 				conn += "    prefix: " + tt.prefix + "\n"
@@ -68,7 +60,7 @@ func TestE2E_FlagSourcesAzure(t *testing.T) {
 
 			runFlags(t, &flagStore{
 				tune: sink.tune,
-				env:  map[string]string{"AZKEY": azurite.AccountKey},
+				env:  map[string]string{azureKeyEnv: azurite.AccountKey},
 				put: func(key string, data []byte) {
 					_, putErr := client.UploadBuffer(t.Context(), container, below(key), data, nil)
 					require.NoError(t, putErr)

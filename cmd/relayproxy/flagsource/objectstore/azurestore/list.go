@@ -41,7 +41,10 @@ func (s *Store) entryOf(name, etag string, size *int64, modified *time.Time) (ob
 
 // List implements [objectstore.Lister] with one List Blobs request on the container: the page has up to Limit keys (at
 // most 1000) and its token is the continuation marker of the service. The marker of an entry is its ETag and size
-// together. The sub-folders of a delimited listing and the placeholders of folders are no entries.
+// together, never the Content-MD5 of the blob: a rewrite of a blob with the same bytes has a new ETag, so it is read
+// once more and found unchanged. The sub-folders of a delimited listing, the placeholders of folders (a blob whose name
+// ends in a slash) and the directory entries of an account with a hierarchical namespace are no entries, as with Google
+// Cloud Storage.
 func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	if !storekit.ValidListPrefix(s.prefix, req.Prefix) {
 		return objectstore.ListPage{}, &objectstore.FetchError{
@@ -64,6 +67,10 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 
 	for _, item := range items {
 		if item == nil || item.Name == nil || item.Properties == nil {
+			continue
+		}
+
+		if isDirectory(item.Metadata) {
 			continue
 		}
 
@@ -100,7 +107,7 @@ func (s *Store) listPage(ctx context.Context, req *objectstore.ListRequest) ([]*
 
 	if req.Delimiter != "" {
 		pager := s.container.NewListBlobsHierarchyPager(req.Delimiter, &container.ListBlobsHierarchyOptions{
-			Prefix: &prefix, Marker: token, MaxResults: &size,
+			Prefix: &prefix, Marker: token, MaxResults: &size, Include: withMetadata(),
 		})
 
 		resp, err := pager.NextPage(ctx)
@@ -112,7 +119,7 @@ func (s *Store) listPage(ctx context.Context, req *objectstore.ListRequest) ([]*
 	}
 
 	pager := s.container.NewListBlobsFlatPager(&container.ListBlobsFlatOptions{
-		Prefix: &prefix, Marker: token, MaxResults: &size,
+		Prefix: &prefix, Marker: token, MaxResults: &size, Include: withMetadata(),
 	})
 
 	resp, err := pager.NextPage(ctx)
@@ -121,6 +128,22 @@ func (s *Store) listPage(ctx context.Context, req *objectstore.ListRequest) ([]*
 	}
 
 	return resp.Segment.BlobItems, markerOf(resp.NextMarker), nil
+}
+
+// withMetadata asks for the metadata of every blob: it tells the directories of an account with a hierarchical
+// namespace from the files.
+func withMetadata() container.ListBlobsInclude { return container.ListBlobsInclude{Metadata: true} }
+
+// isDirectory reports whether the blob is the directory entry of an account with a hierarchical namespace (a blob with
+// the metadata hdi_isfolder set to true): it holds no flag file, and a Get of it returns no content.
+func isDirectory(metadata map[string]*string) bool {
+	for name, value := range metadata {
+		if strings.EqualFold(name, "hdi_isfolder") && value != nil && strings.EqualFold(*value, "true") {
+			return true
+		}
+	}
+
+	return false
 }
 
 func markerOf(next *string) string {

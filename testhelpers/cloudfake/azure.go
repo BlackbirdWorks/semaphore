@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 )
@@ -21,14 +22,19 @@ const (
 	azCode     = "X-Ms-Error-Code"
 )
 
-// Azure is the fake of the Blob service: Get Blob with If-None-Match and versionid, Get Blob Properties and List Blobs. It is a [storetest.Backend] and
-// an [http.Handler].
+// Azure is the fake of the Blob service: Get Blob with If-None-Match and versionid, Get Blob Properties and List
+// Blobs. It is a [storetest.Backend] and an [http.Handler].
 type Azure struct {
 	*objects
+
+	dirs  map[string]bool
+	dirMu sync.Mutex
 }
 
 // NewAzure returns a fake whose blobs live below the prefix (empty: none).
-func NewAzure(prefix string) *Azure { return &Azure{objects: newObjects(prefix, azVersionID)} }
+func NewAzure(prefix string) *Azure {
+	return &Azure{objects: newObjects(prefix, azVersionID), dirs: map[string]bool{}}
+}
 
 // Endpoint is the service address of the fake served at base.
 func (*Azure) Endpoint(base string) string { return base + "/" + AzureAccount }

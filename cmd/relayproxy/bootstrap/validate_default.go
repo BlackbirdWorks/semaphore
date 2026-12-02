@@ -43,7 +43,14 @@ func (v *validator) flagEntries(path string, entries []FlagEntry) {
 	for i, entry := range entries {
 		base := path + "[" + strconv.Itoa(i) + "]"
 
-		conn, ok := v.connectionRef(base+".connection", entry.Connection, TypeS3, TypeFile, TypeGoogleStorage, TypeAzureBlobStorage)
+		conn, ok := v.connectionRef(
+			base+".connection",
+			entry.Connection,
+			TypeS3,
+			TypeFile,
+			TypeGoogleStorage,
+			TypeAzureBlobStorage,
+		)
 		if ok && conn.S3 != nil && conn.S3.Bucket == "" {
 			v.failf(base+".connection", ErrMissingValue, "connection %q sets no bucket", entry.Connection)
 		}

@@ -3,6 +3,7 @@ package storetest_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -77,7 +78,11 @@ func (m *memLister) Get(_ context.Context, req objectstore.GetRequest) (objectst
 	return objectstore.Object{Bytes: slices.Clone(content)}, nil
 }
 
-func (m *memLister) List(_ context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+func (m *memLister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	if ctx.Err() != nil {
+		return objectstore.ListPage{}, fmt.Errorf("list: %w", ctx.Err())
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

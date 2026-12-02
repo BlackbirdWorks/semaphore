@@ -40,7 +40,7 @@ func TestE2E_RelayAzureSource(t *testing.T) {
 
 	runCloudRelay(t, &remoteStore{
 		connection: "    type: azureBlobStorage\n    accountName: " + azurite.AccountName + "\n    container: " + container +
-			"\n    endpoint: " + service + "\n    accountKey: {fromEnv: AZKEY}\n    prefix: teams/a\n",
+			"\n    endpoint: " + service + "\n    accountKey: {fromEnv: " + azureKeyEnv + "}\n    prefix: teams/a\n",
 		put: func(key string, data []byte) {
 			_, putErr := client.UploadBuffer(t.Context(), container, "teams/a/"+key, data, nil)
 			require.NoError(t, putErr)
@@ -49,5 +49,5 @@ func TestE2E_RelayAzureSource(t *testing.T) {
 			_, delErr := client.DeleteBlob(t.Context(), container, "teams/a/"+key, nil)
 			require.NoError(t, delErr)
 		},
-	}, map[string]string{"AZKEY": azurite.AccountKey})
+	}, map[string]string{azureKeyEnv: azurite.AccountKey})
 }

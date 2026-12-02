@@ -57,6 +57,11 @@ func TestConformance_FakeAzureLister(t *testing.T) {
 	storetest.RunLister(t, "fake azure with a prefix", azListerFixture("teams/a"))
 }
 
+const (
+	listPrefix = "sets/"
+	blobA      = "sets/a.yaml"
+)
+
 const listXML = `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ContainerName="control"><Blobs>` +
 	`<Blob><Name>%s</Name><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified>` +
 	`<Etag>0x8D</Etag><Content-Length>3</Content-Length></Properties></Blob>` +
@@ -96,26 +101,30 @@ func TestAzureStore_List(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr    error
+		req        objectstore.ListRequest
 		name       string
 		prefix     string
 		body       string
-		status     int
 		token      string
-		req        objectstore.ListRequest
-		wantErr    error
-		wantKeys   []string
 		wantNext   string
 		wantMarker string
+		wantKeys   []string
+		status     int
 	}{
 		{
-			name: "the keys are below the prefix of the connection and a blob without properties is left out", prefix: "teams/a",
-			status: http.StatusOK, req: objectstore.ListRequest{Prefix: "sets/"},
-			body:     strings.Replace(listXML, "%s", "teams/a/sets/x.yaml", 1),
-			wantKeys: []string{"sets/x.yaml"}, wantMarker: "0x8D/3", wantNext: "next",
+			name:       "the keys are below the prefix of the connection and a blob without properties is left out",
+			prefix:     "teams/a",
+			status:     http.StatusOK,
+			req:        objectstore.ListRequest{Prefix: listPrefix},
+			body:       strings.Replace(listXML, "%s", "teams/a/sets/x.yaml", 1),
+			wantKeys:   []string{"sets/x.yaml"},
+			wantMarker: "0x8D/3",
+			wantNext:   "next",
 		},
 		{
 			name: "a token that comes back is a failed listing", status: http.StatusOK,
-			req:     objectstore.ListRequest{Prefix: "sets/", Token: "next"},
+			req:     objectstore.ListRequest{Prefix: listPrefix, Token: "next"},
 			body:    strings.Replace(listXML, "%s", "sets/x.yaml", 1),
 			wantErr: storekit.ErrListLoop,
 		},
@@ -154,16 +163,32 @@ func TestAzureStore_ListAndHead_Failures(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr       error
 		name          string
-		status        int
 		code          string
 		wantReason    string
-		wantErr       error
+		status        int
 		wantRetryable bool
 	}{
-		{name: "unavailable", status: http.StatusServiceUnavailable, code: "ServerBusy", wantReason: objectstore.ReasonError, wantRetryable: true},
-		{name: "denied", status: http.StatusForbidden, code: "AuthorizationFailure", wantReason: objectstore.ReasonDenied},
-		{name: "no container", status: http.StatusNotFound, code: "ContainerNotFound", wantErr: storekit.ErrCloudNoContainer},
+		{
+			name:          "unavailable",
+			status:        http.StatusServiceUnavailable,
+			code:          "ServerBusy",
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+		},
+		{
+			name:       "denied",
+			status:     http.StatusForbidden,
+			code:       "AuthorizationFailure",
+			wantReason: objectstore.ReasonDenied,
+		},
+		{
+			name:    "no container",
+			status:  http.StatusNotFound,
+			code:    "ContainerNotFound",
+			wantErr: storekit.ErrCloudNoContainer,
+		},
 	}
 
 	for _, tt := range tests {
@@ -174,12 +199,12 @@ func TestAzureStore_ListAndHead_Failures(t *testing.T) {
 
 			for name, call := range map[string]func() error{
 				"list": func() error {
-					_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+					_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 
 					return err
 				},
 				"head": func() error {
-					_, err := store.Head(t.Context(), "sets/a.yaml")
+					_, err := store.Head(t.Context(), blobA)
 
 					return err
 				},
@@ -209,16 +234,16 @@ func TestAzureStore_Head(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	store := azStoreWith(t, backend, func(c *azurestore.Config) { c.Prefix = "p" })
-	require.NoError(t, backend.Put("sets/a.yaml", []byte("abc")))
+	require.NoError(t, backend.Put(blobA, []byte("abc")))
 
 	assert.True(t, store.CanHead())
 
-	entry, err := store.Head(t.Context(), "sets/a.yaml")
+	entry, err := store.Head(t.Context(), blobA)
 	require.NoError(t, err)
-	assert.Equal(t, "sets/a.yaml", entry.Key)
+	assert.Equal(t, blobA, entry.Key)
 	assert.Equal(t, int64(3), entry.Size)
 
-	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 	require.NoError(t, err)
 	require.Len(t, page.Entries, 1)
 	assert.Equal(t, page.Entries[0], entry, "head and listing describe a blob alike")
@@ -236,16 +261,17 @@ func TestAzureStore_List_Trace(t *testing.T) {
 
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
 	backend := cloudfake.NewAzure("")
 	store := azStoreWith(t, backend, func(c *azurestore.Config) { c.Tracing = tracing.New(provider, nil, nil) })
-	require.NoError(t, backend.Put("sets/a.yaml", []byte("abc")))
+	require.NoError(t, backend.Put(blobA, []byte("abc")))
 
-	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "sets/"})
+	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 	require.NoError(t, err)
 
-	_, err = store.Head(t.Context(), "sets/a.yaml")
+	_, err = store.Head(t.Context(), blobA)
 	require.NoError(t, err)
 
 	spans := exporter.GetSpans()
@@ -253,9 +279,95 @@ func TestAzureStore_List_Trace(t *testing.T) {
 
 	for _, span := range spans {
 		for _, attr := range span.Attributes {
-			assert.NotContains(t, attr.Value.Emit(), azKey())
-			assert.NotContains(t, strings.ToLower(attr.Value.Emit()), "sharedkey")
+			assert.NotContains(t, attr.Value.String(), azKey())
+			assert.NotContains(t, strings.ToLower(attr.Value.String()), "sharedkey")
 		}
 	}
+}
 
+// A listing leaves out what a Get could not read, as the Google listing does: the placeholder of a folder (a name that
+// ends in a slash), and the directory entry of an account with a hierarchical namespace (an empty blob whose metadata
+// says it is a folder). Files below them stay.
+func TestAzureStore_List_Directories(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		prefix   string
+		wantKeys []string
+	}{
+		{name: "no prefix on the connection", wantKeys: []string{blobA, "sets/dir/b.yaml"}},
+		{name: "a prefix on the connection", prefix: "p", wantKeys: []string{blobA, "sets/dir/b.yaml"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			backend := cloudfake.NewAzure(tt.prefix)
+			store := azStoreWith(t, backend, func(c *azurestore.Config) { c.Prefix = tt.prefix })
+			below := func(key string) string {
+				if tt.prefix == "" {
+					return key
+				}
+
+				return tt.prefix + "/" + key
+			}
+
+			backend.PutOutside(below(listPrefix), nil)
+			backend.PutDirectory(below("sets/dir"))
+			backend.PutDirectory(below("sets"))
+			require.NoError(t, backend.Put(blobA, []byte("a")))
+			require.NoError(t, backend.Put("sets/dir/b.yaml", []byte("b")))
+
+			for delimiter, prefix := range map[string]string{"": "sets", "/": listPrefix} {
+				page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefix, Delimiter: delimiter})
+				require.NoError(t, err)
+
+				keys := make([]string, 0, len(page.Entries))
+				for _, entry := range page.Entries {
+					keys = append(keys, entry.Key)
+				}
+
+				want := tt.wantKeys
+				if delimiter != "" {
+					want = []string{blobA}
+				}
+
+				assert.Equal(t, want, keys, "delimiter %q", delimiter)
+			}
+		})
+	}
+}
+
+// The marker of a blob is its ETag and its size: the Content-MD5 the service may report is not in it, and a blob that
+// is written again with the same bytes has a new ETag, so its marker moves and it is read once more.
+func TestAzureStore_List_Marker(t *testing.T) {
+	t.Parallel()
+
+	withMD5 := strings.Replace(listXML, "<Etag>0x8D</Etag>", "<Etag>0x8D</Etag><Content-MD5>AAAA</Content-MD5>", 1)
+
+	store := azStoreWith(t, answer(http.StatusOK, "", strings.NewReplacer("%s", "sets/x.yaml").Replace(withMD5)))
+
+	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
+	require.NoError(t, err)
+	require.NotEmpty(t, page.Entries)
+	assert.Equal(t, "0x8D/3", page.Entries[0].Marker)
+
+	backend := cloudfake.NewAzure("")
+	fake := azStoreWith(t, backend)
+
+	require.NoError(t, backend.Put(blobA, []byte("same")))
+
+	before, err := fake.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
+	require.NoError(t, err)
+
+	require.NoError(t, backend.Put(blobA, []byte("same")))
+
+	after, err := fake.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
+	require.NoError(t, err)
+	require.Len(t, before.Entries, 1)
+	require.Len(t, after.Entries, 1)
+	assert.NotEqual(t, before.Entries[0].Marker, after.Entries[0].Marker)
+	assert.Equal(t, before.Entries[0].Size, after.Entries[0].Size)
 }
