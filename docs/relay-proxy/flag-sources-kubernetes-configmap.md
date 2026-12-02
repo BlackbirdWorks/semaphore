@@ -94,8 +94,9 @@ roleRef:
 ```
 
 - The relay never lists ConfigMaps and never watches them: do not grant `list` or `watch`.
-- Not verified against a real cluster: that this Role is accepted as written. The relay was tested against a fake of
-  the API, which does not check permissions.
+- Verified against a real API server (k3s): the Role and the binding above are accepted as written, `get` with
+  `resourceNames` is enough, and `list` is not needed. With that token a `list`, another ConfigMap and another
+  namespace are `403`.
 
 ## How the relay reaches the cluster
 
@@ -127,7 +128,8 @@ flagSets:
 
 - The relay sends the token to the address of the connection only. A redirect to another host is refused.
 - The token is never written to a log, an error, `/info`, `/readyz`, `/metrics` or a trace.
-- Not verified: a relay on a laptop through `kubectl proxy` (`endpoint: http://127.0.0.1:8001`, no `tokenFile`).
+- Not verified: a relay on a laptop through `kubectl proxy` (`endpoint: http://127.0.0.1:8001`, no `tokenFile`), a
+  projected token that the kubelet rotates in a real pod, and a real `429` from an API server.
 
 ## What is not supported
 
@@ -151,12 +153,14 @@ flagSets:
 |---|---|
 | `200` with the data key | The value is read. An unchanged value is not loaded again |
 | `200` without the data key | A flag set file that was served keeps its flags; one that was never there is not served yet |
-| `404` | The ConfigMap is not there: same as a missing key |
+| `404` | The ConfigMap is not there (it was deleted): same as a missing key. With the Role of this page a wrong name is a `403` instead |
 | `401`, `403` | Refused: the token is wrong, expired or has no access. A flag set file that was served keeps its flags |
 | `429`, `5xx`, a timeout, a network error | The flag sets keep what they served and the relay tries again at the next poll. The relay never waits for a `Retry-After` inside a poll |
 
 - Every value of a ConfigMap is text or binary data (`data` and `binaryData`); the relay reads both.
-- Kubernetes keeps no time for one key. The relay uses the creation time of the ConfigMap as the time of every file.
+- Kubernetes keeps no time for one key. The relay uses the creation time of the ConfigMap as the time of every file:
+  the date shown for a flag set does not move when you edit the ConfigMap. Changes are detected by content, so every
+  edit is served.
 
 ## Connection settings
 
@@ -173,25 +177,30 @@ flagSets:
 
 ## If it does not work
 
-When a flag set never appears and nothing is logged: a flag set file whose data key is not there at start is waiting
-for it, so the relay shows nothing for it. Check, in this order:
+Read the log of the relay, in this order:
 
-1. `namespace` and `configMap`: a typo gives a `404`.
-2. The `key` of the source: it is the name of the data key, with its extension.
-3. `kubectl get configmap <name> -n <namespace> -o yaml` shows the data key.
-4. The Role: `get` on that ConfigMap, bound to the service account of the relay pod.
+1. The relay stops at the start with `not running in a cluster`: it is not in a pod and has no `endpoint`.
+2. The relay stops at the start with `the service account token or CA file cannot be read`: the pod does not mount
+   its service account (for example `automountServiceAccountToken: false`).
+3. `the store refuses the object (denied)`: the API server answered `401` or `403`.
+   - With the Role of this page a wrong `namespace` or `configMap` is also a `403`: the Role names the ConfigMap, and
+     the API server checks the permission before it looks for the object. Check both names first.
+   - Then the Role and its binding (the service account of the relay pod), and, with `endpoint`, the token file.
+4. `the store could not be read now (error)` at every poll, and nothing else: the relay did not get an answer, or the
+   answer was a `429` or a `5xx`. The log does not say which, as for the other kinds of flag source. Check:
+   - the `endpoint` and that the API server can be reached from the relay;
+   - `tls.caBundleFile`: a wrong or missing certificate authority gives this line (the text of the certificate
+     error is not shown);
+   - `tokenFile`: a token file that is missing or empty gives this line.
+5. `the object does not exist; the last version is kept`: a flag set that was served is gone. The ConfigMap was
+   deleted (under the right name: this is a `404`) or the data key was removed.
+6. Nothing is logged and the flag set never appears: its data key is not in the ConfigMap at the start, so the relay
+   waits for it. Check the `key` of the source (the name of the data key, with its extension) with
+   `kubectl get configmap <name> -n <namespace> -o yaml`.
 
 A refused read is reported: the relay logs `the pass failed` with a reason, keeps the last good flag sets and tries
-again at the next poll.
-
-- `the store refuses the object (denied)`: the API server answered `401` or `403`. Check the Role, the binding and, with
-  `endpoint`, the token file.
-- `not running in a cluster`: the relay is not in a pod and has no `endpoint`.
-- `the service account token or CA file cannot be read`: the pod does not mount its service account (for example
-  `automountServiceAccountToken: false`).
-- `certificate signed by unknown authority`: set `tls.caBundleFile` to the authority of the API server.
-- `the store could not be read now (error)` at every poll: the API server is down or throttling. A `429` is not
-  retried inside the poll.
+again at the next poll. A redirect to another host is refused, and client-go may print one unstructured line about it
+on the standard error; it holds no address and no token.
 
 See the [runbook](runbook.md) for a store outage.
 

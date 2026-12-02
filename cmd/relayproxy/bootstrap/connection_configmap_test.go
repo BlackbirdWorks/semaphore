@@ -204,3 +204,43 @@ func TestFlagSources_KubernetesConfigMapConnections(t *testing.T) {
 		},
 	})
 }
+
+// The refusal of a cleartext endpoint names the rule and the setting that lifts it, for the kind that has one: an http
+// connection has allowCleartext, a kubernetesConfigMap connection has not.
+func TestConnections_CleartextEndpointText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		doc          string
+		wantContains string
+		wantAbsent   string
+	}{
+		{
+			name:         "kubernetesConfigMap: no setting is offered",
+			doc:          cmDocHead + cmNames + "    endpoint: http://10.1.2.3:8080\n",
+			wantContains: "cleartext http is allowed for a loopback host only: use https",
+			wantAbsent:   "allowCleartext",
+		},
+		{
+			name:         "http: allowCleartext is offered",
+			doc:          "version: 2\nconnections:\n  web:\n    type: http\n    url: \"http://files.example.com/c\"\n",
+			wantContains: "use https or set allowCleartext",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+
+			require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
+			assert.Contains(t, err.Error(), tt.wantContains)
+
+			if tt.wantAbsent != "" {
+				assert.NotContains(t, err.Error(), tt.wantAbsent)
+			}
+		})
+	}
+}

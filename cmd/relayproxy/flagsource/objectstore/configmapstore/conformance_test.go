@@ -11,10 +11,12 @@ import (
 // reasonNoVersions is why the store waives the version cases: a ConfigMap keeps no old versions of its keys.
 const reasonNoVersions = "a ConfigMap keeps no older version of a key"
 
-// reasonWhole is why the store waives the fault cases: the cases fail one key and read another, and a ConfigMap is
-// read whole, so a refused or failed read of it hits every key. The classification of each answer has its own
-// rows (TestStore_Get_Answers).
-const reasonWhole = "a ConfigMap is read whole: a failed answer of the API server hits every key"
+// reasonWhole is why the store waives the fault cases: the suite fails one key and then reads another, expecting the
+// other to answer ("another key is not affected"). A ConfigMap is read whole, so an answer of the API server that
+// fails hits every key and that step cannot hold. Every other step of those cases (the class of the failure for an
+// unconditional and a conditional read, the recovery with the ETag held) has its own rows in
+// TestConfigMapStore_Get_FaultsAndRecovery.
+const reasonWhole = "the API server answers for the whole ConfigMap: a failed answer hits every key"
 
 func waivers() storetest.Waivers {
 	return storetest.NewWaivers().With(storetest.CapVersions, reasonNoVersions).

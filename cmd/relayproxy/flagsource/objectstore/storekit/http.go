@@ -116,7 +116,7 @@ func checkScheme(base *url.URL, allowCleartext bool) error {
 		}
 
 		return fmt.Errorf(
-			"%w: cleartext http is allowed for a loopback host only: use https or set allowCleartext",
+			"%w: cleartext http is allowed for a loopback host only: use https",
 			objectstore.ErrInvalidConfig,
 		)
 	}

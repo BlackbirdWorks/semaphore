@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 )
 
 func TestNewConfigMapStore(t *testing.T) {
@@ -278,8 +279,72 @@ func TestConfigMapStore_Get_Answers(t *testing.T) {
 	}
 }
 
-// TestStore_Get_Throttled: a 429 is one request, however long the API server asks to wait: client-go does not wait
-// and retry inside the call, and the wait handed on is bounded.
+// TestConfigMapStore_Get_FaultsAndRecovery is what the fault cases of the conformance suite check for a store that
+// reads one object: the class of the failure for an unconditional and a conditional read, and, once the fault is
+// cleared, the read with the old ETag is "not modified" (the answer is the same state).
+func TestConfigMapStore_Get_FaultsAndRecovery(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		arrange       func(api *kubefake.Server)
+		name          string
+		wantReason    string
+		wantRetryable bool
+		wantThrottled bool
+	}{
+		{
+			name: "refused", arrange: func(api *kubefake.Server) { api.Fail(http.StatusForbidden) },
+			wantReason: objectstore.ReasonDenied,
+		},
+		{
+			name: "a server error", arrange: func(api *kubefake.Server) { api.Fail(http.StatusServiceUnavailable) },
+			wantReason: objectstore.ReasonError, wantRetryable: true,
+		},
+		{
+			name: "throttled", arrange: func(api *kubefake.Server) { api.Throttle(1) },
+			wantReason: objectstore.ReasonError, wantRetryable: true, wantThrottled: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			api, srv := startAPI(t)
+			api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
+
+			store := storeOn(t, srv.URL, nil)
+
+			first, err := read(t.Context(), store, keyFlags, "")
+			require.NoError(t, err)
+
+			tt.arrange(api)
+
+			for _, etag := range []string{"", first.ETag} {
+				_, err = read(t.Context(), store, keyFlags, etag)
+
+				fetchErr, ok := errorAs(err)
+				require.True(t, ok, "%v", err)
+				assert.Equal(t, tt.wantReason, fetchErr.Reason)
+				assert.Equal(t, tt.wantRetryable, fetchErr.Retryable)
+				assert.Equal(t, tt.wantThrottled, fetchErr.Throttled)
+			}
+
+			api.Fail(0)
+			api.Throttle(0)
+
+			again, err := read(t.Context(), store, keyFlags, "")
+			require.NoError(t, err, "recovered")
+			assert.Equal(t, bodyFlags, string(again.Bytes))
+
+			_, err = read(t.Context(), store, keyFlags, first.ETag)
+			require.ErrorIs(t, err, objectstore.ErrNotModified, "recovered: the ETag is still the one of the content")
+		})
+	}
+}
+
+// TestConfigMapStore_Get_Throttled: a 429 is one request, however long the API server asks to wait: client-go does
+// not wait and retry inside the call, and the wait handed on is bounded.
 func TestConfigMapStore_Get_Throttled(t *testing.T) {
 	t.Parallel()
 

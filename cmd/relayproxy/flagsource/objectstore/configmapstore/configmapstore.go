@@ -12,7 +12,9 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	"k8s.io/client-go/kubernetes"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"k8s.io/client-go/rest"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
@@ -105,7 +107,14 @@ func New(cfg *Config) (*Store, error) {
 	// a redirect to another host is refused: the credentials are sent to the host that was configured only
 	httpClient.CheckRedirect = storekit.HTTPRedirectPolicy(storekit.DefaultHTTPMaxRedirects)
 
-	clientset, err := kubernetes.NewForConfigAndClient(restCfg, httpClient)
+	// the REST client of the core API only: the typed clientset would link every API group into the relay
+	restCfg.GroupVersion = &schema.GroupVersion{Version: "v1"}
+	restCfg.APIPath = "/api"
+	restCfg.NegotiatedSerializer = serializer.WithoutConversionCodecFactory{
+		CodecFactory: serializer.NewCodecFactory(runtime.NewScheme()),
+	}
+
+	restClient, err := rest.RESTClientForConfigAndClient(restCfg, httpClient)
 	if err != nil {
 		transport.CloseIdleConnections()
 
@@ -118,7 +127,7 @@ func New(cfg *Config) (*Store, error) {
 	}
 
 	return &Store{
-		client: clientset.CoreV1().RESTClient(), transport: transport, namespace: cfg.Namespace, name: cfg.ConfigMap,
+		client: restClient, transport: transport, namespace: cfg.Namespace, name: cfg.ConfigMap,
 		timeout: timeout,
 	}, nil
 }

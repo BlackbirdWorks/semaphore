@@ -13,7 +13,8 @@ import (
 // HTTPTLS is the TLS setting of an http connection. TLS is on for every https URL; there is no setting that turns
 // the verification of the certificate off.
 type HTTPTLS struct {
-	// CABundleFile is a PEM file of certificate authorities trusted in addition to the system roots.
+	// CABundleFile is a PEM file of certificate authorities. An http, github, gitlab or bitbucket connection trusts
+	// them in addition to the system roots; a kubernetesConfigMap connection trusts them instead of the system roots.
 	CABundleFile string `json:"caBundleFile,omitempty" yaml:"caBundleFile,omitempty"`
 	// MinVersion is the lowest TLS version the connection accepts: 1.2 (default) or 1.3.
 	MinVersion string `json:"minVersion,omitempty" jsonschema:"enum=1.2,enum=1.3,default=1.2" yaml:"minVersion,omitempty"`
@@ -104,12 +105,14 @@ func (h *HTTPConnection) validateURL(val *validator, path string) {
 	err := storekit.ValidHTTPBaseURL(h.URL, h.AllowCleartext)
 	if err != nil {
 		// the message names the rule, never the URL: it may have been written with credentials
-		val.failf(
-			path,
-			ErrInvalidValue,
-			"%s",
-			strings.TrimPrefix(err.Error(), objectstore.ErrInvalidConfig.Error()+": "),
-		)
+		message := strings.TrimPrefix(err.Error(), objectstore.ErrInvalidConfig.Error()+": ")
+
+		// the setting that lifts the rule exists for this kind only
+		if strings.HasSuffix(message, ": use https") {
+			message += " or set allowCleartext"
+		}
+
+		val.failf(path, ErrInvalidValue, "%s", message)
 	}
 }
 
