@@ -74,11 +74,18 @@ the limits of your proxy to bound it.
 
 ## Order of the events
 
-A client of a change stream always ends on the newest state, and an event never goes backwards. A stream tells a client
-only of changes that are newer than the state the client connected at, so a late event of an older state is not sent.
-A client that reads slowly may skip the changes in between: an SSE event only says to fetch again, and a WebSocket
-client that falls too far behind is closed (see above) and fetches the flags when it reconnects. Over WebSocket every
-message that is sent is a diff, so none is skipped on the way.
+A change stream never goes backwards: a client is always told of every change that is newer than the state it connected
+at, and never of an older one. A late event of an older state is not sent.
+
+- The change of the state the client connected at is sent too. The client may get one redundant signal for that state:
+  an SSE event that tells it to fetch again, or a WebSocket diff it has already applied (a diff names the flags with
+  their new values, so applying it twice gives the same result). Why: the relay cannot tell whether the client's fetch
+  came before or after that change.
+- Fetch the flags after the stream is open, or resume with `Last-Event-ID` (SSE): a change that landed before the stream
+  opened is in the state you fetch, and is not replayed.
+- A client that reads slowly may skip the changes in between: an SSE event only says to fetch again, and a WebSocket
+  client that falls too far behind is closed (see above) and fetches the flags when it reconnects. Over WebSocket every
+  message that is sent is a diff, so none is skipped on the way.
 
 ## Metrics and logs
 
