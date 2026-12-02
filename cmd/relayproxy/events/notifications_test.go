@@ -639,46 +639,61 @@ func TestNotifications_CountersAcrossReloads(t *testing.T) {
 func TestNotifications_HardStopCountsTheQueue(t *testing.T) {
 	t.Parallel()
 
-	held := &recordingNotifier{gate: newGate(t), entered: make(chan struct{}, 1)}
-	notes, changes := startNotifications(t, &events.NotificationsConfig{
-		QueueSize: 8,
-		DrainContext: func(context.Context) (context.Context, context.CancelFunc) {
-			return canceled(), func() {}
-		},
-	})
-
-	_, err := notes.Apply(context.Background(), []events.NotifierDef{ndef("n", "v0", held)})
-	require.NoError(t, err)
-
-	changes <- change("set", 0)
-
-	await(t, held.entered, "the notifier to take a change")
-
-	for i := 1; i < 4; i++ {
-		changes <- change("set", i)
+	tests := []struct {
+		name        string
+		sent        int
+		wantDropped uint64
+	}{
+		{name: "changes queued behind the call", sent: 4, wantDropped: 3},
+		{name: "nothing queued", sent: 1},
 	}
 
-	changes <- fence()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	set, err := notes.Apply(context.Background(), nil)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"n"}, set.Cut)
+			held := &recordingNotifier{gate: newGate(t), entered: make(chan struct{}, 1)}
+			notes, changes := startNotifications(t, &events.NotificationsConfig{
+				QueueSize: 8,
+				DrainContext: func(context.Context) (context.Context, context.CancelFunc) {
+					return canceled(), func() {}
+				},
+			})
 
-	cut := notes.Status().Notifiers[0]
-	assertAccounted(t, &cut)
-	assert.Equal(t, events.StateCut, cut.State)
-	assert.Equal(t, uint64(3), cut.Dropped, "the queue was counted at the hard stop")
-	assert.Equal(t, uint64(1), cut.InFlight, "the call in progress is still in flight")
-	assert.Zero(t, cut.Queued)
+			_, err := notes.Apply(context.Background(), []events.NotifierDef{ndef("n", "v0", held)})
+			require.NoError(t, err)
 
-	close(held.gate)
-	require.NoError(t, notes.WaitDrains(bounded(t)))
+			changes <- change("set", 0)
 
-	done := notes.Status().Notifiers[0]
-	assertAccounted(t, &done)
-	assert.Equal(t, uint64(1), done.Delivered)
-	assert.Equal(t, uint64(3), done.Dropped)
-	assert.Zero(t, done.InFlight)
+			await(t, held.entered, "the notifier to take a change")
+
+			for i := 1; i < tt.sent; i++ {
+				changes <- change("set", i)
+			}
+
+			changes <- fence()
+
+			set, err := notes.Apply(context.Background(), nil)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"n"}, set.Cut)
+
+			cut := notes.Status().Notifiers[0]
+			assertAccounted(t, &cut)
+			assert.Equal(t, events.StateCut, cut.State)
+			assert.Equal(t, tt.wantDropped, cut.Dropped, "the queue was counted at the hard stop")
+			assert.Equal(t, uint64(1), cut.InFlight, "the call in progress is still in flight")
+			assert.Zero(t, cut.Queued)
+
+			close(held.gate)
+			require.NoError(t, notes.WaitDrains(bounded(t)))
+
+			done := notes.Status().Notifiers[0]
+			assertAccounted(t, &done)
+			assert.Equal(t, uint64(1), done.Delivered)
+			assert.Equal(t, tt.wantDropped, done.Dropped)
+			assert.Zero(t, done.InFlight)
+		})
+	}
 }
 
 // TestNotifications_CountersNeverGoDown reads the counters while changes flow and the notifier is replaced.

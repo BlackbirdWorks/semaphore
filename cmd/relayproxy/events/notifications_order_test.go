@@ -367,3 +367,23 @@ func swapPublished(tb testing.TB, notes *events.Notifications) {
 	require.Eventually(tb, func() bool { return notes.WaitDrains(canceled()) != nil }, wait, time.Millisecond,
 		"the swap to be published")
 }
+
+// TestNotifications_ConsumerEndsWhenTheChannelCloses closes the channel of changes: what was sent is delivered and
+// the shutdown that follows is clean.
+func TestNotifications_ConsumerEndsWhenTheChannelCloses(t *testing.T) {
+	t.Parallel()
+
+	rec := &recordingNotifier{got: make(chan notifier.DiffCache, 2)}
+	notes, changes := startNotifications(t, &events.NotificationsConfig{})
+
+	_, err := notes.Apply(context.Background(), []events.NotifierDef{ndef("n", "v0", rec)})
+	require.NoError(t, err)
+
+	changes <- change("set", 0)
+
+	close(changes)
+
+	await(t, rec.got, "the change")
+	require.NoError(t, notes.Shutdown(bounded(t)))
+	assert.Equal(t, uint64(1), notes.Status().Notifiers[0].Delivered)
+}

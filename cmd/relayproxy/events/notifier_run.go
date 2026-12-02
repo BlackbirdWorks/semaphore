@@ -123,15 +123,16 @@ func (r *notifierRun) loop(ctx context.Context) {
 
 	for change := range r.queue {
 		r.name.taken.Add(1)
+		r.deliver(ctx, change)
+	}
+}
 
-		select {
-		case <-r.abandon:
-			r.name.droppedCut.Add(1)
-
-			continue
-		default:
-		}
-
+// deliver calls the notifier for one taken change, unless the drain was cut: then the change is dropped and counted.
+func (r *notifierRun) deliver(ctx context.Context, change flagruntime.Change) {
+	select {
+	case <-r.abandon:
+		r.name.droppedCut.Add(1)
+	default:
 		r.call(ctx, change)
 	}
 }
@@ -207,20 +208,11 @@ func (r *notifierRun) wait(ctx context.Context) bool {
 }
 
 // dropQueued counts what the queue of a cut instance still holds as dropped, at once. The call in progress stays in
-// flight until it returns. The queue is closed: the loop of the instance may take changes at the same time, each
-// change is taken once.
+// flight until it returns. The caller closed the queue, so the range ends; the loop of the instance may take
+// changes at the same time, each change is taken once.
 func (r *notifierRun) dropQueued() {
-	for {
-		select {
-		case _, ok := <-r.queue:
-			if !ok {
-				return
-			}
-
-			r.name.taken.Add(1)
-			r.name.droppedCut.Add(1)
-		default:
-			return
-		}
+	for range r.queue {
+		r.name.taken.Add(1)
+		r.name.droppedCut.Add(1)
 	}
 }
