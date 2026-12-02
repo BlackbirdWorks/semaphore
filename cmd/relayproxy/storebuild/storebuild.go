@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
-// the CA bundle and hands the setting to the store of the connection kind. It is the wiring of the stores that no
-// flag source reads yet (http, googleStorage, azureBlobStorage); the bootstrap package holds the setting and its rules
-// and names no store.
+// the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the
+// connections of type googleStorage and azureBlobStorage (flag sources) and http (no flag source yet); the bootstrap
+// package holds the setting and its rules and names no store.
 package storebuild
 
 import (
