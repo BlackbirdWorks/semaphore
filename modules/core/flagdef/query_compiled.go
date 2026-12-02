@@ -1,10 +1,11 @@
 package flagdef
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -51,7 +52,7 @@ func newCompiledQuery(raw string) *compiledQuery {
 	compiled := &compiledQuery{trimmed: trimmed, format: format}
 	if compiled.format == JSONLogicQueryFormat {
 		var rule any
-		if json.Unmarshal([]byte(compiled.trimmed), &rule) == nil {
+		if jsonv2.Unmarshal([]byte(compiled.trimmed), &rule, jsonkit.Lenient()) == nil {
 			compiled.jsonLogic = rule
 			compiled.jlSeg, compiled.segErr = compileJSONLogicSegments(rule)
 			compiled.segments = compiled.jlSeg != nil

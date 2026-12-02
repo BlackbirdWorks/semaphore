@@ -1,9 +1,11 @@
 package flagdef
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"math"
 	"unicode/utf8"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -23,7 +25,7 @@ func isJSONLogicTruthy(result any) bool {
 	}
 
 	// Other results are checked through JSON like jsonlogic.Apply did, so NaN and ±Inf are falsy.
-	encoded, err := json.Marshal(result)
+	encoded, err := jsonv2.Marshal(result, jsonkit.Wire())
 	if err != nil {
 		return false
 	}

@@ -2,7 +2,7 @@ package flagdef
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -185,7 +186,7 @@ func (q *queryContext) jsonOnce() ([]byte, error) {
 	if q.parsedEvalCtxAsBytes == nil {
 		var err error
 
-		q.parsedEvalCtxAsBytes, err = json.Marshal(q.mapOnce())
+		q.parsedEvalCtxAsBytes, err = jsonv2.Marshal(q.mapOnce(), jsonkit.Wire())
 		if err != nil {
 			return nil, fmt.Errorf("encoding the evaluation context: %w", err)
 		}
@@ -212,7 +213,7 @@ func (q *queryContext) dataOnce() (any, error) {
 
 		var data any
 
-		unmarshalErr := json.Unmarshal(raw, &data)
+		unmarshalErr := jsonv2.Unmarshal(raw, &data, jsonkit.Lenient())
 		if unmarshalErr != nil {
 			return nil, fmt.Errorf("decoding the evaluation context: %w", unmarshalErr)
 		}

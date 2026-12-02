@@ -1,7 +1,7 @@
 package flagdef
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -578,14 +579,14 @@ func (f *InternalFlag) buildScheduledFlag(evaluationDate time.Time) (*InternalFl
 // deepCopyViaJSON copies the flag through its JSON form, so that modifying the copy never modifies the original flag.
 // The deep copy is done to fix this issue https://github.com/thomaspoignant/go-feature-flag/issues/2256
 func (f *InternalFlag) deepCopyViaJSON() (*InternalFlag, error) {
-	data, err := json.Marshal(f)
+	data, err := jsonv2.Marshal(f, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag for the deep copy: %w", err)
 	}
 
 	var flagCopy *InternalFlag
 
-	unmarshalErr := json.Unmarshal(data, &flagCopy)
+	unmarshalErr := jsonv2.Unmarshal(data, &flagCopy, jsonkit.Lenient())
 	if unmarshalErr != nil {
 		return nil, fmt.Errorf("decoding the flag for the deep copy: %w", unmarshalErr)
 	}
