@@ -10,15 +10,15 @@ import (
 
 // storeOf is what the store of a kind of connection serves, as its adapter states it; the zero value for a kind that
 // cannot serve segments.
-func storeOf(kind string) segment.Store {
+func storeOf(kind string) segment.StoreCapabilities {
 	switch kind {
 	case bootstrap.TypeRedis:
-		return redissegment.Store()
+		return redissegment.Capabilities()
 	case bootstrap.TypeValkey:
-		return valkeysegment.Store()
+		return valkeysegment.Capabilities()
 	}
 
-	return segment.Store{}
+	return segment.StoreCapabilities{}
 }
 
 // New describes the connections of a bootstrap configuration: every connection by name, with its kind and, for a kind
@@ -29,7 +29,7 @@ func New(cfg *bootstrap.Config) flagruntime.StoreTable {
 	for name := range cfg.Connections {
 		conn := cfg.Connections[name]
 		kind := conn.Type()
-		table[name] = flagruntime.SegmentStore{Kind: kind, Store: storeOf(kind)}
+		table[name] = flagruntime.SegmentStore{Kind: kind, Capabilities: storeOf(kind)}
 	}
 
 	return table

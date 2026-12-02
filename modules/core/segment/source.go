@@ -53,12 +53,12 @@ type ChangeNotifier interface {
 	Changes(ctx context.Context) (iter.Seq2[Change, error], error)
 }
 
-// Store states what a kind of segment store can serve: a field is nil for a behaviour that the kind has not. The
-// adapter of a kind builds it (for example redissegment.Serves) with values of its own type, so the compiler checks
-// that the type has what the field says, and nothing is found by a type assertion. The values are only read for
-// whether they are set: a nil pointer of the type is enough, no connection is opened and no method is called. The zero
-// Store is a kind that serves no segment (a bucket, a stream).
-type Store struct {
+// StoreCapabilities states what a kind of segment store can serve: a field is nil for a behaviour that the kind has
+// not. The adapter of a kind builds it (for example redissegment.Capabilities) with values of its own type, so the
+// compiler checks that the type has what the field says, and nothing is found by a type assertion. The values are only
+// read for whether they are set: a nil pointer of the type is enough, no connection is opened and no method is called.
+// The zero StoreCapabilities is a kind that serves no segment (a bucket, a stream).
+type StoreCapabilities struct {
 	// Provider is set for a kind that serves the lookup mode.
 	Provider Provider
 	// Source is set for a kind that serves the snapshot mode.
@@ -68,13 +68,13 @@ type Store struct {
 }
 
 // Serves reports whether the kind serves any segment at all.
-func (s Store) Serves() bool {
+func (s StoreCapabilities) Serves() bool {
 	return s.Provider != nil || s.Source != nil || s.Versioner != nil
 }
 
 // SupportsMode reports whether store can serve the mode: a [Provider] serves lookup, a [SnapshotSource] serves
 // snapshot. An empty mode is snapshot.
-func SupportsMode(store Store, mode Mode) bool {
+func SupportsMode(store StoreCapabilities, mode Mode) bool {
 	switch mode.Effective() {
 	case ModeLookup:
 		return store.Provider != nil
@@ -87,7 +87,7 @@ func SupportsMode(store Store, mode Mode) bool {
 
 // RequireMode returns nil when store can serve the mode, else an error that wraps [ErrUnsupportedMode] and names the
 // segment, the mode and the kind of the store (for example "redis").
-func RequireMode(segmentName string, mode Mode, kind string, store Store) error {
+func RequireMode(segmentName string, mode Mode, kind string, store StoreCapabilities) error {
 	if SupportsMode(store, mode) {
 		return nil
 	}
@@ -97,7 +97,7 @@ func RequireMode(segmentName string, mode Mode, kind string, store Store) error 
 
 // RequireVersioner returns nil when store can tell versions (a segment with a version key needs one), else an error
 // that wraps [ErrUnsupportedMode].
-func RequireVersioner(segmentName, kind string, store Store) error {
+func RequireVersioner(segmentName, kind string, store StoreCapabilities) error {
 	if store.Versioner != nil {
 		return nil
 	}

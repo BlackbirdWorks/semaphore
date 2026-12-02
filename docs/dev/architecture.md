@@ -358,7 +358,7 @@ below) and runs as a Go test (`go test ./internal/archtest`, part of `go test ./
     assertion of a port to a type parameter (`any(store).(T)`).
 - An assertion or type switch case of a value of type `any` to an interface of this module: `store.(segment.Provider)`.
   A function that takes `any` to look for capabilities is the same defect one step earlier: pass a typed value that
-  states them (`segment.Store`, built by the adapter). Not found: `context.Value` results, library interfaces
+  states them (`segment.StoreCapabilities`, built by the adapter). Not found: `context.Value` results, library interfaces
   (`http.Flusher`), concrete types, `errors.As` targets.
 
 The allow-list is data in `internal/archtest/repo_test.go`: file, function, asserted type, group, reason. It holds

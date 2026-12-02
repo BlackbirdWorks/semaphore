@@ -93,7 +93,7 @@ const (
 		"return it from the constructor, and forward it in every wrapper"
 	adviceAny = "a value of type any is asserted to an interface of the module, so the capability is found by its shape " +
 		"and a wrapper that forgets it loses it without a build error. State the capability in the port, or return it " +
-		"from the constructor as a typed value (see segment.Store), and pass that value instead of any"
+		"from the constructor as a typed value (see segment.StoreCapabilities), and pass that value instead of any"
 	advicePort = "a port is asserted to another interface, so a wrapper that forgets the capability loses it without a " +
 		"build error. Add the capability to the port as a method (with an embeddable no-op default), and forward it in " +
 		"every wrapper. Only an assertion that a standard-library or third-party API requires goes to the allow-list " +
@@ -434,23 +434,62 @@ func (s *scanner) discovers(target types.Type, operand ast.Expr, info *types.Inf
 	return ok && known.Type != nil && isEmptyInterface(known.Type)
 }
 
-// noteContextLocals remembers the variables of the file that are declared as `v := ctx.Value(key)`.
+// noteContextLocals remembers the variables of the file that are declared as `v := ctx.Value(key)` and are assigned
+// nowhere else, in the function or in a closure of it: a variable that is assigned again may hold anything.
 func (s *scanner) noteContextLocals(file *ast.File, info *types.Info) {
-	ast.Inspect(file, func(n ast.Node) bool {
-		assign, ok := n.(*ast.AssignStmt)
-		if !ok || assign.Tok != token.DEFINE || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
-			return true
-		}
+	assigns := map[types.Object]int{}
+	declared := map[types.Object]bool{}
 
-		ident, isIdent := assign.Lhs[0].(*ast.Ident)
-		if isIdent && isContextValue(assign.Rhs[0], info) {
-			if obj := info.Defs[ident]; obj != nil {
-				s.ctxLocals[obj] = true
+	ast.Inspect(file, func(n ast.Node) bool {
+		if assign, ok := n.(*ast.AssignStmt); ok {
+			countAssigned(assign, info, assigns)
+
+			if obj := contextValueDefinition(assign, info); obj != nil {
+				declared[obj] = true
 			}
 		}
 
 		return true
 	})
+
+	for obj := range declared {
+		if assigns[obj] == 1 {
+			s.ctxLocals[obj] = true
+		}
+	}
+}
+
+// countAssigned adds one for each variable that the statement assigns or declares.
+func countAssigned(assign *ast.AssignStmt, info *types.Info, assigns map[types.Object]int) {
+	for _, lhs := range assign.Lhs {
+		ident, ok := lhs.(*ast.Ident)
+		if !ok {
+			continue
+		}
+
+		obj := info.Defs[ident]
+		if obj == nil {
+			obj = info.Uses[ident]
+		}
+
+		if obj != nil {
+			assigns[obj]++
+		}
+	}
+}
+
+// contextValueDefinition returns the variable that the statement declares as `v := ctx.Value(key)`, or nil.
+func contextValueDefinition(assign *ast.AssignStmt, info *types.Info) types.Object {
+	if assign.Tok != token.DEFINE || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 ||
+		!isContextValue(assign.Rhs[0], info) {
+		return nil
+	}
+
+	if ident, ok := assign.Lhs[0].(*ast.Ident); ok {
+		return info.Defs[ident]
+	}
+
+	return nil
 }
 
 // isContextLocal says whether the operand is a variable that holds the result of context.Value.

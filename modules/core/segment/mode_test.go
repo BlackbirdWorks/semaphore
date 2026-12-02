@@ -120,19 +120,21 @@ type lookupOnly struct{ segment.NoCapabilities }
 
 func (lookupOnly) Contains(context.Context, []segment.Lookup) error { return nil }
 
-func lookupStore() segment.Store { return segment.Store{Provider: lookupOnly{}} }
+func lookupStore() segment.StoreCapabilities {
+	return segment.StoreCapabilities{Provider: lookupOnly{}}
+}
 
-func memoryStore() segment.Store {
+func memoryStore() segment.StoreCapabilities {
 	src := segment.NewMemorySource(nil)
 
-	return segment.Store{Provider: src, Source: src, Versioner: src}
+	return segment.StoreCapabilities{Provider: src, Source: src, Versioner: src}
 }
 
 func TestRequireMode(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		store   segment.Store
+		store   segment.StoreCapabilities
 		name    string
 		mode    segment.Mode
 		wantErr string
@@ -149,7 +151,7 @@ func TestRequireMode(t *testing.T) {
 			wantErr: `the store does not support the segment mode: segment "alpha": mode "snapshot", store "redis"`,
 		},
 		{
-			name: "lookup on a store with nothing", store: segment.Store{}, mode: segment.ModeLookup,
+			name: "lookup on a store with nothing", store: segment.StoreCapabilities{}, mode: segment.ModeLookup,
 			wantErr: `the store does not support the segment mode: segment "alpha": mode "lookup", store "redis"`,
 		},
 		{
@@ -181,7 +183,7 @@ func TestRequireVersioner(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		store   segment.Store
+		store   segment.StoreCapabilities
 		name    string
 		wantErr string
 	}{
@@ -216,14 +218,14 @@ func TestStore_Serves(t *testing.T) {
 	src := segment.NewMemorySource(nil)
 
 	tests := []struct {
-		store     segment.Store
+		store     segment.StoreCapabilities
 		name      string
 		wantServe bool
 	}{
-		{name: "zero", store: segment.Store{}},
-		{name: "provider", store: segment.Store{Provider: src}, wantServe: true},
-		{name: "source", store: segment.Store{Source: src}, wantServe: true},
-		{name: "versioner", store: segment.Store{Versioner: src}, wantServe: true},
+		{name: "zero", store: segment.StoreCapabilities{}},
+		{name: "provider", store: segment.StoreCapabilities{Provider: src}, wantServe: true},
+		{name: "source", store: segment.StoreCapabilities{Source: src}, wantServe: true},
+		{name: "versioner", store: segment.StoreCapabilities{Versioner: src}, wantServe: true},
 	}
 
 	for _, tt := range tests {

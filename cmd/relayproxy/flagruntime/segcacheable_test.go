@@ -287,7 +287,7 @@ func withoutRule(metadata map[string]any) map[string]any {
 func TestPlaceholderReportsTheSegmentsOfItsSources(t *testing.T) {
 	t.Parallel()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	invalid := setsObj(t, controlplane.FlagSet{Name: "a", SegmentSources: []string{segObject}, APIKeys: []string{keyA}})
 	all := objs{"f1": flagsObj(1, "x"), setsName: invalid}

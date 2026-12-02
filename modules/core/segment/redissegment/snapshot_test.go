@@ -990,7 +990,7 @@ func TestASnapshotErrorIsTheClassOfTheSetOnlyForAWrongType(t *testing.T) {
 func TestStore(t *testing.T) {
 	t.Parallel()
 
-	store := redissegment.Store()
+	store := redissegment.Capabilities()
 
 	assert.True(t, store.Serves())
 	assert.True(t, segment.SupportsMode(store, segment.ModeLookup))

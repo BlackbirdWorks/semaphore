@@ -49,9 +49,9 @@ connections:
 			facts, found := table.SegmentStore(tt.conn)
 			require.True(t, found)
 			assert.Equal(t, tt.wantKind, facts.Kind)
-			assert.Equal(t, tt.wantNoStore, !facts.Store.Serves())
-			assert.Equal(t, tt.wantLookup, segment.SupportsMode(facts.Store, segment.ModeLookup))
-			assert.Equal(t, tt.wantSnapshot, segment.SupportsMode(facts.Store, segment.ModeSnapshot))
+			assert.Equal(t, tt.wantNoStore, !facts.Capabilities.Serves())
+			assert.Equal(t, tt.wantLookup, segment.SupportsMode(facts.Capabilities, segment.ModeLookup))
+			assert.Equal(t, tt.wantSnapshot, segment.SupportsMode(facts.Capabilities, segment.ModeSnapshot))
 		})
 	}
 

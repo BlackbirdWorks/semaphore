@@ -90,6 +90,18 @@ func TestCheckAssertions_Any(t *testing.T) {
 				"\t_, ok := v.(Provider)\n\treturn ok\n}\n",
 		},
 		{
+			name: "a context.Value local assigned again is found",
+			body: "type key struct{}\n\nfunc reassigned(ctx context.Context, other any) bool {\n\tv := ctx.Value(key{})\n" +
+				"\tv = other\n\t_, ok := v.(Provider)\n\treturn ok\n}\n",
+			wantFuncs: []string{"reassigned"},
+		},
+		{
+			name: "a context.Value local assigned again in a closure is found",
+			body: "type key struct{}\n\nfunc inClosure(ctx context.Context, other any) bool {\n\tv := ctx.Value(key{})\n" +
+				"\tfn := func() { v = other }\n\tfn()\n\t_, ok := v.(Provider)\n\treturn ok\n}\n",
+			wantFuncs: []string{"inClosure"},
+		},
+		{
 			name: "a concrete type on any is not found",
 			body: "func concrete(v any) bool {\n\t_, ok := v.(*impl)\n\treturn ok\n}\n",
 		},

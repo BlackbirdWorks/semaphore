@@ -17,14 +17,20 @@ import (
 )
 
 // lookupStore serves the lookup mode only, snapshotStore the snapshot mode only, bothStore both.
-func lookupStore() segment.Store { return segment.Store{Provider: lookupProvider{}} }
-
-func snapshotStore() segment.Store {
-	return segment.Store{Source: snapshotProvider{}, Versioner: snapshotProvider{}}
+func lookupStore() segment.StoreCapabilities {
+	return segment.StoreCapabilities{Provider: lookupProvider{}}
 }
 
-func bothStore() segment.Store {
-	return segment.Store{Provider: lookupProvider{}, Source: snapshotProvider{}, Versioner: snapshotProvider{}}
+func snapshotStore() segment.StoreCapabilities {
+	return segment.StoreCapabilities{Source: snapshotProvider{}, Versioner: snapshotProvider{}}
+}
+
+func bothStore() segment.StoreCapabilities {
+	return segment.StoreCapabilities{
+		Provider:  lookupProvider{},
+		Source:    snapshotProvider{},
+		Versioner: snapshotProvider{},
+	}
 }
 
 type (
@@ -66,8 +72,8 @@ func audienceDoc(connection, mode string) string {
 func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 	t.Parallel()
 
-	redis := func(store segment.Store) flagruntime.StoreTable {
-		return flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: store}}
+	redis := func(store segment.StoreCapabilities) flagruntime.StoreTable {
+		return flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: store}}
 	}
 
 	tests := []struct {
@@ -195,7 +201,7 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 func TestARejectedDynamicDefinitionAnswersNotConfigured(t *testing.T) {
 	t.Parallel()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	built := buildAndCommit(t, builder, content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(useFlagsYAML)),
@@ -259,7 +265,7 @@ func TestARejectedDynamicDefinitionAnswersNotConfigured(t *testing.T) {
 func TestRejectionsAreReportedOnceAndCounted(t *testing.T) {
 	t.Parallel()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	all := objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
@@ -349,7 +355,7 @@ func TestEngineLogsRejectedDefinitionsOnce(t *testing.T) {
 	t.Parallel()
 
 	handler := newRecordingHandler()
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	harness := newRigLogger(t, slog.New(handler), flagruntime.Hooks{}, flagruntime.WithSegmentStores(stores))
 	harness.start()
 
@@ -388,7 +394,7 @@ func TestEngineLogsRejectedDefinitionsOnce(t *testing.T) {
 func TestStoreTable(t *testing.T) {
 	t.Parallel()
 
-	table := flagruntime.StoreTable{tablePresent: {Kind: kindRedis, Store: bothStore()}}
+	table := flagruntime.StoreTable{tablePresent: {Kind: kindRedis, Capabilities: bothStore()}}
 
 	tests := []struct {
 		name      string

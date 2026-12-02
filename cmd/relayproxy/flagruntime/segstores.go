@@ -11,9 +11,9 @@ import (
 // SegmentStore is what the relay knows about one connection of the bootstrap file when it checks a dynamic segment:
 // the kind of the connection and what a store of that kind serves.
 type SegmentStore struct {
-	// Store states what the kind serves, as the adapter of the kind builds it: no connection is opened and no method
-	// is called. It is the zero value for a kind that cannot serve segments (a bucket, a stream).
-	Store segment.Store
+	// Capabilities states what the kind serves, as the adapter of the kind builds it: no connection is opened and no
+	// method is called. It is the zero value for a kind that cannot serve segments (a bucket, a stream).
+	Capabilities segment.StoreCapabilities
 	// Kind is the type of the connection, as the bootstrap file names it, for example "redis". It is used in the
 	// reasons only.
 	Kind string
@@ -85,11 +85,11 @@ func checkDynamic(doc *controlplane.SegmentsDocument, stores SegmentStores) dyna
 		case !ok:
 			out.reasons = append(out.reasons, fmt.Sprintf(
 				"%s.connection: %q is not a connection of the bootstrap file", path, def.Connection))
-		case !facts.Store.Serves():
+		case !facts.Capabilities.Serves():
 			out.reasons = append(out.reasons, fmt.Sprintf(
 				"%s.connection: %q is a %q connection, which cannot serve segments", path, def.Connection, facts.Kind))
 		default:
-			err := segment.RequireMode(def.Name, segment.Mode(def.Mode), facts.Kind, facts.Store)
+			err := segment.RequireMode(def.Name, segment.Mode(def.Mode), facts.Kind, facts.Capabilities)
 			if err != nil {
 				out.reasons = append(out.reasons, path+".mode: "+err.Error())
 			}

@@ -570,7 +570,7 @@ func TestASnapshotErrorIsTheClassOfTheSetOnlyForAWrongType(t *testing.T) {
 func TestStore(t *testing.T) {
 	t.Parallel()
 
-	store := valkeysegment.Store()
+	store := valkeysegment.Capabilities()
 
 	assert.True(t, store.Serves())
 	assert.True(t, segment.SupportsMode(store, segment.ModeLookup))
