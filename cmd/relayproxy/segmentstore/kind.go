@@ -9,8 +9,9 @@ import (
 )
 
 // Kind is the adapter of one kind of connection (redis, valkey): the port of this package. It is the only thing that
-// knows the client library of the kind. The relay is given the kinds it serves as a value ([Options.Kinds]); a kind
-// that is not given cannot serve segments. A new kind is one package that implements Kind and one entry in that list.
+// knows the client library of the kind. The relay is given the kinds it serves as a value ([Options.Kinds], made by
+// [NewKinds]); a kind that is not given cannot serve segments. A new kind is one package that implements Kind and
+// one entry in that list.
 type Kind interface {
 	// Type is the type of the connections of the kind in the bootstrap file ("redis").
 	Type() string
@@ -33,7 +34,7 @@ type Env struct {
 type Plan struct {
 	// Dial connects the connection. Nil means that the connection cannot be dialled.
 	Dial Dialer
-	// DialBound ends a dial attempt that does not return. Zero means five seconds.
+	// DialBound ends a dial attempt that does not return. Zero means [dialkit.DefaultDialBound].
 	DialBound time.Duration
 	// LookupBound is the lookupTimeout of the connection: the wait of a lookup for the first dial. Zero means
 	// [bootstrap.DefaultLookupTimeout].

@@ -131,7 +131,7 @@ func TestConnectionsBind(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds()})
+			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t)})
 			binding, err := conns.Bind(tt.conn, "", nil)
 
 			if tt.wantErr != nil {
@@ -159,7 +159,7 @@ func TestConnectionsRun(t *testing.T) {
 	)
 
 	cfg := parseDoc(t)
-	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: testKinds(),
+	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: testKinds(t),
 		RetryInterval: tick,
 		Dialers: map[string]segmentstore.Dialer{
 			connCache: func(context.Context) (segmentstore.Handle, error) {
@@ -231,7 +231,7 @@ func TestConnectionsRunDialsAtOnceWhenBound(t *testing.T) {
 	t.Parallel()
 
 	handle := &fakeHandle{source: segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})}
-	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 		RetryInterval: time.Hour,
 		Dialers: map[string]segmentstore.Dialer{
 			connCache: func(context.Context) (segmentstore.Handle, error) { return handle, nil },
@@ -299,7 +299,7 @@ func TestConnectionsDialThatBlocks(t *testing.T) {
 				release = make(chan struct{})
 			)
 
-			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
+			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 				RetryInterval: tick,
 				Dialers: map[string]segmentstore.Dialer{
 					connCache: func(context.Context) (segmentstore.Handle, error) {
@@ -443,7 +443,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 			t.Parallel()
 
 			tt.handle.source = segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})
-			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
+			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 				RetryInterval: tick,
 				Dialers: map[string]segmentstore.Dialer{
 					connCache: func(context.Context) (segmentstore.Handle, error) { return tt.handle, nil },
@@ -495,7 +495,7 @@ func TestConnectionsDialInParallel(t *testing.T) {
 		slow    = &fakeHandle{source: segment.NewMemorySource(nil)}
 	)
 
-	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 		RetryInterval: tick,
 		Dialers: map[string]segmentstore.Dialer{
 			connCache: func(ctx context.Context) (segmentstore.Handle, error) {
@@ -552,7 +552,7 @@ func TestConnectionsDialInParallel(t *testing.T) {
 func TestConnectionsMembersBeforeTheConnectionIsUp(t *testing.T) {
 	t.Parallel()
 
-	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds()})
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t)})
 
 	binding, err := conns.Bind(connCache, segment.MissingNotMember, nil)
 	require.NoError(t, err)
@@ -621,7 +621,7 @@ func gatedRig(
 	// a probe connection shows that the loop runs: it is dialled by the first pass
 	probed := make(chan struct{}, 1)
 
-	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 		RetryInterval: tick, Timer: timer,
 		Dialers: map[string]segmentstore.Dialer{
 			conn: gated.dial,
@@ -789,7 +789,7 @@ func TestLookupsDoNotWaitAfterTheFirstDialEnded(t *testing.T) {
 // that the wait for a first dial could add.
 func BenchmarkLookupOnAConnectedStore(b *testing.B) {
 	gated := newGatedDial()
-	conns := segmentstore.NewConnections(parseDoc(b), &segmentstore.Options{Kinds: testKinds(),
+	conns := segmentstore.NewConnections(parseDoc(b), &segmentstore.Options{Kinds: testKinds(b),
 		RetryInterval: tick, Dialers: map[string]segmentstore.Dialer{connCache: gated.dial},
 	})
 
@@ -955,7 +955,7 @@ connections:
 		logs       = &lockedBuffer{}
 	)
 
-	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: testKinds(),
+	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: testKinds(t),
 		RetryInterval: tick,
 		Dialers: map[string]segmentstore.Dialer{"slow": func(context.Context) (segmentstore.Handle, error) {
 			dialerDone.Add(1)
@@ -1050,7 +1050,7 @@ func TestConnectionsFirstDialIsNotPendingOnceTheLoopEnded(t *testing.T) {
 	t.Parallel()
 
 	gated := newGatedDial()
-	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(),
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 		RetryInterval: tick, Dialers: map[string]segmentstore.Dialer{connCache: gated.dial},
 	})
 
@@ -1097,7 +1097,7 @@ func TestNewConnections_Plan(t *testing.T) {
 	providers := tracing.New(sdktrace.NewTracerProvider(), nil, nil)
 
 	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
-		Kinds:   []segmentstore.Kind{envKind{got: got}},
+		Kinds:   kindsOf(t, envKind{got: got}),
 		Secrets: bootstrap.LoadOptions{LookupEnv: secretEnv},
 		Tracing: &providers,
 	})
@@ -1116,7 +1116,7 @@ func TestNewConnections_Plan(t *testing.T) {
 	require.ErrorIs(t, err, segmentstore.ErrCannotServe, "the plan has no dialer")
 
 	replaced := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
-		Kinds: []segmentstore.Kind{envKind{got: got}},
+		Kinds: kindsOf(t, envKind{got: got}),
 		Dialers: map[string]segmentstore.Dialer{
 			connCache: func(context.Context) (segmentstore.Handle, error) { return nil, errDial },
 		},
@@ -1124,4 +1124,15 @@ func TestNewConnections_Plan(t *testing.T) {
 
 	_, err = replaced.Bind(connCache, segment.MissingNotMember, nil)
 	require.NoError(t, err, "the options replace the dialer")
+}
+
+// Nil options are the zero options: no kind serves, and the connections are described.
+func TestNewConnections_NilOptions(t *testing.T) {
+	t.Parallel()
+
+	conns := segmentstore.NewConnections(parseDoc(t), nil)
+
+	_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
+	require.ErrorIs(t, err, segmentstore.ErrCannotServe)
+	assert.Empty(t, conns.States())
 }

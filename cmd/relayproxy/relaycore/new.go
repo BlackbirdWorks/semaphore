@@ -143,7 +143,10 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		}
 	}
 
-	c.engine = c.newEngine(ctx, cfg, deps, engineHooks)
+	c.engine, err = c.newEngine(ctx, cfg, deps, engineHooks)
+	if err != nil {
+		return err
+	}
 
 	// the cache directory holds what the engine applied: the flag data offers its generations, the engine decides
 	if c.hooks.Save != nil {
@@ -158,7 +161,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 // newEngine builds the engine and the stores of the dynamic segments that it binds its generations to.
 func (c *Core) newEngine(
 	ctx context.Context, cfg *bootstrap.Config, deps *Deps, hooks flagruntime.Hooks,
-) *flagruntime.Engine {
+) (*flagruntime.Engine, error) {
 	c.segWait = deps.SegmentWait
 	if c.segWait == nil {
 		c.segWait = ctxwait.Sleep
@@ -175,12 +178,19 @@ func (c *Core) newEngine(
 	})
 	c.registerSegmentSeries(ctx)
 
+	segmentKinds := deps.SegmentKinds
+	if segmentKinds == nil {
+		segmentKinds = []segmentstore.Kind{redisdial.New(), valkeydial.New()}
+	}
+
+	kinds, err := segmentstore.NewKinds(segmentKinds...)
+	if err != nil {
+		return nil, fmt.Errorf("segment store kinds: %w", err)
+	}
+
 	c.segs = segmentstore.NewConnections(
 		cfg,
-		&segmentstore.Options{
-			Logger: c.log, Secrets: deps.Secrets, Tracing: &deps.Tracing,
-			Kinds: []segmentstore.Kind{redisdial.New(), valkeydial.New()},
-		},
+		&segmentstore.Options{Logger: c.log, Secrets: deps.Secrets, Tracing: &deps.Tracing, Kinds: kinds},
 	)
 
 	// the series of every connection that can serve segments exist from the start, at zero
@@ -202,7 +212,7 @@ func (c *Core) newEngine(
 		}),
 		flagruntime.WithSecretOptions(deps.Secrets),
 		flagruntime.WithInitialBootstrap(cfg),
-	)
+	), nil
 }
 
 // assembleEvents builds the exporters and notifiers and the evaluator that feeds them. It is the last step: the

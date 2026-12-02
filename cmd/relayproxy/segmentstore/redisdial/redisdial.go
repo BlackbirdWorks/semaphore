@@ -21,24 +21,24 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// Dialer is the [segmentstore.Kind] of the connections of type redis.
-type Dialer struct{}
+// Kind is the [segmentstore.Kind] of the connections of type redis.
+type Kind struct{}
 
-var _ segmentstore.Kind = Dialer{}
+var _ segmentstore.Kind = Kind{}
 
 // New returns the Kind of the redis connections: the line that registers it in the relay.
-func New() Dialer { return Dialer{} }
+func New() Kind { return Kind{} }
 
 // Type implements [segmentstore.Kind].
-func (Dialer) Type() string { return bootstrap.TypeRedis }
+func (Kind) Type() string { return bootstrap.TypeRedis }
 
 // Capabilities implements [segmentstore.Kind].
-func (Dialer) Capabilities() segment.StoreCapabilities { return redissegment.Capabilities() }
+func (Kind) Capabilities() segment.StoreCapabilities { return redissegment.Capabilities() }
 
 // Plan implements [segmentstore.Kind]: the dialer of the connection, bounded by timeouts.connect
 // ([dialkit.DefaultDialBound] when unset) plus, for the probe that follows the dial, timeouts.read
 // ([dialkit.DefaultReadBound] when unset).
-func (Dialer) Plan(conn *bootstrap.Connection, env segmentstore.Env) segmentstore.Plan {
+func (Kind) Plan(conn *bootstrap.Connection, env segmentstore.Env) segmentstore.Plan {
 	cfg := conn.Redis
 	if cfg == nil {
 		return segmentstore.Plan{}

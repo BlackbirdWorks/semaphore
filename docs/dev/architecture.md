@@ -71,16 +71,24 @@ store is an adapter package that implements `segmentstore.Kind`: its bootstrap t
 `segment.StoreCapabilities` of its provider package, and a `Plan` for each connection (the dialer, the dial bound and
 the lookup bound). `redisdial` and `valkeydial` are the two kinds today.
 
-1. Make the package `segmentstore/<kind>dial`, with `New()` returning the `Kind`. It is the only place that imports the
+1. Make the package `segmentstore/<kind>dial`, with `New()` returning its `Kind`. It is the only place that imports the
    client library, and it builds the client with the tracing hook. Share SDK-free code through `segmentstore/dialkit`,
    never by importing a sibling kind.
-2. Add the package to the layer table in `internal/archtest/repo_layers_test.go` (adapter, in the unit of its
+2. Give the bootstrap file the kind: a field of `bootstrap.Connection` for its settings and a case in
+   `Connection.Type()` (`cmd/relayproxy/bootstrap`). `Plan` receives the `*bootstrap.Connection`, so this schema
+   step is needed, and it is outside the segment store packages.
+3. Add the package to the layer table in `internal/archtest/repo_layers_test.go` (adapter, in the unit of its
    provider package when it imports it), and its client construction to the client allow-list in
    `internal/archtest/repo_clients_test.go`.
-3. Run `dialtest.Run` in the tests of the package (the shared cases: capabilities, plan, refused and served dials,
-   tracing) and add the cases of the kind.
-4. Register it: one entry in `segmentstore.Options.Kinds` where the relay builds its stores
-   (`cmd/relayproxy/relaycore/new.go`). Nothing in the core changes.
+4. Run `dialtest.Run` in the tests of the package (the shared cases: capabilities, plan, refused and served dials,
+   tracing, TLS) and add the cases of the kind.
+5. Register it: one more argument to `segmentstore.NewKinds` where the relay builds its stores
+   (`cmd/relayproxy/relaycore/new.go`). Two kinds of one type are an error (`ErrDuplicateKind`). Nothing in the core
+   changes.
+
+The catalog of the segment definitions (`flagruntime/segcatalog.go`) still gives a dynamic segment the domain type
+`segment.TypeRedis` as a placeholder until the connection tells its kind; it is a value of the domain enum, not a
+client, and the enum has no "dynamic" value.
 
 The rule that keeps the core free of client libraries is the layer rule "No client library in the core"
 (`TestCheckLayers_Repository`): `segmentstore` and `dialkit` are `core`, so an import of go-redis or valkey-go there

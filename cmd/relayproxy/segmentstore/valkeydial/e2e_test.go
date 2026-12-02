@@ -45,7 +45,7 @@ func TestConnectionsValkeyServes(t *testing.T) {
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
-		Kinds: []segmentstore.Kind{valkeydial.New()}, RetryInterval: dialtest.Tick,
+		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick,
 	})
 
 	binding, err := conns.Bind("store", segment.MissingNotMember, []flagruntime.BoundDefinition{

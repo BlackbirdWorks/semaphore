@@ -219,7 +219,7 @@ func TestConnectionsValkeyTracing(t *testing.T) {
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
-		Kinds: []segmentstore.Kind{valkeydial.New()}, RetryInterval: dialtest.Tick, Tracing: &providers,
+		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick, Tracing: &providers,
 	})
 
 	_, err = conns.Bind("fast", segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
@@ -257,7 +257,7 @@ func TestConnectionsValkeyServesStub(t *testing.T) {
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
-		Kinds: []segmentstore.Kind{valkeydial.New()}, RetryInterval: dialtest.Tick,
+		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick,
 	})
 
 	binding, err := conns.Bind("store", segment.MissingNotMember, []flagruntime.BoundDefinition{

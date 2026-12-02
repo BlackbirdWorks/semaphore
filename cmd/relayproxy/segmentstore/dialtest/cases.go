@@ -262,3 +262,68 @@ func allText(spans []sdktrace.ReadOnlySpan) []string {
 
 	return texts
 }
+
+// runTLS: over TLS a store whose certificate is signed by the CA of the bundle is dialled and serves, and one signed
+// by another CA is refused with the class of a certificate that was not verified.
+func runTLS(t *testing.T, suite Suite) {
+	t.Helper()
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		caFile  string
+	}{
+		{name: "the CA of the store", caFile: "/stub-ca.pem"},
+		{name: "another CA", caFile: "/ca.pem", wantErr: dialkit.ErrCertificate},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub, caPEM := StartTLSStub(
+				t,
+				map[string][]string{segKey: {memberAlice}},
+				map[string]string{segVersion: "7"},
+			)
+			bundles := CABundles(t)
+
+			secrets := bootstrap.LoadOptions{
+				LookupEnv: SecretEnv,
+				ReadFile: func(name string) ([]byte, error) {
+					if name == "/stub-ca.pem" {
+						return caPEM, nil
+					}
+
+					return bundles(name)
+				},
+			}
+
+			conn := Connection(
+				t,
+				suite,
+				stub.Address(),
+				"password: {fromEnv: SEGPASS}, tls: {enable: true, caBundleFile: "+tt.caFile+"}",
+			)
+
+			handle, err := suite.Kind.Plan(conn, segmentstore.Env{Secrets: secrets}).Dial(t.Context())
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Nil(t, handle)
+				assert.NotContains(t, err.Error(), Password)
+
+				return
+			}
+
+			require.NoError(t, err)
+
+			binding := bind(t, handle)
+			lookups := []segment.Lookup{{Segment: segName, ID: memberAlice}, {Segment: segName, ID: memberBob}}
+			require.NoError(t, binding.Provider.Contains(t.Context(), lookups))
+			assert.Equal(t, []segment.State{segment.Member, segment.NotMember},
+				[]segment.State{lookups[0].State, lookups[1].State})
+			require.NoError(t, handle.Close())
+		})
+	}
+}

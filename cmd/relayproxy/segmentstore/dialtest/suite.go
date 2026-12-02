@@ -152,6 +152,7 @@ func Run(t *testing.T, suite Suite) {
 	t.Run("Dial_Refused", func(t *testing.T) { runRefused(t, suite) })
 	t.Run("Dial_Serves", func(t *testing.T) { runServes(t, suite) })
 	t.Run("Dial_Traced", func(t *testing.T) { runTraced(t, suite) })
+	t.Run("Dial_TLS", func(t *testing.T) { runTLS(t, suite) })
 }
 
 const (
@@ -170,4 +171,14 @@ func StateOf(conns *segmentstore.Connections, name string) string {
 	}
 
 	return ""
+}
+
+// Kinds are the kinds of the arguments by type.
+func Kinds(t *testing.T, kinds ...segmentstore.Kind) segmentstore.Kinds {
+	t.Helper()
+
+	out, err := segmentstore.NewKinds(kinds...)
+	require.NoError(t, err)
+
+	return out
 }

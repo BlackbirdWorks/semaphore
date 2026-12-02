@@ -68,6 +68,9 @@ type Deps struct {
 	Tracing tracing.Providers
 	// Connection options for the factory (an HTTP client or round tripper, an observer).
 	Connection []connection.Option
+	// SegmentKinds are the kinds of store that the dynamic segments can use; nil is redis and valkey. Two kinds of one
+	// type fail [New] with [segmentstore.ErrDuplicateKind].
+	SegmentKinds []segmentstore.Kind
 }
 
 // Status is the status of a core: the joined status of the change source, the flag data and the engine, the one of the

@@ -163,7 +163,7 @@ func TestConnection_StateOf(t *testing.T) {
 		nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: []segmentstore.Kind{redisdial.New()}})
+	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: dialtest.Kinds(t, redisdial.New())})
 
 	assert.Equal(t, "idle", dialtest.StateOf(conns, "store"))
 	assert.Empty(t, dialtest.StateOf(conns, "nowhere"))

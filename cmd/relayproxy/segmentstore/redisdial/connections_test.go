@@ -83,7 +83,7 @@ connections:
 			require.NoError(t, err)
 
 			conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
-				Kinds: []segmentstore.Kind{redisdial.New()}, RetryInterval: time.Hour, Secrets: secrets,
+				Kinds: dialtest.Kinds(t, redisdial.New()), RetryInterval: time.Hour, Secrets: secrets,
 			})
 
 			binding, err := conns.Bind(
@@ -121,7 +121,7 @@ func TestConnectionsRedisProbe(t *testing.T) {
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
-		Kinds: []segmentstore.Kind{redisdial.New()}, RetryInterval: dialtest.Tick,
+		Kinds: dialtest.Kinds(t, redisdial.New()), RetryInterval: dialtest.Tick,
 	})
 
 	binding, err := conns.Bind("probe", segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
@@ -168,7 +168,7 @@ func TestConnectionsRedisTracing(t *testing.T) {
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
-		Kinds: []segmentstore.Kind{redisdial.New()}, RetryInterval: dialtest.Tick, Tracing: &providers,
+		Kinds: dialtest.Kinds(t, redisdial.New()), RetryInterval: dialtest.Tick, Tracing: &providers,
 		Secrets: secrets,
 	})
 

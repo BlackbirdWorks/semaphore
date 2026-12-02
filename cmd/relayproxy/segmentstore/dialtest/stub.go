@@ -2,6 +2,7 @@ package dialtest
 
 import (
 	"bufio"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -44,8 +45,33 @@ type Stub struct {
 func StartStub(t *testing.T, sets map[string][]string, values map[string]string) *Stub {
 	t.Helper()
 
+	return listen(t, sets, values, nil)
+}
+
+// StartTLSStub is [StartStub] over TLS: the certificate of the stub (for 127.0.0.1) is signed by a CA that is the
+// second result, a PEM bundle.
+func StartTLSStub(t *testing.T, sets map[string][]string, values map[string]string) (*Stub, []byte) {
+	t.Helper()
+
+	cert, caPEM := serverCertificate(t)
+
+	return listen(
+		t,
+		sets,
+		values,
+		&tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+	), caPEM
+}
+
+func listen(t *testing.T, sets map[string][]string, values map[string]string, tlsCfg *tls.Config) *Stub {
+	t.Helper()
+
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+
+	if tlsCfg != nil {
+		listener = tls.NewListener(listener, tlsCfg)
+	}
 
 	stub := &Stub{
 		ln: listener, sets: map[string]map[string]bool{}, values: values, conns: map[net.Conn]struct{}{},

@@ -2,6 +2,9 @@ package segmentstore_test
 
 import (
 	"context"
+	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
@@ -16,8 +19,20 @@ type fakeKind struct{ typ string }
 var _ segmentstore.Kind = fakeKind{}
 
 // testKinds are the kinds that the tests of the core register: the types that the bootstrap file of the tests uses.
-func testKinds() []segmentstore.Kind {
-	return []segmentstore.Kind{fakeKind{typ: bootstrap.TypeRedis}, fakeKind{typ: bootstrap.TypeValkey}}
+func testKinds(tb testing.TB) segmentstore.Kinds {
+	tb.Helper()
+
+	return kindsOf(tb, fakeKind{typ: bootstrap.TypeRedis}, fakeKind{typ: bootstrap.TypeValkey})
+}
+
+// kindsOf are the kinds by type.
+func kindsOf(tb testing.TB, kinds ...segmentstore.Kind) segmentstore.Kinds {
+	tb.Helper()
+
+	out, err := segmentstore.NewKinds(kinds...)
+	require.NoError(tb, err)
+
+	return out
 }
 
 func (k fakeKind) Type() string { return k.typ }

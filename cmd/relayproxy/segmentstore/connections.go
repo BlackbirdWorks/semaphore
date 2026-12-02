@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
@@ -37,9 +38,6 @@ var (
 	ErrUnavailable = errors.New("segment store unavailable")
 )
 
-// The bounds of a connection whose kind gives none (a test dialer for a kind that is not registered).
-const defaultDialBound = 5 * time.Second
-
 // Handle is a connected store: the client of one connection, shared by every generation. It binds the definitions of
 // a generation to a provider that reads through the client; closing the provider of a generation never closes it.
 type Handle interface {
@@ -54,24 +52,12 @@ type Dialer func(ctx context.Context) (Handle, error)
 
 // Options configure [Connections].
 type Options struct {
-	// Tracing are the OpenTelemetry providers that the clients of the connections are built with: with them enabled
-	// every command of a client has a client span. The zero value builds the clients without tracing.
-	Tracing *tracing.Providers
-	// Logger receives the connect and the failure of a connection. Nil discards.
-	Logger *slog.Logger
-	// Dialers replaces the dialer of a connection by name (a test, an embedder); a connection without one is
-	// dialled as the plan of its kind says.
-	Dialers map[string]Dialer
-	// Timer replaces the timer of the wait for a first dial ([time.After] when nil); a test drives it. The wait is
-	// bounded by the lookupTimeout of the connection and by the context of the lookup.
-	Timer func(time.Duration) <-chan time.Time
-	// Secrets reads the secrets and the files of the connections.
-	Secrets bootstrap.LoadOptions
-	// Kinds are the kinds of store that the relay serves, each in its own package: a connection whose type is not
-	// among them cannot serve segments. A later kind replaces an earlier one of the same type.
-	Kinds []Kind
-	// RetryInterval is how often the connections that are needed and down are dialled. Zero means
-	// [DefaultRetryInterval].
+	Tracing       *tracing.Providers
+	Logger        *slog.Logger
+	Dialers       map[string]Dialer
+	Timer         func(time.Duration) <-chan time.Time
+	Kinds         Kinds
+	Secrets       bootstrap.LoadOptions
 	RetryInterval time.Duration
 }
 
@@ -143,18 +129,21 @@ type connection struct {
 
 type handleBox struct{ h Handle }
 
-// NewConnections describes the connections of the bootstrap file and prepares their dialers. It opens nothing.
+// NewConnections describes the connections of the bootstrap file and prepares their dialers. It opens nothing. Nil
+// options are the zero [Options].
 func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
+	if opts == nil {
+		opts = &Options{}
+	}
+
 	out := &Connections{
-		StoreTable: New(
-			cfg,
-			opts.Kinds...),
-		conns:   map[string]*connection{},
-		log:     opts.Logger,
-		retry:   opts.RetryInterval,
-		wake:    make(chan struct{}, 1),
-		stopped: make(chan struct{}),
-		timer:   opts.Timer,
+		StoreTable: New(cfg, opts.Kinds),
+		conns:      map[string]*connection{},
+		log:        opts.Logger,
+		retry:      opts.RetryInterval,
+		wake:       make(chan struct{}, 1),
+		stopped:    make(chan struct{}),
+		timer:      opts.Timer,
 	}
 
 	out.log = nilguard.LoggerOrDiscard(out.log)
@@ -163,7 +152,6 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 		out.retry = DefaultRetryInterval
 	}
 
-	kinds := kindsByType(opts.Kinds)
 	env := Env{Tracing: tracingOf(opts.Tracing), Secrets: opts.Secrets}
 
 	for name := range cfg.Connections {
@@ -172,7 +160,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 
 		var plan Plan
 
-		if k, ok := kinds[kind]; ok {
+		if k, ok := opts.Kinds[kind]; ok {
 			plan = k.Plan(&conn, env)
 		}
 
@@ -191,7 +179,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 				gaveUp: make(chan struct{}),
 				wait:   orDuration(plan.LookupBound, bootstrap.DefaultLookupTimeout),
 
-				dialBound: orDuration(plan.DialBound, defaultDialBound),
+				dialBound: orDuration(plan.DialBound, dialkit.DefaultDialBound),
 			}
 		}
 	}
@@ -242,7 +230,9 @@ func (c *Connections) Run(ctx context.Context) {
 
 		return nil
 	})
-	// the end of the context is the normal end of the loop; only a refused schedule is a failure
+	// the end of the context is the normal end of the loop; only a refused schedule is a failure. It cannot happen
+	// today (the interval is forced above zero and the backoff is zero), and the caller of Run has no error to
+	// return it to: it is logged, so that a later change of the schedule cannot fail silently.
 	if poller.Refused(err) {
 		c.log.LogAttrs(ctx, slog.LevelError, "the segment store dial loop did not run: no connection is dialled",
 			slog.Any("error", err))
