@@ -21,7 +21,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/bsontype"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
@@ -36,6 +35,34 @@ const (
 	defaultBatchSize = 101
 	checksumFlag     = 1
 	flagsLen         = 4
+	awaitCapable     = 8
+
+	// The fields of the answer to hello, and the codes of the errors, as MongoDB 6 sends them.
+	maxBSONSize        = 16 << 20
+	maxMessageBytes    = 48_000_000
+	maxBatchWrite      = 100_000
+	maxWireVersion     = 17
+	sessionMinutes     = 30
+	codeBadValue       = 2
+	codeUnauthorized   = 13
+	codeAuthFailed     = 18
+	codeCommandMissing = 59
+	codeCursorMissing  = 43
+	codeShutdown       = 11600
+
+	commandFind   = "find"
+	commandGet    = "getMore"
+	commandList   = "listCollections"
+	fieldID       = "_id"
+	fieldDatabase = "$db"
+)
+
+// The failures of a request that the fake cannot read.
+var (
+	errLength    = errors.New("mongofake: bad message length")
+	errQuery     = errors.New("mongofake: bad OP_QUERY")
+	errNoBody    = errors.New("mongofake: no body section")
+	errOperation = errors.New("mongofake: unsupported operation")
 )
 
 // Fault is what the server does with the next data commands (find, getMore, listCollections).
@@ -60,15 +87,15 @@ type Server struct {
 	hold     func(context.Context) error
 	data     map[string][]bson.D
 	cursors  map[int64]*cursor
-	user     string
+	faults   map[string]Fault
 	password string
+	user     string
 	commands []string
 	conns    []net.Conn
 	wg       sync.WaitGroup
-	mu       sync.Mutex
 	nextID   int64
 	fault    Fault
-	faults   map[string]Fault
+	mu       sync.Mutex
 	secure   bool
 }
 
@@ -78,32 +105,44 @@ type cursor struct {
 }
 
 // New starts the server, and closes it when the test ends.
-func New(t testing.TB) *Server { return start(t, nil) }
+func New(tb testing.TB) *Server {
+	tb.Helper()
+
+	return start(tb, nil)
+}
 
 // NewTLS starts a server that speaks TLS with the configuration (its certificate and its versions). The URI of the
 // server asks for TLS: tls=true.
-func NewTLS(t testing.TB, cfg *tls.Config) *Server { return start(t, cfg) }
+func NewTLS(tb testing.TB, cfg *tls.Config) *Server {
+	tb.Helper()
 
-func start(t testing.TB, cfg *tls.Config) *Server {
-	t.Helper()
+	return start(tb, cfg)
+}
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
+func start(tb testing.TB, cfg *tls.Config) *Server {
+	tb.Helper()
+
+	listener, err := (&net.ListenConfig{}).Listen(tb.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(tb, err)
 
 	if cfg != nil {
 		listener = tls.NewListener(listener, cfg)
 	}
 
 	srv := &Server{
-		listener: listener, secure: cfg != nil, done: make(chan struct{}), data: map[string][]bson.D{}, cursors: map[int64]*cursor{},
-		nextID: 1,
+		listener: listener,
+		secure:   cfg != nil,
+		done:     make(chan struct{}),
+		data:     map[string][]bson.D{},
+		cursors:  map[int64]*cursor{},
+		nextID:   1,
 	}
 
 	srv.wg.Add(1)
 
 	go srv.accept()
 
-	t.Cleanup(srv.Close)
+	tb.Cleanup(srv.Close)
 
 	return srv
 }
@@ -156,8 +195,8 @@ func (s *Server) Inject(fault Fault) {
 	s.fault = fault
 }
 
-// InjectOn is [Server.Inject] for one command (find, getMore or listCollections); the fault of the command wins over the
-// one of Inject.
+// InjectOn is [Server.Inject] for one command (find, getMore or listCollections); the fault of the command wins over
+// the one of Inject.
 func (s *Server) InjectOn(command string, fault Fault) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -237,7 +276,7 @@ type session struct{ loggedIn bool }
 // message is one request.
 type message struct {
 	command bson.Raw
-	id      int32
+	id      uint32
 	legacy  bool
 }
 
@@ -256,7 +295,7 @@ func (s *Server) serve(conn net.Conn) {
 		}
 	}()
 
-	var session session
+	var state session
 
 	for {
 		msg, err := readMessage(conn)
@@ -264,7 +303,7 @@ func (s *Server) serve(conn net.Conn) {
 			return
 		}
 
-		reply, keep := s.handle(ctx, &session, msg)
+		reply, keep := s.handle(ctx, &state, msg)
 		if !keep {
 			return
 		}
@@ -287,7 +326,7 @@ func readMessage(conn net.Conn) (*message, error) {
 
 	length := int(binary.LittleEndian.Uint32(head))
 	if length < headerLen || length > maxMessage {
-		return nil, errors.New("mongofake: bad message length")
+		return nil, errLength
 	}
 
 	body := make([]byte, length-headerLen)
@@ -297,7 +336,7 @@ func readMessage(conn net.Conn) (*message, error) {
 		return nil, fmt.Errorf("read body: %w", err)
 	}
 
-	msg := &message{id: int32(binary.LittleEndian.Uint32(head[4:]))} //nolint:gosec // a request id is a wire int32
+	msg := &message{id: binary.LittleEndian.Uint32(head[4:])}
 
 	switch binary.LittleEndian.Uint32(head[12:]) {
 	case opQuery:
@@ -306,7 +345,7 @@ func readMessage(conn net.Conn) (*message, error) {
 		// flags, the collection name, skip and return counts, then the query document
 		_, rest, found := bytes.Cut(body[flagsLen:], []byte{0})
 		if !found || len(rest) < 8 {
-			return nil, errors.New("mongofake: bad OP_QUERY")
+			return nil, errQuery
 		}
 
 		msg.command = bson.Raw(rest[8:])
@@ -317,12 +356,12 @@ func readMessage(conn net.Conn) (*message, error) {
 		}
 
 		if len(body) < flagsLen+1+flagsLen || body[flagsLen] != 0 {
-			return nil, errors.New("mongofake: no body section")
+			return nil, errNoBody
 		}
 
 		msg.command = bson.Raw(body[flagsLen+1:])
 	default:
-		return nil, errors.New("mongofake: unsupported operation")
+		return nil, errOperation
 	}
 
 	return msg, nil
@@ -334,11 +373,11 @@ func frame(msg *message, reply bson.D) []byte {
 
 	var payload []byte
 
-	op := uint32(opMsg)
+	code := uint32(opMsg)
 
 	if msg.legacy {
-		op = opReply
-		payload = binary.LittleEndian.AppendUint32(payload, 8) // AwaitCapable
+		code = opReply
+		payload = binary.LittleEndian.AppendUint32(payload, awaitCapable)
 		payload = binary.LittleEndian.AppendUint64(payload, 0) // no cursor
 		payload = binary.LittleEndian.AppendUint32(payload, 0) // starting from
 		payload = binary.LittleEndian.AppendUint32(payload, 1) // one document
@@ -349,10 +388,10 @@ func frame(msg *message, reply bson.D) []byte {
 
 	payload = append(payload, doc...)
 
-	out := binary.LittleEndian.AppendUint32(nil, uint32(headerLen+len(payload))) //nolint:gosec // bounded by the message size
+	out := binary.LittleEndian.AppendUint32(nil, uint32(min(headerLen+len(payload), maxMessage)))
 	out = binary.LittleEndian.AppendUint32(out, 1)
-	out = binary.LittleEndian.AppendUint32(out, uint32(msg.id)) //nolint:gosec // the id as it came
-	out = binary.LittleEndian.AppendUint32(out, op)
+	out = binary.LittleEndian.AppendUint32(out, msg.id)
+	out = binary.LittleEndian.AppendUint32(out, code)
 
 	return append(out, payload...)
 }
@@ -371,18 +410,19 @@ func failure(code int32, name, text string) bson.D {
 func helloAnswer() bson.D {
 	return ok(
 		bson.E{Key: "ismaster", Value: true}, bson.E{Key: "isWritablePrimary", Value: true},
-		bson.E{Key: "helloOk", Value: true}, bson.E{Key: "maxBsonObjectSize", Value: int32(16 << 20)},
-		bson.E{Key: "maxMessageSizeBytes", Value: int32(48_000_000)}, bson.E{Key: "maxWriteBatchSize", Value: int32(100_000)},
-		bson.E{Key: "minWireVersion", Value: int32(0)}, bson.E{Key: "maxWireVersion", Value: int32(17)},
-		bson.E{Key: "logicalSessionTimeoutMinutes", Value: int32(30)},
+		bson.E{Key: "helloOk", Value: true}, bson.E{Key: "maxBsonObjectSize", Value: int32(maxBSONSize)},
+		bson.E{Key: "maxMessageSizeBytes", Value: int32(maxMessageBytes)},
+		bson.E{Key: "maxWriteBatchSize", Value: int32(maxBatchWrite)},
+		bson.E{Key: "minWireVersion", Value: int32(0)}, bson.E{Key: "maxWireVersion", Value: int32(maxWireVersion)},
+		bson.E{Key: "logicalSessionTimeoutMinutes", Value: int32(sessionMinutes)},
 	)
 }
 
 // handle answers one command, and says whether the connection stays open.
-func (s *Server) handle(ctx context.Context, session *session, msg *message) (bson.D, bool) {
+func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.D, bool) {
 	first, err := msg.command.IndexErr(0)
 	if err != nil {
-		return failure(2, "BadValue", "no command"), true
+		return failure(codeBadValue, "BadValue", "no command"), true
 	}
 
 	name := first.Key()
@@ -394,14 +434,14 @@ func (s *Server) handle(ctx context.Context, session *session, msg *message) (bs
 		return ok(), true
 	case "saslStart":
 		reply, accepted := s.login(msg.command)
-		session.loggedIn = accepted
+		sess.loggedIn = accepted
 
 		return reply, true
-	case "find", "getMore", "listCollections":
-		return s.answerData(ctx, session, name, msg.command)
+	case commandFind, commandGet, commandList:
+		return s.answerData(ctx, sess, name, msg.command)
 	}
 
-	return failure(59, "CommandNotFound", "no such command"), true
+	return failure(codeCommandMissing, "CommandNotFound", "no such command"), true
 }
 
 // login answers saslStart: authMechanism=PLAIN with the user and the password of [Server.Require].
@@ -412,12 +452,12 @@ func (s *Server) login(command bson.Raw) (bson.D, bool) {
 
 	mechanism, _ := command.Lookup("mechanism").StringValueOK()
 	if mechanism != "PLAIN" || user == "" {
-		return failure(18, "AuthenticationFailed", "Authentication failed."), false
+		return failure(codeAuthFailed, "AuthenticationFailed", "Authentication failed."), false
 	}
 
 	_, payload, isBinary := command.Lookup("payload").BinaryOK()
 	if !isBinary || !bytes.Equal(payload, []byte("\x00"+user+"\x00"+password)) {
-		return failure(18, "AuthenticationFailed", "Authentication failed."), false
+		return failure(codeAuthFailed, "AuthenticationFailed", "Authentication failed."), false
 	}
 
 	return ok(bson.E{Key: "conversationId", Value: int32(1)}, bson.E{Key: "done", Value: true},
@@ -425,10 +465,11 @@ func (s *Server) login(command bson.Raw) (bson.D, bool) {
 }
 
 // answerData answers a command that reads the data: the login, the fault, the hold, then the answer.
-func (s *Server) answerData(ctx context.Context, session *session, name string, command bson.Raw) (bson.D, bool) {
-	database, _ := command.Lookup("$db").StringValueOK()
+func (s *Server) answerData(ctx context.Context, sess *session, name string, command bson.Raw) (bson.D, bool) {
+	database, _ := command.Lookup(fieldDatabase).StringValueOK()
+
 	collection, _ := command.Lookup(name).StringValueOK()
-	if name == "getMore" {
+	if name == commandGet {
 		collection, _ = command.Lookup("collection").StringValueOK()
 	}
 
@@ -443,8 +484,8 @@ func (s *Server) answerData(ctx context.Context, session *session, name string, 
 	s.commands = append(s.commands, record(name, database, collection))
 	s.mu.Unlock()
 
-	if user != "" && !session.loggedIn {
-		return failure(13, "Unauthorized", "command "+name+" requires authentication"), true
+	if user != "" && !sess.loggedIn {
+		return failure(codeUnauthorized, "Unauthorized", "command "+name+" requires authentication"), true
 	}
 
 	if hold != nil && hold(ctx) != nil {
@@ -453,9 +494,13 @@ func (s *Server) answerData(ctx context.Context, session *session, name string, 
 
 	switch fault {
 	case FaultUnauthorized:
-		return failure(13, "Unauthorized", "not authorized on "+database+" to execute command { "+name+": ... }"), true
+		return failure(
+			codeUnauthorized,
+			"Unauthorized",
+			"not authorized on "+database+" to execute command { "+name+": ... }",
+		), true
 	case FaultShutdown:
-		return failure(11600, "InterruptedAtShutdown", "interrupted at shutdown"), true
+		return failure(codeShutdown, "InterruptedAtShutdown", "interrupted at shutdown"), true
 	case FaultDrop:
 		return nil, false
 	case FaultNone:
@@ -465,9 +510,9 @@ func (s *Server) answerData(ctx context.Context, session *session, name string, 
 	defer s.mu.Unlock()
 
 	switch name {
-	case "find":
+	case commandFind:
 		return s.find(database, collection, command), true
-	case "getMore":
+	case commandGet:
 		return s.getMore(command), true
 	}
 
@@ -475,7 +520,7 @@ func (s *Server) answerData(ctx context.Context, session *session, name string, 
 }
 
 func record(name, database, collection string) string {
-	if name == "listCollections" {
+	if name == commandList {
 		return name + " " + database
 	}
 
@@ -488,7 +533,7 @@ func (s *Server) find(database, collection string, command bson.Raw) bson.D {
 
 	docs := slices.Clone(s.data[namespace])
 
-	slices.SortStableFunc(docs, func(a, b bson.D) int { return compareID(a, b) })
+	slices.SortStableFunc(docs, compareID)
 
 	size := defaultBatchSize
 	if n, isInt := intValue(command.Lookup("batchSize")); isInt && n > 0 {
@@ -503,7 +548,7 @@ func (s *Server) getMore(command bson.Raw) bson.D {
 	cur, found := s.cursors[id]
 
 	if !found {
-		return failure(43, "CursorNotFound", "cursor id not found")
+		return failure(codeCursorMissing, "CursorNotFound", "cursor id not found")
 	}
 
 	size := defaultBatchSize
@@ -570,32 +615,25 @@ func cut(namespace string) (string, string, bool) {
 }
 
 func intValue(value bson.RawValue) (int, bool) {
-	switch value.Type {
-	case bsontype.Int32:
-		return int(value.Int32()), true
-	case bsontype.Int64:
-		return int(value.Int64()), true
-	case bsontype.Double:
-		return int(value.Double()), true
-	}
+	number, isNumber := value.AsInt64OK()
 
-	return 0, false
+	return int(number), isNumber
 }
 
 // compareID orders documents by _id: numbers before strings, each in their own order.
 func compareID(a, b bson.D) int {
 	left, right := idOf(a), idOf(b)
 
-	switch l := left.(type) {
+	switch lhs := left.(type) {
 	case string:
-		if r, isString := right.(string); isString {
-			return compareOrdered(l, r)
+		if rhs, isString := right.(string); isString {
+			return compareOrdered(lhs, rhs)
 		}
 
 		return 1
 	case int:
-		if r, isInt := right.(int); isInt {
-			return compareOrdered(l, r)
+		if rhs, isInt := right.(int); isInt {
+			return compareOrdered(lhs, rhs)
 		}
 	}
 
@@ -615,7 +653,7 @@ func compareOrdered[T int | string](a, b T) int {
 
 func idOf(doc bson.D) any {
 	for _, element := range doc {
-		if element.Key != "_id" {
+		if element.Key != fieldID {
 			continue
 		}
 

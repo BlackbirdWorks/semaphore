@@ -15,7 +15,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
-const mongoURIEnv = "MONGO_URI"
+const (
+	mongoURIEnv = "MONGO_URI"
+	bareURI     = "mongodb://h"
+)
 
 func mongoDoc(extra string) string {
 	return "version: 2\nconnections:\n  db:\n    type: mongodb\n    database: flags\n    uri: {fromEnv: " + mongoURIEnv +
@@ -31,10 +34,14 @@ func TestMongoDB_Store(t *testing.T) {
 
 	opts := options(envMap{mongoURIEnv: srv.URI()}, nil)
 
-	cfg, err := bootstrap.Parse([]byte(mongoDoc("    timeouts: {request: 9s}\n    tls: {minVersion: \"1.3\"}\n")), nil, opts)
+	cfg, err := bootstrap.Parse(
+		[]byte(mongoDoc("    timeouts: {request: 9s}\n    tls: {minVersion: \"1.3\"}\n")),
+		nil,
+		opts,
+	)
 	require.NoError(t, err)
 
-	store, err := storebuild.MongoDB(cfg.Connections["db"].Mongo, opts, tracing.Providers{}, nil)
+	store, err := storebuild.MongoDB(t.Context(), cfg.Connections["db"].Cloud.Mongo, opts, tracing.Providers{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close()) })
 
@@ -47,12 +54,12 @@ func TestMongoDB_StoreFailures(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr     error
 		env         envMap
 		files       fileMap
 		extra       string
 		name        string
 		wantContain string
-		wantErr     error
 	}{
 		{name: "the URI is not in the environment", env: envMap{}, wantContain: "uri"},
 		{name: "the URI is empty", env: envMap{mongoURIEnv: "  "}, wantContain: "uri"},
@@ -61,11 +68,14 @@ func TestMongoDB_StoreFailures(t *testing.T) {
 			wantErr: mongostore.ErrURI, wantContain: "mongodb store",
 		},
 		{
-			name: "the bundle cannot be read", env: envMap{mongoURIEnv: "mongodb://h"}, extra: "    tls: {caBundleFile: /etc/ca.pem}\n",
-			files: fileMap{}, wantContain: caBundleKey,
+			name:        "the bundle cannot be read",
+			env:         envMap{mongoURIEnv: bareURI},
+			extra:       "    tls: {caBundleFile: /etc/ca.pem}\n",
+			files:       fileMap{},
+			wantContain: caBundleKey,
 		},
 		{
-			name: "a bundle that holds no certificate", env: envMap{mongoURIEnv: "mongodb://h"},
+			name: "a bundle that holds no certificate", env: envMap{mongoURIEnv: bareURI},
 			extra: "    tls: {caBundleFile: /etc/ca.pem}\n", files: fileMap{caPath: pemText},
 			wantErr: mongostore.ErrTLS, wantContain: "mongodb store",
 		},
@@ -76,10 +86,16 @@ func TestMongoDB_StoreFailures(t *testing.T) {
 			t.Parallel()
 
 			cfg, err := bootstrap.Parse([]byte(mongoDoc(tt.extra)), nil,
-				options(envMap{mongoURIEnv: "mongodb://h"}, fileMap{caPath: pemText}))
+				options(envMap{mongoURIEnv: bareURI}, fileMap{caPath: pemText}))
 			require.NoError(t, err)
 
-			store, err := storebuild.MongoDB(cfg.Connections["db"].Mongo, options(tt.env, tt.files), tracing.Providers{}, nil)
+			store, err := storebuild.MongoDB(
+				t.Context(),
+				cfg.Connections["db"].Cloud.Mongo,
+				options(tt.env, tt.files),
+				tracing.Providers{},
+				nil,
+			)
 
 			require.Error(t, err)
 			assert.Nil(t, store)

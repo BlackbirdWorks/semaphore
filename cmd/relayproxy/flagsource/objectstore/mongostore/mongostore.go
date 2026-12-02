@@ -71,8 +71,8 @@ type Config struct {
 	RequestTimeout time.Duration
 }
 
-// Store is an [objectstore.ObjectStore] on the collections of one MongoDB database. A key is the name of a collection and
-// ".json" (flags.json reads the collection flags); the store answers with one JSON document, the flag set file, built
+// Store is an [objectstore.ObjectStore] on the collections of one MongoDB database. A key is the name of a collection
+// and ".json" (flags.json reads the collection flags); the store answers with one JSON document, the flag file, built
 // from every document of the collection. See [Store.Get] for the rules.
 type Store struct {
 	client   *mongo.Client
@@ -85,8 +85,8 @@ type Store struct {
 var _ objectstore.ObjectStore = (*Store)(nil)
 
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
-// command is sent before the first Get.
-func New(cfg *Config) (*Store, error) {
+// command is sent before the first Get. ctx is for the start of the client only: the reads take their own.
+func New(ctx context.Context, cfg *Config) (*Store, error) {
 	switch {
 	case !storekit.ValidMongoDatabase(cfg.Database):
 		return nil, fmt.Errorf("%w: the database is not a valid MongoDB database name", objectstore.ErrInvalidConfig)
@@ -106,7 +106,7 @@ func New(cfg *Config) (*Store, error) {
 		return nil, err
 	}
 
-	client, err := mongo.Connect(context.Background(), opts)
+	client, err := mongo.Connect(ctx, opts)
 	if err != nil {
 		return nil, ErrClient
 	}
@@ -175,7 +175,7 @@ func (s *Store) Close() error {
 }
 
 // CloseIdleConnections does nothing: the driver owns its pool and closes the idle connections by itself.
-func (s *Store) CloseIdleConnections() {}
+func (*Store) CloseIdleConnections() {}
 
 // CollectionOf is the collection of a key, and false for a key that names none: the key is the name of the collection
 // and [KeySuffix].
@@ -185,10 +185,11 @@ func (s *Store) CollectionOf(key string) (string, bool) {
 	return name, found && storekit.ValidMongoCollection(s.name, name)
 }
 
-// Get implements [objectstore.ObjectStore]. The answer is the flag set file of the collection: see [assemble].
+// Get implements [objectstore.ObjectStore]. The answer is the flag file of the collection.
 //
-//   - The ETag is the SHA-256 of that document, so an unchanged collection is [objectstore.ErrNotModified] and a
-//     document that changes only in an order of its fields does not exist (the document is rebuilt sorted).
+//   - The ETag is the SHA-256 of that document, so an unchanged collection is [objectstore.ErrNotModified]. The
+//     document is rebuilt with its names in order: documents that differ only in the order of their fields, or in
+//     the order they are read, give the same ETag.
 //   - MongoDB keeps no modification time for a collection, and the time of a replica would differ between readers:
 //     Modified is the zero time, the same for every reader.
 //   - A collection that does not exist is [objectstore.ErrNotFound]; one that exists and holds no document is the
@@ -232,7 +233,8 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 // read reads the documents of the collection and assembles the flag set file.
 func (s *Store) read(ctx context.Context, collection string, limit int64) (*flagSet, error) {
-	cursor, err := s.database.Collection(collection).Find(ctx, bson.D{}, options.Find().SetSort(bson.D{{Key: idField, Value: 1}}))
+	cursor, err := s.database.Collection(collection).Find(ctx, bson.D{},
+		options.Find().SetSort(bson.D{{Key: idField, Value: 1}}))
 	if err != nil {
 		return nil, classify(ctx, err)
 	}
@@ -254,9 +256,9 @@ func (s *Store) read(ctx context.Context, collection string, limit int64) (*flag
 	}
 
 	if builder.documents == 0 {
-		exists, err := s.exists(ctx, collection)
-		if err != nil {
-			return nil, err
+		exists, existsErr := s.exists(ctx, collection)
+		if existsErr != nil {
+			return nil, existsErr
 		}
 
 		if !exists {

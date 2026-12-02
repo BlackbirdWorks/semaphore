@@ -1,7 +1,6 @@
 package mongostore_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -26,20 +25,20 @@ func recorded() (*tracetest.InMemoryExporter, tracing.Providers, *sdktrace.Trace
 }
 
 // everyText is every key, value and description a span carries, as one text.
-func everyText(span tracetest.SpanStub) string {
+func everyText(span *tracetest.SpanStub) string {
 	var out strings.Builder
 
 	out.WriteString(span.Name + "\n" + span.Status.Description + "\n")
 
 	for _, attr := range span.Attributes {
-		out.WriteString(string(attr.Key) + "=" + attr.Value.Emit() + "\n")
+		out.WriteString(string(attr.Key) + "=" + attr.Value.String() + "\n")
 	}
 
 	for _, event := range span.Events {
 		out.WriteString(event.Name + "\n")
 
 		for _, attr := range event.Attributes {
-			out.WriteString(string(attr.Key) + "=" + attr.Value.Emit() + "\n")
+			out.WriteString(string(attr.Key) + "=" + attr.Value.String() + "\n")
 		}
 	}
 
@@ -56,8 +55,8 @@ func TestMongoStore_Tracing(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		fault      mongofake.Fault
 		wantStatus string
+		fault      mongofake.Fault
 	}{
 		{name: "a command that works"},
 		{name: "a command the server refuses", fault: mongofake.FaultUnauthorized, wantStatus: "command failed"},
@@ -71,7 +70,7 @@ func TestMongoStore_Tracing(t *testing.T) {
 
 			srv := mongofake.New(t)
 			srv.Require("reader", password)
-			srv.Set(database, "flags", flagDoc(1, "a", bson.E{Key: "note", Value: secretMarker}))
+			srv.Set(database, collection, flagDoc(1, "a", bson.E{Key: "note", Value: secretMarker}))
 
 			store := storeOn(t, plainURI(srv.Host(), "reader", password), func(cfg *mongostore.Config) {
 				cfg.Tracing = providers
@@ -81,11 +80,12 @@ func TestMongoStore_Tracing(t *testing.T) {
 
 			ctx, parent := provider.Tracer("test").Start(t.Context(), "poll")
 			_, _ = read(ctx, store, keyFlags, "")
+
 			parent.End()
 
-			var found []tracetest.SpanStub
+			var found []*tracetest.SpanStub
 
-			for _, span := range exporter.GetSpans() {
+			for _, span := range spansOf(exporter) {
 				if span.Name == "flags.find" {
 					found = append(found, span)
 				}
@@ -100,7 +100,7 @@ func TestMongoStore_Tracing(t *testing.T) {
 
 			attrs := map[string]string{}
 			for _, attr := range span.Attributes {
-				attrs[string(attr.Key)] = attr.Value.Emit()
+				attrs[string(attr.Key)] = attr.Value.String()
 			}
 
 			assert.Equal(t, "flags", attrs["db.namespace"])
@@ -111,11 +111,11 @@ func TestMongoStore_Tracing(t *testing.T) {
 				assert.NotContains(t, attrs, key, "the command is not recorded")
 			}
 
-			for _, span := range exporter.GetSpans() {
+			for _, span := range spansOf(exporter) {
 				text := everyText(span)
 
 				for _, forbidden := range []string{secretMarker, password, "not authorized", "filter", "mongodb://", "reader"} {
-					assert.NotContains(t, text, forbidden, fmt.Sprintf("span %q", span.Name))
+					assert.NotContains(t, text, forbidden, "span %q", span.Name)
 				}
 			}
 		})
@@ -127,9 +127,21 @@ func TestMongoStore_Tracing_Off(t *testing.T) {
 
 	exporter, _, _ := recorded()
 	srv, store := fakeStore(t, nil)
-	srv.Set(database, "flags", flagDoc(1, "a"))
+	srv.Set(database, collection, flagDoc(1, "a"))
 
 	_, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
 	assert.Empty(t, exporter.GetSpans(), "a store without providers records nothing")
+}
+
+// spansOf are the spans the exporter has seen, as pointers: a span stub is large.
+func spansOf(exporter *tracetest.InMemoryExporter) []*tracetest.SpanStub {
+	stubs := exporter.GetSpans()
+	out := make([]*tracetest.SpanStub, 0, len(stubs))
+
+	for i := range stubs {
+		out = append(out, &stubs[i])
+	}
+
+	return out
 }

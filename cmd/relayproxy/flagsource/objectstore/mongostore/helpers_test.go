@@ -20,9 +20,18 @@ import (
 
 // The database and the key of the tests.
 const (
-	database = "flags"
-	keyFlags = "flags.json"
-	limit    = 1 << 20
+	database   = "flags"
+	collection = "flags"
+	keyFlags   = "flags.json"
+	limit      = 1 << 20
+
+	// The fields of the documents of the tests, and the flag set that a collection of one empty flag a gives.
+	fieldID         = "_id"
+	fieldFlag       = "flag"
+	fieldVariations = "variations"
+	fieldVariation  = "variation"
+	wantOneFlag     = `{"a":{}}`
+	rolesField      = "roles"
 )
 
 // read is one Get at the size limit of the tests.
@@ -39,7 +48,7 @@ func storeOn(t *testing.T, uri string, mod func(*mongostore.Config)) *mongostore
 		mod(cfg)
 	}
 
-	store, err := mongostore.New(cfg)
+	store, err := mongostore.New(t.Context(), cfg)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = store.Close() })
@@ -58,7 +67,7 @@ func fakeStore(t *testing.T, mod func(*mongostore.Config)) (*mongofake.Server, *
 
 // flagDoc is a document of a collection of flags, as GO Feature Flag stores it.
 func flagDoc(id any, name string, rest ...bson.E) bson.D {
-	return append(bson.D{{Key: "_id", Value: id}, {Key: "flag", Value: name}}, rest...)
+	return append(bson.D{{Key: fieldID, Value: id}, {Key: fieldFlag, Value: name}}, rest...)
 }
 
 // lockedBuffer is a log destination that two goroutines can write.
@@ -71,7 +80,7 @@ func (l *lockedBuffer) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.buf.Write(p) //nolint:wrapcheck // a bytes.Buffer write
+	return l.buf.Write(p)
 }
 
 func (l *lockedBuffer) String() string {

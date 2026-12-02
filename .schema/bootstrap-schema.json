@@ -2170,12 +2170,12 @@
                         "mongodb"
                     ]
                 },
-                "uri": {
-                    "$ref": "#/$defs/Secret",
-                    "pattern": "\\S"
-                },
                 "database": {
                     "type": "string",
+                    "pattern": "\\S"
+                },
+                "uri": {
+                    "$ref": "#/$defs/Secret",
                     "pattern": "\\S"
                 }
             },

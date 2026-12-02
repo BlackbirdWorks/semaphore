@@ -30,16 +30,16 @@ func TestMongoStore_New(t *testing.T) {
 	const uri = "mongodb://127.0.0.1:27017"
 
 	tests := []struct {
-		name    string
-		cfg     mongostore.Config
 		wantErr error
+		name    string
 		wantMsg string
+		cfg     mongostore.Config
 	}{
-		{name: "a valid setting", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: "flags"}},
+		{name: "a valid setting", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: database}},
 		{
 			name: "a request timeout at the bound",
 			cfg: mongostore.Config{
-				URI: storekit.NewSecret(uri), Database: "flags", RequestTimeout: storekit.MaxCloudRequestTimeout,
+				URI: storekit.NewSecret(uri), Database: database, RequestTimeout: storekit.MaxCloudRequestTimeout,
 			},
 		},
 		{
@@ -52,46 +52,46 @@ func TestMongoStore_New(t *testing.T) {
 		},
 		{
 			name:    "no URI",
-			cfg:     mongostore.Config{Database: "flags"},
+			cfg:     mongostore.Config{Database: database},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "URI is required",
 		},
 		{
 			name: "a negative request timeout",
 			cfg: mongostore.Config{
-				URI: storekit.NewSecret(uri), Database: "flags", RequestTimeout: -time.Second,
+				URI: storekit.NewSecret(uri), Database: database, RequestTimeout: -time.Second,
 			},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
 		},
 		{
 			name: "a request timeout over the bound",
 			cfg: mongostore.Config{
-				URI: storekit.NewSecret(uri), Database: "flags", RequestTimeout: storekit.MaxCloudRequestTimeout + 1,
+				URI: storekit.NewSecret(uri), Database: database, RequestTimeout: storekit.MaxCloudRequestTimeout + 1,
 			},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
 		},
 		{
 			name:    "a scheme that is no MongoDB scheme",
-			cfg:     mongostore.Config{URI: storekit.NewSecret("http://user:planted@host"), Database: "flags"},
+			cfg:     mongostore.Config{URI: storekit.NewSecret("http://user:planted@host"), Database: database},
 			wantErr: mongostore.ErrURI,
 		},
 		{
 			name: "an option the driver refuses",
 			cfg: mongostore.Config{
-				URI: storekit.NewSecret("mongodb://user:planted@127.0.0.1/?maxPoolSize=-5"), Database: "flags",
+				URI: storekit.NewSecret("mongodb://user:planted@127.0.0.1/?maxPoolSize=-5"), Database: database,
 			},
 			wantErr: mongostore.ErrURI,
 		},
 		{
 			name: "a CA bundle without a certificate",
 			cfg: mongostore.Config{
-				URI: storekit.NewSecret(uri), Database: "flags", CABundlePEM: []byte("not a certificate"),
+				URI: storekit.NewSecret(uri), Database: database, CABundlePEM: []byte("not a certificate"),
 			},
 			wantErr: mongostore.ErrTLS,
 		},
 		{
 			name: "a TLS version with a TLS URI",
 			cfg: mongostore.Config{
-				URI: storekit.NewSecret(uri + "/?tls=true"), Database: "flags", MinTLSVersion: tls.VersionTLS13,
+				URI: storekit.NewSecret(uri + "/?tls=true"), Database: database, MinTLSVersion: tls.VersionTLS13,
 			},
 		},
 	}
@@ -100,7 +100,7 @@ func TestMongoStore_New(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := mongostore.New(&tcase.cfg)
+			store, err := mongostore.New(t.Context(), &tcase.cfg)
 			if tcase.wantErr == nil {
 				require.NoError(t, err)
 				require.NoError(t, store.Close())
@@ -119,8 +119,8 @@ func TestMongoStore_New(t *testing.T) {
 func TestMongoStore_Format(t *testing.T) {
 	t.Parallel()
 
-	store, err := mongostore.New(&mongostore.Config{
-		URI: storekit.NewSecret("mongodb://user:planted@127.0.0.1:1"), Database: "flags",
+	store, err := mongostore.New(t.Context(), &mongostore.Config{
+		URI: storekit.NewSecret("mongodb://user:planted@127.0.0.1:1"), Database: database,
 	})
 	require.NoError(t, err)
 
@@ -143,18 +143,22 @@ func TestMongoStore_TLS(t *testing.T) {
 		require.NoError(t, err)
 
 		srv := mongofake.NewTLS(t, &tls.Config{Certificates: []tls.Certificate{cert}, MaxVersion: maxVersion})
-		srv.Set(database, "flags", goffDocs()...)
+		srv.Set(database, collection, goffDocs()...)
 
 		return srv
 	}
 
 	tests := []struct {
+		mod        func(*mongostore.Config)
 		name       string
 		maxVersion uint16
-		mod        func(*mongostore.Config)
 		wantErr    bool
 	}{
-		{name: "the CA bundle is trusted", maxVersion: tls.VersionTLS13, mod: func(cfg *mongostore.Config) { cfg.CABundlePEM = pair.CertPEM }},
+		{
+			name:       "the CA bundle is trusted",
+			maxVersion: tls.VersionTLS13,
+			mod:        func(cfg *mongostore.Config) { cfg.CABundlePEM = pair.CertPEM },
+		},
 		{
 			name: "the system roots do not know the server", maxVersion: tls.VersionTLS13, wantErr: true,
 			mod: func(cfg *mongostore.Config) { cfg.RequestTimeout = failFast },
@@ -164,7 +168,9 @@ func TestMongoStore_TLS(t *testing.T) {
 			mod: func(cfg *mongostore.Config) { cfg.CABundlePEM = pair.CertPEM },
 		},
 		{
-			name: "a lowest version of TLS 1.3 refuses a server of TLS 1.2", maxVersion: tls.VersionTLS12, wantErr: true,
+			name:       "a lowest version of TLS 1.3 refuses a server of TLS 1.2",
+			maxVersion: tls.VersionTLS12,
+			wantErr:    true,
 			mod: func(cfg *mongostore.Config) {
 				cfg.CABundlePEM, cfg.MinTLSVersion, cfg.RequestTimeout = pair.CertPEM, tls.VersionTLS13, failFast
 			},
@@ -193,7 +199,7 @@ func TestMongoStore_TLS(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, goffWant, string(obj.Bytes))
+			assert.JSONEq(t, goffWant, string(obj.Bytes))
 		})
 	}
 

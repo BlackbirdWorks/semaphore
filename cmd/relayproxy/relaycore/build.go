@@ -54,6 +54,9 @@ func objectStores(
 ) (map[string]objectstore.ObjectStore, map[string]objectstore.Lister, error) {
 	stores := make(map[string]objectstore.ObjectStore)
 	listers := make(map[string]objectstore.Lister)
+	set := &storeSetting{
+		opts: opts, providers: providers, now: now, logger: logger, stores: stores, listers: listers,
+	}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
 		conn := cfg.Connections[name]
@@ -76,15 +79,8 @@ func objectStores(
 			}
 
 			stores[name] = store
-		case conn.Mongo != nil:
-			store, err := storebuild.MongoDB(conn.Mongo, opts, providers, logger)
-			if err != nil {
-				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
-			}
-
-			stores[name] = store
 		case conn.Cloud != nil:
-			err := addCloudStore(ctx, name, conn.Cloud, opts, providers, now, stores, listers)
+			err := addCloudStore(ctx, name, conn.Cloud, set)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
@@ -94,42 +90,55 @@ func objectStores(
 	return stores, listers, nil
 }
 
-// addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage or kubernetesConfigMap
-// connection and adds it to the stores, and to the listers when the kind can list.
-func addCloudStore(
-	ctx context.Context, name string, conn *bootstrap.CloudConnection, opts bootstrap.LoadOptions,
-	providers tracing.Providers, now func() time.Time, stores map[string]objectstore.ObjectStore,
-	listers map[string]objectstore.Lister,
-) error {
+// storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
+type storeSetting struct {
+	providers tracing.Providers
+	now       func() time.Time
+	logger    *slog.Logger
+	stores    map[string]objectstore.ObjectStore
+	listers   map[string]objectstore.Lister
+	opts      bootstrap.LoadOptions
+}
+
+// addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap
+// or mongodb connection and adds it to the stores, and to the listers when the kind can list.
+func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnection, set *storeSetting) error {
 	switch {
 	case conn.Repository():
-		store, err := storebuild.Repository(conn, opts, providers, now)
+		store, err := storebuild.Repository(conn, set.opts, set.providers, set.now)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
-		stores[name] = store
+		set.stores[name] = store
 	case conn.GoogleStorage() != nil:
-		store, err := storebuild.GCS(ctx, conn.Google, opts, providers)
+		store, err := storebuild.GCS(ctx, conn.Google, set.opts, set.providers)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
-		stores[name], listers[name] = store, store
+		set.stores[name], set.listers[name] = store, store
 	case conn.AzureBlobStorage() != nil:
-		store, err := storebuild.Azure(conn.Azure, opts, providers)
+		store, err := storebuild.Azure(conn.Azure, set.opts, set.providers)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
-		stores[name], listers[name] = store, store
+		set.stores[name], set.listers[name] = store, store
+	case conn.MongoDB() != nil:
+		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers, set.logger)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		set.stores[name] = store
 	default:
-		store, err := storebuild.ConfigMap(conn.ConfigMap, opts, providers)
+		store, err := storebuild.ConfigMap(conn.ConfigMap, set.opts, set.providers)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
-		stores[name] = store
+		set.stores[name] = store
 	}
 
 	return nil

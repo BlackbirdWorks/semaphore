@@ -27,6 +27,7 @@ const (
 	mongoFlagKey    = mongoCollection + ".json"
 	// plainSectionFile is how the status names the flag files of the flags section.
 	plainSectionFile = "the flags section of the bootstrap file"
+	promMetricsPath  = "/metrics"
 )
 
 // mongoRemote is the flag store of a relay on a collection of the fake MongoDB server: the plain form of the bootstrap
@@ -62,7 +63,9 @@ func newMongoRemote(t *testing.T) *mongoRemote {
 			docs := make([]bson.D, 0, len(flags))
 
 			for i, name := range slices.Sorted(mapsKeys(flags)) {
-				doc := bson.D{{Key: "_id", Value: i + 1}, {Key: "flag", Value: name}}
+				doc := make(bson.D, 0, 2+len(flags[name]))
+				doc = append(doc, bson.E{Key: "_id", Value: i + 1}, bson.E{Key: "flag", Value: name})
+
 				for _, field := range slices.Sorted(mapsKeys(flags[name])) {
 					doc = append(doc, bson.E{Key: field, Value: flags[name][field]})
 				}
@@ -276,9 +279,11 @@ func TestE2E_RelayMongoSourceNeverShowsThePassword(t *testing.T) {
 	remote.srv.Inject(mongofake.FaultShutdown)
 	rig.tickRound()
 
-	outputs := []string{rig.stderr.String(), rig.stdout.String()}
-	for _, path := range []string{infoPath, readyPath, "/metrics"} {
-		_, body := get(t, rig.opsURL+path, http.Header{"X-Api-Key": {adminKey}})
+	outputs := make([]string, 0, 5)
+	outputs = append(outputs, rig.stderr.String(), rig.stdout.String())
+
+	for _, path := range []string{infoPath, readyPath, promMetricsPath} {
+		_, body := get(t, rig.opsURL+path, http.Header{headerAPIKey: {adminKey}})
 		outputs = append(outputs, body)
 	}
 
@@ -316,7 +321,10 @@ func TestE2E_RelayMongoFlagFileOfAFlagSetFile(t *testing.T) {
 	opts := remote.options("evaluation:\n  environment: test\n")
 	opts.plain = ""
 	opts.direct = func(s *store) {
-		s.put("flagsets/tenant.yaml", []byte("apiKeys: ["+tenantKey+"]\nflags:\n  - {connection: mongo, key: "+mongoFlagKey+"}\n"))
+		s.put(
+			"flagsets/tenant.yaml",
+			[]byte("apiKeys: ["+tenantKey+"]\nflags:\n  - {connection: mongo, key: "+mongoFlagKey+"}\n"),
+		)
 		s.put("flags/"+mongoCollection+".yaml", []byte(flagYAML(1)))
 	}
 

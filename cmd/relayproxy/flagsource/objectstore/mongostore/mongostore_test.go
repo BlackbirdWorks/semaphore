@@ -2,8 +2,11 @@ package mongostore_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,8 +26,8 @@ import (
 // docs of the GOFF-shaped collection of the tests, and the flag set file they make.
 func goffDocs() []bson.D {
 	return []bson.D{
-		flagDoc(primitive.NewObjectID(), "zeta", bson.E{Key: "variations", Value: bson.D{{Key: "on", Value: true}}},
-			bson.E{Key: "defaultRule", Value: bson.D{{Key: "variation", Value: "on"}}}),
+		flagDoc(primitive.NewObjectID(), "zeta", bson.E{Key: fieldVariations, Value: bson.D{{Key: "on", Value: true}}},
+			bson.E{Key: "defaultRule", Value: bson.D{{Key: fieldVariation, Value: "on"}}}),
 		flagDoc(primitive.NewObjectID(), "alpha", bson.E{Key: "percentage", Value: 12.5},
 			bson.E{Key: "steps", Value: bson.A{int32(1), int64(2), "three", nil}},
 			bson.E{Key: "off", Value: false}),
@@ -38,11 +41,11 @@ func TestMongoStore_Get(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr  error
 		name     string
+		wantBody string
 		docs     []bson.D
 		missing  bool
-		wantBody string
-		wantErr  error
 	}{
 		{name: "goff-shaped collection", docs: goffDocs(), wantBody: goffWant},
 		{
@@ -51,16 +54,24 @@ func TestMongoStore_Get(t *testing.T) {
 		},
 		{
 			name:     "a document without a flag field is left out",
-			docs:     []bson.D{flagDoc(1, "a"), {{Key: "_id", Value: 2}, {Key: "variations", Value: "x"}}},
-			wantBody: `{"a":{}}`,
+			docs:     []bson.D{flagDoc(1, "a"), {{Key: fieldID, Value: 2}, {Key: fieldVariations, Value: "x"}}},
+			wantBody: wantOneFlag,
 		},
 		{
 			name: "a flag field that is no string is left out",
-			docs: []bson.D{flagDoc(1, "a"), {{Key: "_id", Value: 2}, {Key: "flag", Value: int32(5)}}}, wantBody: `{"a":{}}`,
+			docs: []bson.D{
+				flagDoc(1, "a"),
+				{{Key: fieldID, Value: 2}, {Key: fieldFlag, Value: int32(5)}},
+			},
+			wantBody: wantOneFlag,
 		},
 		{
 			name: "a value JSON cannot hold leaves the document out",
-			docs: []bson.D{flagDoc(1, "a"), flagDoc(2, "nan", bson.E{Key: "x", Value: nanValue()})}, wantBody: `{"a":{}}`,
+			docs: []bson.D{
+				flagDoc(1, "a"),
+				flagDoc(2, "nan", bson.E{Key: "x", Value: nanValue()}),
+			},
+			wantBody: wantOneFlag,
 		},
 		{
 			name: "the document with the greatest _id wins for a name that is used twice",
@@ -80,7 +91,7 @@ func TestMongoStore_Get(t *testing.T) {
 
 			srv, store := fakeStore(t, nil)
 			if !tcase.missing {
-				srv.Set(database, "flags", tcase.docs...)
+				srv.Set(database, collection, tcase.docs...)
 			}
 
 			obj, err := read(t.Context(), store, keyFlags, "")
@@ -116,24 +127,29 @@ func TestMongoStore_Get_SameDocumentsSameBytes(t *testing.T) {
 	srvA, storeA := fakeStore(t, nil)
 	srvB, storeB := fakeStore(t, nil)
 
-	srvA.Set(database, "flags", docs...)
-	srvB.Set(database, "flags", reordered...)
+	srvA.Set(database, collection, docs...)
+	srvB.Set(database, collection, reordered...)
 
-	a, err := read(t.Context(), storeA, keyFlags, "")
+	first, err := read(t.Context(), storeA, keyFlags, "")
 	require.NoError(t, err)
 
-	b, err := read(t.Context(), storeB, keyFlags, "")
+	second, err := read(t.Context(), storeB, keyFlags, "")
 	require.NoError(t, err)
 
-	assert.Equal(t, string(a.Bytes), string(b.Bytes), "the bytes of a flag set do not depend on the order of the documents")
-	assert.Equal(t, a.ETag, b.ETag)
-	assert.Equal(t, goffWant, string(a.Bytes))
+	assert.Equal(t, first.Bytes, second.Bytes, "the bytes of a flag set do not depend on the order of the documents")
+	assert.Equal(t, first.ETag, second.ETag)
+	assert.Equal(
+		t,
+		sha256Hex(goffWant),
+		first.ETag,
+		"the ETag is the hash of the exact bytes: sorted names, compact, no _id",
+	)
 }
 
 func reverse(doc bson.D) bson.D {
 	out := make(bson.D, 0, len(doc))
-	for i := len(doc) - 1; i >= 0; i-- {
-		out = append(out, doc[i])
+	for _, d := range slices.Backward(doc) {
+		out = append(out, d)
 	}
 
 	return out
@@ -143,7 +159,7 @@ func TestMongoStore_Get_Conditional(t *testing.T) {
 	t.Parallel()
 
 	srv, store := fakeStore(t, nil)
-	srv.Set(database, "flags", goffDocs()...)
+	srv.Set(database, collection, goffDocs()...)
 
 	first, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
@@ -156,11 +172,11 @@ func TestMongoStore_Get_Conditional(t *testing.T) {
 	assert.Equal(t, first.ETag, obj.ETag, "an ETag that is not current returns the flag set")
 
 	// the same flags with the fields of a document in another order are no change
-	srv.Set(database, "flags", reverse(goffDocs()[0]), reverse(goffDocs()[1]))
-	srv.Set(database, "flags", goffDocs()[0], goffDocs()[1])
+	srv.Set(database, collection, reverse(goffDocs()[0]), reverse(goffDocs()[1]))
+	srv.Set(database, collection, goffDocs()[0], goffDocs()[1])
 
 	changed := append(goffDocs(), flagDoc(primitive.NewObjectID(), "new"))
-	srv.Set(database, "flags", changed...)
+	srv.Set(database, collection, changed...)
 
 	next, err := read(t.Context(), store, keyFlags, first.ETag)
 	require.NoError(t, err, "a changed collection is returned")
@@ -168,7 +184,7 @@ func TestMongoStore_Get_Conditional(t *testing.T) {
 	assert.Contains(t, string(next.Bytes), `"new":{}`)
 
 	// a read that started after the write sees it (read after write)
-	srv.Set(database, "flags", flagDoc(1, "only"))
+	srv.Set(database, collection, flagDoc(1, "only"))
 
 	last, err := read(t.Context(), store, keyFlags, next.ETag)
 	require.NoError(t, err)
@@ -187,7 +203,7 @@ func TestMongoStore_Get_ManyBatches(t *testing.T) {
 		docs = append(docs, flagDoc(i, fmt.Sprintf("flag-%03d", i), bson.E{Key: "n", Value: int32(i)}))
 	}
 
-	srv.Set(database, "flags", docs...)
+	srv.Set(database, collection, docs...)
 
 	obj, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
@@ -200,15 +216,15 @@ func TestMongoStore_Get_Limit(t *testing.T) {
 	t.Parallel()
 
 	srv, store := fakeStore(t, nil)
-	srv.Set(database, "flags", goffDocs()...)
+	srv.Set(database, collection, goffDocs()...)
 
 	size := int64(len(goffWant))
 
 	tests := []struct {
-		name    string
-		limit   int64
-		etag    string
 		wantErr error
+		name    string
+		etag    string
+		limit   int64
 	}{
 		{name: "a limit of exactly the size", limit: size},
 		{name: "one byte under the size", limit: size - 1, wantErr: objectstore.ErrTooLarge},
@@ -239,21 +255,21 @@ func TestMongoStore_Get_Keys(t *testing.T) {
 	t.Parallel()
 
 	srv, store := fakeStore(t, nil)
-	srv.Set(database, "flags", flagDoc(1, "a"))
+	srv.Set(database, collection, flagDoc(1, "a"))
 	srv.Set(database, "team.flags", flagDoc(1, "dotted"))
 	srv.Set(database, "system.profile", flagDoc(1, "system"))
 
 	tests := []struct {
+		wantErr    error
 		name       string
 		key        string
 		versionID  string
 		wantBody   string
 		wantDenied bool
-		wantErr    error
 	}{
-		{name: "a collection", key: "flags.json", wantBody: `{"a":{}}`},
+		{name: "a collection", key: "flags.json", wantBody: wantOneFlag},
 		{name: "a collection with a dot", key: "team.flags.json", wantBody: `{"dotted":{}}`},
-		{name: "no suffix", key: "flags", wantDenied: true},
+		{name: "no suffix", key: "nosuffix", wantDenied: true},
 		{name: "another suffix", key: "flags.yaml", wantDenied: true},
 		{name: "no name", key: ".json", wantDenied: true},
 		{name: "a slash", key: "a/b.json", wantDenied: true},
@@ -267,7 +283,10 @@ func TestMongoStore_Get_Keys(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: tcase.key, VersionID: tcase.versionID, Limit: limit})
+			obj, err := store.Get(
+				t.Context(),
+				objectstore.GetRequest{Key: tcase.key, VersionID: tcase.versionID, Limit: limit},
+			)
 
 			switch {
 			case tcase.wantDenied:
@@ -291,13 +310,23 @@ func TestMongoStore_Get_Faults(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		fault         mongofake.Fault
 		wantReason    string
+		fault         mongofake.Fault
 		wantRetryable bool
 	}{
 		{name: "not authorized is denied", fault: mongofake.FaultUnauthorized, wantReason: objectstore.ReasonDenied},
-		{name: "a shutdown may pass", fault: mongofake.FaultShutdown, wantReason: objectstore.ReasonError, wantRetryable: true},
-		{name: "a lost connection may pass", fault: mongofake.FaultDrop, wantReason: objectstore.ReasonError, wantRetryable: true},
+		{
+			name:          "a shutdown may pass",
+			fault:         mongofake.FaultShutdown,
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+		},
+		{
+			name:          "a lost connection may pass",
+			fault:         mongofake.FaultDrop,
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+		},
 	}
 
 	for _, tcase := range tests {
@@ -305,7 +334,7 @@ func TestMongoStore_Get_Faults(t *testing.T) {
 			t.Parallel()
 
 			srv, store := fakeStore(t, nil)
-			srv.Set(database, "flags", goffDocs()...)
+			srv.Set(database, collection, goffDocs()...)
 
 			held, err := read(t.Context(), store, keyFlags, "")
 			require.NoError(t, err)
@@ -314,9 +343,9 @@ func TestMongoStore_Get_Faults(t *testing.T) {
 
 			// unconditional and conditional reads fail the same way and return no object
 			for _, etag := range []string{"", held.ETag} {
-				obj, err := read(t.Context(), store, keyFlags, etag)
-				fetch, ok := errors.AsType[*objectstore.FetchError](err)
-				require.True(t, ok, "want a FetchError, got %T %v", err, err)
+				obj, readErr := read(t.Context(), store, keyFlags, etag)
+				fetch, ok := errors.AsType[*objectstore.FetchError](readErr)
+				require.True(t, ok, "want a FetchError, got %T %v", readErr, readErr)
 				assert.Equal(t, tcase.wantReason, fetch.Reason)
 				assert.Equal(t, tcase.wantRetryable, fetch.Retryable)
 				assert.False(t, fetch.Throttled)
@@ -337,7 +366,7 @@ func TestMongoStore_Get_FaultOnEmptyAnswerCheck(t *testing.T) {
 
 	// the collection check of an empty answer fails: the failure is the one of the check
 	srv, store := fakeStore(t, nil)
-	srv.Set(database, "flags")
+	srv.Set(database, collection)
 	srv.InjectOn("listCollections", mongofake.FaultUnauthorized)
 
 	_, err := read(t.Context(), store, keyFlags, "")
@@ -365,11 +394,13 @@ func TestMongoStore_Get_Context(t *testing.T) {
 		t.Parallel()
 
 		srv, store := fakeStore(t, nil)
-		srv.Set(database, "flags", goffDocs()...)
+		srv.Set(database, collection, goffDocs()...)
 
 		entered := make(chan struct{}, 1)
+
 		srv.Hold(func(ctx context.Context) error {
 			entered <- struct{}{}
+
 			<-ctx.Done()
 
 			return fmt.Errorf("held: %w", ctx.Err())
@@ -398,7 +429,7 @@ func TestMongoStore_Get_Context(t *testing.T) {
 		t.Parallel()
 
 		srv, store := fakeStore(t, func(cfg *mongostore.Config) { cfg.RequestTimeout = time.Millisecond })
-		srv.Set(database, "flags", goffDocs()...)
+		srv.Set(database, collection, goffDocs()...)
 		srv.Hold(func(ctx context.Context) error {
 			<-ctx.Done()
 
@@ -416,13 +447,21 @@ func TestMongoStore_Get_Login(t *testing.T) {
 	const password = "p@ss w0rd/planted"
 
 	tests := []struct {
-		name       string
 		uri        func(host string) string
+		name       string
 		wantDenied bool
 	}{
 		{name: "the right password", uri: func(host string) string { return plainURI(host, "reader", password) }},
-		{name: "a wrong password", uri: func(host string) string { return plainURI(host, "reader", "nope") }, wantDenied: true},
-		{name: "a user that does not exist", uri: func(host string) string { return plainURI(host, "nobody", password) }, wantDenied: true},
+		{
+			name:       "a wrong password",
+			uri:        func(host string) string { return plainURI(host, "reader", "nope") },
+			wantDenied: true,
+		},
+		{
+			name:       "a user that does not exist",
+			uri:        func(host string) string { return plainURI(host, "nobody", password) },
+			wantDenied: true,
+		},
 		{name: "no login at all", uri: func(host string) string { return "mongodb://" + host }, wantDenied: true},
 	}
 
@@ -432,14 +471,14 @@ func TestMongoStore_Get_Login(t *testing.T) {
 
 			srv := mongofake.New(t)
 			srv.Require("reader", password)
-			srv.Set(database, "flags", goffDocs()...)
+			srv.Set(database, collection, goffDocs()...)
 
 			store := storeOn(t, tcase.uri(srv.Host()), nil)
 
 			obj, err := read(t.Context(), store, keyFlags, "")
 			if !tcase.wantDenied {
 				require.NoError(t, err)
-				assert.Equal(t, goffWant, string(obj.Bytes))
+				assert.JSONEq(t, goffWant, string(obj.Bytes))
 
 				return
 			}
@@ -461,7 +500,7 @@ func TestMongoStore_Get_BytesAreTheCallers(t *testing.T) {
 	t.Parallel()
 
 	srv, store := fakeStore(t, nil)
-	srv.Set(database, "flags", goffDocs()...)
+	srv.Set(database, collection, goffDocs()...)
 
 	first, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
@@ -472,35 +511,48 @@ func TestMongoStore_Get_BytesAreTheCallers(t *testing.T) {
 
 	again, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
-	assert.Equal(t, goffWant, string(again.Bytes))
+	assert.JSONEq(t, goffWant, string(again.Bytes))
 }
 
 func TestMongoStore_Get_Concurrent(t *testing.T) {
 	t.Parallel()
 
 	srv, store := fakeStore(t, nil)
-	srv.Set(database, "flags", goffDocs()...)
+	srv.Set(database, collection, goffDocs()...)
 
-	var group sync.WaitGroup
+	const readers = 16
 
-	for range 16 {
+	var (
+		group  sync.WaitGroup
+		bodies [readers]string
+		errs   [readers]error
+	)
+
+	for i := range readers {
 		group.Go(func() {
 			obj, err := read(t.Context(), store, keyFlags, "")
-			assert.NoError(t, err)
-			assert.Equal(t, goffWant, string(obj.Bytes))
+			bodies[i], errs[i] = string(obj.Bytes), err
 		})
 	}
 
 	group.Wait()
+
+	for i := range readers {
+		require.NoError(t, errs[i])
+		assert.JSONEq(t, goffWant, bodies[i])
+	}
 }
 
 func TestMongoStore_Close(t *testing.T) {
 	t.Parallel()
 
 	srv := mongofake.New(t)
-	srv.Set(database, "flags", goffDocs()...)
+	srv.Set(database, collection, goffDocs()...)
 
-	store, err := mongostore.New(&mongostore.Config{URI: storekit.NewSecret(srv.URI()), Database: database})
+	store, err := mongostore.New(
+		t.Context(),
+		&mongostore.Config{URI: storekit.NewSecret(srv.URI()), Database: database},
+	)
 	require.NoError(t, err)
 
 	store.CloseIdleConnections()
@@ -522,8 +574,8 @@ func TestMongoStore_Logging(t *testing.T) {
 
 	logger, out := capturedLogger()
 	srv, store := fakeStore(t, func(cfg *mongostore.Config) { cfg.Logger = logger })
-	srv.Set(database, "flags", flagDoc(1, "a"), flagDoc(2, "a"), bson.D{{Key: "_id", Value: 3}},
-		bson.D{{Key: "_id", Value: 4}, {Key: "flag", Value: true}})
+	srv.Set(database, collection, flagDoc(1, "a"), flagDoc(2, "a"), bson.D{{Key: fieldID, Value: 3}},
+		bson.D{{Key: fieldID, Value: 4}, {Key: fieldFlag, Value: true}})
 
 	obj, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
@@ -531,7 +583,11 @@ func TestMongoStore_Logging(t *testing.T) {
 	text := out.String()
 	assert.Contains(t, text, `"msg":"mongodb collection: documents without a string flag field are left out"`)
 	assert.Contains(t, text, `"documents":2`)
-	assert.Contains(t, text, `"msg":"mongodb collection: a flag name is used by several documents, the one with the greatest _id is used"`)
+	assert.Contains(
+		t,
+		text,
+		`"msg":"mongodb collection: a flag name is used by several documents, the one with the greatest _id is used"`,
+	)
 	assert.Contains(t, text, `"collection":"flags"`)
 
 	before := out.String()
@@ -539,4 +595,11 @@ func TestMongoStore_Logging(t *testing.T) {
 	_, err = read(t.Context(), store, keyFlags, obj.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 	assert.Equal(t, before, out.String(), "an unchanged collection writes nothing")
+}
+
+// sha256Hex is the ETag of a flag file with this text.
+func sha256Hex(text string) string {
+	sum := sha256.Sum256([]byte(text))
+
+	return hex.EncodeToString(sum[:])
 }

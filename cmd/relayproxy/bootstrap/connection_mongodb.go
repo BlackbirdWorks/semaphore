@@ -9,21 +9,21 @@ import (
 // mongoKeySuffix ends the key of a flag set of a mongodb connection: the collection is the key without it.
 const mongoKeySuffix = ".json"
 
-// MongoDBConnection is a connection of type mongodb: a flag set is one collection of one database, read with one find. A
-// document of the collection is one flag (the field flag holds its name, the other fields are the definition), as GO
-// Feature Flag stores them. A flag source names the flag set with key: <collection>.json.
+// MongoDBConnection is a connection of type mongodb: a flag file is one collection of one database, read with one find.
+// A document of the collection is one flag (the field flag holds its name, the other fields are the definition), as GO
+// Feature Flag stores them. A flag source names the collection with key: <collection>.json.
 type MongoDBConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	// TLS applies to a connection that uses TLS (tls=true in the URI, or a mongodb+srv URI). A caBundleFile turns TLS on
-	// and replaces the system roots.
+	// TLS applies to a connection that uses TLS (tls=true in the URI, or a mongodb+srv URI). A caBundleFile turns TLS
+	// on and replaces the system roots.
 	TLS      *HTTPTLS       `json:"tls,omitempty"      yaml:"tls,omitempty"`
 	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	Type     string         `json:"type"               jsonschema:"enum=mongodb" yaml:"type"`
-	// URI is the connection string, as a secret reference: it holds the user and the password.
-	URI Secret `json:"uri,omitzero" yaml:"uri,omitempty"`
 	// Database is the database that holds the collections.
 	Database string `json:"database,omitempty" yaml:"database,omitempty"`
+	// URI is the connection string, as a secret reference: it holds the user and the password.
+	URI Secret `json:"uri,omitzero" yaml:"uri,omitempty"`
 }
 
 func (m *MongoDBConnection) applyDefaults() {
@@ -66,7 +66,7 @@ func (m *MongoDBConnection) keyProblem(key string) string {
 
 	switch {
 	case !found:
-		return "expected <collection>" + mongoKeySuffix + ": a mongodb connection reads one collection as a .json flag set"
+		return "expected <collection>" + mongoKeySuffix + ": a mongodb connection reads one collection as a .json flag file"
 	case !storekit.ValidMongoCollection(m.Database, name):
 		return "the collection is not a valid MongoDB collection name"
 	}

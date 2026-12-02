@@ -17,13 +17,13 @@ const (
 	flagField = "flag"
 	// idField is the identifier MongoDB adds to every document. It is no part of a flag and is left out.
 	idField = "_id"
-	// memberOverhead is what a member adds to the document at the least besides its name and value: the two quotes of the
-	// name and the colon. The count never goes over the size of the document, so a read stops early only for a file that
-	// is over the limit.
+	// memberOverhead is what a member adds to the document at the least besides its name and value: the two quotes of
+	// the name and the colon. The count never goes over the size of the document, so a read stops early only for a
+	// file that is over the limit.
 	memberOverhead = 3
 )
 
-// flagSet is the answer of one read: the virtual flag set file, and what was left out of it.
+// flagSet is the answer of one read: the virtual flag file, and what was left out of it.
 type flagSet struct {
 	body []byte
 	// notFlag counts the documents without a flag field, with one that is no string, or that JSON cannot hold.
@@ -33,8 +33,8 @@ type flagSet struct {
 }
 
 // builder collects the documents of one collection. The flag set file is the JSON object of the names and the
-// definitions, with the names in order, so that the same documents give the same bytes whatever the order they were read
-// in (the SHA-256 of the file is its ETag).
+// definitions, with the names in order, so that the same documents give the same bytes whatever the order they were
+// read in (the SHA-256 of the file is its ETag).
 type builder struct {
 	flags     map[string]jsontext.Value
 	sizes     map[string]int64
@@ -57,30 +57,11 @@ func newBuilder(limit int64) *builder {
 func (b *builder) add(raw bson.Raw) error {
 	b.documents++
 
-	var doc bson.M
-
-	err := bson.Unmarshal(raw, &doc)
-	if err != nil {
-		b.notFlag++
-
-		return nil //nolint:nilerr // a document that cannot be decoded is left out like one without a flag
-	}
-
-	name, isString := doc[flagField].(string)
-	if !isString {
+	name, definition, ok := flagOf(raw)
+	if !ok {
 		b.notFlag++
 
 		return nil
-	}
-
-	delete(doc, flagField)
-	delete(doc, idField)
-
-	definition, err := json.Marshal(doc, json.Deterministic(true))
-	if err != nil {
-		b.notFlag++
-
-		return nil //nolint:nilerr // a document that JSON cannot hold (NaN) is left out like one without a flag
 	}
 
 	if old, again := b.sizes[name]; again {
@@ -100,6 +81,31 @@ func (b *builder) add(raw bson.Raw) error {
 	return nil
 }
 
+// flagOf is the name and the JSON definition of the flag of a document, and false for a document that is no flag: one
+// that cannot be decoded, has no string flag field, or holds a value that JSON cannot hold (NaN).
+func flagOf(raw bson.Raw) (string, jsontext.Value, bool) {
+	var doc bson.M
+
+	if bson.Unmarshal(raw, &doc) != nil {
+		return "", nil, false
+	}
+
+	name, isString := doc[flagField].(string)
+	if !isString {
+		return "", nil, false
+	}
+
+	delete(doc, flagField)
+	delete(doc, idField)
+
+	definition, err := json.Marshal(doc, json.Deterministic(true))
+	if err != nil {
+		return "", nil, false
+	}
+
+	return name, definition, true
+}
+
 // finish writes the flag set file.
 func (b *builder) finish() (*flagSet, error) {
 	body, err := json.Marshal(b.flags, json.Deterministic(true))
@@ -117,12 +123,12 @@ func (f *flagSet) report(ctx context.Context, logger *slog.Logger, database, col
 
 	if f.notFlag > 0 {
 		logger.LogAttrs(ctx, slog.LevelError, "mongodb collection: documents without a string flag field are left out",
-			slog.String("database", database), slog.String("collection", collection),
-			slog.Int("documents", f.notFlag))
+			slog.String("database", database), slog.String("collection", collection), slog.Int("documents", f.notFlag))
 	}
 
 	if f.replaced > 0 {
-		logger.LogAttrs(ctx, slog.LevelWarn, "mongodb collection: a flag name is used by several documents, the one with the greatest _id is used",
+		logger.LogAttrs(ctx, slog.LevelWarn,
+			"mongodb collection: a flag name is used by several documents, the one with the greatest _id is used",
 			slog.String("database", database), slog.String("collection", collection),
 			slog.Int("replaced", f.replaced))
 	}

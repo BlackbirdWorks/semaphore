@@ -29,7 +29,7 @@ func TestMongoDBConnection_Validation(t *testing.T) {
 	}{
 		{name: "the smallest connection", doc: mongoDocHead + mongoBody},
 		{
-			name: "every setting",
+			name: "every setting of a mongodb connection",
 			doc: mongoDocHead + mongoBody + "    maxRequestsPerSecond: 2\n" +
 				"    tls: {caBundleFile: /etc/ca.pem, minVersion: \"1.3\"}\n    timeouts: {request: 9s}\n",
 		},
@@ -58,19 +58,19 @@ func TestMongoDBConnection_Validation(t *testing.T) {
 			wantPath: "connections.db.database",
 		},
 		{
-			name:     "a TLS version that does not exist",
+			name:     "a mongodb TLS version that does not exist",
 			doc:      mongoDocHead + mongoBody + "    tls: {minVersion: \"1.1\"}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: "connections.db.tls.minVersion",
 		},
 		{
-			name:     "a request timeout above the bound",
+			name:     "a mongodb request timeout above the bound",
 			doc:      mongoDocHead + mongoBody + "    timeouts: {request: 11m}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: "connections.db.timeouts.request",
 		},
 		{
-			name:     "the key of another kind",
+			name:     "a mongodb key of another kind",
 			doc:      mongoDocHead + mongoBody + "    namespace: flags\n",
 			wantErr:  bootstrap.ErrUnknownKey,
 			wantPath: "connections.db.namespace",
@@ -107,7 +107,7 @@ func TestMongoDBConnection_Defaults(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(mongoDocHead+mongoBody), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	conn := cfg.Connections["db"].Mongo
+	conn := cfg.Connections["db"].Cloud.Mongo
 	require.NotNil(t, conn)
 
 	assert.Equal(t, bootstrap.TLSVersion12, conn.TLS.MinVersion)
@@ -120,7 +120,11 @@ func TestMongoDBConnection_Defaults(t *testing.T) {
 func TestMongoDBConnection_Dumps(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := bootstrap.Parse([]byte(mongoDocHead+mongoBody+"    maxRequestsPerSecond: 4\n"), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse(
+		[]byte(mongoDocHead+mongoBody+"    maxRequestsPerSecond: 4\n"),
+		nil,
+		bootstrap.LoadOptions{},
+	)
 	require.NoError(t, err)
 
 	asJSON, err := json.Marshal(cfg)
@@ -143,9 +147,9 @@ func TestFlagSources_MongoDBConnections(t *testing.T) {
 	const head = "version: 2\nconnections:\n  db: {type: mongodb, database: flags, uri: {fromEnv: U}}\n"
 
 	for name, doc := range map[string]string{
-		"flag files":       head + "flags:\n  sources:\n    - {connection: db, key: flags.json}\n",
-		"a dotted name":    head + "flags:\n  sources:\n    - {connection: db, key: team.flags.json}\n",
-		"segments entries": head + "flags:\n  sources:\n    - {connection: db, key: flags.json}\n",
+		"mongodb flag files": head + "flags:\n  sources:\n    - {connection: db, key: flags.json}\n",
+		"a dotted name":      head + "flags:\n  sources:\n    - {connection: db, key: team.flags.json}\n",
+		"a plain entry":      head + "flags:\n  sources:\n    - {connection: db, key: flags.json}\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

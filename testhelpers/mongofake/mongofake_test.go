@@ -9,7 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
-	"fmt"
+	"errors"
 	"io"
 	"math/big"
 	"net"
@@ -24,7 +24,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
-const database = "db"
+const (
+	database = "db"
+	fieldID  = "_id"
+)
 
 // connect is a driver client of the server with the retries off, so that a failure is the failure of the server.
 func connect(t *testing.T, uri string, mod func(*options.ClientOptions)) *mongo.Client {
@@ -49,7 +52,7 @@ func ids(t *testing.T, cursor *mongo.Cursor) []any {
 	var out []any
 
 	for cursor.Next(t.Context()) {
-		id := cursor.Current.Lookup("_id")
+		id := cursor.Current.Lookup(fieldID)
 		if text, isText := id.StringValueOK(); isText {
 			out = append(out, text)
 
@@ -71,23 +74,34 @@ func TestServer_Find(t *testing.T) {
 	tests := []struct {
 		name      string
 		docs      []bson.D
-		batchSize int32
 		wantIDs   []any
+		batchSize int32
 	}{
 		{name: "no collection documents", docs: []bson.D{}, wantIDs: nil},
 		{
-			name:    "numbers of every width sort by value",
-			docs:    []bson.D{{{Key: "_id", Value: int64(10)}}, {{Key: "_id", Value: int32(2)}}, {{Key: "_id", Value: 3}}},
+			name: "numbers of every width sort by value",
+			docs: []bson.D{
+				{{Key: fieldID, Value: int64(10)}},
+				{{Key: fieldID, Value: int32(2)}},
+				{{Key: fieldID, Value: 3}},
+			},
 			wantIDs: []any{int64(2), int64(3), int64(10)},
 		},
 		{
 			name:    "strings sort and come after numbers",
-			docs:    []bson.D{{{Key: "_id", Value: "b"}}, {{Key: "_id", Value: "a"}}, {{Key: "_id", Value: 1}}},
+			docs:    []bson.D{{{Key: fieldID, Value: "b"}}, {{Key: fieldID, Value: "a"}}, {{Key: fieldID, Value: 1}}},
 			wantIDs: []any{int64(1), "a", "b"},
 		},
 		{
-			name: "batches are read with getMore", batchSize: 2,
-			docs:    []bson.D{{{Key: "_id", Value: 3}}, {{Key: "_id", Value: 1}}, {{Key: "_id", Value: 2}}, {{Key: "_id", Value: 5}}, {{Key: "_id", Value: 4}}},
+			name:      "batches are read with getMore",
+			batchSize: 2,
+			docs: []bson.D{
+				{{Key: fieldID, Value: 3}},
+				{{Key: fieldID, Value: 1}},
+				{{Key: fieldID, Value: 2}},
+				{{Key: fieldID, Value: 5}},
+				{{Key: fieldID, Value: 4}},
+			},
 			wantIDs: []any{int64(1), int64(2), int64(3), int64(4), int64(5)},
 		},
 	}
@@ -100,7 +114,7 @@ func TestServer_Find(t *testing.T) {
 			srv.Set(database, "c", tcase.docs...)
 
 			cursor, err := connect(t, srv.URI(), nil).Database(database).Collection("c").
-				Find(t.Context(), bson.D{}, options.Find().SetSort(bson.D{{Key: "_id", Value: 1}}).SetBatchSize(tcase.batchSize))
+				Find(t.Context(), bson.D{}, options.Find().SetSort(bson.D{{Key: fieldID, Value: 1}}).SetBatchSize(tcase.batchSize))
 			require.NoError(t, err)
 			assert.Equal(t, tcase.wantIDs, ids(t, cursor))
 			assert.Contains(t, srv.Commands(), "find db.c")
@@ -116,18 +130,18 @@ func TestServer_ListCollections(t *testing.T) {
 	t.Parallel()
 
 	srv := mongofake.New(t)
-	srv.Set(database, "one", bson.D{{Key: "_id", Value: 1}})
+	srv.Set(database, "one", bson.D{{Key: fieldID, Value: 1}})
 	srv.Set(database, "two")
 	srv.Set("other", "three")
 	srv.Drop(database, "one")
 
-	db := connect(t, srv.URI(), nil).Database(database)
+	target := connect(t, srv.URI(), nil).Database(database)
 
-	names, err := db.ListCollectionNames(t.Context(), bson.D{})
+	names, err := target.ListCollectionNames(t.Context(), bson.D{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"two"}, names)
 
-	names, err = db.ListCollectionNames(t.Context(), bson.D{{Key: "name", Value: "nope"}})
+	names, err = target.ListCollectionNames(t.Context(), bson.D{{Key: "name", Value: "nope"}})
 	require.NoError(t, err)
 	assert.Empty(t, names)
 	assert.Contains(t, srv.Commands(), "listCollections db")
@@ -152,7 +166,7 @@ func TestServer_Faults(t *testing.T) {
 			t.Parallel()
 
 			srv := mongofake.New(t)
-			srv.Set(database, "c", bson.D{{Key: "_id", Value: 1}})
+			srv.Set(database, "c", bson.D{{Key: fieldID, Value: 1}})
 			srv.InjectOn("find", tcase.fault)
 
 			coll := connect(t, srv.URI(), nil).Database(database).Collection("c")
@@ -161,7 +175,7 @@ func TestServer_Faults(t *testing.T) {
 			require.Error(t, err)
 
 			if !tcase.wantDrop {
-				command, ok := err.(mongo.CommandError) //nolint:errorlint // the driver returns the value itself
+				command, ok := errors.AsType[mongo.CommandError](err)
 				require.True(t, ok, "%T", err)
 				assert.Equal(t, tcase.wantCode, command.Code)
 			}
@@ -187,6 +201,7 @@ func TestServer_Hold(t *testing.T) {
 	srv.Set(database, "c")
 
 	entered := make(chan struct{}, 1)
+
 	srv.Hold(func(context.Context) error {
 		entered <- struct{}{}
 
@@ -207,12 +222,19 @@ func TestServer_Login(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
 		uri     func(host string) string
+		name    string
 		wantErr bool
 	}{
-		{name: "the right password", uri: func(h string) string { return "mongodb://u:p@" + h + "/?authMechanism=PLAIN" }},
-		{name: "a wrong password", uri: func(h string) string { return "mongodb://u:x@" + h + "/?authMechanism=PLAIN" }, wantErr: true},
+		{
+			name: "the right password",
+			uri:  func(h string) string { return "mongodb://u:p@" + h + "/?authMechanism=PLAIN" },
+		},
+		{
+			name:    "a wrong password",
+			uri:     func(h string) string { return "mongodb://u:x@" + h + "/?authMechanism=PLAIN" },
+			wantErr: true,
+		},
 		{name: "another mechanism", uri: func(h string) string { return "mongodb://u:p@" + h }, wantErr: true},
 		{name: "no login", uri: func(h string) string { return "mongodb://" + h }, wantErr: true},
 	}
@@ -225,7 +247,13 @@ func TestServer_Login(t *testing.T) {
 			srv.Require("u", "p")
 			srv.Set(database, "c")
 
-			_, err := connect(t, tcase.uri(srv.Host()), nil).Database(database).Collection("c").Find(t.Context(), bson.D{})
+			_, err := connect(
+				t,
+				tcase.uri(srv.Host()),
+				nil,
+			).Database(database).
+				Collection("c").
+				Find(t.Context(), bson.D{})
 			assert.Equal(t, tcase.wantErr, err != nil, "%v", err)
 		})
 	}
@@ -255,13 +283,13 @@ func TestServer_TLS(t *testing.T) {
 	assert.Contains(t, srv.URI(), "tls=true")
 
 	_, err := connect(t, srv.URI(), func(opts *options.ClientOptions) {
-		opts.TLSConfig.InsecureSkipVerify = true //nolint:gosec // the certificate of the test is not signed by a root
+		opts.TLSConfig.InsecureSkipVerify = true
 	}).Database(database).Collection("c").Find(t.Context(), bson.D{})
 	require.NoError(t, err)
 }
 
 // raw sends bytes to the server and reports whether it closed the connection, with what it answered.
-func raw(t *testing.T, srv *mongofake.Server, payload []byte) (answered bool) {
+func raw(t *testing.T, srv *mongofake.Server, payload []byte) bool {
 	t.Helper()
 
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Host())
@@ -318,7 +346,7 @@ func TestServer_BadMessages(t *testing.T) {
 
 			srv := mongofake.New(t)
 
-			assert.Equal(t, tcase.wantAnswered, raw(t, srv, tcase.payload), fmt.Sprint(tcase.name))
+			assert.Equal(t, tcase.wantAnswered, raw(t, srv, tcase.payload), tcase.name)
 		})
 	}
 }

@@ -20,15 +20,15 @@ const (
 	plantedUser     = "planted-user-8a1c"
 )
 
-// TestMongoStore_Security reads the real output of the store (errors, logs, spans and every verb of the store and of its
-// setting) after the reads that can fail, and looks for the password, the user and the address of the server in it.
+// TestMongoStore_Security reads the real output of the store (errors, logs, spans and every verb of the store and
+// of its setting) after the reads that can fail, and looks for the password, the user and the server address in it.
 func TestMongoStore_Security(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name  string
-		fault mongofake.Fault
 		login string
+		fault mongofake.Fault
 	}{
 		{name: "a read that works"},
 		{name: "a server that refuses the command", fault: mongofake.FaultUnauthorized},
@@ -46,7 +46,7 @@ func TestMongoStore_Security(t *testing.T) {
 
 			srv := mongofake.New(t)
 			srv.Require(plantedUser, plantedPassword)
-			srv.Set(database, "flags", flagDoc(1, "a"), bson.D{{Key: "_id", Value: 2}})
+			srv.Set(database, collection, flagDoc(1, "a"), bson.D{{Key: fieldID, Value: 2}})
 
 			password := plantedPassword
 			if tcase.login != "" {
@@ -58,7 +58,7 @@ func TestMongoStore_Security(t *testing.T) {
 				URI: storekit.NewSecret(uri), Database: database, Logger: logger, Tracing: providers,
 			}
 
-			store, err := mongostore.New(cfg)
+			store, err := mongostore.New(t.Context(), cfg)
 			require.NoError(t, err)
 
 			srv.Inject(tcase.fault)
@@ -87,7 +87,7 @@ func TestMongoStore_Security(t *testing.T) {
 			}
 
 			// a span names the server it talked to: that is the one thing of the address that it carries
-			for _, span := range exporter.GetSpans() {
+			for _, span := range spansOf(exporter) {
 				for _, planted := range []string{plantedPassword, plantedUser, "Pa55", "authMechanism"} {
 					assert.NotContains(t, everyText(span), planted)
 				}
@@ -98,8 +98,11 @@ func TestMongoStore_Security(t *testing.T) {
 	t.Run("a setting that cannot be used", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := mongostore.New(&mongostore.Config{
-			URI: storekit.NewSecret("mongodb://" + plantedUser + ":" + plantedPassword + "@h:1/?maxPoolSize=-1"), Database: database,
+		_, err := mongostore.New(t.Context(), &mongostore.Config{
+			URI: storekit.NewSecret(
+				"mongodb://" + plantedUser + ":" + plantedPassword + "@h:1/?maxPoolSize=-1",
+			),
+			Database: database,
 		})
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), plantedPassword)

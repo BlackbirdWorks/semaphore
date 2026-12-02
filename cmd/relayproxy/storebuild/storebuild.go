@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
-// type googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb, http, github, gitlab and bitbucket (flag sources); the
-// bootstrap package holds the setting and its rules and names no store.
+// type googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb, http, github, gitlab and bitbucket (flag
+// sources); the bootstrap package holds the setting and its rules and names no store.
 package storebuild
 
 import (
@@ -339,7 +339,8 @@ func ConfigMap(
 // MongoDB builds the store of a mongodb connection. With the providers enabled its commands are traced. The logger
 // receives the one line about the documents of a collection that are not flags.
 func MongoDB(
-	conn *bootstrap.MongoDBConnection, opts bootstrap.LoadOptions, providers tracing.Providers, logger *slog.Logger,
+	ctx context.Context, conn *bootstrap.MongoDBConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	logger *slog.Logger,
 ) (*mongostore.Store, error) {
 	uri, err := resolveCredential(conn.URI, opts)
 	if err != nil {
@@ -351,7 +352,7 @@ func MongoDB(
 		return nil, err
 	}
 
-	store, err := mongostore.New(&mongostore.Config{
+	store, err := mongostore.New(ctx, &mongostore.Config{
 		Tracing: providers, Logger: logger, URI: uri, Database: conn.Database, CABundlePEM: caBundle,
 		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
 	})
