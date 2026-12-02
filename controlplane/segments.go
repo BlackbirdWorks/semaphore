@@ -82,9 +82,8 @@ type SegmentDefinition struct { //nolint:govet // fieldalignment: the field orde
 	Cache *SegmentCache `json:"cache,omitempty" yaml:"cache,omitempty"`
 }
 
-// SegmentVersion is the version of a dynamic segment: the author of the document bumps Value, or the writer of
-// the members bumps the version key Key in the store, which the relay polls every Interval. Value and Key are
-// exclusive.
+// SegmentVersion is the version of a dynamic segment: the publisher bumps Value, or the writer of the members
+// bumps the version key Key in the store, which the relay polls every Interval. Value and Key are exclusive.
 type SegmentVersion struct {
 	// Value is a version that the document carries.
 	Value string `json:"value,omitempty" yaml:"value,omitempty"`
