@@ -318,6 +318,15 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 	}
 
 	handed, exported, drain := stats.handed.Load(), stats.exported.Load(), stats.drain.Load()
+
+	var waiting uint64
+
+	for _, inst := range running {
+		if inst.name == e && !inst.finalized.Load() {
+			waiting += inst.waiting()
+		}
+	}
+
 	stats.mu.Unlock()
 
 	blocked, exhausted := stats.blocked.Load(), stats.exhausted.Load()
@@ -337,6 +346,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 
 	if gone := exported + overflow + drain + blocked + exhausted; handed > gone {
 		status.Queued = int64(handed - gone) //nolint:gosec // event counts do not reach 2^63
+		status.Waiting = min(waiting, handed-gone)
 	}
 
 	if latest := e.latest.Load(); latest != nil {

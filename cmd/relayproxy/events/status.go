@@ -86,6 +86,9 @@ type ExporterStatus struct {
 	Dropped   Drops      `json:"dropped"`
 	// Queued is the number of events handed to the exporter that are neither exported nor dropped.
 	Queued int64 `json:"queued"`
+	// Waiting is the part of Queued that the manager of the exporter has not taken yet: events in the hand-off or on
+	// their way to its queue. Queued minus Waiting is what the queue of the exporter holds, which its limit bounds.
+	Waiting uint64 `json:"waiting"`
 	// Handed is the number of events handed to the exporter.
 	Handed uint64 `json:"handed"`
 	// Exported is the number of events the exporter wrote.

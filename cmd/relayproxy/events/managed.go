@@ -141,6 +141,8 @@ func (m *managed) run() {
 		batch = append(batch[:0], event)
 		batch = m.fill(batch)
 		m.queue(batch)
+		// counted once the manager returned: the events are in its store or counted as dropped by it
+		m.instance.taken.Add(uint64(len(batch)))
 	}
 }
 
@@ -373,6 +375,22 @@ func (m *managed) managerDropped() uint64 {
 	}
 
 	return uint64(max(m.mgr.DroppedEvents(), 0))
+}
+
+// waiting is what was handed to the instance and its manager has not taken yet: the events in the hand-off, in the
+// waiting room or in the batch on their way to the manager. They are neither exported nor dropped, so they are in
+// the queued count of the status too, but they are not in the queue of the manager, which its limit bounds.
+// The counters that only grow are read first and the one that counts handed last, so a reader never sees fewer
+// waiting events than there are.
+func (m *managed) waiting() uint64 {
+	taken, handoff, blocked := m.instance.taken.Load(), m.instance.handoff.Load(), m.instance.blocked.Load()
+	handed := m.instance.handed.Load()
+
+	if gone := taken + handoff + blocked; handed > gone {
+		return handed - gone
+	}
+
+	return 0
 }
 
 // pending is what was handed to the instance and is neither exported nor dropped.
