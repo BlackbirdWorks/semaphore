@@ -328,9 +328,11 @@ that each one may import.
   `support` package, or to `pkgs/` when it knows nothing of the application.
 - **`pkgs/` imports nothing of the application.** It may import the standard library and third-party packages. A helper
   that two layers need and that has no application type in its signature belongs there, one small package for each
-  concern (`ctxwait`, `jitter`, `nilguard`, `httpclient`, `urlredact`, `signer`, `stringsx`, `protocol`,
+  concern (`ctxwait`, `jitter`, `poller`, `nilguard`, `httpclient`, `urlredact`, `signer`, `stringsx`, `protocol`,
   `googlecreds`). Before you write a small helper, look there and in the standard library (`cmp.Or`, `maps.Keys`,
   `slices`).
+  A loop that runs on a schedule (interval, jitter, backoff, stop by context) is `pkgs/poller`: `internal/archtest` fails for a
+  `time.NewTicker` or `time.Tick` in non-test code outside it, except the loops on the allow-list of `poller_test.go`.
 - **`domain`, `ports` and `core` import no client library.** The check lists the SDKs of the clouds, databases and queues (`sdkModules`) and fails for an import of one from a non-test file of these layers, or of `pkgs/awsnotmodified` or `pkgs/googlecreds`,
   the two helpers of `pkgs` that carry an SDK type (no package of these layers imports them today). A test file of
   these layers is not read for this rule. Only adapters and the application import them. The allow-list for this rule is empty; `segmentadmin` was the last package that broke it.
