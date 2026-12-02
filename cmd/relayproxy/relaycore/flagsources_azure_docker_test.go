@@ -64,8 +64,11 @@ func TestE2E_FlagSourcesAzure(t *testing.T) {
 				below = func(key string) string { return tt.prefix + "/" + key }
 			}
 
+			sink := newSpanSink(t)
+
 			runFlags(t, &flagStore{
-				env: map[string]string{"AZKEY": azurite.AccountKey},
+				tune: sink.tune,
+				env:  map[string]string{"AZKEY": azurite.AccountKey},
 				put: func(key string, data []byte) {
 					_, putErr := client.UploadBuffer(t.Context(), container, below(key), data, nil)
 					require.NoError(t, putErr)
@@ -85,6 +88,7 @@ func TestE2E_FlagSourcesAzure(t *testing.T) {
 					poll()
 
 					assert.Positive(t, wire.lists.Load()-lists, "the round lists")
+					sink.assertClientSpans(t, wire, azurite.AccountKey)
 					assert.Zero(t, wire.reads.Load()-reads, "no blob is read: no marker moved")
 				},
 			})

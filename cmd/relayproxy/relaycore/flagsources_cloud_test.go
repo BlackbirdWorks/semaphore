@@ -47,8 +47,11 @@ func TestE2E_FlagSourcesGCS(t *testing.T) {
 				below = func(key string) string { return tt.prefix + "/" + key }
 			}
 
+			sink := newSpanSink(t)
+
 			runFlags(t, &flagStore{
-				env: map[string]string{},
+				tune: sink.tune,
+				env:  map[string]string{},
 				put: func(key string, data []byte) {
 					server.CreateObject(fakestorage.Object{BucketName: gcsFlagBucket, Name: below(key), Content: data})
 				},
@@ -66,6 +69,7 @@ func TestE2E_FlagSourcesGCS(t *testing.T) {
 					poll()
 
 					assert.Positive(t, wire.lists.Load()-lists, "the round lists")
+					sink.assertClientSpans(t, wire)
 					assert.Zero(t, wire.reads.Load()-reads, "no object is read: no marker moved")
 				},
 			})
