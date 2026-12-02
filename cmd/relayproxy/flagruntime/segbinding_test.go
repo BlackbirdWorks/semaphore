@@ -310,7 +310,7 @@ func startSnapshotRig(t *testing.T, doc string) *snapshotRig {
 		reports: make(chan string, 64), logs: &logLines{},
 	}
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
 	eng := flagruntime.NewEngine(nil, newService(t), rig.holder, flagruntime.WithSegmentStores(stores),
 		flagruntime.WithSegments(&flagruntime.SegmentEnv{Binder: &memBinder{source: rig.source}}))
 
@@ -672,7 +672,7 @@ func startPoll(
 	t.Helper()
 
 	stores := flagruntime.StoreTable{
-		connAudiences: {Kind: kindRedis, Store: bothStore{}}, connOther: {Kind: kindRedis, Store: bothStore{}},
+		connAudiences: {Kind: kindRedis, Store: bothStore()}, connOther: {Kind: kindRedis, Store: bothStore()},
 	}
 	holder := flagruntime.NewHolder()
 	eng := flagruntime.NewEngine(nil, newService(t), holder, flagruntime.WithSegmentStores(stores),

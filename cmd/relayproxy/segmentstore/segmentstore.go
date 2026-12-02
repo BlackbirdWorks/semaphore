@@ -3,21 +3,22 @@ package segmentstore
 import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
-// storeOf is the type that serves the segments of a kind of connection, as a typed nil, or nil for a kind that cannot
-// serve segments.
-func storeOf(kind string) any {
+// storeOf is what the store of a kind of connection serves, as its adapter states it; the zero value for a kind that
+// cannot serve segments.
+func storeOf(kind string) segment.Store {
 	switch kind {
 	case bootstrap.TypeRedis:
-		return (*redissegment.Provider)(nil)
+		return redissegment.Store()
 	case bootstrap.TypeValkey:
-		return (*valkeysegment.Provider)(nil)
+		return valkeysegment.Store()
 	}
 
-	return nil
+	return segment.Store{}
 }
 
 // New describes the connections of a bootstrap configuration: every connection by name, with its kind and, for a kind

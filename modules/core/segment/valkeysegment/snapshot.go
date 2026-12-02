@@ -254,3 +254,13 @@ func isWrongType(err error) bool {
 
 	return ok && redisproto.IsWrongTypeReply(verr.Error())
 }
+
+// Store states what the provider serves, for the check of a definition before any connection is opened: the lookup
+// mode, the snapshot mode and the versions. The values are typed nil pointers and are only read for being set.
+func Store() segment.Store {
+	return segment.Store{
+		Provider:  (*Provider)(nil),
+		Source:    (*Provider)(nil),
+		Versioner: (*Provider)(nil),
+	}
+}

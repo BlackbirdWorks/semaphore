@@ -16,22 +16,27 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-// lookupStore serves the lookup mode only, snapshotStore the snapshot mode only, bothStore both: the capabilities of a
-// store are the interfaces that its type implements.
+// lookupStore serves the lookup mode only, snapshotStore the snapshot mode only, bothStore both.
+func lookupStore() segment.Store { return segment.Store{Provider: lookupProvider{}} }
+
+func snapshotStore() segment.Store {
+	return segment.Store{Source: snapshotProvider{}, Versioner: snapshotProvider{}}
+}
+
+func bothStore() segment.Store {
+	return segment.Store{Provider: lookupProvider{}, Source: snapshotProvider{}, Versioner: snapshotProvider{}}
+}
+
 type (
-	lookupStore   struct{ segment.NoCapabilities }
-	snapshotStore struct{}
-	bothStore     struct {
-		lookupStore
-		snapshotStore
-	}
+	lookupProvider   struct{ segment.NoCapabilities }
+	snapshotProvider struct{}
 )
 
-func (lookupStore) Contains(context.Context, []segment.Lookup) error { return nil }
+func (lookupProvider) Contains(context.Context, []segment.Lookup) error { return nil }
 
-func (snapshotStore) Version(context.Context, string) (string, error) { return "", nil }
+func (snapshotProvider) Version(context.Context, string) (string, error) { return "", nil }
 
-func (snapshotStore) Members(context.Context, string) iter.Seq2[string, error] {
+func (snapshotProvider) Members(context.Context, string) iter.Seq2[string, error] {
 	return func(func(string, error) bool) {}
 }
 
@@ -61,7 +66,7 @@ func audienceDoc(connection, mode string) string {
 func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 	t.Parallel()
 
-	redis := func(store any) flagruntime.StoreTable {
+	redis := func(store segment.Store) flagruntime.StoreTable {
 		return flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: store}}
 	}
 
@@ -76,11 +81,11 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 		wantServed    bool
 	}{
 		{
-			name: "snapshot default is served", stores: redis(bothStore{}), doc: audienceDoc(connAudiences, ""),
+			name: "snapshot default is served", stores: redis(bothStore()), doc: audienceDoc(connAudiences, ""),
 			wantObjState: flagruntime.ObjectOK, wantServed: true,
 		},
 		{
-			name: "lookup is served", stores: redis(bothStore{}), doc: audienceDoc(connAudiences, "lookup"),
+			name: "lookup is served", stores: redis(bothStore()), doc: audienceDoc(connAudiences, "lookup"),
 			wantObjState: flagruntime.ObjectOK, wantServed: true,
 		},
 		{
@@ -88,7 +93,7 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 			wantObjState: flagruntime.ObjectOK, wantServed: true,
 		},
 		{
-			name: "unknown connection", stores: redis(bothStore{}), doc: audienceDoc("nowhere", ""),
+			name: "unknown connection", stores: redis(bothStore()), doc: audienceDoc("nowhere", ""),
 			wantObjState: flagruntime.ObjectOK, wantServed: true, wantRejected: 1,
 			wantNotice: `segments[1].connection: "nowhere" is not a connection of the bootstrap file`,
 		},
@@ -100,21 +105,21 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 			wantNotice: `segments[1].connection: "audiences" is a "s3" connection, which cannot serve segments`,
 		},
 		{
-			name: "lookup that the store cannot serve", stores: redis(snapshotStore{}),
+			name: "lookup that the store cannot serve", stores: redis(snapshotStore()),
 			doc: audienceDoc(connAudiences, "lookup"), wantObjState: flagruntime.ObjectOK, wantServed: true,
 			wantRejected: 1,
 			wantNotice: `segments[1].mode: the store does not support the segment mode: ` +
 				`segment "audience": mode "lookup", store "redis"`,
 		},
 		{
-			name: "snapshot that the store cannot serve", stores: redis(lookupStore{}),
+			name: "snapshot that the store cannot serve", stores: redis(lookupStore()),
 			doc: audienceDoc(connAudiences, ""), wantObjState: flagruntime.ObjectOK, wantServed: true,
 			wantRejected: 1,
 			wantNotice: `segments[1].mode: the store does not support the segment mode: ` +
 				`segment "audience": mode "snapshot", store "redis"`,
 		},
 		{
-			name: "every bad definition has its reason", stores: redis(bothStore{}),
+			name: "every bad definition has its reason", stores: redis(bothStore()),
 			doc: segHeader + "  - name: one\n    connection: nowhere\n  - name: two\n    connection: audiences\n" +
 				"  - name: three\n    connection: elsewhere\n",
 			wantObjState: flagruntime.ObjectOK, wantServed: true, wantRejected: 2,
@@ -122,7 +127,7 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 				`segments[2].connection: "elsewhere" is not a connection of the bootstrap file`,
 		},
 		{
-			name: "keys layout with snapshot", stores: redis(bothStore{}),
+			name: "keys layout with snapshot", stores: redis(bothStore()),
 			doc:          segHeader + "  - name: audience\n    connection: audiences\n    layout: keys\n",
 			wantObjState: flagruntime.ObjectInvalid,
 			wantObjReason: "controlplane: invalid document: segments[0].layout: segment \"audience\": " +
@@ -131,7 +136,7 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 				"layout \"keys\" with mode \"snapshot\": the keys layout is lookup-only",
 		},
 		{
-			name: "version interval without a key", stores: redis(bothStore{}),
+			name: "version interval without a key", stores: redis(bothStore()),
 			doc: segHeader + "  - name: audience\n    connection: audiences\n" +
 				"    version: {interval: 5s}\n",
 			wantObjState:  flagruntime.ObjectInvalid,
@@ -190,7 +195,7 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 func TestARejectedDynamicDefinitionAnswersNotConfigured(t *testing.T) {
 	t.Parallel()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	built := buildAndCommit(t, builder, content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(useFlagsYAML)),
@@ -254,7 +259,7 @@ func TestARejectedDynamicDefinitionAnswersNotConfigured(t *testing.T) {
 func TestRejectionsAreReportedOnceAndCounted(t *testing.T) {
 	t.Parallel()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	all := objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
@@ -344,7 +349,7 @@ func TestEngineLogsRejectedDefinitionsOnce(t *testing.T) {
 	t.Parallel()
 
 	handler := newRecordingHandler()
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
 	harness := newRigLogger(t, slog.New(handler), flagruntime.Hooks{}, flagruntime.WithSegmentStores(stores))
 	harness.start()
 
@@ -383,7 +388,7 @@ func TestEngineLogsRejectedDefinitionsOnce(t *testing.T) {
 func TestStoreTable(t *testing.T) {
 	t.Parallel()
 
-	table := flagruntime.StoreTable{tablePresent: {Kind: kindRedis, Store: bothStore{}}}
+	table := flagruntime.StoreTable{tablePresent: {Kind: kindRedis, Store: bothStore()}}
 
 	tests := []struct {
 		name      string

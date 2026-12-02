@@ -107,7 +107,7 @@ func viewBuilder(tb testing.TB, binder flagruntime.SegmentBinder) *flagruntime.B
 func viewBuilderWith(tb testing.TB, env *flagruntime.SegmentEnv) *flagruntime.Builder {
 	tb.Helper()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
 
 	return flagruntime.NewBuilder(newService(tb), flagruntime.BuilderOptions{SegmentStores: stores, Segments: env})
 }
@@ -326,7 +326,7 @@ func TestRunSegmentVersions(t *testing.T) {
 	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	holder := flagruntime.NewHolder()
 	eng := flagruntime.NewEngine(nil, newService(t), holder,
-		flagruntime.WithSegmentStores(flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}),
+		flagruntime.WithSegmentStores(flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}),
 		flagruntime.WithSegments(&flagruntime.SegmentEnv{Binder: &memBinder{source: source}}))
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -434,7 +434,7 @@ func TestSegmentViewGroupsAndSettings(t *testing.T) {
 
 	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "strict": {memberBob}})
 	binder := &memBinder{source: source}
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore{}}}
+	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Store: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
 		SegmentStores: stores, Segments: &flagruntime.SegmentEnv{
 			Binder: binder, Observer: &counters,
