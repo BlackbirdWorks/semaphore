@@ -179,7 +179,12 @@ const maxPath = 200
 // indexes: never a value); TOML has no such reader, so the decoder's own key and position are given.
 func (d *decodeError) dateFacts() string {
 	if d.format == "toml" {
-		return d.tomlDateFacts()
+		if decodeErr, ok := errors.AsType[*toml.DecodeError](d.err); ok {
+			row, column := decodeErr.Position()
+
+			return fmt.Sprintf("invalid TOML at line %d, column %d: a date is not read in %s: %s",
+				row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), dateForms)
+		}
 	}
 
 	_, _, err := controlplane.UnmarshalFlags(d.body, d.format)
@@ -194,19 +199,7 @@ func (d *decodeError) dateFacts() string {
 		return stringsx.TruncateRunes(safeText(decode.Path), maxPath) + ": " + decode.Reason + where
 	}
 
-	return "a date is not read: " + dateForms
-}
-
-func (d *decodeError) tomlDateFacts() string {
-	decodeErr, ok := errors.AsType[*toml.DecodeError](d.err)
-	if !ok {
-		return "a date is not read: " + dateForms
-	}
-
-	row, column := decodeErr.Position()
-
-	return fmt.Sprintf("invalid TOML at line %d, column %d: a date is not read in %s: %s",
-		row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), dateForms)
+	return decodeFacts(d.format, d.err)
 }
 
 // dateForms are the dates that the loader reads in TOML: an unquoted offset date-time, a local date-time (read in
