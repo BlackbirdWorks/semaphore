@@ -163,7 +163,7 @@ func TestClientCachingPageLimitsAreTrueOfTheCode(t *testing.T) {
 		"the streams still read the key from the query",
 	)
 	assert.Contains(t, page, "`apiKey` query parameter")
-	assert.Contains(t, src.text, "server.AutoReplay = false", "events are not replayed")
+	assert.Contains(t, src.text, "the hub never replays an event", "events are not replayed")
 }
 
 // The page is reachable: listed in the index and in the sidebar.

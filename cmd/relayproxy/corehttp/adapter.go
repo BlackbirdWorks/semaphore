@@ -260,18 +260,17 @@ type view struct {
 }
 
 var (
-	_ service.FlagSet           = (*view)(nil)
-	_ service.ConfigSnapshotted = (*view)(nil)
-	_ service.EventAcceptor     = (*view)(nil)
-	_ service.FlagChanger       = (*view)(nil)
-	_ service.FlagChangeTagger  = (*view)(nil)
-	_ service.FlagChangeBodier  = (*view)(nil)
-	_ service.ConfigTagger      = (*view)(nil)
-	_ service.ConfigBodier      = (*view)(nil)
-	_ service.SegmentUser       = (*view)(nil)
-	_ service.ConfigVersioned   = (*view)(nil)
-	_ service.EvaluationTagger  = (*view)(nil)
-	_ service.OrderedEvaluator  = (*view)(nil)
+	_ service.FlagSet          = (*view)(nil)
+	_ service.EventAcceptor    = (*view)(nil)
+	_ service.FlagChanger      = (*view)(nil)
+	_ service.FlagChangeTagger = (*view)(nil)
+	_ service.FlagChangeBodier = (*view)(nil)
+	_ service.ConfigTagger     = (*view)(nil)
+	_ service.ConfigBodier     = (*view)(nil)
+	_ service.SegmentUser      = (*view)(nil)
+	_ service.ConfigVersioned  = (*view)(nil)
+	_ service.EvaluationTagger = (*view)(nil)
+	_ service.OrderedEvaluator = (*view)(nil)
 )
 
 // Capabilities implements [service.FlagSet]: the view has every optional behaviour of a flag set.

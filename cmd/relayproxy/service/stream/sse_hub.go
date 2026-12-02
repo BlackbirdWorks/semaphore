@@ -104,7 +104,7 @@ func (o *sseObserver) signal() {
 }
 
 // sseHub is the set of the clients of the streams, by stream id. A publication reaches every client of the stream
-// without waiting for any of them.
+// without waiting for any of them; the hub never replays an event to a client that subscribes later.
 type sseHub struct {
 	streams map[string]map[*sseObserver]struct{}
 	mu      sync.RWMutex

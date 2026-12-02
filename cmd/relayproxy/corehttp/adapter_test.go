@@ -541,10 +541,7 @@ func TestAdapter_ConfigSnapshotIsTheSwapThatRebuiltTheFlagSet(t *testing.T) {
 		flagSet, err := adapter.FlagSet(tenantKey)
 		require.NoError(t, err)
 
-		ordered, ok := flagSet.Capabilities().Versioned.(service.ConfigSnapshotted)
-		require.True(t, ok, "the flag set of the core knows the order of its configurations")
-
-		return ordered.ConfigSnapshot()
+		return flagSet.Capabilities().Versioned.ConfigSnapshot()
 	}
 
 	first := snapshot()

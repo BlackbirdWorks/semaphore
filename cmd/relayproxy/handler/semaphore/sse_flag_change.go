@@ -99,16 +99,7 @@ func (h *SSEFlagChange) state(apiKey string) stream.State {
 		versioned := set.Capabilities().Versioned
 
 		return stream.ConfigIdentity{
-			ETag: versioned.ConfigETag(), ModifiedAt: versioned.ConfigModified(), Snapshot: configSnapshot(versioned),
+			ETag: versioned.ConfigETag(), ModifiedAt: versioned.ConfigModified(), Snapshot: versioned.ConfigSnapshot(),
 		}, nil
 	}
-}
-
-// configSnapshot is the order of the configuration a flag set serves, zero for a flag set that does not know it.
-func configSnapshot(versioned service.ConfigVersioned) uint64 {
-	if ordered, ok := versioned.(service.ConfigSnapshotted); ok {
-		return ordered.ConfigSnapshot()
-	}
-
-	return 0
 }

@@ -277,7 +277,7 @@ func (f *WSFlagChange) snapshot(apiKey string) uint64 {
 		return 0
 	}
 
-	return configSnapshot(set.Capabilities().Versioned)
+	return set.Capabilities().Versioned.ConfigSnapshot()
 }
 
 // pingPongLoop is a keep-alive call to the client.
