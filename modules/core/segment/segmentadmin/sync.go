@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // DefaultSyncInterval is the pause between two checks of a source.
@@ -151,36 +151,46 @@ func Sync(ctx context.Context, store Store, target *Target, src *ObjectSource, o
 		interval = DefaultSyncInterval
 	}
 
-	wait := opts.Wait
-	if wait == nil {
-		wait = ctxwait.Sleep
+	wait := poller.Wait
+	if opts.Wait != nil {
+		// A seam of a test: its failure while ctx lives only ends the pause, as it always did.
+		wait = func(ctx context.Context, delay time.Duration, _ <-chan struct{}) error {
+			waitErr := opts.Wait(ctx, delay)
+			if waitErr != nil && ctx.Err() == nil {
+				return nil
+			}
+
+			return waitErr
+		}
 	}
 
-	failures := 0
+	cfg := &poller.Config{
+		Wait:      wait,
+		Interval:  interval,
+		Immediate: true,
+		// The interval doubled for each failure in a row, up to 1<<maxBackoffShift intervals and never above
+		// MaxSyncInterval (the interval is at most that, so the product cannot overflow).
+		Backoff: poller.Backoff{
+			Base:   interval,
+			Factor: 2,
+			Max:    min(interval<<maxBackoffShift, MaxSyncInterval),
+		},
+	}
 
-	for ctx.Err() == nil {
-		round := SyncRound(ctx, store, target, src, opts)
-
-		delay := interval
-
-		if round.Outcome == OutcomeFailed {
-			delay = backoff(interval, failures)
-			failures++
-		} else {
-			failures = 0
+	// Run returns the end of ctx, which is the normal end of a sync; a bad option was refused above.
+	_ = poller.Run(ctx, cfg, func(ctx context.Context) error {
+		if SyncRound(ctx, store, target, src, opts).Outcome == OutcomeFailed {
+			return errRoundFailed
 		}
 
-		_ = wait(ctx, delay) // it returns when ctx ends, and the loop ends with it
-	}
+		return nil
+	})
 
 	return nil
 }
 
-// backoff is the pause after failures in a row: the interval doubled each time, up to 1<<maxBackoffShift intervals.
-// The interval is at most [MaxSyncInterval], so the product cannot overflow.
-func backoff(interval time.Duration, failures int) time.Duration {
-	return min(interval<<min(failures, maxBackoffShift), MaxSyncInterval)
-}
+// errRoundFailed tells the poller that a round failed, which makes the next pause longer.
+var errRoundFailed = errors.New("segmentadmin: sync round failed")
 
 // logRound writes the line of a round: counts and the duration, never an id. A skipped round and a failed one are
 // warnings with their reason; a round that the end of the context stopped is information.

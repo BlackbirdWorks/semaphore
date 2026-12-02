@@ -31,7 +31,6 @@ type pollerAllowed struct {
 func pollerAllowList() []pollerAllowed {
 	return []pollerAllowed{
 		{"pkgs/poller/", "the one loop: the ticker source of the callers that keep a seam for it is here"},
-		{"modules/core/segment/segmentadmin/", "converted after the segmentadmin split"},
 		{
 			"exporter/data_exporter.go",
 			"the flush timer of the exporter, tied to its event queue and its close: a flush, not a poll",
