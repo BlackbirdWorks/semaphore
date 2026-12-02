@@ -101,17 +101,47 @@ func (b *syncBuffer) String() string {
 
 // store is a directory that a publisher fills: the objects by content, and the manifest last.
 type store struct {
-	t   *testing.T
-	dir string
-	gen uint64
+	t *testing.T
+	// remote, when set, is a bucket or a container that holds the objects instead of the directory.
+	remote *remoteStore
+	dir    string
+	gen    uint64
+}
+
+// remoteStore is the object store of a test that runs the relay on a cloud source: the connection as the bootstrap file
+// has it, and how the test writes and removes an object.
+type remoteStore struct {
+	put    func(key string, data []byte)
+	remove func(key string)
+	// connection is the body of the connection named connName, each line indented by four spaces.
+	connection string
 }
 
 func (s *store) put(key string, data []byte) {
 	s.t.Helper()
 
+	if s.remote != nil {
+		s.remote.put(key, data)
+
+		return
+	}
+
 	path := filepath.Join(s.dir, key)
 	require.NoError(s.t, os.MkdirAll(filepath.Dir(path), 0o750))
 	require.NoError(s.t, os.WriteFile(path, data, 0o600))
+}
+
+// remove deletes one object.
+func (s *store) remove(key string) {
+	s.t.Helper()
+
+	if s.remote != nil {
+		s.remote.remove(key)
+
+		return
+	}
+
+	require.NoError(s.t, os.Remove(filepath.Join(s.dir, key)))
 }
 
 // publish writes the flag set of tenantKey over one flags object that holds the flag f valued value.
@@ -210,6 +240,8 @@ type rigOptions struct {
 	reads        chan string
 	drainWait    func(ctx context.Context, delay time.Duration) error
 	onDraining   func(ctx context.Context)
+	// remote runs the relay on a cloud store instead of the directory.
+	remote *remoteStore
 	// shareStore makes the relay read the store of another relay of the test (a replica, or the restart of one): the
 	// store is not filled again.
 	shareStore *store
@@ -262,6 +294,8 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		timeoutEnd: make(chan context.CancelFunc, 1), timeoutFor: make(chan time.Duration, 1),
 		hardStop: make(chan context.CancelFunc, 1), label: t.Name(),
 	}
+
+	rig.store.remote = ropts.remote
 
 	switch {
 	case ropts.shareStore != nil:
@@ -428,6 +462,11 @@ func (r *relayRig) writeConfig(extra string) {
 	}
 
 	doc := bootstrapDoc(dir, extra)
+	if r.store.remote != nil {
+		doc = "version: 2\nconnections:\n  " + connName + ":\n" + r.store.remote.connection +
+			"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n  jitter: 0\n" + extra
+	}
+
 	if r.plain != "" {
 		doc = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\nflagSets:\n  jitter: 0\n" +
 			r.plain + extra
