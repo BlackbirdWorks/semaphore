@@ -1,0 +1,232 @@
+# Flag sets from Redis
+
+The relay can read its flag set files and flag files from the string keys of a Redis server. Use a connection of type
+`redis`: the one that serves [dynamic segments](../configure-flags/segments-redis.md). How the relay serves the flags is
+the same as for S3: see [flag sets from your buckets](flag-sources.md). A Valkey server works through the same
+connection type. The Go module retriever and the `evaluate` command are another thing: see
+[the Redis retriever](../integrations/retrievers/redis.md).
+
+- You change a flag set by writing a key (`SET`). No restart.
+- The relay asks the server at every poll. It does not subscribe to anything, so a change reaches the relay at the next
+  poll: see `flagSets.pollInterval`.
+- A value that did not change is never loaded twice, even when it is written again.
+- Nothing is kept on disk, unless you set the optional [cache directory](flag-sources.md#cache-directory). A restart
+  reads Redis again.
+
+## Example
+
+One key for each flag set file and one for each flag file. The relay lists the prefix `flagsets/`:
+
+```yaml
+version: 2
+connections:
+  redis:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    username: semaphore
+    password: {fromEnv: REDIS_PASSWORD}
+    tls: {enable: true, caBundleFile: /etc/semaphore/redis-ca.pem}
+    maxRequestsPerSecond: 20                    # optional
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: redis, prefix: flagsets/}
+```
+
+Load the keys with `redis-cli`. `-x` reads the value from the standard input:
+
+```shell
+redis-cli -x SET flagsets/checkout.yaml < flagset-checkout.yaml
+redis-cli -x SET flags/checkout.yaml < flags-checkout.yaml
+```
+
+The flag set file names its flag file by key (`flags/checkout.yaml`), the same way as in a bucket:
+
+```yaml
+apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+flags:
+  - key: flags/checkout.yaml
+```
+
+- The format of a key comes from its extension: `.yaml`, `.yml` or `.json` (`.toml` for a flag file). A key without
+  one, such as `flags`, is refused.
+- A key is a clean relative name of at most 1024 bytes. A key with a slash is in a folder, as in a bucket.
+- Keys that are not strings (a set of the segments, for example) are not flag files and are left out of a listing.
+- To name each flag set file, give the source a `key` instead of a `prefix`: `{connection: redis, key: flagsets/checkout.yaml}`.
+  Then a flag set file that disappears keeps its flags, and a new one needs its line and a `SIGHUP`.
+
+## A layout of GO Feature Flag: one flag for each key
+
+GO Feature Flag keeps one flag in each key: the key is the flag name (after a prefix) and the value is the flag as
+JSON. You can keep that layout. Name the keys under the prefix as a flag file in the connection (`flagFiles`), and
+read that name from a source:
+
+```yaml
+version: 2
+connections:
+  redis:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    flagFiles:
+      - {key: goff-flags.json, prefix: "goff:"}   # a name for the flag file; the keys under goff: are its flags
+flags:
+  sources:
+    - {connection: redis, key: goff-flags.json}
+  apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+```
+
+Write the flags as before:
+
+```shell
+redis-cli SET goff:new-checkout '{"variations":{"enabled":true,"disabled":false},"defaultRule":{"variation":"disabled"}}'
+```
+
+The relay reads every key that starts with `goff:` and serves them as one flag file, which a flag set file can also
+name (`flags: - key: goff-flags.json`).
+
+- The flag name is the key without the prefix, once. The flags are sorted by name.
+- `goff-flags.json` is a name, not a key of the server: it ends in `.json`, and it stands in front of a key of the same name.
+- The prefix is taken as it is: `*`, `?` and `[` in it are not patterns (GO Feature Flag passes them to the server as patterns).
+- A value that is not JSON fails the whole flag file, as in GO Feature Flag: the flags of the last good read stay.
+- A key that is deleted is a flag that is gone. No key at all under the prefix is a flag file that is not there yet:
+  the flags stay (GO Feature Flag serves an empty file).
+- A prefix may be empty (`prefix: ""`): every key of the database is a flag, as in GO Feature Flag.
+- A change of one key is a new flag file with that flag changed. The relay serves it at the next poll.
+
+The relay reads the keys one after the other while they may change. It does not read a snapshot: a flag changed while
+a poll runs is read as it is at that moment, and the next poll reads the settled state. A document is never served
+half-parsed.
+
+## One connection for the segments and the flags
+
+The connection you use for [dynamic segments](../configure-flags/segments-redis.md) can be a flag source too: the
+address, the login, TLS and the timeouts are the same settings, and the relay opens a client of its own for each use.
+
+```yaml
+version: 2
+connections:
+  redis:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    password: {fromEnv: REDIS_PASSWORD}
+    keyPrefix: "acme:segment:"                  # the segments, see the segments page
+flagSets:
+  sources:
+    - {connection: redis, prefix: flagsets/}
+```
+
+A connection that no flag source names is not built as a flag source.
+
+## A read-only user
+
+The relay sends `GET` and `SCAN` and nothing else. This user can do that on the keys of the examples above:
+
+```shell
+redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:*' -@all +get +scan
+```
+
+- Verified against a real Redis 7 and a real Valkey 8: this user reads the keys of those patterns, and a key outside
+  them, a missing `+scan`, a wrong password and a user that does not exist are all `the store refuses the object (denied)`.
+- Keep a `prefix` (or a flag file prefix) inside the patterns. A listing reads every value under its prefix: one outside
+  the patterns fails the whole listing.
+
+## What the relay reads
+
+| Step | Command |
+|---|---|
+| A flag set file or a flag file by `key` | `GET <key>` |
+| A `prefix`, one page of at most 1000 keys | `SCAN 0 MATCH <prefix>* COUNT 1000` to the end of the cursor, then `GET` of each key of the page |
+| A flag file of `flagFiles` | `SCAN` of its prefix, then `GET` of each key |
+
+- `SCAN` goes through the whole keyspace, whatever the prefix: keep the database small, or give the flags a database of
+  their own (`db`).
+- Redis keeps no version of a key: the change is found by a SHA-256 of the value. A listing therefore reads every value
+  under the prefix at every poll. Keep the prefix to flag files, and `maxRequestsPerSecond` and `pollInterval` in mind.
+- A value is read whole and then checked against the size limit of the relay, see [flag sources](flag-sources.md#limits).
+- Redis keeps no time for a key: the date of a flag set is not known. Changes are found by content, so every edit is served.
+- With a cluster (`cluster: true`, or several `addresses`) every master is scanned and each `GET` follows the redirect of
+  its slot. Verified against a stub cluster, not a real one.
+- Redis Sentinel is not supported by the connection.
+- `type: valkey` is not a flag source yet. A Valkey server works through `type: redis`.
+
+## What the relay does with an answer
+
+| Answer | What happens |
+|---|---|
+| The value | It is read. An unchanged value is not loaded again |
+| No such key | A flag set file that was served keeps its flags; one that was never there is not served yet |
+| `NOAUTH`, `WRONGPASS`, `NOPERM` | Refused (`denied`): a flag set file that was served keeps its flags |
+| A certificate that is not trusted | Refused (`denied`) |
+| A timeout, a lost connection, `LOADING`, `READONLY`, `CLUSTERDOWN` | The flag sets keep what they served and the relay tries again at the next poll |
+
+## Connection settings
+
+The settings of the `redis` connection are in [the configuration reference](bootstrap-config.md). A flag source adds two:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit). Each `GET` and each `SCAN` round trip is one request |
+| `flagFiles[].key`, `flagFiles[].prefix` | none | A flag file of the layout of GO Feature Flag: its name (ends in `.json`) and the prefix of its keys |
+
+`keyPrefix`, `atomic`, `script` and `lookupTimeout` are for the segments only. `timeouts.connect`, `timeouts.read` and
+`timeouts.write` bound each command. One poll of a listing is bounded at 30 seconds in all.
+
+## If it does not work
+
+Read the log of the relay, in this order:
+
+1. `the store refuses the object (denied)`: the server refused the login or the command. It is `NOAUTH` (no password
+   sent), `WRONGPASS` (a wrong password or user), `NOPERM` (the ACL of the user), or a certificate that is not trusted.
+   Check, in this order:
+   - the `password` and the `username` of the connection, and `tls` (a wrong CA is also this line);
+   - the ACL of the user: `redis-cli ACL GETUSER <user>` shows the commands and the key patterns;
+   - that the `prefix` is inside the key patterns of the user.
+2. `the store could not be read now (error)` at every poll: the relay got no answer, or the server answered `LOADING`,
+   `READONLY` or `CLUSTERDOWN`. The log does not say which. Check that the `addresses` can be reached from the relay
+   (`redis-cli -h <host> PING`), then that the server is up.
+3. For a flag file of `flagFiles`, `flags redis/goff-flags.json: the store could not be read now (error)`: the same
+   line, and also a value under the prefix that is not JSON. Look at the values: `redis-cli --scan --pattern 'goff:*'`,
+   then `redis-cli GET <key>` for each.
+4. `flags redis/goff-flags.json: the object does not exist`: no key starts with the prefix. Check the `prefix` and the
+   database (`db`) with `redis-cli --scan --pattern 'goff:*'`.
+5. Nothing is logged and the flag set never appears: its key is not in Redis, so the relay waits for it. Check the name
+   with `redis-cli --scan --pattern 'flagsets/*'`, and the extension of the key.
+
+A refused read is reported: the relay logs `the pass failed` with a reason, keeps the last good flag sets and tries
+again at the next poll. The password, the user name and the content of a value are never written to a log, an error,
+`/info`, `/readyz`, `/metrics` or a trace.
+
+See the [runbook](runbook.md) for a store outage.
+
+## Verified
+
+- Against a real Redis 7 and a real Valkey 8 (the `docker` tests): the conformance suites of the object store and of the
+  listing, the layout of GO Feature Flag with a prefix that holds glob characters, the ACL user of this page, and a
+  password that changes while the relay runs.
+- Against a stand-in for the protocol only: TLS (a trusted and an untrusted CA), a cluster, timeouts, `LOADING`, a
+  server that closes the connection, and the relay as a whole (OFREP answers, a new key, a changed value, a key that goes
+  away, the change stream).
+
+## If you come from GO Feature Flag
+
+The `redis` retriever of GO Feature Flag scans the keys under `redisPrefix` and builds one flag file from them, where
+each key is a flag. Here that is `flagFiles`; and a plain key can hold a whole flag set file or flag file instead.
+
+| `GO Feature Flag` | Semaphore |
+|---|---|
+| `kind: redis` | `connections.<name>.type: redis` |
+| `redisOptions.addr` | `connections.<name>.addresses` (a list) |
+| `redisOptions.username`, `redisOptions.password`, `redisOptions.db` | `username`, `password` (a secret), `db` |
+| `redisOptions.tlsEnabled` | `tls.enable`, with `tls.caBundleFile` and `tls.serverName` |
+| `redisPrefix` | `flagFiles[].prefix`, and `flagFiles[].key` for the name the source reads |
+
+The relay differs from GO Feature Flag in these points:
+
+- The prefix is literal (GO Feature Flag passes it as a pattern to the server).
+- No key under the prefix is not a flag file yet (GO Feature Flag serves an empty one), and a key that is deleted while
+  the relay reads is a flag that is gone (GO Feature Flag fails the read).
+- A value is compacted, and its fields keep their order (GO Feature Flag decodes it and encodes it again, which sorts the fields).
+- The read stops after the time bound of one poll, and a value larger than the size limit of the relay is refused.
+
+See [the configuration conversion](../migration/goff-config-conversion.md#table-5-retrievers-the-flag-sources) for every
+key.

@@ -264,29 +264,43 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 		admin := adminOn(t, address, "")
 
 		for _, command := range [][]any{
-			{"ACL", "SETUSER", "reader", "on", ">readerpw", "~flags:*", "-@all", "+get", "+scan"},
-			{"ACL", "SETUSER", "noscan", "on", ">readerpw", "~flags:*", "-@all", "+get"},
+			{"ACL", "SETUSER", "reader", "on", ">readerpw", "~flagsets/*", "~flags/*", "~goff:*", "-@all", "+get", "+scan"},
+			{"ACL", "SETUSER", "noscan", "on", ">readerpw", "~flagsets/*", "-@all", "+get"},
 			{"ACL", "SETUSER", "nokeys", "on", ">readerpw", "-@all", "+get", "+scan"},
 		} {
 			require.NoError(t, admin.Do(t.Context(), command...).Err())
 		}
 
-		require.NoError(t, admin.Set(t.Context(), "flags:a.yaml", "x: 1\n", 0).Err())
+		require.NoError(t, admin.Set(t.Context(), "flagsets/a.yaml", "x: 1\n", 0).Err())
+		require.NoError(t, admin.Set(t.Context(), "goff:alpha", flagOne, 0).Err())
 		require.NoError(t, admin.Set(t.Context(), "secret:other", "no", 0).Err())
 
 		as := func(user, password string) *redisstore.Store {
-			return storeOn(t, address, func(o *redis.UniversalOptions) { o.Username, o.Password = user, password }, nil)
+			// the identity of the client (CLIENT SETINFO) is on, as the relay builds it
+			return storeOn(t, address, func(o *redis.UniversalOptions) {
+				o.Username, o.Password, o.DisableIdentity = user, password, false
+			}, nil)
 		}
 
 		reader := as("reader", "readerpw")
 
-		obj, err := read(t.Context(), reader, "flags:a.yaml", "")
+		obj, err := read(t.Context(), reader, "flagsets/a.yaml", "")
 		require.NoError(t, err)
 		assert.Equal(t, "x: 1\n", string(obj.Bytes))
 
-		page, err := reader.List(t.Context(), objectstore.ListRequest{Prefix: "flags:"})
+		page, err := reader.List(t.Context(), objectstore.ListRequest{Prefix: "flagsets/"})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"flags:a.yaml"}, keysOf(page.Entries))
+		assert.Equal(t, []string{"flagsets/a.yaml"}, keysOf(page.Entries))
+
+		// the flag file of the layout of GO Feature Flag is read with the same user
+		goff := storeOn(t, address, func(o *redis.UniversalOptions) {
+			o.Username, o.Password, o.DisableIdentity = "reader", "readerpw", false
+		},
+			func(cfg *redisstore.Config) { cfg.FlagFiles = []redisstore.FlagFile{{Key: goffKey, Prefix: "goff:"}} })
+
+		file, err := read(t.Context(), goff, goffKey, "")
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"alpha":`+flagOne+`}`, string(file.Bytes))
 
 		denied := []struct {
 			name string
@@ -295,13 +309,13 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 			{"a key outside the pattern", func() error { _, err := read(t.Context(), reader, "secret:other", ""); return err }},
 			{"a listing that reaches it", func() error { _, err := reader.List(t.Context(), objectstore.ListRequest{}); return err }},
 			{"no SCAN", func() error {
-				_, err := as("noscan", "readerpw").List(t.Context(), objectstore.ListRequest{Prefix: "flags:"})
+				_, err := as("noscan", "readerpw").List(t.Context(), objectstore.ListRequest{Prefix: "flagsets/"})
 
 				return err
 			}},
-			{"no key pattern", func() error { _, err := read(t.Context(), as("nokeys", "readerpw"), "flags:a.yaml", ""); return err }},
-			{"a wrong password", func() error { _, err := read(t.Context(), as("reader", "wrong"), "flags:a.yaml", ""); return err }},
-			{"a user that is not there", func() error { _, err := read(t.Context(), as("ghost", "x"), "flags:a.yaml", ""); return err }},
+			{"no key pattern", func() error { _, err := read(t.Context(), as("nokeys", "readerpw"), "flagsets/a.yaml", ""); return err }},
+			{"a wrong password", func() error { _, err := read(t.Context(), as("reader", "wrong"), "flagsets/a.yaml", ""); return err }},
+			{"a user that is not there", func() error { _, err := read(t.Context(), as("ghost", "x"), "flagsets/a.yaml", ""); return err }},
 		}
 
 		for _, tt := range denied {
