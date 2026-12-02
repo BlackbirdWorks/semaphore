@@ -17,12 +17,12 @@ import (
 )
 
 // The schedule of a background loop (interval, jitter, backoff, stop) is pkgs/poller: a loop of the relay does not
-// make its own. A [time.Ticker] or [time.Tick] in non-test code is such a loop in the making, so the rule below fails
-// for one outside pkgs/poller and the allow-list, which names each loop that is not a polling loop, with its reason.
+// make its own. A [time.Ticker] or [time.Tick] in non-test code, and a wait on a timer in a for loop (time.After,
+// time.NewTimer, Timer.Reset, time.Sleep), is such a loop in the making, so the rule below fails for one outside
+// pkgs/poller, pkgs/ctxwait and the allow-list, which names each loop that is not a polling loop, with its reason.
 
-// pollerAllowed is a loop that may keep its own [time.Ticker]. A Path that ends with a slash is a directory (its loops
-// are not converted yet: the entry is not checked for staleness); any other Path is one file, which must still have a
-// ticker or the entry is stale.
+// pollerAllowed is a loop that may keep its own [time.Ticker]. A Path that ends with a slash is a directory and any other
+// Path is one file: either must still have a site of the rule, or the entry is stale.
 type pollerAllowed struct {
 	Path   string
 	Reason string
@@ -40,9 +40,14 @@ func pollerAllowList() []pollerAllowed {
 			"the periodic clean of the queue of the event store, tied to the store and its close: not a poll",
 		},
 		{
-			"exporter/redshiftexporter/exporter.go",
-			"waits for one Redshift statement to finish (fixed rate around a long poll of the remote API, no jitter, no " +
-				"backoff): it ends when the statement does, so it is a completion wait, not a schedule",
+			"exporter/manager.go",
+			"reportDrops: one timer after each drop log line so that the log is written at most once every dropLogInterval, " +
+				"then back to the drop signal: a rate limit on a log, not a poll",
+		},
+		{
+			"variation.go",
+			"the drop log of the evaluation events: one timer after each log line so that it is written at most once every " +
+				"dropLogInterval, then back to the drop signal: a rate limit on a log, not a poll",
 		},
 		{
 			"cmd/relayproxy/service/stream/sse.go",
@@ -55,23 +60,38 @@ func pollerAllowList() []pollerAllowed {
 	}
 }
 
-// tickersIn counts the calls of [time.NewTicker] and [time.Tick] in the source of a file.
-func tickersIn(t *testing.T, path string) int {
+// Shapes of a schedule that the rule finds in non-test code. The first is a call anywhere; the others only count in the
+// body of a for loop, where a wait on a timer is a poll or a retry in the making.
+const (
+	shapeTicker = "ticker"
+	shapeAfter  = "time.After in a loop"
+	shapeTimer  = "time.NewTimer in a loop"
+	shapeSleep  = "time.Sleep in a loop"
+	shapeReset  = "Timer.Reset in a loop"
+)
+
+// loopWaitExempt are the directories whose timers are the wait of the module: the loop shapes (not the ticker) are
+// not checked there.
+func loopWaitExempt() []string {
+	return []string{"pkgs/poller/", "pkgs/ctxwait/"}
+}
+
+// schedulesIn lists the shapes found in the source of a file.
+func schedulesIn(t *testing.T, path string) []string {
 	t.Helper()
 
 	src, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	return tickersInSource(t, path, src)
+	return schedulesInSource(t, path, src)
 }
 
-func tickersInSource(t *testing.T, name string, src []byte) int {
+// timeImport returns the name that the file gives the time package ("" for none), and whether it is a dot import.
+func timeImport(t *testing.T, file *ast.File) (string, bool) {
 	t.Helper()
 
-	file, err := parser.ParseFile(token.NewFileSet(), name, src, 0)
-	require.NoError(t, err)
-
-	timeName := ""
+	name := ""
+	dot := false
 
 	for _, spec := range file.Imports {
 		importPath, unquoteErr := strconv.Unquote(spec.Path.Value)
@@ -81,33 +101,176 @@ func tickersInSource(t *testing.T, name string, src []byte) int {
 			continue
 		}
 
-		timeName = "time"
+		name = "time"
 		if spec.Name != nil {
-			timeName = spec.Name.Name
+			name = spec.Name.Name
+		}
+
+		dot = name == "."
+	}
+
+	return name, dot
+}
+
+// timeFunc is the name of the function of the time package that call calls, or "".
+func timeFunc(call *ast.CallExpr, local string, dot bool) string {
+	switch fun := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		pkg, ok := fun.X.(*ast.Ident)
+		if ok && !dot && pkg.Name == local {
+			return fun.Sel.Name
+		}
+	case *ast.Ident:
+		if dot {
+			return fun.Name
 		}
 	}
 
-	count := 0
+	return ""
+}
 
-	ast.Inspect(file, func(node ast.Node) bool {
-		sel, ok := node.(*ast.SelectorExpr)
-		if !ok {
-			return true
+// exprName is the name that a variable or a field goes by: x for x and for a.x.
+func exprName(expr ast.Expr) string {
+	switch e := expr.(type) {
+	case *ast.Ident:
+		return e.Name
+	case *ast.SelectorExpr:
+		return e.Sel.Name
+	case *ast.StarExpr:
+		return exprName(e.X)
+	}
+
+	return ""
+}
+
+// timerNames are the names of the variables and fields that hold a [time.Timer]: assigned from time.NewTimer or
+// time.AfterFunc, or declared with the type.
+func timerNames(file *ast.File, local string, dot bool) map[string]bool {
+	names := map[string]bool{}
+
+	isTimerType := func(expr ast.Expr) bool {
+		sel, ok := expr.(*ast.SelectorExpr)
+		if star, isStar := expr.(*ast.StarExpr); isStar {
+			sel, ok = star.X.(*ast.SelectorExpr)
 		}
 
-		pkg, ok := sel.X.(*ast.Ident)
-		if ok && timeName != "" && pkg.Name == timeName && (sel.Sel.Name == "NewTicker" || sel.Sel.Name == "Tick") {
-			count++
+		if !ok || sel.Sel.Name != "Timer" {
+			return false
+		}
+
+		pkg, isIdent := sel.X.(*ast.Ident)
+
+		return isIdent && pkg.Name == local
+	}
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.AssignStmt:
+			for i, rhs := range n.Rhs {
+				call, ok := rhs.(*ast.CallExpr)
+				if !ok || i >= len(n.Lhs) {
+					continue
+				}
+
+				if fn := timeFunc(call, local, dot); fn == "NewTimer" || fn == "AfterFunc" {
+					names[exprName(n.Lhs[i])] = true
+				}
+			}
+		case *ast.Field:
+			if isTimerType(n.Type) {
+				for _, id := range n.Names {
+					names[id.Name] = true
+				}
+			}
+		case *ast.ValueSpec:
+			if n.Type != nil && isTimerType(n.Type) {
+				for _, id := range n.Names {
+					names[id.Name] = true
+				}
+			}
 		}
 
 		return true
 	})
 
-	return count
+	return names
 }
 
-// scanTickers lists the non-test files of the tree that call [time.NewTicker] or [time.Tick], by relative path.
-func scanTickers(t *testing.T, root string) map[string]int {
+// schedulesInSource lists the shapes of a schedule in the source of a file, one entry for each site.
+func schedulesInSource(t *testing.T, name string, src []byte) []string {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), name, src, 0)
+	require.NoError(t, err)
+
+	local, dot := timeImport(t, file)
+	if local == "" {
+		return nil
+	}
+
+	timers := timerNames(file, local, dot)
+	sites := map[token.Pos]string{}
+
+	// classify names the shape of a call, or "".
+	classify := func(call *ast.CallExpr, inLoop bool) string {
+		switch fn := timeFunc(call, local, dot); {
+		case fn == "NewTicker" || fn == "Tick":
+			return shapeTicker
+		case !inLoop:
+			return ""
+		case fn == "After":
+			return shapeAfter
+		case fn == "NewTimer":
+			return shapeTimer
+		case fn == "Sleep":
+			return shapeSleep
+		}
+
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Reset" && timers[exprName(sel.X)] {
+			return shapeReset
+		}
+
+		return ""
+	}
+
+	collect := func(root ast.Node, inLoop bool) {
+		ast.Inspect(root, func(node ast.Node) bool {
+			if call, ok := node.(*ast.CallExpr); ok {
+				if shape := classify(call, inLoop); shape != "" {
+					sites[call.Pos()] = shape
+				}
+			}
+
+			return true
+		})
+	}
+
+	collect(file, false)
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch loop := node.(type) {
+		case *ast.ForStmt:
+			collect(loop.Body, true)
+		case *ast.RangeStmt:
+			collect(loop.Body, true)
+		}
+
+		return true
+	})
+
+	var found []string
+
+	for _, shape := range sites {
+		found = append(found, shape)
+	}
+
+	slices.Sort(found)
+
+	return found
+}
+
+// scanSchedules counts the sites of a schedule (see the shapes above) in the non-test files of the tree, by relative path.
+func scanSchedules(t *testing.T, root string) map[string]int {
 	t.Helper()
 
 	skipped := clientSkipped()
@@ -135,8 +298,14 @@ func scanTickers(t *testing.T, root string) map[string]int {
 		}
 
 		if strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") {
-			if count := tickersIn(t, path); count > 0 {
-				found[rel] = count
+			shapes := schedulesIn(t, path)
+
+			if slices.ContainsFunc(loopWaitExempt(), func(dir string) bool { return strings.HasPrefix(rel, dir) }) {
+				shapes = slices.DeleteFunc(shapes, func(shape string) bool { return shape != shapeTicker })
+			}
+
+			if len(shapes) > 0 {
+				found[rel] = len(shapes)
 			}
 		}
 
@@ -147,20 +316,27 @@ func scanTickers(t *testing.T, root string) map[string]int {
 	return found
 }
 
-// tickerProblems compares what the scan found with the allow-list.
-func tickerProblems(found map[string]int, list []pollerAllowed) []string {
+// scheduleProblems compares what the scan found with the allow-list.
+func scheduleProblems(found map[string]int, list []pollerAllowed) []string {
 	var problems []string
 
 	for rel := range found {
 		if !slices.ContainsFunc(list, func(entry pollerAllowed) bool { return pollerCovers(entry, rel) }) {
-			problems = append(problems, rel+": time.NewTicker or time.Tick outside pkgs/poller: run the loop with "+
-				"poller.Run, or add the file to the allow-list with the reason it is not a polling loop")
+			problems = append(problems, rel+": a time.NewTicker or time.Tick, or a wait on a timer (time.After, time.NewTimer, "+
+				"Timer.Reset, time.Sleep) in a for loop, outside pkgs/poller: run the loop with poller.Run, or add the "+
+				"file to the allow-list with the reason it is not a polling loop")
 		}
 	}
 
 	for _, entry := range list {
-		if !strings.HasSuffix(entry.Path, "/") && found[entry.Path] == 0 {
-			problems = append(problems, entry.Path+": the entry is stale, the file has no ticker: remove it")
+		covered := false
+
+		for rel := range found {
+			covered = covered || pollerCovers(entry, rel)
+		}
+
+		if !covered {
+			problems = append(problems, entry.Path+": the entry is stale, nothing under it has a schedule: remove it")
 		}
 	}
 
@@ -187,7 +363,7 @@ func TestPoller_NoOtherLoops(t *testing.T) {
 		assert.NotEmpty(t, entry.Reason, "%s: an entry has a reason", entry.Path)
 	}
 
-	for _, problem := range tickerProblems(scanTickers(t, "../.."), list) {
+	for _, problem := range scheduleProblems(scanSchedules(t, "../.."), list) {
 		assert.Fail(t, problem)
 	}
 }
@@ -195,33 +371,88 @@ func TestPoller_NoOtherLoops(t *testing.T) {
 func TestPoller_Checker(t *testing.T) {
 	t.Parallel()
 
+	const head = "package p\nimport \"time\"\n"
+
 	tests := []struct {
-		name  string
-		src   string
-		count int
+		name string
+		src  string
+		want []string
 	}{
-		{"a ticker", "package p\nimport \"time\"\nfunc f() { _ = time.NewTicker(time.Second) }\n", 1},
-		{"a tick and an alias", "package p\nimport t \"time\"\nfunc f() { _ = t.Tick(1); _ = t.NewTicker(1) }\n", 2},
+		{"a ticker", head + "func f() { _ = time.NewTicker(time.Second) }\n", []string{shapeTicker}},
 		{
-			"a timer is not a ticker",
-			"package p\nimport \"time\"\nfunc f() { _ = time.NewTimer(1); _ = time.After(1) }\n",
-			0,
+			"a tick and an alias",
+			"package p\nimport t \"time\"\nfunc f() { _ = t.Tick(1); _ = t.NewTicker(1) }\n",
+			[]string{shapeTicker, shapeTicker},
 		},
-		{"no time import", "package p\nfunc f() { var time struct{ Tick func() }; time.Tick() }\n", 0},
+		{"a timer and an after outside a loop", head + "func f() { _ = time.NewTimer(1); _ = time.After(1) }\n", nil},
+		{"a sleep outside a loop", head + "func f() { time.Sleep(1) }\n", nil},
+		{"no time import", "package p\nfunc f() { var time struct{ Tick func() }; time.Tick() }\n", nil},
+		{
+			"after in a for",
+			head + "func f(c chan int) { for { select { case <-c: case <-time.After(1): } } }\n",
+			[]string{shapeAfter},
+		},
+		{
+			"after in a range",
+			head + "func f(c chan int) { for range c { <-time.After(1) } }\n",
+			[]string{shapeAfter},
+		},
+		{"a timer in a for", head + "func f() { for { t := time.NewTimer(1); <-t.C } }\n", []string{shapeTimer}},
+		{"a sleep in a for", head + "func f() { for i := 0; i < 3; i++ { time.Sleep(1) } }\n", []string{shapeSleep}},
+		{
+			"a reset of a timer in a for",
+			head + "func f() { t := time.NewTimer(1); for { <-t.C; t.Reset(1) } }\n",
+			[]string{shapeReset},
+		},
+		{
+			"a reset of a timer field in a for",
+			head + "type s struct{ timer *time.Timer }\nfunc (x *s) f() { for { x.timer.Reset(1) } }\n",
+			[]string{shapeReset},
+		},
+		{
+			"a reset of something else in a for",
+			head + "type r struct{}\nfunc (r) Reset(int) {}\nfunc f(x r) { for { x.Reset(1) } }\n",
+			nil,
+		},
+		{
+			"a nested loop counts a site once",
+			head + "func f() { for { for { time.Sleep(1) } } }\n",
+			[]string{shapeSleep},
+		},
+		{
+			"a dot import",
+			"package p\nimport . \"time\"\nfunc f() { for { Sleep(1); _ = After(1) }; _ = NewTicker(1) }\n",
+			[]string{shapeTicker, shapeAfter, shapeSleep},
+		},
+		{
+			"a renamed import",
+			"package p\nimport tm \"time\"\nfunc f() { for { tm.Sleep(1) } }\n",
+			[]string{shapeSleep},
+		},
+		{
+			"a local named like the package, with another import",
+			"package p\nimport \"time\"\nfunc f() { for { clock.Sleep(1) } }\n",
+			nil,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.count, tickersInSource(t, "x.go", []byte(tt.src)))
+			assert.Equal(t, tt.want, schedulesInSource(t, "x.go", []byte(tt.src)))
 		})
 	}
+}
 
-	list := []pollerAllowed{{"a/", "r"}, {"b.go", "r"}, {"c.go", "r"}}
-	problems := tickerProblems(map[string]int{"a/x.go": 1, "b.go": 1, "d.go": 2}, list)
+func TestPoller_Problems(t *testing.T) {
+	t.Parallel()
 
-	assert.Len(t, problems, 2)
+	list := []pollerAllowed{{"a/", "r"}, {"b.go", "r"}, {"c.go", "r"}, {"e/", "r"}}
+	problems := scheduleProblems(map[string]int{"a/x.go": 1, "b.go": 1, "d.go": 2}, list)
+
+	require.Len(t, problems, 3)
 	assert.Contains(t, problems[0], "c.go: the entry is stale")
-	assert.Contains(t, problems[1], "d.go: time.NewTicker")
+	assert.Contains(t, problems[1], "d.go: a time.NewTicker")
+	assert.Contains(t, problems[2], "e/: the entry is stale")
 }
