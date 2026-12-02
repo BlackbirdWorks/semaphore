@@ -82,9 +82,68 @@ func azuriteWaivers() storetest.Waivers {
 		With(storetest.CapHang, reason).With(storetest.CapHangBody, reason)
 }
 
-// startAzurite runs the emulator and returns the address of its blob service and a fixture factory: every fixture
-// is a container of its own.
-func startAzurite(t *testing.T) func(*testing.T) storetest.Fixture {
+// azurite is the running emulator: every fixture is a container of its own.
+type azuriteEmulator struct {
+	client  *azblob.Client
+	service string
+}
+
+// container makes a container of its own and returns its name.
+func (e *azuriteEmulator) container(t *testing.T) string {
+	t.Helper()
+
+	name := "c" + strings.ToLower(rand.Text())
+	_, err := e.client.CreateContainer(t.Context(), name, nil)
+	require.NoError(t, err)
+
+	return name
+}
+
+// lister is a factory of listing fixtures with the prefix of the connection (empty: none).
+func (e *azuriteEmulator) lister(prefix string) storetest.ListerFactory {
+	return func(t *testing.T) storetest.ListerFixture {
+		t.Helper()
+
+		name := e.container(t)
+
+		store, err := azurestore.New(&azurestore.Config{
+			AccountName: azurite.AccountName, Container: name, Prefix: prefix, Endpoint: e.service,
+			AccountKey: storekit.NewSecret(azurite.AccountKey),
+		})
+		require.NoError(t, err)
+		t.Cleanup(store.CloseIdleConnections)
+
+		backend := &azuriteBackend{client: e.client, tb: t, container: name}
+		fix := storetest.ListerFixture{Store: store, Lister: store, Backend: backend}
+
+		if prefix != "" {
+			require.NoError(t, backend.Put(prefix+"-sibling/sets/z.yaml", []byte("z")))
+			require.NoError(t, backend.Put("sets/outside.yaml", []byte("z")))
+
+			fix.Backend = prefixedAzuriteBackend{azuriteBackend: backend, prefix: prefix + "/"}
+		}
+
+		return fix
+	}
+}
+
+// prefixedAzuriteBackend writes below the prefix of the connection, as a publisher of the container does.
+type prefixedAzuriteBackend struct {
+	*azuriteBackend
+
+	prefix string
+}
+
+func (b prefixedAzuriteBackend) Put(key string, content []byte) error {
+	return b.azuriteBackend.Put(b.prefix+key, content)
+}
+
+func (b prefixedAzuriteBackend) Overwrite(key string, content []byte) error { return b.Put(key, content) }
+
+func (b prefixedAzuriteBackend) Delete(key string) error { return b.azuriteBackend.Delete(b.prefix + key) }
+
+// startAzurite runs the emulator.
+func startAzurite(t *testing.T) *azuriteEmulator {
 	t.Helper()
 
 	emulator, err := azurite.Run(t.Context(), azuriteImage, testcontainers.WithCmd(
@@ -104,24 +163,25 @@ func startAzurite(t *testing.T) func(*testing.T) storetest.Fixture {
 	client, err := azblob.NewClientWithSharedKeyCredential(service, cred, nil)
 	require.NoError(t, err)
 
-	return func(t *testing.T) storetest.Fixture {
-		t.Helper()
+	return &azuriteEmulator{client: client, service: service}
+}
 
-		container := "c" + strings.ToLower(rand.Text())
-		_, createErr := client.CreateContainer(t.Context(), container, nil)
-		require.NoError(t, createErr)
+// fixture is a store on a container of its own.
+func (e *azuriteEmulator) fixture(t *testing.T) storetest.Fixture {
+	t.Helper()
 
-		store, newErr := azurestore.New(&azurestore.Config{
-			AccountName: azurite.AccountName, Container: container, Endpoint: service,
-			AccountKey: storekit.NewSecret(azurite.AccountKey),
-		})
-		require.NoError(t, newErr)
-		t.Cleanup(store.CloseIdleConnections)
+	name := e.container(t)
 
-		return storetest.Fixture{
-			Store: store, Backend: &azuriteBackend{client: client, tb: t, container: container},
-			Unsupported: azuriteWaivers(),
-		}
+	store, err := azurestore.New(&azurestore.Config{
+		AccountName: azurite.AccountName, Container: name, Endpoint: e.service,
+		AccountKey: storekit.NewSecret(azurite.AccountKey),
+	})
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	return storetest.Fixture{
+		Store: store, Backend: &azuriteBackend{client: e.client, tb: t, container: name},
+		Unsupported: azuriteWaivers(),
 	}
 }
 
@@ -129,7 +189,8 @@ func startAzurite(t *testing.T) func(*testing.T) storetest.Fixture {
 func TestAzurite(t *testing.T) {
 	t.Parallel()
 
-	fixture := startAzurite(t)
+	emulator := startAzurite(t)
+	fixture := emulator.fixture
 
 	t.Run("store", func(t *testing.T) {
 		t.Parallel()
@@ -154,5 +215,12 @@ func TestAzurite(t *testing.T) {
 			"cancel-while-reading-the-body":        "hang-body: " + noArrange,
 		}, report.Unsupported)
 		assert.ElementsMatch(t, storetest.ExpectedRan(report.Unsupported), report.Ran)
+	})
+
+	t.Run("lister", func(t *testing.T) {
+		t.Parallel()
+
+		storetest.RunLister(t, "azurite", emulator.lister(""))
+		storetest.RunLister(t, "azurite with a prefix", emulator.lister("teams/a"))
 	})
 }
