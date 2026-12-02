@@ -299,7 +299,7 @@ type lazyBinding struct {
 	defs    []flagruntime.BoundDefinition
 }
 
-// The binding states every capability that a store of a connection can have, so the compiler checks that it forwards each.
+// The binding states every capability that a store of a connection can have: the compiler checks that it has each.
 var (
 	_ segment.Provider       = (*lazyBinding)(nil)
 	_ segment.SnapshotSource = (*lazyBinding)(nil)

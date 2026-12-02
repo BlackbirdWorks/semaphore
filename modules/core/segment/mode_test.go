@@ -171,7 +171,7 @@ func TestRequireMode(t *testing.T) {
 			}
 
 			require.ErrorIs(t, err, segment.ErrUnsupportedMode)
-			assert.EqualError(t, err, tt.wantErr)
+			require.EqualError(t, err, tt.wantErr)
 			assert.False(t, segment.SupportsMode(tt.store, tt.mode))
 		})
 	}
@@ -199,13 +199,13 @@ func TestRequireVersioner(t *testing.T) {
 
 			err := segment.RequireVersioner(segAlpha, "file", tt.store)
 			if tt.wantErr == "" {
-				assert.NoError(t, err)
+				require.NoError(t, err)
 
 				return
 			}
 
 			require.ErrorIs(t, err, segment.ErrUnsupportedMode)
-			assert.EqualError(t, err, tt.wantErr)
+			require.EqualError(t, err, tt.wantErr)
 		})
 	}
 }
@@ -216,8 +216,8 @@ func TestStore_Serves(t *testing.T) {
 	src := segment.NewMemorySource(nil)
 
 	tests := []struct {
-		name      string
 		store     segment.Store
+		name      string
 		wantServe bool
 	}{
 		{name: "zero", store: segment.Store{}},

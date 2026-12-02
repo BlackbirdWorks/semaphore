@@ -91,6 +91,9 @@ const (
 	adviceInline = "an inline interface assertion hides an optional behaviour of the value. State the behaviour as a " +
 		"method of the port (embed the no-op default type of the port for the implementations that have nothing to do), or " +
 		"return it from the constructor, and forward it in every wrapper"
+	adviceAny = "a value of type any is asserted to an interface of the module, so the capability is found by its shape " +
+		"and a wrapper that forgets it loses it without a build error. State the capability in the port, or return it " +
+		"from the constructor as a typed value (see segment.Store), and pass that value instead of any"
 	advicePort = "a port is asserted to another interface, so a wrapper that forgets the capability loses it without a " +
 		"build error. Add the capability to the port as a method (with an embeddable no-op default), and forward it in " +
 		"every wrapper. Only an assertion that a standard-library or third-party API requires goes to the allow-list " +
@@ -346,21 +349,37 @@ func (s *scanner) assertion(file, function string, operand, target ast.Expr, inf
 	_, inline := ast.Unparen(target).(*ast.InterfaceType)
 	port := s.operandPort(operand, info)
 
-	if !inline && port == "" {
+	discovery := !inline && port == "" && !param && s.discovers(known.Type, operand, info)
+
+	if !inline && port == "" && !discovery {
 		return
 	}
 
 	typ := types.TypeString(known.Type, packageName)
 	pos := s.position(target.Pos())
 
-	msg := fmt.Sprintf("%s: %s", function, adviceInline)
-	if !inline {
-		msg = fmt.Sprintf("%s: %s is asserted to %s: %s", function, port, typ, advicePort)
+	if inline {
+		port = "" // an inline interface is reported as such, whatever the operand is
 	}
+
+	msg := findingMessage(function, port, typ, discovery)
 
 	s.sites[fmt.Sprintf("%s:%d:%d", pos.Filename, pos.Line, pos.Column)] = site{
 		file: file, function: function, typ: typ, message: msg, line: pos.Line, col: pos.Column,
 	}
+}
+
+// findingMessage is the text for the developer: an inline interface, a port asserted to another interface, or any
+// asserted to an interface of the module (discovery).
+func findingMessage(function, port, typ string, discovery bool) string {
+	switch {
+	case discovery:
+		return fmt.Sprintf("%s: any is asserted to %s: %s", function, typ, adviceAny)
+	case port != "":
+		return fmt.Sprintf("%s: %s is asserted to %s: %s", function, port, typ, advicePort)
+	}
+
+	return fmt.Sprintf("%s: %s", function, adviceInline)
 }
 
 // operandPort is the name of the port that the operand of an assertion holds, or "". It looks through parentheses and
@@ -396,6 +415,41 @@ func (s *scanner) operandPort(operand ast.Expr, info *types.Info) string {
 	}
 
 	return s.embeddedPort(typ)
+}
+
+// discovers says whether an assertion to target is capability discovery on any: the operand is an empty interface and
+// the target is an interface of the module. The result of a call of Value of a [context.Context] is exempt by rule: a
+// context carries what its owner put there, nothing was typed to state it.
+func (s *scanner) discovers(target types.Type, operand ast.Expr, info *types.Info) bool {
+	if operand == nil || s.portName(target) == "" || isContextValue(operand, info) {
+		return false
+	}
+
+	known, ok := info.Types[ast.Unparen(operand)]
+
+	return ok && known.Type != nil && isEmptyInterface(known.Type)
+}
+
+// isContextValue says whether the operand is a call of the method Value of a [context.Context].
+func isContextValue(operand ast.Expr, info *types.Info) bool {
+	call, ok := ast.Unparen(operand).(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Value" {
+		return false
+	}
+
+	recv, ok := info.Types[sel.X]
+	if !ok {
+		return false
+	}
+
+	named, ok := types.Unalias(recv.Type).(*types.Named)
+
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == "context" && named.Obj().Name() == "Context"
 }
 
 // embeddedPort looks for a port in the embeddings of an unnamed constraint: interface{ Port }, at any depth.
