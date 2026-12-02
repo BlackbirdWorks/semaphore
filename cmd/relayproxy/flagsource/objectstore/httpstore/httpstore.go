@@ -39,6 +39,9 @@ var (
 	// ErrHTTPUnboundedBody is the cause of an HTTP/1 answer whose end is marked by nothing but the close of the
 	// connection (no Content-Length, not chunked): a body cut short would look complete.
 	ErrHTTPUnboundedBody = errors.New("objectstore: http body is not delimited")
+	// ErrHTTPRateLimited is the cause of an answer that says the request limit of the server is used up (see
+	// [Config.RateLimitHeaders]). The error text names the time the server gives for the reset, when it gives one.
+	ErrHTTPRateLimited = errors.New("objectstore: http request limit reached")
 )
 
 const (
@@ -104,6 +107,11 @@ type Config struct {
 	Headers HTTPHeaders
 	// BaseURL is the address the keys are resolved below: https://host/prefix. No credentials, query or fragment.
 	BaseURL string
+	// Accept is the Accept header of every request. Empty means "*/*".
+	Accept string
+	// Query is a fixed, already encoded query (a=b&c=d) added to the address of every key. No "?" and no secret: the
+	// span of the request records the address as it is.
+	Query string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
 	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means
@@ -122,6 +130,10 @@ type Config struct {
 	MinTLSVersion uint16
 	// AllowCleartext lets the store use http:// for a host that is not a loopback address.
 	AllowCleartext bool
+	// RateLimitHeaders makes the store read the headers of a server that tells its request limit
+	// (X-RateLimit-Remaining, X-RateLimit-Reset, Retry-After): a 403 that says the limit is used up is a throttling
+	// answer, not a refusal.
+	RateLimitHeaders bool
 }
 
 // Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
@@ -149,7 +161,10 @@ type Store struct {
 	headers   map[string]string
 	base      string
 	origin    string
+	accept    string
+	query     string
 	maxRetry  time.Duration
+	rateLimit bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -235,6 +250,7 @@ func New(cfg *Config) (*Store, error) {
 		base:     strings.TrimRight(base.EscapedPath(), "/"),
 		origin:   base.Scheme + "://" + base.Host,
 		maxRetry: positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
+		accept:   cfg.Accept, query: queryOf(cfg.Query), rateLimit: cfg.RateLimitHeaders,
 	}, nil
 }
 
@@ -253,6 +269,23 @@ func checkTimeouts(cfg *Config) error {
 	}
 
 	return nil
+}
+
+// queryOf is the query as it ends the address of a key: the setting with its "?", or nothing.
+func queryOf(query string) string {
+	if query == "" {
+		return ""
+	}
+
+	return "?" + query
+}
+
+func positiveString(value, fallback string) string {
+	if value != "" {
+		return value
+	}
+
+	return fallback
 }
 
 func positiveOr(value, fallback time.Duration) time.Duration {
@@ -326,7 +359,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		httpReq.Header.Set(name, value)
 	}
 
-	httpReq.Header.Set("Accept", "*/*")
+	httpReq.Header.Set("Accept", positiveString(s.accept, "*/*"))
 	httpReq.Header.Set("Accept-Encoding", encodingNone)
 	httpReq.Header.Set("User-Agent", storekit.UserAgent)
 
@@ -387,7 +420,7 @@ func (s *Store) keyURL(key string) string {
 		parts[i] = url.PathEscape(part)
 	}
 
-	return s.origin + s.base + "/" + strings.Join(parts, "/")
+	return s.origin + s.base + "/" + strings.Join(parts, "/") + s.query
 }
 
 // setValidator makes the request conditional from the tag the reader holds, and reports whether it did. A tag the
@@ -444,6 +477,10 @@ func (s *Store) answer(
 		return objectstore.Object{}, objectstore.ErrNotModified
 	case status == http.StatusNotFound, status == http.StatusGone:
 		return objectstore.Object{}, objectstore.ErrNotFound
+	case s.limitReached(resp):
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err: limitError(resp), Reason: objectstore.ReasonError, Retryable: true, Throttled: true, RetryAfter: wait,
+		}
 	case status == http.StatusUnauthorized, status == http.StatusForbidden:
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
 	case status == http.StatusTooManyRequests:
@@ -466,6 +503,30 @@ func (s *Store) answer(
 
 	// 1xx, a 2xx that is not the object (206, 204), a 3xx that was not followed, a 304 to an unconditional request
 	return objectstore.Object{}, &objectstore.FetchError{Err: statusError(status), Reason: objectstore.ReasonError}
+}
+
+// limitReached reports a 403 or 429 of a server that tells its request limit and says it is used up: no requests
+// remain, or it asks for a wait. A plain 403 is a refusal. Without [Config.RateLimitHeaders] only a 429 is throttling.
+func (s *Store) limitReached(resp *http.Response) bool {
+	if !s.rateLimit || resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+
+	return resp.StatusCode == http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "" ||
+		strings.TrimSpace(resp.Header.Get("X-Ratelimit-Remaining")) == "0"
+}
+
+// limitError is the cause of a throttling answer; it names the reset time the server gives (X-Ratelimit-Reset, a Unix
+// time) and nothing else of the answer.
+func limitError(resp *http.Response) error {
+	reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get("X-Ratelimit-Reset")), 10, 64)
+	if err != nil || reset <= 0 {
+		return fmt.Errorf("%w: %d", ErrHTTPRateLimited, resp.StatusCode)
+	}
+
+	at := time.Unix(reset, 0).UTC().Format(time.RFC3339)
+
+	return fmt.Errorf("%w: %d, resets at %s", ErrHTTPRateLimited, resp.StatusCode, at)
 }
 
 // contradicts reports a 304 whose ETag differs (weak comparison) from the ETag the request carried.

@@ -208,8 +208,8 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
   relay could set exporters and notifiers per flag set; Semaphore cannot. When teams must not receive each other's events, run one
   relay for each team.
 - **Stores.** The relay reads from an S3 bucket, a Google Cloud Storage bucket, an Azure Blob Storage container, an
-  HTTP server (one URL for each flag set file) or a directory.
-  The other retrievers (for example GitHub, GitLab, MongoDB, PostgreSQL and Redis) are not available in the relay yet.
+  HTTP server (one URL for each flag set file), a GitHub repository (one path for each flag set file) or a directory.
+  The other retrievers (for example GitLab, MongoDB, PostgreSQL and Redis) are not available in the relay yet.
   The Go module keeps all of them.
 - **Flag file format.** Flag files are YAML, JSON or TOML.
 - **Per flag set settings.** A flag set file has a name, keys, flags and segments only: no per flag set retriever kind, polling interval, exporter or notifier.

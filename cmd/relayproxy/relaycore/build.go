@@ -44,8 +44,8 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 	return nil
 }
 
-// objectStores builds the store of every connection that can hold objects: the S3, file, http, googleStorage and
-// azureBlobStorage connections.
+// objectStores builds the store of every connection that can hold objects: the S3, file, http, github, googleStorage
+// and azureBlobStorage connections.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 	providers tracing.Providers,
@@ -69,6 +69,13 @@ func objectStores(
 			stores[name], listers[name] = store, store
 		case conn.HTTP != nil:
 			store, err := storebuild.HTTP(conn.HTTP, opts, providers)
+			if err != nil {
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+			}
+
+			stores[name] = store
+		case conn.Cloud.GitHubRepository() != nil:
+			store, err := storebuild.GitHub(conn.Cloud.GitHub, opts, providers)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}

@@ -8,9 +8,10 @@
 // port lives under flagsource: the stores are adapters of it.
 //
 // The port holds no store and imports no SDK. One package per store implements it: s3store (on the S3 client of a
-// named connection), filestore (a local directory: a volume mount, a ConfigMap), httpstore, gcsstore and azurestore.
-// The HTTP, Google Cloud Storage and Azure Blob stores pass the same conformance suite as the others; the HTTP store
-// has no Lister (a server cannot be listed), so a source on it names its flag set files by key.
+// named connection), filestore (a local directory: a volume mount, a ConfigMap), httpstore (which also serves a GitHub
+// repository), gcsstore and azurestore. The HTTP (and GitHub), Google Cloud Storage and Azure Blob stores pass the same
+// conformance suite as the others; the HTTP store has no Lister (a server and a repository cannot be listed), so a
+// source on it names its flag set files by key.
 // What several stores share (key rules, bounded body reads, the rules of the HTTP and cloud settings) is in
 // storekit; storetest is the conformance suite every store passes; ratelimit is a decorator that limits the requests
 // of a store.

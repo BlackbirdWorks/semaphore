@@ -464,6 +464,13 @@ func secretRules() map[string][]secretFixture {
 					value + "}\n"
 			},
 		}},
+		"GitHubConnection.GithubToken": {{
+			name: "github", writes: []string{"GitHubConnection.GithubToken"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: github, repositorySlug: acme/flags, githubToken: " +
+					value + "}\n"
+			},
+		}},
 		posHTTPHeaders: {{
 			name:   "http",
 			writes: []string{posHTTPHeaders, posHTTPHeaders},

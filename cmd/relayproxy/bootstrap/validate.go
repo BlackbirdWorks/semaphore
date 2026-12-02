@@ -466,6 +466,12 @@ func (v *validator) connection(path string, conn Connection) {
 		return
 	}
 
+	if conn.Cloud.GitHubRepository() != nil {
+		conn.Cloud.GitHub.validate(v, path)
+
+		return
+	}
+
 	if conn.Cloud.GoogleStorage() != nil {
 		conn.Cloud.Google.validate(v, path)
 
