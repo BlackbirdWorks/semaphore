@@ -249,40 +249,31 @@ func readSlowIDs(t *testing.T, reader *bufio.Reader, last string) []string {
 	return readIDs(t, reader, last)
 }
 
-// A client that does not take what is written within the write timeout is disconnected by the server, whatever the
-// other clients do, and the other clients are not held up while it waits.
+// A client that does not take what is written within the write timeout is disconnected by the server: its handler
+// ends, its connection is closed and the service counts no client. The client is the only one here, so that the
+// short deadline cannot touch another one (the test above holds the other clients up for no longer than the stalled
+// one).
 func TestSSEServiceSlowReaderOnARealSocket_DisconnectedAfterTheWriteTimeout(t *testing.T) {
 	t.Parallel()
 
 	pprof.Do(t.Context(), pprof.Labels(tcpLabel, t.Name()), func(ctx context.Context) {
-		limiter := stream.NewLimiter()
-		svc := stream.NewSSEService(stream.WithLimiter(limiter), stream.WithWriteTimeout(2*time.Second))
+		svc := stream.NewSSEService(stream.WithWriteTimeout(200 * time.Millisecond))
 		server := startTCPServer(ctx, svc)
-		transport := &http.Transport{}
 
 		_, slowConn := slowClient(ctx, t, server)
-		fast := fastClient(ctx, t, server, transport)
-		fastReader := bufio.NewReaderSize(fast.Body, 1<<20)
 
-		awaitSubscribed(t, server, 2)
+		awaitSubscribed(t, server, 1)
 
 		for i := range tcpEvents {
 			require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: tcpEvent(i)}))
 		}
 
-		last := fmt.Sprintf("e%02d", tcpEvents-1)
-
-		fastIDs := readIDs(t, fastReader, last)
-		assert.Equal(t, last, fastIDs[len(fastIDs)-1])
-
 		// the server gives up on the client that does not read, by its write deadline
 		waitClosed(t, server, slowConn.LocalAddr().String())
 
-		assert.Equal(t, 1, svc.Connections(), "only the client that reads is left")
+		assert.Zero(t, svc.Connections(), "the client that did not read is gone")
 
 		require.NoError(t, slowConn.Close())
-		require.NoError(t, fast.Body.Close())
-		transport.CloseIdleConnections()
 		svc.Close()
 		server.srv.Close()
 	})
