@@ -1,8 +1,9 @@
 package flagdef
 
 import (
+	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -461,11 +462,12 @@ func (q *queryContext) typedAttribute(prefix []string, object any, rest []string
 
 // typedObject is the JSON form of a typed object, decoded, or the fact that it cannot be read.
 type typedObject struct {
-	value any
+	value jsontext.Value
 	ok    bool
 }
 
-// convertTyped converts a typed object to its decoded JSON form, numbers as [jsonkit.Number]. A panic of the conversion
+// convertTyped converts a typed object to its JSON form, kept as the text: a number keeps every digit, and it is read
+// as a [jsonkit.Number] only where the path ends (see [walkDecoded]). A panic of the conversion
 // (a nil pointer embedded in the struct whose type has a MarshalJSON method, a marshaler that panics) is an
 // unreadable object: the panic value is not looked at, it can hold an identifier.
 //
@@ -482,30 +484,116 @@ func convertTyped(object any) (converted typedObject) {
 		return typedObject{}
 	}
 
-	var value any
-
-	err = jsonv2.Unmarshal(encoded, &value, jsonkit.LenientLiterals())
-	if err != nil {
-		return typedObject{}
-	}
-
-	return typedObject{value: value, ok: true}
+	return typedObject{value: encoded, ok: true}
 }
 
-// walkDecoded returns the value at path of a decoded JSON document.
-func walkDecoded(root any, path []string) (any, bool) {
+// walkDecoded returns the value at path of a JSON document: a string as a string, a number as a [jsonkit.Number] (the
+// digits as written), and nil for any other value. Only objects are walked. A member that is written twice takes the
+// last value.
+func walkDecoded(root jsontext.Value, path []string) (any, bool) {
 	current := root
+	members := memberReader{opts: jsonkit.Lenient()}
 
 	for _, name := range path {
-		parent, ok := current.(map[string]any)
+		if current.Kind() != jsontext.KindBeginObject {
+			return nil, false
+		}
+
+		member, ok := members.lastMember(current, name)
 		if !ok {
 			return nil, false
 		}
 
-		current = parent[name]
+		current = member
 	}
 
-	return current, true
+	switch current.Kind() {
+	case jsontext.KindString:
+		var text string
+
+		if jsonkit.Unmarshal(current, &text) != nil {
+			return nil, false
+		}
+
+		return text, true
+	case jsontext.KindNumber:
+		return jsonkit.Number(current), true
+	case jsontext.KindInvalid, jsontext.KindNull, jsontext.KindFalse, jsontext.KindTrue, jsontext.KindBeginObject,
+		jsontext.KindEndObject, jsontext.KindBeginArray, jsontext.KindEndArray:
+	}
+
+	return nil, true
+}
+
+// memberReader finds members in JSON objects with one decoder, reused for every level of a path.
+type memberReader struct {
+	dec    *jsontext.Decoder
+	reader *bytes.Reader
+	opts   jsontext.Options
+}
+
+// lastMember returns the value of the member called name (exact match) of the JSON object obj, the last one when the
+// name is written more than once, and nil when there is none. Only the text of that value is kept (a part of obj,
+// nothing is copied): the other members are skipped. False for an object that is not valid JSON.
+func (m *memberReader) lastMember(obj jsontext.Value, name string) (jsontext.Value, bool) {
+	if m.dec == nil {
+		m.reader = bytes.NewReader(obj)
+		m.dec = jsontext.NewDecoder(m.reader, m.opts)
+	} else {
+		m.reader.Reset(obj)
+		m.dec.Reset(m.reader, m.opts)
+	}
+
+	dec := m.dec
+
+	_, err := dec.ReadToken() // the opening brace
+	if err != nil {
+		return nil, false
+	}
+
+	var found jsontext.Value
+
+	for dec.PeekKind() == jsontext.KindString {
+		key, keyErr := dec.ReadValue()
+		if keyErr != nil {
+			return nil, false
+		}
+
+		if !sameName(key, name) {
+			if dec.SkipValue() != nil {
+				return nil, false
+			}
+
+			continue
+		}
+
+		value, valueErr := dec.ReadValue()
+		if valueErr != nil {
+			return nil, false
+		}
+
+		end := dec.InputOffset()
+		found = obj[end-int64(len(value)) : end]
+	}
+
+	_, err = dec.ReadToken() // the closing brace
+	if err != nil {
+		return nil, false
+	}
+
+	return found, true
+}
+
+// sameName reports whether the JSON string quoted is the name, exactly.
+func sameName(quoted jsontext.Value, name string) bool {
+	inner := quoted[1 : len(quoted)-1]
+	if bytes.IndexByte(inner, '\\') < 0 {
+		return string(inner) == name
+	}
+
+	unquoted, err := jsontext.AppendUnquote(nil, quoted)
+
+	return err == nil && string(unquoted) == name
 }
 
 // SegmentID is the identifier that a segment lookup uses for the scalar value of an attribute, and false for a value

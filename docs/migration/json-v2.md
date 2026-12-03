@@ -17,7 +17,7 @@ What changed:
 | Where | Before | Now |
 |---|---|---|
 | The text of the error for a body that is not JSON of the right shape (`errorDetails` of an OFREP answer, `message` of the other endpoints, the output of `semaphore-cli lint`) | `unexpected end of JSON input`, `invalid character '}' after array element`, `json: cannot unmarshal string into Go struct field ...` | `jsontext: unexpected EOF after offset 1`, `jsontext: invalid character ...`, `json: cannot unmarshal JSON string into Go ... within "/path"` |
-| A field name that differs from the field by `_` or `-` (`evaluation_context` for `evaluationContext`) | Ignored, as an unknown field | Read as the field (the name match ignores case, `_` and `-`) |
+| A field name that differs from the field by `_` or `-` (`evaluation_context` for `evaluationContext`) | Ignored, as an unknown field | Read as the field (the name match ignores case, `_` and `-`, anywhere in the name: `conte_xt` is `context`) |
 | A JSON `null` for a member that is a plain string, number, bool or struct, where the field already holds a value (a duplicate member of another case, a value set before decoding) | The value stayed | The field is set to its zero value (a `null` for a pointer, map or slice is the same as before) |
 | The attachments of a Slack or Discord change message, when several flags are added, updated or deleted at once | In the random order of a map | Sorted by flag key |
 | The byte offset in `invalid JSON at byte N` of `flagcheck` and of the validate endpoint | The end of the value that has the wrong type | The start of it |
@@ -28,6 +28,8 @@ What changed:
 | A `time.Duration` in a value that is encoded or decoded (Go module only; no request, answer or file of the relay holds one) | A number of nanoseconds | An error: v2 has no default form for it. Give the field a type with its own `MarshalJSON` and `UnmarshalJSON` |
 | A Go value with no exported field in a flag value or an event (Go module only) | Written as `{}` | An encoding error |
 
+The match of names ignores case, `_` and `-` anywhere in a name (Go's name folding), and no option narrows it. It applies to the fields of a request, a flag file or a document. The keys of a map are exact: in an evaluation context `targeting_key` and `targetingKey` are two keys.
+
 The status codes, the error codes and the shape of the error bodies are the same.
 
 The Go module: the engine takes its JSON through `pkgs/jsonkit`; `controlplane` uses `encoding/json/jsontext` only, so
@@ -37,7 +39,7 @@ is `omitzero` in the exported structs, which writes the same JSON.
 
 ## A member written twice in a typed value
 
-A flag written twice in a flag file is taken whole from its last place, and the collector reads its events from the bytes itself, so both give what they gave. A repeated member inside an object that is read into an `any` (an evaluation context, a variation, the metadata) is merged by v2 where v1 replaced it, and an object followed by an array of the same name is an error: a reader that replaces (`jsonkit.LenientReplacing`) exists, but it allocates more for every value, so the request path does not use it.
+A flag written twice in a flag file is taken whole from its last place, and the collector reads its events from the bytes itself, so both give what they gave. A repeated member inside an object that is read into an `any` (an evaluation context, a variation, the metadata) is merged by v2 where v1 replaced it, and an object followed by an array of the same name is an error. No option changes that.
 
 For a value read into a Go type with typed fields, v2 merges where v1 replaced, and no option changes that. It matters only for a document that has the same member twice, with objects or arrays inside, and for types that have typed fields below a map or a slice:
 

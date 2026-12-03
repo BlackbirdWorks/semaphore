@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -60,12 +61,94 @@ type Events struct {
 	raws  []jsontext.Value
 }
 
+// errNotObject is the error of an event that is not an object, when the stock read has none.
+var errNotObject = errors.New("event is not an object")
+
+// plainValue is one JSON value read as v1 read an any: a number is a float64, a repeated member replaces the earlier
+// one whatever its kind (v2 merges two objects). Each kind is read by the stock decoder; the method picks the kind.
+type plainValue struct{ value any }
+
+func (p *plainValue) UnmarshalJSON(data []byte) error {
+	switch jsontext.Value(data).Kind() {
+	case jsontext.KindBeginObject:
+		var members map[string]plainValue
+
+		err := jsonkit.Unmarshal(data, &members)
+		if err != nil {
+			return fmt.Errorf("read value: %w", err)
+		}
+
+		object := make(map[string]any, len(members))
+		for name, member := range members {
+			object[name] = member.value
+		}
+
+		p.value = object
+	case jsontext.KindBeginArray:
+		var elems []plainValue
+
+		err := jsonkit.Unmarshal(data, &elems)
+		if err != nil {
+			return fmt.Errorf("read value: %w", err)
+		}
+
+		list := make([]any, len(elems))
+		for i, elem := range elems {
+			list[i] = elem.value
+		}
+
+		p.value = list
+	case jsontext.KindInvalid, jsontext.KindNull, jsontext.KindFalse, jsontext.KindTrue, jsontext.KindString,
+		jsontext.KindNumber, jsontext.KindEndObject, jsontext.KindEndArray:
+		var scalar any
+
+		err := jsonkit.Unmarshal(data, &scalar)
+		if err != nil {
+			return fmt.Errorf("read value: %w", err)
+		}
+
+		p.value = scalar
+	}
+
+	return nil
+}
+
 func (r *Events) UnmarshalJSON(data []byte) error {
 	// a request that has the key twice calls this twice: the second events replace the first, none of the first stays
 	r.items, r.raws = nil, nil
 
-	err := jsonv2.Unmarshal(data, &r.items, jsonkit.LenientReplacing())
+	// The replacing read decides what the events are. When it fails, or an event is not an object, the stock read gives
+	// the text of the error.
+	var decoded []plainValue
+
+	err := jsonkit.Unmarshal(data, &decoded)
+	if err == nil {
+		r.items = nil
+
+		if decoded != nil {
+			r.items = make([]map[string]any, len(decoded))
+		}
+
+		for i, event := range decoded {
+			object, isObject := event.value.(map[string]any)
+			if event.value != nil && !isObject {
+				err = errNotObject
+			}
+
+			r.items[i] = object
+		}
+	}
+
 	if err != nil {
+		var stock []map[string]any
+
+		stockErr := jsonkit.Unmarshal(data, &stock)
+		if stockErr != nil {
+			err = stockErr
+		}
+
+		r.items = nil
+
 		return referenceNamed(err)
 	}
 

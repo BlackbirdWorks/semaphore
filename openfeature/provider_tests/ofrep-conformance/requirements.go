@@ -1,7 +1,6 @@
 package ofrepconformance
 
 import (
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -315,9 +314,14 @@ func (s *Spec) observedSecurity(req *Exchange) []string {
 func observedBody(s *Spec, req *Exchange) []string {
 	ids := s.observedSecurity(req)
 
-	var doc map[string]any
+	var parsed literal
 
-	if jsonv2.Unmarshal(req.Body, &doc, jsonkit.LenientLiterals()) != nil {
+	if jsonkit.Unmarshal(req.Body, &parsed) != nil {
+		return ids
+	}
+
+	doc, isObject := parsed.value.(map[string]any)
+	if !isObject {
 		return ids
 	}
 
