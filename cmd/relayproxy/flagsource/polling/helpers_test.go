@@ -210,12 +210,12 @@ func (m *memStore) put(key, body string) {
 	m.objects[key] = []byte(body)
 }
 
-// setModified sets the date that the store reports for the key, in a listing and in a read.
-func (m *memStore) setModified(key string, modified time.Time) {
+// setModified sets the date that the store reports for the flag file fileA, in a listing and in a read.
+func (m *memStore) setModified(modified time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	m.modified[key] = modified
+	m.modified[fileA] = modified
 }
 
 func (m *memStore) remove(key string) {

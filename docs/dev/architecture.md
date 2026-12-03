@@ -178,7 +178,7 @@ What a source (polling or push) must do for the consumer to be right:
     the held one, the lane reads the object whole.
   - A read whose marker is the listing's is always applied (a restore of an older file arrives so). A read with another
     marker is counted (`Stats.Disagreements`) and is refused, as a problem of this pass (`unavailable`, the consumer keeps
-    what it has), when its date is before the date of the bytes held or of the listing: a replica that is behind must not
+    what it has; the problem is not cached, so the next pass reads the object whole again), when its date is before the date of the bytes held or of the listing: a replica that is behind must not
     take the consumer back. A read with another marker and no date is applied, so that a store that never agrees with its
     listing cannot freeze the lane on old bytes: Redis gives no date on a read, the others do. That is the one window left,
     bounded to such stores and to writes inside one tick of the date of the store.

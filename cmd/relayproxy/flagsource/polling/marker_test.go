@@ -41,10 +41,13 @@ func (r *racing) Get(ctx context.Context, req objectstore.GetRequest) (objectsto
 
 	r.mu.Lock()
 	before, older, modified, stale := r.before, r.older, r.olderModified, r.notModified && req.ETag != ""
-	r.before, r.older = nil, ""
+	r.before = nil
 
 	if stale {
+		// the answer is "not modified": the replica that is behind answers the whole read that follows
 		r.notModified = false
+	} else {
+		r.older = ""
 	}
 	r.mu.Unlock()
 
@@ -149,7 +152,21 @@ func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 			},
 			between: func(store *memStore, racer *racing) {
 				store.put(fileA, flagFile(3))
-				store.setModified(fileA, date(30))
+				store.setModified(date(30))
+				racer.lag(flagFile(1), date(10))
+			},
+			wantSeen:          []string{flagFile(2), flagFile(3)},
+			wantDisagreements: 1,
+		},
+		{
+			name: "a not modified answer and then a read of a replica that is behind count one disagreement",
+			held: date(20),
+			build: func(store *memStore) *racing {
+				return &racing{memStore: store, key: fileA, notModified: true}
+			},
+			between: func(store *memStore, racer *racing) {
+				store.put(fileA, flagFile(3))
+				store.setModified(date(30))
 				racer.lag(flagFile(1), date(10))
 			},
 			wantSeen:          []string{flagFile(2), flagFile(3)},
@@ -163,7 +180,7 @@ func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 			},
 			between: func(store *memStore, _ *racing) {
 				store.put(fileA, flagFile(1))
-				store.setModified(fileA, date(10))
+				store.setModified(date(10))
 			},
 			wantSeen: []string{flagFile(2), flagFile(1)},
 		},
@@ -186,7 +203,7 @@ func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 			t.Parallel()
 
 			store := newMemStore(map[string]string{fileA: flagFile(2), setsPrefix + "a.yaml": setA})
-			store.setModified(fileA, tt.held)
+			store.setModified(tt.held)
 			racer := tt.build(store)
 
 			src, err := polling.New(&polling.Config{

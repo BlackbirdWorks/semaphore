@@ -40,9 +40,11 @@ type Stats struct {
 	// Passes counts the passes that finished, Failures the ones that did not.
 	Passes   uint64 `json:"passes"`
 	Failures uint64 `json:"failures"`
-	// Disagreements counts the reads whose answer carried another marker than the listing that asked for the read: a
-	// write came between the two, or the store answers from a replica that is behind. Each costs a further read at the
-	// next pass; a count that keeps rising with no writes says that the store never agrees with its listing.
+	// Disagreements counts the objects whose read, in one pass, did not give the marker of the listing that asked for it
+	// (a write came between the two, the store answers from a replica that is behind, or a "not modified" answer
+	// contradicted the listing): once for each object and pass, however many requests that pass made. Each costs a
+	// further read at the next pass; a count that keeps rising with no writes says that the store never agrees with
+	// its listing.
 	Disagreements uint64 `json:"disagreements"`
 	// Running is the number of passes in progress now: at most one for each place, zero when the source is stopped.
 	Running int `json:"running,omitzero"`
