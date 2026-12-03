@@ -65,8 +65,11 @@ type lane struct {
 	// that answers it, not of a later one.
 	results map[uint64]error
 	// misses are the flag files that were missing, and when they are asked for again.
-	misses     map[string]miss
-	cache      map[string]*entry
+	misses map[string]miss
+	cache  map[string]*entry
+	// floors are the dates of the newest bytes that the lane applied for each object, kept while a read of the object is
+	// refused as older (see [staleRead]): an entry that is a problem leaves the cache, the date does not.
+	floors     map[string]time.Time
 	scope      flagsource.Scope
 	lastLogged string
 	key        string

@@ -140,12 +140,12 @@ func TestS3Store_Get(t *testing.T) {
 			name:         "200 returns the bytes and the ETag, unconditional without an ETag",
 			steps:        []httpStep{okAnswer("hello")},
 			limit:        100,
-			wantObject:   objectstore.Object{Bytes: []byte("hello"), ETag: s3ETag},
+			wantObject:   objectstore.Object{Bytes: []byte("hello"), ETag: s3ETag, Marker: s3ETag + "/5"},
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 		{
 			name: "200 exactly at the limit", steps: []httpStep{okAnswer("hello")}, limit: 5,
-			wantObject:   objectstore.Object{Bytes: []byte("hello"), ETag: s3ETag},
+			wantObject:   objectstore.Object{Bytes: []byte("hello"), ETag: s3ETag, Marker: s3ETag + "/5"},
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 		{
@@ -190,7 +190,7 @@ func TestS3Store_Get(t *testing.T) {
 				okAnswer("hello"),
 			},
 			limit:      100,
-			wantObject: objectstore.Object{Bytes: []byte("hello"), ETag: s3ETag},
+			wantObject: objectstore.Object{Bytes: []byte("hello"), ETag: s3ETag, Marker: s3ETag + "/5"},
 			wantRequests: []seenRequest{
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
 				{Method: http.MethodGet, Path: wantPath, Query: getQuery()},
@@ -250,7 +250,7 @@ func TestS3Store_Get(t *testing.T) {
 		},
 		{
 			name: "a zero limit accepts an empty body only", steps: []httpStep{okAnswer("")}, limit: 0,
-			wantObject:   objectstore.Object{Bytes: []byte{}, ETag: s3ETag},
+			wantObject:   objectstore.Object{Bytes: []byte{}, ETag: s3ETag, Marker: s3ETag + "/0"},
 			wantRequests: []seenRequest{{Method: http.MethodGet, Path: wantPath, Query: getQuery()}},
 		},
 	}

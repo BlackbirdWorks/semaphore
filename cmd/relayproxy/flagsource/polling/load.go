@@ -25,7 +25,10 @@ func problemf(reason flagsource.Reason, format string, args ...any) *problem {
 	return &problem{reason: reason, msg: fmt.Sprintf(format, args...)}
 }
 
-// entry is one object read: the bytes and the markers that tell when it changed.
+// entry is one object read: the bytes and the markers that tell when it changed. The listMarker is the marker of the
+// BYTES held (the one the Get that returned them carried, see [objectstore.Object.Marker]), never the marker of a
+// listing that came before the Get: a listing and a Get are two requests, and a write or a stale replica can come
+// between them. The object is read again until a listing says the marker of the bytes held.
 type entry struct {
 	problem *problem
 	// modified is the modification time that the store reported with the content; zero when it did not say.
@@ -370,14 +373,12 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 		req.ETag = old.etag
 	}
 
-	obj, err := backend.Store.Get(ctx, req)
+	obj, keep, err := s.fetch(ctx, backend, w, old, req)
+	if keep != nil {
+		return keep, nil
+	}
 
 	switch {
-	case errors.Is(err, objectstore.ErrNotModified) && old != nil:
-		kept := *old
-		kept.listMarker = w.marker
-
-		return &kept, nil
 	case err != nil:
 		return unreadable(err, w.limit)
 	case len(obj.Bytes) == 0:
@@ -391,7 +392,101 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 		}
 	}
 
-	return &entry{listMarker: w.marker, etag: obj.ETag, body: obj.Bytes, modified: obj.Modified}, nil
+	return &entry{listMarker: obj.Marker, etag: obj.ETag, body: obj.Bytes, modified: obj.Modified}, nil
+}
+
+// fetch reads the object, conditionally when a held entry has an ETag. It returns the entry to use instead of the read
+// (keep) when there is one:
+//   - A "not modified" answer says that the bytes held are current. When the marker of those bytes is not known, or no
+//     listing was made, the answer proves nothing more and the held entry stays.
+//   - Otherwise the listing says another marker than the bytes held: the listing came later than the answer, or the
+//     answer came from a replica that is behind. Neither may make the old bytes the newest state under the marker of
+//     the listing, so the object is read whole, and its marker comes with its bytes.
+//   - A read that [staleRead] refuses is a problem of this pass.
+func (s *lane) fetch(
+	ctx context.Context, backend Backend, w *want, old *entry, req objectstore.GetRequest,
+) (objectstore.Object, *entry, error) {
+	disagreed := false
+
+	obj, err := backend.Store.Get(ctx, req)
+	if errors.Is(err, objectstore.ErrNotModified) && old != nil {
+		if old.listMarker == "" || w.marker == "" {
+			return objectstore.Object{}, old, nil
+		}
+
+		// the "not modified" answer contradicts the listing: one disagreement, whatever the whole read brings
+		disagreed = true
+
+		req.ETag = ""
+		obj, err = backend.Store.Get(ctx, req)
+	}
+
+	stale := false
+
+	if err == nil {
+		var other bool
+
+		stale, other = staleRead(w, old, s.floors[w.cacheKey()], &obj)
+		disagreed = disagreed || other
+	}
+
+	if disagreed {
+		s.disagreed.Add(1)
+	}
+
+	if stale {
+		return objectstore.Object{}, unavailable("the store answered with an older version than its listing named"), nil
+	}
+
+	return obj, nil, wrapGet(err)
+}
+
+// staleRead tells that a read is not the object the listing named (the second result) and that it is provably older
+// than what the lane knows (the first), so that it must not be applied: a replica that is behind answers with a
+// version that was already delivered, and delivering it again would make the consumer go back (the newest state wins).
+// A refused read is a problem of this pass only (as when the store fails): the consumer keeps the version it has. The
+// entry that was held is not cached again, since an entry that is a problem is not kept (see [lane.loadAll]), so the
+// next pass reads the object whole and the date of the listing protects again.
+//
+// What the lane knows is the date of the bytes it holds (kept as a floor while reads are refused, since the refused
+// entry leaves the cache) and the date that the listing gave for the object. The rule, in
+// full:
+//   - A read whose marker is the listing's is the object the listing named: it is always applied. A restore of an old
+//     file arrives this way, whatever its date (a file store keeps the old modification time).
+//   - A read with another marker is a disagreement ([flagsource.Stats.Disagreements]). It is refused when its date is
+//     known and is before the date of the bytes held or before the date of the listing.
+//   - A read with another marker and no usable dates is applied: a store that can never make the two markers equal
+//     must not freeze on its old bytes for ever. The stores that give no date on a read are Redis (and a store of a
+//     test); the others (S3, Google, Azure, file) date the bytes of a read. This is the one window left: bounded to
+//     stores without dates, and to a write inside one tick of the date of the store.
+func staleRead(w *want, old *entry, floor time.Time, obj *objectstore.Object) (bool, bool) {
+	if w.marker == "" || obj.Marker == w.marker {
+		return false, false
+	}
+
+	if obj.Modified.IsZero() {
+		return false, true
+	}
+
+	known := w.modified
+	if old != nil && old.modified.After(known) {
+		known = old.modified
+	}
+
+	if floor.After(known) {
+		known = floor
+	}
+
+	return obj.Modified.Before(known), true
+}
+
+// wrapGet adds the step to the error of a read; the sentinels and the typed error stay matchable.
+func wrapGet(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("get: %w", err)
 }
 
 // changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes

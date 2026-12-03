@@ -134,9 +134,12 @@ func describeInfo(root *os.Root, key string, info fs.FileInfo) (objectstore.List
 		info = resolved
 	}
 
-	marker := strconv.FormatInt(info.Size(), 10) + "/" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
+	return objectstore.ListEntry{Key: key, Size: info.Size(), Marker: markerOf(info), Modified: info.ModTime()}, true
+}
 
-	return objectstore.ListEntry{Key: key, Size: info.Size(), Marker: marker, Modified: info.ModTime()}, true
+// markerOf is the marker of a file as a listing gives it: its size and its modification time.
+func markerOf(info fs.FileInfo) string {
+	return strconv.FormatInt(info.Size(), 10) + "/" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 }
 
 var _ objectstore.Lister = (*Store)(nil)

@@ -69,7 +69,7 @@ func TestAzureBlobStore_Get(t *testing.T) {
 			name: "ok",
 			resp: storetest.Answer{Status: 200, Body: bodyABC, Headers: tag},
 			req:  plain,
-			want: storetest.WantGet{ETag: tagOne, Body: bodyABC},
+			want: storetest.WantGet{ETag: tagOne, Marker: "0x1", Body: bodyABC},
 		},
 		{
 			name: "304 for a condition",
@@ -192,7 +192,7 @@ func TestAzureBlobStore_Get(t *testing.T) {
 			t.Parallel()
 
 			obj, err := azStoreOn(t, tt.resp).Get(t.Context(), tt.req)
-			storetest.AssertGet(t, &tt.want, obj, err)
+			storetest.AssertGet(t, &tt.want, &obj, err)
 		})
 	}
 }
@@ -232,7 +232,7 @@ func TestAzureBlobStore_NoAnswer(t *testing.T) {
 
 	obj, err := azStoreOn(t, cut).Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 
-	storetest.AssertGet(t, &storetest.WantGet{Reason: objectstore.ReasonError, Retryable: true}, obj, err)
+	storetest.AssertGet(t, &storetest.WantGet{Reason: objectstore.ReasonError, Retryable: true}, &obj, err)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 }
 

@@ -76,7 +76,7 @@ func (m *memLister) Get(_ context.Context, req objectstore.GetRequest) (objectst
 		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
-	return objectstore.Object{Bytes: slices.Clone(content)}, nil
+	return objectstore.Object{Bytes: slices.Clone(content), Marker: strconv.Itoa(m.version[req.Key])}, nil
 }
 
 func (m *memLister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
