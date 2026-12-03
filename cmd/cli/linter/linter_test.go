@@ -1,15 +1,20 @@
 package linter_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/linter"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
-const invalidJSON = "testdata/invalid.json"
+const (
+	invalidJSON = "testdata/invalid.json"
+	jsonName    = "json"
+)
 
 func TestLinter_Lint(t *testing.T) {
 	t.Parallel()
@@ -58,7 +63,7 @@ func TestLinter_Lint(t *testing.T) {
 			name: "invalid json",
 			linter: linter.Linter{
 				InputFile:   invalidJSON,
-				InputFormat: "json",
+				InputFormat: jsonName,
 			},
 			wantErrs: []string{
 				"testdata/invalid.json: could not parse file (json): decoding the flags: " +
@@ -116,6 +121,38 @@ func TestLinter_Lint(t *testing.T) {
 			},
 		},
 		{
+			name:   "json flag name twice",
+			linter: linter.Linter{InputFile: "testdata/duplicate.json", InputFormat: jsonName},
+			wantErrs: []string{
+				"testdata/duplicate.json: invalid flag flag: duplicate flag name, the flag is written twice " +
+					"(repeated at byte offset 76)",
+			},
+		},
+		{
+			name:   "yaml member twice",
+			linter: linter.Linter{InputFile: "testdata/duplicate.yaml", InputFormat: "yaml"},
+			wantErrs: []string{
+				"testdata/duplicate.yaml: invalid flag flag: duplicate name in field flag.defaultRule (repeated at line 7)",
+			},
+		},
+		{
+			name:   "toml table twice",
+			linter: linter.Linter{InputFile: "testdata/duplicate.toml", InputFormat: "toml"},
+			wantErrs: []string{
+				"testdata/duplicate.toml: invalid flag flag: duplicate name in field flag.defaultRule (repeated at line 6)",
+			},
+		},
+		{
+			name:   "yaml repeat and a wrongly typed flag",
+			linter: linter.Linter{InputFile: "testdata/duplicate-and-invalid.yaml", InputFormat: "yaml"},
+			wantErrs: []string{
+				"testdata/duplicate-and-invalid.yaml: invalid flag g: duplicate name in field g.defaultRule " +
+					"(repeated at line 7)",
+				"testdata/duplicate-and-invalid.yaml: could not parse file (yaml): decoding the flags: " +
+					"yaml: unmarshal errors: line 10: cannot unmarshal !!int \u00605\u0060 into map[string]*interface {}",
+			},
+		},
+		{
 			name: "invalid file",
 			linter: linter.Linter{
 				InputFile:   "testdata/unknown.yaml",
@@ -136,4 +173,21 @@ func TestLinter_Lint(t *testing.T) {
 			assert.Equal(t, tt.wantErrs, gotErrs)
 		})
 	}
+}
+
+// The words of a JSON type error are the ones of the standard library, which changes between Go versions: the test
+// reads the parts that do not.
+func TestLinter_Lint_JSONRepeatAndTypeError(t *testing.T) {
+	t.Parallel()
+
+	file := "testdata/duplicate-and-invalid.json"
+	errs := (&linter.Linter{InputFile: file, InputFormat: jsonName}).Lint()
+	require.Len(t, errs, 2)
+	assert.Equal(t,
+		file+": invalid flag g: duplicate name in field g.defaultRule (repeated at byte offset 72)", errs[0].Error())
+	assert.True(
+		t,
+		strings.HasPrefix(errs[1].Error(), file+`: could not parse file (json): decoding the flags: flag "h": json: `),
+	)
+	assert.Contains(t, errs[1].Error(), `within "/h/variations"`)
 }

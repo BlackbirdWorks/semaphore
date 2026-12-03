@@ -164,6 +164,26 @@ What a source (polling or push) must do for the consumer to be right:
 
 - **Per object order.** Events of one flag set file arrive in order. Delivery is at least once and idempotent: a repeat
   of a `Set` with the same marker changes nothing.
+- **A marker names its bytes.** A listing and a read are two requests, and a write, or a replica that is behind, can come
+  between them. A lane therefore keeps an object under the marker that the read itself carried (`objectstore.Object.Marker`:
+  the marker that a listing of the store gives for exactly those bytes), never under the marker of the listing that
+  asked for the read. It skips the read only when a later listing says that same marker; any other marker reads again,
+  once for each pass (no loop of its own). A store with a `Lister` must set `Marker` (`storetest` checks it); an object
+  with no marker is never skipped, it is read with a conditional request each pass.
+  - A marker holds nothing that a read can change: the Google and Azure markers are the generation and the ETag, with no
+    size, because a read of an object stored with `Content-Encoding: gzip` can be decoded by the client and then has no
+    stored size. S3 and the file store keep the size (S3 turns the transparent gzip of the transport off; a file is read
+    as stored).
+  - A "not modified" answer does not make the held bytes the state of the listing: when the listing marker differs from
+    the held one, the lane reads the object whole.
+  - A read whose marker is the listing's is always applied (a restore of an older file arrives so).
+  - A read with another marker is counted (`Stats.Disagreements`) and is refused when its date is before the date of the
+    bytes held or of the listing: a replica that is behind must not take the consumer back. A refused read is a problem of
+    this pass (`unavailable`, the consumer keeps what it has). The problem is not cached, so the next pass reads the object
+    whole again; the date of the bytes applied before stays the floor of that read until the object changes or goes.
+  - A read with another marker and no date is applied, so that a store that never agrees with its listing cannot freeze
+    the lane on old bytes: Redis gives no date on a read, the others do. That is the one window left, bounded to such
+    stores and to writes inside one tick of the date of the store.
 - **Content in the event.** The bytes of every file the flag set file names are in the `Set`. The consumer never reads a
   store. Text that comes from an object (a key, a connection name) is passed through `flagsource.Shown` or
   `flagsource.Label` before it enters a detail, a log line or the status.

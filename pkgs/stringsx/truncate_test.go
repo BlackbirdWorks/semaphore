@@ -34,3 +34,27 @@ func TestTruncateRunes(t *testing.T) {
 		})
 	}
 }
+
+func TestSingleLine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{name: "plain text", text: "my-flag", want: "my-flag"},
+		{name: "newline and tab", text: "a\nb\tc", want: "a b c"},
+		{name: "control characters", text: "a\x07b\x1bc", want: "a b c"},
+		{name: "runs of spaces and the ends", text: "  a   b  ", want: "a b"},
+		{name: "empty text", text: "", want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, stringsx.SingleLine(tt.text))
+		})
+	}
+}

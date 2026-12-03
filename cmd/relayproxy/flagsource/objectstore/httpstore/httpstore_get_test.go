@@ -129,7 +129,7 @@ func TestHTTPStore_RefusedKeysNeverReachTheServer(t *testing.T) {
 
 			assertHTTP(t, &httpWant{
 				fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPKeyRefused,
-			}, obj, err)
+			}, &obj, err)
 			assert.Zero(t, log.count(), "no request was sent")
 			assert.False(t, httpstore.ValidHTTPKey(key))
 		})
@@ -144,7 +144,7 @@ func TestHTTPStore_VersionIDIsNotFound(t *testing.T) {
 
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "a", VersionID: "v1", Limit: httpLimit})
 
-	assertHTTP(t, &httpWant{notFound: true}, obj, err)
+	assertHTTP(t, &httpWant{notFound: true}, &obj, err)
 	assert.Zero(t, log.count(), "no request for a version: a file has none")
 }
 
@@ -272,7 +272,7 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 
 			obj, err := getHTTP(t.Context(), store, "a", tt.tag)
 
-			assertHTTP(t, &tt.want, obj, err)
+			assertHTTP(t, &tt.want, &obj, err)
 		})
 	}
 }
@@ -349,7 +349,7 @@ func TestHTTPStore_RetryAfter(t *testing.T) {
 			assertHTTP(t, &httpWant{
 				fetchError: true, reason: objectstore.ReasonError, retryable: true, throttled: tt.wantThrott,
 				retryAfter: tt.wantWait, cause: httpstore.ErrHTTPStatus,
-			}, obj, err)
+			}, &obj, err)
 		})
 	}
 }
@@ -427,7 +427,7 @@ func TestHTTPStore_Body(t *testing.T) {
 
 			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "a", Limit: tt.limit})
 
-			assertHTTP(t, &tt.want, obj, err)
+			assertHTTP(t, &tt.want, &obj, err)
 		})
 	}
 }
@@ -506,7 +506,7 @@ func TestHTTPStore_Compression(t *testing.T) {
 			if tt.wantErr {
 				assertHTTP(t, &httpWant{
 					fetchError: true, reason: objectstore.ReasonDenied, cause: httpstore.ErrHTTPEncoding,
-				}, obj, err)
+				}, &obj, err)
 
 				return
 			}
@@ -705,7 +705,7 @@ func TestHTTPStore_Validators(t *testing.T) {
 
 			obj, err := getHTTP(t.Context(), store, "a", tt.held)
 
-			assertHTTP(t, &tt.want, obj, err)
+			assertHTTP(t, &tt.want, &obj, err)
 
 			if tt.want.body != "" {
 				assert.Equal(t, tt.wantTag, obj.ETag)
@@ -964,7 +964,7 @@ func TestHTTPStore_ConditionalOutcomes(t *testing.T) {
 
 			obj, err := getHTTP(t.Context(), store, "a", tt.held)
 
-			assertHTTP(t, &tt.want, obj, err)
+			assertHTTP(t, &tt.want, &obj, err)
 
 			if tt.want.body != "" {
 				assert.Equal(t, tt.wantTag, obj.ETag)

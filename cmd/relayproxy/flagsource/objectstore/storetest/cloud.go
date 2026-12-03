@@ -27,9 +27,11 @@ func CloudWaivers() Waivers {
 
 // WantGet is the outcome of one Get: a sentinel, or a FetchError with its fields, or an object.
 type WantGet struct {
-	Sentinel   error
-	Reason     string
-	ETag       string
+	Sentinel error
+	Reason   string
+	ETag     string
+	// Marker is the marker of the bytes as a listing of the store gives it; empty for a store without a listing.
+	Marker     string
 	Body       string
 	RetryAfter time.Duration
 	Retryable  bool
@@ -37,13 +39,13 @@ type WantGet struct {
 }
 
 // AssertGet checks the outcome of one Get against want.
-func AssertGet(t *testing.T, want *WantGet, obj objectstore.Object, err error) {
+func AssertGet(t *testing.T, want *WantGet, obj *objectstore.Object, err error) {
 	t.Helper()
 
 	switch {
 	case want.Sentinel != nil:
 		require.ErrorIs(t, err, want.Sentinel)
-		assert.Equal(t, objectstore.Object{}, obj)
+		assert.Equal(t, objectstore.Object{}, *obj)
 	case want.Reason != "":
 		fetchErr, ok := errors.AsType[*objectstore.FetchError](err)
 		require.True(t, ok, "%v", err)
@@ -51,10 +53,10 @@ func AssertGet(t *testing.T, want *WantGet, obj objectstore.Object, err error) {
 		assert.Equal(t, want.Retryable, fetchErr.Retryable)
 		assert.Equal(t, want.Throttled, fetchErr.Throttled)
 		assert.Equal(t, want.RetryAfter, fetchErr.RetryAfter)
-		assert.Equal(t, objectstore.Object{}, obj)
+		assert.Equal(t, objectstore.Object{}, *obj)
 	default:
 		require.NoError(t, err)
-		assert.Equal(t, objectstore.Object{ETag: want.ETag, Bytes: []byte(want.Body)}, obj)
+		assert.Equal(t, objectstore.Object{ETag: want.ETag, Marker: want.Marker, Bytes: []byte(want.Body)}, *obj)
 	}
 }
 
