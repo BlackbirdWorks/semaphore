@@ -6,8 +6,10 @@
 package dynamofake
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -304,4 +306,63 @@ func writeError(w http.ResponseWriter, failure Failure) {
 	w.WriteHeader(failure.Status)
 
 	_ = json.MarshalWrite(w, map[string]string{"__type": typePrefix + failure.Code, "message": failure.Message})
+}
+
+// Transport is the HTTP transport for the clients that talk to a fake. It sends each request body from a copy of its
+// own. Without it, a held answer can fail a request by chance: the AWS SDK closes the body of a request as soon as the
+// answer starts, and the Go client, which may still be writing the end of the body (it copies it twice, the second
+// time to find extra bytes), then fails the write, closes the connection and so cuts the answer that is being read
+// ("use of closed network connection"). A real service answers later than the client needs to finish the write, and
+// the SDK retries such a failure; a fake that answers at once, with a test that allows one attempt, needs this
+// transport. The connections are closed when the test ends.
+func Transport(tb testing.TB) http.RoundTripper {
+	tb.Helper()
+
+	transport := &http.Transport{}
+	tb.Cleanup(transport.CloseIdleConnections)
+
+	return copyBody{next: transport}
+}
+
+// copyBody sends a request with a body of its own.
+type copyBody struct {
+	next http.RoundTripper
+}
+
+// RoundTrip reads the body of the request and sends the request with a copy of it.
+func (c copyBody) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Body == nil || req.Body == http.NoBody {
+		return c.send(req)
+	}
+
+	body, err := io.ReadAll(req.Body)
+	_ = req.Body.Close()
+
+	if err != nil {
+		return nil, fmt.Errorf("dynamofake: read the request body: %w", err)
+	}
+
+	own := req.Clone(req.Context())
+	own.Body = io.NopCloser(bytes.NewReader(body))
+	own.ContentLength = int64(len(body))
+
+	return c.send(own)
+}
+
+// CloseIdleConnections closes the idle connections of the transport, which the connection factory calls when it drops a
+// connection.
+func (c copyBody) CloseIdleConnections() {
+	if closer, ok := c.next.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
+// send passes the request on.
+func (c copyBody) send(req *http.Request) (*http.Response, error) {
+	resp, err := c.next.RoundTrip(req)
+	if err != nil {
+		return nil, fmt.Errorf("dynamofake: %w", err)
+	}
+
+	return resp, nil
 }

@@ -204,3 +204,65 @@ func TestServer_EndlessAndStall(t *testing.T) {
 	_, err = io.ReadAll(resp.Body)
 	require.ErrorIs(t, err, context.DeadlineExceeded, "the body is held until the client gives up")
 }
+
+// A request that the transport sends has its body, also when the caller closes the body at once; a request with no
+// body is sent as it is.
+func TestTransport_SendsTheBody(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	client := &http.Client{Transport: dynamofake.Transport(t)}
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL(), strings.NewReader(tableBody))
+	require.NoError(t, err)
+
+	req.Header.Set("X-Amz-Target", scanTarget)
+	req.Header.Set("Authorization", signed)
+
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "no such table: the body arrived and was read")
+	assert.Contains(t, string(out), "ResourceNotFoundException")
+
+	bare, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL(), http.NoBody)
+	require.NoError(t, err)
+
+	resp, err = client.Do(bare)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	client.CloseIdleConnections()
+}
+
+// A body that cannot be read fails the request before anything is sent.
+func TestTransport_BodyReadError(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	client := &http.Client{Transport: dynamofake.Transport(t)}
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		srv.URL(),
+		io.NopCloser(failingReader{err: io.ErrClosedPipe}),
+	)
+	require.NoError(t, err)
+
+	resp, err := client.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+
+	require.ErrorIs(t, err, io.ErrClosedPipe)
+	assert.Empty(t, srv.Requests())
+}
+
+type failingReader struct{ err error }
+
+func (f failingReader) Read([]byte) (int, error) { return 0, f.err }

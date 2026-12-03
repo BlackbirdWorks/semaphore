@@ -151,7 +151,7 @@ func TestStore_Get_PageOverTheTimeout(t *testing.T) {
 func TestStore_Get_EndlessPages(t *testing.T) {
 	t.Parallel()
 
-	srv, store := fakeStoreWith(t, dynamostore.WithRequestTimeout(5*time.Millisecond))
+	srv, store := fakeStoreWith(t, dynamostore.WithRequestTimeout(100*time.Millisecond))
 	srv.SetTable(table)
 	srv.SetEndless(table)
 
@@ -161,7 +161,7 @@ func TestStore_Get_EndlessPages(t *testing.T) {
 	fetch, isFetch := errAsFetch(err)
 	require.True(t, isFetch)
 	assert.True(t, fetch.Retryable)
-	assert.NotEmpty(t, srv.Requests())
+	assert.Greater(t, len(srv.Requests()), 1, "the pages went on until the deadline of the whole read")
 }
 
 // The items that are left out count toward the size limit.

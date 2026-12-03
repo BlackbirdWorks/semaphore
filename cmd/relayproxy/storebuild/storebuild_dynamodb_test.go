@@ -48,7 +48,7 @@ func TestDynamoDB_Store(t *testing.T) {
 				srv.StallFrom(1)
 			}
 
-			fac := connection.New()
+			fac := connection.New(connection.WithRoundTripper(dynamofake.Transport(t)))
 			require.NoError(t, fac.Set("db", &connection.AWSSpec{
 				Type:   connection.KindDynamoDB,
 				Region: "us-east-1", Endpoint: srv.URL(), Retry: connection.Retry{MaxAttempts: 1},

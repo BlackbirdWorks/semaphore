@@ -48,7 +48,7 @@ func factoryOn(t *testing.T, endpoint string, set settings, opts ...connection.O
 		name = connName
 	}
 
-	fac := connection.New(opts...)
+	fac := connection.New(append([]connection.Option{connection.WithRoundTripper(dynamofake.Transport(t))}, opts...)...)
 	require.NoError(t, fac.Set(name, &connection.AWSSpec{
 		Type:     connection.KindDynamoDB,
 		Region:   "us-east-1",
