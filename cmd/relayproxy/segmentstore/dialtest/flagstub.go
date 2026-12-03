@@ -16,9 +16,13 @@ import (
 // defaultScanCount is the number of keys one SCAN returns when the command has no COUNT.
 const defaultScanCount = 10
 
+// cmdGetRange is the command that reads a part of a value.
+const cmdGetRange = "GETRANGE"
+
 // The arguments of a command that the stub reads by position.
 const (
 	argsOfGet     = 2 // GET key
+	argsOfRange   = 4 // GETRANGE key start end
 	scanArgsFirst = 2 // SCAN cursor [MATCH pattern] [COUNT n]
 	helloAuthAt   = 2 // HELLO 3 AUTH user password
 	helloAuthLen  = 5
@@ -151,12 +155,10 @@ func (s *Stub) StallKey(key string, stall func(ctx context.Context)) {
 }
 
 // stalledReply answers a GET in two parts, with the hold between them, so that a read that is released gets the value.
-func (s *Stub) stalledReply(conn net.Conn, key string, stall func(context.Context)) (string, bool) {
-	s.mu.Lock()
-	value, found := s.values[key]
-	s.mu.Unlock()
+func stalledReply(conn net.Conn, read stalledRead, stall func(context.Context)) (string, bool) {
+	value := read.value
 
-	if !found {
+	if !read.found {
 		return "$-1\r\n", true
 	}
 
@@ -168,6 +170,25 @@ func (s *Stub) stalledReply(conn net.Conn, key string, stall func(context.Contex
 	waitHeld(conn, stall)
 
 	return value[half:] + "\r\n", true
+}
+
+// stalledRead is what a stalled read answers: the value, and whether the key is there.
+type stalledRead struct {
+	value string
+	found bool
+}
+
+// readOf is the value that a GET or a GETRANGE of the arguments answers.
+func (s *Stub) readOf(name string, args []string) stalledRead {
+	s.mu.Lock()
+	value, found := s.values[args[1]]
+	s.mu.Unlock()
+
+	if name == cmdGetRange {
+		value, found = rangeOf(value, args), true
+	}
+
+	return stalledRead{value: value, found: found}
 }
 
 // waitHeld calls the hold of the key of a GET, while a watcher ends its context when the client closes the connection.
@@ -238,7 +259,11 @@ func (s *Stub) take(name string, args []string) intake {
 
 	plan := intake{needAuth: s.extra.needAuth, fault: s.extra.faultCmd[name]}
 
-	if name == cmdGet && len(args) >= argsOfGet {
+	if plan.fault == "" && isRead(name) {
+		plan.fault = s.extra.faultCmd[cmdGet] // a fault of GET is a fault of every command that reads a value
+	}
+
+	if isRead(name) && len(args) >= argsOfGet {
 		plan.hold, plan.stall = s.extra.held[args[1]], s.extra.stalled[args[1]]
 
 		if plan.fault == "" {
@@ -248,6 +273,9 @@ func (s *Stub) take(name string, args []string) intake {
 
 	return plan
 }
+
+// isRead reports whether a command reads the value of a key: the faults, holds and stalls of a key apply to it.
+func isRead(name string) bool { return name == cmdGet || name == cmdGetRange }
 
 // dispatch answers one command: the login rules and the faults first, then SCAN, then what the segment providers use.
 func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bool) {
@@ -273,7 +301,7 @@ func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bo
 	}
 
 	if plan.stall != nil {
-		return s.stalledReply(conn, args[1], plan.stall)
+		return stalledReply(conn, s.readOf(name, args), plan.stall)
 	}
 
 	return s.serveCommand(name, args)
@@ -298,9 +326,51 @@ func (s *Stub) serveCommand(name string, args []string) (string, bool) {
 		}
 	case "STRLEN":
 		return s.strlen(args), true
+	case cmdGetRange:
+		return s.getrange(args), true
+	case "EXISTS":
+		return s.exists(args), true
 	}
 
 	return s.reply(args)
+}
+
+// getrange answers GETRANGE key start end: the bytes from start to end, both included; an empty string for a key
+// that is not there; WRONGTYPE for a set.
+func (s *Stub) getrange(args []string) string {
+	if len(args) < argsOfRange {
+		return "-ERR wrong number of arguments for 'getrange' command\r\n"
+	}
+
+	if reply, handled := s.getWrongType(args); handled {
+		return reply
+	}
+
+	value := s.readOf(cmdGetRange, args).value
+
+	return bulk(value)
+}
+
+// rangeOf is the bytes of value that GETRANGE key start end names.
+func rangeOf(value string, args []string) string {
+	start, errStart := strconv.Atoi(args[2])
+	end, errEnd := strconv.Atoi(args[3])
+
+	if errStart != nil || errEnd != nil || start < 0 || end < start || start >= len(value) {
+		return ""
+	}
+
+	return value[start:min(end+1, len(value))]
+}
+
+// exists answers EXISTS key: one for a string or a set, zero for a key that is not there.
+func (s *Stub) exists(args []string) string {
+	s.mu.Lock()
+	_, isString := s.values[args[1]]
+	_, isSet := s.sets[args[1]]
+	s.mu.Unlock()
+
+	return ":" + strconv.Itoa(boolInt(isString || isSet)) + "\r\n"
 }
 
 // strlen answers STRLEN: the length of the string, zero for a key that is not there, WRONGTYPE for a set.

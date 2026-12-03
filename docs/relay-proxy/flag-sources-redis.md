@@ -122,11 +122,11 @@ Every `redis` connection of the bootstrap can be read as a flag source, because 
 
 ## A read-only user
 
-The relay reads with `GET`, `STRLEN` and `SCAN`. This user can do that on the keys of the examples above, and it needs no
+The relay reads with `GETRANGE`, `EXISTS` and `SCAN`. This user can do that on the keys of the examples above, and it needs no
 other permission (the handshake of the client works with it):
 
 ```shell
-redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:*' -@all +get +strlen +scan
+redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:*' -@all +getrange +exists +scan
 ```
 
 - Verified against a real Redis 7 and a real Valkey 8: this user reads the keys of those patterns, and a key outside
@@ -138,15 +138,15 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
 
 | Step | Command |
 |---|---|
-| A flag set file or a flag file by `key` | `STRLEN <key>`, then `GET <key>` when the value fits the size limit |
-| A `prefix`, one page of at most 1000 keys | `SCAN 0 MATCH <prefix>* COUNT 1000` to the end of the cursor, then `STRLEN` and `GET` of each key of the page, each as one pipeline (a longer listing scans again for each further page) |
-| A flag file of `flagFiles` | `SCAN` of its prefix, then `STRLEN` and `GET` of its keys, 1000 keys in one pipeline |
+| A flag set file or a flag file by `key` | `GETRANGE <key> 0 <limit>` |
+| A `prefix`, one page of at most 1000 keys | `SCAN 0 MATCH <prefix>* COUNT 1000` to the end of the cursor, then `GETRANGE` of each key of the page, as one pipeline (a longer listing scans again for each further page) |
+| A flag file of `flagFiles` | `SCAN` of its prefix, then `GETRANGE` of its keys, 1000 keys in one pipeline |
 
 - `SCAN` goes through the whole keyspace, whatever the prefix: keep the database small, or give the flags a database of
   their own (`db`).
 - Redis keeps no version of a key: the change is found by a SHA-256 of the value. A listing therefore reads every value
   under the prefix at every poll. Keep the prefix to flag files, and `maxRequestsPerSecond` and `pollInterval` in mind.
-- The length of a value is asked first (`STRLEN`): a value larger than the size limit of the relay, see [flag sources](flag-sources.md#limits), is refused before it is transferred, so its ETag is not known and an unchanged oversized value is refused again at each poll.
+- A value is read with `GETRANGE key 0 <limit>`: the server sends at most one byte more than the size limit of the relay, see [flag sources](flag-sources.md#limits), even when the value grows while the relay reads. A longer value is refused, so its ETag is not known and an unchanged oversized value is refused again at each poll. `EXISTS` tells an empty value from a key that is gone, and is sent only for an empty answer.
 - Redis keeps no time for a key, so the relay has none for a flag set file (its modification time is left empty). Changes
   are found by content, so every edit is served.
 - With a cluster (`cluster: true`, or several `addresses`) every master is scanned and each pipeline goes to the node of
@@ -232,7 +232,7 @@ The relay differs from GO Feature Flag in these points:
   then the state after the delete.
 - A key under the prefix that holds no string (a hash, a set) is left out (GO Feature Flag fails the read). The reason:
   the connection can serve the segments too, and the segments are kept in sets. A flag is always a string.
-- A value is read in batches of 1000 keys, and the length is checked first (see above). GO Feature Flag reads one key
+- A value is read in batches of 1000 keys, each at most the size limit (see above). GO Feature Flag reads one key
   after the other and has no size limit.
 - A value is compacted, and its fields keep their order (GO Feature Flag decodes it and encodes it again, which sorts the fields).
 - The read stops after the time bound of one poll, and a value larger than the size limit of the relay is refused.

@@ -3,8 +3,10 @@ package redisstore_test
 import (
 	"context"
 	"fmt"
+	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,7 +68,7 @@ func commandsOf(stub *dialtest.Stub, name string) int {
 	return count
 }
 
-// A value over the size limit is never transferred: the length is asked first, and no GET is sent for it.
+// A value over the size limit is read with GETRANGE: the server sends limit+1 bytes at most, and no GET is sent.
 func TestRedisStore_Get_OversizedValueIsNotRead(t *testing.T) {
 	t.Parallel()
 
@@ -78,11 +80,11 @@ func TestRedisStore_Get_OversizedValueIsNotRead(t *testing.T) {
 	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: "big.yaml", Limit: 1024})
 	require.ErrorIs(t, err, objectstore.ErrTooLarge)
 
-	assert.Equal(t, 1, commandsOf(stub, "strlen"))
-	assert.Zero(t, commandsOf(stub, "get"), "the value was not transferred")
+	assert.Zero(t, commandsOf(stub, "get"), "no unbounded read")
+	assert.Equal(t, 1, commandsOf(stub, "getrange"))
 }
 
-// The same for the flags of a flag file: one value over the limit ends the read before any GET of its batch.
+// The same for the flags of a flag file.
 func TestRedisStore_FlagFile_OversizedValueIsNotRead(t *testing.T) {
 	t.Parallel()
 
@@ -94,11 +96,11 @@ func TestRedisStore_FlagFile_OversizedValueIsNotRead(t *testing.T) {
 
 	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: goffKey, Limit: 1024})
 	require.ErrorIs(t, err, objectstore.ErrTooLarge)
-	assert.Zero(t, commandsOf(stub, "get"), "no value was transferred")
+	assert.Zero(t, commandsOf(stub, "get"), "no unbounded read")
 }
 
-// The values of a flag file are read in pipelines, never one command for each key: for 2,500 keys three pipelines of
-// lengths and three of values, and no single GET.
+// The values of a flag file are read in pipelines, never one command for each key: for 2,500 keys three pipelines, and
+// no single GET.
 func TestRedisStore_FlagFile_RoundTrips(t *testing.T) {
 	t.Parallel()
 
@@ -123,7 +125,7 @@ func TestRedisStore_FlagFile_RoundTrips(t *testing.T) {
 
 	assert.Zero(t, trips.singles["get"], "no single GET")
 	assert.Equal(t, 3, trips.singles["scan"], "the cursor of 2,500 keys with COUNT 1000 needs three rounds")
-	assert.Equal(t, []int{1000, 1000, 1000, 1000, 500, 500}, trips.pipelines)
+	assert.Equal(t, []int{1000, 1000, 500}, trips.pipelines)
 }
 
 // The keys of a document are in order of their names, however many there are and whatever order the server names them
@@ -198,6 +200,10 @@ func TestRedisStore_Failures_PassedDeadline(t *testing.T) {
 
 	_, err := read(ctx, store, "a.yaml", "")
 	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	fetch, ok := errorAs(err)
+	require.True(t, ok)
+	assert.Equal(t, objectstore.ReasonTimeout, fetch.Reason, "the same reason as a socket that timed out")
 }
 
 // plantedError is an error with a text that no result of the store may carry.
@@ -249,6 +255,85 @@ func TestRedisStore_Close_Failure(t *testing.T) {
 			}
 
 			require.NoError(t, client.Client.Close())
+		})
+	}
+}
+
+// swapHook replaces the value of a key with a large one just before the client sends its first pipeline, and counts the
+// bytes that the client receives.
+type swapHook struct {
+	stub     *dialtest.Stub
+	key      string
+	large    string
+	received atomic.Int64
+	once     sync.Once
+}
+
+// countConn counts the bytes read from a connection.
+type countConn struct {
+	net.Conn
+
+	count *atomic.Int64
+}
+
+func (c countConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.count.Add(int64(n))
+
+	return n, err
+}
+
+func (h *swapHook) DialHook(next redis.DialHook) redis.DialHook {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := next(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+
+		return countConn{Conn: conn, count: &h.received}, nil
+	}
+}
+
+func (*swapHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return next }
+
+func (h *swapHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []redis.Cmder) error {
+		h.once.Do(func() { h.stub.Put(h.key, h.large) })
+
+		return next(ctx, cmds)
+	}
+}
+
+// A value that is replaced by a larger one while the store reads is still bounded: the server sends limit+1 bytes at
+// most, so the client never receives more, for a plain key and for a flag of a flag file.
+func TestRedisStore_Get_ValueGrowsWhileReading(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, key, grown, large string
+	}{
+		{name: "a key", key: "a.yaml", grown: "a.yaml", large: strings.Repeat("x", 1<<20)},
+		{name: "a flag", key: goffKey, grown: "goff:a", large: `"` + strings.Repeat("x", 1<<20) + `"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, nil)
+			stub.Put("goff:a", flagOne)
+			stub.Put("a.yaml", "x: 1\n")
+
+			hook := &swapHook{stub: stub, key: tt.grown, large: tt.large}
+
+			store := storeOn(t, stub.Address(), nil, func(cfg *redisstore.Config) {
+				goffFile(prefixGOFF)(cfg)
+				cfg.Client.AddHook(hook)
+			})
+
+			_, err := store.Get(t.Context(), objectstore.GetRequest{Key: tt.key, Limit: 1024})
+			require.ErrorIs(t, err, objectstore.ErrTooLarge)
+			assert.Less(t, hook.received.Load(), int64(8<<10), "no more than limit+1 bytes of the value arrived")
 		})
 	}
 }

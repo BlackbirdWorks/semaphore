@@ -2,6 +2,7 @@ package redisstore_test
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ func dataCommands(stub *dialtest.Stub) [][]string {
 	var out [][]string
 
 	for _, args := range stub.Commands() {
-		if name := strings.ToUpper(args[0]); name == "GET" || name == "SCAN" {
+		if name := strings.ToUpper(args[0]); name == "GETRANGE" || name == "SCAN" {
 			out = append(out, args)
 		}
 	}
@@ -182,7 +183,8 @@ func TestRedisStore_Get_Wire(t *testing.T) {
 	_, err = read(t.Context(), store, "a b/ü.yaml", first.ETag)
 	require.ErrorIs(t, err, objectstore.ErrNotModified)
 
-	assert.Equal(t, [][]string{{"get", "a b/ü.yaml"}, {"get", "a b/ü.yaml"}}, lower(dataCommands(stub)))
+	want := []string{"getrange", "a b/ü.yaml", "0", strconv.Itoa(limit)} // limit+1 bytes at most
+	assert.Equal(t, [][]string{want, want}, lower(dataCommands(stub)))
 }
 
 // An unclean key is refused before any command.

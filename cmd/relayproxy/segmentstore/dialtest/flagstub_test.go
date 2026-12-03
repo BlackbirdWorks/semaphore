@@ -21,6 +21,7 @@ const (
 	keySlash    = "x/y"
 	cmdScan     = "scan"
 	cmdAuthTest = "auth"
+	cmdRange    = "getrange"
 )
 
 func clientOf(t *testing.T, address string, mod func(*redis.Options)) *redis.Client {
@@ -100,6 +101,35 @@ func TestStub_Keys(t *testing.T) {
 
 	_, err = client.StrLen(t.Context(), keySet).Result()
 	require.ErrorContains(t, err, "WRONGTYPE")
+
+	part, err := client.GetRange(t.Context(), "ab", 0, 2).Result()
+	require.NoError(t, err)
+	assert.Equal(t, "v-a", part, "both ends are included")
+
+	part, err = client.GetRange(t.Context(), "ab", 0, 1000).Result()
+	require.NoError(t, err)
+	assert.Equal(t, "v-ab", part, "an end past the value is the end")
+
+	for _, args := range [][]any{{cmdRange, "ab", "3", "1"}, {cmdRange, "ab", "x", "1"}, {cmdRange, "ab", "9", "10"}} {
+		part, err = client.Do(t.Context(), args...).Text()
+		require.NoError(t, err)
+		assert.Empty(t, part, "%v", args)
+	}
+
+	part, err = client.GetRange(t.Context(), "nothing", 0, 9).Result()
+	require.NoError(t, err)
+	assert.Empty(t, part, "a key that is not there")
+
+	require.Error(t, client.Do(t.Context(), cmdRange, "ab").Err(), "no range")
+
+	_, err = client.GetRange(t.Context(), keySet, 0, 9).Result()
+	require.ErrorContains(t, err, "WRONGTYPE")
+
+	for key, want := range map[string]int64{"ab": 1, keySet: 1, "nothing": 0} {
+		count, existsErr := client.Exists(t.Context(), key).Result()
+		require.NoError(t, existsErr)
+		assert.Equal(t, want, count, key)
+	}
 
 	stub.Delete("ab")
 
