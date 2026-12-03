@@ -136,13 +136,21 @@ func TestGCSStore_List(t *testing.T) {
 				"": `{"items":[` + item("teams/a/sets/", 1, 0) + `,` + item("teams/a/sets/x.yaml", 7, 3) + `]}`,
 			},
 			wantKeys:   []string{"sets/x.yaml"},
-			wantMarker: "7/3",
+			wantMarker: "7",
+		},
+		{
+			// the stored size of an object with Content-Encoding gzip is not the length of the body that a read returns
+			name:       "the marker is the generation, whatever the stored size",
+			req:        objectstore.ListRequest{Prefix: listPrefix},
+			pages:      map[string]string{"": `{"items":[` + item("sets/z.yaml", 7, 1234) + `]}`},
+			wantKeys:   []string{"sets/z.yaml"},
+			wantMarker: "7",
 		},
 		{
 			name:     "a token goes on to the next page",
 			req:      objectstore.ListRequest{Prefix: listPrefix, Limit: 1},
 			pages:    map[string]string{"": `{"items":[` + item("sets/a.yaml", 1, 1) + `],"nextPageToken":"t1"}`},
-			wantKeys: []string{"sets/a.yaml"}, wantNext: "t1", wantMarker: "1/1",
+			wantKeys: []string{"sets/a.yaml"}, wantNext: "t1", wantMarker: "1",
 		},
 		{
 			name:    "a token that comes back is a failed listing",

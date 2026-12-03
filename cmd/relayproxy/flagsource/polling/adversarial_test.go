@@ -42,21 +42,36 @@ type advReq struct {
 	id   int
 }
 
+// advBehind is an older version of a key, as a replica that has not caught up serves it.
+type advBehind struct {
+	modified time.Time
+	body     string
+	gen      int
+}
+
 type advStore struct {
 	*memStore
 
 	pending map[int]*advReq
 	gen     map[string]int
+	// behind is the version of each key before its last write, with the write number and the date it had: what a replica
+	// that is behind still serves.
+	behind  map[string]advBehind
 	trace   []string
 	tick    int
 	next    int
 	mu      sync.Mutex
 	free    bool
 	failing bool
+	// content makes the marker of an object a hash of its bytes, as an S3 ETag is: two writes of the same bytes have the
+	// same marker, whatever came between them. Otherwise the marker is the number of the write.
+	content bool
 }
 
 func newAdvStore() *advStore {
-	return &advStore{memStore: newMemStore(nil), pending: map[int]*advReq{}, gen: map[string]int{}}
+	return &advStore{
+		memStore: newMemStore(nil), pending: map[int]*advReq{}, gen: map[string]int{}, behind: map[string]advBehind{},
+	}
 }
 
 func (s *advStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
@@ -73,7 +88,13 @@ func (s *advStore) Get(ctx context.Context, req objectstore.GetRequest) (objects
 		done = true
 
 		if err == nil {
-			tag := s.tagOf(req.Key)
+			tag := obj.ETag
+			if !s.content {
+				// the write number is read at the arrival of the request, with the bytes
+				tag = s.tagOf(req.Key)
+				obj.Marker = tag + "/" + strconv.Itoa(len(obj.Bytes))
+			}
+
 			if want != "" && want == tag {
 				obj, err = objectstore.Object{}, objectstore.ErrNotModified
 			} else {
@@ -83,9 +104,15 @@ func (s *advStore) Get(ctx context.Context, req objectstore.GetRequest) (objects
 		}
 	}
 
-	werr := s.hold(ctx, "get "+req.Key, compute)
+	mode, werr := s.hold(ctx, "get "+req.Key, compute)
 	if werr != nil {
 		return objectstore.Object{}, werr
+	}
+
+	if mode == advLag {
+		if old, ok := s.laggingRead(req); ok {
+			return old.obj, old.err
+		}
 	}
 
 	if !done {
@@ -107,11 +134,13 @@ func (s *advStore) List(ctx context.Context, req objectstore.ListRequest) (objec
 		done = true
 
 		for i := range page.Entries {
-			page.Entries[i].Marker = s.markOf(page.Entries[i].Key, int(page.Entries[i].Size))
+			if !s.content {
+				page.Entries[i].Marker = s.markOf(page.Entries[i].Key, int(page.Entries[i].Size))
+			}
 		}
 	}
 
-	werr := s.hold(ctx, "list "+req.Prefix, compute)
+	_, werr := s.hold(ctx, "list "+req.Prefix, compute)
 	if werr != nil {
 		return objectstore.ListPage{}, werr
 	}
@@ -134,12 +163,12 @@ func (s *advStore) Head(ctx context.Context, key string) (objectstore.ListEntry,
 		entry, err = s.memStore.Head(ctx, key)
 		done = true
 
-		if err == nil {
+		if err == nil && !s.content {
 			entry.Marker = s.markOf(key, int(entry.Size))
 		}
 	}
 
-	werr := s.hold(ctx, "head "+key, compute)
+	_, werr := s.hold(ctx, "head "+key, compute)
 	if werr != nil {
 		return objectstore.ListEntry{}, werr
 	}
@@ -151,55 +180,115 @@ func (s *advStore) Head(ctx context.Context, key string) (objectstore.ListEntry,
 	return entry, err
 }
 
-// hold blocks until the model releases the request. early runs at arrival for the requests that answer with old data.
-func (s *advStore) hold(ctx context.Context, desc string, early func()) error {
+// advLagged is the answer of a replica that is behind.
+type advLagged struct {
+	err error
+	obj objectstore.Object
+}
+
+// laggingRead is the answer of a replica that has not seen the last write of the key: the version before it, with its
+// own marker and date. It reports false when the key was written once only.
+func (s *advStore) laggingRead(req objectstore.GetRequest) (advLagged, bool) {
+	s.mu.Lock()
+	prev, ok := s.behind[req.Key]
+	s.mu.Unlock()
+
+	if !ok || int64(len(prev.body)) > req.Limit {
+		return advLagged{}, false
+	}
+
+	body := []byte(prev.body)
+	tag := etagOf(body)
+	marker := tag + "/" + strconv.Itoa(len(body))
+
+	if !s.content {
+		tag = fmt.Sprintf("\"g%d\"", prev.gen)
+		marker = tag + "/" + strconv.Itoa(len(body))
+	}
+
+	if req.ETag != "" && req.ETag == tag {
+		return advLagged{err: objectstore.ErrNotModified}, true
+	}
+
+	return advLagged{obj: objectstore.Object{Bytes: body, ETag: tag, Marker: marker, Modified: prev.modified}}, true
+}
+
+// Modes of a held request: it answers with the data of the moment it was released (advFresh), of the moment it arrived
+// (advOld), or, for a read, with the version before the last write (advLag: a replica that is behind).
+const (
+	advFresh = "fresh"
+	advOld   = "old"
+	advLag   = "lag"
+)
+
+// hold blocks until the model releases the request, and returns its mode. early runs at arrival for the requests that
+// answer with old data.
+func (s *advStore) hold(ctx context.Context, desc string, early func()) (string, error) {
 	s.mu.Lock()
 
 	if s.failing {
 		s.mu.Unlock()
 
-		return errModelDown
+		return advFresh, errModelDown
 	}
 
 	if s.free {
 		s.trace = append(s.trace, "FREE "+desc)
 		s.mu.Unlock()
 
-		return nil
+		return advFresh, nil
 	}
 
 	s.next++
 	req := &advReq{id: s.next, desc: desc, ch: make(chan struct{})}
 	s.pending[req.id] = req
-	mode := "fresh"
+	mode := advFresh
 
-	if (req.id*7+len(desc))%2 == 0 {
-		mode = "old"
+	switch (req.id*7 + len(desc)) % 3 {
+	case 0:
+		mode = advOld
+	case 2:
+		if strings.HasPrefix(desc, "get ") {
+			mode = advLag
+		}
 	}
 
 	s.trace = append(s.trace, fmt.Sprintf("#%d %s %s", req.id, mode, desc))
 	s.mu.Unlock()
 
-	if mode == "old" {
+	if mode == advOld {
 		early()
 	}
 
 	select {
 	case <-req.ch:
-		return nil
+		return mode, nil
 	case <-ctx.Done():
 		s.mu.Lock()
 		delete(s.pending, req.id)
 		s.mu.Unlock()
 
-		return &objectstore.FetchError{Err: context.Cause(ctx), Reason: objectstore.ReasonError, Retryable: true}
+		return mode, &objectstore.FetchError{Err: context.Cause(ctx), Reason: objectstore.ReasonError, Retryable: true}
 	}
 }
 
 // put and remove count the writes of a key: the marker of a version is its write number, so that a read that straddles
 // two writes of equal bytes is not mistaken for the later one (the cache of a lane trusts the marker of the listing).
+// A write also dates the key (later than every date before it) and keeps the version it replaced, for a replica that is
+// behind.
 func (s *advStore) put(key, body string) {
+	s.memStore.mu.Lock()
+	before, existed := s.memStore.objects[key]
+	prevDate := s.memStore.modified[key]
+	s.tick++
+	s.memStore.modified[key] = time.Unix(1_000_000+int64(s.tick), 0).UTC()
+	s.memStore.mu.Unlock()
+
 	s.mu.Lock()
+	if existed {
+		s.behind[key] = advBehind{body: string(before), gen: s.gen[key], modified: prevDate}
+	}
+
 	s.gen[key]++
 	s.mu.Unlock()
 	s.memStore.put(key, body)
@@ -567,9 +656,7 @@ func (r *advRun) randomSources(all []string) []string {
 func (r *advRun) putFlag(file *advFile, revert bool) {
 	content := r.newFlag()
 
-	// a revert while a read is in flight can make a read straddle two writes with the same marker (list at v12, read at
-	// v13, back to v12): the cache then holds v13 under the marker of v12. That is the old design of the cache (see the
-	// review), not of the lanes: no revert while a request is held.
+	// a revert brings back the bytes of an older write: a store whose marker is a hash gives them their old marker again
 	if revert {
 		var older []string
 
@@ -726,12 +813,13 @@ func (r *advRun) checkHeld(file *advFile, ownerIsKey bool) {
 		file.lastFile, r.store.dateOf(file.flagKey))
 }
 
-func newAdvRun(t *testing.T, ch advChooser) (*advRun, []string) {
+func newAdvRun(t *testing.T, chooser advChooser, content bool) (*advRun, []string) {
 	t.Helper()
 
 	store := newAdvStore()
+	store.content = content
 	r := &advRun{
-		t: t, ch: ch, sched: newTickScheduler(), out: make(chan flagsource.Event, 1<<16), store: store,
+		t: t, ch: chooser, sched: newTickScheduler(), out: make(chan flagsource.Event, 1<<16), store: store,
 		specs: map[string]polling.SourceSpec{
 			"P":  {Connection: "c", Prefix: advSets},
 			"K":  {Connection: "c", Key: "sets/sub/x.yaml"},
@@ -752,8 +840,8 @@ func newAdvRun(t *testing.T, ch advChooser) (*advRun, []string) {
 			flag: r.newFlag(), setOn: true,
 		}
 		r.files = append(r.files, file)
-		store.memStore.put(item.flagKey, file.flag)
-		store.memStore.put(item.set, item.body)
+		store.put(item.flagKey, file.flag)
+		store.put(item.set, item.body)
 	}
 
 	return r, []string{"P", "K", "P2", "KY", "KH"}
@@ -785,11 +873,11 @@ func (r *advRun) start(ctx context.Context, names []string) chan error {
 	return done
 }
 
-func runAdvRandom(t *testing.T, seed uint64, steps int, biased bool) {
+func runAdvRandom(t *testing.T, seed uint64, steps int, biased, content bool) {
 	t.Helper()
 
 	synctest.Test(t, func(t *testing.T) {
-		r, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(seed, 0xad7))})
+		r, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(seed, 0xad7))}, content)
 		r.biased = biased
 		ctx, cancel := context.WithCancel(t.Context())
 		done := r.start(ctx, r.randomSources(all))
@@ -833,16 +921,17 @@ func TestSource_Run_AdversarialModelSeedsOfTheReview(t *testing.T) {
 			t.Parallel()
 
 			for range 30 {
-				runAdvRandom(t, seed, advSteps, false)
+				runAdvRandom(t, seed, advSteps, false, false)
 			}
 		})
 	}
 }
 
 // Random schedules: every request of the store is held, and the model chooses which read ends when (a read that ends
-// late answers with the data of its arrival), when a lane ticks, and what changes. The store marks each write with a
-// marker of its own: a store whose marker is a content hash can keep old bytes under a marker that comes back (issue
-// 322, a defect of the cache in load.go that is not the subject of these rows).
+// late answers with the data of its arrival, so a listing and the read that follows it can disagree on the version),
+// when a lane ticks, and what changes. A read may also be answered by a replica that is behind (the version before the
+// last write, with its own marker and date). The marker of the store is the number of the write (even seeds), or a hash
+// of the bytes, as an S3 ETag is (odd seeds): then a write back to old bytes brings an old marker back (issue 322).
 func TestSource_Run_AdversarialModel(t *testing.T) {
 	t.Parallel()
 
@@ -851,7 +940,8 @@ func TestSource_Run_AdversarialModel(t *testing.T) {
 			t.Parallel()
 			runSeeds(t, advSeeds(advDefaultSeeds), func(t *testing.T, seed uint64) {
 				t.Helper()
-				runAdvRandom(t, seed, advSteps, biased)
+				// the seeds are shared between the two kinds of marker: an odd seed runs on a store with a content hash
+				runAdvRandom(t, seed, advSteps, biased, seed%2 == 1)
 			})
 		})
 	}
@@ -891,13 +981,13 @@ func (r *advRun) plan(script string) []func() {
 	return plan
 }
 
-func runAdvPath(t *testing.T, dfs *advDFS, script string, steps int) int {
+func runAdvPath(t *testing.T, dfs *advDFS, script string, steps int, content bool) int {
 	t.Helper()
 
 	fails := 0
 
 	synctest.Test(t, func(t *testing.T) {
-		r, _ := newAdvRun(t, dfs)
+		r, _ := newAdvRun(t, dfs, content)
 		r.files = r.files[:1] // x only
 		r.store.memStore.remove(advYKey)
 
@@ -975,17 +1065,23 @@ func advExtraSteps() int {
 }
 
 // advScripts are the operations that the exhaustive search puts among the releases of held requests and the ticks of
-// the lanes, each with the number of steps it searches.
+// the lanes, each with the number of steps it searches, and whether the marker of the store is a hash of the bytes.
 func advScripts() []struct {
-	script string
-	steps  int
+	script  string
+	steps   int
+	content bool
 } {
 	return []struct {
-		script string
-		steps  int
+		script  string
+		steps   int
+		content bool
 	}{
-		{"put,swap,put,swap", advExhaustiveSteps}, {"swap,del,swap,put", advExhaustiveSteps},
-		{"del,swap,put,swap", advExhaustiveSteps},
+		{"put,swap,put,swap", advExhaustiveSteps, false},
+		{"swap,del,swap,put", advExhaustiveSteps, false},
+		{"del,swap,put,swap", advExhaustiveSteps, false},
+		// the same bytes come back under the same marker of a store whose marker is a hash (issue 322)
+		{"put,revert", advExhaustiveSteps, false},
+		{"put,revert", advExhaustiveSteps, true},
 	}
 }
 
@@ -994,7 +1090,7 @@ func TestSource_Run_AdversarialExhaustive(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range advScripts() {
-		t.Run(tt.script, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s content=%v", tt.script, tt.content), func(t *testing.T) {
 			t.Parallel()
 
 			dfs := &advDFS{}
@@ -1003,7 +1099,7 @@ func TestSource_Run_AdversarialExhaustive(t *testing.T) {
 			for {
 				runs++
 
-				if runAdvPath(t, dfs, tt.script, tt.steps+advExtraSteps()) > 0 {
+				if runAdvPath(t, dfs, tt.script, tt.steps+advExtraSteps(), tt.content) > 0 {
 					bad++
 
 					t.Logf("failing path %v", dfs.path[:dfs.pos])
@@ -1036,7 +1132,7 @@ func runAdvNoTick(t *testing.T, seed uint64) {
 	t.Helper()
 
 	synctest.Test(t, func(t *testing.T) {
-		run, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(seed, 0x7ee))})
+		run, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(seed, 0x7ee))}, false)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := run.start(ctx, run.randomSources(all))
 

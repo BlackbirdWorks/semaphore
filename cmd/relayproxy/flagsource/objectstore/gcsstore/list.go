@@ -14,10 +14,12 @@ import (
 
 var _ objectstore.Lister = (*Store)(nil)
 
-// marker is the change marker of an object: its generation, which changes with every write, and its size, so a marker
-// is the one the listing gives.
-func marker(generation, size int64) string {
-	return strconv.FormatInt(generation, 10) + "/" + strconv.FormatInt(size, 10)
+// marker is the change marker of an object: its generation, which changes with every write. The size is no part of it:
+// for an object stored with Content-Encoding gzip the service decodes it on the way (decompressive transcoding), so the
+// length of the body read is not the stored size that the listing gives, and the client reports no stored size for a
+// read; a marker with the size would never be equal for such an object.
+func marker(generation int64) string {
+	return strconv.FormatInt(generation, 10)
 }
 
 // entryOf turns the attributes of an object into the entry of a listing, with its key below the prefix of the
@@ -29,7 +31,7 @@ func (s *Store) entryOf(attrs *storage.ObjectAttrs) (objectstore.ListEntry, bool
 	}
 
 	return objectstore.ListEntry{
-		Key: key, Marker: marker(attrs.Generation, attrs.Size), Size: attrs.Size,
+		Key: key, Marker: marker(attrs.Generation), Size: attrs.Size,
 		Modified: storekit.WholeSecond(attrs.Updated),
 	}, true
 }

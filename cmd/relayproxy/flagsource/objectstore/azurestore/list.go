@@ -3,7 +3,6 @@ package azurestore
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -15,10 +14,12 @@ import (
 
 var _ objectstore.Lister = (*Store)(nil)
 
-// marker is the change marker of a blob: its ETag and its size. The listing writes the ETag with no quotes and the
-// properties of one blob with them, so the quotes are dropped and both requests give the same marker.
-func marker(etag string, size int64) string {
-	return strings.Trim(etag, `"`) + "/" + strconv.FormatInt(size, 10)
+// marker is the change marker of a blob: its ETag, which every write changes. The listing writes the ETag with no
+// quotes and the properties of one blob with them, so the quotes are dropped and both requests give the same marker.
+// The size is no part of it: a read of a blob stored with Content-Encoding gzip may be decoded by the client, so the
+// length of the body read is not the size that the listing gives, and the two markers would never be equal.
+func marker(etag string) string {
+	return strings.Trim(etag, `"`)
 }
 
 // entryOf is the entry of a blob of a listing or of a request for its properties. It reports false for a blob that a
@@ -35,7 +36,7 @@ func (s *Store) entryOf(name, etag string, size *int64, modified *time.Time) (ob
 	}
 
 	return objectstore.ListEntry{
-		Key: key, Marker: marker(etag, length), Size: length, Modified: storekit.WholeSecond(valueOrZero(modified)),
+		Key: key, Marker: marker(etag), Size: length, Modified: storekit.WholeSecond(valueOrZero(modified)),
 	}, true
 }
 

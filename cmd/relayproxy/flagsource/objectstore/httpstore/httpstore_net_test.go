@@ -168,7 +168,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 			assertHTTP(t, &httpWant{
 				fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
-			}, obj, err)
+			}, &obj, err)
 		})
 	}
 
@@ -182,7 +182,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		assertHTTP(t, &httpWant{
 			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
-		}, obj, err)
+		}, &obj, err)
 		assert.Equal(t, storekit.DefaultHTTPMaxRedirects+1, log.count())
 	})
 
@@ -199,7 +199,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		assertHTTP(t, &httpWant{
 			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
-		}, obj, err)
+		}, &obj, err)
 		assert.Zero(t, otherLog.count(), "another port is another service: it receives no header")
 	})
 
@@ -217,7 +217,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		assertHTTP(t, &httpWant{
 			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
-		}, obj, err)
+		}, &obj, err)
 		assert.Zero(t, otherLog.count(), "the other host received no request, so no header")
 		assert.NotContains(t, err.Error(), "CANARY")
 	})
@@ -234,7 +234,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		assertHTTP(t, &httpWant{
 			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
-		}, obj, err)
+		}, &obj, err)
 		assert.Equal(t, 1, log.count())
 		assert.NotContains(t, err.Error(), "redirect-pass")
 	})
@@ -253,7 +253,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		assertHTTP(t, &httpWant{
 			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
-		}, obj, err)
+		}, &obj, err)
 		assert.Zero(t, plainLog.count(), "nothing was sent in cleartext")
 	})
 
@@ -271,7 +271,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		assertHTTP(t, &httpWant{
 			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
-		}, obj, err)
+		}, &obj, err)
 	})
 
 	t.Run("https to https on another port is refused and nothing is sent there", func(t *testing.T) {
@@ -288,7 +288,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 
 		assertHTTP(t, &httpWant{
 			fetchError: true, reason: objectstore.ReasonDenied, cause: storekit.ErrHTTPRedirectRefused,
-		}, obj, err)
+		}, &obj, err)
 	})
 }
 
@@ -365,7 +365,7 @@ func TestHTTPStore_TLS(t *testing.T) {
 				return
 			}
 
-			assertHTTP(t, &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}, obj, err)
+			assertHTTP(t, &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}, &obj, err)
 			assert.Contains(t, err.Error(), tt.wantErr)
 		})
 	}
@@ -609,13 +609,13 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 				got := <-results
 
 				if tt.wantBody != "" {
-					assertHTTP(t, &httpWant{body: tt.wantBody}, got.obj, got.err)
+					assertHTTP(t, &httpWant{body: tt.wantBody}, &got.obj, got.err)
 
 					return
 				}
 
 				want := &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}
-				assertHTTP(t, want, got.obj, got.err)
+				assertHTTP(t, want, &got.obj, got.err)
 
 				var timeout interface{ Timeout() bool }
 
@@ -642,7 +642,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 
 		obj, err := getHTTP(t.Context(), store, "a", "")
 
-		assertHTTP(t, &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}, obj, err)
+		assertHTTP(t, &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}, &obj, err)
 
 		var timeout interface{ Timeout() bool }
 
@@ -661,7 +661,7 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 
 		obj, err := getHTTP(ctx, store, "a", "")
 
-		assertHTTP(t, &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}, obj, err)
+		assertHTTP(t, &httpWant{fetchError: true, reason: objectstore.ReasonError, retryable: true}, &obj, err)
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Zero(t, log.count(), "no request after the context ended")
 	})

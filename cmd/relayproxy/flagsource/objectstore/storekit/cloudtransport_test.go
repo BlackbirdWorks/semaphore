@@ -63,7 +63,7 @@ func TestCloudStore_RedirectToAnotherHostIsRefused(t *testing.T) {
 
 			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 100})
 
-			storetest.AssertGet(t, &storetest.WantGet{Reason: objectstore.ReasonDenied}, obj, err)
+			storetest.AssertGet(t, &storetest.WantGet{Reason: objectstore.ReasonDenied}, &obj, err)
 			assert.Zero(t, hits.Load(), "the other host saw a request")
 			assert.NotContains(t, err.Error(), "127.0.0.1")
 		})

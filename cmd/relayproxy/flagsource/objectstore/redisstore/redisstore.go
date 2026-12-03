@@ -160,7 +160,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	return objectstore.Object{Bytes: value, ETag: etag}, nil
+	return objectstore.Object{Bytes: value, ETag: etag, Marker: etag}, nil
 }
 
 // object is the content of a key: the value of a real key, or the assembled flag file of a virtual one. limit bounds

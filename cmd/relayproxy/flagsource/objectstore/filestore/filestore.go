@@ -204,7 +204,9 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, fileFailure(ctx, err)
 	}
 
-	return objectstore.Object{Bytes: data, ETag: etagOfSum(sha256.Sum256(data)), Modified: info.ModTime()}, nil
+	return objectstore.Object{
+		Bytes: data, ETag: etagOfSum(sha256.Sum256(data)), Marker: markerOf(info), Modified: info.ModTime(),
+	}, nil
 }
 
 // open opens the key under the root without blocking, and returns the file with what it was (its size and its time).

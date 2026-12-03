@@ -127,7 +127,7 @@ func TestAzureStore_List(t *testing.T) {
 			req:        objectstore.ListRequest{Prefix: listPrefix},
 			body:       strings.Replace(listXML, "%s", "teams/a/sets/x.yaml", 1),
 			wantKeys:   []string{"sets/x.yaml"},
-			wantMarker: "0x8D/3",
+			wantMarker: "0x8D",
 			wantNext:   "next",
 		},
 		{
@@ -136,7 +136,7 @@ func TestAzureStore_List(t *testing.T) {
 			req:        objectstore.ListRequest{Prefix: listPrefix},
 			body:       quotedETagXML(),
 			wantKeys:   []string{"sets/x.yaml"},
-			wantMarker: "0x8D/3",
+			wantMarker: "0x8D",
 			wantNext:   nextMarker,
 		},
 		{
@@ -369,7 +369,7 @@ func TestAzureStore_List_Marker(t *testing.T) {
 	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 	require.NoError(t, err)
 	require.NotEmpty(t, page.Entries)
-	assert.Equal(t, "0x8D/3", page.Entries[0].Marker)
+	assert.Equal(t, "0x8D", page.Entries[0].Marker)
 
 	backend := cloudfake.NewAzure("")
 	fake := azStoreWith(t, backend)

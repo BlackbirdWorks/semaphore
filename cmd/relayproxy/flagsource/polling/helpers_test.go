@@ -118,7 +118,10 @@ func (m *memStore) Get(_ context.Context, req objectstore.GetRequest) (objectsto
 		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	return objectstore.Object{Bytes: slices.Clone(body), ETag: etagOf(body)}, nil
+	return objectstore.Object{
+		Bytes: slices.Clone(body), ETag: etagOf(body), Marker: etagOf(body) + "/" + strconv.Itoa(len(body)),
+		Modified: m.modified[req.Key],
+	}, nil
 }
 
 // List implements objectstore.Lister: pages of pageSize keys, the token is the last key of the page before.
@@ -205,6 +208,14 @@ func (m *memStore) put(key, body string) {
 	defer m.mu.Unlock()
 
 	m.objects[key] = []byte(body)
+}
+
+// setModified sets the date that the store reports for the flag file fileA, in a listing and in a read.
+func (m *memStore) setModified(modified time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.modified[fileA] = modified
 }
 
 func (m *memStore) remove(key string) {
