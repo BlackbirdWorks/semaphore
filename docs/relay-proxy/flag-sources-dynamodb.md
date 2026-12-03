@@ -1,0 +1,203 @@
+# Flags from DynamoDB
+
+The relay can read its flags from a DynamoDB table. Use a connection of type `dynamodb`. Each table is one flag file:
+one item for each flag. The relay serves the flags the same way as for S3: see
+[flag sets from your buckets](flag-sources.md).
+
+- You change a flag by changing its item (`PutItem`, `UpdateItem`, `DeleteItem`). No restart.
+- The relay reads the table at every poll, with `Scan`. It does not watch it: a change reaches the relay at the next
+  poll, see `flagSets.pollInterval`. DynamoDB Streams are not used.
+- A table that did not change is never loaded twice.
+- A table cannot be listed here: you name each one with a `key`, `<table>.json`, never a `prefix`.
+- A table is a **flag file**, not a flag set file. Name it in the `flags` section of the bootstrap file, or as a flag
+  file of a flag set file (`connection:` and `key:`). `flagSets.sources` does not take a `dynamodb` connection.
+- Nothing is kept on disk, unless you set the optional [cache directory](flag-sources.md#cache-directory). A restart
+  reads the table again.
+
+## Example
+
+Make a table whose key is the flag name, and put one item in it, with the AWS CLI:
+
+```shell
+aws dynamodb create-table --table-name checkout \
+  --attribute-definitions AttributeName=flag,AttributeType=S \
+  --key-schema AttributeName=flag,KeyType=HASH --billing-mode PAY_PER_REQUEST
+
+aws dynamodb put-item --table-name checkout --item '{
+  "flag": {"S": "new-checkout"},
+  "variations": {"M": {"enabled": {"BOOL": true}, "disabled": {"BOOL": false}}},
+  "defaultRule": {"M": {"variation": {"S": "enabled"}}}
+}'
+```
+
+The relay:
+
+```yaml
+version: 2
+connections:
+  dynamo:
+    type: dynamodb
+    region: eu-west-1
+    maxRequestsPerSecond: 5            # optional
+flags:
+  sources:
+    - {connection: dynamo, key: checkout.json}     # the table checkout
+```
+
+Ask for the flag:
+
+```shell
+curl -s http://127.0.0.1:1031/ofrep/v1/evaluate/flags/new-checkout -X POST \
+  -H 'content-type: application/json' -d '{"context":{"targetingKey":"u"}}'
+```
+
+A flag set file can use the table as one of its flag files, with its own API keys:
+
+```yaml
+apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+flags:
+  - connection: dynamo
+    key: checkout.json
+```
+
+## The items
+
+- One item is one flag. The attribute `flag` is its name (a string). The other attributes are its definition, as in
+  [create flags](../configure-flags/create-flags.md).
+- Make `flag` the only key of the table (the partition key, no sort key). Any other key attribute of the table would be
+  part of the definition of every flag.
+- An item without a `flag` attribute, or with one that is not a string, is left out. The relay logs it (see
+  [If it does not work](#if-it-does-not-work)); the other flags are served.
+- Two items with the same `flag` (possible only with a sort key): the one whose definition is greater as JSON text is
+  used, and the relay logs it. The answer never depends on the order of the scan.
+- The relay builds one JSON document from the table, with the flags in the order of their names. The same items give
+  the same bytes, whatever the order DynamoDB returns them in.
+- A table that exists and has no item is an empty flag file: its flags are removed. A table that does not exist is not
+  found: see [If it does not work](#if-it-does-not-work).
+- The whole file is limited in size like any flag file, see [limits](flag-sources.md#limits). The read stops as soon as
+  the file would be over the limit.
+- DynamoDB limits one item to 400 KB. A flag whose definition is larger cannot be stored in the table. The relay does
+  not split a flag over several items.
+
+## Attribute types
+
+| DynamoDB | In the flag |
+|---|---|
+| `S` | a string |
+| `N` | a number, with the digits DynamoDB sends. The relay never rounds it |
+| `BOOL`, `NULL` | `true` or `false`, `null` |
+| `L` | an array |
+| `M` | an object, with its names in order |
+| `SS`, `NS` | an array, sorted (a set has no order) |
+| `B`, `BS` | not supported: JSON has no bytes |
+
+- An item that has a `B` or `BS` attribute, at any depth, is left out and logged like an item without a name.
+- DynamoDB keeps a number with at most 38 digits and writes it in its own normal form: `12.50` is read back as `12.5`
+  (seen with the emulator below). The relay passes on what the service sends.
+
+## Permissions
+
+The relay only reads. It needs one action, on each table it names:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": "dynamodb:Scan",
+    "Resource": "arn:aws:dynamodb:eu-west-1:123456789012:table/checkout"
+  }]
+}
+```
+
+- The relay never writes and never describes or lists the tables.
+- It reads with `ConsistentRead`, so a flag you just changed is not missed by a lagging replica. A consistent read
+  costs twice an eventually consistent one in read capacity.
+- A table with a lot of data is read page by page (1 MB a page): each poll reads all of it, so the cost of a poll is the
+  size of the table. Keep the table small, and raise `flagSets.pollInterval` or set `maxRequestsPerSecond` if needed.
+
+## Connection settings
+
+A `dynamodb` connection takes the settings of the other AWS connections: `region` (required), `endpoint`, `credentials`,
+`timeouts`, `retry` and `caBundleFile`. See [connections](../concepts/connections.md).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `region` | required | The AWS region of the tables |
+| `endpoint` | none (AWS) | The address of an emulator or a VPC endpoint |
+| `credentials` | `chain` | `chain`, `static`, `assumeRole` or `webIdentity`, the same as for S3 |
+| `retry.maxAttempts` | `3` | The attempts of the AWS SDK for one request. The relay adds no retry of its own |
+| `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
+
+- The AWS SDK retries a throttled request and a server error by itself, up to `retry.maxAttempts`. After that the poll
+  fails and the relay tries again at the next poll.
+- A read never takes longer than 30 seconds, all pages together.
+
+## What the relay does with an answer
+
+| Answer | What happens |
+|---|---|
+| The items | The flag file is built. An unchanged one is not loaded again |
+| No item, table exists | An empty flag file: the flags of this table are removed |
+| `ResourceNotFoundException` | A flag file that was served keeps its flags; one that was never there is not served yet |
+| `AccessDeniedException`, an invalid or expired token, a wrong signature | Refused. A flag file that was served keeps its flags |
+| `ProvisionedThroughputExceededException`, `ThrottlingException`, `RequestLimitExceeded` | Throttled: the flags keep what they served and the relay tries again at the next poll |
+| A server error, a timeout, a lost connection | The same |
+
+- DynamoDB keeps no modification time for a table. The relay records none. Changes are detected by content, so every
+  edit is served.
+- The pages of a scan are not one snapshot. If items change while the pages of a long table are read, the flag file can
+  mix two states for one poll; the next poll reads the new state. A change of several items is not a transaction.
+
+## What is not supported
+
+- DynamoDB Streams or any push. The relay polls.
+- A `prefix`: tables are not listed.
+- A filter, an index or a query: the whole table is the flag file.
+- `flagSets.sources`: a table is a flag file, never a flag set file.
+- A partition key other than `flag` with a different layout: the key attributes are part of the definition.
+
+## Security
+
+- The credentials are the ones of the connection, as for S3. They are never written to a log, an error, `/info`,
+  `/readyz`, `/metrics`.
+- The errors of the AWS SDK name the endpoint, the table, the account and the role. The relay shows its own text and
+  the error code of the service (`AccessDeniedException`) instead.
+- A read has a client span for each request, from the tracing of the AWS SDK (`DynamoDB.Scan`). It holds no item and no
+  credentials. When the service refuses a request, the span of the SDK carries the error message of the service, which
+  can name the account and the role that were refused.
+
+## If it does not work
+
+Read the log of the relay, in this order:
+
+1. `flags dynamo/checkout.json: the store refuses the object (denied)`: DynamoDB refused the request.
+   - `keptPrevious` is `true` when the flags of the table were served before and are kept.
+   - Check the credentials, the region and the policy (see [Permissions](#permissions)).
+2. `flags dynamo/checkout.json: the object does not exist`: the table is not in this region and account (check
+   `region` and the name before `.json`). With `"keptPrevious":true` it was deleted, and the flags stay.
+3. `flags dynamo/checkout.json: the store could not be read now (error)`: no answer, a server error or a throttle. The
+   log does not say which. Check the endpoint, the network and the capacity of the table.
+4. `dynamodb table: items without a string flag attribute, or that JSON cannot hold, are left out` with `items` and
+   `table`: some items have no `flag`, or it is not a string, or they have a `B` or `BS` attribute. Find them with
+   `aws dynamodb scan --table-name checkout`.
+5. `dynamodb table: a flag name is used by several items, the greatest definition is used` with `replaced`: the table
+   has a sort key, and two items have the same `flag`.
+6. Nothing is logged and the flags never appear: check `key` (`<table>.json`) in the `flags` section.
+
+A refused or failed read keeps the last good flags and the relay tries again at the next poll. See the
+[runbook](runbook.md) for a store outage.
+
+## What was verified
+
+- Against the gopherstack emulator 1.10.0 in a container (the tests with the `docker` tag): all the attribute types
+  above, a table of 2.5 MB read in several pages, the same ETag on a second read, the size limit, an empty table and a
+  table that does not exist.
+- Against a fake DynamoDB (the tests without a tag): the order of the scan, pages, the size limit that stops the read,
+  throttling, server errors, refused credentials, a wrong access key, the retries of the SDK (none beyond
+  `retry.maxAttempts`), error texts without the endpoint, the account or the keys, spans, and the relay with the stream.
+- Not verified: real AWS (IAM policies, `ConsistentRead` pricing, throttling by a real table, the 400 KB item limit,
+  the 38 digit numbers, a table with a sort key, global tables, VPC endpoints, `assumeRole` and `webIdentity` against
+  STS) and DynamoDB Local.
+- GO Feature Flag has no DynamoDB retriever, so the layout of the items is this project's own: it follows the MongoDB
+  one (see [flags from MongoDB](flag-sources-mongodb.md)).

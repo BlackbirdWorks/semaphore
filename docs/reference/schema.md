@@ -19,8 +19,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `auth.adminKeys[].fromFile` | string |  |  | live | length at least 1 |  |
 | `connections` | map of object |  |  | restart | names match `^[a-z][a-z0-9-]{0,62}$` |  |
 | `connections.<name>.bucket` | string | yes |  | restart | matches `\S` | Only for `googleStorage`, `s3`. |
-| `connections.<name>.caBundleFile` | string |  |  | restart |  | Only for `kinesis`, `redshift`, `s3`, `sqs`. |
-| `connections.<name>.credentials` | object |  |  | restart |  | Only for `kinesis`, `redshift`, `s3`, `sqs`. |
+| `connections.<name>.caBundleFile` | string |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`. |
+| `connections.<name>.credentials` | object |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.credentials.accessKeyId` | secret | for `static` |  | restart |  | Only for `static`. |
 | `connections.<name>.credentials.externalId` | secret |  |  | restart |  | Only for `assumeRole`. |
 | `connections.<name>.credentials.roleArn` | string | for `assumeRole`, `webIdentity` |  | restart |  | Only for `assumeRole`, `webIdentity`. |
@@ -29,19 +29,19 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.credentials.sessionToken` | secret |  |  | restart |  | Only for `static`. |
 | `connections.<name>.credentials.tokenFile` | string | for `webIdentity` |  | restart |  | Only for `webIdentity`. |
 | `connections.<name>.credentials.type` | string |  | `chain` | restart | one of `chain`, `static`, `assumeRole`, `webIdentity` |  |
-| `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `github`, `gitlab`, `googleStorage`, `kinesis`, `kubernetesConfigMap`, `redshift`, `s3`, `sqs`. |
-| `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kubernetesConfigMap`, `mongodb`, `s3`. |
+| `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `dynamodb`, `github`, `gitlab`, `googleStorage`, `kinesis`, `kubernetesConfigMap`, `redshift`, `s3`, `sqs`. |
+| `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `dynamodb`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kubernetesConfigMap`, `mongodb`, `s3`. |
 | `connections.<name>.pathStyle` | boolean |  |  | restart |  | Only for `s3`. |
-| `connections.<name>.region` | string | yes |  | restart | matches `\S` | Only for `kinesis`, `redshift`, `s3`, `sqs`. |
+| `connections.<name>.region` | string | yes |  | restart | matches `\S` | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.requestChecksumCalculation` | string |  | `whenSupported` | restart | one of `whenSupported`, `whenRequired` | Only for `s3`. |
 | `connections.<name>.responseChecksumValidation` | string |  | `whenSupported` | restart | one of `whenSupported`, `whenRequired` | Only for `s3`. |
-| `connections.<name>.retry` | object or boolean |  |  | restart |  | Only for `kinesis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `connections.<name>.retry` | object or boolean |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.retry.maxAttempts` | integer |  | `3` | restart | at least 1; at most 20 |  |
 | `connections.<name>.retry.maxBackoff` | duration |  | `20s` | restart |  |  |
-| `connections.<name>.timeouts` | object |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `mongodb`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `connections.<name>.timeouts` | object |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `dynamodb`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `mongodb`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.timeouts.connect` | duration |  | `10s` | restart |  |  |
 | `connections.<name>.timeouts.request` | duration |  | `30s` | restart |  |  |
-| `connections.<name>.type` | string | yes |  | restart | one of `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `valkey`, `mongodb` | Only for `azureBlobStorage`, `bitbucket`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `mongodb`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `connections.<name>.type` | string | yes |  | restart | one of `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `valkey`, `mongodb`, `dynamodb` | Only for `azureBlobStorage`, `bitbucket`, `dynamodb`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `mongodb`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.stream` | string |  |  | restart |  | Only for `kinesis`. |
 | `connections.<name>.queueUrl` | string |  |  | restart |  | Only for `sqs`. |
 | `connections.<name>.path` | string | yes |  | restart | matches `\S` | Only for `file`. |
