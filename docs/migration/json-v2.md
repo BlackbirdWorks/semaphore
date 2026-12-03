@@ -18,10 +18,13 @@ What changed:
 |---|---|---|
 | The text of the error for a body that is not JSON of the right shape (`errorDetails` of an OFREP answer, `message` of the other endpoints, the output of `semaphore-cli lint`) | `unexpected end of JSON input`, `invalid character '}' after array element`, `json: cannot unmarshal string into Go struct field ...` | `jsontext: unexpected EOF after offset 1`, `jsontext: invalid character ...`, `json: cannot unmarshal JSON string into Go ... within "/path"` |
 | A field name that differs from the field by `_` or `-` (`evaluation_context` for `evaluationContext`) | Ignored, as an unknown field | Read as the field (the name match ignores case, `_` and `-`) |
+| A JSON `null` for a member that is a plain string, number, bool or struct, where the field already holds a value (a duplicate member of another case, a value set before decoding) | The value stayed | The field is set to its zero value (a `null` for a pointer, map or slice is the same as before) |
+| The attachments of a Slack or Discord change message, when several flags are added, updated or deleted at once | In the random order of a map | Sorted by flag key |
 | A Go value with no exported field in a flag value or an event (Go module only) | Written as `{}` | An encoding error |
 
 The status codes, the error codes and the shape of the error bodies are the same.
 
-The Go module: `controlplane` and the engine take their JSON through `pkgs/jsonkit`. A number that has to keep its
-spelling is a `jsonkit.Number` (the replacement of `json.Number`). `omitempty` on a number, a boolean or a pointer
+The Go module: the engine takes its JSON through `pkgs/jsonkit`; `controlplane` uses `encoding/json/jsontext` only, so
+that it stays dependency-light, and takes a number that keeps its spelling as a `jsontext.Value`. In the engine such a
+number is a `jsonkit.Number` (the replacement of `json.Number`). `omitempty` on a number, a boolean or a pointer
 is `omitzero` in the exported structs, which writes the same JSON.
