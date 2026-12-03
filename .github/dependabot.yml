@@ -1,12 +1,13 @@
 version: 2
 updates:
-  # Main project
+  # Go modules (main module and the provider integration-test module)
   - package-ecosystem: gomod
-    directory: "/"
+    directories:
+      - "/"
+      - "/openfeature/provider_tests/go-integration-tests"
     schedule:
       interval: daily
       time: "01:00"
-    open-pull-requests-limit: 20
     labels:
       - "dependencies"
       - "automerge"
@@ -14,26 +15,18 @@ updates:
       prefix: "chore"
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 20
     # Never let a bot bump a module that is replaced by a local directory or published
     # by the original upstream project: that would pull upstream code into this tree.
     ignore:
       - dependency-name: "github.com/blackbirdworks/semaphore*"
       - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
       - dependency-name: "github.com/go-feature-flag/*"
-    # Sibling modules share versions: group related updates in one PR.
+    # One pull request per run for the whole ecosystem. Majors stay separate: they need code changes.
     groups:
-      aws:
+      go:
         patterns:
-          - "github.com/aws/aws-sdk-go-v2*"
-          - "github.com/aws/smithy-go"
-        update-types: ["minor", "patch"]
-      opentelemetry:
-        patterns:
-          - "go.opentelemetry.io/*"
-        update-types: ["minor", "patch"]
-      testcontainers:
-        patterns:
-          - "github.com/testcontainers/testcontainers-go*"
+          - "*"
         update-types: ["minor", "patch"]
 
   # GitHub Actions
@@ -42,7 +35,6 @@ updates:
     schedule:
       interval: weekly
       time: "04:00"
-    open-pull-requests-limit: 20
     labels:
       - "dependencies"
       - "automerge"
@@ -50,6 +42,13 @@ updates:
       prefix: "chore"
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 20
+    # One pull request per run for the whole ecosystem. Majors stay separate: they need code changes.
+    groups:
+      actions:
+        patterns:
+          - "*"
+        update-types: ["minor", "patch"]
 
   # Base images of the release and local Dockerfiles (pinned by digest)
   - package-ecosystem: "docker"
@@ -61,7 +60,39 @@ updates:
       time: "04:00"
     labels:
       - "dependencies"
+      - "automerge"
     commit-message:
       prefix: "chore"
     cooldown:
       default-days: 7
+    # One pull request per run for the whole ecosystem. Majors stay separate: they need code changes.
+    groups:
+      docker:
+        patterns:
+          - "*"
+        update-types: ["minor", "patch"]
+
+  # npm: docs site and the JavaScript provider test projects
+  - package-ecosystem: "npm"
+    directories:
+      - "/docs"
+      - "/openfeature/provider_tests/js-integration-tests"
+      - "/openfeature/provider_tests/js-web-integration-tests"
+      - "/openfeature/provider_tests/ofrep-js-server"
+      - "/openfeature/provider_tests/ofrep-js-web"
+    schedule:
+      interval: weekly
+      time: "04:00"
+    labels:
+      - "dependencies"
+      - "automerge"
+    commit-message:
+      prefix: "chore"
+    cooldown:
+      default-days: 7
+    # One pull request per run for the whole ecosystem. Majors stay separate: they need code changes.
+    groups:
+      npm:
+        patterns:
+          - "*"
+        update-types: ["minor", "patch"]
