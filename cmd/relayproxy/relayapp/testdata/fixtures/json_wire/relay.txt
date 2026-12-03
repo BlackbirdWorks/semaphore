@@ -299,12 +299,12 @@ Cache-Control:
 ==== validate_duplicate_keys
 POST /admin/v1/flags/validate
 body sent: "{\"f\":{\"variations\":{\"v\":1},\"variations\":{\"w\":2},\"defaultRule\":{\"variation\":\"w\"}}}"
-status: 200
+status: 422
 Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"version":"","errors":[],"valid":true}
+{"version":"","errors":[{"flag":"f","message":"duplicate name in field f.variations (repeated at byte offset 27)"}],"valid":false}
 
 ==== validate_unknown_field
 POST /admin/v1/flags/validate

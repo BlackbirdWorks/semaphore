@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
+	"slices"
 
 	"github.com/dustin/go-humanize"
 	"go.opentelemetry.io/otel"
@@ -129,7 +130,15 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 	defer span.End()
 
 	flags, err := configfile.ParseConfig(data, format)
-	if err != nil {
+
+	// the names that the file writes twice come first, then what the engine rejects. A YAML or TOML file that repeats
+	// a name does not decode: it is reported by its repeats, and by what else is wrong with it, not as an unparseable
+	// body
+	duplicates := configfile.DuplicateNames(data, format)
+	problems := slices.Concat(duplicates, configfile.ValidateFlags(flags))
+	parseProblem := configfile.ParseProblem(err, format, duplicates)
+
+	if err != nil && len(duplicates) == 0 {
 		return outcomeError, fmt.Errorf(
 			"decoding the flags to validate: %w",
 			helper.NewHTTPError(http.StatusBadRequest, err.Error()),
@@ -141,11 +150,15 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 		Valid:   true,
 		Errors:  make([]FlagValidationError, 0),
 	}
-	for _, flagErr := range configfile.ValidateFlags(flags) {
+	for _, flagErr := range problems {
 		resp.Errors = append(resp.Errors, FlagValidationError{
 			Flag:    flagErr.Flag,
 			Message: flagErr.Err.Error(),
 		})
+	}
+
+	if parseProblem != nil {
+		resp.Errors = append(resp.Errors, FlagValidationError{Message: parseProblem.Error()})
 	}
 
 	span.SetAttributes(
