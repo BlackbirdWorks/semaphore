@@ -46,9 +46,9 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
-// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, redis, mongodb and postgresql connections: a flag
-// set file may name any of them, so each has a store (the redis client sends no command before the first read). now is
-// the clock of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
+// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, redis, mongodb, postgresql and dynamodb
+// connections: a flag set file may name any of them, so each has a store (the redis client sends no command before the
+// first read). now is the clock of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 	providers tracing.Providers, now func() time.Time, logger *slog.Logger,
@@ -56,7 +56,8 @@ func objectStores(
 	stores := make(map[string]objectstore.ObjectStore)
 	listers := make(map[string]objectstore.Lister)
 	set := &storeSetting{
-		opts: opts, providers: providers, now: now, logger: logger, stores: stores, listers: listers,
+		opts: opts, factory: factory, providers: providers, now: now, logger: logger, stores: stores,
+		listers: listers,
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
@@ -100,6 +101,7 @@ func objectStores(
 
 // storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
 type storeSetting struct {
+	factory   *connection.Factory
 	providers tracing.Providers
 	now       func() time.Time
 	logger    *slog.Logger
@@ -109,8 +111,13 @@ type storeSetting struct {
 }
 
 // addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,
-// mongodb or postgresql connection and adds it to the stores, and to the listers when the kind can list.
+// mongodb, postgresql or dynamodb connection and adds it to the stores, and to the listers when the kind can list.
 func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnection, set *storeSetting) error {
+	handled, dbErr := addDatabaseStore(ctx, name, conn, set)
+	if handled || dbErr != nil {
+		return dbErr
+	}
+
 	switch {
 	case conn.Repository():
 		store, err := storebuild.Repository(conn, set.opts, set.providers, set.now)
@@ -133,20 +140,6 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 		}
 
 		set.stores[name], set.listers[name] = store, store
-	case conn.PostgreSQL() != nil:
-		store, err := storebuild.PostgreSQL(ctx, conn.Postgres, set.opts, set.providers, set.logger)
-		if err != nil {
-			return fmt.Errorf("%w", err)
-		}
-
-		set.stores[name] = store
-	case conn.MongoDB() != nil:
-		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers, set.logger)
-		if err != nil {
-			return fmt.Errorf("%w", err)
-		}
-
-		set.stores[name] = store
 	default:
 		store, err := storebuild.ConfigMap(conn.ConfigMap, set.opts, set.providers)
 		if err != nil {
@@ -208,4 +201,33 @@ func openCacheDir(
 		MaxObjectBytes:   cachestate.DefaultMaxObjectBytes,
 		MaxBytes:         cachestate.DefaultMaxTotalBytes,
 	})
+}
+
+// addDatabaseStore builds the store of a postgresql, dynamodb or mongodb connection, and reports whether the connection
+// is one of them.
+func addDatabaseStore(
+	ctx context.Context, name string, conn *bootstrap.CloudConnection, set *storeSetting,
+) (bool, error) {
+	switch {
+	case conn.PostgreSQL() != nil:
+		store, err := storebuild.PostgreSQL(ctx, conn.Postgres, set.opts, set.providers, set.logger)
+		if err != nil {
+			return true, fmt.Errorf("%w", err)
+		}
+
+		set.stores[name] = store
+	case conn.DynamoDB() != nil:
+		set.stores[name] = storebuild.DynamoDB(set.factory, name, conn.Dynamo, set.logger)
+	case conn.MongoDB() != nil:
+		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers, set.logger)
+		if err != nil {
+			return true, fmt.Errorf("%w", err)
+		}
+
+		set.stores[name] = store
+	default:
+		return false, nil
+	}
+
+	return true, nil
 }

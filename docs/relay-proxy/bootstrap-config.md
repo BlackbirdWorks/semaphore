@@ -31,7 +31,7 @@ flag set files are, listeners, observability and admin keys. It is strict: an un
 - Stop: on `SIGTERM` or `SIGINT` the relay shuts down in the order described in [Shutdown](#shutdown).
 - Removed with the switch: the AWS Lambda mode and artifact are gone (`/admin/v1/retriever/refresh` makes the relay
   look at the flag set files now, see [advanced usage](advanced-usage.md)), and so are the retrievers other than
-  flag set files in S3, Google Cloud Storage, Azure Blob Storage, an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository, a Kubernetes ConfigMap, a Redis server or in a directory (a MongoDB collection or a PostgreSQL table holds flag files) (more kinds of flag source come later, issue #57).
+  flag set files in S3, Google Cloud Storage, Azure Blob Storage, an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository, a Kubernetes ConfigMap, a Redis server or in a directory (a MongoDB collection, a PostgreSQL table or a DynamoDB table holds flag files) (more kinds of flag source come later, issue #57).
 
 ## Reload of each setting
 
@@ -493,9 +493,9 @@ flags:
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `mongodb`, `postgresql`, `http`, `github`, `gitlab` or `bitbucket` |
-| `sources[].key` | string | none | one object; exactly one of `key` and `prefix`; `<collection>.json` for `mongodb`, `<table>.json` for `postgresql` |
-| `sources[].prefix` | string | none | every `.yaml`, `.yml`, `.json` or `.toml` object below it, in key order; not for `http`, `github`, `gitlab`, `bitbucket`, `kubernetesConfigMap`, `mongodb` or `postgresql`, they cannot be listed. On `redis` it lists the keys that start with it, see [Redis](flag-sources-redis.md) |
+| `sources[].connection` | string | required | name of a connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `mongodb`, `postgresql`, `dynamodb`, `http`, `github`, `gitlab` or `bitbucket` |
+| `sources[].key` | string | none | one object; exactly one of `key` and `prefix`; `<collection>.json` for `mongodb`, `<table>.json` for `postgresql` and `dynamodb` |
+| `sources[].prefix` | string | none | every `.yaml`, `.yml`, `.json` or `.toml` object below it, in key order; not for `http`, `github`, `gitlab`, `bitbucket`, `kubernetesConfigMap`, `mongodb`, `postgresql` or `dynamodb`, they cannot be listed. On `redis` it lists the keys that start with it, see [Redis](flag-sources-redis.md) |
 | `segments[].connection` | string | required | as for `sources[]`; the entries name segments files |
 | `segments[].key` | string | none | one object; exactly one of `key` and `prefix` |
 | `segments[].prefix` | string | none | every segments object below it, in key order |
@@ -562,17 +562,17 @@ Only one key: the optional [cache directory](flag-sources.md#cache-directory).
 
 ### `connections.<name>`
 
-Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `http`, `github`, `gitlab` or `bitbucket` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `redis` and `valkey` are accepted. Types that are planned
-but not built yet (`webhook`, `kafka`, `mysql`, `dynamodb`,
+Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `http`, `github`, `gitlab` or `bitbucket` connection; a flag file (the `flags` section, or a flag file of a flag set file) can also use a `mongodb`, `postgresql` or `dynamodb` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis` and `valkey` are accepted. Types that are planned
+but not built yet (`webhook`, `kafka`, `mysql`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
-Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs`, `redshift`):
+Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs`, `redshift`, `dynamodb`):
 
 | Key | Type | Default | Allowed |
 |---|---|---|---|
-| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `redis`, `valkey` |
+| `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis`, `valkey` |
 | `endpoint` | string | none (the SDK endpoint) | an `http` or `https` URL without credentials, for emulators |
-| `region` | string | required for `s3` | non-blank; never read from the environment or the shared config files |
+| `region` | string | required for `s3` and `dynamodb` | non-blank; never read from the environment or the shared config files |
 | `caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition, for TLS emulators and private stores |
 | `credentials.type` | string | `chain` | `chain`, `static`, `assumeRole`, `webIdentity` |
 | `credentials.accessKeyId` | secret | | `static` only, required |

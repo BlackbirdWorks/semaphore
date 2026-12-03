@@ -453,7 +453,7 @@ func (v *validator) flagSets() {
 }
 
 // keyOnlyTypes names the connection types that cannot be listed: the text of the two refusals below.
-const keyOnlyTypes = "http, github, gitlab, bitbucket, kubernetesConfigMap, mongodb or postgresql"
+const keyOnlyTypes = "http, github, gitlab, bitbucket, kubernetesConfigMap, mongodb, postgresql or dynamodb"
 
 // errKeyKind is why a connection that lists takes no key.
 const errKeyKind = "connection %q is not of type " + keyOnlyTypes + ": use prefix"

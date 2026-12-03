@@ -30,6 +30,8 @@ const (
 	TypeMongoDB = "mongodb"
 	// TypePostgreSQL is a PostgreSQL database: a table is a flag set.
 	TypePostgreSQL = "postgresql"
+	// TypeDynamoDB is a DynamoDB table: a table is a flag file.
+	TypeDynamoDB = "dynamodb"
 )
 
 // Credential types.
@@ -61,10 +63,10 @@ type Connection struct {
 }
 
 // KeyOnly reports a connection that cannot be listed (an http, github, gitlab, bitbucket, kubernetesConfigMap or
-// mongodb or postgresql one): a flag set file or a flag file is named by its key.
+// mongodb, postgresql or dynamodb one): a flag set file or a flag file is named by its key.
 func (c Connection) KeyOnly() bool {
 	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil ||
-		c.Cloud.MongoDB() != nil || c.Cloud.PostgreSQL() != nil
+		c.Cloud.MongoDB() != nil || c.Cloud.PostgreSQL() != nil || c.Cloud.DynamoDB() != nil
 }
 
 // MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
@@ -81,7 +83,7 @@ func (c Connection) MaxRequestsPerSecond() int {
 	case c.Redis != nil:
 		limit = c.Redis.MaxRequestsPerSecond
 	default:
-		limit = c.cloudLimit()
+		limit = c.Cloud.maxRequests()
 	}
 
 	if limit == nil {
@@ -141,13 +143,13 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[HTTPConnection](), nil
 	case TypeGitHub, TypeGitLab, TypeBitbucket:
 		return repositoryVariant(name), nil
-	case TypeGoogleStorage, TypeAzureBlobStorage, TypeKubernetesConfigMap, TypeMongoDB, TypePostgreSQL:
+	case TypeGoogleStorage, TypeAzureBlobStorage, TypeKubernetesConfigMap, TypeMongoDB, TypePostgreSQL, TypeDynamoDB:
 		return storageVariant(name), nil
 	case TypeRedis:
 		return reflect.TypeFor[RedisConnection](), nil
 	case TypeValkey:
 		return reflect.TypeFor[ValkeyConnection](), nil
-	case "webhook", keyKafka, "postgres", "mysql", "dynamodb", "pubsub",
+	case "webhook", keyKafka, "postgres", "mysql", "pubsub",
 		"bigquery":
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedType, name)
 	}
@@ -192,7 +194,7 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		return c.Cloud.decodeRepository(node, name)
 	case reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
 		reflect.TypeFor[KubernetesConfigMapConnection](), reflect.TypeFor[MongoDBConnection](),
-		reflect.TypeFor[PostgreSQLConnection]():
+		reflect.TypeFor[PostgreSQLConnection](), reflect.TypeFor[DynamoDBConnection]():
 		c.Cloud = &CloudConnection{}
 
 		return c.Cloud.decodeStorage(node, name)
@@ -268,6 +270,7 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"ValkeyConnection",
 		defMongoDB,
 		defPostgreSQL,
+		defDynamoDB,
 	}
 	one := make([]*jsonschema.Schema, 0, len(names))
 
@@ -359,25 +362,27 @@ func decodeVariant(node *yaml.Node, member any) error {
 	return nil
 }
 
-// cloudLimit is the cap of a connection of the cloud kinds, nil for none.
-func (c Connection) cloudLimit() *int {
+// maxRequests is the request limit of the member, nil for none.
+func (c *CloudConnection) maxRequests() *int {
 	switch {
-	case c.Cloud.GitHubRepository() != nil:
-		return c.Cloud.GitHub.MaxRequestsPerSecond
-	case c.Cloud.GitLabProject() != nil:
-		return c.Cloud.GitLab.MaxRequestsPerSecond
-	case c.Cloud.BitbucketRepository() != nil:
-		return c.Cloud.Bitbucket.MaxRequestsPerSecond
-	case c.Cloud.GoogleStorage() != nil:
-		return c.Cloud.Google.MaxRequestsPerSecond
-	case c.Cloud.AzureBlobStorage() != nil:
-		return c.Cloud.Azure.MaxRequestsPerSecond
-	case c.Cloud.KubernetesConfigMap() != nil:
-		return c.Cloud.ConfigMap.MaxRequestsPerSecond
-	case c.Cloud.MongoDB() != nil:
-		return c.Cloud.Mongo.MaxRequestsPerSecond
-	case c.Cloud.PostgreSQL() != nil:
-		return c.Cloud.Postgres.MaxRequestsPerSecond
+	case c.GitHubRepository() != nil:
+		return c.GitHub.MaxRequestsPerSecond
+	case c.GitLabProject() != nil:
+		return c.GitLab.MaxRequestsPerSecond
+	case c.BitbucketRepository() != nil:
+		return c.Bitbucket.MaxRequestsPerSecond
+	case c.GoogleStorage() != nil:
+		return c.Google.MaxRequestsPerSecond
+	case c.AzureBlobStorage() != nil:
+		return c.Azure.MaxRequestsPerSecond
+	case c.KubernetesConfigMap() != nil:
+		return c.ConfigMap.MaxRequestsPerSecond
+	case c.MongoDB() != nil:
+		return c.Mongo.MaxRequestsPerSecond
+	case c.PostgreSQL() != nil:
+		return c.Postgres.MaxRequestsPerSecond
+	case c.DynamoDB() != nil:
+		return c.Dynamo.MaxRequestsPerSecond
 	}
 
 	return nil

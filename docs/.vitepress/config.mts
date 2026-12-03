@@ -189,6 +189,7 @@ export default withMermaid({
           { text: 'Flag Sets from Redis', link: '/relay-proxy/flag-sources-redis' },
           { text: 'Flags from MongoDB', link: '/relay-proxy/flag-sources-mongodb' },
           { text: 'Flags from PostgreSQL', link: '/relay-proxy/flag-sources-postgresql' },
+          { text: 'Flags from DynamoDB', link: '/relay-proxy/flag-sources-dynamodb' },
           { text: 'Schema Reference', link: '/reference/schema' },
           { text: 'Relay Core', link: '/relay-proxy/relay-core' },
           { text: 'Probes', link: '/relay-proxy/probes' },

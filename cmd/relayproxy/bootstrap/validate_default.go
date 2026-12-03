@@ -38,7 +38,8 @@ func (v *validator) defaultFlagSet() {
 	}
 }
 
-// databaseKey checks the key of a flag source of a mongodb or a postgresql connection: it names a collection or table.
+// databaseKey checks the key of a flag source of a mongodb, postgresql or dynamodb connection: it names a collection or
+// table.
 func (v *validator) databaseKey(path, key string, conn Connection) {
 	if key == "" {
 		return
@@ -51,6 +52,8 @@ func (v *validator) databaseKey(path, key string, conn Connection) {
 		problem = conn.Cloud.Mongo.keyProblem(key)
 	case conn.Cloud.PostgreSQL() != nil:
 		problem = conn.Cloud.Postgres.keyProblem(key)
+	case conn.Cloud.DynamoDB() != nil:
+		problem = conn.Cloud.Dynamo.keyProblem(key)
 	}
 
 	if problem != "" {
@@ -74,6 +77,7 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			TypeRedis,
 			TypeMongoDB,
 			TypePostgreSQL,
+			TypeDynamoDB,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,
