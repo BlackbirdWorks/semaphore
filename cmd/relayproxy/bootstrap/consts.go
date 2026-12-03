@@ -27,6 +27,7 @@ const (
 	defAzureBlobStorage    = "AzureBlobStorageConnection"
 	defKubernetesConfigMap = "KubernetesConfigMapConnection"
 	defMongoDB             = "MongoDBConnection"
+	defPostgreSQL          = "PostgreSQLConnection"
 	keyDatabase            = "database"
 
 	keyMeta = "meta"

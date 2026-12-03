@@ -38,6 +38,26 @@ func (v *validator) defaultFlagSet() {
 	}
 }
 
+// databaseKey checks the key of a flag source of a mongodb or a postgresql connection: it names a collection or table.
+func (v *validator) databaseKey(path, key string, conn Connection) {
+	if key == "" {
+		return
+	}
+
+	var problem string
+
+	switch {
+	case conn.Cloud.MongoDB() != nil:
+		problem = conn.Cloud.Mongo.keyProblem(key)
+	case conn.Cloud.PostgreSQL() != nil:
+		problem = conn.Cloud.Postgres.keyProblem(key)
+	}
+
+	if problem != "" {
+		v.failf(path, ErrInvalidValue, "%s", problem)
+	}
+}
+
 // flagEntries checks the entries of the sources or the segments of the default flag set.
 func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 	for i, entry := range entries {
@@ -52,6 +72,7 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			TypeAzureBlobStorage,
 			TypeKubernetesConfigMap,
 			TypeMongoDB,
+			TypePostgreSQL,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,
@@ -65,8 +86,8 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			v.failf(base+".prefix", ErrNotAllowed, errHTTPPrefix, entry.Connection)
 		}
 
-		if ok && entry.Key != "" && conn.Cloud.MongoDB() != nil && conn.Cloud.Mongo.keyProblem(entry.Key) != "" {
-			v.failf(base+".key", ErrInvalidValue, "%s", conn.Cloud.Mongo.keyProblem(entry.Key))
+		if ok {
+			v.databaseKey(base+".key", entry.Key, conn)
 		}
 
 		if (entry.Key == "") == (entry.Prefix == "") {
