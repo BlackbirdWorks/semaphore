@@ -178,3 +178,45 @@ func TestPostgresStore_Tracing_Off(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, exporter.GetSpans(), "a store without providers records nothing")
 }
+
+// A connection that fails has a span with the fixed text of the relay: the text of the driver names the host and the
+// user.
+func TestPostgresStore_Tracing_ConnectionFailure(t *testing.T) {
+	t.Parallel()
+
+	exporter, providers, provider := recorded()
+
+	srv := pgfake.New(t)
+	uri := srv.URI(plantedUser, plantedPassword)
+
+	srv.Close()
+
+	store := storeOn(t, uri, func(cfg *postgresstore.Config) { cfg.Tracing = providers })
+
+	ctx, parent := provider.Tracer("test").Start(t.Context(), "poll")
+	_, err := read(ctx, store, keyFlags, "")
+
+	parent.End()
+	require.Error(t, err)
+
+	var found int
+
+	for _, span := range spansOf(exporter) {
+		text := everyText(span)
+
+		for _, forbidden := range []string{plantedPassword, plantedUser, "failed to connect", "refused"} {
+			assert.NotContains(t, text, forbidden, "span %q", span.Name)
+		}
+
+		assert.NotContains(t, text, "user=")
+
+		if span.Name == "connect" {
+			found++
+
+			assert.Equal(t, "command failed", span.Status.Description)
+			assert.Contains(t, text, "server.address=127.0.0.1", "the span names the server it tried")
+		}
+	}
+
+	assert.Equal(t, 1, found)
+}

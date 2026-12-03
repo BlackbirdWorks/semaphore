@@ -37,7 +37,7 @@ func TestPostgresStore_Get_OneStatementForOneRead(t *testing.T) {
 
 	_, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
-	assert.Equal(t, []string{`SELECT "flag_name", "config" FROM "flags"`}, srv.Statements(),
+	assert.Equal(t, []string{guarded(`"flag_name"`, `"config"`, `"flags"`, "")}, srv.Statements(),
 		"one statement, so one snapshot, and no prepared statement for a pooler to lose")
 }
 
@@ -154,4 +154,35 @@ func TestPostgresStore_Get_TimerOfTheDriver(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, objectstore.ReasonError, fetch.Reason)
 	assert.True(t, fetch.Retryable)
+}
+
+func TestPostgresStore_StartParameters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		suffix          string
+		wantApplication string
+	}{
+		{name: "the relay names itself", wantApplication: "semaphore"},
+		{name: "the URI names the application", suffix: "&application_name=mine", wantApplication: "mine"},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := pgfake.New(t)
+			srv.Set("", table, goffRows()...)
+
+			store := storeOn(t, srv.URI(reader, readerPW)+tcase.suffix, nil)
+
+			_, err := read(t.Context(), store, keyFlags, "")
+			require.NoError(t, err)
+
+			starts := srv.StartupParams()
+			require.Len(t, starts, 1)
+			assert.Equal(t, tcase.wantApplication, starts[0]["application_name"])
+		})
+	}
 }

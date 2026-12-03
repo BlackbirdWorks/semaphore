@@ -132,7 +132,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		timeout = storekit.DefaultCloudRequestTimeout
 	}
 
-	poolCfg, err := cfg.poolConfig(timeout)
+	poolCfg, err := cfg.poolConfig()
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 // poolConfig is the setting of the driver. The driver does not retry: the reader owns the retries and their budget, so
 // one Get is one statement. The statements are sent in the extended protocol without a prepared statement, so that a
 // connection pooler in front of the server can serve them.
-func (c *Config) poolConfig(timeout time.Duration) (*pgxpool.Config, error) {
+func (c *Config) poolConfig() (*pgxpool.Config, error) {
 	poolCfg, err := pgxpool.ParseConfig(c.URI.Reveal())
 	if err != nil {
 		return nil, ErrURI
@@ -158,10 +158,6 @@ func (c *Config) poolConfig(timeout time.Duration) (*pgxpool.Config, error) {
 
 	conn := poolCfg.ConnConfig
 	conn.DefaultQueryExecMode = pgx.QueryExecModeExec
-
-	if conn.ConnectTimeout == 0 {
-		conn.ConnectTimeout = timeout
-	}
 
 	if conn.RuntimeParams == nil {
 		conn.RuntimeParams = map[string]string{}
@@ -292,35 +288,42 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	return objectstore.Object{Bytes: set.body, ETag: etag}, nil
 }
 
-// query is the one statement of a read. Every name is an identifier that passed [storekit.ValidPostgresIdentifier] and
-// is quoted as an identifier; the flag set is the only value, and it is a bind parameter.
-func (s *Store) query(key storekit.PostgresKey) (string, []any) {
+// query is the one statement of a read. Every name is a name that passed [storekit.ValidPostgresIdentifier] and is
+// quoted as an identifier. The values are bind parameters: the limit ($1) and the flag set ($2).
+//
+// The statement bounds what the server sends. A config that is over the limit is answered as NULL and a flag that tells
+// so, so that no value over the limit leaves the server: a size is taken from the text of the value, and the limit is
+// the most that one value can be of a file.
+func (s *Store) query(key storekit.PostgresKey, limit int64) (string, []any) {
 	relation := pgx.Identifier{key.Table}
 	if key.Schema != "" {
 		relation = pgx.Identifier{key.Schema, key.Table}
 	}
 
-	sql := "SELECT " + pgx.Identifier{
-		s.columns.FlagName,
-	}.Sanitize() + ", " + pgx.Identifier{
-		s.columns.Config,
-	}.Sanitize() +
-		" FROM " + relation.Sanitize()
+	config := pgx.Identifier{s.columns.Config}.Sanitize()
+	size := "octet_length(" + config + "::text) > $1::bigint"
+
+	sql := "SELECT " + pgx.Identifier{s.columns.FlagName}.Sanitize() + ", CASE WHEN " + size + " THEN NULL ELSE " +
+		config + " END, " + size + " FROM " + relation.Sanitize()
 
 	if key.Flagset == "" {
-		return sql, nil
+		return sql, []any{limit}
 	}
 
-	return sql + " WHERE " + pgx.Identifier{s.columns.Flagset}.Sanitize() + " = $1", []any{key.Flagset}
+	return sql + " WHERE " + pgx.Identifier{s.columns.Flagset}.Sanitize() + " = $2", []any{limit, key.Flagset}
 }
 
-// read reads the rows of the table and assembles the flag set file.
+// read reads the rows of the table and assembles the flag set file. When the file is over the limit the query is
+// cancelled and its connection is dropped, so that the rest of the answer is not read.
 func (s *Store) read(ctx context.Context, key storekit.PostgresKey, limit int64) (*flagSet, error) {
-	sql, args := s.query(key)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	sql, args := s.query(key, limit)
 
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, classify(ctx, err)
+		return nil, s.failure(ctx, key, err)
 	}
 
 	defer rows.Close()
@@ -331,12 +334,13 @@ func (s *Store) read(ctx context.Context, key storekit.PostgresKey, limit int64)
 		var (
 			name   *string
 			config []byte
+			over   *bool
 		)
 
 		// a NULL name is a row that is no flag; a column of a type that cannot be read as text fails the read
-		err = rows.Scan(&name, &config)
+		err = rows.Scan(&name, &config, &over)
 		if err != nil {
-			return nil, classify(ctx, err)
+			return nil, s.failure(ctx, key, err)
 		}
 
 		if name == nil {
@@ -345,16 +349,38 @@ func (s *Store) read(ctx context.Context, key storekit.PostgresKey, limit int64)
 			continue
 		}
 
+		if over != nil && *over {
+			cancel() // before the deferred close, which would read the rest of the answer
+
+			return nil, objectstore.ErrTooLarge
+		}
+
 		err = builder.add(*name, config)
 		if err != nil {
+			cancel()
+
 			return nil, err
 		}
 	}
 
 	err = rows.Err()
 	if err != nil {
-		return nil, classify(ctx, err)
+		return nil, s.failure(ctx, key, err)
 	}
 
 	return builder.finish()
+}
+
+// failure maps the error of a query. A column of the setting that the table does not have is logged, with the names of
+// the table and the columns (they are setting, not secret): the reader tells only that the read failed.
+func (s *Store) failure(ctx context.Context, key storekit.PostgresKey, err error) error {
+	failed := classify(ctx, err)
+
+	if errors.Is(failed, ErrColumn) {
+		s.logger.LogAttrs(ctx, slog.LevelError, "postgresql table: a configured column is not in the table",
+			slog.String("table", key.Table), slog.String("flagName", s.columns.FlagName),
+			slog.String("config", s.columns.Config), slog.String("flagset", s.columns.Flagset))
+	}
+
+	return failed
 }

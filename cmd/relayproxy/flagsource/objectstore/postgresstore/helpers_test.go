@@ -99,4 +99,20 @@ func capturedLogger() (*slog.Logger, *lockedBuffer) {
 	return slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug})), out
 }
 
+// limitArg is the bind parameter that carries the limit of the tests.
+const limitArg = "1048576"
+
+// guarded is the statement of a read: the columns and the relation are quoted names, where is "" or the quoted flag set
+// column.
+func guarded(name, config, relation, where string) string {
+	size := "octet_length(" + config + "::text) > $1::bigint"
+	sql := "SELECT " + name + ", CASE WHEN " + size + " THEN NULL ELSE " + config + " END, " + size + " FROM " + relation
+
+	if where != "" {
+		sql += " WHERE " + where + " = $2"
+	}
+
+	return sql
+}
+
 func sprintf(verb string, value any) string { return strings.TrimSpace(fmt.Sprintf(verb, value)) }

@@ -5,10 +5,12 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgproto3"
@@ -18,6 +20,7 @@ import (
 const (
 	oidText  = 25
 	oidJSONB = 3802
+	oidBool  = 16
 )
 
 // The SQLSTATE codes the fake sends.
@@ -31,8 +34,66 @@ const (
 	stateFeature       = "0A000"
 )
 
-var statement = regexp.MustCompile(
-	`^SELECT "([^"]+)", "([^"]+)" FROM (?:"([^"]+)"\.)?"([^"]+)"(?: WHERE "([^"]+)" = \$1)?$`)
+// The two statements of the fake. ident is a quoted identifier ("" is a quote in the name). The plain one reads the two
+// columns; the guarded one is the statement of the flag source: a config that is over the limit ($1) is NULL, and a
+// third column says so.
+const (
+	ident = `"((?:[^"]|"")+)"`
+	rel   = `(?:` + ident + `\.)?` + ident
+	size  = `octet_length\(` + ident + `::text\) > \$1::bigint`
+)
+
+var (
+	plainStatement = regexp.MustCompile(
+		`^SELECT ` + ident + `, ` + ident + ` FROM ` + rel + `(?: WHERE ` + ident + ` = \$1)?$`,
+	)
+	guardedStatement = regexp.MustCompile(
+		`^SELECT ` + ident + `, CASE WHEN ` + size + ` THEN NULL ELSE ` + ident + ` END, ` +
+			size + ` FROM ` + rel + `(?: WHERE ` + ident + ` = \$2)?$`,
+	)
+)
+
+// request is a statement the fake understands.
+type request struct {
+	nameCol, configCol, schema, table, flagsetCol string
+	guarded                                       bool
+}
+
+// parse reads a statement, and reports false for any other.
+func parse(query string) (request, bool) {
+	if found := guardedStatement.FindStringSubmatch(query); found != nil {
+		if found[2] != found[3] || found[3] != found[4] {
+			return request{}, false
+		}
+
+		return request{
+			nameCol: unquote(
+				found[1],
+			),
+			configCol:  unquote(found[2]),
+			schema:     unquote(found[5]),
+			table:      unquote(found[6]),
+			flagsetCol: unquote(found[7]),
+			guarded:    true,
+		}, true
+	}
+
+	if found := plainStatement.FindStringSubmatch(query); found != nil {
+		return request{
+			nameCol: unquote(
+				found[1],
+			),
+			configCol:  unquote(found[2]),
+			schema:     unquote(found[3]),
+			table:      unquote(found[4]),
+			flagsetCol: unquote(found[5]),
+		}, true
+	}
+
+	return request{}, false
+}
+
+func unquote(name string) string { return strings.ReplaceAll(name, `""`, `"`) }
 
 func (s *Server) accept() {
 	defer s.wg.Done()
@@ -190,6 +251,10 @@ func (s *Server) startup(conn net.Conn) (net.Conn, *pgproto3.Backend, bool) {
 				return nil, nil, false
 			}
 
+			s.mu.Lock()
+			s.startups = append(s.startups, maps.Clone(typed.Parameters))
+			s.mu.Unlock()
+
 			if !s.login(backend, conn, typed.Parameters["user"]) {
 				return nil, nil, false
 			}
@@ -289,20 +354,11 @@ func (s *Server) answer(backend *pgproto3.Backend, conn net.Conn, query string, 
 		backend.Send(&pgproto3.BindComplete{})
 	}
 
-	rows, problem := s.run(query, args, fault)
+	req, rows, problem := s.run(query, args, fault)
 	if problem != nil {
 		backend.Send(problem)
-	} else {
-		backend.Send(&pgproto3.RowDescription{Fields: []pgproto3.FieldDescription{
-			{Name: []byte("flag_name"), DataTypeOID: oidText, DataTypeSize: -1, TypeModifier: -1},
-			{Name: []byte("config"), DataTypeOID: oidJSONB, DataTypeSize: -1, TypeModifier: -1},
-		}})
-
-		for _, row := range rows {
-			backend.Send(&pgproto3.DataRow{Values: row})
-		}
-
-		backend.Send(&pgproto3.CommandComplete{CommandTag: []byte("SELECT " + strconv.Itoa(len(rows)))})
+	} else if !s.sendRows(backend, req, rows) {
+		return false
 	}
 
 	backend.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
@@ -310,11 +366,45 @@ func (s *Server) answer(backend *pgproto3.Backend, conn net.Conn, query string, 
 	return backend.Flush() == nil
 }
 
+// sendRows writes the answer one row at a time, so that a client that goes away stops the answer. It reports false when
+// the connection is gone.
+func (s *Server) sendRows(backend *pgproto3.Backend, req *request, rows [][][]byte) bool {
+	fields := []pgproto3.FieldDescription{
+		{Name: []byte("flag_name"), DataTypeOID: oidText, DataTypeSize: -1, TypeModifier: -1},
+		{Name: []byte("config"), DataTypeOID: oidJSONB, DataTypeSize: -1, TypeModifier: -1},
+	}
+	if req.guarded {
+		fields = append(
+			fields,
+			pgproto3.FieldDescription{Name: []byte("over"), DataTypeOID: oidBool, DataTypeSize: 1, TypeModifier: -1},
+		)
+	}
+
+	backend.Send(&pgproto3.RowDescription{Fields: fields})
+
+	for _, row := range rows {
+		backend.Send(&pgproto3.DataRow{Values: row})
+
+		if backend.Flush() != nil {
+			return false
+		}
+
+		s.mu.Lock()
+		s.rowsSent++
+		s.configBytes += len(row[1])
+		s.mu.Unlock()
+	}
+
+	backend.Send(&pgproto3.CommandComplete{CommandTag: []byte("SELECT " + strconv.Itoa(len(rows)))})
+
+	return true
+}
+
 // run evaluates the statement: the rows of the answer, or the error of the server.
-func (s *Server) run(query string, args []string, fault Fault) ([][][]byte, *pgproto3.ErrorResponse) {
-	found := statement.FindStringSubmatch(query)
-	if found == nil {
-		return nil, failure("ERROR", stateSyntax, "fake: unsupported statement")
+func (s *Server) run(query string, args []string, fault Fault) (*request, [][][]byte, *pgproto3.ErrorResponse) {
+	req, ok := parse(query)
+	if !ok {
+		return nil, nil, failure("ERROR", stateSyntax, "fake: unsupported statement")
 	}
 
 	s.mu.Lock()
@@ -322,44 +412,80 @@ func (s *Server) run(query string, args []string, fault Fault) ([][][]byte, *pgp
 
 	switch fault {
 	case FaultShutdown:
-		return nil, failure("FATAL", stateAdminShutdown, "terminating connection due to administrator command")
+		return &req, nil, failure("FATAL", stateAdminShutdown, "terminating connection due to administrator command")
 	case FaultPermission:
-		return nil, failure("ERROR", statePrivilege, "permission denied for table "+found[4])
+		return &req, nil, failure("ERROR", statePrivilege, "permission denied for table "+req.table)
 	case FaultNone, FaultDrop:
 	}
 
-	tbl, exists := s.tables[key(found[3], found[4])]
+	tbl, exists := s.tables[key(req.schema, req.table)]
 	if !exists {
-		return nil, failure("ERROR", stateUndefinedTbl, "relation "+strconv.Quote(found[4])+" does not exist")
+		return &req, nil, failure("ERROR", stateUndefinedTbl, "relation "+strconv.Quote(req.table)+" does not exist")
 	}
 
-	nameCol, configCol, flagsetCol := found[1], found[2], found[5]
-
-	if nameCol != tbl.columns.FlagName || configCol != tbl.columns.Config ||
-		flagsetCol != "" && flagsetCol != tbl.columns.Flagset {
-		return nil, failure("ERROR", stateUndefinedCol, "column does not exist")
+	if req.nameCol != tbl.columns.FlagName || req.configCol != tbl.columns.Config ||
+		req.flagsetCol != "" && req.flagsetCol != tbl.columns.Flagset {
+		return &req, nil, failure("ERROR", stateUndefinedCol, "column does not exist")
 	}
 
-	if flagsetCol != "" && len(args) != 1 {
-		return nil, failure("ERROR", stateFeature, "fake: one parameter expected")
+	limit, flagset, problem := arguments(&req, args)
+	if problem != nil {
+		return &req, nil, problem
 	}
 
-	return tbl.answerFor(flagsetCol != "", args), nil
+	return &req, tbl.answerFor(&req, limit, flagset), nil
 }
 
-// answerFor is the rows of the table as the wire carries them: the name and the config in text, nil for NULL. With
-// bySet only the rows of the flag set in args are in it.
-func (t *table) answerFor(bySet bool, args []string) [][][]byte {
+// arguments reads the bind parameters of the statement: the limit of the guarded one, then the flag set.
+func arguments(req *request, args []string) (int, *string, *pgproto3.ErrorResponse) {
+	limit := -1
+	rest := args
+
+	if req.guarded {
+		if len(rest) == 0 {
+			return 0, nil, failure("ERROR", stateFeature, "fake: the limit is missing")
+		}
+
+		parsed, err := strconv.Atoi(rest[0])
+		if err != nil {
+			return 0, nil, failure("ERROR", stateFeature, "fake: the limit is no number")
+		}
+
+		limit, rest = parsed, rest[1:]
+	}
+
+	if req.flagsetCol == "" {
+		return limit, nil, nil
+	}
+
+	if len(rest) != 1 {
+		return 0, nil, failure("ERROR", stateFeature, "fake: one parameter expected")
+	}
+
+	return limit, &rest[0], nil
+}
+
+// answerFor is the rows of the table as the wire carries them: the name and the config in text, nil for NULL, and for
+// the guarded statement a third column, true for a config over the limit (and then no config). With a flag set only
+// its rows are in it.
+func (t *table) answerFor(req *request, limit int, flagset *string) [][][]byte {
 	var out [][][]byte
 
+	texts := map[*string][]byte{} // rows that share one config share its bytes
+
 	for _, row := range t.rows {
-		if bySet && row.Flagset != args[0] {
+		if flagset != nil && row.Flagset != *flagset {
 			continue
 		}
 
 		var config []byte
+
 		if row.Config != nil {
-			config = []byte(*row.Config)
+			if texts[row.Config] == nil {
+				texts[row.Config] = []byte(*row.Config)
+			}
+
+			config = texts[row.Config]
 		}
 
 		name := []byte(row.Name)
@@ -367,7 +493,23 @@ func (t *table) answerFor(bySet bool, args []string) [][][]byte {
 			name = nil
 		}
 
-		out = append(out, [][]byte{name, config})
+		values := [][]byte{name, config}
+
+		if req.guarded {
+			var over []byte
+
+			if config != nil {
+				over = []byte("f")
+
+				if len(config) > limit {
+					over, values[1] = []byte("t"), nil
+				}
+			}
+
+			values = append(values, over)
+		}
+
+		out = append(out, values)
 	}
 
 	return out

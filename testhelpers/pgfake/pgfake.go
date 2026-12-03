@@ -1,11 +1,12 @@
 // Package pgfake is a PostgreSQL server fake for tests: it speaks the wire protocol (through the pgproto3 package of
-// the driver) on a loopback port and answers the one statement the PostgreSQL flag source sends,
+// the driver) on a loopback port and answers the statement the PostgreSQL flag source sends: the name column and the
+// config column of a table (the config is NULL, and a third column says so, when it is over the limit that the
+// statement binds), with the rows of one flag set when the statement asks for them. The tables are the ones that the
+// test fills, and every name is a quoted identifier.
 //
-//	SELECT "<name column>", "<config column>" FROM ["<schema>".]"<table>" [WHERE "<flagset column>" = $1]
-//
-// from tables that the test fills. It checks the password in clear text, answers like the server for a missing table,
-// a missing column and a missing privilege, speaks TLS when it is given a configuration, and can fail, hang or drop the
-// connection. It is no SQL engine: any other statement is an error of the server.
+// It checks the password in clear text, answers like the server for a missing table, a missing column and a missing
+// privilege, speaks TLS when it is given a configuration, and can fail, hang or drop the connection. It counts the
+// rows and the bytes it sent. It is no SQL engine: any other statement is an error of the server.
 package pgfake
 
 import (
@@ -70,23 +71,26 @@ type table struct {
 
 // Server is a PostgreSQL fake on a loopback port. Its listener is open from New on.
 type Server struct {
-	listener   net.Listener
-	changed    chan struct{}
-	tlsConfig  *tls.Config
-	done       chan struct{}
-	hold       func(context.Context) error
-	holdStart  func(context.Context) error
-	tables     map[string]*table
-	user       string
-	password   string
-	statements []string
-	conns      []net.Conn
-	arguments  [][]string
-	wg         sync.WaitGroup
-	opened     int
-	open       int
-	fault      Fault
-	mu         sync.Mutex
+	listener    net.Listener
+	changed     chan struct{}
+	tlsConfig   *tls.Config
+	done        chan struct{}
+	hold        func(context.Context) error
+	holdStart   func(context.Context) error
+	tables      map[string]*table
+	user        string
+	password    string
+	conns       []net.Conn
+	statements  []string
+	arguments   [][]string
+	startups    []map[string]string
+	wg          sync.WaitGroup
+	opened      int
+	rowsSent    int
+	configBytes int
+	open        int
+	fault       Fault
+	mu          sync.Mutex
 }
 
 // New starts the server, and closes it when the test ends.
@@ -211,6 +215,31 @@ func (s *Server) Arguments() [][]string {
 	defer s.mu.Unlock()
 
 	return slices.Clone(s.arguments)
+}
+
+// RowsSent is the number of rows the server wrote to a client so far.
+func (s *Server) RowsSent() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.rowsSent
+}
+
+// ConfigBytesSent is the number of bytes of the config column that the server wrote to a client so far.
+func (s *Server) ConfigBytesSent() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.configBytes
+}
+
+// StartupParams are the parameters of the start of each connection, in the order they were opened (the user, the
+// database, the application name and the like).
+func (s *Server) StartupParams() []map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Clone(s.startups)
 }
 
 // Connections is the number of connections that clients opened so far.

@@ -294,3 +294,104 @@ func TestServer_AwaitNoConnections(t *testing.T) {
 	srv.Close()
 	srv.Close() // a second close is harmless
 }
+
+// The statement of the flag source: a config over the limit is NULL and flagged, and the counters tell what was sent.
+func TestServer_GuardedStatement(t *testing.T) {
+	t.Parallel()
+
+	const (
+		plain  = `SELECT "flag_name", CASE WHEN octet_length("config"::text) > $1::bigint THEN NULL ELSE "config" END, `
+		over   = `octet_length("config"::text) > $1::bigint FROM "flags"`
+		other  = `octet_length("body"::text) > $1::bigint FROM "flags"`
+		quoted = `SELECT "a""b", CASE WHEN octet_length("config"::text) > $1::bigint THEN NULL ELSE "config" END, ` +
+			`octet_length("config"::text) > $1::bigint FROM "my-app"."fl""ags" WHERE "flag set" = $2`
+	)
+
+	srv := pgfake.New(t)
+	srv.Set(
+		"",
+		"flags",
+		pgfake.JSON("small", "{}"),
+		pgfake.JSON("big", `{"text":"xxxxxxxxxx"}`),
+		pgfake.Row{Name: "null"},
+	)
+	srv.Define("my-app", `fl"ags`, pgfake.Columns{FlagName: `a"b`, Flagset: "flag set", Config: "config"},
+		pgfake.JSON("in", "{}").InFlagset("s"), pgfake.JSON("out", "{}").InFlagset("t"))
+
+	conn, err := connect(t.Context(), t, srv.URI("any", "any"), pgx.QueryExecModeExec)
+	require.NoError(t, err)
+
+	rows, err := conn.Query(t.Context(), plain+over, int64(5))
+	require.NoError(t, err)
+
+	type answer struct {
+		over   *bool
+		config []byte
+	}
+
+	got := map[string]answer{}
+
+	for rows.Next() {
+		var (
+			name string
+			one  answer
+		)
+
+		require.NoError(t, rows.Scan(&name, &one.config, &one.over))
+
+		got[name] = one
+	}
+
+	require.NoError(t, rows.Err())
+	require.Len(t, got, 3)
+	assert.Equal(t, "{}", string(got["small"].config))
+	assert.False(t, *got["small"].over)
+	assert.Nil(t, got["big"].config, "a config over the limit is not sent")
+	assert.True(t, *got["big"].over)
+	assert.Nil(t, got["null"].over, "NULL has no size")
+
+	assert.Equal(t, 3, srv.RowsSent())
+	assert.Equal(t, 2, srv.ConfigBytesSent())
+
+	// the names are read out of the quotes, and the flag set is the second parameter
+	setRows, err := conn.Query(t.Context(), quoted, int64(5), "s")
+	require.NoError(t, err)
+
+	var inSet []string
+
+	for setRows.Next() {
+		var (
+			name   string
+			config []byte
+			size   *bool
+		)
+
+		require.NoError(t, setRows.Scan(&name, &config, &size))
+
+		inSet = append(inSet, name)
+	}
+
+	require.NoError(t, setRows.Err())
+	assert.Equal(t, []string{"in"}, inSet)
+
+	// a statement of two different config columns is none of the two
+	refused, err := conn.Query(t.Context(), plain+other, int64(5))
+	require.NoError(t, err)
+	refused.Close()
+	require.Error(t, refused.Err())
+}
+
+func TestServer_StartupParams(t *testing.T) {
+	t.Parallel()
+
+	srv := pgfake.New(t)
+
+	conn, err := connect(t.Context(), t, srv.URI("any", "any")+"&application_name=probe", pgx.QueryExecModeExec)
+	require.NoError(t, err)
+	require.NoError(t, conn.Close(t.Context()))
+
+	starts := srv.StartupParams()
+	require.Len(t, starts, 1)
+	assert.Equal(t, "any", starts[0]["user"])
+	assert.Equal(t, "probe", starts[0]["application_name"])
+}

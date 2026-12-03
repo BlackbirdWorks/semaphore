@@ -17,7 +17,6 @@ import (
 const (
 	stateInsufficientPrivilege = "42501"
 	stateUndefinedTable        = "42P01"
-	stateInvalidSchema         = "3F000"
 	stateUndefinedColumn       = "42703"
 	// classAuthorization is the class of the codes of a refused login: invalid_authorization_specification (28000)
 	// and invalid_password (28P01).
@@ -38,7 +37,7 @@ func classify(ctx context.Context, err error) error {
 		switch {
 		case state == stateInsufficientPrivilege || strings.HasPrefix(state, classAuthorization):
 			return &objectstore.FetchError{Err: ErrAccessRefused, Reason: objectstore.ReasonDenied}
-		case state == stateUndefinedTable || state == stateInvalidSchema:
+		case state == stateUndefinedTable:
 			return objectstore.ErrNotFound
 		case state == stateUndefinedColumn:
 			return &objectstore.FetchError{Err: ErrColumn, Reason: objectstore.ReasonError, Retryable: true}

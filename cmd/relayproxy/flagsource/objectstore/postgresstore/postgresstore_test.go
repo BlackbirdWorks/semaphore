@@ -32,7 +32,7 @@ func TestPostgresStore_Get(t *testing.T) {
 	}{
 		{
 			name: "a table as GO Feature Flag stores it", key: keyFlags, rows: goffRows(), wantBody: goffWant,
-			wantStatement: `SELECT "flag_name", "config" FROM "flags"`,
+			wantStatement: guarded(`"flag_name"`, `"config"`, `"flags"`, ""),
 		},
 		{
 			name: "members and numbers are written in canonical form", key: keyFlags,
@@ -46,7 +46,7 @@ func TestPostgresStore_Get(t *testing.T) {
 			schema:        "app",
 			rows:          []pgfake.Row{pgfake.JSON(flagA, "{}")},
 			wantBody:      wantOneFlag,
-			wantStatement: `SELECT "flag_name", "config" FROM "app"."flags"`,
+			wantStatement: guarded(`"flag_name"`, `"config"`, `"app"."flags"`, ""),
 		},
 		{
 			name: "the rows of one flag set", key: "flags/team a.json",
@@ -55,7 +55,7 @@ func TestPostgresStore_Get(t *testing.T) {
 				pgfake.JSON("c", "{}"),
 			},
 			wantBody:      wantOneFlag,
-			wantStatement: `SELECT "flag_name", "config" FROM "flags" WHERE "flagset" = $1`,
+			wantStatement: guarded(`"flag_name"`, `"config"`, `"flags"`, `"flagset"`),
 			wantArgs:      []string{"team a"},
 		},
 		{
@@ -63,7 +63,7 @@ func TestPostgresStore_Get(t *testing.T) {
 			columns:       pgfake.Columns{FlagName: "key", Flagset: "fs", Config: colBody},
 			rows:          []pgfake.Row{pgfake.JSON(flagA, "{}")},
 			wantBody:      wantOneFlag,
-			wantStatement: `SELECT "key", "body" FROM "flags"`,
+			wantStatement: guarded(`"key"`, `"body"`, `"flags"`, ""),
 		},
 		{
 			name: "rows that are no flags are left out and counted", key: keyFlags,
@@ -122,7 +122,7 @@ func TestPostgresStore_Get(t *testing.T) {
 
 			if tcase.wantStatement != "" {
 				assert.Equal(t, []string{tcase.wantStatement}, srv.Statements())
-				assert.Equal(t, [][]string{tcase.wantArgs}, normalise(srv.Arguments()))
+				assert.Equal(t, [][]string{append([]string{limitArg}, tcase.wantArgs...)}, normalise(srv.Arguments()))
 			}
 
 			if tcase.wantLog != "" {
@@ -188,15 +188,13 @@ func TestPostgresStore_Get_Key(t *testing.T) {
 		key  string
 	}{
 		{name: "no suffix", key: "flags"},
-		{name: "a statement", key: "flags; DROP TABLE x.json"},
-		{name: "a quote", key: `fl"ags.json`},
-		{name: "a dash", key: "my-flags.json"},
-		{name: "unicode", key: "flägs.json"},
 		{name: "empty", key: ".json"},
 		{name: "too long", key: strings.Repeat("t", 64) + ".json"},
-		{name: "three parts", key: "a.b.c.json"},
+		{name: "a dot in the table name", key: "a.b.c.json"},
 		{name: "an empty flag set", key: "flags/.json"},
 		{name: "a control character", key: "flags/a\x01.json"},
+		{name: "a NUL in the table", key: "fl\x00ags.json"},
+		{name: "invalid UTF-8", key: "fl\xffags.json"},
 		{name: "a path", key: "../flags.json"},
 	}
 
@@ -212,6 +210,69 @@ func TestPostgresStore_Get_Key(t *testing.T) {
 			assertDenied(t, err)
 			assert.Empty(t, srv.Statements(), "a refused key sends nothing")
 			assert.Zero(t, srv.Connections(), "a refused key opens no connection")
+		})
+	}
+}
+
+// A name is any name that PostgreSQL accepts in quotes: the store quotes it, so a quote in it is doubled and nothing in
+// it ends the name or starts a statement. The fake reads the name back out of the quotes.
+func TestPostgresStore_Get_QuotedNames(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		key          string
+		schema       string
+		table        string
+		columns      postgresstore.Columns
+		wantRelation string
+		wantColumn   string
+	}{
+		{name: "a dash", key: "my-flags.json", table: "my-flags", wantRelation: `"my-flags"`},
+		{name: "a space and capitals", key: "My Flags.json", table: "My Flags", wantRelation: `"My Flags"`},
+		{name: "a double quote", key: `fl"ags.json`, table: `fl"ags`, wantRelation: `"fl""ags"`},
+		{
+			name: "a statement and a comment", key: "x; DROP TABLE y --.json", table: "x; DROP TABLE y --",
+			wantRelation: `"x; DROP TABLE y --"`,
+		},
+		{name: "unicode", key: "th\u00e4ngs.json", table: "th\u00e4ngs", wantRelation: "\"th\u00e4ngs\""},
+		{
+			name: "a schema with a dash", key: "my-app.flags.json", schema: "my-app", table: table,
+			wantRelation: `"my-app"."flags"`,
+		},
+		{
+			name: "columns with quotes", key: keyFlags, table: table,
+			columns:      postgresstore.Columns{FlagName: `n"; --`, Config: "c d", Flagset: "f-s"},
+			wantRelation: `"flags"`, wantColumn: `"n""; --"`,
+		},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, store := fakeStore(t, func(cfg *postgresstore.Config) { cfg.Columns = tcase.columns })
+
+			columns := pgfake.DefaultColumns()
+			if tcase.columns != (postgresstore.Columns{}) {
+				columns = pgfake.Columns{
+					FlagName: tcase.columns.FlagName, Flagset: tcase.columns.Flagset, Config: tcase.columns.Config,
+				}
+			}
+
+			srv.Define(tcase.schema, tcase.table, columns, pgfake.JSON(flagA, "{}"))
+
+			obj, err := read(t.Context(), store, tcase.key, "")
+			require.NoError(t, err)
+			assert.JSONEq(t, wantOneFlag, string(obj.Bytes))
+
+			statements := srv.Statements()
+			require.Len(t, statements, 1)
+			assert.Contains(t, statements[0], " FROM "+tcase.wantRelation)
+
+			if tcase.wantColumn != "" {
+				assert.True(t, strings.HasPrefix(statements[0], "SELECT "+tcase.wantColumn+","), statements[0])
+			}
 		})
 	}
 }
@@ -241,7 +302,8 @@ func TestPostgresStore_Get_Rules(t *testing.T) {
 	t.Run("a version", func(t *testing.T) {
 		t.Parallel()
 
-		_, store := fakeStore(t, nil)
+		srv, store := fakeStore(t, nil)
+		srv.Set("", table, goffRows()...)
 
 		_, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyFlags, VersionID: "v1", Limit: limit})
 		require.ErrorIs(t, err, objectstore.ErrNotFound)
@@ -364,13 +426,22 @@ func TestPostgresStore_Get_Failures(t *testing.T) {
 	t.Run("a column that is not in the table", func(t *testing.T) {
 		t.Parallel()
 
+		logger, logs := capturedLogger()
 		srv, store := fakeStore(t, func(cfg *postgresstore.Config) {
 			cfg.Columns = postgresstore.Columns{Config: colBody}
+			cfg.Logger = logger
 		})
 		srv.Set("", table, goffRows()...)
 
 		_, err := read(t.Context(), store, keyFlags, "")
 		require.ErrorIs(t, err, postgresstore.ErrColumn)
+
+		// the reader tells only that the read failed: the store says which setting is wrong, with names and no values
+		assert.Contains(t, logs.String(), "a configured column is not in the table")
+		assert.Contains(t, logs.String(), `"table":"flags"`)
+		assert.Contains(t, logs.String(), `"config":"body"`)
+		assert.Contains(t, logs.String(), `"flagName":"flag_name"`)
+		assert.NotContains(t, logs.String(), readerPW)
 
 		fetch, ok := errors.AsType[*objectstore.FetchError](err)
 		require.True(t, ok)

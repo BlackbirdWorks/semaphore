@@ -18,7 +18,8 @@ import (
 var errCommandFailed = errors.New("command failed")
 
 // tracer is the stock OpenTelemetry tracer of the driver (otelpgx) with the statement, the parameters and the
-// connection details left out of the spans, and with the message of a failure dropped: of the error only the SQLSTATE
+// connection details left out of the spans (the wrapper has no acquire tracing, so the pool makes no span of its
+// own), and with the message of a failure dropped: of the error only the SQLSTATE
 // is kept. The span carries the server address and port and the database, which the store adds itself.
 type tracer struct {
 	inner *otelpgx.Tracer
@@ -35,7 +36,6 @@ func newTracer(providers tracing.Providers, connCfg *pgx.ConnConfig) tracer {
 		otelpgx.WithMeterProvider(meter),
 		otelpgx.WithDisableSQLStatementInAttributes(),
 		otelpgx.WithDisableConnectionDetailsInAttributes(),
-		otelpgx.WithDisableAcquireTracer(),
 		otelpgx.WithTracerAttributes(
 			attribute.String("server.address", connCfg.Host), attribute.Int("server.port", int(connCfg.Port)),
 			attribute.String("db.namespace", connCfg.Database),

@@ -57,7 +57,7 @@ func (p *PostgreSQLConnection) validate(val *validator, path string) {
 		} {
 			if value != "" && !storekit.ValidPostgresIdentifier(value) {
 				val.failf(path+".columns."+name, ErrInvalidValue,
-					"expected a PostgreSQL name: letters, digits, _ and $, at most 63")
+					"expected a PostgreSQL name: not empty, no NUL, at most 63 bytes")
 			}
 		}
 	}
@@ -76,7 +76,7 @@ func (p *PostgreSQLConnection) validate(val *validator, path string) {
 func (*PostgreSQLConnection) keyProblem(key string) string {
 	if _, ok := storekit.ParsePostgresKey(key); !ok {
 		return "expected <table>.json, <schema>.<table>.json or <table>/<flagset>.json: a postgresql connection reads " +
-			"one table as a .json flag file, and a table or schema name has letters, digits, _ and $, at most 63"
+			"one table as a .json flag file; a name is not empty, has no NUL, no dot, no slash and at most 63 bytes"
 	}
 
 	return ""

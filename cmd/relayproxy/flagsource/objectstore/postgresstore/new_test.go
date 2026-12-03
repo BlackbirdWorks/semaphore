@@ -68,15 +68,23 @@ func TestPostgresStore_New(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
 		},
 		{
-			name: "a hostile flag name column",
+			name: "a flag name column that is a statement",
 			cfg: postgresstore.Config{
 				URI: secret, Columns: postgresstore.Columns{FlagName: `x"; DROP TABLE flags; --`},
 			},
+		},
+		{
+			name: "a flag set column with a dot and a dash",
+			cfg:  postgresstore.Config{URI: secret, Columns: postgresstore.Columns{Flagset: "a.b-c"}},
+		},
+		{
+			name:    "a flag name column with a NUL",
+			cfg:     postgresstore.Config{URI: secret, Columns: postgresstore.Columns{FlagName: "a\x00b"}},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: msgColumn,
 		},
 		{
-			name:    "a flag set column with a dot",
-			cfg:     postgresstore.Config{URI: secret, Columns: postgresstore.Columns{Flagset: "a.b"}},
+			name:    "a config column that is no UTF-8",
+			cfg:     postgresstore.Config{URI: secret, Columns: postgresstore.Columns{Config: "a\xffb"}},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: msgColumn,
 		},
 		{
@@ -168,7 +176,10 @@ func TestPostgresStore_TLS(t *testing.T) {
 		cert, err := tls.X509KeyPair(pair.CertPEM, pair.KeyPEM)
 		require.NoError(t, err)
 
-		srv := pgfake.NewTLS(t, &tls.Config{Certificates: []tls.Certificate{cert}, MaxVersion: maxVersion})
+		// the server speaks the old versions too, so that the lowest version of the client is what refuses them
+		srv := pgfake.NewTLS(t, &tls.Config{
+			Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS10, MaxVersion: maxVersion,
+		})
 		srv.Set("", table, goffRows()...)
 
 		return srv
@@ -203,6 +214,16 @@ func TestPostgresStore_TLS(t *testing.T) {
 		{
 			name: "a lowest version of TLS 1.3 reads a server of TLS 1.3", maxVersion: tls.VersionTLS13,
 			mod: func(cfg *postgresstore.Config) { cfg.MinTLSVersion = tls.VersionTLS13 },
+		},
+		{
+			name:       "TLS 1.2 is the floor: a lowest version below it is lifted",
+			maxVersion: tls.VersionTLS11,
+			wantErr:    true,
+			mod:        func(cfg *postgresstore.Config) { cfg.CABundlePEM, cfg.MinTLSVersion = pair.CertPEM, tls.VersionTLS10 },
+		},
+		{
+			name: "TLS 1.2 is the floor also without a CA bundle", maxVersion: tls.VersionTLS11, wantErr: true,
+			mod: func(cfg *postgresstore.Config) { cfg.MinTLSVersion = tls.VersionTLS10 },
 		},
 		{
 			name:       "a lowest version of TLS 1.3 without a CA bundle refuses a server of TLS 1.2",

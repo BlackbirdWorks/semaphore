@@ -3,6 +3,7 @@ package bootstrap_test
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,14 +50,18 @@ func TestPostgreSQLConnection_Validation(t *testing.T) {
 			wantPath: pgURIPath,
 		},
 		{
-			name:     "a column that is no PostgreSQL name",
-			doc:      pgDocHead + pgBody + "    columns: {config: \"x; DROP TABLE y\"}\n",
+			name: "columns that are quoted names: a dot, a dash, a statement",
+			doc:  pgDocHead + pgBody + "    columns: {flagName: a.b, flagset: my-fs, config: 'x; DROP TABLE y --'}\n",
+		},
+		{
+			name:     "a column name with a NUL",
+			doc:      pgDocHead + pgBody + "    columns: {config: \"a\\0b\"}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: "connections.db.columns.config",
 		},
 		{
-			name:     "a column name with a dot",
-			doc:      pgDocHead + pgBody + "    columns: {flagName: a.b}\n",
+			name:     "a column name that is too long",
+			doc:      pgDocHead + pgBody + "    columns: {flagName: " + strings.Repeat("c", 64) + "}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: "connections.db.columns.flagName",
 		},
@@ -153,18 +158,25 @@ func TestFlagSources_PostgreSQLConnections(t *testing.T) {
 	const head = "version: 2\nconnections:\n  db: {type: postgresql, uri: {fromEnv: U}}\n"
 
 	for name, key := range map[string]string{
-		"a table":                  "flags.json",
-		"a table of a schema":      "app.flags.json",
-		"the rows of a flag set":   "flags/team-a.json",
-		"a flag set of a schema":   "app.flags/team a.json",
-		"a name with a dollar":     "flags$1.json",
-		"a name with an underline": "_flags_1.json",
+		"a table":                 "flags.json",
+		"a table of a schema":     "app.flags.json",
+		"the rows of a flag set":  "flags/team-a.json",
+		"a flag set of a schema":  "app.flags/team a.json",
+		"a name with a dollar":    "flags$1.json",
+		"a name with a dash":      "my-flags.json",
+		"a schema with a dash":    "my-app.my-flags.json",
+		"a name with a quote":     `fl"ags.json`,
+		"a name with a statement": "x; DROP TABLE y --.json",
+		"a name that starts as 1": "1flags.json",
+		"a name with a unicode":   "th\u00e4ngs.json",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
+			quoted := "'" + strings.ReplaceAll(key, "'", "''") + "'"
+
 			_, err := bootstrap.Parse(
-				[]byte(head+"flags:\n  sources:\n    - {connection: db, key: \""+key+"\"}\n"),
+				[]byte(head+"flags:\n  sources:\n    - {connection: db, key: "+quoted+"}\n"),
 				nil,
 				bootstrap.LoadOptions{},
 			)
@@ -189,13 +201,18 @@ func TestFlagSources_PostgreSQLConnections(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantMsg: pgKeyHint,
 		},
 		{
-			name:    "a hostile table name",
-			doc:     head + "flags:\n  sources:\n    - {connection: db, key: \"flags; DROP TABLE x.json\"}\n",
+			name:    "a dot in the table name cannot be written",
+			doc:     head + "flags:\n  sources:\n    - {connection: db, key: a.b.c.json}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantMsg: pgKeyHint,
 		},
 		{
-			name:    "a quote in the table name",
-			doc:     head + "flags:\n  sources:\n    - {connection: db, key: 'fl\"ags.json'}\n",
+			name:    "a NUL in the table name",
+			doc:     head + "flags:\n  sources:\n    - {connection: db, key: \"a\\0b.json\"}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantMsg: pgKeyHint,
+		},
+		{
+			name:    "a table name that is too long",
+			doc:     head + "flags:\n  sources:\n    - {connection: db, key: " + strings.Repeat("t", 64) + ".json}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantMsg: pgKeyHint,
 		},
 		{

@@ -15,25 +15,19 @@ const (
 	postgresSchemaSep = "."
 )
 
-// ValidPostgresIdentifier reports whether name may be used as a schema, table or column name of a flag source: an
-// ASCII letter or underscore, then ASCII letters, digits, underscores or dollar signs, at most [MaxPostgresIdentifier]
-// bytes. The rule is stricter than PostgreSQL's own: a name that passes it needs no escape, and the store quotes it as
-// an identifier on top of that.
+// ValidPostgresIdentifier reports whether name may be used as a schema, table or column name of a flag source: any name
+// that PostgreSQL accepts as a quoted identifier, as GO Feature Flag does: not empty, valid UTF-8, no NUL, at most
+// [MaxPostgresIdentifier] bytes (PostgreSQL cuts a longer name without a word, so it would name another table). It is
+// no protection against injection: the store quotes every name as an identifier, which doubles a quote and nothing in
+// a quoted name ends it.
 func ValidPostgresIdentifier(name string) bool {
-	if name == "" || len(name) > MaxPostgresIdentifier {
-		return false
-	}
+	return name != "" && len(name) <= MaxPostgresIdentifier && utf8.ValidString(name) && !strings.ContainsRune(name, 0)
+}
 
-	for i := range len(name) {
-		char := name[i]
-
-		letter := char == '_' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z'
-		if !letter && (i == 0 || (char < '0' || char > '9') && char != '$') {
-			return false
-		}
-	}
-
-	return true
+// validKeyName reports whether name can be written in a key: a name of the database that has no dot and no slash, which
+// the key uses to tell the schema, the table and the flag set apart.
+func validKeyName(name string) bool {
+	return ValidPostgresIdentifier(name) && !strings.ContainsAny(name, postgresSchemaSep+postgresFlagset)
 }
 
 // PostgresKey is the flag set that a key of a postgresql connection names.
@@ -48,8 +42,9 @@ type PostgresKey struct {
 
 // ParsePostgresKey reads the key of a flag set of a postgresql connection: <table>.json, <schema>.<table>.json, and
 // with the flag set column <table>/<flagset>.json or <schema>.<table>/<flagset>.json. The names are checked with
-// [ValidPostgresIdentifier]; the flag set is a value (a bind parameter), so only a control character or invalid UTF-8
-// refuses it. It reports false for any other key.
+// [ValidPostgresIdentifier] and have no dot and no slash: a table or schema whose name has one cannot be written in a
+// key. The flag set is a value (a bind parameter), so only a control character or invalid UTF-8 refuses it. It
+// reports false for any other key.
 func ParsePostgresKey(key string) (PostgresKey, bool) {
 	body, found := strings.CutSuffix(key, postgresKeySuffix)
 	if !found {
@@ -70,7 +65,7 @@ func ParsePostgresKey(key string) (PostgresKey, bool) {
 		out.Table = relation
 	}
 
-	if !ValidPostgresIdentifier(out.Table) || qualified && !ValidPostgresIdentifier(out.Schema) {
+	if !validKeyName(out.Table) || qualified && !validKeyName(out.Schema) {
 		return PostgresKey{}, false
 	}
 

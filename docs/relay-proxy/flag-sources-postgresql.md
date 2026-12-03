@@ -74,11 +74,14 @@ One connection serves many tables. The `key` names one of them:
 | `flags/team-a.json` | the rows of `flags` whose `flagset` column is `team-a` |
 | `app.flags/team-a.json` | the same, in the schema `app` |
 
-- A table or schema name has letters, digits, `_` and `$`, starts with a letter or `_`, and has at most 63 characters.
-  The name is quoted: `Flags.json` reads the table `"Flags"`, not `flags`. Create the table with a quoted name if you
-  want capitals.
-- Any other name is refused when the file is read (`flags; DROP TABLE x.json` is no name), before anything is sent to
-  PostgreSQL.
+- A table or schema name is any name PostgreSQL takes in quotes (`my-flags`, `Flags`, `team flags`), as in GO Feature
+  Flag. The relay quotes every name, so `Flags.json` reads the table `"Flags"`, not `flags`: create the table with a
+  quoted name if you want capitals. A quote in a name is doubled, and text such as `x; DROP TABLE y --` is only a
+  strange name: it finds no table.
+- A name has at most 63 bytes (PostgreSQL cuts a longer one without a word), no NUL byte, and is valid UTF-8. A key
+  that breaks this is refused at the start.
+- A table or schema whose name has a dot or a slash cannot be written in a key: the dot separates the schema, and the
+  slash the flag set. Rename the table.
 - The flag set after the slash is a value, not a name: it can hold spaces and any text.
 - The flag set column is read only for a key with a flag set. A table without that column works with `flags.json`.
 - `<table>.json` reads every row, whatever its `flagset`. GO Feature Flag does the same for its default flag set.
@@ -101,7 +104,10 @@ One connection serves many tables. The `key` names one of them:
   Flag reads them.
 - A table that exists and has no row is an empty flag file: its flags are removed. A table that does not exist is not
   found: see [If it does not work](#if-it-does-not-work).
-- The whole file is limited in size like any flag file, see [limits](flag-sources.md#limits).
+- The whole file is limited in size like any flag file, see [limits](flag-sources.md#limits). The limit also bounds the
+  read: a `config` over it is not sent by the server (the relay asks for its size first), and when the rows add up to
+  more than the limit the relay cancels the query and drops its connection, so a very large table or value is never
+  transferred or held whole. The next poll asks again.
 
 ## Permissions
 
@@ -139,7 +145,8 @@ GRANT SELECT ON go_feature_flag TO semaphore;
 - The default `sslmode` is `prefer`: TLS if the server offers it, and a connection without TLS if not. For a database
   that is not on the same host, set `sslmode=verify-full` in the URI, or give a `tls.caBundleFile`: with a bundle the
   relay uses TLS only, checks the certificate against the bundle and the name of the server, and does not fall back.
-- The names of the columns have letters, digits, `_` and `$`, and at most 63 characters, like a table name.
+- The names of the columns follow the same rule as a table name (any quoted name, at most 63 bytes, no NUL). A dot or a
+  slash is fine in a column name.
 - The relay sets these itself:
   - at most four connections, opened when a read needs them and closed when the relay stops;
   - `application_name` is `semaphore`, unless the URI sets it;
@@ -154,7 +161,7 @@ GRANT SELECT ON go_feature_flag TO semaphore;
 |---|---|
 | The rows | The flag file is built. An unchanged one is not loaded again |
 | No row, table exists | An empty flag file: the flags of this table are removed |
-| The table or the schema does not exist (`42P01`, `3F000`) | A flag file that was served keeps its flags; one that was never there is not served yet |
+| The table or the schema does not exist (`42P01`) | A flag file that was served keeps its flags; one that was never there is not served yet |
 | `permission denied` (`42501`), a wrong password or user (class `28`) | Refused. A flag file that was served keeps its flags |
 | A column that is not in the table (`42703`) | A failed read: check `columns` |
 | A timeout, a lost connection, any other error | The flags keep what they served and the relay tries again at the next poll |
@@ -182,15 +189,16 @@ GRANT SELECT ON go_feature_flag TO semaphore;
   JSON value `null` it keeps the flag with a `null` definition.
 - Rows are sorted by the relay, not by `ORDER BY`. For a flag name that is in two rows GO Feature Flag keeps the row it
   reads last; the relay keeps the greater definition, so the result does not depend on the database.
-- Table and column names are checked (letters, digits, `_` and `$`) before they are quoted. GO Feature Flag quotes them
-  and checks nothing.
+- A table or schema name with a dot or a slash cannot be written in a key. A name of more than 63 bytes is refused.
+- The relay asks the server not to send a `config` over the size limit, and it ends the read as soon as the file is over
+  the limit; GO Feature Flag reads the whole table.
 
 ## Security
 
 - The URI holds the password. It is never written to a log, an error, `/info`, `/readyz`, `/metrics` or a trace. The
   errors of the driver name the host and the user, so the relay shows its own text instead.
-- Names come from the bootstrap file and the keys only. Each one is checked and quoted as an identifier. The one value,
-  the flag set, is a bind parameter.
+- Names come from the bootstrap file and the keys only. Each one is quoted as an identifier (a quote in it is doubled),
+  and no text of it can end the name. The values, the size limit and the flag set, are bind parameters.
 - A trace of a read has a span for each connection and each statement (`SELECT`). The span names the server address,
   the port and the database. It holds no statement, no parameter, no row, no user and no URI. On a failure it holds the
   SQLSTATE and nothing else.
@@ -212,8 +220,10 @@ Read the log of the relay, in this order:
 4. `flags pg/go_feature_flag.json: the store could not be read now (error)`, and `flag source: part of the pass failed,
    what could not be read stays as it was`: the relay got no usable answer. The log does not say why (the text of the
    driver names the host and the user). Check the host and the port, `sslmode` and `tls`, that `pg_hba.conf` accepts the
-   relay, and that a column in `columns` exists. It shows after `timeouts.request` (30s) when the server does not
-   answer.
+   relay. It shows after `timeouts.request` (30s) when the server does not answer.
+   - With `postgresql table: a configured column is not in the table` (with `table`, `flagName`, `config` and
+     `flagset`): a column of `columns` (or a default such as `flag_name`) is not in the table. The log names the
+     columns of the setting, not the one that is missing: compare them with `\d <table>` in `psql`.
 5. `postgresql table: rows without a flag name or without a JSON object as config are left out` with `table` and `rows`:
    some rows have no name, or a `config` that is not a JSON object. Find them:
 
@@ -241,14 +251,15 @@ A refused or failed read keeps the last good flags and the relay tries again at 
 
 - Against a real PostgreSQL 16 in a container (the tests with the `docker` tag): a table in the shape of GO Feature Flag,
   and the same flags as the GO Feature Flag retriever of this repository reads; a changed, a new and a deleted row; an
-  unchanged table that is not loaded again; rows that are not flags; a table of 5000 rows, and a read over the size
+  unchanged table that is not loaded again; rows that are not flags; a table of 5000 rows, a value of 20 MB and a table of 300000 rows read at a small size
   limit; a table that is missing, a schema that is missing, an empty table, and a table that is dropped and made
   again; a flag set, a schema and custom column names; a role with only `SELECT` on one table; a grant that is revoked
-  and given back; a wrong password and an unknown user; names with capitals and a name that is a keyword; names with
-  statements in them; and the spans of a read.
+  and given back; a wrong password and an unknown user; names with a dash, a quote, capitals, a keyword, a space, unicode and statements with a comment in them (tables, a
+  schema and columns); and the spans of a read.
 - Against a fake server that speaks the PostgreSQL wire protocol (the tests without a tag): the lost connection, a
   server that fails, the request timeout and the timer of the driver, TLS with a CA bundle and the lowest TLS version,
-  the number of connections, the statements and parameters that reach the server, and the relay with the stream and
+  the number of connections, the statements and parameters that reach the server, the rows and bytes the server
+  sent after the limit, and the relay with the stream and
   the flag sets.
 - Not verified: TLS against a real server, `pg_hba.conf` rules, a connection pooler, a replica, other versions of
   PostgreSQL, and logging in with a client certificate.

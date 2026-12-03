@@ -41,8 +41,12 @@ func TestPostgresStore_RealServer(t *testing.T) {
 		{name: "a role that can only select one table reads it and no other", run: scenarioSelectOnly},
 		{name: "a role that is revoked is denied at the next read, and back when it is granted", run: scenarioRevoked},
 		{name: "a wrong password and an unknown user are denied", run: scenarioWrongLogin},
-		{name: "names are quoted as identifiers and hostile keys reach no query", run: scenarioHostile},
+		{
+			name: "names are quoted as identifiers: dashes, quotes, capitals, keywords and statements",
+			run:  scenarioHostile,
+		},
 		{name: "a table that is dropped and made again", run: scenarioDropped},
+		{name: "the size limit bounds what the server sends", run: scenarioLimit},
 		{name: "the statements of a read have client spans that hold no row or secret", run: scenarioSpans},
 	}
 
@@ -325,44 +329,95 @@ func scenarioWrongLogin(t *testing.T, server *realPostgres, _ string) {
 func scenarioHostile(t *testing.T, server *realPostgres, reader string) {
 	t.Helper()
 
-	server.exec(t, goffTable("victim"), `CREATE TABLE "MixedCase" (flag_name text, config jsonb)`,
-		`INSERT INTO "MixedCase" VALUES ('m', '{}')`, `CREATE TABLE "select" (flag_name text, config jsonb)`,
-		`INSERT INTO "select" VALUES ('k', '{}')`)
-	grantSelect(t, server, "victim", `"MixedCase"`, `"select"`)
+	// every name is quoted: a dash, a quote, capitals, a keyword, a statement with a comment
+	names := map[string]string{
+		"my-flags.json":                   `"my-flags"`,
+		"qu\"ote.json":                    `"qu""ote"`,
+		"MixedCase.json":                  `"MixedCase"`,
+		"select.json":                     `"select"`,
+		"x; DROP TABLE victim; --.json":   `"x; DROP TABLE victim; --"`,
+		"th\u00e4ngs and more.json":       "\"th\u00e4ngs and more\"",
+		"my-schema.my-table.json":         `"my-schema"."my-table"`,
+		"x'); DROP TABLE victim; --.json": `"x'); DROP TABLE victim; --"`,
+	}
+
+	server.exec(t, goffTable("victim"), `INSERT INTO victim (flag_name, flagset, config) VALUES ('v', 'default', '{}')`,
+		`CREATE SCHEMA "my-schema"`, `GRANT USAGE ON SCHEMA "my-schema" TO reader`)
+	grantSelect(t, server, "victim")
+
+	for _, relation := range names {
+		server.exec(t, `CREATE TABLE `+relation+` (flag_name text, config jsonb)`,
+			`INSERT INTO `+relation+` VALUES ('k', '{"v":1}')`)
+		grantSelect(t, server, relation)
+	}
 
 	store := storeOn(t, reader, nil)
 
-	for _, key := range []string{
-		"x; DROP TABLE victim.json", `victim"; DROP TABLE victim; --.json`, "victim--.json", "victïm.json",
-		"victim/'; DROP TABLE victim; --.json",
-	} {
-		_, err := read(t.Context(), store, key, "")
-
-		// the flag set after the slash is a value: it is a bind parameter and finds no row; the others are refused
-		if strings.Contains(key, "/") {
-			require.NoError(t, err, key)
-
-			continue
-		}
-
-		require.ErrorIs(t, err, postgresstore.ErrKeyRefused, key)
+	for key := range names {
+		obj, err := read(t.Context(), store, key, "")
+		require.NoError(t, err, key)
+		assert.JSONEq(t, `{"k":{"v":1}}`, string(obj.Bytes), key)
 	}
 
 	var count int
 
 	require.NoError(t, server.admin.QueryRow(t.Context(), "SELECT count(*) FROM victim").Scan(&count))
-	assert.Zero(t, count, "the table is still there")
+	assert.Equal(t, 1, count, "the table of the statements is still there, with its row")
 
-	obj, err := read(t.Context(), store, "MixedCase.json", "")
+	_, err := read(t.Context(), store, "mixedcase.json", "")
+	require.ErrorIs(t, err, objectstore.ErrNotFound, "another case is another table")
+
+	// the flag set is a value: a statement in it finds no row
+	obj, err := read(t.Context(), store, "victim/'; DROP TABLE victim; --.json", "")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"m":{}}`, string(obj.Bytes), "the name is quoted: the case is kept")
+	assert.Equal(t, "{}", string(obj.Bytes))
 
-	obj, err = read(t.Context(), store, "select.json", "")
+	// names of the columns are quoted too
+	server.exec(t, `CREATE TABLE cols (id serial, "flag-name" text, "co""nfig" jsonb)`,
+		`INSERT INTO cols ("flag-name", "co""nfig") VALUES ('c', '{"v":1}')`)
+	grantSelect(t, server, "cols")
+
+	custom := storeOn(t, reader, func(cfg *postgresstore.Config) {
+		cfg.Columns = postgresstore.Columns{FlagName: "flag-name", Config: `co"nfig`}
+	})
+
+	obj, err = read(t.Context(), custom, "cols.json", "")
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"k":{}}`, string(obj.Bytes), "a name that is a keyword is quoted")
+	assert.JSONEq(t, `{"c":{"v":1}}`, string(obj.Bytes))
+}
 
-	_, err = read(t.Context(), store, "mixedcase.json", "")
-	require.ErrorIs(t, err, objectstore.ErrNotFound, "the name is quoted: another case is another table")
+// The size limit bounds what the server sends: a value over it is not sent, and a table over it is cut.
+func scenarioLimit(t *testing.T, server *realPostgres, reader string) {
+	t.Helper()
+
+	server.exec(t, goffTable("bulk"),
+		`INSERT INTO bulk (flag_name, flagset, config) VALUES ('small', 'default', '{"v":1}')`,
+		`INSERT INTO bulk (flag_name, flagset, config)
+SELECT 'big', 'default', jsonb_build_object('text', repeat('x', 20000000))`,
+		`CREATE TABLE rowsmany (flag_name text, config jsonb)`,
+		`INSERT INTO rowsmany SELECT 'flag-' || i, '{"n": 1}' FROM generate_series(1, 300000) AS i`)
+	grantSelect(t, server, "bulk", "rowsmany")
+
+	store := storeOn(t, reader, nil)
+
+	// a config of 20 MB at a limit of 1 MB: refused, and the next read is fine
+	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: "bulk.json", Limit: 1 << 20})
+	require.ErrorIs(t, err, objectstore.ErrTooLarge)
+
+	// 300000 rows at a limit of 10 KB: refused when the limit is passed
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "rowsmany.json", Limit: 10 << 10})
+	require.ErrorIs(t, err, objectstore.ErrTooLarge)
+
+	server.exec(t, "DELETE FROM bulk WHERE flag_name = 'big'")
+
+	obj, err := read(t.Context(), store, "bulk.json", "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"small":{"v":1}}`, string(obj.Bytes))
+
+	// a value at the limit is read
+	exact, err := store.Get(t.Context(), objectstore.GetRequest{Key: "bulk.json", Limit: int64(len(obj.Bytes))})
+	require.NoError(t, err)
+	assert.Equal(t, obj.ETag, exact.ETag)
 }
 
 func scenarioDropped(t *testing.T, server *realPostgres, reader string) {
