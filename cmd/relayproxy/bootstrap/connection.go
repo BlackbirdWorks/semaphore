@@ -28,6 +28,8 @@ const (
 	TypeValkey              = "valkey"
 	// TypeMongoDB is a MongoDB database: a collection is a flag set.
 	TypeMongoDB = "mongodb"
+	// TypePostgreSQL is a PostgreSQL database: a table is a flag set.
+	TypePostgreSQL = "postgresql"
 )
 
 // Credential types.
@@ -59,9 +61,10 @@ type Connection struct {
 }
 
 // KeyOnly reports a connection that cannot be listed (an http, github, gitlab, bitbucket, kubernetesConfigMap or
-// mongodb one): a flag set file or a flag file is named by its key.
+// mongodb or postgresql one): a flag set file or a flag file is named by its key.
 func (c Connection) KeyOnly() bool {
-	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil || c.Cloud.MongoDB() != nil
+	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil ||
+		c.Cloud.MongoDB() != nil || c.Cloud.PostgreSQL() != nil
 }
 
 // MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
@@ -89,6 +92,8 @@ func (c Connection) MaxRequestsPerSecond() int {
 		limit = c.Cloud.ConfigMap.MaxRequestsPerSecond
 	case c.Cloud.MongoDB() != nil:
 		limit = c.Cloud.Mongo.MaxRequestsPerSecond
+	case c.Cloud.PostgreSQL() != nil:
+		limit = c.Cloud.Postgres.MaxRequestsPerSecond
 	}
 
 	if limit == nil {
@@ -148,7 +153,7 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[HTTPConnection](), nil
 	case TypeGitHub, TypeGitLab, TypeBitbucket:
 		return repositoryVariant(name), nil
-	case TypeGoogleStorage, TypeAzureBlobStorage, TypeKubernetesConfigMap, TypeMongoDB:
+	case TypeGoogleStorage, TypeAzureBlobStorage, TypeKubernetesConfigMap, TypeMongoDB, TypePostgreSQL:
 		return storageVariant(name), nil
 	case TypeRedis:
 		return reflect.TypeFor[RedisConnection](), nil
@@ -198,7 +203,8 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 
 		return c.Cloud.decodeRepository(node, name)
 	case reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
-		reflect.TypeFor[KubernetesConfigMapConnection](), reflect.TypeFor[MongoDBConnection]():
+		reflect.TypeFor[KubernetesConfigMapConnection](), reflect.TypeFor[MongoDBConnection](),
+		reflect.TypeFor[PostgreSQLConnection]():
 		c.Cloud = &CloudConnection{}
 
 		return c.Cloud.decodeStorage(node, name)
@@ -273,6 +279,7 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"RedisConnection",
 		"ValkeyConnection",
 		defMongoDB,
+		defPostgreSQL,
 	}
 	one := make([]*jsonschema.Schema, 0, len(names))
 

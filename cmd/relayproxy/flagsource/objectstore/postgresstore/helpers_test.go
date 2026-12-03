@@ -1,0 +1,102 @@
+package postgresstore_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/postgresstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
+)
+
+// The table and the key of the tests, and the flag set that a table of one empty flag a gives.
+const (
+	table       = "flags"
+	keyFlags    = "flags.json"
+	limit       = 1 << 20
+	wantOneFlag = `{"a":{}}`
+	flagA       = "a"
+	reader      = "reader"
+	readerPW    = "reader-pw"
+	colBody     = "body"
+	msgColumn   = "column"
+)
+
+// read is one Get at the size limit of the tests.
+func read(ctx context.Context, store *postgresstore.Store, key, etag string) (objectstore.Object, error) {
+	return store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+}
+
+// storeOn builds a store on the URI; mod adjusts the setting.
+func storeOn(t *testing.T, uri string, mod func(*postgresstore.Config)) *postgresstore.Store {
+	t.Helper()
+
+	cfg := &postgresstore.Config{URI: storekit.NewSecret(uri)}
+	if mod != nil {
+		mod(cfg)
+	}
+
+	store, err := postgresstore.New(t.Context(), cfg)
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = store.Close() })
+
+	return store
+}
+
+// fakeStore starts a fake server and a store on it.
+func fakeStore(t *testing.T, mod func(*postgresstore.Config)) (*pgfake.Server, *postgresstore.Store) {
+	t.Helper()
+
+	srv := pgfake.New(t)
+
+	return srv, storeOn(t, srv.URI(reader, readerPW), mod)
+}
+
+// goffRows are the rows of a table as GO Feature Flag stores it, in no order.
+func goffRows() []pgfake.Row {
+	return []pgfake.Row{
+		pgfake.JSON("zeta", `{"variations":{"on":true},"targeting":[{"query":"key eq \"x\"","variation":"on"}]}`),
+		pgfake.JSON("alpha", `{"percentage":12.5,"count":3,"off":false}`),
+	}
+}
+
+const goffWant = `{"alpha":{"count":3,"off":false,"percentage":12.5},` +
+	`"zeta":{"targeting":[{"query":"key eq \"x\"","variation":"on"}],"variations":{"on":true}}}`
+
+// lockedBuffer is a log destination that two goroutines can write.
+type lockedBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.buf.String()
+}
+
+// capturedLogger is a logger of every level and what it wrote.
+func capturedLogger() (*slog.Logger, *lockedBuffer) {
+	out := &lockedBuffer{}
+
+	return slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug})), out
+}
+
+func sprintf(verb string, value any) string { return strings.TrimSpace(fmt.Sprintf(verb, value)) }

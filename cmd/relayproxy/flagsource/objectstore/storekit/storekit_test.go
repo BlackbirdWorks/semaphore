@@ -540,3 +540,95 @@ func TestValidMongoCollection(t *testing.T) {
 		})
 	}
 }
+
+// pgTable is the table of the rows of the PostgreSQL names.
+const pgTable = "things"
+
+func TestValidPostgresIdentifier(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{name: "a lower case name", in: pgTable, want: true},
+		{name: "mixed case, digits, underscore and dollar", in: "_Team_1$flags", want: true},
+		{name: "the longest name", in: strings.Repeat("a", storekit.MaxPostgresIdentifier), want: true},
+		{name: "one byte too long", in: strings.Repeat("a", storekit.MaxPostgresIdentifier+1)},
+		{name: "an empty name", in: ""},
+		{name: "starts with a digit", in: "1flags"},
+		{name: "starts with a dollar", in: "$flags"},
+		{name: "a dot in the name", in: "a.c"},
+		{name: "a space in the name", in: "a b"},
+		{name: "a statement", in: "things; DROP TABLE x"},
+		{name: "a double quote", in: `a"b`},
+		{name: "a single quote", in: "a'b"},
+		{name: "a dash", in: "a-b"},
+		{name: "unicode letters", in: "flägs"},
+		{name: "a NUL", in: "a\x00b"},
+		{name: "a newline", in: "a\vb"},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tcase.want, storekit.ValidPostgresIdentifier(tcase.in))
+		})
+	}
+}
+
+func TestParsePostgresKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		key    string
+		want   storekit.PostgresKey
+		wantOK bool
+	}{
+		{name: "a table", key: "things.json", want: storekit.PostgresKey{Table: pgTable}, wantOK: true},
+		{
+			name: "a table of a schema", key: "app.things.json", wantOK: true,
+			want: storekit.PostgresKey{Schema: "app", Table: pgTable},
+		},
+		{
+			name: "a flag set of a table", key: "things/team a.json", wantOK: true,
+			want: storekit.PostgresKey{Table: pgTable, Flagset: "team a"},
+		},
+		{
+			name: "a flag set of a table of a schema", key: "app.things/m/n.json", wantOK: true,
+			want: storekit.PostgresKey{Schema: "app", Table: pgTable, Flagset: "m/n"},
+		},
+		{
+			name:   "a flag set with unicode",
+			key:    "things/fä.json",
+			wantOK: true,
+			want:   storekit.PostgresKey{Table: pgTable, Flagset: "fä"},
+		},
+		{name: "no suffix", key: "things"},
+		{name: "the wrong suffix", key: "things.yaml"},
+		{name: "only the suffix", key: ".json"},
+		{name: "three parts", key: "a.b.c.json"},
+		{name: "an empty schema", key: ".flags.json"},
+		{name: "an empty table of a schema", key: "app..json"},
+		{name: "an empty flag set", key: "things/.json"},
+		{name: "a hostile table", key: "things; DROP TABLE x.json"},
+		{name: "a quote", key: `fl"ags.json`},
+		{name: "a hostile schema", key: "a b.flags.json"},
+		{name: "a control character in the flag set", key: "things/a\x00b.json"},
+		{name: "invalid UTF-8 in the flag set", key: "things/\xff.json"},
+		{name: "a table too long", key: strings.Repeat("t", storekit.MaxPostgresIdentifier+1) + ".json"},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := storekit.ParsePostgresKey(tcase.key)
+			assert.Equal(t, tcase.wantOK, ok)
+			assert.Equal(t, tcase.want, got)
+		})
+	}
+}

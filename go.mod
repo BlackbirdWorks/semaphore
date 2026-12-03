@@ -29,6 +29,7 @@ require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/diegoholiveira/jsonlogic/v3 v3.11.0
 	github.com/dustin/go-humanize v1.1.0
+	github.com/exaring/otelpgx v0.13.0
 	github.com/fsouza/fake-gcs-server v1.56.1
 	github.com/go-logr/logr v1.4.4
 	github.com/go-viper/mapstructure/v2 v2.5.0
