@@ -849,7 +849,7 @@ func TestEngineEqualGenerationRule(t *testing.T) {
 
 // A name that changes kind between two generations is first reported with the kind of its fallback bytes while the
 // new object is failing, and later with its new kind, at the same generation. That is a state change of the object,
-// not another manifest: the engine applies it, and the new document is served without a third generation.
+// not another document: the engine applies it, and the new document is served without a third generation.
 func TestKindChange_RecoversAtTheSameGeneration(t *testing.T) {
 	t.Parallel()
 
@@ -864,7 +864,7 @@ func TestKindChange_RecoversAtTheSameGeneration(t *testing.T) {
 	first := objs{flagsName: flags, sharedName: flags, setsName: doc}
 	require.Equal(t, flagruntime.OutcomeApplied, harness.feed(content(1, first)).Outcome)
 
-	// generation 2, first snapshot: the manifest lists sharedName as a document, its fetch failed, so it is stale and
+	// generation 2, first snapshot: the document lists sharedName as a document, its fetch failed, so it is stale and
 	// still carries the flags (kind flags)
 	stalled := first.with(objs{sharedName: stale(&flags)})
 	require.Equal(t, flagruntime.OutcomeApplied, harness.feed(content(2, stalled)).Outcome)
@@ -883,7 +883,7 @@ func TestKindChange_RecoversAtTheSameGeneration(t *testing.T) {
 }
 
 // Two objects that both carry their current content, with other kinds at the same generation, are a conflict: the
-// manifest of that generation is not the one that runs.
+// document of that generation is not the one that runs.
 func TestKindChange_BothCurrentIsAConflict(t *testing.T) {
 	t.Parallel()
 

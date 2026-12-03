@@ -213,7 +213,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	if target, named := configsync.FromRequest(r); named && h.behind(flagset, target) {
 		// whatever the check finds, and even when the wait ends first, the request is answered from the runtime the
 		// relay serves now: a key that the new generation removed gets the answer a new request would get
-		h.checkControlPlane(ctx)
+		h.checkFlagSources(ctx)
 
 		// the authentication of the request resolved the flag set it holds: look it up again
 		fresh, freshErr := helper.FlagSet(h.flagsetManager, helper.APIKey(r))
@@ -386,10 +386,10 @@ func (*EvaluateCtrl) behind(flagset service.FlagSet, target configsync.Target) b
 	return versioned != nil && target.Behind(versioned)
 }
 
-// checkControlPlane makes the relay check its control plane, bounded (see [configsync.Wait]) and rate limited (see
+// checkFlagSources makes the relay check its flag sources, bounded (see [configsync.Wait]) and rate limited (see
 // [configsync.MinInterval]), and reports whether it waited for a check. Whatever the check finds, the request is
 // answered with the flag set the relay serves afterwards: never an error.
-func (h *EvaluateCtrl) checkControlPlane(ctx context.Context) bool {
+func (h *EvaluateCtrl) checkFlagSources(ctx context.Context) bool {
 	refresher := h.flagsetManager.Capabilities().Refresher
 
 	return refresher != nil && h.configGate.CheckNow(ctx, refresher)

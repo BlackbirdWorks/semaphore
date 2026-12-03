@@ -24,11 +24,11 @@ const (
 	SegmentsSchemaFile    = "segments-schema.json"
 )
 
-// ControlPlaneSchemas returns the JSON Schemas of the files that a user writes besides the bootstrap file (the flag set
+// FlagspecSchemas returns the JSON Schemas of the files that a user writes besides the bootstrap file (the flag set
 // file and the segments file), by file name. They are generated from the Go types of the flagsource and flagspec
 // packages and the comments of their fields. root is the relative path from the working directory to the root of the
 // repository.
-func ControlPlaneSchemas(root string) (map[string][]byte, error) {
+func FlagspecSchemas(root string) (map[string][]byte, error) {
 	reflector := &jsonschema.Reflector{FieldNameTag: "json"}
 	// The comment map is keyed by the import path joined with the directory as given, so the base climbs as many
 	// levels as the root does.
@@ -87,7 +87,7 @@ func reloadCell(path string) string {
 }
 
 // Documents returns the schemas of the reference page: the bootstrap file, the flag set file and the segments file.
-func Documents(bootstrapSchema []byte, controlPlane map[string][]byte) []Document {
+func Documents(bootstrapSchema []byte, flagspecSchemas map[string][]byte) []Document {
 	return []Document{
 		{
 			Title: "Bootstrap file",
@@ -101,12 +101,12 @@ func Documents(bootstrapSchema []byte, controlPlane map[string][]byte) []Documen
 			Title: "Flag set file",
 			Intro: "A flag set file, YAML or JSON, written in a source of `flagSets.sources`. " +
 				"File: `.schema/flagsetfile-schema.json`.",
-			Schema: controlPlane[FlagSetFileSchemaFile],
+			Schema: flagspecSchemas[FlagSetFileSchemaFile],
 		},
 		{
 			Title:  "Segments file",
 			Intro:  "A segments file, named by a flag set file. File: `.schema/segments-schema.json`.",
-			Schema: controlPlane[SegmentsSchemaFile],
+			Schema: flagspecSchemas[SegmentsSchemaFile],
 		},
 	}
 }

@@ -323,9 +323,9 @@ func TestParseValid(t *testing.T) {
 		name         string
 		doc          string
 		wantListener string
+		wantCacheDir string
 		wantKeys     int
 		inline       bool
-		wantCacheDir string
 	}{
 		{name: "version only", doc: v2Doc, wantListener: defaultAPI},
 		{

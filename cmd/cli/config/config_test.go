@@ -141,7 +141,8 @@ func TestValidate(t *testing.T) {
 			name:     "the old name of the cache directory is an unknown key",
 			args:     []string{cmdValidate, "statedir.yaml"},
 			wantCode: helper.ExitInvalid,
-			wantErr:  "statedir.yaml: controlPlane (line 6): unknown key: \"controlPlane\" is gone: the cache directory is the top-level key \"cacheDir\"",
+			wantErr: "statedir.yaml: controlPlane (line 6): unknown key: \"controlPlane\" is gone: " +
+				"the cache directory is the top-level key \"cacheDir\"",
 		},
 		{
 			name:     "invalid YAML",

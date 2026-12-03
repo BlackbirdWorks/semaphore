@@ -118,9 +118,9 @@ func Unmarshal(data []byte) (*Document, DecodeInfo, error)
 func UnmarshalFlagSet(data []byte) (*FlagSetFile, DecodeInfo, error)
 func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error)
 func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error)
-func Validate(manifest *Document, opts ...ValidateOption) error
-func ValidateFlagSet(doc *FlagSetFile, manifest *Document) error
-func ValidateFlagSets(docs []*FlagSetFile, manifest *Document) error
+func Validate(doc *Document, opts ...ValidateOption) error
+func ValidateFlagSet(set *FlagSetFile, doc *Document) error
+func ValidateFlagSets(sets []*FlagSetFile, doc *Document) error
 func ValidateFlags(flags Flags) error
 func ValidateObject(entry *Object, body []byte) (DecodeInfo, *FlagSetFile, error)
 func ValidateSegments(doc *SegmentsDocument) error

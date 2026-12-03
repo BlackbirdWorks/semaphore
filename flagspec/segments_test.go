@@ -370,10 +370,10 @@ func TestUnmarshalSegmentsStrictErrorsNameThePath(t *testing.T) {
 	}
 }
 
-func TestFlagSetSegmentSourcesResolveInTheManifest(t *testing.T) {
+func TestFlagSetSegmentSourcesResolveInTheDocument(t *testing.T) {
 	t.Parallel()
 
-	manifest := &flagspec.Document{
+	document := &flagspec.Document{
 		Channel: "stable", Generation: 1,
 		Objects: []flagspec.Object{
 			object("flags-a", flagspec.KindFlags), object(segObjectA, flagspec.KindSegments),
@@ -417,7 +417,7 @@ func TestFlagSetSegmentSourcesResolveInTheManifest(t *testing.T) {
 				{Name: frozenSetCheckout, Sources: []string{"flags-a"}, SegmentSources: tt.sources},
 			}}
 
-			err := flagspec.ValidateFlagSet(doc, manifest)
+			err := flagspec.ValidateFlagSet(doc, document)
 			if tt.wantPath == "" {
 				require.NoError(t, err)
 
@@ -430,7 +430,7 @@ func TestFlagSetSegmentSourcesResolveInTheManifest(t *testing.T) {
 		})
 	}
 
-	// without a manifest nothing is resolved
+	// without a document nothing is resolved
 	require.NoError(t, flagspec.ValidateFlagSet(&flagspec.FlagSetFile{FlagSets: []flagspec.FlagSet{
 		{Name: frozenSetCheckout, Sources: []string{"x"}, SegmentSources: []string{"anything"}},
 	}}, nil))

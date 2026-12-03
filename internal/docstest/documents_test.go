@@ -36,7 +36,7 @@ type document struct {
 	body string
 }
 
-// kindOf returns the control-plane kind that a block declares, or "".
+// kindOf returns the flagspec kind that a block declares, or "".
 func kindOf(body string) string {
 	match := documentKind.FindStringSubmatch(body)
 	if match == nil {
@@ -46,8 +46,8 @@ func kindOf(body string) string {
 	return match[1] + match[2]
 }
 
-// documents returns every control-plane document that the pages show whole: a yaml or json block, or a here-document
-// of a shell block, with a `kind` of the control plane. A block marked `<!-- docs-test: fragment -->` is skipped.
+// documents returns every flagspec document that the pages show whole: a yaml or json block, or a here-document
+// of a shell block, with a flagspec `kind`. A block marked `<!-- docs-test: fragment -->` is skipped.
 func documents(t *testing.T) []document {
 	t.Helper()
 
@@ -81,8 +81,8 @@ func documents(t *testing.T) []document {
 
 // Every segments document of the pages (and a manifest or flag-set document, when one is shown) decodes strictly
 // (no unknown field) and passes the
-// validation of the control-plane package.
-func TestDocumentedControlPlaneDocumentsAreValid(t *testing.T) {
+// validation of the flagspec package.
+func TestDocumentedFlagspecDocumentsAreValid(t *testing.T) {
 	t.Parallel()
 
 	found := map[string]int{}

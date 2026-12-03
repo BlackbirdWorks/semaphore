@@ -192,7 +192,7 @@ func (c *Core) offerGeneration(gen *flagdata.Generation) {
 		State: &cachestate.Snapshot{
 			Objects: objects, Channel: flagdata.Channel, Generation: gen.Number, Revision: gen.Revision,
 		},
-		ETag: gen.ETag, Snapshot: gen.Manifest,
+		ETag: gen.ETag, Snapshot: gen.Document,
 	})
 }
 
@@ -212,7 +212,7 @@ func (c *Core) restore(ctx context.Context) {
 		return
 	}
 
-	c.data.Seed(&flagdata.Restored{ETag: restored.ETag, Manifest: restored.Snapshot, Objects: restored.Objects})
+	c.data.Seed(&flagdata.Restored{ETag: restored.ETag, Document: restored.Snapshot, Objects: restored.Objects})
 }
 
 // reloadSources applies the sources of a reloaded bootstrap file. A file that names a connection the process does not

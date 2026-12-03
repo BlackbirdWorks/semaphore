@@ -150,7 +150,7 @@ decoding the flags: json: cannot unmarshal JSON string into Go dto.DTO within "/
 decoding the flags: jsontext: invalid character '\ufeff' at start of value
 == nesting_deep
 decoding the flags: json: cannot unmarshal JSON array into Go dto.DTO within "/f"
-######## controlplane_flags_json
+######## flagspec_flags_json
 == duplicate_member
 controlplane: decode: f: duplicate key
 == array_document
@@ -177,7 +177,7 @@ controlplane: decode: unknownS: expected a mapping
 controlplane: decode: invalid JSON
 == nesting_deep
 controlplane: decode: the document is too deep or too large
-######## controlplane_flagset_json
+######## flagspec_flagset_json
 == wrong_case_first_upper
 controlplane: wrong document kind: got "", want "FlagSet"
 == wrong_case_all_upper

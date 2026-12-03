@@ -1316,7 +1316,7 @@ g:
         variation: a
     metadata:
         m: 1
-######## controlplane_flags_json
+######## flagspec_flags_json
 == valid
 OK
 - f:
@@ -1790,7 +1790,7 @@ OK
         m: 1
 - unknownfields:
     - f.version�
-######## controlplane_flagset_json
+######## flagspec_flagset_json
 == valid
 OK
 - apiVersion: semaphore/v1

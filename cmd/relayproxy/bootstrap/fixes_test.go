@@ -157,8 +157,8 @@ func TestParseValidFixes(t *testing.T) {
 		name         string
 		doc          string
 		wantEndpoint string
-		wantExporter int
 		wantCacheDir string
+		wantExporter int
 		wantExternal bool
 	}{
 		{name: "null cacheDir", doc: "version: 2\ncacheDir: null\n"},

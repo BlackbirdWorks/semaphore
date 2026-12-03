@@ -29,7 +29,7 @@ func TestGenerate_MatchesCommittedFiles(t *testing.T) {
 	err := schemagen.Generate(&schemagen.Config{
 		SchemaLocation:          filepath.Join(dir, fileFlag),
 		BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
-		ControlPlaneSchemaDir:   dir,
+		FlagspecSchemaDir:       dir,
 		ReferenceLocation:       filepath.Join(dir, "schema.md"),
 		Root:                    repoRoot,
 	}, &stdout, &stderr)
@@ -81,13 +81,13 @@ func TestGenerate_Parts(t *testing.T) {
 			},
 		},
 		{
-			name:  "with the control plane schemas, no reference",
+			name:  "with the flagspec schemas, no reference",
 			files: []string{fileFlag, fileBootstrap, "flagsetfile-schema.json", "segments-schema.json"},
 			cfg: func(dir string) schemagen.Config {
 				return schemagen.Config{
 					SchemaLocation:          filepath.Join(dir, fileFlag),
 					BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
-					ControlPlaneSchemaDir:   dir,
+					FlagspecSchemaDir:       dir,
 					Root:                    repoRoot,
 				}
 			},
@@ -153,19 +153,19 @@ func TestGenerate_Errors(t *testing.T) {
 				return schemagen.Config{
 					SchemaLocation:          filepath.Join(dir, fileFlag),
 					BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
-					ControlPlaneSchemaDir:   dir,
+					FlagspecSchemaDir:       dir,
 					Root:                    filepath.Join(dir, "nowhere"),
 				}
 			},
 			wantErr: "generate the jsonschema of a file of the users",
 		},
 		{
-			name: "control plane directory not writable",
+			name: "flagspec directory not writable",
 			cfg: func(dir string) schemagen.Config {
 				return schemagen.Config{
 					SchemaLocation:          filepath.Join(dir, fileFlag),
 					BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
-					ControlPlaneSchemaDir:   filepath.Join(dir, "missing"),
+					FlagspecSchemaDir:       filepath.Join(dir, "missing"),
 					Root:                    repoRoot,
 				}
 			},
@@ -177,7 +177,7 @@ func TestGenerate_Errors(t *testing.T) {
 				return schemagen.Config{
 					SchemaLocation:          filepath.Join(dir, fileFlag),
 					BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
-					ControlPlaneSchemaDir:   dir,
+					FlagspecSchemaDir:       dir,
 					ReferenceLocation:       filepath.Join(dir, "missing", "schema.md"),
 					Root:                    repoRoot,
 				}
@@ -212,7 +212,7 @@ func TestRun(t *testing.T) {
 		{
 			name:       "help is not an error",
 			args:       func(string) []string { return []string{"--help"} },
-			wantStdout: "--control-plane-schema-dir=STRING",
+			wantStdout: "--flagspec-schema-dir=STRING",
 		},
 		{
 			name:       "short help",
