@@ -379,9 +379,9 @@ func validateJSONContentType(contentType string) error {
 func decodeSingleJSON(body []byte) (any, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(body), jsonkit.Lenient())
 
-	var val any
+	var val literal
 
-	err := jsonv2.UnmarshalDecode(dec, &val, jsonkit.LenientLiterals())
+	err := jsonv2.UnmarshalDecode(dec, &val)
 	if err != nil {
 		return nil, fmt.Errorf("decode JSON body: %w", err)
 	}
@@ -391,7 +391,7 @@ func decodeSingleJSON(body []byte) (any, error) {
 		return nil, fmt.Errorf("%w: %w", errTrailingJSON, err)
 	}
 
-	return val, nil
+	return val.value, nil
 }
 
 func (s *Spec) resolveRef(ref string) (*schema, error) {

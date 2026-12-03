@@ -1,6 +1,7 @@
 package flagdef_test
 
 import (
+	"encoding/json/jsontext"
 	"log/slog"
 	"math"
 	"strconv"
@@ -19,8 +20,9 @@ import (
 )
 
 const (
-	whereStep0 = "scheduled step 0"
-	pathUserID = "user.id"
+	whereStep0  = "scheduled step 0"
+	pathUserID  = "user.id"
+	pathInnerID = "user.inner.id"
 )
 
 func TestScheduledStepSegmentsAreValidated(t *testing.T) {
@@ -406,6 +408,90 @@ type profile struct {
 	User userID `json:"user"`
 }
 
+type deepNumber struct {
+	Inner struct {
+		ID jsonkit.Number `json:"id"`
+	} `json:"inner"`
+}
+
+// A number of a typed object keeps every digit where it sits (the last member of the path, at any depth), and the
+// text of the object is read once for the path: a null, a repeated name and a long decimal give what they gave.
+func TestSegmentAttributeNumbersAndNamesOfTypedObjects(t *testing.T) {
+	t.Parallel()
+
+	members := map[string][]string{segIDs: {keyAlice, "9007199254740993", "1"}}
+
+	var nested deepNumber
+
+	nested.Inner.ID = "9007199254740993"
+
+	tests := []struct {
+		attr        any
+		name        string
+		path        string
+		wantVariant string
+	}{
+		{
+			name:        "int above 2^53 in a struct",
+			attr:        numbered{N: 9007199254740993},
+			path:        "user.n",
+			wantVariant: variantOn,
+		},
+		{name: "int above 2^53 two levels down", attr: nested, path: pathInnerID, wantVariant: variantOn},
+		{
+			name: "int above 2^53 in a map of any", attr: map[string]any{"id": int64(9007199254740993)},
+			path: pathUserID, wantVariant: variantOn,
+		},
+		{
+			name: "long decimal", attr: map[string]any{"id": jsonkit.Number("0.1000000000000000055511151231257827")},
+			path: pathUserID, wantVariant: variantOff,
+		},
+		{
+			name:        "decimal that a float rounds to 1",
+			attr:        map[string]any{"id": jsonkit.Number("1.0000000000000000000000000001")},
+			path:        pathUserID,
+			wantVariant: variantOff,
+		},
+		{name: "a null member", attr: map[string]any{"id": nil}, path: pathUserID, wantVariant: variantOff},
+		{
+			name:        "null in the middle",
+			attr:        map[string]any{"inner": nil},
+			path:        pathInnerID,
+			wantVariant: variantOff,
+		},
+		{
+			name:        "repeated name takes the last",
+			attr:        jsontext.Value(`{"id":["x"],"id":"alice"}`),
+			path:        pathUserID,
+			wantVariant: variantOn,
+		},
+		{
+			name:        "repeated object takes the last",
+			attr:        jsontext.Value(`{"user":{"id":"alice"},"user":{"name":"x"}}`),
+			path:        "user.user.id",
+			wantVariant: variantOff,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := flagdef.NewService()
+			flag := onOffFlag(queryRule("r", tt.path+` in segment("ids")`))
+			require.NoError(t, flag.IsValid(svc))
+
+			evalCtx := ffcontext.NewEvaluationContextBuilder("k").AddCustom(ownedUserKey, tt.attr).Build()
+			_, details := flag.Value(
+				"f",
+				evalCtx,
+				flagdef.Context{Service: svc, Segments: segment.NewMemoryProvider(members)},
+			)
+			assert.Equal(t, tt.wantVariant, details.Variant)
+		})
+	}
+}
+
 func TestSegmentAttributesOfTypedObjects(t *testing.T) {
 	t.Parallel()
 
@@ -547,7 +633,7 @@ func TestSegmentAttributesOfTypedObjects(t *testing.T) {
 		},
 		{
 			name: "a nil pointer to a marshaler in the middle of the path is missing", attr: withMarshaler{},
-			attrName: ownedUserKey, path: "user.inner.id", wantVariant: variantOff,
+			attrName: ownedUserKey, path: pathInnerID, wantVariant: variantOff,
 		},
 		{
 			name: "a float32 is what JSON prints for it",
