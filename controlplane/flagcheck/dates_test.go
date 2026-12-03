@@ -54,9 +54,6 @@ func dateDocument(format, literal string) string {
 	}
 }
 
-// localZone is the name that Go gives to the time zone of the process (time.Local).
-const localZone = "Local"
-
 // Every form of a date that a flag file can hold, in each of the three formats. The decoders are the ones of GO
 // Feature Flag (the YAML, JSON and TOML libraries decoding into a [time.Time]), so what they accept is what that
 // project accepts, with the same zone:
@@ -301,7 +298,8 @@ func TestCheck_Dates(t *testing.T) {
 
 			if tt.wantLocal != "" {
 				assert.Equal(t, tt.wantLocal, got.Format(localLayout), "the wall clock time of the file")
-				assert.Equal(t, localZone, got.Location().String(), "read in the zone of the process")
+				assert.Equal(t, time.Now().Location().String(), got.Location().String(),
+					"read in the zone of the process")
 
 				return
 			}

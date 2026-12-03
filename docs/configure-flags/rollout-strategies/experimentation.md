@@ -11,7 +11,7 @@ Set `experimentation` with `start` and `end` timestamps on the flag.
 - Between `start` and `end`, the flag evaluates normally.
 - Outside that window, Semaphore considers the flag inactive and returns the caller's default value.
 - Both ends are included: the flag is active at `start` and at `end`.
-- An `end` before the `start` is accepted and the flag is never active; the relay logs a warning.
+- An `end` before the `start` is accepted and the relay logs a warning. No instant is inside such a window, so the flag is inactive while the window stays that way (a [scheduled step](scheduled.md) that sets a new `start` or `end` can put it in order).
 
 ## Format
 

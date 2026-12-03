@@ -46,8 +46,7 @@ curl -X 'POST' \
 
 The validation matches `semaphore-cli lint` and shares the same known gaps:
 
-- `scheduledRollout` steps are checked for `segment()` terms only. The relay checks the rest of a step (declared variations,
-  percentages, progressive rollouts) when it loads the file, and rejects a file that fails.
+- `scheduledRollout` steps are checked for `segment()` terms only.
 - Unknown or misspelled fields are ignored.
 - Readable files with wrongly typed fields return `400` (parse error), not `422`.
 

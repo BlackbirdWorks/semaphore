@@ -388,7 +388,7 @@ func TestInternalFlag_Value_LateEarlyLate(t *testing.T) {
 }
 
 // A flag that is validated with an experimentation that ends before it starts is accepted, as GO Feature Flag
-// accepts it, and a warning says that it is disabled at every date.
+// accepts it, and a warning says that no instant is inside the window.
 func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
 	t.Parallel()
 
@@ -407,6 +407,18 @@ func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
 		{name: "the same instant", experiment: &flagdef.ExperimentationRollout{Start: &start, End: &start}},
 		{
 			name: "end before start", experiment: &flagdef.ExperimentationRollout{Start: &start, End: &end},
+			wantWarnings: 1, wantWhere: "where=experimentation",
+		},
+		{
+			name:         "a step sets a start after the end it inherits",
+			experiment:   &flagdef.ExperimentationRollout{Start: &end, End: &start},
+			step:         &flagdef.ExperimentationRollout{Start: new(start.Add(time.Hour))},
+			wantWarnings: 1, wantWhere: "where=scheduledRollout[0].experimentation",
+		},
+		{
+			name:         "a step sets an end that orders the window it inherits",
+			experiment:   &flagdef.ExperimentationRollout{Start: &start, End: &end},
+			step:         &flagdef.ExperimentationRollout{End: new(start.Add(time.Hour))},
 			wantWarnings: 1, wantWhere: "where=experimentation",
 		},
 		{

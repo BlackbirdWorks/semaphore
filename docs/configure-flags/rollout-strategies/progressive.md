@@ -67,5 +67,5 @@ Use `percentage` on `initial` and `end` to start at a non-zero split or cap the 
 
 Date formats, and how clients see the ramp (polling clients see it, stream clients are not told), are on the [scheduled rollout](scheduled.md#date-formats) page.
 
-- A user that is on the end variation stays on it as time passes.
+- With a rollout that no step changes, a user that is on the end variation stays on it as time passes. A [scheduled step](scheduled.md) that lowers the end percentage moves users back.
 - The ramp is computed from whole seconds.

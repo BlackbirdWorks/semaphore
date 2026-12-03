@@ -2,6 +2,7 @@ package flagdef
 
 import (
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -17,26 +18,33 @@ type ExperimentationRollout struct {
 }
 
 // endsBeforeItStarts reports a window that no instant is inside of: the end is before the start. GO Feature Flag
-// accepts such a window and evaluates the flag as disabled at every date, so it is a warning, never a refusal.
+// accepts such a window and never has the flag active inside it, so it is a warning, never a refusal.
 func (e *ExperimentationRollout) endsBeforeItStarts() bool {
 	return e != nil && e.Start != nil && e.End != nil && e.End.Before(*e.Start)
 }
 
 // warnExperimentationWindows logs a warning for each time setting of the flag that has no effect the way it was meant:
-// an experimentation window (the flag's own and the ones its scheduled steps set) whose end is before its start, which
-// disables the flag at every date, and a scheduled step without a date, which never applies. The flag is still
-// accepted, as GO Feature Flag accepts it.
+// an experimentation window whose end is before its start, which no instant is inside of, and a scheduled step without
+// a date, which never applies. The window is the one the flag has after each step that sets one: the steps are merged
+// in date order, the way the engine applies them, so a step that sets only a start or only an end is checked against
+// the ends it inherits. The flag is still accepted, as GO Feature Flag accepts it.
 func (s *Service) warnExperimentationWindows(flag *InternalFlag) {
 	warn := func(where string, window *ExperimentationRollout) {
 		if !window.endsBeforeItStarts() {
 			return
 		}
 
-		s.logger.Warn("the experimentation ends before it starts: the flag is disabled at every date",
+		s.logger.Warn("the experimentation ends before it starts: no instant is inside the window",
 			slog.String("where", where),
 			slog.Time("start", *window.Start),
 			slog.Time("end", *window.End),
 		)
+	}
+
+	effective := ExperimentationRollout{}
+
+	if flag.Experimentation != nil {
+		effective = *flag.Experimentation
 	}
 
 	warn("experimentation", flag.Experimentation)
@@ -45,12 +53,36 @@ func (s *Service) warnExperimentationWindows(flag *InternalFlag) {
 		return
 	}
 
-	for i := range *flag.Scheduled {
-		if (*flag.Scheduled)[i].Date == nil {
+	steps := *flag.Scheduled
+	order := make([]int, 0, len(steps))
+
+	for i := range steps {
+		if steps[i].Date == nil {
 			s.logger.Warn("the scheduled step has no date: it never applies",
 				slog.String("where", "scheduledRollout["+strconv.Itoa(i)+"]"))
+
+			continue
 		}
 
-		warn("scheduledRollout["+strconv.Itoa(i)+"].experimentation", (*flag.Scheduled)[i].Experimentation)
+		order = append(order, i)
+	}
+
+	slices.SortStableFunc(order, func(a, b int) int { return steps[a].Date.Compare(*steps[b].Date) })
+
+	for _, i := range order {
+		step := steps[i].Experimentation
+		if step == nil {
+			continue
+		}
+
+		if step.Start != nil {
+			effective.Start = step.Start
+		}
+
+		if step.End != nil {
+			effective.End = step.End
+		}
+
+		warn("scheduledRollout["+strconv.Itoa(i)+"].experimentation", &effective)
 	}
 }
