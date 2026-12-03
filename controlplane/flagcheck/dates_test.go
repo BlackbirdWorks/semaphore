@@ -26,12 +26,15 @@ const (
 	localLayout  = "2006-01-02T15:04:05"
 	checkPrefix  = "flagcheck: invalid flag file: decoding the flags: "
 	timestampMsg = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
-		"2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
+		"2030-01-01T12:00:00+02:00"
+	// Only an unquoted YAML value gets the hint: JSON and quoted values never are unquoted.
+	timestampMsgYAML = timestampMsg + " (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
 
 	// What Check says of a date that is not read, by format.
-	checkYAML = checkPrefix + "f.scheduledRollout[0].date: " + timestampMsg + " (line 5)"
-	checkJSON = checkPrefix + "f.scheduledRollout[0].date: " + timestampMsg
-	checkTOML = checkPrefix + "invalid TOML at line 8, column 8: a date is not read in f.scheduledRollout.date: " +
+	checkYAML       = checkPrefix + "f.scheduledRollout[0].date: " + timestampMsgYAML + " (line 5)"
+	checkYAMLQuoted = checkPrefix + "f.scheduledRollout[0].date: " + timestampMsg + " (line 5)"
+	checkJSON       = checkPrefix + "f.scheduledRollout[0].date: " + timestampMsg
+	checkTOML       = checkPrefix + "invalid TOML at line 8, column 8: a date is not read in f.scheduledRollout.date: " +
 		"an unquoted TOML date-time such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 " +
 		"(a date-time without an offset is read in the local time zone of the process)"
 )
@@ -147,21 +150,21 @@ func TestCheck_Dates(t *testing.T) {
 		{
 			format: formatYAML, name: "quoted no zone",
 			literal:   quoted(dateNoZone),
-			wantCheck: checkYAML,
+			wantCheck: checkYAMLQuoted,
 			wantDecode: "decoding the flags: parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
 				"15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\"",
 		},
 		{
 			format: formatYAML, name: "quoted space",
 			literal:   quoted(dateSpace),
-			wantCheck: checkYAML,
+			wantCheck: checkYAMLQuoted,
 			wantDecode: "decoding the flags: parsing time \"2030-01-01 12:00:00\" as \"2006-01-02T" +
 				"15:04:05Z07:00\": cannot parse \" 12:00:00\" as \"T\"",
 		},
 		{
 			format: formatYAML, name: "quoted date only",
 			literal:   quoted(dateOnly),
-			wantCheck: checkYAML,
+			wantCheck: checkYAMLQuoted,
 			wantDecode: "decoding the flags: parsing time \"2030-01-01\" as \"2006-01-02T15:04:05Z" +
 				"07:00\": cannot parse \"\" as \"T\"",
 		},
@@ -298,8 +301,10 @@ func TestCheck_Dates(t *testing.T) {
 
 			if tt.wantLocal != "" {
 				assert.Equal(t, tt.wantLocal, got.Format(localLayout), "the wall clock time of the file")
-				assert.Equal(t, time.Now().Location().String(), got.Location().String(),
-					"read in the zone of the process")
+				// The instant is the wall clock text read in the zone of the process (not UTC, unless that is the zone).
+				wantLocal, perr := time.ParseInLocation(localLayout, tt.wantLocal, time.Now().Location())
+				require.NoError(t, perr)
+				assert.True(t, wantLocal.Equal(*got), "want %s, got %s", wantLocal, got)
 
 				return
 			}

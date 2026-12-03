@@ -69,20 +69,35 @@ func (s *Service) warnExperimentationWindows(flag *InternalFlag) {
 
 	slices.SortStableFunc(order, func(a, b int) int { return steps[a].Date.Compare(*steps[b].Date) })
 
-	for _, i := range order {
-		step := steps[i].Experimentation
-		if step == nil {
-			continue
+	// Steps with the same date apply together (a step is due or it is not), so the window is checked after the last
+	// step of an instant, never between two of them.
+	for pos := 0; pos < len(order); pos++ {
+		touched := -1
+
+		for {
+			i := order[pos]
+
+			if step := steps[i].Experimentation; step != nil {
+				if step.Start != nil {
+					effective.Start = step.Start
+				}
+
+				if step.End != nil {
+					effective.End = step.End
+				}
+
+				touched = i
+			}
+
+			if pos+1 == len(order) || !steps[order[pos+1]].Date.Equal(*steps[i].Date) {
+				break
+			}
+
+			pos++
 		}
 
-		if step.Start != nil {
-			effective.Start = step.Start
+		if touched >= 0 {
+			warn("scheduledRollout["+strconv.Itoa(touched)+"].experimentation", &effective)
 		}
-
-		if step.End != nil {
-			effective.End = step.End
-		}
-
-		warn("scheduledRollout["+strconv.Itoa(i)+"].experimentation", &effective)
 	}
 }

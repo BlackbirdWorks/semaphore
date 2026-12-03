@@ -349,14 +349,29 @@ func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth i
 }
 
 // reasonTimestamp is the reason of a date that is not read, and says which forms are: what GO Feature Flag reads. JSON
-// and a quoted YAML or TOML value take RFC 3339 with a time zone. An unquoted YAML value is also read as a YAML
-// timestamp (a date, or a date and time without a zone, which is UTC).
+// and a quoted YAML or TOML value take RFC 3339 with a time zone.
 const reasonTimestamp = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
-	"2030-01-01T12:00:00+02:00 (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
+	"2030-01-01T12:00:00+02:00"
+
+// reasonYAMLTimestamp is the reason for an unquoted YAML value, which is also read as a YAML timestamp (a date, or a
+// date and time without a zone, which is UTC). JSON values and quoted values are never unquoted, so they never get it.
+const reasonYAMLTimestamp = reasonTimestamp +
+	" (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
+
+// timestampReason picks the reason for a node: the YAML hint only for a plain (unquoted) YAML scalar.
+func timestampReason(node *yaml.Node) string {
+	const quoted = yaml.DoubleQuotedStyle | yaml.SingleQuotedStyle | yaml.LiteralStyle | yaml.FoldedStyle
+
+	if node.Kind == yaml.ScalarNode && node.Style&quoted == 0 {
+		return reasonYAMLTimestamp
+	}
+
+	return reasonTimestamp
+}
 
 func (w *walker) walkTime(path *pathElem, node *yaml.Node) error {
 	if node.Kind != yaml.ScalarNode {
-		return w.fail(path, node, reasonTimestamp)
+		return w.fail(path, node, timestampReason(node))
 	}
 
 	if node.Tag == tagStr {
@@ -364,14 +379,14 @@ func (w *walker) walkTime(path *pathElem, node *yaml.Node) error {
 
 		// A node with an anchor is shared with its aliases: it is not turned into a timestamp for all of them.
 		if err != nil || node.Anchor != "" {
-			return w.fail(path, node, reasonTimestamp)
+			return w.fail(path, node, timestampReason(node))
 		}
 
 		node.Tag, node.Style = tagTimestamp, 0
 	}
 
 	if node.Tag != tagTimestamp {
-		return w.fail(path, node, reasonTimestamp)
+		return w.fail(path, node, timestampReason(node))
 	}
 
 	return nil

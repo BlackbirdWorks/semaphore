@@ -398,6 +398,7 @@ func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
 	tests := []struct {
 		experiment   *flagdef.ExperimentationRollout
 		step         *flagdef.ExperimentationRollout
+		repair       *flagdef.ExperimentationRollout
 		name         string
 		wantWhere    string
 		wantWarnings int
@@ -422,6 +423,12 @@ func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
 			wantWarnings: 1, wantWhere: "where=experimentation",
 		},
 		{
+			name:       "two steps at one instant: the second repairs the first",
+			experiment: &flagdef.ExperimentationRollout{Start: &start, End: new(start.Add(time.Hour))},
+			step:       &flagdef.ExperimentationRollout{End: &end},
+			repair:     &flagdef.ExperimentationRollout{End: new(start.Add(2 * time.Hour))},
+		},
+		{
 			name: "end before start in a step", step: &flagdef.ExperimentationRollout{Start: &start, End: &end},
 			wantWarnings: 1, wantWhere: "where=scheduledRollout[0].experimentation",
 		},
@@ -440,6 +447,10 @@ func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
 			if tt.step != nil {
 				flg.Scheduled = &[]flagdef.ScheduledStep{
 					{Date: new(start), Experimentation: tt.step},
+				}
+
+				if tt.repair != nil {
+					*flg.Scheduled = append(*flg.Scheduled, flagdef.ScheduledStep{Date: new(start), Experimentation: tt.repair})
 				}
 			}
 
