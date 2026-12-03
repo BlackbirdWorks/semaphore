@@ -21,17 +21,7 @@ import (
 //   - a [time.Duration] is a number of nanoseconds (v1 did; v2 has no default form for it and fails).
 //   - a [Number] is written as the literal that it holds.
 func Wire() interface{ jsonv2.Options } {
-	return jsonv2.JoinOptions(
-		durationSet(),
-		jsonv2.Deterministic(true),
-		jsonv2.FormatNilSliceAsNull(true),
-		jsonv2.FormatNilMapAsNull(true),
-		jsontext.EscapeForHTML(true),
-		jsontext.EscapeForJS(true),
-		jsontext.AllowInvalidUTF8(true),
-		jsontext.AllowDuplicateNames(true),
-		jsontext.PreserveRawStrings(true),
-	)
+	return sets().wire
 }
 
 // Lenient is the option set of input that GO Feature Flag accepts through encoding/json (v1), and so must be accepted
@@ -47,16 +37,7 @@ func Wire() interface{ jsonv2.Options } {
 // [LenientReplacing] has the v1 reading for an any. [Lenient] does not, because the reader of an any that it needs is
 // slower than the one of v2 and every request body goes through it.
 func Lenient() interface{ jsonv2.Options } {
-	return lenientFlags()
-}
-
-func lenientFlags() interface{ jsonv2.Options } {
-	return jsonv2.JoinOptions(
-		durationSet(),
-		jsonv2.MatchCaseInsensitiveNames(true),
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
-	)
+	return sets().lenient
 }
 
 // LenientReplacing is [Lenient] with a reader for an any in which a repeated member replaces the earlier one, as it
@@ -69,7 +50,7 @@ func LenientReplacing() interface{ jsonv2.Options } {
 // withReader is [Lenient] with the reader of an any that it is given.
 func withReader(anyReader func(*jsontext.Decoder, *any) error) interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
-		lenientFlags(),
+		Lenient(),
 		jsonv2.WithUnmarshalers(
 			jsonv2.JoinUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration), jsonv2.UnmarshalFromFunc(anyReader)),
 		),
@@ -94,17 +75,43 @@ func Indented(indent string) interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(Wire(), jsontext.WithIndent(indent))
 }
 
-// durationSet is the option that gives a [time.Duration] the form of encoding/json (v1), a number of nanoseconds, to
-// write and to read: v2 has no default form for it and fails. It is built once. The marshalers of an option are looked
-// up in a table that belongs to the option, so an option that is built for each call makes v2 build the table for each
-// call (half of the time of an answer). The other sets hold flags only and are joined for each call at no cost.
+// optionSets are the two sets that every request goes through, [Wire] and [Lenient], built once.
+type optionSets struct {
+	wire, lenient jsonv2.Options
+}
+
+// sets builds [Wire] and [Lenient] once. They carry the marshaler and the unmarshaler of a [time.Duration] (a number
+// of nanoseconds, the form of encoding/json v1; v2 has no default form for it and fails), which are functions: v2 keeps
+// the table of the marshalers of an option in the option, so an option that is built for each call makes v2 build the
+// table for each call, and joining the options for each call costs two allocations and about 5% of the time of a
+// request. The other sets are joined from these for each call: they are used far less.
 //
-//nolint:gochecknoglobals // an option that carries functions is built once and never changes
-var durationSet = sync.OnceValue(func() jsonv2.Options {
-	return jsonv2.JoinOptions(
+//nolint:gochecknoglobals // the option sets are built once and never change
+var sets = sync.OnceValue(func() optionSets {
+	durations := jsonv2.JoinOptions(
 		jsonv2.WithMarshalers(jsonv2.MarshalToFunc(writeDuration)),
 		jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration)),
 	)
+
+	return optionSets{
+		wire: jsonv2.JoinOptions(
+			durations,
+			jsonv2.Deterministic(true),
+			jsonv2.FormatNilSliceAsNull(true),
+			jsonv2.FormatNilMapAsNull(true),
+			jsontext.EscapeForHTML(true),
+			jsontext.EscapeForJS(true),
+			jsontext.AllowInvalidUTF8(true),
+			jsontext.AllowDuplicateNames(true),
+			jsontext.PreserveRawStrings(true),
+		),
+		lenient: jsonv2.JoinOptions(
+			durations,
+			jsonv2.MatchCaseInsensitiveNames(true),
+			jsontext.AllowDuplicateNames(true),
+			jsontext.AllowInvalidUTF8(true),
+		),
+	}
 })
 
 // writeDuration writes a duration as its number of nanoseconds, the form of encoding/json (v1).
