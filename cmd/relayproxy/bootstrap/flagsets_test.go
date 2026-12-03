@@ -89,7 +89,7 @@ func TestFlagSets_Valid(t *testing.T) {
 			name:         "a cache directory and a poll interval",
 			wantInterval: time.Minute,
 			wantState:    "/var/lib/semaphore",
-			doc:          directDoc + "controlPlane:\n  cacheDir: /var/lib/semaphore\n",
+			doc:          directDoc + "cacheDir: /var/lib/semaphore\n",
 			wantSources:  1,
 		},
 		{
@@ -113,8 +113,7 @@ func TestFlagSets_Valid(t *testing.T) {
 			assert.Equal(t, tt.wantInterval, time.Duration(*cfg.FlagSets.PollInterval))
 
 			if tt.wantState != "" {
-				require.NotNil(t, cfg.ControlPlane)
-				assert.Equal(t, tt.wantState, cfg.ControlPlane.CacheDir)
+				assert.Equal(t, tt.wantState, cfg.CacheDir)
 			}
 		})
 	}

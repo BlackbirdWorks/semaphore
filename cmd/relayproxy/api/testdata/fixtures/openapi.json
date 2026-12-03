@@ -619,6 +619,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "passesSeen": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "restoredUnconfirmed": {
             "format": "int64",
             "type": "integer"
@@ -648,6 +653,7 @@
           "generation",
           "passes",
           "failures",
+          "passesSeen",
           "flagSets",
           "flags"
         ],

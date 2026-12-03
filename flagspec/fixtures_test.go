@@ -91,7 +91,7 @@ func fixtureFlags() flagspec.Flags {
 	}
 }
 
-func fixtureManifest() *flagspec.Document {
+func fixtureDocument() *flagspec.Document {
 	flags := flagspec.ChecksumOf([]byte("flags"))
 	sets := flagspec.ChecksumOf([]byte("flag sets"))
 

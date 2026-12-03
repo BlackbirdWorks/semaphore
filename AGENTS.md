@@ -159,7 +159,7 @@ Tags, releases and images are created only by the release workflow, run by hand 
   - It shows a working example first: a configuration snippet, a command, or a request and its answer.
   - It lists the settings a user changes, with their defaults, and the few limits and warnings a user must know (an outage, data loss, a security mistake). The schema reference holds every key: link to it instead of repeating it.
   - Implementation mechanics, measurements, edge-case catalogues and design reasoning stay out of the user pages. They may go to a page in `docs/dev/`; otherwise git history keeps them.
-  - Every example is validated against the code or loaded by a test (`internal/docstest` loads bootstrap files and control-plane documents that pages show).
+  - Every example is validated against the code or loaded by a test (`internal/docstest` loads bootstrap files and flagspec documents that pages show).
 - **Readable blocks**: break dense text up. A reviewer can check each rule below by looking at the page.
   - No paragraph or bullet runs longer than about four lines at normal width (about 340 characters). A block that is longer gets a short lead sentence and sub-bullets.
   - One rule per bullet. A bullet that holds a rule and its exception, or two conditions, becomes a lead bullet with one sub-bullet for each.

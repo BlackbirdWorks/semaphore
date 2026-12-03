@@ -116,7 +116,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 		{
 			name:     "the relay does not poll",
 			resolver: refresherResolver{err: fmt.Errorf("stopped: %w", service.ErrNotPolling)},
-			wantErr:  "refreshing on request: code=503, message=the relay is not polling its control plane",
+			wantErr:  "refreshing on request: code=503, message=the relay is not polling its flag sources",
 		},
 		{
 			name:     "the request ended first",

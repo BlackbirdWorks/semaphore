@@ -1,4 +1,4 @@
-// Package docstest holds the tests that run the examples of the documentation: the bootstrap files and control-plane
+// Package docstest holds the tests that run the examples of the documentation: the bootstrap files and flagspec
 // documents that the pages show are valid, and the getting-started page is run command by command against the built
 // binaries.
 //

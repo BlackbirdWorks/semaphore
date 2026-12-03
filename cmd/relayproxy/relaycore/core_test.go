@@ -356,7 +356,7 @@ func secretOptionsInline(opts bootstrap.LoadOptions) bootstrap.LoadOptions {
 	return opts
 }
 
-// Evaluating a flag that tracks its events reaches the exporter, a change of the manifest reaches the notifier,
+// Evaluating a flag that tracks its events reaches the exporter, a change of the document reaches the notifier,
 // and a cache directory that cannot be used does not stop the relay.
 func TestWiring(t *testing.T) {
 	t.Parallel()

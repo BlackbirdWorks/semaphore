@@ -10,6 +10,6 @@
 // The consumer knows nothing about stores, listings, ETags or polling: its whole input is events, so a source can be
 // swapped for another one, and the consumer can be tested with a fake source.
 //
-// The manifest of a generation (the objects with names, sizes and checksums) is an internal form: it is how the
+// The document of a generation (the objects with names, sizes and checksums) is an internal form: it is how the
 // objects of a generation are named for the engine, and it is never read from or written to a store.
 package flagdata

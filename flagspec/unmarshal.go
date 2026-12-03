@@ -22,7 +22,7 @@ type DecodeInfo struct {
 	UnknownFields []string
 }
 
-// Unmarshal reads a manifest from YAML or JSON. It rejects another kind or an unsupported apiVersion
+// Unmarshal reads a Document from YAML or JSON. It rejects another kind or an unsupported apiVersion
 // whole (*KindError, *UnsupportedVersionError) and reports unknown fields in DecodeInfo. It does not validate;
 // call Validate. The rules of every Unmarshal function:
 //   - YAML and JSON go through one reader: field names are case sensitive, duplicate keys, non-string keys,
@@ -32,14 +32,14 @@ type DecodeInfo struct {
 //   - anchors, aliases and merge keys are accepted on read (and never written);
 //   - an error never contains the text of a value.
 func Unmarshal(data []byte) (*Document, DecodeInfo, error) {
-	var manifest Document
+	var doc Document
 
-	info, err := decodeDocument(data, DocumentKindManifest, &manifest)
+	info, err := decodeDocument(data, DocumentKindManifest, &doc)
 	if err != nil {
 		return nil, DecodeInfo{}, err
 	}
 
-	return &manifest, info, nil
+	return &doc, info, nil
 }
 
 // UnmarshalFlagSet reads a flag-set document from YAML or JSON. See Unmarshal.

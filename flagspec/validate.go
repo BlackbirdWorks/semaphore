@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// DefaultMaxObjects is the default bound on the number of objects of a manifest (validation and memory). The
+// DefaultMaxObjects is the default bound on the number of objects of a Document (validation and memory). The
 // relay makes it a setting with the same default; pass WithMaxObjects to change it.
 const DefaultMaxObjects = 20000
 
@@ -17,7 +17,7 @@ const DefaultMaxObjects = 20000
 const (
 	// DefaultMaxObjectBytes is the largest size of one object (16 MiB).
 	DefaultMaxObjectBytes int64 = 16 << 20
-	// DefaultMaxTotalBytes is the largest sum of the sizes of the distinct objects of a manifest (1 GiB).
+	// DefaultMaxTotalBytes is the largest sum of the sizes of the distinct objects of a Document (1 GiB).
 	DefaultMaxTotalBytes int64 = 1 << 30
 )
 
@@ -34,7 +34,7 @@ type validateConfig struct {
 	maxObjects int
 }
 
-// WithMaxObjects sets the largest number of objects a manifest may list (default DefaultMaxObjects). A value
+// WithMaxObjects sets the largest number of objects a Document may list (default DefaultMaxObjects). A value
 // of zero or less keeps the default.
 func WithMaxObjects(limit int) ValidateOption {
 	return func(cfg *validateConfig) {
@@ -49,16 +49,16 @@ func docEntry() entry {
 	return entry{kind: EntryDocument, name: "", index: NoIndex}
 }
 
-// Validate runs the checks the relay runs on a manifest (an empty header means the current one).
+// Validate runs the checks the relay runs on a Document (an empty header means the current one).
 //
 // A wrong kind or an unsupported apiVersion rejects the document whole (*KindError, *UnsupportedVersionError,
 // both match ErrInvalid too). Every other problem is a *ValidationError whose FieldErrors name the entry, so a
 // caller can keep the good entries: an object with a problem is one that has a FieldError of Kind EntryObject
 // with its Index. Of two objects with one name the first keeps it and the later one has the problem. An
 // object with a newer content version is an entry problem (CodeUnsupportedVersion), not a failure of the
-// manifest.
-func Validate(manifest *Document, opts ...ValidateOption) error {
-	if manifest == nil {
+// Document.
+func Validate(doc *Document, opts ...ValidateOption) error {
+	if doc == nil {
 		return ErrNilDocument
 	}
 
@@ -67,7 +67,7 @@ func Validate(manifest *Document, opts ...ValidateOption) error {
 		opt(&cfg)
 	}
 
-	err := checkHeader(cmp.Or(manifest.APIVersion, APIVersion), cmp.Or(manifest.Kind, DocumentKindManifest),
+	err := checkHeader(cmp.Or(doc.APIVersion, APIVersion), cmp.Or(doc.Kind, DocumentKindManifest),
 		DocumentKindManifest)
 	if err != nil {
 		return err
@@ -75,23 +75,23 @@ func Validate(manifest *Document, opts ...ValidateOption) error {
 
 	var probs problems
 
-	if manifest.Channel == "" {
+	if doc.Channel == "" {
 		probs.addf(docEntry(), CodeMissingValue, "channel", "is required")
 	}
 
-	if manifest.Generation < 1 {
+	if doc.Generation < 1 {
 		probs.addf(docEntry(), CodeInvalidValue, "generation", "must be at least 1")
 	}
 
-	if len(manifest.Objects) > cfg.maxObjects {
+	if len(doc.Objects) > cfg.maxObjects {
 		probs.addf(docEntry(), CodeTooManyObjects, "objects", "has %d entries, the limit is %d",
-			len(manifest.Objects), cfg.maxObjects)
+			len(doc.Objects), cfg.maxObjects)
 	}
 
-	seen := make(map[string]struct{}, len(manifest.Objects))
+	seen := make(map[string]struct{}, len(doc.Objects))
 
-	for i := range manifest.Objects {
-		obj := &manifest.Objects[i]
+	for i := range doc.Objects {
+		obj := &doc.Objects[i]
 		owner := entry{kind: EntryObject, name: obj.Name, index: i}
 		path := "objects[" + strconv.Itoa(i) + "]"
 
@@ -101,13 +101,13 @@ func Validate(manifest *Document, opts ...ValidateOption) error {
 
 		seen[obj.Name] = struct{}{}
 
-		validateManifestObject(&probs, owner, path, obj)
+		validateDocObject(&probs, owner, path, obj)
 	}
 
 	return probs.err()
 }
 
-func validateManifestObject(probs *problems, owner entry, path string, obj *Object) {
+func validateDocObject(probs *problems, owner entry, path string, obj *Object) {
 	if !validName(obj.Name) {
 		probs.addf(owner, CodeInvalidName, path+".name", "%q does not match ^[a-z][a-z0-9-]{0,62}$", obj.Name)
 	}
@@ -154,19 +154,19 @@ func validateKindFormat(probs *problems, owner entry, path string, obj *Object) 
 	}
 }
 
-// ValidateFlagSet checks a flag-set document. When manifest is not nil every source must name an object of kind
-// flags of the manifest. Header failures are returned as for Validate.
+// ValidateFlagSet checks a flag-set document. When doc is not nil every source must name an object of kind
+// flags of it. Header failures are returned as for Validate.
 //
 // Problems name the flag set (Kind EntryFlagSet, Name, Index) so a caller can keep the good flag sets. Of two
 // flag sets with one name, and of an API key held by two flag sets, the first in document order keeps it and
 // the later flag set has the problem (CodeDuplicateName, CodeDuplicateKey). The text of an API key is never
 // printed.
-func ValidateFlagSet(doc *FlagSetFile, manifest *Document) error {
-	if doc == nil {
+func ValidateFlagSet(set *FlagSetFile, doc *Document) error {
+	if set == nil {
 		return ErrNilDocument
 	}
 
-	err := checkHeader(cmp.Or(doc.APIVersion, APIVersion), cmp.Or(doc.Kind, DocumentKindFlagSet),
+	err := checkHeader(cmp.Or(set.APIVersion, APIVersion), cmp.Or(set.Kind, DocumentKindFlagSet),
 		DocumentKindFlagSet)
 	if err != nil {
 		return err
@@ -174,11 +174,11 @@ func ValidateFlagSet(doc *FlagSetFile, manifest *Document) error {
 
 	var probs problems
 
-	objects := objectNamesOf(manifest)
+	objects := objectNamesOf(doc)
 	names := map[string]string{}
 	keys := map[string]string{}
 
-	validateFlagSetDocs(&probs, "", doc, manifest != nil, &objects, names, keys)
+	validateFlagSetDocs(&probs, "", set, doc != nil, &objects, names, keys)
 
 	return probs.err()
 }
@@ -188,47 +188,47 @@ func ValidateFlagSet(doc *FlagSetFile, manifest *Document) error {
 // two documents is CodeDuplicateName and an API key held by flag sets of two documents is CodeDuplicateKey.
 // The first in document order keeps the name or key and the later flag set has the problem. Paths are prefixed
 // with the position of the document (documents[1].flagSets[0].apiKeys[0]) and a duplicate key names the path of
-// the first use, never the text of the key. When manifest is not nil every source must resolve in it.
-func ValidateFlagSets(docs []*FlagSetFile, manifest *Document) error {
+// the first use, never the text of the key. When doc is not nil every source must resolve in it.
+func ValidateFlagSets(sets []*FlagSetFile, doc *Document) error {
 	var probs problems
 
-	objects := objectNamesOf(manifest)
+	objects := objectNamesOf(doc)
 	names := map[string]string{}
 	keys := map[string]string{}
 
-	for i, doc := range docs {
-		if doc == nil {
+	for i, set := range sets {
+		if set == nil {
 			return ErrNilDocument
 		}
 
-		err := checkHeader(cmp.Or(doc.APIVersion, APIVersion), cmp.Or(doc.Kind, DocumentKindFlagSet),
+		err := checkHeader(cmp.Or(set.APIVersion, APIVersion), cmp.Or(set.Kind, DocumentKindFlagSet),
 			DocumentKindFlagSet)
 		if err != nil {
 			return err
 		}
 
-		validateFlagSetDocs(&probs, "documents["+strconv.Itoa(i)+"].", doc, manifest != nil, &objects, names, keys)
+		validateFlagSetDocs(&probs, "documents["+strconv.Itoa(i)+"].", set, doc != nil, &objects, names, keys)
 	}
 
 	return probs.err()
 }
 
-// objectNames are the names of the objects of a manifest that flag sets can reference, by kind.
+// objectNames are the names of the objects of a Document that flag sets can reference, by kind.
 type objectNames struct {
 	flags    map[string]struct{}
 	segments map[string]struct{}
 }
 
-func objectNamesOf(manifest *Document) objectNames {
+func objectNamesOf(doc *Document) objectNames {
 	names := objectNames{flags: map[string]struct{}{}, segments: map[string]struct{}{}}
 
-	if manifest != nil {
-		for i := range manifest.Objects {
-			switch manifest.Objects[i].Kind {
+	if doc != nil {
+		for i := range doc.Objects {
+			switch doc.Objects[i].Kind {
 			case KindFlags:
-				names.flags[manifest.Objects[i].Name] = struct{}{}
+				names.flags[doc.Objects[i].Name] = struct{}{}
 			case KindSegments:
-				names.segments[manifest.Objects[i].Name] = struct{}{}
+				names.segments[doc.Objects[i].Name] = struct{}{}
 			}
 		}
 	}
@@ -282,7 +282,7 @@ func validateSources(
 	for i, source := range set.Sources {
 		if _, ok := flagObjects[source]; resolve && !ok {
 			probs.addf(owner, CodeUnresolvedSource, path+".sources["+strconv.Itoa(i)+"]",
-				"%q is not an object of kind flags in the manifest", source)
+				"%q is not an object of kind flags in the document", source)
 		}
 	}
 }
@@ -307,7 +307,7 @@ func validateSegmentSources(
 				owner,
 				CodeUnresolvedSource,
 				sourcePath,
-				"%q is not an object of kind segments in the manifest",
+				"%q is not an object of kind segments in the document",
 				source,
 			)
 		}

@@ -730,8 +730,8 @@ func TestInfo_CompatAndZeroFlagSets(t *testing.T) {
 func TestInfo_Degraded(t *testing.T) {
 	t.Parallel()
 
-	// a cold start: the bootstrap round ends alone before the first manifest. On a warm start the engine could take the
-	// file and the first manifest in one round (it is latest-wins), and the fixture count of applied rounds would be
+	// a cold start: the bootstrap round ends alone before the first document. On a warm start the engine could take the
+	// file and the first document in one round (it is latest-wins), and the fixture count of applied rounds would be
 	// 3 or 4 depending on the scheduling.
 	rig := newV2With(t, &v2Options{cold: true})
 	rig.publish(t)
@@ -784,8 +784,8 @@ var errVeto = errors.New("vetoed by the test")
 func TestMetricsAndInfo_AfterScriptedReloads(t *testing.T) {
 	t.Parallel()
 
-	// a cold start: the bootstrap round ends alone before the first manifest. On a warm start the engine could take the
-	// file and the first manifest in one round (it is latest-wins), and the count of applied rounds below would be
+	// a cold start: the bootstrap round ends alone before the first document. On a warm start the engine could take the
+	// file and the first document in one round (it is latest-wins), and the count of applied rounds below would be
 	// 2 or 3 depending on the scheduling.
 	rig := newV2With(t, &v2Options{cold: true, beforeSwap: func(candidate *flagruntime.Runtime) error {
 		if candidate.Generation == 3 {

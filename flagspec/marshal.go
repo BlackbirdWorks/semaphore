@@ -10,7 +10,7 @@ const yamlIndent = 2
 // Marshal writes m as deterministic YAML. An empty APIVersion or Kind is filled in; any other value
 // than the current one is an error. m is not changed and not validated.
 func Marshal(m *Document) ([]byte, error) {
-	doc, err := headedManifest(m)
+	doc, err := headedDocument(m)
 	if err != nil {
 		return nil, err
 	}
@@ -37,20 +37,20 @@ func marshalDoc(value any) ([]byte, error) {
 	return writeYAML(root)
 }
 
-// headedManifest returns a copy of m with the header filled in.
-func headedManifest(m *Document) (*Document, error) {
+// headedDocument returns a copy of m with the header filled in.
+func headedDocument(m *Document) (*Document, error) {
 	if m == nil {
 		return nil, ErrNilDocument
 	}
 
-	manifest := *m
+	doc := *m
 
-	err := fillHeader(&manifest.APIVersion, &manifest.Kind, DocumentKindManifest)
+	err := fillHeader(&doc.APIVersion, &doc.Kind, DocumentKindManifest)
 	if err != nil {
 		return nil, err
 	}
 
-	return &manifest, nil
+	return &doc, nil
 }
 
 // headedFlagSet returns a copy of d with the header filled in.

@@ -28,7 +28,7 @@ const (
 //   - domain: flag definitions, evaluation, contexts, the segment model, the rules engine.
 //   - port: the interfaces that the core owns (retriever, exporter, notifier, the change source of the relay).
 //   - core: what the engine and the relay do with the domain and the ports: cache, flag state, flag data, the
-//     control-plane documents. It never names an adapter.
+//     flagspec documents. It never names an adapter.
 //   - support: helpers that several adapters share and that name no adapter.
 //   - adapter: one implementation of a port (a store, an exporter, a notifier, a retriever, a segment provider, the
 //     HTTP side). An adapter never imports another; the units are the packages below the port.

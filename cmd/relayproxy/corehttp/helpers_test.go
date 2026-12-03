@@ -476,7 +476,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	stateLine := ""
 	if opts.cacheDir != "" {
-		stateLine = "controlPlane:\n  cacheDir: " + opts.cacheDir + "\n"
+		stateLine = "cacheDir: " + opts.cacheDir + "\n"
 	}
 
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +

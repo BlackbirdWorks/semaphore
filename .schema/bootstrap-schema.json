@@ -187,8 +187,8 @@
                     },
                     "type": "object"
                 },
-                "controlPlane": {
-                    "$ref": "#/$defs/ControlPlane"
+                "cacheDir": {
+                    "type": "string"
                 },
                 "flags": {
                     "$ref": "#/$defs/DefaultFlagSet"
@@ -278,15 +278,6 @@
                     "$ref": "#/$defs/DynamoDBConnection"
                 }
             ]
-        },
-        "ControlPlane": {
-            "properties": {
-                "cacheDir": {
-                    "type": "string"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
         },
         "Credentials": {
             "allOf": [

@@ -40,7 +40,7 @@ func restoredOf(gen *flagdata.Generation) *flagdata.Restored {
 		objects = append(objects, obj.Bytes)
 	}
 
-	return &flagdata.Restored{ETag: gen.ETag, Manifest: gen.Manifest, Objects: objects}
+	return &flagdata.Restored{ETag: gen.ETag, Document: gen.Document, Objects: objects}
 }
 
 func TestConsumer_OnGeneration(t *testing.T) {
@@ -53,7 +53,7 @@ func TestConsumer_OnGeneration(t *testing.T) {
 	assert.Equal(t, uint64(1), gen.Number)
 	assert.Equal(t, uint64(1), gen.Revision)
 	assert.NotEmpty(t, gen.ETag)
-	assert.NotEmpty(t, gen.Manifest)
+	assert.NotEmpty(t, gen.Document)
 	assert.Len(t, gen.Objects, 2, "the flag file and the flag set document")
 
 	kinds := make([]string, 0, len(gen.Objects))
@@ -250,7 +250,7 @@ func TestConsumer_Seed(t *testing.T) {
 
 		rig := newRig(t)
 		rig.cons.Seed(
-			&flagdata.Restored{ETag: restored.ETag, Manifest: restored.Manifest, Objects: restored.Objects[:1]},
+			&flagdata.Restored{ETag: restored.ETag, Document: restored.Document, Objects: restored.Objects[:1]},
 		)
 
 		assert.Empty(t, rig.rec.all())
@@ -261,7 +261,7 @@ func TestConsumer_Seed(t *testing.T) {
 		t.Parallel()
 
 		rig := newRig(t)
-		rig.cons.Seed(&flagdata.Restored{Manifest: []byte("not: [a manifest")})
+		rig.cons.Seed(&flagdata.Restored{Document: []byte("not: [a manifest")})
 
 		assert.Empty(t, rig.rec.all())
 	})

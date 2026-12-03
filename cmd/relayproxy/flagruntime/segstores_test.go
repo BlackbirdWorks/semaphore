@@ -136,9 +136,9 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 			name: "keys layout with snapshot", stores: redis(bothStore()),
 			doc:          segHeader + "  - name: audience\n    connection: audiences\n    layout: keys\n",
 			wantObjState: flagruntime.ObjectInvalid,
-			wantObjReason: "controlplane: invalid document: segments[0].layout: segment \"audience\": " +
+			wantObjReason: "flagspec: invalid document: segments[0].layout: segment \"audience\": " +
 				"layout \"keys\" with mode \"snapshot\": the keys layout is lookup-only",
-			wantNotice: "controlplane: invalid document: segments[0].layout: segment \"audience\": " +
+			wantNotice: "flagspec: invalid document: segments[0].layout: segment \"audience\": " +
 				"layout \"keys\" with mode \"snapshot\": the keys layout is lookup-only",
 		},
 		{
@@ -146,8 +146,8 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 			doc: segHeader + "  - name: audience\n    connection: audiences\n" +
 				"    version: {interval: 5s}\n",
 			wantObjState:  flagruntime.ObjectInvalid,
-			wantObjReason: "controlplane: invalid document: segments[0].version.interval: needs a key",
-			wantNotice:    "controlplane: invalid document: segments[0].version.interval: needs a key",
+			wantObjReason: "flagspec: invalid document: segments[0].version.interval: needs a key",
+			wantNotice:    "flagspec: invalid document: segments[0].version.interval: needs a key",
 		},
 	}
 

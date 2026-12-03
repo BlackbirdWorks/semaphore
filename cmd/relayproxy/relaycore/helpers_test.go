@@ -229,7 +229,7 @@ func fileDoc(dir, cacheDir string) string {
 func controlDoc(conn, cacheDir string) string {
 	doc := "flagSets:\n  sources:\n    - {connection: " + conn + ", prefix: flagsets/}\n  jitter: 0\n"
 	if cacheDir != "" {
-		doc += "controlPlane:\n  cacheDir: " + cacheDir + "\n"
+		doc += "cacheDir: " + cacheDir + "\n"
 	}
 
 	return doc + "exporters:\n  tracked: {kind: log}\nnotifiers:\n  hook: {kind: webhook, endpointUrl: {fromEnv: " +

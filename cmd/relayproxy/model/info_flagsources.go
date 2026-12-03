@@ -37,6 +37,9 @@ type FlagSourceInfo struct {
 	// Passes and Failures count the passes and the failed ones.
 	Passes   uint64 `json:"passes"`
 	Failures uint64 `json:"failures"`
+	// PassesSeen counts the passes whose end the flag data has handled, its warnings included. It is at most Passes;
+	// when the two are equal, nothing of the last pass is still being handled.
+	PassesSeen uint64 `json:"passesSeen"`
 	// FlagSets and Flags count what the last successful pass computed.
 	FlagSets int `json:"flagSets"`
 	Flags    int `json:"flags"`

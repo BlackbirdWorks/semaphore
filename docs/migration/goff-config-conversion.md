@@ -261,7 +261,7 @@ and report the difference.
 | `enablePollingJitter`, `flagsets[].enablePollingJitter` | `flagSets.jitter` | The default differs: old `false` (none), new `0.1` (10%, always on). Write nothing. Write `jitter: 0` only if the user needs exact polling times, and report the difference | renamed |
 | `startWithRetrieverError`, `flagsets[].startWithRetrieverError` | | The relay always starts and retries with backoff, see [behaviour differences](#behaviour-differences) | not needed |
 | `disableNotifierOnInit`, `flagsets[].disableNotifierOnInit` | | No key. A new flag set announces all its flags as added to the notifiers at the first generation, as with the old default `false`. Report it when the old value is `true` | not supported |
-| `persistentFlagConfigurationFile`, `flagsets[].persistentFlagConfigurationFile` | none; `controlPlane.cacheDir` is an optional cache | The relay keeps no flag data on disk and does not need a cache directory. The file itself is not read | restructured |
+| `persistentFlagConfigurationFile`, `flagsets[].persistentFlagConfigurationFile` | none; `cacheDir` is an optional cache | The relay keeps no flag data on disk and does not need a cache directory. The file itself is not read | restructured |
 | `fileFormat`, `flagsets[].fileFormat` | | The format comes from the file extension (`.yaml`, `.yml`, `.json`, `.toml`) | not needed |
 | `evaluationContextEnrichment` | `evaluation.contextEnrichment` | See table 2 | renamed |
 | `environment` | `evaluation.environment` | See table 2 | renamed |
@@ -559,7 +559,7 @@ use the tables of [mapping tables](#mapping-tables) as if the option were in the
 | Monitoring port from `server.monitoringPort` | An `ops` listener. Without one, `/info`, `/metrics` and the admin API are not served (the old relay served some on the main port); `/health` and the probes are on the main port |
 | Flag file in the image or a volume | None. Flags come from the sources: mount the directory (a `file` connection) or give the relay access to the bucket |
 | `/health` as the probe | `/livez`, `/readyz` and `/startupz`; `/health` also exists. Use `/readyz` for readiness, see [probes](../relay-proxy/probes.md) |
-| Image user | Non-root user `65532`. The relay needs no writable path for flag data. An optional `controlPlane.cacheDir` must be writable by it |
+| Image user | Non-root user `65532`. The relay needs no writable path for flag data. An optional `cacheDir` must be writable by it |
 | Entry point `/go-feature-flag` | Entry point `/usr/local/bin/semaphore` |
 
 ## Worked examples
@@ -1024,7 +1024,7 @@ Only what the code does today.
 - **Start with an unreachable store.**
   - The old relay stopped unless `startWithRetrieverError` was `true`.
   - Semaphore always starts. `/readyz` answers `503` with `waiting-for-flag-sets` until every source has reported once (loaded or failed) or `flagSets.startTimeout` (one minute) passes; each flag set is served as soon as its own source has loaded.
-  - With `controlPlane.cacheDir`, a restart serves the last good generation at once.
+  - With `cacheDir`, a restart serves the last good generation at once.
   - See [probes](../relay-proxy/probes.md).
 - **Reload.** The old relay watched its file and the retrievers. Semaphore looks at the sources every
   `flagSets.pollInterval` and applies a change of a flag set file or a flag file in place. A change of the

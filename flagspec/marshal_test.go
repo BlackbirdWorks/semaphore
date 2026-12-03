@@ -30,7 +30,7 @@ func TestMarshal_Fixtures(t *testing.T) {
 		{
 			"manifest yaml",
 			fileManifestYAML,
-			func() ([]byte, error) { return flagspec.Marshal(fixtureManifest()) },
+			func() ([]byte, error) { return flagspec.Marshal(fixtureDocument()) },
 		},
 		{
 			"flagset yaml",
@@ -57,14 +57,14 @@ func TestMarshal_Fixtures(t *testing.T) {
 func TestRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	wantManifest := fixtureManifest()
-	wantManifest.APIVersion, wantManifest.Kind = flagspec.APIVersion, flagspec.DocumentKindManifest
+	wantDocument := fixtureDocument()
+	wantDocument.APIVersion, wantDocument.Kind = flagspec.APIVersion, flagspec.DocumentKindManifest
 	wantSet := fixtureFlagSet()
 	wantSet.APIVersion, wantSet.Kind = flagspec.APIVersion, flagspec.DocumentKindFlagSet
 
 	t.Run("manifest yaml", func(t *testing.T) {
 		t.Parallel()
-		roundTripManifest(t, flagspec.Marshal, wantManifest)
+		roundTripDocument(t, flagspec.Marshal, wantDocument)
 	})
 	t.Run("flagset yaml", func(t *testing.T) {
 		t.Parallel()
@@ -76,8 +76,8 @@ func TestRoundTrip(t *testing.T) {
 func TestFixturesAreRead(t *testing.T) {
 	t.Parallel()
 
-	wantManifest := fixtureManifest()
-	wantManifest.APIVersion, wantManifest.Kind = flagspec.APIVersion, flagspec.DocumentKindManifest
+	wantDocument := fixtureDocument()
+	wantDocument.APIVersion, wantDocument.Kind = flagspec.APIVersion, flagspec.DocumentKindManifest
 	wantSet := fixtureFlagSet()
 	wantSet.APIVersion, wantSet.Kind = flagspec.APIVersion, flagspec.DocumentKindFlagSet
 	wantSegments := wantSegmentsV1()
@@ -89,7 +89,7 @@ func TestFixturesAreRead(t *testing.T) {
 			got, info, err := flagspec.Unmarshal(fixture.Read(t, fixturesFS, file))
 			require.NoError(t, err)
 			assert.Empty(t, info.UnknownFields)
-			assert.Equal(t, wantManifest, got)
+			assert.Equal(t, wantDocument, got)
 		})
 	}
 
@@ -129,14 +129,14 @@ func TestFixturesAreRead(t *testing.T) {
 	}
 }
 
-func roundTripManifest(
+func roundTripDocument(
 	t *testing.T,
 	marshal func(*flagspec.Document) ([]byte, error),
 	want *flagspec.Document,
 ) {
 	t.Helper()
 
-	b, err := marshal(fixtureManifest())
+	b, err := marshal(fixtureDocument())
 	require.NoError(t, err)
 
 	got, info, err := flagspec.Unmarshal(b)
@@ -164,7 +164,7 @@ func roundTripFlagSet(
 func TestMarshalNilAndHeader(t *testing.T) {
 	t.Parallel()
 
-	_, errManifest := flagspec.Marshal(nil)
+	_, errDocument := flagspec.Marshal(nil)
 	_, errSet := flagspec.MarshalFlagSet(nil)
 	_, errVersion := flagspec.Marshal(&flagspec.Document{APIVersion: "semaphore/v9"})
 	_, errKind := flagspec.MarshalFlagSet(&flagspec.FlagSetFile{Kind: "Manifest"})
@@ -174,7 +174,7 @@ func TestMarshalNilAndHeader(t *testing.T) {
 		err     error
 		wantErr error
 	}{
-		{"nil manifest", errManifest, flagspec.ErrNilDocument},
+		{"nil document", errDocument, flagspec.ErrNilDocument},
 		{"nil flag set", errSet, flagspec.ErrNilDocument},
 		{"foreign apiVersion", errVersion, flagspec.ErrUnsupportedAPIVersion},
 		{"foreign kind", errKind, flagspec.ErrWrongKind},
@@ -437,7 +437,7 @@ func TestStringsRoundTripEveryPosition(t *testing.T) {
 			set := &flagspec.FlagSetFile{
 				FlagSets: []flagspec.FlagSet{{Name: text, Sources: []string{text}, APIKeys: []string{text}}},
 			}
-			manifest := &flagspec.Document{
+			document := &flagspec.Document{
 				Channel:    text,
 				Generation: 1,
 				Objects: []flagspec.Object{
@@ -456,13 +456,13 @@ func TestStringsRoundTripEveryPosition(t *testing.T) {
 				gotSet.FlagSets[0],
 			)
 
-			data, err = flagspec.Marshal(manifest)
+			data, err = flagspec.Marshal(document)
 			require.NoError(t, err)
 
-			gotManifest, _, err := flagspec.Unmarshal(data)
+			gotDocument, _, err := flagspec.Unmarshal(data)
 			require.NoError(t, err, "%s", data)
-			assert.Equal(t, manifest.Objects, gotManifest.Objects)
-			assert.Equal(t, text, gotManifest.Channel)
+			assert.Equal(t, document.Objects, gotDocument.Objects)
+			assert.Equal(t, text, gotDocument.Channel)
 		})
 	}
 }
@@ -486,7 +486,7 @@ func TestMarshalRejectsUnwritableValues(t *testing.T) {
 			func() ([]byte, error) {
 				return flagspec.Marshal(&flagspec.Document{Channel: "bad \xff"})
 			},
-			"invalid UTF-8 in a manifest",
+			"invalid UTF-8 in a document",
 		},
 	}
 

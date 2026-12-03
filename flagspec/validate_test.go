@@ -11,8 +11,8 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
-func validManifest() *flagspec.Document {
-	m := fixtureManifest()
+func validDocument() *flagspec.Document {
+	m := fixtureDocument()
 	m.APIVersion, m.Kind = flagspec.APIVersion, flagspec.DocumentKindManifest
 
 	return m
@@ -79,7 +79,7 @@ func TestValidate(t *testing.T) {
 		opts   []flagspec.ValidateOption
 		want   []problem
 	}{
-		{name: "valid manifest", mutate: func(*flagspec.Document) {}},
+		{name: "valid document", mutate: func(*flagspec.Document) {}},
 		{name: "empty objects is valid", mutate: func(m *flagspec.Document) { m.Objects = nil }},
 		{
 			name:   "size zero is valid: the reader marks the entry",
@@ -187,7 +187,7 @@ func TestValidate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			m := validManifest()
+			m := validDocument()
 			tt.mutate(m)
 
 			assert.Equal(t, tt.want, problemsOf(t, flagspec.Validate(m, tt.opts...)))
@@ -200,24 +200,24 @@ func TestDefaultMaxObjects(t *testing.T) {
 
 	assert.Equal(t, 20000, flagspec.DefaultMaxObjects)
 
-	manifest := validManifest()
-	manifest.Objects = make([]flagspec.Object, flagspec.DefaultMaxObjects+1)
+	document := validDocument()
+	document.Objects = make([]flagspec.Object, flagspec.DefaultMaxObjects+1)
 
 	var verr *flagspec.ValidationError
 
-	require.ErrorAs(t, flagspec.Validate(manifest), &verr)
+	require.ErrorAs(t, flagspec.Validate(document), &verr)
 	assert.Equal(t, flagspec.CodeTooManyObjects, verr.Problems[0].Code)
 
-	manifest.Objects = manifest.Objects[:flagspec.DefaultMaxObjects]
-	require.ErrorAs(t, flagspec.Validate(manifest), &verr)
+	document.Objects = document.Objects[:flagspec.DefaultMaxObjects]
+	require.ErrorAs(t, flagspec.Validate(document), &verr)
 	assert.NotEqual(t, flagspec.CodeTooManyObjects, verr.Problems[0].Code)
 }
 
 func TestValidateHeaderErrors(t *testing.T) {
 	t.Parallel()
 
-	manifestWith := func(apiVersion, kind string) error {
-		m := validManifest()
+	documentWith := func(apiVersion, kind string) error {
+		m := validDocument()
 		m.APIVersion, m.Kind = apiVersion, kind
 
 		return flagspec.Validate(m)
@@ -227,7 +227,7 @@ func TestValidateHeaderErrors(t *testing.T) {
 		d := validFlagSet()
 		d.APIVersion, d.Kind = apiVersion, kind
 
-		return flagspec.ValidateFlagSet(d, validManifest())
+		return flagspec.ValidateFlagSet(d, validDocument())
 	}
 
 	tests := []struct {
@@ -235,11 +235,11 @@ func TestValidateHeaderErrors(t *testing.T) {
 		wantSpecial error
 		name        string
 	}{
-		{manifestWith(flagspec.APIVersion, "FlagSet"), flagspec.ErrWrongKind, "manifest of another kind"},
+		{documentWith(flagspec.APIVersion, "FlagSet"), flagspec.ErrWrongKind, "document of another kind"},
 		{
-			manifestWith("semaphore/v2", flagspec.DocumentKindManifest),
+			documentWith("semaphore/v2", flagspec.DocumentKindManifest),
 			flagspec.ErrUnsupportedAPIVersion,
-			"manifest of another version",
+			"document of another version",
 		},
 		{setWith(flagspec.APIVersion, "Manifest"), flagspec.ErrWrongKind, "flag set of another kind"},
 		{
@@ -311,7 +311,7 @@ func TestValidateFlagSet(t *testing.T) {
 			want:   []problem{set(flagspec.CodeUnresolvedSource, "checkout", 0, "flagSets[0].sources[0]")},
 		},
 		{
-			name:   "unresolved without manifest",
+			name:   "unresolved without a document",
 			mutate: func(d *flagspec.FlagSetFile) { d.FlagSets[0].Sources = []string{sourceNope} },
 			noMani: true,
 		},
@@ -334,12 +334,12 @@ func TestValidateFlagSet(t *testing.T) {
 			doc := validFlagSet()
 			tt.mutate(doc)
 
-			manifest := validManifest()
+			document := validDocument()
 			if tt.noMani {
-				manifest = nil
+				document = nil
 			}
 
-			err := flagspec.ValidateFlagSet(doc, manifest)
+			err := flagspec.ValidateFlagSet(doc, document)
 			assert.Equal(t, tt.want, problemsOf(t, err))
 
 			if err != nil {
@@ -719,7 +719,7 @@ func TestValidateFlagSetDocuments(t *testing.T) {
 			want: []problem{set(flagspec.CodeUnresolvedSource, "two", 0, "documents[1].flagSets[0].sources[0]")},
 		},
 		{
-			name: "without a manifest sources are not resolved",
+			name: "without a document sources are not resolved",
 			docs: []*flagspec.FlagSetFile{
 				docOf(flagspec.FlagSet{Name: "two", Sources: []string{sourceNope}}),
 			},
@@ -740,12 +740,12 @@ func TestValidateFlagSetDocuments(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			manifest := validManifest()
+			document := validDocument()
 			if tt.noMani {
-				manifest = nil
+				document = nil
 			}
 
-			err := flagspec.ValidateFlagSets(tt.docs, manifest)
+			err := flagspec.ValidateFlagSets(tt.docs, document)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 

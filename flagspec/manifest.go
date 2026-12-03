@@ -11,7 +11,7 @@ type Document struct { //nolint:govet // fieldalignment: the field order is the 
 	APIVersion string `json:"apiVersion" yaml:"apiVersion"`
 	// Kind is "Manifest". Empty means "Manifest" when marshalling.
 	Kind string `json:"kind" yaml:"kind"`
-	// Channel names the channel (environment) of the manifest.
+	// Channel names the channel (environment) of the document.
 	Channel string `json:"channel" yaml:"channel"`
 	// Generation counts the contents the relay has built since it started, starting at 1: it increases by one each time
 	// the files on one pass differ from the previous pass. It is a local counter of that relay, not a sequence that
@@ -23,10 +23,10 @@ type Document struct { //nolint:govet // fieldalignment: the field order is the 
 	Objects []Object `json:"objects" yaml:"objects"`
 }
 
-// Object is one source object of a manifest: a file that the relay read from a connection, with the
+// Object is one source object of a document: a file that the relay read from a connection, with the
 // checksum and size of the bytes it read.
 type Object struct { //nolint:govet // fieldalignment: the field order is the wire order
-	// Name is the logical name, unique in the manifest; flag sets reference objects by it.
+	// Name is the logical name, unique in the document; flag sets reference objects by it.
 	Name string `json:"name" yaml:"name"`
 	// Kind is KindFlags, KindFlagSets or KindSegments.
 	Kind string `json:"kind" yaml:"kind"`

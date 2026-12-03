@@ -36,9 +36,9 @@ const (
 	modePlaceholder
 )
 
-// manifest returns a manifest that lists the flags objects of the stage, to resolve the sources of the entries.
-func (st *stage) manifest() *flagspec.Document {
-	if st.manif == nil {
+// objectIndex returns a Document that lists the flags objects of the stage, to resolve the sources of the entries.
+func (st *stage) objectIndex() *flagspec.Document {
+	if st.indexed == nil {
 		objs := make([]flagspec.Object, 0, len(st.objects))
 		for name := range st.objects {
 			objs = append(objs, flagspec.Object{Name: name, Kind: flagspec.KindFlags})
@@ -50,10 +50,10 @@ func (st *stage) manifest() *flagspec.Document {
 			}
 		}
 
-		st.manif = &flagspec.Document{Objects: objs}
+		st.indexed = &flagspec.Document{Objects: objs}
 	}
 
-	return st.manif
+	return st.indexed
 }
 
 // validateDoc checks the entries of a document against the object names; the result is kept in a copy of the
@@ -67,7 +67,7 @@ func (st *stage) validateDocs(names []string, namesVer uint64) {
 
 		probs := map[int][]EntryProblem{}
 
-		err := flagspec.ValidateFlagSet(held.parsed.doc, st.manifest())
+		err := flagspec.ValidateFlagSet(held.parsed.doc, st.objectIndex())
 
 		var invalid *flagspec.ValidationError
 

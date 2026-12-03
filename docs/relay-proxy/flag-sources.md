@@ -99,7 +99,7 @@ acme-team-a/
 | `flagSets.startTimeout` | `60s` | How long a starting relay waits for every source to report once before `/readyz` says ready, see [A source that never completes](#a-source-that-never-completes) |
 | `flagSets.eventAccelerator` | off | Look at once when S3 says something changed, see [event accelerator](event-accelerator.md) |
 | `connections.<name>.maxRequestsPerSecond` | none | Optional cap on the requests through one connection, see [Request limit](#request-limit) |
-| `controlPlane.cacheDir` | none | Optional, see [Cache directory](#cache-directory) |
+| `cacheDir` | none | Optional, see [Cache directory](#cache-directory) |
 
 - A source is a connection and a `prefix`. The word `path` is not used for S3.
 - A flag set file may only use the connections that the bootstrap file names.
@@ -401,13 +401,13 @@ key.
 | Add, change or remove a flag set file or a flag file | No |
 | Change `flagSets.sources` and send `SIGHUP` | No, when every connection it names is already in the running relay |
 | A source that names a new connection | Yes: connections are read at the start. The reload is refused and logged. |
-| Change `connections`, `controlPlane` or the polling keys of `flagSets` | Yes |
+| Change `connections`, `cacheDir` or the polling keys of `flagSets` | Yes |
 
 ## See what the relay holds
 
 - `GET /info` on the ops listener: the `flagSources` part of `config` shows the generation, the content checksum,
-  the number of flag sets and flags, the time of the last look (`lastPass`), the number of looks (`passes`), the last
-  error and the files that are invalid.
+  the number of flag sets and flags, the time of the last look (`lastPass`), the number of looks (`passes`) and how many of them the relay has finished handling (`passesSeen`; when it
+  equals `passes`, no look is still being handled), the last error and the files that are invalid.
 - The same part lists the `objects` the relay serves from: flag set files and flag files, with their keys, sizes and
   checksums. It never holds an API key or the content of a file.
 - `invalid` lists the files that lost a claim to another file, with the file that has it, and `incompleteSources` the
@@ -440,7 +440,7 @@ picks it up at the next look.
 By default the relay keeps everything in memory and writes nothing to disk. This is the right choice on Kubernetes
 without a volume: each replica reads the buckets itself.
 
-- `controlPlane.cacheDir` is optional.
+- `cacheDir` is optional.
 - Set it only if a restarted relay must serve the last good flags while the bucket is down.
 - It is a cache: an empty, old or damaged directory never changes what is served while the bucket is reachable.
 - A restart serves the saved flag sets at once, but is ready only when the sources have reported once, as without a
