@@ -293,8 +293,8 @@ func TestParseConfig(t *testing.T) {
 		},
 		{name: protocol.FormatTOML, data: "[f.variations]\na = 1\n", format: "TOML", wantFlags: []string{"f"}},
 		{name: "invalid json", data: `{`, format: protocol.FormatJSON, wantErr: "could not parse file (json)"},
-		{name: "invalid yaml", data: "a: [", format: protocol.FormatYAML, wantErr: "could not parse file (yaml)"},
-		{name: "invalid toml", data: "a = ", format: protocol.FormatTOML, wantErr: "could not parse file (toml)"},
+		{name: "invalid yaml", data: brokenYAML, format: protocol.FormatYAML, wantErr: "could not parse file (yaml)"},
+		{name: "invalid toml", data: brokenTOML, format: protocol.FormatTOML, wantErr: "could not parse file (toml)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -360,4 +360,51 @@ func TestConfigFileDefaultLocations(t *testing.T) {
 	assert.Equal(t,
 		[]string{"./", "/semaphore/", "/etc/opt/semaphore/", "/goff/", "/etc/opt/goff/"},
 		configfile.DefaultLocations())
+}
+
+func TestReadFlagFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir() + "/"
+	content := []byte("f: {a: 1}\n")
+	require.NoError(t, os.WriteFile(dir+"flags.semaphore.yml", content, 0o600))
+
+	explicit := dir + "explicit.json"
+	require.NoError(t, os.WriteFile(explicit, []byte("{}"), 0o600))
+
+	tests := []struct {
+		name     string
+		path     string
+		format   string
+		wantFile configfile.FlagFile
+	}{
+		{
+			name: "given path keeps the given format", path: explicit, format: "JSON",
+			wantFile: configfile.FlagFile{Path: explicit, Format: "JSON", Data: []byte("{}")},
+		},
+		{
+			name: "default location takes the format from the extension", format: "toml",
+			wantFile: configfile.FlagFile{Path: dir + "flags.semaphore.yml", Format: "yml", Data: content},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := configfile.ReadFlagFile(tt.path, tt.format, []string{dir}, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantFile, got)
+		})
+	}
+}
+
+func TestReadFlagFile_Unreadable(t *testing.T) {
+	t.Parallel()
+
+	// a directory exists, and cannot be read as a file
+	dir := t.TempDir()
+
+	_, err := configfile.ReadFlagFile(dir, "yaml", nil, nil)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "read config file "+dir)
 }

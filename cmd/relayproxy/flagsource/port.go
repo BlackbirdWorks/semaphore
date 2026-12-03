@@ -41,7 +41,7 @@ type Stats struct {
 	Passes   uint64 `json:"passes"`
 	Failures uint64 `json:"failures"`
 	// Running is the number of passes in progress now: at most one for each place, zero when the source is stopped.
-	Running int `json:"running,omitzero"`
+	Running int `json:"running"`
 }
 
 // SourceStats is the work of one place that a source looks at.

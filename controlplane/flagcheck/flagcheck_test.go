@@ -519,3 +519,14 @@ func TestCheck_YAMLKeyWrittenTwice(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid YAML")
 }
+
+// A JSON file that writes a name twice is loaded by the relay (the last definition wins), so Check accepts it: only
+// the validate endpoint and the linter report it.
+func TestCheck_JSONNameWrittenTwiceIsLoaded(t *testing.T) {
+	t.Parallel()
+
+	body := `{"f":{"variations":{"a":1,"b":2},"defaultRule":{"variation":"a"}},` +
+		`"f":{"variations":{"a":1,"b":2},"defaultRule":{"variation":"b"}}}`
+
+	require.NoError(t, flagcheck.Check([]byte(body), "json"))
+}

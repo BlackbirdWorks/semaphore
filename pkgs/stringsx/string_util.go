@@ -1,6 +1,9 @@
 package stringsx
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // StringToArray is a helper function to convert a slice of strings.
 func StringToArray(item []string) []string {
@@ -20,4 +23,16 @@ func TruncateRunes(text string, limit int) string {
 	}
 
 	return string(runes[:limit-1]) + "…"
+}
+
+// SingleLine makes text fit for a message: control characters become spaces, runs of white space become one space, and
+// the ends are trimmed, so the result is one line.
+func SingleLine(text string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+
+		return r
+	}, text)), " ")
 }
