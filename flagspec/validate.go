@@ -282,7 +282,7 @@ func validateSources(
 	for i, source := range set.Sources {
 		if _, ok := flagObjects[source]; resolve && !ok {
 			probs.addf(owner, CodeUnresolvedSource, path+".sources["+strconv.Itoa(i)+"]",
-				"%q is not an object of kind flags in the manifest", source)
+				"%q is not an object of kind flags in the document", source)
 		}
 	}
 }
@@ -307,7 +307,7 @@ func validateSegmentSources(
 				owner,
 				CodeUnresolvedSource,
 				sourcePath,
-				"%q is not an object of kind segments in the manifest",
+				"%q is not an object of kind segments in the document",
 				source,
 			)
 		}

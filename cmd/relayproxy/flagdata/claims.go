@@ -359,7 +359,7 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 
 	canonical, err := flagspec.Marshal(&bare)
 	if err != nil {
-		return nil, fmt.Errorf("%w: marshal manifest: %w", ErrGeneration, err)
+		return nil, fmt.Errorf("%w: marshal document: %w", ErrGeneration, err)
 	}
 
 	sum := sha256.Sum256(canonical)
