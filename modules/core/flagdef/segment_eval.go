@@ -477,7 +477,7 @@ func convertTyped(object any) (converted typedObject) {
 		}
 	}()
 
-	encoded, err := jsonv2.Marshal(object, jsonkit.Wire())
+	encoded, err := jsonkit.Marshal(object)
 	if err != nil {
 		return typedObject{}
 	}

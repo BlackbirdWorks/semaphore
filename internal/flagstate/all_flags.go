@@ -56,7 +56,7 @@ func (a AllFlags) MarshalJSON() ([]byte, error) {
 		Valid: a.IsValid(),
 	}
 
-	data, err := jsonv2.Marshal(res, jsonkit.Wire())
+	data, err := jsonkit.Marshal(res)
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flags: %w", err)
 	}

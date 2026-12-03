@@ -1,7 +1,6 @@
 package flagdef
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -580,14 +579,14 @@ func (f *InternalFlag) buildScheduledFlag(evaluationDate time.Time) (*InternalFl
 // deepCopyViaJSON copies the flag through its JSON form, so that modifying the copy never modifies the original flag.
 // The deep copy is done to fix this issue https://github.com/thomaspoignant/go-feature-flag/issues/2256
 func (f *InternalFlag) deepCopyViaJSON() (*InternalFlag, error) {
-	data, err := jsonv2.Marshal(f, jsonkit.Wire())
+	data, err := jsonkit.Marshal(f)
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag for the deep copy: %w", err)
 	}
 
 	var flagCopy *InternalFlag
 
-	unmarshalErr := jsonv2.Unmarshal(data, &flagCopy, jsonkit.Lenient())
+	unmarshalErr := jsonkit.Unmarshal(data, &flagCopy)
 	if unmarshalErr != nil {
 		return nil, fmt.Errorf("decoding the flag for the deep copy: %w", unmarshalErr)
 	}

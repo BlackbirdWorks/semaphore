@@ -417,7 +417,7 @@ func (s *Server) addProbeRoutes(routes *routeSet) {
 }
 
 func writeProbe(w http.ResponseWriter, code int, body any) {
-	data, err := jsonv2.Marshal(body, jsonkit.Wire())
+	data, err := jsonkit.Marshal(body)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 

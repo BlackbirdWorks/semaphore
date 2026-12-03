@@ -2,7 +2,6 @@ package flagstate
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -28,7 +27,7 @@ type encoded struct {
 // EncodeValue encodes a variation value the way a response does. It fails for a value that has no JSON encoding: the
 // caller then keeps encoding that value per request, and the request gets the error it always got.
 func EncodeValue(value any) (EncodedValue, error) {
-	raw, err := jsonv2.Marshal(value, jsonkit.Wire())
+	raw, err := jsonkit.Marshal(value)
 	if err != nil {
 		return EncodedValue{}, fmt.Errorf("encoding a variation value: %w", err)
 	}

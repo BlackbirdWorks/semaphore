@@ -2,7 +2,6 @@ package flagdef
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -185,7 +184,7 @@ func (q *queryContext) release() {
 func (q *queryContext) jsonOnce() ([]byte, error) {
 	if q.parsedEvalCtxAsBytes == nil {
 		// encoding/json/v2 returns the bytes written before a failure: they are kept only when the encoding is whole
-		encoded, err := jsonv2.Marshal(q.mapOnce(), jsonkit.Wire())
+		encoded, err := jsonkit.Marshal(q.mapOnce())
 		if err != nil {
 			return nil, fmt.Errorf("encoding the evaluation context: %w", err)
 		}
@@ -214,7 +213,7 @@ func (q *queryContext) dataOnce() (any, error) {
 
 		var data any
 
-		unmarshalErr := jsonv2.Unmarshal(raw, &data, jsonkit.Lenient())
+		unmarshalErr := jsonkit.Unmarshal(raw, &data)
 		if unmarshalErr != nil {
 			return nil, fmt.Errorf("decoding the evaluation context: %w", unmarshalErr)
 		}
