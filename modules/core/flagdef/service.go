@@ -30,7 +30,9 @@ type Service struct {
 	// queryMaps recycles the maps of the queryContexts (a *queryMap): a map is only read by the query
 	// engines during an evaluation and never retained, so it is cleared and reused by the next evaluation.
 	queryMaps sync.Pool
-	nikunjy   *nikunjycache.Cache
+	// prepared recycles the PreparedContexts of the requests that evaluate many flags.
+	prepared sync.Pool
+	nikunjy  *nikunjycache.Cache
 	// logger receives the errors of the evaluation (a query that does not parse or panics, ...).
 	logger *slog.Logger
 	// segments defines the segments that the rules can use, nil when none is configured.

@@ -140,6 +140,9 @@ type queryContext struct {
 	requestContext context.Context //nolint:containedctx // lives for one evaluation, like the Context it is copied from
 	// svc owns the caches and the pool that evaluating the queries uses.
 	svc *Service
+	// prepared is the context of the request when the caller prepared one for all its flags: its map is the one of
+	// parsedEvalCtxAsMap, and it is not ours to release.
+	prepared *PreparedContext
 	// pooled is the entry of the pool of svc that parsedEvalCtxAsMap comes from, nil when it does not (see release).
 	pooled             *queryMap
 	parsedEvalCtxAsMap map[string]any
@@ -153,19 +156,14 @@ type queryContext struct {
 
 func (q *queryContext) mapOnce() map[string]any {
 	if q.parsedEvalCtxAsMap == nil {
-		pooled, ok := q.svc.queryMaps.Get().(*queryMap)
-		if !ok {
-			pooled = &queryMap{entries: make(map[string]any, queryMapSize)} // the pool only holds maps, out of caution
+		if q.prepared != nil {
+			// the map of the request: shared by the flags of the request, read only, released by its owner
+			q.parsedEvalCtxAsMap = q.prepared.Attributes()
+
+			return q.parsedEvalCtxAsMap
 		}
 
-		// the box of the key is the one the map held for the last context when that context had the same key
-		key := q.ctx.GetKey()
-		if boxed, same := pooled.boxedKey.(string); !same || boxed != key {
-			pooled.boxedKey = key
-		}
-
-		q.parsedEvalCtxAsMap = evalcore.ContextToMapWithKey(pooled.entries, q.ctx, pooled.boxedKey)
-		q.pooled = pooled
+		q.pooled, q.parsedEvalCtxAsMap = q.svc.fillQueryMap(q.ctx)
 	}
 
 	return q.parsedEvalCtxAsMap

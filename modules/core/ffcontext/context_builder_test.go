@@ -151,3 +151,30 @@ func TestNewAnonymousEvaluationContext(t *testing.T) {
 		})
 	}
 }
+
+func TestNewSizedEvaluationContextBuilder(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		size int
+	}{
+		{name: "room for the attributes", size: 4},
+		{name: "no room asked", size: 0},
+		{name: "less room than attributes", size: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := ffcontext.NewSizedEvaluationContextBuilder(randomTargetingKey, tt.size).
+				AddCustom("a", 1).AddCustom("b", "two").AddCustom("c", true).Build()
+
+			assertContext(t, contextWant{
+				wantKey:    randomTargetingKey,
+				wantCustom: map[string]any{"a": 1, "b": "two", "c": true},
+			}, got)
+		})
+	}
+}

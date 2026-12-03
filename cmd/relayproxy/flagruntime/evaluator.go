@@ -362,8 +362,15 @@ func variation[T model.JSONType](
 	}
 
 	if set.usesDynamicSegment(flagKey) {
+		// the batch and the rules read the same context: prepared once, with the enrichment merged in
+		prepared := eval.svc.PrepareContext(evalCtx, flagCtx.EvaluationContextEnrichment)
+		defer prepared.Release()
+
+		flagCtx.EvaluationContextEnrichment = nil
+		evalCtx = prepared
+
 		// every membership of the flag is fetched in one batch before the rules run
-		if prefetch := set.prefetchFlag(ctx, evalCtx, flagCtx.EvaluationContextEnrichment, flagKey); prefetch != nil {
+		if prefetch := set.prefetchFlag(ctx, prepared, flagKey); prefetch != nil {
 			flagCtx.Segments = prefetch
 		}
 	}
@@ -543,8 +550,16 @@ func (e *Evaluator) GetFlagStates(
 		RequestContext:              ctx,
 	}
 
+	// the context of the request is prepared once for all its flags (the enrichment merged, the attribute map of the
+	// queries built at the first rule that reads it) and shared read-only
+	prepared := e.svc.PrepareContext(evalCtx, flagCtx.EvaluationContextEnrichment)
+	defer prepared.Release()
+
+	flagCtx.EvaluationContextEnrichment = nil // merged in the prepared context
+	evalCtx = prepared
+
 	// one batch for the dynamic segments of all the flags of the request
-	prefetch := set.prefetchFlags(ctx, evalCtx, flagCtx.EvaluationContextEnrichment, flagsToEvaluate)
+	prefetch := set.prefetchFlags(ctx, prepared, flagsToEvaluate)
 
 	size := len(flagsToEvaluate)
 	if size == 0 && set != nil {
@@ -620,8 +635,15 @@ func (e *Evaluator) EachFlagState(
 		RequestContext:              ctx,
 	}
 
+	// the context of the request is prepared once for all its flags, see [Evaluator.GetFlagStates]
+	prepared := e.svc.PrepareContext(evalCtx, flagCtx.EvaluationContextEnrichment)
+	defer prepared.Release()
+
+	flagCtx.EvaluationContextEnrichment = nil // merged in the prepared context
+	evalCtx = prepared
+
 	// one batch for the dynamic segments of all the flags of the request
-	prefetch := set.prefetchFlags(ctx, evalCtx, flagCtx.EvaluationContextEnrichment, keys)
+	prefetch := set.prefetchFlags(ctx, prepared, keys)
 
 	order := set.sortedKeys()
 	if len(keys) != 0 {

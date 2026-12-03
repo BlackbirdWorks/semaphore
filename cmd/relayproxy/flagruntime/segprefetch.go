@@ -9,8 +9,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
-	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
-	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
@@ -66,12 +64,12 @@ func (*prefetched) Capabilities() segment.Capabilities {
 
 // batch collects the memberships that the flags of an evaluation need.
 type batch struct {
-	view    *SegmentView
-	attrs   map[string]any
-	evalCtx ffcontext.Context
-	enrich  map[string]any
-	seen    map[lookupKey]struct{}
-	lookups []segment.Lookup
+	view *SegmentView
+	// prepared is the context of the request, shared with the evaluations of its flags: its attributes are read only.
+	prepared *flagdef.PreparedContext
+	attrs    map[string]any
+	seen     map[lookupKey]struct{}
+	lookups  []segment.Lookup
 }
 
 func (b *batch) add(terms []segment.Term) {
@@ -81,13 +79,9 @@ func (b *batch) add(terms []segment.Term) {
 		}
 
 		if b.attrs == nil {
-			// the enrichment of the flag set is merged over the request, as the rules see them
-			evalCtx := b.evalCtx
-			if len(b.enrich) > 0 {
-				evalCtx = flagdef.NewEnrichedContext(evalCtx, b.enrich)
-			}
-
-			b.attrs = evalcore.ContextToMap(evalCtx)
+			// the enrichment of the flag set is merged over the request, as the rules see them: the map is the one
+			// they read, made once for the request
+			b.attrs = b.prepared.Attributes()
 		}
 
 		id, ok := attributeID(b.attrs, terms[i].Path)
@@ -151,8 +145,7 @@ func (b *batch) provider(ctx context.Context) *prefetched {
 // prefetchFlag returns the provider of the evaluation of one flag; nil for a flag that uses no served dynamic segment.
 func (f *FlagSet) prefetchFlag(
 	ctx context.Context,
-	evalCtx ffcontext.Context,
-	enrich map[string]any,
+	prepared *flagdef.PreparedContext,
 	key string,
 ) *prefetched {
 	if f == nil || f.Segments == nil || f.Segments.View == nil {
@@ -164,7 +157,7 @@ func (f *FlagSet) prefetchFlag(
 		return nil
 	}
 
-	b := batch{view: f.Segments.View, evalCtx: evalCtx, enrich: enrich}
+	b := batch{view: f.Segments.View, prepared: prepared}
 	b.add(terms)
 
 	return b.provider(ctx)
@@ -174,15 +167,14 @@ func (f *FlagSet) prefetchFlag(
 // every flag of the set.
 func (f *FlagSet) prefetchFlags(
 	ctx context.Context,
-	evalCtx ffcontext.Context,
-	enrich map[string]any,
+	prepared *flagdef.PreparedContext,
 	keys []string,
 ) *prefetched {
 	if f == nil || f.Segments == nil || f.Segments.View == nil || len(f.dynTerms) == 0 {
 		return nil
 	}
 
-	b := batch{view: f.Segments.View, evalCtx: evalCtx, enrich: enrich}
+	b := batch{view: f.Segments.View, prepared: prepared}
 
 	if len(keys) == 0 {
 		for _, terms := range f.dynTerms {

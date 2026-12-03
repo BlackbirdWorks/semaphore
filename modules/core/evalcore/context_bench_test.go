@@ -12,7 +12,7 @@ import (
 // BenchmarkConvertEvaluationCtxFromRequest is the conversion of the decoded context of a request.
 func BenchmarkConvertEvaluationCtxFromRequest(b *testing.B) {
 	for _, attrs := range []int{5, 21} {
-		custom := map[string]any{"targetingKey": "user-1", "age": float64(41), "ratio": 1.5}
+		custom := map[string]any{targetingKeyEntry: "user-1", "age": float64(41), "ratio": 1.5}
 		for i := range attrs - 3 {
 			custom["a"+strconv.Itoa(i)] = "v" + strconv.Itoa(i)
 		}

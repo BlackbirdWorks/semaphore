@@ -15,24 +15,26 @@ import (
 // contextFlagsYAML is n flags: a third static, a third with two query rules over the attributes of the context (the
 // second one matches the context below), a third with a percentage rollout.
 func contextFlagsYAML(n int) string {
-	var sb strings.Builder
+	var builder strings.Builder
 
 	for i := range n {
-		fmt.Fprintf(&sb, "flag-%d:\n  variations:\n    A: true\n    B: false\n", i)
+		fmt.Fprintf(&builder, "flag-%d:\n  variations:\n    A: true\n    B: false\n", i)
 
 		switch i % 3 {
 		case 0:
-			sb.WriteString("  defaultRule:\n    variation: A\n")
+			builder.WriteString("  defaultRule:\n    variation: A\n")
 		case 1:
-			fmt.Fprintf(&sb, "  targeting:\n    - query: tier eq \"gold\" and country in [\"FR\",\"DE\",\"ES\"] and age gt 30\n"+
-				"      variation: A\n    - name: team-%d\n      query: plan eq \"team\" or email co \"@example.org\"\n"+
-				"      variation: A\n  defaultRule:\n    variation: B\n  metadata:\n    owner: perf\n    ticket: \"%d\"\n", i, i)
+			fmt.Fprintf(&builder,
+				"  targeting:\n    - query: tier eq \"gold\" and country in [\"FR\",\"DE\",\"ES\"] and age gt 30\n"+
+					"      variation: A\n    - name: team-%d\n      query: plan eq \"team\" or email co \"@example.org\"\n"+
+					"      variation: A\n  defaultRule:\n    variation: B\n  metadata:\n    owner: perf\n    ticket: \"%d\"\n",
+				i, i)
 		default:
-			sb.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
+			builder.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
 		}
 	}
 
-	return sb.String()
+	return builder.String()
 }
 
 // contextAttributes is the attributes of a context of count attributes (5 or 21 with the targeting key).
@@ -60,7 +62,7 @@ func BenchmarkContextPerRequest(b *testing.B) {
 				{"ofrep-single-static", "/ofrep/v1/evaluate/flags/flag-0", "{" + ofrepContext + "}"},
 				{"ofrep-single-rule-hit", "/ofrep/v1/evaluate/flags/flag-1", "{" + ofrepContext + "}"},
 				{"ofrep-bulk", "/ofrep/v1/evaluate/flags", "{" + ofrepContext + "}"},
-				{"allflags", "/v1/allflags", "{" + v1Context + "}"},
+				{nameAllFlags, "/v1/allflags", "{" + v1Context + "}"},
 			}
 
 			for _, route := range routes {

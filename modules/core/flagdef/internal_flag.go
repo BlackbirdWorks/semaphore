@@ -457,7 +457,7 @@ func (f *InternalFlag) selectVariation(
 	// Shared by all the rules below: the context is converted to a map at most once.
 	queryCtx := &queryContext{
 		svc: svc, ctx: ctx, segments: flagCtx.Segments, requestContext: flagCtx.RequestContext,
-		catalog: catalogOf(svc, flagCtx),
+		catalog: catalogOf(svc, flagCtx), prepared: preparedOf(ctx),
 	}
 	defer queryCtx.release()
 	// Check all targeting in order, the first to match will be the one used.
