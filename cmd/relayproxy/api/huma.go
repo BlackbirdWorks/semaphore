@@ -66,9 +66,7 @@ func jsonFormat() huma.Format {
 
 			return nil
 		},
-		Unmarshal: func(data []byte, value any) error {
-			return jsonkit.Unmarshal(data, value)
-		},
+		Unmarshal: jsonkit.Unmarshal,
 	}
 }
 

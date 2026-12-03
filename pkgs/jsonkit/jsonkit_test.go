@@ -18,7 +18,7 @@ const (
 )
 
 type holder struct {
-	Num  jsonkit.Number `json:"num"`
+	Num jsonkit.Number `json:"num"`
 }
 
 func TestWire(t *testing.T) {
@@ -183,9 +183,9 @@ func TestLenientLiterals_KeepsTheTypedReaders(t *testing.T) {
 	t.Parallel()
 
 	type mixed struct {
-		Any  any            `json:"any"`
-		Num  jsonkit.Number `json:"num"`
-		}
+		Any any            `json:"any"`
+		Num jsonkit.Number `json:"num"`
+	}
 
 	const doc = `{"num":1.0,"any":{"n":1.0}}`
 
