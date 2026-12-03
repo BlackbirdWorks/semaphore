@@ -378,3 +378,33 @@ func TestWebsocketWaitForCleanup(t *testing.T) {
 
 	require.NoError(t, svc.WaitForCleanup(anonBound))
 }
+
+// The messages that are older than the baseline leave the queue of a held connection when the baseline comes: they do
+// not count toward its slots, and no writer is needed to drop them.
+func TestWebsocketBaselineDropsTheOlderMessagesAtOnce(t *testing.T) {
+	t.Parallel()
+
+	svc := stream.NewWebsocketService()
+	t.Cleanup(svc.Close)
+
+	conn := newMockConn()
+	svc.RegisterAnonymous(conn, "set")
+
+	const older = stream.WebsocketQueueDepth
+
+	for generation := uint64(1); generation <= older; generation++ {
+		svc.BroadcastChange("set", generation, genDiff(generation))
+	}
+
+	require.Equal(t, int64(older), svc.Stats().Pending, "the ring is full of messages that wait for the baseline")
+
+	svc.Baseline(conn, 100)
+
+	// no writer was needed: the older messages left the ring inside the call
+	stats := svc.Stats()
+	assert.Zero(t, stats.Pending)
+	assert.Zero(t, stats.Writers, "no writer started")
+	assert.Equal(t, uint64(older), stats.Stale, "the older messages are counted as stale")
+	assert.Zero(t, stats.QueueFull)
+	assert.Zero(t, conn.writes.Load())
+}

@@ -367,6 +367,7 @@ func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64
 
 	client.mu.Lock()
 	client.floor = max(client.floor, snapshot)
+	dropped := client.dropOlderLocked()
 
 	release := client.held && !client.dead
 	client.held = false
@@ -379,7 +380,39 @@ func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64
 
 	client.mu.Unlock()
 
+	// what is older than the baseline leaves the ring at once: it would count toward the slots of the queue until a
+	// writer served it
+	if dropped > 0 {
+		w.countStale(uint64(dropped))
+		w.done(int64(dropped))
+	}
+
 	w.scheduleOrClose(client, schedule)
+}
+
+// dropOlderLocked takes the messages that are older than the floor out of the ring, keeping the order of the others,
+// and returns how many it took. The caller holds client.mu.
+func (c *wsClient) dropOlderLocked() int {
+	kept := 0
+
+	for i := range c.size {
+		entry := c.queue[(c.head+i)%WebsocketQueueDepth]
+		if entry.snapshot != 0 && entry.snapshot < c.floor {
+			continue
+		}
+
+		c.queue[(c.head+kept)%WebsocketQueueDepth] = entry
+		kept++
+	}
+
+	dropped := c.size - kept
+	for i := kept; i < c.size; i++ {
+		c.queue[(c.head+i)%WebsocketQueueDepth] = nil
+	}
+
+	c.size = kept
+
+	return dropped
 }
 
 // Register is adding the connection to the list of open connection of the flagset.
