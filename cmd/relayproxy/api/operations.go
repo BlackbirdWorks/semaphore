@@ -298,7 +298,8 @@ func operationValidate(api huma.API) *huma.Operation {
 		OperationID: "validateFlags", Method: http.MethodPost, Path: "/admin/v1/flags/validate",
 		Summary: "Validate a flag file", Tags: []string{tagAdmin}, Security: securityAuthorization(),
 		Description: "Validates the flag file sent in the body of the request, using the same rules as the\n" +
-			"`goff lint` command.\n" +
+			"`goff lint` command, and reports a name that the file writes twice (a flag name, or a member\n" +
+			"inside a flag) with the flag, the path of the field and the place of the repeat.\n" +
 			"The flag file is not loaded, nothing is changed on the flags served by the relay proxy.\n" +
 			"The format of the body is selected with the `Content-Type` header (`application/json`,\n" +
 			"`application/yaml`, `application/x-yaml`, `text/yaml` or `application/toml`).\n" +
