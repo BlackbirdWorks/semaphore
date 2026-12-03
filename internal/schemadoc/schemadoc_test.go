@@ -37,15 +37,15 @@ func read(t *testing.T, path string) []byte {
 	return raw
 }
 
-// The committed schemas of the control-plane documents and the committed reference are what the generator writes.
+// The committed schemas of the flagspec documents and the committed reference are what the generator writes.
 // Regenerate them with `task docs-schema`.
 func TestGeneratedFilesAreCurrent(t *testing.T) {
 	t.Parallel()
 
-	controlPlane, err := schemadoc.ControlPlaneSchemas(repoRoot)
+	flagspecSchemas, err := schemadoc.FlagspecSchemas(repoRoot)
 	require.NoError(t, err)
 
-	reference, err := schemadoc.Render(schemadoc.Documents(read(t, bootstrapPath), controlPlane))
+	reference, err := schemadoc.Render(schemadoc.Documents(read(t, bootstrapPath), flagspecSchemas))
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -56,12 +56,12 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		{
 			name: "flag set file",
 			path: schemaPath(schemadoc.FlagSetFileSchemaFile),
-			want: controlPlane[schemadoc.FlagSetFileSchemaFile],
+			want: flagspecSchemas[schemadoc.FlagSetFileSchemaFile],
 		},
 		{
 			name: "segments",
 			path: schemaPath(schemadoc.SegmentsSchemaFile),
-			want: controlPlane[schemadoc.SegmentsSchemaFile],
+			want: flagspecSchemas[schemadoc.SegmentsSchemaFile],
 		},
 		{name: "reference", path: referencePath, want: reference},
 	}

@@ -323,9 +323,9 @@ func TestParseValid(t *testing.T) {
 		name         string
 		doc          string
 		wantListener string
+		wantCacheDir string
 		wantKeys     int
 		inline       bool
-		wantControl  bool
 	}{
 		{name: "version only", doc: v2Doc, wantListener: defaultAPI},
 		{
@@ -355,7 +355,7 @@ func TestParseValid(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, 2, cfg.Version)
 			assert.Len(t, cfg.Auth.AdminKeys, tcase.wantKeys)
-			assert.Equal(t, tcase.wantControl, cfg.ControlPlane != nil)
+			assert.Equal(t, tcase.wantCacheDir, cfg.CacheDir)
 			assert.Equal(t, tcase.wantListener, cfg.Server.Listeners[0].Address)
 		})
 	}
@@ -428,20 +428,19 @@ func TestEnvOverrides(t *testing.T) {
 			assert.Equal(t, tcase.wantLevel, cfg.Observability.Logging.Level)
 			assert.Equal(t, tcase.wantFormat, cfg.Observability.Logging.Format)
 			assert.Equal(t, tcase.wantAddresses, addrs)
-			assert.Equal(t, tcase.wantState, cfg.ControlPlane.CacheDir)
+			assert.Equal(t, tcase.wantState, cfg.CacheDir)
 		})
 	}
 }
 
-func TestEnvOverridesWithoutControlPlane(t *testing.T) {
+func TestEnvOverridesWithoutCacheDir(t *testing.T) {
 	t.Parallel()
 
 	env := envMap{bootstrap.EnvCacheDir: "/s", bootstrap.EnvOpsListen: ":2"}
 
 	cfg, err := bootstrap.Parse([]byte(v2Doc), nil, options(env, nil, false))
 	require.NoError(t, err)
-	require.NotNil(t, cfg.ControlPlane)
-	assert.Equal(t, "/s", cfg.ControlPlane.CacheDir)
+	assert.Equal(t, "/s", cfg.CacheDir)
 	assert.Len(t, cfg.Server.Listeners, 2)
 }
 

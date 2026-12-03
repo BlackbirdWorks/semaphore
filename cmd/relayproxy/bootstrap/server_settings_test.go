@@ -326,7 +326,7 @@ func TestCacheDirFlagGivenEmpty(t *testing.T) {
 	t.Parallel()
 
 	const fileDoc = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n" +
-		"controlPlane:\n  cacheDir: /from-file\n"
+		"cacheDir: /from-file\n"
 
 	tests := []struct {
 		env       envMap
@@ -359,7 +359,7 @@ func TestCacheDirFlagGivenEmpty(t *testing.T) {
 				options(tt.env, nil, false),
 			)
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantDir, cfg.ControlPlane.CacheDir)
+			assert.Equal(t, tt.wantDir, cfg.CacheDir)
 		})
 	}
 }

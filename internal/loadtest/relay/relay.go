@@ -402,7 +402,7 @@ func listenLoopback() (net.Listener, int, error) {
 	return listener, tcpAddr.Port, nil
 }
 
-// publish writes the objects and the manifest of the flag set to the file store of the relay.
+// publish writes the objects and the document of the flag set to the file store of the relay.
 func (r *Relay) publish(flagsYAML string) error {
 	// the engine serves a flag set whose flags it rejected, as an empty one: refuse a file that is not YAML here
 	var flags map[string]any
@@ -562,7 +562,7 @@ func (r *Relay) secrets() bootstrap.LoadOptions {
 	}}
 }
 
-// waitApplied waits for the engine to decide the first manifest, whatever its generation, and fails when it rejects
+// waitApplied waits for the engine to decide the first document, whatever its generation, and fails when it rejects
 // it (a flag file that is not valid). A round without content (the bootstrap round) is skipped.
 func waitApplied(rounds <-chan flagruntime.RoundResult, limit time.Duration) error {
 	timeout := time.After(limit)
@@ -572,7 +572,7 @@ func waitApplied(rounds <-chan flagruntime.RoundResult, limit time.Duration) err
 		case res := <-rounds:
 			switch {
 			case res.Revision == 0:
-				// no content: the bootstrap round, before the first manifest
+				// no content: the bootstrap round, before the first document
 			case res.Outcome == flagruntime.OutcomeApplied && res.ContentApplied:
 				return nil
 			case res.Outcome == flagruntime.OutcomeRejected:

@@ -14,9 +14,9 @@ type FlagSetFile struct {
 type FlagSet struct {
 	// Name is the unique name of the flag set.
 	Name string `json:"name" yaml:"name"`
-	// Sources are names of manifest objects of kind flags; a later source wins on a duplicate flag key.
+	// Sources are names of document objects of kind flags; a later source wins on a duplicate flag key.
 	Sources []string `json:"sources" yaml:"sources"`
-	// SegmentSources are names of manifest objects of kind segments; the segments that the rules of this flag set
+	// SegmentSources are names of document objects of kind segments; the segments that the rules of this flag set
 	// name with segment("name") are defined there. A name must be defined once in all the sources of a flag set.
 	SegmentSources []string `json:"segmentSources,omitempty" yaml:"segmentSources,omitempty"`
 	// APIKeys are plain inline keys (UUIDs). They are secrets: never log them.

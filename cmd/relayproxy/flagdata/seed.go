@@ -14,8 +14,8 @@ import (
 type Restored struct {
 	// ETag is the ETag of the restored generation.
 	ETag string
-	// Manifest is the restored manifest, encoded.
-	Manifest []byte
+	// Document is the restored document, encoded.
+	Document []byte
 	// Objects are the bytes of the restored objects.
 	Objects [][]byte
 }
@@ -27,29 +27,29 @@ type Restored struct {
 // security depends on what is stored on disk, so the first pass decides the claims as a start without a cache does.
 // Seed must be called before Run, and once.
 func (c *Consumer) Seed(restored *Restored) {
-	manifest, _, err := flagspec.Unmarshal(restored.Manifest)
-	if err != nil || manifest.Channel != Channel || c.gen > 0 {
+	doc, _, err := flagspec.Unmarshal(restored.Document)
+	if err != nil || doc.Channel != Channel || c.gen > 0 {
 		return
 	}
 
-	c.gen = manifest.Generation
+	c.gen = doc.Generation
 
-	if manifest.CreatedAt != nil {
-		c.created = *manifest.CreatedAt
+	if doc.CreatedAt != nil {
+		c.created = *doc.CreatedAt
 	}
 
 	c.sum = strings.Trim(restored.ETag, `"`)
-	c.lastGood = restoredVariants(manifest, restored.Objects)
+	c.lastGood = restoredVariants(doc, restored.Objects)
 
 	byChecksum := make(map[string][]byte, len(restored.Objects))
 	for _, body := range restored.Objects {
 		byChecksum[flagspec.ChecksumOf(body).Value] = body
 	}
 
-	objects := make(map[string]flagruntime.Object, len(manifest.Objects))
+	objects := make(map[string]flagruntime.Object, len(doc.Objects))
 
-	for i := range manifest.Objects {
-		obj := &manifest.Objects[i]
+	for i := range doc.Objects {
+		obj := &doc.Objects[i]
 
 		body, ok := byChecksum[obj.Checksum.Value]
 		if !ok {
@@ -67,7 +67,7 @@ func (c *Consumer) Seed(restored *Restored) {
 
 	c.revision++
 
-	sorted := slices.Clone(manifest.Objects)
+	sorted := slices.Clone(doc.Objects)
 	slices.SortFunc(sorted, func(a, b flagspec.Object) int { return strings.Compare(a.Name, b.Name) })
 	c.dates = datesOf(sorted)
 
@@ -82,10 +82,10 @@ func (c *Consumer) Seed(restored *Restored) {
 	c.mu.Unlock()
 }
 
-// restoredVariants rebuilds the last good version of each flag set file from a restored manifest, by the name of the
+// restoredVariants rebuilds the last good version of each flag set file from a restored document, by the name of the
 // object of its flag set document: a flag set file that is not usable in the first pass after a restart keeps what it
 // served before it.
-func restoredVariants(manifest *flagspec.Document, objects [][]byte) map[string]*variant {
+func restoredVariants(doc *flagspec.Document, objects [][]byte) map[string]*variant {
 	byChecksum := make(map[string][]byte, len(objects))
 	for _, body := range objects {
 		byChecksum[flagspec.ChecksumOf(body).Value] = body
@@ -93,8 +93,8 @@ func restoredVariants(manifest *flagspec.Document, objects [][]byte) map[string]
 
 	byName := map[string]*builtObj{}
 
-	for i := range manifest.Objects {
-		obj := manifest.Objects[i]
+	for i := range doc.Objects {
+		obj := doc.Objects[i]
 
 		body, ok := byChecksum[obj.Checksum.Value]
 		if ok && obj.Kind != flagspec.KindFlagSets {
@@ -104,8 +104,8 @@ func restoredVariants(manifest *flagspec.Document, objects [][]byte) map[string]
 
 	out := map[string]*variant{}
 
-	for i := range manifest.Objects {
-		obj := &manifest.Objects[i]
+	for i := range doc.Objects {
+		obj := &doc.Objects[i]
 		if obj.Kind != flagspec.KindFlagSets {
 			continue
 		}
@@ -119,7 +119,7 @@ func restoredVariants(manifest *flagspec.Document, objects [][]byte) map[string]
 	return out
 }
 
-// restoredObject is a flag or segments object of a restored manifest with its bytes.
+// restoredObject is a flag or segments object of a restored document with its bytes.
 func restoredObject(obj *flagspec.Object, body []byte) *builtObj {
 	built := &builtObj{obj: *obj, body: body}
 

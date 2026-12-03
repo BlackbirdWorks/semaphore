@@ -3,7 +3,7 @@ package flagspec
 const (
 	// APIVersion is the document version this package writes.
 	APIVersion = "semaphore/v1"
-	// DocumentKindManifest is the kind of a manifest document.
+	// DocumentKindManifest is the kind of a Document (the wire value is "Manifest").
 	DocumentKindManifest = "Manifest"
 	// DocumentKindFlagSet is the kind of a flag-set document.
 	DocumentKindFlagSet = "FlagSet"
@@ -11,11 +11,11 @@ const (
 	// DocumentKindSegments is the kind of a segments document.
 	DocumentKindSegments = "Segments"
 
-	// KindFlags is the manifest object kind of a flag file.
+	// KindFlags is the object kind of a flag file.
 	KindFlags = "flags"
-	// KindFlagSets is the manifest object kind of a flag-set document.
+	// KindFlagSets is the object kind of a flag-set document.
 	KindFlagSets = "flagSets"
-	// KindSegments is the manifest object kind of a segments document.
+	// KindSegments is the object kind of a segments document.
 	KindSegments = "segments"
 
 	// FormatYAML is the YAML text format of an object.

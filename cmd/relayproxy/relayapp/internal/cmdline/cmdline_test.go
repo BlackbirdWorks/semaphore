@@ -159,7 +159,7 @@ func TestUsage(t *testing.T) {
 		{name: "the header", want: "Usage: semaphore [flags]"},
 		{
 			name: "the cache dir",
-			want: "--cache-dir=DIR  controlPlane.cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
+			want: "--cache-dir=DIR  cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
 		},
 		{
 			name: "the config file",

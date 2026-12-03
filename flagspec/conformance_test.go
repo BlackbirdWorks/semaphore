@@ -26,10 +26,10 @@ const vectors = "testdata/v1"
 
 // vector is a decoded conformance vector.
 type vector struct {
-	manifest *flagspec.Document
+	document *flagspec.Document
 	set      *flagspec.FlagSetFile
 	segments *flagspec.SegmentsDocument
-	// manifestFile is the manifest that a flag-set vector is validated against
+	// manifestFile names the file of the document that a flag-set vector is validated against
 	manifestFile string
 	flags        flagspec.Flags
 	unknown      []string
@@ -44,13 +44,13 @@ func load(t *testing.T, path string) (*vector, error) {
 
 	base := filepath.Base(path)
 	format := strings.TrimPrefix(filepath.Ext(base), ".")
-	out := &vector{manifest: nil, set: nil, segments: nil, flags: nil, unknown: nil}
+	out := &vector{document: nil, set: nil, segments: nil, flags: nil, unknown: nil}
 
 	switch {
 	case strings.HasPrefix(base, "manifest-"):
 		var info flagspec.DecodeInfo
 
-		out.manifest, info, err = flagspec.Unmarshal(data)
+		out.document, info, err = flagspec.Unmarshal(data)
 		out.unknown = info.UnknownFields
 	case strings.HasPrefix(base, "segments-"):
 		var info flagspec.DecodeInfo
@@ -83,25 +83,25 @@ func (v *vector) validate(t *testing.T) error {
 	switch {
 	case v.segments != nil:
 		return flagspec.ValidateSegments(v.segments)
-	case v.manifest != nil:
-		return flagspec.Validate(v.manifest)
+	case v.document != nil:
+		return flagspec.Validate(v.document)
 	case v.set != nil:
 		raw, err := os.ReadFile(filepath.Join(vectors, "valid", v.manifestFile))
 		require.NoError(t, err)
 
-		manifest, _, err := flagspec.Unmarshal(raw)
+		document, _, err := flagspec.Unmarshal(raw)
 		require.NoError(t, err)
 
-		return flagspec.ValidateFlagSet(v.set, manifest)
+		return flagspec.ValidateFlagSet(v.set, document)
 	default:
 		return flagspec.ValidateFlags(v.flags)
 	}
 }
 
-// marshal writes a manifest or a flag-set vector back in YAML: the documents that the relay builds itself.
+// marshal writes a document or a flag-set vector back in YAML: the documents that the relay builds itself.
 func (v *vector) marshal() ([]byte, error) {
-	if v.manifest != nil {
-		return flagspec.Marshal(v.manifest)
+	if v.document != nil {
+		return flagspec.Marshal(v.document)
 	}
 
 	return flagspec.MarshalFlagSet(v.set)
@@ -153,7 +153,7 @@ func TestConformanceValid(t *testing.T) {
 	}
 }
 
-// TestConformanceValidRoundTrip writes every valid manifest and flag-set vector back in YAML and reads it again:
+// TestConformanceValidRoundTrip writes every valid document and flag-set vector back in YAML and reads it again:
 // the result is the same document, and writing it twice gives the same bytes.
 func TestConformanceValidRoundTrip(t *testing.T) {
 	t.Parallel()
@@ -178,7 +178,7 @@ func TestConformanceValidRoundTrip(t *testing.T) {
 
 			second, err := load(t, path)
 			require.NoError(t, err)
-			assert.Equal(t, first.manifest, second.manifest)
+			assert.Equal(t, first.document, second.document)
 			assert.Equal(t, first.set, second.set)
 			assert.Empty(t, second.unknown)
 
@@ -364,7 +364,7 @@ func assertVectorSidecars(t *testing.T, dir, name string, sidecars []string, nam
 // TestCompatVersion1 reads the documents of testdata/compat/v1, which were written by the marshallers of format
 // version 1 and are frozen: they are never regenerated (unlike testdata/fixtures). Every later version of this
 // package must still parse them to the same values and, for the documents the relay writes itself (the YAML
-// manifest and flag set), write them back byte for byte. A change that needs a
+// document and flag set), write them back byte for byte. A change that needs a
 // different byte here is a change of the wire format and needs a new directory, not an edit of this one.
 func TestCompatVersion1(t *testing.T) {
 	t.Parallel()
@@ -377,10 +377,10 @@ func TestCompatVersion1(t *testing.T) {
 		wantValue any
 	}{
 		{
-			"manifest yaml", fileManifestYAML, readManifest(flagspec.Marshal), wantManifestV1(),
+			"manifest yaml", fileManifestYAML, readDocument(flagspec.Marshal), wantDocumentV1(),
 		},
 		{
-			"manifest json", "manifest.json", readManifest(nil), wantManifestV1(),
+			"manifest json", "manifest.json", readDocument(nil), wantDocumentV1(),
 		},
 		{
 			"flag set yaml", fileFlagSetYAML, readFlagSet(flagspec.MarshalFlagSet), wantFlagSetV1(),
@@ -424,7 +424,7 @@ func TestCompatVersion1(t *testing.T) {
 	}
 }
 
-func readManifest(marshal func(*flagspec.Document) ([]byte, error)) func([]byte) (any, []byte, []string, error) {
+func readDocument(marshal func(*flagspec.Document) ([]byte, error)) func([]byte) (any, []byte, []string, error) {
 	return func(data []byte) (any, []byte, []string, error) {
 		doc, info, err := flagspec.Unmarshal(data)
 		if err != nil {
@@ -490,8 +490,8 @@ func frozenTime(day int) *time.Time {
 	return &t
 }
 
-// wantManifestV1 is the manifest that manifest.yaml and manifest.json hold.
-func wantManifestV1() *flagspec.Document {
+// wantDocumentV1 is the document that manifest.yaml and manifest.json hold.
+func wantDocumentV1() *flagspec.Document {
 	return &flagspec.Document{
 		APIVersion: "semaphore/v1",
 		Kind:       frozenKindManifest,

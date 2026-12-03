@@ -81,7 +81,7 @@ func targets() []target {
 			strKey:   "version",
 		},
 		{
-			name: "controlplane_flags_json",
+			name: "flagspec_flags_json",
 			decode: func(doc string) (any, error) {
 				flags, info, err := flagspec.UnmarshalFlags([]byte(doc), "json")
 
@@ -94,7 +94,7 @@ func targets() []target {
 			strKey:   "version",
 		},
 		{
-			name: "controlplane_flagset_json", decode: func(doc string) (any, error) {
+			name: "flagspec_flagset_json", decode: func(doc string) (any, error) {
 				set, info, err := flagspec.UnmarshalFlagSet([]byte(doc))
 
 				return []any{set, info}, err

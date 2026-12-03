@@ -1,6 +1,6 @@
 // Package flagspec is the document format of the files that the Semaphore relay proxy reads from a store (for
 // example S3): the flag files, the segments files and the documents that the relay builds of them (the flag-set
-// documents and the manifest of a generation, which no program writes for the relay any more).
+// documents and the Document of a generation, which no program writes for the relay any more).
 //
 // A program that checks a flag file or a segments file reads it with an Unmarshal function into the exported
 // structs and runs the Validate functions on it. The relay does the same. The Validate functions check structure
@@ -9,10 +9,10 @@
 //
 // # Format
 //
-// The manifest and the flag-set documents are YAML (JSON is accepted on read) and start with a header: apiVersion
-// "semaphore/v1" and kind "Manifest" or "FlagSet". Flag objects are
+// The Document (kind "Manifest") and the flag-set documents are YAML (JSON is accepted on read) and start with a
+// header: apiVersion "semaphore/v1" and kind "Manifest" or "FlagSet". Flag objects are
 // headerless: a flag file is a top-level map keyed by flag names, which is the flag file format that the engine
-// loads today (flag format v1). Their version and text format are listed in the manifest entry.
+// loads today (flag format v1). Their version and text format are listed in its entry in the Document.
 //
 // Output is deterministic: fields keep the order of the structs, map keys are sorted, no anchors or aliases are
 // written and every string that a YAML 1.1 or 1.2 reader could read as another type (yes, no, on, off, y, n,
@@ -29,7 +29,7 @@
 // (object, flag set, flag, document), its Name and Index, so a reader can keep the good entries and drop the bad
 // ones without parsing text. Of two objects or flag sets with one name, and of an API key held by two flag sets,
 // the first in document order keeps it and the later one has the problem. An object with a newer content version
-// is an entry problem (CodeUnsupportedVersion), not a failure of the manifest. A wrong kind or apiVersion rejects
+// is an entry problem (CodeUnsupportedVersion), not a failure of the Document. A wrong kind or apiVersion rejects
 // the document whole (*KindError, *UnsupportedVersionError; they match ErrInvalid too).
 //
 // # Compatibility

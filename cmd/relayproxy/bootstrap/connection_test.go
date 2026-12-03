@@ -487,7 +487,7 @@ func TestCloudConnection_DumpsShowReferencesOnly(t *testing.T) {
 	}
 }
 
-func TestFileConnectionAndControlPlane(t *testing.T) {
+func TestFileConnectionAndRetiredKey(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -495,16 +495,26 @@ func TestFileConnectionAndControlPlane(t *testing.T) {
 		doc      string
 		wantErr  error
 		wantPath string
+		wantText string
 	}{
 		{
 			name:    "file without a path",
 			doc:     "version: 2\nconnections:\n  disk: {type: file}\n",
 			wantErr: bootstrap.ErrMissingValue, wantPath: "connections.disk.path",
+			wantText: "connections.disk.path (line 3): required value missing",
 		},
 		{
 			name:    "file with an s3 key",
 			doc:     "version: 2\nconnections:\n  disk: {type: file, path: /x, bucket: b}\n",
 			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.disk.bucket",
+			wantText: "connections.disk.bucket (line 3): unknown key: \"bucket\"",
+		},
+		{
+			name:    "the old controlPlane section names the new key",
+			doc:     "version: 2\ncontrolPlane:\n  cacheDir: /var/cache\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "controlPlane",
+			wantText: "controlPlane (line 2): unknown key: \"controlPlane\" is gone: " +
+				"the cache directory is the top-level key \"cacheDir\" (was controlPlane.cacheDir)",
 		},
 	}
 
@@ -527,6 +537,7 @@ func TestFileConnectionAndControlPlane(t *testing.T) {
 
 			require.ErrorAs(t, err, &perr)
 			assert.Equal(t, tcase.wantPath, perr.Path)
+			assert.Equal(t, tcase.wantText, err.Error())
 		})
 	}
 }

@@ -66,7 +66,7 @@ flagSets:
   sources: [{connection: missing}]
 `,
 		"statedir.yaml": "version: 2\nconnections:\n  control: {type: s3, region: us-east-1, bucket: b}\n" +
-			"flagSets:\n  sources: [{connection: control}]\ncontrolPlane:\n  stateDir: /var/cache\n",
+			"flagSets:\n  sources: [{connection: control}]\ncontrolPlane:\n  cacheDir: /var/cache\n",
 		"fastpoll.yaml":  pollingFile("pollInterval: 500ms"),
 		"jitterone.yaml": pollingFile("jitter: 1"),
 	}
@@ -141,7 +141,8 @@ func TestValidate(t *testing.T) {
 			name:     "the old name of the cache directory is an unknown key",
 			args:     []string{cmdValidate, "statedir.yaml"},
 			wantCode: helper.ExitInvalid,
-			wantErr:  "statedir.yaml: controlPlane.stateDir (line 7): unknown key",
+			wantErr: "statedir.yaml: controlPlane (line 6): unknown key: \"controlPlane\" is gone: " +
+				"the cache directory is the top-level key \"cacheDir\"",
 		},
 		{
 			name:     "invalid YAML",

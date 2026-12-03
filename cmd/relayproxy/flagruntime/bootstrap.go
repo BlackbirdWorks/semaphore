@@ -17,8 +17,7 @@ const (
 	SettingServerUnixMode     = "server.unixSocketMode"
 	SettingServerShutdown     = "server.shutdown"
 	SettingConnections        = "connections"
-	SettingControlPlane       = "controlPlane"
-	SettingControlPlaneState  = "controlPlane.cacheDir"
+	SettingCacheDir           = "cacheDir"
 	SettingFlagSetsPolling    = "flagSets.pollInterval"
 	SettingFlagSetsJitter     = "flagSets.jitter"
 	SettingFlagSetsMaxObjects = "flagSets.maxObjects"
@@ -79,14 +78,6 @@ func restartRule(path, setting string, changed func(base, cfg *bootstrap.Config)
 	return rule{meta: Reloadability{Path: path, Setting: setting, Live: false}, changed: changed}
 }
 
-// controlPlaneChanged compares a field of the control plane; a change of presence is the setting controlPlane.
-func controlPlaneChanged(get func(*bootstrap.ControlPlane) any) func(base, cfg *bootstrap.Config) bool {
-	return func(base, cfg *bootstrap.Config) bool {
-		return base.ControlPlane != nil && cfg.ControlPlane != nil &&
-			!reflect.DeepEqual(get(base.ControlPlane), get(cfg.ControlPlane))
-	}
-}
-
 // flagSetsChanged reports a change of one setting of the flagSets section, when both files have the section.
 func flagSetsChanged(get func(*bootstrap.FlagSets) any) func(base, cfg *bootstrap.Config) bool {
 	return func(base, cfg *bootstrap.Config) bool {
@@ -119,11 +110,7 @@ func rules() []rule {
 		restartRule("server.hideBanner", SettingServerHideBanner,
 			differs(func(c *bootstrap.Config) any { return c.Server.HideBanner })),
 		restartRule("connections", SettingConnections, differs(func(c *bootstrap.Config) any { return c.Connections })),
-		restartRule("controlPlane", SettingControlPlane, func(base, cfg *bootstrap.Config) bool {
-			return (base.ControlPlane == nil) != (cfg.ControlPlane == nil)
-		}),
-		restartRule("controlPlane.cacheDir", SettingControlPlaneState,
-			controlPlaneChanged(func(c *bootstrap.ControlPlane) any { return c.CacheDir })),
+		restartRule("cacheDir", SettingCacheDir, differs(func(c *bootstrap.Config) string { return c.CacheDir })),
 		restartRule("flagSets.pollInterval", SettingFlagSetsPolling,
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.PollInterval })),
 		restartRule("flagSets.jitter", SettingFlagSetsJitter,

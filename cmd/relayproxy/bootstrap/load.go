@@ -171,16 +171,12 @@ func (c *Config) applyOverrides(overrides *Overrides, opts LoadOptions) map[stri
 	c.applyShutdownEnv(opts, sources)
 
 	if overrides.CacheDirGiven || overrides.CacheDir != "" || opts.env(EnvCacheDir) != "" {
-		if c.ControlPlane == nil {
-			c.ControlPlane = &ControlPlane{}
-		}
-
 		if overrides.CacheDirGiven {
-			c.ControlPlane.CacheDir = overrides.CacheDir
-			sources["controlPlane.cacheDir"] = "flag --cache-dir"
+			c.CacheDir = overrides.CacheDir
+			sources["cacheDir"] = "flag --cache-dir"
 		} else if v, from := opts.pickSource(overrides.CacheDir, source{flag: "--cache-dir", env: EnvCacheDir}); v != "" {
-			c.ControlPlane.CacheDir = v
-			sources["controlPlane.cacheDir"] = from
+			c.CacheDir = v
+			sources["cacheDir"] = from
 		}
 	}
 
