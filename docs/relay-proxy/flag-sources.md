@@ -96,7 +96,7 @@ acme-team-a/
 | `flagSets.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
 | `flagSets.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
 | `flagSets.maxObjects` | `20000` | The budget of **each source** in a look: the most objects (flag set files and flag files) it may read; more leaves that source as it is, see [Limits](#limits) |
-| `flagSets.startTimeout` | `1m` | How long a starting relay waits for every source to report once before `/readyz` says ready, see [A source that never completes](#a-source-that-never-completes) |
+| `flagSets.startTimeout` | `60s` | How long a starting relay waits for every source to report once before `/readyz` says ready, see [A source that never completes](#a-source-that-never-completes) |
 | `flagSets.eventAccelerator` | off | Look at once when S3 says something changed, see [event accelerator](event-accelerator.md) |
 | `connections.<name>.maxRequestsPerSecond` | none | Optional cap on the requests through one connection, see [Request limit](#request-limit) |
 | `controlPlane.cacheDir` | none | Optional, see [Cache directory](#cache-directory) |
