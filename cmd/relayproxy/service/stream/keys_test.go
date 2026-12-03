@@ -83,6 +83,7 @@ func registerActive(tb testing.TB, svc *stream.WebsocketServiceImpl, conn stream
 
 	svc.RegisterKeyed(conn, set, key)
 	require.True(tb, svc.Activate(conn))
+	svc.Baseline(conn, 0)
 }
 
 func routesOf(routes map[string]string) stream.KeyRoutes {
@@ -112,6 +113,7 @@ func TestWebsocketDisconnectRevoked(t *testing.T) {
 			registerActive(t, svc, conns[connTwo], setOne, keyTwo)
 			registerActive(t, svc, conns[connThree], setTwo, keyThree)
 			svc.RegisterAnonymous(conns["anonymous"], setOne)
+			svc.Baseline(conns["anonymous"], 0)
 			svc.Register(conns["unkeyed"], setOne)
 
 			closers := svc.DisconnectRevoked(routesOf(tt.routes))
@@ -319,8 +321,9 @@ func TestSSEServeKeyedRefusesAKeyRevokedWhileItRegisters(t *testing.T) {
 	assert.Empty(t, recorder.Body.String(), "nothing is served to a key that is not valid anymore")
 }
 
-// A connection that registered with a key receives nothing until it is activated, and a revocation reaches it while it
-// waits: a key that a swap revoked before the registration never gets a change, whatever the order of the events.
+// A connection that registered with a key is written nothing until it has its baseline (the changes that come meanwhile
+// wait for it), and a revocation reaches it while it waits: a key that a swap revoked before the registration never
+// gets a change, whatever the order of the events.
 func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 	t.Parallel()
 
@@ -331,9 +334,15 @@ func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 		wantActivated           bool
 		wantWrites              int
 		wantClosed              int
+		wantPending             int64
 	}{
-		{name: "waiting: no change reaches it"},
-		{name: "activated: it gets the next change", activate: true, wantActivated: true, wantWrites: 1},
+		{name: "waiting: no change reaches it", wantPending: 2},
+		{
+			name:          "activated: it gets the change that waited and the next",
+			activate:      true,
+			wantActivated: true,
+			wantWrites:    2,
+		},
 		{name: "revoked while it waits: it never gets one and is closed", revoke: true, activate: true, wantClosed: 1},
 		{name: "left while it waits: it can not be activated", leave: true, activate: true},
 	}
@@ -346,12 +355,12 @@ func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 			conn := &closableConn{}
 			svc.RegisterKeyed(conn, setOne, keyOne)
 
-			// a change while it waits: the diff of a private flag must not reach it
+			// a change while it waits: the diff of a private flag must not reach it, it waits for the baseline
 			svc.BroadcastFlagChanges(setOne, notifier.DiffCache{})
-			waitIdle(t, svc)
 
 			writes, _ := conn.counts()
 			require.Zero(t, writes, "nothing is written to a connection that waits")
+			require.Equal(t, int64(1), svc.Stats().Pending, "the change waits for the baseline")
 
 			switch {
 			case tt.revoke:
@@ -363,9 +372,17 @@ func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 			}
 
 			activated := tt.activate && svc.Activate(conn)
+			if activated {
+				svc.Baseline(conn, 0)
+			}
 
 			svc.BroadcastFlagChanges(setOne, notifier.DiffCache{})
-			waitIdle(t, svc)
+
+			if tt.wantPending == 0 {
+				waitIdle(t, svc)
+			}
+
+			assert.Equal(t, tt.wantPending, svc.Stats().Pending)
 
 			writes, closed := conn.counts()
 
