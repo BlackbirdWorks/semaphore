@@ -379,9 +379,7 @@ func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64
 
 	client.mu.Unlock()
 
-	if schedule && !w.schedule(client) {
-		_ = client.conn.Close()
-	}
+	w.scheduleOrClose(client, schedule)
 }
 
 // Register is adding the connection to the list of open connection of the flagset.
@@ -460,12 +458,8 @@ func (w *WebsocketServiceImpl) DisconnectRevoked(routes KeyRoutes) []func() {
 	)
 
 	for conn, id := range w.keyed {
+		// every keyed connection is in the list: the two are added and removed together
 		client := w.clients[conn]
-		if client == nil {
-			delete(w.keyed, conn)
-
-			continue
-		}
 
 		if set, ok := live[id]; ok && set == client.flagset {
 			continue
@@ -620,12 +614,17 @@ func (w *WebsocketServiceImpl) enqueue(client *wsClient, entry *wsEntry) bool {
 
 	client.mu.Unlock()
 
-	if schedule && !w.schedule(client) {
-		// the service stopped between the check and the schedule: nobody serves the client, so it is closed here
-		_ = client.conn.Close()
-	}
+	w.scheduleOrClose(client, schedule)
 
 	return true
+}
+
+// scheduleOrClose schedules the client when the caller set its scheduled flag. When the service stopped between the
+// check and the schedule nobody serves the client, so it is closed here.
+func (w *WebsocketServiceImpl) scheduleOrClose(client *wsClient, schedule bool) {
+	if schedule && !w.schedule(client) {
+		_ = client.conn.Close()
+	}
 }
 
 // schedule puts the client in the run queue of its flag set and wakes a writer, or starts one while the pool is not

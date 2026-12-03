@@ -345,3 +345,36 @@ func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 
 	waitIdle(t, svc)
 }
+
+// A held connection has the queue of every client: when a burst of WebsocketQueueDepth swaps comes before its
+// baseline, it is closed like a slow client, and counted.
+func TestWebsocketHeldConnectionWithAFullQueueIsClosed(t *testing.T) {
+	t.Parallel()
+
+	svc := stream.NewWebsocketService()
+	t.Cleanup(svc.Close)
+
+	conn := newMockConn()
+	svc.RegisterAnonymous(conn, "set")
+
+	for generation := uint64(1); generation <= stream.WebsocketQueueDepth+1; generation++ {
+		svc.BroadcastChange("set", generation, genDiff(generation))
+	}
+
+	awaitSignal(t, conn.closedSignal, "the connection with a full queue was not closed")
+	assert.Equal(t, uint64(1), svc.Stats().QueueFull)
+	assert.Zero(t, svc.Stats().Writes, "nothing was written to it")
+}
+
+// WaitForCleanup returns an error while the service is open and nil once it is closed.
+func TestWebsocketWaitForCleanup(t *testing.T) {
+	t.Parallel()
+
+	svc := stream.NewWebsocketService()
+
+	require.Error(t, svc.WaitForCleanup(time.Nanosecond), "the service is open")
+
+	svc.Close()
+
+	require.NoError(t, svc.WaitForCleanup(anonBound))
+}
