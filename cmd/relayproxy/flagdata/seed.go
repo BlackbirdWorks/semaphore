@@ -77,14 +77,17 @@ func (c *Consumer) Seed(restored *Restored) {
 		})
 	}
 
-	// a restored state is served at once and counts as the first pull: the sources confirm or change it
-	c.pulled = true
+	// a restored state is served at once, and is no first pull: what is on disk may be partial, so the relay is ready
+	// only when the sources have reported once, or when the start bound passes, as without a cache directory
+	c.restored = make(map[string]struct{}, len(c.lastGood))
+	for id := range c.lastGood {
+		c.restored[id] = struct{}{}
+	}
 
 	c.mu.Lock()
 	c.stats.Generation, c.stats.ContentChecksum = c.gen, c.sum
-	c.stats.Ready = true
+	c.stats.Unconfirmed = len(c.restored)
 	c.mu.Unlock()
-	c.readyOnce.Do(func() { close(c.ready) })
 }
 
 // restoredVariants rebuilds the last good version of each flag set file from a restored manifest, by the name of the

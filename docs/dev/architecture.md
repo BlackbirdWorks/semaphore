@@ -223,7 +223,7 @@ What a source (polling or push) must do for the consumer to be right:
 - **Start-up and readiness.** Every pass end is applied, the first one included: a flag set is served as soon as its own
   source has loaded, and sources never wait for each other.
   - **First pull.** It is complete when no place is in `Pass.Waiting` (the places whose lane has not ended its first
-    look, loaded or failed), when the start bound passes, or when a state was restored from the cache directory. The
+    look, loaded or failed), or when the start bound passes. A restored state is served at once and is no first pull: the disk may be partial. The
     consumer reports it as `Status.Ready`, and `/readyz` is ready when it is true and the engine decided the generation
     that the consumer made (applied or rejected). Ready never goes back.
   - **Start bound.** `flagSets.startTimeout` (default one minute) is the deadline of a `context.WithTimeout` that
@@ -237,9 +237,14 @@ What a source (polling or push) must do for the consumer to be right:
     one may own. A claim between two different files (one name or API key) is decided by rank at each pass end, as on a
     running relay: when the later source loads first, its file is served, and when the earlier one loads the key moves
     to it once, with one generation per move.
-  - **A restored state** is served at once. While a place cannot be listed, the restored flag sets that no listed
-    source has confirmed stay as they are (the consumer keeps them as last good versions with no source file); the first
-    pass that lists every place drops those that are not there.
+  - **A restored state** is served at once. The ids of the restored flag sets are kept until a source confirms them
+    (`Status.Unconfirmed`). A restored flag set stays only while a place of one of its connections cannot be listed; it
+    goes when that place lists without it, or when every place is listed. Only restored flag sets stay this way: a file
+    that this process served and that a place reports gone is gone at once.
+  - **Cache writes.** `publish` hands a generation to the cache directory only when no place is waiting, so a partial
+    generation is never saved; it is served all the same.
+  - **Claim moves.** While the first pull is open, a name, API key or public flag key that moves to the file of an
+    earlier source is logged once (the flag set and the files, never a key) and counted in `Status.ClaimMoves`.
 
 Rules of the contract:
 

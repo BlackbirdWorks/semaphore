@@ -85,7 +85,10 @@ type startRig struct {
 	rec    *recorder
 	logs   *syncLogs
 	cancel context.CancelFunc
-	wg     sync.WaitGroup
+	// written are the generations that the consumer handed to the cache directory.
+	written []*flagdata.Generation
+	wg      sync.WaitGroup
+	wmu     sync.Mutex
 }
 
 // syncLogs is a log that the goroutines of a rig write to.
@@ -137,12 +140,19 @@ func startUp(t *testing.T, stores map[string]*heldStore, specs []polling.SourceS
 
 	logs := &syncLogs{}
 	rec := &recorder{}
+	rig := &startRig{}
 	cons := flagdata.New(&flagdata.Config{
 		Applier: rec, Expected: expected, StartTimeout: startBound, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+		OnGeneration: func(gen *flagdata.Generation) {
+			rig.wmu.Lock()
+			defer rig.wmu.Unlock()
+
+			rig.written = append(rig.written, gen)
+		},
 	})
 
 	ctx, cancel := context.WithCancel(t.Context())
-	rig := &startRig{src: src, cons: cons, rec: rec, logs: logs, cancel: cancel}
+	rig.src, rig.cons, rig.rec, rig.logs, rig.cancel = src, cons, rec, logs, cancel
 	events := make(chan flagsource.Event)
 
 	rig.wg.Go(func() { _ = cons.Run(ctx, events) })
@@ -502,6 +512,10 @@ func TestStartup_EarlierRankTakesAClaimWhenItLoadsLate(t *testing.T) {
 			)
 		}
 
+		assert.Equal(t, uint64(2), status.ClaimMoves, "the name and the API key moved")
+		assert.Equal(t, 2, strings.Count(rig.logs.String(), "a claim moved to the file of an earlier source"))
+		assert.NotContains(t, rig.logs.String(), "key-shared", "no key in the log")
+
 		rig.stop()
 	})
 }
@@ -520,4 +534,83 @@ func lastBytes(rec *recorder) []byte {
 	}
 
 	return out
+}
+
+// writtenCount is the number of generations that the cache directory was offered.
+func (r *startRig) writtenCount() int {
+	r.wmu.Lock()
+	defer r.wmu.Unlock()
+
+	return len(r.written)
+}
+
+// While a source has not reported, no generation goes to the cache directory (it would be restored as a whole state);
+// the first generation after the first pull does, and holds every flag set.
+func TestStartup_NoPartialGenerationGoesToTheCacheDirectory(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		storeA := newHeldStore(teamIn(nameTeam, "key-a", "a", 1))
+		storeB := newHeldStore(teamIn(nameTeamB, "key-b", "b", 2))
+		releaseB := storeB.hold(dirSets)
+		specs := []polling.SourceSpec{placeOf(connA, dirSets), placeOf(connB, dirSets)}
+
+		rig := startUp(t, map[string]*heldStore{connA: storeA, connB: storeB}, specs)
+
+		assert.Equal(t, 1, rig.cons.Status().FlagSets, "the loaded flag set is served")
+		assert.Equal(t, 0, rig.writtenCount(), "and is not offered to the cache directory")
+
+		time.Sleep(startBound)
+		synctest.Wait()
+
+		assert.True(t, rig.cons.Status().Ready)
+		assert.Equal(t, 0, rig.writtenCount(), "the bound makes the relay ready, and the state is still partial")
+
+		releaseB()
+		synctest.Wait()
+
+		require.Equal(t, 1, rig.writtenCount())
+		assert.Len(t, rig.written[0].Objects, 4, "two flag sets, each with a flag file and its document")
+
+		rig.stop()
+	})
+}
+
+// A file that a listed place reports gone is gone at once, while another place cannot be listed; so is a flag set
+// whose source was removed by a reload.
+func TestStartup_DeletedFlagSetGoesWhileAnotherPlaceIsDown(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		storeA := newHeldStore(merged(teamIn(nameTeam, "key-a", "a", 1), teamIn("team-c", "key-c", "c", 3)))
+		storeB := newHeldStore(teamIn(nameTeamB, "key-b", "b", 2))
+		storeD := newHeldStore(teamIn("team-d", "key-d", "d", 4))
+		specs := []polling.SourceSpec{placeOf(connA, dirSets), placeOf(connB, dirSets)}
+
+		rig := startUp(t, map[string]*heldStore{connA: storeA, connB: storeB, "bucket-d": storeD}, specs)
+		require.Equal(t, 3, rig.cons.Status().FlagSets)
+
+		// another place fails its pass; a file of the first one is deleted
+		storeB.down.Store(true)
+		storeA.remove(dirSets + "team-c.yaml")
+		time.Sleep(24 * time.Hour)
+		synctest.Wait()
+
+		status := rig.cons.Status()
+		require.Len(t, status.Incomplete, 1)
+		assert.Equal(t, 2, status.FlagSets, "the deleted flag set is gone, with its API key")
+		assert.ElementsMatch(t, []string{nameTeam, nameTeamB}, rig.served(t))
+
+		// a source is removed by a reload while the other place is still down: its flag sets go
+		changed, err := rig.src.SetSources([]polling.SourceSpec{specs[1]})
+		require.NoError(t, err)
+		require.True(t, changed)
+		synctest.Wait()
+
+		status = rig.cons.Status()
+		assert.Equal(t, 1, status.FlagSets)
+		assert.Equal(t, []string{nameTeamB}, rig.served(t))
+
+		rig.stop()
+	})
 }

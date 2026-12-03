@@ -26,6 +26,12 @@ type Status struct {
 	PassesSeen      uint64             `json:"passesSeen"`
 	Ready           bool               `json:"ready"`
 	StartTimedOut   bool               `json:"startTimedOut,omitzero"`
+	// Unconfirmed counts the flag sets of a restored state that no source has confirmed yet: they are served as they
+	// were saved, and go when their place is listed without them.
+	Unconfirmed int `json:"restoredUnconfirmed,omitzero"`
+	// ClaimMoves counts the names, API keys and public flag keys that moved from the file of a later source to the file
+	// of an earlier one while the first pull was open.
+	ClaimMoves uint64 `json:"startClaimMoves,omitzero"`
 }
 
 // Problem is a flag set file that cannot be served as it is now.

@@ -27,6 +27,11 @@ type FlagSourceInfo struct {
 	// sources of waitingFor, which are in incompleteSources, and the API keys of their flag sets answer as unknown keys
 	// until they have loaded.
 	StartTimedOut bool `json:"startTimedOut,omitzero"`
+	// RestoredUnconfirmed counts the flag sets restored from the cache directory that no source has confirmed yet.
+	RestoredUnconfirmed int `json:"restoredUnconfirmed,omitzero"`
+	// StartClaimMoves counts the names, API keys and public flag keys that moved from the file of a later source to the
+	// file of an earlier one while the first pull was open.
+	StartClaimMoves uint64 `json:"startClaimMoves,omitzero"`
 	// Generation is the computed generation of this relay, not comparable between relays.
 	Generation uint64 `json:"generation"`
 	// Passes and Failures count the passes and the failed ones.

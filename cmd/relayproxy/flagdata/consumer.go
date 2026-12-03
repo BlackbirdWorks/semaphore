@@ -90,31 +90,37 @@ type unit struct {
 type Consumer struct {
 	created        time.Time
 	applier        Applier
-	lastGood       map[string]*variant
-	log            *slog.Logger
+	checks         map[string]*checked
+	passed         map[string]map[flagID]int
 	loggedInval    map[string]struct{}
 	units          map[flagsource.Ref]*unit
 	lastPass       *flagsource.Event
 	passCh         chan struct{}
 	now            func() time.Time
 	used           map[string]struct{}
-	checks         map[string]*checked
-	passed         map[string]map[flagID]int
+	restored       map[string]struct{}
+	log            *slog.Logger
 	ready          chan struct{}
-	lastLogged     string
-	lastIgnore     string
+	claimed        map[string]claimHolder
+	lastGood       map[string]*variant
 	lastIncomplete string
 	sum            string
 	dates          string
+	lastIgnore     string
+	lastLogged     string
 	incomplete     []IncompleteSource
 	waiting        []flagsource.Scope
+	moves          []claimMove
+	downScopes     []flagsource.Scope
 	cfg            Config
 	stats          Status
+	claimMoves     uint64
 	revision       uint64
 	gen            uint64
 	readyOnce      sync.Once
 	mu             sync.Mutex
 	running        atomic.Bool
+	firstPullOpen  bool
 	timedOut       bool
 	timeoutLogged  bool
 	pulled         bool
@@ -317,6 +323,7 @@ func (c *Consumer) touch(ref flagsource.Ref) *unit {
 		ref: ref, origin: origin, label: flagsource.Label(origin), id: setObjectName(origin),
 	}
 	c.units[ref] = unt
+	delete(c.restored, unt.id)
 
 	return unt
 }
@@ -422,11 +429,22 @@ func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 	kept := *event
 	c.lastPass = &kept
+	c.firstPullOpen = !c.pulled
 
 	c.prune(event)
 
 	c.incomplete = incompleteOf(event.Incomplete)
 	c.waiting = event.Waiting
+
+	c.downScopes = c.downScopes[:0]
+	for _, inc := range event.Incomplete {
+		c.downScopes = append(c.downScopes, inc.Scope)
+	}
+
+	if len(c.incomplete) == 0 {
+		// every place is listed: a restored flag set that no source has is gone
+		c.restored = nil
+	}
 
 	if len(c.waiting) == 0 {
 		c.pulled = true
@@ -452,6 +470,7 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 		return
 	}
 
+	c.noteMoves(ctx)
 	c.noteIgnored(ctx, event)
 	c.noteIncomplete(ctx)
 	c.noteTimeout(ctx)
@@ -459,31 +478,55 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 	c.apply(ctx, res, invalid, now)
 }
 
-// ghosts are the flag set files of a restored state that no source has listed yet, while a place cannot be listed: such
-// a file may live in that place, so the version that was restored stays as it is (it holds its claims after every file
-// that is readable now). A file that was not there when the places are listed is dropped.
+// ghosts are the flag sets of a restored state that no source has confirmed yet, while a place that may hold them
+// cannot be listed: the version that was restored stays as it is (it holds its claims after every file that is readable
+// now). The place of a flag set file is not saved, so a restored flag set belongs to the places of the connections of
+// its flag files (to every place when it has none). Once such a place is listed and the file is not in it, the restored
+// flag set is gone, whatever other place is down. Only restored flag sets are ghosts: a file that this process served
+// and that a place reports gone is gone at once.
 func (c *Consumer) ghosts() []*unit {
-	if len(c.incomplete) == 0 {
-		return nil
-	}
-
-	known := make(map[string]struct{}, len(c.units))
-	for _, unt := range c.units {
-		known[unt.id] = struct{}{}
-	}
-
 	var out []*unit
 
-	for id := range c.lastGood {
-		if _, ok := known[id]; !ok {
-			out = append(
-				out,
-				&unit{id: id, origin: "restored/" + id, label: "restored/" + id, rank: math.MaxInt32, ghost: true},
-			)
+	for id := range c.restored {
+		vari := c.lastGood[id]
+		if vari == nil || !c.placeIsDown(vari) {
+			delete(c.restored, id)
+
+			continue
 		}
+
+		out = append(
+			out,
+			&unit{id: id, origin: "restored/" + id, label: "restored/" + id, rank: math.MaxInt32, ghost: true},
+		)
 	}
 
 	return out
+}
+
+// placeIsDown tells whether a place that may hold the flag set of a restored version cannot be listed now.
+func (c *Consumer) placeIsDown(vari *variant) bool {
+	if len(c.downScopes) == 0 {
+		return false
+	}
+
+	conns := map[string]struct{}{}
+
+	for i := range vari.objs {
+		if conn := vari.objs[i].obj.Connection; conn != VirtualConnection {
+			conns[conn] = struct{}{}
+		}
+	}
+
+	if len(conns) == 0 {
+		return true
+	}
+
+	return slices.ContainsFunc(c.downScopes, func(scope flagsource.Scope) bool {
+		_, ok := conns[scope.Connection]
+
+		return ok
+	})
 }
 
 // prune forgets the flag set files that the pass did not find in the places it listed. The ones in a place that it
@@ -638,6 +681,8 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Incomplete:      c.incomplete,
 		Waiting:         waitingOf(incompleteOf(scopesAsIncomplete(c.waiting))),
 		StartTimedOut:   c.timedOut && len(c.waiting) > 0,
+		Unconfirmed:     len(c.restored),
+		ClaimMoves:      c.claimMoves,
 		Ready:           c.pulled,
 		PassesSeen:      c.stats.PassesSeen,
 	}
@@ -731,7 +776,9 @@ func (c *Consumer) submit(res *result) {
 func (c *Consumer) publish(res *result) {
 	c.submit(res)
 
-	if c.cfg.OnGeneration == nil {
+	// the cache directory gets only a generation that every source has reported: a partial one would be restored as if it
+	// were whole (it is served all the same)
+	if c.cfg.OnGeneration == nil || len(c.waiting) > 0 {
 		return
 	}
 
@@ -805,4 +852,33 @@ type GenerationObject struct {
 	Format   string
 	Checksum flagspec.Checksum
 	Bytes    []byte
+}
+
+// claimHolder is the file that serves a claim and the flag set it serves.
+type claimHolder struct {
+	file string
+	set  string
+}
+
+// claimMove is a claim that went from the file of one source to the file of another.
+type claimMove struct {
+	kind string
+	set  string
+	from string
+	to   string
+}
+
+// noteMoves logs the claims that changed hands while the first pull was open: the file of a later source served them
+// until the earlier source loaded. It names the flag set and the files, never a key.
+func (c *Consumer) noteMoves(ctx context.Context) {
+	for i := range c.moves {
+		move := &c.moves[i]
+		c.log.LogAttrs(ctx, slog.LevelWarn,
+			"flag data: a claim moved to the file of an earlier source while the first pull was open",
+			slog.String("claim", move.kind), slog.String("flagSet", move.set),
+			slog.String("from", move.from), slog.String("to", move.to))
+	}
+
+	c.claimMoves += uint64(len(c.moves))
+	c.moves = nil
 }

@@ -85,34 +85,107 @@ func TestConsumer_Seed(t *testing.T) {
 		assert.Equal(t, uint64(1), contents[0].Generation)
 		assert.Len(t, contents[0].Objects, 2)
 		assert.Equal(t, uint64(1), rig.cons.Status().Generation)
-		assert.True(t, rig.cons.Status().Ready, "a restored state is served at once and counts as the first pull")
+		assert.False(
+			t,
+			rig.cons.Status().Ready,
+			"a restored state is served at once, and is no first pull: the disk may be partial",
+		)
+		assert.Equal(t, 1, rig.cons.Status().Unconfirmed, "the restored flag set is not confirmed by a source yet")
 	})
 
-	t.Run("a place that cannot be listed leaves the restored flag sets as they are", func(t *testing.T) {
+	t.Run(
+		"a restored flag set whose place cannot be listed stays, and is counted as not confirmed",
+		func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			rig.cons.Seed(restored)
+
+			down := pass()
+			down.Incomplete = []flagsource.Incomplete{
+				{Scope: flagsource.Scope{Connection: connSrc}, Reason: flagsource.ReasonUnavailable, Detail: textDown},
+			}
+			rig.feed(down)
+
+			status := rig.cons.Status()
+			assert.Equal(t, uint64(1), status.Generation, "the restored generation is not replaced by an empty one")
+			assert.Equal(t, 1, status.FlagSets)
+			assert.Equal(t, 1, status.Unconfirmed)
+			assert.Len(t, rig.rec.all(), 1)
+			assert.Len(t, status.Incomplete, 1)
+			assert.Empty(t, status.Invalid, "a restored flag set that is kept is no problem of a file")
+
+			// every place is listed and the flag set file is not there: it goes
+			rig.feed(pass())
+
+			status = rig.cons.Status()
+			assert.Equal(t, uint64(2), status.Generation)
+			assert.Equal(t, 0, status.FlagSets)
+			assert.Equal(t, 0, status.Unconfirmed)
+		},
+	)
+
+	t.Run(
+		"a restored flag set whose place is listed without it goes, whatever other place is down",
+		func(t *testing.T) {
+			t.Parallel()
+
+			rig := newRig(t)
+			rig.cons.Seed(restored)
+
+			other := pass()
+			other.Incomplete = []flagsource.Incomplete{
+				{Scope: downScope(), Reason: flagsource.ReasonUnavailable, Detail: textDown},
+			}
+			rig.feed(other)
+
+			status := rig.cons.Status()
+			assert.Equal(t, uint64(2), status.Generation)
+			assert.Equal(t, 0, status.FlagSets)
+			assert.Equal(t, 0, status.Unconfirmed)
+			assert.Len(t, status.Incomplete, 1)
+		},
+	)
+
+	t.Run("a source confirms the restored flag set", func(t *testing.T) {
 		t.Parallel()
 
 		rig := newRig(t)
 		rig.cons.Seed(restored)
 
-		down := pass()
+		down := pass(setOne)
 		down.Incomplete = []flagsource.Incomplete{
 			{Scope: downScope(), Reason: flagsource.ReasonUnavailable, Detail: textDown},
 		}
-		rig.feed(down)
+		rig.feed(one, down)
 
 		status := rig.cons.Status()
-		assert.Equal(t, uint64(1), status.Generation, "the restored generation is not replaced by an empty one")
+		assert.Equal(t, uint64(1), status.Generation)
 		assert.Equal(t, 1, status.FlagSets)
-		assert.Len(t, rig.rec.all(), 1)
-		assert.Len(t, status.Incomplete, 1)
-		assert.Empty(t, status.Invalid, "a restored flag set that is kept is no problem of a file")
+		assert.Equal(t, 0, status.Unconfirmed)
+	})
 
-		// every place is listed and the flag set file is not there: it goes
-		rig.feed(pass())
+	t.Run("a restored state is ready when the sources reported, not before", func(t *testing.T) {
+		t.Parallel()
 
-		status = rig.cons.Status()
-		assert.Equal(t, uint64(2), status.Generation)
-		assert.Equal(t, 0, status.FlagSets)
+		rig := newRig(t)
+		rig.cons.Seed(restored)
+
+		waiting := pass(setOne)
+		waiting.Waiting = []flagsource.Scope{downScope()}
+		waiting.Incomplete = []flagsource.Incomplete{
+			{
+				Scope:  downScope(),
+				Reason: flagsource.ReasonUnavailable,
+				Detail: "the first look at the place has not ended",
+			},
+		}
+		rig.feed(one, waiting)
+		assert.False(t, rig.cons.Status().Ready)
+		assert.Equal(t, 1, rig.cons.Status().FlagSets, "the restored flag set is served meanwhile")
+
+		rig.feed(pass(setOne))
+		assert.True(t, rig.cons.Status().Ready)
 	})
 
 	t.Run("the first pass with the same content makes no generation", func(t *testing.T) {

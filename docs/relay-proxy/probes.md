@@ -23,8 +23,8 @@ curl -s http://localhost:1031/readyz
 
 - The relay is not ready until the first round of the engine has ended (`starting`) and the first pull of the flag set
   files is complete (reason `waiting-for-flag-sets`): every source has reported once, listed or failed (a source with
-  no file counts), or the copy in the cache directory was restored. Without either, the relay retries with backoff and
-  stays up.
+  no file counts), or `flagSets.startTimeout` has passed. A copy in the cache directory is served at once but does not
+  make the relay ready: it may be partial. The relay retries with backoff and stays up.
   - **Serving and readiness are separate.** Each flag set is served as soon as its own source has loaded, also while
     `/readyz` says `503`: a client with its API key gets an answer.
   - A source that fails its first look has reported: it is a problem in `/info`, and it does not keep the relay waiting.
@@ -45,7 +45,8 @@ curl -s http://localhost:1031/readyz
   Staleness shows in `/info` and the metrics, never in `/readyz`.
 - A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, a degraded or pending
   flag set, or a source that failed or has not answered makes the state `degraded`, never unready.
-- With a cache directory a restart during an outage is ready at once.
+- With a cache directory a restart serves the saved flag sets at once. A store that is down fails its first look, which
+  is a report, so the relay is ready as soon as that look ends.
 - `shutting-down` is answered first on shutdown and stays until the process exits. The relay keeps serving during the
   drain delay, see [Shutdown in Kubernetes](#shutdown-in-kubernetes).
 

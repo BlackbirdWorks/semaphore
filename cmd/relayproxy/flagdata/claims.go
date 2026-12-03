@@ -115,6 +115,8 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	got := pick(claimants)
 	invalid, selected, origins := got.invalid, got.selected, got.origins
 
+	c.trackClaims(claimants)
+
 	slices.SortFunc(invalid, func(a, b Problem) int { return strings.Compare(a.File, b.File) })
 
 	res, err := c.assemble(selected, origins)
@@ -447,4 +449,44 @@ func collectObjects(selected []*variant, origins []string) *collected {
 	}
 
 	return col
+}
+
+// trackClaims notes who serves each claim, and which claims changed hands since the last pass while the first pull is
+// open.
+func (c *Consumer) trackClaims(claimants []*claimant) {
+	now := map[string]claimHolder{}
+
+	for _, claim := range claimants {
+		if claim.unt.ghost || claim.chosen == nil || claim.chosen.stub {
+			continue
+		}
+
+		for _, id := range claimsOfVariant(claim.chosen) {
+			now[id] = claimHolder{file: claim.unt.label, set: claim.chosen.name}
+		}
+	}
+
+	if c.firstPullOpen {
+		for id, holder := range now {
+			if was, ok := c.claimed[id]; ok && was.file != holder.file {
+				c.moves = append(c.moves, claimMove{
+					kind: claimKindOf(id), set: holder.set, from: was.file, to: holder.file,
+				})
+			}
+		}
+	}
+
+	c.claimed = now
+}
+
+// claimKindOf is the words for the kind of a claim identity.
+func claimKindOf(id string) string {
+	switch {
+	case strings.HasPrefix(id, "k\x00"):
+		return "API key"
+	case strings.HasPrefix(id, "p\x00"):
+		return "public flag key"
+	}
+
+	return "name"
 }

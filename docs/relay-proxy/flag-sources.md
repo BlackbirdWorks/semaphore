@@ -239,7 +239,7 @@ The relay keeps serving the last good state, and never serves half of a change.
   characters and free of control characters.
 - With no flag set file the relay is ready and serves no flag set: every key is `401`.
 - At a start the relay serves each flag set as soon as its own source has loaded, and is ready when **every source has
-  reported once** (listed, or failed), or at once when the cache directory restored a state. Until then `/readyz` answers
+  reported once** (listed, or failed), or when `flagSets.startTimeout` passes. Until then `/readyz` answers
   `503` with the reason `waiting-for-flag-sets`, and the flag sets that are loaded are served: serving and readiness are
   separate. A flag set file whose flag file is missing or invalid never delays either.
 - A flag set that never had a good version (its flag file is missing or invalid since the relay started) is not served:
@@ -443,6 +443,9 @@ without a volume: each replica reads the buckets itself.
 - `controlPlane.cacheDir` is optional.
 - Set it only if a restarted relay must serve the last good flags while the bucket is down.
 - It is a cache: an empty, old or damaged directory never changes what is served while the bucket is reachable.
+- A restart serves the saved flag sets at once, but is ready only when the sources have reported once, as without a
+  cache. A saved flag set that its source does not confirm stays served only while that source cannot be listed.
+- The relay writes a generation to it only after every source has reported once, so a partial state is never saved.
 - The directory holds API keys in clear: see [security](security.md#cache-directory).
 - After a roll back to an earlier version of the relay, the old version does not know the cache: it logs one error and
   runs without it, reading from the stores. It does not fail to start.
