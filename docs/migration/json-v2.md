@@ -24,6 +24,7 @@ What changed:
 | `[]byte` field given a JSON array of numbers (`[1,2]`); a fixed-size Go array given a shorter JSON array | Accepted (padded with zeros for the array) | An error (Go module users only; no product request has such a field) |
 | An element of a populated slice given `null` (`[1,null,3]` decoded onto a slice that holds values) | The old element stayed | Zeroed |
 | The wording of one error between processes | Always the same | "cannot" or "unable to" (`json: cannot unmarshal ...` or `json: unable to unmarshal ...`), chosen at random for each process by v2: two replicas can word one error differently, and a client must not parse the text |
+| A `time.Duration` in a value that is encoded or decoded (Go module only; no request, answer or file of the relay holds one) | A number of nanoseconds | An error: v2 has no default form for it. Give the field a type with its own `MarshalJSON` and `UnmarshalJSON` |
 | A Go value with no exported field in a flag value or an event (Go module only) | Written as `{}` | An encoding error |
 
 The status codes, the error codes and the shape of the error bodies are the same.

@@ -65,11 +65,10 @@ Four rules are enforced by tests in `internal/archtest`, and they run with `go t
    `pkgs/googlecreds`). Only an adapter does. The allow-list for this rule is empty.
 4. **JSON: `encoding/json/v2` through `pkgs/jsonkit`.** No file of the repository, test or not, imports `encoding/json`
    (v1), and every `Marshal`, `Unmarshal`, `MarshalWrite` or `UnmarshalRead` of `encoding/json/v2` passes an option set:
-   `jsonkit.Wire()` (the bytes that v1 wrote: sorted keys, `null` for a nil slice or map, escaped `<>&`, durations as
-   nanoseconds), `jsonkit.Lenient()` (what v1 and GO Feature Flag read: any case of a name, repeated names, invalid
+   `jsonkit.Wire()` (the bytes that v1 wrote: sorted keys, `null` for a nil slice or map, escaped `<>&`), `jsonkit.Lenient()` (what v1 and GO Feature Flag read: any case of a name, repeated names, invalid
    UTF-8) or `jsonkit.Strict()` (`Lenient` that refuses an unknown member). Why: the defaults of v2 differ from v1 in
    ways that a client, an ETag or a stored file can see. A number that must keep its spelling is a `jsonkit.Number`
-   (`jsonkit.LenientLiterals()` reads numbers of an `any` as such). There is no allow-list.
+   (`jsonkit.LenientLiterals()` reads numbers of an `any` as such). On the request path the same options are passed as arguments by `jsonkit.Marshal`, `MarshalWrite`, `MarshalWireLine` and `Unmarshal`, because a set built for each call costs an allocation. There is no allow-list.
 
 ### Adding a segment store kind
 
