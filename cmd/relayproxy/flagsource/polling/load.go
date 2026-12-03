@@ -217,7 +217,7 @@ func (r *loadRun) keep(key string, ent *entry) {
 }
 
 // readLoop reads the wants of the queue until it is closed.
-func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun, bud *budgets) {
+func (s *lane) readLoop(ctx context.Context, queue <-chan *want, run *loadRun, bud *budgets) {
 	for w := range queue {
 		ent, err := s.readOne(ctx, w, run, bud)
 		if err != nil {
@@ -235,7 +235,7 @@ func (s *Source) readLoop(ctx context.Context, queue <-chan *want, run *loadRun,
 // readOne reads one object. A failure that a retry may fix (the network, a 5xx, a limit of requests) is a problem of
 // the object, so that it never stops the objects of the other connections; the connection is not asked again in this
 // pass. Only a cancelled context fails the pass.
-func (s *Source) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets) (*entry, error) {
+func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets) (*entry, error) {
 	if detail := run.downDetail(w.ref.Connection); detail != "" && w.preset == nil && !w.known() {
 		return unavailable(detail), nil
 	}
@@ -283,7 +283,7 @@ func pickWants(wants []want) map[string]int {
 // pass, also when the pass fails: the next pass does not read it again. The result is by cache key; a problem of an
 // object (a failed read of a connection included) is in its entry, and the connections that failed are the second
 // result; a passed limit or a cancelled context is the error.
-func (s *Source) loadAll(
+func (s *lane) loadAll(
 	ctx context.Context,
 	wants []want,
 	bud *budgets,
@@ -334,7 +334,7 @@ feed:
 }
 
 // read is the entry of a want: the preset content of the flag set of the bootstrap file, or what load reads.
-func (s *Source) read(ctx context.Context, w *want) (*entry, error) {
+func (s *lane) read(ctx context.Context, w *want) (*entry, error) {
 	if w.preset != nil {
 		return &entry{listMarker: w.marker, body: w.preset}, nil
 	}
@@ -344,7 +344,7 @@ func (s *Source) read(ctx context.Context, w *want) (*entry, error) {
 
 // load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
 // the object (an entry that is not cached); a failure of the store itself is the error.
-func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) {
+func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 	if w.known() {
 		return &entry{
 			problem:   problemf(flagsource.ReasonNotFound, "the object does not exist"),
@@ -396,7 +396,7 @@ func (s *Source) load(ctx context.Context, w *want, old *entry) (*entry, error) 
 
 // changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes
 // between the two reads. It tells whether the two agree, and when they do not, the entry or error of the object.
-func (*Source) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
+func (*lane) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
 	again, getErr := backend.Store.Get(ctx, objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit})
 	if getErr != nil {
 		ent, readErr := unreadable(getErr, w.limit)

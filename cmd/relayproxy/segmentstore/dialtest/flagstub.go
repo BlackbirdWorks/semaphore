@@ -1,0 +1,579 @@
+package dialtest
+
+import (
+	"context"
+	"io"
+	"maps"
+	"net"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// defaultScanCount is the number of keys one SCAN returns when the command has no COUNT.
+const defaultScanCount = 10
+
+// cmdGetRange is the command that reads a part of a value.
+const cmdGetRange = "GETRANGE"
+
+// The arguments of a command that the stub reads by position.
+const (
+	argsOfGet     = 2 // GET key
+	argsOfRange   = 4 // GETRANGE key start end
+	scanArgsFirst = 2 // SCAN cursor [MATCH pattern] [COUNT n]
+	helloAuthAt   = 2 // HELLO 3 AUTH user password
+	helloAuthLen  = 5
+	halves        = 2 // a value is answered in two halves
+)
+
+// extras is what the tests of a flag source arrange on a [Stub]: the string keyspace, per-key and per-command faults,
+// credentials, and the log of the commands it received. Its zero value does nothing.
+type extras struct {
+	faultKey map[string]string
+	faultCmd map[string]string
+	held     map[string]func(context.Context)
+	stalled  map[string]func(context.Context)
+	topology *topology
+	user     string
+	password string
+	log      [][]string
+	mu       sync.Mutex
+	needAuth bool
+}
+
+// session is the state of one connection.
+type session struct{ authed bool }
+
+// Put sets the string value of a key, as SET does.
+func (s *Stub) Put(key, value string) {
+	if s.extra.topology != nil {
+		s = s.extra.topology.owner(key)
+	}
+
+	s.mu.Lock()
+	s.values[key] = value
+	s.mu.Unlock()
+}
+
+// PutSet makes the key a set, which a GET answers with WRONGTYPE.
+func (s *Stub) PutSet(key string, members ...string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.sets[key] = map[string]bool{}
+
+	for _, member := range members {
+		s.sets[key][member] = true
+	}
+}
+
+// Delete removes a key, as DEL does.
+func (s *Stub) Delete(key string) {
+	s.mu.Lock()
+	delete(s.values, key)
+	delete(s.sets, key)
+	s.mu.Unlock()
+}
+
+// FailKey makes every GET of the key answer with raw (RESP bytes, for example "-NOPERM no permission\r\n") until it is
+// called again for the key with an empty reply.
+func (s *Stub) FailKey(key, raw string) {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	if s.extra.faultKey == nil {
+		s.extra.faultKey = map[string]string{}
+	}
+
+	if raw == "" {
+		delete(s.extra.faultKey, key)
+
+		return
+	}
+
+	s.extra.faultKey[key] = raw
+}
+
+// FailCommand makes every command of that name (SCAN, GET) answer with raw until it is called again with an empty
+// reply.
+func (s *Stub) FailCommand(name, raw string) {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	if s.extra.faultCmd == nil {
+		s.extra.faultCmd = map[string]string{}
+	}
+
+	if raw == "" {
+		delete(s.extra.faultCmd, strings.ToUpper(name))
+
+		return
+	}
+
+	s.extra.faultCmd[strings.ToUpper(name)] = raw
+}
+
+// HoldKey makes a GET of the key call hold before it is answered, with a context that ends when the client closes the
+// connection (a cancelled or timed out read); the answer follows when hold returns. A nil hold clears it.
+func (s *Stub) HoldKey(key string, hold func(ctx context.Context)) {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	if s.extra.held == nil {
+		s.extra.held = map[string]func(context.Context){}
+	}
+
+	if hold == nil {
+		delete(s.extra.held, key)
+
+		return
+	}
+
+	s.extra.held[key] = hold
+}
+
+// StallKey makes a GET of the key answer in two parts: the size of the value and the first half of it, then a call of
+// stall, with a context that ends when the client closes the connection, then the rest. A nil stall clears it.
+func (s *Stub) StallKey(key string, stall func(ctx context.Context)) {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	if s.extra.stalled == nil {
+		s.extra.stalled = map[string]func(context.Context){}
+	}
+
+	if stall == nil {
+		delete(s.extra.stalled, key)
+
+		return
+	}
+
+	s.extra.stalled[key] = stall
+}
+
+// stalledReply answers a GET in two parts, with the hold between them, so that a read that is released gets the value.
+func stalledReply(conn net.Conn, read stalledRead, stall func(context.Context)) (string, bool) {
+	value := read.value
+
+	if !read.found {
+		return "$-1\r\n", true
+	}
+
+	half := len(value) / halves
+
+	// a client that has gone fails the write, and the hold ends at once with the context of the connection
+	_, _ = io.WriteString(conn, "$"+strconv.Itoa(len(value))+"\r\n"+value[:half])
+
+	waitHeld(conn, stall)
+
+	return value[half:] + "\r\n", true
+}
+
+// stalledRead is what a stalled read answers: the value, and whether the key is there.
+type stalledRead struct {
+	value string
+	found bool
+}
+
+// readOf is the value that a GET or a GETRANGE of the arguments answers.
+func (s *Stub) readOf(name string, args []string) stalledRead {
+	s.mu.Lock()
+	value, found := s.values[args[1]]
+	s.mu.Unlock()
+
+	if name == cmdGetRange {
+		value, found = rangeOf(value, args), true
+	}
+
+	return stalledRead{value: value, found: found}
+}
+
+// waitHeld calls the hold of the key of a GET, while a watcher ends its context when the client closes the connection.
+// The client sends nothing while it waits for the answer, so the watcher is the only reader of the connection, and the
+// deadline in the past ends it before the next command is read.
+func waitHeld(conn net.Conn, hold func(context.Context)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	watched := make(chan struct{})
+
+	go func() {
+		defer close(watched)
+
+		var one [1]byte
+
+		_, _ = conn.Read(one[:])
+
+		cancel()
+	}()
+
+	hold(ctx)
+
+	_ = conn.SetReadDeadline(time.Unix(1, 0))
+
+	<-watched
+
+	_ = conn.SetReadDeadline(time.Time{})
+}
+
+// RequireAuth makes the stub refuse every command of a connection that did not authenticate with the user (empty for
+// the default user) and the password: HELLO 3 AUTH or AUTH. A connection that is open keeps its login when the
+// password changes, as on a real server.
+func (s *Stub) RequireAuth(user, password string) {
+	s.extra.mu.Lock()
+	s.extra.needAuth, s.extra.user, s.extra.password = true, user, password
+	s.extra.mu.Unlock()
+}
+
+// Commands is the commands the stub received, each as its arguments, in order.
+func (s *Stub) Commands() [][]string {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	out := make([][]string, len(s.extra.log))
+	for i, args := range s.extra.log {
+		out[i] = slices.Clone(args)
+	}
+
+	return out
+}
+
+// intake is what the stub decides about a command while it holds the lock of the arrangements: the faults that apply,
+// whether a login is due, and the hold or stall of the key.
+type intake struct {
+	hold     func(context.Context)
+	stall    func(context.Context)
+	fault    string
+	needAuth bool
+}
+
+// take logs the command and reads the arrangements that apply to it.
+func (s *Stub) take(name string, args []string) intake {
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	s.extra.log = append(s.extra.log, slices.Clone(args))
+
+	plan := intake{needAuth: s.extra.needAuth, fault: s.extra.faultCmd[name]}
+
+	if plan.fault == "" && isRead(name) {
+		plan.fault = s.extra.faultCmd[cmdGet] // a fault of GET is a fault of every command that reads a value
+	}
+
+	if isRead(name) && len(args) >= argsOfGet {
+		plan.hold, plan.stall = s.extra.held[args[1]], s.extra.stalled[args[1]]
+
+		if plan.fault == "" {
+			plan.fault = s.extra.faultKey[args[1]]
+		}
+	}
+
+	return plan
+}
+
+// isRead reports whether a command reads the value of a key: the faults, holds and stalls of a key apply to it.
+func isRead(name string) bool { return name == cmdGet || name == cmdGetRange }
+
+// dispatch answers one command: the login rules and the faults first, then SCAN, then what the segment providers use.
+func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bool) {
+	name := strings.ToUpper(args[0])
+	plan := s.take(name, args)
+
+	if raw := s.answer.Load(); raw != nil {
+		return *raw, *raw != ""
+	}
+
+	if plan.needAuth && !sess.authed {
+		if reply, handled := s.login(sess, name, args); handled {
+			return reply, true
+		}
+	}
+
+	if plan.fault != "" {
+		return plan.fault, true
+	}
+
+	if plan.hold != nil {
+		waitHeld(conn, plan.hold)
+	}
+
+	if plan.stall != nil {
+		return stalledReply(conn, s.readOf(name, args), plan.stall)
+	}
+
+	return s.serveCommand(name, args)
+}
+
+// serveCommand answers a command that no arrangement took.
+func (s *Stub) serveCommand(name string, args []string) (string, bool) {
+	if t := s.extra.topology; t != nil {
+		if reply, handled := t.route(s, name, args); handled {
+			return reply, true
+		}
+	}
+
+	switch name {
+	case "COMMAND":
+		return "*0\r\n", true // no command table: a client that asks does without
+	case "SCAN":
+		return s.scan(args), true
+	case cmdGet:
+		if reply, handled := s.getWrongType(args); handled {
+			return reply, true
+		}
+	case "STRLEN":
+		return s.strlen(args), true
+	case cmdGetRange:
+		return s.getrange(args), true
+	case "EXISTS":
+		return s.exists(args), true
+	}
+
+	return s.reply(args)
+}
+
+// getrange answers GETRANGE key start end: the bytes from start to end, both included; an empty string for a key
+// that is not there; WRONGTYPE for a set.
+func (s *Stub) getrange(args []string) string {
+	if len(args) < argsOfRange {
+		return "-ERR wrong number of arguments for 'getrange' command\r\n"
+	}
+
+	if reply, handled := s.getWrongType(args); handled {
+		return reply
+	}
+
+	value := s.readOf(cmdGetRange, args).value
+
+	return bulk(value)
+}
+
+// rangeOf is the bytes of value that GETRANGE key start end names.
+func rangeOf(value string, args []string) string {
+	start, errStart := strconv.Atoi(args[2])
+	end, errEnd := strconv.Atoi(args[3])
+
+	if errStart != nil || errEnd != nil || start < 0 || end < start || start >= len(value) {
+		return ""
+	}
+
+	return value[start:min(end+1, len(value))]
+}
+
+// exists answers EXISTS key: one for a string or a set, zero for a key that is not there.
+func (s *Stub) exists(args []string) string {
+	s.mu.Lock()
+	_, isString := s.values[args[1]]
+	_, isSet := s.sets[args[1]]
+	s.mu.Unlock()
+
+	return ":" + strconv.Itoa(boolInt(isString || isSet)) + "\r\n"
+}
+
+// strlen answers STRLEN: the length of the string, zero for a key that is not there, WRONGTYPE for a set.
+func (s *Stub) strlen(args []string) string {
+	if reply, handled := s.getWrongType(args); handled {
+		return reply
+	}
+
+	s.mu.Lock()
+	value := s.values[args[1]]
+	s.mu.Unlock()
+
+	return ":" + strconv.Itoa(len(value)) + "\r\n"
+}
+
+func (s *Stub) getWrongType(args []string) (string, bool) {
+	s.mu.Lock()
+	_, isSet := s.sets[args[1]]
+	s.mu.Unlock()
+
+	if isSet {
+		return "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n", true
+	}
+
+	return "", false
+}
+
+// login handles the commands of a connection that has not authenticated; handled is false when the command passed.
+func (s *Stub) login(sess *session, name string, args []string) (string, bool) {
+	user, password, given := "", "", false
+
+	switch {
+	case name == cmdHello && len(args) >= helloAuthLen && strings.EqualFold(args[helloAuthAt], "AUTH"):
+		user, password, given = args[helloAuthAt+1], args[helloAuthAt+2], true
+	case name == cmdAuth && len(args) == argsOfGet:
+		user, password, given = "default", args[1], true
+	case name == cmdAuth && len(args) > argsOfGet:
+		user, password, given = args[1], args[2], true
+	case name == cmdHello:
+		return "-NOAUTH HELLO must be called with the client already authenticated\r\n", true
+	}
+
+	if !given {
+		return "-NOAUTH Authentication required.\r\n", true
+	}
+
+	s.extra.mu.Lock()
+	wantUser, wantPassword := s.extra.user, s.extra.password
+	s.extra.mu.Unlock()
+
+	if wantUser == "" {
+		wantUser = "default"
+	}
+
+	if user != wantUser || password != wantPassword {
+		return "-WRONGPASS invalid username-password pair or user is disabled.\r\n", true
+	}
+
+	sess.authed = true
+
+	return "", false
+}
+
+// scanRequest is a SCAN: where it starts, which keys it wants and how many it looks at.
+type scanRequest struct {
+	pattern string
+	cursor  int
+	count   int
+}
+
+// scanArgs reads SCAN cursor [MATCH pattern] [COUNT n]; the second result is the error reply of a bad command.
+func scanArgs(args []string) (scanRequest, string) {
+	cursor, err := strconv.Atoi(args[1])
+	if err != nil || cursor < 0 {
+		return scanRequest{}, "-ERR invalid cursor\r\n"
+	}
+
+	req := scanRequest{pattern: "*", cursor: cursor, count: defaultScanCount}
+
+	for i := scanArgsFirst; i+1 < len(args); i += 2 {
+		switch strings.ToUpper(args[i]) {
+		case "MATCH":
+			req.pattern = args[i+1]
+		case "COUNT":
+			req.count, err = strconv.Atoi(args[i+1])
+			if err != nil || req.count < 1 {
+				return scanRequest{}, "-ERR syntax error\r\n"
+			}
+		}
+	}
+
+	return req, ""
+}
+
+// scan answers SCAN over the string keys and the sets: the cursor is the position in the sorted keys, so a listing is
+// the same one on every call, and a key that is added or removed between two calls moves the later ones, as it may on a
+// server.
+func (s *Stub) scan(args []string) string {
+	req, bad := scanArgs(args)
+	if bad != "" {
+		return bad
+	}
+
+	s.mu.Lock()
+	keys := slices.Collect(maps.Keys(s.values))
+	keys = slices.AppendSeq(keys, maps.Keys(s.sets))
+	s.mu.Unlock()
+
+	slices.Sort(keys)
+
+	cursor := min(req.cursor, len(keys))
+	end := min(cursor+req.count, len(keys))
+	matcher := globRegexp(req.pattern)
+
+	var matched []string
+
+	for _, key := range keys[cursor:end] {
+		if matcher != nil && matcher.MatchString(key) {
+			matched = append(matched, key)
+		}
+	}
+
+	next := end
+	if end >= len(keys) {
+		next = 0
+	}
+
+	var out strings.Builder
+
+	out.WriteString("*2\r\n" + bulk(strconv.Itoa(next)) + "*" + strconv.Itoa(len(matched)) + "\r\n")
+
+	for _, key := range matched {
+		out.WriteString(bulk(key))
+	}
+
+	return out.String()
+}
+
+func bulk(value string) string { return "$" + strconv.Itoa(len(value)) + "\r\n" + value + "\r\n" }
+
+// globRegexp is the pattern of MATCH (* ? [set] [^set] and \ to take the next character as it is) as a regular
+// expression over the whole key; nil for a pattern that is none (a set that is not closed).
+func globRegexp(pattern string) *regexp.Regexp {
+	var out strings.Builder
+
+	out.WriteString("(?s)^")
+
+	runes := []rune(pattern)
+
+	for i := 0; i < len(runes); i++ {
+		switch char := runes[i]; char {
+		case '*':
+			out.WriteString(".*")
+		case '?':
+			out.WriteString(".")
+		case '[':
+			class, end := globClass(runes, i+1)
+			out.WriteString(class)
+
+			i = end
+		case '\\':
+			i = min(i+1, len(runes)-1)
+
+			out.WriteString(regexp.QuoteMeta(string(runes[i])))
+		default:
+			out.WriteString(regexp.QuoteMeta(string(char)))
+		}
+	}
+
+	out.WriteString("$")
+
+	matcher, err := regexp.Compile(out.String())
+	if err != nil {
+		return nil
+	}
+
+	return matcher
+}
+
+// globClass is the set that starts at from (after its "[") as a class of a regular expression, and where its "]" is.
+func globClass(pattern []rune, from int) (string, int) {
+	var out strings.Builder
+
+	out.WriteString("[")
+
+	i := from
+	if i < len(pattern) && pattern[i] == '^' {
+		out.WriteString("^")
+
+		i++
+	}
+
+	for ; i < len(pattern) && pattern[i] != ']'; i++ {
+		if pattern[i] == '\\' && i+1 < len(pattern) {
+			i++
+
+			out.WriteString(`\`)
+		}
+
+		out.WriteRune(pattern[i])
+	}
+
+	out.WriteString("]")
+
+	return out.String(), i
+}

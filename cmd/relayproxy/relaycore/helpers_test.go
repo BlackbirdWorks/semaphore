@@ -40,25 +40,88 @@ const (
 )
 
 // tickScheduler is the scheduler of the reader that the test drives: a round per tick, no timer.
+//
+// The change source runs a loop for each source. Each loop that waits is named by its wake channel (one for each
+// loop), so the test knows which loops wait and a loop that comes back before the others cannot count twice. A tick
+// goes to the loops that wait now, one tick for each.
 type tickScheduler struct {
+	// entered says that a loop began to wait: it holds one token at most, and the reader of it looks at who waits.
 	entered chan struct{}
-	release chan struct{}
+	waiting map[<-chan struct{}]chan struct{}
+	mu      sync.Mutex
 }
 
 func newTickScheduler() *tickScheduler {
-	return &tickScheduler{entered: make(chan struct{}, 64), release: make(chan struct{})}
+	return &tickScheduler{entered: make(chan struct{}, 1), waiting: map[<-chan struct{}]chan struct{}{}}
 }
 
 func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
-	s.entered <- struct{}{}
+	tick := make(chan struct{}, 1)
+
+	s.mu.Lock()
+	s.waiting[wake] = tick
+	s.mu.Unlock()
+
+	select {
+	case s.entered <- struct{}{}:
+	default:
+	}
 
 	select {
 	case <-wake:
+		s.leave(wake, tick)
+
 		return nil
 	case <-ctx.Done():
+		s.leave(wake, tick)
+
 		return fmt.Errorf("tick scheduler: %w", ctx.Err())
-	case <-s.release:
+	case <-tick:
 		return nil
+	}
+}
+
+// leave removes the loop from the ones that wait, unless a tick did.
+func (s *tickScheduler) leave(wake <-chan struct{}, tick chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.waiting[wake] == tick {
+		delete(s.waiting, wake)
+	}
+}
+
+func (s *tickScheduler) count() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.waiting)
+}
+
+// await waits until at least want loops wait.
+func (s *tickScheduler) await(want int, bound time.Duration) bool {
+	timeout := time.After(bound)
+
+	for s.count() < want {
+		select {
+		case <-s.entered:
+		case <-timeout:
+			return false
+		}
+	}
+
+	return true
+}
+
+// tick lets the loops that wait go on, one tick for each.
+func (s *tickScheduler) tick() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for wake, tick := range s.waiting {
+		tick <- struct{}{}
+
+		delete(s.waiting, wake)
 	}
 }
 
@@ -192,14 +255,14 @@ func parse(t *testing.T, doc string, opts bootstrap.LoadOptions) *bootstrap.Conf
 
 // rig is a core that runs on a bootstrap file, with the reader driven by the test.
 type rig struct {
-	core    *relaycore.Core
-	sched   *tickScheduler
-	rounds  chan flagruntime.RoundResult
-	exports *recorder
-	runDone chan error
-	cancel  context.CancelFunc
-	// wantShutdownErr is the error the cleanup expects from Shutdown; nil means none.
 	wantShutdownErr error
+	core            *relaycore.Core
+	sched           *tickScheduler
+	rounds          chan flagruntime.RoundResult
+	exports         *recorder
+	runDone         chan error
+	cancel          context.CancelFunc
+	lanes           int
 }
 
 // newDeps are the dependencies of a rig; the caller can adjust them before New.
@@ -231,6 +294,10 @@ func (r *rig) start(t *testing.T, cfg *bootstrap.Config, deps *relaycore.Deps) {
 	ctx, cancel := context.WithCancel(t.Context())
 	r.cancel = cancel
 
+	// the change source runs a loop for each source, and one for the flags section of the file; a file with none has
+	// one loop that says so
+	r.lanes = max(len(cfg.FlagSets.Sources)+boolInt(cfg.Flags != nil), 1)
+
 	core, err := relaycore.New(ctx, cfg, deps)
 	require.NoError(t, err)
 
@@ -255,13 +322,19 @@ func (r *rig) start(t *testing.T, cfg *bootstrap.Config, deps *relaycore.Deps) {
 	})
 }
 
-// settle waits until the reader ended a round and waits for its next tick.
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
+// settle waits until every loop of the reader ended a round and waits for its next tick.
 func (r *rig) settle(t *testing.T) {
 	t.Helper()
 
-	select {
-	case <-r.sched.entered:
-	case <-time.After(waitBound):
+	if !r.sched.await(max(r.lanes, 1), waitBound) {
 		require.FailNow(t, "the reader did not end its round")
 	}
 }
@@ -270,12 +343,11 @@ func (r *rig) settle(t *testing.T) {
 func (r *rig) poll(t *testing.T) {
 	t.Helper()
 
-	select {
-	case r.sched.release <- struct{}{}:
-	case <-time.After(waitBound):
+	if !r.sched.await(max(r.lanes, 1), waitBound) {
 		require.FailNow(t, "the change source is not waiting for a tick")
 	}
 
+	r.sched.tick()
 	r.settle(t)
 
 	// the end of the pass is handled by the flag data on its own goroutine
@@ -290,7 +362,18 @@ func (r *rig) poll(t *testing.T) {
 func (r *rig) awaitGeneration(t *testing.T, gen uint64) {
 	t.Helper()
 
-	timeout := time.After(waitBound)
+	r.awaitGenerationWithin(t, gen, waitBound)
+}
+
+// hungBound is shorter than the 20 seconds after which the request of a hung server ends by itself: what happens within
+// it did not wait for that request.
+const hungBound = 5 * time.Second
+
+// awaitGenerationWithin waits for the engine to apply the generation, at most for the bound.
+func (r *rig) awaitGenerationWithin(t *testing.T, gen uint64, bound time.Duration) {
+	t.Helper()
+
+	timeout := time.After(bound)
 
 	for {
 		select {
@@ -421,3 +504,15 @@ func prefixCases() []prefixCase {
 
 // azureKeyEnv is the variable that holds the account key in the bootstrap files of the Azure tests.
 const azureKeyEnv = "AZKEY"
+
+// tick lets n loops of the change source that wait go on, and waits for no round: a loop whose server hangs is not one
+// of them.
+func (r *rig) tick(t *testing.T, n int) {
+	t.Helper()
+
+	if !r.sched.await(n, hungBound) {
+		require.FailNow(t, "no loop of the change source is waiting for a tick")
+	}
+
+	r.sched.tick()
+}

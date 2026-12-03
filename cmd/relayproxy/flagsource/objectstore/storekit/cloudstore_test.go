@@ -1,9 +1,9 @@
 package storekit_test
 
 import (
-	"encoding/json/jsontext"
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -404,9 +404,9 @@ func TestHTTPStore_CloseIdleConnections(t *testing.T) {
 	requireClosed(t, closed)
 }
 
-// nanoseconds writes a time.Duration as a number of nanoseconds: v2 has no default form for it, and this test dumps
+// nanoseconds writes a [time.Duration] as a number of nanoseconds: v2 has no default form for it, and this test dumps
 // configuration structs that hold durations to look for a secret in the JSON.
-func nanoseconds() jsonv2.Options {
+func nanoseconds() interface{ jsonv2.Options } {
 	return jsonv2.WithMarshalers(jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
 		err := enc.WriteToken(jsontext.Int(int64(d)))
 		if err != nil {

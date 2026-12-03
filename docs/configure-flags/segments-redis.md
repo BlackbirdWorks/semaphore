@@ -44,6 +44,7 @@ flagSets:
 
 - The password is a `fromEnv` or `fromFile` reference. It is never printed.
 - Every connection setting is in the [bootstrap file reference](../relay-proxy/bootstrap-config.md#connections-name).
+- The same connection can also be a [flag source](../relay-proxy/flag-sources-redis.md).
 
 ## Data model
 

@@ -1,6 +1,6 @@
 # Flag sets from your buckets
 
-The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets, Azure Blob Storage containers, HTTP servers, GitHub repositories, GitLab projects, Bitbucket repositories, Kubernetes ConfigMaps or directories. You name the buckets in the
+The relay reads its flag sets from your S3 buckets, Google Cloud Storage buckets, Azure Blob Storage containers, HTTP servers, GitHub repositories, GitLab projects, Bitbucket repositories, Kubernetes ConfigMaps, Redis servers or directories. You name the buckets in the
 [bootstrap file](bootstrap-config.md). Under each prefix the relay finds **flag set files**, polls them, works out what
 changed and serves it.
 
@@ -10,9 +10,9 @@ changed and serves it.
   - Removing one of those flag sets also needs its `key` line removed and a `SIGHUP`, see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).
 - This is how GO Feature Flag runs too.
 
-For a first run see [getting started](getting-started.md). Google Cloud Storage, Azure Blob Storage, Kubernetes ConfigMap, HTTP, GitHub, GitLab and Bitbucket work the same way:
+For a first run see [getting started](getting-started.md). Google Cloud Storage, Azure Blob Storage, Kubernetes ConfigMap, Redis, HTTP, GitHub, GitLab and Bitbucket work the same way:
 see [Google Cloud Storage](flag-sources-gcs.md), [Azure Blob Storage](flag-sources-azure.md),
-[a Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md), [an HTTP server](flag-sources-http.md), [a GitHub repository](flag-sources-github.md) and
+[a Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md), [Redis](flag-sources-redis.md), [an HTTP server](flag-sources-http.md), [a GitHub repository](flag-sources-github.md) and
 [a GitLab project](flag-sources-gitlab.md) and [a Bitbucket repository](flag-sources-bitbucket.md). The last five name their flag set files with `key` because they cannot
 be listed.
 
@@ -35,7 +35,7 @@ flags:
   apiKeys: [key-1]                                 # optional: none makes the flag set public
 ```
 
-A MongoDB collection can be one of these flag files: see [flags from MongoDB](flag-sources-mongodb.md).
+A MongoDB collection can be one of these flag files: see [flags from MongoDB](flag-sources-mongodb.md). So can a PostgreSQL table: see [flags from PostgreSQL](flag-sources-postgresql.md). And a DynamoDB table: see [flags from DynamoDB](flag-sources-dynamodb.md).
 
 The relay lists and reads these files like the ones of a flag set file: a change, a new file and a removed file apply at
 the next look, and a later file wins on a duplicate flag key. The rest of this page is about **flag set files**, for
@@ -90,9 +90,9 @@ acme-team-a/
 
 | Key | Default | Meaning |
 |---|---|---|
-| `flagSets.sources[].connection` | required | A connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab` or `bitbucket` |
-| `flagSets.sources[].prefix` | whole bucket | A key prefix; a trailing slash is added. Not for `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap` |
-| `flagSets.sources[].key` | none | One flag set file, for an `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap` connection only (they cannot be listed) |
+| `flagSets.sources[].connection` | required | A connection of type `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `http`, `github`, `gitlab` or `bitbucket` |
+| `flagSets.sources[].prefix` | whole bucket | A key prefix; a trailing slash is added. Not for `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap`; a `redis` connection takes `prefix` or `key` |
+| `flagSets.sources[].key` | none | One flag set file, for an `http`, `github`, `gitlab`, `bitbucket` or `kubernetesConfigMap` connection (they cannot be listed), or a `redis` connection instead of a `prefix` |
 | `flagSets.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
 | `flagSets.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
 | `flagSets.maxObjects` | `20000` | The budget of **each source** in a look: the most objects (flag set files and flag files) it may read; more leaves that source as it is, see [Limits](#limits) |
@@ -134,6 +134,36 @@ Each entry of `flags` and `segments` is one of:
   > clients that hold the API keys the file names. Teams that must be kept apart need separate relays.
 - No flag set file, no flag set: a bucket that holds flag files alone serves nothing.
 - A flag file is the [flag format](../configure-flags/create-flags.md).
+
+## A slow source holds only its own flag sets
+
+Each entry of `flagSets.sources`, and the `flags` section of the bootstrap file, is polled on its own schedule. A source
+that hangs or fails does not hold the other sources:
+
+- The flag sets of the other sources are read, applied and told to open change streams at their own interval.
+- A source runs one pass at a time, never one for each interval. A pass that hangs is one pass: the source starts no
+  second one until it ends (a pass can read several objects at once).
+- A flag set that is already served keeps its last flags meanwhile.
+- `/info` lists the sources with the pass that runs (`runningSince`) and how many passes started (`attempts`).
+
+The limit: the flag sets of **one** source share that source's poll.
+
+- If one flag set of a source has flag files on another connection that is slow or hangs, the other flag sets of that
+  source wait for it. Put flag sets whose flag files live on a different connection in a source of their own.
+
+A flag set file that two sources contain belongs to the first of them: only that source reads it.
+
+- The consumers never get an older state of the file after a newer one, also when you change the sources: a read that
+  began before a newer state was sent is dropped, and the source reads again.
+- A change of the sources keeps the file. Every source is asked to read again, so the new first source takes it then;
+  a source whose pass is still running does it when that pass ends.
+
+At the start, with no restored state:
+
+- The relay is not ready until every source was listed. A source whose first look has not ended, or failed, counts as one
+  that is not listed yet.
+- With no `flagSets.startTimeout` the relay waits for ever, and serves no flag set meanwhile, not even those of the
+  sources that are healthy. See [A source that never completes](#a-source-that-never-completes).
 
 ## How the relay finds files
 

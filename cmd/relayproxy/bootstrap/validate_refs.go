@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // commonExporterKeys returns the keys that are valid for every exporter kind.
@@ -426,6 +427,7 @@ func (v *validator) flagSets() {
 			TypeGoogleStorage,
 			TypeAzureBlobStorage,
 			TypeKubernetesConfigMap,
+			TypeRedis,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,
@@ -451,18 +453,33 @@ func (v *validator) flagSets() {
 }
 
 // keyOnlyTypes names the connection types that cannot be listed: the text of the two refusals below.
-const keyOnlyTypes = "http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb"
+const keyOnlyTypes = "http, github, gitlab, bitbucket, kubernetesConfigMap, mongodb, postgresql or dynamodb"
 
 // errKeyKind is why a connection that lists takes no key.
 const errKeyKind = "connection %q is not of type " + keyOnlyTypes + ": use prefix"
 
-// errHTTPPrefix is why an http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb connection takes no prefix.
+// errHTTPPrefix is why a connection that cannot be listed (see keyOnlyTypes) takes no prefix.
 const errHTTPPrefix = "connection %q is of type " + keyOnlyTypes + ": it cannot be listed, so name the file with key"
 
-// sourceKey checks the key of a flag set source: only an http, github, gitlab, bitbucket, kubernetesConfigMap or
-// mongodb connection takes one, and it must take it (none can be listed, so a prefix is refused).
+// sourceKey checks the key of a flag set source: an http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb
+// connection must take one (none can be listed, so a prefix is refused), a redis connection may take one instead of a
+// prefix, and no other connection takes one.
 func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, known bool) {
 	if !known {
+		return
+	}
+
+	if conn.Redis != nil {
+		if src.Key != "" && src.Prefix != "" {
+			v.failf(base, ErrInvalidValue, "set key or prefix, not both")
+		}
+
+		if src.Key != "" {
+			v.setFileKey(base, src.Key)
+		}
+
+		v.redisPlace(base, src.Key, src.Prefix)
+
 		return
 	}
 
@@ -478,14 +495,37 @@ func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, k
 		v.failf(base+".prefix", ErrNotAllowed, errHTTPPrefix, src.Connection)
 	}
 
-	lower := strings.ToLower(src.Key)
+	if src.Key == "" {
+		v.failf(base+".key", ErrMissingValue, "name the flag set file of connection %q", src.Connection)
+
+		return
+	}
+
+	v.setFileKey(base, src.Key)
+}
+
+// maxRedisKeyBytes is the longest key or prefix that the redis store reads (storekit.MaxCloudKeyBytes).
+const maxRedisKeyBytes = 1024
+
+// redisPlace checks a key and a prefix of a redis source the way the store does, so that a source that could never
+// be read is refused at the start: no control character, at most 1024 bytes.
+func (v *validator) redisPlace(base, key, prefix string) {
+	for _, place := range []struct{ field, text string }{{".key", key}, {".prefix", prefix}} {
+		if len(place.text) > maxRedisKeyBytes || strings.ContainsFunc(place.text, unicode.IsControl) {
+			v.failf(base+place.field, ErrInvalidValue,
+				"expected a redis key of at most %d bytes and without a control character", maxRedisKeyBytes)
+		}
+	}
+}
+
+// setFileKey checks the key of a flag set file: a format the relay reads, and a clean relative path.
+func (v *validator) setFileKey(base, key string) {
+	lower := strings.ToLower(key)
 
 	switch {
-	case src.Key == "":
-		v.failf(base+".key", ErrMissingValue, "name the flag set file of connection %q", src.Connection)
 	case !strings.HasSuffix(lower, ".yaml") && !strings.HasSuffix(lower, ".yml") && !strings.HasSuffix(lower, ".json"):
 		v.failf(base+".key", ErrInvalidValue, "expected a flag set file: .yaml, .yml or .json")
-	case strings.HasPrefix(src.Key, "/") || strings.ContainsRune(src.Key, 0) || strings.Contains(src.Key, ".."):
+	case strings.HasPrefix(key, "/") || strings.ContainsRune(key, 0) || strings.Contains(key, ".."):
 		v.failf(base+".key", ErrInvalidValue, "expected a key without a leading slash and without ..")
 	}
 }

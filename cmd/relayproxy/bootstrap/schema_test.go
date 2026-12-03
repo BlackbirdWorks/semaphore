@@ -86,7 +86,7 @@ func TestSchemaShape(t *testing.T) {
 		wantOneOf    int
 	}{
 		{name: "root has the version key", def: "Config", wantProperty: "version", wantRequired: []string{"version"}},
-		{name: "connection is a union", def: "Connection", wantOneOf: 15},
+		{name: "connection is a union", def: "Connection", wantOneOf: 17},
 		{
 			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: keyCredsJSON,
 			wantRequired: []string{typeKey, "bucket"},
@@ -107,7 +107,11 @@ func TestSchemaShape(t *testing.T) {
 			name: "bitbucket member", def: "BitbucketConnection", wantProperty: "bitbucketToken",
 			wantRequired: []string{typeKey, slugKey},
 		},
-		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, "region"}},
+		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, regionKey}},
+		{
+			name: "dynamodb member", def: "DynamoDBConnection", wantProperty: regionKey,
+			wantRequired: []string{typeKey, regionKey},
+		},
 		{name: "secret reference", def: "Secret", wantProperty: "fromEnv"},
 	}
 
@@ -578,6 +582,7 @@ func emptyValueCases() []emptyValueCase {
 		{setting: "KinesisConnection.type", doc: "connections: {a: {type: \"\", stream: s}}"},
 		{setting: "SQSConnection.type", doc: "connections: {a: {type: \"\", queueUrl: \"https://q.example/q\"}}"},
 		{setting: "RedshiftConnection.type", doc: "connections: {a: {type: \"\", region: us-east-1}}"},
+		{setting: "DynamoDBConnection.type", doc: "connections: {a: {type: \"\", region: us-east-1}}"},
 		{setting: "FileConnection.type", doc: "connections: {a: {type: \"\", path: /srv/control}}"},
 		{setting: "HTTPConnection.type", doc: "connections: {a: {type: \"\", url: \"https://h.example/c\"}}"},
 		{setting: "GitHubConnection.type", doc: "connections: {a: {type: \"\", repositorySlug: acme/flags}}"},
@@ -603,6 +608,10 @@ func emptyValueCases() []emptyValueCase {
 		{
 			setting: "MongoDBConnection.type",
 			doc:     "connections: {a: {type: \"\", database: flags, uri: {fromEnv: MONGO_URI}}}",
+		},
+		{
+			setting: "PostgreSQLConnection.type",
+			doc:     "connections: {a: {type: \"\", uri: {fromEnv: PG_URI}}}",
 		},
 		{setting: "RedisConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},
 		{setting: "ValkeyConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},

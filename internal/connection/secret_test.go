@@ -1,15 +1,15 @@
 package connection_test
 
 import (
-	"encoding/json/jsontext"
-	"time"
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -356,9 +356,9 @@ func textString(secret connection.Secret) (string, error) {
 	return string(out), err
 }
 
-// nanoseconds writes a time.Duration as a number of nanoseconds: v2 has no default form for it, and this test dumps
+// nanoseconds writes a [time.Duration] as a number of nanoseconds: v2 has no default form for it, and this test dumps
 // configuration structs that hold durations to look for a secret in the JSON.
-func nanoseconds() jsonv2.Options {
+func nanoseconds() interface{ jsonv2.Options } {
 	return jsonv2.WithMarshalers(jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
 		err := enc.WriteToken(jsontext.Int(int64(d)))
 		if err != nil {

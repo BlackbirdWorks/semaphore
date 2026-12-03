@@ -2,7 +2,8 @@
 
 > [!NOTE]
 > The relay proxy does not run retrievers: it reads flag set files from a bucket or directory, see
-> [flag sets from your buckets](../../relay-proxy/flag-sources.md). This page is about the retriever of the Go module.
+> [flag sets from your buckets](../../relay-proxy/flag-sources.md). This page is about the retriever of the Go module (and the
+> `evaluate` command). To run the relay on a table, see [flags from PostgreSQL](../../relay-proxy/flag-sources-postgresql.md).
 
 ## Overview
 

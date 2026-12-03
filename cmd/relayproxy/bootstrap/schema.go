@@ -31,6 +31,8 @@ func JSONSchema() ([]byte, error) {
 		reflect.TypeFor[ValkeyConnection](),
 		reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
 		reflect.TypeFor[KubernetesConfigMapConnection](), reflect.TypeFor[MongoDBConnection](),
+		reflect.TypeFor[PostgreSQLConnection](),
+		reflect.TypeFor[DynamoDBConnection](),
 	} {
 		member := r.ReflectFromType(t)
 		maps.Copy(root.Definitions, member.Definitions)
@@ -248,14 +250,15 @@ func addRedshiftExclusions(def *jsonschema.Schema) {
 }
 
 // requireNonBlank makes the settings that the loader requires (and refuses blank) required in the schema: the
-// region of an S3 connection and the path of a file connection.
+// region of an S3 or a DynamoDB connection and the path of a file connection.
 func requireNonBlank(root *jsonschema.Schema) {
 	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}, {"HTTPConnection", "url"},
 		{"GitHubConnection", keySlug}, {"GitLabConnection", keySlug},
 		{"BitbucketConnection", keySlug},
 		{defGoogleStorage, keyBucket}, {defAzureBlobStorage, keyAccountName},
 		{defAzureBlobStorage, keyContainer}, {defKubernetesConfigMap, "namespace"},
-		{defKubernetesConfigMap, "configMap"}, {defMongoDB, "uri"}, {defMongoDB, keyDatabase}} {
+		{defKubernetesConfigMap, "configMap"}, {defMongoDB, "uri"}, {defMongoDB, keyDatabase},
+		{defPostgreSQL, "uri"}, {"DynamoDBConnection", "region"}} {
 		def := root.Definitions[req[0]]
 		def.Required = append(def.Required, req[1])
 

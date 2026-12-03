@@ -57,15 +57,43 @@ const (
 var errPortInUse = errors.New("address already in use")
 
 // tickScheduler is the scheduler of the reader that the test drives: a round per tick, no timer.
+//
+// The change source runs a loop for each source; the scheduler is a barrier for them: it reports one round when every
+// loop
+// has ended its own, and one tick lets every loop go on.
 type tickScheduler struct {
 	entered chan struct{}
 	release chan struct{}
 	// onStop runs when the polling loop is told to stop, that is during the stop of the core.
 	onStop func()
+	gate   chan struct{}
+	// waiting are the loops that wait now, each named by its wake channel (one for each loop): a loop that comes back
+	// before the others cannot count twice.
+	waiting map[<-chan struct{}]struct{}
+	// lanes is the number of loops that wait together; zero is one.
+	lanes int
+	mu    sync.Mutex
 }
 
 func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
-	s.entered <- struct{}{}
+	s.mu.Lock()
+
+	if s.gate == nil {
+		s.gate = make(chan struct{})
+	}
+
+	if s.waiting == nil {
+		s.waiting = map[<-chan struct{}]struct{}{}
+	}
+
+	gate := s.gate
+	s.waiting[wake] = struct{}{}
+	last := len(s.waiting) >= max(s.lanes, 1)
+	s.mu.Unlock()
+
+	if last {
+		s.entered <- struct{}{}
+	}
 
 	select {
 	case <-ctx.Done():
@@ -75,8 +103,37 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan s
 
 		return fmt.Errorf("tick scheduler: %w", ctx.Err())
 	case <-s.release:
+		// the loop that receives the tick lets the others go
+		s.mu.Lock()
+		current := s.gate == gate
+
+		if current {
+			clear(s.waiting)
+			s.gate = nil
+		}
+
+		s.mu.Unlock()
+
+		if !current {
+			// a loop that was let go already and is late: the tick belongs to the loops of the round that waits now
+			select {
+			case s.release <- struct{}{}:
+			case <-ctx.Done():
+			}
+
+			return nil
+		}
+
+		close(gate)
+
+		return nil
+	case <-gate:
 		return nil
 	case <-wake:
+		s.mu.Lock()
+		delete(s.waiting, wake)
+		s.mu.Unlock()
+
 		return nil
 	}
 }
@@ -156,6 +213,17 @@ type remoteStore struct {
 	sources string
 	// keepsMissing tells that the sources name their flag set files by key: a file that disappears keeps its flags.
 	keepsMissing bool
+	// lanes is the number of sources, each of which the change source loops over on its own; zero is one.
+	lanes int
+}
+
+// laneCount is the number of loops of the change source of the store.
+func (r *remoteStore) laneCount() int {
+	if r == nil {
+		return 1
+	}
+
+	return max(r.lanes, 1)
 }
 
 func (s *store) put(key string, data []byte) {
@@ -322,6 +390,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		client: testclient.New(t),
 		sched: &tickScheduler{
 			entered: make(chan struct{}, 64), release: make(chan struct{}), onStop: ropts.onCoreStop,
+			lanes: ropts.remote.laneCount(),
 		},
 		rounds:   make(chan flagruntime.RoundResult, 256),
 		reload:   make(chan struct{}, 1),

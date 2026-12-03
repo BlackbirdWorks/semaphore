@@ -43,6 +43,7 @@ func httpRemote(t *testing.T, fake *httpfake.Server) (*remoteStore, *httptest.Se
 		remove: fake.Delete,
 
 		keepsMissing: true,
+		lanes:        2,
 	}, srv
 }
 

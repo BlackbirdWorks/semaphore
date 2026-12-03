@@ -3,6 +3,8 @@ package connection
 import (
 	"context"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	"github.com/aws/aws-sdk-go-v2/service/redshiftdata"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
@@ -85,4 +87,40 @@ func stsTracing(provider tracing.TracerProvider) func(*sts.Options) {
 			opts.TracerProvider = provider
 		}
 	}
+}
+
+// DynamoDB returns the DynamoDB client of the connection name: the same client for every caller until the identity of
+// the connection changes. It records spans like the other clients, and its endpoint is the one of the connection.
+func (f *Factory) DynamoDB(ctx context.Context, name string) (*dynamodb.Client, error) {
+	var (
+		client  *dynamodb.Client
+		kindErr error
+	)
+
+	err := f.withEntry(ctx, name, false, func(ent *entry, cfg *aws.Config) {
+		if ent.kind != KindDynamoDB {
+			kindErr = &KindError{Name: name, Want: KindDynamoDB, Got: ent.kind}
+
+			return
+		}
+
+		if ent.dynamo == nil {
+			ent.dynamo = dynamodb.NewFromConfig(*cfg, func(opts *dynamodb.Options) {
+				if f.sdkTracer != nil {
+					opts.TracerProvider = f.sdkTracer
+				}
+			})
+		}
+
+		client = ent.dynamo
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if kindErr != nil {
+		return nil, kindErr
+	}
+
+	return client, nil
 }

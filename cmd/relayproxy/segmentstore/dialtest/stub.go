@@ -25,6 +25,13 @@ const (
 	crlf = 2
 )
 
+// The commands that the stub takes by name in more than one place.
+const (
+	cmdGet   = "GET"
+	cmdHello = "HELLO"
+	cmdAuth  = "AUTH"
+)
+
 var errProtocol = errors.New("not a command")
 
 // Stub is a loopback store. Its listener is open from the start and it is closed when the test ends. It speaks the
@@ -37,7 +44,9 @@ type Stub struct {
 	conns  map[net.Conn]struct{}
 	// answer is the raw reply to every command when set: a pointer to "" closes the connection at the first command.
 	answer atomic.Pointer[string]
-	wg     sync.WaitGroup
+	// extra is what the flag source tests arrange: faults, credentials, the log of commands, a cluster.
+	extra extras
+	wg    sync.WaitGroup
 	// accepting is the accept loop, which ends when the listener is closed.
 	accepting sync.WaitGroup
 	mu        sync.Mutex
@@ -77,6 +86,10 @@ func listen(t *testing.T, sets map[string][]string, values map[string]string, tl
 
 	stub := &Stub{
 		ln: listener, sets: map[string]map[string]bool{}, values: values, conns: map[net.Conn]struct{}{},
+	}
+
+	if stub.values == nil {
+		stub.values = map[string]string{}
 	}
 
 	for key, members := range sets {
@@ -135,13 +148,15 @@ func (s *Stub) serve(conn net.Conn) {
 
 	reader := bufio.NewReader(conn)
 
+	var sess session
+
 	for {
 		args, err := readCommand(reader)
 		if err != nil {
 			return
 		}
 
-		reply, ok := s.reply(args)
+		reply, ok := s.dispatch(conn, &sess, args)
 		if !ok {
 			return
 		}
@@ -160,13 +175,13 @@ func (s *Stub) reply(args []string) (string, bool) {
 	}
 
 	switch strings.ToUpper(args[0]) {
-	case "HELLO":
+	case cmdHello:
 		if len(args) > 1 && args[1] == "2" {
 			return "*2\r\n$6\r\nserver\r\n$6\r\nvalkey\r\n", true
 		}
 
 		return "%1\r\n+server\r\n+valkey\r\n", true
-	case "CLIENT", "SELECT", "AUTH":
+	case "CLIENT", "SELECT", cmdAuth:
 		return "+OK\r\n", true
 	case "CLUSTER":
 		return "-ERR This instance has cluster support disabled\r\n", true // a standalone store
@@ -182,8 +197,11 @@ func (s *Stub) reply(args []string) (string, bool) {
 		}
 
 		return out.String(), true
-	case "GET":
+	case cmdGet:
+		s.mu.Lock()
 		value, found := s.values[args[1]]
+		s.mu.Unlock()
+
 		if !found {
 			return "$-1\r\n", true
 		}

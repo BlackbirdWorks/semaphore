@@ -406,10 +406,8 @@ func (c *flagCheck) flag(name string, flag *Flag) {
 
 // step checks a scheduled step: its rules may update a named rule, so they are checked as partial.
 func (c *flagCheck) step(path string, flagVariations map[string]any, step *ScheduledStep) {
-	if step.Date == nil {
-		c.probs.addf(c.owner, CodeMissingValue, path+".date", "is required: a step without a date never applies")
-	}
-
+	// A step without a date is accepted, as GO Feature Flag accepts it: it never applies. The engine warns about it
+	// when it validates the flag.
 	c.variations = flagVariations
 
 	if len(step.Variations) > 0 {

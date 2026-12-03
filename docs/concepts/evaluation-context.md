@@ -31,11 +31,26 @@ gets the same variation.
 > [!CAUTION]
 > The top-level key `semaphore` (legacy alias `gofeatureflag`) is reserved. Do not use it for your own attributes.
 
+These fields are sub-keys of the `semaphore` object (they are not dotted names):
+
 | Field | Format | What it does |
 |---|---|---|
-| `semaphore.currentDateTime` | RFC 3339 date string | Overrides the current time for date-based rollouts (*experimentation*, *progressive*, *scheduled*) |
-| `semaphore.flagList` | `[]string` | In bulk evaluation (client SDKs), evaluates only the listed flags. Empty or unset: all flags |
-| `semaphore.exporterMetadata` | `map[string]string\|number\|bool` | Adds these pairs to the exported feature events |
+| `currentDateTime` | RFC 3339 date string | Overrides the current time for date-based rollouts (*experimentation*, *progressive*, *scheduled*) |
+| `flagList` | `[]string` | In bulk evaluation (client SDKs), evaluates only the listed flags. Empty or unset: all flags |
+| `exporterMetadata` | `map[string]string\|number\|bool` | Adds these pairs to the exported feature events |
+
+Example: evaluate the flag as if it were 1 July 2030 (OFREP request body):
+
+```json
+{
+  "context": {
+    "targetingKey": "user-1",
+    "semaphore": { "currentDateTime": "2030-07-01T00:00:00Z" }
+  }
+}
+```
+
+A request that sends no `currentDateTime` is evaluated at the time of the relay.
 
 The legacy key `gofeatureflag`, sent by GO Feature Flag providers, is still accepted with the same sub-keys and logs one
 warning. If both keys set the same field, `semaphore` wins.

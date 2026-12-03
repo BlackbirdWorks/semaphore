@@ -22,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// missingFlagSet is a flag set file whose flag file is not there.
+const missingFlagSet = "apiKeys: [k]\nflags:\n  - {key: flags/missing.yaml}\n"
+
 // chainStore is a bucket in memory: one page of keys, no request counting.
 type chainStore struct {
 	objectstore.NoLifecycle
@@ -211,7 +214,7 @@ func TestChain_NeverServableFlagSetIsShown(t *testing.T) {
 	t.Parallel()
 
 	store := newChainStore(
-		map[string]string{"flagsets/a.yaml": "apiKeys: [k]\nflags:\n  - {key: flags/missing.yaml}\n"},
+		map[string]string{"flagsets/a.yaml": missingFlagSet},
 	)
 	chain := newChain(t, store, nil)
 
@@ -231,6 +234,29 @@ func TestChain_NeverServableFlagSetIsShown(t *testing.T) {
 	assert.Contains(t, logs, "flagsets/a.yaml")
 	assert.Contains(t, logs, "flags/missing.yaml")
 	assert.Contains(t, logs, "WARN")
+}
+
+// A second flag set file that is not usable comes after the first (the places of a source report one after the other):
+// the log names each file once, and does not name the first one again.
+func TestChain_ANewUnusableFlagSetFileIsNamedOnceAndTheOldOneNotAgain(t *testing.T) {
+	t.Parallel()
+
+	first := "flagsets/first.yaml"
+	store := newChainStore(
+		map[string]string{first: missingFlagSet},
+	)
+	chain := newChain(t, store, nil)
+
+	require.NoError(t, chain.pass(t))
+
+	store.put("flagsets/b.yaml", "apiKeys: [j]\nflags:\n  - {key: flags/missing.yaml}\n")
+	chain.clk.Advance(time.Hour)
+	require.NoError(t, chain.pass(t))
+
+	logs := chain.logs.String()
+	assert.Equal(t, 2, strings.Count(logs, "flag data: a flag set file is not usable"), "one line for each file")
+	assert.Equal(t, 1, strings.Count(logs, first), "the first file is not named again")
+	assert.Equal(t, 1, strings.Count(logs, "flagsets/b.yaml"))
 }
 
 func TestChain_ShownTextIsBounded(t *testing.T) {
@@ -452,4 +478,32 @@ func TestChain_TwoFilesClaimOneKey(t *testing.T) {
 	require.Len(t, status.Invalid, 1)
 	assert.Contains(t, status.Invalid[0].File, "flagsets/b.yaml")
 	assert.Contains(t, status.Invalid[0].Reason, "is claimed by src/flagsets/a.yaml")
+}
+
+// A problem that goes away and comes back with the same file, reason and keptPrevious is named again; the status shows
+// it at every moment it lasts.
+func TestChain_AProblemThatComesBackIsNamedAgain(t *testing.T) {
+	t.Parallel()
+
+	const set = "flagsets/back.yaml"
+
+	body := missingFlagSet
+	store := newChainStore(map[string]string{set: body})
+	chain := newChain(t, store, nil)
+
+	require.NoError(t, chain.pass(t))
+	require.Len(t, chain.cons.Status().Invalid, 1)
+
+	store.remove(set)
+	chain.clk.Advance(time.Hour)
+	require.NoError(t, chain.pass(t))
+	require.Empty(t, chain.cons.Status().Invalid, "the file is gone: no problem")
+
+	store.put(set, body)
+	chain.clk.Advance(time.Hour)
+	require.NoError(t, chain.pass(t))
+	require.Len(t, chain.cons.Status().Invalid, 1, "the status shows it at every moment")
+
+	assert.Equal(t, 2, strings.Count(chain.logs.String(), "flag data: a flag set file is not usable"),
+		"named once for each time it begins")
 }

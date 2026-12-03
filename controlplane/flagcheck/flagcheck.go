@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -82,7 +83,7 @@ func (*Error) Is(target error) bool { return target == ErrInvalid }
 func Check(body []byte, format string) error {
 	flags, err := dto.ConvertToFlagStruct(body, format)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrInvalid, &decodeError{err: err, format: strings.ToLower(format)})
+		return fmt.Errorf("%w: %w", ErrInvalid, &decodeError{err: err, format: strings.ToLower(format), body: body})
 	}
 
 	return problemsOf(flags)
@@ -126,15 +127,18 @@ func problemsOf(flags map[string]dto.DTO) error {
 
 // safeKey makes a flag key fit for a message: one line, control characters gone, at most maxKey characters.
 func safeKey(key string) string {
-	text := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+	return stringsx.TruncateRunes(safeText(key), maxKey)
+}
+
+// safeText makes text fit for a message: one line, control characters gone.
+func safeText(key string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 
 		return r
 	}, key)), " ")
-
-	return stringsx.TruncateRunes(text, maxKey)
 }
 
 // decodeError is a failure to decode the file. Its text has the position and the kind of the failure only; Unwrap
@@ -142,13 +146,67 @@ func safeKey(key string) string {
 type decodeError struct {
 	err    error
 	format string
+	body   []byte
 }
 
 func (d *decodeError) Unwrap() error { return d.err }
 
 func (d *decodeError) Error() string {
+	if d.isDateError() {
+		return "decoding the flags: " + d.dateFacts()
+	}
+
 	return "decoding the flags: " + decodeFacts(d.format, d.err)
 }
+
+// isDateError tells a date that the decoder does not read from any other failure. The TOML decoder reports its own
+// text for it, not a [time.ParseError].
+func (d *decodeError) isDateError() bool {
+	if _, isTime := errors.AsType[*time.ParseError](d.err); isTime {
+		return true
+	}
+
+	_, isToml := errors.AsType[*toml.DecodeError](d.err)
+
+	return isToml && (strings.Contains(d.err.Error(), "parsing time") ||
+		strings.Contains(d.err.Error(), "dates are expected to have the format"))
+}
+
+// maxPath is the longest field path, in characters, that a message repeats.
+const maxPath = 200
+
+// dateFacts says which date of which flag is not read, and which forms are. The file is read again by the strict
+// reader of the controlplane package, which knows the path of the field (the key of the flag, then field names and
+// indexes: never a value); TOML has no such reader, so the decoder's own key and position are given.
+func (d *decodeError) dateFacts() string {
+	if d.format == "toml" {
+		if decodeErr, ok := errors.AsType[*toml.DecodeError](d.err); ok {
+			row, column := decodeErr.Position()
+
+			return fmt.Sprintf("invalid TOML at line %d, column %d: a date is not read in %s: %s",
+				row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), dateForms)
+		}
+	}
+
+	_, _, err := controlplane.UnmarshalFlags(d.body, d.format)
+
+	decode, ok := errors.AsType[*controlplane.DecodeError](err)
+	if ok && decode.Reason != "" && decode.Path != "" {
+		where := ""
+		if decode.Line > 0 {
+			where = fmt.Sprintf(" (line %d)", decode.Line)
+		}
+
+		return stringsx.TruncateRunes(safeText(decode.Path), maxPath) + ": " + decode.Reason + where
+	}
+
+	return decodeFacts(d.format, d.err)
+}
+
+// dateForms are the dates that the loader reads in TOML: an unquoted offset date-time, a local date-time (read in
+// the time zone of the relay) or a local date; a quoted string is not read.
+const dateForms = "an unquoted TOML date-time such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 " +
+	"(a date-time without an offset is read in the local time zone of the process)"
 
 var (
 	yamlLine   = regexp.MustCompile(`^line (\d+):`)

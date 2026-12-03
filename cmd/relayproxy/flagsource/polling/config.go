@@ -18,7 +18,7 @@ import (
 
 // Defaults and limits of a [Config].
 const (
-	// DefaultConcurrency is the number of objects read at the same time.
+	// DefaultConcurrency is the number of objects that one source reads at the same time.
 	DefaultConcurrency = 8
 	// DefaultPollInterval is the time between two passes.
 	DefaultPollInterval = 60 * time.Second
@@ -61,6 +61,8 @@ var (
 	ErrUnknownConnection = errors.New("polling: unknown connection")
 	// ErrRunning is returned by a [Source.Run] while another one runs.
 	ErrRunning = errors.New("polling: the source runs already")
+	// ErrStopped is returned by [Source.Refresh] when [Source.Run] stops before the pass that answers the call.
+	ErrStopped = errors.New("polling: the source stopped")
 	// ErrPass is the cause of every failed pass: the previous state stays.
 	ErrPass = errors.New("polling: pass failed")
 	// ErrTooManyKeys is the cause of a listing that holds more keys than the limit allows.
@@ -149,7 +151,9 @@ type Config struct {
 	MaxTotalBytes int64
 	// MaxSetFileBytes is the largest flag set file (default [DefaultMaxSetFileBytes]).
 	MaxSetFileBytes int64
-	// Concurrency is the number of objects read at the same time (default [DefaultConcurrency]).
+	// Concurrency is the number of objects that one source reads at the same time (default [DefaultConcurrency]). Every
+	// source has its own lane, so the total is the number of sources times this value; the limit of each connection still
+	// caps it.
 	Concurrency int
 	// BackoffMax caps the wait after failed passes (default [DefaultBackoffMax]).
 	BackoffMax time.Duration

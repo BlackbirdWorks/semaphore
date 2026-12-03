@@ -62,3 +62,10 @@ Use `percentage` on `initial` and `end` to start at a non-zero split or cap the 
 - At `initial.date`, traffic starts at **20% `variationB`** and **80% `variationA`**.
 - Between `initial.date` and `end.date`, **`variationB`** ramps smoothly from **20% to 80%**.
 - At and after `end.date`, traffic stays at **80% `variationB`** and **20% `variationA`**.
+
+## Dates and clients
+
+Date formats, and how clients see the ramp (polling clients see it, stream clients are not told), are on the [scheduled rollout](scheduled.md#date-formats) page.
+
+- With a rollout that no step changes, a user that is on the end variation stays on it as time passes. A [scheduled step](scheduled.md) that lowers the end percentage moves users back.
+- The ramp is computed from whole seconds.

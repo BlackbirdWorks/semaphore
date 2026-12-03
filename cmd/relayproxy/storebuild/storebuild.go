@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
-// type googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb, http, github, gitlab and bitbucket (flag
-// sources); the bootstrap package holds the setting and its rules and names no store.
+// type googleStorage, azureBlobStorage, kubernetesConfigMap, redis, mongodb, postgresql, http, github, gitlab and
+// bitbucket (flag sources); the bootstrap package holds the setting and its rules and names no store.
 package storebuild
 
 import (
@@ -19,10 +19,14 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/configmapstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/mongostore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/postgresstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -315,6 +319,32 @@ func Azure(
 	return store, nil
 }
 
+// Redis builds the store of a redis connection: the client of the segment store (same address, credentials, TLS and
+// timeouts, see [redisdial.NewClient]) behind the object store. With the providers enabled its commands are traced. The
+// client sends nothing until the first read.
+func Redis(
+	conn *bootstrap.RedisConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*redisstore.Store, error) {
+	client, err := redisdial.NewClient(conn, opts, providers)
+	if err != nil {
+		return nil, fmt.Errorf("redis store: %w", err)
+	}
+
+	files := make([]redisstore.FlagFile, 0, len(conn.FlagFiles))
+	for _, file := range conn.FlagFiles {
+		files = append(files, redisstore.FlagFile{Key: file.Key, Prefix: file.Prefix})
+	}
+
+	store, err := redisstore.New(&redisstore.Config{Client: client, Cluster: client.Cluster(), FlagFiles: files})
+	if err != nil {
+		_ = client.Close()
+
+		return nil, fmt.Errorf("redis store: %w", err)
+	}
+
+	return store, nil
+}
+
 // ConfigMap builds the store of a kubernetesConfigMap connection. With the providers enabled its requests are traced.
 func ConfigMap(
 	conn *bootstrap.KubernetesConfigMapConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
@@ -363,10 +393,57 @@ func MongoDB(
 	return store, nil
 }
 
+// PostgreSQL builds the store of a postgresql connection. With the providers enabled its statements are traced. The
+// logger receives the one line about the rows of a table that are not flags.
+func PostgreSQL(
+	ctx context.Context, conn *bootstrap.PostgreSQLConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	logger *slog.Logger,
+) (*postgresstore.Store, error) {
+	uri, err := resolveCredential(conn.URI, opts)
+	if err != nil {
+		return nil, fmt.Errorf("uri: %w", err)
+	}
+
+	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	var columns postgresstore.Columns
+	if conn.Columns != nil {
+		columns = postgresstore.Columns{
+			FlagName: conn.Columns.FlagName, Flagset: conn.Columns.Flagset, Config: conn.Columns.Config,
+		}
+	}
+
+	store, err := postgresstore.New(ctx, &postgresstore.Config{
+		Tracing: providers, Logger: logger, URI: uri, Columns: columns, CABundlePEM: caBundle,
+		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("postgresql store: %w", err)
+	}
+
+	return store, nil
+}
+
 func cloudRequestTimeout(t *bootstrap.CloudTimeouts) time.Duration {
 	if t == nil {
 		return 0
 	}
 
 	return duration(t.Request)
+}
+
+// DynamoDB builds the store of a dynamodb connection on the DynamoDB client that the provider (the connection factory)
+// gives for the connection name. timeouts.request is the deadline of one page of a read.
+func DynamoDB(
+	provider dynamostore.Provider, name string, conn *bootstrap.DynamoDBConnection, logger *slog.Logger,
+) *dynamostore.Store {
+	var request time.Duration
+	if conn.Timeouts != nil {
+		request = duration(conn.Timeouts.Request)
+	}
+
+	return dynamostore.New(provider, name, logger, dynamostore.WithRequestTimeout(request))
 }
