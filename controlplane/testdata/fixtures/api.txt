@@ -162,14 +162,14 @@ type FieldError struct {
 type Flag struct {
 	TrackEvents		*bool			`json:"trackEvents,omitempty"      yaml:"trackEvents,omitempty"`
 	Disable			*bool			`json:"disable,omitempty"          yaml:"disable,omitempty"`
-	Version			*string			`json:"version,omitzero"          yaml:"version,omitempty"`
-	Converter		*string			`json:"converter,omitzero"        yaml:"converter,omitempty"`
+	Version			*string			`json:"version,omitzero"           yaml:"version,omitempty"`
+	Converter		*string			`json:"converter,omitzero"         yaml:"converter,omitempty"`
 	Variations		map[string]any		`json:"variations,omitempty"       yaml:"variations,omitempty"`
 	Targeting		[]Rule			`json:"targeting,omitempty"        yaml:"targeting,omitempty"`
-	BucketingKey		*string			`json:"bucketingKey,omitzero"     yaml:"bucketingKey,omitempty"`
-	DefaultRule		*Rule			`json:"defaultRule,omitzero"      yaml:"defaultRule,omitempty"`
+	BucketingKey		*string			`json:"bucketingKey,omitzero"      yaml:"bucketingKey,omitempty"`
+	DefaultRule		*Rule			`json:"defaultRule,omitzero"       yaml:"defaultRule,omitempty"`
 	ScheduledRollout	[]ScheduledStep		`json:"scheduledRollout,omitempty" yaml:"scheduledRollout,omitempty"`
-	Experimentation		*Experimentation	`json:"experimentation,omitzero"  yaml:"experimentation,omitempty"`
+	Experimentation		*Experimentation	`json:"experimentation,omitzero"   yaml:"experimentation,omitempty"`
 	Metadata		map[string]any		`json:"metadata,omitempty"         yaml:"metadata,omitempty"`
 }
 type FlagCheck struct {
@@ -248,7 +248,7 @@ type ProgressiveRollout struct {
 	End	*ProgressiveRolloutStep	`json:"end,omitzero"     yaml:"end,omitempty"`
 }
 type ProgressiveRolloutStep struct {
-	Variation	*string		`json:"variation,omitzero"  yaml:"variation,omitempty"`
+	Variation	*string		`json:"variation,omitzero"   yaml:"variation,omitempty"`
 	Percentage	*float64	`json:"percentage,omitempty" yaml:"percentage,omitempty"`
 	Date		*"time".Time	`json:"date,omitempty"       yaml:"date,omitempty"`
 }
@@ -256,22 +256,22 @@ type Rule struct {
 	Name			*string			`json:"name,omitzero"               yaml:"name,omitempty"`
 	Query			*string			`json:"query,omitzero"              yaml:"query,omitempty"`
 	Variation		*string			`json:"variation,omitzero"          yaml:"variation,omitempty"`
-	Percentage		map[string]float64	`json:"percentage,omitempty"         yaml:"percentage,omitempty"`
+	Percentage		map[string]float64	`json:"percentage,omitempty"        yaml:"percentage,omitempty"`
 	ProgressiveRollout	*ProgressiveRollout	`json:"progressiveRollout,omitzero" yaml:"progressiveRollout,omitempty"`
-	Disable			*bool			`json:"disable,omitempty"            yaml:"disable,omitempty"`
+	Disable			*bool			`json:"disable,omitempty"           yaml:"disable,omitempty"`
 	OnError			*string			`json:"onError,omitzero"            yaml:"onError,omitempty"`
 }
 type ScheduledStep struct {
-	Date		*"time".Time		`json:"date,omitempty"            yaml:"date,omitempty"`
-	TrackEvents	*bool			`json:"trackEvents,omitempty"     yaml:"trackEvents,omitempty"`
-	Disable		*bool			`json:"disable,omitempty"         yaml:"disable,omitempty"`
+	Date		*"time".Time		`json:"date,omitempty"           yaml:"date,omitempty"`
+	TrackEvents	*bool			`json:"trackEvents,omitempty"    yaml:"trackEvents,omitempty"`
+	Disable		*bool			`json:"disable,omitempty"        yaml:"disable,omitempty"`
 	Version		*string			`json:"version,omitzero"         yaml:"version,omitempty"`
-	Variations	map[string]any		`json:"variations,omitempty"      yaml:"variations,omitempty"`
-	Targeting	[]Rule			`json:"targeting,omitempty"       yaml:"targeting,omitempty"`
+	Variations	map[string]any		`json:"variations,omitempty"     yaml:"variations,omitempty"`
+	Targeting	[]Rule			`json:"targeting,omitempty"      yaml:"targeting,omitempty"`
 	BucketingKey	*string			`json:"bucketingKey,omitzero"    yaml:"bucketingKey,omitempty"`
 	DefaultRule	*Rule			`json:"defaultRule,omitzero"     yaml:"defaultRule,omitempty"`
 	Experimentation	*Experimentation	`json:"experimentation,omitzero" yaml:"experimentation,omitempty"`
-	Metadata	map[string]any		`json:"metadata,omitempty"        yaml:"metadata,omitempty"`
+	Metadata	map[string]any		`json:"metadata,omitempty"       yaml:"metadata,omitempty"`
 }
 type SegmentCache struct {
 	MaxEntries	int	`json:"maxEntries,omitzero" yaml:"maxEntries,omitempty"`

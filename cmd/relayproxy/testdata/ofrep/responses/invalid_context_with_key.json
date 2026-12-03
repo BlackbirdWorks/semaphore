@@ -1,6 +1,6 @@
 {
   "errorCode": "INVALID_CONTEXT",
-  "errorDetails": "code=400, message=Bad Request, err=unexpected end of JSON input",
+  "errorDetails": "code=400, message=Bad Request, err=jsontext: unexpected EOF after offset 153",
   "reason": "ERROR",
   "key": "number-flag"
 }
