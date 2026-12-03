@@ -223,7 +223,8 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 
-	// the connection is registered: the state it is given is read now, and what is older is never written to it
+	// the connection is registered and held: the state it is given is read now, and no message of that state or of an
+	// older one is written to it (the service writes nothing before this call)
 	f.websocketService.Baseline(safeConn, f.snapshot(apiKey))
 
 	logger := logging.FromContext(r.Context())

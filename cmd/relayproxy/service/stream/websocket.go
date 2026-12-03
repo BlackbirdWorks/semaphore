@@ -69,12 +69,14 @@ type WebsocketStats struct {
 type KeyedWebsocketService interface {
 	// RegisterKeyed is Register for a connection that authenticated with an API key: the service keeps an identifier of
 	// the key (never the key), so that [WebsocketService.DisconnectRevoked] can close the connection when the key does
-	// not route to the flag set anymore. The connection is inactive: it receives nothing until
-	// [WebsocketService.Activate]. The caller checks the key again between the two, so that a key that was revoked by a
-	// swap that ran before the registration never receives a change.
+	// not route to the flag set anymore. The connection is held: the changes of its flag set are queued for it, and
+	// none is written before [OrderedWebsocketService.Baseline]. The caller checks the key again after the
+	// registration and ends the connection when it does not route to the flag set anymore (a key that was revoked
+	// by a swap that ran before the registration never receives a change, as nothing was written), and gives the
+	// baseline when it does.
 	RegisterKeyed(c WebsocketConnector, flagsetName, apiKey string)
-	// Activate makes a connection of RegisterKeyed receive the changes of its flag set. It returns false when the
-	// connection is not waiting anymore (its key was revoked or it left): the caller ends the connection.
+	// Activate tells whether a connection of RegisterKeyed is still registered. It returns false when it is not (its
+	// key was revoked or it left): the caller ends the connection.
 	Activate(c WebsocketConnector) bool
 	// DisconnectRevoked takes out of the list, before it returns, the connections whose key is not in routes anymore or
 	// routes to another flag set than the one of the connection, and returns what closes them: the caller runs it away
@@ -98,7 +100,9 @@ type OrderedWebsocketService interface {
 	BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache)
 	// Baseline tells the service the snapshot of the state that a connection was given, read after it was registered:
 	// the messages of older swaps are never written to it (it has their changes already); that of the swap itself is.
-	// It is for a connection of Register, RegisterAnonymous or Activate.
+	// A connection of RegisterAnonymous or RegisterKeyed is held until this call: messages are queued for it, but none
+	// is written before its baseline is known, so none that is older than its state is ever written. The caller reads
+	// the snapshot after the registration and calls Baseline at once.
 	Baseline(c WebsocketConnector, snapshot uint64)
 }
 
@@ -154,6 +158,9 @@ type wsClient struct {
 	scheduled bool
 	// writing is set while a writer is inside the write to the connection.
 	writing bool
+	// held is set from the registration of a connection of RegisterAnonymous or RegisterKeyed until its Baseline: the
+	// messages are queued but no writer takes them, so that none is written before the floor is known.
+	held bool
 	// dead is set when the client left or was closed: what waits for it is dropped.
 	dead bool
 	// closeRequested asks a writer to close the connection (the shutdown and the retirement of a slow client do).
@@ -179,7 +186,6 @@ type WebsocketServiceImpl struct {
 	log                *slog.Logger
 	anonymous          map[WebsocketConnector]struct{}
 	keyed              map[WebsocketConnector]uint64
-	inactive           map[WebsocketConnector]string
 	mutex              *sync.RWMutex
 	closed             chan struct{}
 	ready              *sync.Cond
@@ -220,7 +226,6 @@ func NewWebsocketService(opts ...Option) *WebsocketServiceImpl {
 		sets:               map[string]*flagsetRun{},
 		anonymous:          map[WebsocketConnector]struct{}{},
 		keyed:              map[WebsocketConnector]uint64{},
-		inactive:           map[WebsocketConnector]string{},
 		hasher:             newKeyHasher(),
 		mutex:              &sync.RWMutex{},
 		closed:             make(chan struct{}),
@@ -249,7 +254,8 @@ func (w *WebsocketServiceImpl) BroadcastFlagChanges(flagsetName string, diff not
 }
 
 // BroadcastChange is [WebsocketServiceImpl.BroadcastFlagChanges] for the change of a swap: a client that was queued a
-// message of a newer swap, or was given the state of one (see [WebsocketServiceImpl.Baseline]), does not get this one.
+// message of a newer swap, or was given the state of a newer one (see [WebsocketServiceImpl.Baseline]), does not get
+// this one. The diff of the swap of the baseline is sent: the client may not have it.
 func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache) {
 	if !w.hasClient(flagsetName) {
 		return
@@ -347,8 +353,9 @@ func (w *WebsocketServiceImpl) Stats() WebsocketStats {
 	}
 }
 
-// Baseline fixes the snapshot of the state a connection was given: the messages of older swaps are
-// dropped, those that wait for the connection too.
+// Baseline fixes the snapshot of the state a connection was given: the messages of older swaps are dropped, those that
+// wait for the connection too. It also releases a connection of RegisterAnonymous or RegisterKeyed: until then no
+// message was written to it, so none that is older than what the connection is given reaches it.
 func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64) {
 	w.mutex.RLock()
 	client := w.clients[conn]
@@ -360,7 +367,52 @@ func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64
 
 	client.mu.Lock()
 	client.floor = max(client.floor, snapshot)
+	dropped := client.dropOlderLocked()
+
+	release := client.held && !client.dead
+	client.held = false
+
+	// what was queued while the client was held is written now, or dropped by the writer when the floor has it
+	schedule := release && client.size > 0 && !client.scheduled
+	if schedule {
+		client.scheduled = true
+	}
+
 	client.mu.Unlock()
+
+	// what is older than the baseline leaves the ring at once: it would count toward the slots of the queue until a
+	// writer served it
+	if dropped > 0 {
+		w.countStale(uint64(dropped))
+		w.done(int64(dropped))
+	}
+
+	w.scheduleOrClose(client, schedule)
+}
+
+// dropOlderLocked takes the messages that are older than the floor out of the ring, keeping the order of the others,
+// and returns how many it took. The caller holds client.mu.
+func (c *wsClient) dropOlderLocked() int {
+	kept := 0
+
+	for i := range c.size {
+		entry := c.queue[(c.head+i)%WebsocketQueueDepth]
+		if entry.snapshot != 0 && entry.snapshot < c.floor {
+			continue
+		}
+
+		c.queue[(c.head+kept)%WebsocketQueueDepth] = entry
+		kept++
+	}
+
+	dropped := c.size - kept
+	for i := kept; i < c.size; i++ {
+		c.queue[(c.head+i)%WebsocketQueueDepth] = nil
+	}
+
+	c.size = kept
+
+	return dropped
 }
 
 // Register is adding the connection to the list of open connection of the flagset.
@@ -384,7 +436,7 @@ func (w *WebsocketServiceImpl) RegisterAnonymous(conn WebsocketConnector, flagse
 		return
 	}
 
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName}
+	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName, held: true}
 	w.anonymous[conn] = struct{}{}
 }
 
@@ -399,25 +451,22 @@ func (w *WebsocketServiceImpl) RegisterKeyed(conn WebsocketConnector, flagsetNam
 		return
 	}
 
-	w.inactive[conn] = flagsetName
+	// the client is in the list at once and held: a change that is broadcast before the key is checked again, or
+	// before the baseline is read, waits for the connection, so none falls between the registration and the baseline
+	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName, held: true}
 	w.keyed[conn] = id
 }
 
-// Activate puts a connection that waited into the list the broadcasts read.
+// Activate tells whether a connection of RegisterKeyed is still registered: it is not when its key was revoked or it
+// left meanwhile. The connection was in the list since RegisterKeyed (held, see [WebsocketServiceImpl.Baseline]), so
+// no change fell between the registration and now.
 func (w *WebsocketServiceImpl) Activate(conn WebsocketConnector) bool {
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
+	w.mutex.RLock()
+	defer w.mutex.RUnlock()
 
-	flagsetName, waiting := w.inactive[conn]
-	if !waiting {
-		return false
-	}
+	_, registered := w.clients[conn]
 
-	delete(w.inactive, conn)
-
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName}
-
-	return true
+	return registered
 }
 
 // DisconnectRevoked takes the connections of the keys that do not route to their flag set anymore out of the list, and
@@ -442,23 +491,16 @@ func (w *WebsocketServiceImpl) DisconnectRevoked(routes KeyRoutes) []func() {
 	)
 
 	for conn, id := range w.keyed {
-		flagsetName, waiting := w.inactive[conn]
-
+		// every keyed connection is in the list: the two are added and removed together
 		client := w.clients[conn]
-		if !waiting {
-			flagsetName = client.flagset
-		}
 
-		if set, ok := live[id]; ok && set == flagsetName {
+		if set, ok := live[id]; ok && set == client.flagset {
 			continue
 		}
 
-		if client != nil {
-			retired = append(retired, client)
-		}
+		retired = append(retired, client)
 
 		delete(w.clients, conn)
-		delete(w.inactive, conn)
 		delete(w.keyed, conn)
 
 		closers = append(closers, func() { closeConn(conn) })
@@ -512,7 +554,6 @@ func (w *WebsocketServiceImpl) Deregister(conn WebsocketConnector) {
 	delete(w.clients, conn)
 	delete(w.anonymous, conn)
 	delete(w.keyed, conn)
-	delete(w.inactive, conn)
 
 	w.mutex.Unlock()
 
@@ -599,17 +640,24 @@ func (w *WebsocketServiceImpl) enqueue(client *wsClient, entry *wsEntry) bool {
 
 	w.pending.Add(1)
 
-	schedule := !client.scheduled
-	client.scheduled = true
+	schedule := !client.scheduled && !client.held
+	if schedule {
+		client.scheduled = true
+	}
 
 	client.mu.Unlock()
 
-	if schedule && !w.schedule(client) {
-		// the service stopped between the check and the schedule: nobody serves the client, so it is closed here
-		_ = client.conn.Close()
-	}
+	w.scheduleOrClose(client, schedule)
 
 	return true
+}
+
+// scheduleOrClose schedules the client when the caller set its scheduled flag. When the service stopped between the
+// check and the schedule nobody serves the client, so it is closed here.
+func (w *WebsocketServiceImpl) scheduleOrClose(client *wsClient, schedule bool) {
+	if schedule && !w.schedule(client) {
+		_ = client.conn.Close()
+	}
 }
 
 // schedule puts the client in the run queue of its flag set and wakes a writer, or starts one while the pool is not
@@ -985,16 +1033,9 @@ func (w *WebsocketServiceImpl) shutdown() {
 		clients = append(clients, client)
 	}
 
-	// connections that wait for Activate have no client yet: they are closed with the others
-	waiting := make([]WebsocketConnector, 0, len(w.inactive))
-	for conn := range w.inactive {
-		waiting = append(waiting, conn)
-	}
-
 	clear(w.clients)
 	clear(w.anonymous)
 	clear(w.keyed)
-	clear(w.inactive)
 
 	w.mutex.Unlock()
 
@@ -1020,10 +1061,6 @@ func (w *WebsocketServiceImpl) shutdown() {
 
 	for _, client := range inline {
 		_ = client.conn.Close()
-	}
-
-	for _, conn := range waiting {
-		_ = conn.Close()
 	}
 
 	w.runMu.Lock()
