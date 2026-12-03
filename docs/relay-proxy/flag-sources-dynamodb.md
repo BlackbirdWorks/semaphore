@@ -19,11 +19,11 @@ one item for each flag. The relay serves the flags the same way as for S3: see
 Make a table whose key is the flag name, and put one item in it, with the AWS CLI:
 
 ```shell
-aws dynamodb create-table --table-name checkout \
+aws dynamodb create-table --region eu-west-1 --table-name checkout \
   --attribute-definitions AttributeName=flag,AttributeType=S \
   --key-schema AttributeName=flag,KeyType=HASH --billing-mode PAY_PER_REQUEST
 
-aws dynamodb put-item --table-name checkout --item '{
+aws dynamodb put-item --region eu-west-1 --table-name checkout --item '{
   "flag": {"S": "new-checkout"},
   "variations": {"M": {"enabled": {"BOOL": true}, "disabled": {"BOOL": false}}},
   "defaultRule": {"M": {"variation": {"S": "enabled"}}}
@@ -89,7 +89,7 @@ flags:
 | `BOOL`, `NULL` | `true` or `false`, `null` |
 | `L` | an array |
 | `M` | an object, with its names in order |
-| `SS`, `NS` | an array, sorted (a set has no order) |
+| `SS`, `NS` | an array, sorted as text (a set has no order): the numbers `"10"`, `"9"`, `"-1"` give `[-1,10,9]` |
 | `B`, `BS` | not supported: JSON has no bytes |
 
 - An item that has a `B` or `BS` attribute, at any depth, or lists and maps nested 64 levels or more, is left out and
@@ -172,6 +172,18 @@ A `dynamodb` connection takes the settings of the other AWS connections: `region
   edit is served.
 - The pages of a scan are not one snapshot. If items change while the pages of a long table are read, the flag file can
   mix two states for one poll; the next poll reads the new state. A change of several items is not a transaction.
+
+## One flag set, one outage
+
+The files of the `flags` section are one flag set, and the relay loads the files of one flag set together. While a
+DynamoDB table of that section cannot be read, the relay keeps the previous state of the **whole section**, the other
+files with it, until the table can be read again.
+
+- Example: `flags.sources` names a table and a file. The service is down and you edit the file: the edit is not served
+  until the table can be read.
+- This is how the flag data works for every kind of source in a flag set, not only DynamoDB.
+- When a table must not hold back other files, put it in a flag set file of its own (the second example above, with
+  `apiKeys`): each flag set file is loaded on its own.
 
 ## What is not supported
 
