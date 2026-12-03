@@ -148,14 +148,20 @@ A `dynamodb` connection takes the settings of the other AWS connections: `region
 | `region` | required | The AWS region of the tables |
 | `endpoint` | none (AWS) | The address of an emulator or a VPC endpoint |
 | `credentials` | `chain` | `chain`, `static`, `assumeRole` or `webIdentity`, the same as for S3 |
-| `timeouts.request` | `30s` | The longest one `Scan` request may take (one page, not the whole table) |
+| `timeouts.request` | `30s` | The longest one `Scan` page may take, all attempts included. The whole table has 10 times this |
 | `retry.maxAttempts` | `3` | The attempts of the AWS SDK for one request. The relay adds no retry of its own |
 | `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
 
 - The AWS SDK retries a throttled request and a server error by itself, up to `retry.maxAttempts`. After that the poll
   fails and the relay tries again at the next poll.
-- The request timeout of 30 seconds (`timeouts.request`) is for each `Scan`, one page. A table of many pages is not cut
-  short by it; the read ends when the relay stops or reloads, or when one page is slower than the timeout.
+- `timeouts.request` (30 seconds by default) means two things for this connection:
+  - In the connection, it is the time to wait for the response headers of one attempt of the AWS SDK.
+  - In the flag source, it is the deadline of one whole `Scan` page: the body and all the attempts of the SDK, with the
+    waits between them, are inside it.
+- The read of the whole table has a deadline of its own: 10 times `timeouts.request`, 5 minutes by default. A table of
+  many pages is not cut short by the page timeout, but no read, however many pages or throttles, runs longer than that.
+- The size of every item that was read counts toward the [size limit](flag-sources.md#limits), also the items that are
+  left out.
 
 ## What the relay does with an answer
 

@@ -10,7 +10,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
@@ -129,9 +128,7 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 
 		set.stores[name], set.listers[name] = store, store
 	case conn.DynamoDB() != nil:
-		set.stores[name] = dynamostore.New(
-			set.factory, name, set.logger, dynamostore.WithRequestTimeout(awsRequestTimeout(conn.Dynamo.Timeouts)),
-		)
+		set.stores[name] = storebuild.DynamoDB(set.factory, name, conn.Dynamo, set.logger)
 	case conn.MongoDB() != nil:
 		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers, set.logger)
 		if err != nil {
@@ -200,13 +197,4 @@ func openCacheDir(
 		MaxObjectBytes:   cachestate.DefaultMaxObjectBytes,
 		MaxBytes:         cachestate.DefaultMaxTotalBytes,
 	})
-}
-
-// awsRequestTimeout is the request timeout of the AWS settings of a connection, zero when none is set.
-func awsRequestTimeout(timeouts *bootstrap.Timeouts) time.Duration {
-	if timeouts == nil || timeouts.Request == nil {
-		return 0
-	}
-
-	return time.Duration(*timeouts.Request)
 }

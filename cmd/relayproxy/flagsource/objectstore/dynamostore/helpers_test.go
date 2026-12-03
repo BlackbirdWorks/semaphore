@@ -93,3 +93,14 @@ func tracedFactory(t *testing.T, endpoint string, providers tracing.Providers) *
 func fastRetry() connection.Retry {
 	return connection.Retry{MaxAttempts: 2, MaxBackoff: time.Millisecond}
 }
+
+// fakeStoreWith is fakeStore with options of the store.
+func fakeStoreWith(t *testing.T, opts ...dynamostore.Option) (*dynamofake.Server, *dynamostore.Store) {
+	t.Helper()
+
+	srv := dynamofake.New(t)
+
+	return srv, dynamostore.New(
+		factoryOn(t, srv.URL(), settings{retry: connection.Retry{MaxAttempts: 1}}), connName, nil, opts...,
+	)
+}

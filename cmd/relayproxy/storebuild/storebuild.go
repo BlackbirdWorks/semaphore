@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/configmapstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/mongostore"
@@ -369,4 +370,17 @@ func cloudRequestTimeout(t *bootstrap.CloudTimeouts) time.Duration {
 	}
 
 	return duration(t.Request)
+}
+
+// DynamoDB builds the store of a dynamodb connection on the DynamoDB client that the provider (the connection factory)
+// gives for the connection name. timeouts.request is the deadline of one page of a read.
+func DynamoDB(
+	provider dynamostore.Provider, name string, conn *bootstrap.DynamoDBConnection, logger *slog.Logger,
+) *dynamostore.Store {
+	var request time.Duration
+	if conn.Timeouts != nil {
+		request = duration(conn.Timeouts.Request)
+	}
+
+	return dynamostore.New(provider, name, logger, dynamostore.WithRequestTimeout(request))
 }

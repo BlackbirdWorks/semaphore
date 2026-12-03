@@ -18,6 +18,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
+// OverallFactor is the number of request timeouts that the read of a whole table may take: with the default of 30
+// seconds the read ends after 5 minutes, whatever the pages are.
+const OverallFactor = 10
+
 // KeySuffix ends the key of a flag set: the table is the key without it.
 const KeySuffix = ".json"
 
@@ -46,9 +50,9 @@ type Store struct {
 // Option adjusts a [Store].
 type Option func(*Store)
 
-// WithRequestTimeout bounds each request of a read: one Scan call, a page. The read as a whole is bounded by the
-// context of the caller only, so a large table or a throttled one that takes several pages is not cut short. Zero or
-// less keeps [storekit.DefaultCloudRequestTimeout].
+// WithRequestTimeout bounds each request of a read: one Scan call, a page, with all the attempts of the SDK and the
+// waits between them. The read as a whole has a deadline of [OverallFactor] times that, and the context of the caller.
+// Zero or less keeps [storekit.DefaultCloudRequestTimeout].
 func WithRequestTimeout(timeout time.Duration) Option {
 	return func(s *Store) {
 		if timeout > 0 {
@@ -96,8 +100,9 @@ func TableOf(key string) (string, bool) {
 //   - The table is read with Scan, page after page, with consistent reads, and the read stops with
 //     [objectstore.ErrTooLarge] as soon as the file would be over the limit. The pages are not one snapshot: a change
 //     while they are read can tear the answer, and the next poll reads the new state.
-//   - Each Scan has its own request timeout (see [WithRequestTimeout]); the read as a whole ends with the context of
-//     the caller.
+//   - Each Scan has its own request timeout (see [WithRequestTimeout]); the read as a whole ends after [OverallFactor]
+//     request timeouts, or with the context of the caller.
+//   - The size of the items that are left out counts toward the limit.
 //   - The items that are left out are logged at every read.
 //   - The SDK retries a throttled or failed page by its own retryer, set on the connection (retry.maxAttempts); the
 //     store adds no retry of its own.
@@ -118,6 +123,9 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	limit := max(req.Limit, 0)
+
+	ctx, cancel := context.WithTimeout(ctx, s.timeout*OverallFactor)
+	defer cancel()
 
 	set, err := scan(ctx, client, table, limit, s.timeout)
 	if err != nil {

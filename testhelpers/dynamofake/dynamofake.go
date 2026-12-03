@@ -62,10 +62,12 @@ type Failure struct {
 type Server struct {
 	srv       *httptest.Server
 	tables    map[string][]jsontext.Value
+	endless   map[string]bool
 	accessKey string
 	failures  []Failure
 	requests  []Request
 	pageSize  int
+	stallFrom int
 	mu        sync.Mutex
 }
 
@@ -73,7 +75,7 @@ type Server struct {
 func New(tb testing.TB) *Server {
 	tb.Helper()
 
-	fake := &Server{tables: map[string][]jsontext.Value{}, pageSize: DefaultPageSize}
+	fake := &Server{tables: map[string][]jsontext.Value{}, endless: map[string]bool{}, pageSize: DefaultPageSize}
 	fake.srv = httptest.NewServer(http.HandlerFunc(fake.serve))
 	tb.Cleanup(fake.srv.Close)
 
@@ -111,6 +113,23 @@ func (s *Server) SetPageSize(size int) {
 	defer s.mu.Unlock()
 
 	s.pageSize = size
+}
+
+// StallFrom makes the fake hold the answer of the nth request and of every later one (counted from 1): it sends the
+// status and the headers and then no body, until the client gives up. Zero turns it off.
+func (s *Server) StallFrom(request int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.stallFrom = request
+}
+
+// SetEndless makes Scan of the table answer without end: pages with no item and a cursor for the next one.
+func (s *Server) SetEndless(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.endless[name] = true
 }
 
 // RequireAccessKey makes the fake refuse a request that is not signed with the access key id.
@@ -186,12 +205,22 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	s.requests = append(s.requests, Request{
 		Target: target, Table: input.table, AccessKey: key, ConsistentRead: input.consistentRead,
 		Continued: len(input.start) > 0,
 	})
+
+	stall := s.stallFrom > 0 && len(s.requests) >= s.stallFrom
+
+	if stall {
+		s.mu.Unlock()
+		stallAnswer(w, r)
+
+		return
+	}
+
+	defer s.mu.Unlock()
 
 	switch {
 	case len(s.failures) > 0:
@@ -204,6 +233,18 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		s.scan(w, &input)
 	}
+}
+
+// stallAnswer sends the headers and holds the body until the client is gone.
+func stallAnswer(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+	w.WriteHeader(http.StatusOK)
+
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
+
+	<-r.Context().Done()
 }
 
 // scan answers one page of the table from the cursor of the request.
@@ -230,6 +271,17 @@ func (s *Server) scan(w http.ResponseWriter, input *scanInput) {
 		}
 
 		from, _ = strconv.Atoi(typed["N"])
+	}
+
+	if s.endless[input.table] {
+		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+
+		_ = json.MarshalWrite(w, map[string]any{
+			"Items": []string{}, "Count": 0,
+			"LastEvaluatedKey": map[string]jsontext.Value{cursorField: jsontext.Value(`{"N":"1"}`)},
+		})
+
+		return
 	}
 
 	from = min(max(from, 0), len(items))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
@@ -127,12 +129,14 @@ func TestStore_Get_RequestTimeoutIsPerPage(t *testing.T) {
 }
 
 // A page that takes longer than the request timeout fails the read with the deadline, also after pages that were
-// fast. The read as a whole has no deadline of its own.
+// fast. The timeout is long: only the page that the fake holds uses it up.
 func TestStore_Get_PageOverTheTimeout(t *testing.T) {
 	t.Parallel()
 
-	transport := &pageTransport{stallAt: 3}
-	store := pagedStore(t, 5, transport, dynamostore.WithRequestTimeout(50*time.Millisecond))
+	srv, store := fakeStoreWith(t, dynamostore.WithRequestTimeout(500*time.Millisecond))
+	srv.SetPageSize(1)
+	srv.SetTable(table, itemA, `{"flag":{"S":"b"}}`, `{"flag":{"S":"c"}}`, `{"flag":{"S":"d"}}`)
+	srv.StallFrom(3)
 
 	_, err := read(t.Context(), store, keyFlags, "")
 	require.ErrorIs(t, err, context.DeadlineExceeded)
@@ -140,5 +144,41 @@ func TestStore_Get_PageOverTheTimeout(t *testing.T) {
 	fetch, isFetch := errAsFetch(err)
 	require.True(t, isFetch)
 	assert.True(t, fetch.Retryable)
-	assert.Len(t, transport.deadlines(), 3, "the read stops at the page that was too slow")
+	assert.Len(t, srv.Requests(), 3, "the read stops at the page that was held")
+}
+
+// A table that never ends (pages with no item and a cursor) ends with the deadline of the whole read.
+func TestStore_Get_EndlessPages(t *testing.T) {
+	t.Parallel()
+
+	srv, store := fakeStoreWith(t, dynamostore.WithRequestTimeout(5*time.Millisecond))
+	srv.SetTable(table)
+	srv.SetEndless(table)
+
+	_, err := read(t.Context(), store, keyFlags, "")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	fetch, isFetch := errAsFetch(err)
+	require.True(t, isFetch)
+	assert.True(t, fetch.Retryable)
+	assert.NotEmpty(t, srv.Requests())
+}
+
+// The items that are left out count toward the size limit.
+func TestStore_Get_LeftOutItemsCountForTheLimit(t *testing.T) {
+	t.Parallel()
+
+	srv, store := fakeStore(t)
+	srv.SetPageSize(1)
+
+	items := make([]string, 0, 5)
+	for range 5 {
+		items = append(items, `{"note":{"S":"`+strings.Repeat("x", 100)+`"},"blob":{"B":"AAEC"}}`)
+	}
+
+	srv.SetTable(table, items...)
+
+	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyFlags, Limit: 150})
+	require.ErrorIs(t, err, objectstore.ErrTooLarge)
+	assert.Len(t, srv.Requests(), 2, "the read stops when what was scanned is over the limit")
 }

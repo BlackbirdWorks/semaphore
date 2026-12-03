@@ -29,9 +29,11 @@ const (
 // with the names in order, so that the same items give the same bytes whatever the order they were read in (the
 // SHA-256 of the file is its ETag).
 type builder struct {
-	flags    map[string]jsontext.Value
-	limit    int64
-	total    int64
+	flags map[string]jsontext.Value
+	limit int64
+	total int64
+	// scanned is the size of the items that are left out: they count toward the limit, like what was read.
+	scanned  int64
 	notFlag  int
 	replaced int
 }
@@ -48,6 +50,11 @@ func (b *builder) add(item map[string]types.AttributeValue) error {
 	name, definition, ok := flagOf(item)
 	if !ok {
 		b.notFlag++
+		b.scanned += itemSize(item)
+
+		if b.total+b.scanned > b.limit {
+			return objectstore.ErrTooLarge
+		}
 
 		return nil
 	}
@@ -64,7 +71,7 @@ func (b *builder) add(item map[string]types.AttributeValue) error {
 	b.flags[name] = definition
 	b.total += int64(len(name)+len(definition)) + memberOverhead
 
-	if b.total > b.limit {
+	if b.total+b.scanned > b.limit {
 		return objectstore.ErrTooLarge
 	}
 
@@ -240,4 +247,57 @@ func (b *builder) report(ctx context.Context, logger *slog.Logger, connection, t
 			"dynamodb table: a flag name is used by several items, the greatest definition is used",
 			slog.String("connection", connection), slog.String("table", table), slog.Int("replaced", b.replaced))
 	}
+}
+
+// itemSize is the size of an item as the sum of its names and values: the bytes the relay read for it.
+func itemSize(item map[string]types.AttributeValue) int64 {
+	var size int64
+
+	for name, value := range item {
+		size += int64(len(name)) + valueSize(value)
+	}
+
+	return size
+}
+
+func valueSize(value types.AttributeValue) int64 {
+	switch val := value.(type) {
+	case *types.AttributeValueMemberS:
+		return int64(len(val.Value))
+	case *types.AttributeValueMemberN:
+		return int64(len(val.Value))
+	case *types.AttributeValueMemberB:
+		return int64(len(val.Value))
+	case *types.AttributeValueMemberSS:
+		return sizeOfAll(val.Value)
+	case *types.AttributeValueMemberNS:
+		return sizeOfAll(val.Value)
+	case *types.AttributeValueMemberBS:
+		var size int64
+		for _, one := range val.Value {
+			size += int64(len(one))
+		}
+
+		return size
+	case *types.AttributeValueMemberL:
+		var size int64
+		for _, one := range val.Value {
+			size += valueSize(one)
+		}
+
+		return size
+	case *types.AttributeValueMemberM:
+		return itemSize(val.Value)
+	}
+
+	return 1 // BOOL, NULL
+}
+
+func sizeOfAll(items []string) int64 {
+	var size int64
+	for _, one := range items {
+		size += int64(len(one))
+	}
+
+	return size
 }

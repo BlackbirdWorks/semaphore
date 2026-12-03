@@ -10,6 +10,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
 
+const (
+	dynamoAccessKey = "AKIAPLANTED"
+	dynamoSecretKey = "planted-secret"
+)
+
 // A dynamodb connection is read through the AWS client of the connection factory: the table is the flag file of the
 // flags section, and the core serves its flags.
 func TestCore_FlagsSection_DynamoDB(t *testing.T) {
@@ -20,7 +25,7 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 		`"defaultRule":{"M":{"variation":{"S":"v"}}}}`)
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": "AKIAPLANTED", "SK": "planted-secret"})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
 	doc := "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: us-east-1\n    endpoint: " + srv.URL() +
 		"\n    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
 		"flags:\n  sources:\n    - {connection: ddb, key: flagtable.json}\n" +
@@ -35,7 +40,7 @@ func TestCore_FlagsSection_DynamoDB(t *testing.T) {
 
 	requests := srv.Requests()
 	require.NotEmpty(t, requests)
-	assert.Equal(t, "AKIAPLANTED", requests[0].AccessKey)
+	assert.Equal(t, dynamoAccessKey, requests[0].AccessKey)
 	assert.Equal(t, "flagtable", requests[0].Table)
 }
 
@@ -47,14 +52,14 @@ func TestCore_FlagsSection_DynamoDBHoldsTheSection(t *testing.T) {
 	srv := dynamofake.New(t)
 	srv.SetTable("flagtable", `{"flag":{"S":"other"},"variations":{"M":{"v":{"N":"7"}}},`+
 		`"defaultRule":{"M":{"variation":{"S":"v"}}}}`)
-	srv.RequireAccessKey("AKIAPLANTED")
+	srv.RequireAccessKey(dynamoAccessKey)
 
 	dir := t.TempDir()
 	put := filePut(t, dir)
 	put("flags/a.yaml", flagsYAML(1))
 
 	hookURL, _ := hookServer(t)
-	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": "AKIAPLANTED", "SK": "planted-secret"})
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
 	doc := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n  ddb:\n    type: dynamodb\n" +
 		"    region: us-east-1\n    endpoint: " + srv.URL() + "\n    retry: {maxAttempts: 1}\n" +
 		"    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
@@ -76,10 +81,34 @@ func TestCore_FlagsSection_DynamoDBHoldsTheSection(t *testing.T) {
 	assert.EqualValues(t, 1, got, "the file waits for the table")
 
 	// the table is readable again: the change is served
-	srv.RequireAccessKey("AKIAPLANTED")
+	srv.RequireAccessKey(dynamoAccessKey)
 	harness.poll(t)
 	harness.awaitGeneration(t, 2)
 
 	got, _ = harness.value("")
 	assert.EqualValues(t, 2, got)
+}
+
+// timeouts.request is the deadline of one page of the table: a table that sends its headers and holds the body ends the
+// round at that deadline, not after the default of 30 seconds.
+func TestCore_FlagsSection_DynamoDBRequestTimeout(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	srv.SetTable("flagtable", `{"flag":{"S":"`+flagName+`"}}`)
+	srv.StallFrom(1)
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
+	doc := "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: us-east-1\n    endpoint: " + srv.URL() +
+		"\n    timeouts: {request: 200ms}\n    retry: {maxAttempts: 1}\n" +
+		"    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
+		"flags:\n  sources:\n    - {connection: ddb, key: flagtable.json}\n" +
+		"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
+
+	// startFlags waits for the end of the first round
+	harness := startFlags(t, doc, opts, &flagStore{})
+
+	assert.Equal(t, 0, harness.core.Status().FlagSources.Data.Flags)
+	assert.Len(t, srv.Requests(), 1)
 }

@@ -1,10 +1,12 @@
 package dynamofake_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -171,4 +173,34 @@ func TestServer_Requests(t *testing.T) {
 		{Target: scanTarget, Table: "t", AccessKey: "AKIATEST", ConsistentRead: true},
 		{Target: scanTarget, Table: "t", Continued: true},
 	}, srv.Requests())
+}
+
+func TestServer_EndlessAndStall(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	srv.SetTable("t")
+	srv.SetEndless("t")
+
+	status, body := call(t, srv, scanTarget, signed, tableBody)
+	assert.Equal(t, http.StatusOK, status)
+	assert.JSONEq(t, `{"Items":[],"Count":0,"LastEvaluatedKey":{"fakeCursor":{"N":"1"}}}`, body)
+
+	srv.StallFrom(2)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL(), strings.NewReader(tableBody))
+	require.NoError(t, err)
+
+	req.Header.Set("X-Amz-Target", scanTarget)
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err, "the headers come at once")
+
+	defer func() { _ = resp.Body.Close() }()
+
+	_, err = io.ReadAll(resp.Body)
+	require.ErrorIs(t, err, context.DeadlineExceeded, "the body is held until the client gives up")
 }
