@@ -1,9 +1,7 @@
 package stream
 
 import (
-	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -288,16 +286,12 @@ func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint
 // prepare encodes the payload as [websocket.Conn.WriteJSON] does (the JSON encoder of the standard library, which ends
 // the value with a newline) and prepares it once for all the clients: the library frames it once per setting.
 func prepare(payload any) (*websocket.PreparedMessage, error) {
-	var buf bytes.Buffer
-
-	err := jsonv2.MarshalWrite(&buf, payload, jsonkit.Wire())
+	data, err := jsonkit.MarshalLine(payload, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the websocket message: %w", err)
 	}
 
-	buf.WriteByte('\n')
-
-	msg, err := websocket.NewPreparedMessage(websocket.TextMessage, buf.Bytes())
+	msg, err := websocket.NewPreparedMessage(websocket.TextMessage, data)
 	if err != nil {
 		return nil, fmt.Errorf("framing the websocket message: %w", err)
 	}
