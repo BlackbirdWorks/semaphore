@@ -619,6 +619,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "passesSeen": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "startTimedOut": {
             "type": "boolean"
           },
@@ -639,6 +644,7 @@
           "generation",
           "passes",
           "failures",
+          "passesSeen",
           "flagSets",
           "flags"
         ],

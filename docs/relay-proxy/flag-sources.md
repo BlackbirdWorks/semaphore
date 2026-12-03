@@ -397,8 +397,8 @@ key.
 ## See what the relay holds
 
 - `GET /info` on the ops listener: the `flagSources` part of `config` shows the generation, the content checksum,
-  the number of flag sets and flags, the time of the last look (`lastPass`), the number of looks (`passes`), the last
-  error and the files that are invalid.
+  the number of flag sets and flags, the time of the last look (`lastPass`), the number of looks (`passes`) and how many of them the relay has finished handling (`passesSeen`; when it
+  equals `passes`, no look is still being handled), the last error and the files that are invalid.
 - The same part lists the `objects` the relay serves from: flag set files and flag files, with their keys, sizes and
   checksums. It never holds an API key or the content of a file.
 - `invalid` lists the files that lost a claim to another file, with the file that has it, and `incompleteSources` the
