@@ -226,6 +226,15 @@ func (s *Server) Commands() []string {
 	return slices.Clone(s.commands)
 }
 
+// OpenCursors is the number of cursors that the server still keeps: a cursor is kept for the documents that no batch
+// has carried yet, and ends when its last batch is read or when the client kills it.
+func (s *Server) OpenCursors() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.cursors)
+}
+
 // Close stops the server and closes its connections. It is safe to call twice.
 func (s *Server) Close() {
 	s.mu.Lock()
@@ -430,8 +439,10 @@ func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.
 	switch name {
 	case "hello", "isMaster", "ismaster":
 		return helloAnswer(), true
-	case "ping", "endSessions", "killCursors":
+	case "ping", "endSessions":
 		return ok(), true
+	case "killCursors":
+		return s.killCursors(msg.command), true
 	case "saslStart":
 		reply, accepted := s.login(msg.command)
 		sess.loggedIn = accepted
@@ -527,13 +538,39 @@ func record(name, database, collection string) string {
 	return name + " " + database + "." + collection
 }
 
-// find answers with the first batch of the collection in the order of the _id.
+// killCursors ends the cursors that the command names.
+func (s *Server) killCursors(command bson.Raw) bson.D {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	killed := bson.A{}
+
+	list, _ := command.Lookup("cursors").ArrayOK()
+
+	values, _ := list.Values()
+	for _, value := range values {
+		id, isID := value.Int64OK()
+		if _, found := s.cursors[id]; isID && found {
+			delete(s.cursors, id)
+
+			killed = append(killed, id)
+		}
+	}
+
+	return ok(bson.E{Key: "cursorsKilled", Value: killed})
+}
+
+// find answers with the first batch of the collection. Like a real server it keeps the natural order (the order in
+// which the documents were set) unless the command sorts by _id: with {_id: 1} the order is ascending, with {_id: -1}
+// descending.
 func (s *Server) find(database, collection string, command bson.Raw) bson.D {
 	namespace := database + "." + collection
 
 	docs := slices.Clone(s.data[namespace])
 
-	slices.SortStableFunc(docs, compareID)
+	if direction, isInt := intValue(command.Lookup("sort", "_id")); isInt && direction != 0 {
+		slices.SortStableFunc(docs, func(a, b bson.D) int { return compareID(a, b) * direction })
+	}
 
 	size := defaultBatchSize
 	if n, isInt := intValue(command.Lookup("batchSize")); isInt && n > 0 {

@@ -138,6 +138,15 @@ func scenarioDuplicates(t *testing.T, server *realMongo, reader string) {
 	assert.JSONEq(t, `{"a":{"v":"second"}}`, string(obj.Bytes), "ObjectIds grow: the later insert wins")
 	assert.Contains(t, logs.String(), `"documents":2`)
 	assert.Contains(t, logs.String(), `"replaced":1`)
+
+	// the greater _id is stored first: the find sorts by _id, so it is still the one that is used
+	server.insert(t, "dupsbyid",
+		bson.D{{Key: "_id", Value: 2}, {Key: fieldFlag, Value: "a"}, {Key: "v", Value: "later"}},
+		bson.D{{Key: "_id", Value: 1}, {Key: fieldFlag, Value: "a"}, {Key: "v", Value: "earlier"}})
+
+	obj, err = read(t.Context(), store, "dupsbyid.json", "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"a":{"v":"later"}}`, string(obj.Bytes), "the greatest _id wins, not the last stored")
 }
 
 func scenarioManyBatches(t *testing.T, server *realMongo, reader string) {

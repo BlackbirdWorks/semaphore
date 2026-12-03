@@ -373,3 +373,64 @@ func selfSigned(t *testing.T) tls.Certificate {
 
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
 }
+
+func TestMongoFakeServer_FindOrder(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		sort    bson.D
+		wantIDs []any
+	}{
+		{name: "no sort is the natural order", sort: nil, wantIDs: []any{int64(3), int64(1), int64(2)}},
+		{name: "ascending", sort: bson.D{{Key: fieldID, Value: 1}}, wantIDs: []any{int64(1), int64(2), int64(3)}},
+		{name: "descending", sort: bson.D{{Key: fieldID, Value: -1}}, wantIDs: []any{int64(3), int64(2), int64(1)}},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := mongofake.New(t)
+			srv.Set(database, "c", bson.D{{Key: fieldID, Value: 3}}, bson.D{{Key: fieldID, Value: 1}},
+				bson.D{{Key: fieldID, Value: 2}})
+
+			opts := options.Find()
+			if tcase.sort != nil {
+				opts.SetSort(tcase.sort)
+			}
+
+			cursor, err := connect(
+				t,
+				srv.URI(),
+				nil,
+			).Database(database).
+				Collection("c").
+				Find(t.Context(), bson.D{}, opts)
+			require.NoError(t, err)
+			assert.Equal(t, tcase.wantIDs, ids(t, cursor))
+		})
+	}
+}
+
+func TestMongoFakeServer_OpenCursors(t *testing.T) {
+	t.Parallel()
+
+	srv := mongofake.New(t)
+	srv.Set(database, "c", bson.D{{Key: fieldID, Value: 1}}, bson.D{{Key: fieldID, Value: 2}},
+		bson.D{{Key: fieldID, Value: 3}})
+
+	coll := connect(t, srv.URI(), nil).Database(database).Collection("c")
+
+	cursor, err := coll.Find(t.Context(), bson.D{}, options.Find().SetBatchSize(1))
+	require.NoError(t, err)
+	assert.Equal(t, 1, srv.OpenCursors(), "documents are left: the cursor is open")
+
+	require.NoError(t, cursor.Close(t.Context()))
+	assert.Equal(t, 0, srv.OpenCursors(), "killCursors ends it")
+
+	cursor, err = coll.Find(t.Context(), bson.D{}, options.Find().SetBatchSize(1))
+	require.NoError(t, err)
+	assert.Len(t, ids(t, cursor), 3)
+	assert.Equal(t, 0, srv.OpenCursors(), "a cursor read to its end is gone")
+}

@@ -115,7 +115,10 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
 | `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
 
 - The options of the URI (`replicaSet`, `tls`, `authSource`, `readPreference`, ...) are the ones of the MongoDB driver.
-  The relay turns the retries of the driver off: it tries again at the next poll.
+  The relay sets four of them itself, and the URI cannot change them:
+  - `retryReads` and `retryWrites` are off: the relay tries again at the next poll.
+  - `serverSelectionTimeoutMS` is `timeouts.request`.
+  - `appName` is `semaphore`.
 - A read never goes over `timeouts.request`. A server that cannot be reached is a failed poll after that time.
 
 ## What the relay does with an answer
