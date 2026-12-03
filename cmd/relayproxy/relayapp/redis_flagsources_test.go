@@ -224,7 +224,10 @@ func TestE2E_RelayRedisSourceIgnoresAnotherKey(t *testing.T) {
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
-	told := observer.next(t)
+	// The relay may still announce the state the observer joined at (the delivery of a generation is queued after the
+	// generation is served): that event carries the old id and says nothing new. The first event with another id is
+	// the real change.
+	told := observer.nextNot(t, state)
 	assert.NotEqual(t, state, told.id, "the first event of the stream is the real change")
 	assert.Equal(t, stateID(t, rig.url, tenantKey), told.id)
 
@@ -286,7 +289,10 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
-	told := observer.next(t)
+	// The relay may still announce the state the observer joined at (the delivery of a generation is queued after the
+	// generation is served): that event carries the old id and says nothing new. The first event with another id is
+	// the real change.
+	told := observer.nextNot(t, state)
 	assert.NotEqual(t, state, told.id)
 	assert.Equal(t, stateID(t, rig.url, tenantKey), told.id, "the stream tells the id of the new state")
 
