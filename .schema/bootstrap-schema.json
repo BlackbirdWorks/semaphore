@@ -480,7 +480,8 @@
                     "type": "string"
                 },
                 "region": {
-                    "type": "string"
+                    "type": "string",
+                    "pattern": "\\S"
                 },
                 "caBundleFile": {
                     "type": "string"
@@ -498,7 +499,8 @@
             "additionalProperties": false,
             "type": "object",
             "required": [
-                "type"
+                "type",
+                "region"
             ]
         },
         "Evaluation": {

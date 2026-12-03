@@ -670,3 +670,54 @@ func TestStore_Get_Depth(t *testing.T) {
 		})
 	}
 }
+
+// The definition of a flag name that is read twice and loses still counts toward the limit, whatever the order of the
+// two items: the limit is on what the relay read, and the answer does not depend on the order of the scan.
+func TestStore_Get_DuplicatesCountForTheLimit(t *testing.T) {
+	t.Parallel()
+
+	big := `{"flag":{"S":"a"},"v":{"S":"` + strings.Repeat("x", 100) + `"}}`
+	small := `{"flag":{"S":"a"},"v":{"S":"z"}}`
+
+	tests := []struct {
+		wantErr error
+		name    string
+		items   []string
+		limit   int64
+	}{
+		{name: "the bigger first, all of it fits", items: []string{big, small}, limit: 125},
+		{name: "the smaller first, all of it fits", items: []string{small, big}, limit: 125},
+		{
+			name:    "the bigger first, one byte over",
+			items:   []string{big, small},
+			limit:   124,
+			wantErr: objectstore.ErrTooLarge,
+		},
+		{
+			name:    "the smaller first, one byte over",
+			items:   []string{small, big},
+			limit:   124,
+			wantErr: objectstore.ErrTooLarge,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, store := fakeStore(t)
+			srv.SetPageSize(1)
+			srv.SetTable(table, tt.items...)
+
+			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyFlags, Limit: tt.limit})
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.JSONEq(t, `{"a":{"v":"z"}}`, string(obj.Bytes), "the greater definition wins")
+		})
+	}
+}

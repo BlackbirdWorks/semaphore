@@ -258,7 +258,7 @@ func addRedshiftExclusions(def *jsonschema.Schema) {
 }
 
 // requireNonBlank makes the settings that the loader requires (and refuses blank) required in the schema: the
-// region of an S3 connection and the path of a file connection.
+// region of an S3 or a DynamoDB connection and the path of a file connection.
 func requireNonBlank(root *jsonschema.Schema) {
 	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}, {"HTTPConnection", "url"},
 		{"GitHubConnection", keySlug}, {"GitLabConnection", keySlug},
@@ -266,7 +266,7 @@ func requireNonBlank(root *jsonschema.Schema) {
 		{defGoogleStorage, keyBucket}, {defAzureBlobStorage, keyAccountName},
 		{defAzureBlobStorage, keyContainer}, {defKubernetesConfigMap, "namespace"},
 		{defKubernetesConfigMap, "configMap"}, {defMongoDB, "uri"}, {defMongoDB, keyDatabase},
-		{defPostgreSQL, "uri"}} {
+		{defPostgreSQL, "uri"}, {"DynamoDBConnection", "region"}} {
 		def := root.Definitions[req[0]]
 		def.Required = append(def.Required, req[1])
 

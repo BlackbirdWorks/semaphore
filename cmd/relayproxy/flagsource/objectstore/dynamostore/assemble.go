@@ -32,7 +32,8 @@ type builder struct {
 	flags map[string]jsontext.Value
 	limit int64
 	total int64
-	// scanned is the size of the items that are left out: they count toward the limit, like what was read.
+	// scanned is the size of the items that are not in the file (left out, or the definition that lost against another
+	// item of the same name): they count toward the limit, like what was read.
 	scanned  int64
 	notFlag  int
 	replaced int
@@ -63,9 +64,12 @@ func (b *builder) add(item map[string]types.AttributeValue) error {
 		b.total -= int64(len(name)+len(old)) + memberOverhead
 		b.replaced++
 
+		loser := old
 		if bytes.Compare(old, definition) > 0 {
-			definition = old
+			definition, loser = old, definition
 		}
+
+		b.scanned += int64(len(name)+len(loser)) + memberOverhead
 	}
 
 	b.flags[name] = definition

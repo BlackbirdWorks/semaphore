@@ -23,6 +23,8 @@ aws dynamodb create-table --region eu-west-1 --table-name checkout \
   --attribute-definitions AttributeName=flag,AttributeType=S \
   --key-schema AttributeName=flag,KeyType=HASH --billing-mode PAY_PER_REQUEST
 
+aws dynamodb wait table-exists --region eu-west-1 --table-name checkout
+
 aws dynamodb put-item --region eu-west-1 --table-name checkout --item '{
   "flag": {"S": "new-checkout"},
   "variations": {"M": {"enabled": {"BOOL": true}, "disabled": {"BOOL": false}}},
@@ -70,7 +72,8 @@ flags:
   is not served.** The relay logs it at every poll (see [If it does not work](#if-it-does-not-work)); the other flags
   are served.
 - Two items with the same `flag` (possible only with a sort key): the one whose definition is greater as JSON text is
-  used, and the relay logs it. The answer never depends on the order of the scan.
+  used, and the relay logs it. The definition that is not used still counts toward the size limit. The answer never
+  depends on the order of the scan.
 - The relay builds one JSON document from the table, with the flags in the order of their names. The same items give
   the same bytes, whatever the order DynamoDB returns them in.
 - A table that exists and has no item is an empty flag file: its flags are removed. A table that does not exist is not

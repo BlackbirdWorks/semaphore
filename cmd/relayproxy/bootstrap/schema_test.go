@@ -105,7 +105,11 @@ func TestSchemaShape(t *testing.T) {
 			name: "bitbucket member", def: "BitbucketConnection", wantProperty: "bitbucketToken",
 			wantRequired: []string{typeKey, slugKey},
 		},
-		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, "region"}},
+		{name: "s3 member", def: "S3Connection", wantProperty: tcBucket, wantRequired: []string{typeKey, regionKey}},
+		{
+			name: "dynamodb member", def: "DynamoDBConnection", wantProperty: regionKey,
+			wantRequired: []string{typeKey, regionKey},
+		},
 		{name: "secret reference", def: "Secret", wantProperty: "fromEnv"},
 	}
 
