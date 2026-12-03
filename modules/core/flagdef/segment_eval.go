@@ -1,6 +1,7 @@
 package flagdef
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"errors"
@@ -491,19 +492,19 @@ func convertTyped(object any) (converted typedObject) {
 // last value.
 func walkDecoded(root jsontext.Value, path []string) (any, bool) {
 	current := root
+	members := memberReader{opts: jsonkit.Lenient()}
 
 	for _, name := range path {
 		if current.Kind() != jsontext.KindBeginObject {
 			return nil, false
 		}
 
-		var members map[string]jsontext.Value
-
-		if jsonkit.Unmarshal(current, &members) != nil {
+		member, ok := members.lastMember(current, name)
+		if !ok {
 			return nil, false
 		}
 
-		current = members[name]
+		current = member
 	}
 
 	switch current.Kind() {
@@ -522,6 +523,77 @@ func walkDecoded(root jsontext.Value, path []string) (any, bool) {
 	}
 
 	return nil, true
+}
+
+// memberReader finds members in JSON objects with one decoder, reused for every level of a path.
+type memberReader struct {
+	dec    *jsontext.Decoder
+	reader *bytes.Reader
+	opts   jsontext.Options
+}
+
+// lastMember returns the value of the member called name (exact match) of the JSON object obj, the last one when the
+// name is written more than once, and nil when there is none. Only the text of that value is kept (a part of obj,
+// nothing is copied): the other members are skipped. False for an object that is not valid JSON.
+func (m *memberReader) lastMember(obj jsontext.Value, name string) (jsontext.Value, bool) {
+	if m.dec == nil {
+		m.reader = bytes.NewReader(obj)
+		m.dec = jsontext.NewDecoder(m.reader, m.opts)
+	} else {
+		m.reader.Reset(obj)
+		m.dec.Reset(m.reader, m.opts)
+	}
+
+	dec := m.dec
+
+	_, err := dec.ReadToken() // the opening brace
+	if err != nil {
+		return nil, false
+	}
+
+	var found jsontext.Value
+
+	for dec.PeekKind() == jsontext.KindString {
+		key, keyErr := dec.ReadValue()
+		if keyErr != nil {
+			return nil, false
+		}
+
+		if !sameName(key, name) {
+			if dec.SkipValue() != nil {
+				return nil, false
+			}
+
+			continue
+		}
+
+		value, valueErr := dec.ReadValue()
+		if valueErr != nil {
+			return nil, false
+		}
+
+		end := dec.InputOffset()
+		found = obj[end-int64(len(value)) : end]
+	}
+
+	_, err = dec.ReadToken() // the closing brace
+	if err != nil {
+		return nil, false
+	}
+
+	return found, true
+}
+
+// sameName reports whether the JSON string quoted is the name, exactly.
+func sameName(quoted jsontext.Value, name string) bool {
+	inner := quoted[1 : len(quoted)-1]
+	if bytes.IndexByte(inner, '\\') < 0 {
+		return string(inner) == name
+	}
+
+	unquoted, err := jsontext.AppendUnquote(nil, quoted)
+
+	return err == nil && string(unquoted) == name
 }
 
 // SegmentID is the identifier that a segment lookup uses for the scalar value of an attribute, and false for a value

@@ -466,6 +466,46 @@ func TestSegmentAttributeNumbersAndNamesOfTypedObjects(t *testing.T) {
 			wantVariant: variantOn,
 		},
 		{
+			name: "depth 2, object then scalar", attr: jsontext.Value(`{"a":{"id":"x"},"a":"alice"}`),
+			path: "user.a", wantVariant: variantOn,
+		},
+		{
+			name: "depth 2, scalar then object", attr: jsontext.Value(`{"a":"x","a":{"id":"alice"}}`),
+			path: "user.a.id", wantVariant: variantOn,
+		},
+		{
+			name:        "depth 2, object then scalar, id of the object is lost",
+			attr:        jsontext.Value(`{"a":{"id":"alice"},"a":"x"}`),
+			path:        "user.a.id",
+			wantVariant: variantOff,
+		},
+		{
+			name: "depth 3, object then scalar", attr: jsontext.Value(`{"a":{"b":{"id":"x"},"b":"alice"}}`),
+			path: "user.a.b", wantVariant: variantOn,
+		},
+		{
+			name: "depth 3, scalar then object", attr: jsontext.Value(`{"a":{"b":"x","b":{"id":"alice"}}}`),
+			path: "user.a.b.id", wantVariant: variantOn,
+		},
+		{
+			name:        "depth 3, object then scalar, id of the object is lost",
+			attr:        jsontext.Value(`{"a":{"b":{"id":"alice"},"b":"x"}}`),
+			path:        "user.a.b.id",
+			wantVariant: variantOff,
+		},
+		{
+			name:        "wanted key after 1000 siblings",
+			attr:        jsontext.Value(`{` + strings.Repeat(`"s":{"id":"x"},`, 1000) + `"id":"alice"}`),
+			path:        pathUserID,
+			wantVariant: variantOn,
+		},
+		{
+			name:        "wanted key repeated after 1000 siblings",
+			attr:        jsontext.Value(`{"id":"x",` + strings.Repeat(`"s":[1,{"id":"y"}],`, 1000) + `"id":"alice"}`),
+			path:        pathUserID,
+			wantVariant: variantOn,
+		},
+		{
 			name:        "repeated object takes the last",
 			attr:        jsontext.Value(`{"user":{"id":"alice"},"user":{"name":"x"}}`),
 			path:        "user.user.id",
