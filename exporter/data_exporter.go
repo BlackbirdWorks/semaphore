@@ -229,6 +229,11 @@ func (d *dataExporterImpl[T]) FlushQueue(ctx context.Context) error {
 	ctx, end := d.flights.begin(ctx)
 	defer end()
 
+	// a flush that begins after the abort of Stop calls no exporter: its context is already cancelled
+	if ctx.Err() != nil {
+		return fmt.Errorf("the flush was abandoned: %w", context.Cause(ctx))
+	}
+
 	send := func(storeCtx context.Context, events []T) error {
 		// the values of the store (the number of the flush) with the end of ctx
 		sendCtx, cancel := context.WithCancelCause(storeCtx)

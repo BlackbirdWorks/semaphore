@@ -171,11 +171,17 @@ func TestManager_Stop(t *testing.T) {
 				assert.Equal(t, tt.wantExported, exp.exported.Load(), "events exported")
 				assert.Zero(t, mgr.DroppedEvents(), "the events that Stop abandoned are not drops")
 
-				// a second Stop finds nothing running and has nothing more to flush than the first left
+				// a second Stop, with room, finds nothing running; after an abort it sends nothing more
+				calls := exp.calls.Load()
+
 				second, endSecond := context.WithTimeout(t.Context(), deadline)
 				defer endSecond()
 
 				_ = mgr.Stop(second)
+
+				if tt.wantErr {
+					assert.Equal(t, calls, exp.calls.Load(), "an abandoned manager calls no exporter again")
+				}
 			})
 		})
 	}
