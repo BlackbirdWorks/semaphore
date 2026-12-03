@@ -113,9 +113,9 @@ type storeSetting struct {
 // addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,
 // mongodb, postgresql or dynamodb connection and adds it to the stores, and to the listers when the kind can list.
 func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnection, set *storeSetting) error {
-	handled, err := addDatabaseStore(ctx, name, conn, set)
-	if handled || err != nil {
-		return err
+	handled, dbErr := addDatabaseStore(ctx, name, conn, set)
+	if handled || dbErr != nil {
+		return dbErr
 	}
 
 	switch {
