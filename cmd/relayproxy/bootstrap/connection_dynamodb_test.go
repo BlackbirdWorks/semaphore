@@ -147,7 +147,7 @@ func TestFlagSources_DynamoDBConnections(t *testing.T) {
 		{
 			name:    "a prefix cannot be listed",
 			doc:     head + "flags:\n  sources:\n    - {connection: db, prefix: flags/}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantMsg: "mongodb or dynamodb: it cannot be listed",
+			wantErr: bootstrap.ErrNotAllowed, wantMsg: "postgresql or dynamodb: it cannot be listed",
 		},
 		{
 			name:    "a key without the .json suffix",

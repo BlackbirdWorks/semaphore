@@ -18,9 +18,8 @@ type CloudTimeouts struct {
 }
 
 // CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, kubernetesConfigMap,
-// mongodb, dynamodb, github, gitlab or bitbucket: exactly one of the eight is set. They share one pointer so that
-// Connection,
-// which is passed by value, stays small.
+// mongodb, postgresql, dynamodb, github, gitlab or bitbucket: exactly one of the nine is set. They share one pointer
+// so that Connection, which is passed by value, stays small.
 type CloudConnection struct {
 	Google *GoogleStorageConnection
 	Azure  *AzureBlobStorageConnection
@@ -32,6 +31,8 @@ type CloudConnection struct {
 	ConfigMap *KubernetesConfigMapConnection
 	// Mongo is the mongodb member.
 	Mongo *MongoDBConnection
+	// Postgres is the postgresql member.
+	Postgres *PostgreSQLConnection
 	// Dynamo is the dynamodb member.
 	Dynamo *DynamoDBConnection
 }
@@ -43,6 +44,15 @@ func (c *CloudConnection) DynamoDB() *DynamoDBConnection {
 	}
 
 	return c.Dynamo
+}
+
+// PostgreSQL returns the postgresql member, or nil: it is safe on a nil receiver.
+func (c *CloudConnection) PostgreSQL() *PostgreSQLConnection {
+	if c == nil {
+		return nil
+	}
+
+	return c.Postgres
 }
 
 // MongoDB returns the mongodb member, or nil: it is safe on a nil receiver.
@@ -142,6 +152,8 @@ func (c *CloudConnection) typeName() string {
 		return TypeKubernetesConfigMap
 	case c.MongoDB() != nil:
 		return TypeMongoDB
+	case c.PostgreSQL() != nil:
+		return TypePostgreSQL
 	case c.DynamoDB() != nil:
 		return TypeDynamoDB
 	}
@@ -166,6 +178,8 @@ func (c *CloudConnection) member() any {
 		return c.ConfigMap
 	case c.MongoDB() != nil:
 		return c.Mongo
+	case c.PostgreSQL() != nil:
+		return c.Postgres
 	case c.DynamoDB() != nil:
 		return c.Dynamo
 	}
@@ -262,8 +276,8 @@ func (a *AzureBlobStorageConnection) validate(val *validator, path string) {
 	validateCloud(val, path, a.Prefix, a.Endpoint, a.Timeouts, a.AccountKey, "accountKey")
 }
 
-// storageVariant is the Go type of the settings of a googleStorage, azureBlobStorage, kubernetesConfigMap or mongodb
-// connection.
+// storageVariant is the Go type of the settings of a googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb or
+// postgresql connection.
 func storageVariant(name string) reflect.Type {
 	switch name {
 	case TypeAzureBlobStorage:
@@ -272,6 +286,8 @@ func storageVariant(name string) reflect.Type {
 		return reflect.TypeFor[KubernetesConfigMapConnection]()
 	case TypeMongoDB:
 		return reflect.TypeFor[MongoDBConnection]()
+	case TypePostgreSQL:
+		return reflect.TypeFor[PostgreSQLConnection]()
 	case TypeDynamoDB:
 		return reflect.TypeFor[DynamoDBConnection]()
 	}
@@ -294,6 +310,10 @@ func (c *CloudConnection) decodeStorage(node *yaml.Node, name string) error {
 		c.Mongo = new(MongoDBConnection)
 
 		return decodeVariant(node, c.Mongo)
+	case TypePostgreSQL:
+		c.Postgres = new(PostgreSQLConnection)
+
+		return decodeVariant(node, c.Postgres)
 	case TypeDynamoDB:
 		c.Dynamo = new(DynamoDBConnection)
 
@@ -323,13 +343,16 @@ func (c *CloudConnection) applyDefaults() {
 		c.ConfigMap.applyDefaults()
 	case c.Mongo != nil:
 		c.Mongo.applyDefaults()
+	case c.Postgres != nil:
+		c.Postgres.applyDefaults()
 	case c.Dynamo != nil:
 		c.Dynamo.AWS.applyDefaults()
 	}
 }
 
-// validateStorage checks the googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb or dynamodb member at the
-// path, and reports whether there was one.
+// validateStorage checks the googleStorage, azureBlobStorage, kubernetesConfigMap or mongodb member at the path, and
+// reports
+// whether there was one.
 func (c *CloudConnection) validateStorage(val *validator, path string) bool {
 	switch {
 	case c.GoogleStorage() != nil:
@@ -340,6 +363,8 @@ func (c *CloudConnection) validateStorage(val *validator, path string) bool {
 		c.ConfigMap.validate(val, path)
 	case c.MongoDB() != nil:
 		c.Mongo.validate(val, path)
+	case c.PostgreSQL() != nil:
+		c.Postgres.validate(val, path)
 	case c.DynamoDB() != nil:
 		c.Dynamo.validate(val, path)
 	default:

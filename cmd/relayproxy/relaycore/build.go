@@ -46,7 +46,7 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
-// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb and dynamodb connections. now is the clock
+// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb, postgresql and dynamodb connections. now is the clock
 // of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
@@ -102,8 +102,8 @@ type storeSetting struct {
 	opts      bootstrap.LoadOptions
 }
 
-// addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap
-// or mongodb connection and adds it to the stores, and to the listers when the kind can list.
+// addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,
+// mongodb, postgresql or dynamodb connection and adds it to the stores, and to the listers when the kind can list.
 func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnection, set *storeSetting) error {
 	switch {
 	case conn.Repository():
@@ -127,6 +127,13 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 		}
 
 		set.stores[name], set.listers[name] = store, store
+	case conn.PostgreSQL() != nil:
+		store, err := storebuild.PostgreSQL(ctx, conn.Postgres, set.opts, set.providers, set.logger)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		set.stores[name] = store
 	case conn.DynamoDB() != nil:
 		set.stores[name] = storebuild.DynamoDB(set.factory, name, conn.Dynamo, set.logger)
 	case conn.MongoDB() != nil:

@@ -38,6 +38,28 @@ func (v *validator) defaultFlagSet() {
 	}
 }
 
+// databaseKey checks the key of a flag source of a mongodb, postgresql or dynamodb connection: it names a collection or table.
+func (v *validator) databaseKey(path, key string, conn Connection) {
+	if key == "" {
+		return
+	}
+
+	var problem string
+
+	switch {
+	case conn.Cloud.MongoDB() != nil:
+		problem = conn.Cloud.Mongo.keyProblem(key)
+	case conn.Cloud.PostgreSQL() != nil:
+		problem = conn.Cloud.Postgres.keyProblem(key)
+	case conn.Cloud.DynamoDB() != nil:
+		problem = conn.Cloud.Dynamo.keyProblem(key)
+	}
+
+	if problem != "" {
+		v.failf(path, ErrInvalidValue, "%s", problem)
+	}
+}
+
 // flagEntries checks the entries of the sources or the segments of the default flag set.
 func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 	for i, entry := range entries {
@@ -52,6 +74,7 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			TypeAzureBlobStorage,
 			TypeKubernetesConfigMap,
 			TypeMongoDB,
+			TypePostgreSQL,
 			TypeDynamoDB,
 			TypeHTTP,
 			TypeGitHub,
@@ -66,8 +89,8 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			v.failf(base+".prefix", ErrNotAllowed, errHTTPPrefix, entry.Connection)
 		}
 
-		if ok && entry.Key != "" {
-			v.cloudKey(base+".key", entry.Key, conn.Cloud)
+		if ok {
+			v.databaseKey(base+".key", entry.Key, conn)
 		}
 
 		if (entry.Key == "") == (entry.Prefix == "") {
@@ -116,20 +139,4 @@ func flagKeyFormats(toml bool) string {
 	}
 
 	return ".yaml, .yml or .json"
-}
-
-// cloudKey checks the key of a flag file on a mongodb or dynamodb connection: it names a collection or a table.
-func (v *validator) cloudKey(path, key string, conn *CloudConnection) {
-	problem := ""
-
-	switch {
-	case conn.MongoDB() != nil:
-		problem = conn.Mongo.keyProblem(key)
-	case conn.DynamoDB() != nil:
-		problem = conn.Dynamo.keyProblem(key)
-	}
-
-	if problem != "" {
-		v.failf(path, ErrInvalidValue, "%s", problem)
-	}
 }
