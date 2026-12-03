@@ -137,6 +137,9 @@ func clientAllowList() []clientAllowed {
 			"the store gives the HTTP client the transport it wrapped with its Tracing providers (client-go setting "+
 				"WrapTransport); the REST client is built over that HTTP client"),
 		reasoned("retriever/k8sretriever/retriever.go", clientKubernete, 1, reasonRetriever),
+		reasoned("cmd/relayproxy/flagsource/objectstore/mongostore/mongostore.go", clientMongo, 1,
+			"the store gives the driver the command monitor of the stock otelmongo instrumentation, built from its "+
+				"Tracing providers"),
 		reasoned("retriever/mongodbretriever/retriever.go", clientMongo, 1, reasonRetriever),
 		reasoned(
 			"retriever/postgresqlretriever/postgres.go",

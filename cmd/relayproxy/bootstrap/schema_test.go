@@ -84,7 +84,7 @@ func TestSchemaShape(t *testing.T) {
 		wantOneOf    int
 	}{
 		{name: "root has the version key", def: "Config", wantProperty: "version", wantRequired: []string{"version"}},
-		{name: "connection is a union", def: "Connection", wantOneOf: 14},
+		{name: "connection is a union", def: "Connection", wantOneOf: 15},
 		{
 			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: keyCredsJSON,
 			wantRequired: []string{typeKey, "bucket"},
@@ -597,6 +597,10 @@ func emptyValueCases() []emptyValueCase {
 		{
 			setting: "KubernetesConfigMapConnection.type",
 			doc:     "connections: {a: {type: \"\", namespace: ns, configMap: flags}}",
+		},
+		{
+			setting: "MongoDBConnection.type",
+			doc:     "connections: {a: {type: \"\", database: flags, uri: {fromEnv: MONGO_URI}}}",
 		},
 		{setting: "RedisConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},
 		{setting: "ValkeyConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},
