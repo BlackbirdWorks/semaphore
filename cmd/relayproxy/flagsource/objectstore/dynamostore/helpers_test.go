@@ -29,9 +29,9 @@ const (
 
 // settings adjusts the spec of a connection.
 type settings struct {
-	retry       connection.Retry
 	accessKey   string
 	connectName string
+	retry       connection.Retry
 }
 
 // factoryOn is a factory with one DynamoDB connection on the endpoint, signed with the planted credentials.
@@ -70,7 +70,11 @@ func fakeStore(t *testing.T) (*dynamofake.Server, *dynamostore.Store) {
 
 	srv := dynamofake.New(t)
 
-	return srv, dynamostore.New(factoryOn(t, srv.URL(), settings{retry: connection.Retry{MaxAttempts: 1}}), connName, nil)
+	return srv, dynamostore.New(
+		factoryOn(t, srv.URL(), settings{retry: connection.Retry{MaxAttempts: 1}}),
+		connName,
+		nil,
+	)
 }
 
 // read is one Get at the size limit of the tests.

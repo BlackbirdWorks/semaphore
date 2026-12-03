@@ -23,8 +23,8 @@ func ConnectionSpec(
 		return awsSpec(bootstrap.TypeKinesis, &conn.Kinesis.AWS, opts)
 	case conn.SQS != nil:
 		return awsSpec(bootstrap.TypeSQS, &conn.SQS.AWS, opts)
-	case conn.DynamoDB != nil:
-		return awsSpec(bootstrap.TypeDynamoDB, &conn.DynamoDB.AWS, opts)
+	case conn.Cloud.DynamoDB() != nil:
+		return awsSpec(bootstrap.TypeDynamoDB, &conn.Cloud.Dynamo.AWS, opts)
 	case conn.Redshift != nil:
 		return awsSpec(bootstrap.TypeRedshift, &conn.Redshift.AWS, opts)
 	}

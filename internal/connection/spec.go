@@ -190,7 +190,10 @@ func (s *AWSSpec) Validate() error {
 	switch s.Type {
 	case KindKinesis, KindSQS, KindRedshift, KindDynamoDB:
 	default:
-		return &SpecError{Field: "type", Reason: fmt.Sprintf("must be kinesis, sqs, redshift or dynamodb, got %q", s.Type)}
+		return &SpecError{
+			Field:  "type",
+			Reason: fmt.Sprintf("must be kinesis, sqs, redshift or dynamodb, got %q", s.Type),
+		}
 	}
 
 	return s.Common.validate()

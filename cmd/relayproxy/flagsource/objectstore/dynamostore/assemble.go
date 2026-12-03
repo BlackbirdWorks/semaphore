@@ -41,7 +41,7 @@ func newBuilder(limit int64) *builder {
 }
 
 // add takes one item: the attribute flag names the flag and is removed, the other attributes are the definition. An
-// item without a string flag attribute, or with an attribute that JSON cannot hold (see [definitionOf]), is left out and
+// item without a string flag attribute, or with an attribute that JSON cannot hold (see [encode]), is left out and
 // counted. A name that is read again keeps the definition that is greater as bytes, so that the answer does not depend
 // on the order of the scan. It fails with [objectstore.ErrTooLarge] as soon as the file would be over the limit.
 func (b *builder) add(item map[string]types.AttributeValue) error {
@@ -148,42 +148,58 @@ func (w *writer) write(value types.AttributeValue, depth int) {
 	case *types.AttributeValueMemberNULL:
 		w.token(jsontext.Null)
 	case *types.AttributeValueMemberSS:
-		w.token(jsontext.BeginArray)
-
-		for _, item := range slices.Sorted(slices.Values(val.Value)) {
-			w.token(jsontext.String(item))
-		}
-
-		w.token(jsontext.EndArray)
+		w.stringSet(val.Value)
 	case *types.AttributeValueMemberNS:
-		w.token(jsontext.BeginArray)
-
-		for _, item := range slices.Sorted(slices.Values(val.Value)) {
-			w.raw(jsontext.Value(item))
-		}
-
-		w.token(jsontext.EndArray)
+		w.numberSet(val.Value)
 	case *types.AttributeValueMemberL:
-		w.token(jsontext.BeginArray)
-
-		for _, item := range val.Value {
-			w.write(item, depth+1)
-		}
-
-		w.token(jsontext.EndArray)
+		w.list(val.Value, depth)
 	case *types.AttributeValueMemberM:
-		w.token(jsontext.BeginObject)
-
-		for _, name := range slices.Sorted(maps.Keys(val.Value)) {
-			w.token(jsontext.String(name))
-			w.write(val.Value[name], depth+1)
-		}
-
-		w.token(jsontext.EndObject)
+		w.object(val.Value, depth)
 	default:
 		// B, BS and a type that a later version of the service adds
 		w.failed = true
 	}
+}
+
+func (w *writer) stringSet(items []string) {
+	w.token(jsontext.BeginArray)
+
+	for _, item := range slices.Sorted(slices.Values(items)) {
+		w.token(jsontext.String(item))
+	}
+
+	w.token(jsontext.EndArray)
+}
+
+func (w *writer) numberSet(items []string) {
+	w.token(jsontext.BeginArray)
+
+	for _, item := range slices.Sorted(slices.Values(items)) {
+		w.raw(jsontext.Value(item))
+	}
+
+	w.token(jsontext.EndArray)
+}
+
+func (w *writer) list(items []types.AttributeValue, depth int) {
+	w.token(jsontext.BeginArray)
+
+	for _, item := range items {
+		w.write(item, depth+1)
+	}
+
+	w.token(jsontext.EndArray)
+}
+
+func (w *writer) object(members map[string]types.AttributeValue, depth int) {
+	w.token(jsontext.BeginObject)
+
+	for _, name := range slices.Sorted(maps.Keys(members)) {
+		w.token(jsontext.String(name))
+		w.write(members[name], depth+1)
+	}
+
+	w.token(jsontext.EndObject)
 }
 
 // finish writes the flag set file.

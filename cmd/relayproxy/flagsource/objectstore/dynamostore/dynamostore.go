@@ -63,10 +63,11 @@ func TableOf(key string) (string, bool) {
 
 // Get implements [objectstore.ObjectStore]. The answer is the flag file of the table.
 //
-//   - The ETag is the SHA-256 of that document, so an unchanged table is [objectstore.ErrNotModified]. The document is
-//     rebuilt with its names in order: items that are read in another order give the same ETag.
+//   - The ETag is the SHA-256 of that document, so an unchanged table is [objectstore.ErrNotModified]. The document
+//     is rebuilt with its names in order: items that are read in another order give the same ETag.
 //   - DynamoDB keeps no modification time for a table: Modified is the zero time.
-//   - A table that does not exist is [objectstore.ErrNotFound]; one that exists and holds no item is the empty flag set.
+//   - A table that does not exist is [objectstore.ErrNotFound]; one that exists and holds no item is the empty flag
+//     set.
 //   - The table is read with Scan, page after page, with consistent reads, and the read stops with
 //     [objectstore.ErrTooLarge] as soon as the file would be over the limit. The pages are not one snapshot: a change
 //     while they are read can tear the answer, and the next poll reads the new state.

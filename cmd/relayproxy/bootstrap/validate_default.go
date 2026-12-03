@@ -66,12 +66,8 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			v.failf(base+".prefix", ErrNotAllowed, errHTTPPrefix, entry.Connection)
 		}
 
-		if ok && entry.Key != "" && conn.Cloud.MongoDB() != nil && conn.Cloud.Mongo.keyProblem(entry.Key) != "" {
-			v.failf(base+".key", ErrInvalidValue, "%s", conn.Cloud.Mongo.keyProblem(entry.Key))
-		}
-
-		if ok && entry.Key != "" && conn.DynamoDB != nil && conn.DynamoDB.keyProblem(entry.Key) != "" {
-			v.failf(base+".key", ErrInvalidValue, "%s", conn.DynamoDB.keyProblem(entry.Key))
+		if ok && entry.Key != "" {
+			v.cloudKey(base+".key", entry.Key, conn.Cloud)
 		}
 
 		if (entry.Key == "") == (entry.Prefix == "") {
@@ -120,4 +116,20 @@ func flagKeyFormats(toml bool) string {
 	}
 
 	return ".yaml, .yml or .json"
+}
+
+// cloudKey checks the key of a flag file on a mongodb or dynamodb connection: it names a collection or a table.
+func (v *validator) cloudKey(path, key string, conn *CloudConnection) {
+	problem := ""
+
+	switch {
+	case conn.MongoDB() != nil:
+		problem = conn.Mongo.keyProblem(key)
+	case conn.DynamoDB() != nil:
+		problem = conn.Dynamo.keyProblem(key)
+	}
+
+	if problem != "" {
+		v.failf(path, ErrInvalidValue, "%s", problem)
+	}
 }

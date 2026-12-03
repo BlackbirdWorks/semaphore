@@ -64,8 +64,8 @@ func TestStore_Tracing(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
 		failure     *dynamofake.Failure
+		name        string
 		wantErrSpan bool
 	}{
 		{name: "a read"},

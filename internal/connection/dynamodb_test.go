@@ -13,7 +13,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 )
 
-const connDynamo = "ddb"
+const (
+	connDynamo = "ddb"
+	jsonAmz    = "application/x-amz-json-1.0"
+)
 
 func dynamoSpec() *connection.AWSSpec {
 	return &connection.AWSSpec{Type: connection.KindDynamoDB, Common: testS3().Common}
@@ -23,7 +26,7 @@ func TestFactory_DynamoDB(t *testing.T) {
 	t.Parallel()
 
 	transport := newScripted(step{
-		status: 200, body: `{"Items":[],"Count":0}`, header: http.Header{headerType: {"application/x-amz-json-1.0"}},
+		status: 200, body: `{"Items":[],"Count":0}`, header: http.Header{headerType: {jsonAmz}},
 	})
 	fac := connection.New(connection.WithRoundTripper(transport))
 	require.NoError(t, fac.Set(connDynamo, dynamoSpec()))
@@ -80,7 +83,7 @@ func TestWithTracing_DynamoDB(t *testing.T) {
 	providers, sink := newTracing(t)
 	ctx, parent := tracedContext(t, providers)
 	transport := newScripted(step{
-		status: 200, body: `{"Items":[],"Count":0}`, header: http.Header{headerType: {"application/x-amz-json-1.0"}},
+		status: 200, body: `{"Items":[],"Count":0}`, header: http.Header{headerType: {jsonAmz}},
 	})
 	fac := connection.New(connection.WithRoundTripper(transport), connection.WithTracing(providers))
 	require.NoError(t, fac.Set(connDynamo, dynamoSpec()))

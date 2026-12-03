@@ -25,6 +25,9 @@ func goffItems() []string {
 	}
 }
 
+// goffBody is the flag set file of the items of goffItems.
+func goffBody() string { return goffWant }
+
 const goffWant = `{"alpha":{"off":false,"percentage":12.50,"steps":[1,2,"three",null]},` +
 	`"zeta":{"defaultRule":{"variation":"on"},"variations":{"on":true}}}`
 
@@ -62,13 +65,21 @@ func TestStore_Get(t *testing.T) {
 			wantBody: wantOneFlag,
 		},
 		{
-			name:     "an item with a binary attribute is left out",
-			items:    []string{itemA, `{"flag":{"S":"b"},"blob":{"B":"AAEC"}}`, `{"flag":{"S":"c"},"blobs":{"BS":["AAEC"]}}`},
+			name: "an item with a binary attribute is left out",
+			items: []string{
+				itemA,
+				`{"flag":{"S":"b"},"blob":{"B":"AAEC"}}`,
+				`{"flag":{"S":"c"},"blobs":{"BS":["AAEC"]}}`,
+			},
 			wantBody: wantOneFlag,
 		},
 		{
-			name:     "a name used twice keeps the greater definition whatever the order",
-			items:    []string{`{"flag":{"S":"a"},"v":{"S":"1"}}`, `{"flag":{"S":"a"},"v":{"S":"2"}}`, `{"flag":{"S":"a"},"v":{"S":"0"}}`},
+			name: "a name used twice keeps the greater definition whatever the order",
+			items: []string{
+				`{"flag":{"S":"a"},"v":{"S":"1"}}`,
+				`{"flag":{"S":"a"},"v":{"S":"2"}}`,
+				`{"flag":{"S":"a"},"v":{"S":"0"}}`,
+			},
 			wantBody: `{"a":{"v":"2"}}`,
 		},
 		{
@@ -122,7 +133,7 @@ func TestStore_Get_Order(t *testing.T) {
 	two, err := read(t.Context(), storeSecond, keyFlags, "")
 	require.NoError(t, err)
 
-	assert.Equal(t, goffWant, string(one.Bytes))
+	assert.Equal(t, goffBody(), string(one.Bytes))
 	assert.Equal(t, one.Bytes, two.Bytes)
 	assert.Equal(t, one.ETag, two.ETag)
 }
@@ -209,13 +220,16 @@ func TestStore_Get_Limit(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr      error
 		name         string
 		limit        int64
 		wantRequests int
-		wantErr      error
 	}{
 		{name: "the file fits", limit: 1 << 20, wantRequests: 5},
-		{name: "the read stops at the page that goes over the limit", limit: 20, wantRequests: 2, wantErr: objectstore.ErrTooLarge},
+		{
+			name: "the read stops at the page that goes over the limit", limit: 20, wantRequests: 2,
+			wantErr: objectstore.ErrTooLarge,
+		},
 		{name: "a zero limit stops at the first item", limit: 0, wantRequests: 1, wantErr: objectstore.ErrTooLarge},
 		{name: "a negative limit is a zero one", limit: -5, wantRequests: 1, wantErr: objectstore.ErrTooLarge},
 	}
@@ -257,9 +271,9 @@ func TestStore_Get_Key(t *testing.T) {
 		wantDenied bool
 		wantMissed bool
 	}{
-		{name: "a table and the suffix", key: "flags.json", wantTable: "flags"},
+		{name: "a table and the suffix", key: keyFlags, wantTable: table},
 		{name: "dots, dashes and underscores", key: "my-app_flags.v2.json", wantTable: "my-app_flags.v2"},
-		{name: "no suffix", key: "flags", wantDenied: true},
+		{name: "no suffix", key: table, wantDenied: true},
 		{name: "a yaml suffix", key: "flags.yaml", wantDenied: true},
 		{name: "a path", key: "dir/flags.json", wantDenied: true},
 		{name: "a dotdot", key: "../flags.json", wantDenied: true},
@@ -333,27 +347,40 @@ func TestStore_Get_Failures(t *testing.T) {
 	arn := "arn:aws:dynamodb:us-east-1:123456789012:table/flags"
 
 	tests := []struct {
-		name          string
-		failure       dynamofake.Failure
 		wantCause     error
+		name          string
 		wantReason    string
+		failure       dynamofake.Failure
 		wantRetryable bool
 		wantThrottled bool
 	}{
 		{
-			name:      "throttled by the provisioned throughput",
-			failure:   dynamofake.Failure{Status: 400, Code: "ProvisionedThroughputExceededException", Message: arn},
-			wantCause: dynamostore.ErrThrottled, wantReason: objectstore.ReasonError, wantRetryable: true, wantThrottled: true,
+			name: "throttled by the provisioned throughput",
+			failure: dynamofake.Failure{
+				Status:  400,
+				Code:    "ProvisionedThroughputExceededException",
+				Message: arn,
+			},
+			wantCause:     dynamostore.ErrThrottled,
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+			wantThrottled: true,
 		},
 		{
-			name:      "throttled by the request rate",
-			failure:   dynamofake.Failure{Status: 400, Code: "ThrottlingException", Message: arn},
-			wantCause: dynamostore.ErrThrottled, wantReason: objectstore.ReasonError, wantRetryable: true, wantThrottled: true,
+			name:          "throttled by the request rate",
+			failure:       dynamofake.Failure{Status: 400, Code: "ThrottlingException", Message: arn},
+			wantCause:     dynamostore.ErrThrottled,
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+			wantThrottled: true,
 		},
 		{
-			name:      "too many requests",
-			failure:   dynamofake.Failure{Status: 429, Code: "SomethingElse", Message: arn},
-			wantCause: dynamostore.ErrThrottled, wantReason: objectstore.ReasonError, wantRetryable: true, wantThrottled: true,
+			name:          "too many requests",
+			failure:       dynamofake.Failure{Status: 429, Code: "SomethingElse", Message: arn},
+			wantCause:     dynamostore.ErrThrottled,
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+			wantThrottled: true,
 		},
 		{
 			name:      "a server error may pass",
@@ -366,8 +393,11 @@ func TestStore_Get_Failures(t *testing.T) {
 			wantCause: dynamostore.ErrUnavailable, wantReason: objectstore.ReasonError, wantRetryable: true,
 		},
 		{
-			name:      "a permission is refused",
-			failure:   dynamofake.Failure{Status: 400, Code: "AccessDeniedException", Message: "User: arn:aws:iam::123456789012:user/x is not authorized on " + arn},
+			name: "a permission is refused",
+			failure: dynamofake.Failure{
+				Status: 400, Code: "AccessDeniedException",
+				Message: "User: arn:aws:iam::123456789012:user/x is not authorized on " + arn,
+			},
 			wantCause: dynamostore.ErrAccessRefused, wantReason: objectstore.ReasonDenied,
 		},
 		{
@@ -410,7 +440,9 @@ func TestStore_Get_Failures(t *testing.T) {
 			assert.Equal(t, tt.wantThrottled, fetch.Throttled)
 
 			text := err.Error()
-			for _, leak := range []string{"123456789012", "arn:", srv.URL(), "127.0.0.1", table, accessKey, secretKey, "RequestID"} {
+
+			leaks := []string{"123456789012", "arn:", srv.URL(), "127.0.0.1", table, accessKey, secretKey, "RequestID"}
+			for _, leak := range leaks {
 				assert.NotContains(t, text, leak)
 			}
 
@@ -426,9 +458,9 @@ func TestStore_Get_Retry(t *testing.T) {
 
 	tests := []struct {
 		name         string
+		wantBody     string
 		failures     int
 		wantRequests int
-		wantBody     string
 		wantThrottle bool
 	}{
 		{name: "one attempt: the throttle is the answer", failures: 5, wantRequests: 1, wantThrottle: true},

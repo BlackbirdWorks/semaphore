@@ -8,6 +8,7 @@ package dynamofake
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -69,12 +70,12 @@ type Server struct {
 }
 
 // New starts a fake and stops it when the test ends. The listener is open from the start.
-func New(t testing.TB) *Server {
-	t.Helper()
+func New(tb testing.TB) *Server {
+	tb.Helper()
 
 	fake := &Server{tables: map[string][]jsontext.Value{}, pageSize: DefaultPageSize}
 	fake.srv = httptest.NewServer(http.HandlerFunc(fake.serve))
-	t.Cleanup(fake.srv.Close)
+	tb.Cleanup(fake.srv.Close)
 
 	return fake
 }
@@ -136,16 +137,33 @@ func (s *Server) Requests() []Request {
 	return append([]Request(nil), s.requests...)
 }
 
+// scanInput is the part of a Scan request that the fake reads.
 type scanInput struct {
-	Start          map[string]jsontext.Value `json:"ExclusiveStartKey"`
-	Table          string                    `json:"TableName"`
-	ConsistentRead bool                      `json:"ConsistentRead"`
+	start          map[string]jsontext.Value
+	table          string
+	consistentRead bool
 }
 
-type scanOutput struct {
-	Last  map[string]jsontext.Value `json:"LastEvaluatedKey,omitempty"`
-	Items []jsontext.Value          `json:"Items"`
-	Count int                       `json:"Count"`
+// parseScan reads the body of a request into the part of it that the fake uses.
+func parseScan(body io.Reader) (scanInput, bool) {
+	var fields map[string]jsontext.Value
+
+	var input scanInput
+
+	if json.UnmarshalRead(body, &fields) != nil {
+		return input, false
+	}
+
+	for name, target := range map[string]any{
+		"TableName": &input.table, "ConsistentRead": &input.consistentRead, "ExclusiveStartKey": &input.start,
+	} {
+		raw, has := fields[name]
+		if has && json.Unmarshal(raw, target) != nil {
+			return input, false
+		}
+	}
+
+	return input, true
 }
 
 var accessKeyRE = regexp.MustCompile(accessKeyPattern)
@@ -153,12 +171,10 @@ var accessKeyRE = regexp.MustCompile(accessKeyPattern)
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
 
-	var in scanInput
-
 	target := r.Header.Get("X-Amz-Target")
 
-	err := json.UnmarshalRead(r.Body, &in)
-	if err != nil || target != scanTarget {
+	input, valid := parseScan(r.Body)
+	if !valid || target != scanTarget {
 		writeError(w, Failure{Status: http.StatusBadRequest, Code: codeValidation, Message: messageValidation})
 
 		return
@@ -173,27 +189,30 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 
 	s.requests = append(s.requests, Request{
-		Target: target, Table: in.Table, AccessKey: key, ConsistentRead: in.ConsistentRead, Continued: len(in.Start) > 0,
+		Target: target, Table: input.table, AccessKey: key, ConsistentRead: input.consistentRead,
+		Continued: len(input.start) > 0,
 	})
 
 	switch {
 	case len(s.failures) > 0:
 		failure := s.failures[0]
 		s.failures = s.failures[1:]
+
 		writeError(w, failure)
 	case s.accessKey != "" && key != s.accessKey:
 		writeError(w, Failure{Status: http.StatusBadRequest, Code: codeUnrecognized, Message: messageForbidden})
 	default:
-		s.scan(w, &in)
+		s.scan(w, &input)
 	}
 }
 
 // scan answers one page of the table from the cursor of the request.
-func (s *Server) scan(w http.ResponseWriter, in *scanInput) {
-	items, found := s.tables[in.Table]
+func (s *Server) scan(w http.ResponseWriter, input *scanInput) {
+	items, found := s.tables[input.table]
 	if !found {
 		writeError(w, Failure{
-			Status: http.StatusBadRequest, Code: codeNotFound, Message: strings.Replace(messageNotFound, "%s", in.Table, 1),
+			Status: http.StatusBadRequest, Code: codeNotFound,
+			Message: strings.Replace(messageNotFound, "%s", input.table, 1),
 		})
 
 		return
@@ -201,10 +220,8 @@ func (s *Server) scan(w http.ResponseWriter, in *scanInput) {
 
 	from := 0
 
-	if cursor, has := in.Start[cursorField]; has {
-		var typed struct {
-			N string `json:"N"`
-		}
+	if cursor, has := input.start[cursorField]; has {
+		var typed map[string]string
 
 		if json.Unmarshal(cursor, &typed) != nil {
 			writeError(w, Failure{Status: http.StatusBadRequest, Code: codeValidation, Message: messageValidation})
@@ -212,20 +229,22 @@ func (s *Server) scan(w http.ResponseWriter, in *scanInput) {
 			return
 		}
 
-		from, _ = strconv.Atoi(typed.N)
+		from, _ = strconv.Atoi(typed["N"])
 	}
 
 	from = min(max(from, 0), len(items))
 	to := min(from+s.pageSize, len(items))
-	out := scanOutput{Items: items[from:to], Count: to - from}
+	out := map[string]any{"Items": items[from:to], "Count": to - from}
 
 	if to < len(items) {
-		out.Last = map[string]jsontext.Value{cursorField: jsontext.Value(`{"N":"` + strconv.Itoa(to) + `"}`)}
+		out["LastEvaluatedKey"] = map[string]jsontext.Value{
+			cursorField: jsontext.Value(`{"N":"` + strconv.Itoa(to) + `"}`),
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 
-	_ = json.MarshalWrite(w, &out)
+	_ = json.MarshalWrite(w, out)
 }
 
 func writeError(w http.ResponseWriter, failure Failure) {

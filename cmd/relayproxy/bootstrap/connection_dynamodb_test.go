@@ -47,8 +47,9 @@ func TestDynamoDBConnection_Validation(t *testing.T) {
 			wantPath: "connections.db.retry.maxAttempts",
 		},
 		{
-			name:     "an inline secret key",
-			doc:      dynamoDocHead + dynamoBody + "    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: CANARY}\n",
+			name: "an inline secret key",
+			doc: dynamoDocHead + dynamoBody +
+				"    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: CANARY}\n",
 			wantErr:  bootstrap.ErrInlineSecret,
 			wantPath: "connections.db.credentials.secretAccessKey",
 		},
@@ -91,11 +92,11 @@ func TestDynamoDBConnection_Defaults(t *testing.T) {
 	require.NoError(t, err)
 
 	conn := cfg.Connections["db"]
-	require.NotNil(t, conn.DynamoDB)
+	require.NotNil(t, conn.Cloud.DynamoDB())
 
 	assert.True(t, conn.KeyOnly(), "a table is named by its key: no listing")
 	assert.Zero(t, conn.MaxRequestsPerSecond())
-	assert.Equal(t, 3, *conn.DynamoDB.Retry.MaxAttempts)
+	assert.Equal(t, 3, *conn.Cloud.Dynamo.Retry.MaxAttempts)
 }
 
 func TestDynamoDBConnection_Dumps(t *testing.T) {

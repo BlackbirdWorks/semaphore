@@ -17,16 +17,16 @@ func TestValidDynamoTable(t *testing.T) {
 		in   string
 		want bool
 	}{
-		{name: "letters", in: "flags", want: true},
+		{name: "letters", in: "dynamo", want: true},
 		{name: "every allowed character", in: "aZ09_-.x", want: true},
-		{name: "the shortest", in: "abc", want: true},
+		{name: "the shortest", in: "xyz", want: true},
 		{name: "the longest", in: strings.Repeat("a", storekit.MaxDynamoTable), want: true},
 		{name: "too short", in: "ab"},
 		{name: "empty", in: ""},
 		{name: "too long", in: strings.Repeat("a", storekit.MaxDynamoTable+1)},
-		{name: "a slash", in: "a/bc"},
-		{name: "a space", in: "a bc"},
-		{name: "a dollar", in: "a$bc"},
+		{name: "slash inside", in: "a/bc"},
+		{name: "blank inside", in: "a bc"},
+		{name: "currency sign inside", in: "a$bc"},
 		{name: "non ASCII", in: "fläg"},
 		{name: "a control character", in: "ab\nc"},
 	}

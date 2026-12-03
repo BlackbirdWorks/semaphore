@@ -13,6 +13,8 @@ import (
 )
 
 const (
+	tableBody  = `{"TableName":"t"}`
+	validation = "ValidationException"
 	scanTarget = "DynamoDB_20120810.Scan"
 	signed     = "AWS4-HMAC-SHA256 Credential=AKIATEST/20260101/us-east-1/dynamodb/aws4_request, SignedHeaders=host"
 )
@@ -50,17 +52,17 @@ func TestServer_Scan(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name: "the items of a table", body: `{"TableName":"t"}`,
+			name: "the items of a table", body: tableBody,
 			setup:      func(srv *dynamofake.Server) { srv.SetTable("t", `{"a":{"S":"1"}}`) },
 			wantStatus: http.StatusOK, wantBody: `{"Items":[{"a":{"S":"1"}}],"Count":1}`,
 		},
 		{
-			name: "an empty table has an empty list", body: `{"TableName":"t"}`,
+			name: "an empty table has an empty list", body: tableBody,
 			setup:      func(srv *dynamofake.Server) { srv.SetTable("t") },
 			wantStatus: http.StatusOK, wantBody: `{"Items":[],"Count":0}`,
 		},
 		{
-			name: "the first page names the cursor of the next", body: `{"TableName":"t"}`,
+			name: "the first page names the cursor of the next", body: tableBody,
 			setup: func(srv *dynamofake.Server) {
 				srv.SetPageSize(1)
 				srv.SetTable("t", `{"a":{"S":"1"}}`, `{"a":{"S":"2"}}`)
@@ -69,24 +71,26 @@ func TestServer_Scan(t *testing.T) {
 			wantBody:   `{"LastEvaluatedKey":{"fakeCursor":{"N":"1"}},"Items":[{"a":{"S":"1"}}],"Count":1}`,
 		},
 		{
-			name: "the next page from the cursor", body: `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":{"N":"1"}}}`,
+			name: "the next page from the cursor",
+			body: `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":{"N":"1"}}}`,
 			setup: func(srv *dynamofake.Server) {
 				srv.SetPageSize(1)
 				srv.SetTable("t", `{"a":{"S":"1"}}`, `{"a":{"S":"2"}}`)
 			},
-			wantStatus: http.StatusOK, wantBody: `{"Items":[{"a":{"S":"2"}}],"Count":1}`,
+			wantStatus: http.StatusOK,
+			wantBody:   `{"Items":[{"a":{"S":"2"}}],"Count":1}`,
 		},
 		{
 			name: "a cursor that is no number", body: `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":"x"}}`,
 			setup:      func(srv *dynamofake.Server) { srv.SetTable("t", `{"a":{"S":"1"}}`) },
-			wantStatus: http.StatusBadRequest, wantBody: "ValidationException",
+			wantStatus: http.StatusBadRequest, wantBody: validation,
 		},
 		{
 			name: "a missing table", body: `{"TableName":"gone"}`, setup: func(*dynamofake.Server) {},
 			wantStatus: http.StatusBadRequest, wantBody: "ResourceNotFoundException",
 		},
 		{
-			name: "a deleted table", body: `{"TableName":"t"}`,
+			name: "a deleted table", body: tableBody,
 			setup: func(srv *dynamofake.Server) {
 				srv.SetTable("t", `{"a":{"S":"1"}}`)
 				srv.DeleteTable("t")
@@ -94,24 +98,24 @@ func TestServer_Scan(t *testing.T) {
 			wantStatus: http.StatusBadRequest, wantBody: "ResourceNotFoundException",
 		},
 		{
-			name: "another operation", target: "DynamoDB_20120810.GetItem", body: `{"TableName":"t"}`,
+			name: "another operation", target: "DynamoDB_20120810.GetItem", body: tableBody,
 			setup:      func(*dynamofake.Server) {},
-			wantStatus: http.StatusBadRequest, wantBody: "ValidationException",
+			wantStatus: http.StatusBadRequest, wantBody: validation,
 		},
 		{
 			name: "a body that is no JSON", body: `{`, setup: func(*dynamofake.Server) {},
-			wantStatus: http.StatusBadRequest, wantBody: "ValidationException",
+			wantStatus: http.StatusBadRequest, wantBody: validation,
 		},
 		{
-			name: "a scripted failure comes first", body: `{"TableName":"t"}`,
+			name: "a scripted failure comes first", body: tableBody,
 			setup: func(srv *dynamofake.Server) {
 				srv.SetTable("t", `{"a":{"S":"1"}}`)
 				srv.Fail(dynamofake.Failure{Status: 503, Code: "ServiceUnavailable", Message: "later"})
 			},
-			wantStatus: http.StatusServiceUnavailable, wantBody: `"__type":"com.amazonaws.dynamodb.v20120810#ServiceUnavailable"`,
+			wantStatus: http.StatusServiceUnavailable, wantBody: "com.amazonaws.dynamodb.v20120810#ServiceUnavailable",
 		},
 		{
-			name: "a signature of another key", body: `{"TableName":"t"}`,
+			name: "a signature of another key", body: tableBody,
 			setup: func(srv *dynamofake.Server) {
 				srv.SetTable("t", `{"a":{"S":"1"}}`)
 				srv.RequireAccessKey("AKIAOTHER")
@@ -119,12 +123,12 @@ func TestServer_Scan(t *testing.T) {
 			wantStatus: http.StatusBadRequest, wantBody: "UnrecognizedClientException",
 		},
 		{
-			name: "the signature of the key", body: `{"TableName":"t"}`,
+			name: "the signature of the key", body: tableBody,
 			setup: func(srv *dynamofake.Server) {
 				srv.SetTable("t", `{"a":{"S":"1"}}`)
 				srv.RequireAccessKey("AKIATEST")
 			},
-			wantStatus: http.StatusOK, wantBody: `"Count":1`,
+			wantStatus: http.StatusOK, wantBody: `{"Items":[{"a":{"S":"1"}}],"Count":1}`,
 		},
 	}
 
@@ -142,6 +146,13 @@ func TestServer_Scan(t *testing.T) {
 
 			status, body := call(t, srv, target, signed, tt.body)
 			assert.Equal(t, tt.wantStatus, status)
+
+			if strings.HasPrefix(tt.wantBody, "{") {
+				assert.JSONEq(t, tt.wantBody, body)
+
+				return
+			}
+
 			assert.Contains(t, body, tt.wantBody)
 		})
 	}

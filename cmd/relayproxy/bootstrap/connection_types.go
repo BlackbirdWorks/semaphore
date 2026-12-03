@@ -53,6 +53,13 @@ type DynamoDBConnection struct {
 	Type string `json:"type" jsonschema:"enum=dynamodb" yaml:"type"`
 }
 
+// validate checks the connection at the path: the settings of every AWS connection, and the region, which a table
+// is in.
+func (d *DynamoDBConnection) validate(val *validator, path string) {
+	val.awsSettings(path, &d.AWS)
+	val.require(path+".region", strings.TrimSpace(d.Region) != "", "")
+}
+
 // dynamoKeySuffix ends the key of a flag set of a dynamodb connection: the table is the key without it.
 const dynamoKeySuffix = ".json"
 

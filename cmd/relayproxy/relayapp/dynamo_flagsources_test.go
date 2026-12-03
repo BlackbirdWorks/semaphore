@@ -284,7 +284,12 @@ func TestE2E_RelayDynamoSourceNeverShowsTheKeys(t *testing.T) {
 		outputs = append(outputs, body)
 	}
 
-	assert.Contains(t, rig.stderr.String(), "the store refuses the object (denied)", "the failure is in the log that is scanned")
+	assert.Contains(
+		t,
+		rig.stderr.String(),
+		"the store refuses the object (denied)",
+		"the failure is in the log that is scanned",
+	)
 
 	for _, out := range outputs {
 		for _, secret := range []string{dynamoAccessKey, dynamoSecretKey, "PLANTED-DYNAMO", remote.srv.URL()} {

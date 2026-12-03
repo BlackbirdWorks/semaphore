@@ -19,6 +19,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
+const attrFlag = "flag"
+
 // emulator is a table of the shared gopherstack emulator, with a store on it.
 type emulator struct {
 	admin *dynamodb.Client
@@ -35,10 +37,12 @@ func startEmulator(t *testing.T, name string) *emulator {
 	admin := dynamodb.NewFromConfig(srv.MustAwsConfig(t))
 
 	_, err := admin.CreateTable(t.Context(), &dynamodb.CreateTableInput{
-		TableName:            aws.String(table),
-		BillingMode:          types.BillingModePayPerRequest,
-		AttributeDefinitions: []types.AttributeDefinition{{AttributeName: aws.String("flag"), AttributeType: types.ScalarAttributeTypeS}},
-		KeySchema:            []types.KeySchemaElement{{AttributeName: aws.String("flag"), KeyType: types.KeyTypeHash}},
+		TableName:   aws.String(table),
+		BillingMode: types.BillingModePayPerRequest,
+		AttributeDefinitions: []types.AttributeDefinition{
+			{AttributeName: aws.String(attrFlag), AttributeType: types.ScalarAttributeTypeS},
+		},
+		KeySchema: []types.KeySchemaElement{{AttributeName: aws.String(attrFlag), KeyType: types.KeyTypeHash}},
 	})
 	require.NoError(t, err)
 
@@ -69,8 +73,22 @@ func (e *emulator) get(t *testing.T) (objectstore.Object, error) {
 	return read(t.Context(), e.store, e.table+".json", "")
 }
 
-func str(value string) types.AttributeValue { return &types.AttributeValueMemberS{Value: value} }
-func num(value string) types.AttributeValue { return &types.AttributeValueMemberN{Value: value} }
+func str(value string) *types.AttributeValueMemberS {
+	return &types.AttributeValueMemberS{Value: value}
+}
+func num(value string) *types.AttributeValueMemberN {
+	return &types.AttributeValueMemberN{Value: value}
+}
+
+// typesBody is the flag set file of the items of TestEmulator_Types: a number has the digits DynamoDB sends.
+func typesBody() string {
+	return `{"alpha":{},"zeta":{"big":123456789012345678901234567890,"none":null,"on":true,"pct":12.5,` +
+		`"rule":{"a":1,"variation":"on"},"steps":[1,"two"],"tags":["a","b"]}}`
+}
+
+func okBody() string { return `{"ok":{}}` }
+
+func emptyBody() string { return `{}` }
 
 // The items of a table of flags, with every attribute type the store reads, come out as the flag set file.
 func TestEmulator_Types(t *testing.T) {
@@ -79,21 +97,22 @@ func TestEmulator_Types(t *testing.T) {
 	emu := startEmulator(t, "types")
 
 	emu.put(t, map[string]types.AttributeValue{
-		"flag":  str("zeta"),
-		"on":    &types.AttributeValueMemberBOOL{Value: true},
-		"none":  &types.AttributeValueMemberNULL{Value: true},
-		"pct":   num("12.50"),
-		"big":   num("123456789012345678901234567890"),
-		"steps": &types.AttributeValueMemberL{Value: []types.AttributeValue{num("1"), str("two")}},
-		"rule":  &types.AttributeValueMemberM{Value: map[string]types.AttributeValue{"variation": str("on"), "a": num("1")}},
-		"tags":  &types.AttributeValueMemberSS{Value: []string{"b", "a"}},
+		attrFlag: str("zeta"),
+		"on":     &types.AttributeValueMemberBOOL{Value: true},
+		"none":   &types.AttributeValueMemberNULL{Value: true},
+		"pct":    num("12.50"),
+		"big":    num("123456789012345678901234567890"),
+		"steps":  &types.AttributeValueMemberL{Value: []types.AttributeValue{num("1"), str("two")}},
+		"rule": &types.AttributeValueMemberM{
+			Value: map[string]types.AttributeValue{"variation": str("on"), "a": num("1")},
+		},
+		"tags": &types.AttributeValueMemberSS{Value: []string{"b", "a"}},
 	})
-	emu.put(t, map[string]types.AttributeValue{"flag": str("alpha")})
+	emu.put(t, map[string]types.AttributeValue{attrFlag: str("alpha")})
 
 	obj, err := emu.get(t)
 	require.NoError(t, err)
-	assert.Equal(t, `{"alpha":{},"zeta":{"big":123456789012345678901234567890,"none":null,"on":true,"pct":12.5,`+
-		`"rule":{"a":1,"variation":"on"},"steps":[1,"two"],"tags":["a","b"]}}`, string(obj.Bytes))
+	assert.Equal(t, typesBody(), string(obj.Bytes))
 }
 
 func TestEmulator_Binary(t *testing.T) {
@@ -101,12 +120,14 @@ func TestEmulator_Binary(t *testing.T) {
 
 	emu := startEmulator(t, "binary")
 
-	emu.put(t, map[string]types.AttributeValue{"flag": str("ok")})
-	emu.put(t, map[string]types.AttributeValue{"flag": str("blob"), "bytes": &types.AttributeValueMemberB{Value: []byte{1, 2}}})
+	emu.put(t, map[string]types.AttributeValue{attrFlag: str("ok")})
+	emu.put(t, map[string]types.AttributeValue{
+		attrFlag: str("blob"), "bytes": &types.AttributeValueMemberB{Value: []byte{1, 2}},
+	})
 
 	obj, err := emu.get(t)
 	require.NoError(t, err)
-	assert.Equal(t, `{"ok":{}}`, string(obj.Bytes))
+	assert.Equal(t, okBody(), string(obj.Bytes))
 }
 
 // A table of more than one page of a scan (1 MB) is read whole, and the same table gives the same ETag again.
@@ -125,7 +146,7 @@ func TestEmulator_Pages(t *testing.T) {
 
 	for i := range items {
 		name := "flag-" + strconv.Itoa(1000+i)
-		emu.put(t, map[string]types.AttributeValue{"flag": str(name), "note": str(filler)})
+		emu.put(t, map[string]types.AttributeValue{attrFlag: str(name), "note": str(filler)})
 
 		if i > 0 {
 			want.WriteString(",")
@@ -160,7 +181,7 @@ func TestEmulator_Tables(t *testing.T) {
 
 	obj, err := emu.get(t)
 	require.NoError(t, err)
-	assert.Equal(t, `{}`, string(obj.Bytes), "an empty table is the empty flag set")
+	assert.Equal(t, emptyBody(), string(obj.Bytes), "an empty table is the empty flag set")
 
 	_, err = read(t.Context(), emu.store, emu.table+"-missing.json", "")
 	require.ErrorIs(t, err, objectstore.ErrNotFound)

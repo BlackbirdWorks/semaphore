@@ -47,8 +47,8 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
-// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb and dynamodb connections. now is the clock of the wait
-// of a github, gitlab or bitbucket connection after a rate limit answer.
+// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb and dynamodb connections. now is the clock
+// of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 	providers tracing.Providers, now func() time.Time, logger *slog.Logger,
@@ -56,7 +56,8 @@ func objectStores(
 	stores := make(map[string]objectstore.ObjectStore)
 	listers := make(map[string]objectstore.Lister)
 	set := &storeSetting{
-		opts: opts, providers: providers, now: now, logger: logger, stores: stores, listers: listers,
+		opts: opts, factory: factory, providers: providers, now: now, logger: logger, stores: stores,
+		listers: listers,
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
@@ -66,8 +67,6 @@ func objectStores(
 		case conn.S3 != nil:
 			store := s3store.New(factory, name, conn.S3.Bucket)
 			stores[name], listers[name] = store, store
-		case conn.DynamoDB != nil:
-			stores[name] = dynamostore.New(factory, name, logger)
 		case conn.File != nil:
 			store, err := filestore.New(conn.File.Path)
 			if err != nil {
@@ -95,6 +94,7 @@ func objectStores(
 
 // storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
 type storeSetting struct {
+	factory   *connection.Factory
 	providers tracing.Providers
 	now       func() time.Time
 	logger    *slog.Logger
@@ -128,6 +128,8 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 		}
 
 		set.stores[name], set.listers[name] = store, store
+	case conn.DynamoDB() != nil:
+		set.stores[name] = dynamostore.New(set.factory, name, set.logger)
 	case conn.MongoDB() != nil:
 		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers, set.logger)
 		if err != nil {
