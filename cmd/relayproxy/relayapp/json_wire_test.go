@@ -354,8 +354,35 @@ func TestWireGolden_Streams(t *testing.T) {
 	rig.awaitGeneration(1)
 
 	sets := []controlplane.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}
-	rig.store.publishDocs(sets, map[string]string{flagsObject: wireFlags})
+	rig.store.publishDocs(sets, map[string]string{
+		flagsObject: strings.Replace(
+			wireFlags,
+			"disabled-flag:\n  variations:\n    v: 1",
+			"disabled-flag:\n  variations:\n    v: 0",
+			1,
+		),
+	})
 	rig.poll()
+
+	// The witness is a socket that is open before the flags of the golden files are published. The websocket worker
+	// of the relay announces a change after the state is served, in a lane of its own, so a socket that joins right
+	// after the state is served may still be given the diff of that state (a socket is given the diff of the swap it
+	// joins at: it may not have it). The witness reads that diff, and the worker announces the changes in order: a
+	// socket that joins after the witness read it is in front of no diff but the next one.
+	witness := dialWebsocket(t, rig.url, tenantKey)
+
+	rig.store.publishDocs(sets, map[string]string{flagsObject: wireFlags})
+	rig.pollNext(rig.store.gen)
+
+	for seen := false; !seen; {
+		select {
+		case msg := <-witness.events:
+			// the diff of the golden flags over the seed names the old value of the flag that differs
+			seen = strings.Contains(msg, `"old_value":{"variations":{"v":0}`)
+		case <-time.After(waitBound):
+			require.FailNow(t, "the witness got no diff of the golden flags")
+		}
+	}
 
 	behind := dialResume(t, testclient.New(t), rig.url, tenantKey, "behind")
 	defer behind.close()

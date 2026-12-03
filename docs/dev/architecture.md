@@ -341,17 +341,18 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
   which ends the write. `BroadcastFlagChanges` must be called from one goroutine for the service (the relay's single
   lane does).
 - **A client that joins.** The handler registers the connection, then reads the snapshot (the number of the swap) of
-  the state it serves, and gives it to the service (`Baseline`). A connection without an API key, or one that was
-  activated, is held until then: broadcasts are queued for it, and no writer takes one before the baseline is known.
-  Then a message of the swap of the baseline or of an older swap is dropped (the client has that state: it reads the
-  flags after it connected), and the newer ones are written in order, once each. A swap is published before it is
-  broadcast, so a change that is broadcast while a connection is not yet registered (or a keyed one is not yet
-  active) is in the baseline it reads afterwards: no change falls between the baseline and the registration. A
-  client that read the flags before it connected must read them again: the stream tells the changes that follow the
-  state it serves when the client joins. The change worker merges the changes of one flag set that wait together, so
-  a client can get two swaps as one message; the service itself never merges, drops or repeats a message.
-  Held for a moment only: a burst of `WebsocketQueueDepth` swaps during that moment closes the client like any slow
-  client.
+  the state it serves, and gives it to the service (`Baseline`). From the registration until the baseline the
+  connection is held (`RegisterAnonymous` and `RegisterKeyed` hold it): broadcasts are queued for it, and no writer
+  takes one before the baseline is known. Then the messages of swaps that are older than the baseline are dropped
+  (the client has their changes), and the others are written in order, once each: a swap is published before it is
+  broadcast, so a change that is broadcast after the registration is either in the baseline (and then its own diff is
+  still sent: the client may not have it, and a repeat names the same flags with the same values) or newer than it.
+  A change that is broadcast before the registration is in the state that the baseline names. A keyed connection is
+  held from `RegisterKeyed`, not from the check of its key: a change that comes between the two waits for it, and a
+  key that was revoked by then ends the connection before anything is written. The change worker merges the changes
+  of one flag set that wait together, so a client can get two swaps as one message; the service itself never merges,
+  reorders, drops (but for the older swaps above) or repeats a message. A burst of `WebsocketQueueDepth` swaps while
+  a connection is held closes it like any slow client.
 - **Order and one writer per connection.** A client is in the run queue once, so its writes are serial and in the order
   of the broadcasts. The ping loop shares the connection mutex of `threadSafeConn`, so a ping and a broadcast never
   interleave.

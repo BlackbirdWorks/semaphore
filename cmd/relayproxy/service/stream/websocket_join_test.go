@@ -37,8 +37,9 @@ type joinStep struct {
 }
 
 // The interleavings of {a generation is published and broadcast, the socket is registered, activated, given its
-// baseline}: whatever the order, the socket gets every generation that is newer than its baseline once and in order,
-// and nothing else. The baseline is the generation that the handler read after the registration.
+// baseline}: whatever the order, the socket gets every generation from its baseline on once and in order, and nothing
+// older (the diff of the baseline's own generation is sent: the socket may not have it). The baseline is the
+// generation that the handler read after the registration.
 func TestWebsocketJoinInterleavings(t *testing.T) {
 	t.Parallel()
 
@@ -53,7 +54,7 @@ func TestWebsocketJoinInterleavings(t *testing.T) {
 			steps: []joinStep{
 				{opRegister, 0}, {opBroadcast, 5}, {opBaseline, 5}, {opBroadcast, 6},
 			},
-			want: []uint64{6}, stale: 1,
+			want: []uint64{5, 6},
 		},
 		{
 			name: "an older generation is broadcast after the registration and before the baseline",
@@ -70,18 +71,18 @@ func TestWebsocketJoinInterleavings(t *testing.T) {
 			want: []uint64{6, 7},
 		},
 		{
-			name: "three generations are broadcast before the baseline: the older two are dropped, the newest is kept",
+			name: "three generations are broadcast before the baseline: the older one is dropped",
 			steps: []joinStep{
 				{opRegister, 0}, {opBroadcast, 5}, {opBroadcast, 6}, {opBroadcast, 7}, {opBaseline, 6},
 			},
-			want: []uint64{7}, stale: 2,
+			want: []uint64{6, 7}, stale: 1,
 		},
 		{
 			name: "a generation is broadcast after the baseline",
 			steps: []joinStep{
 				{opRegister, 0}, {opBaseline, 5}, {opBroadcast, 5}, {opBroadcast, 6},
 			},
-			want: []uint64{6}, stale: 1,
+			want: []uint64{5, 6},
 		},
 		{
 			name: "no order is known: every message is written",
@@ -91,11 +92,11 @@ func TestWebsocketJoinInterleavings(t *testing.T) {
 			want: []uint64{0, 0},
 		},
 		{
-			name: "a keyed socket: a generation broadcast while it waits for its activation is in its baseline",
+			name: "a keyed socket: a generation broadcast before its activation is kept for it",
 			steps: []joinStep{
 				{opRegisterKeyed, 0}, {opBroadcast, 6}, {opActivate, 0}, {opBaseline, 6}, {opBroadcast, 7},
 			},
-			want: []uint64{7},
+			want: []uint64{6, 7},
 		},
 		{
 			name: "a keyed socket: a generation broadcast after the activation and before the baseline is kept",
@@ -105,11 +106,11 @@ func TestWebsocketJoinInterleavings(t *testing.T) {
 			want: []uint64{6},
 		},
 		{
-			name: "a keyed socket: the generation of the baseline is broadcast after the activation",
+			name: "a keyed socket: the generation of the baseline is broadcast after the activation and before the baseline",
 			steps: []joinStep{
 				{opRegisterKeyed, 0}, {opActivate, 0}, {opBroadcast, 5}, {opBaseline, 5}, {opBroadcast, 6},
 			},
-			want: []uint64{6}, stale: 1,
+			want: []uint64{5, 6},
 		},
 	}
 
@@ -170,7 +171,6 @@ func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
 			name: "keyed",
 			register: func(svc *stream.WebsocketServiceImpl, conn stream.WebsocketConnector) {
 				svc.RegisterKeyed(conn, "set", "key")
-				require.True(t, svc.Activate(conn))
 			},
 		},
 	}
@@ -193,10 +193,10 @@ func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
 			assert.Equal(t, int64(2), stats.Pending, "the messages wait for the baseline")
 			assert.Zero(t, stats.Writers, "no writer took one")
 
-			svc.Baseline(conn, 5)
+			svc.Baseline(conn, 6)
 			waitIdle(t, svc)
 
-			assert.Equal(t, int64(1), conn.writes.Load(), "only the newer generation is written")
+			assert.Equal(t, int64(1), conn.writes.Load(), "only the generation of the baseline is written")
 			assert.Equal(t, uint64(1), svc.Stats().Stale)
 		})
 	}
@@ -328,8 +328,15 @@ func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 		require.NoError(t, rig.readErrs[i], "socket %d", i)
 		assert.GreaterOrEqual(t, rig.baselines[i], rig.began[i], "socket %d", i)
 
+		// the first frame is the generation of the baseline when its broadcast came after the registration, the
+		// next one when it came before; then every generation up to the last, in order
+		first := rig.baselines[i]
+		if len(rig.frames[i]) > 0 && rig.frames[i][0] != string(encoded(t, genDiff(first))) {
+			first++
+		}
+
 		want := make([]string, 0, hammerLast)
-		for generation := rig.baselines[i] + 1; generation <= hammerLast; generation++ {
+		for generation := first; generation <= hammerLast; generation++ {
 			want = append(want, string(encoded(t, genDiff(generation))))
 		}
 
