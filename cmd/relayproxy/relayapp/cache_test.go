@@ -1,7 +1,7 @@
 package relayapp_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"os"
@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var errDiskGone = errors.New("the disk is gone")
@@ -162,7 +163,7 @@ func TestRunServesWhenTheCacheDirectoryCannotBeWritten(t *testing.T) {
 		} `json:"config"`
 	}
 
-	require.NoError(t, json.Unmarshal([]byte(body), &info))
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	assert.True(t, info.Config.State.Enabled)
 	assert.Equal(t, statedir.ReasonIO, info.Config.State.LastSaveError)
 	assert.GreaterOrEqual(t, info.Config.State.SaveErrors, uint64(1))

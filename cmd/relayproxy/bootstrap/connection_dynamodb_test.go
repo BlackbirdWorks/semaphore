@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -107,7 +108,7 @@ func TestDynamoDBConnection_Dumps(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	asJSON, err := json.Marshal(cfg)
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)

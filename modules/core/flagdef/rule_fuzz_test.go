@@ -2,7 +2,7 @@ package flagdef_test
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io"
 	"slices"
 	"strings"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -50,7 +51,7 @@ func FuzzEvaluateRule(f *testing.F) {
 		svc := flagdef.NewService()
 
 		var attributes map[string]any
-		if json.Unmarshal([]byte(ctxJSON), &attributes) != nil {
+		if jsonv2.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
 			return
 		}
 
@@ -63,7 +64,7 @@ func FuzzEvaluateRule(f *testing.F) {
 
 		switch r.GetQueryFormat() {
 		case flagdef.JSONLogicQueryFormat:
-			strCtx, err := json.Marshal(mapCtx)
+			strCtx, err := jsonv2.Marshal(mapCtx, jsonkit.Wire())
 			require.NoError(t, err)
 
 			_ = jsonlogic.Apply(strings.NewReader(r.GetTrimmedQuery()), bytes.NewReader(strCtx), io.Discard)
@@ -226,8 +227,8 @@ func FuzzInternalFlagValue(f *testing.F) {
 			internalFlag flagdef.InternalFlag
 			attributes   map[string]any
 		)
-		if json.Unmarshal([]byte(flagJSON), &internalFlag) != nil ||
-			json.Unmarshal([]byte(ctxJSON), &attributes) != nil {
+		if jsonv2.Unmarshal([]byte(flagJSON), &internalFlag, jsonkit.Lenient()) != nil ||
+			jsonv2.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
 			return
 		}
 

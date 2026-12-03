@@ -1,7 +1,7 @@
 package sqsexporter_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -65,7 +66,7 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 
 		var body map[string]any
 
-		assert.NoError(tb, json.Unmarshal(raw, &body))
+		assert.NoError(tb, jsonv2.Unmarshal(raw, &body, jsonkit.Lenient()))
 
 		attributes, _ := body["MessageAttributes"].(map[string]any)
 		emitterAttribute, _ := attributes["emitter"].(map[string]any)
@@ -127,7 +128,7 @@ func event(userKey string) *exporter.FeatureEvent {
 func body(t *testing.T, evt exporter.ExportableEvent) string {
 	t.Helper()
 
-	raw, err := json.Marshal(evt)
+	raw, err := jsonv2.Marshal(evt, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return string(raw)

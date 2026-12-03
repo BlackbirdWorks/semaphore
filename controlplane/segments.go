@@ -77,9 +77,9 @@ type SegmentDefinition struct { //nolint:govet // fieldalignment: the field orde
 	// OnError is what a lookup that could not be answered becomes: "notMember" (default), "unknown" or "member".
 	OnError string `json:"onError,omitempty" yaml:"onError,omitempty"`
 	// Version says how the version of the segment is learned (dynamic only).
-	Version *SegmentVersion `json:"version,omitempty" yaml:"version,omitempty"`
+	Version *SegmentVersion `json:"version,omitzero" yaml:"version,omitempty"`
 	// Cache sizes the cache of a lookup segment.
-	Cache *SegmentCache `json:"cache,omitempty" yaml:"cache,omitempty"`
+	Cache *SegmentCache `json:"cache,omitzero" yaml:"cache,omitempty"`
 }
 
 // SegmentVersion is the version of a dynamic segment: the publisher bumps Value, or the writer of the members
@@ -96,7 +96,7 @@ type SegmentVersion struct {
 // SegmentCache sizes the cache of a lookup segment.
 type SegmentCache struct { //nolint:govet // fieldalignment: the field order is the wire order
 	// MaxEntries is the most cached answers.
-	MaxEntries int `json:"maxEntries,omitempty" yaml:"maxEntries,omitempty"`
+	MaxEntries int `json:"maxEntries,omitzero" yaml:"maxEntries,omitempty"`
 	// TTL is how long an answer is cached, a duration such as "30s".
 	TTL string `json:"ttl,omitempty" yaml:"ttl,omitempty"`
 }

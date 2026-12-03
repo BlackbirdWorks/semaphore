@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -57,7 +58,7 @@ func newPGRemote(t *testing.T) *pgRemote {
 			rows := make([]pgfake.Row, 0, len(flags))
 
 			for _, name := range slices.Sorted(maps.Keys(flags)) {
-				config, err := json.Marshal(flags[name])
+				config, err := json.Marshal(flags[name], jsonkit.Wire())
 				require.NoError(t, err)
 
 				rows = append(rows, pgfake.JSON(name, string(config)))

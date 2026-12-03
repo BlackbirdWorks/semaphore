@@ -2,7 +2,7 @@ package flagdef_test
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"runtime"
@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -403,12 +404,12 @@ func TestInternalFlag_Value_UnreadableContext(t *testing.T) {
 		{
 			name:       "context that does not encode",
 			value:      make(chan int),
-			wantLogged: "encoding the evaluation context: json: unsupported type: chan int",
+			wantLogged: "marshal from Go chan int",
 		},
 		{
 			name:       "context that encodes but does not decode",
-			value:      json.Number("1e1000"),
-			wantLogged: "decoding the evaluation context: json: cannot unmarshal number 1e1000",
+			value:      jsonkit.Number("1e1000"),
+			wantLogged: "unmarshal JSON number 1e1000",
 		},
 	}
 	for _, tt := range tests {
@@ -1128,16 +1129,16 @@ func TestRule_QueryHash(t *testing.T) {
 			assert.Equal(t, tt.wantHash, rule.QueryHash != 0)
 			assert.Equal(t, rule.QueryHash, (*again.Rules)[0].QueryHash, "two loads of one text have one key")
 
-			asJSON, err := json.Marshal(flg)
+			asJSON, err := jsonv2.Marshal(flg, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.NotContains(t, strings.ToLower(string(asJSON)), "hash")
 
 			var decoded flagdef.InternalFlag
 			require.NoError(
 				t,
-				json.Unmarshal(
+				jsonv2.Unmarshal(
 					[]byte(`{"targeting":[{"query":"key eq \"a\"","variation":"on","queryHash":7}]}`),
-					&decoded,
+					&decoded, jsonkit.Lenient(),
 				),
 			)
 			assert.Zero(t, (*decoded.Rules)[0].QueryHash, "a key is never read from a configuration")

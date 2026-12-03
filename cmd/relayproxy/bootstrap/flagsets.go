@@ -18,7 +18,7 @@ type FlagSets struct {
 	StartTimeout *Duration `json:"startTimeout,omitempty" yaml:"startTimeout,omitempty"`
 	// EventAccelerator makes the relay look at the sources as soon as an S3 notification says that something changed;
 	// it is off when absent. The polling at pollInterval stays, whatever the queue does.
-	EventAccelerator *EventAccelerator `json:"eventAccelerator,omitempty" yaml:"eventAccelerator,omitempty"`
+	EventAccelerator *EventAccelerator `json:"eventAccelerator,omitzero" yaml:"eventAccelerator,omitempty"`
 	// Sources are the places to look: a connection and a key prefix. Every YAML or JSON object below a prefix is a
 	// flag set file.
 	Sources []FlagSetSource `json:"sources" yaml:"sources"`

@@ -1,7 +1,8 @@
 package relay
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -99,24 +101,24 @@ func clientProtocols(h2c bool) *http.Protocols {
 // (all flags endpoint) or an array (OFREP bulk).
 func countFlags(body []byte) (int, error) {
 	var resp struct {
-		Flags json.RawMessage `json:"flags"`
+		Flags jsontext.Value `json:"flags"`
 	}
 
-	err := json.Unmarshal(body, &resp)
+	err := jsonv2.Unmarshal(body, &resp, jsonkit.Lenient())
 	if err != nil {
 		return 0, fmt.Errorf("invalid bulk response: %w", err)
 	}
 
-	var asArray []json.RawMessage
+	var asArray []jsontext.Value
 
-	err = json.Unmarshal(resp.Flags, &asArray)
+	err = jsonv2.Unmarshal(resp.Flags, &asArray, jsonkit.Lenient())
 	if err == nil {
 		return max(1, len(asArray)), nil
 	}
 
-	var asMap map[string]json.RawMessage
+	var asMap map[string]jsontext.Value
 
-	err = json.Unmarshal(resp.Flags, &asMap)
+	err = jsonv2.Unmarshal(resp.Flags, &asMap, jsonkit.Lenient())
 	if err != nil {
 		return 0, fmt.Errorf("bulk response without flags: %w", err)
 	}
@@ -204,7 +206,7 @@ func checkResponse(endpoint Endpoint, body []byte) error {
 		Failed    bool   `json:"failed"`
 	}
 
-	err := json.Unmarshal(body, &evalResp)
+	err := jsonv2.Unmarshal(body, &evalResp, jsonkit.Lenient())
 	if err != nil {
 		return fmt.Errorf("invalid response: %w", err)
 	}

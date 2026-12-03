@@ -2,7 +2,7 @@ package flagruntime
 
 import (
 	"crypto/sha256"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"reflect"
@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // MaxUnknownFieldPaths is the maximum number of unknown field paths kept per document in status.
@@ -106,7 +107,7 @@ type parsedDoc struct {
 // prev is the state of the same object in the running generation, or nil. A YAML file is read once into a tree; a flag
 // whose text equals the one of the same name in prev is taken from prev as it is (see [parseTree]).
 func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
-	if yamlFormat(obj.Format) && !json.Valid(obj.Bytes) {
+	if yamlFormat(obj.Format) && !jsonkit.Valid(obj.Bytes) {
 		return parseTree(svc, obj, prev)
 	}
 
@@ -180,7 +181,7 @@ func parseDoc(obj *Object) *parsedDoc {
 // no JSON encoding (for example a NaN in its metadata) gets a hash of the checksum of its object and of its key:
 // it may report a change that is not one, and never misses a change.
 func contentHash(fl *flagdef.InternalFlag, checksum, key string) (uint64, bool) {
-	data, err := json.Marshal(fl)
+	data, err := jsonv2.Marshal(fl, jsonkit.Wire())
 	if err != nil {
 		return mixString(mixString(fnvOffset, checksum), key), false
 	}

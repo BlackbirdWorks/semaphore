@@ -1,7 +1,7 @@
 package flagstate_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"math"
 	"testing"
 
@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 func TestEncodeValue(t *testing.T) {
@@ -58,10 +59,10 @@ func TestEncodeValue(t *testing.T) {
 			assert.Equal(t, len(tt.want), encoded.Len())
 
 			// what the encoder writes for the value, and for the stored bytes in its place
-			direct, err := json.Marshal(tt.value)
+			direct, err := jsonv2.Marshal(tt.value, jsonkit.Wire())
 			require.NoError(t, err)
 
-			spliced, err := json.Marshal(map[string]any{"value": encoded})
+			spliced, err := jsonv2.Marshal(map[string]any{"value": encoded}, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, `{"value":`+string(direct)+`}`, string(spliced))
 			assert.Equal(t, `{"value":`+string(direct)+`}`, string(spliced))

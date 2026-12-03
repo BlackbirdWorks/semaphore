@@ -2,7 +2,7 @@ package mongodbretriever
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,6 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -144,7 +145,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		}
 	}
 
-	flags, err := json.Marshal(ffDocs)
+	flags, err := jsonv2.Marshal(ffDocs, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal MongoDB flags: %w", err)
 	}

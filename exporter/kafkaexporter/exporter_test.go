@@ -2,7 +2,7 @@ package kafkaexporter_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"sync"
 	"testing"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -187,7 +188,7 @@ func TestExporter_Export(t *testing.T) {
 			var want []sentMessage
 
 			for _, event := range tt.events {
-				body, marshalErr := json.Marshal(event)
+				body, marshalErr := jsonv2.Marshal(event, jsonkit.Wire())
 				require.NoError(t, marshalErr)
 
 				want = append(want, sentMessage{topic: tt.topic, key: event.GetUserKey(), value: string(body)})

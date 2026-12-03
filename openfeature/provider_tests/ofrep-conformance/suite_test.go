@@ -3,7 +3,7 @@ package ofrepconformance_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -39,7 +40,7 @@ func readPin(t *testing.T) pin {
 
 	var got pin
 
-	require.NoError(t, json.Unmarshal(raw, &got))
+	require.NoError(t, jsonv2.Unmarshal(raw, &got, jsonkit.Lenient()))
 
 	return got
 }

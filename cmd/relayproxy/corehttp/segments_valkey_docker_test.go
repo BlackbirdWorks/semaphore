@@ -12,7 +12,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -41,6 +41,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -251,7 +252,7 @@ func tryEval(rig *v2, flag, key string) (evalBody, error) {
 
 	var got evalBody
 
-	err = json.Unmarshal(body, &got)
+	err = jsonv2.Unmarshal(body, &got, jsonkit.Lenient())
 
 	return got, err
 }

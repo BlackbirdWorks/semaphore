@@ -23,7 +23,7 @@ type Ops struct {
 // Pprof is the profiler endpoint, under /debug/pprof/ of the ops listener.
 type Pprof struct {
 	// Enabled needs a listener with the role ops. Default false.
-	Enabled bool `json:"enabled,omitempty" jsonschema:"default=false" yaml:"enabled,omitempty"`
+	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" yaml:"enabled,omitempty"`
 }
 
 // OFREPEventStream makes the OFREP bulk evaluation advertise the endpoint of the flag changes (OpenFeature ADR-0008),
@@ -33,7 +33,7 @@ type OFREPEventStream struct {
 	// absolute http or https URL without credentials, query or fragment. Empty means off.
 	BaseURL string `json:"baseUrl,omitempty" yaml:"baseUrl,omitempty"`
 	// InactivityDelaySec is the delay in seconds after which a client takes the stream as inactive; 0 omits it.
-	InactivityDelaySec int `json:"inactivityDelaySec,omitempty" jsonschema:"minimum=0" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
+	InactivityDelaySec int `json:"inactivityDelaySec,omitzero" jsonschema:"minimum=0" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
 }
 
 // The defaults of the change streams.

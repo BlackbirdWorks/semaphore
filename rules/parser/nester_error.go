@@ -1,9 +1,11 @@
 package parser
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -52,7 +54,7 @@ func (e *NestedError) Error() string {
 	vals[errKey] = e.Err.Error()
 	vals[msgKey] = e.Msg
 
-	data, err := json.Marshal(vals)
+	data, err := jsonv2.Marshal(vals, jsonkit.Wire())
 	if err != nil {
 		return fmt.Sprintf("%s: %s", e.Msg, e.Err.Error())
 	}

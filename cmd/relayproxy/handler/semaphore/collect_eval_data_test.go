@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -221,7 +222,8 @@ func Test_collect_eval_data_Handler_ErrorsAndMetadata(t *testing.T) {
 				handlerErr: true,
 				httpCode:   http.StatusBadRequest,
 				errorMsg: "collectEvalData: invalid input data code=400, message=Bad Request, " +
-					"err=invalid character '}' after array element",
+					"err=jsontext: invalid character '}' after array element (expecting ',' or ']') within " +
+					"\"/events\" after offset 321",
 				errorCode: http.StatusBadRequest,
 			},
 		},
@@ -530,7 +532,8 @@ func describeCollect(tb testing.TB, body []byte) string {
 		}
 	}
 
-	return out.String()
+	// encoding/json/v2 words an error with "cannot" or "unable to", chosen at random for each process
+	return strings.ReplaceAll(out.String(), "json: unable to ", "json: cannot ")
 }
 
 // describeCounters is what the request tells about the events it did not take as they were: the number of events that
@@ -703,7 +706,7 @@ func recordedCollectRows(tb testing.TB) []collectRecorded {
 			results[in.Name] = describeCollect(tb, in.bytes(tb))
 		}
 
-		data, err := json.MarshalIndent(results, "", " ")
+		data, err := jsonv2.Marshal(results, jsonkit.Indented(" "))
 		require.NoError(tb, err)
 		fixture.Assert(tb, collectFixtures, collectOutputsFile, string(data)+"\n")
 	}

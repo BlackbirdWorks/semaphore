@@ -2,10 +2,12 @@ package exporter
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"text/template"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // TrackingEventDetails holds the details attached to a tracking event.
@@ -76,7 +78,7 @@ func (f *TrackingEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, err
 
 // FormatInJSON returns the tracking event formatted as JSON.
 func (f *TrackingEvent) FormatInJSON() ([]byte, error) {
-	b, err := json.Marshal(f)
+	b, err := jsonv2.Marshal(f, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal tracking event JSON: %w", err)
 	}

@@ -3,7 +3,7 @@ package webhookexporter
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/signer"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
@@ -92,7 +93,7 @@ func (f *Exporter) Export(
 		Events: events,
 	}
 
-	payload, err := json.Marshal(body)
+	payload, err := jsonv2.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("marshal webhook payload: %w", err)
 	}

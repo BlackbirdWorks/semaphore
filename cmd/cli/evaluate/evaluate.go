@@ -2,7 +2,7 @@ package evaluate
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"time"
 
@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -70,7 +71,7 @@ func (e evaluate) parseEvaluationContext() (ffcontext.EvaluationContext, error) 
 
 	var ctxAsMap map[string]any
 
-	err := json.Unmarshal([]byte(e.evaluationCtx), &ctxAsMap)
+	err := jsonv2.Unmarshal([]byte(e.evaluationCtx), &ctxAsMap, jsonkit.Lenient())
 	if err != nil {
 		return ffcontext.EvaluationContext{}, fmt.Errorf("parsing the evaluation context: %w", err)
 	}

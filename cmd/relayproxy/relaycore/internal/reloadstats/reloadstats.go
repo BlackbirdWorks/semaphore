@@ -14,11 +14,11 @@ import (
 // the file) by outcome, and keeps the last ones.
 type Stats struct {
 	// LastRound is the most recent round of any outcome; nil before the first one.
-	LastRound *RoundSummary `json:"lastRound,omitempty"`
+	LastRound *RoundSummary `json:"lastRound,omitzero"`
 	// LastApplied is the most recent applied round; nil when none was applied.
-	LastApplied *RoundSummary `json:"lastApplied,omitempty"`
+	LastApplied *RoundSummary `json:"lastApplied,omitzero"`
 	// LastRejected is the most recent rejected round, kept until a later applied round supersedes it; nil then.
-	LastRejected *RoundSummary `json:"lastRejected,omitempty"`
+	LastRejected *RoundSummary `json:"lastRejected,omitzero"`
 	// LastSuccess is the time of the last applied round, zero when none was applied.
 	LastSuccess time.Time `json:"lastSuccess"`
 	// FlagsRejected counts the flags rejected at load by what happened to them (RejectedKept, RejectedDropped). A

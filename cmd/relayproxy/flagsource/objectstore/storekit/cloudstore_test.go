@@ -3,7 +3,8 @@ package storekit_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -26,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -75,7 +77,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 			slog.New(slog.NewTextHandler(&logged, nil)).
 				LogAttrs(t.Context(), slog.LevelInfo, "x", slog.Any("value", value))
 
-			asJSON, jsonErr := json.Marshal(value)
+			asJSON, jsonErr := jsonv2.Marshal(value, jsonkit.Wire(), nanoseconds())
 			require.NoError(t, jsonErr)
 
 			asYAML, yamlErr := yaml.Marshal(value)
@@ -136,10 +138,10 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
 	t.Cleanup(other.Close)
 
-	external, err := json.Marshal(map[string]any{
+	external, err := jsonv2.Marshal(map[string]any{
 		keyType: "external_account", "audience": "x", "subject_token_type": "urn:ietf:params:oauth:token-type:jwt",
 		"token_url": other.URL + "/token", "credential_source": map[string]string{"url": other.URL + "/subject"},
-	})
+	}, jsonkit.Wire())
 	require.NoError(t, err)
 
 	file := filepath.Join(t.TempDir(), "adc.json")
@@ -400,4 +402,17 @@ func TestHTTPStore_CloseIdleConnections(t *testing.T) {
 	store.CloseIdleConnections()
 
 	requireClosed(t, closed)
+}
+
+// nanoseconds writes a [time.Duration] as a number of nanoseconds: v2 has no default form for it, and this test dumps
+// configuration structs that hold durations to look for a secret in the JSON.
+func nanoseconds() interface{ jsonv2.Options } {
+	return jsonv2.WithMarshalers(jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
+		err := enc.WriteToken(jsontext.Int(int64(d)))
+		if err != nil {
+			return fmt.Errorf("writing the duration: %w", err)
+		}
+
+		return nil
+	}))
 }

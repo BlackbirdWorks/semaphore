@@ -1,7 +1,7 @@
 package semaphore_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"testing"
@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var (
@@ -57,9 +58,9 @@ func Test_info_Handler(t *testing.T) {
 
 			var response map[string]any
 
-			encoded, err := json.Marshal(out.Body)
+			encoded, err := jsonv2.Marshal(out.Body, jsonkit.Wire())
 			require.NoError(t, err)
-			require.NoError(t, json.Unmarshal(encoded, &response), "Response should be valid JSON")
+			require.NoError(t, jsonv2.Unmarshal(encoded, &response, jsonkit.Lenient()), "Response should be valid JSON")
 
 			cacheRefresh, ok := response["cacheRefresh"].(string)
 			require.True(t, ok, "cacheRefresh should be a string")

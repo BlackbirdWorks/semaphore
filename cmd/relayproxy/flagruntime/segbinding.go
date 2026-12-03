@@ -3,7 +3,7 @@ package flagruntime
 import (
 	"cmp"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -129,7 +130,7 @@ func defIdentity(def *controlplane.SegmentDefinition) string {
 		}
 	}
 
-	data, err := json.Marshal(&same)
+	data, err := jsonv2.Marshal(&same, jsonkit.Wire())
 	if err != nil {
 		return def.Name // cannot happen for this struct: the name makes it a different identity
 	}

@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math/rand/v2"
 	"net/http"
@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
@@ -261,7 +262,7 @@ func generated(tb testing.TB, seed uint64) (string, []string) {
 		for _, variation := range []string{"A", "B"} {
 			value := gen.top(kind)
 
-			text, err := json.Marshal(value)
+			text, err := jsonv2.Marshal(value, jsonkit.Wire())
 			require.NoError(tb, err)
 
 			fmt.Fprintf(&builder, "    %s: %s\n", variation, text)
@@ -878,7 +879,7 @@ func TestValueEncoding_FixturesFromMain(t *testing.T) {
 				got[name] = fixtureAnswer{ContentType: a.contentType, ETag: a.etag, Body: a.body, Status: a.status}
 			}
 
-			raw, err := json.MarshalIndent(got, "", "  ")
+			raw, err := jsonv2.Marshal(got, jsonkit.Indented("  "))
 			require.NoError(t, err)
 
 			fixture.Assert(t, fixturesFS, path.Join("values", tt.responses), append(raw, '\n'))

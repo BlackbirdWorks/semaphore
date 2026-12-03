@@ -12,7 +12,7 @@ type Status struct {
 	// LastRejected is the last candidate that was rejected, kept until a later rejection replaces it. A rejected
 	// round stores nothing, so it shows here only after the next swap; the result of the last round, rejected or
 	// not, is read from [Engine.Result].
-	LastRejected *Reload `json:"lastRejected,omitempty"`
+	LastRejected *Reload `json:"lastRejected,omitzero"`
 	// Entries are the problems of the entries of the flag-set documents, in document order.
 	Entries []EntryProblem `json:"entries"`
 	// Withdrawn lists the flag sets removed by the publisher, oldest first, up to the cap of the builder. A
@@ -56,7 +56,7 @@ type FlagSetStatus struct { //nolint:govet // fieldalignment: the field order is
 	// Rejected is the number of rejected flags in its sources.
 	Rejected int `json:"rejected"`
 	// Segments counts the segments of the flag set (nil when it has none).
-	Segments *SegmentCounts `json:"segments,omitempty"`
+	Segments *SegmentCounts `json:"segments,omitzero"`
 }
 
 // Problem is one reported problem of a flag set. Subject is a source name or empty.

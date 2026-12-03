@@ -3,10 +3,11 @@ package discordnotifier
 import (
 	"bytes"
 	"cmp"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
@@ -71,7 +73,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 
 	reqBody := convertToDiscordMessage(diff)
 
-	payload, err := json.Marshal(reqBody)
+	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("error: (Discord Notifier) failed to create message payload; %w", err)
 	}
@@ -130,7 +132,7 @@ func convertToDiscordMessage(diffCache notifier.DiffCache) discordMessage {
 
 func convertDeletedFlagsToDiscordEmbed(diffCache notifier.DiffCache) []embed {
 	embeds := make([]embed, 0, len(diffCache.Deleted))
-	for key := range diffCache.Deleted {
+	for _, key := range slices.Sorted(maps.Keys(diffCache.Deleted)) {
 		embeds = append(embeds, embed{
 			Title: fmt.Sprintf("❌ Flag %q deleted", key),
 			Color: colorDeleted,
@@ -142,7 +144,8 @@ func convertDeletedFlagsToDiscordEmbed(diffCache notifier.DiffCache) []embed {
 
 func convertUpdatedFlagsToDiscordEmbed(diffCache notifier.DiffCache) []embed {
 	embeds := make([]embed, 0, len(diffCache.Updated))
-	for key, value := range diffCache.Updated {
+	for _, key := range slices.Sorted(maps.Keys(diffCache.Updated)) {
+		value := diffCache.Updated[key]
 		title := fmt.Sprintf("✏️ Flag %q updated%s", key, notifier.UpdatedBySuffix(value.After))
 		item := embed{Title: title, Color: colorUpdated}
 
@@ -162,7 +165,8 @@ func convertUpdatedFlagsToDiscordEmbed(diffCache notifier.DiffCache) []embed {
 
 func convertAddedFlagsToDiscordEmbed(diff notifier.DiffCache) []embed {
 	embeds := make([]embed, 0, len(diff.Added))
-	for key, value := range diff.Added {
+	for _, key := range slices.Sorted(maps.Keys(diff.Added)) {
+		value := diff.Added[key]
 		embeds = append(embeds, embed{
 			Title: fmt.Sprintf("🆕 Flag %q created%s", key, notifier.UpdatedBySuffix(value)),
 			Color: colorAdded,

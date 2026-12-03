@@ -1,9 +1,11 @@
 package ffcontext
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var _ Context = (*EvaluationContext)(nil)
@@ -63,13 +65,13 @@ func NewAnonymousEvaluationContext(key string) EvaluationContext {
 // MarshalJSON is a custom JSON marshaller for EvaluationContext.
 // It will only marshal the targetingKey and the attributes of the context and avoid to expose the internal structure.
 func (u EvaluationContext) MarshalJSON() ([]byte, error) {
-	data, err := json.Marshal(&struct {
+	data, err := jsonv2.Marshal(&struct {
 		Attributes   value  `json:"attributes"`
 		TargetingKey string `json:"targetingKey"`
 	}{
 		TargetingKey: u.targetingKey,
 		Attributes:   u.attributes,
-	})
+	}, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the evaluation context: %w", err)
 	}

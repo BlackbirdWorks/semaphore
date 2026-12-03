@@ -5,7 +5,7 @@ package fleet_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io"
 	"net/http"
 	"os"
@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // The profile workload is not a test of correctness (TestFleet_FileStore is): it drives the relay with a fixed
@@ -80,10 +81,10 @@ func newProfileWork(t *testing.T, flt *fleet.Fleet, base string, profiled int64)
 		for i := range set.Contexts {
 			evc := &set.Contexts[i]
 
-			ofrepBody, err := json.Marshal(map[string]any{bodyContext: ofrepContext(evc)})
+			ofrepBody, err := jsonv2.Marshal(map[string]any{bodyContext: ofrepContext(evc)}, jsonkit.Wire())
 			require.NoError(t, err)
 
-			evalBody, err := json.Marshal(v1Body(v1Context(evc.Key, evc)))
+			evalBody, err := jsonv2.Marshal(v1Body(v1Context(evc.Key, evc)), jsonkit.Wire())
 			require.NoError(t, err)
 
 			ofrep, evalV1 = append(ofrep, ofrepBody), append(evalV1, evalBody)

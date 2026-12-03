@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strings"
 	"sync"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // chunkFlags writes count flags named f00000, f00001, ... whose value is the one given by value(i).
@@ -225,7 +226,7 @@ func marshalSets(t *testing.T, built *flagruntime.Built) map[string]map[string]s
 		out[name] = map[string]string{}
 
 		for flagName, flag := range set.Flags {
-			data, err := json.Marshal(flag)
+			data, err := jsonv2.Marshal(flag, jsonkit.Wire())
 			require.NoError(t, err)
 
 			out[name][flagName] = string(data)
@@ -280,7 +281,7 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 					flag, ok := set.Flag(name)
 					assert.True(t, ok)
 
-					_, marshalErr := json.Marshal(flag)
+					_, marshalErr := jsonv2.Marshal(flag, jsonkit.Wire())
 					assert.NoError(t, marshalErr)
 				}
 			}

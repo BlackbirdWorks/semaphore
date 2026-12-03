@@ -4,7 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -135,7 +137,7 @@ type runner struct {
 }
 
 func (r *runner) post(ctx context.Context, path, key string, body, out any) error {
-	data, err := json.Marshal(body)
+	data, err := jsonv2.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("encode: %w", err)
 	}
@@ -164,7 +166,7 @@ func (r *runner) post(ctx context.Context, path, key string, body, out any) erro
 		return &statusError{Code: resp.StatusCode, Body: raw}
 	}
 
-	return json.Unmarshal(raw, out)
+	return jsonv2.Unmarshal(raw, out, jsonkit.Lenient())
 }
 
 // verdict says which generations a response may have been served from, given the phase before the request was sent and
@@ -836,7 +838,7 @@ func (w *watcher) read(body io.Reader) {
 			ETag string `json:"etag"`
 		}
 
-		err := json.Unmarshal([]byte(data), &payload)
+		err := jsonv2.Unmarshal([]byte(data), &payload, jsonkit.Lenient())
 		w.events <- streamEvent{ID: id, Type: payload.Type, ETag: payload.ETag, Error: err}
 	}
 }
@@ -849,7 +851,7 @@ func (w *watcher) close() {
 
 // configuration is the answer of the flag configuration endpoint.
 type configuration struct {
-	flags  map[string]json.RawMessage
+	flags  map[string]jsontext.Value
 	etag   string
 	status int
 }
@@ -891,10 +893,10 @@ func configure(
 	}
 
 	var body struct {
-		Flags map[string]json.RawMessage `json:"flags"`
+		Flags map[string]jsontext.Value `json:"flags"`
 	}
 
-	err = json.Unmarshal(raw, &body)
+	err = jsonv2.Unmarshal(raw, &body, jsonkit.Lenient())
 	if err != nil {
 		return nil, fmt.Errorf("decode: %w", err)
 	}

@@ -2,11 +2,11 @@ package semaphore
 
 import (
 	"bytes"
-	"encoding/json"
-	"errors"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // DefaultCollectorMaxEvents is the default largest number of events in one request of the data collector. An official
@@ -23,10 +23,10 @@ func (e *tooManyEventsError) Error() string {
 	return fmt.Sprintf("too many events in the request: the limit is %d", e.limit)
 }
 
-// boundedEvents is the list of events of a request. It counts the elements of the array before it decodes them, and
+// Events is the list of events of a request. It counts the elements of the array before it decodes them, and
 // stops counting at the first element past the limit: a body of millions of tiny events never becomes millions of
 // events, and nothing of an array that is over the limit is decoded.
-type boundedEvents struct {
+type Events struct {
 	items []collectedEvent
 	// present says that the request had an array of events, empty or not.
 	present bool
@@ -35,7 +35,7 @@ type boundedEvents struct {
 
 // UnmarshalJSON decodes a JSON array of objects, and refuses an array of more than the limit. The array has been
 // checked to be valid JSON by the decoder that calls it.
-func (b *boundedEvents) UnmarshalJSON(data []byte) error {
+func (b *Events) UnmarshalJSON(data []byte) error {
 	count, over := countElements(data, b.limit)
 	if over {
 		return &tooManyEventsError{limit: b.limit}
@@ -62,7 +62,7 @@ func (b *boundedEvents) UnmarshalJSON(data []byte) error {
 func decodeOther(data []byte) error {
 	var generic []map[string]any
 
-	err := json.Unmarshal(data, &generic)
+	err := jsonv2.Unmarshal(data, &generic, jsonkit.Lenient())
 	if err != nil {
 		return namedAsRequest(err)
 	}
@@ -167,43 +167,16 @@ func (c *elementCounter) structureChar(char byte) {
 	}
 }
 
-// namedAsRequest gives an error of a value of the events the name that the decoder gave it when the request was decoded
-// as a whole (the struct and the path of the field), so the text of a refusal is what it always was.
+// namedAsRequest returns the error of a value of the events as the decoder words it. The decoder of the whole request
+// puts the path of the events in front of the one of the value, so the text of a refusal is the one of the whole
+// request.
 func namedAsRequest(err error) error {
-	var typeErr *json.UnmarshalTypeError
-	if !errors.As(err, &typeErr) {
-		return fmt.Errorf("decode the events: %w", err)
-	}
-
-	if typeErr.Field != "" {
-		// an element: the decoder of the whole request names it by its path
-		return &elementTypeError{err: typeErr}
-	}
-
-	// the value of the field is not an array
-	named := *typeErr
-	named.Struct = "CollectEvalDataRequest"
-	named.Field = "events"
-
-	return &named
+	return fmt.Errorf("%w", err)
 }
-
-// elementTypeError is the error of an element of the events that is not an object, with the text that the decoder gives
-// it when it decodes the whole request.
-type elementTypeError struct {
-	err *json.UnmarshalTypeError
-}
-
-func (e *elementTypeError) Error() string {
-	return "json: cannot unmarshal " + e.err.Value + " into CollectEvalDataRequest.events." + e.err.Field +
-		" of type " + e.err.Type.String()
-}
-
-func (e *elementTypeError) Unwrap() error { return e.err }
 
 // CollectEvalDataRequest is the body of a request of the data collector, decoded with a limit on its events. Its name
 // is the one of the model: the decoder puts it in the text of an error, and a client may read it.
 type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
-	Events boundedEvents                 `json:"events"`
+	Events Events                        `json:"events"`
 }

@@ -13,6 +13,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -66,7 +67,7 @@ func newDynamoRemote(t *testing.T) *dynamoRemote {
 					item[field] = typed(value)
 				}
 
-				raw, err := json.Marshal(item)
+				raw, err := json.Marshal(item, jsonkit.Wire())
 				require.NoError(t, err)
 
 				items = append(items, string(raw))

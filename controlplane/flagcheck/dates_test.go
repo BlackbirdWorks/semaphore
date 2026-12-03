@@ -1,6 +1,7 @@
 package flagcheck_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -187,37 +188,41 @@ func TestCheck_Dates(t *testing.T) {
 			format: formatJSON, name: "no zone",
 			literal:   quoted(dateNoZone),
 			wantCheck: checkJSON,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
+			wantDecode: "decoding the flags: json: cannot unmarshal JSON string into Go time.Time within " +
+				"\"/f/scheduledRollout/0/date\": parsing time \"2030-01-01T12:00:00\" as \"2006-01-02T" +
 				"15:04:05Z07:00\": cannot parse \"\" as \"Z07:00\"",
 		},
 		{
 			format: formatJSON, name: "space",
 			literal:   quoted(dateSpace),
 			wantCheck: checkJSON,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01 12:00:00\" as \"2006-01-02T" +
+			wantDecode: "decoding the flags: json: cannot unmarshal JSON string into Go time.Time within " +
+				"\"/f/scheduledRollout/0/date\": parsing time \"2030-01-01 12:00:00\" as \"2006-01-02T" +
 				"15:04:05Z07:00\": cannot parse \" 12:00:00\" as \"T\"",
 		},
 		{
 			format: formatJSON, name: "date only",
 			literal:   quoted(dateOnly),
 			wantCheck: checkJSON,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01\" as \"2006-01-02T15:04:05Z" +
+			wantDecode: "decoding the flags: json: cannot unmarshal JSON string into Go time.Time within " +
+				"\"/f/scheduledRollout/0/date\": parsing time \"2030-01-01\" as \"2006-01-02T15:04:05Z" +
 				"07:00\": cannot parse \"\" as \"T\"",
 		},
 		{
 			format: formatJSON, name: "lower case t and z",
 			literal:   `"2030-01-01t12:00:00z"`,
 			wantCheck: checkJSON,
-			wantDecode: "decoding the flags: parsing time \"2030-01-01t12:00:00z\" as \"2006-01-02" +
+			wantDecode: "decoding the flags: json: cannot unmarshal JSON string into Go time.Time within " +
+				"\"/f/scheduledRollout/0/date\": parsing time \"2030-01-01t12:00:00z\" as \"2006-01-02" +
 				"T15:04:05Z07:00\": cannot parse \"t12:00:00z\" as \"T\"",
 		},
 		{
 			format: formatJSON, name: "number",
 			literal: "1893499200",
-			wantCheck: checkPrefix + "invalid JSON at byte 103: a number where time.Time is expected " +
+			wantCheck: checkPrefix + "invalid JSON at byte 93: a number where time.Time is expected " +
 				"(field f.scheduledRollout.0.date)",
-			wantDecode: "decoding the flags: json: cannot unmarshal number into Go struct field" +
-				" .f.scheduledRollout.0.date of type time.Time",
+			wantDecode: "decoding the flags: json: cannot unmarshal JSON number into Go time.Time within " +
+				"\"/f/scheduledRollout/0/date\"",
 		},
 		{
 			format: formatTOML, name: nameZulu,
@@ -288,7 +293,8 @@ func TestCheck_Dates(t *testing.T) {
 
 			if tt.wantCheck != "" {
 				require.EqualError(t, checkErr, tt.wantCheck)
-				require.EqualError(t, decodeErr, tt.wantDecode)
+				require.Error(t, decodeErr)
+				assert.Equal(t, tt.wantDecode, normalizeVerb(decodeErr))
 
 				return
 			}
@@ -325,4 +331,10 @@ func TestCheck_ExperimentationEndsBeforeItStarts(t *testing.T) {
 		"  experimentation: {start: 2030-02-01T00:00:00Z, end: 2030-01-01T00:00:00Z}\n"
 
 	require.NoError(t, flagcheck.Check([]byte(body), formatYAML))
+}
+
+// normalizeVerb is the text of the error with the verb "cannot" in place of the "unable to" that encoding/json/v2
+// chooses at random for each process.
+func normalizeVerb(err error) string {
+	return strings.ReplaceAll(err.Error(), "json: unable to ", "json: cannot ")
 }

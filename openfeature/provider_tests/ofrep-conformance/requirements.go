@@ -1,13 +1,14 @@
 package ofrepconformance
 
 import (
-	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Requirement identifiers, as returned by [Spec.Requirements]. A conformance case reports what it exercised with
@@ -316,10 +317,7 @@ func observedBody(s *Spec, req *Exchange) []string {
 
 	var doc map[string]any
 
-	dec := json.NewDecoder(bytes.NewReader(req.Body))
-	dec.UseNumber()
-
-	if dec.Decode(&doc) != nil {
+	if jsonv2.Unmarshal(req.Body, &doc, jsonkit.LenientLiterals()) != nil {
 		return ids
 	}
 
@@ -361,7 +359,7 @@ func observedItem(item map[string]any) []string {
 		return []string{BranchID("booleanFlag")}
 	case string:
 		return []string{BranchID("stringFlag")}
-	case json.Number:
+	case jsonkit.Number:
 		if strings.ContainsAny(typed.String(), ".eE") {
 			return []string{BranchID("floatFlag")}
 		}

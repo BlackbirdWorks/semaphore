@@ -2,7 +2,8 @@ package semaphore_test
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -342,7 +344,7 @@ func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
 		} `json:"flags"`
 	}
 
-	require.NoError(t, json.Unmarshal([]byte(jsonOf(t, out.Body)), &got))
+	require.NoError(t, jsonv2.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
 
 	want := map[string]bool{"default-tracked": true, "explicitly-tracked": true, "not-tracked": false}
 	have := map[string]bool{}
@@ -391,7 +393,7 @@ func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 
 	var got map[string]any
 
-	require.NoError(t, json.Unmarshal([]byte(jsonOf(t, out.Body)), &got))
+	require.NoError(t, jsonv2.Unmarshal([]byte(jsonOf(t, out.Body)), &got, jsonkit.Lenient()))
 	assert.Equal(t, controller.FlagConfigErrorInvalidRequest, got["errorCode"])
 	assert.NotContains(t, got, "flags")
 	assert.Contains(t, got["errorDetails"], "impossible to read request body")
@@ -524,12 +526,12 @@ func TestFlagConfigurationAPICtrl_Handle_Segments(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, 200, out.Status)
 
-			encoded, err := json.Marshal(out.Body.Flags)
+			encoded, err := jsonv2.Marshal(out.Body.Flags, jsonkit.Wire())
 			require.NoError(t, err)
 
-			var got map[string]json.RawMessage
+			var got map[string]jsontext.Value
 
-			require.NoError(t, json.Unmarshal(encoded, &got))
+			require.NoError(t, jsonv2.Unmarshal(encoded, &got, jsonkit.Lenient()))
 			require.Len(t, got, len(tt.wantFlags))
 
 			for key, want := range tt.wantFlags {
@@ -557,7 +559,7 @@ func TestFlagConfigurationAPICtrl_Handle_SegmentsOfAFlagThatIsNotAnObject(t *tes
 	})
 	require.NoError(t, err)
 
-	_, marshalErr := json.Marshal(out.Body.Flags)
+	_, marshalErr := jsonv2.Marshal(out.Body.Flags, jsonkit.Wire())
 	require.Error(t, marshalErr)
 	assert.Contains(t, marshalErr.Error(), "the flag is not encoded as a JSON object")
 }
@@ -662,7 +664,7 @@ func TestSegmentStatusInTheV1Responses(t *testing.T) {
 				} `json:"flags"`
 			}
 
-			require.NoError(t, json.Unmarshal(all.Body.Bytes(), &states))
+			require.NoError(t, jsonv2.Unmarshal(all.Body.Bytes(), &states, jsonkit.Lenient()))
 			require.Contains(t, states.Flags, betaFlag)
 			require.Contains(t, states.Flags, "plain")
 			require.Contains(t, states.Flags, "own")

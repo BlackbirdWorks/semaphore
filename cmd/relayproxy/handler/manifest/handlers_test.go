@@ -1,7 +1,7 @@
 package manifest_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
 	"os"
@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -46,7 +47,7 @@ func TestManifestCtrl_GetManifest_DefaultMode(t *testing.T) {
 		out.Capabilities,
 		"capabilities header missing or wrong",
 	)
-	body, err := json.Marshal(out.Body)
+	body, err := jsonv2.Marshal(out.Body, jsonkit.Wire())
 	require.NoError(t, err)
 	assertManifestEqual(t, manifestSuccessResponse, body)
 }
@@ -149,7 +150,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 			)
 
 			if tt.want.bodyFile != "" {
-				body, marshalErr := json.Marshal(out.Body)
+				body, marshalErr := jsonv2.Marshal(out.Body, jsonkit.Wire())
 				require.NoError(t, marshalErr)
 				assertManifestEqual(t, tt.want.bodyFile, body)
 			}
@@ -183,10 +184,10 @@ func assertManifestEqual(t *testing.T, expectedFile string, actualBody []byte) {
 	assert.NoError(t, err, "Impossible to read expected body file %s", expectedFile)
 
 	var expected model.ManifestSuccessResponse
-	assert.NoError(t, json.Unmarshal(expectedRaw, &expected), "invalid expected manifest JSON")
+	assert.NoError(t, jsonv2.Unmarshal(expectedRaw, &expected, jsonkit.Lenient()), "invalid expected manifest JSON")
 
 	var actual model.ManifestSuccessResponse
-	assert.NoError(t, json.Unmarshal(actualBody, &actual), "invalid actual manifest JSON")
+	assert.NoError(t, jsonv2.Unmarshal(actualBody, &actual, jsonkit.Lenient()), "invalid actual manifest JSON")
 
 	assert.ElementsMatch(t, expected.Flags, actual.Flags, "manifest flags mismatch")
 }

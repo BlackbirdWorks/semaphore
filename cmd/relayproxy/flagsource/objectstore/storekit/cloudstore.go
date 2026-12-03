@@ -2,7 +2,7 @@ package storekit
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Causes carried by the [*objectstore.FetchError] of a [GCSStore] or an [AzureBlobStore], and by the errors of their
@@ -67,7 +68,7 @@ func (Secret) String() string { return secretRedacted }
 
 // MarshalJSON implements [json.Marshaler].
 func (Secret) MarshalJSON() ([]byte, error) {
-	out, err := json.Marshal(secretRedacted)
+	out, err := jsonv2.Marshal(secretRedacted, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("secret: %w", err)
 	}

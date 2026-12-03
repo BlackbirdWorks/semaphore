@@ -2,7 +2,7 @@ package redshiftexporter
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +22,7 @@ import (
 	smithyjson "github.com/aws/smithy-go/encoding/json"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -640,12 +641,12 @@ func columnsForEventType(eventType string) []column {
 }
 
 func featureEventRow(event *exporter.FeatureEvent) ([]string, error) {
-	value, err := json.Marshal(event.Value)
+	value, err := jsonv2.Marshal(event.Value, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal feature event value: %w", err)
 	}
 
-	metadata, err := json.Marshal(event.Metadata)
+	metadata, err := jsonv2.Marshal(event.Metadata, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal feature event metadata: %w", err)
 	}
@@ -666,12 +667,12 @@ func featureEventRow(event *exporter.FeatureEvent) ([]string, error) {
 }
 
 func trackingEventRow(event *exporter.TrackingEvent) ([]string, error) {
-	trackingDetails, err := json.Marshal(event.TrackingDetails)
+	trackingDetails, err := jsonv2.Marshal(event.TrackingDetails, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal tracking details: %w", err)
 	}
 
-	evaluationContext, err := json.Marshal(event.EvaluationContext)
+	evaluationContext, err := jsonv2.Marshal(event.EvaluationContext, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal evaluation context: %w", err)
 	}

@@ -13,8 +13,8 @@ import (
 type KubernetesConfigMapConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	TLS      *HTTPTLS       `json:"tls,omitempty"      yaml:"tls,omitempty"`
-	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
+	TLS      *HTTPTLS       `json:"tls,omitzero"      yaml:"tls,omitempty"`
+	Timeouts *CloudTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=kubernetesConfigMap" yaml:"type"`
 	// Namespace is the namespace of the ConfigMap.

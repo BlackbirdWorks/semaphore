@@ -2,7 +2,7 @@ package semaphore_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"testing"
 
@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 func Test_retriever_refresh_Handler_no_goff(t *testing.T) {
@@ -152,7 +153,7 @@ func Test_retriever_refresh_answer_field_names(t *testing.T) {
 		Applied: new(false), AppliedGeneration: 2, Rejection: codeBuildFailed,
 	}
 
-	data, err := json.Marshal(body)
+	data, err := jsonv2.Marshal(body, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{"result":"updated","reason":"r","generation":3,"changed":true,"refreshed":true,`+

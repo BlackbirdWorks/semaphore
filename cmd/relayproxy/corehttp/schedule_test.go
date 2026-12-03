@@ -1,7 +1,8 @@
 package corehttp_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // The flag set of the schedule tests is loaded once and never changed. The clock of the relay is frozen at
@@ -148,7 +150,7 @@ func joinFields(fields ...string) string {
 
 // outcomeOf reads the outcome of a flag from the JSON of an evaluation: the value, or "(REASON)" for a flag whose
 // answer carries no value of its own.
-func outcomeOf(tb testing.TB, raw json.RawMessage) string {
+func outcomeOf(tb testing.TB, raw jsontext.Value) string {
 	tb.Helper()
 
 	var answer struct {
@@ -156,7 +158,7 @@ func outcomeOf(tb testing.TB, raw json.RawMessage) string {
 		Reason string `json:"reason"`
 	}
 
-	require.NoError(tb, json.Unmarshal(raw, &answer))
+	require.NoError(tb, jsonv2.Unmarshal(raw, &answer, jsonkit.Lenient()))
 
 	if answer.Reason == "DISABLED" {
 		return outcomeDisabled
@@ -184,17 +186,17 @@ func scheduleEndpoints() []scheduleEndpoint {
 			require.Equal(tb, http.StatusOK, status)
 
 			var answer struct {
-				Flags []json.RawMessage `json:"flags"`
+				Flags []jsontext.Value `json:"flags"`
 			}
 
-			require.NoError(tb, json.Unmarshal(out, &answer))
+			require.NoError(tb, jsonv2.Unmarshal(out, &answer, jsonkit.Lenient()))
 
 			for _, raw := range answer.Flags {
 				var named struct {
 					Key string `json:"key"`
 				}
 
-				require.NoError(tb, json.Unmarshal(raw, &named))
+				require.NoError(tb, jsonv2.Unmarshal(raw, &named, jsonkit.Lenient()))
 
 				if named.Key == flag {
 					return outcomeOf(tb, raw)
@@ -223,10 +225,10 @@ func scheduleEndpoints() []scheduleEndpoint {
 			require.Equal(tb, http.StatusOK, status)
 
 			var answer struct {
-				Flags map[string]json.RawMessage `json:"flags"`
+				Flags map[string]jsontext.Value `json:"flags"`
 			}
 
-			require.NoError(tb, json.Unmarshal(out, &answer))
+			require.NoError(tb, jsonv2.Unmarshal(out, &answer, jsonkit.Lenient()))
 			require.Contains(tb, answer.Flags, flag)
 
 			return outcomeOf(tb, answer.Flags[flag])
@@ -482,7 +484,7 @@ func TestSchedule_FlagConfigurationCarriesTheSchedules(t *testing.T) {
 		} `json:"flags"`
 	}
 
-	require.NoError(t, json.Unmarshal(out, &answer))
+	require.NoError(t, jsonv2.Unmarshal(out, &answer, jsonkit.Lenient()))
 
 	step := answer.Flags[flagStep].ScheduledRollout
 	require.Len(t, step, 1)

@@ -2,7 +2,7 @@ package webhooknotifier
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/signer"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -116,7 +117,7 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 		Flags: diff,
 	}
 
-	payload, err := json.Marshal(reqBody)
+	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("error: (Webhook Notifier) impossible to read differences; %w", err)
 	}
