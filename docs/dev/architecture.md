@@ -69,7 +69,7 @@ Four rules are enforced by tests in `internal/archtest`, and they run with `go t
    nanoseconds), `jsonkit.Lenient()` (what v1 and GO Feature Flag read: any case of a name, repeated names, invalid
    UTF-8) or `jsonkit.Strict()` (`Lenient` that refuses an unknown member). Why: the defaults of v2 differ from v1 in
    ways that a client, an ETag or a stored file can see. A number that must keep its spelling is a `jsonkit.Number`
-   (`jsonkit.Literals()` reads numbers of an `any` as such). There is no allow-list.
+   (`jsonkit.LenientLiterals()` reads numbers of an `any` as such). There is no allow-list.
 
 ### Adding a segment store kind
 

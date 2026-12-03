@@ -15,6 +15,8 @@ const (
 	errPrefix  = "decoding the flags: "
 )
 
+const formatJSON = "json"
+
 func TestConvertToFlagStruct(t *testing.T) {
 	t.Parallel()
 
@@ -40,7 +42,13 @@ func TestConvertToFlagStruct(t *testing.T) {
 			format:  formatTOML,
 			content: "[f]\n[f.variations]\na = true\n[f.defaultRule]\nvariation = \"a\"\n",
 		},
-		{name: "broken json", format: "json", content: `{"f": `, wantErr: errPrefix},
+		{name: "broken json", format: formatJSON, content: `{"f": `, wantErr: errPrefix},
+		{name: "json that is not an object", format: formatJSON, content: `[1]`, wantErr: errPrefix},
+		{name: "json flag of the wrong type", format: formatJSON, content: `{"f": 1}`, wantErr: `flag "f"`},
+		{
+			name: "json flag written twice is the last one", format: formatJSON,
+			content: `{"f":{"variations":{"a":true}},"f":{"variations":{"b":false}}}`,
+		},
 		{name: "broken toml", format: formatTOML, content: "[f", wantErr: errPrefix},
 		{name: "broken yaml", format: formatYAML, content: "f: [", wantErr: errPrefix},
 	}

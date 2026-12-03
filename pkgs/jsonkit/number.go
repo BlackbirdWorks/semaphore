@@ -60,6 +60,13 @@ func writeNumber(enc *jsontext.Encoder, num Number) error {
 
 // readNumber reads the literal of a JSON number into a [Number]; it is an unmarshaler of [Lenient].
 func readNumber(dec *jsontext.Decoder, num *Number) error {
+	if dec.PeekKind() == jsontext.KindNull {
+		// a null leaves the number as it is, as it did for a json.Number of v1
+		_, err := dec.ReadToken()
+
+		return asIs(err)
+	}
+
 	if dec.PeekKind() != jsontext.KindNumber {
 		return fmt.Errorf("read %v: %w", dec.PeekKind(), ErrNotNumber)
 	}

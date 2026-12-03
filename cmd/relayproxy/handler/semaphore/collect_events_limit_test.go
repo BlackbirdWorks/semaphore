@@ -28,7 +28,7 @@ const (
 	unmarshalText = invalidInput + " code=400, message=Bad Request, err=json: cannot unmarshal JSON "
 	// inEvents is the start of the message about an event that is not an object, and intoMap its end: encoding/json/v2
 	// names the array of the events, then the value, and the position of the value in the array.
-	inEvents = "array into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON "
+	inEvents = "array into Go semaphore.Events within \"/events\": json: cannot unmarshal JSON "
 	intoMap  = " into Go map[string]interface {}"
 	// ofList is the end of the message of a value that is not an array.
 	ofList = " into Go []map[string]interface {}"
@@ -301,5 +301,5 @@ func BenchmarkCollectEvalData_Handle(b *testing.B) {
 
 // eventsAs is the start of the message about an events value that is not an array, of the given JSON kind.
 func eventsAs(kind string) string {
-	return kind + " into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON " + kind
+	return kind + " into Go semaphore.Events within \"/events\": json: cannot unmarshal JSON " + kind
 }

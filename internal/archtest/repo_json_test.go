@@ -79,8 +79,38 @@ func jsonV2Params() map[string]int {
 	return map[string]int{"Marshal": 1, "MarshalWrite": 2, "Unmarshal": 2, "UnmarshalRead": 2}
 }
 
+// hasKitOption says whether one of the arguments after the first params ones is an option set of pkgs/jsonkit: a call
+// of one of its functions (jsonkit.Wire()), or a name that holds one (a variable built from them). nil, a call of
+// another package, and an option of encoding/json/v2 or jsontext given by hand are not.
+func hasKitOption(args []ast.Expr, params int) bool {
+	if len(args) <= params {
+		return false
+	}
+
+	for _, arg := range args[params:] {
+		switch typed := arg.(type) {
+		case *ast.CallExpr:
+			sel, ok := typed.Fun.(*ast.SelectorExpr)
+			if !ok {
+				continue
+			}
+
+			pkg, ok := sel.X.(*ast.Ident)
+			if ok && pkg.Name == "jsonkit" {
+				return true
+			}
+		case *ast.Ident:
+			if typed.Name != "nil" {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 // callsWithoutOptions returns the calls of Marshal, MarshalWrite, Unmarshal and UnmarshalRead of encoding/json/v2 in
-// the source that pass no option, as "name at line".
+// the source that pass no option set of pkgs/jsonkit, as "name at line".
 func callsWithoutOptions(t *testing.T, path string, src any) []string {
 	t.Helper()
 
@@ -124,7 +154,7 @@ func callsWithoutOptions(t *testing.T, path string, src any) []string {
 		}
 
 		params, known := jsonV2Params()[sel.Sel.Name]
-		if known && len(call.Args) <= params {
+		if known && !hasKitOption(call.Args, params) {
 			found = append(found, sel.Sel.Name+" at line "+strconv.Itoa(fset.Position(call.Pos()).Line))
 		}
 
@@ -155,7 +185,11 @@ func TestJSON_OptionsAreGiven(t *testing.T) {
 			return nil
 		}
 
-		if !strings.HasSuffix(path, ".go") || strings.HasPrefix(filepath.ToSlash(path), "../../pkgs/jsonkit/") {
+		slashed := filepath.ToSlash(path)
+		// pkgs/jsonkit builds the sets; the test module of the Go provider has the module path of GO Feature Flag, cannot
+		// import pkgs/jsonkit, and reads scenario files with options of its own
+		if !strings.HasSuffix(path, ".go") || strings.HasPrefix(slashed, "../../pkgs/jsonkit/") ||
+			strings.HasPrefix(slashed, "../../openfeature/provider_tests/go-integration-tests/") {
 			return nil
 		}
 
@@ -170,6 +204,8 @@ func TestJSON_OptionsAreGiven(t *testing.T) {
 	assert.Empty(t, problems, "pass jsonkit.Wire(), jsonkit.Lenient() or jsonkit.Strict()")
 }
 
+const wantUnmarshalLine3 = "Unmarshal at line 3"
+
 func TestCallsWithoutOptions(t *testing.T) {
 	t.Parallel()
 
@@ -181,13 +217,29 @@ func TestCallsWithoutOptions(t *testing.T) {
 		{
 			name: "with options",
 			src: "package p\nimport jsonv2 \"encoding/json/v2\"\n" +
-				"func f() { _, _ = jsonv2.Marshal(1, x()); _ = jsonv2.Unmarshal(nil, nil, x()) }",
+				"func f() { _, _ = jsonv2.Marshal(1, jsonkit.Wire()); _ = jsonv2.Unmarshal(nil, nil, jsonkit.Lenient()) }",
+		},
+		{
+			name: "a variable built from the sets",
+			src: "package p\nimport jsonv2 \"encoding/json/v2\"\n" +
+				"func f() { opts := jsonkit.Wire(); _, _ = jsonv2.Marshal(1, opts) }",
+		},
+		{
+			name: "nil",
+			src:  "package p\nimport jsonv2 \"encoding/json/v2\"\nfunc f() { _ = jsonv2.Unmarshal(nil, nil, nil) }",
+			want: []string{wantUnmarshalLine3},
+		},
+		{
+			name: "an option by hand",
+			src: "package p\nimport jsonv2 \"encoding/json/v2\"\n" +
+				"func f() { _ = jsonv2.Unmarshal(nil, nil, jsonv2.RejectUnknownMembers(true)) }",
+			want: []string{wantUnmarshalLine3},
 		},
 		{
 			name: "without options",
 			src: "package p\nimport jsonv2 \"encoding/json/v2\"\n" +
 				"func f() { _, _ = jsonv2.Marshal(1); _ = jsonv2.Unmarshal(nil, nil) }",
-			want: []string{"Marshal at line 3", "Unmarshal at line 3"},
+			want: []string{"Marshal at line 3", wantUnmarshalLine3},
 		},
 		{
 			name: "stream forms are not checked",

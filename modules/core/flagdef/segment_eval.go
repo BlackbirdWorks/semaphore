@@ -1,9 +1,7 @@
 package flagdef
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -458,12 +456,12 @@ func (q *queryContext) typedAttribute(prefix []string, object any, rest []string
 		return nil, false
 	}
 
-	return walkEncoded(converted.value, rest)
+	return walkDecoded(converted.value, rest)
 }
 
 // typedObject is the JSON form of a typed object, decoded, or the fact that it cannot be read.
 type typedObject struct {
-	value jsontext.Value
+	value any
 	ok    bool
 }
 
@@ -484,77 +482,30 @@ func convertTyped(object any) (converted typedObject) {
 		return typedObject{}
 	}
 
-	return typedObject{value: jsontext.Value(encoded), ok: true}
+	var value any
+
+	err = jsonv2.Unmarshal(encoded, &value, jsonkit.LenientLiterals())
+	if err != nil {
+		return typedObject{}
+	}
+
+	return typedObject{value: value, ok: true}
 }
 
-// walkEncoded returns the scalar at path of an encoded JSON document: a string, or a [jsonkit.Number] that keeps the
-// number as it is written. Another value, a missing member and a parent that is not an object give false. A name that
-// is repeated takes the last value.
-func walkEncoded(root jsontext.Value, path []string) (any, bool) {
+// walkDecoded returns the value at path of a decoded JSON document.
+func walkDecoded(root any, path []string) (any, bool) {
 	current := root
 
 	for _, name := range path {
-		next, ok := objectMember(current, name)
+		parent, ok := current.(map[string]any)
 		if !ok {
 			return nil, false
 		}
 
-		current = next
+		current = parent[name]
 	}
 
-	switch current.Kind() {
-	case jsontext.KindString:
-		var text string
-
-		err := jsonv2.Unmarshal(current, &text, jsonkit.Lenient())
-
-		return text, err == nil
-	case jsontext.KindNumber:
-		return jsonkit.Number(current), true
-	case jsontext.KindNull, jsontext.KindFalse, jsontext.KindTrue, jsontext.KindBeginObject, jsontext.KindEndObject,
-		jsontext.KindBeginArray, jsontext.KindEndArray, jsontext.KindInvalid:
-	}
-
-	return nil, false
-}
-
-// objectMember returns the value of the member name of an encoded object.
-func objectMember(object jsontext.Value, name string) (jsontext.Value, bool) {
-	if object.Kind() != '{' {
-		return nil, false
-	}
-
-	dec := jsontext.NewDecoder(bytes.NewReader(object), jsonkit.Lenient())
-
-	_, err := dec.ReadToken() // the opening brace
-	if err != nil {
-		return nil, false
-	}
-
-	var (
-		found jsontext.Value
-		ok    bool
-	)
-
-	for dec.PeekKind() == '"' {
-		key, keyErr := dec.ReadToken()
-		if keyErr != nil {
-			return nil, false
-		}
-
-		isName := key.String() == name // a token is void after the next call of the decoder
-
-		val, valErr := dec.ReadValue()
-		if valErr != nil {
-			return nil, false
-		}
-
-		if isName {
-			found, ok = val.Clone(), true
-		}
-	}
-
-	return found, ok
+	return current, true
 }
 
 // SegmentID is the identifier that a segment lookup uses for the scalar value of an attribute, and false for a value

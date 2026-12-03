@@ -317,7 +317,7 @@ func observedBody(s *Spec, req *Exchange) []string {
 
 	var doc map[string]any
 
-	if jsonv2.Unmarshal(req.Body, &doc, jsonkit.Lenient(), jsonkit.Literals()) != nil {
+	if jsonv2.Unmarshal(req.Body, &doc, jsonkit.LenientLiterals()) != nil {
 		return ids
 	}
 

@@ -46,12 +46,18 @@ func Wire() interface{ jsonv2.Options } {
 //   - a repeated member of an object read into an any replaces the earlier one (v2 merges two objects, and refuses
 //     an object followed by an array of the same name).
 func Lenient() interface{ jsonv2.Options } {
+	return withAnyReader(readFloat)
+}
+
+// withAnyReader is the option set of [Lenient], with the reader of an any that it is given: the options that replace
+// one another (the list of unmarshalers) are in one set, so that no order of the options of a call can drop one.
+func withAnyReader(anyReader func(*jsontext.Decoder, *any) error) interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
 		jsonv2.WithUnmarshalers(
 			jsonv2.JoinUnmarshalers(
 				jsonv2.UnmarshalFromFunc(readDuration),
 				jsonv2.UnmarshalFromFunc(readNumber),
-				jsonv2.UnmarshalFromFunc(readFloat),
+				jsonv2.UnmarshalFromFunc(anyReader),
 			),
 		),
 		jsonv2.MatchCaseInsensitiveNames(true),

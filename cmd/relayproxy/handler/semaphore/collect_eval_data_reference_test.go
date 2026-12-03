@@ -49,18 +49,18 @@ const (
 // CollectEvalDataRequest has the name of the request of the handler: the decoder puts it in the text of an error.
 type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
-	Events boundedEvents                 `json:"events"`
+	Events Events                        `json:"events"`
 }
 
-// boundedEvents is the list of events as a slice of maps decodes it, with the text of an error that the handler
+// Events is the list of events as a slice of maps decodes it, with the text of an error that the handler
 // gave it (the decoder of the whole request, as far as the handler could tell). raws holds the text of each event: a
 // map has no order of its keys, and the reference needs the one of the text, see [referenceResolved].
-type boundedEvents struct {
+type Events struct {
 	items []map[string]any
 	raws  []jsontext.Value
 }
 
-func (r *boundedEvents) UnmarshalJSON(data []byte) error {
+func (r *Events) UnmarshalJSON(data []byte) error {
 	// a request that has the key twice calls this twice: the second events replace the first, none of the first stays
 	r.items, r.raws = nil, nil
 

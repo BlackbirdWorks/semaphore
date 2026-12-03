@@ -381,7 +381,7 @@ func decodeSingleJSON(body []byte) (any, error) {
 
 	var val any
 
-	err := jsonv2.UnmarshalDecode(dec, &val, jsonkit.Lenient(), jsonkit.Literals())
+	err := jsonv2.UnmarshalDecode(dec, &val, jsonkit.LenientLiterals())
 	if err != nil {
 		return nil, fmt.Errorf("decode JSON body: %w", err)
 	}

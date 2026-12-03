@@ -8,7 +8,7 @@ What did not change:
 - The bytes of every answer: OFREP and GO Feature Flag responses, `ETag`s, state ids, the `/v1/flag/change` hash, the
   stream (SSE and WebSocket) messages, the exporter and notifier payloads (a signed webhook signs the same bytes), the
   OpenAPI document and the JSON schemas.
-- What is accepted: names of fields in any case (`Key`, `KEY`), a member that is written twice (the last one wins), invalid
+- What is accepted: names of fields in any case (`Key`, `KEY`), a member that is written twice (the last one wins; see below for typed values), invalid
   UTF-8 in a string (it becomes U+FFFD), unknown members (ignored, except where the configuration refuses them).
 - How a number is written in an answer: `1.0` in a flag file is `1` in the answer, `1e3` is `1000`, as before.
 
@@ -20,6 +20,10 @@ What changed:
 | A field name that differs from the field by `_` or `-` (`evaluation_context` for `evaluationContext`) | Ignored, as an unknown field | Read as the field (the name match ignores case, `_` and `-`) |
 | A JSON `null` for a member that is a plain string, number, bool or struct, where the field already holds a value (a duplicate member of another case, a value set before decoding) | The value stayed | The field is set to its zero value (a `null` for a pointer, map or slice is the same as before) |
 | The attachments of a Slack or Discord change message, when several flags are added, updated or deleted at once | In the random order of a map | Sorted by flag key |
+| A field name that differs by `_` or `-` for any field of any request or flag file: `context_` or `context-` for `context` (OFREP bulk answers 200 instead of 400 "requires an evaluation context"), `evaluation_context` or `evaluation-context` for `evaluationContext` (`/v1/allflags`, `/v1/feature/.../eval`: 200 instead of 400), `default_rule` for `defaultRule` in a flag file (read, was ignored) | Ignored as an unknown field | Read as the field |
+| `[]byte` field given a JSON array of numbers (`[1,2]`); a fixed-size Go array given a shorter JSON array | Accepted (padded with zeros for the array) | An error (Go module users only; no product request has such a field) |
+| An element of a populated slice given `null` (`[1,null,3]` decoded onto a slice that holds values) | The old element stayed | Zeroed |
+| The wording of one error between processes | Always the same | "cannot" or "unable to" (`json: cannot unmarshal ...` or `json: unable to unmarshal ...`), chosen at random for each process by v2: two replicas can word one error differently, and a client must not parse the text |
 | A Go value with no exported field in a flag value or an event (Go module only) | Written as `{}` | An encoding error |
 
 The status codes, the error codes and the shape of the error bodies are the same.
@@ -28,3 +32,18 @@ The Go module: the engine takes its JSON through `pkgs/jsonkit`; `controlplane` 
 that it stays dependency-light, and takes a number that keeps its spelling as a `jsontext.Value`. In the engine such a
 number is a `jsonkit.Number` (the replacement of `json.Number`). `omitempty` on a number, a boolean or a pointer
 is `omitzero` in the exported structs, which writes the same JSON.
+
+## A member written twice in a typed value
+
+A repeated member of an object read into an `any` (an evaluation context, a variation, the metadata) replaces the earlier one, as it did: `jsonkit.Lenient` has a reader for `any`. A flag written twice in a flag file is taken whole from its last place, and the collector reads its events from the bytes itself, so both give what they gave.
+
+For a value read into a Go type with typed fields, v2 merges where v1 replaced, and no option changes that. It matters only for a document that has the same member twice, with objects or arrays inside, and for types that have typed fields below a map or a slice:
+
+| Target | Document | v1 | v2 |
+|---|---|---|---|
+| `map[string]map[string]int` | `{"M":{"a":{"x":1},"a":{"y":2}}}` | `{a:{y:2}}` | `{a:{x:1,y:2}}` |
+| `map[string]struct{A int; B string}` | `{"M":{"a":{"A":1},"a":{"B":"x"}}}` | `{A:0,B:x}` | `{A:1,B:x}` |
+| `[]struct{A int; B string}` | `{"L":[{"A":1}],"L":[{"B":"x"}]}` | `[{A:1,B:x}]` | `[{A:0,B:x}]` |
+| a plain field | `{"N":1,"N":null}` | `1` | `0` |
+
+In the product the typed fields below a map or slice are the rules of a flag (`targeting`, `progressiveRollout` steps, `defaultRule`) in a flag file. A flag file that writes `targeting` twice, or a rule twice, with objects that share some fields, is read by the rules of v2 in the rows above. Evaluation contexts, variations and metadata are `any` and are not affected. The relay proxy configuration is YAML and is not affected.

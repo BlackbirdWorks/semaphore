@@ -23,10 +23,10 @@ func (e *tooManyEventsError) Error() string {
 	return fmt.Sprintf("too many events in the request: the limit is %d", e.limit)
 }
 
-// boundedEvents is the list of events of a request. It counts the elements of the array before it decodes them, and
+// Events is the list of events of a request. It counts the elements of the array before it decodes them, and
 // stops counting at the first element past the limit: a body of millions of tiny events never becomes millions of
 // events, and nothing of an array that is over the limit is decoded.
-type boundedEvents struct {
+type Events struct {
 	items []collectedEvent
 	// present says that the request had an array of events, empty or not.
 	present bool
@@ -35,7 +35,7 @@ type boundedEvents struct {
 
 // UnmarshalJSON decodes a JSON array of objects, and refuses an array of more than the limit. The array has been
 // checked to be valid JSON by the decoder that calls it.
-func (b *boundedEvents) UnmarshalJSON(data []byte) error {
+func (b *Events) UnmarshalJSON(data []byte) error {
 	count, over := countElements(data, b.limit)
 	if over {
 		return &tooManyEventsError{limit: b.limit}
@@ -178,5 +178,5 @@ func namedAsRequest(err error) error {
 // is the one of the model: the decoder puts it in the text of an error, and a client may read it.
 type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
-	Events boundedEvents                 `json:"events"`
+	Events Events                        `json:"events"`
 }

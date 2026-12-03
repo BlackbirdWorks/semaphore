@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	wantPlain = `{"a":"x"}`
-	badUTF8   = "{\"a\":\"x\xff\"}"
+	literalOne = "1.0"
+	wantPlain  = `{"a":"x"}`
+	badUTF8    = "{\"a\":\"x\xff\"}"
 )
 
 type holder struct {
@@ -90,7 +91,12 @@ func TestLenient(t *testing.T) {
 	var held holder
 
 	require.NoError(t, jsonv2.Unmarshal([]byte(`{"num":1.0,"wait":7}`), &held, jsonkit.Lenient()))
-	assert.Equal(t, holder{Num: "1.0", Wait: 7}, held)
+	assert.Equal(t, holder{Num: literalOne, Wait: 7}, held)
+
+	held.Num = "5"
+
+	require.NoError(t, jsonv2.Unmarshal([]byte(`{"num":null}`), &held, jsonkit.Lenient()))
+	assert.Equal(t, jsonkit.Number("5"), held.Num)
 
 	require.ErrorIs(t, jsonv2.Unmarshal([]byte(`{"num":"x"}`), &held, jsonkit.Lenient()), jsonkit.ErrNotNumber)
 
@@ -126,7 +132,7 @@ func TestLiterals(t *testing.T) {
 
 	require.NoError(t, jsonv2.Unmarshal(
 		[]byte(`{"n":1.0,"s":"x","t":true,"f":false,"z":null,"l":[1e3,{"d":12345678901234567890}],"n":2.50}`),
-		&got, jsonkit.Lenient(), jsonkit.Literals()))
+		&got, jsonkit.LenientLiterals()))
 	assert.Equal(t, map[string]any{
 		"n": jsonkit.Number("2.50"), "s": "x", "t": true, "f": false, "z": nil,
 		"l": []any{jsonkit.Number("1e3"), map[string]any{"d": jsonkit.Number("12345678901234567890")}},
@@ -149,8 +155,8 @@ func TestLiterals(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, "1e3", number.String())
 
-	require.Error(t, jsonv2.Unmarshal([]byte(`{"a":`), &got, jsonkit.Lenient(), jsonkit.Literals()))
-	require.Error(t, jsonv2.Unmarshal([]byte(`[1,`), &got, jsonkit.Lenient(), jsonkit.Literals()))
+	require.Error(t, jsonv2.Unmarshal([]byte(`{"a":`), &got, jsonkit.LenientLiterals()))
+	require.Error(t, jsonv2.Unmarshal([]byte(`[1,`), &got, jsonkit.LenientLiterals()))
 }
 
 func TestLineAndValid(t *testing.T) {
@@ -167,4 +173,53 @@ func TestLineAndValid(t *testing.T) {
 	assert.True(t, jsonkit.Valid([]byte(`{"a":1,"a":2}`)))
 	assert.True(t, jsonkit.Valid([]byte(badUTF8)))
 	assert.False(t, jsonkit.Valid([]byte(`{"a":`)))
+}
+
+func TestLenientLiterals_KeepsTheTypedReaders(t *testing.T) {
+	t.Parallel()
+
+	type mixed struct {
+		Any  any            `json:"any"`
+		Num  jsonkit.Number `json:"num"`
+		Wait time.Duration  `json:"wait"`
+	}
+
+	const doc = `{"num":1.0,"wait":7,"any":{"n":1.0}}`
+
+	tests := []struct {
+		want mixed
+		name string
+		opts []jsonv2.Options
+	}{
+		{
+			name: "lenient reads an any as float64",
+			opts: []jsonv2.Options{jsonkit.Lenient()},
+			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": 1.0}},
+		},
+		{
+			name: "the literal set reads the number, the duration and the any",
+			opts: []jsonv2.Options{jsonkit.LenientLiterals()},
+			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
+		},
+		{
+			name: "the literal set after lenient is the same",
+			opts: []jsonv2.Options{jsonkit.Lenient(), jsonkit.LenientLiterals()},
+			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
+		},
+		{
+			name: "lenient after the literal set reads the any as float64, and keeps the Number and the duration",
+			opts: []jsonv2.Options{jsonkit.LenientLiterals(), jsonkit.Lenient()},
+			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": 1.0}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got mixed
+
+			require.NoError(t, jsonv2.Unmarshal([]byte(doc), &got, jsonv2.JoinOptions(tt.opts...)))
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

@@ -5,12 +5,13 @@ import (
 	jsonv2 "encoding/json/v2"
 )
 
-// Literals is the option that makes a JSON number read into an any a [Number], the number as it was written, in place
-// of the float64 that v2 reads by default (which loses the spelling, and the digits beyond 2^53). Objects read into
-// map[string]any, arrays into []any, and the other values as they are by default. It is the replacement of the
-// UseNumber of the decoder of encoding/json (v1).
-func Literals() interface{ jsonv2.Options } {
-	return jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(readLiteral))
+// LenientLiterals is [Lenient] that also reads a JSON number into an any as a [Number], the number as it was written,
+// in place of the float64 that v2 reads by default (which loses the spelling, and the digits beyond 2^53). Objects read
+// into map[string]any, arrays into []any, and the other values as they are by default. It is the replacement of the
+// UseNumber of the decoder of encoding/json (v1). It is one set, not an option to add to [Lenient]: two options that
+// carry unmarshalers replace one another, so the order of a pair would decide which one is lost.
+func LenientLiterals() interface{ jsonv2.Options } {
+	return withAnyReader(readLiteral)
 }
 
 // readLiteral reads one JSON value into an any, a number as a [Number]. A repeated member takes the last value, as v1
