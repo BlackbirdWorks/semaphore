@@ -76,7 +76,7 @@ type KafkaTLS struct {
 // KafkaSASL is sarama `Net.SASL`. Password is `Net.SASL.Password`; Enable, Handshake, Mechanism (PLAIN when
 // empty), User, AuthIdentity, SCRAMAuthzID and Version are the fields of the same names.
 type KafkaSASL struct {
-	GSSAPI       *KafkaGSSAPI `json:"gssapi,omitzero"       yaml:"gssapi,omitempty"`
+	GSSAPI       *KafkaGSSAPI `json:"gssapi,omitzero"        yaml:"gssapi,omitempty"`
 	Enable       *bool        `json:"enable,omitempty"       yaml:"enable,omitempty"`
 	Handshake    *bool        `json:"handshake,omitempty"    yaml:"handshake,omitempty"`
 	Mechanism    string       `json:"mechanism,omitempty"    jsonschema:"enum=PLAIN,enum=SCRAM-SHA-256,enum=SCRAM-SHA-512,enum=GSSAPI" yaml:"mechanism,omitempty"` //nolint:lll // struct tags can not be wrapped
@@ -84,7 +84,7 @@ type KafkaSASL struct {
 	AuthIdentity string       `json:"authIdentity,omitempty" yaml:"authIdentity,omitempty"`
 	SCRAMAuthzID string       `json:"scramAuthzId,omitempty" yaml:"scramAuthzId,omitempty"`
 	Password     Secret       `json:"password,omitzero"      yaml:"password,omitempty"`
-	Version      int          `json:"version,omitzero"      yaml:"version,omitempty"`
+	Version      int          `json:"version,omitzero"       yaml:"version,omitempty"`
 }
 
 // KafkaGSSAPI is sarama `Net.SASL.GSSAPI`, for the GSSAPI mechanism. AuthType is user or keytab; Password is

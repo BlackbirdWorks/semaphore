@@ -34,7 +34,7 @@ type KafkaProducer struct {
 
 // KafkaFlush is sarama `Producer.Flush`.
 type KafkaFlush struct {
-	Frequency   *Duration `json:"frequency,omitempty"   yaml:"frequency,omitempty"`
+	Frequency   *Duration `json:"frequency,omitempty"  yaml:"frequency,omitempty"`
 	Bytes       int       `json:"bytes,omitzero"       yaml:"bytes,omitempty"`
 	Messages    int       `json:"messages,omitzero"    yaml:"messages,omitempty"`
 	MaxMessages int       `json:"maxMessages,omitzero" yaml:"maxMessages,omitempty"`

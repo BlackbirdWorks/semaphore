@@ -297,9 +297,8 @@ func Test_flag_eval_Handler_FlagEvaluationMetric(t *testing.T) {
 
 // formattedValue counts how many times it is formatted for the span attribute.
 type formattedValue struct {
+	Name      string `json:"name"`
 	formatted atomic.Int64
-	// Name gives the value a JSON form: encoding/json/v2 does not encode a struct with no exported field.
-	Name string `json:"name"`
 }
 
 func (v *formattedValue) String() string {

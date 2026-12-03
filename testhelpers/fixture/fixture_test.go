@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	aTxt         = "a.txt"
-	aMissingFile = "a missing file"
-	pTest        = "p/p_test.go"
+	aTxt             = "a.txt"
+	jsonErrorFixture = "jsonerror.txt"
+	aMissingFile     = "a missing file"
+	pTest            = "p/p_test.go"
 )
 
 //go:embed testdata/fixtures
@@ -171,7 +172,7 @@ func TestList(t *testing.T) {
 
 	assert.Equal(
 		t,
-		[]string{aTxt, "broken.yaml", "data.json", "data.yaml", "jsonerror.txt", "nested/b.txt"},
+		[]string{aTxt, "broken.yaml", "data.json", "data.yaml", jsonErrorFixture, "nested/b.txt"},
 		fixture.List(t, fixturesFS),
 	)
 }
@@ -188,11 +189,11 @@ func TestAssert(t *testing.T) {
 		{name: "the same text", fixture: aTxt, got: "alpha\n"},
 		{name: "another text", fixture: aTxt, got: "gamma\n", wantFailure: "fixture \"a.txt\""},
 		{
-			name: "a JSON error with the verb cannot", fixture: "jsonerror.txt",
+			name: "a JSON error with the verb cannot", fixture: jsonErrorFixture,
 			got: "err=json: cannot unmarshal JSON string into Go int\n",
 		},
 		{
-			name: "a JSON error with the verb unable to", fixture: "jsonerror.txt",
+			name: "a JSON error with the verb unable to", fixture: jsonErrorFixture,
 			got: "err=json: unable to unmarshal JSON string into Go int\n",
 		},
 		{name: aMissingFile, fixture: "missing.txt", got: "x", wantFailure: "is not in the embedded"},

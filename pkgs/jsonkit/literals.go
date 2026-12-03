@@ -10,14 +10,14 @@ import (
 // of the float64 that v2 reads by default (which loses the spelling, and the digits beyond 2^53). Objects read into
 // map[string]any, arrays into []any, and the other values as they are by default. It is the replacement of the
 // UseNumber of the decoder of encoding/json (v1).
-func Literals() jsonv2.Options {
+func Literals() interface{ jsonv2.Options } {
 	return jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(readLiteral))
 }
 
 // readLiteral reads one JSON value into an any. A repeated member takes the last value, as v1 and [Lenient] do.
 func readLiteral(dec *jsontext.Decoder, out *any) error {
 	switch dec.PeekKind() {
-	case '0':
+	case jsontext.KindNumber:
 		val, err := dec.ReadValue()
 		if err != nil {
 			return fmt.Errorf("read number: %w", err)
@@ -26,27 +26,35 @@ func readLiteral(dec *jsontext.Decoder, out *any) error {
 		*out = Number(val)
 
 		return nil
-	case '{':
+	case jsontext.KindBeginObject:
 		return readObject(dec, out)
-	case '[':
+	case jsontext.KindBeginArray:
 		return readArray(dec, out)
-	default:
-		tok, err := dec.ReadToken()
-		if err != nil {
-			return fmt.Errorf("read value: %w", err)
-		}
-
-		switch tok.Kind() {
-		case '"':
-			*out = tok.String()
-		case 't', 'f':
-			*out = tok.Bool()
-		default:
-			*out = nil
-		}
-
-		return nil
+	case jsontext.KindNull, jsontext.KindFalse, jsontext.KindTrue, jsontext.KindString, jsontext.KindEndObject,
+		jsontext.KindEndArray, jsontext.KindInvalid:
 	}
+
+	return readScalar(dec, out)
+}
+
+// readScalar reads a string, a bool or a null; any other token is read as nil.
+func readScalar(dec *jsontext.Decoder, out *any) error {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return fmt.Errorf("read value: %w", err)
+	}
+
+	switch tok.Kind() {
+	case jsontext.KindString:
+		*out = tok.String()
+	case jsontext.KindTrue, jsontext.KindFalse:
+		*out = tok.Bool()
+	case jsontext.KindNull, jsontext.KindNumber, jsontext.KindBeginObject, jsontext.KindEndObject,
+		jsontext.KindBeginArray, jsontext.KindEndArray, jsontext.KindInvalid:
+		*out = nil
+	}
+
+	return nil
 }
 
 func readObject(dec *jsontext.Decoder, out *any) error {
@@ -57,7 +65,7 @@ func readObject(dec *jsontext.Decoder, out *any) error {
 
 	obj := map[string]any{}
 
-	for dec.PeekKind() == '"' {
+	for dec.PeekKind() == jsontext.KindString {
 		name, nameErr := dec.ReadToken()
 		if nameErr != nil {
 			return fmt.Errorf("read member name: %w", nameErr)

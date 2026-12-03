@@ -18,10 +18,13 @@ import (
 //   - AllowInvalidUTF8: a string with invalid UTF-8 is written with U+FFFD instead of failing (v1 did; v2 fails).
 //   - AllowDuplicateNames: the output of a custom marshaler is not refused for a repeated name (v1 did not check).
 //   - PreserveRawStrings: a raw value (jsontext.Value, a stored encoding) keeps its escapes (v1 did).
-//   - a time.Duration is a number of nanoseconds (v1 did; v2 has no default form for it and fails).
-func Wire() jsonv2.Options {
+//   - a [time.Duration] is a number of nanoseconds (v1 did; v2 has no default form for it and fails).
+//   - a [Number] is written as the literal that it holds.
+func Wire() interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
-		jsonv2.WithMarshalers(jsonv2.MarshalToFunc(writeDuration)),
+		jsonv2.WithMarshalers(
+			jsonv2.JoinMarshalers(jsonv2.MarshalToFunc(writeDuration), jsonv2.MarshalToFunc(writeNumber)),
+		),
 		jsonv2.Deterministic(true),
 		jsonv2.FormatNilSliceAsNull(true),
 		jsonv2.FormatNilMapAsNull(true),
@@ -39,10 +42,13 @@ func Wire() jsonv2.Options {
 //   - MatchCaseInsensitiveNames: "Key" and "KEY" fill the field "key" (v2 matches the exact case only).
 //   - AllowDuplicateNames: a repeated member is read, the last value wins (v2 fails).
 //   - AllowInvalidUTF8: invalid UTF-8 in a string becomes U+FFFD (v2 fails).
-//   - a time.Duration is read from a number of nanoseconds (v1 did; v2 has no default form for it and fails).
-func Lenient() jsonv2.Options {
+//   - a [time.Duration] is read from a number of nanoseconds (v1 did; v2 has no default form for it and fails).
+//   - a [Number] is read as the literal of a JSON number.
+func Lenient() interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
-		jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration)),
+		jsonv2.WithUnmarshalers(
+			jsonv2.JoinUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration), jsonv2.UnmarshalFromFunc(readNumber)),
+		),
 		jsonv2.MatchCaseInsensitiveNames(true),
 		jsontext.AllowDuplicateNames(true),
 		jsontext.AllowInvalidUTF8(true),
@@ -51,19 +57,19 @@ func Lenient() jsonv2.Options {
 
 // Strict is [Lenient] that also rejects a member that no field names (RejectUnknownMembers): the configuration input
 // that was strict before (the DisallowUnknownFields of v1).
-func Strict() jsonv2.Options {
+func Strict() interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(Lenient(), jsonv2.RejectUnknownMembers(true))
 }
 
 // Readable is [Wire] without the escaping of <, > and &, for text that people read (a change log, a redaction
 // comparison). U+2028 and U+2029 stay escaped, as v1 did when HTML escaping was off.
-func Readable() jsonv2.Options {
+func Readable() interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(Wire(), jsontext.EscapeForHTML(false))
 }
 
 // Indented is [Wire] with the lines indented by indent, for documents that people read or review (the OpenAPI
 // document, the schemas, the output of the command line). It has no prefix.
-func Indented(indent string) jsonv2.Options {
+func Indented(indent string) interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(Wire(), jsontext.WithIndent(indent))
 }
 

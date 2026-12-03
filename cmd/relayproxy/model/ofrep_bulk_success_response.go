@@ -24,8 +24,6 @@ type OFREPEventStream struct {
 //
 // It repeats the fields of [OFREPEvaluateSuccessResponse] instead of embedding it: encoding/json/v2 does not read a
 // struct that embeds a type with marshal methods.
-//
-//nolint:govet // fieldalignment: field order is the serialized key order, which the bulk ETag depends on
 type OFREPFlagBulkEvaluateSuccessResponse struct {
 	Key          string         `json:"key"`
 	Value        any            `json:"value,omitzero"`

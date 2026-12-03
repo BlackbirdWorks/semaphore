@@ -206,8 +206,7 @@ func TestStructTagSnapshot(t *testing.T) {
 	fixture.Assert(t, fixturesFS, "tags.txt", out.String())
 }
 
-// TestDependencyClosure asserts that the production files import only the standard library, yaml.v3 and pkgs/jsonkit
-// (which imports the standard library only).
+// TestDependencyClosure asserts that the production files import only the standard library and yaml.v3.
 func TestDependencyClosure(t *testing.T) {
 	t.Parallel()
 
@@ -218,7 +217,6 @@ func TestDependencyClosure(t *testing.T) {
 	got := strings.Fields(string(out))
 	assert.ElementsMatch(t, []string{
 		"github.com/blackbirdworks/semaphore/controlplane",
-		"github.com/blackbirdworks/semaphore/pkgs/jsonkit",
 		"gopkg.in/yaml.v3",
 	}, got)
 }

@@ -133,7 +133,12 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 func prettyString(raw []byte) ([]byte, error) {
 	pretty := jsontext.Value(bytes.Clone(raw))
 
-	err := pretty.Indent(jsontext.WithIndent("    "), jsontext.PreserveRawStrings(true), jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true))
+	err := pretty.Indent(
+		jsontext.WithIndent("    "),
+		jsontext.PreserveRawStrings(true),
+		jsontext.EscapeForHTML(true),
+		jsontext.EscapeForJS(true),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("indent: %w", err)
 	}

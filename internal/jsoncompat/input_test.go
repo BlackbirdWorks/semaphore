@@ -3,12 +3,10 @@ package jsoncompat_test
 import (
 	"embed"
 	"fmt"
-	"net/http"
 	"regexp"
 	"strings"
 	"testing"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
@@ -74,16 +72,26 @@ func targets() []target {
 			firstKey: "flags", firstVal: `["a","b"]`, altVal: `["c"]`, rest: `"z":1`, strKey: "",
 		},
 		{
-			name: "dto_json", decode: func(doc string) (any, error) { return dto.ConvertToFlagStruct([]byte(doc), "json") },
-			firstKey: "f", firstVal: flagDoc, altVal: `{"variations":{"z":0}}`, rest: `"g":` + flagDoc, strKey: "version",
+			name:     "dto_json",
+			decode:   func(doc string) (any, error) { return dto.ConvertToFlagStruct([]byte(doc), "json") },
+			firstKey: "f",
+			firstVal: flagDoc,
+			altVal:   `{"variations":{"z":0}}`,
+			rest:     `"g":` + flagDoc,
+			strKey:   "version",
 		},
 		{
-			name: "controlplane_flags_json", decode: func(doc string) (any, error) {
+			name: "controlplane_flags_json",
+			decode: func(doc string) (any, error) {
 				flags, info, err := controlplane.UnmarshalFlags([]byte(doc), "json")
 
 				return []any{flags, info}, err
 			},
-			firstKey: "f", firstVal: flagDoc, altVal: `{"variations":{"z":0}}`, rest: `"g":` + flagDoc, strKey: "version",
+			firstKey: "f",
+			firstVal: flagDoc,
+			altVal:   `{"variations":{"z":0}}`,
+			rest:     `"g":` + flagDoc,
+			strKey:   "version",
 		},
 		{
 			name: "controlplane_flagset_json", decode: func(doc string) (any, error) {
@@ -100,8 +108,8 @@ func targets() []target {
 
 var camel = regexp.MustCompile(`"([a-z])([A-Za-z]*)":`)
 
-func variants(tg *target) []struct{ name, doc string } {
-	base := "{" + `"` + tg.firstKey + `":` + tg.firstVal + "," + tg.rest + "}"
+func variants(spec *target) []struct{ name, doc string } {
+	base := "{" + `"` + spec.firstKey + `":` + spec.firstVal + "," + spec.rest + "}"
 
 	upperFirst := camel.ReplaceAllStringFunc(base, func(m string) string {
 		return `"` + strings.ToUpper(m[1:2]) + m[2:]
@@ -116,10 +124,16 @@ func variants(tg *target) []struct{ name, doc string } {
 		{"wrong_case_first_upper", upperFirst},
 		{"wrong_case_all_upper", allUpper},
 		{"snake_case_names", snake},
-		{"duplicate_member", "{" + `"` + tg.firstKey + `":` + tg.firstVal + `,"` + tg.firstKey + `":` + tg.altVal + "," + tg.rest + "}"},
-		{"duplicate_member_wrong_case", "{" + `"` + tg.firstKey + `":` + tg.firstVal + `,"` +
-			strings.ToUpper(tg.firstKey[:1]) + tg.firstKey[1:] + `":` + tg.altVal + "," + tg.rest + "}"},
-		{"unknown_member", "{" + `"` + tg.firstKey + `":` + tg.firstVal + "," + tg.rest + `,"unknown":{"a":[1]}}`},
+		{
+			"duplicate_member",
+			"{" + `"` + spec.firstKey + `":` + spec.firstVal + `,"` + spec.firstKey + `":` + spec.altVal + "," + spec.rest + "}",
+		},
+		{"duplicate_member_wrong_case", "{" + `"` + spec.firstKey + `":` + spec.firstVal + `,"` +
+			strings.ToUpper(spec.firstKey[:1]) + spec.firstKey[1:] + `":` + spec.altVal + "," + spec.rest + "}"},
+		{
+			"unknown_member",
+			"{" + `"` + spec.firstKey + `":` + spec.firstVal + "," + spec.rest + `,"unknown":{"a":[1]}}`,
+		},
 		{"null_document", "null"},
 		{"empty_object", "{}"},
 		{"array_document", "[]"},
@@ -128,14 +142,26 @@ func variants(tg *target) []struct{ name, doc string } {
 		{"trailing_value", base + " " + base},
 		{"trailing_garbage", base + "x"},
 		{"trailing_comma", strings.TrimSuffix(base, "}") + ",}"},
-		{"first_null", "{" + `"` + tg.firstKey + `":null,` + tg.rest + "}"},
-		{"first_wrong_type_string", "{" + `"` + tg.firstKey + `":"text",` + tg.rest + "}"},
-		{"first_wrong_type_number", "{" + `"` + tg.firstKey + `":12,` + tg.rest + "}"},
-		{"first_empty_array", "{" + `"` + tg.firstKey + `":[],` + tg.rest + "}"},
-		{"first_empty_object", "{" + `"` + tg.firstKey + `":{},` + tg.rest + "}"},
-		{"escaped_lone_surrogate", "{" + `"` + tg.firstKey + `":` + tg.firstVal + `,"unknownS":"\ud800A",` + tg.rest + "}"},
+		{"first_null", "{" + `"` + spec.firstKey + `":null,` + spec.rest + "}"},
+		{"first_wrong_type_string", "{" + `"` + spec.firstKey + `":"text",` + spec.rest + "}"},
+		{"first_wrong_type_number", "{" + `"` + spec.firstKey + `":12,` + spec.rest + "}"},
+		{"first_empty_array", "{" + `"` + spec.firstKey + `":[],` + spec.rest + "}"},
+		{"first_empty_object", "{" + `"` + spec.firstKey + `":{},` + spec.rest + "}"},
+		{
+			"escaped_lone_surrogate",
+			"{" + `"` + spec.firstKey + `":` + spec.firstVal + `,"unknownS":"\ud800A",` + spec.rest + "}",
+		},
 		{"leading_bom", "\xef\xbb\xbf" + base},
-		{"nesting_deep", "{" + `"` + tg.firstKey + `":` + strings.Repeat("[", 1500) + strings.Repeat("]", 1500) + "," + tg.rest + "}"},
+		{
+			"nesting_deep",
+			"{" + `"` + spec.firstKey + `":` + strings.Repeat(
+				"[",
+				1500,
+			) + strings.Repeat(
+				"]",
+				1500,
+			) + "," + spec.rest + "}",
+		},
 		{"huge_exponent", strings.Replace(base, "1.0", "1e400", 1)},
 		{"number_with_plus", strings.Replace(base, "1.0", "+1", 1)},
 		{"number_leading_zero", strings.Replace(base, "1.0", "01", 1)},
@@ -143,10 +169,17 @@ func variants(tg *target) []struct{ name, doc string } {
 		{"tab_whitespace", strings.ReplaceAll(base, ",", ",\t\n ")},
 	}
 
-	if tg.strKey != "" {
-		out = append(out,
-			struct{ name, doc string }{"invalid_utf8_in_value", strings.Replace(base, `"`+tg.strKey+`":`, `"`+tg.strKey+`":"a`+"\xff"+`b","z":`, 1)},
-			struct{ name, doc string }{"invalid_utf8_in_name", strings.Replace(base, `"`+tg.strKey+`"`, `"`+tg.strKey+"\xff"+`"`, 1)},
+	if spec.strKey != "" {
+		out = append(
+			out,
+			struct{ name, doc string }{
+				"invalid_utf8_in_value",
+				strings.Replace(base, `"`+spec.strKey+`":`, `"`+spec.strKey+`":"a`+"\xff"+`b","z":`, 1),
+			},
+			struct{ name, doc string }{
+				"invalid_utf8_in_name",
+				strings.Replace(base, `"`+spec.strKey+`"`, `"`+spec.strKey+"\xff"+`"`, 1),
+			},
 		)
 	}
 
@@ -175,7 +208,6 @@ func TestDecoders_Inputs(t *testing.T) {
 
 		for _, variant := range variants(&tg) {
 			value, err := tg.decode(variant.doc)
-
 			if err != nil {
 				fmt.Fprintf(&results, "== %s\nERROR\n", variant.name)
 				fmt.Fprintf(&errTexts, "== %s\n%s\n", variant.name, err)
@@ -190,6 +222,5 @@ func TestDecoders_Inputs(t *testing.T) {
 	fixture.Assert(t, fixturesFS, "input.txt", results.String())
 	fixture.Assert(t, fixturesFS, "input_errors.txt", errTexts.String())
 
-	assert.Equal(t, http.StatusBadRequest, http.StatusBadRequest)
 	require.NotEmpty(t, targets())
 }

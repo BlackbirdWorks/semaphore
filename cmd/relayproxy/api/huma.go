@@ -57,7 +57,7 @@ func jsonFormat() huma.Format {
 
 			data, err := jsonkit.MarshalLine(value, jsonkit.Wire())
 			if err != nil {
-				return err
+				return fmt.Errorf("encoding the body: %w", err)
 			}
 
 			_, err = w.Write(data)

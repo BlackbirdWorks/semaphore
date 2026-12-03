@@ -10,6 +10,7 @@
 //   - [Lenient]: input from clients, SDKs, flag files and the admin API, as lenient as v1 and GO Feature Flag are.
 //   - [Strict]: configuration input that rejects what it does not know, where the code was strict before.
 //
-// The standard library is used as it is: calls read as jsonv2.Marshal(value, jsonkit.Wire()). A test of internal/archtest
-// fails for a call of Marshal or Unmarshal (and their Read, Write, Encode and Decode forms) with no option.
+// The standard library is used as it is: calls read as [jsonv2.Marshal](value, jsonkit.Wire()). A test of
+// internal/archtest fails for a call of Marshal or Unmarshal (and their Read, Write, Encode and Decode forms) with
+// no option.
 package jsonkit

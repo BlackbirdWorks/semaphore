@@ -21,7 +21,7 @@ func TestEvents_FormatInJSON_Golden(t *testing.T) {
 
 	feature := func(value any, meta map[string]any) *exporter.FeatureEvent {
 		return &exporter.FeatureEvent{
-			Kind: "feature", UserKey: "u<1>&", CreationDate: 1617970547, Key: "k ", Variation: "v", Value: value,
+			Kind: kindFeature, UserKey: "u<1>&", CreationDate: 1617970547, Key: "k ", Variation: "v", Value: value,
 			Metadata: meta,
 		}
 	}
@@ -34,10 +34,16 @@ func TestEvents_FormatInJSON_Golden(t *testing.T) {
 		{name: "feature_empty_meta", format: feature("<b>&", map[string]any{}).FormatInJSON},
 		{name: "feature_nil_value", format: feature(nil, map[string]any{"z": 1, "a": []string{}}).FormatInJSON},
 		{
-			name:   "feature_numbers",
-			format: feature(map[string]any{"b": 1.0, "a": 12345678901234567890.0, "c": int64(1) << 60, "d": 1e21}, nil).FormatInJSON,
+			name: "feature_numbers",
+			format: feature(
+				map[string]any{"b": 1.0, "a": 12345678901234567890.0, "c": int64(1) << 60, "d": 1e21},
+				nil,
+			).FormatInJSON,
 		},
-		{name: "feature_nested", format: feature(map[string]any{"n": []any{nil, map[string]any{}, "é"}}, nil).FormatInJSON},
+		{
+			name:   "feature_nested",
+			format: feature(map[string]any{"n": []any{nil, map[string]any{}, "é"}}, nil).FormatInJSON,
+		},
 		{
 			name: "tracking_nil_maps",
 			format: (&exporter.TrackingEvent{

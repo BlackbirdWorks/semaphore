@@ -97,7 +97,8 @@ func keyOrder(raw jsontext.Value) []string {
 
 		name := token.String()
 
-		if _, valueErr := dec.ReadValue(); valueErr != nil {
+		_, valueErr := dec.ReadValue()
+		if valueErr != nil {
 			return nil
 		}
 

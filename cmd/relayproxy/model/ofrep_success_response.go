@@ -43,6 +43,7 @@ func writeResult(
 	w := flagstate.NewObjectWriter(enc)
 	w.Key("key")
 	w.String(r.Key)
+
 	if stored.Held() {
 		w.Key("value")
 		w.Raw(stored.Raw())

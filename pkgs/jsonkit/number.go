@@ -11,7 +11,8 @@ import (
 var ErrNotNumber = errors.New("not a JSON number")
 
 // Number is a JSON number kept as it was written: "1.0" stays "1.0", "1e3" stays "1e3", and a number beyond int64 or
-// float64 keeps every digit. It writes and reads that literal unchanged. The empty Number is written as 0.
+// float64 keeps every digit. [Wire] writes and [Lenient] reads that literal unchanged. The empty Number is written
+// as 0.
 type Number string
 
 // String is the literal.
@@ -37,14 +38,15 @@ func (n Number) Float64() (float64, error) {
 	return val, nil
 }
 
-// MarshalJSONTo writes the literal.
-func (n Number) MarshalJSONTo(enc *jsontext.Encoder) error {
-	lit := string(n)
+// writeNumber writes the literal of a [Number]. It is a marshaler of [Wire], not a method of the type, so that every
+// method of the type has a value receiver.
+func writeNumber(enc *jsontext.Encoder, num Number) error {
+	lit := string(num)
 	if lit == "" {
 		lit = "0"
 	}
 
-	if jsontext.Value(lit).Kind() != '0' || !jsontext.Value(lit).IsValid() {
+	if jsontext.Value(lit).Kind() != jsontext.KindNumber || !jsontext.Value(lit).IsValid() {
 		return fmt.Errorf("write %q: %w", lit, ErrNotNumber)
 	}
 
@@ -56,9 +58,9 @@ func (n Number) MarshalJSONTo(enc *jsontext.Encoder) error {
 	return nil
 }
 
-// UnmarshalJSONFrom reads the literal of a JSON number.
-func (n *Number) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	if dec.PeekKind() != '0' {
+// readNumber reads the literal of a JSON number into a [Number]; it is an unmarshaler of [Lenient].
+func readNumber(dec *jsontext.Decoder, num *Number) error {
+	if dec.PeekKind() != jsontext.KindNumber {
 		return fmt.Errorf("read %v: %w", dec.PeekKind(), ErrNotNumber)
 	}
 
@@ -67,7 +69,7 @@ func (n *Number) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return fmt.Errorf("read number: %w", err)
 	}
 
-	*n = Number(val)
+	*num = Number(val)
 
 	return nil
 }

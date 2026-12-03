@@ -39,8 +39,9 @@ func ConvertToFlagStruct(
 	return newFlags, nil
 }
 
-// decodeJSONFlags decodes a JSON flag file. A flag that is written twice is taken whole from its last place: encoding/json
-// (v1) replaced the earlier flag, and encoding/json/v2 would merge the two, so each flag is decoded from its own text.
+// decodeJSONFlags decodes a JSON flag file. A flag that is written twice is taken whole from its last place:
+// encoding/json (v1) replaced the earlier flag, and encoding/json/v2 would merge the two, so each flag is decoded
+// from its own text.
 func decodeJSONFlags(data []byte) (map[string]DTO, error) {
 	// the syntax of the whole file is checked first, as v1 did: a file that is not JSON gets the error of its syntax
 	var doc jsontext.Value

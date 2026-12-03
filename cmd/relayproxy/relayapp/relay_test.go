@@ -876,7 +876,7 @@ func TestRun_LogFormat(t *testing.T) {
 		wantLine string
 	}{
 		{name: "text is logfmt", format: "text", wantLine: `msg="crypto mode" fips140=false`},
-		{name: "json stays", format: "json", wantLine: `"msg":"crypto mode"`},
+		{name: "json stays", format: extJSON, wantLine: `"msg":"crypto mode"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

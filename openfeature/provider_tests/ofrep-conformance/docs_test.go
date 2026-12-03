@@ -140,7 +140,10 @@ func ofrepRows(t *testing.T) []clientRow {
 		} `json:"providers"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(readFile(t, "ofrep-scenarios", "provider-answers.json")), &answers, jsonkit.Lenient()))
+	require.NoError(
+		t,
+		jsonv2.Unmarshal([]byte(readFile(t, "ofrep-scenarios", "provider-answers.json")), &answers, jsonkit.Lenient()),
+	)
 
 	all := fmt.Sprintf("all %d scenarios", scenarios)
 	single := all + ": value, variant, reason, error code and flag metadata"

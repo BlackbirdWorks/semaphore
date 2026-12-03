@@ -168,7 +168,8 @@ func (c *elementCounter) structureChar(char byte) {
 }
 
 // namedAsRequest returns the error of a value of the events as the decoder words it. The decoder of the whole request
-// puts the path of the events in front of the one of the value, so the text of a refusal is the one of the whole request.
+// puts the path of the events in front of the one of the value, so the text of a refusal is the one of the whole
+// request.
 func namedAsRequest(err error) error {
 	return fmt.Errorf("%w", err)
 }

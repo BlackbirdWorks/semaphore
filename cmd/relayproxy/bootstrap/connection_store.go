@@ -6,7 +6,7 @@ type StoreTLS struct {
 	ServerName string `json:"serverName,omitempty" yaml:"serverName,omitempty"`
 	// CABundleFile is a PEM file of certificate authorities trusted in addition to the system roots.
 	CABundleFile string `json:"caBundleFile,omitempty" yaml:"caBundleFile,omitempty"`
-	Enable       bool   `json:"enable,omitzero"       yaml:"enable,omitempty"`
+	Enable       bool   `json:"enable,omitzero"        yaml:"enable,omitempty"`
 }
 
 // RedisTimeouts are the go-redis timeouts of a redis connection. An unset timeout keeps the go-redis default.

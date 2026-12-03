@@ -307,7 +307,6 @@ func runEvaluate(
 func runCheck(streams *helper.Streams, retrieverConf *retrieverconf.RetrieverConf) error {
 	output := helper.Output{}
 
-	//nolint:musttag,gosec // G117: CLI --check-mode outputs the parsed retriever config as JSON
 	detailed, err := jsonv2.Marshal(retrieverConf, jsonkit.Indented("  "))
 	if err != nil {
 		return fmt.Errorf("encoding the retriever configuration: %w", err)

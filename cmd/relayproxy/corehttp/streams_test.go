@@ -187,7 +187,8 @@ func labelled(value string) []string {
 				}
 
 				var labels map[string]string
-				if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil && strings.HasPrefix(labels[labelKey], value) {
+				if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil &&
+					strings.HasPrefix(labels[labelKey], value) {
 					left = append(left, group)
 				}
 			}

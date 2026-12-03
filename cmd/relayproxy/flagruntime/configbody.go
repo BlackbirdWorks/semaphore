@@ -85,7 +85,10 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 
 	names, requires := f.SegmentUse(key)
 	if len(names) > 0 {
-		extra, extraErr := jsonv2.Marshal(segmentsSuffix{Segments: names, RequiresServerEvaluation: requires}, jsonkit.Wire())
+		extra, extraErr := jsonv2.Marshal(
+			segmentsSuffix{Segments: names, RequiresServerEvaluation: requires},
+			jsonkit.Wire(),
+		)
 		if extraErr != nil {
 			return nil, fmt.Errorf("encoding the segments of the flag %q: %w", key, extraErr)
 		}

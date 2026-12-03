@@ -43,7 +43,9 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 			"added-b": goldenFlag(map[string]*any{"a": new(any("x<y>")), "b": new(any(nil))}, "1.1"),
 			"added-a": &flagdef.InternalFlag{},
 		},
-		Deleted: map[string]flagdef.Flag{"deleted": goldenFlag(map[string]*any{"a": new(any(1.0)), "b": new(any(2))}, "")},
+		Deleted: map[string]flagdef.Flag{
+			"deleted": goldenFlag(map[string]*any{"a": new(any(1.0)), "b": new(any(2))}, ""),
+		},
 		Updated: map[string]notifier.DiffUpdated{
 			"updated": {
 				Before: goldenFlag(map[string]*any{"a": new(any(true))}, "1"),
@@ -54,9 +56,13 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 
 	sink := httpsink.New(t, http.StatusOK)
 
-	c := webhooknotifier.Notifier{EndpointURL: sink.URL, Secret: "s3cret", Meta: map[string]string{"hostname": "h<1>", "a": "b"}}
+	hook := webhooknotifier.Notifier{
+		EndpointURL: sink.URL,
+		Secret:      "s3cret",
+		Meta:        map[string]string{"hostname": "h<1>", "a": "b"},
+	}
 
-	require.NoError(t, c.Notify(diff))
+	require.NoError(t, hook.Notify(diff))
 
 	reqs := sink.Requests()
 	require.Len(t, reqs, 1)

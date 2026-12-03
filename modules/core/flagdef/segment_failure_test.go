@@ -329,7 +329,11 @@ func TestSegmentAttributeIDByType(t *testing.T) {
 		{name: "+Inf", attr: math.Inf(1), wantID: ""},
 		{name: "-Inf", attr: math.Inf(-1), wantID: ""},
 		{name: "jsonkit.Number integer", attr: jsonkit.Number("42"), wantID: "42"},
-		{name: "jsonkit.Number big integer", attr: jsonkit.Number("9223372036854775807"), wantID: "9223372036854775807"},
+		{
+			name:   "jsonkit.Number big integer",
+			attr:   jsonkit.Number("9223372036854775807"),
+			wantID: "9223372036854775807",
+		},
 		{name: "jsonkit.Number whole float", attr: jsonkit.Number("42.0"), wantID: "42"},
 		{name: "jsonkit.Number exponent", attr: jsonkit.Number("4.2e1"), wantID: "42"},
 		{name: "jsonkit.Number fraction", attr: jsonkit.Number("42.5"), wantID: ""},

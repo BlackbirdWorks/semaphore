@@ -17,13 +17,14 @@ import (
 )
 
 const (
+	dirGit       = ".git"
 	importJSONv1 = "encoding/json"
 	importJSONv2 = "encoding/json/v2"
 	jsonkitPath  = "github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// jsonV1Imports returns the files of a Go source tree that import encoding/json (v1), with their paths relative to root. Files of every build tag and
-// every test are read: the rule holds for product code and for tests.
+// jsonV1Imports returns the files of a Go source tree that import encoding/json (v1), with their paths relative to
+// root. Files of every build tag and every test are read: the rule holds for product code and for tests.
 func jsonV1Imports(t *testing.T, root string) []string {
 	t.Helper()
 
@@ -35,7 +36,7 @@ func jsonV1Imports(t *testing.T, root string) []string {
 		}
 
 		if entry.IsDir() {
-			if entry.Name() == dirNodeModules || entry.Name() == ".git" {
+			if entry.Name() == dirNodeModules || entry.Name() == dirGit {
 				return filepath.SkipDir
 			}
 
@@ -147,7 +148,7 @@ func TestJSON_OptionsAreGiven(t *testing.T) {
 		}
 
 		if entry.IsDir() {
-			if entry.Name() == dirNodeModules || entry.Name() == ".git" {
+			if entry.Name() == dirNodeModules || entry.Name() == dirGit {
 				return filepath.SkipDir
 			}
 
@@ -212,9 +213,22 @@ func TestJSONV1Imports(t *testing.T) {
 
 	dir := t.TempDir()
 
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\nimport _ \"encoding/json\"\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "b_test.go"), []byte("package a\nimport _ \"encoding/json/v2\"\n"), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "c_test.go"), []byte("package a_test\nimport j \"encoding/json\"\nvar _ = j.Valid\n"), 0o600))
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\nimport _ \"encoding/json\"\n"), 0o600),
+	)
+	require.NoError(
+		t,
+		os.WriteFile(filepath.Join(dir, "b_test.go"), []byte("package a\nimport _ \"encoding/json/v2\"\n"), 0o600),
+	)
+	require.NoError(
+		t,
+		os.WriteFile(
+			filepath.Join(dir, "c_test.go"),
+			[]byte("package a_test\nimport j \"encoding/json\"\nvar _ = j.Valid\n"),
+			0o600,
+		),
+	)
 
 	assert.Equal(t, []string{"a.go", "c_test.go"}, jsonV1Imports(t, dir))
 }

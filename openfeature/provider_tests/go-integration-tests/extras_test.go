@@ -85,7 +85,9 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 			Value string `json:"value"`
 		}
 
-		return jsonv2.UnmarshalRead(resp.Body, &body, jsonv2.MatchCaseInsensitiveNames(true)) == nil && body.Value == wantString
+		decodeErr := jsonv2.UnmarshalRead(resp.Body, &body, jsonv2.MatchCaseInsensitiveNames(true))
+
+		return decodeErr == nil && body.Value == wantString
 	}, extrasWait, extrasPollEvery, "the relay does not serve %s", file)
 }
 

@@ -43,7 +43,9 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 			"added-b": goldenFlag(map[string]*any{"a": new(any("x<y>")), "b": new(any(nil))}, "1.1"),
 			"added-a": &flagdef.InternalFlag{},
 		},
-		Deleted: map[string]flagdef.Flag{"deleted": goldenFlag(map[string]*any{"a": new(any(1.0)), "b": new(any(2))}, "")},
+		Deleted: map[string]flagdef.Flag{
+			"deleted": goldenFlag(map[string]*any{"a": new(any(1.0)), "b": new(any(2))}, ""),
+		},
 		Updated: map[string]notifier.DiffUpdated{
 			"updated": {
 				Before: goldenFlag(map[string]*any{"a": new(any(true))}, "1"),

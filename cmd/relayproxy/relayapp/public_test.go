@@ -118,15 +118,15 @@ func TestRunKeylessCallerSeesOnlyThePublicFlags(t *testing.T) {
 			body: evalBody, wantStatus: http.StatusOK, wantContains: []string{`"value":7`},
 		},
 		{
-			name: "all the flags", method: http.MethodPost, path: "/v1/allflags", body: contextBody,
+			name: "all the flags", method: http.MethodPost, path: pathAllFlags, body: contextBody,
 			wantStatus: http.StatusOK, wantKeys: []string{publicFlag},
 		},
 		{
-			name: "the change hashes", method: http.MethodGet, path: "/v1/flag/change",
+			name: "the change hashes", method: http.MethodGet, path: pathChange,
 			wantStatus: http.StatusOK, wantKeys: []string{publicFlag},
 		},
 		{
-			name: "the configuration, asked for both flags", method: http.MethodPost, path: "/v1/flag/configuration",
+			name: "the configuration, asked for both flags", method: http.MethodPost, path: pathConfig,
 			body: `{"flags":["f","pub"]}`, wantStatus: http.StatusOK, wantKeys: []string{publicFlag},
 		},
 		{

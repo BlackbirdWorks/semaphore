@@ -24,11 +24,11 @@ type Exporter struct {
 	Headers                 map[string]Secret `json:"headers,omitzero"                  yaml:"headers,omitempty"`
 	FlushInterval           *Duration         `json:"flushInterval,omitempty"           yaml:"flushInterval,omitempty"`
 	MaxEventInMemory        *int              `json:"maxEventInMemory,omitempty"        jsonschema:"minimum=1,default=100000"                                                                                                                                                     yaml:"maxEventInMemory,omitempty"` //nolint:lll // struct tags can not be wrapped
-	Retry                   *ExporterRetry    `json:"retry,omitzero"                   yaml:"retry,omitempty"`
+	Retry                   *ExporterRetry    `json:"retry,omitzero"                    yaml:"retry,omitempty"`
 	MaxBytes                *ByteSize         `json:"maxBytes,omitempty"                yaml:"maxBytes,omitempty"`
 	BlockTimeout            *Duration         `json:"blockTimeout,omitempty"            yaml:"blockTimeout,omitempty"`
 	DrainTimeout            *Duration         `json:"drainTimeout,omitempty"            yaml:"drainTimeout,omitempty"`
-	Kafka                   *KafkaSettings    `json:"kafka,omitzero"                   yaml:"kafka,omitempty"`
+	Kafka                   *KafkaSettings    `json:"kafka,omitzero"                    yaml:"kafka,omitempty"`
 	ClusterIdentifier       string            `json:"clusterIdentifier,omitempty"       yaml:"clusterIdentifier,omitempty"`
 	StreamName              string            `json:"streamName,omitempty"              yaml:"streamName,omitempty"`
 	EventType               string            `json:"eventType,omitempty"               yaml:"eventType,omitempty"`
@@ -60,7 +60,7 @@ type Exporter struct {
 	AccountKey              Secret            `json:"accountKey,omitzero"               yaml:"accountKey,omitempty"`
 	Secret                  Secret            `json:"secret,omitzero"                   yaml:"secret,omitempty"`
 	EndpointURL             Secret            `json:"endpointUrl,omitzero"              yaml:"endpointUrl,omitempty"`
-	AutoMigrate             bool              `json:"autoMigrate,omitzero"             yaml:"autoMigrate,omitempty"`
+	AutoMigrate             bool              `json:"autoMigrate,omitzero"              yaml:"autoMigrate,omitempty"`
 }
 
 // The overflow policies of an exporter.

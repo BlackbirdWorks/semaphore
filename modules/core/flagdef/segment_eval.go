@@ -503,17 +503,19 @@ func walkEncoded(root jsontext.Value, path []string) (any, bool) {
 	}
 
 	switch current.Kind() {
-	case '"':
+	case jsontext.KindString:
 		var text string
 
 		err := jsonv2.Unmarshal(current, &text, jsonkit.Lenient())
 
 		return text, err == nil
-	case '0':
+	case jsontext.KindNumber:
 		return jsonkit.Number(current), true
-	default:
-		return nil, false
+	case jsontext.KindNull, jsontext.KindFalse, jsontext.KindTrue, jsontext.KindBeginObject, jsontext.KindEndObject,
+		jsontext.KindBeginArray, jsontext.KindEndArray, jsontext.KindInvalid:
 	}
+
+	return nil, false
 }
 
 // objectMember returns the value of the member name of an encoded object.
@@ -626,8 +628,8 @@ func wholeFloatID(val float64) (string, bool) {
 // maxNumberLen is the longest [jsonkit.Number] that is read as an identifier.
 const maxNumberLen = 64
 
-// numberID is the identifier of a [jsonkit.Number]: the digits of a whole number, exactly, whatever its size and the way
-// it is written ("1.0" and "1e3" are "1" and "1000"). A number with a fraction is not an identifier.
+// numberID is the identifier of a [jsonkit.Number]: the digits of a whole number, exactly, whatever its size and the
+// way it is written ("1.0" and "1e3" are "1" and "1000"). A number with a fraction is not an identifier.
 func numberID(num jsonkit.Number) (string, bool) {
 	if len(num) > maxNumberLen || exponentTooLarge(string(num)) {
 		return "", false

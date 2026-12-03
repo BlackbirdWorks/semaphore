@@ -3,6 +3,7 @@ package relayapp_test
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"regexp"
 	"strings"
@@ -122,13 +123,32 @@ progressive-flag:
 
 // wireRequest is one request of the wire golden test.
 type wireRequest struct {
+	headers http.Header
 	name    string
 	method  string
 	path    string
 	body    string
-	headers http.Header
-	// ops says that the ops listener serves the path.
-	ops bool
+	ops     bool
+}
+
+const (
+	extJSON        = "json"
+	pathBulk       = "/ofrep/v1/evaluate/flags"
+	pathAllFlags   = "/v1/allflags"
+	pathChange     = "/v1/flag/change"
+	pathConfig     = "/v1/flag/configuration"
+	pathCollector  = "/v1/data/collector"
+	pathValidate   = "/admin/v1/flags/validate"
+	pathEvalObject = "/v1/feature/obj-flag/eval"
+	etagHeader     = "If-None-Match"
+)
+
+func wireGet(name, path string, hdr http.Header, ops bool) wireRequest {
+	return wireRequest{name: name, method: http.MethodGet, path: path, headers: hdr, ops: ops}
+}
+
+func wirePost(name, path, body string, hdr http.Header, ops bool) wireRequest {
+	return wireRequest{name: name, method: http.MethodPost, path: path, body: body, headers: hdr, ops: ops}
 }
 
 func wireRequests() []wireRequest {
@@ -140,83 +160,93 @@ func wireRequests() []wireRequest {
 
 		return h
 	}
-
+	admin := http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}}
 	ctx := `{"context":{"targetingKey":"u1","team":"t","beta":"true","k":"a&b<c>"}}`
-	reqs := []wireRequest{
-		{name: "ofrep_bulk", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: ctx, headers: keyed()},
-		{
-			name: "ofrep_bulk_scoped", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags",
-			body: `{"context":{"key":"a&b<c>"}}`, headers: keyed(),
-		},
-		{
-			name: "ofrep_bulk_not_modified", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: ctx,
-			headers: keyed("If-None-Match", "{etag:ofrep_bulk}"),
-		},
-		{name: "ofrep_bulk_bad_body", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: `{`, headers: keyed()},
-		{name: "ofrep_missing_flag", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/nope", body: ctx, headers: keyed()},
-		{name: "ofrep_no_context", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/bool-flag", body: `{}`, headers: keyed()},
-		{name: "ofrep_bad_key", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/bool-flag", body: ctx,
-			headers: http.Header{headerAPIKey: {"33333333-3333-4333-8333-333333333333"}, headerContentType: {mimeJSON}}},
-		{name: "all_flags", method: http.MethodPost, path: "/v1/allflags", body: `{"evaluationContext":{"key":"u1","team":"t","beta":"true"}}`, headers: keyed()},
-		{name: "flag_change", method: http.MethodGet, path: "/v1/flag/change", headers: keyed()},
-		{name: "flag_change_etag", method: http.MethodGet, path: "/v1/flag/change", headers: keyed("If-None-Match", "{etag:flag_change}")},
-		{name: "flag_configuration_all", method: http.MethodPost, path: "/v1/flag/configuration", body: `{}`, headers: keyed()},
-		{name: "flag_configuration_some", method: http.MethodPost, path: "/v1/flag/configuration", body: `{"flags":["bool-flag","nope","obj-flag"]}`, headers: keyed()},
-		{name: "flag_configuration_bad", method: http.MethodPost, path: "/v1/flag/configuration", body: `{"flags":3}`, headers: keyed()},
-		{name: "collector_ok", method: http.MethodPost, path: "/v1/data/collector", body: `{"meta":{"app":"x"},"events":[{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1,"key":"bool-flag","variation":"on","value":true,"default":false},{"kind":"tracking","contextKind":"user","userKey":"u","creationDate":2,"key":"bool-flag","evaluationContext":{"k":"<>"},"trackingEventDetails":{"a":1}}]}`, headers: keyed()},
-		{name: "collector_bad", method: http.MethodPost, path: "/v1/data/collector", body: `{"events":[{"kind":"feature","creationDate":"x"}]}`, headers: keyed()},
-		{name: "collector_wrong_case", method: http.MethodPost, path: "/v1/data/collector", body: `{"Meta":{"app":"x"},"Events":[{"Kind":"feature","ContextKind":"user","UserKey":"u","CreationDate":1,"Key":"bool-flag","Variation":"on","Value":true,"Default":false}]}`, headers: keyed()},
-		{name: "collector_duplicate_keys", method: http.MethodPost, path: "/v1/data/collector", body: `{"meta":{"app":"x"},"meta":{"app":"y"},"events":[]}`, headers: keyed()},
-		{name: "collector_invalid_utf8", method: http.MethodPost, path: "/v1/data/collector", body: "{\"meta\":{\"app\":\"x\xff\"},\"events\":[]}", headers: keyed()},
-		{name: "collector_unknown_fields", method: http.MethodPost, path: "/v1/data/collector", body: `{"meta":{"app":"x"},"events":[],"extra":1}`, headers: keyed()},
-		{name: "collector_events_null", method: http.MethodPost, path: "/v1/data/collector", body: `{"meta":null,"events":null}`, headers: keyed()},
-		{name: "feature_eval", method: http.MethodPost, path: "/v1/feature/obj-flag/eval", body: `{"evaluationContext":{"key":"u1"},"defaultValue":{"d":[]}}`, headers: keyed()},
-		{name: "feature_eval_str", method: http.MethodPost, path: "/v1/feature/str-flag/eval", body: `{"evaluationContext":{"key":"u1","team":"<t>"},"defaultValue":"x"}`, headers: keyed()},
-		{name: "feature_eval_wrong_case", method: http.MethodPost, path: "/v1/feature/obj-flag/eval", body: `{"EvaluationContext":{"Key":"u1"},"DefaultValue":1}`, headers: keyed()},
-		{name: "feature_eval_unknown_flag", method: http.MethodPost, path: "/v1/feature/nope/eval", body: `{"evaluationContext":{"key":"u1"},"defaultValue":1}`, headers: keyed()},
-		{name: "feature_eval_bad_body", method: http.MethodPost, path: "/v1/feature/obj-flag/eval", body: `[1`, headers: keyed()},
-		{name: "info", method: http.MethodGet, path: "/info", headers: http.Header{headerAccept: {mimeJSON}}, ops: true},
-		{name: "manifest", method: http.MethodGet, path: "/openfeature/v0/manifest", headers: keyed(), ops: true},
-		{
-			name: "validate_ok", method: http.MethodPost, path: "/admin/v1/flags/validate", ops: true,
-			body:    `{"f":{"variations":{"v":1},"defaultRule":{"variation":"v"}}}`,
-			headers: http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}},
-		},
-		{
-			name: "validate_bad", method: http.MethodPost, path: "/admin/v1/flags/validate", ops: true,
-			body:    `{"f":{"variations":{"v":1},"defaultRule":{"variation":"x"}}}`,
-			headers: http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}},
-		},
-		{
-			name: "validate_wrong_case", method: http.MethodPost, path: "/admin/v1/flags/validate", ops: true,
-			body:    `{"f":{"Variations":{"v":1},"DefaultRule":{"Variation":"v"}}}`,
-			headers: http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}},
-		},
-		{
-			name: "validate_duplicate_keys", method: http.MethodPost, path: "/admin/v1/flags/validate", ops: true,
-			body:    `{"f":{"variations":{"v":1},"variations":{"w":2},"defaultRule":{"variation":"w"}}}`,
-			headers: http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}},
-		},
-		{
-			name: "validate_unknown_field", method: http.MethodPost, path: "/admin/v1/flags/validate", ops: true,
-			body:    `{"f":{"variations":{"v":1},"defaultRule":{"variation":"v"},"bogus":true}}`,
-			headers: http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}},
-		},
-		{
-			name: "validate_invalid_utf8", method: http.MethodPost, path: "/admin/v1/flags/validate", ops: true,
-			body:    "{\"f\":{\"variations\":{\"v\":\"a\xff\"},\"defaultRule\":{\"variation\":\"v\"}}}",
-			headers: http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}},
-		},
-		{
-			name: "validate_numbers", method: http.MethodPost, path: "/admin/v1/flags/validate", ops: true,
-			body:    `{"f":{"variations":{"v":12345678901234567890,"w":1e400},"defaultRule":{"variation":"v"}}}`,
-			headers: http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}},
-		},
-		{name: "readyz", method: http.MethodGet, path: "/readyz", ops: true},
-		{name: "not_found", method: http.MethodGet, path: "/no/such/path"},
+	collectorEvents := `{"meta":{"app":"x"},"events":[` +
+		`{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1,"key":"bool-flag",` +
+		`"variation":"on","value":true,"default":false},` +
+		`{"kind":"tracking","contextKind":"user","userKey":"u","creationDate":2,"key":"bool-flag",` +
+		`"evaluationContext":{"k":"<>"},"trackingEventDetails":{"a":1}}]}`
+	collectorCase := `{"Meta":{"app":"x"},"Events":[{"Kind":"feature","ContextKind":"user","UserKey":"u",` +
+		`"CreationDate":1,"Key":"bool-flag","Variation":"on","Value":true,"Default":false}]}`
+	badKey := http.Header{
+		headerAPIKey:      {"33333333-3333-4333-8333-333333333333"},
+		headerContentType: {mimeJSON},
 	}
 
-	return reqs
+	return []wireRequest{
+		wirePost("ofrep_bulk", pathBulk, ctx, keyed(), false),
+		wirePost("ofrep_bulk_scoped", pathBulk, `{"context":{"key":"a&b<c>"}}`, keyed(), false),
+		wirePost("ofrep_bulk_not_modified", pathBulk, ctx, keyed(etagHeader, "{etag:ofrep_bulk}"), false),
+		wirePost("ofrep_bulk_bad_body", pathBulk, `{`, keyed(), false),
+		wirePost("ofrep_missing_flag", pathBulk+"/nope", ctx, keyed(), false),
+		wirePost("ofrep_no_context", pathBulk+"/bool-flag", `{}`, keyed(), false),
+		wirePost("ofrep_bad_key", pathBulk+"/bool-flag", ctx, badKey, false),
+		wirePost(
+			"all_flags",
+			pathAllFlags,
+			`{"evaluationContext":{"key":"u1","team":"t","beta":"true"}}`,
+			keyed(),
+			false,
+		),
+		wireGet("flag_change", pathChange, keyed(), false),
+		wireGet("flag_change_etag", pathChange, keyed(etagHeader, "{etag:flag_change}"), false),
+		wirePost("flag_configuration_all", pathConfig, `{}`, keyed(), false),
+		wirePost("flag_configuration_some", pathConfig, `{"flags":["bool-flag","nope","obj-flag"]}`, keyed(), false),
+		wirePost("flag_configuration_bad", pathConfig, `{"flags":3}`, keyed(), false),
+		wirePost("collector_ok", pathCollector, collectorEvents, keyed(), false),
+		wirePost("collector_bad", pathCollector, `{"events":[{"kind":"feature","creationDate":"x"}]}`, keyed(), false),
+		wirePost("collector_wrong_case", pathCollector, collectorCase, keyed(), false),
+		wirePost("collector_duplicate_keys", pathCollector,
+			`{"meta":{"app":"x"},"meta":{"app":"y"},"events":[]}`, keyed(), false),
+		wirePost(
+			"collector_invalid_utf8",
+			pathCollector,
+			"{\"meta\":{\"app\":\"x\xff\"},\"events\":[]}",
+			keyed(),
+			false,
+		),
+		wirePost("collector_unknown_fields", pathCollector,
+			`{"meta":{"app":"x"},"events":[],"extra":1}`, keyed(), false),
+		wirePost("collector_events_null", pathCollector, `{"meta":null,"events":null}`, keyed(), false),
+		wirePost("feature_eval", pathEvalObject,
+			`{"evaluationContext":{"key":"u1"},"defaultValue":{"d":[]}}`, keyed(), false),
+		wirePost("feature_eval_str", "/v1/feature/str-flag/eval",
+			`{"evaluationContext":{"key":"u1","team":"<t>"},"defaultValue":"x"}`, keyed(), false),
+		wirePost("feature_eval_wrong_case", pathEvalObject,
+			`{"EvaluationContext":{"Key":"u1"},"DefaultValue":1}`, keyed(), false),
+		wirePost("feature_eval_unknown_flag", "/v1/feature/nope/eval",
+			`{"evaluationContext":{"key":"u1"},"defaultValue":1}`, keyed(), false),
+		wirePost("feature_eval_bad_body", pathEvalObject, `[1`, keyed(), false),
+		wireGet("info", "/info", http.Header{headerAccept: {mimeJSON}}, true),
+		wireGet("manifest", "/openfeature/v0/manifest", keyed(), true),
+		wirePost(
+			"validate_ok",
+			pathValidate,
+			`{"f":{"variations":{"v":1},"defaultRule":{"variation":"v"}}}`,
+			admin,
+			true,
+		),
+		wirePost(
+			"validate_bad",
+			pathValidate,
+			`{"f":{"variations":{"v":1},"defaultRule":{"variation":"x"}}}`,
+			admin,
+			true,
+		),
+		wirePost("validate_wrong_case", pathValidate,
+			`{"f":{"Variations":{"v":1},"DefaultRule":{"Variation":"v"}}}`, admin, true),
+		wirePost("validate_duplicate_keys", pathValidate,
+			`{"f":{"variations":{"v":1},"variations":{"w":2},"defaultRule":{"variation":"w"}}}`, admin, true),
+		wirePost("validate_unknown_field", pathValidate,
+			`{"f":{"variations":{"v":1},"defaultRule":{"variation":"v"},"bogus":true}}`, admin, true),
+		wirePost("validate_invalid_utf8", pathValidate,
+			"{\"f\":{\"variations\":{\"v\":\"a\xff\"},\"defaultRule\":{\"variation\":\"v\"}}}", admin, true),
+		wirePost("validate_numbers", pathValidate,
+			`{"f":{"variations":{"v":12345678901234567890,"w":1e400},"defaultRule":{"variation":"v"}}}`, admin, true),
+		wireGet("readyz", "/readyz", nil, true),
+		wireGet("not_found", "/no/such/path", nil, false),
+	}
 }
 
 // wireTime matches the wall-clock timestamps of /info, which no test can pin.
@@ -251,9 +281,7 @@ func wireSend(t *testing.T, rig *relayRig, req *wireRequest, etags map[string]st
 	httpReq, err := http.NewRequestWithContext(t.Context(), req.method, base+req.path, strings.NewReader(body))
 	require.NoError(t, err)
 
-	for key, vals := range headers {
-		httpReq.Header[key] = vals
-	}
+	maps.Copy(httpReq.Header, headers)
 
 	resp, err := testclient.New(t).Do(httpReq)
 	require.NoError(t, err)
@@ -263,7 +291,7 @@ func wireSend(t *testing.T, rig *relayRig, req *wireRequest, etags map[string]st
 	data, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 
-	etags[req.name] = resp.Header.Get("Etag")
+	etags[req.name] = resp.Header.Get("ETag")
 
 	var out strings.Builder
 
@@ -342,10 +370,15 @@ func TestWireGolden_Streams(t *testing.T) {
 
 	live.awaitConnected(t)
 
-	ws := dialWebsocket(t, rig.url, tenantKey)
+	sock := dialWebsocket(t, rig.url, tenantKey)
 
 	rig.store.publishDocs(sets, map[string]string{
-		flagsObject: strings.Replace(wireFlags, "disabled-flag:\n  variations:\n    v: 1", "disabled-flag:\n  variations:\n    v: 2", 1),
+		flagsObject: strings.Replace(
+			wireFlags,
+			"disabled-flag:\n  variations:\n    v: 1",
+			"disabled-flag:\n  variations:\n    v: 2",
+			1,
+		),
 	})
 	rig.pollNext(rig.store.gen)
 
@@ -355,8 +388,13 @@ func TestWireGolden_Streams(t *testing.T) {
 		streamText(changed))
 
 	select {
-	case msg := <-ws.events:
-		fixture.Assert(t, fixturesFS, "json_wire/stream_ws_change.txt", wireModified().ReplaceAllString(msg, "\"lastModified\":<time>")+"\n")
+	case msg := <-sock.events:
+		fixture.Assert(
+			t,
+			fixturesFS,
+			"json_wire/stream_ws_change.txt",
+			wireModified().ReplaceAllString(msg, "\"lastModified\":<time>")+"\n",
+		)
 	case <-time.After(waitBound):
 		require.FailNow(t, "no websocket message")
 	}
@@ -399,21 +437,45 @@ func numberFile(ext string) string {
 
 		switch ext {
 		case "yaml":
-			fmt.Fprintf(&out, "y-%s:\n  variations:\n    v: %s\n    w: %s\n  defaultRule:\n    variation: v\n", lit.name, lit.text, lit.text)
-		case "json":
+			fmt.Fprintf(
+				&out,
+				"y-%s:\n  variations:\n    v: %s\n    w: %s\n  defaultRule:\n    variation: v\n",
+				lit.name,
+				lit.text,
+				lit.text,
+			)
+		case extJSON:
 			if out.Len() == 0 {
 				out.WriteString("{")
 			} else {
 				out.WriteString(",")
 			}
 
-			fmt.Fprintf(&out, `"j-%s":{"variations":{"v":%s,"w":%s},"defaultRule":{"variation":"v"}},"jo-%s":{"variations":{"v":{"n":[%s,{"deep":%s}]},"w":{"n":[]}},"defaultRule":{"variation":"v"}}`, lit.name, lit.text, lit.text, lit.name, lit.text, lit.text)
+			fmt.Fprintf(
+				&out,
+				`"j-%s":{"variations":{"v":%s,"w":%s},"defaultRule":{"variation":"v"}},`+
+					`"jo-%s":{"variations":{"v":{"n":[%s,{"deep":%s}]},"w":{"n":[]}},"defaultRule":{"variation":"v"}}`,
+				lit.name,
+				lit.text,
+				lit.text,
+				lit.name,
+				lit.text,
+				lit.text,
+			)
 		case "toml":
-			fmt.Fprintf(&out, "[t-%s]\n[t-%s.variations]\nv = %s\nw = %s\n[t-%s.defaultRule]\nvariation = \"v\"\n", lit.name, lit.name, lit.text, lit.text, lit.name)
+			fmt.Fprintf(
+				&out,
+				"[t-%s]\n[t-%s.variations]\nv = %s\nw = %s\n[t-%s.defaultRule]\nvariation = \"v\"\n",
+				lit.name,
+				lit.name,
+				lit.text,
+				lit.text,
+				lit.name,
+			)
 		}
 	}
 
-	if ext == "json" {
+	if ext == extJSON {
 		out.WriteString("}")
 	}
 
@@ -432,7 +494,7 @@ func TestWireGolden_Numbers(t *testing.T) {
 		[]controlplane.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
 		map[string]string{flagsObject: numberFile("yaml")},
 	)
-	rig.store.put("flags/nums.json", []byte(numberFile("json")))
+	rig.store.put("flags/nums.json", []byte(numberFile(extJSON)))
 	rig.store.put("flags/nums.toml", []byte(numberFile("toml")))
 	rig.store.put("flagsets/"+tenantSet+".yaml", []byte("name: "+tenantSet+"\napiKeys: ["+tenantKey+"]\nflags:\n"+
 		"  - {key: flags/"+flagsObject+".yaml}\n  - {key: flags/nums.json}\n  - {key: flags/nums.toml}\n"))
@@ -444,7 +506,13 @@ func TestWireGolden_Numbers(t *testing.T) {
 
 	reqs := []wireRequest{
 		{name: "bulk", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: ctx, headers: keyed},
-		{name: "allflags", method: http.MethodPost, path: "/v1/allflags", body: `{"evaluationContext":{"key":"u1"}}`, headers: keyed},
+		{
+			name:    "allflags",
+			method:  http.MethodPost,
+			path:    "/v1/allflags",
+			body:    `{"evaluationContext":{"key":"u1"}}`,
+			headers: keyed,
+		},
 		{name: "configuration", method: http.MethodPost, path: "/v1/flag/configuration", body: `{}`, headers: keyed},
 	}
 
@@ -455,9 +523,22 @@ func TestWireGolden_Numbers(t *testing.T) {
 			}
 
 			key := prefix + "-" + lit.name
-			reqs = append(reqs,
-				wireRequest{name: "ofrep_" + key, method: http.MethodPost, path: "/ofrep/v1/evaluate/flags/" + key, body: ctx, headers: keyed},
-				wireRequest{name: "eval_" + key, method: http.MethodPost, path: "/v1/feature/" + key + "/eval", body: `{"evaluationContext":{"key":"u1"},"defaultValue":0}`, headers: keyed},
+			reqs = append(
+				reqs,
+				wireRequest{
+					name:    "ofrep_" + key,
+					method:  http.MethodPost,
+					path:    "/ofrep/v1/evaluate/flags/" + key,
+					body:    ctx,
+					headers: keyed,
+				},
+				wireRequest{
+					name:    "eval_" + key,
+					method:  http.MethodPost,
+					path:    "/v1/feature/" + key + "/eval",
+					body:    `{"evaluationContext":{"key":"u1"},"defaultValue":0}`,
+					headers: keyed,
+				},
 			)
 		}
 	}

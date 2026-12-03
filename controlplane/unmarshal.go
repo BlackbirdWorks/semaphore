@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // DecodeInfo reports what a decoder noticed besides the document.
@@ -152,9 +150,15 @@ func decodeNode(root *yaml.Node, out any) (DecodeInfo, error) {
 	return info, nil
 }
 
+// validJSON reports whether data is one JSON value. A repeated member name and invalid UTF-8 are accepted, as
+// encoding/json (v1) accepted them.
+func validJSON(data []byte) bool {
+	return jsontext.Value(data).IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+}
+
 // parse reads one YAML or JSON document into a node tree. A nil root is an empty document.
 func parse(data []byte, requireJSON bool) (*yaml.Node, error) {
-	if jsonkit.Valid(data) {
+	if validJSON(data) {
 		return jsonTree(data)
 	}
 
@@ -770,7 +774,11 @@ func (p *pathElem) appendTo(buf []byte) []byte {
 // jsonTree reads valid JSON into a node tree, so that JSON and YAML share the walker and the decoder. Strings
 // are double quoted nodes (always strings); numbers are ints or floats by their spelling.
 func jsonTree(data []byte) (*yaml.Node, error) {
-	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
+	dec := jsontext.NewDecoder(
+		bytes.NewReader(data),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
 
 	node, err := buildJSON(dec, 0)
 	if err != nil {
@@ -796,19 +804,21 @@ func buildJSON(dec *jsontext.Decoder, depth int) (*yaml.Node, error) {
 	}
 
 	switch tok.Kind() {
-	case '{':
+	case jsontext.KindBeginObject:
 		return buildJSONContainer(dec, depth, yaml.MappingNode, tagMap)
-	case '[':
+	case jsontext.KindBeginArray:
 		return buildJSONContainer(dec, depth, yaml.SequenceNode, tagSeq)
-	case '"':
+	case jsontext.KindString:
 		return scalarNode(tagStr, tok.String(), yaml.DoubleQuotedStyle), nil
-	case '0':
+	case jsontext.KindNumber:
 		return jsonNumber(tok.String())
-	case 't', 'f':
+	case jsontext.KindTrue, jsontext.KindFalse:
 		return scalarNode(tagBool, strconv.FormatBool(tok.Bool()), 0), nil
-	default:
+	case jsontext.KindNull, jsontext.KindInvalid, jsontext.KindEndObject, jsontext.KindEndArray:
 		return nullNode(), nil
 	}
+
+	return nullNode(), nil
 }
 
 func buildJSONContainer(dec *jsontext.Decoder, depth int, kind yaml.Kind, tag string) (*yaml.Node, error) {
