@@ -28,8 +28,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -205,7 +205,7 @@ type v2 struct {
 	opsURL string
 	// base is the bootstrap file without its admin keys.
 	base string
-	sets []controlplane.FlagSet
+	sets []flagspec.FlagSet
 	// awaited is the last generation that a wait saw the engine apply.
 	awaited uint64
 	gen     uint64
@@ -436,7 +436,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		streams: corehttp.NewStreams(context.Background(), opts.streamOpts...),
 		dir:     dir,
 		flags:   map[string][]byte{flagsObject: []byte(flagsYAML)},
-		sets:    []controlplane.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
+		sets:    []flagspec.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
 		put: func(key string, data []byte) {
 			path := filepath.Join(dir, key)
 			require.NoError(tb, os.MkdirAll(filepath.Dir(path), 0o750))
@@ -729,15 +729,15 @@ func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Conf
 
 	eng.Reload(cfg)
 
-	doc, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: rig.sets})
+	doc, err := flagspec.MarshalFlagSet(&flagspec.FlagSetFile{FlagSets: rig.sets})
 	require.NoError(tb, err)
 
 	objects := map[string]flagruntime.Object{
-		setsObject: {Kind: flagruntime.KindFlagSets, Format: controlplane.FormatYAML, Bytes: doc},
+		setsObject: {Kind: flagruntime.KindFlagSets, Format: flagspec.FormatYAML, Bytes: doc},
 	}
 
 	for name, data := range rig.flags {
-		objects[name] = flagruntime.Object{Kind: flagruntime.KindFlags, Format: controlplane.FormatYAML, Bytes: data}
+		objects[name] = flagruntime.Object{Kind: flagruntime.KindFlags, Format: flagspec.FormatYAML, Bytes: data}
 	}
 
 	eng.Submit(&flagruntime.Content{Objects: objects, Generation: 1, Revision: 1})

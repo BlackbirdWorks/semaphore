@@ -25,8 +25,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -566,7 +566,7 @@ func TestValueEncoding_FlagSetsOfObjects(t *testing.T) {
 	)
 
 	rig.flags = map[string][]byte{flagsObject: []byte(objA), "flags-b": []byte(objB), "flags-c": []byte(objC)}
-	rig.sets = []controlplane.FlagSet{
+	rig.sets = []flagspec.FlagSet{
 		{Name: "tenant", Sources: []string{flagsObject, "flags-b"}, APIKeys: []string{tenantKey}},
 		{Name: "pub-a", Sources: []string{flagsObject}},
 		{Name: "pub-c", Sources: []string{"flags-c"}},

@@ -15,7 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
@@ -118,8 +118,8 @@ type Consumer struct {
 // New returns a consumer. It starts nothing.
 func New(cfg *Config) *Consumer {
 	conf := *cfg
-	conf.MaxObjects = cmp.Or(conf.MaxObjects, controlplane.DefaultMaxObjects)
-	conf.MaxTotalBytes = cmp.Or(conf.MaxTotalBytes, controlplane.DefaultMaxTotalBytes)
+	conf.MaxObjects = cmp.Or(conf.MaxObjects, flagspec.DefaultMaxObjects)
+	conf.MaxTotalBytes = cmp.Or(conf.MaxTotalBytes, flagspec.DefaultMaxTotalBytes)
 
 	logger := conf.Logger
 	logger = nilguard.LoggerOrDiscard(logger)
@@ -703,8 +703,8 @@ func (c *Consumer) publish(res *result) {
 		return
 	}
 
-	manifest := &controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: Channel,
+	manifest := &flagspec.Document{
+		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel,
 		Generation: c.gen, Objects: res.objects,
 	}
 
@@ -713,7 +713,7 @@ func (c *Consumer) publish(res *result) {
 		manifest.CreatedAt = &created
 	}
 
-	encoded, err := controlplane.MarshalManifest(manifest)
+	encoded, err := flagspec.Marshal(manifest)
 	if err != nil {
 		return
 	}
@@ -771,6 +771,6 @@ type Generation struct {
 type GenerationObject struct {
 	Kind     string
 	Format   string
-	Checksum controlplane.Checksum
+	Checksum flagspec.Checksum
 	Bytes    []byte
 }

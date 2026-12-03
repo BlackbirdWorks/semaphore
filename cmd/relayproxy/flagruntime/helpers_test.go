@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -36,7 +36,7 @@ func join(parts ...[]byte) []byte {
 
 func obj(kind string, data []byte) flagruntime.Object {
 	return flagruntime.Object{
-		Kind: kind, Format: controlplane.FormatYAML, Checksum: controlplane.ChecksumOf(data).Value, Bytes: data,
+		Kind: kind, Format: flagspec.FormatYAML, Checksum: flagspec.ChecksumOf(data).Value, Bytes: data,
 	}
 }
 
@@ -45,17 +45,17 @@ func flagsObj(value int, names ...string) flagruntime.Object {
 	return obj(flagruntime.KindFlags, flagsYAML(value, names...))
 }
 
-func setsObj(tb testing.TB, sets ...controlplane.FlagSet) flagruntime.Object {
+func setsObj(tb testing.TB, sets ...flagspec.FlagSet) flagruntime.Object {
 	tb.Helper()
 
-	data, err := controlplane.MarshalFlagSet(&controlplane.FlagSetDocument{FlagSets: sets})
+	data, err := flagspec.MarshalFlagSet(&flagspec.FlagSetFile{FlagSets: sets})
 	require.NoError(tb, err)
 
 	return obj(flagruntime.KindFlagSets, data)
 }
 
-func fset(name string, sources []string, keys ...string) controlplane.FlagSet {
-	return controlplane.FlagSet{Name: name, Sources: sources, APIKeys: keys}
+func fset(name string, sources []string, keys ...string) flagspec.FlagSet {
+	return flagspec.FlagSet{Name: name, Sources: sources, APIKeys: keys}
 }
 
 func src(names ...string) []string { return names }

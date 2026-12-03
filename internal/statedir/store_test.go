@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
@@ -1275,7 +1275,7 @@ func TestStore_StaleNamesAreSavedWithTheEntryTheyAreServedFrom(t *testing.T) {
 		{
 			name: "the stale name and its content come back",
 			wantStale: []cachestate.StaleObject{{
-				Name: "stale-0", Kind: "flags", Format: "json", Checksum: controlplane.ChecksumOf([]byte("old-beta")),
+				Name: "stale-0", Kind: "flags", Format: "json", Checksum: flagspec.ChecksumOf([]byte("old-beta")),
 			}},
 		},
 		{name: "a stale content that the budget dropped is not listed", cfg: statedir.Config{MaxBytes: 5}},

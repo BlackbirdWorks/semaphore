@@ -8,7 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
@@ -19,10 +19,10 @@ func bigSnapshot(n int) (cachestate.Persist, map[string]*flagruntime.ObjectStatu
 
 	for i := range n {
 		name, sum := fmt.Sprintf("obj-%d", i), fmt.Sprintf("sum-%d", i)
-		objects[name] = *objectOf(controlplane.KindFlags, sum)
+		objects[name] = *objectOf(flagspec.KindFlags, sum)
 		status[name] = &flagruntime.ObjectStatus{
 			Name:     name,
-			Kind:     controlplane.KindFlags,
+			Kind:     flagspec.KindFlags,
 			State:    flagruntime.ObjectOK,
 			Checksum: sum,
 		}

@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // lkgCase is one scenario of the last-known-good table of issue 6: the contents are built in order and the
@@ -26,7 +26,7 @@ type lkgCase struct {
 	wantAbsent    []string
 	wantSame      []string
 	wantNotSame   []string
-	wantEntries   []controlplane.Code
+	wantEntries   []flagspec.Code
 	wantWithdrawn []flagruntime.WithdrawnSet
 }
 
@@ -252,7 +252,7 @@ func lkgDocumentCases(t *testing.T) []lkgCase {
 			wantStates:  map[string]flagruntime.SetState{"a": flagruntime.StatePending, "b": flagruntime.StateServing},
 			wantAbsent:  []string{"a"},
 			wantKeys:    map[string]string{keyB: "b"},
-			wantEntries: []controlplane.Code{controlplane.CodeInvalidValue},
+			wantEntries: []flagspec.Code{flagspec.CodeInvalidValue},
 		},
 		{
 			name: "invalid key after a good load keeps the definition and its keys",
@@ -265,7 +265,7 @@ func lkgDocumentCases(t *testing.T) []lkgCase {
 			wantStates:  map[string]flagruntime.SetState{"a": flagruntime.StateDegraded, "b": flagruntime.StateServing},
 			wantFlags:   map[string][]string{"a": {"x", "y"}},
 			wantKeys:    map[string]string{keyA: "a", keyB: "b"},
-			wantEntries: []controlplane.Code{controlplane.CodeInvalidValue},
+			wantEntries: []flagspec.Code{flagspec.CodeInvalidValue},
 			wantSame:    []string{pathAX},
 		},
 		{
@@ -281,7 +281,7 @@ func lkgDocumentCases(t *testing.T) []lkgCase {
 			},
 			wantAbsent:  []string{"Bad_Name"},
 			wantKeys:    map[string]string{keyB: "b"},
-			wantEntries: []controlplane.Code{controlplane.CodeInvalidName},
+			wantEntries: []flagspec.Code{flagspec.CodeInvalidName},
 		},
 		{
 			name: "a withdrawn flag set that returns serves again",
@@ -358,7 +358,7 @@ func lkgEntryCases(t *testing.T) []lkgCase {
 			wantStates:  map[string]flagruntime.SetState{"a": flagruntime.StateDegraded, "b": flagruntime.StateServing},
 			wantFlags:   map[string][]string{"a": {"x", "y"}, "b": {"x", "y"}},
 			wantKeys:    map[string]string{keyA: "a", keyB: "b"},
-			wantEntries: []controlplane.Code{controlplane.CodeMissingValue},
+			wantEntries: []flagspec.Code{flagspec.CodeMissingValue},
 		},
 		{
 			name: "invalid entry with no previous definition: absent and pending, the others load",
@@ -368,7 +368,7 @@ func lkgEntryCases(t *testing.T) []lkgCase {
 			wantStates:  map[string]flagruntime.SetState{"a": flagruntime.StatePending, "b": flagruntime.StateServing},
 			wantFlags:   map[string][]string{"a": {}, "b": {"x", "y"}},
 			wantKeys:    map[string]string{keyA: "a", keyB: "b"},
-			wantEntries: []controlplane.Code{controlplane.CodeMissingValue},
+			wantEntries: []flagspec.Code{flagspec.CodeMissingValue},
 		},
 		{
 			name: "unresolved source with no previous definition is reported, the others load",
@@ -378,7 +378,7 @@ func lkgEntryCases(t *testing.T) []lkgCase {
 			wantStates:  map[string]flagruntime.SetState{"a": flagruntime.StatePending, "b": flagruntime.StateServing},
 			wantFlags:   map[string][]string{"a": {}, "b": {"x", "y"}},
 			wantKeys:    map[string]string{keyA: "a", keyB: "b"},
-			wantEntries: []controlplane.Code{controlplane.CodeUnresolvedSource},
+			wantEntries: []flagspec.Code{flagspec.CodeUnresolvedSource},
 		},
 		{
 			name: "unresolved source after a good definition keeps the definition",
@@ -389,7 +389,7 @@ func lkgEntryCases(t *testing.T) []lkgCase {
 			wantStates:  map[string]flagruntime.SetState{"a": flagruntime.StateDegraded, "b": flagruntime.StateServing},
 			wantFlags:   map[string][]string{"a": {"x", "y"}},
 			wantKeys:    map[string]string{keyA: "a", keyB: "b"},
-			wantEntries: []controlplane.Code{controlplane.CodeUnresolvedSource},
+			wantEntries: []flagspec.Code{flagspec.CodeUnresolvedSource},
 			wantSame:    []string{pathBX},
 		},
 		{
@@ -402,7 +402,7 @@ func lkgEntryCases(t *testing.T) []lkgCase {
 			wantFlags:   map[string][]string{"a": {"x", "y"}},
 			wantValues:  map[string]any{pathAX: 2, pathAY: 1},
 			wantKeys:    map[string]string{keyA: "a"},
-			wantEntries: []controlplane.Code{controlplane.CodeUnresolvedSource},
+			wantEntries: []flagspec.Code{flagspec.CodeUnresolvedSource},
 			wantSame:    []string{pathAX, pathAY},
 		},
 		{
@@ -412,7 +412,7 @@ func lkgEntryCases(t *testing.T) []lkgCase {
 			wantStates:  map[string]flagruntime.SetState{"a": flagruntime.StateServing, "b": flagruntime.StateDegraded},
 			wantFlags:   map[string][]string{"a": {"x", "y"}, "b": {"x", "y"}},
 			wantKeys:    map[string]string{sharedName: "a", keyA: "a", keyB: "b"},
-			wantEntries: []controlplane.Code{controlplane.CodeDuplicateKey},
+			wantEntries: []flagspec.Code{flagspec.CodeDuplicateKey},
 		},
 		{
 			name: "duplicate key across documents: the flag set that was accepted first keeps it",
@@ -426,7 +426,7 @@ func lkgEntryCases(t *testing.T) []lkgCase {
 			wantStates:  map[string]flagruntime.SetState{"a": flagruntime.StateDegraded, "b": flagruntime.StateServing},
 			wantFlags:   map[string][]string{"a": {"x", "y"}, "b": {"x", "y"}},
 			wantKeys:    map[string]string{sharedName: "b", keyA: "a", keyB: "b"},
-			wantEntries: []controlplane.Code{controlplane.CodeDuplicateKey},
+			wantEntries: []flagspec.Code{flagspec.CodeDuplicateKey},
 			wantSame:    []string{pathBX},
 		},
 		{
@@ -438,7 +438,7 @@ func lkgEntryCases(t *testing.T) []lkgCase {
 			wantStates:  map[string]flagruntime.SetState{"a": flagruntime.StateServing},
 			wantFlags:   map[string][]string{"a": {"x", "y"}},
 			wantKeys:    map[string]string{keyA: "a"},
-			wantEntries: []controlplane.Code{controlplane.CodeDuplicateName},
+			wantEntries: []flagspec.Code{flagspec.CodeDuplicateName},
 		},
 		{
 			name: "duplicate flag across sources: the later source wins",
@@ -541,7 +541,7 @@ func assertLKG(t *testing.T, tt *lkgCase, prev, last *flagruntime.Runtime) {
 		assert.Equal(t, want, last.Status.FlagSets[name].Rejected, "rejected flags of %s in the status", name)
 	}
 
-	codes := make([]controlplane.Code, 0, len(last.Status.Entries))
+	codes := make([]flagspec.Code, 0, len(last.Status.Entries))
 	for _, e := range last.Status.Entries {
 		codes = append(codes, e.Code)
 	}
@@ -622,7 +622,7 @@ func TestBuilderStatusOfAnInvalidFlag(t *testing.T) {
 	assert.NotEmpty(t, status.Rejected[0].Reason)
 	assert.Equal(t, 2, status.Flags)
 	assert.Equal(t, flagruntime.ObjectOK, status.State)
-	assert.Equal(t, controlplane.ChecksumOf(changed.Bytes).Value, status.Checksum, "the checksum is the new content")
+	assert.Equal(t, flagspec.ChecksumOf(changed.Bytes).Value, status.Checksum, "the checksum is the new content")
 }
 
 func TestBuilderHashIdentifiesContent(t *testing.T) {

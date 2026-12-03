@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
@@ -206,7 +206,7 @@ func TestARejectedDynamicDefinitionAnswersNotConfigured(t *testing.T) {
 	built := buildAndCommit(t, builder, content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(useFlagsYAML)),
 		segObject: segObj(audienceDoc("nowhere", "")),
-		setsName: setsObj(t, controlplane.FlagSet{
+		setsName: setsObj(t, flagspec.FlagSet{
 			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 		}),
 	}))

@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -131,7 +131,7 @@ func (e *SegmentEnv) options(connection string) *resolver.Options {
 }
 
 // tuning is the settings of a segment: the process default and what the cache block of the definition says.
-func (e *SegmentEnv) tuning(cache *controlplane.SegmentCache) resolver.SegmentOptions {
+func (e *SegmentEnv) tuning(cache *flagspec.SegmentCache) resolver.SegmentOptions {
 	var out resolver.SegmentOptions
 
 	if e.Resolver != nil {
@@ -227,7 +227,7 @@ func compareStrings(a, b string) int {
 
 // pollInterval is how often the version key of a definition is read: its own interval, and the default only for a
 // definition that gives none.
-func pollInterval(def *controlplane.SegmentDefinition) time.Duration {
+func pollInterval(def *flagspec.SegmentDefinition) time.Duration {
 	parsed, err := time.ParseDuration(versionOf(def).Interval)
 	if err == nil && parsed > 0 {
 		return parsed
@@ -236,15 +236,15 @@ func pollInterval(def *controlplane.SegmentDefinition) time.Duration {
 	return DefaultVersionInterval
 }
 
-func versionOf(def *controlplane.SegmentDefinition) *controlplane.SegmentVersion {
+func versionOf(def *flagspec.SegmentDefinition) *flagspec.SegmentVersion {
 	if def.Version == nil {
-		return &controlplane.SegmentVersion{}
+		return &flagspec.SegmentVersion{}
 	}
 
 	return def.Version
 }
 
-func versionKey(def *controlplane.SegmentDefinition) string { return versionOf(def).Key }
+func versionKey(def *flagspec.SegmentDefinition) string { return versionOf(def).Key }
 
 // Serves reports whether the view answers the segment.
 func (v *SegmentView) Serves(name string) bool {

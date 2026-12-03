@@ -8,7 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // oversize is the marker of a flag file that is larger than any object can be: it never equals a hash.
@@ -101,10 +101,10 @@ func (s *Store) names(scanned []string, req *objectstore.ListRequest) []string {
 
 // describe is the entry of a key: its marker and size come from its value.
 func (s *Store) describe(ctx context.Context, name string) (objectstore.ListEntry, error) {
-	value, err := s.object(ctx, name, controlplane.DefaultMaxObjectBytes)
+	value, err := s.object(ctx, name, flagspec.DefaultMaxObjectBytes)
 
 	if errors.Is(err, objectstore.ErrTooLarge) {
-		return objectstore.ListEntry{Key: name, Marker: oversize, Size: controlplane.DefaultMaxObjectBytes + 1}, nil
+		return objectstore.ListEntry{Key: name, Marker: oversize, Size: flagspec.DefaultMaxObjectBytes + 1}, nil
 	}
 
 	if err != nil {

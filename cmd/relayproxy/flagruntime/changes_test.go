@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 func sortedKeys[V any](m map[string]V) []string {
@@ -154,7 +154,7 @@ func TestEngineSlowConsumerCoalescesPerFlagSet(t *testing.T) {
 
 	const sets = 5
 
-	flagSets := make([]controlplane.FlagSet, 0, sets)
+	flagSets := make([]flagspec.FlagSet, 0, sets)
 	for _, name := range []string{"s1", "s2", "s3", "s4", "s5"} {
 		flagSets = append(flagSets, fset(name, src("f1"), "key-"+name))
 	}
@@ -421,7 +421,7 @@ func TestEngineSetLevelComposition(t *testing.T) {
 			lastF1 := flagsObj(1, "unused")
 
 			generation := func(gen int, tmp setStep, end int) *flagruntime.Content {
-				sets := []controlplane.FlagSet{
+				sets := []flagspec.FlagSet{
 					fset("aa-fill", src("f0"), "key-fill"),
 					fset(endSet, src("fe"), "key-end"),
 				}
@@ -500,7 +500,7 @@ func TestEmptyFlagSetChurnDoesNotGrowTheEventQueue(t *testing.T) {
 	empty := obj(flagruntime.KindFlags, []byte("{}\n"))
 
 	generation := func(gen int, temp string, end int) *flagruntime.Content {
-		sets := []controlplane.FlagSet{fset("aa-fill", src("f0"), "key-fill"), fset(endSet, src("fe"), "key-end")}
+		sets := []flagspec.FlagSet{fset("aa-fill", src("f0"), "key-fill"), fset(endSet, src("fe"), "key-end")}
 		if temp != "" {
 			sets = append(sets, fset(temp, src("empty"), "key-"+temp))
 		}
@@ -600,7 +600,7 @@ func TestRemovedEventsFollowWhatTheConsumerKnows(t *testing.T) {
 			lastF1 := flagsObj(1, "unused")
 
 			generation := func(gen int, tmp setStep, end int) *flagruntime.Content {
-				sets := []controlplane.FlagSet{fset(endSet, src("fe"), "key-end")}
+				sets := []flagspec.FlagSet{fset(endSet, src("fe"), "key-end")}
 				files := objs{"fe": flagsObj(end, "x")}
 
 				if tmp.exists {

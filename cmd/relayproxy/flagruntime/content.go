@@ -4,7 +4,7 @@ import (
 	"hash/fnv"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // ObjectState is the state of an [Object] in a [Content].
@@ -30,12 +30,12 @@ const (
 // Kinds and formats of the objects that the runtime reads.
 const (
 	// KindFlags is an object of flags, parsed with the engine parser.
-	KindFlags = controlplane.KindFlags
+	KindFlags = flagspec.KindFlags
 	// KindFlagSets is an object of flag-set documents.
-	KindFlagSets = controlplane.KindFlagSets
+	KindFlagSets = flagspec.KindFlagSets
 	// KindSegments is an object of segments documents: accepted, validated and used for evaluation (the relay
 	// builds the segment catalog of each flag set from it, see segcatalog.go).
-	KindSegments = controlplane.KindSegments
+	KindSegments = flagspec.KindSegments
 )
 
 // Content is one verified snapshot of the content. The manifest reader builds it; this package never
@@ -90,7 +90,7 @@ func (o *Object) checksum() string {
 		return o.Checksum
 	}
 
-	return controlplane.ChecksumOf(o.Bytes).Value
+	return flagspec.ChecksumOf(o.Bytes).Value
 }
 
 // OriginOf is the place an object is read from: a hash of its connection and its key, the value of [Object.Origin]. It

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -76,14 +76,14 @@ func TestFormatOf(t *testing.T) {
 		wantFormat string
 		wantOK     bool
 	}{
-		{key: "a.yaml", kind: controlplane.KindFlags, wantFormat: controlplane.FormatYAML, wantOK: true},
-		{key: "a.YML", kind: controlplane.KindSegments, wantFormat: controlplane.FormatYAML, wantOK: true},
-		{key: "dir/a.json", kind: flagsource.KindSetFile, wantFormat: controlplane.FormatJSON, wantOK: true},
-		{key: tomlKey, kind: controlplane.KindFlags, wantFormat: controlplane.FormatTOML, wantOK: true},
-		{key: tomlKey, kind: controlplane.KindSegments, wantFormat: controlplane.FormatTOML},
-		{key: tomlKey, kind: flagsource.KindSetFile, wantFormat: controlplane.FormatTOML},
-		{key: "a.txt", kind: controlplane.KindFlags},
-		{key: "noext", kind: controlplane.KindFlags},
+		{key: "a.yaml", kind: flagspec.KindFlags, wantFormat: flagspec.FormatYAML, wantOK: true},
+		{key: "a.YML", kind: flagspec.KindSegments, wantFormat: flagspec.FormatYAML, wantOK: true},
+		{key: "dir/a.json", kind: flagsource.KindSetFile, wantFormat: flagspec.FormatJSON, wantOK: true},
+		{key: tomlKey, kind: flagspec.KindFlags, wantFormat: flagspec.FormatTOML, wantOK: true},
+		{key: tomlKey, kind: flagspec.KindSegments, wantFormat: flagspec.FormatTOML},
+		{key: tomlKey, kind: flagsource.KindSetFile, wantFormat: flagspec.FormatTOML},
+		{key: "a.txt", kind: flagspec.KindFlags},
+		{key: "noext", kind: flagspec.KindFlags},
 	}
 
 	for _, tt := range tests {

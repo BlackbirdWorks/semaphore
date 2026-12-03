@@ -14,8 +14,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -119,7 +119,7 @@ func viewContent(tb testing.TB, doc string) *flagruntime.Content {
 	return content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(viewFlagsYAML)),
 		segObject: segObj(doc),
-		setsName: setsObj(tb, controlplane.FlagSet{
+		setsName: setsObj(tb, flagspec.FlagSet{
 			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 		}),
 	})

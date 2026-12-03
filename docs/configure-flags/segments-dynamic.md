@@ -79,7 +79,7 @@ A segment that lives in a store has a mode. A definition with no `mode` is a `sn
 
 A dynamic segment is a definition with a `connection` (a connection of the relay bootstrap file) in a segments file of
 kind `Segments`; the flag set file lists the file in `segments`.
-See [the document format](../go-module/controlplane.md#segments-document).
+See [the document format](../go-module/flagspec.md#segments-document).
 
 A `snapshot` segment (the default mode) with a version key that the writer of the members bumps:
 

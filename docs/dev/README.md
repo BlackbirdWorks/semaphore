@@ -11,5 +11,5 @@ For people who work on Semaphore itself. Users of the relay or of the Go module 
 - [Performance](performance.md) (the soak harness, the benchmarks of the hot paths and how to run them, the figures, object and array value encoding)
 - [Segment stores: internals](segment-stores.md) (cache, coalescing, breaker, lifecycle, library retries, cluster notes)
 - [Segments: engine internals](segments-engine.md) (how a rule is evaluated against a provider, the provider contract, static segments in the relay)
-- [Documents and engine statistics](documents-and-engine.md) (wire rules of the `controlplane` document package, conformance vectors, query cache statistics)
+- [Documents and engine statistics](documents-and-engine.md) (wire rules of the `flagspec` document package, conformance vectors, query cache statistics)
 - [Relay internals](relay-internals.md) (details removed from user pages: event accounting, OFREP answer memory, stream revocation, percentage buckets)

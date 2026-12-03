@@ -1,6 +1,6 @@
 package flagruntime
 
-import "github.com/blackbirdworks/semaphore/controlplane"
+import "github.com/blackbirdworks/semaphore/flagspec"
 
 // Status is the immutable status tree of one [Runtime]. It never contains an API key or an admin key.
 type Status struct {
@@ -61,9 +61,9 @@ type FlagSetStatus struct { //nolint:govet // fieldalignment: the field order is
 
 // Problem is one reported problem of a flag set. Subject is a source name or empty.
 type Problem struct {
-	Code    controlplane.Code `json:"code"`
-	Subject string            `json:"subject,omitempty"`
-	Reason  string            `json:"reason"`
+	Code    flagspec.Code `json:"code"`
+	Subject string        `json:"subject,omitempty"`
+	Reason  string        `json:"reason"`
 }
 
 // EntryProblem is a problem of one entry of a flag-set document.
@@ -75,7 +75,7 @@ type EntryProblem struct {
 	// Reason says what is wrong; it never contains an API key.
 	Reason string `json:"reason"`
 	// Code is the stable reason.
-	Code controlplane.Code `json:"code"`
+	Code flagspec.Code `json:"code"`
 	// Index is the position in the document.
 	Index int `json:"index"`
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
@@ -79,11 +79,11 @@ func preTagRuntime(t *testing.T) *flagruntime.Runtime {
 		"f2":      obj(flagruntime.KindFlags, []byte(cleanFlagYAML)),
 		segObject: segObj(useSegments),
 		setsName: setsObj(t,
-			controlplane.FlagSet{
+			flagspec.FlagSet{
 				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 			},
-			controlplane.FlagSet{Name: bareSetName, Sources: src("f1"), APIKeys: []string{keyB}},
-			controlplane.FlagSet{Name: cleanSetName, Sources: src("f2"), APIKeys: []string{keyC}},
+			flagspec.FlagSet{Name: bareSetName, Sources: src("f1"), APIKeys: []string{keyB}},
+			flagspec.FlagSet{Name: cleanSetName, Sources: src("f2"), APIKeys: []string{keyC}},
 		),
 	})).Runtime
 }
@@ -255,7 +255,7 @@ func testPreTagAfterASegmentChange(t *testing.T) {
 		return buildAndCommit(t, builder, content(1, objs{
 			"f1":      obj(flagruntime.KindFlags, []byte(useFlagsYAML)),
 			segObject: segObj(segments),
-			setsName: setsObj(t, controlplane.FlagSet{
+			setsName: setsObj(t, flagspec.FlagSet{
 				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 			}),
 		})).Runtime.FlagSets["a"]
@@ -289,7 +289,7 @@ func testPreTagAfterAReload(t *testing.T) {
 	build := func(yaml string) *flagruntime.FlagSet {
 		return buildAndCommit(t, builder, content(1, objs{
 			"f1":     obj(flagruntime.KindFlags, []byte(yaml)),
-			setsName: setsObj(t, controlplane.FlagSet{Name: "a", Sources: src("f1"), APIKeys: []string{keyA}}),
+			setsName: setsObj(t, flagspec.FlagSet{Name: "a", Sources: src("f1"), APIKeys: []string{keyA}}),
 		})).Runtime.FlagSets["a"]
 	}
 

@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
@@ -58,7 +58,7 @@ type flagruntimeSet struct{ name, key string }
 func bigSets(tb testing.TB, sets []flagruntimeSet) objs {
 	tb.Helper()
 
-	docs := make([]controlplane.FlagSet, 0, len(sets))
+	docs := make([]flagspec.FlagSet, 0, len(sets))
 	for _, set := range sets {
 		docs = append(docs, fset(set.name, src(flagsName), set.key))
 	}

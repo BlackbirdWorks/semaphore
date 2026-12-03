@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/storebuild"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
@@ -187,7 +187,7 @@ func openCacheDir(
 		return nil, cachestate.Hooks{}, ""
 	}
 
-	maxObjects := controlplane.DefaultMaxObjects
+	maxObjects := flagspec.DefaultMaxObjects
 	if cfg.FlagSets != nil && cfg.FlagSets.MaxObjects != nil {
 		maxObjects = *cfg.FlagSets.MaxObjects
 	}

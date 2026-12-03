@@ -16,8 +16,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -572,7 +572,7 @@ func TestRoute_IndexMatchesMaps(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var sets []controlplane.FlagSet
+			var sets []flagspec.FlagSet
 
 			for i, keys := range tt.sets {
 				sets = append(sets, fset(fmt.Sprintf("set-%d", i), src(flagsName), keys...))

@@ -6,7 +6,7 @@ flags. Use it for small lists that change rarely (an internal testers list, a ha
 
 ## Example
 
-A `Segments` document with two static segments (see [the document format](../go-module/controlplane.md#segments-document)):
+A `Segments` document with two static segments (see [the document format](../go-module/flagspec.md#segments-document)):
 
 <!-- segments-doc -->
 ```yaml

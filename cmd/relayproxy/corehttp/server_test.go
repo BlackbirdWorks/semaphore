@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
@@ -595,7 +595,7 @@ func readCases() []readCase {
 
 				rig := newV2(tb)
 				rig.flags[otherSetName] = []byte(addedFlagYAML + flagsYAML)
-				rig.sets = append(rig.sets, controlplane.FlagSet{
+				rig.sets = append(rig.sets, flagspec.FlagSet{
 					Name: otherSetName, Sources: []string{otherSetName}, APIKeys: []string{otherKey},
 				})
 				rig.publish(tb)
@@ -614,7 +614,7 @@ func readCases() []readCase {
 				rig.flags[changeOpenObject] = []byte(changeOpenYAML)
 				rig.sets = append(
 					rig.sets,
-					controlplane.FlagSet{Name: changeOpenSet, Sources: []string{changeOpenObject}},
+					flagspec.FlagSet{Name: changeOpenSet, Sources: []string{changeOpenObject}},
 				)
 				rig.publish(tb)
 				rig.poll(tb)
@@ -658,7 +658,7 @@ func readCases() []readCase {
 				rig := newV2With(tb, &v2Options{connections: deadConnection(tb)})
 				rig.flags[segFlagsObject] = []byte(segFlagsYAML)
 				rig.segments = map[string][]byte{segObjectName: []byte(segDocOne)}
-				rig.sets = []controlplane.FlagSet{
+				rig.sets = []flagspec.FlagSet{
 					{
 						Name:           setName,
 						Sources:        []string{flagsObject, segFlagsObject},
