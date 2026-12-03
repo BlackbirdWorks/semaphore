@@ -144,8 +144,10 @@ type WebsocketService interface {
 // wsClient is a connected websocket client: the connection and the messages that wait for it. The queue is a ring
 // of fixed size, so a broadcast to the client allocates nothing.
 type wsClient struct {
-	queue   [WebsocketQueueDepth]*wsEntry
-	conn    WebsocketConnector
+	queue [WebsocketQueueDepth]*wsEntry
+	conn  WebsocketConnector
+	// set is the index entry of the client's flag set, fixed at registration: a client never changes flag set.
+	set     *wsSet
 	flagset string
 	// floor is the snapshot of the state the client was given at baseline: a message that is older is never
 	// written. newest is the newest snapshot queued for the client: an older message is never queued after it.
@@ -165,6 +167,16 @@ type wsClient struct {
 	dead bool
 	// closeRequested asks a writer to close the connection (the shutdown and the retirement of a slow client do).
 	closeRequested bool
+}
+
+// wsSet holds the clients of one flag set, so that a broadcast visits only them. A client is added and removed under
+// the lock of its set only, so the registrations and broadcasts of one flag set never wait for another flag set.
+type wsSet struct {
+	members map[*wsClient]struct{}
+	// refs counts the clients that attached and did not yet detach; the index of the service guards it. The entry
+	// leaves the index when it reaches zero, so a flag set without clients costs nothing.
+	refs int
+	mu   sync.RWMutex
 }
 
 // wsEntry is a broadcast: the message, prepared once for every client, and the snapshot of the swap it announces (zero
@@ -192,6 +204,7 @@ type WebsocketServiceImpl struct {
 	sets               map[string]*flagsetRun
 	limiter            *Limiter
 	clients            map[WebsocketConnector]*wsClient
+	index              map[string]*wsSet
 	waiters            []chan struct{}
 	rotation           fifo[*flagsetRun]
 	writers            sync.WaitGroup
@@ -211,6 +224,7 @@ type WebsocketServiceImpl struct {
 	hasher             keyHasher
 	closeOnce          sync.Once
 	idleMu             sync.Mutex
+	indexMu            sync.RWMutex
 	runMu              sync.Mutex
 	stopped            bool
 	stopping           bool
@@ -224,6 +238,7 @@ func NewWebsocketService(opts ...Option) *WebsocketServiceImpl {
 	svc := &WebsocketServiceImpl{
 		clients:            map[WebsocketConnector]*wsClient{},
 		sets:               map[string]*flagsetRun{},
+		index:              map[string]*wsSet{},
 		anonymous:          map[WebsocketConnector]struct{}{},
 		keyed:              map[WebsocketConnector]uint64{},
 		hasher:             newKeyHasher(),
@@ -257,7 +272,8 @@ func (w *WebsocketServiceImpl) BroadcastFlagChanges(flagsetName string, diff not
 // message of a newer swap, or was given the state of a newer one (see [WebsocketServiceImpl.Baseline]), does not get
 // this one. The diff of the swap of the baseline is sent: the client may not have it.
 func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache) {
-	if !w.hasClient(flagsetName) {
+	set := w.setOf(flagsetName)
+	if set == nil {
 		return
 	}
 
@@ -273,15 +289,15 @@ func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint
 
 	var slow []*wsClient
 
-	w.mutex.RLock()
+	set.mu.RLock()
 
-	for _, client := range w.clients {
-		if client.flagset == flagsetName && !w.enqueue(client, entry) {
+	for client := range set.members {
+		if !w.enqueue(client, entry) {
 			slow = append(slow, client)
 		}
 	}
 
-	w.mutex.RUnlock()
+	set.mu.RUnlock()
 
 	for _, client := range slow {
 		w.log.LogAttrs(context.Background(), slog.LevelDebug, "closing a websocket client that does not keep up")
@@ -417,44 +433,21 @@ func (c *wsClient) dropOlderLocked() int {
 
 // Register is adding the connection to the list of open connection of the flagset.
 func (w *WebsocketServiceImpl) Register(conn WebsocketConnector, flagsetName string) {
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
-
-	if w.refuseLocked(conn) {
-		return
-	}
-
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName}
+	w.insert(&wsClient{conn: conn, flagset: flagsetName}, registration{mode: modePlain})
 }
 
 // RegisterAnonymous is Register for a connection that has no API key.
 func (w *WebsocketServiceImpl) RegisterAnonymous(conn WebsocketConnector, flagsetName string) {
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
-
-	if w.refuseLocked(conn) {
-		return
-	}
-
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName, held: true}
-	w.anonymous[conn] = struct{}{}
+	w.insert(&wsClient{conn: conn, flagset: flagsetName, held: true}, registration{mode: modeAnonymous})
 }
 
-// RegisterKeyed is Register for a connection that has an API key.
+// RegisterKeyed is Register for a connection that has an API key. The client is in the list at once and held: a change
+// that is broadcast before the key is checked again, or before the baseline is read, waits for the connection, so
+// none falls between the registration and the baseline.
 func (w *WebsocketServiceImpl) RegisterKeyed(conn WebsocketConnector, flagsetName, apiKey string) {
 	id := w.hasher.id(apiKey)
 
-	w.mutex.Lock()
-	defer w.mutex.Unlock()
-
-	if w.refuseLocked(conn) {
-		return
-	}
-
-	// the client is in the list at once and held: a change that is broadcast before the key is checked again, or
-	// before the baseline is read, waits for the connection, so none falls between the registration and the baseline
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName, held: true}
-	w.keyed[conn] = id
+	w.insert(&wsClient{conn: conn, flagset: flagsetName, held: true}, registration{mode: modeKeyed, keyID: id})
 }
 
 // Activate tells whether a connection of RegisterKeyed is still registered: it is not when its key was revoked or it
@@ -509,6 +502,7 @@ func (w *WebsocketServiceImpl) DisconnectRevoked(routes KeyRoutes) []func() {
 	w.mutex.Unlock()
 
 	for _, client := range retired {
+		w.detach(client)
 		w.retire(client)
 	}
 
@@ -539,6 +533,7 @@ func (w *WebsocketServiceImpl) DisconnectAnonymous(keep string) {
 	w.mutex.Unlock()
 
 	for _, client := range revoked {
+		w.detach(client)
 		w.retire(client)
 
 		_ = client.conn.Close()
@@ -558,6 +553,7 @@ func (w *WebsocketServiceImpl) Deregister(conn WebsocketConnector) {
 	w.mutex.Unlock()
 
 	if client != nil {
+		w.detach(client)
 		w.retire(client)
 	}
 }
@@ -590,17 +586,112 @@ func (w *WebsocketServiceImpl) WaitForCleanup(timeout time.Duration) error {
 	}
 }
 
-func (w *WebsocketServiceImpl) hasClient(flagsetName string) bool {
-	w.mutex.RLock()
-	defer w.mutex.RUnlock()
+// setOf returns the flag set entry that has clients, or nil.
+func (w *WebsocketServiceImpl) setOf(flagsetName string) *wsSet {
+	w.indexMu.RLock()
+	set := w.index[flagsetName]
+	w.indexMu.RUnlock()
 
-	for _, client := range w.clients {
-		if client.flagset == flagsetName {
-			return true
-		}
+	if set == nil {
+		return nil
 	}
 
-	return false
+	set.mu.RLock()
+	empty := len(set.members) == 0
+	set.mu.RUnlock()
+
+	if empty {
+		return nil
+	}
+
+	return set
+}
+
+// attach adds the client to the index of its flag set.
+func (w *WebsocketServiceImpl) attach(client *wsClient) {
+	w.indexMu.Lock()
+
+	set := w.index[client.flagset]
+	if set == nil {
+		set = &wsSet{members: map[*wsClient]struct{}{}}
+		w.index[client.flagset] = set
+	}
+
+	set.refs++
+	client.set = set
+
+	w.indexMu.Unlock()
+
+	set.mu.Lock()
+	set.members[client] = struct{}{}
+	set.mu.Unlock()
+}
+
+// detach takes the client out of the index of its flag set, and the entry out of the index with its last client. Only
+// the call that took the client out of the registry does it, once.
+func (w *WebsocketServiceImpl) detach(client *wsClient) {
+	set := client.set
+
+	w.indexMu.Lock()
+
+	set.refs--
+	if set.refs == 0 && w.index[client.flagset] == set {
+		delete(w.index, client.flagset)
+	}
+
+	w.indexMu.Unlock()
+
+	set.mu.Lock()
+	delete(set.members, client)
+	set.mu.Unlock()
+}
+
+// registration says which key table a client joins.
+type registration struct {
+	keyID uint64
+	mode  registrationMode
+}
+
+type registrationMode int
+
+const (
+	modePlain registrationMode = iota
+	modeAnonymous
+	modeKeyed
+)
+
+// insert registers the client: it joins the index first, so a broadcast that follows the return of the registration
+// never misses it, then the registry (the kind fills the key tables under the lock). A change that is broadcast
+// between the two is in the state that the baseline names, as the baseline is read after the registration returns.
+func (w *WebsocketServiceImpl) insert(client *wsClient, kind registration) {
+	w.attach(client)
+
+	w.mutex.Lock()
+
+	if w.refuseLocked(client.conn) {
+		w.mutex.Unlock()
+		w.detach(client)
+		w.retire(client)
+
+		return
+	}
+
+	previous := w.clients[client.conn]
+	w.clients[client.conn] = client
+
+	switch kind.mode {
+	case modeAnonymous:
+		w.anonymous[client.conn] = struct{}{}
+	case modeKeyed:
+		w.keyed[client.conn] = kind.keyID
+	case modePlain:
+	}
+
+	w.mutex.Unlock()
+
+	if previous != nil {
+		w.detach(previous)
+	}
 }
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It
@@ -983,13 +1074,18 @@ func (w *WebsocketServiceImpl) dropClientAsync(client *wsClient, reason *atomic.
 func (w *WebsocketServiceImpl) remove(client *wsClient) bool {
 	w.mutex.Lock()
 
-	if w.clients[client.conn] == client {
+	registered := w.clients[client.conn] == client
+	if registered {
 		delete(w.clients, client.conn)
 		delete(w.anonymous, client.conn)
 		delete(w.keyed, client.conn)
 	}
 
 	w.mutex.Unlock()
+
+	if registered {
+		w.detach(client)
+	}
 
 	return w.retire(client)
 }
@@ -1042,6 +1138,7 @@ func (w *WebsocketServiceImpl) shutdown() {
 	var inline []*wsClient
 
 	for _, client := range clients {
+		w.detach(client)
 		w.retire(client)
 
 		client.mu.Lock()

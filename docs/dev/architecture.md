@@ -341,6 +341,12 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
   every connection of the same setting). Every client of the
   flag set is handed that same message: nothing is encoded or framed per client, and no per-client byte is spliced in.
   The payload is the same for every client of a flag set, so the wire format did not change.
+- **An index per flag set.** The service keeps the clients of each flag set in their own entry, with its own lock, next
+  to the registry by connection. A broadcast looks up its flag set and visits only the clients of it, so its cost does
+  not depend on the clients of other flag sets, and a client that joins or leaves does not wait for a broadcast of
+  another flag set. A client never changes flag set: a key that is revoked or routes elsewhere ends the connection.
+  The entry is removed with its last client. Revoke, anonymous disconnect, slow-client removal and shutdown take the
+  client out of the registry and then out of its entry.
 - **A queue per client.** Each client has a ring of `WebsocketQueueDepth` (64) messages, allocated when it registers.
   A broadcast puts the message in the ring of each client and wakes a writer: the cost per client is one lock and no
   allocation.

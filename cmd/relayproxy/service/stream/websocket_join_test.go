@@ -212,6 +212,31 @@ const (
 	hammerLast    = uint64(10 + hammerWaves*hammerStride)
 )
 
+// The hammer runs two flag sets: the even sockets join hammerSetA, the odd ones hammerSetB, and each set has its own
+// frames, so a frame of one set on a socket of the other is told from a frame of its own set.
+const (
+	hammerSetA = "set"
+	hammerSetB = "other"
+)
+
+// twoSetOf is the flag set of socket i.
+func twoSetOf(i int) string {
+	if i%2 == 0 {
+		return hammerSetA
+	}
+
+	return hammerSetB
+}
+
+// twoSetDiff is the diff of the generation in the flag set: the flag is named after both.
+func twoSetDiff(set string, generation uint64) notifier.DiffCache {
+	if set == hammerSetA {
+		return genDiff(generation)
+	}
+
+	return swapDiff("o" + strconv.FormatUint(generation, 10))
+}
+
 // hammer is the state of one run of the hammer: what each socket read and the generations it joined at.
 type hammer struct {
 	start     [hammerWaves]chan struct{}
@@ -252,7 +277,7 @@ func (h *hammer) join(i int) {
 
 	h.began[i] = h.published.Load()
 
-	h.svc.RegisterAnonymous(h.conns[i], "set")
+	h.svc.RegisterAnonymous(h.conns[i], twoSetOf(i))
 
 	h.baselines[i] = h.published.Load()
 
@@ -275,7 +300,8 @@ func (h *hammer) advance(tb testing.TB) {
 			close(h.start[wave])
 		}
 
-		h.svc.BroadcastChange("set", generation, genDiff(generation))
+		h.svc.BroadcastChange(hammerSetA, generation, twoSetDiff(hammerSetA, generation))
+		h.svc.BroadcastChange(hammerSetB, generation, twoSetDiff(hammerSetB, generation))
 
 		if offset == hammerStride-1 && wave >= 0 && wave < hammerWaves {
 			h.joined[wave].Wait()
@@ -287,7 +313,8 @@ func (h *hammer) advance(tb testing.TB) {
 	}
 
 	h.published.Store(hammerLast)
-	h.svc.BroadcastChange("set", hammerLast, genDiff(hammerLast))
+	h.svc.BroadcastChange(hammerSetA, hammerLast, twoSetDiff(hammerSetA, hammerLast))
+	h.svc.BroadcastChange(hammerSetB, hammerLast, twoSetDiff(hammerSetB, hammerLast))
 }
 
 // Many sockets join while the generations advance. The handler publishes a generation before it broadcasts it, and a
@@ -310,13 +337,13 @@ func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 		rig.start[wave] = make(chan struct{})
 	}
 
-	lastFrame := string(encoded(t, genDiff(hammerLast)))
-
 	for i := range rig.conns {
 		rig.conns[i] = dial(t)
 	}
 
 	for i := range rig.conns {
+		lastFrame := string(encoded(t, twoSetDiff(twoSetOf(i), hammerLast)))
+
 		rig.readers.Go(func() { rig.read(i, lastFrame) })
 		rig.joined[i/hammerPerWave].Go(func() { rig.join(i) })
 	}
@@ -330,14 +357,17 @@ func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 
 		// the first frame is the generation of the baseline when its broadcast came after the registration, the
 		// next one when it came before; then every generation up to the last, in order
+		// a frame of the other flag set on a socket is a security defect: the frames are told by their flag names
+		set := twoSetOf(i)
 		first := rig.baselines[i]
-		if len(rig.frames[i]) > 0 && rig.frames[i][0] != string(encoded(t, genDiff(first))) {
+
+		if len(rig.frames[i]) > 0 && rig.frames[i][0] != string(encoded(t, twoSetDiff(set, first))) {
 			first++
 		}
 
 		want := make([]string, 0, hammerLast)
 		for generation := first; generation <= hammerLast; generation++ {
-			want = append(want, string(encoded(t, genDiff(generation))))
+			want = append(want, string(encoded(t, twoSetDiff(set, generation))))
 		}
 
 		assert.Equal(t, want, rig.frames[i], "socket %d, baseline %d", i, rig.baselines[i])
