@@ -495,6 +495,10 @@ func (v *validator) connection(path string, conn Connection) {
 		v.httpURL(path+".queueUrl", conn.SQS.QueueURL)
 	}
 
+	if d := conn.DynamoDB; d != nil {
+		v.require(path+".region", strings.TrimSpace(d.Region) != "", "")
+	}
+
 	if s := conn.S3; s != nil {
 		v.require(path+".region", strings.TrimSpace(s.Region) != "", "")
 		v.oneOf(path+".requestChecksumCalculation", s.RequestChecksumCalculation, ChecksumWhenSupported,

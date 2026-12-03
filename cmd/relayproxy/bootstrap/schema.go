@@ -30,6 +30,7 @@ func JSONSchema() ([]byte, error) {
 		reflect.TypeFor[ValkeyConnection](),
 		reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
 		reflect.TypeFor[KubernetesConfigMapConnection](), reflect.TypeFor[MongoDBConnection](),
+		reflect.TypeFor[DynamoDBConnection](),
 	} {
 		member := r.ReflectFromType(t)
 		maps.Copy(root.Definitions, member.Definitions)

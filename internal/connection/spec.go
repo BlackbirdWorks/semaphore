@@ -22,6 +22,8 @@ const (
 	KindSQS = "sqs"
 	// KindRedshift is a Redshift data API backend.
 	KindRedshift = "redshift"
+	// KindDynamoDB is a DynamoDB backend.
+	KindDynamoDB = "dynamodb"
 )
 
 // Spec describes one connection. The AWS backed kinds ([S3Spec], [AWSSpec]) live in this package and are the
@@ -137,14 +139,14 @@ type S3Spec struct {
 	PathStyle                  bool         `json:"pathStyle"`
 }
 
-// AWSSpec is the spec of a Kinesis, SQS or Redshift connection. Pass it to the factory as a pointer and do
+// AWSSpec is the spec of a Kinesis, SQS, Redshift or DynamoDB connection. Pass it to the factory as a pointer and do
 // not change it after.
 //
 //nolint:govet // fieldalignment: the embedded Common must come first (embeddedstructfieldcheck)
 type AWSSpec struct {
 	Common
 
-	// Type is the connection kind: [KindKinesis], [KindSQS] or [KindRedshift].
+	// Type is the connection kind: [KindKinesis], [KindSQS], [KindRedshift] or [KindDynamoDB].
 	Type string `json:"type"`
 }
 
@@ -186,9 +188,9 @@ func (s *AWSSpec) Validate() error {
 	}
 
 	switch s.Type {
-	case KindKinesis, KindSQS, KindRedshift:
+	case KindKinesis, KindSQS, KindRedshift, KindDynamoDB:
 	default:
-		return &SpecError{Field: "type", Reason: fmt.Sprintf("must be kinesis, sqs or redshift, got %q", s.Type)}
+		return &SpecError{Field: "type", Reason: fmt.Sprintf("must be kinesis, sqs, redshift or dynamodb, got %q", s.Type)}
 	}
 
 	return s.Common.validate()

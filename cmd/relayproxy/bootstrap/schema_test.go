@@ -84,7 +84,7 @@ func TestSchemaShape(t *testing.T) {
 		wantOneOf    int
 	}{
 		{name: "root has the version key", def: "Config", wantProperty: "version", wantRequired: []string{"version"}},
-		{name: "connection is a union", def: "Connection", wantOneOf: 15},
+		{name: "connection is a union", def: "Connection", wantOneOf: 16},
 		{
 			name: "googleStorage member", def: "GoogleStorageConnection", wantProperty: keyCredsJSON,
 			wantRequired: []string{typeKey, "bucket"},
@@ -576,6 +576,7 @@ func emptyValueCases() []emptyValueCase {
 		{setting: "KinesisConnection.type", doc: "connections: {a: {type: \"\", stream: s}}"},
 		{setting: "SQSConnection.type", doc: "connections: {a: {type: \"\", queueUrl: \"https://q.example/q\"}}"},
 		{setting: "RedshiftConnection.type", doc: "connections: {a: {type: \"\", region: us-east-1}}"},
+		{setting: "DynamoDBConnection.type", doc: "connections: {a: {type: \"\", region: us-east-1}}"},
 		{setting: "FileConnection.type", doc: "connections: {a: {type: \"\", path: /srv/control}}"},
 		{setting: "HTTPConnection.type", doc: "connections: {a: {type: \"\", url: \"https://h.example/c\"}}"},
 		{setting: "GitHubConnection.type", doc: "connections: {a: {type: \"\", repositorySlug: acme/flags}}"},

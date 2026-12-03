@@ -35,6 +35,7 @@ connections:
   kin: {type: kinesis, region: us-west-2, stream: s}
   q: {type: sqs, region: us-west-2, queueUrl: "https://q.example/q"}
   wh: {type: redshift, region: us-west-2}
+  ddb: {type: dynamodb, region: us-west-2, endpoint: "http://127.0.0.1:8000"}
   disk: {type: file, path: /srv}
 `
 
@@ -51,6 +52,7 @@ connections:
 		{name: bootstrap.TypeKinesis, conn: "kin", wantKind: connection.KindKinesis},
 		{name: bootstrap.TypeSQS, conn: "q", wantKind: connection.KindSQS},
 		{name: bootstrap.TypeRedshift, conn: "wh", wantKind: connection.KindRedshift},
+		{name: bootstrap.TypeDynamoDB, conn: "ddb", wantKind: connection.KindDynamoDB},
 		{name: "file has no spec", conn: "disk", wantKind: ""},
 	}
 

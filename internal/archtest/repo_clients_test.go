@@ -80,7 +80,7 @@ func clientAllowList() []clientAllowed {
 		{File: "internal/connection/factory.go", Kind: clientHTTP, Count: 3, Reason: "the HTTP client of an AWS " +
 			"connection: the SDK traces the operation, its attempts and the HTTP call itself, so the transport is not wrapped"},
 		{File: "internal/connection/factory.go", Kind: clientAWS, Count: 4, Reason: reasonAWSFactory},
-		{File: "internal/connection/tracing.go", Kind: clientAWS, Count: 1, Reason: reasonAWSDerived},
+		{File: "internal/connection/tracing.go", Kind: clientAWS, Count: 2, Reason: reasonAWSDerived},
 		{
 			File:   "cmd/relayproxy/segmentstore/redisdial/redisdial.go",
 			Kind:   clientRedis,

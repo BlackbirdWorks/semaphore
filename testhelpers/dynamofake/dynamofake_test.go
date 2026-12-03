@@ -1,0 +1,163 @@
+package dynamofake_test
+
+import (
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
+)
+
+const (
+	scanTarget = "DynamoDB_20120810.Scan"
+	signed     = "AWS4-HMAC-SHA256 Credential=AKIATEST/20260101/us-east-1/dynamodb/aws4_request, SignedHeaders=host"
+)
+
+// call posts a body to the fake and returns the status and the answer.
+func call(t *testing.T, srv *dynamofake.Server, target, auth, body string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL(), strings.NewReader(body))
+	require.NoError(t, err)
+
+	req.Header.Set("X-Amz-Target", target)
+	req.Header.Set("Authorization", auth)
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+
+	defer func() { _ = resp.Body.Close() }()
+
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	return resp.StatusCode, string(out)
+}
+
+func TestServer_Scan(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		setup      func(srv *dynamofake.Server)
+		name       string
+		target     string
+		body       string
+		wantBody   string
+		wantStatus int
+	}{
+		{
+			name: "the items of a table", body: `{"TableName":"t"}`,
+			setup:      func(srv *dynamofake.Server) { srv.SetTable("t", `{"a":{"S":"1"}}`) },
+			wantStatus: http.StatusOK, wantBody: `{"Items":[{"a":{"S":"1"}}],"Count":1}`,
+		},
+		{
+			name: "an empty table has an empty list", body: `{"TableName":"t"}`,
+			setup:      func(srv *dynamofake.Server) { srv.SetTable("t") },
+			wantStatus: http.StatusOK, wantBody: `{"Items":[],"Count":0}`,
+		},
+		{
+			name: "the first page names the cursor of the next", body: `{"TableName":"t"}`,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetPageSize(1)
+				srv.SetTable("t", `{"a":{"S":"1"}}`, `{"a":{"S":"2"}}`)
+			},
+			wantStatus: http.StatusOK,
+			wantBody:   `{"LastEvaluatedKey":{"fakeCursor":{"N":"1"}},"Items":[{"a":{"S":"1"}}],"Count":1}`,
+		},
+		{
+			name: "the next page from the cursor", body: `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":{"N":"1"}}}`,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetPageSize(1)
+				srv.SetTable("t", `{"a":{"S":"1"}}`, `{"a":{"S":"2"}}`)
+			},
+			wantStatus: http.StatusOK, wantBody: `{"Items":[{"a":{"S":"2"}}],"Count":1}`,
+		},
+		{
+			name: "a cursor that is no number", body: `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":"x"}}`,
+			setup:      func(srv *dynamofake.Server) { srv.SetTable("t", `{"a":{"S":"1"}}`) },
+			wantStatus: http.StatusBadRequest, wantBody: "ValidationException",
+		},
+		{
+			name: "a missing table", body: `{"TableName":"gone"}`, setup: func(*dynamofake.Server) {},
+			wantStatus: http.StatusBadRequest, wantBody: "ResourceNotFoundException",
+		},
+		{
+			name: "a deleted table", body: `{"TableName":"t"}`,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetTable("t", `{"a":{"S":"1"}}`)
+				srv.DeleteTable("t")
+			},
+			wantStatus: http.StatusBadRequest, wantBody: "ResourceNotFoundException",
+		},
+		{
+			name: "another operation", target: "DynamoDB_20120810.GetItem", body: `{"TableName":"t"}`,
+			setup:      func(*dynamofake.Server) {},
+			wantStatus: http.StatusBadRequest, wantBody: "ValidationException",
+		},
+		{
+			name: "a body that is no JSON", body: `{`, setup: func(*dynamofake.Server) {},
+			wantStatus: http.StatusBadRequest, wantBody: "ValidationException",
+		},
+		{
+			name: "a scripted failure comes first", body: `{"TableName":"t"}`,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetTable("t", `{"a":{"S":"1"}}`)
+				srv.Fail(dynamofake.Failure{Status: 503, Code: "ServiceUnavailable", Message: "later"})
+			},
+			wantStatus: http.StatusServiceUnavailable, wantBody: `"__type":"com.amazonaws.dynamodb.v20120810#ServiceUnavailable"`,
+		},
+		{
+			name: "a signature of another key", body: `{"TableName":"t"}`,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetTable("t", `{"a":{"S":"1"}}`)
+				srv.RequireAccessKey("AKIAOTHER")
+			},
+			wantStatus: http.StatusBadRequest, wantBody: "UnrecognizedClientException",
+		},
+		{
+			name: "the signature of the key", body: `{"TableName":"t"}`,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetTable("t", `{"a":{"S":"1"}}`)
+				srv.RequireAccessKey("AKIATEST")
+			},
+			wantStatus: http.StatusOK, wantBody: `"Count":1`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := dynamofake.New(t)
+			tt.setup(srv)
+
+			target := tt.target
+			if target == "" {
+				target = scanTarget
+			}
+
+			status, body := call(t, srv, target, signed, tt.body)
+			assert.Equal(t, tt.wantStatus, status)
+			assert.Contains(t, body, tt.wantBody)
+		})
+	}
+}
+
+func TestServer_Requests(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	srv.SetTable("t", `{"a":{"S":"1"}}`)
+
+	call(t, srv, scanTarget, signed, `{"TableName":"t","ConsistentRead":true}`)
+	call(t, srv, scanTarget, "", `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":{"N":"0"}}}`)
+
+	assert.Equal(t, []dynamofake.Request{
+		{Target: scanTarget, Table: "t", AccessKey: "AKIATEST", ConsistentRead: true},
+		{Target: scanTarget, Table: "t", Continued: true},
+	}, srv.Requests())
+}

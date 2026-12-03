@@ -15,6 +15,8 @@ const (
 	TypeKinesis          = "kinesis"
 	TypeSQS              = "sqs"
 	TypeRedshift         = "redshift"
+	// TypeDynamoDB is a DynamoDB table: a table is a flag set.
+	TypeDynamoDB = "dynamodb"
 	TypeFile             = "file"
 	TypeHTTP             = "http"
 	TypeGitHub           = "github"
@@ -51,6 +53,7 @@ type Connection struct {
 	Kinesis  *KinesisConnection  `json:"-" yaml:"-"`
 	SQS      *SQSConnection      `json:"-" yaml:"-"`
 	Redshift *RedshiftConnection `json:"-" yaml:"-"`
+	DynamoDB *DynamoDBConnection `json:"-" yaml:"-"`
 	File     *FileConnection     `json:"-" yaml:"-"`
 	HTTP     *HTTPConnection     `json:"-" yaml:"-"`
 	Cloud    *CloudConnection    `json:"-" yaml:"-"`
@@ -58,10 +61,11 @@ type Connection struct {
 	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
 }
 
-// KeyOnly reports a connection that cannot be listed (an http, github, gitlab, bitbucket, kubernetesConfigMap or
-// mongodb one): a flag set file or a flag file is named by its key.
+// KeyOnly reports a connection that cannot be listed (an http, github, gitlab, bitbucket, kubernetesConfigMap, mongodb
+// or dynamodb one): a flag set file or a flag file is named by its key.
 func (c Connection) KeyOnly() bool {
-	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil || c.Cloud.MongoDB() != nil
+	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil || c.Cloud.MongoDB() != nil ||
+		c.DynamoDB != nil
 }
 
 // MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
@@ -71,6 +75,8 @@ func (c Connection) MaxRequestsPerSecond() int {
 	switch {
 	case c.S3 != nil:
 		limit = c.S3.MaxRequestsPerSecond
+	case c.DynamoDB != nil:
+		limit = c.DynamoDB.MaxRequestsPerSecond
 	case c.File != nil:
 		limit = c.File.MaxRequestsPerSecond
 	case c.HTTP != nil:
@@ -109,6 +115,8 @@ func (c Connection) Type() string {
 		return TypeSQS
 	case c.Redshift != nil:
 		return TypeRedshift
+	case c.DynamoDB != nil:
+		return TypeDynamoDB
 	case c.File != nil:
 		return TypeFile
 	case c.HTTP != nil:
@@ -142,6 +150,8 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[SQSConnection](), nil
 	case TypeRedshift:
 		return reflect.TypeFor[RedshiftConnection](), nil
+	case TypeDynamoDB:
+		return reflect.TypeFor[DynamoDBConnection](), nil
 	case TypeFile:
 		return reflect.TypeFor[FileConnection](), nil
 	case TypeHTTP:
@@ -154,7 +164,7 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[RedisConnection](), nil
 	case TypeValkey:
 		return reflect.TypeFor[ValkeyConnection](), nil
-	case "webhook", keyKafka, "postgres", "mysql", "dynamodb", "pubsub",
+	case "webhook", keyKafka, "postgres", "mysql", "pubsub",
 		"bigquery":
 		return nil, fmt.Errorf("%w: %q", ErrUnsupportedType, name)
 	}
@@ -188,6 +198,10 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		c.Redshift = new(RedshiftConnection)
 
 		return decodeVariant(node, c.Redshift)
+	case reflect.TypeFor[DynamoDBConnection]():
+		c.DynamoDB = new(DynamoDBConnection)
+
+		return decodeVariant(node, c.DynamoDB)
 	case reflect.TypeFor[HTTPConnection]():
 		c.HTTP = new(HTTPConnection)
 
@@ -228,6 +242,8 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 		return c.SQS, nil
 	case c.Redshift != nil:
 		return c.Redshift, nil
+	case c.DynamoDB != nil:
+		return c.DynamoDB, nil
 	case c.File != nil:
 		return c.File, nil
 	case c.HTTP != nil:
@@ -273,6 +289,7 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"RedisConnection",
 		"ValkeyConnection",
 		defMongoDB,
+		defDynamoDB,
 	}
 	one := make([]*jsonschema.Schema, 0, len(names))
 
@@ -294,6 +311,8 @@ func (c Connection) aws() *AWS {
 		return &c.SQS.AWS
 	case c.Redshift != nil:
 		return &c.Redshift.AWS
+	case c.DynamoDB != nil:
+		return &c.DynamoDB.AWS
 	}
 
 	return nil

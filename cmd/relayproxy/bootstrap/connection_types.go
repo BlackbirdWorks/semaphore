@@ -1,5 +1,11 @@
 package bootstrap
 
+import (
+	"strings"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+)
+
 // S3Connection is a connection of type s3: one bucket, one endpoint, one credentials identity.
 type S3Connection struct {
 	AWS          `yaml:",inline"`
@@ -35,4 +41,31 @@ type RedshiftConnection struct {
 	AWS `yaml:",inline"`
 
 	Type string `json:"type" jsonschema:"enum=redshift" yaml:"type"`
+}
+
+// DynamoDBConnection is a connection of type dynamodb: one region, one endpoint, one credentials identity. A flag file
+// is one table, read with Scan: an item is one flag (the attribute flag holds its name, the other attributes are the
+// definition). A flag source names the table with key: <table>.json.
+type DynamoDBConnection struct {
+	AWS          `yaml:",inline"`
+	RequestLimit `yaml:",inline"`
+
+	Type string `json:"type" jsonschema:"enum=dynamodb" yaml:"type"`
+}
+
+// dynamoKeySuffix ends the key of a flag set of a dynamodb connection: the table is the key without it.
+const dynamoKeySuffix = ".json"
+
+// keyProblem says why key is no flag set of the connection, or "" for a table name with the .json suffix.
+func (*DynamoDBConnection) keyProblem(key string) string {
+	name, found := strings.CutSuffix(key, dynamoKeySuffix)
+
+	switch {
+	case !found:
+		return "expected <table>" + dynamoKeySuffix + ": a dynamodb connection reads one table as a .json flag file"
+	case !storekit.ValidDynamoTable(name):
+		return "the table is not a valid DynamoDB table name"
+	}
+
+	return ""
 }

@@ -1,0 +1,182 @@
+package bootstrap_test
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+)
+
+const (
+	dynamoDocHead = "version: 2\nconnections:\n  db:\n    type: dynamodb\n"
+	dynamoBody    = "    region: us-east-1\n"
+)
+
+func TestDynamoDBConnection_Validation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		doc      string
+		wantErr  error
+		wantPath string
+	}{
+		{name: "the smallest connection", doc: dynamoDocHead + dynamoBody},
+		{
+			name: "every setting of a dynamodb connection",
+			doc: dynamoDocHead + dynamoBody + "    endpoint: http://127.0.0.1:8000\n    maxRequestsPerSecond: 2\n" +
+				"    retry: {maxAttempts: 2, maxBackoff: 1s}\n    timeouts: {connect: 3s, request: 9s}\n" +
+				"    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n",
+		},
+		{name: "no region", doc: dynamoDocHead, wantErr: bootstrap.ErrMissingValue, wantPath: "connections.db.region"},
+		{
+			name:     "an endpoint that is no URL",
+			doc:      dynamoDocHead + dynamoBody + "    endpoint: not-a-url\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "connections.db.endpoint",
+		},
+		{
+			name:     "too many attempts",
+			doc:      dynamoDocHead + dynamoBody + "    retry: {maxAttempts: 99}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "connections.db.retry.maxAttempts",
+		},
+		{
+			name:     "an inline secret key",
+			doc:      dynamoDocHead + dynamoBody + "    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: CANARY}\n",
+			wantErr:  bootstrap.ErrInlineSecret,
+			wantPath: "connections.db.credentials.secretAccessKey",
+		},
+		{
+			name:     "a key of another kind",
+			doc:      dynamoDocHead + dynamoBody + "    bucket: flags\n",
+			wantErr:  bootstrap.ErrUnknownKey,
+			wantPath: "connections.db.bucket",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+				assert.Equal(t, bootstrap.TypeDynamoDB, cfg.Connections["db"].Type())
+
+				return
+			}
+
+			require.ErrorIs(t, err, tt.wantErr)
+
+			var perr *bootstrap.Error
+
+			require.ErrorAs(t, err, &perr)
+			assert.Equal(t, tt.wantPath, perr.Path)
+			assert.NotContains(t, err.Error(), "CANARY", "no message repeats a value")
+		})
+	}
+}
+
+func TestDynamoDBConnection_Defaults(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := bootstrap.Parse([]byte(dynamoDocHead+dynamoBody), nil, bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	conn := cfg.Connections["db"]
+	require.NotNil(t, conn.DynamoDB)
+
+	assert.True(t, conn.KeyOnly(), "a table is named by its key: no listing")
+	assert.Zero(t, conn.MaxRequestsPerSecond())
+	assert.Equal(t, 3, *conn.DynamoDB.Retry.MaxAttempts)
+}
+
+func TestDynamoDBConnection_Dumps(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := bootstrap.Parse(
+		[]byte(dynamoDocHead+dynamoBody+"    maxRequestsPerSecond: 4\n"), nil, bootstrap.LoadOptions{},
+	)
+	require.NoError(t, err)
+
+	asJSON, err := json.Marshal(cfg)
+	require.NoError(t, err)
+
+	asYAML, err := yaml.Marshal(cfg)
+	require.NoError(t, err)
+
+	assert.Contains(t, string(asJSON), `"type":"dynamodb"`)
+	assert.Contains(t, string(asYAML), "type: dynamodb")
+	assert.Equal(t, "Connection{dynamodb}", fmt.Sprintf("%v", cfg.Connections["db"]))
+	assert.InDelta(t, 4, cfg.Connections["db"].MaxRequestsPerSecond(), 0)
+}
+
+// A dynamodb connection names a table by key, in the plain form (flags.sources): the table is a flag file, never a flag
+// set file.
+func TestFlagSources_DynamoDBConnections(t *testing.T) {
+	t.Parallel()
+
+	const head = "version: 2\nconnections:\n  db: {type: dynamodb, region: us-east-1}\n"
+
+	for name, doc := range map[string]string{
+		"a table":       head + "flags:\n  sources:\n    - {connection: db, key: flags.json}\n",
+		"a dotted name": head + "flags:\n  sources:\n    - {connection: db, key: team.flags-v2.json}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+			require.NoError(t, err)
+		})
+	}
+
+	tests := []struct {
+		name    string
+		doc     string
+		wantErr error
+		wantMsg string
+	}{
+		{
+			name:    "a prefix cannot be listed",
+			doc:     head + "flags:\n  sources:\n    - {connection: db, prefix: flags/}\n",
+			wantErr: bootstrap.ErrNotAllowed, wantMsg: "mongodb or dynamodb: it cannot be listed",
+		},
+		{
+			name:    "a key without the .json suffix",
+			doc:     head + "flags:\n  sources:\n    - {connection: db, key: flags.yaml}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantMsg: "<table>.json",
+		},
+		{
+			name:    "a table name that is too short",
+			doc:     head + "flags:\n  sources:\n    - {connection: db, key: ab.json}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantMsg: "not a valid DynamoDB table name",
+		},
+		{
+			name:    "a table name with a slash",
+			doc:     head + "flags:\n  sources:\n    - {connection: db, key: dir/flags.json}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantMsg: "not a valid DynamoDB table name",
+		},
+		{
+			name:    "a connection of this kind holds no flag set file",
+			doc:     head + "flagSets:\n  sources:\n    - {connection: db, key: sets.json}\n",
+			wantErr: bootstrap.ErrWrongConnectionType, wantMsg: "not of type",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+			require.ErrorIs(t, err, tt.wantErr)
+			assert.Contains(t, err.Error(), tt.wantMsg)
+		})
+	}
+}

@@ -168,7 +168,7 @@ func TestFlagSources_MongoDBConnections(t *testing.T) {
 		{
 			name:    "a prefix cannot be listed",
 			doc:     head + "flags:\n  sources:\n    - {connection: db, prefix: flags/}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantMsg: "kubernetesConfigMap or mongodb: it cannot be listed",
+			wantErr: bootstrap.ErrNotAllowed, wantMsg: "kubernetesConfigMap, mongodb or dynamodb: it cannot be listed",
 		},
 		{
 			name:    "a key without the .json suffix",

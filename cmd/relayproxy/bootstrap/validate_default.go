@@ -52,6 +52,7 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			TypeAzureBlobStorage,
 			TypeKubernetesConfigMap,
 			TypeMongoDB,
+			TypeDynamoDB,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,
@@ -67,6 +68,10 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 
 		if ok && entry.Key != "" && conn.Cloud.MongoDB() != nil && conn.Cloud.Mongo.keyProblem(entry.Key) != "" {
 			v.failf(base+".key", ErrInvalidValue, "%s", conn.Cloud.Mongo.keyProblem(entry.Key))
+		}
+
+		if ok && entry.Key != "" && conn.DynamoDB != nil && conn.DynamoDB.keyProblem(entry.Key) != "" {
+			v.failf(base+".key", ErrInvalidValue, "%s", conn.DynamoDB.keyProblem(entry.Key))
 		}
 
 		if (entry.Key == "") == (entry.Prefix == "") {

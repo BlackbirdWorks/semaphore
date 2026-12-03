@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/s3store"
@@ -46,7 +47,7 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
-// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap and mongodb connections. now is the clock of the wait
+// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb and dynamodb connections. now is the clock of the wait
 // of a github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
@@ -65,6 +66,8 @@ func objectStores(
 		case conn.S3 != nil:
 			store := s3store.New(factory, name, conn.S3.Bucket)
 			stores[name], listers[name] = store, store
+		case conn.DynamoDB != nil:
+			stores[name] = dynamostore.New(factory, name, logger)
 		case conn.File != nil:
 			store, err := filestore.New(conn.File.Path)
 			if err != nil {
