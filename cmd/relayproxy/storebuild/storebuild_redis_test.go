@@ -164,8 +164,10 @@ func TestRedis_Tracing(t *testing.T) {
 		}
 	}
 
-	// get; scan and get (the flag file); scan and get (the listing)
-	assert.Equal(t, map[string]int{"get": 3, "scan": 2}, spans, "one client span for each command")
+	// the value, the flag file and the listing: each reads in a pipeline of lengths and one of values (a client span for
+	// each pipeline, named by its commands), and the flag file and the listing scan
+	want := map[string]int{"redis.pipeline strlen": 3, "redis.pipeline get": 3, "scan": 2}
+	assert.Equal(t, want, spans, "one client span for each command and each pipeline")
 }
 
 // One connection serves the segments and the flags: the segment store dials it, and the flag store reads through it,

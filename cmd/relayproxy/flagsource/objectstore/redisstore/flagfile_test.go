@@ -152,9 +152,9 @@ func TestRedisStore_FlagFile_NotJSON(t *testing.T) {
 	assert.JSONEq(t, `{"alpha":`+flagOne+`,"broken":`+flagTwo+`}`, string(obj.Bytes))
 }
 
-// No key under the prefix is the empty flag file (the newest state: no flag, as for GO Feature Flag), with an ETag of its
-// own, so that the flags that were served are replaced; a key that is gone when it is read, or that holds a set, is
-// left out.
+// No key under the prefix is the empty flag file (the newest state: no flag, as for GO Feature Flag), with an ETag of
+// its own, so that the flags that were served are replaced; a key that is gone when it is read, or that holds a set,
+// is left out.
 func TestRedisStore_FlagFile_Keys(t *testing.T) {
 	t.Parallel()
 

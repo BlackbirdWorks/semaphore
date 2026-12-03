@@ -16,12 +16,14 @@ const batchSize = 1000
 // notString marks the length of a key that holds no string.
 const notString = -1
 
-// values reads the string values of keys, in order, and hands each one that exists to visit. A key that is gone, or that
-// holds no string, is left out. The length of every value is asked first (STRLEN, one pipeline for a batch of keys) and
-// a value of more than limit bytes is [objectstore.ErrTooLarge] before any byte of it is transferred. The values are
-// then read (GET, one pipeline for a batch), in batches whose values together are about limit bytes, so the memory
-// that one read holds is bounded by the limit. On a cluster the pipeline goes to the node of each key.
-func (s *Store) values(ctx context.Context, keys []string, limit int64, visit func(key string, value []byte) error) error {
+// values reads the string values of keys, in order, and hands each one that exists to visit. A key that is gone, or
+// that holds no string, is left out. The length of every value is asked first (STRLEN, one pipeline for a batch of
+// keys) and a value of more than limit bytes is [objectstore.ErrTooLarge] before any byte of it is transferred. The
+// values are then read (GET, one pipeline for a batch), in batches whose values together are about limit bytes, so the
+// memory that one read holds is bounded by the limit. On a cluster the pipeline goes to the node of each key.
+func (s *Store) values(
+	ctx context.Context, keys []string, limit int64, visit func(key string, value []byte) error,
+) error {
 	limit = max(limit, 0)
 
 	for start := 0; start < len(keys); start += batchSize {
@@ -101,25 +103,30 @@ func (s *Store) fetch(ctx context.Context, keys []string, visit func(key string,
 		return nil
 	}
 
-	pipe := s.client.Pipeline()
-	cmds := make([]*redis.StringCmd, len(keys))
+	type pending struct {
+		cmd *redis.StringCmd
+		key string
+	}
 
-	for i, key := range keys {
-		cmds[i] = pipe.Get(ctx, key)
+	pipe := s.client.Pipeline()
+	asked := make([]pending, 0, len(keys))
+
+	for _, key := range keys {
+		asked = append(asked, pending{key: key, cmd: pipe.Get(ctx, key)})
 	}
 
 	_, execErr := pipe.Exec(ctx)
 
-	if execErr != nil && pipelineLevel(execErr, stringCmds(cmds)) {
+	if execErr != nil && pipelineLevel(execErr, stringCmds(asked, func(p pending) redis.Cmder { return p.cmd })) {
 		return classify(ctx, execErr)
 	}
 
-	for i, cmd := range cmds {
-		value, err := cmd.Bytes()
+	for _, item := range asked {
+		value, err := item.cmd.Bytes()
 
 		switch {
 		case err == nil:
-			visitErr := visit(keys[i], value)
+			visitErr := visit(item.key, value)
 			if visitErr != nil {
 				return visitErr
 			}
@@ -152,10 +159,11 @@ func intCmds(cmds []*redis.IntCmd) []redis.Cmder {
 	return out
 }
 
-func stringCmds(cmds []*redis.StringCmd) []redis.Cmder {
-	out := make([]redis.Cmder, len(cmds))
-	for i, cmd := range cmds {
-		out[i] = cmd
+// stringCmds is the commands of the items, as the interface that pipelineLevel reads.
+func stringCmds[T any](items []T, cmd func(T) redis.Cmder) []redis.Cmder {
+	out := make([]redis.Cmder, len(items))
+	for i, item := range items {
+		out[i] = cmd(item)
 	}
 
 	return out

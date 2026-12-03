@@ -2,7 +2,6 @@ package redisstore_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -25,7 +24,7 @@ type roundTrips struct {
 	mu        sync.Mutex
 }
 
-func (r *roundTrips) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (*roundTrips) DialHook(next redis.DialHook) redis.DialHook { return next }
 
 func (r *roundTrips) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
@@ -123,7 +122,7 @@ func TestRedisStore_FlagFile_RoundTrips(t *testing.T) {
 	defer trips.mu.Unlock()
 
 	assert.Zero(t, trips.singles["get"], "no single GET")
-	assert.Equal(t, 3, trips.singles["scan"], "the SCAN of 2,500 keys with COUNT 1000 is not more than its cursor needs")
+	assert.Equal(t, 3, trips.singles["scan"], "the cursor of 2,500 keys with COUNT 1000 needs three rounds")
 	assert.Equal(t, []int{1000, 1000, 1000, 1000, 500, 500}, trips.pipelines)
 }
 
@@ -134,14 +133,10 @@ func TestRedisStore_FlagFile_KeysAreSorted(t *testing.T) {
 
 	stub := dialtest.StartStub(t, nil, nil)
 
-	var want []string
+	want := make([]string, 0, 60)
 
 	for i := range 60 {
-		name := fmt.Sprintf("f%02d", (i*37)%60)
-		stub.Put("goff:"+name, `{"v":1}`)
-	}
-
-	for i := range 60 {
+		stub.Put(fmt.Sprintf("goff:f%02d", (i*37)%60), `{"v":1}`)
 		want = append(want, fmt.Sprintf(`"f%02d":{"v":1}`, i))
 	}
 
@@ -162,7 +157,9 @@ func TestRedisStore_List_OrderMixesFlagFilesAndKeys(t *testing.T) {
 
 	store := storeOn(t, stub.Address(), nil, func(cfg *redisstore.Config) {
 		cfg.FlagFiles = []redisstore.FlagFile{
-			{Key: "d/z.json", Prefix: prefixGOFF}, {Key: "d/a.json", Prefix: prefixGOFF}, {Key: "d/q.json", Prefix: prefixGOFF},
+			{Key: "d/z.json", Prefix: prefixGOFF},
+			{Key: "d/a.json", Prefix: prefixGOFF},
+			{Key: "d/q.json", Prefix: prefixGOFF},
 		}
 	})
 
@@ -179,13 +176,12 @@ func TestRedisStore_List_OrderMixesFlagFilesAndKeys(t *testing.T) {
 
 // deadlineOnly is a context that never ends by itself and says it has a deadline: the client takes the deadline for
 // its socket, and the socket gives up before the context reports an end.
-type deadlineOnly struct {
-	context.Context
-
-	at time.Time
-}
+type deadlineOnly struct{ at time.Time }
 
 func (d deadlineOnly) Deadline() (time.Time, bool) { return d.at, true }
+func (deadlineOnly) Done() <-chan struct{}         { return nil }
+func (deadlineOnly) Err() error                    { return nil }
+func (deadlineOnly) Value(any) any                 { return nil }
 
 // A deadline that has passed is the deadline error of the context, even when the socket was first to see it and the
 // context has not reported its end.
@@ -198,11 +194,16 @@ func TestRedisStore_Failures_PassedDeadline(t *testing.T) {
 
 	store := storeOn(t, stub.Address(), func(o *redis.UniversalOptions) { o.ReadTimeout = time.Minute }, nil)
 
-	ctx := deadlineOnly{Context: context.Background(), at: time.Now().Add(100 * time.Millisecond)}
+	ctx := deadlineOnly{at: time.Now().Add(100 * time.Millisecond)}
 
 	_, err := read(ctx, store, "a.yaml", "")
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
+
+// plantedError is an error with a text that no result of the store may carry.
+type plantedError string
+
+func (e plantedError) Error() string { return string(e) }
 
 // failingClose is a client that cannot close, with a text that no result may carry.
 type failingClose struct {
@@ -213,7 +214,8 @@ type failingClose struct {
 
 func (f failingClose) Close() error { return f.err }
 
-// The close of the client is reported by its class: no text of the error, and a client that is closed already is no error.
+// The close of the client is reported by its class, with no text of the error; a client that is closed already is no
+// error.
 func TestRedisStore_Close_Failure(t *testing.T) {
 	t.Parallel()
 
@@ -222,7 +224,7 @@ func TestRedisStore_Close_Failure(t *testing.T) {
 		wantErr error
 		name    string
 	}{
-		{name: "a failure", err: errors.New("PLANTED 127.0.0.1:6379"), wantErr: redisstore.ErrUnavailable},
+		{name: "a failure", err: plantedError("PLANTED 127.0.0.1:6379"), wantErr: redisstore.ErrUnavailable},
 		{name: "a client that is closed", err: redis.ErrClosed},
 	}
 

@@ -156,6 +156,7 @@ func (realBackend) PutVersion(string, []byte) (string, error) { return "", store
 
 const (
 	aclGet     = "+get"
+	aclStrlen  = "+strlen"
 	aclNone    = "-@all"
 	aclCmd     = "ACL"
 	aclSetUser = "SETUSER"
@@ -260,12 +261,24 @@ func TestDocker_RedisStore_FlagFile(t *testing.T) {
 
 		_, err = read(t.Context(), store, goffKey, changed.ETag)
 		require.ErrorIs(t, err, objectstore.ErrNotModified)
+
+		// every flag deleted is the empty flag file, and a value over the limit is refused by its length
+		require.NoError(t, admin.Del(t.Context(), "goff:alpha", "goff:beta", "goff:gamma").Err())
+
+		emptied, err := read(t.Context(), store, goffKey, changed.ETag)
+		require.NoError(t, err)
+		assert.Equal(t, "{}", string(emptied.Bytes))
+
+		require.NoError(t, admin.Set(t.Context(), "goff:big", `"`+strings.Repeat("x", 4096)+`"`, 0).Err())
+
+		_, err = store.Get(t.Context(), objectstore.GetRequest{Key: goffKey, Limit: 1024})
+		require.ErrorIs(t, err, objectstore.ErrTooLarge)
 	})
 }
 
-// The read-only user of the page: GET, STRLEN and SCAN on the patterns of keys. A key outside the patterns, a command that the
-// user does not have, a wrong password and a user that does not exist are refused as denied, with no text of the
-// server.
+// The read-only user of the page: GET, STRLEN and SCAN on the patterns of keys. A key outside the patterns, a command
+// that the user does not have, a wrong password and a user that does not exist are refused as denied, with no text of
+// the server.
 func TestDocker_RedisStore_ACL(t *testing.T) {
 	t.Parallel()
 
@@ -276,11 +289,11 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 
 		for _, command := range [][]any{
 			{
-				aclCmd, aclSetUser, "reader", "on", aclReaderPW, "~flagsets/*", "~flags/*", "~goff:*", aclNone, aclGet, "+strlen",
+				aclCmd, aclSetUser, "reader", "on", aclReaderPW, "~flagsets/*", "~flags/*", "~goff:*", aclNone, aclGet, aclStrlen,
 				"+scan",
 			},
-			{aclCmd, aclSetUser, "noscan", "on", aclReaderPW, "~flagsets/*", aclNone, aclGet, "+strlen"},
-			{aclCmd, aclSetUser, "nokeys", "on", aclReaderPW, aclNone, aclGet, "+strlen", "+scan"},
+			{aclCmd, aclSetUser, "noscan", "on", aclReaderPW, "~flagsets/*", aclNone, aclGet, aclStrlen},
+			{aclCmd, aclSetUser, "nokeys", "on", aclReaderPW, aclNone, aclGet, aclStrlen, "+scan"},
 		} {
 			require.NoError(t, admin.Do(t.Context(), command...).Err())
 		}

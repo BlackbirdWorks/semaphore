@@ -90,6 +90,17 @@ func TestStub_Keys(t *testing.T) {
 	_, err = client.Get(t.Context(), keySet).Result()
 	require.ErrorContains(t, err, "WRONGTYPE")
 
+	size, err := client.StrLen(t.Context(), "ab").Result()
+	require.NoError(t, err)
+	assert.EqualValues(t, len("v-ab"), size)
+
+	size, err = client.StrLen(t.Context(), "nothing").Result()
+	require.NoError(t, err)
+	assert.Zero(t, size, "a key that is not there has no length")
+
+	_, err = client.StrLen(t.Context(), keySet).Result()
+	require.ErrorContains(t, err, "WRONGTYPE")
+
 	stub.Delete("ab")
 
 	_, err = client.Get(t.Context(), "ab").Result()
