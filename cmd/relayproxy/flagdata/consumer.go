@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -52,13 +53,15 @@ type Config struct {
 	Logger       *slog.Logger
 	Now          func() time.Time
 	OnGeneration func(*Generation)
-	// Expected are the places that a first look has to list: what a relay that is not ready yet is waiting for before the
-	// first look has ended.
+	// Expected are the places that a first look has to list: what a relay that has not finished its first pull is waiting
+	// for before the first look has ended.
 	Expected []flagsource.Scope
 	// MaxObjects and MaxTotalBytes are the ceiling of one generation, all the sources together.
 	MaxObjects    int
 	MaxTotalBytes int64
-	// StartTimeout is how long a start with no state waits for every source to be listed once; zero waits for ever.
+	// StartTimeout bounds the first pull: how long the consumer waits for every source to report once (listed, or failed).
+	// The bound is a deadline of the context of [Consumer.Run]. Zero is no bound (the relay never sets it: the bootstrap
+	// file has a default and refuses zero).
 	StartTimeout time.Duration
 }
 
@@ -78,41 +81,43 @@ type unit struct {
 	version string
 	// rank is the precedence of the source of the flag set file: a claim between files of two ranks goes to the lower.
 	rank int
+	// ghost tells that no source has listed the flag set file yet, and a restored version of it is served until one
+	// does: the place that holds it is not listed now.
+	ghost bool
 }
 
 // Consumer holds the flag data. Its state belongs to the goroutine of [Consumer.Run].
 type Consumer struct {
-	created    time.Time
-	started    time.Time
-	lastPass   *flagsource.Event
-	applier    Applier
-	log        *slog.Logger
-	incomplete []IncompleteSource
-	units      map[flagsource.Ref]*unit
-	lastGood   map[string]*variant
-	passCh     chan struct{}
-	now        func() time.Time
-	used       map[string]struct{}
-	checks     map[string]*checked
-	// passed holds, for each flag file, the flags that passed the checks at its last good read.
+	created        time.Time
+	applier        Applier
+	lastGood       map[string]*variant
+	log            *slog.Logger
+	loggedInval    map[string]struct{}
+	units          map[flagsource.Ref]*unit
+	lastPass       *flagsource.Event
+	passCh         chan struct{}
+	now            func() time.Time
+	used           map[string]struct{}
+	checks         map[string]*checked
 	passed         map[string]map[flagID]int
 	ready          chan struct{}
-	lastIgnore     string
 	lastLogged     string
+	lastIgnore     string
 	lastIncomplete string
 	sum            string
 	dates          string
-	// loggedInval are the problems that the last warning named (file and reason): a problem is told once while it lasts.
-	loggedInval   map[string]struct{}
-	cfg           Config
-	stats         Status
-	gen           uint64
-	revision      uint64
-	timedOut      bool
-	timeoutLogged bool
-	readyOnce     sync.Once
-	mu            sync.Mutex
-	running       atomic.Bool
+	incomplete     []IncompleteSource
+	waiting        []flagsource.Scope
+	cfg            Config
+	stats          Status
+	revision       uint64
+	gen            uint64
+	readyOnce      sync.Once
+	mu             sync.Mutex
+	running        atomic.Bool
+	timedOut       bool
+	timeoutLogged  bool
+	pulled         bool
 }
 
 // New returns a consumer. It starts nothing.
@@ -141,7 +146,6 @@ func New(cfg *Config) *Consumer {
 		used:     map[string]struct{}{},
 		ready:    make(chan struct{}),
 		passCh:   make(chan struct{}),
-		started:  nowFn(),
 	}
 
 	cons.stats.Waiting = waitingOf(incompleteOf(scopesAsIncomplete(conf.Expected)))
@@ -193,24 +197,33 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 
 	defer c.running.Store(false)
 
+	// the start bound is a deadline of the context of the run: it ends with the run, and with the first pull
+	start, endStart := c.startContext(ctx)
+	defer endStart()
+
 	for {
-		expired, stop := c.startTimer()
+		var expired <-chan struct{}
+
+		if !c.pulled && start != nil {
+			expired = start.Done()
+		}
 
 		select {
 		case <-ctx.Done():
-			stop()
-
 			return nil
 		case event, open := <-events:
-			stop()
-
 			if !open {
 				return nil
 			}
 
 			c.process(ctx, &event)
+
+			if c.pulled {
+				endStart()
+			}
 		case <-expired:
 			c.expire(ctx)
+			endStart()
 		}
 	}
 }
@@ -239,27 +252,45 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 	}
 }
 
-// startTimer is the timer of the start timeout: it runs while a start with no state waits for its sources, and only
-// when a timeout is set. The stop function releases it.
-func (c *Consumer) startTimer() (<-chan time.Time, func()) {
-	if c.cfg.StartTimeout <= 0 || c.gen > 0 || c.timedOut {
+// startContext returns the context whose deadline is the end of the start bound, and the function that releases it. A
+// consumer with no bound, or one that has pulled already (a restored state), has none: the context is nil.
+func (c *Consumer) startContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if c.cfg.StartTimeout <= 0 || c.pulled {
 		return nil, func() {}
 	}
 
-	timer := time.NewTimer(max(c.cfg.StartTimeout-c.now().Sub(c.started), 0))
-
-	return timer.C, func() { timer.Stop() }
+	return context.WithTimeout(ctx, c.cfg.StartTimeout)
 }
 
-// expire ends the wait of a start whose time is over: the relay goes on with the places that were listed.
+// expire ends the wait of the first pull when its bound is over: the relay is ready, and the sources that have not
+// reported stay in the status as problems until they do.
 func (c *Consumer) expire(ctx context.Context) {
-	last := c.lastPass
-	if last == nil {
-		// no look ended at all: nothing was listed, and every place is waited for
-		last = &flagsource.Event{Kind: flagsource.KindPass, Incomplete: scopesAsIncomplete(c.cfg.Expected)}
+	if c.pulled {
+		return
 	}
 
-	c.decide(ctx, last, true)
+	c.pulled, c.timedOut = true, true
+
+	if c.lastPass == nil {
+		// no look ended at all: nothing was listed, and every place is waited for
+		last := &flagsource.Event{
+			Kind:       flagsource.KindPass,
+			Waiting:    slices.Clone(c.cfg.Expected),
+			Incomplete: scopesAsIncomplete(c.cfg.Expected),
+		}
+
+		c.decide(ctx, last)
+
+		return
+	}
+
+	c.mu.Lock()
+	c.stats.Ready = true
+	c.stats.StartTimedOut = len(c.waiting) > 0
+	c.mu.Unlock()
+
+	c.readyOnce.Do(func() { close(c.ready) })
+	c.noteTimeout(ctx)
 }
 
 func (c *Consumer) process(ctx context.Context, event *flagsource.Event) {
@@ -383,27 +414,26 @@ func (c *Consumer) onGone(event *flagsource.Event) {
 func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 	defer c.endPass()
 
-	c.decide(ctx, event, false)
+	c.decide(ctx, event)
 }
 
-// decide settles the claims of the end of a pass. A start with no state that waits for sources goes on when the time
-// of the start timeout is over (or when expire says so).
-func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired bool) {
-	if c.gen == 0 {
-		kept := *event
-		c.lastPass = &kept
-	}
+// decide settles the claims of the end of a pass and applies them: every flag set is served as soon as its own source
+// has loaded, whatever the other sources did. The first pull is complete when no place is waiting for its first look.
+func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
+	kept := *event
+	c.lastPass = &kept
 
 	c.prune(event)
 
 	c.incomplete = incompleteOf(event.Incomplete)
+	c.waiting = event.Waiting
 
-	if len(c.incomplete) > 0 && c.gen == 0 && c.holdStart(ctx, expired) {
-		return
+	if len(c.waiting) == 0 {
+		c.pulled = true
 	}
 
 	now := c.now()
-	res, invalid, err := c.choose(c.sortedUnits())
+	res, invalid, err := c.choose(append(c.sortedUnits(), c.ghosts()...))
 
 	// the files that this pass validated are the ones to remember
 	for key := range c.checks {
@@ -423,14 +453,37 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired 
 	}
 
 	c.noteIgnored(ctx, event)
+	c.noteIncomplete(ctx)
 	c.noteTimeout(ctx)
 
 	c.apply(ctx, res, invalid, now)
 }
 
-// startTimeoutOver tells that the start timeout is set and has passed.
-func (c *Consumer) startTimeoutOver() bool {
-	return c.cfg.StartTimeout > 0 && c.now().Sub(c.started) >= c.cfg.StartTimeout
+// ghosts are the flag set files of a restored state that no source has listed yet, while a place cannot be listed: such
+// a file may live in that place, so the version that was restored stays as it is (it holds its claims after every file
+// that is readable now). A file that was not there when the places are listed is dropped.
+func (c *Consumer) ghosts() []*unit {
+	if len(c.incomplete) == 0 {
+		return nil
+	}
+
+	known := make(map[string]struct{}, len(c.units))
+	for _, unt := range c.units {
+		known[unt.id] = struct{}{}
+	}
+
+	var out []*unit
+
+	for id := range c.lastGood {
+		if _, ok := known[id]; !ok {
+			out = append(
+				out,
+				&unit{id: id, origin: "restored/" + id, label: "restored/" + id, rank: math.MaxInt32, ghost: true},
+			)
+		}
+	}
+
+	return out
 }
 
 // prune forgets the flag set files that the pass did not find in the places it listed. The ones in a place that it
@@ -450,39 +503,9 @@ func (c *Consumer) prune(event *flagsource.Event) {
 	}
 }
 
-// holdStart tells that a start with no state goes on waiting for its sources. A start with no restored state is ready
-// only after a pass in which every source was listed: a relay must not answer 401 for a team whose source was down at
-// the start. When the start timeout is over the sources that were listed are served instead; the flag sets of the
-// others are not known, so their API keys answer as unknown keys until those sources are listed.
-func (c *Consumer) holdStart(ctx context.Context, expired bool) bool {
-	if !expired && !c.startTimeoutOver() {
-		c.waiting(ctx, nil)
-
-		return true
-	}
-
-	c.timedOut = true
-
-	return false
-}
-
-// waiting records a pass of a start that has no state to serve yet: nothing is applied and the relay is not ready.
-func (c *Consumer) waiting(ctx context.Context, invalid []Problem) {
-	c.mu.Lock()
-	c.stats.Passes++
-	c.stats.Invalid = invalid
-	c.stats.Incomplete = c.incomplete
-	c.stats.Waiting = waitingOf(c.incomplete)
-	c.stats.LastApplied = time.Time{}
-	c.mu.Unlock()
-
-	c.noteInvalid(ctx, invalid)
-	c.noteIncomplete(ctx)
-}
-
-// noteTimeout logs, once, that the start timeout ended the wait and which sources were not listed.
+// noteTimeout logs, once, that the start bound ended the wait and which sources had not reported.
 func (c *Consumer) noteTimeout(ctx context.Context) {
-	if !c.timedOut || len(c.incomplete) == 0 || c.timeoutLogged {
+	if !c.timedOut || len(c.waiting) == 0 || c.timeoutLogged {
 		return
 	}
 
@@ -491,9 +514,9 @@ func (c *Consumer) noteTimeout(ctx context.Context) {
 	c.log.LogAttrs(
 		ctx,
 		slog.LevelWarn,
-		"flag data: the start timeout is over: the relay is ready without the sources that were not listed; their API keys "+
-			"answer as unknown keys until they are",
-		slog.Any("sources", waitingOf(c.incomplete)),
+		"flag data: the start timeout is over: the relay is ready without the sources that have not answered; their flag "+
+			"sets are served when they do",
+		slog.Any("sources", waitingOf(incompleteOf(scopesAsIncomplete(c.waiting)))),
 		slog.Duration("startTimeout", c.cfg.StartTimeout),
 	)
 }
@@ -502,7 +525,12 @@ func (c *Consumer) noteTimeout(ctx context.Context) {
 func (c *Consumer) noteIncomplete(ctx context.Context) {
 	var sig strings.Builder
 
-	for _, inc := range c.incomplete {
+	// a place that has not ended its first look is not a failure: it is told by the status, and by the start bound
+	reported := slices.DeleteFunc(slices.Clone(c.incomplete), func(inc IncompleteSource) bool {
+		return slices.ContainsFunc(c.waiting, func(scope flagsource.Scope) bool { return scope.String() == inc.Source })
+	})
+
+	for _, inc := range reported {
 		sig.WriteString(inc.Source + ":" + inc.Reason + ";")
 	}
 
@@ -512,7 +540,7 @@ func (c *Consumer) noteIncomplete(ctx context.Context) {
 
 	c.lastIncomplete = sig.String()
 
-	for _, inc := range c.incomplete {
+	for _, inc := range reported {
 		c.log.LogAttrs(ctx, slog.LevelWarn, "flag data: a source could not be listed, its flag sets stay as they are",
 			slog.String("source", inc.Source), slog.String("reason", inc.Reason), slog.String("detail", inc.Detail))
 	}
@@ -608,8 +636,9 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		LastApplied:     now,
 		Invalid:         invalid,
 		Incomplete:      c.incomplete,
-		StartTimedOut:   c.timedOut && len(c.incomplete) > 0,
-		Ready:           true,
+		Waiting:         waitingOf(incompleteOf(scopesAsIncomplete(c.waiting))),
+		StartTimedOut:   c.timedOut && len(c.waiting) > 0,
+		Ready:           c.pulled,
 		PassesSeen:      c.stats.PassesSeen,
 	}
 	c.mu.Unlock()
@@ -621,7 +650,10 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		c.submit(res)
 	}
 
-	c.readyOnce.Do(func() { close(c.ready) })
+	if c.pulled {
+		c.readyOnce.Do(func() { close(c.ready) })
+	}
+
 	c.noteInvalid(ctx, invalid)
 
 	if recovered {

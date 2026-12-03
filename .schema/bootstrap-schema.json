@@ -1511,7 +1511,8 @@
                     "default": 20000
                 },
                 "startTimeout": {
-                    "$ref": "#/$defs/Duration"
+                    "$ref": "#/$defs/Duration",
+                    "default": "60s"
                 },
                 "eventAccelerator": {
                     "$ref": "#/$defs/EventAccelerator"

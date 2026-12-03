@@ -29,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
@@ -337,10 +338,14 @@ type relayRig struct {
 	drainBody string
 	plain     string
 	// baseGen is the number of generations of the store that this relay did not see: it started after them.
-	baseGen     uint64
+	baseGen uint64
+	// extraGen is the number of generations that the first pull took beyond the one that the tests count.
+	extraGen    uint64
 	drainStatus int
 	snapshot    uint64
 	storeDown   bool
+	// pulled tells that awaitFirstPull ran.
+	pulled bool
 }
 
 type rigOptions struct {
@@ -612,11 +617,43 @@ func (r *relayRig) awaitRound(ok func(flagruntime.RoundResult) bool) {
 	}
 }
 
-// awaitGeneration waits for the engine to apply the generation.
+// awaitGeneration waits for the engine to apply the generation. The first one waits for the first pull of every source:
+// the sources are independent, so a first pull that a test counts as one generation may have taken more, and the
+// generations after it are counted from the one that it ended with.
 func (r *relayRig) awaitGeneration(gen uint64) {
 	r.store.t.Helper()
+
+	if gen-r.baseGen == 1 && !r.pulled && r.opsURL != "" {
+		r.awaitFirstPull()
+	}
+
 	// the generation is the count of changes this relay saw: a relay that joins a store later has fewer
-	r.awaitRound(func(res flagruntime.RoundResult) bool { return res.Generation == gen-r.baseGen })
+	r.awaitRound(func(res flagruntime.RoundResult) bool { return res.Generation == gen-r.baseGen+r.extraGen })
+}
+
+// awaitFirstPull waits until /readyz says that every source reported once, reads the generation that is served then,
+// and remembers how many generations the first pull took beyond the one that a test counts.
+func (r *relayRig) awaitFirstPull() {
+	t := r.store.t
+	t.Helper()
+
+	require.Eventually(
+		t,
+		func() bool { return ready(t, strings.TrimPrefix(r.opsURL, "http://")) },
+		waitBound,
+		time.Millisecond,
+		r.stderr.String(),
+	)
+
+	status, body := get(t, r.opsURL+"/info", nil)
+	require.Equal(t, http.StatusOK, status)
+
+	var info model.InfoResponse
+
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NotNil(t, info.Config)
+
+	r.pulled, r.extraGen = true, info.Config.Generation-1
 }
 
 // poll lets the reader poll once and waits for the generation that was last published to be live.

@@ -365,6 +365,20 @@ func (r *rig) awaitGeneration(t *testing.T, gen uint64) {
 	r.awaitGenerationWithin(t, gen, waitBound)
 }
 
+// awaitFirstPull waits until every source reported once and the engine applied what the first pull produced, and
+// returns the generation that is served then. The sources are independent, so how many generations the first pull
+// took depends on the order of their answers: a test counts from the one it returns.
+func (r *rig) awaitFirstPull(t *testing.T) uint64 {
+	t.Helper()
+
+	require.Eventually(t, func() bool { return r.core.Status().FlagSources.Data.Ready }, waitBound, time.Millisecond)
+
+	gen := r.core.Status().FlagSources.Data.Generation
+	r.awaitGeneration(t, gen)
+
+	return gen
+}
+
 // hungBound is shorter than the 20 seconds after which the request of a hung server ends by itself: what happens within
 // it did not wait for that request.
 const hungBound = 5 * time.Second

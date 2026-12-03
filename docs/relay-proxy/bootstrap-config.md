@@ -530,7 +530,7 @@ flagSets:
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `maxObjects` | integer | `20000` | 1 or more; the budget of **each source** in a look (flag set files, flag files and segments files, with 1 GiB of bytes). A source over it is left as it is and the other sources go on |
-| `startTimeout` | duration | none (waits for ever) | A positive duration; how long a new relay waits for every source to be listed once. After it, the relay is ready with the sources that were listed, see [Sources that never complete](flag-sources.md#a-source-that-never-completes) |
+| `startTimeout` | duration | `1m` | A positive duration (zero is refused); how long a starting relay waits for every source to report once before `/readyz` says ready. After it, the relay is ready, and the sources that have not answered are problems in `/info`, see [Sources that never complete](flag-sources.md#a-source-that-never-completes) |
 | `eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`; see [Event accelerator](event-accelerator.md) |
 | `eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
 

@@ -46,7 +46,8 @@ func (c *Consumer) Status() Status {
 	return c.stats
 }
 
-// Ready returns a channel that is closed when the first full pass was applied.
+// Ready returns a channel that is closed when the first pull is complete: every source reported once (listed, or
+// failed), the start bound passed, or a restored state was seeded.
 func (c *Consumer) Ready() <-chan struct{} { return c.ready }
 
 // IncompleteSource is a place that the last pass could not list: its flag sets stay exactly as they were.

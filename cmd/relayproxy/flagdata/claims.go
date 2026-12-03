@@ -74,7 +74,7 @@ func pick(claimants []*claimant) *picked {
 			got.origins = append(got.origins, claim.unt.origin)
 		}
 
-		if chosen == nil || chosen != claim.unt.cur {
+		if !claim.unt.ghost && (chosen == nil || chosen != claim.unt.cur) {
 			got.invalid = append(
 				got.invalid,
 				Problem{File: claim.unt.label, Reason: claim.reason, KeptPrevious: chosen != nil && !chosen.stub},

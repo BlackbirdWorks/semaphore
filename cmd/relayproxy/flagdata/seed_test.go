@@ -85,7 +85,34 @@ func TestConsumer_Seed(t *testing.T) {
 		assert.Equal(t, uint64(1), contents[0].Generation)
 		assert.Len(t, contents[0].Objects, 2)
 		assert.Equal(t, uint64(1), rig.cons.Status().Generation)
-		assert.False(t, rig.cons.Status().Ready, "a restored state is not a pass: the relay is not ready on it")
+		assert.True(t, rig.cons.Status().Ready, "a restored state is served at once and counts as the first pull")
+	})
+
+	t.Run("a place that cannot be listed leaves the restored flag sets as they are", func(t *testing.T) {
+		t.Parallel()
+
+		rig := newRig(t)
+		rig.cons.Seed(restored)
+
+		down := pass()
+		down.Incomplete = []flagsource.Incomplete{
+			{Scope: downScope(), Reason: flagsource.ReasonUnavailable, Detail: textDown},
+		}
+		rig.feed(down)
+
+		status := rig.cons.Status()
+		assert.Equal(t, uint64(1), status.Generation, "the restored generation is not replaced by an empty one")
+		assert.Equal(t, 1, status.FlagSets)
+		assert.Len(t, rig.rec.all(), 1)
+		assert.Len(t, status.Incomplete, 1)
+		assert.Empty(t, status.Invalid, "a restored flag set that is kept is no problem of a file")
+
+		// every place is listed and the flag set file is not there: it goes
+		rig.feed(pass())
+
+		status = rig.cons.Status()
+		assert.Equal(t, uint64(2), status.Generation)
+		assert.Equal(t, 0, status.FlagSets)
 	})
 
 	t.Run("the first pass with the same content makes no generation", func(t *testing.T) {

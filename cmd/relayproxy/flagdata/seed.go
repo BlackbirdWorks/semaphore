@@ -77,9 +77,14 @@ func (c *Consumer) Seed(restored *Restored) {
 		})
 	}
 
+	// a restored state is served at once and counts as the first pull: the sources confirm or change it
+	c.pulled = true
+
 	c.mu.Lock()
 	c.stats.Generation, c.stats.ContentChecksum = c.gen, c.sum
+	c.stats.Ready = true
 	c.mu.Unlock()
+	c.readyOnce.Do(func() { close(c.ready) })
 }
 
 // restoredVariants rebuilds the last good version of each flag set file from a restored manifest, by the name of the

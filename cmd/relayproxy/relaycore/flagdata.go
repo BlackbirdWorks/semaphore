@@ -142,6 +142,7 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 		MaxTotalBytes: controlplane.DefaultMaxTotalBytes * int64(sources),
 	}
 
+	dcfg.StartTimeout = bootstrap.DefaultStartTimeout
 	if sets.StartTimeout != nil {
 		dcfg.StartTimeout = time.Duration(*sets.StartTimeout)
 	}

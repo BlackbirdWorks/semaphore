@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -897,17 +898,18 @@ func downScope() flagsource.Scope {
 	return flagsource.Scope{Connection: "bucket-down", Prefix: dirSets}
 }
 
-// passWithout is the end of a pass that could not list the source of downScope.
-func passWithout(keys ...string) flagsource.Event {
+// passWaiting is the end of a pass in which the source of downScope has not ended its first look.
+func passWaiting(keys ...string) flagsource.Event {
 	event := pass(keys...)
+	event.Waiting = []flagsource.Scope{downScope()}
 	event.Incomplete = []flagsource.Incomplete{
-		{Scope: downScope(), Reason: flagsource.ReasonUnavailable, Detail: textDown},
+		{Scope: downScope(), Reason: flagsource.ReasonUnavailable, Detail: "the first look at the place has not ended"},
 	}
 
 	return event
 }
 
-func newTimeoutRig(t *testing.T, timeout time.Duration) (*rig, *bytes.Buffer) {
+func newBoundRig(t *testing.T, timeout time.Duration) (*rig, *bytes.Buffer) {
 	t.Helper()
 
 	rec := &recorder{}
@@ -926,24 +928,43 @@ func newTimeoutRig(t *testing.T, timeout time.Duration) (*rig, *bytes.Buffer) {
 	}, logs
 }
 
-// A source that never completes keeps a new relay out for ever, unless startTimeout is set: then the relay is ready
-// with the sources that were listed, names the one that was not, and says so once in the log.
-func TestConsumer_StartTimeout(t *testing.T) {
+// A flag set is served as soon as its own source has loaded; the first pull is complete when every source reported
+// once, a failure counts, and a source that has not reported is named as waiting.
+func TestConsumer_Handle_FirstPull(t *testing.T) {
 	t.Parallel()
 
+	one := setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)})
+	failed := pass(setOne)
+	failed.Incomplete = []flagsource.Incomplete{
+		{Scope: downScope(), Reason: flagsource.ReasonUnavailable, Detail: textDown},
+	}
+
 	tests := []struct {
-		name        string
-		timeout     time.Duration
-		advance     time.Duration
-		wantFlagSet int
-		wantReady   bool
-		wantTimeout bool
+		name            string
+		events          []flagsource.Event
+		wantWaiting     []string
+		wantIncomplete  int
+		wantFlagSets    int
+		wantReady       bool
+		wantReadyClosed bool
 	}{
-		{name: "no timeout: waits for ever", advance: 1000 * time.Hour, wantReady: false},
-		{name: "a timeout that has not passed", timeout: 5 * time.Minute, advance: time.Minute, wantReady: false},
 		{
-			name: "a timeout that has passed", timeout: 5 * time.Minute, advance: 5 * time.Minute, wantReady: true,
-			wantFlagSet: 1, wantTimeout: true,
+			name:   "one source answers, the other has not: served, not ready, the other is named",
+			events: []flagsource.Event{one, passWaiting(setOne)}, wantWaiting: []string{downScope().String()},
+			wantIncomplete: 1, wantFlagSets: 1,
+		},
+		{
+			name: "every source answers: ready", events: []flagsource.Event{one, pass(setOne)},
+			wantFlagSets: 1, wantReady: true, wantReadyClosed: true,
+		},
+		{
+			name:   "a source that failed its first look has reported: ready, and named as a problem",
+			events: []flagsource.Event{one, failed}, wantIncomplete: 1, wantFlagSets: 1,
+			wantReady: true, wantReadyClosed: true,
+		},
+		{
+			name: "a source with no files has reported: ready, nothing served", events: []flagsource.Event{pass()},
+			wantReady: true, wantReadyClosed: true,
 		},
 	}
 
@@ -951,65 +972,160 @@ func TestConsumer_StartTimeout(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig, logs := newTimeoutRig(t, tt.timeout)
-
-			assert.Equal(t, []string{downScope().String()}, rig.cons.Status().Waiting, "before the first look")
-
-			one := setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)})
-
-			rig.feed(one, passWithout(setOne))
-			assert.False(t, rig.cons.Status().Ready, "the first look is inside every timeout")
-			assert.Equal(t, []string{downScope().String()}, rig.cons.Status().Waiting)
-
-			rig.clk.Advance(tt.advance)
-			rig.feed(passWithout(setOne))
+			rig, _ := newBoundRig(t, 0)
+			rig.feed(tt.events...)
 
 			status := rig.cons.Status()
 			assert.Equal(t, tt.wantReady, status.Ready)
-			assert.Equal(t, tt.wantFlagSet, status.FlagSets)
-			assert.Equal(t, tt.wantTimeout, status.StartTimedOut)
-			assert.Len(t, status.Incomplete, 1, "the source that was not listed stays named")
+			assert.Equal(t, tt.wantWaiting, status.Waiting)
+			assert.Len(t, status.Incomplete, tt.wantIncomplete)
+			assert.Equal(t, tt.wantFlagSets, status.FlagSets)
+			assert.False(t, status.StartTimedOut)
 
-			if tt.wantReady {
-				assert.Empty(t, status.Waiting)
-				assert.Equal(t, 1, strings.Count(logs.String(), "the start timeout is over"))
-
-				// a later look logs nothing more, and the source that comes back is served at once
-				rig.feed(pass(setOne))
-				assert.False(t, rig.cons.Status().StartTimedOut)
-				assert.Equal(t, 1, strings.Count(logs.String(), "the start timeout is over"))
-			} else {
-				assert.Equal(t, []string{downScope().String()}, status.Waiting)
+			select {
+			case <-rig.cons.Ready():
+				assert.True(t, tt.wantReadyClosed)
+			default:
+				assert.False(t, tt.wantReadyClosed)
 			}
 		})
 	}
 }
 
-// The wait ends by itself when no look ends at all: the timer of the consumer, not an event, makes the relay ready.
-func TestConsumer_Run_StartTimeoutEndsTheWait(t *testing.T) {
+// A source that has not reported keeps ready from being true until it does or the start bound passes. The bound is a
+// deadline of the context of Run, so the test runs on the fake clock of a synctest bubble.
+func TestConsumer_Run_StartBound(t *testing.T) {
 	t.Parallel()
 
-	rig, _ := newTimeoutRig(t, time.Millisecond)
+	const bound = time.Minute
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
+	one := setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)})
 
-	events := make(chan flagsource.Event)
-	done := make(chan error, 1)
-
-	go func() { done <- rig.cons.Run(ctx, events) }()
-
-	select {
-	case <-rig.cons.Ready():
-	case <-time.After(10 * time.Second):
-		require.FailNow(t, "the start timeout did not make the relay ready")
+	tests := []struct {
+		name            string
+		timeout         time.Duration
+		advance         time.Duration
+		answer          bool
+		wantReady       bool
+		wantTimedOut    bool
+		wantTimeoutLogs int
+		wantFlagSets    int
+		wantIncomplete  int
+	}{
+		{name: "before the bound", timeout: bound, advance: bound - time.Second, wantFlagSets: 1, wantIncomplete: 1},
+		{
+			name:            "the bound passes: ready, the source stays a problem",
+			timeout:         bound,
+			advance:         bound,
+			wantReady:       true,
+			wantTimedOut:    true,
+			wantTimeoutLogs: 1,
+			wantFlagSets:    1,
+			wantIncomplete:  1,
+		},
+		{
+			name: "the source answers before the bound: ready at once, nothing waits for the bound", timeout: bound,
+			answer: true, wantReady: true, wantFlagSets: 1,
+		},
+		{name: "no bound: waits for ever", advance: 1000 * time.Hour, wantFlagSets: 1, wantIncomplete: 1},
 	}
 
-	status := rig.cons.Status()
-	assert.True(t, status.Ready)
-	assert.True(t, status.StartTimedOut)
-	assert.Equal(t, 0, status.FlagSets)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	cancel()
-	require.NoError(t, <-done)
+			synctest.Test(t, func(t *testing.T) {
+				rig, logs := newBoundRig(t, tt.timeout)
+				ctx, cancel := context.WithCancel(t.Context())
+				events := make(chan flagsource.Event)
+				done := make(chan error, 1)
+
+				go func() { done <- rig.cons.Run(ctx, events) }()
+
+				events <- one
+
+				events <- passWaiting(setOne)
+
+				synctest.Wait()
+
+				assert.False(t, rig.cons.Status().Ready, "the first look is inside every bound")
+
+				if tt.answer {
+					events <- pass(setOne)
+				}
+
+				time.Sleep(tt.advance)
+				synctest.Wait()
+
+				status := rig.cons.Status()
+				assert.Equal(t, tt.wantReady, status.Ready)
+				assert.Equal(t, tt.wantTimedOut, status.StartTimedOut)
+				assert.Equal(t, tt.wantFlagSets, status.FlagSets)
+				assert.Len(t, status.Incomplete, tt.wantIncomplete)
+				assert.Equal(t, tt.wantTimeoutLogs, strings.Count(logs.String(), "the start timeout is over"))
+
+				if tt.wantTimedOut {
+					// the source answers later: its flag sets appear and the problem clears, with no restart
+					events <- pass(setOne)
+
+					synctest.Wait()
+
+					status = rig.cons.Status()
+					assert.True(t, status.Ready)
+					assert.False(t, status.StartTimedOut)
+					assert.Empty(t, status.Incomplete)
+					assert.Empty(t, status.Waiting)
+				}
+
+				cancel()
+				require.NoError(t, <-done)
+			})
+		})
+	}
+}
+
+// When no look ends at all the bound still makes the relay ready: an empty generation is applied, and every expected
+// source is named as a problem.
+func TestConsumer_Run_StartBoundWithNoLook(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newBoundRig(t, time.Minute)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+
+		go func() { done <- rig.cons.Run(ctx, make(chan flagsource.Event)) }()
+
+		time.Sleep(time.Minute)
+		synctest.Wait()
+
+		status := rig.cons.Status()
+		assert.True(t, status.Ready)
+		assert.True(t, status.StartTimedOut)
+		assert.Equal(t, 0, status.FlagSets)
+		assert.Equal(t, uint64(1), status.Generation)
+		require.Len(t, status.Incomplete, 1)
+		assert.Equal(t, downScope().String(), status.Incomplete[0].Source)
+
+		cancel()
+		require.NoError(t, <-done)
+	})
+}
+
+// Cancelling the run during the wait ends it cleanly: the bubble fails the test for a goroutine that is left.
+func TestConsumer_Run_CancelDuringTheWait(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		rig, _ := newBoundRig(t, time.Hour)
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+
+		go func() { done <- rig.cons.Run(ctx, make(chan flagsource.Event)) }()
+
+		synctest.Wait()
+		cancel()
+		require.NoError(t, <-done)
+		assert.False(t, rig.cons.Status().Ready)
+	})
 }

@@ -96,7 +96,7 @@ acme-team-a/
 | `flagSets.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
 | `flagSets.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
 | `flagSets.maxObjects` | `20000` | The budget of **each source** in a look: the most objects (flag set files and flag files) it may read; more leaves that source as it is, see [Limits](#limits) |
-| `flagSets.startTimeout` | none (waits for ever) | How long a new relay waits for every source to be listed once, see [A source that never completes](#a-source-that-never-completes) |
+| `flagSets.startTimeout` | `1m` | How long a starting relay waits for every source to report once before `/readyz` says ready, see [A source that never completes](#a-source-that-never-completes) |
 | `flagSets.eventAccelerator` | off | Look at once when S3 says something changed, see [event accelerator](event-accelerator.md) |
 | `connections.<name>.maxRequestsPerSecond` | none | Optional cap on the requests through one connection, see [Request limit](#request-limit) |
 | `controlPlane.cacheDir` | none | Optional, see [Cache directory](#cache-directory) |
@@ -160,10 +160,12 @@ A flag set file that two sources contain belongs to the first of them: only that
 
 At the start, with no restored state:
 
-- The relay is not ready until every source was listed. A source whose first look has not ended, or failed, counts as one
-  that is not listed yet.
-- With no `flagSets.startTimeout` the relay waits for ever, and serves no flag set meanwhile, not even those of the
-  sources that are healthy. See [A source that never completes](#a-source-that-never-completes).
+- Every flag set is served as soon as its own source has loaded. A source that is slow or down holds back only its own
+  flag sets.
+- The relay is ready (`/readyz`) when every source has reported once: its first look ended, listed or failed. A source
+  that fails reports at once.
+- A source that has not reported when `flagSets.startTimeout` (one minute by default) passes does not keep the relay
+  from being ready. See [A source that never completes](#a-source-that-never-completes).
 
 ## How the relay finds files
 
@@ -173,8 +175,9 @@ At the start, with no restored state:
 - **Keep flag files out of the flag set prefix.** A flag file under a source prefix is read as a flag set file and
   fails. Use two prefixes: `flagsets/` for the sources and `flags/` for the flag files.
 - A file removed from the bucket removes its flag set, and its keys, at the next look. On an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository or a Kubernetes ConfigMap, a file that stops being served keeps its flags: see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).
-- **The relay keeps no state on disk.** After a restart it reads everything again from the buckets and is ready after
-  the first look that succeeds. With the bucket unreachable at the start it is not ready until it is reachable.
+- **The relay keeps no state on disk.** After a restart it reads everything again from the buckets, serves each flag set
+  as soon as its source has loaded, and is ready when every source has reported once, or when `flagSets.startTimeout`
+  passes. With a bucket unreachable at the start, the flag sets of that bucket are served when it is reachable.
 - A `prefix` entry lists one directory of at most 1000 keys, and a flag set file may have at most 16 `prefix` entries.
   A file that goes over either, or names a prefix the store refuses to list, is invalid on its own: the others go on.
 
@@ -235,30 +238,33 @@ The relay keeps serving the last good state, and never serves half of a change.
 - The text of a flag set file that an error repeats (for example a `connection:` value) is quoted, cut to 40
   characters and free of control characters.
 - With no flag set file the relay is ready and serves no flag set: every key is `401`.
-- At a start the relay is ready after a look in which **every source was listed**, or at once when the cache directory
-  restored a state. A source that is down at the start keeps the relay not ready, so that a team whose bucket is down
-  never gets `401`; the other replicas go on serving. A flag set file that cannot be read at the start keeps its source
-  waiting the same way, until it is read. A flag set file whose flag file is missing or invalid never delays it. The
-  `/readyz` reason is `waiting-for-flag-sets`, and its body names the sources still waited for.
+- At a start the relay serves each flag set as soon as its own source has loaded, and is ready when **every source has
+  reported once** (listed, or failed), or at once when the cache directory restored a state. Until then `/readyz` answers
+  `503` with the reason `waiting-for-flag-sets`, and the flag sets that are loaded are served: serving and readiness are
+  separate. A flag set file whose flag file is missing or invalid never delays either.
 - A flag set that never had a good version (its flag file is missing or invalid since the relay started) is not served:
   a request with its API key gets `401`, as for an unknown key.
   - The file is listed in `config.flagSources.invalid` of `/info` with the reason (`keptPrevious` is `false`).
   - The log has one `WARN` line, `flag data: a flag set file is not usable`, with the file and the reason. It is not
     repeated while the problem stays the same.
-- A source that stays down keeps a new relay from becoming ready, unless you set `flagSets.startTimeout`, see below.
+- A source that stays down does not keep a new relay from becoming ready for longer than `flagSets.startTimeout`, see below.
 
 ## A source that never completes
 
-A bucket that was deleted, a wrong region or a permission that is never granted keeps every new relay out of rotation
-for ever. Old replicas keep serving, so a rolling update stalls, and a replacement pod can not join.
+A bucket that was deleted, a wrong region or a permission that is never granted never answers a look. It holds back only
+its own flag sets: the other sources are served as they load.
 
-- `/readyz` answers `503` with the reason `waiting-for-flag-sets` and no name. `/info` on the `ops` listener shows the
-  sources it still waits for (a connection and a prefix, at most ten) in `waitingFor`, and `incompleteSources`.
-- `flagSets.startTimeout` (a duration, for example `2m`) ends the wait. It is not set by default. It needs a restart.
+- `/readyz` answers `503` with the reason `waiting-for-flag-sets` until every source has reported once, or until
+  `flagSets.startTimeout` passes. Then it answers `200`, and its state is `degraded` while a source is a problem.
+- `/info` on the `ops` listener names the sources that have not reported (a connection and a prefix, at most ten) in
+  `waitingFor`, and every source that is a problem in `incompleteSources`. After the bound `startTimedOut` is true until
+  they report.
+- A source that comes back later is served with no restart: its flag sets appear, and the problem clears.
+- `flagSets.startTimeout` is a duration, one minute by default, and must be positive. It needs a restart.
 
 ```yaml
 flagSets:
-  startTimeout: 2m
+  startTimeout: 30s
   sources:
     - {connection: team-a, prefix: flagsets/}
     - {connection: team-b, prefix: flagsets/}
@@ -266,15 +272,17 @@ flagSets:
 
 The trade-off:
 
-- **No timeout (default), the relay waits for ever:** no wrong answer, a team whose bucket is down never gets `401`
-  from a new replica.
-- **No timeout:** a rollout can stall until the bucket is back, or until you remove the source.
-- **With `startTimeout`, the relay becomes ready with the sources that were listed:** the rollout goes on.
-- **With `startTimeout`:** the clients of the bucket that is down get `401` from the new replicas until it is back.
-  A `WARN` log names the sources once, and `startTimedOut` of `/info` is true meanwhile.
+- **A new replica joins the rotation when the bound passes,** also when a bucket is down: the rollout goes on.
+- **Until that bucket is back,** the clients whose API keys belong to its flag sets get `401` from the new replica. The
+  replicas that already have those flag sets keep answering.
+- **A longer bound** waits longer for slow buckets before the replica takes traffic. A `WARN` log names the sources once
+  when the bound passes.
 
-Until a source is listed, its claims are not known: a file of a source listed after it can take a name or key of it.
-Put the sources in the order of trust, see [Two files claim the same name or key](#two-files-claim-the-same-name-or-key).
+Until a source has reported, its claims are not known. A file of another source that loaded first is served, and when
+the earlier source loads, the claim goes by order, see
+[Two files claim the same name or key](#two-files-claim-the-same-name-or-key). A flag set file that two sources can both
+name, because the prefix of one is inside the prefix of the other, is read by the earlier source only: the later source
+never serves it first.
 
 ## Two files claim the same name or key
 
@@ -331,8 +339,9 @@ other flag sets.
   its claims, and every other flag set of the bucket updates in the same look.
 - The two exceptions:
   - **A file that was never read in this process** (a start, a new file) and that fails like this has unknown claims.
-    Its source is left exactly as it is for that look, and a relay with no state is not ready until every source has
-    been read once: the same as a bucket that is down. It ends with the failure.
+    Its source is left exactly as it is for that look: the same as a bucket that is down, and the source is a problem
+    in `/info` until the file is read. The other sources are served, and the source has reported once (a failure
+    counts), so it does not keep the relay from being ready.
     - Why the whole source waits and the file is not just skipped: the unknown file may claim a name or key that a
       source listed after it holds, and the earlier source wins such a claim. Serving the later file meanwhile would
       give the claim away, and take it back at the next look.

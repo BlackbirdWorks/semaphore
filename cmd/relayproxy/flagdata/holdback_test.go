@@ -217,12 +217,14 @@ func TestConsumer_Handle_FirstReadThatFailsLeavesTheSourceIncomplete(t *testing.
 		Incomplete: []flagsource.Incomplete{{Scope: scope, Reason: flagsource.ReasonUnavailable, Detail: detailDown}},
 	}
 
-	// A could not be read, and nothing is known of its claims: B is not served, the relay is not ready
+	// A could not be read, and nothing is known of its claims: B is served at once (every flag set is served as soon as
+	// its own source has loaded), and the failed place is a problem; the failure is a report, so the relay is ready
 	rig.feed(setWith(fileSquatter, "b"), incomplete)
 
 	status := rig.cons.Status()
-	assert.False(t, status.Ready)
-	assert.Empty(t, rig.rec.all())
+	assert.True(t, status.Ready)
+	assert.Equal(t, 1, status.FlagSets)
+	assert.Len(t, status.Incomplete, 1)
 
 	// the next pass reads both: both claim the key, and A comes first by its object key
 	rig.feed(claimedUnreadable(), pass(fileHolder, fileSquatter))
@@ -362,24 +364,27 @@ func TestConsumer_Handle_IncompleteSources(t *testing.T) {
 	}}
 	setA, setB := refIn(bucketA, "sets/a.yaml"), refIn(bucketB, "sets/b.yaml")
 
-	t.Run("a start with a source down is not ready, and is ready when the source is back", func(t *testing.T) {
-		t.Parallel()
+	t.Run(
+		"a start with a source down serves the others, and serves it too when the source is back",
+		func(t *testing.T) {
+			t.Parallel()
 
-		rig := newRig(t)
-		rig.feed(setIn(bucketA, "sets/a.yaml", "ka", 1), passOf(down, setA))
+			rig := newRig(t)
+			rig.feed(setIn(bucketA, "sets/a.yaml", "ka", 1), passOf(down, setA))
 
-		status := rig.cons.Status()
-		assert.False(t, status.Ready)
-		assert.Empty(t, rig.rec.all())
-		require.Len(t, status.Incomplete, 1)
-		assert.Equal(t, "unavailable", status.Incomplete[0].Reason)
+			status := rig.cons.Status()
+			assert.True(t, status.Ready, "the source that is down has reported its failure")
+			assert.Equal(t, 1, status.FlagSets, "the flag set of A is served while B is down")
+			require.Len(t, status.Incomplete, 1)
+			assert.Equal(t, "unavailable", status.Incomplete[0].Reason)
 
-		rig.feed(setIn(bucketB, "sets/b.yaml", "kb", 1), passOf(nil, setA, setB))
-		status = rig.cons.Status()
-		assert.True(t, status.Ready)
-		assert.Equal(t, 2, status.FlagSets)
-		assert.Empty(t, status.Incomplete)
-	})
+			rig.feed(setIn(bucketB, "sets/b.yaml", "kb", 1), passOf(nil, setA, setB))
+			status = rig.cons.Status()
+			assert.True(t, status.Ready)
+			assert.Equal(t, 2, status.FlagSets)
+			assert.Empty(t, status.Incomplete)
+		},
+	)
 
 	t.Run("a source that is down keeps its flag sets while the others change", func(t *testing.T) {
 		t.Parallel()
