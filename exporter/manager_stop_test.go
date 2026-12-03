@@ -1,0 +1,215 @@
+package exporter_test
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+)
+
+// hungExporter is an exporter whose Export does not return until the context ends (honour) or the test releases it
+// (the exporter ignores its context, like a client without a deadline).
+type hungExporter struct {
+	started   chan struct{}
+	release   chan struct{}
+	exported  atomic.Int64
+	cancelled atomic.Bool
+	calls     atomic.Int64
+	honour    bool
+	hang      bool
+	once      sync.Once
+}
+
+func newHungExporter(honour, hang bool) *hungExporter {
+	return &hungExporter{started: make(chan struct{}), release: make(chan struct{}), honour: honour, hang: hang}
+}
+
+func (*hungExporter) IsBulk() bool { return true }
+
+func (h *hungExporter) Export(ctx context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+	h.calls.Add(1)
+	h.once.Do(func() { close(h.started) })
+
+	if h.hang {
+		if h.honour {
+			select {
+			case <-ctx.Done():
+				h.cancelled.Store(true)
+
+				return context.Cause(ctx)
+			case <-h.release:
+			}
+		} else {
+			<-h.release
+		}
+	}
+
+	h.exported.Add(int64(len(events)))
+
+	return nil
+}
+
+func TestManager_Stop(t *testing.T) {
+	t.Parallel()
+
+	const deadline = 3 * time.Second
+
+	tests := []struct {
+		name string
+		// events is the number of events queued; the threshold of the exporter is 5, so 10 start a background flush
+		// and 4 wait for the periodic one
+		events       int
+		wantPending  int64
+		wantExported int64
+		wantTook     time.Duration
+		// honour and hang describe the exporter, built inside the bubble: its channels belong to it
+		honour bool
+		hang   bool
+		// start starts the manager; periodic makes its ticker fire every second
+		start        bool
+		periodic     bool
+		endedContext bool
+		wantCancel   bool
+		wantErr      bool
+	}{
+		{
+			name:   "a hung exporter that honours its context is cancelled at the deadline",
+			honour: true, hang: true, events: 10, start: true,
+			wantErr: true, wantPending: 10, wantCancel: true, wantTook: deadline,
+		},
+		{
+			name:   "a hung exporter that ignores its context is abandoned at the deadline",
+			honour: false, hang: true, events: 10, start: true,
+			wantErr: true, wantPending: 10, wantTook: deadline, wantExported: 10,
+		},
+		{
+			name:   "a periodic flush that hangs ends at the deadline",
+			honour: true, hang: true, events: 4, start: true, periodic: true,
+			wantErr: true, wantPending: 4, wantCancel: true, wantTook: deadline,
+		},
+		{
+			name:   "a healthy exporter has flushed what was queued, with no Start",
+			honour: true, hang: false, events: 10, wantExported: 10,
+		},
+		{
+			name:   "a context that ended sends nothing",
+			honour: true, hang: false, events: 4, endedContext: true,
+			wantErr: true, wantPending: 4,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(t, func(t *testing.T) {
+				exp := newHungExporter(tt.honour, tt.hang)
+
+				cfg := exporter.Config{Exporter: exp, MaxEventInMemory: 5, FlushInterval: time.Hour}
+				if tt.periodic {
+					cfg.FlushInterval = time.Second
+				}
+
+				mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{cfg}, time.Hour, nil)
+
+				if tt.start {
+					mgr.Start()
+				}
+
+				events := make([]*exporter.FeatureEvent, tt.events)
+				for i := range events {
+					events[i] = &exporter.FeatureEvent{Key: "k"}
+				}
+
+				mgr.QueueEvents(events)
+
+				if tt.start {
+					// the first Export is running (hung): on the fake clock the ticker has fired
+					<-exp.started
+				}
+
+				stopCtx, cancel := context.WithTimeout(t.Context(), deadline)
+				defer cancel()
+
+				if tt.endedContext {
+					cancel()
+				}
+
+				began := time.Now()
+				err := mgr.Stop(stopCtx)
+				took := time.Since(began)
+
+				if tt.wantErr {
+					var stopErr *exporter.StopError
+
+					require.ErrorAs(t, err, &stopErr)
+					assert.Equal(t, tt.wantPending, stopErr.Pending, "the error counts what was not sent")
+					require.ErrorIs(t, err, stopCtx.Err())
+				} else {
+					require.NoError(t, err)
+				}
+
+				assert.Equal(t, tt.wantTook, took, "Stop returns at the deadline, not before and not after")
+
+				// an exporter that ignores its context ends when the test lets it (its late call still succeeds):
+				// nothing is left behind
+				if !tt.honour {
+					close(exp.release)
+				}
+
+				synctest.Wait()
+
+				assert.Equal(t, tt.wantCancel, exp.cancelled.Load(), "the Export call was cancelled")
+				assert.Equal(t, tt.wantExported, exp.exported.Load(), "events exported")
+				assert.Zero(t, mgr.DroppedEvents(), "the events that Stop abandoned are not drops")
+
+				// a second Stop finds nothing running and has nothing more to flush than the first left
+				second, endSecond := context.WithTimeout(t.Context(), deadline)
+				defer endSecond()
+
+				_ = mgr.Stop(second)
+			})
+		})
+	}
+}
+
+// A double Stop and a Stop before Start return nil and call the exporter once.
+func TestManager_StopTwice(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		exp := newHungExporter(true, false)
+		mgr := exporter.NewManager[*exporter.FeatureEvent](
+			[]exporter.Config{{Exporter: exp, FlushInterval: time.Hour}}, time.Hour, nil)
+
+		mgr.AddEvent(&exporter.FeatureEvent{Key: "k"})
+
+		require.NoError(t, mgr.Stop(t.Context()))
+		require.NoError(t, mgr.Stop(t.Context()))
+
+		// Start after Stop starts nothing that outlives the bubble
+		mgr.Start()
+
+		require.NoError(t, mgr.Stop(t.Context()))
+		assert.Equal(t, int64(1), exp.calls.Load(), "the exporter was called once")
+		assert.Equal(t, int64(1), exp.exported.Load())
+	})
+}
+
+// The error of a stop that did not finish says how many events were left, never which.
+func TestStopError(t *testing.T) {
+	t.Parallel()
+
+	err := &exporter.StopError{Pending: 7, Err: assert.AnError}
+
+	require.EqualError(t, err, "exporter stop abandoned 7 pending event(s): "+assert.AnError.Error())
+	require.ErrorIs(t, err, assert.AnError)
+}

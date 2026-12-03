@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -434,11 +435,35 @@ func (m *managed) startClose(ctx context.Context) {
 			m.blockers.Wait()
 			close(m.in)
 			<-m.consumed
-			m.mgr.Stop()
+			m.stopManager(drain)
 			m.release(context.WithoutCancel(ctx))
 			m.finalize()
 		}()
 	})
+}
+
+// stopManager stops the manager within the drain deadline of the instance: the last flush runs with what is left of
+// it, and when it ends first the exporter calls in progress are cancelled and the events that were not sent are
+// logged with their count (the events themselves never, nor the error of the exporter) and counted by
+// [managed.finalize] as undelivered.
+func (m *managed) stopManager(drain context.Context) {
+	err := m.mgr.Stop(drain)
+	if err == nil {
+		return
+	}
+
+	pending := int64(0)
+
+	stopErr, ok := errors.AsType[*exporter.StopError](err)
+	if ok {
+		pending = stopErr.Pending
+	}
+
+	m.logger.LogAttrs(context.WithoutCancel(drain), slog.LevelWarn,
+		"the exporter did not flush all its events before the drain deadline: they are not delivered",
+		slog.String("exporter", m.def.Name), slog.Int64("pending", pending),
+		// the message of the error is not logged: an exporter error can carry the URL of its destination
+		slog.Bool("deadlinePassed", drain.Err() != nil))
 }
 
 // finalize folds the instance in its name: the drops of the manager, and the events that were handed and are

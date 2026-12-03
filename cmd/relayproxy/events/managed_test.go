@@ -40,8 +40,8 @@ func (p *plainManager) AddEvent(event events.Event) {
 
 func (p *plainManager) QueueEvents(batch []events.Event) { exporter.AddEach(p, batch) }
 
-func (*plainManager) Start() {}
-func (*plainManager) Stop()  {}
+func (*plainManager) Start()                     {}
+func (*plainManager) Stop(context.Context) error { return nil }
 
 func (p *plainManager) keys() []string {
 	p.mu.Lock()
@@ -85,7 +85,11 @@ type loggingManager struct {
 func (*loggingManager) AddEvent(events.Event)      {}
 func (*loggingManager) QueueEvents([]events.Event) {}
 func (*loggingManager) Start()                     {}
-func (l *loggingManager) Stop()                    { l.log.add(stepStop) }
+func (l *loggingManager) Stop(context.Context) error {
+	l.log.add(stepStop)
+
+	return nil
+}
 
 type orderLog struct {
 	order []string

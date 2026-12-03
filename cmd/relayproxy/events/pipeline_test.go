@@ -89,7 +89,7 @@ func (m *storeManager) QueueEvents(batch []exporter.ExportableEvent) {
 
 func (*storeManager) Start() {}
 
-func (m *storeManager) Stop() {
+func (m *storeManager) Stop(context.Context) error {
 	store := exporter.NewEventStoreWithLimit[exporter.ExportableEvent](time.Hour, 0, nil)
 	defer store.Stop()
 
@@ -116,10 +116,12 @@ func (m *storeManager) Stop() {
 	if ok && m.cfg.MaxBytes > 0 {
 		_ = batches.ProcessPendingBatches("c", m.cfg.MaxBytes, export)
 
-		return
+		return nil
 	}
 
 	_ = store.ProcessPendingEvents("c", export)
+
+	return nil
 }
 
 type sizeSetter interface {
