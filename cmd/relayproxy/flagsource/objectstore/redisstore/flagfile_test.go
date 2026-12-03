@@ -1,7 +1,8 @@
 package redisstore_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"strings"
 	"testing"
 
@@ -85,7 +86,7 @@ func TestRedisStore_FlagFile_Document(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.want, string(obj.Bytes))
-			assert.True(t, json.Valid(obj.Bytes))
+			assert.True(t, jsontext.Value(obj.Bytes).IsValid())
 			assert.Equal(t, hashHex(tt.want), obj.ETag)
 		})
 	}
@@ -151,16 +152,18 @@ func TestRedisStore_FlagFile_NotJSON(t *testing.T) {
 	assert.JSONEq(t, `{"alpha":`+flagOne+`,"broken":`+flagTwo+`}`, string(obj.Bytes))
 }
 
-// No key under the prefix is a flag file that is not there yet; a key that is gone when it is read, or that holds a
-// set, is left out.
+// No key under the prefix is the empty flag file (the newest state: no flag, as for GO Feature Flag), with an ETag of its
+// own, so that the flags that were served are replaced; a key that is gone when it is read, or that holds a set, is
+// left out.
 func TestRedisStore_FlagFile_Keys(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
 	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
 
-	_, err := read(t.Context(), store, goffKey, "")
-	require.ErrorIs(t, err, objectstore.ErrNotFound)
+	empty, err := read(t.Context(), store, goffKey, "")
+	require.NoError(t, err)
+	assert.Equal(t, "{}", string(empty.Bytes))
 
 	stub.Put("goff:alpha", flagOne)
 	stub.Put("goff:gone", flagTwo)
@@ -175,8 +178,11 @@ func TestRedisStore_FlagFile_Keys(t *testing.T) {
 	stub.FailKey("goff:gone", "")
 	stub.Delete("goff:gone")
 
-	_, err = read(t.Context(), store, goffKey, "")
-	require.ErrorIs(t, err, objectstore.ErrNotFound, "no flag left: not the empty flag file")
+	last, err := read(t.Context(), store, goffKey, obj.ETag)
+	require.NoError(t, err, "every flag deleted is a new state, not a file that is not there")
+	assert.Equal(t, "{}", string(last.Bytes))
+	assert.NotEqual(t, obj.ETag, last.ETag)
+	assert.Equal(t, empty.ETag, last.ETag)
 }
 
 // The ETag follows the document: a changed flag, a new flag and a removed flag move it, the order of the writes and a
@@ -257,12 +263,15 @@ func TestRedisStore_FlagFile_Listed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"goff:alpha"}, keysOf(page.Entries), "the file is below the folder goff/, the key is not")
 
-	// no flag: the file is not listed
+	// no flag: the file is still listed, as the empty flag file that is the newest state
 	stub.Delete("goff:alpha")
 
 	page, err = store.List(t.Context(), objectstore.ListRequest{Prefix: "goff/"})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"goff/other.json"}, keysOf(page.Entries))
+	assert.Equal(t, []objectstore.ListEntry{
+		{Key: goffKey, Marker: hashHex("{}"), Size: 2},
+		{Key: "goff/other.json", Marker: hashHex("{}"), Size: 2},
+	}, page.Entries)
 }
 
 // A document that is larger than a listing can carry is listed with a size above the limit of an object, so that the

@@ -164,13 +164,22 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 }
 
 // object is the content of a key: the value of a real key, or the assembled flag file of a virtual one. limit bounds
-// the assembled document.
+// the value and the assembled document.
 func (s *Store) object(ctx context.Context, key string, limit int64) ([]byte, error) {
 	if prefix, virtual := s.virtual[key]; virtual {
 		return s.assemble(ctx, prefix, limit)
 	}
 
-	value, found, err := s.read(ctx, key)
+	var (
+		content []byte
+		found   bool
+	)
+
+	err := s.values(ctx, []string{key}, limit, func(_ string, value []byte) error {
+		content, found = value, true
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -179,19 +188,5 @@ func (s *Store) object(ctx context.Context, key string, limit int64) ([]byte, er
 		return nil, objectstore.ErrNotFound
 	}
 
-	return value, nil
-}
-
-// read is one GET. A key that is not there, or holds no string, is not found.
-func (s *Store) read(ctx context.Context, key string) ([]byte, bool, error) {
-	value, err := s.client.Get(ctx, key).Bytes()
-
-	switch {
-	case err == nil:
-		return value, true, nil
-	case errors.Is(err, redis.Nil), isWrongType(err):
-		return nil, false, nil
-	}
-
-	return nil, false, classify(ctx, err)
+	return content, nil
 }

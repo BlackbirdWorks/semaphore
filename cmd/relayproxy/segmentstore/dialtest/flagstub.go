@@ -296,9 +296,24 @@ func (s *Stub) serveCommand(name string, args []string) (string, bool) {
 		if reply, handled := s.getWrongType(args); handled {
 			return reply, true
 		}
+	case "STRLEN":
+		return s.strlen(args), true
 	}
 
 	return s.reply(args)
+}
+
+// strlen answers STRLEN: the length of the string, zero for a key that is not there, WRONGTYPE for a set.
+func (s *Stub) strlen(args []string) string {
+	if reply, handled := s.getWrongType(args); handled {
+		return reply
+	}
+
+	s.mu.Lock()
+	value := s.values[args[1]]
+	s.mu.Unlock()
+
+	return ":" + strconv.Itoa(len(value)) + "\r\n"
 }
 
 func (s *Stub) getWrongType(args []string) (string, bool) {

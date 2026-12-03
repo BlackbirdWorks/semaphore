@@ -1,0 +1,252 @@
+package redisstore_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/redisstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
+)
+
+// roundTrips is a hook of go-redis that counts what the client sends: single commands by name, and pipelines.
+type roundTrips struct {
+	singles   map[string]int
+	pipelines []int
+	mu        sync.Mutex
+}
+
+func (r *roundTrips) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (r *roundTrips) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		r.mu.Lock()
+		r.singles[strings.ToLower(cmd.Name())]++
+		r.mu.Unlock()
+
+		return next(ctx, cmd)
+	}
+}
+
+func (r *roundTrips) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []redis.Cmder) error {
+		r.mu.Lock()
+		r.pipelines = append(r.pipelines, len(cmds))
+		r.mu.Unlock()
+
+		return next(ctx, cmds)
+	}
+}
+
+// counting makes the store count the round trips of its client.
+func counting() (*roundTrips, func(*redisstore.Config)) {
+	trips := &roundTrips{singles: map[string]int{}}
+
+	return trips, func(cfg *redisstore.Config) { cfg.Client.AddHook(trips) }
+}
+
+// commandsOf is the number of commands of the stub with a name.
+func commandsOf(stub *dialtest.Stub, name string) int {
+	count := 0
+
+	for _, args := range lower(stub.Commands()) {
+		if args[0] == name {
+			count++
+		}
+	}
+
+	return count
+}
+
+// A value over the size limit is never transferred: the length is asked first, and no GET is sent for it.
+func TestRedisStore_Get_OversizedValueIsNotRead(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put("big.yaml", strings.Repeat("x", 64<<10))
+
+	store := storeOn(t, stub.Address(), nil, nil)
+
+	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: "big.yaml", Limit: 1024})
+	require.ErrorIs(t, err, objectstore.ErrTooLarge)
+
+	assert.Equal(t, 1, commandsOf(stub, "strlen"))
+	assert.Zero(t, commandsOf(stub, "get"), "the value was not transferred")
+}
+
+// The same for the flags of a flag file: one value over the limit ends the read before any GET of its batch.
+func TestRedisStore_FlagFile_OversizedValueIsNotRead(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put("goff:a", flagOne)
+	stub.Put("goff:b", `"`+strings.Repeat("x", 64<<10)+`"`)
+
+	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
+
+	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: goffKey, Limit: 1024})
+	require.ErrorIs(t, err, objectstore.ErrTooLarge)
+	assert.Zero(t, commandsOf(stub, "get"), "no value was transferred")
+}
+
+// The values of a flag file are read in pipelines, never one command for each key: for 2,500 keys three pipelines of
+// lengths and three of values, and no single GET.
+func TestRedisStore_FlagFile_RoundTrips(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+
+	for i := range 2500 {
+		stub.Put("goff:f"+pad(i), `{"v":1}`)
+	}
+
+	trips, hook := counting()
+	store := storeOn(t, stub.Address(), nil, func(cfg *redisstore.Config) {
+		goffFile(prefixGOFF)(cfg)
+		hook(cfg)
+	})
+
+	obj, err := read(t.Context(), store, goffKey, "")
+	require.NoError(t, err)
+	assert.Equal(t, 2500, strings.Count(string(obj.Bytes), `"v":1`))
+
+	trips.mu.Lock()
+	defer trips.mu.Unlock()
+
+	assert.Zero(t, trips.singles["get"], "no single GET")
+	assert.Equal(t, 3, trips.singles["scan"], "the SCAN of 2,500 keys with COUNT 1000 is not more than its cursor needs")
+	assert.Equal(t, []int{1000, 1000, 1000, 1000, 500, 500}, trips.pipelines)
+}
+
+// The keys of a document are in order of their names, however many there are and whatever order the server names them
+// in.
+func TestRedisStore_FlagFile_KeysAreSorted(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+
+	var want []string
+
+	for i := range 60 {
+		name := fmt.Sprintf("f%02d", (i*37)%60)
+		stub.Put("goff:"+name, `{"v":1}`)
+	}
+
+	for i := range 60 {
+		want = append(want, fmt.Sprintf(`"f%02d":{"v":1}`, i))
+	}
+
+	store := storeOn(t, stub.Address(), nil, goffFile(prefixGOFF))
+
+	obj, err := read(t.Context(), store, goffKey, "")
+	require.NoError(t, err)
+	assert.Equal(t, "{"+strings.Join(want, ",")+"}", string(obj.Bytes))
+}
+
+// A listing is in order of the keys: the flag files of the connection and the keys of the server are one list.
+func TestRedisStore_List_OrderMixesFlagFilesAndKeys(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put("d/m.yaml", "x: 1\n")
+	stub.Put("goff:a", flagOne)
+
+	store := storeOn(t, stub.Address(), nil, func(cfg *redisstore.Config) {
+		cfg.FlagFiles = []redisstore.FlagFile{
+			{Key: "d/z.json", Prefix: prefixGOFF}, {Key: "d/a.json", Prefix: prefixGOFF}, {Key: "d/q.json", Prefix: prefixGOFF},
+		}
+	})
+
+	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: "d/"})
+	require.NoError(t, err)
+
+	got := make([]string, 0, len(page.Entries))
+	for _, entry := range page.Entries {
+		got = append(got, entry.Key) // in the order of the page: keysOf would sort them
+	}
+
+	assert.Equal(t, []string{"d/a.json", "d/m.yaml", "d/q.json", "d/z.json"}, got)
+}
+
+// deadlineOnly is a context that never ends by itself and says it has a deadline: the client takes the deadline for
+// its socket, and the socket gives up before the context reports an end.
+type deadlineOnly struct {
+	context.Context
+
+	at time.Time
+}
+
+func (d deadlineOnly) Deadline() (time.Time, bool) { return d.at, true }
+
+// A deadline that has passed is the deadline error of the context, even when the socket was first to see it and the
+// context has not reported its end.
+func TestRedisStore_Failures_PassedDeadline(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put("a.yaml", "x: 1\n")
+	stub.HoldKey("a.yaml", func(ctx context.Context) { <-ctx.Done() })
+
+	store := storeOn(t, stub.Address(), func(o *redis.UniversalOptions) { o.ReadTimeout = time.Minute }, nil)
+
+	ctx := deadlineOnly{Context: context.Background(), at: time.Now().Add(100 * time.Millisecond)}
+
+	_, err := read(ctx, store, "a.yaml", "")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+// failingClose is a client that cannot close, with a text that no result may carry.
+type failingClose struct {
+	*redis.Client
+
+	err error
+}
+
+func (f failingClose) Close() error { return f.err }
+
+// The close of the client is reported by its class: no text of the error, and a client that is closed already is no error.
+func TestRedisStore_Close_Failure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		err     error
+		wantErr error
+		name    string
+	}{
+		{name: "a failure", err: errors.New("PLANTED 127.0.0.1:6379"), wantErr: redisstore.ErrUnavailable},
+		{name: "a client that is closed", err: redis.ErrClosed},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, nil)
+			client := failingClose{Client: clientOn(stub.Address(), nil), err: tt.err}
+
+			store, err := redisstore.New(&redisstore.Config{Client: client})
+			require.NoError(t, err)
+
+			store.CloseIdleConnections()
+
+			err = store.Close()
+			if tt.wantErr == nil {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), "PLANTED")
+			}
+
+			require.NoError(t, client.Client.Close())
+		})
+	}
+}

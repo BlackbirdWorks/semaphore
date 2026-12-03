@@ -5,7 +5,7 @@ package redisstore_test
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 	"testing"
@@ -263,7 +263,7 @@ func TestDocker_RedisStore_FlagFile(t *testing.T) {
 	})
 }
 
-// The read-only user of the page: GET and SCAN on the patterns of keys. A key outside the patterns, a command that the
+// The read-only user of the page: GET, STRLEN and SCAN on the patterns of keys. A key outside the patterns, a command that the
 // user does not have, a wrong password and a user that does not exist are refused as denied, with no text of the
 // server.
 func TestDocker_RedisStore_ACL(t *testing.T) {
@@ -276,11 +276,11 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 
 		for _, command := range [][]any{
 			{
-				aclCmd, aclSetUser, "reader", "on", aclReaderPW, "~flagsets/*", "~flags/*", "~goff:*", aclNone, aclGet,
+				aclCmd, aclSetUser, "reader", "on", aclReaderPW, "~flagsets/*", "~flags/*", "~goff:*", aclNone, aclGet, "+strlen",
 				"+scan",
 			},
-			{aclCmd, aclSetUser, "noscan", "on", aclReaderPW, "~flagsets/*", aclNone, aclGet},
-			{aclCmd, aclSetUser, "nokeys", "on", aclReaderPW, aclNone, aclGet, "+scan"},
+			{aclCmd, aclSetUser, "noscan", "on", aclReaderPW, "~flagsets/*", aclNone, aclGet, "+strlen"},
+			{aclCmd, aclSetUser, "nokeys", "on", aclReaderPW, aclNone, aclGet, "+strlen", "+scan"},
 		} {
 			require.NoError(t, admin.Do(t.Context(), command...).Err())
 		}

@@ -331,4 +331,17 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	status, _ = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/h", ofrepBody,
 		http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
 	assert.Equal(t, http.StatusNotFound, status)
+
+	// every flag key deleted is the newest state too: the flags are gone, not kept for ever
+	remote.stub.Delete("goff:f")
+	remote.stub.Delete("goff:g")
+
+	rig.store.gen++
+	rig.pollNext(rig.store.gen)
+
+	for _, name := range []string{"f", "g"} {
+		status, _ = doRequest(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/"+name, ofrepBody,
+			http.Header{headerContentType: {mimeJSON}, headerAPIKey: {tenantKey}})
+		assert.Equal(t, http.StatusNotFound, status, name)
+	}
 }

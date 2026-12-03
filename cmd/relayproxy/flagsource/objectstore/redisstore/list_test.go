@@ -154,6 +154,17 @@ func TestRedisStore_List_CursorLoop(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, objectstore.ReasonError, fetch.Reason)
 	require.ErrorIs(t, err, errListLoop())
+
+	// the guard stops at the first repeated cursor: two SCAN, not a million
+	scans := 0
+
+	for _, args := range lower(stub.Commands()) {
+		if args[0] == "scan" {
+			scans++
+		}
+	}
+
+	assert.Equal(t, 2, scans)
 }
 
 // A key that is no object (a set, a name a Get would refuse) is not listed, and a key that is gone when its value is

@@ -127,7 +127,8 @@ func TestRedisStore_Get(t *testing.T) {
 			wantErr: objectstore.ErrNotModified,
 		},
 		{
-			name: "the current ETag and a limit below the value", wantErr: objectstore.ErrNotModified,
+			// the length is asked before the value: a value over the limit is never read, so its ETag is not known
+			name: "the current ETag and a limit below the value", wantErr: objectstore.ErrTooLarge,
 			req: objectstore.GetRequest{Key: known.Key, ETag: hashHex("flags: yes\n"), Limit: 1},
 		},
 		{
