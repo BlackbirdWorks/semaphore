@@ -450,7 +450,8 @@ func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
 				}
 
 				if tt.repair != nil {
-					*flg.Scheduled = append(*flg.Scheduled, flagdef.ScheduledStep{Date: new(start), Experimentation: tt.repair})
+					*flg.Scheduled = append(*flg.Scheduled,
+						flagdef.ScheduledStep{Date: new(start), Experimentation: tt.repair})
 				}
 			}
 

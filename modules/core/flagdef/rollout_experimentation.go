@@ -25,29 +25,18 @@ func (e *ExperimentationRollout) endsBeforeItStarts() bool {
 
 // warnExperimentationWindows logs a warning for each time setting of the flag that has no effect the way it was meant:
 // an experimentation window whose end is before its start, which no instant is inside of, and a scheduled step without
-// a date, which never applies. The window is the one the flag has after each step that sets one: the steps are merged
-// in date order, the way the engine applies them, so a step that sets only a start or only an end is checked against
-// the ends it inherits. The flag is still accepted, as GO Feature Flag accepts it.
+// a date, which never applies. The window is the one the flag has after the steps of each instant: the steps are merged
+// in date order, the way the engine applies them (steps with the same date apply together), so a step that sets only a
+// start or only an end is checked against the ends it inherits. The flag is still accepted, as GO Feature Flag
+// accepts it.
 func (s *Service) warnExperimentationWindows(flag *InternalFlag) {
-	warn := func(where string, window *ExperimentationRollout) {
-		if !window.endsBeforeItStarts() {
-			return
-		}
-
-		s.logger.Warn("the experimentation ends before it starts: no instant is inside the window",
-			slog.String("where", where),
-			slog.Time("start", *window.Start),
-			slog.Time("end", *window.End),
-		)
-	}
-
 	effective := ExperimentationRollout{}
 
 	if flag.Experimentation != nil {
 		effective = *flag.Experimentation
 	}
 
-	warn("experimentation", flag.Experimentation)
+	s.warnReversedWindow("experimentation", flag.Experimentation)
 
 	if flag.Scheduled == nil {
 		return
@@ -69,35 +58,54 @@ func (s *Service) warnExperimentationWindows(flag *InternalFlag) {
 
 	slices.SortStableFunc(order, func(a, b int) int { return steps[a].Date.Compare(*steps[b].Date) })
 
-	// Steps with the same date apply together (a step is due or it is not), so the window is checked after the last
-	// step of an instant, never between two of them.
-	for pos := 0; pos < len(order); pos++ {
-		touched := -1
-
-		for {
-			i := order[pos]
-
-			if step := steps[i].Experimentation; step != nil {
-				if step.Start != nil {
-					effective.Start = step.Start
-				}
-
-				if step.End != nil {
-					effective.End = step.End
-				}
-
-				touched = i
-			}
-
-			if pos+1 == len(order) || !steps[order[pos+1]].Date.Equal(*steps[i].Date) {
-				break
-			}
-
-			pos++
+	for start := 0; start < len(order); {
+		end := start + 1
+		for end < len(order) && steps[order[end]].Date.Equal(*steps[order[start]].Date) {
+			end++
 		}
 
-		if touched >= 0 {
-			warn("scheduledRollout["+strconv.Itoa(touched)+"].experimentation", &effective)
+		if touched := mergeWindows(&effective, steps, order[start:end]); touched >= 0 {
+			s.warnReversedWindow("scheduledRollout["+strconv.Itoa(touched)+"].experimentation", &effective)
 		}
+
+		start = end
 	}
+}
+
+// mergeWindows merges the experimentation of the steps (indexes into steps, in apply order) into the window, and
+// returns the index of the last step that set one, or -1.
+func mergeWindows(window *ExperimentationRollout, steps []ScheduledStep, group []int) int {
+	touched := -1
+
+	for _, i := range group {
+		step := steps[i].Experimentation
+		if step == nil {
+			continue
+		}
+
+		if step.Start != nil {
+			window.Start = step.Start
+		}
+
+		if step.End != nil {
+			window.End = step.End
+		}
+
+		touched = i
+	}
+
+	return touched
+}
+
+// warnReversedWindow logs a window whose end is before its start.
+func (s *Service) warnReversedWindow(where string, window *ExperimentationRollout) {
+	if !window.endsBeforeItStarts() {
+		return
+	}
+
+	s.logger.Warn("the experimentation ends before it starts: no instant is inside the window",
+		slog.String("where", where),
+		slog.Time("start", *window.Start),
+		slog.Time("end", *window.End),
+	)
 }
