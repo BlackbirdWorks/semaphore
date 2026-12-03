@@ -6,7 +6,7 @@ require (
 	cloud.google.com/go/bigquery v1.86.4
 	cloud.google.com/go/pubsub v1.52.0
 	cloud.google.com/go/pubsub/v2 v2.9.0
-	cloud.google.com/go/storage v1.71.0
+	cloud.google.com/go/storage v1.71.1
 	github.com/Azure/azure-sdk-for-go/sdk/azidentity v1.15.0
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.3
 	github.com/IBM/sarama v1.62.0
@@ -24,11 +24,11 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.53.1
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.1
 	github.com/aws/smithy-go v1.28.10
-	github.com/aws/smithy-go/tracing/smithyoteltracing v1.0.37
+	github.com/aws/smithy-go/tracing/smithyoteltracing v1.0.38
 	github.com/blackbirdworks/huma-middleware v0.2.0
 	github.com/blang/semver/v4 v4.0.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
-	github.com/diegoholiveira/jsonlogic/v3 v3.11.0
+	github.com/diegoholiveira/jsonlogic/v3 v3.11.2
 	github.com/dustin/go-humanize v1.1.0
 	github.com/exaring/otelpgx v0.13.0
 	github.com/fsouza/fake-gcs-server v1.56.1
