@@ -1,9 +1,11 @@
 package googlecreds
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 
 	"google.golang.org/api/option"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Type inspects the "type" field of a Google credentials JSON blob and maps it to the option.CredentialsType expected
@@ -14,7 +16,7 @@ func Type(creds []byte) option.CredentialsType {
 		Type string `json:"type"`
 	}
 
-	err := json.Unmarshal(creds, &parsed)
+	err := jsonv2.Unmarshal(creds, &parsed, jsonkit.Lenient())
 	if err != nil {
 		return option.ServiceAccount
 	}

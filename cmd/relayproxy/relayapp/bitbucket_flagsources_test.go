@@ -41,6 +41,8 @@ func bitbucketRemote(t *testing.T, fake *bitbucketfake.Server, branch string) *r
 		remove: fake.Delete,
 
 		keepsMissing: true,
+		// the two key lines are two sources, and each has its loop
+		lanes: 2,
 	}
 }
 

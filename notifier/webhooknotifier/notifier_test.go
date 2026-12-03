@@ -1,7 +1,7 @@
 package webhooknotifier_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"os"
 	"strings"
@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/notifier/webhooknotifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/signer"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -151,7 +152,7 @@ func assertRequest(t *testing.T, tt *webhookNotifierCase, req httpsink.Request) 
 	if tt.expected.wantMeta {
 		var got map[string]any
 
-		require.NoError(t, json.Unmarshal([]byte(req.Body), &got))
+		require.NoError(t, jsonv2.Unmarshal([]byte(req.Body), &got, jsonkit.Lenient()))
 		assert.NotEmpty(t, got["meta"])
 	}
 }

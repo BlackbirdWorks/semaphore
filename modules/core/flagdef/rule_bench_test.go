@@ -333,6 +333,79 @@ func BenchmarkSegmentRuleEvaluation(b *testing.B) {
 	}
 }
 
+// typedLeaf is a struct whose attribute sits at the depth of its nesting: the typed object of a context that the
+// segment lookup converts to its JSON form and walks.
+type typedLeaf[T any] struct {
+	ID T `json:"id"`
+}
+
+type typedNest[T any] struct {
+	Next T `json:"next"`
+}
+
+type wideObject struct {
+	Rest map[string]int    `json:"rest"`
+	Next typedLeaf[string] `json:"next"`
+}
+
+// BenchmarkTypedAttributeSegment measures a segment lookup on an attribute that is read out of a typed object (a
+// struct), by the depth of the attribute, the kind of its leaf and the width of the object.
+func BenchmarkTypedAttributeSegment(b *testing.B) {
+	rest := map[string]int{}
+	for i := range 200 {
+		rest["sibling"+strconv.Itoa(i)] = i
+	}
+
+	benches := []struct {
+		attr   any
+		name   string
+		path   string
+		wanted string
+	}{
+		{name: "depth 1 string", attr: typedLeaf[string]{ID: keyAlice}, path: "user.id", wanted: keyAlice},
+		{name: "depth 1 number", attr: typedLeaf[int64]{ID: 12345}, path: "user.id", wanted: "12345"},
+		{
+			name: "depth 3 string", attr: typedNest[typedNest[typedLeaf[string]]]{
+				Next: typedNest[typedLeaf[string]]{Next: typedLeaf[string]{ID: keyAlice}},
+			}, path: "user.next.next.id", wanted: keyAlice,
+		},
+		{
+			name: "depth 5 string", attr: typedNest[typedNest[typedNest[typedNest[typedLeaf[string]]]]]{
+				Next: typedNest[typedNest[typedNest[typedLeaf[string]]]]{
+					Next: typedNest[typedNest[typedLeaf[string]]]{
+						Next: typedNest[typedLeaf[string]]{Next: typedLeaf[string]{ID: keyAlice}},
+					},
+				},
+			}, path: "user.next.next.next.next.id", wanted: keyAlice,
+		},
+		{
+			name:   "depth 2 in an object of 200 siblings",
+			attr:   wideObject{Next: typedLeaf[string]{ID: keyAlice}, Rest: rest},
+			path:   "user.next.id",
+			wanted: keyAlice,
+		},
+	}
+
+	for _, bench := range benches {
+		b.Run(bench.name, func(b *testing.B) {
+			provider := segment.NewMemoryProvider(map[string][]string{segIDs: {bench.wanted}})
+			svc := flagdef.NewService()
+			flag := onOffFlag(queryRule("r", bench.path+` in segment("ids")`))
+			require.NoError(b, flag.IsValid(svc))
+
+			evalCtx := ffcontext.NewEvaluationContextBuilder("k").AddCustom("user", bench.attr).Build()
+			flagCtx := flagdef.Context{Service: svc, Segments: provider}
+
+			b.ReportAllocs()
+			b.ResetTimer()
+
+			for b.Loop() {
+				flag.Value("f", evalCtx, flagCtx)
+			}
+		})
+	}
+}
+
 // BenchmarkStaticSegmentRule compares the rule over a static segment of 100 members, answered from the catalog of the
 // evaluation, with the same segment asked of a memory provider (what a static segment cost before) and with a rule
 // over an `in [...]` list of the same members.

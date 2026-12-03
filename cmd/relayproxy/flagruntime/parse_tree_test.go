@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"runtime"
 	"strings"
@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -85,7 +86,7 @@ func answerOf(t *testing.T, built *flagruntime.Built) treeAnswer {
 
 	if set := built.Runtime.FlagSets[treeSetName]; set != nil {
 		for name, flag := range set.Flags {
-			data, err := json.Marshal(flag)
+			data, err := jsonv2.Marshal(flag, jsonkit.Wire())
 			require.NoError(t, err)
 
 			flags[name] = string(data)

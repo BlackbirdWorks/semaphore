@@ -62,7 +62,7 @@ func TestLinter_Lint(t *testing.T) {
 			},
 			wantErrs: []string{
 				"testdata/invalid.json: could not parse file (json): decoding the flags: " +
-					"invalid character ':' after top-level value",
+					"jsontext: invalid character ':' after top-level value after offset 11",
 			},
 		},
 		{

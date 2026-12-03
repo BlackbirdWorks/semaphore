@@ -2,7 +2,8 @@ package ofrepconformance
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -374,24 +377,21 @@ func validateJSONContentType(contentType string) error {
 }
 
 func decodeSingleJSON(body []byte) (any, error) {
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.UseNumber()
+	dec := jsontext.NewDecoder(bytes.NewReader(body), jsonkit.Lenient())
 
-	var val any
+	var val literal
 
-	err := dec.Decode(&val)
+	err := jsonv2.UnmarshalDecode(dec, &val)
 	if err != nil {
 		return nil, fmt.Errorf("decode JSON body: %w", err)
 	}
 
-	var extra any
-
-	err = dec.Decode(&extra)
+	_, err = dec.ReadToken()
 	if !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("%w: %w", errTrailingJSON, err)
 	}
 
-	return val, nil
+	return val.value, nil
 }
 
 func (s *Spec) resolveRef(ref string) (*schema, error) {
@@ -611,7 +611,7 @@ func isMatchingType(wantType string, val any) bool {
 }
 
 func isIntegerValue(val any) bool {
-	num, ok := val.(json.Number)
+	num, ok := val.(jsonkit.Number)
 	if !ok {
 		return false
 	}
@@ -627,7 +627,7 @@ func isIntegerValue(val any) bool {
 }
 
 func isNumberValue(val any) bool {
-	num, ok := val.(json.Number)
+	num, ok := val.(jsonkit.Number)
 	if !ok {
 		return false
 	}
@@ -656,7 +656,7 @@ func validateNumberConstraints(sch *schema, val any) error {
 		return nil
 	}
 
-	num, ok := val.(json.Number)
+	num, ok := val.(jsonkit.Number)
 	if !ok {
 		return nil
 	}

@@ -3,7 +3,7 @@ package polling_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"math"
@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -231,7 +232,7 @@ func TestSource_Run_PassesAndWaits(t *testing.T) {
 	assert.Equal(t, 10*time.Second, <-sched.waits)
 	assert.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(drain(run.out)))
 
-	// a pass that fails makes the next wait longer (the interval doubles), and sends nothing
+	// a pass that fails makes the next wait longer (the interval doubles), and tells at once that the place is incomplete
 	store.mu.Lock()
 	store.failList, store.failErr = true, errDown
 	store.mu.Unlock()
@@ -239,7 +240,11 @@ func TestSource_Run_PassesAndWaits(t *testing.T) {
 	sched.release <- struct{}{}
 
 	assert.Equal(t, 20*time.Second, <-sched.waits)
-	assert.Empty(t, drain(run.out))
+
+	failedView := drain(run.out)
+	require.Len(t, failedView, 1)
+	assert.Equal(t, flagsource.KindPass, failedView[0].Kind)
+	assert.Len(t, failedView[0].Incomplete, 1)
 	assert.Equal(t, uint64(1), src.Stats().Failures)
 
 	// the store is back: the wait is the interval again
@@ -621,7 +626,7 @@ func TestSource_Poll_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
 	events, passErr := pass(t, src)
 	require.ErrorIs(t, passErr, polling.ErrPass)
 
-	status, err := json.Marshal(src.Stats())
+	status, err := jsonv2.Marshal(src.Stats(), jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.NotEmpty(t, logged.String(), "the failure is logged")

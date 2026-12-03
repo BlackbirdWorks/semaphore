@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"bufio"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -185,7 +186,7 @@ func TestServer_Monitoring(t *testing.T) {
 		Flagsets map[string]string `json:"flagsets"`
 	}
 
-	require.NoError(t, json.Unmarshal(body, &info))
+	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
 	assert.Contains(t, info.Flagsets, setName)
 }
 
@@ -232,7 +233,7 @@ func TestServer_HandlersDoNotChangeResults(t *testing.T) {
 	rig := newV2(t)
 	set := rig.core.Holder().Load().FlagSets[setName]
 
-	tableBefore, err := json.Marshal(set.Flags)
+	tableBefore, err := jsonv2.Marshal(set.Flags, jsonkit.Wire())
 	require.NoError(t, err)
 
 	cases := allCases()
@@ -248,7 +249,7 @@ func TestServer_HandlersDoNotChangeResults(t *testing.T) {
 		assert.Equal(t, string(first[idx]), string(again), tt.name)
 	}
 
-	tableAfter, err := json.Marshal(set.Flags)
+	tableAfter, err := jsonv2.Marshal(set.Flags, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.JSONEq(t, string(tableBefore), string(tableAfter), "the shared table is unchanged")
 	assert.Same(t, set, rig.core.Holder().Load().FlagSets[setName], "no new runtime was needed")
@@ -280,7 +281,7 @@ func TestE2E_ChangeAfterOnePoll(t *testing.T) {
 			Value string `json:"value"`
 		}
 
-		require.NoError(t, json.Unmarshal(body, &res))
+		require.NoError(t, jsonv2.Unmarshal(body, &res, jsonkit.Lenient()))
 
 		return res.Value
 	}

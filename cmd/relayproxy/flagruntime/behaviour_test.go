@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // generationContent builds a content in which every flag of every flag set, and every API key, carries the
@@ -353,7 +354,7 @@ func TestNoSecretInAnyOutput(t *testing.T) {
 	assert.Contains(t, problems, controlplane.CodeMissingValue)
 	assert.Contains(t, problems, controlplane.CodeUnresolvedSource)
 
-	statusJSON, err := json.Marshal(current.Status)
+	statusJSON, err := jsonv2.Marshal(current.Status, jsonkit.Wire())
 	require.NoError(t, err)
 
 	outputs := map[string]string{

@@ -3,7 +3,7 @@ package bootstrap_test
 import (
 	"bytes"
 	"encoding/base64"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 func secretOf(t *testing.T, doc string) bootstrap.Secret {
@@ -242,7 +243,7 @@ func TestResolvedSecretNeverPrints(t *testing.T) {
 	asYAML, err := yaml.Marshal(r)
 	require.NoError(t, err)
 
-	asJSON, err := json.Marshal(r)
+	asJSON, err := jsonv2.Marshal(r, jsonkit.Wire())
 	require.NoError(t, err)
 
 	text, err := r.MarshalText()
@@ -470,6 +471,12 @@ func secretRules() map[string][]secretFixture {
 				return "connections:\n  " + resource + ": {type: mongodb, database: flags, uri: " + value + "}\n"
 			},
 		}},
+		"PostgreSQLConnection.URI": {{
+			name: "postgresql", writes: []string{"PostgreSQLConnection.URI"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: postgresql, uri: " + value + "}\n"
+			},
+		}},
 		"GitHubConnection.GithubToken": {{
 			name: "github", writes: []string{"GitHubConnection.GithubToken"},
 			build: func(resource, value string) string {
@@ -654,7 +661,7 @@ func formatsOf(tb testing.TB, value any) map[string]string {
 		out["fmt "+verb] = fmt.Sprintf(verb, value)
 	}
 
-	asJSON, err := json.Marshal(value)
+	asJSON, err := jsonv2.Marshal(value, jsonkit.Wire())
 	require.NoError(tb, err)
 
 	out["json"] = string(asJSON)

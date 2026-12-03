@@ -1,8 +1,8 @@
 package helper
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +12,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	reqlog "github.com/blackbirdworks/semaphore/cmdhelpers/api/middleware"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -135,13 +136,30 @@ func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 }
 
 // WriteJSON sends v as the JSON body of the response, with the status code.
-func WriteJSON(w http.ResponseWriter, code int, v any) error {
+func WriteJSON(w http.ResponseWriter, code int, body any) error {
 	w.Header().Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	w.WriteHeader(code)
 
-	err := json.NewEncoder(w).Encode(v)
+	// the body is complete before the first byte is sent, in a buffer that goes back to the pool: no copy of it is kept
+	buf, _ := bodyBuffers.Get().(*bytes.Buffer)
+
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= maxPooledBody {
+			bodyBuffers.Put(buf)
+		}
+	}()
+
+	err := jsonkit.MarshalWrite(buf, body)
 	if err != nil {
 		return fmt.Errorf("encoding the JSON response: %w", err)
+	}
+
+	buf.WriteByte('\n')
+
+	_, err = w.Write(buf.Bytes())
+	if err != nil {
+		return fmt.Errorf("writing the JSON response: %w", err)
 	}
 
 	return nil

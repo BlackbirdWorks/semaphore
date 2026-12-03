@@ -2,7 +2,7 @@ package retrieverconf_test
 
 import (
 	"crypto/tls"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"testing"
 	"time"
 
@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -164,11 +165,11 @@ func TestSerializableRedisOptions_JSONSerialization(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			jsonData, err := json.Marshal(tt.opts)
+			jsonData, err := jsonv2.Marshal(tt.opts, jsonkit.Wire())
 			require.NoError(t, err)
 
 			var decoded retrieverconf.SerializableRedisOptions
-			require.NoError(t, json.Unmarshal(jsonData, &decoded))
+			require.NoError(t, jsonv2.Unmarshal(jsonData, &decoded, jsonkit.Lenient()))
 
 			assert.Equal(t, tt.wantDecoded, &decoded)
 		})
@@ -192,7 +193,7 @@ func TestSerializableRedisOptions_JSONStructure(t *testing.T) {
 
 	var opts retrieverconf.SerializableRedisOptions
 
-	err := json.Unmarshal([]byte(jsonStr), &opts)
+	err := jsonv2.Unmarshal([]byte(jsonStr), &opts, jsonkit.Lenient())
 	require.NoError(t, err)
 
 	assert.Equal(t, localhost6379, opts.Addr)

@@ -2,7 +2,7 @@ package bootstrap_test
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"os"
 	"testing"
 	"time"
@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const settingsBase = "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  sources: [{connection: c}]\n"
@@ -425,7 +426,7 @@ func TestContextEnrichmentIsFreeForm(t *testing.T) {
 			require.NoError(t, parseErr)
 			assert.Equal(t, tt.want, cfg.Evaluation.ContextEnrichment)
 
-			_, jsonErr := json.Marshal(cfg.Evaluation.ContextEnrichment)
+			_, jsonErr := jsonv2.Marshal(cfg.Evaluation.ContextEnrichment, jsonkit.Wire())
 			require.NoError(t, jsonErr, "what the loader accepts is encodable as JSON")
 		})
 	}

@@ -1,7 +1,7 @@
 package flagruntime
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"slices"
@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // SetSegments is what the rules of a flag set can use as segments: the catalog of the generation, with the members
@@ -43,10 +44,10 @@ type SegmentCounts struct {
 	Dynamic int `json:"dynamic"`
 	// RejectedDefinitions is the number of dynamic definitions, among Dynamic, that the connections of the bootstrap
 	// file cannot serve.
-	RejectedDefinitions int `json:"rejectedDefinitions,omitempty"`
+	RejectedDefinitions int `json:"rejectedDefinitions,omitzero"`
 	// Unresolved is the number of segment names that the flags of the flag set use and that no segments object of
 	// the flag set defines (a typo, or an object that is not in segmentSources): they answer "not a member" for ever.
-	Unresolved int `json:"unresolved,omitempty"`
+	Unresolved int `json:"unresolved,omitzero"`
 }
 
 // MaxUnresolvedNames bounds the unresolved names that /info and the log list.
@@ -239,7 +240,7 @@ func definitionHashes(doc *controlplane.SegmentsDocument) map[string]uint64 {
 	hashes := make(map[string]uint64, len(doc.Segments))
 
 	for i := range doc.Segments {
-		data, err := json.Marshal(&doc.Segments[i])
+		data, err := jsonv2.Marshal(&doc.Segments[i], jsonkit.Wire())
 		if err != nil {
 			data = []byte(doc.Segments[i].Name) // cannot happen for this struct; the name still tells the segment
 		}

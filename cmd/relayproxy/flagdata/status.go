@@ -25,7 +25,7 @@ type Status struct {
 	Revision        uint64                        `json:"revision"`
 	PassesSeen      uint64                        `json:"passesSeen"`
 	Ready           bool                          `json:"ready"`
-	StartTimedOut   bool                          `json:"startTimedOut,omitempty"`
+	StartTimedOut   bool                          `json:"startTimedOut,omitzero"`
 }
 
 // Problem is a flag set file that cannot be served as it is now.

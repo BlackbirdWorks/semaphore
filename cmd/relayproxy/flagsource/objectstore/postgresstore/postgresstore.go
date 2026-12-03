@@ -1,0 +1,386 @@
+package postgresstore
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+const (
+	// KeySuffix ends the key of a flag set: the table is the key without it.
+	KeySuffix = ".json"
+
+	// The default column names, the ones GO Feature Flag uses.
+	defaultFlagName = "flag_name"
+	defaultFlagset  = "flagset"
+	defaultConfig   = "config"
+
+	appName = "semaphore"
+	// maxConns bounds the connections of the pool: a poll holds one only while its query runs.
+	maxConns = 4
+)
+
+// The causes of a refused setting or key. None of them holds a host, a name or a credential.
+var (
+	// ErrURI is the cause of a URI that the driver cannot parse. The cause of the driver is dropped: it may quote a
+	// part of the URI.
+	ErrURI = fmt.Errorf("%w: the URI cannot be parsed", objectstore.ErrInvalidConfig)
+	// ErrTLS is the cause of a TLS setting that cannot be used (a CA bundle that holds no certificate).
+	ErrTLS = fmt.Errorf("%w: the TLS setting cannot be used", objectstore.ErrInvalidConfig)
+	// ErrClient is the cause of a pool that the driver cannot build from the setting.
+	ErrClient = fmt.Errorf("%w: the PostgreSQL pool cannot be built", objectstore.ErrInvalidConfig)
+	// ErrKeyRefused is the cause of a key that is no table name followed by ".json".
+	ErrKeyRefused = errors.New("objectstore: the key is no table name with the .json suffix")
+	// ErrAccessRefused is the cause of an answer that refuses the login or the permission (an authentication error, or
+	// "permission denied").
+	ErrAccessRefused = errors.New("objectstore: PostgreSQL access refused")
+	// ErrColumn is the cause of an answer that says a column of the setting is not in the table.
+	ErrColumn = errors.New("objectstore: PostgreSQL table has no such column")
+	// ErrUnavailable is the cause of every other failure of the database: no server, a lost connection, a statement
+	// error. The driver error is dropped: it names the host and the user.
+	ErrUnavailable = errors.New("objectstore: PostgreSQL is not available")
+)
+
+// Columns are the names of the columns of the tables. An empty name is the default of GO Feature Flag.
+type Columns struct {
+	// FlagName holds the name of the flag; the default is flag_name.
+	FlagName string
+	// Flagset holds the flag set of the row; the default is flagset. It is read only for a key with a flag set.
+	Flagset string
+	// Config holds the JSON definition of the flag; the default is config.
+	Config string
+}
+
+// withDefaults fills the empty names.
+func (c Columns) withDefaults() Columns {
+	return Columns{
+		FlagName: cmp.Or(c.FlagName, defaultFlagName), Flagset: cmp.Or(c.Flagset, defaultFlagset),
+		Config: cmp.Or(c.Config, defaultConfig),
+	}
+}
+
+// valid reports whether every name is an identifier that the store accepts.
+func (c Columns) valid() bool {
+	return storekit.ValidPostgresIdentifier(c.FlagName) && storekit.ValidPostgresIdentifier(c.Flagset) &&
+		storekit.ValidPostgresIdentifier(c.Config)
+}
+
+// Config is the setting of a [Store].
+type Config struct {
+	// Tracing are the OpenTelemetry providers of the store: with them enabled every query and connection has a client
+	// span, from the stock instrumentation of the driver (otelpgx). The span carries the server address and port and the
+	// database; never the statement, a parameter or a row, and never the URI. The zero value instruments nothing.
+	Tracing tracing.Providers
+	// Logger receives the one line about rows that are not flags. Nil discards it.
+	Logger *slog.Logger
+	// URI is the connection string. It holds the user and the password, and is never printed.
+	URI storekit.Secret
+	// Columns are the column names of the tables.
+	Columns Columns
+	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on
+	// and verifies the name of the server.
+	CABundlePEM []byte
+	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
+	MinTLSVersion uint16
+	// RequestTimeout bounds one Get from the request to the last row. Zero means [storekit.DefaultCloudRequestTimeout].
+	RequestTimeout time.Duration
+}
+
+// Store is an [objectstore.ObjectStore] on the tables of one PostgreSQL database. A key is the name of a table and
+// ".json" (flags.json reads the table flags, app.flags.json the table flags of the schema app), and the store answers
+// with one JSON document, the flag file, built from every row of the table. See [Store.Get] for the rules.
+type Store struct {
+	pool    *pgxpool.Pool
+	logger  *slog.Logger
+	columns Columns
+	timeout time.Duration
+}
+
+var _ objectstore.ObjectStore = (*Store)(nil)
+
+// New checks the setting and returns the store. The pool opens no connection before the first Get. ctx is for the start
+// of the pool only: the reads take their own.
+func New(ctx context.Context, cfg *Config) (*Store, error) {
+	columns := cfg.Columns.withDefaults()
+
+	switch {
+	case !columns.valid():
+		return nil, fmt.Errorf("%w: a column is not a valid PostgreSQL name", objectstore.ErrInvalidConfig)
+	case cfg.RequestTimeout < 0 || cfg.RequestTimeout > storekit.MaxCloudRequestTimeout:
+		return nil, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
+	case !cfg.URI.IsSet():
+		return nil, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
+	}
+
+	timeout := cfg.RequestTimeout
+	if timeout == 0 {
+		timeout = storekit.DefaultCloudRequestTimeout
+	}
+
+	poolCfg, err := cfg.poolConfig()
+	if err != nil {
+		return nil, err
+	}
+
+	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
+	if err != nil {
+		return nil, ErrClient
+	}
+
+	return &Store{pool: pool, columns: columns, timeout: timeout, logger: nilguard.LoggerOrDiscard(cfg.Logger)}, nil
+}
+
+// poolConfig is the setting of the driver. The driver does not retry: the reader owns the retries and their budget, so
+// one Get is one statement. The statements are sent in the extended protocol without a prepared statement, so that a
+// connection pooler in front of the server can serve them.
+func (c *Config) poolConfig() (*pgxpool.Config, error) {
+	poolCfg, err := pgxpool.ParseConfig(c.URI.Reveal())
+	if err != nil {
+		return nil, ErrURI
+	}
+
+	poolCfg.MaxConns, poolCfg.MinConns = maxConns, 0
+
+	conn := poolCfg.ConnConfig
+	conn.DefaultQueryExecMode = pgx.QueryExecModeExec
+
+	if conn.RuntimeParams == nil {
+		conn.RuntimeParams = map[string]string{}
+	}
+
+	if conn.RuntimeParams["application_name"] == "" {
+		conn.RuntimeParams["application_name"] = appName
+	}
+
+	err = c.applyTLS(conn)
+	if err != nil {
+		return nil, err
+	}
+
+	if c.Tracing.Enabled() {
+		conn.Tracer = newTracer(c.Tracing, conn)
+	}
+
+	return poolCfg, nil
+}
+
+// applyTLS sets the lowest TLS version on every TLS setting of the URI. A CA bundle replaces them: TLS is on, the
+// bundle signs the server, the name of each host is checked, and a connection without TLS is not tried.
+func (c *Config) applyTLS(conn *pgx.ConnConfig) error {
+	minVersion := max(c.MinTLSVersion, tls.VersionTLS12)
+
+	if len(c.CABundlePEM) == 0 {
+		for _, setting := range append([]*tls.Config{conn.TLSConfig}, fallbackTLS(conn)...) {
+			if setting != nil {
+				setting.MinVersion = max(setting.MinVersion, minVersion)
+			}
+		}
+
+		return nil
+	}
+
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(c.CABundlePEM) {
+		return ErrTLS
+	}
+
+	verified := func(host string) *tls.Config {
+		return &tls.Config{RootCAs: roots, ServerName: host, MinVersion: minVersion}
+	}
+
+	conn.TLSConfig = verified(conn.Host)
+
+	kept := conn.Fallbacks[:0]
+
+	for _, fallback := range conn.Fallbacks {
+		if fallback.TLSConfig != nil {
+			fallback.TLSConfig = verified(fallback.Host)
+			kept = append(kept, fallback)
+		}
+	}
+
+	conn.Fallbacks = kept
+
+	return nil
+}
+
+func fallbackTLS(conn *pgx.ConnConfig) []*tls.Config {
+	out := make([]*tls.Config, 0, len(conn.Fallbacks))
+	for _, fallback := range conn.Fallbacks {
+		out = append(out, fallback.TLSConfig)
+	}
+
+	return out
+}
+
+// Format implements [fmt.Formatter]: every verb prints the name of the type and nothing of the setting.
+func (*Store) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("PostgresStore"))
+}
+
+// Close closes the pool: the connections are closed, and its background check stops.
+func (s *Store) Close() error {
+	s.pool.Close()
+
+	return nil
+}
+
+// CloseIdleConnections does nothing: the pool owns its connections and closes the idle ones by itself.
+func (*Store) CloseIdleConnections() {}
+
+// Get implements [objectstore.ObjectStore]. The answer is the flag file of the table.
+//
+//   - The ETag is the SHA-256 of that document, so an unchanged table is [objectstore.ErrNotModified]. The document is
+//     rebuilt with its names in order and its definitions in canonical form: rows that differ only in the order they
+//     are read in, or in the order of the members of their JSON, give the same ETag.
+//   - PostgreSQL keeps no modification time for a table, and the time of a replica would differ between readers:
+//     Modified is the zero time, the same for every reader.
+//   - A table that does not exist is [objectstore.ErrNotFound]; one that exists and holds no row is the empty flag set.
+//   - The table is read with one SELECT. A statement sees one snapshot of the table, so the answer is the table as it
+//     was at one moment, never a mix of two transactions.
+func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	key, ok := storekit.ParsePostgresKey(req.Key)
+	if !ok {
+		return objectstore.Object{}, &objectstore.FetchError{Err: ErrKeyRefused, Reason: objectstore.ReasonDenied}
+	}
+
+	if req.VersionID != "" {
+		return objectstore.Object{}, objectstore.ErrNotFound // a table keeps no versions
+	}
+
+	limit := max(req.Limit, 0)
+
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+
+	set, err := s.read(ctx, key, limit)
+	if err != nil {
+		return objectstore.Object{}, err
+	}
+
+	sum := sha256.Sum256(set.body)
+	etag := hex.EncodeToString(sum[:])
+
+	switch {
+	case req.ETag == etag:
+		return objectstore.Object{}, objectstore.ErrNotModified
+	case int64(len(set.body)) > limit:
+		return objectstore.Object{}, objectstore.ErrTooLarge
+	}
+
+	set.report(ctx, s.logger, key.Table)
+
+	return objectstore.Object{Bytes: set.body, ETag: etag}, nil
+}
+
+// query is the one statement of a read. Every name is a name that passed [storekit.ValidPostgresIdentifier] and is
+// quoted as an identifier. The values are bind parameters: the limit ($1) and the flag set ($2).
+//
+// The statement bounds what the server sends. A config that is over the limit is answered as NULL and a flag that tells
+// so, so that no value over the limit leaves the server: a size is taken from the text of the value, and the limit is
+// the most that one value can be of a file.
+func (s *Store) query(key storekit.PostgresKey, limit int64) (string, []any) {
+	relation := pgx.Identifier{key.Table}
+	if key.Schema != "" {
+		relation = pgx.Identifier{key.Schema, key.Table}
+	}
+
+	config := pgx.Identifier{s.columns.Config}.Sanitize()
+	size := "octet_length(" + config + "::text) > $1::bigint"
+
+	sql := "SELECT " + pgx.Identifier{s.columns.FlagName}.Sanitize() + ", CASE WHEN " + size + " THEN NULL ELSE " +
+		config + " END, " + size + " FROM " + relation.Sanitize()
+
+	if key.Flagset == "" {
+		return sql, []any{limit}
+	}
+
+	return sql + " WHERE " + pgx.Identifier{s.columns.Flagset}.Sanitize() + " = $2", []any{limit, key.Flagset}
+}
+
+// read reads the rows of the table and assembles the flag set file. When the file is over the limit the query is
+// cancelled and its connection is dropped, so that the rest of the answer is not read.
+func (s *Store) read(ctx context.Context, key storekit.PostgresKey, limit int64) (*flagSet, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	sql, args := s.query(key, limit)
+
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, s.failure(ctx, key, err)
+	}
+
+	defer rows.Close()
+
+	builder := newBuilder(limit)
+
+	for rows.Next() {
+		var (
+			name   *string
+			config []byte
+			over   *bool
+		)
+
+		// a NULL name is a row that is no flag; a column of a type that cannot be read as text fails the read
+		err = rows.Scan(&name, &config, &over)
+		if err != nil {
+			return nil, s.failure(ctx, key, err)
+		}
+
+		if name == nil {
+			builder.skip()
+
+			continue
+		}
+
+		if over != nil && *over {
+			cancel() // before the deferred close, which would read the rest of the answer
+
+			return nil, objectstore.ErrTooLarge
+		}
+
+		err = builder.add(*name, config)
+		if err != nil {
+			cancel()
+
+			return nil, err
+		}
+	}
+
+	err = rows.Err()
+	if err != nil {
+		return nil, s.failure(ctx, key, err)
+	}
+
+	return builder.finish()
+}
+
+// failure maps the error of a query. A column of the setting that the table does not have is logged, with the names of
+// the table and the columns (they are setting, not secret): the reader tells only that the read failed.
+func (s *Store) failure(ctx context.Context, key storekit.PostgresKey, err error) error {
+	failed := classify(ctx, err)
+
+	if errors.Is(failed, ErrColumn) {
+		s.logger.LogAttrs(ctx, slog.LevelError, "postgresql table: a configured column is not in the table",
+			slog.String("table", key.Table), slog.String("flagName", s.columns.FlagName),
+			slog.String("config", s.columns.Config), slog.String("flagset", s.columns.Flagset))
+	}
+
+	return failed
+}

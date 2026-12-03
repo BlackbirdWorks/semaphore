@@ -11,7 +11,7 @@ Both share the exact same evaluation engine.
 
 ```mermaid
 flowchart LR
-    you["You\n(flag files and flag set files)"] --> store["Flag source\n(S3, Google Cloud Storage or Azure bucket, HTTP server, GitHub repository, GitLab project, Bitbucket repository, Kubernetes ConfigMap, MongoDB collection or directory)"]
+    you["You\n(flag files and flag set files)"] --> store["Flag source\n(S3, Google Cloud Storage or Azure bucket, HTTP server, GitHub repository, GitLab project, Bitbucket repository, Kubernetes ConfigMap, MongoDB collection, PostgreSQL table, Redis server or directory)"]
     store -->|"poll"| proxy["Semaphore Relay Proxy\n(In-Memory Cache + Rules Engine)"]
     apps["Applications\n(OpenFeature SDK + OFREP)"] <-->|"HTTP / OFREP"| proxy
     proxy --> exporters["Exporters\n(Feature + Tracking Events)"]
@@ -29,7 +29,7 @@ Applications use standard [OpenFeature](https://openfeature.dev) SDKs with an [O
 ### Relay Proxy
 
 - Single stateless Go binary with no database dependency.
-- Polls flag set files in an S3, Google Cloud Storage or Azure Blob Storage bucket, an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository, a Kubernetes ConfigMap, a MongoDB collection or a directory, loads the flag sets into memory, and swaps them in place when a file changes.
+- Polls flag set files in an S3, Google Cloud Storage or Azure Blob Storage bucket, an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository, a Kubernetes ConfigMap, a MongoDB collection, a PostgreSQL table, a Redis server or a directory, loads the flag sets into memory, and swaps them in place when a file changes.
 - See the [Relay Proxy docs](../relay-proxy/README.md) to get started.
 
 ### Core pipelines

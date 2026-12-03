@@ -482,14 +482,7 @@ func (v *validator) connection(path string, conn Connection) {
 		return
 	}
 
-	awsCfg := conn.aws()
-	v.credentials(path+".credentials", awsCfg.Credentials)
-
-	if *awsCfg.Retry.MaxAttempts < 1 || *awsCfg.Retry.MaxAttempts > 20 {
-		v.failf(path+".retry.maxAttempts", ErrInvalidValue, "expected an integer between 1 and 20")
-	}
-
-	v.httpURL(path+".endpoint", awsCfg.Endpoint)
+	v.awsSettings(path, conn.aws())
 
 	if conn.SQS != nil {
 		v.httpURL(path+".queueUrl", conn.SQS.QueueURL)
@@ -502,6 +495,17 @@ func (v *validator) connection(path string, conn Connection) {
 		v.oneOf(path+".responseChecksumValidation", s.ResponseChecksumValidation, ChecksumWhenSupported,
 			ChecksumWhenRequired)
 	}
+}
+
+// awsSettings checks the settings that every AWS connection shares: the credentials, the attempts and the endpoint.
+func (v *validator) awsSettings(path string, awsCfg *AWS) {
+	v.credentials(path+".credentials", awsCfg.Credentials)
+
+	if *awsCfg.Retry.MaxAttempts < 1 || *awsCfg.Retry.MaxAttempts > 20 {
+		v.failf(path+".retry.maxAttempts", ErrInvalidValue, "expected an integer between 1 and 20")
+	}
+
+	v.httpURL(path+".endpoint", awsCfg.Endpoint)
 }
 
 // credentialKeys returns the keys a credentials type allows besides keyType, and the ones it requires.

@@ -582,7 +582,7 @@ func TestExporter_Export_Skipped(t *testing.T) {
 	const (
 		tooLarge      = "too large for Redshift"
 		notJSON       = "cannot be converted to JSON"
-		unsupported   = "unsupported type"
+		unsupported   = "marshal from Go"
 		defaultTable  = "feature_flag_evaluations"
 		trackingTable = "tracking_events"
 	)

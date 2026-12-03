@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"iter"
 	"log/slog"
@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -285,7 +286,7 @@ func (l *logLines) all(t *testing.T) []string {
 			Msg string `json:"msg"`
 		}
 
-		require.NoError(t, json.Unmarshal([]byte(line), &rec))
+		require.NoError(t, jsonv2.Unmarshal([]byte(line), &rec, jsonkit.Lenient()))
 
 		out = append(out, rec.Msg)
 	}

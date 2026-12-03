@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -43,7 +44,7 @@ func lines(tb testing.TB, dir string) []map[string]any {
 		for scan.Scan() {
 			var doc map[string]any
 
-			require.NoError(tb, json.Unmarshal(scan.Bytes(), &doc))
+			require.NoError(tb, jsonv2.Unmarshal(scan.Bytes(), &doc, jsonkit.Lenient()))
 
 			out = append(out, doc)
 		}

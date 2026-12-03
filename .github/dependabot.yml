@@ -1,12 +1,11 @@
 version: 2
 updates:
-  # Main project
+  # Go modules: the main module
   - package-ecosystem: gomod
     directory: "/"
     schedule:
       interval: daily
       time: "01:00"
-    open-pull-requests-limit: 20
     labels:
       - "dependencies"
       - "automerge"
@@ -14,26 +13,51 @@ updates:
       prefix: "chore"
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 20
     # Never let a bot bump a module that is replaced by a local directory or published
     # by the original upstream project: that would pull upstream code into this tree.
     ignore:
       - dependency-name: "github.com/blackbirdworks/semaphore*"
       - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
       - dependency-name: "github.com/go-feature-flag/*"
-    # Sibling modules share versions: group related updates in one PR.
+    # One pull request per run and directory. Majors stay separate: they need code changes.
     groups:
-      aws:
+      go:
         patterns:
-          - "github.com/aws/aws-sdk-go-v2*"
-          - "github.com/aws/smithy-go"
+          - "*"
         update-types: ["minor", "patch"]
-      opentelemetry:
+
+  # Go modules: the provider integration-test module. The OpenFeature SDK and the providers
+  # pinned there are the client compatibility matrix (docs/relay-proxy/client-compatibility.md):
+  # a version is a statement of what was tested, so only a person moves it, together with the
+  # page. TestClientCompatibilityPageHoldsTheTableOfTheSuites and
+  # TestDependabotLeavesTheCompatibilityMatrixAlone enforce this. A security update of one of
+  # these packages is a manual task. Maven, NuGet and pip are not covered by Dependabot here.
+  - package-ecosystem: gomod
+    directory: "/openfeature/provider_tests/go-integration-tests"
+    schedule:
+      interval: daily
+      time: "01:00"
+    labels:
+      - "dependencies"
+      - "automerge"
+    commit-message:
+      prefix: "chore"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 20
+    ignore:
+      - dependency-name: "github.com/blackbirdworks/semaphore*"
+      - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
+      - dependency-name: "github.com/go-feature-flag/*"
+      - dependency-name: "github.com/open-feature/go-sdk"
+      - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/ofrep"
+      - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag"
+    # One pull request per run and directory. Majors stay separate: they need code changes.
+    groups:
+      go:
         patterns:
-          - "go.opentelemetry.io/*"
-        update-types: ["minor", "patch"]
-      testcontainers:
-        patterns:
-          - "github.com/testcontainers/testcontainers-go*"
+          - "*"
         update-types: ["minor", "patch"]
 
   # GitHub Actions
@@ -42,7 +66,6 @@ updates:
     schedule:
       interval: weekly
       time: "04:00"
-    open-pull-requests-limit: 20
     labels:
       - "dependencies"
       - "automerge"
@@ -50,6 +73,13 @@ updates:
       prefix: "chore"
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 20
+    # One pull request per run and directory. Majors stay separate: they need code changes.
+    groups:
+      actions:
+        patterns:
+          - "*"
+        update-types: ["minor", "patch"]
 
   # Base images of the release and local Dockerfiles (pinned by digest)
   - package-ecosystem: "docker"
@@ -61,7 +91,66 @@ updates:
       time: "04:00"
     labels:
       - "dependencies"
+      - "automerge"
     commit-message:
       prefix: "chore"
     cooldown:
       default-days: 7
+    # One pull request per run and directory. Majors stay separate: they need code changes.
+    groups:
+      docker:
+        patterns:
+          - "*"
+        update-types: ["minor", "patch"]
+
+  # npm: docs site
+  - package-ecosystem: "npm"
+    directory: "/docs"
+    schedule:
+      interval: weekly
+      time: "04:00"
+    labels:
+      - "dependencies"
+      - "automerge"
+    commit-message:
+      prefix: "chore"
+    cooldown:
+      default-days: 7
+    # One pull request per run and directory. Majors stay separate: they need code changes.
+    groups:
+      npm:
+        patterns:
+          - "*"
+        update-types: ["minor", "patch"]
+
+  # npm: the JavaScript provider test projects. Their OpenFeature SDK and provider packages are
+  # the client compatibility matrix: see the Go test module above for why a bot must not move them.
+  - package-ecosystem: "npm"
+    directories:
+      - "/openfeature/provider_tests/js-integration-tests"
+      - "/openfeature/provider_tests/js-web-integration-tests"
+      - "/openfeature/provider_tests/ofrep-js-server"
+      - "/openfeature/provider_tests/ofrep-js-web"
+    schedule:
+      interval: weekly
+      time: "04:00"
+    labels:
+      - "dependencies"
+      - "automerge"
+    commit-message:
+      prefix: "chore"
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: "@openfeature/server-sdk"
+      - dependency-name: "@openfeature/web-sdk"
+      - dependency-name: "@openfeature/ofrep-provider"
+      - dependency-name: "@openfeature/ofrep-web-provider"
+      - dependency-name: "@openfeature/go-feature-flag-provider"
+      - dependency-name: "@openfeature/go-feature-flag-web-provider"
+    # One pull request per run and directory. Majors stay separate: they need code changes.
+    groups:
+      npm:
+        patterns:
+          - "*"
+        update-types: ["minor", "patch"]

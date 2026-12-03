@@ -1,8 +1,7 @@
 package bootstrap
 
 import (
-	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"reflect"
@@ -10,6 +9,8 @@ import (
 	"time"
 
 	"github.com/invopop/jsonschema"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // JSONSchema returns the JSON Schema of the bootstrap file, generated from the Go types, indented with 4 spaces
@@ -30,6 +31,8 @@ func JSONSchema() ([]byte, error) {
 		reflect.TypeFor[ValkeyConnection](),
 		reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
 		reflect.TypeFor[KubernetesConfigMapConnection](), reflect.TypeFor[MongoDBConnection](),
+		reflect.TypeFor[PostgreSQLConnection](),
+		reflect.TypeFor[DynamoDBConnection](),
 	} {
 		member := r.ReflectFromType(t)
 		maps.Copy(root.Definitions, member.Definitions)
@@ -45,21 +48,12 @@ func JSONSchema() ([]byte, error) {
 	requireNonBlank(root)
 	storeRules(root)
 
-	raw, err := json.Marshal(root)
+	out, err := jsonv2.Marshal(root, jsonkit.Indented("    "))
 	if err != nil {
 		return nil, fmt.Errorf("marshal bootstrap schema: %w", err)
 	}
 
-	var out bytes.Buffer
-
-	err = json.Indent(&out, raw, "", "    ")
-	if err != nil {
-		return nil, fmt.Errorf("indent bootstrap schema: %w", err)
-	}
-
-	out.WriteByte('\n')
-
-	return out.Bytes(), nil
+	return append(out, '\n'), nil
 }
 
 // restrictNamedMaps limits the names of the connections, exporters and notifiers like the loader does.
@@ -256,14 +250,15 @@ func addRedshiftExclusions(def *jsonschema.Schema) {
 }
 
 // requireNonBlank makes the settings that the loader requires (and refuses blank) required in the schema: the
-// region of an S3 connection and the path of a file connection.
+// region of an S3 or a DynamoDB connection and the path of a file connection.
 func requireNonBlank(root *jsonschema.Schema) {
 	for _, req := range [][2]string{{defS3Connection, "region"}, {"FileConnection", keyPath}, {"HTTPConnection", "url"},
 		{"GitHubConnection", keySlug}, {"GitLabConnection", keySlug},
 		{"BitbucketConnection", keySlug},
 		{defGoogleStorage, keyBucket}, {defAzureBlobStorage, keyAccountName},
 		{defAzureBlobStorage, keyContainer}, {defKubernetesConfigMap, "namespace"},
-		{defKubernetesConfigMap, "configMap"}, {defMongoDB, "uri"}, {defMongoDB, keyDatabase}} {
+		{defKubernetesConfigMap, "configMap"}, {defMongoDB, "uri"}, {defMongoDB, keyDatabase},
+		{defPostgreSQL, "uri"}, {"DynamoDBConnection", "region"}} {
 		def := root.Definitions[req[0]]
 		def.Required = append(def.Required, req[1])
 

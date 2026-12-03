@@ -14,7 +14,7 @@ import (
 //nolint:govet // fieldalignment: field order is the serialized key order, which the bulk ETag depends on
 type OFREPEvaluateSuccessResponse struct {
 	Key      string         `json:"key"`
-	Value    any            `json:"value,omitempty"`
+	Value    any            `json:"value,omitzero"`
 	Reason   string         `json:"reason"`
 	Variant  string         `json:"variant"`
 	Metadata map[string]any `json:"metadata,omitempty"`
@@ -43,8 +43,15 @@ func writeResult(
 	w := flagstate.NewObjectWriter(enc)
 	w.Key("key")
 	w.String(r.Key)
-	w.Key("value")
-	w.Raw(stored.Raw())
+
+	if stored.Held() {
+		w.Key("value")
+		w.Raw(stored.Raw())
+	} else if r.Value != nil {
+		w.Key("value")
+		w.Any(r.Value)
+	}
+
 	w.Key("reason")
 	w.String(r.Reason)
 	w.Key("variant")

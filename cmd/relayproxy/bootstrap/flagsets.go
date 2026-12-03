@@ -18,7 +18,7 @@ type FlagSets struct {
 	StartTimeout *Duration `json:"startTimeout,omitempty" yaml:"startTimeout,omitempty"`
 	// EventAccelerator makes the relay look at the sources as soon as an S3 notification says that something changed;
 	// it is off when absent. The polling at pollInterval stays, whatever the queue does.
-	EventAccelerator *EventAccelerator `json:"eventAccelerator,omitempty" yaml:"eventAccelerator,omitempty"`
+	EventAccelerator *EventAccelerator `json:"eventAccelerator,omitzero" yaml:"eventAccelerator,omitempty"`
 	// Sources are the places to look: a connection and a key prefix. Every YAML or JSON object below a prefix is a
 	// flag set file.
 	Sources []FlagSetSource `json:"sources" yaml:"sources"`
@@ -39,13 +39,13 @@ type DefaultFlagSet struct {
 // FlagEntry is one line of the sources or segments of the default flag set: one object or every object below a prefix
 // of a connection.
 type FlagEntry struct {
-	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb, http,
-	// github, gitlab or bitbucket.
+	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb,
+	// postgresql, dynamodb, http, github, gitlab or bitbucket.
 	Connection string `json:"connection" yaml:"connection"`
 	// Key is the key of one object.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
 	// Prefix names a directory: every object below it is used, in key order. An http, github, gitlab, bitbucket,
-	// kubernetesConfigMap or mongodb connection cannot be listed.
+	// kubernetesConfigMap, mongodb, postgresql or dynamodb connection cannot be listed.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
 }
 

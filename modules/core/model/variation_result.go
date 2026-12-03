@@ -1,10 +1,11 @@
 package model
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // JSONType contains all acceptable flag value types.
@@ -32,7 +33,7 @@ type VariationResult[T JSONType] struct {
 
 // ToJSONStr converts the VariationResult to a JSON string.
 func (v VariationResult[T]) ToJSONStr() string {
-	content, err := json.Marshal(v)
+	content, err := jsonv2.Marshal(v, jsonkit.Wire())
 	if err != nil {
 		return ""
 	}

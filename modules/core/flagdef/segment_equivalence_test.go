@@ -1,7 +1,7 @@
 package flagdef_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const shapeDisabled = "rule disabled"
@@ -84,7 +85,7 @@ func TestSegmentRuleIsEquivalentToTheListOfItsMembers(t *testing.T) {
 		keys = append(keys, fmt.Sprintf("user-%04d", rng.IntN(4000)))
 	}
 
-	quoted, err := json.Marshal(members)
+	quoted, err := jsonv2.Marshal(members, jsonkit.Wire())
 	require.NoError(t, err)
 
 	queries := map[string][2]string{

@@ -12,7 +12,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/githubretriever"
@@ -67,10 +68,10 @@ const (
 
 // tokenResponse builds a JSON access_tokens API response.
 func tokenResponse(token string, expiresAt time.Time) []byte {
-	b, err := json.Marshal(map[string]string{
+	b, err := jsonv2.Marshal(map[string]string{
 		"token":      token,
 		"expires_at": expiresAt.Format(time.RFC3339),
-	})
+	}, jsonkit.Wire())
 	if err != nil {
 		panic(err)
 	}
@@ -209,7 +210,7 @@ func decodeJWTPart(t *testing.T, part string, v any) {
 
 	b, err := base64.RawURLEncoding.DecodeString(part)
 	require.NoError(t, err)
-	require.NoError(t, json.Unmarshal(b, v))
+	require.NoError(t, jsonv2.Unmarshal(b, v, jsonkit.Lenient()))
 }
 
 func TestGitHubAppAuth_Success(t *testing.T) {

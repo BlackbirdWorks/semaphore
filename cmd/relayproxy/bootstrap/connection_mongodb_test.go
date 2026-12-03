@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"testing"
 	"time"
@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -127,7 +128,7 @@ func TestMongoDBConnection_Dumps(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	asJSON, err := json.Marshal(cfg)
+	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)
@@ -168,7 +169,7 @@ func TestFlagSources_MongoDBConnections(t *testing.T) {
 		{
 			name:    "a prefix cannot be listed",
 			doc:     head + "flags:\n  sources:\n    - {connection: db, prefix: flags/}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantMsg: "kubernetesConfigMap or mongodb: it cannot be listed",
+			wantErr: bootstrap.ErrNotAllowed, wantMsg: "postgresql or dynamodb: it cannot be listed",
 		},
 		{
 			name:    "a key without the .json suffix",

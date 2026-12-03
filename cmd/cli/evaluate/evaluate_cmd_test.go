@@ -184,7 +184,7 @@ func TestCmdEvaluate(t *testing.T) {
 				ctxFlag, "{", formatFlag, protocol.FormatYAML,
 			},
 			wantErr:     assert.Error,
-			expectedErr: "parsing the evaluation context: unexpected end of JSON input",
+			expectedErr: "parsing the evaluation context: jsontext: unexpected EOF after offset 1",
 		},
 		{
 			name: "should return an error if context has no targeting key",

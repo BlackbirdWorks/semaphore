@@ -2,7 +2,6 @@ package flagdef
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -53,24 +53,24 @@ const (
 type Rule struct {
 	// Name is the name of the rule, this field is mandatory if you want
 	// to update the rule during scheduled rollout
-	Name *string `json:"name,omitempty" jsonschema:"title=name,description=Name is the name of the rule. This field is mandatory if you want to update the rule during scheduled rollout." toml:"name,omitempty" yaml:"name,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Name *string `json:"name,omitzero" jsonschema:"title=name,description=Name is the name of the rule. This field is mandatory if you want to update the rule during scheduled rollout." toml:"name,omitempty" yaml:"name,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// Query represents the query used to target the audience of the flag.
-	Query *string `json:"query,omitempty" jsonschema:"title=query,description=The query that allow to check in the evaluation context match. Note: in the defaultRule field query is ignored." toml:"query,omitempty" yaml:"query,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Query *string `json:"query,omitzero" jsonschema:"title=query,description=The query that allow to check in the evaluation context match. Note: in the defaultRule field query is ignored." toml:"query,omitempty" yaml:"query,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// VariationResult represents the variation name to use if the rule apply for the user.
 	// In case we have a percentage field in the config VariationResult is ignored
-	VariationResult *string `json:"variation,omitempty" jsonschema:"title=variation,description=The variation name to use if the rule apply for the user. In case we have a percentage field in the config this field is ignored" toml:"variation,omitempty" yaml:"variation,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	VariationResult *string `json:"variation,omitzero" jsonschema:"title=variation,description=The variation name to use if the rule apply for the user. In case we have a percentage field in the config this field is ignored" toml:"variation,omitempty" yaml:"variation,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// Percentages represents the percentage we should give to each variation.
 	// example: variationA = 10%, variationB = 80%, variationC = 10%
-	Percentages *map[string]float64 `json:"percentage,omitempty" jsonschema:"title=percentage,description=Represents the percentage we should give to each variation." toml:"percentage,omitempty" yaml:"percentage,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Percentages *map[string]float64 `json:"percentage,omitzero" jsonschema:"title=percentage,description=Represents the percentage we should give to each variation." toml:"percentage,omitempty" yaml:"percentage,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// ProgressiveRollout is your struct to configure a progressive rollout deployment of your flag.
 	// It will allow you to ramp up the percentage of your flag over time.
 	// You can decide at which percentage you starts with and at what percentage you ends with in your release ramp.
 	// Before the start date we will serve the initial percentage and, after we will serve the end percentage.
-	ProgressiveRollout *ProgressiveRollout `json:"progressiveRollout,omitempty" jsonschema:"title=progressiveRollout,description=Configure a progressive rollout deployment of your flag." toml:"progressiveRollout,omitempty" yaml:"progressiveRollout,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	ProgressiveRollout *ProgressiveRollout `json:"progressiveRollout,omitzero" jsonschema:"title=progressiveRollout,description=Configure a progressive rollout deployment of your flag." toml:"progressiveRollout,omitempty" yaml:"progressiveRollout,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// Disable indicates that this rule is disabled.
 	Disable *bool `json:"disable,omitempty" jsonschema:"title=disable,description=Indicates that this rule is disabled." toml:"disable,omitempty" yaml:"disable,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
@@ -78,7 +78,7 @@ type Rule struct {
 	// OnError says what the rule does when its result depends on a segment() term whose membership is unknown
 	// (the store is down, ...): "skip" (the default) does not match the rule, "match" matches it, for the rules that
 	// deny. It has no effect on a rule without segment() terms.
-	OnError *string `json:"onError,omitempty" jsonschema:"title=onError,description=What the rule does when its result depends on a segment() term whose membership is unknown: skip (default) or match. It has no effect on a rule without segment() terms.,enum=skip,enum=match" toml:"onError,omitempty" yaml:"onError,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	OnError *string `json:"onError,omitzero" jsonschema:"title=onError,description=What the rule does when its result depends on a segment() term whose membership is unknown: skip (default) or match. It has no effect on a rule without segment() terms.,enum=skip,enum=match" toml:"onError,omitempty" yaml:"onError,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// QueryHash is the hash of Query that InternalFlag.IsValid computes once, when the flag is
 	// loaded, to find the evaluator of the query without hashing it for every evaluation.
@@ -183,12 +183,13 @@ func (q *queryContext) release() {
 
 func (q *queryContext) jsonOnce() ([]byte, error) {
 	if q.parsedEvalCtxAsBytes == nil {
-		var err error
-
-		q.parsedEvalCtxAsBytes, err = json.Marshal(q.mapOnce())
+		// encoding/json/v2 returns the bytes written before a failure: they are kept only when the encoding is whole
+		encoded, err := jsonkit.Marshal(q.mapOnce())
 		if err != nil {
 			return nil, fmt.Errorf("encoding the evaluation context: %w", err)
 		}
+
+		q.parsedEvalCtxAsBytes = encoded
 	}
 
 	return q.parsedEvalCtxAsBytes, nil
@@ -212,7 +213,7 @@ func (q *queryContext) dataOnce() (any, error) {
 
 		var data any
 
-		unmarshalErr := json.Unmarshal(raw, &data)
+		unmarshalErr := jsonkit.Unmarshal(raw, &data)
 		if unmarshalErr != nil {
 			return nil, fmt.Errorf("decoding the evaluation context: %w", unmarshalErr)
 		}

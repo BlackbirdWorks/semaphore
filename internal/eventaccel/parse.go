@@ -1,9 +1,11 @@
 package eventaccel
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/url"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // maxBody is the largest message body that is read: the largest message of SQS.
@@ -72,7 +74,7 @@ func classify(body string, watches []Watch) outcome {
 
 	var env envelope
 
-	err := json.Unmarshal([]byte(body), &env)
+	err := jsonv2.Unmarshal([]byte(body), &env, jsonkit.Lenient())
 	if err != nil {
 		return outcomeMalformed
 	}
@@ -81,7 +83,7 @@ func classify(body string, watches []Watch) outcome {
 	if env.Type == snsType && env.Message != "" {
 		inner := envelope{}
 
-		err = json.Unmarshal([]byte(env.Message), &inner)
+		err = jsonv2.Unmarshal([]byte(env.Message), &inner, jsonkit.Lenient())
 		if err != nil || inner.Type != "" {
 			return outcomeMalformed
 		}

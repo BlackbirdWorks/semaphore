@@ -1,7 +1,7 @@
 package parser_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"sync"
@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -589,7 +590,7 @@ func TestNestedError(t *testing.T) {
 			assert.Equal(t, tt.original, tt.err.Original())
 
 			m := make(map[string]any)
-			require.NoError(t, json.Unmarshal([]byte(tt.err.Error()), &m))
+			require.NoError(t, jsonv2.Unmarshal([]byte(tt.err.Error()), &m, jsonkit.Lenient()))
 			// concurrent Error calls must not race (run with -race) and
 			// must not write to Vals
 			var wg sync.WaitGroup

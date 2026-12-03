@@ -80,7 +80,7 @@ func clientAllowList() []clientAllowed {
 		{File: "internal/connection/factory.go", Kind: clientHTTP, Count: 3, Reason: "the HTTP client of an AWS " +
 			"connection: the SDK traces the operation, its attempts and the HTTP call itself, so the transport is not wrapped"},
 		{File: "internal/connection/factory.go", Kind: clientAWS, Count: 4, Reason: reasonAWSFactory},
-		{File: "internal/connection/tracing.go", Kind: clientAWS, Count: 1, Reason: reasonAWSDerived},
+		{File: "internal/connection/tracing.go", Kind: clientAWS, Count: 2, Reason: reasonAWSDerived},
 		{
 			File:   "cmd/relayproxy/segmentstore/redisdial/redisdial.go",
 			Kind:   clientRedis,
@@ -140,6 +140,13 @@ func clientAllowList() []clientAllowed {
 		reasoned("cmd/relayproxy/flagsource/objectstore/mongostore/mongostore.go", clientMongo, 1,
 			"the store gives the driver the command monitor of the stock otelmongo instrumentation, built from its "+
 				"Tracing providers"),
+		reasoned(
+			"cmd/relayproxy/flagsource/objectstore/postgresstore/postgresstore.go",
+			clientPostgres,
+			1,
+			"the store gives the pool the tracer of the stock otelpgx instrumentation (wrapped to drop the message of a "+
+				"failure), built from its Tracing providers",
+		),
 		reasoned("retriever/mongodbretriever/retriever.go", clientMongo, 1, reasonRetriever),
 		reasoned(
 			"retriever/postgresqlretriever/postgres.go",
@@ -185,6 +192,7 @@ func clientRules() []clientRule {
 		{pkg: "go.mongodb.org/mongo-driver/mongo", name: "Connect", kind: clientMongo},
 		{pkg: "go.mongodb.org/mongo-driver/v2/mongo", name: "Connect", kind: clientMongo},
 		{pkg: "github.com/jackc/pgx/v5/pgxpool", name: "New", kind: clientPostgres},
+		{pkg: "github.com/jackc/pgx/v5/pgxpool", name: "NewWithConfig", kind: clientPostgres},
 		{pkg: "k8s.io/client-go/kubernetes", name: "NewForConfig", kind: clientKubernete},
 		{pkg: "k8s.io/client-go/rest", name: "RESTClientForConfigAndClient", kind: clientKubernete},
 		{pkg: "k8s.io/client-go/rest", name: "HTTPClientFor", kind: clientKubernete},

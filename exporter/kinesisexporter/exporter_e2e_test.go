@@ -5,7 +5,7 @@ package kinesisexporter_test
 import (
 	"cmp"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kinesisexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -120,7 +121,7 @@ func readAll(t *testing.T, client *kinesis.Client, stream string, want int) []*e
 				iterators[id] = out.NextShardIterator
 				for _, r := range out.Records {
 					var event *exporter.FeatureEvent
-					require.NoError(t, json.Unmarshal(r.Data, &event))
+					require.NoError(t, jsonv2.Unmarshal(r.Data, &event, jsonkit.Lenient()))
 
 					// PutRecords is at-least-once: under load the SDK retries a request whose answer was lost,
 					// and the emulator has stored its records already. An event is counted once.

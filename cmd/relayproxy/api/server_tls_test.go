@@ -7,7 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -40,6 +40,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/tlscert"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -317,7 +318,7 @@ func reportedFingerprint(t *testing.T, opsURL string) string {
 	defer func() { _ = resp.Body.Close() }()
 
 	var body model.InfoResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	require.NoError(t, jsonv2.UnmarshalRead(resp.Body, &body, jsonkit.Lenient()))
 	require.Len(t, body.Listeners, 1)
 
 	return body.Listeners[0].Fingerprint
@@ -602,7 +603,7 @@ func TestServerTLS_sources(t *testing.T) {
 			defer func() { _ = infoResp.Body.Close() }()
 
 			var body model.InfoResponse
-			require.NoError(t, json.NewDecoder(infoResp.Body).Decode(&body))
+			require.NoError(t, jsonv2.UnmarshalRead(infoResp.Body, &body, jsonkit.Lenient()))
 			require.Len(t, body.Listeners, 1)
 
 			got := body.Listeners[0]

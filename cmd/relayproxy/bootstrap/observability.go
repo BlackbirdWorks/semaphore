@@ -18,15 +18,15 @@ type Logging struct {
 // Metrics is the Prometheus setup.
 type Metrics struct {
 	// Enabled defaults to true.
-	Enabled       *bool `json:"enabled,omitempty"       jsonschema:"default=true"      yaml:"enabled,omitempty"`
-	LegacyNames   bool  `json:"legacyNames,omitempty"   yaml:"legacyNames,omitempty"`
-	PerFlagLabels bool  `json:"perFlagLabels,omitempty" yaml:"perFlagLabels,omitempty"`
+	Enabled       *bool `json:"enabled,omitempty"      jsonschema:"default=true"      yaml:"enabled,omitempty"`
+	LegacyNames   bool  `json:"legacyNames,omitzero"   yaml:"legacyNames,omitempty"`
+	PerFlagLabels bool  `json:"perFlagLabels,omitzero" yaml:"perFlagLabels,omitempty"`
 	// PerSegmentLabels adds the series labelled by segment name (off by default: the default series are labelled by
 	// connection only).
-	PerSegmentLabels bool `json:"perSegmentLabels,omitempty" yaml:"perSegmentLabels,omitempty"`
+	PerSegmentLabels bool `json:"perSegmentLabels,omitzero" yaml:"perSegmentLabels,omitempty"`
 	// MaxSegmentLabels caps the distinct segment names of those series; the others are counted under "other".
 	// Default 100.
-	MaxSegmentLabels int32 `json:"maxSegmentLabels,omitempty" yaml:"maxSegmentLabels,omitempty"`
+	MaxSegmentLabels int32 `json:"maxSegmentLabels,omitzero" yaml:"maxSegmentLabels,omitempty"`
 }
 
 // Tracing is the OpenTelemetry setup.

@@ -52,7 +52,7 @@ domain; the `support` layer of shared helpers sits between ports and core). Noth
 | `app` | The binaries and the builders that choose an adapter for a connection. |
 | `testsupport` | Doubles, conformance suites (`storetest`, `segmenttest`, `admintest`) and tools that run the whole system. |
 
-Three rules are enforced by tests in `internal/archtest`, and they run with `go test ./...`:
+Four rules are enforced by tests in `internal/archtest`, and they run with `go test ./...`:
 
 1. **Import direction.** A package imports only the layers inside its own, and adapters never import each other. A
    package that is in no layer fails. The table is `repositoryRules` in `internal/archtest/repo_layers_test.go`; the
@@ -63,6 +63,12 @@ Three rules are enforced by tests in `internal/archtest`, and they run with `go 
    (`sdkModules` in the same file: go-redis, valkey-go, the AWS, Google and Azure SDKs, Kafka, pgx, MongoDB, the
    Teams client), nor the two packages of `pkgs` that hand an SDK type to their caller (`pkgs/awsnotmodified`,
    `pkgs/googlecreds`). Only an adapter does. The allow-list for this rule is empty.
+4. **JSON: `encoding/json/v2` through `pkgs/jsonkit`.** No file of the repository, test or not, imports `encoding/json`
+   (v1), and every `Marshal`, `Unmarshal`, `MarshalWrite` or `UnmarshalRead` of `encoding/json/v2` passes an option set:
+   `jsonkit.Wire()` (the bytes that v1 wrote: sorted keys, `null` for a nil slice or map, escaped `<>&`), `jsonkit.Lenient()` (what v1 and GO Feature Flag read: any case of a name, repeated names, invalid
+   UTF-8) or `jsonkit.Strict()` (`Lenient` that refuses an unknown member). Why: the defaults of v2 differ from v1 in
+   ways that a client, an ETag or a stored file can see. A number that must keep its spelling is a `jsonkit.Number`
+   (a typed field, or a `jsontext.Value` read where it is compared; there is no reader of an `any` that keeps numbers). On the request path the same options are passed as arguments by `jsonkit.Marshal`, `MarshalWrite`, `MarshalWireLine` and `Unmarshal`, because a set built for each call costs an allocation. There is no allow-list.
 
 ### Adding a segment store kind
 
@@ -162,9 +168,28 @@ What a source (polling or push) must do for the consumer to be right:
   store. Text that comes from an object (a key, a connection name) is passed through `flagsource.Shown` or
   `flagsource.Label` before it enters a detail, a log line or the status.
 - **What `Pass` means.** A pass ends when the source has a complete listing of every place it looks at. A polling source
-  sends one after each look. A push source sends `Set`, `Unreadable` and `Gone` as notifications arrive, and sends
+  runs a lane (a poll loop) for each place, so a place that hangs holds only its own lane; each look of a lane sends the
+  `Set`, `Unreadable` and `Gone` events of its place and then a `Pass` that merges what every lane said (`Present` of all
+  places that reported, `Incomplete` for a place whose lane failed or has not ended its first look). A push source sends `Set`, `Unreadable` and `Gone` as notifications arrive, and sends
   `Pass` with the complete list after its first full listing and then again at an interval: only `Pass` makes the
   consumer decide claims and build a generation. A source that never sends `Pass` applies nothing.
+- **One flag set file in several sources.** The lanes keep no memory of what they sent; the outlet keeps it, for each
+  flag set file, under the lock that orders the sends. At the end of a pass a lane offers the state of every file it
+  reads (an unchanged file costs no read). The outlet decides at that moment:
+  - The lane is not the owner now (the first source that contains the file, in the order now): the offer is ignored.
+    When that lane becomes the owner, it reads again at once and is taken.
+  - The state is the one last sent (same signature: the content, as a digest of its bytes, the rank and the date; the
+    form of a marker does not count): nothing is sent. Any other state is
+    sent, also when the file comes back to a lane with the content it sent before.
+  - The pass started before another lane sent a state of the file: its read may be older, so the offer is ignored and
+    the lane reads again. A pass notes a counter of the sent states when it starts, and a change of the sources moves it.
+  - `Refresh` answers with the result of the pass that answers it. A lane keeps the results of its last 64 passes; a call
+    that waited longer than that for another lane gets the error of the lane's last pass instead.
+  - A store adapter must honour its context: a lane that is stopped (its source was removed, or the relay stops) waits for
+    its request to end, and a request that ignores its context holds that wait.
+  - A file is `Gone` once, when its owner can say so (it has ended a pass since the sources changed, did not fail, and
+    does not list the file): what another lane listed earlier does not keep it. A file that no source contains is
+    gone when no lane lists it. A sent file that is not gone stays in `Present`.
 - **`Present` is complete per place.** A flag set file in a place that was listed and is not in `Present` is gone, so a
   source that lists a place must list all of it. A `Gone` event removes the file at once from the unit table, and the
   claims are decided at the next `Pass`.
@@ -399,7 +424,7 @@ stores, so the port lives under `flagsource`, next to the change source it serve
 | Package (below `cmd/relayproxy/flagsource/objectstore`) | Layer | What it is |
 |---|---|---|
 | `objectstore` | port | `ObjectStore`, `Lister` (`ListRequest`, `ListEntry`, `CanHead`, `Head`), `FetchError`, the sentinel errors, `NoLifecycle`, `NoHead`, `ReleaseStores`. It imports no SDK. |
-| `s3store`, `filestore`, `httpstore`, `gcsstore`, `azurestore`, `configmapstore`, `mongostore` | adapters | One store each, on its SDK or the standard library. S3, file, GCS and Azure are flag sources that list (each an `objectstore.Lister`; the paging helpers they share are in `storekit`); `configmapstore` (client-go; one request for the whole ConfigMap) and `httpstore` are flag sources that cannot list, so they have no Lister and their sources name a flag set file with `polling.SourceSpec.Key`. `httpstore.GitHubConfig` makes the same store read the contents API of GitHub (the address, the raw media type, the `ref` query and the rate limit answers are `httpstore.Config` settings, and an adapter may not import another adapter), so it cannot list either; `httpstore.GitLabConfig` does the same for the repository files API of GitLab (`Config.KeyAsSegment` sends a key as one path segment, `KeySuffix` adds `/raw`, `RateLimitPrefix` names the `RateLimit-*` headers); `httpstore.BitbucketConfig` does the same for the source API of Bitbucket Cloud (the branch is a path segment of `BaseURL`, so no new `Config` field was needed, and the fakes of the three APIs share `testhelpers/apifake`). `s3store` asks the connection factory (`internal/connection`) for the client through its own `S3Provider` port, so the two are separate units; the one helper they share, the 304 test of the SDK, is `pkgs/awsnotmodified`. |
+| `s3store`, `filestore`, `httpstore`, `gcsstore`, `azurestore`, `configmapstore`, `mongostore`, `postgresstore`, `redisstore` | adapters | One store each, on its SDK or the standard library. S3, file, GCS and Azure are flag sources that list (each an `objectstore.Lister`; the paging helpers they share are in `storekit`); `configmapstore` (client-go; one request for the whole ConfigMap) and `httpstore` are flag sources that cannot list, so they have no Lister and their sources name a flag set file with `polling.SourceSpec.Key`. `redisstore` lists with `SCAN` and reads with `GET` through the go-redis client that `segmentstore/redisdial.NewClient` builds from the same connection as the segment store (the app layer hands it over, so the two adapters never import each other), and its marker is a SHA-256 of the value, because Redis keeps no version or time. `httpstore.GitHubConfig` makes the same store read the contents API of GitHub (the address, the raw media type, the `ref` query and the rate limit answers are `httpstore.Config` settings, and an adapter may not import another adapter), so it cannot list either; `httpstore.GitLabConfig` does the same for the repository files API of GitLab (`Config.KeyAsSegment` sends a key as one path segment, `KeySuffix` adds `/raw`, `RateLimitPrefix` names the `RateLimit-*` headers); `httpstore.BitbucketConfig` does the same for the source API of Bitbucket Cloud (the branch is a path segment of `BaseURL`, so no new `Config` field was needed, and the fakes of the three APIs share `testhelpers/apifake`). `s3store` asks the connection factory (`internal/connection`) for the client through its own `S3Provider` port, so the two are separate units; the one helper they share, the 304 test of the SDK, is `pkgs/awsnotmodified`. |
 | `storekit` | support | What several stores share and that names no SDK: key rules, the bounded body read, the whole-second time rule, the rules of the HTTP and cloud settings. The bootstrap file checks its settings against them. |
 | `ratelimit` | support | A decorator of the port: it limits the requests of a store and forwards every capability. |
 | `storetest` | testsupport | The conformance suites every store passes: `Run` for reads, `RunLister` for the stores that list. |
@@ -548,7 +573,9 @@ Every outgoing client of the relay is built through its seam, and the seam gives
 | Valkey | `cmd/relayproxy/segmentstore/valkeydial` | `valkeyotel.NewClient` |
 | SQS, Kinesis, Redshift exporters | `cmd/relayproxy/events` (`Builder`), with `connection.Factory.SQSOptions`, `KinesisOptions` and `RedshiftOptions` | the same tracing of the AWS SDK, given as the option of the client; the exporter packages take `[]func(*Options)` and import no instrumentation |
 | Google Cloud Storage and Azure Blob Storage flag stores | `gcsstore.Config.Tracing`, `azurestore.Config.Tracing` | `otelhttp` on the transport the store gives the client (`azblob` starts no span, so `azotel` would record nothing) |
+| Redis flag store | `redisdial.NewClient` (the `redisotel` hook; the statement is not recorded, so no key or value is in a span) | one client span for each command |
 | MongoDB flag store | `mongostore.Config.Tracing` | `otelmongo`, the stock monitor of the driver, with the command attribute off; the message of a failed command is replaced, so no span holds a filter, a document or the URI |
+| PostgreSQL flag store | `postgresstore.Config.Tracing` | `otelpgx`, the stock tracer of the driver, wrapped so that a span holds no statement, no parameter, no user and no message of a failure (only its SQLSTATE); it makes spans below a recording span only, so a read is traced as a child of the poll pass |
 | Kubernetes ConfigMap flag store | `configmapstore.Config.Tracing` | `otelhttp` as the `WrapTransport` of the client-go setting; the token is added outside it, so no span holds it |
 | Azure exporter | `events.Builder` (`azureOptions`) | `otelhttp` on the transport, through `azblob.ClientOptions` |
 | Google Cloud exporters (Storage, Pub/Sub, BigQuery) | the Google API transport | the library's own `otelhttp` and `otelgrpc` with the global providers that the relay installs |

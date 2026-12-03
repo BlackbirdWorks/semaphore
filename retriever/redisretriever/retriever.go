@@ -2,7 +2,7 @@ package redisretriever
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,6 +10,7 @@ import (
 
 	redis "github.com/redis/go-redis/v9"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -91,8 +92,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	var flagsData = make(map[string]any)
 
 	iter := r.client.Scan(ctx, 0, r.Prefix+"*", 0).Iterator()
-	for iter.Next(ctx) {
-		key := iter.Val()
+	for key := range iter.Vals(ctx) {
 		keyWithoutPrefix := strings.Replace(key, r.Prefix, "", 1)
 
 		value, err := r.client.Get(ctx, key).Result()
@@ -102,7 +102,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 		var flagData any
 
-		unmarshalErr := json.Unmarshal([]byte(value), &flagData)
+		unmarshalErr := jsonv2.Unmarshal([]byte(value), &flagData, jsonkit.Lenient())
 		if unmarshalErr != nil {
 			return nil, fmt.Errorf("error unmarshalling flag '%s': %w", key, unmarshalErr)
 		}
@@ -115,7 +115,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("error iterating through Redis keys: %w", err)
 	}
 
-	content, err := json.Marshal(flagsData)
+	content, err := jsonv2.Marshal(flagsData, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("error marshalling flags data: %w", err)
 	}
