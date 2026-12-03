@@ -581,6 +581,11 @@ func (r *relayRig) writeConfig(extra string) {
 	if r.plain != "" {
 		doc = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\nflagSets:\n  jitter: 0\n" +
 			r.plain + extra
+
+		if r.store.remote != nil {
+			doc = "version: 2\nconnections:\n  " + connName + ":\n" + r.store.remote.connection +
+				"flagSets:\n  jitter: 0\n" + r.plain + extra
+		}
 	}
 
 	require.NoError(r.store.t, os.WriteFile(r.cfgPath, []byte(doc), 0o600))

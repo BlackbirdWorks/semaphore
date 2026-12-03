@@ -286,7 +286,7 @@ that the relay no longer follows the remote document: a change is a change of a 
 ### Table 5: retrievers (the flag sources)
 
 The relay no longer reads a retriever. It reads flag set files from `s3`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab`, `bitbucket` and `file`
-connections, and the flag files they name. A retriever of one of these kinds is read in place; for any other kind it tells the agent where to
+connections (and flag files from `mongodb` connections), and the flag files they name. A retriever of one of these kinds is read in place; for any other kind it tells the agent where to
 download the flag file once. The keys are the same in `retriever`, `retrievers[]`, `flagsets[].retriever`
 and `flagsets[].retrievers[]`.
 
@@ -295,7 +295,8 @@ and `flagsets[].retrievers[]`.
 | `retriever`, `retrievers` | `flags` of a flag set file | Each retriever is one `key` entry, or one `prefix` entry in folder mode. List them in order | restructured |
 | `retrievers[].kind` | `connections.<name>.type` | `s3`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `http`, `github`, `gitlab`, `bitbucket` and `file` can be the type of a connection of `flagSets.sources`, see [Where the files live](#where-the-files-live). Any kind is a place to download from | restructured |
 | `retrievers[].kind: configmap` | `connections.<name>.type: kubernetesConfigMap` | One connection for each ConfigMap, see [Kubernetes ConfigMap](../relay-proxy/flag-sources-kubernetes-configmap.md) | restructured |
-| `retrievers[].kind: mongodb`, `postgresql`, `redis` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
+| `retrievers[].kind: mongodb` | `connections.<name>.type: mongodb` | One connection for each database, and one `key` for each collection, see [MongoDB](../relay-proxy/flag-sources-mongodb.md). The collection is a flag file: name it in `flags`, or as a flag file of a flag set file, never in `flagSets.sources` | restructured |
+| `retrievers[].kind: postgresql`, `redis` | | The relay cannot read these. Download the file (a clone, `kubectl get`, a query) into a bucket or a directory. Report: a pipeline must copy the file when the flags change | not supported |
 | `retrievers[].bucket` | `connections.<name>.bucket` | `s3` and `googleStorage`: the bucket of the connection | restructured |
 | `retrievers[].item` | `key` of a `flags` entry | `s3`: the object, read in place | restructured |
 | `retrievers[].object` | `key` of a `flags` entry | `googleStorage` and `azureBlobStorage`: the object, read in place | restructured |
@@ -327,7 +328,9 @@ and `flagsets[].retrievers[]`.
 | `retrievers[].key` | `key` of a `flags` entry or of a `flagSets.sources` entry | `configmap`: the data key. It needs a readable extension (`flags.yaml`, `.yml`, `.json`; `.toml` for a flag file only): the relay takes the format from it, there is no `fileFormat`. Rename a key such as `flags` in the ConfigMap | restructured |
 | (none: `GO Feature Flag` reads the cluster with `rest.InClusterConfig`) | `connections.<name>.endpoint`, `tokenFile`, `tls` | `configmap`: a pod needs none of them. They are for a relay outside the cluster | not needed |
 | `retrievers[].uri`, `retrievers[].table`, `retrievers[].columns` | | `postgresql`: build the flag file from the rows, then put it in the bucket | not supported |
-| `retrievers[].database`, `retrievers[].collection` | | `mongodb`: build the flag file from the documents, then put it in the bucket | not supported |
+| `retrievers[].uri` (kind `mongodb`) | `connections.<name>.uri` | `mongodb`: a secret, `{fromEnv: NAME}` or `{fromFile: PATH}`, never written inline: the URI holds the password. Required, as in `GO Feature Flag` | restructured |
+| `retrievers[].database` | `connections.<name>.database` | `mongodb`: the database. Required, as in `GO Feature Flag` | renamed |
+| `retrievers[].collection` | `key` of a `flags` entry | `mongodb`: `<collection>.json`. Required, as in `GO Feature Flag`. The documents stay as they are (`flag` is the name of the flag, the other fields are the definition); `_id` is left out | restructured |
 | `retrievers[].redisPrefix` | | `redis`: build the flag file from the keys, then put it in the bucket | not supported |
 | `retrievers[].redisOptions.addr`, `redisOptions.network`, `redisOptions.username`, `redisOptions.password`, `redisOptions.db`, `redisOptions.protocol`, `redisOptions.clientName`, `redisOptions.tlsEnabled` | | `redis` kind: used for the download only | not supported |
 | `redisOptions.maxRetries`, `redisOptions.minRetryBackoff`, `redisOptions.maxRetryBackoff`, `redisOptions.dialTimeout`, `redisOptions.readTimeout`, `redisOptions.writeTimeout`, `redisOptions.contextTimeoutEnabled` | | `redis` kind: used for the download only | not supported |

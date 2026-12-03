@@ -601,7 +601,7 @@ func TestValidateFlagsRollouts(t *testing.T) {
 			},
 		},
 		{
-			name: "scheduled step without a date",
+			name: "scheduled step without a date is accepted: it never applies",
 			mutate: func(flags controlplane.Flags) {
 				edit(flags, func(x *controlplane.Flag) {
 					x.ScheduledRollout = []controlplane.ScheduledStep{
@@ -609,7 +609,7 @@ func TestValidateFlagsRollouts(t *testing.T) {
 					}
 				})
 			},
-			want: []problem{flagProblem(controlplane.CodeMissingValue, "f", "f.scheduledRollout[0].date")},
+			want: nil,
 		},
 		{
 			name: "scheduled step with an undeclared variation",
