@@ -56,6 +56,7 @@ func newConfigMapRemote(t *testing.T) *configMapRemote {
 		sources: "    - {connection: " + connName + ", key: flagsets/" + tenantSet + ".yaml}\n" +
 			"    - {connection: " + connName + ", key: flagsets/second.yaml}\n",
 		keepsMissing: true,
+		lanes:        2,
 		put: func(key string, data []byte) {
 			remote.mu.Lock()
 			remote.kept[key] = string(data)

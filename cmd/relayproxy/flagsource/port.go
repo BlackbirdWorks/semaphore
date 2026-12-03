@@ -29,11 +29,30 @@ type Source interface {
 type Stats struct {
 	// LastPass is the end of the last finished pass; zero when there was none.
 	LastPass time.Time `json:"lastPass,omitzero"`
-	// LastErrorAt is the time of LastError; zero when the last pass succeeded.
+	// LastErrorAt is the time of LastError; zero when LastError is empty.
 	LastErrorAt time.Time `json:"lastErrorAt,omitzero"`
-	// LastError is why the last pass failed; empty when it succeeded. It names objects, never values.
+	// LastError is why the last pass of a place failed; empty when the last pass of every place succeeded. A place
+	// that succeeds clears only its own failure, so the error of another place that still fails stays (the most recent
+	// one when several fail). It names objects, never values.
 	LastError string `json:"lastError,omitempty"`
+	// Sources are the places the source looks at, each with a loop of its own; empty while the source does not run.
+	Sources []SourceStats `json:"sources,omitempty"`
 	// Passes counts the passes that finished, Failures the ones that did not.
 	Passes   uint64 `json:"passes"`
 	Failures uint64 `json:"failures"`
+	// Running is the number of passes in progress now: at most one for each place, zero when the source is stopped.
+	Running int `json:"running,omitempty"`
+}
+
+// SourceStats is the work of one place that a source looks at.
+type SourceStats struct {
+	// RunningSince is when the pass in progress started; zero when none runs. A place whose pass runs for much longer
+	// than its interval does not answer.
+	RunningSince time.Time `json:"runningSince,omitzero"`
+	// Source names the place.
+	Source string `json:"source"`
+	// Attempts counts the passes that started: one pass at a time, so a place that does not answer adds none.
+	Attempts uint64 `json:"attempts"`
+	// Running tells that a pass of the place is in progress.
+	Running bool `json:"running"`
 }

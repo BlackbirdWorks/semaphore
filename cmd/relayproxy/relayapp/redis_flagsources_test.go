@@ -64,6 +64,8 @@ func newRedisRemote(t *testing.T, byKey bool, connExtra string) *redisRemote {
 		remote.sources = "    - {connection: " + connName + ", key: flagsets/" + tenantSet + ".yaml}\n" +
 			"    - {connection: " + connName + ", key: flagsets/second.yaml}\n"
 		remote.keepsMissing = true
+		// two sources, so two loops: the tick scheduler of the rig is a barrier of them
+		remote.lanes = 2
 	}
 
 	return remote
@@ -254,6 +256,9 @@ func TestE2E_RelayRedisSourceGOFFLayout(t *testing.T) {
 	t.Parallel()
 
 	remote := newRedisRemote(t, false, goffConn)
+	// the prefix source and the flags section of the bootstrap file: two loops, which the tick scheduler of the rig waits
+	// for
+	remote.lanes = 2
 	remote.stub.Put("goff:f", goffFlag(1))
 	remote.stub.Put("goff:g", goffFlag(5))
 
