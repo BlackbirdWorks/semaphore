@@ -5,13 +5,16 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"runtime/pprof"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -576,6 +579,101 @@ func TestShutdownJoinsEveryGoroutine(t *testing.T) {
 	}
 }
 
+// hungBackend is an exporter destination that does not answer: a request waits until its client gives up.
+type hungBackend struct {
+	server *httptest.Server
+	// arrived is closed when the first request reached the backend; abandoned when that request ended.
+	arrived   chan struct{}
+	abandoned chan struct{}
+}
+
+func newHungBackend(tb testing.TB) *hungBackend {
+	tb.Helper()
+
+	backend := &hungBackend{arrived: make(chan struct{}), abandoned: make(chan struct{})}
+
+	var arrived, abandoned sync.Once
+
+	backend.server = httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		// the whole body is read, so that the server notices a client that went away
+		_, _ = io.Copy(io.Discard, r.Body)
+
+		arrived.Do(func() { close(backend.arrived) })
+
+		<-r.Context().Done()
+		abandoned.Do(func() { close(backend.abandoned) })
+	}))
+
+	tb.Cleanup(func() {
+		// a client that gave up is not waited for: the connections are closed first
+		backend.server.CloseClientConnections()
+		backend.server.Close()
+	})
+
+	return backend
+}
+
+// An exporter whose backend does not answer does not hold the shutdown: when the timeout ends the request to the
+// backend is cancelled, the relay exits with the failure code, the log counts the events that were not delivered, and
+// no goroutine of the relay is left. The timeout is ended by the test, not by a clock.
+func TestShutdownEndsAtTheDeadlineWithAHungExporter(t *testing.T) {
+	t.Parallel()
+
+	backend := newHungBackend(t)
+	rig := startRelay(t, &rigOptions{
+		extra: "exporters:\n  slow: {kind: webhook, endpointUrl: {fromEnv: BACKEND_URL}, maxEventInMemory: 1}\n",
+		lookupEnv: func(name string) (string, bool) {
+			if name == "BACKEND_URL" {
+				return backend.server.URL, true
+			}
+
+			return "", false
+		},
+	})
+	rig.awaitGeneration(1)
+
+	status, _ := rig.evaluate(tenantKey)
+	require.Equal(t, http.StatusOK, status)
+
+	select {
+	case <-backend.arrived:
+	case <-time.After(waitBound):
+		require.FailNow(t, "the exporter did not reach its backend", rig.stderr.String())
+	}
+
+	rig.cancel()
+	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+
+	// the timeout ends while the export is in flight
+	(<-rig.timeoutEnd)()
+
+	assert.Equal(t, 1, rig.awaitCode(), "a shutdown that cut an export is not a clean one")
+
+	select {
+	case <-backend.abandoned:
+	case <-time.After(waitBound):
+		require.FailNow(t, "the request to the backend was not cancelled", rig.stderr.String())
+	}
+
+	<-rig.finished
+
+	log := rig.stderr.String()
+	assert.Contains(t, log, "the exporter did not flush all its events before the drain deadline")
+	assert.Contains(t, log, `"pending":1`)
+	assert.Contains(t, log, "shutdown: stopped hard")
+
+	left := ""
+	ended := assert.Eventually(t, func() bool {
+		left = labelled(rig.label)
+
+		return left == ""
+	}, leftBound, time.Millisecond, "goroutines of the relay are left")
+
+	if !ended {
+		assert.Fail(t, "goroutines of the relay are left", left)
+	}
+}
+
 // labelled lists the stacks of the goroutines that carry the label of the rig.
 func labelled(label string) string {
 	var dump bytes.Buffer
@@ -585,7 +683,10 @@ func labelled(label string) string {
 	var out strings.Builder
 
 	for block := range strings.SplitSeq(dump.String(), "\n\n") {
-		if strings.Contains(block, fmt.Sprintf("%q:%q", rigLabel, label)) {
+		// the loop of os/signal is the runtime's, started by the first Notify of the process: it takes the labels of
+		// the goroutine that called it, whichever test that was, and it never ends
+		if strings.Contains(block, fmt.Sprintf("%q:%q", rigLabel, label)) &&
+			!strings.Contains(block, "os/signal.loop") {
 			out.WriteString(block + "\n\n")
 		}
 	}
@@ -753,7 +854,7 @@ func TestRealSignals(t *testing.T) {
 				requestReload(t, opsAddress, &stderr)
 			}
 
-			require.NoError(t, syscall.Kill(os.Getpid(), tt.signals[0]))
+			deliverSignal(t, tt.signals[0])
 
 			if tt.failStart {
 				// the run context ended: the signal was seen by the first watcher only
@@ -770,7 +871,7 @@ func TestRealSignals(t *testing.T) {
 				// the shutdown context watches signals before the hook runs
 				awaitSignal(t, draining, "the shutdown did not start", &stderr)
 
-				require.NoError(t, syscall.Kill(os.Getpid(), tt.signals[1]))
+				deliverSignal(t, tt.signals[1])
 			}
 
 			awaitExit(t, done, tt.wantCode, &stderr)
@@ -833,7 +934,7 @@ func assertSteps(t *testing.T, log string, steps []string) {
 func requestReload(t *testing.T, address string, stderr *syncBuffer) {
 	t.Helper()
 
-	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
+	deliverSignal(t, syscall.SIGHUP)
 	require.Eventually(t, func() bool { return strings.Contains(stderr.String(), "reload queued") },
 		waitBound, time.Millisecond, "the reload was not queued")
 	assert.True(t, ready(t, address), "the relay keeps serving after the reload")

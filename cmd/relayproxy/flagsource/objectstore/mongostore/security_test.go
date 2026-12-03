@@ -1,6 +1,7 @@
 package mongostore_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func TestMongoStore_Security(t *testing.T) {
 				fmt.Fprintf(&out, "%v\n%+v\n%#v\n", err, err, err)
 			}
 
-			require.NoError(t, store.Close())
+			require.NoError(t, store.Close(context.Background()))
 
 			for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
 				fmt.Fprintf(&out, verb+"\n", store)

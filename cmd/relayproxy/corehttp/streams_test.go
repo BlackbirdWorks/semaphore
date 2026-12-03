@@ -83,7 +83,11 @@ func (f *fakeWebsocket) BroadcastChange(name string, snapshot uint64, diff notif
 	f.got <- delivery{name: name, diff: diff, snapshot: snapshot}
 }
 
-func (f *fakeWebsocket) Close() { f.closeOnce.Do(func() { close(f.closed) }) }
+func (f *fakeWebsocket) Close(context.Context) error {
+	f.closeOnce.Do(func() { close(f.closed) })
+
+	return nil
+}
 
 func (*fakeWebsocket) WaitIdle(context.Context) error { return nil }
 
@@ -98,6 +102,8 @@ type fakeSSE struct {
 	got     chan delivery
 	closed  chan struct{}
 	once    sync.Once
+	// closeOnce makes Close idempotent, like the service.
+	closeOnce sync.Once
 }
 
 func newFakeSSE(t *testing.T, gated bool) *fakeSSE {
@@ -126,7 +132,11 @@ func (f *fakeSSE) BroadcastConfigChange(name string, config stream.ConfigIdentit
 	return nil
 }
 
-func (f *fakeSSE) Close() { close(f.closed) }
+func (f *fakeSSE) Close(context.Context) error {
+	f.closeOnce.Do(func() { close(f.closed) })
+
+	return nil
+}
 
 func (f *fakeSSE) open() { f.once.Do(func() { close(f.gate) }) }
 
@@ -667,7 +677,7 @@ func (g *gatedWebsocket) BroadcastChange(flagset string, _ uint64, diff notifier
 func (*gatedWebsocket) DisconnectAnonymous(string) {}
 
 func (*gatedWebsocket) DisconnectRevoked(stream.KeyRoutes) []func() { return nil }
-func (*gatedWebsocket) Close()                                      {}
+func (*gatedWebsocket) Close(context.Context) error                 { return nil }
 
 func (*gatedWebsocket) WaitIdle(context.Context) error { return nil }
 

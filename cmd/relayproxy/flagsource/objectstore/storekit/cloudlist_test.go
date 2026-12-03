@@ -1,6 +1,7 @@
 package storekit_test
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -47,7 +48,7 @@ func gcsListerOn(t *testing.T, handler http.Handler, keyFile string) *gcsstore.S
 
 	store, err := gcsstore.New(t.Context(), cfg)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	return store
 }

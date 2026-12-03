@@ -4,6 +4,7 @@ package corehttp_test
 
 import (
 	"bufio"
+	"context"
 	"log/slog"
 	"net"
 	"net/http"
@@ -140,7 +141,7 @@ type discardEvents struct{ exporter.NoDrops }
 func (discardEvents) AddEvent(events.Event)      {}
 func (discardEvents) QueueEvents([]events.Event) {}
 func (discardEvents) Start()                     {}
-func (discardEvents) Stop()                      {}
+func (discardEvents) Stop(context.Context) error { return nil }
 
 // BenchmarkEvaluationTracking measures the evaluation of one flag with its tracking off and on. The criterion of the
 // event pipeline: the tracked evaluation stays within 5 % of the untracked one, and neither allocates more than it

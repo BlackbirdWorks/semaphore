@@ -174,8 +174,8 @@ func (r *recorder) AddEvent(event events.Event) {
 	}
 }
 
-func (*recorder) Start() {}
-func (*recorder) Stop()  {}
+func (*recorder) Start()                     {}
+func (*recorder) Stop(context.Context) error { return nil }
 
 // v2 is a core on a file store, driven by the test, and the HTTP server on it.
 type v2 struct {

@@ -233,11 +233,24 @@ func (*Store) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("PostgresStore"))
 }
 
-// Close closes the pool: the connections are closed, and its background check stops.
-func (s *Store) Close() error {
-	s.pool.Close()
+// Close closes the pool: the connections are closed, and its background check stops. The pool waits for the
+// connections that are in use to come back, which the end of their requests does; when ctx ends first Close stops
+// waiting and the pool finishes closing by itself, in the goroutine that Close started for it.
+func (s *Store) Close(ctx context.Context) error {
+	closed := make(chan struct{})
 
-	return nil
+	go func() {
+		defer close(closed)
+
+		s.pool.Close()
+	}()
+
+	select {
+	case <-closed:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("close the postgres pool: %w", context.Cause(ctx))
+	}
 }
 
 // CloseIdleConnections does nothing: the pool owns its connections and closes the idle ones by itself.

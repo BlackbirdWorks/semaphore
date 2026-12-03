@@ -39,7 +39,8 @@ func TestSSEServiceEndsTheStreamOfAClientThatDoesNotTakeAWrite(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEService()
-		t.Cleanup(svc.Close)
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		writer := &brokenWriter{bubbleWriter: newBubbleWriter()}
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?stream="+resumeStream, http.NoBody)
@@ -67,7 +68,7 @@ func TestSSEServiceTakesNoClientOnceClosed(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEService()
-		svc.Close()
+		_ = svc.Close(context.Background())
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
 
@@ -115,7 +116,8 @@ func TestSSEServiceRevocationDuringTheDeadlineOfAWrite(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEService()
-				t.Cleanup(svc.Close)
+
+				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				writer := &deadlineHook{
 					bubbleWriter: newBubbleWriter(), at: tt.at,
@@ -154,7 +156,8 @@ func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEService()
-		t.Cleanup(svc.Close)
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		held := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
 		idle := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
@@ -165,7 +168,9 @@ func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
 
 		// the idle client is told of the event before the service closes
 		synctest.Wait()
-		svc.Close()
+
+		_ = svc.Close(context.Background())
+
 		synctest.Wait()
 
 		// the idle client left at once, the held one is still in its write
@@ -187,7 +192,8 @@ func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEService()
-		t.Cleanup(svc.Close)
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		const clients = 50
 
@@ -207,7 +213,8 @@ func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 		<-held.entered
 		assert.Equal(t, clients+1, svc.Connections())
 
-		svc.Close()
+		_ = svc.Close(context.Background())
+
 		synctest.Wait()
 
 		// every stream but the one in the write is over, and a broadcast after the close returns
@@ -228,7 +235,8 @@ func TestSSEServiceAClientLeavingDuringPublicationsDoesNotBlockThem(t *testing.T
 
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEService()
-		t.Cleanup(svc.Close)
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		ctx, leave := context.WithCancel(t.Context())
 		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/?stream="+resumeStream, http.NoBody)

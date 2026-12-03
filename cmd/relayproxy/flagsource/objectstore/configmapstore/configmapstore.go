@@ -139,7 +139,7 @@ func (s *Store) Format(f fmt.State, _ rune) {
 }
 
 // Close releases the idle connections of the client.
-func (s *Store) Close() error {
+func (s *Store) Close(context.Context) error {
 	s.transport.CloseIdleConnections()
 
 	return nil

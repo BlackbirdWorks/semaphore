@@ -1,6 +1,7 @@
 package storebuild_test
 
 import (
+	"context"
 	"encoding/pem"
 	"net/http/httptest"
 	"os"
@@ -46,7 +47,7 @@ func TestConfigMap_Store(t *testing.T) {
 
 	store, err := storebuild.ConfigMap(cfg.Connections["cm"].Cloud.ConfigMap, opts, tracing.Providers{})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets.yaml", Limit: 1 << 20})
 	require.NoError(t, err)

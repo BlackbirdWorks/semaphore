@@ -1,6 +1,7 @@
 package postgresstore_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -484,7 +485,7 @@ func TestPostgresStore_Get_Failures(t *testing.T) {
 		srv, store := fakeStore(t, nil)
 		srv.Set("", table, goffRows()...)
 
-		require.NoError(t, store.Close())
+		require.NoError(t, store.Close(context.Background()))
 
 		_, err := read(t.Context(), store, keyFlags, "")
 		require.ErrorIs(t, err, postgresstore.ErrUnavailable)
@@ -510,9 +511,9 @@ func TestPostgresStore_Close(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, srv.Connections())
 
-	require.NoError(t, store.Close())
+	require.NoError(t, store.Close(context.Background()))
 	require.NoError(t, srv.AwaitNoConnections(t.Context()), "the pool closes its connections")
-	require.NoError(t, store.Close(), "a second close is harmless")
+	require.NoError(t, store.Close(context.Background()), "a second close is harmless")
 }
 
 func TestPostgresStore_Get_Limit(t *testing.T) {

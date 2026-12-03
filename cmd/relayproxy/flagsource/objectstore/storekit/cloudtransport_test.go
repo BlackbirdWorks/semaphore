@@ -2,6 +2,7 @@ package storekit_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -273,7 +274,7 @@ func TestCloudStore_BucketCreatedLater(t *testing.T) {
 					Bucket: cloudfake.GCSBucket, Endpoint: srv.URL + "/storage/v1/",
 				})
 				require.NoError(t, err)
-				t.Cleanup(func() { _ = gcs.Close() })
+				t.Cleanup(func() { _ = gcs.Close(context.Background()) })
 
 				store = gcs
 			} else {

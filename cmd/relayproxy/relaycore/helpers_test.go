@@ -142,8 +142,8 @@ func (r *recorder) AddEvent(event events.Event) {
 	}
 }
 
-func (*recorder) Start() {}
-func (*recorder) Stop()  {}
+func (*recorder) Start()                     {}
+func (*recorder) Stop(context.Context) error { return nil }
 
 // publication is what a test writes into the store: flag files by name, segments files by name, and one flag set file
 // for each flag set.

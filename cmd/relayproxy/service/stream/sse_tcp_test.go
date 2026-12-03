@@ -224,7 +224,8 @@ func TestSSEServiceSlowReaderOnARealSocket_LatestWins(t *testing.T) {
 
 		require.NoError(t, fast.Body.Close())
 		transport.CloseIdleConnections()
-		svc.Close()
+
+		_ = svc.Close(ctx)
 		server.srv.Close()
 	})
 
@@ -274,7 +275,7 @@ func TestSSEServiceSlowReaderOnARealSocket_DisconnectedAfterTheWriteTimeout(t *t
 		assert.Zero(t, svc.Connections(), "the client that did not read is gone")
 
 		require.NoError(t, slowConn.Close())
-		svc.Close()
+		_ = svc.Close(ctx)
 		server.srv.Close()
 	})
 

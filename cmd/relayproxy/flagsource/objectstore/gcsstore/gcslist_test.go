@@ -59,7 +59,7 @@ func fakeListerFixture(prefix string) storetest.ListerFactory {
 			Bucket: gcsBucket, Prefix: prefix, Endpoint: server.URL() + "/storage/v1/",
 		})
 		require.NoError(t, err)
-		t.Cleanup(func() { require.NoError(t, store.Close()) })
+		t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 		backend := &fakeGCSBackend{server: server}
 		if prefix != "" {
@@ -184,7 +184,7 @@ func TestGCSStore_List(t *testing.T) {
 				Bucket: gcsBucket, Prefix: tt.prefix, Endpoint: srv.URL + "/storage/v1/",
 			})
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = store.Close() })
+			t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 			page, err := store.List(t.Context(), tt.req)
 			if tt.wantErr != nil {
@@ -276,7 +276,7 @@ func TestGCSStore_List_Trace(t *testing.T) {
 		Tracing: tracing.New(provider, nil, nil),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 	require.NoError(t, err)

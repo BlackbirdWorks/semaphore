@@ -186,7 +186,8 @@ func TestSSEServiceNeverAnnouncesAStateOlderThanTheOneTheClientConnectedAt(t *te
 			synctest.Test(t, func(t *testing.T) {
 				limiter := stream.NewLimiter()
 				svc := stream.NewSSEService(stream.WithLimiter(limiter))
-				t.Cleanup(svc.Close)
+
+				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				// the relay serves the state of snapshot 6; the deliveries of 5 and 6 are still queued
 				client := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, 6), tt.lastID)
@@ -216,7 +217,8 @@ func TestSSEServiceKeyedAndPublicStreamsKeepTheirOwnFloor(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEService(stream.WithLimiter(limiter))
-		t.Cleanup(svc.Close)
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		keyed := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, 6), "")
 		public := bubbleClient(t, svc, stream.AnonymousStreamPrefix+resumeStream, atSnapshot(etagA, 5), "")
@@ -264,7 +266,8 @@ func TestSSEServiceALateClientEndsOnTheNewestState(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				limiter := stream.NewLimiter()
 				svc := stream.NewSSEService(stream.WithLimiter(limiter))
-				t.Cleanup(svc.Close)
+
+				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				client := bubbleClient(t, svc, resumeStream, atSnapshot("s0", 0), "")
 				release := client.holdWrites()
@@ -300,7 +303,8 @@ func TestSSEServiceAStalledClientDelaysNoOtherFlagSet(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEService()
-		t.Cleanup(svc.Close)
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		stalled := bubbleClient(t, svc, "one", atSnapshot("s0", 0), "")
 		other := bubbleClient(t, svc, "two", atSnapshot("s0", 0), "")
@@ -328,7 +332,8 @@ func TestSSEServiceIsReadableByAThirdPartyClient(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewSSEService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		svc.ServeHTTP(w, r)

@@ -55,7 +55,8 @@ func TestWebsocketBaselineAfterAWriterTookTheDiff(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketService()
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			client := &gatedLive{liveConn: dial(t), gate: make(chan struct{}), entered: make(chan struct{}, 8)}
 			svc.Register(client, "set")

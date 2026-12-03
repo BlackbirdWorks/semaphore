@@ -51,7 +51,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = gcs.Close() })
+	t.Cleanup(func() { _ = gcs.Close(context.Background()) })
 
 	azStore, err := azurestore.New(&azurestore.Config{
 		AccountName: "a",
@@ -284,7 +284,7 @@ func gcsStoreOnPrefix(prefix string) func(*testing.T, http.Handler) objectstore.
 			Bucket: gcsBucket, Prefix: prefix, Endpoint: srv.URL + "/storage/v1/",
 		})
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = store.Close() })
+		t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 		return store
 	}

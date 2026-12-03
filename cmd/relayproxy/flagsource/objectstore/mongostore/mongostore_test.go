@@ -560,13 +560,13 @@ func TestMongoStore_Close(t *testing.T) {
 	_, err = read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
 
-	require.NoError(t, store.Close())
+	require.NoError(t, store.Close(context.Background()))
 
 	_, err = read(t.Context(), store, keyFlags, "")
 	fetch, ok := errors.AsType[*objectstore.FetchError](err)
 	require.True(t, ok, "a read after Close is a failure: %v", err)
 	assert.Equal(t, objectstore.ReasonError, fetch.Reason)
-	require.Error(t, store.Close(), "the second Close reports what the driver reports")
+	require.Error(t, store.Close(context.Background()), "the second Close reports what the driver reports")
 }
 
 func TestMongoStore_Logging(t *testing.T) {

@@ -53,7 +53,7 @@ func (*loggedStore) Get(context.Context, objectstore.GetRequest) (objectstore.Ob
 	return objectstore.Object{}, objectstore.ErrNotFound
 }
 
-func (s *loggedStore) Close() error {
+func (s *loggedStore) Close(context.Context) error {
 	s.log.add("close " + s.name)
 
 	return s.closeErr
@@ -139,7 +139,11 @@ func TestReleaseStores(t *testing.T) {
 
 			var gotErrors []error
 
-			objectstore.ReleaseStores(tt.build(log), func(err error) { gotErrors = append(gotErrors, err) })
+			objectstore.ReleaseStores(
+				t.Context(),
+				tt.build(log),
+				func(err error) { gotErrors = append(gotErrors, err) },
+			)
 
 			assert.Equal(t, tt.wantCalls, log.take())
 			assert.Equal(t, tt.wantErrors, gotErrors)
@@ -153,7 +157,7 @@ func TestReleaseStores_NilReporter(t *testing.T) {
 	log := &lifecycleLog{}
 	stores := []objectstore.ObjectStore{&loggedStore{name: "a", log: log, closeErr: errCloseA}}
 
-	require.NotPanics(t, func() { objectstore.ReleaseStores(stores, nil) })
+	require.NotPanics(t, func() { objectstore.ReleaseStores(t.Context(), stores, nil) })
 	assert.Equal(t, []string{idleA, closeA}, log.take())
 }
 
@@ -162,6 +166,6 @@ func TestNoLifecycle(t *testing.T) {
 
 	var lifecycle objectstore.NoLifecycle
 
-	require.NoError(t, lifecycle.Close())
+	require.NoError(t, lifecycle.Close(context.Background()))
 	assert.NotPanics(t, lifecycle.CloseIdleConnections)
 }

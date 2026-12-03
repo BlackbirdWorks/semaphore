@@ -73,7 +73,7 @@ func storeOn(
 	store, err := redisstore.New(conf)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	return store
 }

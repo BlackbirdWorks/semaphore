@@ -48,7 +48,7 @@ func storeOn(t *testing.T, address string, mod func(*configmapstore.Config)) *co
 	store, err := configmapstore.New(cfg)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	return store
 }

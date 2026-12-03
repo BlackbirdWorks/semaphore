@@ -288,13 +288,12 @@ type relay struct {
 	server    *api.Server
 	otel      *opentelemetry.OtelService
 	runCancel context.CancelFunc
-	loopsDone chan struct{}
 	// failedCtx ends when the core or a listener failed after the start; fail ends it.
 	failedCtx   context.Context //nolint:containedctx // the failure of the relay, read by wait
 	fail        context.CancelFunc
 	onDraining  func(ctx context.Context)
 	withTimeout func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
-	loops       sync.WaitGroup
+	loops       ctxwait.Group
 	timeout     time.Duration
 	drainDelay  time.Duration
 }
@@ -384,13 +383,6 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		}
 	})
 	rel.loops.Go(func() { server.StartWithContext(runCtx) })
-
-	rel.loopsDone = make(chan struct{})
-
-	go func() {
-		rel.loops.Wait()
-		close(rel.loopsDone)
-	}()
 
 	return rel, nil
 }
@@ -680,19 +672,15 @@ func (r *relay) stopCore(ctx context.Context) error {
 // writer, and a write that the disk does not finish must not keep the process from exiting. What did not stop ends
 // with the process.
 func (r *relay) joinLoops(ctx context.Context) error {
-	if r.loopsDone == nil {
-		return nil // nothing was started
+	err := r.loops.Wait(ctx)
+	if err == nil {
+		return nil // nothing was started, or every loop returned
 	}
 
-	select {
-	case <-r.loopsDone:
-		return nil
-	case <-ctx.Done():
-		r.log.LogAttrs(context.WithoutCancel(ctx), slog.LevelError,
-			"the loops of the relay did not stop within the shutdown deadline, the process exits without them")
+	r.log.LogAttrs(context.WithoutCancel(ctx), slog.LevelError,
+		"the loops of the relay did not stop within the shutdown deadline, the process exits without them")
 
-		return fmt.Errorf("%w: %w", errLoopsNotStopped, ctx.Err())
-	}
+	return fmt.Errorf("%w: %w", errLoopsNotStopped, err)
 }
 
 // wireStreams makes the core feed the streams: it broadcasts the changes, and after every swap it closes the streams of
