@@ -44,10 +44,12 @@ func Wire() interface{ jsonv2.Options } {
 //   - AllowInvalidUTF8: invalid UTF-8 in a string becomes U+FFFD (v2 fails).
 //   - a [time.Duration] is read from a number of nanoseconds (v1 did; v2 has no default form for it and fails).
 //   - a [Number] is read as the literal of a JSON number.
+//   - a repeated member of an object read into an any replaces the earlier one (v2 merges two objects, and refuses
+//     an object followed by an array of the same name).
 func Lenient() interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
 		jsonv2.WithUnmarshalers(
-			jsonv2.JoinUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration), jsonv2.UnmarshalFromFunc(readNumber)),
+			jsonv2.JoinUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration), jsonv2.UnmarshalFromFunc(readNumber), jsonv2.UnmarshalFromFunc(readFloat)),
 		),
 		jsonv2.MatchCaseInsensitiveNames(true),
 		jsontext.AllowDuplicateNames(true),

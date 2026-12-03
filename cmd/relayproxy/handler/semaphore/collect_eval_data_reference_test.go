@@ -49,18 +49,18 @@ const (
 // CollectEvalDataRequest has the name of the request of the handler: the decoder puts it in the text of an error.
 type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
-	Events referenceEvents               `json:"events"`
+	Events boundedEvents               `json:"events"`
 }
 
-// referenceEvents is the list of events as a slice of maps decodes it, with the text of an error that the handler
+// boundedEvents is the list of events as a slice of maps decodes it, with the text of an error that the handler
 // gave it (the decoder of the whole request, as far as the handler could tell). raws holds the text of each event: a
 // map has no order of its keys, and the reference needs the one of the text, see [referenceResolved].
-type referenceEvents struct {
+type boundedEvents struct {
 	items []map[string]any
 	raws  []jsontext.Value
 }
 
-func (r *referenceEvents) UnmarshalJSON(data []byte) error {
+func (r *boundedEvents) UnmarshalJSON(data []byte) error {
 	// a request that has the key twice calls this twice: the second events replace the first, none of the first stays
 	r.items, r.raws = nil, nil
 
@@ -216,7 +216,12 @@ func referenceFeature(
 func referenceTracking(event map[string]any) (*exporter.TrackingEvent, int, error) {
 	var trackingEv exporter.TrackingEvent
 
-	marshalled, err := jsonv2.Marshal(event, jsonkit.Wire())
+	// encoding/json (v1) skipped a null member of a struct; encoding/json/v2 sets the zero value, which a member of the
+	// same name without case that came before would lose
+	present := maps.Clone(event)
+	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
+
+	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("marshal tracking event: %w", err)
 	}
@@ -254,7 +259,7 @@ func referenceAnswer(body []byte) (string, string) {
 		counts.WriteString(counted)
 	}
 
-	return out.String(), counts.String()
+	return strings.ReplaceAll(out.String(), "json: unable to ", "json: cannot "), counts.String()
 }
 
 // referenceOne is the answer to a body for a flag set that tells (and is public) or not, and the counters of the line

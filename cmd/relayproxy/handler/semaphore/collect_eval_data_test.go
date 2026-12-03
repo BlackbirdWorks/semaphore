@@ -222,7 +222,8 @@ func Test_collect_eval_data_Handler_ErrorsAndMetadata(t *testing.T) {
 				handlerErr: true,
 				httpCode:   http.StatusBadRequest,
 				errorMsg: "collectEvalData: invalid input data code=400, message=Bad Request, " +
-					"err=invalid character '}' after array element",
+					"err=jsontext: invalid character '}' after array element (expecting ',' or ']') within " +
+						"\"/events\" after offset 321",
 				errorCode: http.StatusBadRequest,
 			},
 		},
@@ -531,7 +532,8 @@ func describeCollect(tb testing.TB, body []byte) string {
 		}
 	}
 
-	return out.String()
+	// encoding/json/v2 words an error with "cannot" or "unable to", chosen at random for each process
+	return strings.ReplaceAll(out.String(), "json: unable to ", "json: cannot ")
 }
 
 // describeCounters is what the request tells about the events it did not take as they were: the number of events that

@@ -14,22 +14,54 @@ func Literals() interface{ jsonv2.Options } {
 	return jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(readLiteral))
 }
 
-// readLiteral reads one JSON value into an any. A repeated member takes the last value, as v1 and [Lenient] do.
+// readLiteral reads one JSON value into an any, a number as a [Number]. A repeated member takes the last value, as v1
+// and [Lenient] do.
 func readLiteral(dec *jsontext.Decoder, out *any) error {
+	return readAny(dec, out, readNumberLiteral)
+}
+
+// readFloat reads one JSON value into an any, a number as a float64 as v2 does. A repeated member replaces the earlier
+// one, as it did in v1: v2 would merge the two objects, or refuse an object and an array of the same name.
+func readFloat(dec *jsontext.Decoder, out *any) error {
+	return readAny(dec, out, readNumberFloat)
+}
+
+func readNumberLiteral(dec *jsontext.Decoder) (any, error) {
+	val, err := dec.ReadValue()
+	if err != nil {
+		return nil, fmt.Errorf("read number: %w", err)
+	}
+
+	return Number(val), nil
+}
+
+func readNumberFloat(dec *jsontext.Decoder) (any, error) {
+	var num float64
+
+	err := jsonv2.UnmarshalDecode(dec, &num)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err) // the text of the error is the one of v2 for a float64
+	}
+
+	return num, nil
+}
+
+// readAny reads one JSON value into an any, a number by the function number.
+func readAny(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) (any, error)) error {
 	switch dec.PeekKind() {
 	case jsontext.KindNumber:
-		val, err := dec.ReadValue()
+		val, err := number(dec)
 		if err != nil {
-			return fmt.Errorf("read number: %w", err)
+			return err
 		}
 
-		*out = Number(val)
+		*out = val
 
 		return nil
 	case jsontext.KindBeginObject:
-		return readObject(dec, out)
+		return readObject(dec, out, number)
 	case jsontext.KindBeginArray:
-		return readArray(dec, out)
+		return readArray(dec, out, number)
 	case jsontext.KindNull, jsontext.KindFalse, jsontext.KindTrue, jsontext.KindString, jsontext.KindEndObject,
 		jsontext.KindEndArray, jsontext.KindInvalid:
 	}
@@ -57,7 +89,7 @@ func readScalar(dec *jsontext.Decoder, out *any) error {
 	return nil
 }
 
-func readObject(dec *jsontext.Decoder, out *any) error {
+func readObject(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) (any, error)) error {
 	_, err := dec.ReadToken() // the opening brace
 	if err != nil {
 		return fmt.Errorf("read object: %w", err)
@@ -75,7 +107,7 @@ func readObject(dec *jsontext.Decoder, out *any) error {
 
 		var member any
 
-		err = readLiteral(dec, &member)
+		err = readAny(dec, &member, number)
 		if err != nil {
 			return err
 		}
@@ -93,7 +125,7 @@ func readObject(dec *jsontext.Decoder, out *any) error {
 	return nil
 }
 
-func readArray(dec *jsontext.Decoder, out *any) error {
+func readArray(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) (any, error)) error {
 	_, err := dec.ReadToken() // the opening bracket
 	if err != nil {
 		return fmt.Errorf("read array: %w", err)
@@ -104,7 +136,7 @@ func readArray(dec *jsontext.Decoder, out *any) error {
 	for dec.PeekKind() != ']' && dec.PeekKind() != 0 {
 		var elem any
 
-		err = readLiteral(dec, &elem)
+		err = readAny(dec, &elem, number)
 		if err != nil {
 			return err
 		}

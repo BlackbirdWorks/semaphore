@@ -25,10 +25,13 @@ const (
 	// invalidInput is the start of the message of a body that does not decode.
 	invalidInput = "collectEvalData: invalid input data"
 	// unmarshalText is the start of the message of a body of the wrong type, for the text that the decoder gives.
-	unmarshalText = invalidInput + " code=400, message=Bad Request, err=json: cannot unmarshal "
-	// ofMap and ofList are the end of the message of a value that is not an object, and of one that is not an array.
-	ofMap  = " of type map[string]interface {}"
-	ofList = " of type []map[string]interface {}"
+	unmarshalText = invalidInput + " code=400, message=Bad Request, err=json: cannot unmarshal JSON "
+	// inEvents is the start of the message about an event that is not an object, and intoMap its end: encoding/json/v2
+	// names the array of the events, then the value, and the position of the value in the array.
+	inEvents = "array into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON "
+	intoMap  = " into Go map[string]interface {}"
+	// ofList is the end of the message of a value that is not an array.
+	ofList = " into Go []map[string]interface {}"
 	// tooManyPrefix is the start of the message of a request over the limit.
 	tooManyPrefix = "collectEvalData: too many events in the request: the limit is "
 	// tinyEvents is the number of events of a body made to be much larger than any limit of the rows.
@@ -145,59 +148,59 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			wantCode: http.StatusBadRequest, wantMessage: invalidInput,
 		},
 		{
-			name: "the text of the refusal is unchanged: a number as an event", maxEvents: 3, body: `{"events":[1]}`,
+			name: "the refusal names the position: a number as an event", maxEvents: 3, body: `{"events":[1]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
-			wantMessage: unmarshalText + "number into CollectEvalDataRequest.events.0" + ofMap,
+			wantMessage: unmarshalText + inEvents + "number" + intoMap + ` within "/0"`,
 		},
 		{
-			name: "the text of the refusal is unchanged: a string as an event", maxEvents: 3, body: `{"events":["a"]}`,
+			name: "the refusal names the position: a string as an event", maxEvents: 3, body: `{"events":["a"]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
-			wantMessage: unmarshalText + "string into CollectEvalDataRequest.events.0" + ofMap,
+			wantMessage: unmarshalText + inEvents + "string" + intoMap + ` within "/0"`,
 		},
 		{
-			name: "the text of the refusal is unchanged: an array as an event", maxEvents: 3, body: `{"events":[[1]]}`,
+			name: "the refusal names the position: an array as an event", maxEvents: 3, body: `{"events":[[1]]}`,
 			wantCode: http.StatusBadRequest, wantExact: true,
-			wantMessage: unmarshalText + "array into CollectEvalDataRequest.events.0" + ofMap,
+			wantMessage: unmarshalText + inEvents + "array" + intoMap + ` within "/0"`,
 		},
 		{
-			name:        "the text of the refusal is unchanged: a bool as the second event",
+			name:        "the refusal names the position: a bool as the second event",
 			maxEvents:   3,
 			body:        `{"events":[{"a":1},true]}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "bool into CollectEvalDataRequest.events.1" + ofMap,
+			wantMessage: unmarshalText + inEvents + "boolean" + intoMap + ` within "/1"`,
 		},
 		{
-			name:        "the text of the refusal is unchanged: a number as the events",
+			name:        "the refusal names the position: a number as the events",
 			maxEvents:   3,
 			body:        `{"events":5}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "number into Go struct field CollectEvalDataRequest.events" + ofList,
+			wantMessage: unmarshalText + "number into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON number" + ofList,
 		},
 		{
-			name:        "the text of the refusal is unchanged: a string as the events",
+			name:        "the refusal names the position: a string as the events",
 			maxEvents:   3,
 			body:        `{"events":"x"}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "string into Go struct field CollectEvalDataRequest.events" + ofList,
+			wantMessage: unmarshalText + "string into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON string" + ofList,
 		},
 		{
-			name:        "the text of the refusal is unchanged: an object as the events",
+			name:        "the refusal names the position: an object as the events",
 			maxEvents:   3,
 			body:        `{"events":{}}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "object into Go struct field CollectEvalDataRequest.events" + ofList,
+			wantMessage: unmarshalText + "object into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON object" + ofList,
 		},
 		{
-			name:        "the text of the refusal is unchanged: a number as the meta",
+			name:        "the refusal names the position: a number as the meta",
 			maxEvents:   3,
 			body:        `{"meta":5,"events":[]}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "number into Go struct field CollectEvalDataRequest.meta" + ofMap,
+			wantMessage: unmarshalText + "number" + intoMap + ` within "/meta"`,
 		},
 		{
 			name: "the public flag set takes the limit", maxEvents: 3, public: true,
@@ -248,10 +251,13 @@ func TestCollectEvalData_Handle(t *testing.T) {
 				require.ErrorAs(t, err, &httpErr)
 				assert.Equal(t, tt.wantCode, httpErr.Code)
 
+				// encoding/json/v2 words an error with "cannot" or "unable to", chosen at random for each process
+				message := strings.ReplaceAll(httpErr.Message, "json: unable to ", "json: cannot ")
+
 				if tt.wantExact {
-					assert.Equal(t, tt.wantMessage, httpErr.Message)
+					assert.Equal(t, tt.wantMessage, message)
 				} else {
-					assert.True(t, strings.HasPrefix(httpErr.Message, tt.wantMessage), httpErr.Message)
+					assert.True(t, strings.HasPrefix(message, tt.wantMessage), message)
 				}
 
 				return
