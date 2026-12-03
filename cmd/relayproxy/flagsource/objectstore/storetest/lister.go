@@ -138,6 +138,7 @@ func listerCases() []listerCase {
 		{name: "a-deleted-object-is-gone-from-the-next-listing", run: caseVanished},
 		{name: "an-entry-describes-the-object-a-get-reads", run: caseEntry},
 		{name: "head-agrees-with-the-listing-when-offered", run: caseHead},
+		{name: "a-get-carries-the-marker-of-its-own-bytes", run: caseGetMarker},
 		{name: "more-keys-than-a-page-holds-come-in-pages-of-at-most-the-bound", run: caseManyPages},
 		{name: "a-cancelled-context-ends-the-listing-with-an-error", run: caseCancelled},
 		{name: "a-listing-that-changes-between-pages-repeats-no-key", run: caseChangesBetweenPages},
@@ -278,6 +279,45 @@ func caseEntry(t *testing.T, fix *ListerFixture) {
 	obj, err := fix.Store.Get(t.Context(), objectstore.GetRequest{Key: got[0].Key, Limit: getLimit})
 	require.NoError(t, err)
 	assert.Equal(t, content, obj.Bytes)
+}
+
+// caseGetMarker: the marker of a Get is the marker that a listing gives for the same bytes, after each write. The
+// reader stores the bytes under it; a marker taken from an earlier listing would name the wrong bytes when a write
+// comes between the listing and the read.
+func caseGetMarker(t *testing.T, fix *ListerFixture) {
+	t.Helper()
+
+	key := setsPrefix + "a.yaml"
+
+	markerOfKey := func() string {
+		for _, entry := range listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: setsPrefix}) {
+			if entry.Key == key {
+				return entry.Marker
+			}
+		}
+
+		require.FailNow(t, "the key is not listed")
+
+		return ""
+	}
+
+	contents := []string{"first bytes", "second bytes, longer", "first bytes"}
+	seen := make([]string, 0, len(contents))
+
+	for _, content := range contents {
+		require.NoError(t, fix.Backend.Put(key, []byte(content)))
+
+		obj, err := fix.Store.Get(t.Context(), objectstore.GetRequest{Key: key, Limit: getLimit})
+		require.NoError(t, err)
+		require.Equal(t, content, string(obj.Bytes))
+
+		assert.NotEmpty(t, obj.Marker, "a store with a listing says the marker of what it read")
+		assert.Equal(t, markerOfKey(), obj.Marker, "the marker of a Get is the one of the listing for the same bytes")
+
+		seen = append(seen, obj.Marker)
+	}
+
+	assert.NotEqual(t, seen[0], seen[1], "other bytes, other marker")
 }
 
 func caseHead(t *testing.T, fix *ListerFixture) {

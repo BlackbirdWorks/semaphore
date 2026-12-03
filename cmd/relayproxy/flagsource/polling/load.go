@@ -25,7 +25,10 @@ func problemf(reason flagsource.Reason, format string, args ...any) *problem {
 	return &problem{reason: reason, msg: fmt.Sprintf(format, args...)}
 }
 
-// entry is one object read: the bytes and the markers that tell when it changed.
+// entry is one object read: the bytes and the markers that tell when it changed. The listMarker is the marker of the
+// BYTES held (the one the Get that returned them carried, see [objectstore.Object.Marker]), never the marker of a
+// listing that came before the Get: a listing and a Get are two requests, and a write or a stale replica can come
+// between them. The object is read again until a listing says the marker of the bytes held.
 type entry struct {
 	problem *problem
 	// modified is the modification time that the store reported with the content; zero when it did not say.
@@ -370,14 +373,12 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 		req.ETag = old.etag
 	}
 
-	obj, err := backend.Store.Get(ctx, req)
+	obj, held, err := s.fetch(ctx, backend, w, old, req)
+	if held {
+		return old, nil
+	}
 
 	switch {
-	case errors.Is(err, objectstore.ErrNotModified) && old != nil:
-		kept := *old
-		kept.listMarker = w.marker
-
-		return &kept, nil
 	case err != nil:
 		return unreadable(err, w.limit)
 	case len(obj.Bytes) == 0:
@@ -391,7 +392,39 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 		}
 	}
 
-	return &entry{listMarker: w.marker, etag: obj.ETag, body: obj.Bytes, modified: obj.Modified}, nil
+	return &entry{listMarker: obj.Marker, etag: obj.ETag, body: obj.Bytes, modified: obj.Modified}, nil
+}
+
+// fetch reads the object, conditionally when a held entry has an ETag. A "not modified" answer says that the bytes held
+// are current. When the marker of those bytes is not known, or no listing was made, the answer proves nothing more and
+// the held entry stays (held is true). Otherwise the listing says another marker than the bytes held: the listing came
+// later than the answer, or the answer came from a replica that is behind. Neither may make the old bytes the newest
+// state under the marker of the listing, so the object is read whole, and its marker comes with its bytes.
+func (*lane) fetch(
+	ctx context.Context, backend Backend, w *want, old *entry, req objectstore.GetRequest,
+) (objectstore.Object, bool, error) {
+	obj, err := backend.Store.Get(ctx, req)
+	if !errors.Is(err, objectstore.ErrNotModified) || old == nil {
+		return obj, false, wrapGet(err)
+	}
+
+	if old.listMarker == "" || w.marker == "" {
+		return objectstore.Object{}, true, nil
+	}
+
+	req.ETag = ""
+	obj, err = backend.Store.Get(ctx, req)
+
+	return obj, false, wrapGet(err)
+}
+
+// wrapGet adds the step to the error of a read; the sentinels and the typed error stay matchable.
+func wrapGet(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("get: %w", err)
 }
 
 // changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes

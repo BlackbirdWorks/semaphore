@@ -29,6 +29,11 @@ type Object struct {
 	// ETag is the validator of the content as the store reports it; the reader sends it back on the next
 	// conditional Get of the same key. It is not an integrity check.
 	ETag string
+	// Marker is the marker that a listing of the same store (see [ListEntry.Marker]) gives for exactly the bytes of
+	// this result: taken from the answer of the Get itself, never from an earlier listing. The reader compares it with
+	// the marker of a later listing to know that it holds the newest state; when they differ it reads again. A store
+	// that has a [Lister] sets it; a store without one leaves it empty.
+	Marker string
 	// Bytes is the content, at most the limit of the call. The reader never changes it.
 	Bytes []byte
 }

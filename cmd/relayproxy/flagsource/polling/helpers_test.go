@@ -118,7 +118,9 @@ func (m *memStore) Get(_ context.Context, req objectstore.GetRequest) (objectsto
 		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	return objectstore.Object{Bytes: slices.Clone(body), ETag: etagOf(body)}, nil
+	return objectstore.Object{
+		Bytes: slices.Clone(body), ETag: etagOf(body), Marker: etagOf(body) + "/" + strconv.Itoa(len(body)),
+	}, nil
 }
 
 // List implements objectstore.Lister: pages of pageSize keys, the token is the last key of the page before.

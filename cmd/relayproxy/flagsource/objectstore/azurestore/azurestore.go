@@ -217,7 +217,9 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, fmt.Errorf("%w", storekit.WithoutAddress(err))
 	}
 
-	return objectstore.Object{Bytes: body, ETag: tag, Modified: valueOrZero(resp.LastModified)}, nil
+	return objectstore.Object{
+		Bytes: body, ETag: tag, Marker: marker(tag, int64(len(body))), Modified: valueOrZero(resp.LastModified),
+	}, nil
 }
 
 // blobClient is the client of the blob of the request, at the version it names.

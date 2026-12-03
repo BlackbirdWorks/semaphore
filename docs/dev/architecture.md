@@ -164,6 +164,14 @@ What a source (polling or push) must do for the consumer to be right:
 
 - **Per object order.** Events of one flag set file arrive in order. Delivery is at least once and idempotent: a repeat
   of a `Set` with the same marker changes nothing.
+- **A marker names its bytes.** A listing and a read are two requests, and a write, or a replica that is behind, can come
+  between them. A lane therefore keeps an object under the marker that the read itself carried (`objectstore.Object.Marker`:
+  the marker that a listing of the store gives for exactly those bytes), never under the marker of the listing that
+  asked for the read. It skips the read only when a later listing says that same marker; any other marker, an older
+  one as well, reads again, once for each pass (no loop of its own). A store with a `Lister` must set `Marker`
+  (`storetest` checks it); an object with no marker is never skipped, it is read with a conditional request each pass.
+  A "not modified" answer of a conditional read does not make the held bytes the state of the listing: when the
+  listing marker differs from the held one, the lane reads the object whole.
 - **Content in the event.** The bytes of every file the flag set file names are in the `Set`. The consumer never reads a
   store. Text that comes from an object (a key, a connection name) is passed through `flagsource.Shown` or
   `flagsource.Label` before it enters a detail, a log line or the status.

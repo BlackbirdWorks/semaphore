@@ -317,7 +317,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, fmt.Errorf("%w", storekit.WithoutAddress(err))
 	}
 
-	return objectstore.Object{Bytes: body, ETag: strconv.FormatInt(gen, 10), Modified: reader.Attrs.LastModified}, nil
+	return objectstore.Object{
+		Bytes: body, ETag: strconv.FormatInt(gen, 10), Marker: marker(gen, int64(len(body))),
+		Modified: reader.Attrs.LastModified,
+	}, nil
 }
 
 // handle is the object of the request at the version it names, with the precondition of its ETag. held is the

@@ -53,6 +53,9 @@ type advStore struct {
 	mu      sync.Mutex
 	free    bool
 	failing bool
+	// content makes the marker of an object a hash of its bytes, as an S3 ETag is: two writes of the same bytes have the
+	// same marker, whatever came between them. Otherwise the marker is the number of the write.
+	content bool
 }
 
 func newAdvStore() *advStore {
@@ -73,7 +76,13 @@ func (s *advStore) Get(ctx context.Context, req objectstore.GetRequest) (objects
 		done = true
 
 		if err == nil {
-			tag := s.tagOf(req.Key)
+			tag := obj.ETag
+			if !s.content {
+				// the write number is read at the arrival of the request, with the bytes
+				tag = s.tagOf(req.Key)
+				obj.Marker = tag + "/" + strconv.Itoa(len(obj.Bytes))
+			}
+
 			if want != "" && want == tag {
 				obj, err = objectstore.Object{}, objectstore.ErrNotModified
 			} else {
@@ -107,7 +116,9 @@ func (s *advStore) List(ctx context.Context, req objectstore.ListRequest) (objec
 		done = true
 
 		for i := range page.Entries {
-			page.Entries[i].Marker = s.markOf(page.Entries[i].Key, int(page.Entries[i].Size))
+			if !s.content {
+				page.Entries[i].Marker = s.markOf(page.Entries[i].Key, int(page.Entries[i].Size))
+			}
 		}
 	}
 
@@ -134,7 +145,7 @@ func (s *advStore) Head(ctx context.Context, key string) (objectstore.ListEntry,
 		entry, err = s.memStore.Head(ctx, key)
 		done = true
 
-		if err == nil {
+		if err == nil && !s.content {
 			entry.Marker = s.markOf(key, int(entry.Size))
 		}
 	}
@@ -726,12 +737,13 @@ func (r *advRun) checkHeld(file *advFile, ownerIsKey bool) {
 		file.lastFile, r.store.dateOf(file.flagKey))
 }
 
-func newAdvRun(t *testing.T, ch advChooser) (*advRun, []string) {
+func newAdvRun(t *testing.T, chooser advChooser, content bool) (*advRun, []string) {
 	t.Helper()
 
 	store := newAdvStore()
+	store.content = content
 	r := &advRun{
-		t: t, ch: ch, sched: newTickScheduler(), out: make(chan flagsource.Event, 1<<16), store: store,
+		t: t, ch: chooser, sched: newTickScheduler(), out: make(chan flagsource.Event, 1<<16), store: store,
 		specs: map[string]polling.SourceSpec{
 			"P":  {Connection: "c", Prefix: advSets},
 			"K":  {Connection: "c", Key: "sets/sub/x.yaml"},
@@ -785,11 +797,11 @@ func (r *advRun) start(ctx context.Context, names []string) chan error {
 	return done
 }
 
-func runAdvRandom(t *testing.T, seed uint64, steps int, biased bool) {
+func runAdvRandom(t *testing.T, seed uint64, steps int, biased, content bool) {
 	t.Helper()
 
 	synctest.Test(t, func(t *testing.T) {
-		r, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(seed, 0xad7))})
+		r, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(seed, 0xad7))}, content)
 		r.biased = biased
 		ctx, cancel := context.WithCancel(t.Context())
 		done := r.start(ctx, r.randomSources(all))
@@ -833,27 +845,29 @@ func TestSource_Run_AdversarialModelSeedsOfTheReview(t *testing.T) {
 			t.Parallel()
 
 			for range 30 {
-				runAdvRandom(t, seed, advSteps, false)
+				runAdvRandom(t, seed, advSteps, false, false)
 			}
 		})
 	}
 }
 
 // Random schedules: every request of the store is held, and the model chooses which read ends when (a read that ends
-// late answers with the data of its arrival), when a lane ticks, and what changes. The store marks each write with a
-// marker of its own: a store whose marker is a content hash can keep old bytes under a marker that comes back (issue
-// 322, a defect of the cache in load.go that is not the subject of these rows).
+// late answers with the data of its arrival, so a listing and the read that follows it can disagree on the version),
+// when a lane ticks, and what changes. The marker of the store is the number of the write, or (content=true) a hash of
+// the bytes, as an S3 ETag is: then a write back to old bytes brings an old marker back (issue 322).
 func TestSource_Run_AdversarialModel(t *testing.T) {
 	t.Parallel()
 
 	for _, biased := range []bool{false, true} {
-		t.Run(fmt.Sprintf("biased=%v", biased), func(t *testing.T) {
-			t.Parallel()
-			runSeeds(t, advSeeds(advDefaultSeeds), func(t *testing.T, seed uint64) {
-				t.Helper()
-				runAdvRandom(t, seed, advSteps, biased)
+		for _, content := range []bool{false, true} {
+			t.Run(fmt.Sprintf("biased=%v content=%v", biased, content), func(t *testing.T) {
+				t.Parallel()
+				runSeeds(t, advSeeds(advDefaultSeeds), func(t *testing.T, seed uint64) {
+					t.Helper()
+					runAdvRandom(t, seed, advSteps, biased, content)
+				})
 			})
-		})
+		}
 	}
 }
 
@@ -891,13 +905,13 @@ func (r *advRun) plan(script string) []func() {
 	return plan
 }
 
-func runAdvPath(t *testing.T, dfs *advDFS, script string, steps int) int {
+func runAdvPath(t *testing.T, dfs *advDFS, script string, steps int, content bool) int {
 	t.Helper()
 
 	fails := 0
 
 	synctest.Test(t, func(t *testing.T) {
-		r, _ := newAdvRun(t, dfs)
+		r, _ := newAdvRun(t, dfs, content)
 		r.files = r.files[:1] // x only
 		r.store.memStore.remove(advYKey)
 
@@ -986,6 +1000,8 @@ func advScripts() []struct {
 	}{
 		{"put,swap,put,swap", advExhaustiveSteps}, {"swap,del,swap,put", advExhaustiveSteps},
 		{"del,swap,put,swap", advExhaustiveSteps},
+		// the same bytes come back under the same marker of a store whose marker is a hash (issue 322)
+		{"put,put,revert", advExhaustiveSteps},
 	}
 }
 
@@ -994,32 +1010,34 @@ func TestSource_Run_AdversarialExhaustive(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range advScripts() {
-		t.Run(tt.script, func(t *testing.T) {
-			t.Parallel()
+		for _, content := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s content=%v", tt.script, content), func(t *testing.T) {
+				t.Parallel()
 
-			dfs := &advDFS{}
-			runs, bad := 0, 0
+				dfs := &advDFS{}
+				runs, bad := 0, 0
 
-			for {
-				runs++
+				for {
+					runs++
 
-				if runAdvPath(t, dfs, tt.script, tt.steps+advExtraSteps()) > 0 {
-					bad++
+					if runAdvPath(t, dfs, tt.script, tt.steps+advExtraSteps(), content) > 0 {
+						bad++
 
-					t.Logf("failing path %v", dfs.path[:dfs.pos])
+						t.Logf("failing path %v", dfs.path[:dfs.pos])
 
-					if bad > 3 {
+						if bad > 3 {
+							break
+						}
+					}
+
+					if !dfs.advance() {
 						break
 					}
 				}
 
-				if !dfs.advance() {
-					break
-				}
-			}
-
-			assert.Zero(t, bad, "%d paths of %d fail", bad, runs)
-		})
+				assert.Zero(t, bad, "%d paths of %d fail", bad, runs)
+			})
+		}
 	}
 }
 
@@ -1036,7 +1054,7 @@ func runAdvNoTick(t *testing.T, seed uint64) {
 	t.Helper()
 
 	synctest.Test(t, func(t *testing.T) {
-		run, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(seed, 0x7ee))})
+		run, all := newAdvRun(t, advRand{rand.New(rand.NewPCG(seed, 0x7ee))}, false)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := run.start(ctx, run.randomSources(all))
 

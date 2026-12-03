@@ -61,6 +61,9 @@ const (
 	xmlCode       = "x-ms-error-code"
 )
 
+// markerABC is the marker of the three bytes of generation 7.
+const markerABC = "7/3"
+
 func TestGCSStore_Get(t *testing.T) {
 	t.Parallel()
 
@@ -78,7 +81,7 @@ func TestGCSStore_Get(t *testing.T) {
 			name: "ok",
 			resp: storetest.Answer{Status: 200, Body: bodyABC, Headers: generation},
 			req:  plain,
-			want: storetest.WantGet{ETag: "7", Body: bodyABC},
+			want: storetest.WantGet{ETag: "7", Marker: markerABC, Body: bodyABC},
 		},
 		{
 			name: "304 for a condition",
@@ -98,7 +101,7 @@ func TestGCSStore_Get(t *testing.T) {
 				ETag:  "\"abc\"",
 				Limit: 100,
 			},
-			want: storetest.WantGet{ETag: "7", Body: bodyABC},
+			want: storetest.WantGet{ETag: "7", Marker: markerABC, Body: bodyABC},
 		},
 		{
 			name: "200 with the held generation",
@@ -204,7 +207,7 @@ func TestGCSStore_Get(t *testing.T) {
 				Key:   keyYAML,
 				Limit: 10,
 			},
-			want: storetest.WantGet{ETag: "7", Body: strings.Repeat("x", 10)},
+			want: storetest.WantGet{ETag: "7", Marker: "7/10", Body: strings.Repeat("x", 10)},
 		},
 		{
 			name: "a version that is no generation",
@@ -232,7 +235,7 @@ func TestGCSStore_Get(t *testing.T) {
 			t.Parallel()
 
 			obj, err := gcsStoreOn(t, tt.resp).Get(t.Context(), tt.req)
-			storetest.AssertGet(t, &tt.want, obj, err)
+			storetest.AssertGet(t, &tt.want, &obj, err)
 		})
 	}
 }
@@ -389,7 +392,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
 
-	assert.Equal(t, objectstore.Object{ETag: "3", Bytes: []byte("ok")}, obj)
+	assert.Equal(t, objectstore.Object{ETag: "3", Marker: "3/2", Bytes: []byte("ok")}, obj)
 	assert.Equal(t, "Bearer the-token", <-auth)
 }
 
