@@ -28,7 +28,7 @@ require (
 	github.com/blackbirdworks/huma-middleware v0.2.0
 	github.com/blang/semver/v4 v4.0.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
-	github.com/diegoholiveira/jsonlogic/v3 v3.11.0
+	github.com/diegoholiveira/jsonlogic/v3 v3.11.2
 	github.com/dustin/go-humanize v1.1.0
 	github.com/exaring/otelpgx v0.13.0
 	github.com/fsouza/fake-gcs-server v1.56.1
