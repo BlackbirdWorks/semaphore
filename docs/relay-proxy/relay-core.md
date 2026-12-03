@@ -8,7 +8,7 @@ says what runs, what a reload changes, and how the relay stops.
 - **Connections**: one client per AWS connection, with secrets resolved from the environment or files.
 - **Flag set sources**: S3 buckets or directories named in `flagSets.sources`. A flag set file can name flag files of any
   connection of the bootstrap file.
-- **Cache directory**: opened if `controlPlane.cacheDir` is set. A directory that cannot be used (a file, a
+- **Cache directory**: opened if `cacheDir` is set. A directory that cannot be used (a file, a
   world-writable directory, locked by another process) never stops the relay: it runs without one and the status says
   why.
 - **Polling**: looks at the sources with conditional requests and fetches only the objects that changed. See [how the relay picks up changes](../concepts/picking-up-changes.md).

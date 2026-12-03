@@ -334,14 +334,14 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 
 	slices.SortFunc(objects, func(a, b flagspec.Object) int { return strings.Compare(a.Name, b.Name) })
 
-	manifest := &flagspec.Document{
+	doc := &flagspec.Document{
 		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel, Generation: 1,
 		Objects: objects,
 	}
 
-	err := flagspec.Validate(manifest, flagspec.WithMaxObjects(c.cfg.MaxObjects))
+	err := flagspec.Validate(doc, flagspec.WithMaxObjects(c.cfg.MaxObjects))
 	if err == nil {
-		err = flagspec.ValidateFlagSets(col.docs, manifest)
+		err = flagspec.ValidateFlagSets(col.docs, doc)
 	}
 
 	if err != nil {
@@ -350,7 +350,7 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 
 	// the identity of the content leaves out the modification times: a file written again with the same bytes is no new
 	// generation
-	bare := *manifest
+	bare := *doc
 	bare.Objects = slices.Clone(objects)
 
 	for i := range bare.Objects {
@@ -359,7 +359,7 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 
 	canonical, err := flagspec.Marshal(&bare)
 	if err != nil {
-		return nil, fmt.Errorf("%w: marshal manifest: %w", ErrGeneration, err)
+		return nil, fmt.Errorf("%w: marshal document: %w", ErrGeneration, err)
 	}
 
 	sum := sha256.Sum256(canonical)

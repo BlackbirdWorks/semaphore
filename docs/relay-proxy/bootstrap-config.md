@@ -53,8 +53,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.collector` | restart | `server.collector` |
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `connections` | restart | `connections` |
-| `controlPlane` | restart | `controlPlane` |
-| `controlPlane.cacheDir` | restart | `controlPlane.cacheDir` |
+| `cacheDir` | restart | `cacheDir` |
 | `flagSets.pollInterval` | restart | `flagSets.pollInterval` |
 | `flagSets.jitter` | restart | `flagSets.jitter` |
 | `flagSets.maxObjects` | restart | `flagSets.maxObjects` |
@@ -151,7 +150,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `SEMAPHORE_LOG_FORMAT` | `observability.logging.format` |
 | `SEMAPHORE_LISTEN` | Address of the `api` listener, for example `:8080` (created when missing) |
 | `SEMAPHORE_OPS_LISTEN` | Address of the `ops` listener (created when missing) |
-| `SEMAPHORE_CACHE_DIR` | `controlPlane.cacheDir` |
+| `SEMAPHORE_CACHE_DIR` | `cacheDir` |
 | `SEMAPHORE_SHUTDOWN_DRAIN_DELAY` | `server.shutdown.drainDelay` |
 | `SEMAPHORE_SHUTDOWN_TIMEOUT` | `server.shutdown.timeout` |
 
@@ -182,7 +181,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `notifiers` | map of name to notifier | none | see below |
 | `flags` | object | none | see below |
 | `flagSets` | object | none | see below |
-| `controlPlane` | object | none | only `cacheDir`, see below |
+| `cacheDir` | string | none | a directory path, see below |
 | `segments` | object | none (no segment) | see below |
 
 ### `server`
@@ -556,13 +555,10 @@ flagSets:
 - A file found under two sources that overlap belongs to the source listed first.
 - The other keys of `flagSets` need a restart.
 
-### `controlPlane`
+### `cacheDir`
 
-Only one key: the optional [cache directory](flag-sources.md#cache-directory).
-
-| Key | Type | Default | Allowed |
-|---|---|---|---|
-| `cacheDir` | string | none | a directory path |
+The optional [cache directory](flag-sources.md#cache-directory), a top-level key (it was `controlPlane.cacheDir`: the old
+key is refused with an error that names `cacheDir`).
 
 - The relay is stateless: without `cacheDir` it writes nothing to disk and keeps everything in memory.
 - With it, a restarted relay serves the last good flags while the bucket is down. Use an `emptyDir` on Kubernetes.
@@ -998,8 +994,7 @@ flagSets:
   pollInterval: 60s
   jitter: 0.1
   maxObjects: 20000
-controlPlane:
-  cacheDir: /var/lib/semaphore
+cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true
   resolver:

@@ -703,17 +703,17 @@ func (c *Consumer) publish(res *result) {
 		return
 	}
 
-	manifest := &flagspec.Document{
+	doc := &flagspec.Document{
 		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel,
 		Generation: c.gen, Objects: res.objects,
 	}
 
 	if !c.created.IsZero() {
 		created := c.created
-		manifest.CreatedAt = &created
+		doc.CreatedAt = &created
 	}
 
-	encoded, err := flagspec.Marshal(manifest)
+	encoded, err := flagspec.Marshal(doc)
 	if err != nil {
 		return
 	}
@@ -727,7 +727,7 @@ func (c *Consumer) publish(res *result) {
 	}
 
 	c.cfg.OnGeneration(&Generation{
-		ETag: `"` + res.sum + `"`, Manifest: encoded, Objects: objects, Number: c.gen, Revision: c.revision,
+		ETag: `"` + res.sum + `"`, Document: encoded, Objects: objects, Number: c.gen, Revision: c.revision,
 	})
 }
 
@@ -757,12 +757,12 @@ func stamp(when time.Time) string {
 	return strconv.FormatInt(when.UnixNano(), 10)
 }
 
-// Generation is a generation of flag data as the cache directory keeps it: the computed manifest with its
+// Generation is a generation of flag data as the cache directory keeps it: the computed document with its
 // generation, and the objects it names. It is read-only.
 type Generation struct {
 	Objects  map[string]GenerationObject
 	ETag     string
-	Manifest []byte
+	Document []byte
 	Number   uint64
 	Revision uint64
 }

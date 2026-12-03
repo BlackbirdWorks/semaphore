@@ -18,8 +18,8 @@ import (
 const maxPending = 64
 
 // Writer makes the cache directory hold what the runtime serves. The reader offers every snapshot it emits (the
-// manifest and the bytes it fetched); the engine tells which revision it stored and what the runtime holds per object
-// (the checksum). What is written comes from the runtime: the manifest of the generation it runs, and for every object
+// document and the bytes it fetched); the engine tells which revision it stored and what the runtime holds per object
+// (the checksum). What is written comes from the runtime: the document of the generation it runs, and for every object
 // the bytes of the checksum the runtime holds, never the latest bytes the reader has for the name. The offer and the
 // decision can come in either order: the write is made when both are there.
 type Writer struct {
@@ -32,7 +32,7 @@ type Writer struct {
 	held map[string]content
 	// applied is the content decision that waits for its snapshot, nil when there is none.
 	applied *appliedRound
-	// indexed counts the objects the indexes visited: it grows with the objects of the manifests, not with their square.
+	// indexed counts the objects the indexes visited: it grows with the objects of the documents, not with their square.
 	indexed uint64
 	mu      sync.Mutex
 }
@@ -56,7 +56,7 @@ type Stats struct {
 	// than the one the engine took are forgotten, and a number that keeps growing means the engine stalls.
 	Waiting int `json:"waiting"`
 	// Indexed counts the objects of the snapshots that the writer visited to find the bytes of the content the runtime
-	// holds. A write costs about one visit per object of its manifest.
+	// holds. A write costs about one visit per object of its document.
 	Indexed uint64 `json:"indexed"`
 }
 
@@ -155,7 +155,7 @@ func (p *Writer) flush() {
 
 // served returns the snapshot as the runtime holds it: per object the bytes of the held checksum. An object the
 // runtime holds as listed is ok; one it holds from earlier content (stale, missing or undecodable now) is stale with
-// those bytes; one it holds nothing of is missing. The cost is linear in the objects of the manifest: the snapshot is
+// those bytes; one it holds nothing of is missing. The cost is linear in the objects of the document: the snapshot is
 // indexed by kind and checksum once, and every object is a lookup.
 func (p *Writer) served(
 	snap *cachestate.Snapshot, objects map[string]*flagruntime.ObjectStatus,

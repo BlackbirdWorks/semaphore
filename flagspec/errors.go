@@ -10,24 +10,24 @@ import (
 var (
 	// ErrUnsupportedAPIVersion is matched by an UnsupportedVersionError: a document whose apiVersion this
 	// package does not read.
-	ErrUnsupportedAPIVersion = errors.New("controlplane: unsupported apiVersion")
+	ErrUnsupportedAPIVersion = errors.New("flagspec: unsupported apiVersion")
 	// ErrWrongKind is matched by a KindError: a document of another kind than the one asked for.
-	ErrWrongKind = errors.New("controlplane: wrong document kind")
+	ErrWrongKind = errors.New("flagspec: wrong document kind")
 	// ErrInvalid is matched by every ValidationError, UnsupportedVersionError and KindError.
-	ErrInvalid = errors.New("controlplane: invalid document")
+	ErrInvalid = errors.New("flagspec: invalid document")
 	// ErrUnsupportedChecksum is returned for a checksum algorithm other than sha256.
-	ErrUnsupportedChecksum = errors.New("controlplane: unsupported checksum algorithm")
+	ErrUnsupportedChecksum = errors.New("flagspec: unsupported checksum algorithm")
 	// ErrInvalidChecksum is returned for a checksum value that is not 64 lower-case hex characters.
-	ErrInvalidChecksum = errors.New("controlplane: invalid checksum value")
+	ErrInvalidChecksum = errors.New("flagspec: invalid checksum value")
 	// ErrNilDocument is returned when a nil document is marshalled or validated.
-	ErrNilDocument = errors.New("controlplane: nil document")
+	ErrNilDocument = errors.New("flagspec: nil document")
 	// ErrUnsupportedFormat is returned for a text format this package does not read (for example toml).
-	ErrUnsupportedFormat = errors.New("controlplane: unsupported format")
+	ErrUnsupportedFormat = errors.New("flagspec: unsupported format")
 	// ErrUnsupportedValue is returned by a Marshal function for a value that cannot be written: a string that is not
 	// valid UTF-8, or a type outside the format.
-	ErrUnsupportedValue = errors.New("controlplane: unsupported value")
+	ErrUnsupportedValue = errors.New("flagspec: unsupported value")
 	// ErrDecode is matched by every DecodeError: a document that is not readable.
-	ErrDecode = errors.New("controlplane: decode")
+	ErrDecode = errors.New("flagspec: decode")
 )
 
 // DecodeError says where and why a document cannot be read. It never contains the text of a value (a value
@@ -45,7 +45,7 @@ type DecodeError struct {
 func (e *DecodeError) Error() string {
 	var out strings.Builder
 
-	out.WriteString("controlplane: decode: ")
+	out.WriteString("flagspec: decode: ")
 
 	if e.Path != "" {
 		out.WriteString(e.Path + ": ")

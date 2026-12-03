@@ -14,8 +14,8 @@ For people who work on the `flagspec` package, write another implementation of t
 
 ## Package test and versions
 
-- Manifest and flag-set documents start with `apiVersion: semaphore/v1` and a `kind`. Flag objects have no header; their
-  version and format are in the manifest entry.
+- The `Document` (kind `Manifest`) and flag-set documents start with `apiVersion: semaphore/v1` and a `kind`. Flag objects have no header; their
+  version and format are in their entry in the `Document`.
 - A document of another `kind` or an unsupported `apiVersion` is rejected whole. Handing a flag-set document to
   `Unmarshal` fails on the first decode.
 - Within a version only additive optional fields are allowed. Removing, renaming or re-typing a field, or changing the

@@ -21,7 +21,7 @@ var (
 	ErrNoConnection = errors.New("the bootstrap file does not define the connection of the segment")
 	// ErrNotStore is returned for a connection that is neither valkey nor redis.
 	ErrNotStore = errors.New("the connection of the segment is not a valkey or redis connection")
-	// ErrAmbiguous is returned for a name that two segments documents of the control plane define.
+	// ErrAmbiguous is returned for a name that two segments documents define.
 	ErrAmbiguous = errors.New("more than one segments document defines this segment")
 )
 

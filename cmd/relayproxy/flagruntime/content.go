@@ -15,7 +15,7 @@ const (
 	// ObjectOK: Bytes hold the verified content of the object.
 	ObjectOK ObjectState = "ok"
 	// ObjectStale: the content could not be refreshed; keep the last good content. A stale object that carries
-	// Bytes and whose name this runtime never loaded (a restart that restored the manifest reader's state) is read
+	// Bytes and whose name this runtime never loaded (a restart that restored the document reader's state) is read
 	// from them as the last good content, and is reported stale.
 	ObjectStale ObjectState = "stale"
 	// ObjectMissing: the object is listed but its content is not available; keep the last good content.
@@ -38,15 +38,15 @@ const (
 	KindSegments = flagspec.KindSegments
 )
 
-// Content is one verified snapshot of the content. The manifest reader builds it; this package never
-// reads a manifest. Objects of another kind than [KindFlags], [KindFlagSets] and [KindSegments] are ignored.
+// Content is one verified snapshot of the content. The document reader builds it; this package never
+// reads a document. Objects of another kind than [KindFlags], [KindFlagSets] and [KindSegments] are ignored.
 type Content struct {
-	// Objects are the objects by manifest object name.
+	// Objects are the objects by document object name.
 	Objects map[string]Object
-	// CreatedAt is the createdAt of a manifest that an embedder hands over; the relay leaves it zero: the date of a flag
+	// CreatedAt is the createdAt of a document that an embedder hands over; the relay leaves it zero: the date of a flag
 	// set is the newest modification time of its objects ([Object.Modified]).
 	CreatedAt time.Time
-	// Generation is the manifest generation of the content, at least 1.
+	// Generation is the document generation of the content, at least 1.
 	Generation uint64
 	// Revision is the sequence number of the snapshot the content comes from, zero when it has none. A caller that
 	// must know when its snapshot was decided waits for it with [Engine.Await].
@@ -63,7 +63,7 @@ type Object struct {
 	Kind string
 	// Format is "yaml", "json" or (flags only) "toml".
 	Format string
-	// Checksum identifies the bytes (the manifest value). When empty, the checksum is computed from Bytes.
+	// Checksum identifies the bytes (the document value). When empty, the checksum is computed from Bytes.
 	Checksum string
 	// State is the state of the object; empty means [ObjectOK].
 	State ObjectState

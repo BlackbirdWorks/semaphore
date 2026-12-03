@@ -814,7 +814,7 @@ func TestUndecodableObjectReportsTheDecoderErrorAgain(t *testing.T) {
 
 				return objs{"f1": flagsObj(1, "x"), setsName: object}
 			},
-			wantDecoderReason: "controlplane: decode",
+			wantDecoderReason: "flagspec: decode",
 		},
 	}
 

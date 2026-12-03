@@ -10,7 +10,7 @@ type Code string
 
 // The codes of a FieldError.
 const (
-	// CodeUnresolvedSource: a flag set source names no flags object of the manifest.
+	// CodeUnresolvedSource: a flag set source names no flags object of the document.
 	CodeUnresolvedSource Code = "unresolved-source"
 	// CodeDuplicateKey: an API key that an earlier flag set already holds.
 	CodeDuplicateKey Code = "duplicate-key"
@@ -26,7 +26,7 @@ const (
 	CodeInvalidValue Code = "invalid-value"
 	// CodeMissingValue: a required value is absent.
 	CodeMissingValue Code = "missing-value"
-	// CodeTooManyObjects: the manifest lists more objects than the limit.
+	// CodeTooManyObjects: the document lists more objects than the limit.
 	CodeTooManyObjects Code = "too-many-objects"
 	// CodeUndeclaredVariation: a rule names a variation that the flag does not declare.
 	CodeUndeclaredVariation Code = "undeclared-variation"
@@ -39,7 +39,7 @@ type EntryKind string
 const (
 	// EntryDocument: the document as a whole (header, channel, generation, object count).
 	EntryDocument EntryKind = "document"
-	// EntryObject: an entry of manifest.objects.
+	// EntryObject: an entry of the objects of the document.
 	EntryObject EntryKind = "object"
 	// EntryFlagSet: an entry of flagSets.
 	EntryFlagSet EntryKind = "flagSet"
@@ -87,7 +87,7 @@ func (e *ValidationError) Error() string {
 		parts[i] = e.Problems[i].Error()
 	}
 
-	return "controlplane: invalid document: " + strings.Join(parts, "; ")
+	return "flagspec: invalid document: " + strings.Join(parts, "; ")
 }
 
 // Is reports a match with ErrInvalid.

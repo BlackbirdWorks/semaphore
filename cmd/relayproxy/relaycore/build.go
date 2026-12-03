@@ -183,7 +183,7 @@ func limitRequests(
 func openCacheDir(
 	cfg *bootstrap.Config, deps *Deps, logger *slog.Logger,
 ) (*statedir.Store, cachestate.Hooks, string) {
-	if cfg.ControlPlane == nil || cfg.ControlPlane.CacheDir == "" {
+	if cfg.CacheDir == "" {
 		return nil, cachestate.Hooks{}, ""
 	}
 
@@ -195,7 +195,7 @@ func openCacheDir(
 	return statedir.OpenOrDisable(statedir.Config{
 		FS:               deps.StateFS,
 		Logger:           logger,
-		Dir:              cfg.ControlPlane.CacheDir,
+		Dir:              cfg.CacheDir,
 		MaxObjects:       maxObjects,
 		MaxSnapshotBytes: cachestate.DefaultMaxSnapshotBytes,
 		MaxObjectBytes:   cachestate.DefaultMaxObjectBytes,

@@ -10,7 +10,7 @@ type Config struct {
 	Connections   map[string]Connection `json:"connections,omitempty"  yaml:"connections,omitempty"`
 	Exporters     map[string]Exporter   `json:"exporters,omitempty"    yaml:"exporters,omitempty"`
 	Notifiers     map[string]Notifier   `json:"notifiers,omitempty"    yaml:"notifiers,omitempty"`
-	ControlPlane  *ControlPlane         `json:"controlPlane,omitzero"  yaml:"controlPlane,omitempty"`
+	CacheDir      string                `json:"cacheDir,omitempty"     yaml:"cacheDir,omitempty"`
 	Flags         *DefaultFlagSet       `json:"flags,omitzero"         yaml:"flags,omitempty"`
 	FlagSets      *FlagSets             `json:"flagSets,omitzero"      yaml:"flagSets,omitempty"`
 	Segments      *Segments             `json:"segments,omitzero"      yaml:"segments,omitempty"`
@@ -18,7 +18,7 @@ type Config struct {
 	Observability Observability         `json:"observability,omitzero" yaml:"observability"`
 	Evaluation    Evaluation            `json:"evaluation,omitzero"    yaml:"evaluation"`
 	Auth          Auth                  `json:"auth,omitzero"          yaml:"auth"`
-	Version       int                   `json:"version"                jsonschema:"enum=2"           yaml:"version"`
+	Version       int                   `json:"version"                jsonschema:"enum=2"          yaml:"version"`
 	// badEnv holds the shutdown variables that did not parse, by setting path, for the validation.
 	badEnv map[string]string
 }

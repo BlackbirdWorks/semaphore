@@ -66,7 +66,7 @@ by a client of that flag set. Treat the admin keys as secrets.
 
 ## Cache directory
 
-`controlPlane.cacheDir` holds a copy of what the relay serves, including the flag set files with their plain API
+`cacheDir` holds a copy of what the relay serves, including the flag set files with their plain API
 keys. Treat it as sensitive.
 
 - The relay creates the directory with mode `0700` and its files with mode `0600`. An existing directory keeps its mode.

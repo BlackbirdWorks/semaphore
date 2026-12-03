@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// builtObj is a manifest object with its bytes.
+// builtObj is a document object with its bytes.
 type builtObj struct {
 	obj      flagspec.Object
 	body     []byte
@@ -373,7 +373,7 @@ func (*Consumer) finish(
 		body: body,
 	})
 
-	err = flagspec.ValidateFlagSets([]*flagspec.FlagSetFile{vari.doc}, manifestOf(vari.objs))
+	err = flagspec.ValidateFlagSets([]*flagspec.FlagSetFile{vari.doc}, documentOf(vari.objs))
 	if err != nil {
 		return nil, fmt.Errorf("flag set: %w", err)
 	}
@@ -381,13 +381,13 @@ func (*Consumer) finish(
 	return vari, nil
 }
 
-func manifestOf(objs []builtObj) *flagspec.Document {
-	manifest := &flagspec.Document{Objects: make([]flagspec.Object, len(objs))}
+func documentOf(objs []builtObj) *flagspec.Document {
+	doc := &flagspec.Document{Objects: make([]flagspec.Object, len(objs))}
 	for i := range objs {
-		manifest.Objects[i] = objs[i].obj
+		doc.Objects[i] = objs[i].obj
 	}
 
-	return manifest
+	return doc
 }
 
 // problemf is a problem of the content of a flag set file, in the words of the change source.
@@ -409,7 +409,7 @@ func newest(event *flagsource.Event) time.Time {
 	return latest
 }
 
-// timePtr is the pointer a manifest object holds for a time: nil when there is none.
+// timePtr is the pointer a document object holds for a time: nil when there is none.
 func timePtr(when time.Time) *time.Time {
 	if when.IsZero() {
 		return nil

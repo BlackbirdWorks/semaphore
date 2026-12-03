@@ -254,7 +254,7 @@ type Refresher interface {
 }
 
 // ErrNotPolling is the error of [Refresher.Refresh] when the relay does not poll (not started, or stopped).
-var ErrNotPolling = errors.New("the relay is not polling its control plane")
+var ErrNotPolling = errors.New("the relay is not polling its flag sources")
 
 // RefreshUnsupported is a [FlagSetResolver] whose flag sets can not be refreshed on request: the refresh endpoint
 // answers 501 with the reason.

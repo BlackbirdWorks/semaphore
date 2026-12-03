@@ -27,7 +27,7 @@ const (
 
 // encoder turns Go values into a yaml.Node tree, which the YAML writer prints: struct fields in declaration order,
 // nil and empty lists kept apart, strings that need it double quoted. It handles the types of the documents that
-// the relay writes (the manifest and the flag-set document): structs, pointers, lists, strings, integers and times.
+// the relay writes (the Document and the flag-set document): structs, pointers, lists, strings, integers and times.
 type encoder struct{}
 
 func (e encoder) encode(path string, value reflect.Value) (*yaml.Node, error) {
@@ -208,12 +208,12 @@ func writeYAML(root *yaml.Node) ([]byte, error) {
 
 	err := enc.Encode(root)
 	if err != nil {
-		return nil, fmt.Errorf("controlplane: encode yaml: %w", err)
+		return nil, fmt.Errorf("flagspec: encode yaml: %w", err)
 	}
 
 	err = enc.Close()
 	if err != nil {
-		return nil, fmt.Errorf("controlplane: encode yaml: %w", err)
+		return nil, fmt.Errorf("flagspec: encode yaml: %w", err)
 	}
 
 	return buf.Bytes(), nil

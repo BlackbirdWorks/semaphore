@@ -17,6 +17,9 @@ import (
 // maxDepth bounds the nesting the loader follows, so a hostile document cannot exhaust the stack.
 const maxDepth = 32
 
+// retiredControlPlaneKey is the top-level key that held the cache directory before it became the key cacheDir.
+const retiredControlPlaneKey = "controlPlane"
+
 // positions maps the dotted path of a key to the line where it is written.
 type positions map[string]int
 
@@ -281,6 +284,14 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 		}
 
 		seen[keyNode.Value] = true
+
+		if !ok && path == "" && keyNode.Value == retiredControlPlaneKey {
+			w.failf(child, keyNode.Line, ErrUnknownKey,
+				"%q is gone: the cache directory is the top-level key \"cacheDir\" (was controlPlane.cacheDir)",
+				keyNode.Value)
+
+			continue
+		}
 
 		if !ok {
 			w.failf(child, keyNode.Line, ErrUnknownKey, "%q", keyNode.Value)
