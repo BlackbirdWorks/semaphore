@@ -68,7 +68,7 @@ Four rules are enforced by tests in `internal/archtest`, and they run with `go t
    `jsonkit.Wire()` (the bytes that v1 wrote: sorted keys, `null` for a nil slice or map, escaped `<>&`), `jsonkit.Lenient()` (what v1 and GO Feature Flag read: any case of a name, repeated names, invalid
    UTF-8) or `jsonkit.Strict()` (`Lenient` that refuses an unknown member). Why: the defaults of v2 differ from v1 in
    ways that a client, an ETag or a stored file can see. A number that must keep its spelling is a `jsonkit.Number`
-   (`jsonkit.LenientLiterals()` reads numbers of an `any` as such). On the request path the same options are passed as arguments by `jsonkit.Marshal`, `MarshalWrite`, `MarshalWireLine` and `Unmarshal`, because a set built for each call costs an allocation. There is no allow-list.
+   (a typed field, or a `jsontext.Value` read where it is compared; there is no reader of an `any` that keeps numbers). On the request path the same options are passed as arguments by `jsonkit.Marshal`, `MarshalWrite`, `MarshalWireLine` and `Unmarshal`, because a set built for each call costs an allocation. There is no allow-list.
 
 ### Adding a segment store kind
 
