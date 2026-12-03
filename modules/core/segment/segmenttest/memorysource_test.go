@@ -7,7 +7,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-func seedOf(src *segment.MemorySource) segmenttest.Seed {
+func seedOf(src *segmenttest.MemorySource) segmenttest.Seed {
 	return func(name string, ids []string) error {
 		src.Set(name, ids)
 
@@ -28,7 +28,7 @@ func runSnapshotSuite(t *testing.T, missing segment.MissingKey) {
 	t.Helper()
 
 	segmenttest.RunSnapshotSource(t, func() (segmenttest.SnapshotFixture, error) {
-		src := segment.NewMemorySource(nil)
+		src := segmenttest.NewMemorySource(nil)
 
 		return segmenttest.SnapshotFixture{
 			Source: src, Seed: seedOf(src), Remove: removeOf(src), Missing: missing,
@@ -40,7 +40,7 @@ func TestMemorySourceVersionerSuite(t *testing.T) {
 	t.Parallel()
 
 	segmenttest.RunVersioner(t, func() (segmenttest.VersionerFixture, error) {
-		src := segment.NewMemorySource(nil)
+		src := segmenttest.NewMemorySource(nil)
 
 		return segmenttest.VersionerFixture{Versioner: src, Seed: seedOf(src)}, nil
 	})

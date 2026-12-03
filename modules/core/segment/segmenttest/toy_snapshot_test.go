@@ -19,7 +19,7 @@ import (
 // brokenSource wraps a correct source and breaks one rule of the contract. The suites must fail the named cases for
 // each defect: a suite that passes a broken source proves nothing about a good one.
 type brokenSource struct {
-	inner  *segment.MemorySource
+	inner  *segmenttest.MemorySource
 	defect string
 	mu     sync.Mutex
 	calls  int
@@ -125,7 +125,7 @@ func (b *brokenSource) buffered(ctx context.Context, name string) iter.Seq2[stri
 }
 
 func brokenFixture(defect string) segmenttest.SnapshotFixture {
-	src := segment.NewMemorySource(nil)
+	src := segmenttest.NewMemorySource(nil)
 
 	return segmenttest.SnapshotFixture{
 		Source: &brokenSource{inner: src, defect: defect}, Seed: seedOf(src),
@@ -226,7 +226,7 @@ func TestVersionerSuiteCatchesBrokenVersioners(t *testing.T) {
 	}
 }
 
-func removeOf(src *segment.MemorySource) func(string) error {
+func removeOf(src *segmenttest.MemorySource) func(string) error {
 	return func(name string) error {
 		src.Delete(name)
 

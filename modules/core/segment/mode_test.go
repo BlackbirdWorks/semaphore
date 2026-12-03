@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 const (
@@ -125,7 +126,7 @@ func lookupStore() segment.StoreCapabilities {
 }
 
 func memoryStore() segment.StoreCapabilities {
-	src := segment.NewMemorySource(nil)
+	src := segmenttest.NewMemorySource(nil)
 
 	return segment.StoreCapabilities{Provider: src, Source: src, Versioner: src}
 }
@@ -215,7 +216,7 @@ func TestRequireVersioner(t *testing.T) {
 func TestStore_Serves(t *testing.T) {
 	t.Parallel()
 
-	src := segment.NewMemorySource(nil)
+	src := segmenttest.NewMemorySource(nil)
 
 	tests := []struct {
 		store     segment.StoreCapabilities

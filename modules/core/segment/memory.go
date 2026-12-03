@@ -12,6 +12,10 @@ import (
 	"strings"
 )
 
+// AbsentVersion is the version token that a store gives a segment it does not hold: no stored value can be equal to
+// it.
+const AbsentVersion = "absent"
+
 // MemberSet is the members of one segment, as a hash set. It is immutable once built.
 type MemberSet struct {
 	set map[string]struct{}

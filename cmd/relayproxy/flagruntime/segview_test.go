@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 var (
@@ -28,7 +29,7 @@ var (
 
 // memBinder binds every definition of the connection "audiences" to one in-memory source.
 type memBinder struct {
-	source  *segment.MemorySource
+	source  *segmenttest.MemorySource
 	missing []segment.MissingKey
 	mu      sync.Mutex
 	binds   atomic.Int32
@@ -158,8 +159,8 @@ func TestDynamicSegmentIsServed(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
-			source.Fail(segment.OpContains, tt.fail)
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source.Fail(segmenttest.OpContains, tt.fail)
 
 			set := viewSet(t, &memBinder{source: source}, lookupDoc)
 			got, err := eval.BoolVariationDetails(t.Context(),
@@ -173,7 +174,7 @@ func TestDynamicSegmentIsServed(t *testing.T) {
 			assert.Equal(t, tt.wantValue, got.Value)
 			assert.Equal(t, tt.wantStatus, got.SegmentStatus)
 			assert.Equal(t, tt.wantCacheable, got.Cacheable)
-			assert.Equal(t, tt.wantStoreCalled, source.Calls(segment.OpContains))
+			assert.Equal(t, tt.wantStoreCalled, source.Calls(segmenttest.OpContains))
 		})
 	}
 }
@@ -230,7 +231,7 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 
 			// no cache: a second call to the store would show, where a cached answer would hide it
 			noCache := true
@@ -242,7 +243,7 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc)).Runtime.FlagSets["a"]
 
 			assert.Equal(t, true, tt.run(set))
-			assert.Equal(t, tt.wantCalls, source.Calls(segment.OpContains))
+			assert.Equal(t, tt.wantCalls, source.Calls(segmenttest.OpContains))
 		})
 	}
 }
@@ -252,7 +253,7 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 func TestSegmentViewFollowsTheFlagSet(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	binder := &memBinder{source: source}
 	builder := viewBuilder(t, binder)
 
@@ -286,7 +287,7 @@ func TestSegmentViewRefreshVersions(t *testing.T) {
 
 	start := time.Unix(1_000, 0)
 	eval := flagruntime.NewEvaluator(newService(t), nil)
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	set := viewSet(t, &memBinder{source: source}, doc)
 	view := set.Segments.View
 	ctx := ffcontext.NewEvaluationContext(memberBob)
@@ -314,7 +315,7 @@ func TestSegmentViewRefreshVersions(t *testing.T) {
 		got, err := eval.BoolVariationDetails(t.Context(), set, "audience-flag", ctx, false)
 		require.NoError(t, err, tt.name)
 		assert.Equal(t, tt.wantValue, got.Value, tt.name)
-		assert.Equal(t, tt.wantVersions, source.Calls(segment.OpVersion), tt.name)
+		assert.Equal(t, tt.wantVersions, source.Calls(segmenttest.OpVersion), tt.name)
 	}
 }
 
@@ -323,7 +324,7 @@ func TestSegmentViewRefreshVersions(t *testing.T) {
 func TestRunSegmentVersions(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	holder := flagruntime.NewHolder()
 	eng := flagruntime.NewEngine(
 		nil,
@@ -377,7 +378,7 @@ func TestRunSegmentVersions(t *testing.T) {
 		}
 	}
 
-	source.Fail(segment.OpVersion, errStoreDown)
+	source.Fail(segmenttest.OpVersion, errStoreDown)
 
 	// the ticks of one second: the first poll is due at once, the next one five seconds later
 	steps := []struct {
@@ -408,7 +409,7 @@ func TestRunSegmentVersions(t *testing.T) {
 func TestSegmentViewReports(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	view := viewSet(t, &memBinder{source: source}, lookupDoc).Segments.View
 
 	var none *flagruntime.SegmentView
@@ -438,7 +439,9 @@ func TestSegmentViewGroupsAndSettings(t *testing.T) {
 		entries  = 100
 	)
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "strict": {memberBob}})
+	source := segmenttest.NewMemorySource(
+		map[string][]string{audienceSegmentName: {memberAlice}, "strict": {memberBob}},
+	)
 	binder := &memBinder{source: source}
 	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
@@ -476,7 +479,7 @@ func TestSegmentViewGroupsAndSettings(t *testing.T) {
 		assert.Equal(t, tt.wantValue, got.Value, tt.name)
 	}
 
-	assert.Equal(t, 6, source.Calls(segment.OpContains), "one call for each group of each evaluation")
+	assert.Equal(t, 6, source.Calls(segmenttest.OpContains), "one call for each group of each evaluation")
 
 	_, err := eval.BoolVariationDetails(
 		t.Context(),
@@ -497,7 +500,7 @@ func TestSegmentViewAsksWhatTheBatchCouldNotRead(t *testing.T) {
 		ID string `json:"id"`
 	}
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	set := viewSet(t, &memBinder{source: source}, lookupDoc)
 	eval := flagruntime.NewEvaluator(newService(t), nil)
 
@@ -506,7 +509,7 @@ func TestSegmentViewAsksWhatTheBatchCouldNotRead(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.True(t, got.Value)
-	assert.Equal(t, 1, source.Calls(segment.OpContains))
+	assert.Equal(t, 1, source.Calls(segmenttest.OpContains))
 }
 
 func durationOf(d time.Duration) *bootstrap.Duration {
@@ -519,11 +522,11 @@ func durationOf(d time.Duration) *bootstrap.Duration {
 func TestSegmentViewWithoutVersionKeyIsNotPolled(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	view := viewSet(t, &memBinder{source: source}, lookupDoc+"    version: {value: v1}\n").Segments.View
 
 	require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(1_000, 0)))
-	assert.Equal(t, 0, source.Calls(segment.OpVersion))
+	assert.Equal(t, 0, source.Calls(segmenttest.OpVersion))
 }
 
 const (
@@ -567,14 +570,14 @@ func TestSegmentViewPollInterval(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			view := viewSet(t, &memBinder{source: source}, tt.doc).Segments.View
 
 			for _, at := range tt.at {
 				require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(1_000, 0).Add(at)))
 			}
 
-			assert.Equal(t, tt.wantCalls, source.Calls(segment.OpVersion))
+			assert.Equal(t, tt.wantCalls, source.Calls(segmenttest.OpVersion))
 		})
 	}
 }
@@ -604,7 +607,7 @@ func TestSegmentViewContains(t *testing.T) {
 			t.Parallel()
 
 			// the in-memory source answers NotMember for a segment it does not hold
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			view := viewSet(t, &memBinder{source: source}, lookupDoc).Segments.View
 
 			lookups := []segment.Lookup{{Segment: tt.segment, ID: tt.id}}
@@ -643,7 +646,7 @@ func TestPrefetchReadsTheEnrichedAttributes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			noCache := true
 			env := &flagruntime.SegmentEnv{
 				Binder: &memBinder{source: source}, Resolver: &bootstrap.SegmentResolver{
@@ -664,7 +667,7 @@ func TestPrefetchReadsTheEnrichedAttributes(t *testing.T) {
 
 			assert.Equal(t, tt.wantValue, states.GetFlags()["tenant-twin"].Value)
 			assert.Equal(t, tt.wantValue, states.GetFlags()["tenant-flag"].Value)
-			assert.Equal(t, tt.wantCalls, source.Calls(segment.OpContains))
+			assert.Equal(t, tt.wantCalls, source.Calls(segmenttest.OpContains))
 		})
 	}
 }
@@ -687,7 +690,7 @@ func TestSnapshotIsServedWithoutKnownConnections(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
 				Segments: &flagruntime.SegmentEnv{Binder: &memBinder{source: source}},
 			})
@@ -719,7 +722,7 @@ func TestUnservedSegmentHasOneStatusOnEveryEndpoint(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			set := viewSet(t, &memBinder{source: source}, doc)
 			eval := flagruntime.NewEvaluator(newService(t), nil)
 			evalCtx := ffcontext.NewEvaluationContext(memberAlice)
@@ -787,8 +790,8 @@ func TestAnOutageDoesNotLogForEveryEvaluation(t *testing.T) {
 			svc := flagdef.NewService(flagdef.WithLogger(slog.New(countingHandler{records: &records})))
 			t.Cleanup(svc.Close)
 
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
-			source.Fail(segment.OpContains, errStoreDown)
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source.Fail(segmenttest.OpContains, errStoreDown)
 
 			set := viewSet(t, &memBinder{source: source}, lookupDoc)
 			eval := flagruntime.NewEvaluator(svc, nil)
