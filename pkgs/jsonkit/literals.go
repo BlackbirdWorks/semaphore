@@ -11,7 +11,7 @@ import (
 // UseNumber of the decoder of encoding/json (v1). It is one set, not an option to add to [Lenient]: two options that
 // carry unmarshalers replace one another, so the order of a pair would decide which one is lost.
 func LenientLiterals() interface{ jsonv2.Options } {
-	return withAnyReader(readLiteral)
+	return literalSet()
 }
 
 // readLiteral reads one JSON value into an any, a number as a [Number]. A repeated member takes the last value, as v1

@@ -104,14 +104,20 @@ func TestLenient(t *testing.T) {
 
 	require.NoError(
 		t,
-		jsonv2.Unmarshal([]byte(`{"a":{"x":1},"a":{"y":2},"b":[1,{"c":true}]}`), &generic, jsonkit.Lenient()),
+		jsonv2.Unmarshal([]byte(`{"a":{"x":1},"a":{"y":2},"b":[1,{"c":true}]}`), &generic, jsonkit.LenientReplacing()),
 	)
 	assert.Equal(t, map[string]any{"a": map[string]any{"y": 2.0}, "b": []any{1.0, map[string]any{"c": true}}}, generic)
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(`{"a":{"x":1},"a":[2]}`), &generic, jsonkit.Lenient()))
+	require.NoError(t, jsonv2.Unmarshal([]byte(`{"a":{"x":1},"a":[2]}`), &generic, jsonkit.LenientReplacing()))
 	assert.Equal(t, []any{2.0}, generic["a"])
 
-	require.Error(t, jsonv2.Unmarshal([]byte(`{"a":1e999}`), &generic, jsonkit.Lenient()))
+	require.Error(t, jsonv2.Unmarshal([]byte(`{"a":1e999}`), &generic, jsonkit.LenientReplacing()))
+
+	// Lenient reads an any as v2 does: two objects of one name are merged
+	merged := map[string]any{}
+
+	require.NoError(t, jsonv2.Unmarshal([]byte(`{"a":{"x":1},"a":{"y":2}}`), &merged, jsonkit.Lenient()))
+	assert.Equal(t, map[string]any{"a": map[string]any{"x": 1.0, "y": 2.0}}, merged)
 }
 
 func TestStrict(t *testing.T) {

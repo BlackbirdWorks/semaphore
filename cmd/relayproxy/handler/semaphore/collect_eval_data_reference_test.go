@@ -64,7 +64,7 @@ func (r *Events) UnmarshalJSON(data []byte) error {
 	// a request that has the key twice calls this twice: the second events replace the first, none of the first stays
 	r.items, r.raws = nil, nil
 
-	err := jsonv2.Unmarshal(data, &r.items, jsonkit.Lenient())
+	err := jsonv2.Unmarshal(data, &r.items, jsonkit.LenientReplacing())
 	if err != nil {
 		return referenceNamed(err)
 	}

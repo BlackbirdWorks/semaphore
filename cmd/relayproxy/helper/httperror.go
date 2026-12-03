@@ -1,7 +1,9 @@
 package helper
 
 import (
+	"bytes"
 	"context"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -135,16 +137,28 @@ func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 }
 
 // WriteJSON sends v as the JSON body of the response, with the status code.
-func WriteJSON(w http.ResponseWriter, code int, v any) error {
+func WriteJSON(w http.ResponseWriter, code int, body any) error {
 	w.Header().Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	w.WriteHeader(code)
 
-	data, err := jsonkit.MarshalLine(v, jsonkit.Wire())
+	// the body is complete before the first byte is sent, in a buffer that goes back to the pool: no copy of it is kept
+	buf, _ := bodyBuffers.Get().(*bytes.Buffer)
+
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= maxPooledBody {
+			bodyBuffers.Put(buf)
+		}
+	}()
+
+	err := jsonv2.MarshalWrite(buf, body, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("encoding the JSON response: %w", err)
 	}
 
-	_, err = w.Write(data)
+	buf.WriteByte('\n')
+
+	_, err = w.Write(buf.Bytes())
 	if err != nil {
 		return fmt.Errorf("writing the JSON response: %w", err)
 	}

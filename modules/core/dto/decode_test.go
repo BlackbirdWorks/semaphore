@@ -43,8 +43,40 @@ func TestConvertToFlagStruct(t *testing.T) {
 			content: "[f]\n[f.variations]\na = true\n[f.defaultRule]\nvariation = \"a\"\n",
 		},
 		{name: "broken json", format: formatJSON, content: `{"f": `, wantErr: errPrefix},
+		{
+			name:    "repeated name then a truncated file",
+			format:  formatJSON,
+			content: `{"f":{},"f":{}`,
+			wantErr: errPrefix,
+		},
+		{
+			name:    "repeated name then a second value",
+			format:  formatJSON,
+			content: `{"f":{},"f":{}} {}`,
+			wantErr: errPrefix,
+		},
+		{name: "repeated name then garbage", format: formatJSON, content: `{"f":{},"f":{}} x`, wantErr: errPrefix},
+		{
+			name:    "repeated name then a name that stops",
+			format:  formatJSON,
+			content: `{"f":{},"f":{},"ab`,
+			wantErr: errPrefix,
+		},
+		{name: "json with a second value", format: formatJSON, content: `{"f":{}} {}`, wantErr: errPrefix},
+		{name: "json with garbage after it", format: formatJSON, content: `{"f":{}} x`, wantErr: errPrefix},
+		{name: "json with a trailing comma", format: formatJSON, content: `{"f":{},}`, wantErr: errPrefix},
+		{name: "json that stops after the name", format: formatJSON, content: `{"f"`, wantErr: errPrefix},
+		{name: "json with a name that stops", format: formatJSON, content: `{"abc`, wantErr: errPrefix},
+		{name: "json that stops after the brace", format: formatJSON, content: `{`, wantErr: errPrefix},
+		{name: "json that is empty", format: formatJSON, content: ``, wantErr: errPrefix},
 		{name: "json that is not an object", format: formatJSON, content: `[1]`, wantErr: errPrefix},
-		{name: "json flag of the wrong type", format: formatJSON, content: `{"f": 1}`, wantErr: `flag "f"`},
+		{name: "json flag of the wrong type", format: formatJSON, content: `{"f": 1}`, wantErr: `"/f"`},
+		{
+			name:    "json flag of the wrong type, written twice",
+			format:  formatJSON,
+			content: `{"f":{},"f":1}`,
+			wantErr: `flag "f"`,
+		},
 		{
 			name: "json flag written twice is the last one", format: formatJSON,
 			content: `{"f":{"variations":{"a":true}},"f":{"variations":{"b":false}}}`,
@@ -78,4 +110,12 @@ func TestDecodeFlagsError(t *testing.T) {
 
 	require.ErrorIs(t, dto.DecodeFlagsError(cause), cause)
 	assert.Equal(t, errPrefix+cause.Error(), dto.DecodeFlagsError(cause).Error())
+}
+
+func TestConvertToFlagStruct_JSONNull(t *testing.T) {
+	t.Parallel()
+
+	flags, err := dto.ConvertToFlagStruct([]byte(`null`), formatJSON)
+	require.NoError(t, err)
+	assert.Nil(t, flags)
 }

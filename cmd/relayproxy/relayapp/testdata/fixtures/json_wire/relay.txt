@@ -334,7 +334,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"message":"could not parse file (json): decoding the flags: flag \"f\": json: cannot unmarshal JSON number 1e400 into Go float64 within \"/variations/w\": value out of range"}
+{"message":"could not parse file (json): decoding the flags: json: cannot unmarshal JSON number 1e400 into Go float64 within \"/f/variations/w\": value out of range"}
 
 ==== readyz
 GET /readyz
