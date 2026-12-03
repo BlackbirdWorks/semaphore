@@ -202,23 +202,6 @@ func (s *Server) MustAwsConfig(tb testing.TB) aws.Config {
 	return cfg
 }
 
-// SetAwsEnv points the AWS SDK default config chain (used by the relay proxy, which has no
-// endpoint setting) to the emulator. It uses t.Setenv so the calling test can't be parallel.
-func (s *Server) SetAwsEnv(t *testing.T) {
-	t.Helper()
-	t.Setenv("AWS_ENDPOINT_URL", s.Endpoint)
-	t.Setenv("AWS_ENDPOINT_URL_S3", s.Endpoint)
-	t.Setenv("AWS_ACCESS_KEY_ID", AccessKey)
-	t.Setenv("AWS_SECRET_ACCESS_KEY", SecretKey)
-	t.Setenv("AWS_REGION", Region)
-	t.Setenv("AWS_DEFAULT_REGION", Region)
-	// do not let a developer profile or IMDS interfere
-	t.Setenv("AWS_PROFILE", "")
-	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", os.DevNull)
-	t.Setenv("AWS_CONFIG_FILE", os.DevNull)
-	t.Setenv("AWS_EC2_METADATA_DISABLED", "true")
-}
-
 // Main is the body of the TestMain of a package that runs end-to-end tests against the emulator. It
 // starts one emulator for the package (unless GOPHERSTACK_ENDPOINT already points to one) when Docker
 // is available, publishes its endpoint in GOPHERSTACK_ENDPOINT for Connect, runs the tests and removes

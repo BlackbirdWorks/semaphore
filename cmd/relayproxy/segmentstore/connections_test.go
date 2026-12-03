@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -50,7 +51,7 @@ var errDial = errors.New("dial refused")
 
 // fakeHandle is a connected store over an in-memory source.
 type fakeHandle struct {
-	source      *segment.MemorySource
+	source      *segmenttest.MemorySource
 	bindErr     error
 	closeErr    error
 	closed      atomic.Bool
@@ -155,7 +156,7 @@ func TestConnectionsRun(t *testing.T) {
 
 	var (
 		allow  atomic.Bool
-		handle = &fakeHandle{source: segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})}
+		handle = &fakeHandle{source: segmenttest.NewMemorySource(map[string][]string{segAudience: {memberAlice}})}
 	)
 
 	cfg := parseDoc(t)
@@ -230,7 +231,7 @@ func TestConnectionsRun(t *testing.T) {
 func TestConnectionsRunDialsAtOnceWhenBound(t *testing.T) {
 	t.Parallel()
 
-	handle := &fakeHandle{source: segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})}
+	handle := &fakeHandle{source: segmenttest.NewMemorySource(map[string][]string{segAudience: {memberAlice}})}
 	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 		RetryInterval: time.Hour,
 		Dialers: map[string]segmentstore.Dialer{
@@ -294,7 +295,7 @@ func TestConnectionsDialThatBlocks(t *testing.T) {
 			t.Parallel()
 
 			var (
-				handle  = &fakeHandle{source: segment.NewMemorySource(nil)}
+				handle  = &fakeHandle{source: segmenttest.NewMemorySource(nil)}
 				entered = make(chan struct{})
 				release = make(chan struct{})
 			)
@@ -442,7 +443,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			tt.handle.source = segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})
+			tt.handle.source = segmenttest.NewMemorySource(map[string][]string{segAudience: {memberAlice}})
 			conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 				RetryInterval: tick,
 				Dialers: map[string]segmentstore.Dialer{
@@ -491,8 +492,8 @@ func TestConnectionsDialInParallel(t *testing.T) {
 	var (
 		release = make(chan struct{})
 		entered = make(chan struct{})
-		fast    = &fakeHandle{source: segment.NewMemorySource(nil)}
-		slow    = &fakeHandle{source: segment.NewMemorySource(nil)}
+		fast    = &fakeHandle{source: segmenttest.NewMemorySource(nil)}
+		slow    = &fakeHandle{source: segmenttest.NewMemorySource(nil)}
 	)
 
 	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
@@ -579,7 +580,7 @@ type gatedDial struct {
 func newGatedDial() *gatedDial {
 	gated := &gatedDial{
 		entered: make(chan struct{}, 8), release: make(chan error, 8),
-		handle: &fakeHandle{source: segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})},
+		handle: &fakeHandle{source: segmenttest.NewMemorySource(map[string][]string{segAudience: {memberAlice}})},
 	}
 
 	gated.dial = func(ctx context.Context) (segmentstore.Handle, error) {

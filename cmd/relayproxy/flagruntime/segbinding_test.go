@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -82,7 +83,7 @@ func TestSharedBinding(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			binder := &memBinder{source: source}
 			builder := viewBuilder(t, binder)
 			eval := flagruntime.NewEvaluator(newService(t), nil)
@@ -119,8 +120,8 @@ func TestSharedBinding(t *testing.T) {
 
 			assert.Equal(t, tt.wantBindings, last.Runtime.SegmentBindings().Live)
 			assert.Equal(t, tt.wantBinds, binder.binds.Load())
-			assert.Equal(t, tt.wantVersionReads, source.Calls(segment.OpVersion))
-			assert.Equal(t, tt.wantContains, source.Calls(segment.OpContains))
+			assert.Equal(t, tt.wantVersionReads, source.Calls(segmenttest.OpVersion))
+			assert.Equal(t, tt.wantContains, source.Calls(segmenttest.OpContains))
 		})
 	}
 }
@@ -296,7 +297,7 @@ func (l *logLines) all(t *testing.T) []string {
 
 type snapshotRig struct {
 	logs    *logLines
-	source  *segment.MemorySource
+	source  *segmenttest.MemorySource
 	holder  *flagruntime.Holder
 	tick    *ticker
 	eval    *flagruntime.Evaluator
@@ -307,7 +308,7 @@ func startSnapshotRig(t *testing.T, doc string) *snapshotRig {
 	t.Helper()
 
 	rig := &snapshotRig{
-		source: segment.NewMemorySource(nil), holder: flagruntime.NewHolder(), tick: newTicker(),
+		source: segmenttest.NewMemorySource(nil), holder: flagruntime.NewHolder(), tick: newTicker(),
 		reports: make(chan string, 64), logs: &logLines{},
 	}
 
@@ -387,14 +388,14 @@ func TestRunSegmentVersionsSnapshot(t *testing.T) {
 		{
 			name:        "before the first load",
 			ticks:       1,
-			act:         func() { rig.source.Fail(segment.OpVersion, errStoreDown) },
+			act:         func() { rig.source.Fail(segmenttest.OpVersion, errStoreDown) },
 			wantStatus:  segment.StatusStoreError,
 			wantMember:  false,
 			wantReports: []string{reportError, reportDown},
 		},
 		{
 			name: "first load", ticks: 12, act: func() {
-				rig.source.Fail(segment.OpVersion, nil)
+				rig.source.Fail(segmenttest.OpVersion, nil)
 				rig.source.Set(audienceSegmentName, []string{memberAlice})
 			},
 			wantStatus: segment.StatusHealthy, wantMember: true, wantReports: []string{reportUp},
@@ -402,13 +403,13 @@ func TestRunSegmentVersionsSnapshot(t *testing.T) {
 		{
 			name:        "store down",
 			ticks:       12,
-			act:         func() { rig.source.Fail(segment.OpVersion, errStoreDown) },
+			act:         func() { rig.source.Fail(segmenttest.OpVersion, errStoreDown) },
 			wantStatus:  segment.StatusStale,
 			wantMember:  true,
 			wantReports: []string{reportError, reportDown},
 		},
 		{
-			name: "store back", ticks: 12, act: func() { rig.source.Fail(segment.OpVersion, nil) },
+			name: "store back", ticks: 12, act: func() { rig.source.Fail(segmenttest.OpVersion, nil) },
 			wantStatus: segment.StatusHealthy, wantMember: true, wantReports: []string{reportUp},
 		},
 		{
@@ -425,7 +426,7 @@ func TestRunSegmentVersionsSnapshot(t *testing.T) {
 		assert.Equal(t, step.wantMember, member, step.name)
 		assert.Equal(t, step.wantStatus, status, step.name)
 		assert.ElementsMatch(t, step.wantReports, rig.drained(), step.name)
-		assert.Zero(t, rig.source.Calls(segment.OpContains), step.name)
+		assert.Zero(t, rig.source.Calls(segmenttest.OpContains), step.name)
 	}
 
 	// one line for each change of the state of the connection, never one for each failed poll (that is debug detail)
@@ -440,7 +441,7 @@ func TestRunSegmentVersionsSnapshot(t *testing.T) {
 // gateSource is a source whose members of a set are held until the test opens its gate, and that remembers the deadline
 // of the context of each version read and each pull.
 type gateSource struct {
-	*segment.MemorySource
+	*segmenttest.MemorySource
 
 	gates      map[string]chan struct{}
 	deadlines  map[string][]time.Time
@@ -453,7 +454,7 @@ type gateSource struct {
 	mu         sync.Mutex
 }
 
-func newGateSource(source *segment.MemorySource, gated ...string) *gateSource {
+func newGateSource(source *segmenttest.MemorySource, gated ...string) *gateSource {
 	out := &gateSource{
 		MemorySource: source, gates: map[string]chan struct{}{}, deadlines: map[string][]time.Time{},
 		asks: map[string]int{}, entered: make(chan string, 256), blocked: make(chan string, 64),
@@ -707,8 +708,8 @@ func startPoll(
 func TestSegmentPollPasses(t *testing.T) {
 	t.Parallel()
 
-	good := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
-	hung := newGateSource(segment.NewMemorySource(map[string][]string{"stuck": {memberAlice}}), "stuck")
+	good := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	hung := newGateSource(segmenttest.NewMemorySource(map[string][]string{"stuck": {memberAlice}}), "stuck")
 	doc := audienceDoc(connAudiences, "") + "  - name: stuck\n    connection: other\n"
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: good, connOther: hung}}
 
@@ -729,18 +730,18 @@ func TestSegmentPollPasses(t *testing.T) {
 	// the first tick arms both bindings with half a second of spread: none is due yet
 	tick.step(t, 1)
 	assert.EqualValues(t, 2, spreads.Load())
-	assert.Zero(t, good.Calls(segment.OpVersion))
+	assert.Zero(t, good.Calls(segmenttest.OpVersion))
 
 	// the second tick starts both passes: the hung store holds its own, the other connection is read
 	tick.step(t, 1)
 	tick.awaitEnd(t)
-	assert.Equal(t, 1, good.Calls(segment.OpVersion))
+	assert.Equal(t, 1, good.Calls(segmenttest.OpVersion))
 
 	// the interval of the good connection passes (five seconds) while the other pass still runs: it is read again, the
 	// hung one is not started twice
 	tick.step(t, 5)
 	tick.awaitEnd(t)
-	assert.Equal(t, 2, good.Calls(segment.OpVersion))
+	assert.Equal(t, 2, good.Calls(segmenttest.OpVersion))
 	assert.Equal(t, 1, tick.passes(connOther), "the pass that still runs is not started twice")
 	assert.Equal(t, 2, tick.passes(connAudiences))
 
@@ -761,7 +762,7 @@ func TestSegmentPollPasses(t *testing.T) {
 func TestSegmentPullDeadlines(t *testing.T) {
 	t.Parallel()
 
-	source := newGateSource(segment.NewMemorySource(map[string][]string{
+	source := newGateSource(segmenttest.NewMemorySource(map[string][]string{
 		audienceSegmentName: {memberAlice}, segTwo: {memberAlice},
 	}), audienceSegmentName)
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
@@ -832,7 +833,7 @@ func TestRandomSpread(t *testing.T) {
 }
 
 // noSourceBinder binds a connection that can look members up but not list them.
-type noSourceBinder struct{ source *segment.MemorySource }
+type noSourceBinder struct{ source *segmenttest.MemorySource }
 
 func (b *noSourceBinder) Bind(
 	string, segment.MissingKey, []flagruntime.BoundDefinition,
@@ -846,7 +847,7 @@ func TestSegmentBindings(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		setup          func(*segment.MemorySource)
+		setup          func(*segmenttest.MemorySource)
 		name           string
 		doc            string
 		wantStates     flagruntime.ConnectionSnapshots
@@ -855,23 +856,25 @@ func TestSegmentBindings(t *testing.T) {
 		poll2          bool
 	}{
 		{
-			name: "loaded", doc: audienceDoc(connAudiences, ""), wantHealthy: 1,
-			setup:      func(s *segment.MemorySource) { s.Set(audienceSegmentName, []string{memberAlice, memberBob}) },
-			wantStates: flagruntime.ConnectionSnapshots{Connection: connAudiences, Loaded: 1, Members: 2},
+			name:        "loaded",
+			doc:         audienceDoc(connAudiences, ""),
+			wantHealthy: 1,
+			setup:       func(s *segmenttest.MemorySource) { s.Set(audienceSegmentName, []string{memberAlice, memberBob}) },
+			wantStates:  flagruntime.ConnectionSnapshots{Connection: connAudiences, Loaded: 1, Members: 2},
 		},
 		{
 			name: "never loaded", doc: audienceDoc(connAudiences, ""), wantStoreError: 1,
-			setup:      func(s *segment.MemorySource) { s.Fail(segment.OpVersion, errStoreDown) },
+			setup:      func(s *segmenttest.MemorySource) { s.Fail(segmenttest.OpVersion, errStoreDown) },
 			wantStates: flagruntime.ConnectionSnapshots{Connection: connAudiences, NeverLoaded: 1},
 		},
 		{
 			name: "missing", doc: audienceDoc(connAudiences, ""), wantHealthy: 1,
-			setup:      func(*segment.MemorySource) {},
+			setup:      func(*segmenttest.MemorySource) {},
 			wantStates: flagruntime.ConnectionSnapshots{Connection: connAudiences, Missing: 1},
 		},
 		{
 			name: "stale", doc: audienceDoc(connAudiences, ""), wantStoreError: 1, poll2: true,
-			setup:      func(s *segment.MemorySource) { s.Set(audienceSegmentName, []string{memberAlice}) },
+			setup:      func(s *segmenttest.MemorySource) { s.Set(audienceSegmentName, []string{memberAlice}) },
 			wantStates: flagruntime.ConnectionSnapshots{Connection: connAudiences, Stale: 1, Members: 1},
 		},
 	}
@@ -880,7 +883,7 @@ func TestSegmentBindings(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segment.NewMemorySource(nil)
+			source := segmenttest.NewMemorySource(nil)
 			tt.setup(source)
 
 			built := buildAndCommit(t, viewBuilder(t, &memBinder{source: source}), viewContent(t, tt.doc))
@@ -890,7 +893,7 @@ func TestSegmentBindings(t *testing.T) {
 			_ = set.Segments.View.RefreshVersions(t.Context(), start)
 
 			if tt.poll2 {
-				source.Fail(segment.OpVersion, errStoreDown)
+				source.Fail(segmenttest.OpVersion, errStoreDown)
 
 				_ = set.Segments.View.RefreshVersions(t.Context(), start.Add(time.Minute))
 			}
@@ -907,7 +910,7 @@ func TestSegmentBindings(t *testing.T) {
 }
 
 // sourceOnlyBinder binds a connection that can list members but not look them up.
-type sourceOnlyBinder struct{ source *segment.MemorySource }
+type sourceOnlyBinder struct{ source *segmenttest.MemorySource }
 
 func (b *sourceOnlyBinder) Bind(
 	string, segment.MissingKey, []flagruntime.BoundDefinition,
@@ -920,7 +923,7 @@ func (b *sourceOnlyBinder) Bind(
 func TestBindingNeedsWhatTheModeNeeds(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(nil)
+	source := segmenttest.NewMemorySource(nil)
 
 	tests := []struct {
 		binder flagruntime.SegmentBinder
@@ -953,7 +956,7 @@ func TestRunSegmentVersionsLookupConnection(t *testing.T) {
 	rig := startSnapshotRig(t, lookupDoc+"    version: {key: v, interval: 100ms}\n")
 
 	rig.source.Set(audienceSegmentName, []string{memberAlice})
-	rig.source.Fail(segment.OpContains, errStoreDown)
+	rig.source.Fail(segmenttest.OpContains, errStoreDown)
 
 	// consecutive failed calls open the breaker of the segment
 	var (
@@ -987,7 +990,7 @@ func TestMissingSegmentWithUnknownPolicyIsHealthy(t *testing.T) {
 	assert.Equal(t, flagruntime.SegmentBindingsStatus{
 		Live: 1, Connections: []flagruntime.ConnectionSnapshots{{Connection: connAudiences, Missing: 1}},
 	}, rig.holder.Load().SegmentBindings())
-	assert.Equal(t, 1, rig.source.Calls(segment.OpVersion), "polled at its interval, not every second")
+	assert.Equal(t, 1, rig.source.Calls(segmenttest.OpVersion), "polled at its interval, not every second")
 	assert.Empty(t, rig.drained())
 	assert.Empty(t, strings.TrimSpace(rig.logs.buf.String()), "a store that works writes no line")
 }
@@ -1111,7 +1114,7 @@ func TestBindingsCarryOverUnchangedDefinitions(t *testing.T) {
 				sets[fmt.Sprintf("seg%d", i)] = []string{memberAlice}
 			}
 
-			source := segment.NewMemorySource(sets)
+			source := segmenttest.NewMemorySource(sets)
 			builder := viewBuilder(t, &memBinder{source: source})
 			eval := flagruntime.NewEvaluator(newService(t), nil)
 			now := time.Unix(1_000, 0)
@@ -1123,7 +1126,7 @@ func TestBindingsCarryOverUnchangedDefinitions(t *testing.T) {
 			got, err := eval.BoolVariationDetails(t.Context(), first.Runtime.FlagSets["a"], audienceFlag, ctx, false)
 			require.NoError(t, err)
 			require.True(t, got.Value)
-			require.Equal(t, manyNames, source.Calls(segment.OpMembers))
+			require.Equal(t, manyNames, source.Calls(segmenttest.OpMembers))
 
 			// the swap: before any refresh of the new generation, what did not change answers from memory
 			next := buildAndCommit(t, builder, revisionContent(t, 2, tt.next.String()))
@@ -1159,15 +1162,15 @@ func TestBindingsCarryOverUnchangedDefinitions(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantCold, cold)
-			assert.Equal(t, manyNames, source.Calls(segment.OpMembers), "no pull for the swap itself")
+			assert.Equal(t, manyNames, source.Calls(segmenttest.OpMembers), "no pull for the swap itself")
 
 			require.NoError(t, set.Segments.View.RefreshVersions(t.Context(), now.Add(time.Minute)))
 
 			got, err = eval.BoolVariationDetails(t.Context(), set, audienceFlag, ctx, false)
 			require.NoError(t, err)
 			assert.True(t, got.Value)
-			assert.Equal(t, tt.wantMembers, source.Calls(segment.OpMembers))
-			assert.Equal(t, tt.wantContains, source.Calls(segment.OpContains))
+			assert.Equal(t, tt.wantMembers, source.Calls(segmenttest.OpMembers))
+			assert.Equal(t, tt.wantContains, source.Calls(segmenttest.OpContains))
 			assert.Equal(
 				t,
 				1,
@@ -1194,7 +1197,7 @@ func TestStoreDownWritesOneLineForAllSets(t *testing.T) {
 
 	rig := startSnapshotRig(t, manyDoc{beta: memberAlice, lookupTTL: ttl30, changedKey: -1}.String())
 
-	rig.source.Fail(segment.OpVersion, errStoreDown)
+	rig.source.Fail(segmenttest.OpVersion, errStoreDown)
 	rig.tick.tick(t, 3)
 
 	assert.Equal(t, []string{"a segment store fails: its segments are STORE_ERROR or STALE"}, rig.logs.all(t))
@@ -1214,7 +1217,7 @@ func threeSets() map[string][]string {
 func TestSegmentPassContinuesPastATimedOutHolder(t *testing.T) {
 	t.Parallel()
 
-	source := newGateSource(segment.NewMemorySource(threeSets()), audienceSegmentName) // its gate is never opened
+	source := newGateSource(segmenttest.NewMemorySource(threeSets()), audienceSegmentName) // its gate is never opened
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
 	tick := newTicker()
 	rig := startPoll(
@@ -1251,7 +1254,7 @@ func TestSegmentPassContinuesPastATimedOutHolder(t *testing.T) {
 func TestSegmentPassThatHangsIsReported(t *testing.T) {
 	t.Parallel()
 
-	source := newGateSource(segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}}))
+	source := newGateSource(segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}}))
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
 	logs := &logLines{}
 	reports := make(chan string, 16)
@@ -1383,7 +1386,7 @@ func TestSingleBrokenSetDoesNotFlipTheConnection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := newGateSource(segment.NewMemorySource(threeSets()))
+			source := newGateSource(segmenttest.NewMemorySource(threeSets()))
 			tt.setup(source)
 
 			binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
@@ -1440,7 +1443,7 @@ func TestHeldSetsAreNotRevived(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 			builder := viewBuilder(t, &memBinder{source: source})
 			now := time.Unix(1_000, 0)
 
@@ -1470,7 +1473,7 @@ func TestHeldSetsAreNotRevived(t *testing.T) {
 func TestUnreferencedBindingGoesStale(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	tick := newTicker()
 	slow := audienceDoc(connAudiences, "") + "    version: {key: v, interval: 30s}\n"
 	rig := startPoll(t, &memBinder{source: source}, slow,
@@ -1510,7 +1513,7 @@ func plainContent(tb testing.TB, gen uint64, doc string) *flagruntime.Content {
 func TestRemovedConnectionLookupCacheIsNotKept(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	builder := viewBuilder(t, &memBinder{source: source})
 	eval := flagruntime.NewEvaluator(newService(t), nil)
 	ctx := ffcontext.NewEvaluationContext(memberAlice)
@@ -1522,7 +1525,7 @@ func TestRemovedConnectionLookupCacheIsNotKept(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	assert.Equal(t, 2, source.Calls(segment.OpContains), "the third generation starts with a cold cache")
+	assert.Equal(t, 2, source.Calls(segmenttest.OpContains), "the third generation starts with a cold cache")
 }
 
 // answeredError is a failure of a store that answered about one set.
@@ -1533,7 +1536,7 @@ func (e answeredError) Error() string { return string(e) }
 func (answeredError) StoreAnswered() bool { return true }
 
 // lookupOnlyBinder binds a connection that has a provider and a versioner but cannot list members.
-type lookupOnlyBinder struct{ source *segment.MemorySource }
+type lookupOnlyBinder struct{ source *segmenttest.MemorySource }
 
 func (b *lookupOnlyBinder) Bind(
 	string, segment.MissingKey, []flagruntime.BoundDefinition,
@@ -1545,7 +1548,7 @@ func (b *lookupOnlyBinder) Bind(
 func TestRefusedSnapshotDoesNotTakeTheLookupsDown(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	doc := lookupDoc + "  - name: snap\n    connection: audiences\n"
 
 	built := buildAndCommit(t, viewBuilder(t, &lookupOnlyBinder{source: source}), viewContent(t, doc))
@@ -1576,7 +1579,7 @@ func TestLookupVersionBudgetIsItsOwnInterval(t *testing.T) {
 	t.Parallel()
 
 	source := newGateSource(
-		segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "snap": {memberAlice}}),
+		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "snap": {memberAlice}}),
 	)
 	doc := segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
 		"    version: {key: v, interval: 2s}\n" +
@@ -1615,8 +1618,8 @@ func (b *gateBinder) Bind(
 func TestPassEndIsToldBeforeTheConnectionIsFree(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(nil)
-	source.Fail(segment.OpVersion, errStoreDown) // never loaded: a pass on every tick
+	source := segmenttest.NewMemorySource(nil)
+	source.Fail(segmenttest.OpVersion, errStoreDown) // never loaded: a pass on every tick
 
 	var (
 		held    sync.Once
@@ -1666,7 +1669,7 @@ func TestPassEndIsToldBeforeTheConnectionIsFree(t *testing.T) {
 func TestCarriedHoldersStayHealthyAfterAStaticReload(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	tick := newTicker()
 	first := audienceDoc(connAudiences, "") + "    version: {key: v, interval: 30s}\n"
 	rig := startPoll(t, &memBinder{source: source}, first,
@@ -1702,7 +1705,7 @@ func TestBindingWakesAtTheEarliestDeadline(t *testing.T) {
 	t.Parallel()
 
 	source := newGateSource(
-		segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "snap": {memberAlice}}),
+		segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}, "snap": {memberAlice}}),
 	)
 	doc := segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n" +
 		"    version: {key: v, interval: 2s}\n" +
@@ -1728,7 +1731,7 @@ func TestBindingWakesAtTheEarliestDeadline(t *testing.T) {
 func TestFreshnessIsMeasuredFromTheHoldersOwnRefresh(t *testing.T) {
 	t.Parallel()
 
-	source := newGateSource(segment.NewMemorySource(threeSets()), audienceSegmentName)
+	source := newGateSource(segmenttest.NewMemorySource(threeSets()), audienceSegmentName)
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
 	tick := newTicker()
 	rig := startPoll(t, binder, audienceDoc(connAudiences, "")+threeDoc,
@@ -1764,7 +1767,7 @@ func TestFreshnessIsMeasuredFromTheHoldersOwnRefresh(t *testing.T) {
 func TestSerialPullsWithinTheirDeadlinesAreNotHung(t *testing.T) {
 	t.Parallel()
 
-	source := newGateSource(segment.NewMemorySource(threeSets()), audienceSegmentName, segTwo, thirdName)
+	source := newGateSource(segmenttest.NewMemorySource(threeSets()), audienceSegmentName, segTwo, thirdName)
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
 	logs := &logLines{}
 	reports := make(chan string, 16)
@@ -1795,7 +1798,7 @@ func TestSerialPullsWithinTheirDeadlinesAreNotHung(t *testing.T) {
 func TestEachHungPassIsReported(t *testing.T) {
 	t.Parallel()
 
-	source := newGateSource(segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}}))
+	source := newGateSource(segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}}))
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
 	logs := &logLines{}
 	tick := newTicker()
@@ -1836,7 +1839,7 @@ func TestEachHungPassIsReported(t *testing.T) {
 func TestRetiringBindingLeavesTheTakenOverHoldersAlone(t *testing.T) {
 	t.Parallel()
 
-	source := newGateSource(segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}}))
+	source := newGateSource(segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}}))
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
 	first := audienceDoc(connAudiences, "") + "    version: {key: v, interval: 30s}\n"
 	tick := newTicker()

@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 // TestConnectionsRunWithTheVersionFailing: a store that fails its version reports the failure of the store through the
@@ -17,8 +18,8 @@ import (
 func TestConnectionsRunWithTheVersionFailing(t *testing.T) {
 	t.Parallel()
 
-	handle := &fakeHandle{source: segment.NewMemorySource(map[string][]string{segAudience: {memberAlice}})}
-	handle.source.Fail(segment.OpVersion, errDial)
+	handle := &fakeHandle{source: segmenttest.NewMemorySource(map[string][]string{segAudience: {memberAlice}})}
+	handle.source.Fail(segmenttest.OpVersion, errDial)
 
 	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{Kinds: testKinds(t),
 		RetryInterval: tick,

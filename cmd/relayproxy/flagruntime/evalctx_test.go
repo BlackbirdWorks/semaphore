@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 const (
@@ -38,7 +39,7 @@ const (
 type holdStore struct {
 	segment.NoCapabilities
 
-	inner   *segment.MemorySource
+	inner   *segmenttest.MemorySource
 	entered chan struct{}
 	release chan struct{}
 	once    sync.Once
@@ -49,7 +50,7 @@ func newHoldStore(t *testing.T) *holdStore {
 	t.Helper()
 
 	store := &holdStore{
-		inner:   segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}}),
+		inner:   segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}}),
 		entered: make(chan struct{}, 64),
 		release: make(chan struct{}),
 	}

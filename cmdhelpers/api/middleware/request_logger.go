@@ -11,7 +11,6 @@ import (
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
-	"github.com/danielgtaylor/huma/v2"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
@@ -45,17 +44,8 @@ func skipURL(target *url.URL) bool {
 	return false
 }
 
-// SkipHuma is the skipper of the access log for a huma operation: the monitoring endpoints are not logged, unless
-// the debug level is on and everything is logged.
-func SkipHuma(debug bool) func(huma.Context) bool {
-	return func(ctx huma.Context) bool {
-		u := ctx.URL()
-
-		return !debug && skipURL(&u)
-	}
-}
-
-// SkipRequest is [SkipHuma] for a plain [http.Handler].
+// SkipRequest is the skipper of the access log: the monitoring endpoints are not logged, unless the debug level is on
+// and everything is logged.
 func SkipRequest(debug bool) func(*http.Request) bool {
 	return func(r *http.Request) bool { return !debug && skipURL(r.URL) }
 }

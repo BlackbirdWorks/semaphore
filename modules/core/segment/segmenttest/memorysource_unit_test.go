@@ -1,4 +1,4 @@
-package segment_test
+package segmenttest_test
 
 import (
 	"context"
@@ -10,51 +10,21 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 var errBoom = errors.New("boom")
 
-func TestMemberSetBuilder(t *testing.T) {
-	t.Parallel()
-
-	var builder segment.MemberSetBuilder
-
-	empty := builder.Build()
-	assert.Equal(t, 0, empty.Len(), "an unused builder builds an empty set")
-
-	assert.True(t, builder.Add("a"))
-	assert.True(t, builder.Add("b"))
-	assert.False(t, builder.Add("a"), "a duplicate is not new")
-	assert.Equal(t, 2, builder.Len())
-
-	set := builder.Build()
-	assert.Equal(t, 2, set.Len())
-	assert.True(t, set.Contains("b"))
-	assert.Equal(t, 0, builder.Len(), "Build resets the builder")
-	assert.ElementsMatch(t, []string{"a", "b"}, collectSeq(set.All()))
-
-	for range set.All() {
-		break // an early stop is honoured
-	}
-}
-
-func collectSeq(seq func(func(string) bool)) []string {
-	var out []string
-
-	seq(func(id string) bool {
-		out = append(out, id)
-
-		return true
-	})
-
-	return out
-}
+const (
+	segAlpha = "alpha"
+	segGhost = "ghost"
+)
 
 func TestMemorySourceVersions(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	src := segment.NewMemorySource(map[string][]string{segAlpha: {"a"}})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}})
 
 	first, err := src.Version(ctx, segAlpha)
 	require.NoError(t, err)
@@ -81,21 +51,21 @@ func TestMemorySourceVersions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, segment.AbsentVersion, deleted)
 	assert.NotEqual(t, first, deleted)
-	assert.Equal(t, 5, src.Calls(segment.OpVersion), "every call is counted")
+	assert.Equal(t, 5, src.Calls(segmenttest.OpVersion), "every call is counted")
 }
 
 func TestMemorySourceFailuresAndHook(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	src := segment.NewMemorySource(map[string][]string{segAlpha: {"a", "b", "c"}})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a", "b", "c"}})
 
-	src.Fail(segment.OpMembers, errBoom)
+	src.Fail(segmenttest.OpMembers, errBoom)
 
 	_, err := collect(src)
 	require.ErrorIs(t, err, errBoom)
 
-	src.Fail(segment.OpMembers, nil)
+	src.Fail(segmenttest.OpMembers, nil)
 
 	var seen []int
 
@@ -117,12 +87,12 @@ func TestMemorySourceFailuresAndHook(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, all, 3)
 
-	src.Fail(segment.OpContains, errBoom)
+	src.Fail(segmenttest.OpContains, errBoom)
 	require.ErrorIs(t, src.Contains(ctx, nil), errBoom)
-	assert.Equal(t, 1, src.Calls(segment.OpContains))
+	assert.Equal(t, 1, src.Calls(segmenttest.OpContains))
 }
 
-func collect(src *segment.MemorySource) ([]string, error) {
+func collect(src *segmenttest.MemorySource) ([]string, error) {
 	var ids []string
 
 	for id, err := range src.Members(context.Background(), segAlpha) {
@@ -139,7 +109,7 @@ func collect(src *segment.MemorySource) ([]string, error) {
 func TestMemorySourceLookupAndExists(t *testing.T) {
 	t.Parallel()
 
-	src := segment.NewMemorySource(map[string][]string{segAlpha: {"a"}})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}})
 	lookups := []segment.Lookup{
 		{Segment: segAlpha, ID: "a"},
 		{Segment: segAlpha, ID: "z"},
@@ -165,7 +135,7 @@ func TestMemorySourceChanges(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	src := segment.NewMemorySource(nil)
+	src := segmenttest.NewMemorySource(nil)
 
 	changes, err := src.Changes(ctx)
 	require.NoError(t, err)
@@ -206,7 +176,7 @@ func TestASetAfterAPinNeverTakesAPinnedToken(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	src := segment.NewMemorySource(map[string][]string{segAlpha: {"a"}})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}})
 
 	first, err := src.Version(ctx, segAlpha)
 	require.NoError(t, err)
@@ -229,7 +199,7 @@ func TestOverlappingPublishesLeaveTheLatestVersion(t *testing.T) {
 	)
 
 	ctx := t.Context()
-	src := segment.NewMemorySource(nil)
+	src := segmenttest.NewMemorySource(nil)
 
 	changes, err := src.Changes(ctx)
 	require.NoError(t, err)
@@ -285,7 +255,7 @@ func TestPinnedVersions(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			src := segment.NewMemorySource(nil)
+			src := segmenttest.NewMemorySource(nil)
 			if tt.exists {
 				src.Set(segAlpha, []string{"a"})
 			}
@@ -333,7 +303,7 @@ func TestFailMembersAfterAlsoFiresAtTheEndOfTheStream(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			src := segment.NewMemorySource(map[string][]string{segAlpha: tt.members})
+			src := segmenttest.NewMemorySource(map[string][]string{segAlpha: tt.members})
 			src.Set(segAlpha, tt.members)
 			src.FailMembersAfter(tt.after, errBoom)
 
@@ -367,7 +337,7 @@ func TestAConsumerThatStopsEndsTheStreamWithoutTheInjectedError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			src := segment.NewMemorySource(map[string][]string{segAlpha: {"a", "b"}})
+			src := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a", "b"}})
 			src.FailMembersAfter(2, errBoom)
 
 			seen := 0
@@ -383,34 +353,6 @@ func TestAConsumerThatStopsEndsTheStreamWithoutTheInjectedError(t *testing.T) {
 			}
 
 			assert.Equal(t, tt.wantSeen, seen)
-		})
-	}
-}
-
-// A provider states each optional behaviour whose method it has: a type that has Exists reports the Existencer.
-func TestMemoryProvidersStateTheirCapabilities(t *testing.T) {
-	t.Parallel()
-
-	source := segment.NewMemorySource(nil)
-
-	tests := []struct {
-		provider segment.Provider
-		want     segment.Capabilities
-		name     string
-	}{
-		{name: "memory source", provider: source, want: segment.Capabilities{Existencer: source}},
-		{name: "memory provider", provider: segment.NewMemoryProvider(nil), want: segment.Capabilities{}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, tt.provider.Capabilities())
-
-			if tt.want.Existencer != nil {
-				assert.Same(t, tt.provider, tt.provider.Capabilities().Existencer)
-			}
 		})
 	}
 }
