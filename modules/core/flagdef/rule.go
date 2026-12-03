@@ -184,12 +184,13 @@ func (q *queryContext) release() {
 
 func (q *queryContext) jsonOnce() ([]byte, error) {
 	if q.parsedEvalCtxAsBytes == nil {
-		var err error
-
-		q.parsedEvalCtxAsBytes, err = jsonv2.Marshal(q.mapOnce(), jsonkit.Wire())
+		// encoding/json/v2 returns the bytes written before a failure: they are kept only when the encoding is whole
+		encoded, err := jsonv2.Marshal(q.mapOnce(), jsonkit.Wire())
 		if err != nil {
 			return nil, fmt.Errorf("encoding the evaluation context: %w", err)
 		}
+
+		q.parsedEvalCtxAsBytes = encoded
 	}
 
 	return q.parsedEvalCtxAsBytes, nil

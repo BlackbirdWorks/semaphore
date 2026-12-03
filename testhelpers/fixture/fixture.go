@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -69,8 +70,14 @@ func YAML[T any](tb testing.TB, fsys embed.FS, name string) *T {
 
 // Assert compares got with the fixture name. With UPDATE_FIXTURES set in the environment it writes got to the file
 // in the source tree (the working directory of go test is the package directory) and compares nothing.
+//
+// encoding/json/v2 words the error of a value of the wrong type with "cannot" or with "unable to", chosen at random once
+// for each process so that nobody depends on the text. A fixture always says "json: cannot", and got is read the same
+// way, so that a fixture that holds such an error does not fail in one run out of two.
 func Assert[T ~string | ~[]byte](tb testing.TB, fsys embed.FS, name string, got T) {
 	tb.Helper()
+
+	got = T(strings.ReplaceAll(string(got), "json: unable to ", "json: cannot "))
 
 	if os.Getenv(UpdateEnv) != "" {
 		file := filepath.Join(filepath.FromSlash(Dir), filepath.FromSlash(name))

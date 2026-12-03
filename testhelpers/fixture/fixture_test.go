@@ -171,7 +171,7 @@ func TestList(t *testing.T) {
 
 	assert.Equal(
 		t,
-		[]string{aTxt, "broken.yaml", "data.json", "data.yaml", "nested/b.txt"},
+		[]string{aTxt, "broken.yaml", "data.json", "data.yaml", "jsonerror.txt", "nested/b.txt"},
 		fixture.List(t, fixturesFS),
 	)
 }
@@ -187,6 +187,14 @@ func TestAssert(t *testing.T) {
 	}{
 		{name: "the same text", fixture: aTxt, got: "alpha\n"},
 		{name: "another text", fixture: aTxt, got: "gamma\n", wantFailure: "fixture \"a.txt\""},
+		{
+			name: "a JSON error with the verb cannot", fixture: "jsonerror.txt",
+			got: "err=json: cannot unmarshal JSON string into Go int\n",
+		},
+		{
+			name: "a JSON error with the verb unable to", fixture: "jsonerror.txt",
+			got: "err=json: unable to unmarshal JSON string into Go int\n",
+		},
 		{name: aMissingFile, fixture: "missing.txt", got: "x", wantFailure: "is not in the embedded"},
 	}
 	for _, tt := range tests {
@@ -221,6 +229,10 @@ func TestAssert_Environment(t *testing.T) {
 		{
 			name: "a file in a new directory", fixture: "deep/er/c.txt", got: []byte("c\n"), wantFile: "c\n",
 			wantExist: "deep/er/c.txt",
+		},
+		{
+			name: "a JSON error is written with the verb cannot", fixture: "jsonerr.txt",
+			got: []byte("json: unable to marshal\n"), wantFile: "json: cannot marshal\n", wantExist: "jsonerr.txt",
 		},
 		{
 			name:      "an existing file is replaced",

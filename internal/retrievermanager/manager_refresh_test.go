@@ -159,7 +159,7 @@ func TestManager_ForceRefresh(t *testing.T) {
 			name:   "a first load with zero bytes fails to decode as JSON",
 			first:  "",
 			wantInitErr: "impossible to retrieve the flags, please check your configuration: decoding the flags: " +
-				"unexpected end of JSON input",
+				"jsontext: unexpected EOF",
 			wantFirst: nil,
 		},
 		{

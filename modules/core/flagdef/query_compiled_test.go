@@ -404,12 +404,12 @@ func TestInternalFlag_Value_UnreadableContext(t *testing.T) {
 		{
 			name:       "context that does not encode",
 			value:      make(chan int),
-			wantLogged: "encoding the evaluation context: json: unsupported type: chan int",
+			wantLogged: "marshal from Go chan int",
 		},
 		{
 			name:       "context that encodes but does not decode",
 			value:      jsonkit.Number("1e1000"),
-			wantLogged: "decoding the evaluation context: json: cannot unmarshal number 1e1000",
+			wantLogged: "unmarshal JSON number 1e1000",
 		},
 	}
 	for _, tt := range tests {

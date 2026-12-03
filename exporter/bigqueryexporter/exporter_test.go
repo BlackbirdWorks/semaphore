@@ -34,7 +34,7 @@ const (
 	trackingTable   = "tracking-table"
 	amount          = "amount"
 	country         = "country"
-	unsupportedFunc = "unsupported type: func"
+	unsupportedFunc = "marshal from Go func"
 	// maxRowsPerInsert is the number of rows BigQuery accepts in one streaming insert, with a margin.
 	maxRowsPerInsert = 10000
 )

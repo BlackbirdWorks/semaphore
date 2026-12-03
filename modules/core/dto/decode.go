@@ -42,11 +42,19 @@ func ConvertToFlagStruct(
 // decodeJSONFlags decodes a JSON flag file. A flag that is written twice is taken whole from its last place: encoding/json
 // (v1) replaced the earlier flag, and encoding/json/v2 would merge the two, so each flag is decoded from its own text.
 func decodeJSONFlags(data []byte) (map[string]DTO, error) {
+	// the syntax of the whole file is checked first, as v1 did: a file that is not JSON gets the error of its syntax
+	var doc jsontext.Value
+
+	err := jsonv2.Unmarshal(data, &doc, jsonkit.Lenient())
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
 	var raw map[string]jsontext.Value
 
-	err := jsonv2.Unmarshal(data, &raw, jsonkit.Lenient())
+	err = jsonv2.Unmarshal(doc, &raw, jsonkit.Lenient())
 	if err != nil {
-		return nil, fmt.Errorf("decode the JSON flags: %w", err)
+		return nil, fmt.Errorf("%w", err)
 	}
 
 	var flags map[string]DTO // nil for a JSON null, as it always was

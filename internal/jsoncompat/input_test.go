@@ -133,7 +133,7 @@ func variants(tg *target) []struct{ name, doc string } {
 		{"first_wrong_type_number", "{" + `"` + tg.firstKey + `":12,` + tg.rest + "}"},
 		{"first_empty_array", "{" + `"` + tg.firstKey + `":[],` + tg.rest + "}"},
 		{"first_empty_object", "{" + `"` + tg.firstKey + `":{},` + tg.rest + "}"},
-				{"escaped_lone_surrogate", "{" + `"` + tg.firstKey + `":` + tg.firstVal + `,"unknownS":"\ud800A",` + tg.rest + "}"},
+		{"escaped_lone_surrogate", "{" + `"` + tg.firstKey + `":` + tg.firstVal + `,"unknownS":"\ud800A",` + tg.rest + "}"},
 		{"leading_bom", "\xef\xbb\xbf" + base},
 		{"nesting_deep", "{" + `"` + tg.firstKey + `":` + strings.Repeat("[", 1500) + strings.Repeat("]", 1500) + "," + tg.rest + "}"},
 		{"huge_exponent", strings.Replace(base, "1.0", "1e400", 1)},
