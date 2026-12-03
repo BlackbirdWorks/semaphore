@@ -92,13 +92,14 @@ type OrderedWebsocketService interface {
 	BroadcastFlagChanges(flagsetName string, diff notifier.DiffCache)
 	// BroadcastChange is BroadcastFlagChanges for a change of the swap with the given snapshot (the number that only
 	// grows, see [ConfigIdentity.Snapshot]). A client never gets a message that is older than the newest it was
-	// queued, nor one that is older than its baseline: a late broadcast of an older swap is dropped. The diff of the
-	// baseline's own swap is sent: the client may not have it, and a repeat names the same flags with the same values.
-	// Zero is no order: the message is always queued.
+	// queued, nor one of its baseline's swap or an older one: the client was given the state of that swap, so the diff
+	// would tell it a change that it has, and a late broadcast of an older swap is dropped. Zero is no order: the
+	// message is always queued.
 	BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache)
 	// Baseline tells the service the snapshot of the state that a connection was given, read after it was registered:
-	// the messages of older swaps are never written to it (it has their changes already); that of the swap itself is.
-	// It is for a connection of Register, RegisterAnonymous or Activate.
+	// the messages of that swap and of older ones are never written to it (it has their changes already). A connection
+	// of RegisterAnonymous or Activate is held until this call: it gets no message before, so none is written before
+	// its baseline is known. The caller reads the snapshot after the registration and calls Baseline at once.
 	Baseline(c WebsocketConnector, snapshot uint64)
 }
 
@@ -143,8 +144,8 @@ type wsClient struct {
 	queue   [WebsocketQueueDepth]*wsEntry
 	conn    WebsocketConnector
 	flagset string
-	// floor is the snapshot of the state the client was given at baseline: a message that is older is never
-	// written. newest is the newest snapshot queued for the client: an older message is never queued after it.
+	// floor is the snapshot of the state the client was given at baseline: a message of that swap or an older one is
+	// never written. newest is the newest snapshot queued for the client: an older message is never queued after it.
 	floor, newest uint64
 	head          int
 	size          int
@@ -154,6 +155,9 @@ type wsClient struct {
 	scheduled bool
 	// writing is set while a writer is inside the write to the connection.
 	writing bool
+	// held is set from the registration of a connection of RegisterAnonymous or Activate until its Baseline: the
+	// messages are queued but no writer takes them, so that none is written before the floor is known.
+	held bool
 	// dead is set when the client left or was closed: what waits for it is dropped.
 	dead bool
 	// closeRequested asks a writer to close the connection (the shutdown and the retirement of a slow client do).
@@ -249,7 +253,8 @@ func (w *WebsocketServiceImpl) BroadcastFlagChanges(flagsetName string, diff not
 }
 
 // BroadcastChange is [WebsocketServiceImpl.BroadcastFlagChanges] for the change of a swap: a client that was queued a
-// message of a newer swap, or was given the state of one (see [WebsocketServiceImpl.Baseline]), does not get this one.
+// message of a newer swap, or was given the state of this swap or of a newer one (see
+// [WebsocketServiceImpl.Baseline]), does not get this one.
 func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache) {
 	if !w.hasClient(flagsetName) {
 		return
@@ -347,8 +352,9 @@ func (w *WebsocketServiceImpl) Stats() WebsocketStats {
 	}
 }
 
-// Baseline fixes the snapshot of the state a connection was given: the messages of older swaps are
-// dropped, those that wait for the connection too.
+// Baseline fixes the snapshot of the state a connection was given: the messages of that swap and of older ones are
+// dropped, those that wait for the connection too. It also releases a connection of RegisterAnonymous or Activate:
+// until then no message was written to it, so none of them can be older than what the connection is given.
 func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64) {
 	w.mutex.RLock()
 	client := w.clients[conn]
@@ -360,7 +366,21 @@ func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64
 
 	client.mu.Lock()
 	client.floor = max(client.floor, snapshot)
+
+	release := client.held && !client.dead
+	client.held = false
+
+	// what was queued while the client was held is written now, or dropped by the writer when the floor has it
+	schedule := release && client.size > 0 && !client.scheduled
+	if schedule {
+		client.scheduled = true
+	}
+
 	client.mu.Unlock()
+
+	if schedule && !w.schedule(client) {
+		_ = client.conn.Close()
+	}
 }
 
 // Register is adding the connection to the list of open connection of the flagset.
@@ -384,7 +404,7 @@ func (w *WebsocketServiceImpl) RegisterAnonymous(conn WebsocketConnector, flagse
 		return
 	}
 
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName}
+	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName, held: true}
 	w.anonymous[conn] = struct{}{}
 }
 
@@ -415,7 +435,7 @@ func (w *WebsocketServiceImpl) Activate(conn WebsocketConnector) bool {
 
 	delete(w.inactive, conn)
 
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName}
+	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName, held: true}
 
 	return true
 }
@@ -578,7 +598,7 @@ func (w *WebsocketServiceImpl) enqueue(client *wsClient, entry *wsEntry) bool {
 	// a message of a swap that is older than what the client has is never queued; a late broadcast of an older swap
 	// must not reach it after a newer one
 	if snapshot != 0 {
-		if snapshot < client.floor || snapshot < client.newest {
+		if snapshot <= client.floor || snapshot < client.newest {
 			client.mu.Unlock()
 			w.countStale(1)
 
@@ -599,8 +619,10 @@ func (w *WebsocketServiceImpl) enqueue(client *wsClient, entry *wsEntry) bool {
 
 	w.pending.Add(1)
 
-	schedule := !client.scheduled
-	client.scheduled = true
+	schedule := !client.scheduled && !client.held
+	if schedule {
+		client.scheduled = true
+	}
 
 	client.mu.Unlock()
 
@@ -794,7 +816,7 @@ func (w *WebsocketServiceImpl) serve(client *wsClient) bool {
 	client.size--
 
 	// the baseline came after the message was queued: the client has the change already
-	if entry.snapshot != 0 && entry.snapshot < client.floor {
+	if entry.snapshot != 0 && entry.snapshot <= client.floor {
 		again := (client.size > 0 || client.closeRequested) && !client.dead
 
 		if !again {

@@ -33,7 +33,9 @@ func (g *gatedLive) WritePrepared(msg *websocket.PreparedMessage, timeout time.D
 // A diff that a writer already took when the baseline comes is written: it is in flight and cannot be called back. It
 // is written once, before the ones that were queued behind it, nothing is lost and the order of the swaps is kept. The
 // diff names the flags with their new values, so a client that was given the state of that swap by its baseline only
-// applies it again. Messages that were still queued and are older than the baseline are dropped (and counted).
+// applies it again (the handler's connections are held until their baseline, so it does not happen to them: see
+// TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline). Messages that were still queued and are not newer than
+// the baseline are dropped (and counted).
 func TestWebsocketBaselineAfterAWriterTookTheDiff(t *testing.T) {
 	t.Parallel()
 
@@ -43,10 +45,13 @@ func TestWebsocketBaselineAfterAWriterTookTheDiff(t *testing.T) {
 		baseline  uint64
 		wantStale uint64
 	}{
-		{name: "baseline of the swap queued behind the one in flight", baseline: 7, want: []string{"f6", "f7", "f8"}},
 		{
-			name: "baseline above a queued swap drops it, the one in flight is still written", baseline: 8,
+			name: "baseline of the swap queued behind the one in flight drops it", baseline: 7,
 			want: []string{"f6", "f8"}, wantStale: 1,
+		},
+		{
+			name: "baseline above the queued swaps drops them, the one in flight is still written", baseline: 8,
+			want: []string{"f6"}, wantStale: 2,
 		},
 	}
 

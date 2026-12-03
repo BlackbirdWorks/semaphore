@@ -623,7 +623,9 @@ func TestStreams_Revalidate(t *testing.T) {
 
 			t.Cleanup(func() { _ = streams.Close(context.Background()) })
 
-			websockets.RegisterAnonymous(&noopConn{}, flagruntime.PublicName)
+			anonymous := &noopConn{}
+			websockets.RegisterAnonymous(anonymous, flagruntime.PublicName)
+			websockets.Baseline(anonymous, 0)
 			websockets.Register(&noopConn{}, "a")
 
 			require.Equal(t, corehttp.ClientCounts{Websocket: 2, SSE: 0}, streams.Connected())
@@ -784,6 +786,7 @@ func registerKeyed(t *testing.T, svc *stream.WebsocketServiceImpl, conn stream.W
 
 	svc.RegisterKeyed(conn, keyedSetA, key)
 	require.True(t, svc.Activate(conn))
+	svc.Baseline(conn, 0)
 }
 
 // closeSignal is a websocket connection that tells when it is closed, and can hold its close.

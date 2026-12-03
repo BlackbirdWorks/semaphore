@@ -544,6 +544,16 @@ func dialWebsocket(t *testing.T, base, key string) *streamClient {
 	t.Cleanup(func() { _ = conn.Close() })
 
 	client := &streamClient{events: make(chan string, 16), closed: make(chan error, 1)}
+	ponged := make(chan struct{}, 1)
+
+	conn.SetPongHandler(func(string) error {
+		select {
+		case ponged <- struct{}{}:
+		default:
+		}
+
+		return nil
+	})
 
 	go func() {
 		for {
@@ -559,6 +569,17 @@ func dialWebsocket(t *testing.T, base, key string) *streamClient {
 			client.events <- string(msg)
 		}
 	}()
+
+	// the relay answers a ping only from the loop that reads the socket, which it enters after the socket got its
+	// baseline: the pong tells that the socket is registered and was given the state it is at, so a change that the
+	// test makes after this call is a change the socket gets (and none before it is)
+	require.NoError(t, conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(waitBound)))
+
+	select {
+	case <-ponged:
+	case <-time.After(waitBound):
+		require.FailNow(t, "the relay did not answer the ping of the websocket")
+	}
 
 	return client
 }

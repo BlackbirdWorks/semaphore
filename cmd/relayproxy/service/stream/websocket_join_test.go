@@ -1,0 +1,340 @@
+package stream_test
+
+import (
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
+	"github.com/blackbirdworks/semaphore/notifier"
+)
+
+// genDiff is the diff of the generation with the number: it adds one flag named after it.
+func genDiff(generation uint64) notifier.DiffCache {
+	return swapDiff("g" + strconv.FormatUint(generation, 10))
+}
+
+// the events of the join of a socket.
+const (
+	opRegister      = "register"
+	opRegisterKeyed = "registerKeyed"
+	opActivate      = "activate"
+	opBaseline      = "baseline"
+	opBroadcast     = "broadcast"
+)
+
+// joinStep is one event of the join of a socket: what the handler and the change worker do, in the order of a row.
+type joinStep struct {
+	// op is one of the op constants.
+	op string
+	// generation is the snapshot of a broadcast and of a baseline.
+	generation uint64
+}
+
+// The interleavings of {a generation is published and broadcast, the socket is registered, activated, given its
+// baseline}: whatever the order, the socket gets every generation that is newer than its baseline once and in order,
+// and nothing else. The baseline is the generation that the handler read after the registration.
+func TestWebsocketJoinInterleavings(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		steps []joinStep
+		want  []uint64
+		stale uint64
+	}{
+		{
+			name: "the generation of the baseline is broadcast after the registration and before the baseline",
+			steps: []joinStep{
+				{opRegister, 0}, {opBroadcast, 5}, {opBaseline, 5}, {opBroadcast, 6},
+			},
+			want: []uint64{6}, stale: 1,
+		},
+		{
+			name: "an older generation is broadcast after the registration and before the baseline",
+			steps: []joinStep{
+				{opRegister, 0}, {opBroadcast, 4}, {opBaseline, 5}, {opBroadcast, 6},
+			},
+			want: []uint64{6}, stale: 1,
+		},
+		{
+			name: "a newer generation is broadcast after the registration and before the baseline",
+			steps: []joinStep{
+				{opRegister, 0}, {opBroadcast, 6}, {opBaseline, 5}, {opBroadcast, 7},
+			},
+			want: []uint64{6, 7},
+		},
+		{
+			name: "three generations are broadcast before the baseline: the older two are dropped, the newest is kept",
+			steps: []joinStep{
+				{opRegister, 0}, {opBroadcast, 5}, {opBroadcast, 6}, {opBroadcast, 7}, {opBaseline, 6},
+			},
+			want: []uint64{7}, stale: 2,
+		},
+		{
+			name: "a generation is broadcast after the baseline",
+			steps: []joinStep{
+				{opRegister, 0}, {opBaseline, 5}, {opBroadcast, 5}, {opBroadcast, 6},
+			},
+			want: []uint64{6}, stale: 1,
+		},
+		{
+			name: "no order is known: every message is written",
+			steps: []joinStep{
+				{opRegister, 0}, {opBroadcast, 0}, {opBaseline, 0}, {opBroadcast, 0},
+			},
+			want: []uint64{0, 0},
+		},
+		{
+			name: "a keyed socket: a generation broadcast while it waits for its activation is in its baseline",
+			steps: []joinStep{
+				{opRegisterKeyed, 0}, {opBroadcast, 6}, {opActivate, 0}, {opBaseline, 6}, {opBroadcast, 7},
+			},
+			want: []uint64{7},
+		},
+		{
+			name: "a keyed socket: a generation broadcast after the activation and before the baseline is kept",
+			steps: []joinStep{
+				{opRegisterKeyed, 0}, {opActivate, 0}, {opBroadcast, 6}, {opBaseline, 5},
+			},
+			want: []uint64{6},
+		},
+		{
+			name: "a keyed socket: the generation of the baseline is broadcast after the activation",
+			steps: []joinStep{
+				{opRegisterKeyed, 0}, {opActivate, 0}, {opBroadcast, 5}, {opBaseline, 5}, {opBroadcast, 6},
+			},
+			want: []uint64{6}, stale: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			limiter := stream.NewLimiter()
+			svc := stream.NewWebsocketService(stream.WithLimiter(limiter))
+			t.Cleanup(svc.Close)
+
+			client := dial(t)
+
+			for _, step := range tt.steps {
+				switch step.op {
+				case opRegister:
+					svc.RegisterAnonymous(client, "set")
+				case opRegisterKeyed:
+					svc.RegisterKeyed(client, "set", "key")
+				case opActivate:
+					require.True(t, svc.Activate(client))
+				case opBaseline:
+					svc.Baseline(client, step.generation)
+				case opBroadcast:
+					svc.BroadcastChange("set", step.generation, genDiff(step.generation))
+				}
+			}
+
+			for _, generation := range tt.want {
+				assert.Equal(t, string(encoded(t, genDiff(generation))), string(client.next(t)))
+			}
+
+			waitIdle(t, svc)
+			assert.Equal(t, uint64(len(tt.want)), svc.Stats().Writes, "nothing else was written")
+			assert.Equal(t, tt.stale, svc.Stats().Stale)
+			assert.Equal(t, tt.stale, limiter.Stats().Stale[stream.TransportWebsocket])
+			assert.Zero(t, svc.Stats().Pending)
+		})
+	}
+}
+
+// A connection that was registered writes nothing before its baseline: a broadcast waits for it, and the baseline
+// that comes after decides. No writer takes a message of the generation that the baseline has.
+func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		register func(svc *stream.WebsocketServiceImpl, conn stream.WebsocketConnector)
+		name     string
+	}{
+		{
+			name: "anonymous",
+			register: func(svc *stream.WebsocketServiceImpl, conn stream.WebsocketConnector) {
+				svc.RegisterAnonymous(conn, "set")
+			},
+		},
+		{
+			name: "keyed",
+			register: func(svc *stream.WebsocketServiceImpl, conn stream.WebsocketConnector) {
+				svc.RegisterKeyed(conn, "set", "key")
+				require.True(t, svc.Activate(conn))
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := stream.NewWebsocketService()
+			t.Cleanup(svc.Close)
+
+			conn := newMockConn()
+			tt.register(svc, conn)
+
+			svc.BroadcastChange("set", 5, genDiff(5))
+			svc.BroadcastChange("set", 6, genDiff(6))
+
+			stats := svc.Stats()
+			assert.Zero(t, stats.Writes, "nothing is written before the baseline")
+			assert.Equal(t, int64(2), stats.Pending, "the messages wait for the baseline")
+			assert.Zero(t, stats.Writers, "no writer took one")
+
+			svc.Baseline(conn, 5)
+			waitIdle(t, svc)
+
+			assert.Equal(t, int64(1), conn.writes.Load(), "only the newer generation is written")
+			assert.Equal(t, uint64(1), svc.Stats().Stale)
+		})
+	}
+}
+
+// The sockets of the hammer join in waves, each wave while the next generations are broadcast; a wave is joined before
+// the queue of a socket that waits for its baseline can hold the whole queue depth.
+const (
+	hammerWaves   = 8
+	hammerPerWave = 3
+	hammerStride  = 28
+	hammerSockets = hammerWaves * hammerPerWave
+	hammerLast    = uint64(10 + hammerWaves*hammerStride)
+)
+
+// hammer is the state of one run of the hammer: what each socket read and the generations it joined at.
+type hammer struct {
+	start     [hammerWaves]chan struct{}
+	svc       *stream.WebsocketServiceImpl
+	conns     []*liveConn
+	frames    [][]string
+	readErrs  []error
+	baselines []uint64
+	began     []uint64
+	joined    [hammerWaves]sync.WaitGroup
+	readers   sync.WaitGroup
+	published atomic.Uint64
+}
+
+// read collects the frames of the socket, from the start: a socket that is not read fills its queue and is closed.
+func (h *hammer) read(i int, lastFrame string) {
+	for {
+		_ = h.conns[i].client.SetReadDeadline(time.Now().Add(anonBound))
+
+		_, data, err := h.conns[i].client.ReadMessage()
+		if err != nil {
+			h.readErrs[i] = err
+
+			return
+		}
+
+		h.frames[i] = append(h.frames[i], string(data))
+
+		if string(data) == lastFrame {
+			return
+		}
+	}
+}
+
+// join is what the handler does: register, then read the generation that is served, then give it to the service.
+func (h *hammer) join(i int) {
+	<-h.start[i/hammerPerWave]
+
+	h.began[i] = h.published.Load()
+
+	h.svc.RegisterAnonymous(h.conns[i], "set")
+
+	h.baselines[i] = h.published.Load()
+
+	h.svc.Baseline(h.conns[i], h.baselines[i])
+}
+
+// advance publishes and broadcasts the generations, and lets a wave of sockets join while it does.
+func (h *hammer) advance(tb testing.TB) {
+	tb.Helper()
+
+	for generation := uint64(1); generation < hammerLast; generation++ {
+		h.published.Store(generation)
+
+		wave, offset := -1, 0
+		if generation >= 10 {
+			wave, offset = int(generation-10)/hammerStride, int(generation-10)%hammerStride
+		}
+
+		if offset == 0 && wave >= 0 && wave < hammerWaves {
+			close(h.start[wave])
+		}
+
+		h.svc.BroadcastChange("set", generation, genDiff(generation))
+
+		if offset == hammerStride-1 && wave >= 0 && wave < hammerWaves {
+			h.joined[wave].Wait()
+
+			// what the writers took is out of the queues: no socket is more than a wave behind, so none is closed as
+			// a slow client
+			waitIdle(tb, h.svc)
+		}
+	}
+
+	h.published.Store(hammerLast)
+	h.svc.BroadcastChange("set", hammerLast, genDiff(hammerLast))
+}
+
+// Many sockets join while the generations advance. The handler publishes a generation before it broadcasts it, and a
+// socket reads its baseline after its registration. Every socket then gets the generation after its baseline first,
+// and every later generation in order, with no gap and no repeat: the service does not merge messages (only the
+// change worker merges the changes that wait together, before the service).
+func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
+	t.Parallel()
+
+	svc := stream.NewWebsocketService()
+	t.Cleanup(svc.Close)
+
+	rig := &hammer{
+		svc: svc, conns: make([]*liveConn, hammerSockets), baselines: make([]uint64, hammerSockets),
+		began: make([]uint64, hammerSockets), frames: make([][]string, hammerSockets),
+		readErrs: make([]error, hammerSockets),
+	}
+
+	for wave := range rig.start {
+		rig.start[wave] = make(chan struct{})
+	}
+
+	lastFrame := string(encoded(t, genDiff(hammerLast)))
+
+	for i := range rig.conns {
+		rig.conns[i] = dial(t)
+	}
+
+	for i := range rig.conns {
+		rig.readers.Go(func() { rig.read(i, lastFrame) })
+		rig.joined[i/hammerPerWave].Go(func() { rig.join(i) })
+	}
+
+	rig.advance(t)
+	rig.readers.Wait()
+
+	for i := range rig.conns {
+		require.NoError(t, rig.readErrs[i], "socket %d", i)
+		assert.GreaterOrEqual(t, rig.baselines[i], rig.began[i], "socket %d", i)
+
+		want := make([]string, 0, hammerLast)
+		for generation := rig.baselines[i] + 1; generation <= hammerLast; generation++ {
+			want = append(want, string(encoded(t, genDiff(generation))))
+		}
+
+		assert.Equal(t, want, rig.frames[i], "socket %d, baseline %d", i, rig.baselines[i])
+	}
+
+	waitIdle(t, svc)
+}

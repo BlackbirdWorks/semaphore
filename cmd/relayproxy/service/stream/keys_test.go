@@ -83,6 +83,7 @@ func registerActive(tb testing.TB, svc *stream.WebsocketServiceImpl, conn stream
 
 	svc.RegisterKeyed(conn, set, key)
 	require.True(tb, svc.Activate(conn))
+	svc.Baseline(conn, 0)
 }
 
 func routesOf(routes map[string]string) stream.KeyRoutes {
@@ -112,6 +113,7 @@ func TestWebsocketDisconnectRevoked(t *testing.T) {
 			registerActive(t, svc, conns[connTwo], setOne, keyTwo)
 			registerActive(t, svc, conns[connThree], setTwo, keyThree)
 			svc.RegisterAnonymous(conns["anonymous"], setOne)
+			svc.Baseline(conns["anonymous"], 0)
 			svc.Register(conns["unkeyed"], setOne)
 
 			closers := svc.DisconnectRevoked(routesOf(tt.routes))
@@ -363,6 +365,9 @@ func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 			}
 
 			activated := tt.activate && svc.Activate(conn)
+			if activated {
+				svc.Baseline(conn, 0)
+			}
 
 			svc.BroadcastFlagChanges(setOne, notifier.DiffCache{})
 			waitIdle(t, svc)
