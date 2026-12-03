@@ -32,7 +32,7 @@ The match of names ignores case, `_` and `-` anywhere in a name (Go's name foldi
 
 The status codes, the error codes and the shape of the error bodies are the same.
 
-The Go module: the engine takes its JSON through `pkgs/jsonkit`; `controlplane` uses `encoding/json/jsontext` only, so
+The Go module: the engine takes its JSON through `pkgs/jsonkit`; `flagspec` uses `encoding/json/jsontext` only, so
 that it stays dependency-light, and takes a number that keeps its spelling as a `jsontext.Value`. In the engine such a
 number is a `jsonkit.Number` (the replacement of `json.Number`). `omitempty` on a number, a boolean or a pointer
 is `omitzero` in the exported structs, which writes the same JSON.

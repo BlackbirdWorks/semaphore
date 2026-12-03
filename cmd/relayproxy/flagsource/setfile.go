@@ -11,7 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // Entry is one line of the flags or segments list of a flag set file: one object (Key) or every object below a
@@ -104,11 +104,11 @@ const KindSetFile = "setFile"
 func FormatOf(key, kind string) (string, bool) {
 	switch strings.ToLower(path.Ext(key)) {
 	case ".yaml", ".yml":
-		return controlplane.FormatYAML, true
+		return flagspec.FormatYAML, true
 	case ".json":
-		return controlplane.FormatJSON, true
+		return flagspec.FormatJSON, true
 	case ".toml":
-		return controlplane.FormatTOML, kind == controlplane.KindFlags
+		return flagspec.FormatTOML, kind == flagspec.KindFlags
 	}
 
 	return "", false

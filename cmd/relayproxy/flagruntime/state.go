@@ -3,7 +3,7 @@ package flagruntime
 import (
 	"time"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -107,6 +107,6 @@ func emptyState() *state {
 	}
 }
 
-func entryProblemOf(object string, fe *controlplane.FieldError) EntryProblem {
+func entryProblemOf(object string, fe *flagspec.FieldError) EntryProblem {
 	return EntryProblem{Object: object, Name: fe.Name, Reason: fe.Reason, Code: fe.Code, Index: fe.Index}
 }

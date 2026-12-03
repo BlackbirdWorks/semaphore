@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // buildAndCommit builds a content and commits it, as the engine does after the store.
@@ -194,7 +194,7 @@ func TestBuilderSharesFlagsBetweenFlagSets(t *testing.T) {
 
 	const sets = 100
 
-	flagSets := make([]controlplane.FlagSet, 0, sets)
+	flagSets := make([]flagspec.FlagSet, 0, sets)
 	for i := range sets {
 		flagSets = append(
 			flagSets,
@@ -244,7 +244,7 @@ func TestBuilderCostIsProportionalToTheChange(t *testing.T) {
 	)
 
 	objects := objs{}
-	flagSets := make([]controlplane.FlagSet, 0, objectCount*setsPerObject)
+	flagSets := make([]flagspec.FlagSet, 0, objectCount*setsPerObject)
 
 	for o := range objectCount {
 		name := "obj-" + string(rune('a'+o))
@@ -380,12 +380,12 @@ func TestBuilderSeesReplacedObjectNamesWhateverTheirHashes(t *testing.T) {
 	)
 	assert.Equal(t, flagruntime.StateDegraded, second.Runtime.FlagSets["sb"].State)
 
-	codes := make([]controlplane.Code, 0, len(second.Runtime.Status.Entries))
+	codes := make([]flagspec.Code, 0, len(second.Runtime.Status.Entries))
 	for _, entry := range second.Runtime.Status.Entries {
 		codes = append(codes, entry.Code)
 	}
 
-	assert.Equal(t, []controlplane.Code{controlplane.CodeUnresolvedSource, controlplane.CodeUnresolvedSource}, codes)
+	assert.Equal(t, []flagspec.Code{flagspec.CodeUnresolvedSource, flagspec.CodeUnresolvedSource}, codes)
 }
 
 func mapKeys[V any](in map[string]V) []string {
@@ -404,8 +404,8 @@ func TestFailedParsesAreReleasedWhateverTheFormat(t *testing.T) {
 
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
 	bad := []byte("x: [unterminated")
-	checksum := controlplane.ChecksumOf(bad).Value
-	formats := []string{controlplane.FormatJSON, controlplane.FormatYAML, controlplane.FormatTOML}
+	checksum := flagspec.ChecksumOf(bad).Value
+	formats := []string{flagspec.FormatJSON, flagspec.FormatYAML, flagspec.FormatTOML}
 
 	for gen := 1; gen <= 30; gen++ {
 		object := flagruntime.Object{
@@ -445,7 +445,7 @@ func TestFlagSetListingAKeyTwiceHasOneRoute(t *testing.T) {
 
 	entry := built.Runtime.Status.Entries[0]
 
-	assert.Equal(t, controlplane.CodeDuplicateKey, entry.Code)
+	assert.Equal(t, flagspec.CodeDuplicateKey, entry.Code)
 	assert.Equal(t, 0, entry.Index)
 	assert.Equal(t, "a", entry.Name)
 	assert.NotContains(t, entry.Reason, canary)
@@ -498,7 +498,7 @@ func TestBuilderStateStaysBoundedUnderCreateAndWithdrawCycles(t *testing.T) {
 	flags := flagsObj(1, "x")
 	generation := uint64(0)
 
-	build := func(sets ...controlplane.FlagSet) *flagruntime.Built {
+	build := func(sets ...flagspec.FlagSet) *flagruntime.Built {
 		generation++
 
 		return buildAndCommit(t, builder, content(generation, objs{"f1": flags, setsName: setsObj(t, sets...)}))
@@ -658,8 +658,8 @@ func TestBuilder_ObjectUnknownFields(t *testing.T) {
 
 				return objs{
 					"a": {
-						Kind: flagruntime.KindFlags, Format: controlplane.FormatTOML,
-						Checksum: controlplane.ChecksumOf(toml).Value, Bytes: toml,
+						Kind: flagruntime.KindFlags, Format: flagspec.FormatTOML,
+						Checksum: flagspec.ChecksumOf(toml).Value, Bytes: toml,
 					},
 					setsName: setsObj(t, fset("s", src("a"), keyA)),
 				}
@@ -847,9 +847,9 @@ func TestUndecodableObjectReportsTheDecoderErrorAgain(t *testing.T) {
 			withBytes := func(data []byte) flagruntime.Object {
 				return flagruntime.Object{
 					Kind:     tt.kind,
-					Format:   controlplane.FormatYAML,
+					Format:   flagspec.FormatYAML,
 					Bytes:    data,
-					Checksum: controlplane.ChecksumOf(data).Value,
+					Checksum: flagspec.ChecksumOf(data).Value,
 				}
 			}
 			stale := flagruntime.Object{Kind: tt.kind, State: flagruntime.ObjectStale, Reason: staleReason}

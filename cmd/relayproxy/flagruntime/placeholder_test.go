@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )
 
@@ -183,7 +183,7 @@ func TestEngineHashesObjectsThatHaveNoChecksumWithoutChangingTheContent(t *testi
 	harness.start()
 
 	files := objs{
-		"f1":     {Kind: flagruntime.KindFlags, Format: controlplane.FormatYAML, Bytes: flagsYAML(1, "x")},
+		"f1":     {Kind: flagruntime.KindFlags, Format: flagspec.FormatYAML, Bytes: flagsYAML(1, "x")},
 		setsName: {Kind: flagruntime.KindFlagSets, Bytes: setsObj(t, fset("a", src("f1"), keyA)).Bytes},
 	}
 
@@ -382,7 +382,7 @@ func TestStaleDocument_AdoptedOnlyWhenNeverLoaded(t *testing.T) {
 			first := tt.first[setsName]
 			assertInput(t, "first", &first, tt.wantFirst)
 
-			_, _, decodeErr := controlplane.UnmarshalFlagSet(tt.first[setsName].Bytes)
+			_, _, decodeErr := flagspec.UnmarshalFlagSet(tt.first[setsName].Bytes)
 			assert.Equal(t, tt.wantDecodes, decodeErr == nil, "the bytes of the first input decode")
 
 			if tt.second != nil {

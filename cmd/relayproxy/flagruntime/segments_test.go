@@ -16,8 +16,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -40,13 +40,13 @@ func withSegmentSources(tb testing.TB) flagruntime.Object {
 
 	return setsObj(
 		tb,
-		controlplane.FlagSet{
+		flagspec.FlagSet{
 			Name:           "a",
 			Sources:        src("f1"),
 			SegmentSources: []string{segObject},
 			APIKeys:        []string{keyA},
 		},
-		controlplane.FlagSet{Name: "b", Sources: src("f2"), APIKeys: []string{keyB}},
+		flagspec.FlagSet{Name: "b", Sources: src("f2"), APIKeys: []string{keyB}},
 	)
 }
 
@@ -75,7 +75,7 @@ func TestASegmentsObjectIsAcceptedAndReported(t *testing.T) {
 	require.NotNil(t, status)
 	assert.Equal(t, flagruntime.ObjectStatus{
 		Name: segObject, Kind: flagruntime.KindSegments, State: flagruntime.ObjectOK,
-		Checksum: controlplane.ChecksumOf([]byte(goodSegments)).Value, Flags: 1,
+		Checksum: flagspec.ChecksumOf([]byte(goodSegments)).Value, Flags: 1,
 	}, *status, "the object shows in the status with its checksum and the number of segments")
 }
 
@@ -114,7 +114,7 @@ func TestABadSegmentsObjectKeepsItsLastGoodContentAndTheFlagSets(t *testing.T) {
 			assert.Equal(t, tt.wantState, status.State)
 			assert.Equal(
 				t,
-				controlplane.ChecksumOf([]byte(goodSegments)).Value,
+				flagspec.ChecksumOf([]byte(goodSegments)).Value,
 				status.Checksum,
 				"the last good content is kept",
 			)
@@ -150,7 +150,7 @@ func TestASegmentsObjectThatWasNeverGoodDegradesOnlyTheFlagSetsThatListIt(t *tes
 	var unresolved []flagruntime.EntryProblem
 
 	for _, entry := range built.Runtime.Status.Entries {
-		if entry.Code == controlplane.CodeUnresolvedSource {
+		if entry.Code == flagspec.CodeUnresolvedSource {
 			unresolved = append(unresolved, entry)
 		}
 	}
@@ -207,7 +207,7 @@ func TestASwapOfSegmentsObjectsDropsTheOldOneAndDegradesTheFlagSetsThatListIt(t 
 	var unresolved []flagruntime.EntryProblem
 
 	for _, entry := range built.Runtime.Status.Entries {
-		if entry.Code == controlplane.CodeUnresolvedSource {
+		if entry.Code == flagspec.CodeUnresolvedSource {
 			unresolved = append(unresolved, entry)
 		}
 	}
@@ -261,7 +261,7 @@ func TestTheLaterSourceWinsOnADuplicateFlag(t *testing.T) {
 
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
 			published := objs{
-				setsName: setsObj(t, controlplane.FlagSet{Name: "s", Sources: tt.sources, APIKeys: []string{keyA}}),
+				setsName: setsObj(t, flagspec.FlagSet{Name: "s", Sources: tt.sources, APIKeys: []string{keyA}}),
 			}
 			maps.Copy(published, files)
 
@@ -406,7 +406,7 @@ func TestDetachingASegmentSourceIsAChangeOfTheFlagsThatUseIt(t *testing.T) {
 	require.NoError(t, err)
 
 	detached := setsObj(t,
-		controlplane.FlagSet{Name: "a", Sources: src("f1"), APIKeys: []string{keyA}},
+		flagspec.FlagSet{Name: "a", Sources: src("f1"), APIKeys: []string{keyA}},
 		fset("b", src("f2"), keyB),
 	)
 
@@ -536,7 +536,7 @@ func TestQueuedRemovalAndRestoreOfAFlagThatUsesSegments(t *testing.T) {
 
 			sets := func(sources ...string) flagruntime.Object {
 				return setsObj(t,
-					controlplane.FlagSet{
+					flagspec.FlagSet{
 						Name: "a", Sources: sources, SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 					},
 					fset("b", src("f2"), keyB),
@@ -626,7 +626,7 @@ func policyRuntime(t *testing.T, connection string) *flagruntime.Runtime {
 	return buildAndCommit(t, builder, content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(policyFlagsYAML)),
 		segObject: segObj(doc),
-		setsName: setsObj(t, controlplane.FlagSet{
+		setsName: setsObj(t, flagspec.FlagSet{
 			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 		}),
 	})).Runtime
@@ -693,7 +693,7 @@ func TestManyRejectedDefinitionsAreAllCounted(t *testing.T) {
 	built := buildAndCommit(t, builder, content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
 		segObject: segObj(doc.String()),
-		setsName: setsObj(t, controlplane.FlagSet{
+		setsName: setsObj(t, flagspec.FlagSet{
 			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 		}),
 	}))
@@ -723,7 +723,7 @@ func BenchmarkBuildRejectedDefinitions(b *testing.B) {
 		input := content(1, objs{
 			"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
 			segObject: segObj(doc.String()),
-			setsName: setsObj(b, controlplane.FlagSet{
+			setsName: setsObj(b, flagspec.FlagSet{
 				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 			}),
 		})

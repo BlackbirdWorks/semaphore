@@ -9,7 +9,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -82,7 +82,7 @@ type Config struct {
 	MaxBytes int64
 	// MaxSnapshotBytes, MaxObjectBytes and MaxObjects bound what is read back (use the limits of the reader).
 	// Zero selects [cachestate.DefaultMaxSnapshotBytes], [cachestate.DefaultMaxObjectBytes] and
-	// [controlplane.DefaultMaxObjects]. A file above its bound is discarded without being read.
+	// [flagspec.DefaultMaxObjects]. A file above its bound is discarded without being read.
 	MaxSnapshotBytes int64
 	MaxObjectBytes   int64
 	MaxObjects       int
@@ -159,7 +159,7 @@ func New(cfg Config) (*Store, error) {
 		max:     orDefault(cfg.MaxBytes, cachestate.DefaultMaxTotalBytes),
 		maxSnap: orDefault(cfg.MaxSnapshotBytes, cachestate.DefaultMaxSnapshotBytes),
 		maxObj:  orDefault(cfg.MaxObjectBytes, cachestate.DefaultMaxObjectBytes),
-		maxObjs: int(orDefault(int64(cfg.MaxObjects), controlplane.DefaultMaxObjects)),
+		maxObjs: int(orDefault(int64(cfg.MaxObjects), flagspec.DefaultMaxObjects)),
 		disk:    diskState{objects: map[string]struct{}{}}, st: cachestate.StateStatus{Enabled: true},
 	}
 

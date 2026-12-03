@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -88,12 +88,12 @@ func TestBuilder_Build_ReusedFlagsChunks(t *testing.T) {
 				t.Parallel()
 
 				before := chunkFlags(count, same)
-				built := treeBuild(t, controlplane.FormatYAML, before, tt.after)
+				built := treeBuild(t, flagspec.FormatYAML, before, tt.after)
 				got := answerOf(t, built)
 
 				if tt.wantReason {
 					assert.Equal(t, flagruntime.ObjectInvalid, got.status.State)
-					assert.Equal(t, readerReason(t, controlplane.FormatYAML, tt.after), got.status.Reason,
+					assert.Equal(t, readerReason(t, flagspec.FormatYAML, tt.after), got.status.Reason,
 						"the message of the engine parser")
 					assert.Len(t, got.flags, count, "the last good content is kept")
 
@@ -102,7 +102,7 @@ func TestBuilder_Build_ReusedFlagsChunks(t *testing.T) {
 
 				assert.Equal(t, tt.wantReused, built.Stats.FlagsReused, "flags taken over")
 
-				fresh := answerOf(t, treeBuild(t, controlplane.FormatYAML, tt.after))
+				fresh := answerOf(t, treeBuild(t, flagspec.FormatYAML, tt.after))
 				assert.Equal(t, fresh.flags, got.flags, "the flags of a first build")
 				assert.Equal(t, fresh.status.UnknownFields, got.status.UnknownFields)
 			})
@@ -156,9 +156,9 @@ func TestBuilder_Build_ReusedFlagsShapes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			built := treeBuild(t, controlplane.FormatYAML, tt.before, tt.after)
+			built := treeBuild(t, flagspec.FormatYAML, tt.before, tt.after)
 			got := answerOf(t, built)
-			fresh := answerOf(t, treeBuild(t, controlplane.FormatYAML, tt.after))
+			fresh := answerOf(t, treeBuild(t, flagspec.FormatYAML, tt.after))
 
 			assert.Equal(t, tt.wantReused, built.Stats.FlagsReused, "flags taken over")
 			assert.Equal(t, fresh.flags, got.flags, "the flags of a first build")
@@ -178,13 +178,13 @@ func TestBuilder_Build_ReusedFlagsSetChange(t *testing.T) {
 
 	tests := []struct {
 		name string
-		sets []controlplane.FlagSet
+		sets []flagspec.FlagSet
 	}{
-		{name: "the key changes", sets: []controlplane.FlagSet{fset(treeSetName, src(treeFlagsName), keyB)}},
-		{name: "a set is renamed", sets: []controlplane.FlagSet{fset("other", src(treeFlagsName), keyA)}},
+		{name: "the key changes", sets: []flagspec.FlagSet{fset(treeSetName, src(treeFlagsName), keyB)}},
+		{name: "a set is renamed", sets: []flagspec.FlagSet{fset("other", src(treeFlagsName), keyA)}},
 		{
 			name: "a second set serves the object",
-			sets: []controlplane.FlagSet{
+			sets: []flagspec.FlagSet{
 				fset(treeSetName, src(treeFlagsName), keyA),
 				fset("two", src(treeFlagsName), keyB),
 			},
@@ -199,7 +199,7 @@ func TestBuilder_Build_ReusedFlagsSetChange(t *testing.T) {
 			next := content(2, objs{treeFlagsName: object, setsName: setsObj(t, tt.sets...)})
 
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
-			base, err := builder.Build(context.Background(), treeContent(t, 1, controlplane.FormatYAML, first))
+			base, err := builder.Build(context.Background(), treeContent(t, 1, flagspec.FormatYAML, first))
 			require.NoError(t, err)
 			builder.Commit(base)
 
@@ -253,7 +253,7 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 		})
 	}
 
-	running, err := builder.Build(context.Background(), treeContent(t, 1, controlplane.FormatYAML, text(0)))
+	running, err := builder.Build(context.Background(), treeContent(t, 1, flagspec.FormatYAML, text(0)))
 	require.NoError(t, err)
 	builder.Commit(running)
 
@@ -291,7 +291,7 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 	for round := 1; round <= 5; round++ {
 		built, buildErr := builder.Build(
 			context.Background(),
-			treeContent(t, uint64(round+1), controlplane.FormatYAML, text(round)),
+			treeContent(t, uint64(round+1), flagspec.FormatYAML, text(round)),
 		)
 		require.NoError(t, buildErr)
 		assert.Positive(t, built.Stats.FlagsReused)

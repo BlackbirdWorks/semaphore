@@ -58,7 +58,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Getting started](go-module/getting-started.md)
 - [Configuration](go-module/configuration.md)
 - [Store flags](go-module/store_file.md), [target a user](go-module/target_user.md), [collect data](go-module/data_collection.md), [notifiers](go-module/notifier.md)
-- [Flag and segments files (Go package `controlplane`)](go-module/controlplane.md) (the flag file and segments file types and checks of the Go package)
+- [Flag and segments files (Go package `flagspec`)](go-module/flagspec.md) (the flag file and segments file types and checks of the Go package)
 - [Segment stores](go-module/segment-stores.md) (Redis and Valkey segment providers, for embedding the engine)
 
 ## Migration

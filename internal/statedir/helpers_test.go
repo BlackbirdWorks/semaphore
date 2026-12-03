@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
@@ -74,7 +74,7 @@ func persistOf(etag, snapshot string, ok ...string) cachestate.Persist {
 
 func stateOf(state cachestate.State, content string) cachestate.ObjectState {
 	return cachestate.ObjectState{
-		Kind: "flags", Format: "json", Checksum: controlplane.ChecksumOf([]byte(content)), State: state,
+		Kind: "flags", Format: "json", Checksum: flagspec.ChecksumOf([]byte(content)), State: state,
 		Bytes: []byte(content),
 	}
 }
@@ -95,7 +95,7 @@ func withMissing(p cachestate.Persist) cachestate.Persist {
 	return p
 }
 
-func sumOf(content string) string { return controlplane.ChecksumOf([]byte(content)).Value }
+func sumOf(content string) string { return flagspec.ChecksumOf([]byte(content)).Value }
 
 func objectFile(content string) string { return "objects/" + sumOf(content) }
 

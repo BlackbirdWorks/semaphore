@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // Names and events of the tests of the queue of the engine.
@@ -113,7 +113,7 @@ func (q *queueRig) generationOf(t *testing.T, step *queueStep, sentinel bool) *f
 		name = tmpName
 	}
 
-	sets := []controlplane.FlagSet{fset(stayName, src(flagsStayFile), "key-stay")}
+	sets := []flagspec.FlagSet{fset(stayName, src(flagsStayFile), "key-stay")}
 	files := objs{flagsStayFile: flagsObj(q.fillValue, "x")}
 
 	for _, kept := range []struct {

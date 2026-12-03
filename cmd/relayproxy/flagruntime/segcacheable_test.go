@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -73,10 +73,10 @@ func useRuntime(t *testing.T) *flagruntime.Runtime {
 		"f1":      obj(flagruntime.KindFlags, []byte(useFlagsYAML)),
 		segObject: segObj(useSegments),
 		setsName: setsObj(t,
-			controlplane.FlagSet{
+			flagspec.FlagSet{
 				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
 			},
-			controlplane.FlagSet{Name: "bare", Sources: src("f1"), APIKeys: []string{keyB}},
+			flagspec.FlagSet{Name: "bare", Sources: src("f1"), APIKeys: []string{keyB}},
 		),
 	})).Runtime
 }
@@ -149,8 +149,8 @@ func TestEvaluatorOfAPublicFlagThatUsesADynamicSegmentIsNotCacheable(t *testing.
 		"f2":    obj(flagruntime.KindFlags, []byte(openFlagYAML)),
 		"seg-1": segObj(useSegments),
 		setsName: setsObj(t,
-			controlplane.FlagSet{Name: "open-1", Sources: src("f1"), SegmentSources: []string{"seg-1"}},
-			controlplane.FlagSet{Name: "open-2", Sources: src("f2")},
+			flagspec.FlagSet{Name: "open-1", Sources: src("f1"), SegmentSources: []string{"seg-1"}},
+			flagspec.FlagSet{Name: "open-2", Sources: src("f2")},
 		),
 	}))
 
@@ -289,7 +289,7 @@ func TestPlaceholderReportsTheSegmentsOfItsSources(t *testing.T) {
 
 	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
-	invalid := setsObj(t, controlplane.FlagSet{Name: "a", SegmentSources: []string{segObject}, APIKeys: []string{keyA}})
+	invalid := setsObj(t, flagspec.FlagSet{Name: "a", SegmentSources: []string{segObject}, APIKeys: []string{keyA}})
 	all := objs{"f1": flagsObj(1, "x"), setsName: invalid}
 
 	steps := []struct {

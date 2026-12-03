@@ -28,7 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -551,7 +551,7 @@ func TestReadiness_WaitsOnlyForTheStoresOfTheServedGeneration(t *testing.T) {
 	})
 	rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocGood)}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}
@@ -565,7 +565,7 @@ func TestReadiness_WaitsOnlyForTheStoresOfTheServedGeneration(t *testing.T) {
 	delete(rig.flags, dynFlagsObject)
 
 	rig.segments = nil
-	rig.sets = []controlplane.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}
+	rig.sets = []flagspec.FlagSet{{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}
 
 	rig.publish(t)
 	rig.poll(t)
@@ -739,7 +739,7 @@ func TestInfo_Degraded(t *testing.T) {
 	rig.awaitGeneration(t, rig.gen)
 
 	rig.flags["flags-bad"] = []byte(flagsYAML)
-	rig.sets = []controlplane.FlagSet{
+	rig.sets = []flagspec.FlagSet{
 		{Name: "tenant", Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
 		{Name: "shaky", Sources: []string{"flags-bad"}, APIKeys: []string{"shaky-key"}},
 		{Name: "gone", Sources: []string{flagsObject}, APIKeys: []string{"gone-key"}},
@@ -909,7 +909,7 @@ func TestNewConfigCollector_InvalidFlagRefusesItsFile(t *testing.T) {
 	logs := &lockedBuffer{}
 	rig := newV2With(t, &v2Options{cold: true, logger: newTestLogger(logs)})
 
-	rig.sets = []controlplane.FlagSet{
+	rig.sets = []flagspec.FlagSet{
 		{Name: setName, Sources: []string{flagsObject, flagsB}, APIKeys: []string{tenantKey}},
 	}
 	rig.flags[flagsB] = []byte(flagsWithBad)
@@ -952,7 +952,7 @@ func TestInfo_LostClaimIsListed(t *testing.T) {
 	t.Parallel()
 
 	rig := newV2With(t, &v2Options{cold: true})
-	rig.sets = []controlplane.FlagSet{
+	rig.sets = []flagspec.FlagSet{
 		{Name: "one", Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
 		{Name: "two", Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
 	}

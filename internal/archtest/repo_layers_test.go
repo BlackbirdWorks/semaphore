@@ -140,7 +140,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "modules/core/model", Layer: layerDomain},
 		{Path: "ffcontext", Layer: layerDomain},
 		{Path: "model/...", Layer: layerDomain},
-		{Path: "controlplane", Layer: layerDomain},
+		{Path: "flagspec", Layer: layerDomain},
 		{Path: "rules/...", Layer: layerDomain},
 
 		{Path: pkgRetriever, Layer: layerPort},
@@ -180,7 +180,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "cmd/relayproxy/tlscert", Layer: layerAdapter, Unit: unitRelayHTTP},
 
 		{Path: ".", Layer: layerCore},
-		{Path: "controlplane/...", Layer: layerCore},
+		{Path: "flagspec/...", Layer: layerCore},
 		{Path: "internal/cache", Layer: layerCore},
 		{Path: "internal/cachestate", Layer: layerCore},
 		{Path: "internal/retrievermanager", Layer: layerCore},

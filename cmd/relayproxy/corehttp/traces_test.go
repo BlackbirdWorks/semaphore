@@ -16,7 +16,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -38,7 +38,7 @@ func tracedRig(t *testing.T) (*v2, *tracetest.SpanRecorder) {
 	rig := newV2With(t, &v2Options{tracer: provider, connections: deadConnection(t)})
 	rig.flags[segFlagsObject] = []byte(segFlagsYAML)
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocOne)}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, segFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}

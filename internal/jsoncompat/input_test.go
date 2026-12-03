@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
@@ -83,7 +83,7 @@ func targets() []target {
 		{
 			name: "controlplane_flags_json",
 			decode: func(doc string) (any, error) {
-				flags, info, err := controlplane.UnmarshalFlags([]byte(doc), "json")
+				flags, info, err := flagspec.UnmarshalFlags([]byte(doc), "json")
 
 				return []any{flags, info}, err
 			},
@@ -95,7 +95,7 @@ func targets() []target {
 		},
 		{
 			name: "controlplane_flagset_json", decode: func(doc string) (any, error) {
-				set, info, err := controlplane.UnmarshalFlagSet([]byte(doc))
+				set, info, err := flagspec.UnmarshalFlagSet([]byte(doc))
 
 				return []any{set, info}, err
 			},

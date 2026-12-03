@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -12,7 +12,7 @@ import (
 // parseTree reads a YAML flags object that is not JSON text. The file is parsed once: the same tree gives the flags
 // and the report of the unknown fields (the engine parser and the format reader each parsed it before).
 //
-// When the top level of the file is a plain mapping (see [controlplane.FlagsTree.Entries]) every flag has a digest of
+// When the top level of the file is a plain mapping (see [flagspec.FlagsTree.Entries]) every flag has a digest of
 // its text, and a flag whose digest equals the one of the same name in prev, the running state of the object, is not
 // decoded, converted, validated or hashed again: the definition, hash, segment references and format check that prev
 // holds are taken over. A flag is shared and never written after the build, so the generation that held it first and
@@ -21,7 +21,7 @@ import (
 func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 	sum := obj.checksum()
 
-	tree, err := controlplane.ParseFlagsTree(obj.Bytes)
+	tree, err := flagspec.ParseFlagsTree(obj.Bytes)
 	if err != nil {
 		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
 	}
@@ -40,7 +40,7 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 
 	// the flags to read: the ones that prev does not hold with this very text
 	held := heldSources(prev, obj.Format)
-	fresh := make([]controlplane.FlagEntry, 0, len(entries))
+	fresh := make([]flagspec.FlagEntry, 0, len(entries))
 
 	for i := range entries {
 		if src, ok := held.source(entries[i].Name); ok && src.digest == entries[i].Digest {
@@ -88,7 +88,7 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 
 // parseWhole reads a tree as a whole: the engine parser decodes the whole file, the format reader checks the whole
 // file, and every flag is read. It is the answer for a file that is not a plain mapping.
-func parseWhole(svc *flagdef.Service, tree *controlplane.FlagsTree, sum string) *parsedFlags {
+func parseWhole(svc *flagdef.Service, tree *flagspec.FlagsTree, sum string) *parsedFlags {
 	var raw map[string]dto.DTO
 
 	err := tree.Decode(&raw)
@@ -184,7 +184,7 @@ func (h heldFlags) source(name string) (flagSource, bool) {
 // checkResults are the format checks of the flags of a file, in the order of its entries.
 type checkResults struct {
 	// results holds the check of every entry that was run now, by index.
-	results map[int]controlplane.FlagCheck
+	results map[int]flagspec.FlagCheck
 	// held says that the previous record of the entry stands.
 	held map[int]flagSource
 	// skipped is true when no check applies: the file has a second document, or one flag failed its check.
@@ -194,8 +194,8 @@ type checkResults struct {
 // checkEntries runs the format check of the flags whose check the previous state does not hold. The checks must run
 // after the decode: they rewrite time nodes. A file with a second document reports no unknown fields and is not
 // checked; the first flag that fails its check ends the checks, as the check of the whole file ends there.
-func checkEntries(tree *controlplane.FlagsTree, entries []controlplane.FlagEntry, held heldFlags) *checkResults {
-	res := &checkResults{results: map[int]controlplane.FlagCheck{}, held: map[int]flagSource{}}
+func checkEntries(tree *flagspec.FlagsTree, entries []flagspec.FlagEntry, held heldFlags) *checkResults {
+	res := &checkResults{results: map[int]flagspec.FlagCheck{}, held: map[int]flagSource{}}
 
 	if !tree.Single() {
 		res.skipped = true
@@ -253,7 +253,7 @@ func (c *checkResults) of(i int) ([]string, int, bool) {
 // report lists the unknown fields of the file, in the order of the whole-file check: by flag name, then in the order
 // of the flag. It reports none when no check applies or when the checks of all flags are more work than the check of a
 // file allows.
-func (c *checkResults) report(sources map[string]flagSource, entries []controlplane.FlagEntry) (int, []string) {
+func (c *checkResults) report(sources map[string]flagSource, entries []flagspec.FlagEntry) (int, []string) {
 	if c.skipped {
 		return 0, nil
 	}
@@ -268,7 +268,7 @@ func (c *checkResults) report(sources map[string]flagSource, entries []controlpl
 		all = append(all, src.unknown...)
 	}
 
-	if controlplane.StepsExceeded(steps) || len(all) == 0 {
+	if flagspec.StepsExceeded(steps) || len(all) == 0 {
 		return 0, nil
 	}
 

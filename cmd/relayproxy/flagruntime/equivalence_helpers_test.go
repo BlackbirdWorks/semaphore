@@ -13,9 +13,9 @@ import (
 
 	ffclient "github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
@@ -56,11 +56,11 @@ const (
 func formatOf(path string) string {
 	switch filepath.Ext(path) {
 	case ".json":
-		return controlplane.FormatJSON
+		return flagspec.FormatJSON
 	case ".toml":
-		return controlplane.FormatTOML
+		return flagspec.FormatTOML
 	default:
-		return controlplane.FormatYAML
+		return flagspec.FormatYAML
 	}
 }
 

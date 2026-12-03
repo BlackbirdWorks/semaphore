@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // Restored is the state a restart brings back from the cache directory: the generation the last run served and the
@@ -27,7 +27,7 @@ type Restored struct {
 // security depends on what is stored on disk, so the first pass decides the claims as a start without a cache does.
 // Seed must be called before Run, and once.
 func (c *Consumer) Seed(restored *Restored) {
-	manifest, _, err := controlplane.UnmarshalManifest(restored.Manifest)
+	manifest, _, err := flagspec.Unmarshal(restored.Manifest)
 	if err != nil || manifest.Channel != Channel || c.gen > 0 {
 		return
 	}
@@ -43,7 +43,7 @@ func (c *Consumer) Seed(restored *Restored) {
 
 	byChecksum := make(map[string][]byte, len(restored.Objects))
 	for _, body := range restored.Objects {
-		byChecksum[controlplane.ChecksumOf(body).Value] = body
+		byChecksum[flagspec.ChecksumOf(body).Value] = body
 	}
 
 	objects := make(map[string]flagruntime.Object, len(manifest.Objects))
@@ -68,7 +68,7 @@ func (c *Consumer) Seed(restored *Restored) {
 	c.revision++
 
 	sorted := slices.Clone(manifest.Objects)
-	slices.SortFunc(sorted, func(a, b controlplane.ManifestObject) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(sorted, func(a, b flagspec.Object) int { return strings.Compare(a.Name, b.Name) })
 	c.dates = datesOf(sorted)
 
 	if c.applier != nil {
@@ -90,10 +90,10 @@ func (c *Consumer) Seed(restored *Restored) {
 // restoredVariants rebuilds the last good version of each flag set file from a restored manifest, by the name of the
 // object of its flag set document: a flag set file that is not usable in the first pass after a restart keeps what it
 // served before it.
-func restoredVariants(manifest *controlplane.Manifest, objects [][]byte) map[string]*variant {
+func restoredVariants(manifest *flagspec.Document, objects [][]byte) map[string]*variant {
 	byChecksum := make(map[string][]byte, len(objects))
 	for _, body := range objects {
-		byChecksum[controlplane.ChecksumOf(body).Value] = body
+		byChecksum[flagspec.ChecksumOf(body).Value] = body
 	}
 
 	byName := map[string]*builtObj{}
@@ -102,7 +102,7 @@ func restoredVariants(manifest *controlplane.Manifest, objects [][]byte) map[str
 		obj := manifest.Objects[i]
 
 		body, ok := byChecksum[obj.Checksum.Value]
-		if ok && obj.Kind != controlplane.KindFlagSets {
+		if ok && obj.Kind != flagspec.KindFlagSets {
 			byName[obj.Name] = restoredObject(&obj, body)
 		}
 	}
@@ -111,7 +111,7 @@ func restoredVariants(manifest *controlplane.Manifest, objects [][]byte) map[str
 
 	for i := range manifest.Objects {
 		obj := &manifest.Objects[i]
-		if obj.Kind != controlplane.KindFlagSets {
+		if obj.Kind != flagspec.KindFlagSets {
 			continue
 		}
 
@@ -125,11 +125,11 @@ func restoredVariants(manifest *controlplane.Manifest, objects [][]byte) map[str
 }
 
 // restoredObject is a flag or segments object of a restored manifest with its bytes.
-func restoredObject(obj *controlplane.ManifestObject, body []byte) *builtObj {
+func restoredObject(obj *flagspec.Object, body []byte) *builtObj {
 	built := &builtObj{obj: *obj, body: body}
 
-	if obj.Kind == controlplane.KindFlags {
-		flags, _, err := controlplane.UnmarshalFlags(body, obj.Format)
+	if obj.Kind == flagspec.KindFlags {
+		flags, _, err := flagspec.UnmarshalFlags(body, obj.Format)
 		if err == nil {
 			built.flags = len(flags)
 			built.flagKeys = slices.Sorted(maps.Keys(flags))
@@ -141,8 +141,8 @@ func restoredObject(obj *controlplane.ManifestObject, body []byte) *builtObj {
 
 // restoredVariant is the version a restored flag set document stands for; nil when the document or an object it names
 // is not there.
-func restoredVariant(obj *controlplane.ManifestObject, body []byte, byName map[string]*builtObj) *variant {
-	doc, _, err := controlplane.UnmarshalFlagSet(body)
+func restoredVariant(obj *flagspec.Object, body []byte, byName map[string]*builtObj) *variant {
+	doc, _, err := flagspec.UnmarshalFlagSet(body)
 	if err != nil || len(doc.FlagSets) != 1 || body == nil {
 		return nil
 	}

@@ -12,7 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -143,11 +143,11 @@ type Config struct {
 	// JitterFraction is the spread of the poll interval, in [0, 1). Zero with DisableJitter false means
 	// [DefaultJitter].
 	JitterFraction float64
-	// MaxObjects is the largest number of objects of a pass (default controlplane.DefaultMaxObjects).
+	// MaxObjects is the largest number of objects of a pass (default flagspec.DefaultMaxObjects).
 	MaxObjects int
-	// MaxObjectBytes is the largest object (default controlplane.DefaultMaxObjectBytes).
+	// MaxObjectBytes is the largest object (default flagspec.DefaultMaxObjectBytes).
 	MaxObjectBytes int64
-	// MaxTotalBytes is the largest sum of the distinct objects (default controlplane.DefaultMaxTotalBytes).
+	// MaxTotalBytes is the largest sum of the distinct objects (default flagspec.DefaultMaxTotalBytes).
 	MaxTotalBytes int64
 	// MaxSetFileBytes is the largest flag set file (default [DefaultMaxSetFileBytes]).
 	MaxSetFileBytes int64
@@ -167,9 +167,9 @@ func (c *Config) withDefaults() {
 
 	// a negative cap was no cap (the backoff has none for a value that is not above zero): zero says that
 	c.BackoffMax = max(c.BackoffMax, 0)
-	c.MaxObjects = cmp.Or(c.MaxObjects, controlplane.DefaultMaxObjects)
-	c.MaxObjectBytes = cmp.Or(c.MaxObjectBytes, controlplane.DefaultMaxObjectBytes)
-	c.MaxTotalBytes = cmp.Or(c.MaxTotalBytes, controlplane.DefaultMaxTotalBytes)
+	c.MaxObjects = cmp.Or(c.MaxObjects, flagspec.DefaultMaxObjects)
+	c.MaxObjectBytes = cmp.Or(c.MaxObjectBytes, flagspec.DefaultMaxObjectBytes)
+	c.MaxTotalBytes = cmp.Or(c.MaxTotalBytes, flagspec.DefaultMaxTotalBytes)
 	c.MaxSetFileBytes = cmp.Or(c.MaxSetFileBytes, DefaultMaxSetFileBytes)
 	c.Concurrency = cmp.Or(c.Concurrency, DefaultConcurrency)
 

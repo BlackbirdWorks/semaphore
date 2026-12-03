@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -180,7 +180,7 @@ func TestBuilder_ObjectSince(t *testing.T) {
 
 				built, err = b.Build(context.Background(), content(uint64(idx+1), objs{
 					"f1":     step,
-					setsName: setsObj(t, controlplane.FlagSet{Name: "a", Sources: src("f1"), APIKeys: []string{keyA}}),
+					setsName: setsObj(t, flagspec.FlagSet{Name: "a", Sources: src("f1"), APIKeys: []string{keyA}}),
 				}))
 				require.NoError(t, err)
 

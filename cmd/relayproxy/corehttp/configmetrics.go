@@ -7,7 +7,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
@@ -281,7 +281,7 @@ func (c *ConfigCollector) collectReaderAndUnknown(
 	gauge := func(d *prom.Desc, v float64, labels ...string) {
 		out <- prom.MustNewConstMetric(d, prom.GaugeValue, v, labels...)
 	}
-	for _, kind := range []string{controlplane.KindFlags, controlplane.KindSegments} {
+	for _, kind := range []string{flagspec.KindFlags, flagspec.KindSegments} {
 		gauge(c.unknownFields, float64(sum.unknownFields[kind]), kind)
 	}
 }

@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/filestore"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -185,7 +185,7 @@ func TestConsumer_LastGoodContentGoesUnderTheNewKeys(t *testing.T) {
 	flags := 0
 
 	for _, obj := range last.Objects {
-		if obj.Kind == controlplane.KindFlags {
+		if obj.Kind == flagspec.KindFlags {
 			flags++
 		}
 	}

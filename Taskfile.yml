@@ -148,13 +148,13 @@ tasks:
     cmds:
       - git diff --exit-code --quiet go.mod go.sum
 
-  controlplane-api-update:
-    desc: Rewrite controlplane/testdata/fixtures/api.txt, the snapshot of the exported API (commit it with an additive API change)
+  flagspec-api-update:
+    desc: Rewrite flagspec/testdata/fixtures/api.txt, the snapshot of the exported API (commit it with an additive API change)
     cmds:
-      - GOWORK="{{.GOWORK_VAL}}" UPDATE_FIXTURES=1 {{.GOCMD}} test ./controlplane -run '^TestPublicAPISnapshot$' -count=1
+      - GOWORK="{{.GOWORK_VAL}}" UPDATE_FIXTURES=1 {{.GOCMD}} test ./flagspec -run '^TestPublicAPISnapshot$' -count=1
 
   apidiff:
-    desc: Compare the exported API of ./controlplane/... against the last release tag (BASE=<ref> for another ref), local only
+    desc: Compare the exported API of ./flagspec/... against the last release tag (BASE=<ref> for another ref), local only
     vars:
       BASE: '{{.BASE | default (env "BASE")}}'
     cmds:
@@ -174,7 +174,7 @@ tasks:
         tmp=$(mktemp -d)
         trap 'git worktree remove --force "$tmp/base" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
         git worktree add --detach "$tmp/base" "$base" >/dev/null
-        for pkg in $({{.GOCMD}} list ./controlplane/... | sed "s|^$mod/||"); do
+        for pkg in $({{.GOCMD}} list ./flagspec/... | sed "s|^$mod/||"); do
           if [ ! -d "$tmp/base/$pkg" ]; then
             echo "→ $pkg: new package since $base, nothing to compare"
             continue

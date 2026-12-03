@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -317,7 +317,7 @@ func TestWireGolden_Relay(t *testing.T) {
 	rig.awaitGeneration(1)
 
 	rig.store.publishDocs(
-		[]controlplane.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
+		[]flagspec.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
 		map[string]string{flagsObject: wireFlags},
 	)
 	rig.poll()
@@ -353,7 +353,7 @@ func TestWireGolden_Streams(t *testing.T) {
 	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
-	sets := []controlplane.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}
+	sets := []flagspec.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}
 	rig.store.publishDocs(sets, map[string]string{
 		flagsObject: strings.Replace(
 			wireFlags,
@@ -524,7 +524,7 @@ func TestWireGolden_Numbers(t *testing.T) {
 	rig.awaitGeneration(1)
 
 	rig.store.publishDocs(
-		[]controlplane.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
+		[]flagspec.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
 		map[string]string{flagsObject: numberFile("yaml")},
 	)
 	rig.store.put("flags/nums.json", []byte(numberFile(extJSON)))

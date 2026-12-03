@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -84,7 +84,7 @@ func TestE2E_FlagChangeConditional(t *testing.T) {
 			name: "another flag set with other flags", key: otherKey, wantStatus: http.StatusOK,
 			reload: func(rig *v2) {
 				rig.flags[otherSetName] = []byte(addedFlagYAML)
-				rig.sets = append(rig.sets, controlplane.FlagSet{
+				rig.sets = append(rig.sets, flagspec.FlagSet{
 					Name: otherSetName, Sources: []string{otherSetName}, APIKeys: []string{otherKey},
 				})
 			},
@@ -249,7 +249,7 @@ func TestE2E_FlagConfigurationConditional(t *testing.T) {
 			name: "another flag set with other flags", body: configAll, key: otherKey, wantStatus: http.StatusOK,
 			reload: func(rig *v2) {
 				rig.flags[otherSetName] = []byte(addedFlagYAML)
-				rig.sets = append(rig.sets, controlplane.FlagSet{
+				rig.sets = append(rig.sets, flagspec.FlagSet{
 					Name: otherSetName, Sources: []string{otherSetName}, APIKeys: []string{otherKey},
 				})
 			},
@@ -258,7 +258,7 @@ func TestE2E_FlagConfigurationConditional(t *testing.T) {
 			name: "another flag set with the same flags", body: configAll, key: otherKey,
 			wantStatus: http.StatusNotModified,
 			reload: func(rig *v2) {
-				rig.sets = append(rig.sets, controlplane.FlagSet{
+				rig.sets = append(rig.sets, flagspec.FlagSet{
 					Name: otherSetName, Sources: []string{flagsObject}, APIKeys: []string{otherKey},
 				})
 			},
@@ -601,7 +601,7 @@ func TestBulkEvaluate_AnotherFlagSet(t *testing.T) {
 	t.Parallel()
 
 	rig := newV2(t)
-	rig.sets = append(rig.sets, controlplane.FlagSet{
+	rig.sets = append(rig.sets, flagspec.FlagSet{
 		Name: otherSetName, Sources: []string{flagsObject}, APIKeys: []string{otherKey},
 	})
 	rig.publish(t)
@@ -701,7 +701,7 @@ func TestE2E_FlagChangeAnswersAfterAReload(t *testing.T) {
 
 	rig := newV2With(t, &v2Options{})
 	rig.flags[changeOpenObject] = []byte(changeOpenYAML)
-	rig.sets = append(rig.sets, controlplane.FlagSet{Name: changeOpenSet, Sources: []string{changeOpenObject}})
+	rig.sets = append(rig.sets, flagspec.FlagSet{Name: changeOpenSet, Sources: []string{changeOpenObject}})
 	rig.publish(t)
 	rig.poll(t)
 

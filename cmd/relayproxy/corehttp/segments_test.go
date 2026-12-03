@@ -22,7 +22,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -91,7 +91,7 @@ func TestE2E_StaticSegmentsTargetThroughOFREP(t *testing.T) {
 	rig := newV2With(t, &v2Options{connections: deadConnection(t)})
 	rig.flags[segFlagsObject] = []byte(segFlagsYAML)
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocOne)}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, segFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}
@@ -143,7 +143,7 @@ func TestE2E_PublicFlagsAreTargetedByTheirStaticSegments(t *testing.T) {
 	rig := newV2With(t, &v2Options{connections: deadConnection(t)})
 	rig.flags = map[string][]byte{segFlagsObject: []byte(segFlagsYAML)}
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocOne)}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: "open", Sources: []string{segFlagsObject}, SegmentSources: []string{segObjectName},
 	}}
 
@@ -203,7 +203,7 @@ uses-secret:
 		segObjectName: []byte(segHeaderYAML + "  - name: secret-audience\n    members: [alice]\n"),
 		otherSegs:     []byte(segHeaderYAML + "  - name: unrelated\n    members: [alice]\n"),
 	}
-	rig.sets = []controlplane.FlagSet{
+	rig.sets = []flagspec.FlagSet{
 		{
 			Name:           setName,
 			Sources:        []string{dynFlagsObject},
@@ -272,7 +272,7 @@ typo-flag:
 	rig.segments = map[string][]byte{
 		segObjectName: []byte(segHeaderYAML + "  - name: audience\n    members: [alice]\n"),
 	}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{dynFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}
@@ -485,7 +485,7 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 			})
 			rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
 			rig.segments = map[string][]byte{segObjectName: []byte(segDocGood)}
-			rig.sets = []controlplane.FlagSet{{
+			rig.sets = []flagspec.FlagSet{{
 				Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
 				APIKeys: []string{tenantKey},
 			}}
@@ -685,7 +685,7 @@ func findSegments(cfg *model.ConfigInfo) (*model.SegmentCountsInfo, string) {
 	}
 
 	for i := range cfg.Objects {
-		if cfg.Objects[i].Kind == controlplane.KindSegments {
+		if cfg.Objects[i].Kind == flagspec.KindSegments {
 			state = cfg.Objects[i].State
 		}
 	}
@@ -704,7 +704,7 @@ func TestE2E_DynamicDefinitionsAreCheckedAgainstTheConnections(t *testing.T) {
 	rig := newV2With(t, &v2Options{connections: deadConnection(t), cold: true})
 	rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocMissing)}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}

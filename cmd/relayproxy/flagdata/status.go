@@ -3,29 +3,29 @@ package flagdata
 import (
 	"time"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // Status is what the consumer knows. It holds no API key and no object content. It is a copy: it never changes.
 type Status struct {
-	LastApplied     time.Time                     `json:"lastApplied,omitzero"`
-	LastErrorAt     time.Time                     `json:"lastErrorAt,omitzero"`
-	ContentChecksum string                        `json:"contentChecksum"`
-	LastError       string                        `json:"lastError,omitempty"`
-	Invalid         []Problem                     `json:"invalid,omitempty"`
-	Incomplete      []IncompleteSource            `json:"incompleteSources,omitempty"`
-	Waiting         []string                      `json:"waitingFor,omitempty"`
-	Objects         []controlplane.ManifestObject `json:"objects,omitempty"`
-	Passes          uint64                        `json:"passes"`
-	Failures        uint64                        `json:"failures"`
-	Generation      uint64                        `json:"generation"`
-	ObjectCount     int                           `json:"objectCount"`
-	FlagSets        int                           `json:"flagSets"`
-	Flags           int                           `json:"flags"`
-	Revision        uint64                        `json:"revision"`
-	PassesSeen      uint64                        `json:"passesSeen"`
-	Ready           bool                          `json:"ready"`
-	StartTimedOut   bool                          `json:"startTimedOut,omitzero"`
+	LastApplied     time.Time          `json:"lastApplied,omitzero"`
+	LastErrorAt     time.Time          `json:"lastErrorAt,omitzero"`
+	ContentChecksum string             `json:"contentChecksum"`
+	LastError       string             `json:"lastError,omitempty"`
+	Invalid         []Problem          `json:"invalid,omitempty"`
+	Incomplete      []IncompleteSource `json:"incompleteSources,omitempty"`
+	Waiting         []string           `json:"waitingFor,omitempty"`
+	Objects         []flagspec.Object  `json:"objects,omitempty"`
+	Passes          uint64             `json:"passes"`
+	Failures        uint64             `json:"failures"`
+	Generation      uint64             `json:"generation"`
+	ObjectCount     int                `json:"objectCount"`
+	FlagSets        int                `json:"flagSets"`
+	Flags           int                `json:"flags"`
+	Revision        uint64             `json:"revision"`
+	PassesSeen      uint64             `json:"passesSeen"`
+	Ready           bool               `json:"ready"`
+	StartTimedOut   bool               `json:"startTimedOut,omitzero"`
 }
 
 // Problem is a flag set file that cannot be served as it is now.

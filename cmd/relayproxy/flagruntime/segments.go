@@ -5,7 +5,7 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
@@ -18,11 +18,11 @@ import (
 // segState is the state of one segments object.
 type segState struct {
 	status        *ObjectStatus
-	doc           *controlplane.SegmentsDocument // the last good document, parsed once for its checksum and shared
-	sets          map[string]*segment.MemberSet  // the members of its static segments, built once and shared
-	hashes        map[string]uint64              // the content hash of each definition (members included), built once
-	rejected      map[string]struct{}            // the dynamic definitions that the connections cannot serve
-	binds         *bindCache                     // the bindings of the object, built once and shared by flag sets
+	doc           *flagspec.SegmentsDocument    // the last good document, parsed once for its checksum and shared
+	sets          map[string]*segment.MemberSet // the members of its static segments, built once and shared
+	hashes        map[string]uint64             // the content hash of each definition (members included), built once
+	rejected      map[string]struct{}           // the dynamic definitions that the connections cannot serve
+	binds         *bindCache                    // the bindings of the object, built once and shared by flag sets
 	name          string
 	checksum      string
 	attempted     string
@@ -100,7 +100,7 @@ func (st *stage) segObject(name string, obj *Object, prev, donor *segState) *seg
 
 // noteDynamic checks the dynamic definitions of an accepted document against the connections and lists the ones that
 // are rejected, once for this content.
-func (st *stage) noteDynamic(name, sum string, doc *controlplane.SegmentsDocument) dynamicCheck {
+func (st *stage) noteDynamic(name, sum string, doc *flagspec.SegmentsDocument) dynamicCheck {
 	check := checkDynamic(doc, st.b.opts.SegmentStores)
 	if len(check.reasons) > 0 {
 		st.built.SegmentRejections = append(st.built.SegmentRejections, SegmentRejection{
@@ -114,13 +114,13 @@ func (st *stage) noteDynamic(name, sum string, doc *controlplane.SegmentsDocumen
 }
 
 // parseSegments decodes and validates a segments document and returns the error message as a status reason.
-func parseSegments(body []byte) (*controlplane.SegmentsDocument, controlplane.DecodeInfo, string) {
-	doc, info, err := controlplane.UnmarshalSegments(body)
+func parseSegments(body []byte) (*flagspec.SegmentsDocument, flagspec.DecodeInfo, string) {
+	doc, info, err := flagspec.UnmarshalSegments(body)
 	if err != nil {
 		return nil, info, err.Error()
 	}
 
-	err = controlplane.ValidateSegments(doc)
+	err = flagspec.ValidateSegments(doc)
 	if err != nil {
 		return nil, info, err.Error()
 	}

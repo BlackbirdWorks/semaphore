@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -38,8 +38,8 @@ func publicRig(tb testing.TB) *v2 {
 
 	rig := newV2(tb)
 	rig.sets = append(rig.sets,
-		controlplane.FlagSet{Name: "uuid", Sources: []string{flagsObject}, APIKeys: []string{badKeyUUID}},
-		controlplane.FlagSet{Name: "public", Sources: []string{flagsObject}},
+		flagspec.FlagSet{Name: "uuid", Sources: []string{flagsObject}, APIKeys: []string{badKeyUUID}},
+		flagspec.FlagSet{Name: "public", Sources: []string{flagsObject}},
 	)
 	rig.publish(tb)
 	rig.poll(tb)

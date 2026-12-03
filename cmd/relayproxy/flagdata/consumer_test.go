@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagdata"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -696,7 +696,7 @@ func dateOfSet(t *testing.T, content *flagruntime.Content) time.Time {
 	t.Helper()
 
 	for name := range content.Objects {
-		if obj := content.Objects[name]; obj.Kind == controlplane.KindFlagSets {
+		if obj := content.Objects[name]; obj.Kind == flagspec.KindFlagSets {
 			return obj.Modified
 		}
 	}
