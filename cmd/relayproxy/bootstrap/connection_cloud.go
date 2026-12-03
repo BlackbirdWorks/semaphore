@@ -17,9 +17,9 @@ type CloudTimeouts struct {
 	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
-// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, kubernetesConfigMap, github,
-// gitlab or bitbucket: exactly one of the six is set. They share one pointer so that Connection, which is passed by
-// value, stays small.
+// CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, kubernetesConfigMap,
+// mongodb, github, gitlab or bitbucket: exactly one of the seven is set. They share one pointer so that Connection,
+// which is passed by value, stays small.
 type CloudConnection struct {
 	Google *GoogleStorageConnection
 	Azure  *AzureBlobStorageConnection
@@ -29,6 +29,17 @@ type CloudConnection struct {
 	Bitbucket *BitbucketConnection
 	// ConfigMap is the kubernetesConfigMap member.
 	ConfigMap *KubernetesConfigMapConnection
+	// Mongo is the mongodb member.
+	Mongo *MongoDBConnection
+}
+
+// MongoDB returns the mongodb member, or nil: it is safe on a nil receiver.
+func (c *CloudConnection) MongoDB() *MongoDBConnection {
+	if c == nil {
+		return nil
+	}
+
+	return c.Mongo
 }
 
 // KubernetesConfigMap returns the kubernetesConfigMap member, or nil: it is safe on a nil receiver.
@@ -117,6 +128,8 @@ func (c *CloudConnection) typeName() string {
 		return TypeAzureBlobStorage
 	case c.KubernetesConfigMap() != nil:
 		return TypeKubernetesConfigMap
+	case c.MongoDB() != nil:
+		return TypeMongoDB
 	}
 
 	return ""
@@ -137,6 +150,8 @@ func (c *CloudConnection) member() any {
 		return c.Azure
 	case c.KubernetesConfigMap() != nil:
 		return c.ConfigMap
+	case c.MongoDB() != nil:
+		return c.Mongo
 	}
 
 	return nil
@@ -231,19 +246,22 @@ func (a *AzureBlobStorageConnection) validate(val *validator, path string) {
 	validateCloud(val, path, a.Prefix, a.Endpoint, a.Timeouts, a.AccountKey, "accountKey")
 }
 
-// storageVariant is the Go type of the settings of a googleStorage, azureBlobStorage or kubernetesConfigMap connection.
+// storageVariant is the Go type of the settings of a googleStorage, azureBlobStorage, kubernetesConfigMap or mongodb
+// connection.
 func storageVariant(name string) reflect.Type {
 	switch name {
 	case TypeAzureBlobStorage:
 		return reflect.TypeFor[AzureBlobStorageConnection]()
 	case TypeKubernetesConfigMap:
 		return reflect.TypeFor[KubernetesConfigMapConnection]()
+	case TypeMongoDB:
+		return reflect.TypeFor[MongoDBConnection]()
 	}
 
 	return reflect.TypeFor[GoogleStorageConnection]()
 }
 
-// decodeStorage sets the googleStorage, azureBlobStorage or kubernetesConfigMap member from the node.
+// decodeStorage sets the googleStorage, azureBlobStorage, kubernetesConfigMap or mongodb member from the node.
 func (c *CloudConnection) decodeStorage(node *yaml.Node, name string) error {
 	switch name {
 	case TypeAzureBlobStorage:
@@ -254,6 +272,10 @@ func (c *CloudConnection) decodeStorage(node *yaml.Node, name string) error {
 		c.ConfigMap = new(KubernetesConfigMapConnection)
 
 		return decodeVariant(node, c.ConfigMap)
+	case TypeMongoDB:
+		c.Mongo = new(MongoDBConnection)
+
+		return decodeVariant(node, c.Mongo)
 	}
 
 	c.Google = new(GoogleStorageConnection)
@@ -277,10 +299,13 @@ func (c *CloudConnection) applyDefaults() {
 		c.Azure.applyDefaults()
 	case c.ConfigMap != nil:
 		c.ConfigMap.applyDefaults()
+	case c.Mongo != nil:
+		c.Mongo.applyDefaults()
 	}
 }
 
-// validateStorage checks the googleStorage, azureBlobStorage or kubernetesConfigMap member at the path, and reports
+// validateStorage checks the googleStorage, azureBlobStorage, kubernetesConfigMap or mongodb member at the path, and
+// reports
 // whether there was one.
 func (c *CloudConnection) validateStorage(val *validator, path string) bool {
 	switch {
@@ -290,6 +315,8 @@ func (c *CloudConnection) validateStorage(val *validator, path string) bool {
 		c.Azure.validate(val, path)
 	case c.KubernetesConfigMap() != nil:
 		c.ConfigMap.validate(val, path)
+	case c.MongoDB() != nil:
+		c.Mongo.validate(val, path)
 	default:
 		return false
 	}

@@ -465,6 +465,12 @@ func secretRules() map[string][]secretFixture {
 					value + "}\n"
 			},
 		}},
+		"MongoDBConnection.URI": {{
+			name: "mongodb", writes: []string{"MongoDBConnection.URI"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: mongodb, database: flags, uri: " + value + "}\n"
+			},
+		}},
 		"GitHubConnection.GithubToken": {{
 			name: "github", writes: []string{"GitHubConnection.GithubToken"},
 			build: func(resource, value string) string {
