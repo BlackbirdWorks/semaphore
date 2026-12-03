@@ -113,7 +113,7 @@ func TestE2E_RelayRedisSourceNeverShowsTheLogin(t *testing.T) {
 
 	runCredentialScan(t, remote.remoteStore, remote.env, func() {
 		remote.stub.FailCommand("SCAN", redisReplyNo)
-		remote.stub.FailCommand("GET", redisReplyNo)
+		remote.stub.FailCommand("GETRANGE", redisReplyNo)
 	}, []string{redisPassword, redisUser, "PLANTED-REDIS", "planted-reader"})
 }
 
@@ -137,15 +137,15 @@ func TestE2E_RelayRedisSourceKeepsFlagsWhileTheServerIsAway(t *testing.T) {
 		{
 			name: "NOPERM",
 			away: func(r *redisRemote) {
-				r.stub.FailCommand("GET", redisReplyNo)
+				r.stub.FailCommand("GETRANGE", redisReplyNo)
 				r.stub.FailCommand("SCAN", redisReplyNo)
 			},
-			back: func(r *redisRemote) { r.stub.FailCommand("GET", ""); r.stub.FailCommand("SCAN", "") },
+			back: func(r *redisRemote) { r.stub.FailCommand("GETRANGE", ""); r.stub.FailCommand("SCAN", "") },
 		},
 		{
 			name: "NOAUTH",
-			away: func(r *redisRemote) { r.stub.FailCommand("GET", refused); r.stub.FailCommand("SCAN", refused) },
-			back: func(r *redisRemote) { r.stub.FailCommand("GET", ""); r.stub.FailCommand("SCAN", "") },
+			away: func(r *redisRemote) { r.stub.FailCommand("GETRANGE", refused); r.stub.FailCommand("SCAN", refused) },
+			back: func(r *redisRemote) { r.stub.FailCommand("GETRANGE", ""); r.stub.FailCommand("SCAN", "") },
 		},
 	}
 
@@ -173,7 +173,7 @@ func TestE2E_RelayRedisSourceKeepsFlagsWhenAPassFails(t *testing.T) {
 
 	loading := "-LOADING Redis is loading the dataset in memory\r\n"
 	remote.stub.FailCommand("SCAN", loading)
-	remote.stub.FailCommand("GET", loading)
+	remote.stub.FailCommand("GETRANGE", loading)
 	rig.store.put("flags/"+flagsObject+".yaml", []byte(flagYAML(2)))
 
 	rig.tickRound()
@@ -186,7 +186,7 @@ func TestE2E_RelayRedisSourceKeepsFlagsWhenAPassFails(t *testing.T) {
 	assert.InDelta(t, 1, value, 0, "the flags of before")
 
 	remote.stub.FailCommand("SCAN", "")
-	remote.stub.FailCommand("GET", "")
+	remote.stub.FailCommand("GETRANGE", "")
 
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)

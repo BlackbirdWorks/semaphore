@@ -15,12 +15,15 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
 )
 
-// dataCommands are the commands of the store as the server saw them: the handshake of the client is left out.
+// dataCommands are the commands of the store as the server saw them: only the handshake of the client is left out, so
+// a command that the store should not send shows.
 func dataCommands(stub *dialtest.Stub) [][]string {
 	var out [][]string
 
 	for _, args := range stub.Commands() {
-		if name := strings.ToUpper(args[0]); name == "STRLEN" || name == "GETRANGE" || name == "SCAN" {
+		switch strings.ToUpper(args[0]) {
+		case "HELLO", "CLIENT", "SELECT", "AUTH", "PING", "COMMAND", "CLUSTER":
+		default:
 			out = append(out, args)
 		}
 	}

@@ -81,7 +81,7 @@ flags:
 Write the flags as before:
 
 ```shell
-redis-cli SET goff:new-checkout '{"variations":{"enabled":true,"disabled":false},"defaultRule":{"variation":"disabled"}}'
+redis-cli -h redis.internal -p 6379 SET goff:new-checkout '{"variations":{"enabled":true,"disabled":false},"defaultRule":{"variation":"disabled"}}'
 ```
 
 The relay reads every key that starts with `goff:` and serves them as one flag file.
@@ -192,8 +192,7 @@ Read the log of the relay, in this order:
 3. For a flag file of `flagFiles`, `flags redis/goff-flags.json: the store could not be read now (error)`: the same
    line, and also a value under the prefix that is not JSON. Look at the values: `redis-cli --scan --pattern 'goff:*'`,
    then `redis-cli GET <key>` for each.
-4. `flags redis/goff-flags.json: the object does not exist`: no key starts with the prefix. Check the `prefix` and the
-   database (`db`) with `redis-cli --scan --pattern 'goff:*'`.
+4. A flag file of `flagFiles` that serves no flag: no key starts with the prefix, and the file is empty (`{}`), which is a valid state. Check the `prefix` and the database (`db`) with `redis-cli --scan --pattern 'goff:*'`.
 5. Nothing is logged and the flag set never appears: its key is not in Redis, so the relay waits for it. Check the name
    with `redis-cli --scan --pattern 'flagsets/*'`, and the extension of the key.
 

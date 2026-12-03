@@ -47,6 +47,10 @@ func isWrongType(err error) bool {
 // classify maps the error of a command to the results of [objectstore.ObjectStore]. No result holds an address, a user
 // name or text of the server.
 func classify(ctx context.Context, err error) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return deadlineFailure() // the same result as a deadline that the socket saw first
+	}
+
 	if ctx.Err() != nil {
 		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
 	}
@@ -54,9 +58,7 @@ func classify(ctx context.Context, err error) error {
 	// The socket deadline of the client is the deadline of the context, and it can fire before the context itself
 	// reports the end: a deadline that has passed is the same failure, whichever of the two is seen first.
 	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-		return &objectstore.FetchError{
-			Err: context.DeadlineExceeded, Reason: objectstore.ReasonTimeout, Retryable: true,
-		}
+		return deadlineFailure()
 	}
 
 	fetch, own := errors.AsType[*objectstore.FetchError](err)
@@ -85,3 +87,9 @@ func classify(ctx context.Context, err error) error {
 
 // classifyClose is the cause of a client that did not close: the text of the error is dropped.
 func classifyClose(error) error { return ErrUnavailable }
+
+// deadlineFailure is the result of a request that ran into its deadline: a timeout, whichever of the socket and the
+// context reported it first.
+func deadlineFailure() error {
+	return &objectstore.FetchError{Err: context.DeadlineExceeded, Reason: objectstore.ReasonTimeout, Retryable: true}
+}

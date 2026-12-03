@@ -147,6 +147,23 @@ func TestRedisStore_Failures_Ended(t *testing.T) {
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 	})
 
+	t.Run("a deadline that has passed", func(t *testing.T) {
+		t.Parallel()
+
+		stub := dialtest.StartStub(t, nil, nil)
+		store := storeOn(t, stub.Address(), nil, nil)
+
+		ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+		defer cancel()
+
+		_, err := read(ctx, store, "a.yaml", "")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+
+		fetch, ok := errorAs(err)
+		require.True(t, ok)
+		assert.Equal(t, objectstore.ReasonTimeout, fetch.Reason, "a deadline is a timeout, whoever saw it first")
+	})
+
 	t.Run("a context that has ended", func(t *testing.T) {
 		t.Parallel()
 

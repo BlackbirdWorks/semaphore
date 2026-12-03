@@ -33,13 +33,13 @@ func (s *Store) values(
 		batch := keys[start:min(start+batchSize, len(keys))]
 
 		var (
-			planned int64
-			err     error
+			taken int64
+			err   error
 		)
 
 		// a value that grew between its length and its read: ask for the lengths again, a few times
 		for range maxAttempts {
-			planned, err = s.readBatch(ctx, batch, limit-total, visit)
+			taken, err = s.readBatch(ctx, batch, limit-total, visit)
 			if !errors.Is(err, ErrChanged) {
 				break
 			}
@@ -49,7 +49,7 @@ func (s *Store) values(
 			return err
 		}
 
-		total += planned
+		total += taken
 	}
 
 	return nil
@@ -59,8 +59,8 @@ func (s *Store) values(
 // most the limit plus one byte for each key.
 const maxAttempts = 5
 
-// readBatch is the lengths of a batch, and then its values when the lengths fit in room bytes; it returns the
-// planned bytes of the batch.
+// readBatch is the lengths of a batch, and then its values when the lengths fit in room bytes; it returns the bytes
+// that the values took, which are charged to the next batch.
 func (s *Store) readBatch(
 	ctx context.Context, batch []string, room int64, visit func(key string, value []byte) error,
 ) (int64, error) {
@@ -78,7 +78,7 @@ func (s *Store) readBatch(
 		return 0, objectstore.ErrTooLarge
 	}
 
-	return planned, s.fetch(ctx, batch, sizes, room-planned, visit)
+	return s.fetch(ctx, batch, sizes, room-planned, visit)
 }
 
 // lengths is the STRLEN of each key in one pipeline; [notString] for a key that holds no string.
@@ -143,10 +143,10 @@ type answer struct {
 // one more pipeline (EXISTS) tells which.
 func (s *Store) fetch(
 	ctx context.Context, keys []string, sizes []int64, spare int64, visit func(key string, value []byte) error,
-) error {
+) (int64, error) {
 	count := int64(len(sizes) - countOf(sizes, notString))
 	if count == 0 {
-		return nil
+		return 0, nil
 	}
 
 	// a value may be longer than planned by its share of the room that the lengths left: the bytes of a read stay
@@ -168,18 +168,20 @@ func (s *Store) fetch(
 	_, execErr := pipe.Exec(ctx)
 
 	if execErr != nil && pipelineLevel(execErr, cmdsOf(asked)) {
-		return classify(ctx, execErr)
+		return 0, classify(ctx, execErr)
 	}
 
 	answers, err := collect(ctx, asked)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	err = s.checkEmpty(ctx, answers)
 	if err != nil {
-		return err
+		return 0, err
 	}
+
+	taken := int64(0)
 
 	for _, one := range answers {
 		if !one.ok {
@@ -188,11 +190,13 @@ func (s *Store) fetch(
 
 		visitErr := visit(one.key, one.value)
 		if visitErr != nil {
-			return visitErr
+			return 0, visitErr
 		}
+
+		taken += int64(len(one.value))
 	}
 
-	return nil
+	return taken, nil
 }
 
 // collect is the answers of the pipeline. A reply longer than its limit is a value that grew: the batch is read again,

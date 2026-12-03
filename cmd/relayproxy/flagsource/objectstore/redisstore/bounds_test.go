@@ -270,11 +270,13 @@ type swapHook struct {
 	stub     *dialtest.Stub
 	key      string
 	large    string
+	manyVal  string
+	many     []string // keys that all get manyVal at the second pipeline
 	received atomic.Int64
 	pipes    atomic.Int64
-	grow     bool
 	cur      int64 // the length of the value that grows
 	room     int64 // the limit of the read less the other values
+	grow     bool
 }
 
 // countConn counts the bytes read from a connection.
@@ -312,6 +314,10 @@ func (h *swapHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.Pro
 		case h.grow && pipe%2 == 0: // longer after each question of its length, by more than its share of what is left
 			h.cur += (h.room-h.cur)/2 + 1
 			h.stub.Put(h.key, `"`+strings.Repeat("y", int(h.cur)-2)+`"`)
+		case pipe == 2 && len(h.many) > 0:
+			for _, key := range h.many {
+				h.stub.Put(key, h.manyVal)
+			}
 		case !h.grow && pipe == 2 && h.key != "":
 			h.stub.Put(h.key, h.large)
 		}
@@ -459,4 +465,32 @@ func TestRedisStore_Get_ValueGrowsWithinTheLimit(t *testing.T) {
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyGrow, Limit: 1024})
 	require.NoError(t, err)
 	assert.Equal(t, larger, string(obj.Bytes))
+}
+
+// The bytes that a batch took, not the bytes that it planned, are charged to the next batch: values that grew inside
+// their share in the first batch leave no room for the second.
+func TestRedisStore_FlagFile_GrownBytesAreCharged(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	keys := make([]string, 0, 1000)
+
+	for i := range 1001 {
+		key := "goff:f" + pad(i)
+		stub.Put(key, `{}`) // two bytes
+
+		if i < 1000 {
+			keys = append(keys, key)
+		}
+	}
+
+	// the first batch plans 2,000 bytes of 20,000: each key may take 18 more, and all 1,000 grow by 18 bytes
+	hook := &swapHook{stub: stub, many: keys, manyVal: "{" + strings.Repeat(" ", 18) + "}"}
+	store := storeOn(t, stub.Address(), nil, func(cfg *redisstore.Config) {
+		goffFile(prefixGOFF)(cfg)
+		cfg.Client.AddHook(hook)
+	})
+
+	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: goffKey, Limit: 20000})
+	require.ErrorIs(t, err, objectstore.ErrTooLarge, "20,000 bytes were taken: the 1,001st key has no room")
 }
