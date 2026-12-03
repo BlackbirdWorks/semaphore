@@ -61,6 +61,28 @@ func TestRedisConnection_FlagSource(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey,
 		},
 		{
+			name:    "a key that is too long",
+			doc:     redisDocHead + redisSets + "    - {connection: r, key: " + strings.Repeat("a", 1100) + ".yaml}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey,
+		},
+		{
+			name:    "a prefix with a control character",
+			doc:     redisDocHead + redisSets + "    - {connection: r, prefix: \"a\\nb/\"}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathPrefix,
+		},
+		{
+			name: "a default flag key with a control character",
+			doc: redisDocHead + redisSets + "    - {connection: r, prefix: s/}\n" +
+				"flags:\n  sources:\n    - {connection: r, key: \"a\\nb.yaml\"}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "flags.sources[0].key",
+		},
+		{
+			name: "a default flag prefix that is too long",
+			doc: redisDocHead + redisSets + "    - {connection: r, prefix: s/}\n" +
+				"flags:\n  sources:\n    - {connection: r, prefix: " + strings.Repeat("a", 1100) + "}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: bbPathFlagsPrefix,
+		},
+		{
 			name:    "a flag file with no key",
 			doc:     redisDocHead + "    flagFiles: [{prefix: \"a:\"}]\n",
 			wantErr: bootstrap.ErrMissingValue, wantPath: pathFlagFileKey,

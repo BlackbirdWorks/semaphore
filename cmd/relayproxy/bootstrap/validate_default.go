@@ -66,8 +66,8 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			v.failf(base+".prefix", ErrNotAllowed, errHTTPPrefix, entry.Connection)
 		}
 
-		if ok && entry.Key != "" && conn.Cloud.MongoDB() != nil && conn.Cloud.Mongo.keyProblem(entry.Key) != "" {
-			v.failf(base+".key", ErrInvalidValue, "%s", conn.Cloud.Mongo.keyProblem(entry.Key))
+		if ok {
+			v.connectionPlace(base, &entry, conn)
 		}
 
 		if (entry.Key == "") == (entry.Prefix == "") {
@@ -75,6 +75,16 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 		}
 
 		v.flagEntryPlace(base, &entry, toml)
+	}
+}
+
+// connectionPlace checks the key and the prefix of an entry against the rules of the store of its connection.
+func (v *validator) connectionPlace(base string, entry *FlagEntry, conn Connection) {
+	switch {
+	case entry.Key != "" && conn.Cloud.MongoDB() != nil && conn.Cloud.Mongo.keyProblem(entry.Key) != "":
+		v.failf(base+".key", ErrInvalidValue, "%s", conn.Cloud.Mongo.keyProblem(entry.Key))
+	case conn.Redis != nil:
+		v.redisPlace(base, entry.Key, entry.Prefix)
 	}
 }
 

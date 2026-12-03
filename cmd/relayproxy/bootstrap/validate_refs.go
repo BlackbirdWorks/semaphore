@@ -476,11 +476,9 @@ func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, k
 
 		if src.Key != "" {
 			v.setFileKey(base, src.Key)
-
-			if strings.ContainsFunc(src.Key, unicode.IsControl) { // the store refuses it before any command
-				v.failf(base+".key", ErrInvalidValue, "expected a key without a control character")
-			}
 		}
+
+		v.redisPlace(base, src.Key, src.Prefix)
 
 		return
 	}
@@ -504,6 +502,20 @@ func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, k
 	}
 
 	v.setFileKey(base, src.Key)
+}
+
+// maxRedisKeyBytes is the longest key or prefix that the redis store reads (storekit.MaxCloudKeyBytes).
+const maxRedisKeyBytes = 1024
+
+// redisPlace checks a key and a prefix of a redis source the way the store does, so that a source that could never
+// be read is refused at the start: no control character, at most 1024 bytes.
+func (v *validator) redisPlace(base, key, prefix string) {
+	for _, place := range []struct{ field, text string }{{".key", key}, {".prefix", prefix}} {
+		if len(place.text) > maxRedisKeyBytes || strings.ContainsFunc(place.text, unicode.IsControl) {
+			v.failf(base+place.field, ErrInvalidValue,
+				"expected a redis key of at most %d bytes and without a control character", maxRedisKeyBytes)
+		}
+	}
 }
 
 // setFileKey checks the key of a flag set file: a format the relay reads, and a clean relative path.

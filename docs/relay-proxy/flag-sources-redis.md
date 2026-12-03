@@ -117,7 +117,7 @@ flagSets:
     - {connection: redis, prefix: flagsets/}
 ```
 
-A connection that no flag source names is not built as a flag source.
+Every `redis` connection of the bootstrap can be read as a flag source, because a flag set file may name it. The client sends no command before the first read, so a connection that only serves segments costs nothing.
 
 ## A read-only user
 
