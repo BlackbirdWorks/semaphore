@@ -46,6 +46,9 @@ const (
 	modelXKey         = setsPrefix + "sub/x.yaml"
 	otherSetKey       = otherPrefix + "z.yaml"
 	otherFlagKey      = "flags/z.yaml"
+	hiddenSetKey      = setsPrefix + ".h.yaml"
+	hiddenFlagKey     = "flags/h.yaml"
+	hiddenSet         = "apiKeys: [kh]\nflags:\n  - {key: flags/h.yaml}\n"
 	otherSet          = "apiKeys: [kz]\nflags:\n  - {key: flags/z.yaml}\n"
 )
 
@@ -357,7 +360,7 @@ func (r *modelRun) setSources(names []string) {
 }
 
 func (r *modelRun) randomSources() []string {
-	all := []string{"prefix", "key-x", "prefix-x", "key-y", "prefix-d"}
+	all := []string{"prefix", "key-x", "prefix-x", "key-y", "prefix-d", "key-h"}
 	r.rnd.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
 
 	return all[:1+r.rnd.IntN(len(all)-1)]
@@ -382,7 +385,8 @@ func (r *modelRun) sourceContains(name string, file *modelFile) bool {
 	spec := r.specs[name]
 
 	return spec.Connection == file.ref.Connection &&
-		(spec.Key != "" && spec.Key == file.setKey || spec.Key == "" && strings.HasPrefix(file.setKey, spec.Prefix))
+		(spec.Key != "" && spec.Key == file.setKey ||
+			spec.Key == "" && strings.HasPrefix(file.setKey, spec.Prefix) && !strings.HasPrefix(path.Base(file.setKey), "."))
 }
 
 // chosen tells whether a source of the current sources contains the file.
@@ -636,6 +640,7 @@ func newModelRun(t *testing.T, seed uint64) *modelRun {
 			"prefix-x": {Connection: "c", Prefix: setsPrefix + "sub/"},
 			"key-x":    {Connection: "c", Key: modelXKey},
 			"key-y":    {Connection: "c", Key: setsPrefix + "y.yaml"},
+			"key-h":    {Connection: "c", Key: hiddenSetKey},
 			"prefix-d": {Connection: connD, Prefix: otherPrefix},
 		},
 	}
@@ -646,6 +651,7 @@ func newModelRun(t *testing.T, seed uint64) *modelRun {
 		{"c", modelXKey, setA, fileA},
 		{"c", setsPrefix + "y.yaml", setB, fileB},
 		{connD, otherSetKey, otherSet, otherFlagKey},
+		{"c", hiddenSetKey, hiddenSet, hiddenFlagKey},
 	} {
 		file := &modelFile{
 			ref: flagsource.Ref{Connection: spec.connection, Key: spec.setKey}, setKey: spec.setKey,

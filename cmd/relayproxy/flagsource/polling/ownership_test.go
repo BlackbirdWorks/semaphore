@@ -640,3 +640,79 @@ func TestSource_Run_AnEarlierSourceAddedDuringASlowReadWins(t *testing.T) {
 	assertContinuous(t, got)
 	rig.stop(t)
 }
+
+// A flag set file whose name starts with a dot is skipped by the listing of a prefix, so a source that names its key is
+// the only one that reads it, also when a prefix source before it covers the key.
+func TestSource_Run_AnExplicitDotKeyUnderAnEarlierPrefixIsRead(t *testing.T) {
+	t.Parallel()
+
+	const hidden = setsPrefix + ".private.yaml"
+
+	tests := []struct {
+		name  string
+		specs []polling.SourceSpec
+	}{
+		{"prefix before the key", []polling.SourceSpec{prefixSpec(), {Connection: "c", Key: hidden}}},
+		{"key before the prefix", []polling.SourceSpec{{Connection: "c", Key: hidden}, prefixSpec()}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newGatedStore(map[string]string{fileA: flagFile(1), hidden: setA})
+			rig := startLanes(t, map[string]*gatedStore{"c": store}, tt.specs)
+
+			rig.awaitSet(t, flagsource.Ref{Connection: "c", Key: hidden}, 1)
+
+			store.put(fileA, flagFile(2))
+			require.True(t, rig.src.Nudge())
+			rig.awaitSet(t, flagsource.Ref{Connection: "c", Key: hidden}, 2)
+			rig.stop(t)
+		})
+	}
+}
+
+// A flag set file that another source lists too is gone when its owner (the first source that contains it) looks and
+// does not find it, whatever a later source that lists it says: that source hangs, and its old view of the place does
+// not keep the file for ever.
+func TestSource_Run_AFileThatTheOwnerNoLongerFindsIsGoneWhileAnotherSourceHangs(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		nested := polling.SourceSpec{Connection: "c", Prefix: setsPrefix + "sub/"}
+		ref := flagsource.Ref{Connection: "c", Key: modelXKey}
+
+		store := newGatedStore(map[string]string{fileA: flagFile(1), modelXKey: setA})
+		rig := startLanes(t, map[string]*gatedStore{"c": store}, []polling.SourceSpec{prefixSpec(), nested})
+		rig.awaitSet(t, ref, 1)
+		require.NoError(t, rig.src.Refresh(t.Context()))
+		drainEvents(rig.out)
+
+		// the second source hangs at its next listing
+		store.hangOn("list:" + nested.Prefix)
+		store.remove(modelXKey)
+		require.True(t, rig.src.Nudge())
+		awaitEntered(t, store)
+		synctest.Wait()
+
+		var gone []flagsource.Ref
+
+		for _, event := range drainEvents(rig.out) {
+			if event.Kind == flagsource.KindGone {
+				gone = append(gone, event.Set)
+			}
+		}
+
+		assert.Equal(t, []flagsource.Ref{ref}, gone, "the owner looked and the file is not there: gone, once")
+
+		store.open()
+		synctest.Wait()
+
+		for _, event := range drainEvents(rig.out) {
+			assert.NotEqual(t, flagsource.KindGone, event.Kind, "gone once: %v", describe([]flagsource.Event{event}))
+		}
+
+		rig.stop(t)
+	})
+}

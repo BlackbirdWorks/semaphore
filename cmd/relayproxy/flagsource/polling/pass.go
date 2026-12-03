@@ -350,10 +350,19 @@ func rankOf(sources []SourceSpec, ref flagsource.Ref) int {
 	return len(sources) + 1
 }
 
-// contains tells whether the source holds the flag set file.
+// contains tells whether the source holds the flag set file: a source with a key holds that key; a source with a prefix
+// holds the keys under it that its listing picks (a listing skips a file whose name starts with a dot, so a prefix does
+// not hold it: only a source that names the key reads it).
 func contains(src SourceSpec, ref flagsource.Ref) bool {
-	return ref.Connection == src.Connection && (src.Key == ref.Key && src.Key != "" ||
-		src.Key == "" && strings.HasPrefix(ref.Key, src.Prefix))
+	if ref.Connection != src.Connection {
+		return false
+	}
+
+	if src.Key != "" {
+		return src.Key == ref.Key
+	}
+
+	return strings.HasPrefix(ref.Key, src.Prefix) && !strings.HasPrefix(path.Base(ref.Key), ".")
 }
 
 // discover lists the sources and picks the flag set files. A source whose listing fails is incomplete in this pass: its

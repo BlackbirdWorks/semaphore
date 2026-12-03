@@ -94,7 +94,16 @@ func (g *gatedStore) Get(ctx context.Context, req objectstore.GetRequest) (objec
 
 // List implements objectstore.Lister.
 func (g *gatedStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
-	finish, err := g.begin(ctx, "list")
+	kind := "list"
+
+	g.gmu.Lock()
+	if g.ops["list:"+req.Prefix] {
+		// the gate holds the listings of this prefix only
+		kind = "list:" + req.Prefix
+	}
+	g.gmu.Unlock()
+
+	finish, err := g.begin(ctx, kind)
 	if err != nil {
 		return objectstore.ListPage{}, &objectstore.FetchError{
 			Err:       err,
@@ -124,7 +133,8 @@ func (g *gatedStore) Head(ctx context.Context, key string) (objectstore.ListEntr
 	return g.memStore.Head(ctx, key)
 }
 
-// hangOn shuts the gate for the kinds of request ("get", "list", "head").
+// hangOn shuts the gate for the kinds of request ("get", "list", "head", or "list:<prefix>" for the listings of one
+// prefix).
 func (g *gatedStore) hangOn(ops ...string) {
 	g.gmu.Lock()
 	defer g.gmu.Unlock()

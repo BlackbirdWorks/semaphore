@@ -115,8 +115,8 @@ type laneView struct {
 //   - Never older: a pass notes the counter of the states sent when it starts. An offer of a pass that started before
 //     the last state that another lane sent for the file may hold a version older than that state, so it is ignored and
 //     the lane reads again (one more pass: that pass starts after the send).
-//   - Gone: a flag set file that was sent is gone, once, when no lane lists it and the lane that owns it can say so
-//     (see [Source.takenOver]); the outlet then forgets the file.
+//   - Gone: a flag set file that was sent is gone, once, when the lane that owns it can say so and does not list it (see
+//     [Source.takenOver]; what another lane listed earlier does not count); the outlet then forgets the file.
 //
 // The send holds emitMu while it waits for the consumer: a slow consumer holds the lanes back, and nothing is lost or
 // reordered. This cannot deadlock: the consumer never calls into the source from its receive loop, and the wait ends
@@ -333,22 +333,19 @@ func (s *Source) ownerLocked(ref flagsource.Ref) (string, int) {
 	return "", 0
 }
 
-// takenOver tells whether the flag set file may still exist, so that it is not gone: a lane lists it, or the lane that
-// owns it cannot say yet (it has not ended a pass, or failed, or could not list the place of the file, or still says
-// that another lane owns it, or looked before the places changed). The caller holds emitMu.
+// takenOver tells whether the flag set file may still exist, so that it is not gone: the lane that owns it lists it, or
+// cannot say yet (it has not ended a pass, or failed, or could not list the place of the file, or still says that
+// another lane owns it, or looked before the places changed). The owner decides: what another lane listed earlier does
+// not keep the file when the owner has looked, after the last change of the places, and does not find it (a lane that
+// hangs would keep a deleted file for ever). When no source contains the file, a lane that lists it keeps it. The
+// caller holds emitMu.
 func (s *Source) takenOver(ref flagsource.Ref) bool {
-	for _, view := range s.views {
-		if slices.Contains(view.present, ref) {
-			return true
-		}
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	key, _ := s.ownerLocked(ref)
 	if key == "" {
-		return false
+		return s.listedByAny(ref)
 	}
 
 	if s.lanes[key] == nil {
@@ -364,8 +361,23 @@ func (s *Source) takenOver(ref flagsource.Ref) bool {
 	// the owner looked before the places changed: what it saw is old. (Another lane decides to send a file only while it
 	// owns it, so a send that the owner's pass did not see comes before a change of the places, and this covers it. The
 	// send can end after the change, as note runs after deliver, which waits for the consumer: the lane's own view then
-	// lists the file, and the first loop above holds it.)
-	return view.stamp < s.shaped
+	// lists the file.)
+	if view.stamp < s.shaped {
+		return true
+	}
+
+	return slices.Contains(view.present, ref)
+}
+
+// listedByAny tells whether a lane lists the flag set file. The caller holds emitMu and mu.
+func (s *Source) listedByAny(ref flagsource.Ref) bool {
+	for _, view := range s.views {
+		if slices.Contains(view.present, ref) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // view is the end of a pass as the lanes say it together. The caller holds emitMu.

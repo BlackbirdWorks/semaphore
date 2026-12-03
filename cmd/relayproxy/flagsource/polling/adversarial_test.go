@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ import (
 const (
 	advSets         = "sets/"
 	advYKey         = "sets/y.yaml"
+	advHiddenKey    = "sets/.h.yaml"
 	advDefaultSeeds = 400
 	advSteps        = 70
 	// advExhaustiveSteps is the depth of the exhaustive search; SEMAPHORE_MODEL_EXTRA_STEPS searches deeper.
@@ -392,7 +394,8 @@ func (r *advRun) contained(file *advFile) bool {
 }
 
 func advContains(spec polling.SourceSpec, key string) bool {
-	return spec.Key != "" && spec.Key == key || spec.Key == "" && strings.HasPrefix(key, spec.Prefix)
+	return spec.Key != "" && spec.Key == key ||
+		spec.Key == "" && strings.HasPrefix(key, spec.Prefix) && !strings.HasPrefix(path.Base(key), ".")
 }
 
 func (r *advRun) rank(file *advFile) int {
@@ -734,11 +737,12 @@ func newAdvRun(t *testing.T, ch advChooser) (*advRun, []string) {
 			"K":  {Connection: "c", Key: "sets/sub/x.yaml"},
 			"P2": {Connection: "c", Prefix: "sets/sub/"},
 			"KY": {Connection: "c", Key: advYKey},
+			"KH": {Connection: "c", Key: advHiddenKey},
 		},
 	}
 
 	for _, item := range []struct{ set, body, flagKey string }{
-		{"sets/sub/x.yaml", setA, fileA}, {advYKey, setB, fileB},
+		{"sets/sub/x.yaml", setA, fileA}, {advYKey, setB, fileB}, {advHiddenKey, hiddenSet, hiddenFlagKey},
 	} {
 		file := &advFile{
 			ref: flagsource.Ref{
@@ -752,7 +756,7 @@ func newAdvRun(t *testing.T, ch advChooser) (*advRun, []string) {
 		store.memStore.put(item.set, item.body)
 	}
 
-	return r, []string{"P", "K", "P2", "KY"}
+	return r, []string{"P", "K", "P2", "KY", "KH"}
 }
 
 func (r *advRun) start(ctx context.Context, names []string) chan error {
@@ -1111,61 +1115,200 @@ func advTwoSources(t *testing.T) (*polling.Source, chan flagsource.Event, func()
 	}
 }
 
-// SetSources only says that the places changed: Run makes the lanes. The next pass (Nudge) reads a source that was
-// added; a Refresh at once may return before it.
+// SetSources only says that the places changed: Run makes the lanes, and the lane of a source that was added looks at
+// its place at once. Nudge asks every lane for another pass: a change that comes while the first look of the new place
+// is in flight is read by the pass that Nudge asks for, not by the next interval.
 func TestSource_Nudge_AfterASourceWasAddedReadsIt(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		src, out, stop := advTwoSources(t)
-
-		_, err := src.SetSources(
-			[]polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets}},
-		)
-		require.NoError(t, err)
+		run := startAddedAndRemoved(t, onlyA, nil)
 		synctest.Wait()
-		require.True(t, src.Nudge())
+		drainEvents(run.out)
+
+		// the first read of the flag file of the new place answers with the old value, late
+		run.b.slowRead(flagFile(1))
+		run.set(t, withB)
+		synctest.Wait()
+		awaitEntered(t, run.b)
+
+		run.b.put(fileB, flagFile(2))
+		require.True(t, run.src.Nudge())
 		synctest.Wait()
 
-		seen := false
+		run.b.release()
+		synctest.Wait()
 
-		for _, event := range drainEvents(out) {
-			seen = seen || event.Kind == flagsource.KindSet && event.Set.Key == advYKey
+		var values []int
+
+		for _, event := range drainEvents(run.out) {
+			if event.Kind == flagsource.KindSet && event.Set.Key == advYKey {
+				values = append(values, valueOf(&event))
+			}
 		}
 
-		assert.True(t, seen, "the new source was not read")
+		assert.Equal(t, []int{1, 2}, values, "the new place was read again by the pass that Nudge asked for")
 
-		stop()
+		run.stop(t)
 	})
 }
 
-// A source that is added and removed again before the lanes follow leaves nothing behind: one source in the status, no
-// place that never ended its first look, and Refresh returns.
+// addedAndRemoved is a running source on the store a (free), with the store b ready for a source that is added and the
+// store c for a source whose read does not stop when its context ends.
+type addedAndRemoved struct {
+	src    *polling.Source
+	out    chan flagsource.Event
+	b, c   *gatedStore
+	cancel context.CancelFunc
+	done   chan error
+}
+
+var (
+	onlyA = []polling.SourceSpec{{Connection: "a", Prefix: advSets}}
+	withB = []polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets}}
+	withC = []polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "c", Prefix: advSets}}
+)
+
+// startAddedAndRemoved starts the source; before runs first, so that a store is set up before the first request.
+func startAddedAndRemoved(t *testing.T, specs []polling.SourceSpec, before func(*addedAndRemoved)) *addedAndRemoved {
+	t.Helper()
+
+	first := advFreeStore(map[string]string{"sets/x.yaml": setA, fileA: flagFile(1)})
+	run := &addedAndRemoved{
+		b:    newGatedStore(map[string]string{"sets/y.yaml": setB, fileB: flagFile(1)}),
+		c:    newGatedStore(map[string]string{"sets/z.yaml": setB, fileB: flagFile(1)}),
+		out:  make(chan flagsource.Event, 1024),
+		done: make(chan error, 1),
+	}
+
+	src, err := polling.New(&polling.Config{
+		Backends: map[string]polling.Backend{
+			"a": {Store: first, Lister: first}, "b": {Store: run.b, Lister: run.b}, "c": {Store: run.c, Lister: run.c},
+		},
+		Sources: specs, Concurrency: 2, DisableJitter: true,
+	})
+	require.NoError(t, err)
+
+	run.src = src
+
+	if before != nil {
+		before(run)
+	}
+
+	var ctx context.Context
+
+	ctx, run.cancel = context.WithCancel(t.Context())
+
+	go func() { run.done <- src.Run(ctx, run.out) }()
+
+	return run
+}
+
+func (r *addedAndRemoved) set(t *testing.T, specs []polling.SourceSpec) {
+	t.Helper()
+
+	_, err := r.src.SetSources(specs)
+	require.NoError(t, err)
+}
+
+// settled checks what is left of an added and removed source: Refresh returns, one source is in the status, and the last
+// end of a pass has no place that never ended its first look.
+func (r *addedAndRemoved) settled(t *testing.T) []flagsource.Event {
+	t.Helper()
+
+	ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+	defer stop()
+
+	require.NoError(t, r.src.Refresh(ctx))
+	assert.Len(t, r.src.Stats().Sources, 1)
+
+	events := drainEvents(r.out)
+	assert.Empty(t, lastPassOf(t, events).Incomplete, "a place that never ended its first look")
+
+	return events
+}
+
+func (r *addedAndRemoved) stop(t *testing.T) {
+	t.Helper()
+
+	r.cancel()
+	require.NoError(t, <-r.done)
+}
+
+// lastPassOf is the last end of a pass among the events; it fails the test when there is none.
+func lastPassOf(t *testing.T, events []flagsource.Event) flagsource.Event {
+	t.Helper()
+
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].Kind == flagsource.KindPass {
+			return events[i]
+		}
+	}
+
+	require.FailNow(t, "no pass ended")
+
+	return flagsource.Event{}
+}
+
+// A source that is added and removed again leaves nothing behind. The lane of the added source starts before it is
+// removed (its first look is held): the pass in between names the place as incomplete, as a place that has not ended its
+// first look is never taken for removed, and no pass names it after the removal.
 func TestSource_SetSources_AddedAndRemovedAgainLeavesNoLane(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		src, out, stop := advTwoSources(t)
+		run := startAddedAndRemoved(t, onlyA, func(r *addedAndRemoved) { r.b.hangOn("list") })
+		synctest.Wait()
+		drainEvents(run.out)
 
-		_, err := src.SetSources(
-			[]polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets}},
-		)
-		require.NoError(t, err)
-		_, err = src.SetSources([]polling.SourceSpec{{Connection: "a", Prefix: advSets}})
-		require.NoError(t, err)
+		run.set(t, withB)
 		synctest.Wait()
 
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		defer cancel()
+		between := lastPassOf(t, drainEvents(run.out))
+		require.Len(t, between.Incomplete, 1, "the place that has not ended its first look")
+		assert.Equal(t, flagsource.Scope{Connection: "b", Prefix: advSets}, between.Incomplete[0].Scope)
 
-		require.NoError(t, src.Refresh(ctx))
-		assert.Len(t, src.Stats().Sources, 1)
+		run.set(t, onlyA)
+		synctest.Wait()
 
-		for _, event := range drainEvents(out) {
-			assert.Empty(t, event.Incomplete, "a place that never ended its first look")
+		run.settled(t)
+		run.stop(t)
+	})
+}
+
+// The same source added and removed while Run is still busy with an earlier change (a lane that does not stop for its
+// context holds it): the lanes never see the added source, and no pass names it.
+func TestSource_SetSources_AddedAndRemovedBeforeTheLanesFollowLeavesNoLane(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		run := startAddedAndRemoved(t, withC, func(r *addedAndRemoved) { r.c.slowReadBlind(setB) })
+		synctest.Wait()
+		awaitEntered(t, run.c)
+		drainEvents(run.out)
+
+		// Run is stopping the lane of c, whose read does not end: it follows the sources again when that read answers
+		run.set(t, onlyA)
+		synctest.Wait()
+
+		run.set(t, withB)
+		run.set(t, onlyA)
+		synctest.Wait()
+
+		run.c.release()
+		synctest.Wait()
+
+		events := run.settled(t)
+
+		for _, event := range events {
+			for _, inc := range event.Incomplete {
+				assert.NotEqual(t, "b", inc.Scope.Connection, "the source was never looked at")
+			}
 		}
 
-		stop()
+		assert.Zero(t, run.b.requests.Load(), "the store of the added source was not asked")
+
+		run.stop(t)
 	})
 }
 
