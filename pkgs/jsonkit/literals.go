@@ -3,7 +3,6 @@ package jsonkit
 import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"fmt"
 )
 
 // Literals is the option that makes a JSON number read into an any a [Number], the number as it was written, in place
@@ -29,7 +28,7 @@ func readFloat(dec *jsontext.Decoder, out *any) error {
 func readNumberLiteral(dec *jsontext.Decoder) (any, error) {
 	val, err := dec.ReadValue()
 	if err != nil {
-		return nil, fmt.Errorf("read number: %w", err)
+		return nil, asIs(err)
 	}
 
 	return Number(val), nil
@@ -40,7 +39,7 @@ func readNumberFloat(dec *jsontext.Decoder) (any, error) {
 
 	err := jsonv2.UnmarshalDecode(dec, &num)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err) // the text of the error is the one of v2 for a float64
+		return nil, asIs(err)
 	}
 
 	return num, nil
@@ -73,7 +72,7 @@ func readAny(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) (an
 func readScalar(dec *jsontext.Decoder, out *any) error {
 	tok, err := dec.ReadToken()
 	if err != nil {
-		return fmt.Errorf("read value: %w", err)
+		return asIs(err)
 	}
 
 	switch tok.Kind() {
@@ -92,7 +91,7 @@ func readScalar(dec *jsontext.Decoder, out *any) error {
 func readObject(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) (any, error)) error {
 	_, err := dec.ReadToken() // the opening brace
 	if err != nil {
-		return fmt.Errorf("read object: %w", err)
+		return asIs(err)
 	}
 
 	obj := map[string]any{}
@@ -100,7 +99,7 @@ func readObject(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) 
 	for dec.PeekKind() == jsontext.KindString {
 		name, nameErr := dec.ReadToken()
 		if nameErr != nil {
-			return fmt.Errorf("read member name: %w", nameErr)
+			return asIs(nameErr)
 		}
 
 		key := name.String() // a token is void after the next call of the decoder
@@ -117,7 +116,7 @@ func readObject(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) 
 
 	_, err = dec.ReadToken() // the closing brace
 	if err != nil {
-		return fmt.Errorf("read object end: %w", err)
+		return asIs(err)
 	}
 
 	*out = obj
@@ -128,7 +127,7 @@ func readObject(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) 
 func readArray(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) (any, error)) error {
 	_, err := dec.ReadToken() // the opening bracket
 	if err != nil {
-		return fmt.Errorf("read array: %w", err)
+		return asIs(err)
 	}
 
 	list := []any{}
@@ -146,7 +145,7 @@ func readArray(dec *jsontext.Decoder, out *any, number func(*jsontext.Decoder) (
 
 	_, err = dec.ReadToken() // the closing bracket
 	if err != nil {
-		return fmt.Errorf("read array end: %w", err)
+		return asIs(err)
 	}
 
 	*out = list

@@ -3,7 +3,6 @@ package jsonkit
 import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"fmt"
 	"time"
 )
 
@@ -83,7 +82,7 @@ func Indented(indent string) interface{ jsonv2.Options } {
 func writeDuration(enc *jsontext.Encoder, value time.Duration) error {
 	err := enc.WriteToken(jsontext.Int(int64(value)))
 	if err != nil {
-		return fmt.Errorf("write duration: %w", err)
+		return asIs(err)
 	}
 
 	return nil
@@ -95,7 +94,7 @@ func readDuration(dec *jsontext.Decoder, value *time.Duration) error {
 
 	err := jsonv2.UnmarshalDecode(dec, &nanos)
 	if err != nil {
-		return fmt.Errorf("read duration: %w", err)
+		return asIs(err)
 	}
 
 	*value = time.Duration(nanos)

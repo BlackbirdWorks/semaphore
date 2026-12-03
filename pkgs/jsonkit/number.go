@@ -52,7 +52,7 @@ func writeNumber(enc *jsontext.Encoder, num Number) error {
 
 	err := enc.WriteValue(jsontext.Value(lit))
 	if err != nil {
-		return fmt.Errorf("write number: %w", err)
+		return asIs(err)
 	}
 
 	return nil
@@ -66,7 +66,7 @@ func readNumber(dec *jsontext.Decoder, num *Number) error {
 
 	val, err := dec.ReadValue()
 	if err != nil {
-		return fmt.Errorf("read number: %w", err)
+		return asIs(err)
 	}
 
 	*num = Number(val)
