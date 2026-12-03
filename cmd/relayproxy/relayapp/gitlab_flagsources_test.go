@@ -40,6 +40,8 @@ func gitlabRemote(t *testing.T, fake *gitlabfake.Server, branch string) *remoteS
 		remove: fake.Delete,
 
 		keepsMissing: true,
+		// the two key lines are two sources, and each has its loop
+		lanes: 2,
 	}
 }
 

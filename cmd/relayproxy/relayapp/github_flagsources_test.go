@@ -39,6 +39,8 @@ func githubRemote(t *testing.T, fake *githubfake.Server, branch string) *remoteS
 		remove: fake.Delete,
 
 		keepsMissing: true,
+		// the two key lines are two sources, and each has its loop
+		lanes: 2,
 	}
 }
 

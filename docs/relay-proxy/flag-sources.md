@@ -135,6 +135,36 @@ Each entry of `flags` and `segments` is one of:
 - No flag set file, no flag set: a bucket that holds flag files alone serves nothing.
 - A flag file is the [flag format](../configure-flags/create-flags.md).
 
+## A slow source holds only its own flag sets
+
+Each entry of `flagSets.sources`, and the `flags` section of the bootstrap file, is polled on its own schedule. A source
+that hangs or fails does not hold the other sources:
+
+- The flag sets of the other sources are read, applied and told to open change streams at their own interval.
+- A source runs one pass at a time, never one for each interval. A pass that hangs is one pass: the source starts no
+  second one until it ends (a pass can read several objects at once).
+- A flag set that is already served keeps its last flags meanwhile.
+- `/info` lists the sources with the pass that runs (`runningSince`) and how many passes started (`attempts`).
+
+The limit: the flag sets of **one** source share that source's poll.
+
+- If one flag set of a source has flag files on another connection that is slow or hangs, the other flag sets of that
+  source wait for it. Put flag sets whose flag files live on a different connection in a source of their own.
+
+A flag set file that two sources contain belongs to the first of them: only that source reads it.
+
+- The consumers never get an older state of the file after a newer one, also when you change the sources: a read that
+  began before a newer state was sent is dropped, and the source reads again.
+- A change of the sources keeps the file. Every source is asked to read again, so the new first source takes it then;
+  a source whose pass is still running does it when that pass ends.
+
+At the start, with no restored state:
+
+- The relay is not ready until every source was listed. A source whose first look has not ended, or failed, counts as one
+  that is not listed yet.
+- With no `flagSets.startTimeout` the relay waits for ever, and serves no flag set meanwhile, not even those of the
+  sources that are healthy. See [A source that never completes](#a-source-that-never-completes).
+
 ## How the relay finds files
 
 - The relay lists every source recursively on each look.

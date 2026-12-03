@@ -102,16 +102,17 @@ type Consumer struct {
 	lastIncomplete string
 	sum            string
 	dates          string
-	lastInval      string
-	cfg            Config
-	stats          Status
-	gen            uint64
-	revision       uint64
-	timedOut       bool
-	timeoutLogged  bool
-	readyOnce      sync.Once
-	mu             sync.Mutex
-	running        atomic.Bool
+	// loggedInval are the problems that the last warning named (file and reason): a problem is told once while it lasts.
+	loggedInval   map[string]struct{}
+	cfg           Config
+	stats         Status
+	gen           uint64
+	revision      uint64
+	timedOut      bool
+	timeoutLogged bool
+	readyOnce     sync.Once
+	mu            sync.Mutex
+	running       atomic.Bool
 }
 
 // New returns a consumer. It starts nothing.
@@ -630,19 +631,23 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 }
 
 func (c *Consumer) noteInvalid(ctx context.Context, invalid []Problem) {
-	var inval strings.Builder
+	// the lanes of a polling source report one after the other, so the problems of a round come in steps: only the ones
+	// that the last warning did not name are told
+	now := make(map[string]struct{}, len(invalid))
+	fresh := make([]Problem, 0, len(invalid))
 
 	for _, p := range invalid {
-		inval.WriteString(p.File + ": " + p.Reason + "; ")
+		key := p.File + "\x00" + p.Reason + "\x00" + strconv.FormatBool(p.KeptPrevious)
+		now[key] = struct{}{}
+
+		if _, told := c.loggedInval[key]; !told {
+			fresh = append(fresh, p)
+		}
 	}
 
-	if inval.String() == c.lastInval {
-		return
-	}
+	c.loggedInval = now
 
-	c.lastInval = inval.String()
-
-	for _, prob := range invalid {
+	for _, prob := range fresh {
 		attrs := []slog.Attr{
 			slog.String(
 				"file",

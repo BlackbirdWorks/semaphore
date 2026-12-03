@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
@@ -190,11 +191,12 @@ func assertNoURLSecret(t *testing.T, sink *spanSink) {
 	assert.Positive(t, seen, "the client spans carry the address")
 }
 
-// A server that hangs holds its pass only up to the timeouts of its connection (here 100 ms): the pass then ends, the
-// flag set on the hung server keeps what it served, the flag set on the other server is updated by that pass, and the
-// hung one follows when the server answers again. It does not prove that a hung server leaves the other flag sets
-// alone while it waits: with the default timeouts a pass waits for the slowest read.
-func TestE2E_FlagSourcesHTTPHungServerEndsAtItsTimeout(t *testing.T) {
+// A server that accepts a request and never answers it holds nothing but its own flag sets, with the default timeouts
+// of
+// the connection (the request ends after 20 seconds: the test never waits for that). The flag set on the server that
+// answers is updated at once, pass after pass, and the one on the hung server keeps what it served until the server
+// answers. The hung server gets one request, not one for each pass.
+func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 	t.Parallel()
 
 	fast, slow := httpfake.New(httpfake.ETag), httpfake.New(httpfake.ETag)
@@ -211,19 +213,8 @@ func TestE2E_FlagSourcesHTTPHungServerEndsAtItsTimeout(t *testing.T) {
 	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
-	// the timeouts of the connection end the wait for the hung server
-	timeouts := "    timeouts: {connect: 100ms, responseHeader: 100ms, request: 100ms}\n"
-	doc := "version: 2\nconnections:\n  fast:\n" + httpConn(
-		fastSrv.URL,
-		"",
-	) + "  slow:\n" + httpConn(
-		slowSrv.URL,
-		timeouts,
-	) +
-		flagTail(
-			httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"),
-			"",
-		)
+	doc := "version: 2\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" + httpConn(slowSrv.URL, "") +
+		flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
 
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)
@@ -233,21 +224,41 @@ func TestE2E_FlagSourcesHTTPHungServerEndsAtItsTimeout(t *testing.T) {
 	assert.EqualValues(t, 2, got)
 
 	release := slow.Hang()
+	t.Cleanup(release)
 
-	fast.Put("flags/a.yaml", flagsYAML(5))
+	// the pass of the hung server starts, and its request is in flight: the next passes never ask again
 	slow.Put("flags/b.yaml", flagsYAML(6))
-	harness.poll(t)
-	harness.awaitGeneration(t, 2)
+	harness.tick(t, 2)
 
-	got, _ = harness.value("key-one")
-	assert.EqualValues(t, 5, got, "the flag set on the server that answers is updated")
+	for gen, value := uint64(2), 5; value <= 7; gen, value = gen+1, value+1 {
+		fast.Put("flags/a.yaml", flagsYAML(value))
+		harness.tick(t, 1)
+		harness.awaitGenerationWithin(t, gen, hungBound)
 
-	got, _ = harness.value("key-two")
-	assert.EqualValues(t, 2, got, "the flag set on the hung server keeps what it served")
+		got, _ = harness.value("key-one")
+		assert.EqualValues(t, value, got, "the flag set on the server that answers follows at each pass")
 
+		got, _ = harness.value("key-two")
+		assert.EqualValues(t, 2, got, "the flag set on the hung server keeps what it served")
+	}
+
+	// the status shows the one pass that does not end, and that the hung server was asked once
+	var hung []flagsource.SourceStats
+
+	for _, one := range harness.core.Status().FlagSources.Source.Sources {
+		if strings.HasPrefix(one.Source, "slow/") {
+			hung = append(hung, one)
+		}
+	}
+
+	require.Len(t, hung, 1)
+	assert.True(t, hung[0].Running)
+	assert.False(t, hung[0].RunningSince.IsZero())
+	assert.Equal(t, uint64(2), hung[0].Attempts, "the first pass, and the one whose request waits: none piles up")
+
+	// the request that waited is answered, and its pass ends with what the server holds now
 	release()
-	harness.poll(t)
-	harness.awaitGeneration(t, 3)
+	harness.awaitGeneration(t, 5)
 
 	got, _ = harness.value("key-two")
 	assert.EqualValues(t, 6, got)

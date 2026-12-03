@@ -231,7 +231,7 @@ func TestSource_Run_PassesAndWaits(t *testing.T) {
 	assert.Equal(t, 10*time.Second, <-sched.waits)
 	assert.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(drain(run.out)))
 
-	// a pass that fails makes the next wait longer (the interval doubles), and sends nothing
+	// a pass that fails makes the next wait longer (the interval doubles), and tells at once that the place is incomplete
 	store.mu.Lock()
 	store.failList, store.failErr = true, errDown
 	store.mu.Unlock()
@@ -239,7 +239,11 @@ func TestSource_Run_PassesAndWaits(t *testing.T) {
 	sched.release <- struct{}{}
 
 	assert.Equal(t, 20*time.Second, <-sched.waits)
-	assert.Empty(t, drain(run.out))
+
+	failedView := drain(run.out)
+	require.Len(t, failedView, 1)
+	assert.Equal(t, flagsource.KindPass, failedView[0].Kind)
+	assert.Len(t, failedView[0].Incomplete, 1)
 	assert.Equal(t, uint64(1), src.Stats().Failures)
 
 	// the store is back: the wait is the interval again
