@@ -44,7 +44,8 @@ func (g *Group) Running() int {
 }
 
 // Wait blocks until every goroutine of the group returned, or until ctx is done. A group that is already idle returns
-// nil whatever ctx says. When ctx ends first the error wraps the cause of ctx and says how many goroutines were left.
+// nil whatever ctx says. When ctx ends first the error wraps the cause of ctx and says how many goroutines were
+// running at that moment.
 func (g *Group) Wait(ctx context.Context) error {
 	for {
 		g.mu.Lock()
@@ -58,13 +59,7 @@ func (g *Group) Wait(ctx context.Context) error {
 		select {
 		case <-idle:
 		case <-ctx.Done():
-			// the last goroutine may have returned while both were ready
-			left := g.Running()
-			if left == 0 {
-				return nil
-			}
-
-			return fmt.Errorf("%d goroutine(s) still running: %w", left, context.Cause(ctx))
+			return fmt.Errorf("%d goroutine(s) still running: %w", g.Running(), context.Cause(ctx))
 		}
 	}
 }
