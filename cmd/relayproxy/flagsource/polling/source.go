@@ -2,6 +2,7 @@ package polling
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -200,6 +201,11 @@ func (s *Source) Refresh(ctx context.Context) error {
 		targets = s.sortedLanes()
 		s.mu.Unlock()
 
+		if len(targets) == 0 {
+			// Run made its lanes and stopped before this call looked at them
+			return ErrStopped
+		}
+
 		need = slices.Repeat([]uint64{1}, len(targets))
 	}
 
@@ -232,13 +238,10 @@ func (s *lane) resultOf(need uint64) error {
 		err = s.lastErr
 	}
 
-	if err != nil {
-		select {
-		case <-s.halted:
-			// the pass was cut short by the stop of Run, or a pass that failed before it: say that Run stopped
-			return fmt.Errorf("%w: %w", ErrStopped, err)
-		default:
-		}
+	if err != nil && (errors.Is(err, context.Canceled) || s.isHalted()) {
+		// the pass was cut short by the stop of Run (the context of a lane ends before Run tells its lanes), or it failed
+		// before the stop: say that Run stopped
+		return fmt.Errorf("%w: %w", ErrStopped, err)
 	}
 
 	return err
@@ -293,6 +296,16 @@ func (s *lane) waitEnded(ctx context.Context, need uint64) error {
 		case <-ctx.Done():
 			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
 		}
+	}
+}
+
+// isHalted tells that the [Source.Run] that made the lane stopped.
+func (s *lane) isHalted() bool {
+	select {
+	case <-s.halted:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -448,9 +461,10 @@ func (ls *laneSet) follow(ctx context.Context) {
 // stopAll ends every lane and waits for them: no read is left when Run returns.
 func (ls *laneSet) stopAll() {
 	for _, started := range ls.cancels {
-		started.cancel()
-		// a Refresh that waits for a pass that will not start is told now
+		// a Refresh that waits for a pass that will not start is told now, before the pass that the stop cuts short ends:
+		// that pass answers it with the stop, not with the error of its context
 		close(started.lane.halted)
+		started.cancel()
 	}
 
 	ls.wg.Wait()
