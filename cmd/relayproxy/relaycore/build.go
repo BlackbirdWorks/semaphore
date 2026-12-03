@@ -2,6 +2,7 @@ package relaycore
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -45,8 +46,8 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
-// bitbucket, googleStorage and azureBlobStorage connections. now is the clock of the wait of a github, gitlab or
-// bitbucket connection after a rate limit answer.
+// bitbucket, googleStorage, azureBlobStorage and kubernetesConfigMap connections. now is the clock of the wait of a
+// github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 	providers tracing.Providers, now func() time.Time,
@@ -75,31 +76,56 @@ func objectStores(
 			}
 
 			stores[name] = store
-		case conn.Cloud.Repository():
-			store, err := storebuild.Repository(conn.Cloud, opts, providers, now)
+		case conn.Cloud != nil:
+			err := addCloudStore(ctx, name, conn.Cloud, opts, providers, now, stores, listers)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
-
-			stores[name] = store
-		case conn.Cloud.GoogleStorage() != nil:
-			store, err := storebuild.GCS(ctx, conn.Cloud.Google, opts, providers)
-			if err != nil {
-				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
-			}
-
-			stores[name], listers[name] = store, store
-		case conn.Cloud.AzureBlobStorage() != nil:
-			store, err := storebuild.Azure(conn.Cloud.Azure, opts, providers)
-			if err != nil {
-				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
-			}
-
-			stores[name], listers[name] = store, store
 		}
 	}
 
 	return stores, listers, nil
+}
+
+// addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage or kubernetesConfigMap
+// connection and adds it to the stores, and to the listers when the kind can list.
+func addCloudStore(
+	ctx context.Context, name string, conn *bootstrap.CloudConnection, opts bootstrap.LoadOptions,
+	providers tracing.Providers, now func() time.Time, stores map[string]objectstore.ObjectStore,
+	listers map[string]objectstore.Lister,
+) error {
+	switch {
+	case conn.Repository():
+		store, err := storebuild.Repository(conn, opts, providers, now)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		stores[name] = store
+	case conn.GoogleStorage() != nil:
+		store, err := storebuild.GCS(ctx, conn.Google, opts, providers)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		stores[name], listers[name] = store, store
+	case conn.AzureBlobStorage() != nil:
+		store, err := storebuild.Azure(conn.Azure, opts, providers)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		stores[name], listers[name] = store, store
+	default:
+		store, err := storebuild.ConfigMap(conn.ConfigMap, opts, providers)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		stores[name] = store
+	}
+
+	return nil
 }
 
 // limitRequests puts the store and lister of every connection that has maxRequestsPerSecond behind one limit: what the

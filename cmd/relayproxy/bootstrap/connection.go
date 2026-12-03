@@ -22,8 +22,10 @@ const (
 	TypeBitbucket        = "bitbucket"
 	TypeGoogleStorage    = "googleStorage"
 	TypeAzureBlobStorage = "azureBlobStorage"
-	TypeRedis            = "redis"
-	TypeValkey           = "valkey"
+	// TypeKubernetesConfigMap is a Kubernetes ConfigMap.
+	TypeKubernetesConfigMap = "kubernetesConfigMap"
+	TypeRedis               = "redis"
+	TypeValkey              = "valkey"
 )
 
 // Credential types.
@@ -54,10 +56,10 @@ type Connection struct {
 	Valkey   *ValkeyConnection   `json:"-" yaml:"-"`
 }
 
-// KeyOnly reports a connection that cannot be listed (an http, github, gitlab or bitbucket one): a flag set file or a
-// flag file is named by its key.
+// KeyOnly reports a connection that cannot be listed (an http, github, gitlab, bitbucket or kubernetesConfigMap one): a
+// flag set file or a flag file is named by its key.
 func (c Connection) KeyOnly() bool {
-	return c.HTTP != nil || c.Cloud.Repository()
+	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil
 }
 
 // MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
@@ -81,6 +83,8 @@ func (c Connection) MaxRequestsPerSecond() int {
 		limit = c.Cloud.Google.MaxRequestsPerSecond
 	case c.Cloud.AzureBlobStorage() != nil:
 		limit = c.Cloud.Azure.MaxRequestsPerSecond
+	case c.Cloud.KubernetesConfigMap() != nil:
+		limit = c.Cloud.ConfigMap.MaxRequestsPerSecond
 	}
 
 	if limit == nil {
@@ -140,10 +144,8 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[HTTPConnection](), nil
 	case TypeGitHub, TypeGitLab, TypeBitbucket:
 		return repositoryVariant(name), nil
-	case TypeGoogleStorage:
-		return reflect.TypeFor[GoogleStorageConnection](), nil
-	case TypeAzureBlobStorage:
-		return reflect.TypeFor[AzureBlobStorageConnection](), nil
+	case TypeGoogleStorage, TypeAzureBlobStorage, TypeKubernetesConfigMap:
+		return storageVariant(name), nil
 	case TypeRedis:
 		return reflect.TypeFor[RedisConnection](), nil
 	case TypeValkey:
@@ -191,14 +193,11 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 		c.Cloud = &CloudConnection{}
 
 		return c.Cloud.decodeRepository(node, name)
-	case reflect.TypeFor[GoogleStorageConnection]():
-		c.Cloud = &CloudConnection{Google: new(GoogleStorageConnection)}
+	case reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
+		reflect.TypeFor[KubernetesConfigMapConnection]():
+		c.Cloud = &CloudConnection{}
 
-		return decodeVariant(node, c.Cloud.Google)
-	case reflect.TypeFor[AzureBlobStorageConnection]():
-		c.Cloud = &CloudConnection{Azure: new(AzureBlobStorageConnection)}
-
-		return decodeVariant(node, c.Cloud.Azure)
+		return c.Cloud.decodeStorage(node, name)
 	case reflect.TypeFor[RedisConnection]():
 		c.Redis = new(RedisConnection)
 
@@ -266,6 +265,7 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"BitbucketConnection",
 		defGoogleStorage,
 		defAzureBlobStorage,
+		defKubernetesConfigMap,
 		"RedisConnection",
 		"ValkeyConnection",
 	}
