@@ -13,41 +13,156 @@ import (
 // batchSize is the most keys that one pipeline asks for.
 const batchSize = 1000
 
+// notString marks the planned length of a key that holds no string.
+const notString = -1
+
 // values reads the string values of keys, in order, and hands each one that exists to visit. A key that is gone, or
-// that holds no string, is left out. Each value is read with GETRANGE key 0 limit, one pipeline for a batch of keys:
-// the server sends at most limit+1 bytes of a value whatever its size (even when it grows between two commands), and
-// a reply longer than limit is [objectstore.ErrTooLarge]. On a cluster the pipeline goes to the node of each key.
+// that holds no string, is left out. For each batch of keys (at most 1000, one pipeline each) the lengths are asked
+// first (STRLEN) and added to a running total: when the total passes limit the read is [objectstore.ErrTooLarge], and
+// no value of that batch is read. The values are then read with GETRANGE key 0 <planned length>, so the server sends at
+// most one byte more than planned for a key, whatever happens to the value in between: one that is longer is
+// [ErrChanged], to be read again at the next poll. The bytes received by a read are therefore at most limit plus one
+// byte for each key, and one batch holds no more. On a cluster the pipeline goes to the node of each key.
 func (s *Store) values(
 	ctx context.Context, keys []string, limit int64, visit func(key string, value []byte) error,
 ) error {
 	limit = max(limit, 0)
+	total := int64(0)
 
 	for start := 0; start < len(keys); start += batchSize {
-		err := s.fetch(ctx, keys[start:min(start+batchSize, len(keys))], limit, visit)
+		batch := keys[start:min(start+batchSize, len(keys))]
+
+		var (
+			planned int64
+			err     error
+		)
+
+		// a value that grew between its length and its read: ask for the lengths again, a few times
+		for range maxAttempts {
+			planned, err = s.readBatch(ctx, batch, limit-total, visit)
+			if !errors.Is(err, ErrChanged) {
+				break
+			}
+		}
+
 		if err != nil {
 			return err
 		}
+
+		total += planned
 	}
 
 	return nil
 }
 
-// pending is a key and the command that reads it.
-type pending struct {
-	cmd *redis.StringCmd
-	key string
+// maxAttempts is how many times a batch is read again when a value grew while it was read. Each attempt receives at
+// most the limit plus one byte for each key.
+const maxAttempts = 5
+
+// readBatch is the lengths of a batch, and then its values when the lengths fit in room bytes; it returns the
+// planned bytes of the batch.
+func (s *Store) readBatch(
+	ctx context.Context, batch []string, room int64, visit func(key string, value []byte) error,
+) (int64, error) {
+	sizes, err := s.lengths(ctx, batch)
+	if err != nil {
+		return 0, err
+	}
+
+	planned := int64(0)
+	for _, size := range sizes {
+		planned += max(size, 0)
+	}
+
+	if planned > room {
+		return 0, objectstore.ErrTooLarge
+	}
+
+	return planned, s.fetch(ctx, batch, sizes, room-planned, visit)
 }
 
-// fetch is the GETRANGE of each key in one pipeline; the values that exist go to visit in the order of the keys. An
-// empty reply is a key that is gone or a value that is empty: one more pipeline (EXISTS) tells which.
+// lengths is the STRLEN of each key in one pipeline; [notString] for a key that holds no string.
+func (s *Store) lengths(ctx context.Context, keys []string) ([]int64, error) {
+	pipe := s.client.Pipeline()
+	cmds := make([]*redis.IntCmd, len(keys))
+
+	for i, key := range keys {
+		cmds[i] = pipe.StrLen(ctx, key)
+	}
+
+	_, execErr := pipe.Exec(ctx)
+
+	generic := make([]redis.Cmder, len(cmds))
+	for i, cmd := range cmds {
+		generic[i] = cmd
+	}
+
+	if execErr != nil && pipelineLevel(execErr, generic) {
+		return nil, classify(ctx, execErr)
+	}
+
+	sizes := make([]int64, len(keys))
+
+	for i, cmd := range cmds {
+		size, err := cmd.Result()
+
+		switch {
+		case err == nil:
+			sizes[i] = size
+		case isWrongType(err):
+			sizes[i] = notString
+		default:
+			return nil, classify(ctx, err)
+		}
+	}
+
+	return sizes, nil
+}
+
+// countOf is how many of the sizes are n.
+func countOf(sizes []int64, n int64) int {
+	return len(sizes) - len(slices.DeleteFunc(slices.Clone(sizes), func(size int64) bool { return size == n }))
+}
+
+// pending is a key, its planned length and the command that reads it.
+type pending struct {
+	cmd  *redis.StringCmd
+	key  string
+	size int64
+}
+
+// answer is what a key gave: its value, or nothing when it is gone or holds no string.
+type answer struct {
+	key   string
+	value []byte
+	ok    bool
+}
+
+// fetch is the GETRANGE of each key that holds a string, in one pipeline; the values that exist go to visit in the
+// order of the keys, after every answer was checked. An empty reply is a key that is gone or a value that is empty:
+// one more pipeline (EXISTS) tells which.
 func (s *Store) fetch(
-	ctx context.Context, keys []string, limit int64, visit func(key string, value []byte) error,
+	ctx context.Context, keys []string, sizes []int64, spare int64, visit func(key string, value []byte) error,
 ) error {
+	count := int64(len(sizes) - countOf(sizes, notString))
+	if count == 0 {
+		return nil
+	}
+
+	// a value may be longer than planned by its share of the room that the lengths left: the bytes of a read stay
+	// within the limit, and a value that changed a little is read whole
+	share := spare / count
+
 	pipe := s.client.Pipeline()
 	asked := make([]pending, 0, len(keys))
 
-	for _, key := range keys {
-		asked = append(asked, pending{key: key, cmd: pipe.GetRange(ctx, key, 0, limit)})
+	for i, key := range keys {
+		if sizes[i] != notString {
+			asked = append(
+				asked,
+				pending{key: key, size: sizes[i] + share, cmd: pipe.GetRange(ctx, key, 0, sizes[i]+share)},
+			)
+		}
 	}
 
 	_, execErr := pipe.Exec(ctx)
@@ -56,44 +171,72 @@ func (s *Store) fetch(
 		return classify(ctx, execErr)
 	}
 
-	var empty []string
+	answers, err := collect(ctx, asked)
+	if err != nil {
+		return err
+	}
+
+	err = s.checkEmpty(ctx, answers)
+	if err != nil {
+		return err
+	}
+
+	for _, one := range answers {
+		if !one.ok {
+			continue
+		}
+
+		visitErr := visit(one.key, one.value)
+		if visitErr != nil {
+			return visitErr
+		}
+	}
+
+	return nil
+}
+
+// collect is the answers of the pipeline. A reply longer than its limit is a value that grew: the batch is read again,
+// with new lengths.
+func collect(ctx context.Context, asked []pending) ([]answer, error) {
+	answers := make([]answer, 0, len(asked))
 
 	for _, item := range asked {
 		value, err := item.cmd.Bytes()
 
 		switch {
-		case err == nil && int64(len(value)) > limit:
-			return objectstore.ErrTooLarge
-		case err == nil && len(value) == 0:
-			empty = append(empty, item.key)
+		case err == nil && int64(len(value)) > item.size:
+			return nil, errChanged() // nothing was handed to visit: the batch is read again
 		case err == nil:
-			visitErr := visit(item.key, value)
-			if visitErr != nil {
-				return visitErr
-			}
+			answers = append(answers, answer{key: item.key, value: value, ok: true})
 		case errors.Is(err, redis.Nil), isWrongType(err):
-			continue // gone, or no string
+			answers = append(answers, answer{key: item.key}) // gone, or no string
 		default:
-			return classify(ctx, err)
+			return nil, classify(ctx, err)
 		}
 	}
 
-	return s.visitEmpty(ctx, keys, empty, visit)
+	return answers, nil
 }
 
-// visitEmpty hands the keys with an empty value to visit, in the order of keys: a key that is gone is left out.
-func (s *Store) visitEmpty(
-	ctx context.Context, keys, empty []string, visit func(key string, value []byte) error,
-) error {
-	if len(empty) == 0 {
-		return nil
+// checkEmpty tells, for the answers with an empty value, whether the key is there (an empty value) or gone: one
+// pipeline of EXISTS for all of them, and none when no answer is empty.
+func (s *Store) checkEmpty(ctx context.Context, answers []answer) error {
+	pipe := s.client.Pipeline()
+
+	var (
+		index  []int
+		checks []*redis.IntCmd
+	)
+
+	for i, one := range answers {
+		if one.ok && len(one.value) == 0 {
+			index = append(index, i)
+			checks = append(checks, pipe.Exists(ctx, one.key))
+		}
 	}
 
-	pipe := s.client.Pipeline()
-	checks := make([]*redis.IntCmd, len(empty))
-
-	for i, key := range empty {
-		checks[i] = pipe.Exists(ctx, key)
+	if len(checks) == 0 {
+		return nil
 	}
 
 	_, execErr := pipe.Exec(ctx)
@@ -107,27 +250,21 @@ func (s *Store) visitEmpty(
 		return classify(ctx, execErr)
 	}
 
-	present := make(map[string]bool, len(empty))
-
 	for i, check := range checks {
 		count, err := check.Result()
 		if err != nil {
 			return classify(ctx, err)
 		}
 
-		present[empty[i]] = count > 0
-	}
-
-	for _, key := range keys {
-		if present[key] {
-			visitErr := visit(key, []byte{})
-			if visitErr != nil {
-				return visitErr
-			}
-		}
+		answers[index[i]].ok = count > 0
 	}
 
 	return nil
+}
+
+// errChanged is the failure of a value that grew between the question of its length and its read.
+func errChanged() error {
+	return &objectstore.FetchError{Err: ErrChanged, Reason: objectstore.ReasonError, Retryable: true}
 }
 
 // cmdsOf is the commands of the pending reads, as the interface that pipelineLevel reads.

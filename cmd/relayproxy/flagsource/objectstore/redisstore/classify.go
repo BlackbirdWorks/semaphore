@@ -24,6 +24,8 @@ var (
 	ErrUnavailable = errors.New("redis: the server cannot be reached")
 	// ErrServer is the cause of any other error of the server (LOADING, READONLY, CLUSTERDOWN, a busy script).
 	ErrServer = errors.New("redis: the server answered with an error")
+	// ErrChanged is the cause of a value that grew while the store read it: the read is tried again.
+	ErrChanged = errors.New("redis: a value changed while it was read")
 	// ErrNotJSON is the cause of a value under the prefix of a flag file that is not JSON.
 	ErrNotJSON = errors.New("redis: a value of a flag file is not JSON")
 )

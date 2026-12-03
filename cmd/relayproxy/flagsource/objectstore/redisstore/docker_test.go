@@ -157,6 +157,7 @@ func (realBackend) PutVersion(string, []byte) (string, error) { return "", store
 const (
 	aclGetRange = "+getrange"
 	aclExists   = "+exists"
+	aclStrlen   = "+strlen"
 	aclNone     = "-@all"
 	aclCmd      = "ACL"
 	aclSetUser  = "SETUSER"
@@ -262,7 +263,7 @@ func TestDocker_RedisStore_FlagFile(t *testing.T) {
 		_, err = read(t.Context(), store, goffKey, changed.ETag)
 		require.ErrorIs(t, err, objectstore.ErrNotModified)
 
-		// every flag deleted is the empty flag file, and a value over the limit is refused (the server sends limit+1 bytes)
+		// every flag deleted is the empty flag file, and a value over the limit is refused by its length
 		require.NoError(t, admin.Del(t.Context(), "goff:alpha", "goff:beta", "goff:gamma").Err())
 
 		emptied, err := read(t.Context(), store, goffKey, changed.ETag)
@@ -276,9 +277,9 @@ func TestDocker_RedisStore_FlagFile(t *testing.T) {
 	})
 }
 
-// The read-only user of the page: GETRANGE, EXISTS and SCAN on the patterns of keys. A key outside the patterns, a
-// command that the user does not have, a wrong password and a user that does not exist are refused as denied, with no
-// text of the server.
+// The read-only user of the page: GETRANGE, STRLEN, EXISTS and SCAN on the patterns of keys. A key outside the
+// patterns, a command that the user does not have, a wrong password and a user that does not exist are refused as
+// denied, with no text of the server.
 func TestDocker_RedisStore_ACL(t *testing.T) {
 	t.Parallel()
 
@@ -290,11 +291,11 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 		for _, command := range [][]any{
 			{
 				aclCmd, aclSetUser, "reader", "on", aclReaderPW, "~flagsets/*", "~flags/*", "~goff:*", aclNone,
-				aclGetRange, aclExists,
+				aclGetRange, aclStrlen, aclExists,
 				"+scan",
 			},
-			{aclCmd, aclSetUser, "noscan", "on", aclReaderPW, "~flagsets/*", aclNone, aclGetRange, aclExists},
-			{aclCmd, aclSetUser, "nokeys", "on", aclReaderPW, aclNone, aclGetRange, aclExists, "+scan"},
+			{aclCmd, aclSetUser, "noscan", "on", aclReaderPW, "~flagsets/*", aclNone, aclGetRange, aclStrlen, aclExists},
+			{aclCmd, aclSetUser, "nokeys", "on", aclReaderPW, aclNone, aclGetRange, aclStrlen, aclExists, "+scan"},
 		} {
 			require.NoError(t, admin.Do(t.Context(), command...).Err())
 		}
