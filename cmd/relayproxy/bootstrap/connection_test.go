@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"os"
 	"testing"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -218,7 +219,7 @@ func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
 
-	asJSON, err := json.Marshal(cfg)
+	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)
@@ -470,7 +471,7 @@ func TestCloudConnection_DumpsShowReferencesOnly(t *testing.T) {
 			cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 			require.NoError(t, err)
 
-			asJSON, err := json.Marshal(cfg)
+			asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
 			require.NoError(t, err)
 
 			asYAML, err := yaml.Marshal(cfg)

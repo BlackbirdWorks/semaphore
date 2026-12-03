@@ -2,7 +2,7 @@ package evaluate
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +15,7 @@ import (
 	retrieverinit "github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf/init"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	rerr "github.com/blackbirdworks/semaphore/cmdhelpers/err"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
@@ -288,7 +289,7 @@ func runEvaluate(
 		return err
 	}
 
-	detailed, err := json.MarshalIndent(result, "", "  ")
+	detailed, err := jsonv2.Marshal(result, jsonkit.Indented("  "))
 	if err != nil {
 		return fmt.Errorf("encoding the evaluation result: %w", err)
 	}
@@ -306,8 +307,7 @@ func runEvaluate(
 func runCheck(streams *helper.Streams, retrieverConf *retrieverconf.RetrieverConf) error {
 	output := helper.Output{}
 
-	//nolint:musttag,gosec // G117: CLI --check-mode outputs the parsed retriever config as JSON
-	detailed, err := json.MarshalIndent(retrieverConf, "", "  ")
+	detailed, err := jsonv2.Marshal(retrieverConf, jsonkit.Indented("  "))
 	if err != nil {
 		return fmt.Errorf("encoding the retriever configuration: %w", err)
 	}

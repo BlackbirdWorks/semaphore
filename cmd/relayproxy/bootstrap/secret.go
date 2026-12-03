@@ -2,7 +2,7 @@ package bootstrap
 
 import (
 	"encoding/base64"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -125,7 +126,7 @@ func (s Secret) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marshaler 
 
 // MarshalJSON implements [json.Marshaler]: the reference form, or the marker for an inline value.
 func (s Secret) MarshalJSON() ([]byte, error) {
-	out, err := json.Marshal(s.ref())
+	out, err := jsonv2.Marshal(s.ref(), jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal secret: %w", err)
 	}
@@ -207,7 +208,7 @@ func (ResolvedSecret) MarshalText() ([]byte, error) { //nolint:unparam // encodi
 
 // MarshalJSON implements [json.Marshaler].
 func (ResolvedSecret) MarshalJSON() ([]byte, error) {
-	out, err := json.Marshal(RedactedValue)
+	out, err := jsonv2.Marshal(RedactedValue, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal secret: %w", err)
 	}

@@ -27,7 +27,7 @@ type ObjectStatus struct {
 	// the /info document: the metric semaphore_config_encoded_bytes reports the sum).
 	EncodedBytes int `json:"-"`
 	// UnknownFields counts the unknown fields noticed when decoding this object.
-	UnknownFields int `json:"unknownFields,omitempty"`
+	UnknownFields int `json:"unknownFields,omitzero"`
 }
 
 // FlagRejection is one flag that failed validation.

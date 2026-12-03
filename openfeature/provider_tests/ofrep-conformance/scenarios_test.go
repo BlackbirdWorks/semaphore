@@ -1,7 +1,7 @@
 package ofrepconformance_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -44,7 +45,7 @@ func loadScenarios(t *testing.T) []scenario {
 		Scenarios []scenario `json:"scenarios"`
 	}
 
-	require.NoError(t, json.Unmarshal(raw, &table))
+	require.NoError(t, jsonv2.Unmarshal(raw, &table, jsonkit.Lenient()))
 	require.NotEmpty(t, table.Scenarios)
 
 	for idx := range table.Scenarios {
@@ -107,7 +108,7 @@ func conformanceScenarios(t *testing.T, hns *harness) {
 	for idx := range scenarios {
 		scen := scenarios[idx]
 
-		body, marshalErr := json.Marshal(map[string]any{"context": scen.Context})
+		body, marshalErr := jsonv2.Marshal(map[string]any{"context": scen.Context}, jsonkit.Wire())
 		require.NoError(t, marshalErr)
 
 		t.Run("single: "+scen.Name, func(t *testing.T) {

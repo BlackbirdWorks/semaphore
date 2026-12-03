@@ -1,7 +1,7 @@
 package controlplane_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io/fs"
 	"os"
@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const vectors = "testdata/v1"
@@ -792,13 +793,13 @@ func TestEngineEquivalence(t *testing.T) {
 			}
 
 			// The JSON form loads the same flags: compare with the engine's own JSON form of the expected flags.
-			j, err := json.Marshal(tt.flags)
+			j, err := jsonv2.Marshal(tt.flags, jsonkit.Wire())
 			require.NoError(t, err)
 
 			viaJSON, err := dto.ConvertToFlagStruct(j, controlplane.FormatJSON)
 			require.NoError(t, err)
 
-			wantJSON, err := json.Marshal(tt.want)
+			wantJSON, err := jsonv2.Marshal(tt.want, jsonkit.Wire())
 			require.NoError(t, err)
 
 			wantViaJSON, err := dto.ConvertToFlagStruct(wantJSON, controlplane.FormatJSON)
@@ -864,7 +865,7 @@ func TestEngineFlagFilesRoundTrip(t *testing.T) {
 			require.NoError(t, convertErr)
 			assert.Equal(t, engine, again)
 
-			outJSON, jsonErr := json.Marshal(flags)
+			outJSON, jsonErr := jsonv2.Marshal(flags, jsonkit.Wire())
 			require.NoError(t, jsonErr)
 
 			viaJSON, convertJSONErr := dto.ConvertToFlagStruct(outJSON, controlplane.FormatJSON)

@@ -77,7 +77,7 @@ type Deps struct {
 // exporters and notifiers, and the cache directory. It holds no API key and no secret.
 type Status struct {
 	// Accelerator is the status of the event accelerator; nil when it is not configured.
-	Accelerator *eventaccel.Status `json:"eventAccelerator,omitempty"`
+	Accelerator *eventaccel.Status `json:"eventAccelerator,omitzero"`
 	// CacheDirDisabled is the reason there is no cache directory although one was asked for; empty otherwise.
 	CacheDirDisabled string `json:"cacheDirDisabled,omitempty"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.

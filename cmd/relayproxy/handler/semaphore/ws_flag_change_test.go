@@ -2,7 +2,7 @@ package semaphore_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"net"
 	"net/http"
@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -414,7 +415,7 @@ func Test_websocket_legacy_handler(t *testing.T) {
 	received, firstMsg := readFirstMessage(wsConn)
 	broadcastUntilRegistered(t, websocketService, diff, firstMsg)
 
-	expected, err := json.Marshal(diff)
+	expected, err := jsonv2.Marshal(diff, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.JSONEq(t, string(expected), string(<-received))
 }

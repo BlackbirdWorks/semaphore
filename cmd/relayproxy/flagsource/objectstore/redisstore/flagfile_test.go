@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const goffKey = "goff/flags.json"
@@ -112,12 +113,12 @@ func TestRedisStore_FlagFile_SameAsGOFF(t *testing.T) {
 	for name, raw := range map[string]string{"alpha": flagOne, "beta": flagTwo} {
 		var value any
 
-		require.NoError(t, json.Unmarshal([]byte(raw), &value))
+		require.NoError(t, json.Unmarshal([]byte(raw), &value, jsonkit.Lenient()))
 
 		decoded[name] = value
 	}
 
-	want, err := json.Marshal(decoded)
+	want, err := json.Marshal(decoded, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.JSONEq(t, string(want), string(obj.Bytes))

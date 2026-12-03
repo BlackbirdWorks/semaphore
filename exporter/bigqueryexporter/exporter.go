@@ -2,7 +2,7 @@ package bigqueryexporter
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/googlecreds"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var (
@@ -316,7 +317,7 @@ func trackingEventRow(event *exporter.TrackingEvent) (rowSaver, error) {
 }
 
 func jsonString(value any) (string, error) {
-	b, err := json.Marshal(value)
+	b, err := jsonv2.Marshal(value, jsonkit.Wire())
 	if err != nil {
 		return "", fmt.Errorf("marshal BigQuery JSON field: %w", err)
 	}

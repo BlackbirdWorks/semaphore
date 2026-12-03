@@ -2,7 +2,7 @@ package manifest_test
 
 import (
 	"embed"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"strings"
 	"testing"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -108,7 +109,7 @@ func runGenerateDefinitionTests(t *testing.T, tests []generateDefinitionCase) {
 
 			require.NoError(t, err)
 
-			actual, mErr := json.MarshalIndent(got, "", "  ")
+			actual, mErr := jsonv2.Marshal(got, jsonkit.Indented("  "))
 			require.NoError(t, mErr)
 			fixture.Assert(t, fixturesFS, tt.fixture, actual)
 

@@ -1,7 +1,7 @@
 package flagruntime_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // equivalenceFile is one flag file of the equivalence table: a path in the repository, or inline bytes.
@@ -88,7 +89,7 @@ func errText(err error) string {
 func mustJSON(tb testing.TB, val any) string {
 	tb.Helper()
 
-	data, err := json.Marshal(val)
+	data, err := jsonv2.Marshal(val, jsonkit.Wire())
 	require.NoError(tb, err)
 
 	return string(data)

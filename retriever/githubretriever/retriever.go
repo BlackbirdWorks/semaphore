@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -21,6 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
@@ -328,7 +329,7 @@ func (r *Retriever) mintInstallationToken(ctx context.Context) (string, time.Tim
 
 	var result installationTokenResponse
 
-	unmarshalErr := json.Unmarshal(body, &result)
+	unmarshalErr := jsonv2.Unmarshal(body, &result, jsonkit.Lenient())
 	if unmarshalErr != nil {
 		return "", time.Time{}, fmt.Errorf("github app: failed to parse token response: %w", unmarshalErr)
 	}

@@ -2,7 +2,7 @@ package flagruntime
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // ErrFlagNotPresent is wrapped by the error of an evaluation of a flag that the flag set does not hold. Its
@@ -94,7 +95,7 @@ func newEnrichment(configured map[string]any, environment string) *enrichment {
 	if len(shown) > 0 {
 		var err error
 
-		shownJSON, err = json.Marshal(shown)
+		shownJSON, err = jsonv2.Marshal(shown, jsonkit.Wire())
 		encodable = err == nil
 	}
 

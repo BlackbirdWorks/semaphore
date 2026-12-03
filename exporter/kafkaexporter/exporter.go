@@ -2,13 +2,14 @@ package kafkaexporter
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 
 	"github.com/IBM/sarama"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var _ exporter.Exporter = &Exporter{}
@@ -117,7 +118,7 @@ func (e *Exporter) initializeProducer() error {
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.
 func (*Exporter) formatMessage(event exporter.ExportableEvent) ([]byte, error) {
-	b, err := json.Marshal(event)
+	b, err := jsonv2.Marshal(event, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal kafka event: %w", err)
 	}

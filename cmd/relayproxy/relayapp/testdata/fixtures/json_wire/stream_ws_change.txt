@@ -1,0 +1,2 @@
+{"deleted":{},"added":{},"updated":{"disabled-flag":{"old_value":{"variations":{"v":1},"defaultRule":{"variation":"v"},"disable":true},"new_value":{"variations":{"v":2},"defaultRule":{"variation":"v"},"disable":true}}}}
+

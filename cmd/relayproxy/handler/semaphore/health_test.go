@@ -1,7 +1,7 @@
 package semaphore_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"os"
 	"testing"
@@ -12,6 +12,7 @@ import (
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 func Test_health_Handler(t *testing.T) {
@@ -54,7 +55,7 @@ func Test_health_Handler(t *testing.T) {
 
 			body, err := os.ReadFile(tt.want.bodyFile)
 			require.NoError(t, err, "Impossible the expected body file %s", tt.want.bodyFile)
-			got, err := json.Marshal(out.Body)
+			got, err := jsonv2.Marshal(out.Body, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, string(body), string(got), "Invalid response body")
 		})

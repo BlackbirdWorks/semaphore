@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -173,7 +174,7 @@ func parseScan(body io.Reader) (scanInput, bool) {
 
 	var input scanInput
 
-	if json.UnmarshalRead(body, &fields) != nil {
+	if json.UnmarshalRead(body, &fields, jsonkit.Lenient()) != nil {
 		return input, false
 	}
 
@@ -181,7 +182,7 @@ func parseScan(body io.Reader) (scanInput, bool) {
 		"TableName": &input.table, "ConsistentRead": &input.consistentRead, "ExclusiveStartKey": &input.start,
 	} {
 		raw, has := fields[name]
-		if has && json.Unmarshal(raw, target) != nil {
+		if has && json.Unmarshal(raw, target, jsonkit.Lenient()) != nil {
 			return input, false
 		}
 	}
@@ -268,7 +269,7 @@ func (s *Server) scan(w http.ResponseWriter, input *scanInput) {
 	if cursor, has := input.start[cursorField]; has {
 		var typed map[string]string
 
-		if json.Unmarshal(cursor, &typed) != nil {
+		if json.Unmarshal(cursor, &typed, jsonkit.Lenient()) != nil {
 			writeError(w, Failure{Status: http.StatusBadRequest, Code: codeValidation, Message: messageValidation})
 
 			return
@@ -283,7 +284,7 @@ func (s *Server) scan(w http.ResponseWriter, input *scanInput) {
 		_ = json.MarshalWrite(w, map[string]any{
 			"Items": []string{}, "Count": 0,
 			"LastEvaluatedKey": map[string]jsontext.Value{cursorField: jsontext.Value(`{"N":"1"}`)},
-		})
+		}, jsonkit.Wire())
 
 		return
 	}
@@ -300,14 +301,18 @@ func (s *Server) scan(w http.ResponseWriter, input *scanInput) {
 
 	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 
-	_ = json.MarshalWrite(w, out)
+	_ = json.MarshalWrite(w, out, jsonkit.Wire())
 }
 
 func writeError(w http.ResponseWriter, failure Failure) {
 	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 	w.WriteHeader(failure.Status)
 
-	_ = json.MarshalWrite(w, map[string]string{"__type": typePrefix + failure.Code, "message": failure.Message})
+	_ = json.MarshalWrite(
+		w,
+		map[string]string{"__type": typePrefix + failure.Code, "message": failure.Message},
+		jsonkit.Wire(),
+	)
 }
 
 // Transport is the HTTP transport for the clients that talk to a fake. It sends each request body from a copy of its

@@ -27,10 +27,10 @@ type RetrieverRefreshResponse struct {
 	Result            string `json:"result,omitempty"`
 	Reason            string `json:"reason,omitempty"`
 	Rejection         string `json:"rejection,omitempty"`
-	Generation        uint64 `json:"generation,omitempty"`
-	AppliedGeneration uint64 `json:"appliedGeneration,omitempty"`
+	Generation        uint64 `json:"generation,omitzero"`
+	AppliedGeneration uint64 `json:"appliedGeneration,omitzero"`
 	Refreshed         bool   `json:"refreshed"`
-	Changed           bool   `json:"changed,omitempty"`
+	Changed           bool   `json:"changed,omitzero"`
 }
 
 // RetrieverRefreshInput is the request of the refresh endpoint.

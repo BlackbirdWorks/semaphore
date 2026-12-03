@@ -2,7 +2,7 @@ package api_test
 
 import (
 	"bufio"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +26,7 @@ import (
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -162,7 +163,7 @@ func Test_Swagger(t *testing.T) {
 					// has the operations
 					var doc swaggerDocument
 					if strings.HasSuffix(path, ".json") {
-						require.NoError(t, json.Unmarshal([]byte(bodies[path][0]), &doc), path)
+						require.NoError(t, jsonv2.Unmarshal([]byte(bodies[path][0]), &doc, jsonkit.Lenient()), path)
 					} else {
 						require.NoError(t, yaml.Unmarshal([]byte(bodies[path][0]), &doc), path)
 					}
@@ -190,7 +191,7 @@ func Test_Swagger(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var doc swaggerDocument
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
+			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
 			assert.Equal(t, versionNineNineNine, doc.Info.Version)
 			assert.Equal(t, openAPIVersion, doc.OpenAPI)
 			assert.Empty(t, doc.Servers)
@@ -526,7 +527,7 @@ func TestSettings_CollectorMaxBodyBytes(t *testing.T) {
 				Ingested int `json:"ingestedContentCount"`
 			}
 
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantIngested, got.Ingested)
 		})
 	}
@@ -606,7 +607,7 @@ func TestSettings_CollectorMaxEvents(t *testing.T) {
 				Ingested int `json:"ingestedContentCount"`
 			}
 
-			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantIngested, got.Ingested)
 		})
 	}

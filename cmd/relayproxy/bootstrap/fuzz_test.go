@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"os"
 	"reflect"
@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // FuzzParse checks that no input panics the decoder and that every failure is a path-addressed error.
@@ -110,7 +111,7 @@ func checkResolvedCanary(tb testing.TB, doc []byte, inline, allowResolveErrors b
 		require.NotContains(tb, fmt.Sprintf(verb, cfg), canary)
 	}
 
-	asJSON, err := json.Marshal(cfg)
+	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
 	require.NoError(tb, err)
 	require.NotContains(tb, string(asJSON), canary)
 

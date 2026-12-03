@@ -2,7 +2,8 @@ package relayapp_test
 
 import (
 	"bufio"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -35,11 +37,11 @@ const (
 func keysOf(t *testing.T, body, path string) []string {
 	t.Helper()
 
-	var doc map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal([]byte(body), &doc))
+	var doc map[string]jsontext.Value
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &doc, jsonkit.Lenient()))
 
-	var inner map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(doc[path], &inner))
+	var inner map[string]jsontext.Value
+	require.NoError(t, jsonv2.Unmarshal(doc[path], &inner, jsonkit.Lenient()))
 
 	keys := make([]string, 0, len(inner))
 	for key := range inner {
@@ -116,15 +118,15 @@ func TestRunKeylessCallerSeesOnlyThePublicFlags(t *testing.T) {
 			body: evalBody, wantStatus: http.StatusOK, wantContains: []string{`"value":7`},
 		},
 		{
-			name: "all the flags", method: http.MethodPost, path: "/v1/allflags", body: contextBody,
+			name: "all the flags", method: http.MethodPost, path: pathAllFlags, body: contextBody,
 			wantStatus: http.StatusOK, wantKeys: []string{publicFlag},
 		},
 		{
-			name: "the change hashes", method: http.MethodGet, path: "/v1/flag/change",
+			name: "the change hashes", method: http.MethodGet, path: pathChange,
 			wantStatus: http.StatusOK, wantKeys: []string{publicFlag},
 		},
 		{
-			name: "the configuration, asked for both flags", method: http.MethodPost, path: "/v1/flag/configuration",
+			name: "the configuration, asked for both flags", method: http.MethodPost, path: pathConfig,
 			body: `{"flags":["f","pub"]}`, wantStatus: http.StatusOK, wantKeys: []string{publicFlag},
 		},
 		{

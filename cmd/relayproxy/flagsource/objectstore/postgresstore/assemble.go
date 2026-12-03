@@ -8,6 +8,7 @@ import (
 	"log/slog"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -100,7 +101,7 @@ func canonicalObject(config []byte) (jsontext.Value, bool) {
 
 // finish writes the flag set file.
 func (b *builder) finish() (*flagSet, error) {
-	body, err := json.Marshal(b.flags, json.Deterministic(true))
+	body, err := json.Marshal(b.flags, jsonkit.Wire())
 	if err != nil {
 		return nil, &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
 	}

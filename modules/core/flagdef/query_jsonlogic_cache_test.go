@@ -2,7 +2,8 @@ package flagdef_test
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"math"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -41,7 +43,9 @@ type normalizeStruct struct {
 
 type marshalerValue struct{ n int }
 
-func (m marshalerValue) MarshalJSON() ([]byte, error) { return json.Marshal(map[string]int{"n": m.n}) }
+func (m marshalerValue) MarshalJSON() ([]byte, error) {
+	return jsonv2.Marshal(map[string]int{"n": m.n}, jsonkit.Wire())
+}
 
 type unmarshalableValue struct{}
 
@@ -69,7 +73,7 @@ func matches(tb testing.TB, svc *flagdef.Service, query string, ctx ffcontext.Co
 func applyReference(tb testing.TB, query string, ctx ffcontext.Context) bool {
 	tb.Helper()
 
-	strCtx, err := json.Marshal(evalcore.ContextToMap(ctx))
+	strCtx, err := jsonv2.Marshal(evalcore.ContextToMap(ctx), jsonkit.Wire())
 	if err != nil {
 		return false
 	}
@@ -221,8 +225,8 @@ func TestRule_Evaluate_JSONLogicData(t *testing.T) {
 			query: `{"==": [{"var": "s.C.0.name"}, "x"]}`, want: true,
 		},
 		{
-			name:   "json.Number",
-			custom: map[string]any{"n": json.Number("12.50"), "l": json.Number("123456789012345678901")},
+			name:   "jsonkit.Number",
+			custom: map[string]any{"n": jsonkit.Number("12.50"), "l": jsonkit.Number("123456789012345678901")},
 			query:  `{"==": [{"var": "n"}, 12.5]}`, want: true,
 		},
 		{
@@ -332,11 +336,11 @@ func TestRule_Evaluate_JSONLogicResult(t *testing.T) {
 		{name: "named bool false", result: namedBool(false)},
 		{name: "*string empty", result: &empty},
 		{name: "named string empty", result: namedString("")},
-		{name: "raw false", result: json.RawMessage("false")},
+		{name: "raw false", result: jsontext.Value("false")},
 		{name: "*bool true", result: &isTrue, want: true},
 		{name: "named bool true", result: namedBool(true), want: true},
 		{name: "named string", result: namedString("x"), want: true},
-		{name: "raw 1", result: json.RawMessage("1"), want: true},
+		{name: "raw 1", result: jsontext.Value("1"), want: true},
 		{name: "non-empty slice", result: []any{"a"}, want: true},
 	}
 	for _, tt := range tests {
@@ -387,7 +391,7 @@ func FuzzRule_Evaluate_JSONLogic(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, query, ctxJSON string) {
 		var attributes map[string]any
-		if json.Unmarshal([]byte(ctxJSON), &attributes) != nil {
+		if jsonv2.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
 			return
 		}
 
@@ -416,7 +420,7 @@ func BenchmarkRule_Evaluate_JSONLogic(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			strCtx, _ := json.Marshal(evalcore.ContextToMap(ctx))
+			strCtx, _ := jsonv2.Marshal(evalcore.ContextToMap(ctx), jsonkit.Wire())
 
 			var result bytes.Buffer
 

@@ -1,7 +1,7 @@
 package slacknotifier_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"os"
 	"strings"
@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/notifier/slacknotifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
@@ -273,7 +274,7 @@ func attachmentTexts(t *testing.T, body string) string {
 		} `json:"attachments"`
 	}
 
-	require.NoError(t, json.Unmarshal([]byte(body), &msg))
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &msg, jsonkit.Lenient()))
 
 	texts := make([]string, 0, len(msg.Attachments))
 	for _, att := range msg.Attachments {

@@ -69,6 +69,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Removal of `ffuser` and the `user` request field](migration/remove-ffuser.md)
 - [Removal of the package-level singleton client](migration/remove-singleton.md)
 - [JsonLogic behaviour changes (`jsonlogic` v3.11.0)](migration/jsonlogic-3-11.md)
+- [JSON handling (`encoding/json/v2`)](migration/json-v2.md)
 
 ## Tooling
 - [Command line](tooling/cli.md): [evaluate](tooling/evaluate.md), [lint](tooling/linter.md), [generate](tooling/generate.md), [config](tooling/config.md), [segment](tooling/segment.md)

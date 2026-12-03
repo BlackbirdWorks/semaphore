@@ -1,7 +1,7 @@
 package flagstate_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"reflect"
 	"testing"
 
@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -75,7 +76,7 @@ func TestAllFlagsSendsTheStatusInTheMapOfTheEvaluation(t *testing.T) {
 	all := flagstate.NewAllFlags()
 	all.AddFlag("f", &flagstate.FlagState{Metadata: own, SegmentStatus: segment.StatusNotConfigured})
 
-	data, err := json.Marshal(all)
+	data, err := jsonv2.Marshal(all, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"semaphore_segmentStatus":"NOT_CONFIGURED"`)
 	assert.Equal(

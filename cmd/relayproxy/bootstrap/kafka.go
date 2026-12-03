@@ -24,9 +24,9 @@ const (
 // not set cannot be told from zero there). The consumer and admin settings, and the fields that hold code (a
 // partitioner function, interceptors, a metric registry, a dialer), do not apply to the exporter.
 type KafkaSettings struct {
-	Net      *KafkaNet      `json:"net,omitempty"      yaml:"net,omitempty"`
-	Metadata *KafkaMetadata `json:"metadata,omitempty" yaml:"metadata,omitempty"`
-	Producer *KafkaProducer `json:"producer,omitempty" yaml:"producer,omitempty"`
+	Net      *KafkaNet      `json:"net,omitzero"      yaml:"net,omitempty"`
+	Metadata *KafkaMetadata `json:"metadata,omitzero" yaml:"metadata,omitempty"`
+	Producer *KafkaProducer `json:"producer,omitzero" yaml:"producer,omitempty"`
 	// APIVersionsRequest is sarama `ApiVersionsRequest`.
 	APIVersionsRequest *bool `json:"apiVersionsRequest,omitempty" yaml:"apiVersionsRequest,omitempty"`
 	// Topic is the topic the events are published to.
@@ -40,13 +40,13 @@ type KafkaSettings struct {
 	// Addresses are the bootstrap brokers, host:port.
 	Addresses []string `json:"addresses" yaml:"addresses"`
 	// ChannelBufferSize is sarama `ChannelBufferSize`.
-	ChannelBufferSize int `json:"channelBufferSize,omitempty" yaml:"channelBufferSize,omitempty"`
+	ChannelBufferSize int `json:"channelBufferSize,omitzero" yaml:"channelBufferSize,omitempty"`
 }
 
 // KafkaNet is sarama `Net`.
 type KafkaNet struct {
-	TLS  *KafkaTLS  `json:"tls,omitempty"  yaml:"tls,omitempty"`
-	SASL *KafkaSASL `json:"sasl,omitempty" yaml:"sasl,omitempty"`
+	TLS  *KafkaTLS  `json:"tls,omitzero"  yaml:"tls,omitempty"`
+	SASL *KafkaSASL `json:"sasl,omitzero" yaml:"sasl,omitempty"`
 	// DialTimeout, ReadTimeout, WriteTimeout and KeepAlive are the sarama fields of the same names.
 	DialTimeout  *Duration `json:"dialTimeout,omitempty"  yaml:"dialTimeout,omitempty"`
 	ReadTimeout  *Duration `json:"readTimeout,omitempty"  yaml:"readTimeout,omitempty"`
@@ -55,7 +55,7 @@ type KafkaNet struct {
 	// ResolveCanonicalBootstrapServers is the sarama field of the same name.
 	ResolveCanonicalBootstrapServers *bool `json:"resolveCanonicalBootstrapServers,omitempty" yaml:"resolveCanonicalBootstrapServers,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxOpenRequests is sarama `MaxOpenRequests`.
-	MaxOpenRequests int `json:"maxOpenRequests,omitempty" yaml:"maxOpenRequests,omitempty"`
+	MaxOpenRequests int `json:"maxOpenRequests,omitzero" yaml:"maxOpenRequests,omitempty"`
 }
 
 // KafkaTLS is sarama `Net.TLS`. The certificates are files, read when the exporter is built.
@@ -76,7 +76,7 @@ type KafkaTLS struct {
 // KafkaSASL is sarama `Net.SASL`. Password is `Net.SASL.Password`; Enable, Handshake, Mechanism (PLAIN when
 // empty), User, AuthIdentity, SCRAMAuthzID and Version are the fields of the same names.
 type KafkaSASL struct {
-	GSSAPI       *KafkaGSSAPI `json:"gssapi,omitempty"       yaml:"gssapi,omitempty"`
+	GSSAPI       *KafkaGSSAPI `json:"gssapi,omitzero"        yaml:"gssapi,omitempty"`
 	Enable       *bool        `json:"enable,omitempty"       yaml:"enable,omitempty"`
 	Handshake    *bool        `json:"handshake,omitempty"    yaml:"handshake,omitempty"`
 	Mechanism    string       `json:"mechanism,omitempty"    jsonschema:"enum=PLAIN,enum=SCRAM-SHA-256,enum=SCRAM-SHA-512,enum=GSSAPI" yaml:"mechanism,omitempty"` //nolint:lll // struct tags can not be wrapped
@@ -84,7 +84,7 @@ type KafkaSASL struct {
 	AuthIdentity string       `json:"authIdentity,omitempty" yaml:"authIdentity,omitempty"`
 	SCRAMAuthzID string       `json:"scramAuthzId,omitempty" yaml:"scramAuthzId,omitempty"`
 	Password     Secret       `json:"password,omitzero"      yaml:"password,omitempty"`
-	Version      int          `json:"version,omitempty"      yaml:"version,omitempty"`
+	Version      int          `json:"version,omitzero"       yaml:"version,omitempty"`
 }
 
 // KafkaGSSAPI is sarama `Net.SASL.GSSAPI`, for the GSSAPI mechanism. AuthType is user or keytab; Password is

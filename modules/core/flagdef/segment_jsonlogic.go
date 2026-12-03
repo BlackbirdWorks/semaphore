@@ -2,7 +2,6 @@ package flagdef
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/diegoholiveira/jsonlogic/v3"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -158,7 +158,7 @@ func (*jlCompiler) leaf(node any, path, operation string) (*jlNode, error) {
 
 	// the library does not know inSegment, so it validates the leaves one by one
 	if obj, ok := node.(map[string]any); ok {
-		raw, err := json.Marshal(obj)
+		raw, err := jsonkit.Marshal(obj)
 		if err != nil || !jsonlogic.IsValid(bytes.NewReader(raw)) {
 			return nil, fmt.Errorf("%w at %s", errInvalidJsonlogicQuery, path)
 		}

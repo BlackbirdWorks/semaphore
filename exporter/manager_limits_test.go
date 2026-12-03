@@ -120,8 +120,11 @@ const nameNoLimit = "no limit"
 // firstFlagKey is the key of the oldest event of the tests of the batches.
 const firstFlagKey = "flag-0"
 
+// kindFeature is the kind of a feature event.
+const kindFeature = "feature"
+
 func bytesEvent(key string) *exporter.FeatureEvent {
-	return &exporter.FeatureEvent{Kind: "feature", Key: key, UserKey: "u"}
+	return &exporter.FeatureEvent{Kind: kindFeature, Key: key, UserKey: "u"}
 }
 
 // TestEventSize: the size of an event is the length of its JSON form with its line break.
@@ -396,7 +399,7 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 
 			for i := range 6 {
 				event := &formatCounter{formats: &formats}
-				event.Kind, event.Key = "feature", "flag-"+string(rune('0'+i))
+				event.Kind, event.Key = kindFeature, "flag-"+string(rune('0'+i))
 				mgr.AddEvent(event)
 			}
 

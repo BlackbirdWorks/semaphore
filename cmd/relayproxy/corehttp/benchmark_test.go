@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -419,7 +420,7 @@ func newFlagChangeRoute(tb testing.TB, flags int) (*controller.FlagChangeAPICtrl
 
 	var got changeAnswer
 
-	require.NoError(tb, json.Unmarshal(out.Body.StoredJSON(), &got))
+	require.NoError(tb, jsonv2.Unmarshal(out.Body.StoredJSON(), &got, jsonkit.Lenient()))
 	require.Len(tb, got.Flags, flags)
 
 	return ctrl, input

@@ -2,7 +2,7 @@ package bigqueryexporter_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/bigqueryexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -33,7 +34,7 @@ const (
 	trackingTable   = "tracking-table"
 	amount          = "amount"
 	country         = "country"
-	unsupportedFunc = "unsupported type: func"
+	unsupportedFunc = "marshal from Go func"
 	// maxRowsPerInsert is the number of rows BigQuery accepts in one streaming insert, with a margin.
 	maxRowsPerInsert = 10000
 )
@@ -133,7 +134,7 @@ func (f *fakeBigQuery) rows(tb testing.TB, line string) [][]sentRow {
 			Rows []sentRow `json:"rows"`
 		}
 
-		require.NoError(tb, json.Unmarshal(req.body, &body))
+		require.NoError(tb, jsonv2.Unmarshal(req.body, &body, jsonkit.Lenient()))
 
 		batches = append(batches, body.Rows)
 	}
@@ -164,7 +165,7 @@ func (f *fakeBigQuery) schemas(tb testing.TB) [][]string {
 			} `json:"schema"`
 		}
 
-		require.NoError(tb, json.Unmarshal(req.body, &body))
+		require.NoError(tb, jsonv2.Unmarshal(req.body, &body, jsonkit.Lenient()))
 
 		columns := make([]string, 0, len(body.Schema.Fields))
 		for _, field := range body.Schema.Fields {

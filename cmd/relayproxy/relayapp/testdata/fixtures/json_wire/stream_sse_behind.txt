@@ -1,0 +1,3 @@
+id: 8f8da6adebf8a3d5
+event: message
+data: {"type":"refetchEvaluation","etag":"8f8da6adebf8a3d5","lastModified":<time>}

@@ -1,10 +1,9 @@
 package events_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -29,17 +29,17 @@ const (
 // jsonEscaped encodes a string as JSON, with or without the escaping of HTML characters, and returns it without its
 // quotes.
 func jsonEscaped(value string, escapeHTML bool) string {
-	var out bytes.Buffer
+	opts := jsonkit.Readable()
+	if escapeHTML {
+		opts = jsonkit.Wire()
+	}
 
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(escapeHTML)
-
-	err := enc.Encode(value)
+	out, err := jsonv2.Marshal(value, opts)
 	if err != nil {
 		return ""
 	}
 
-	return strings.TrimSuffix(strings.TrimSuffix(out.String(), "\n"), `"`)[1:]
+	return strings.TrimSuffix(string(out), `"`)[1:]
 }
 
 // echoExporter fails with an error that carries the text it was built with, like an HTTP client that names the

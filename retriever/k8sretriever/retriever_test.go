@@ -1,7 +1,7 @@
 package k8sretriever_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	restclient "k8s.io/client-go/rest"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever/k8sretriever"
 )
 
@@ -56,24 +57,24 @@ func apiServer(tb testing.TB) *httptest.Server {
 		writer.Header().Set("Content-Type", "application/json")
 
 		if req.URL.Path == "/api/v1/namespaces/"+namespace+"/configmaps/"+configMapOne {
-			_ = json.NewEncoder(writer).Encode(map[string]any{
+			_ = jsonv2.MarshalWrite(writer, map[string]any{
 				"apiVersion": "v1", "kind": "ConfigMap",
 				"metadata": map[string]string{"name": configMapOne, "namespace": namespace},
 				"data":     map[string]string{valid: expectedContent},
-			})
+			}, jsonkit.Wire())
 
 			return
 		}
 
 		writer.WriteHeader(http.StatusNotFound)
-		_ = json.NewEncoder(writer).Encode(map[string]any{
+		_ = jsonv2.MarshalWrite(writer, map[string]any{
 			"apiVersion": "v1",
 			"kind":       "Status",
 			"status":     "Failure",
 			"reason":     "NotFound",
 			"code":       http.StatusNotFound,
 			"message":    `configmaps "` + req.URL.Path[len(req.URL.Path)-len("NotExisting"):] + `" not found`,
-		})
+		}, jsonkit.Wire())
 	}))
 	tb.Cleanup(server.Close)
 

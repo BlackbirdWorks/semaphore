@@ -52,7 +52,7 @@ domain; the `support` layer of shared helpers sits between ports and core). Noth
 | `app` | The binaries and the builders that choose an adapter for a connection. |
 | `testsupport` | Doubles, conformance suites (`storetest`, `segmenttest`, `admintest`) and tools that run the whole system. |
 
-Three rules are enforced by tests in `internal/archtest`, and they run with `go test ./...`:
+Four rules are enforced by tests in `internal/archtest`, and they run with `go test ./...`:
 
 1. **Import direction.** A package imports only the layers inside its own, and adapters never import each other. A
    package that is in no layer fails. The table is `repositoryRules` in `internal/archtest/repo_layers_test.go`; the
@@ -63,6 +63,12 @@ Three rules are enforced by tests in `internal/archtest`, and they run with `go 
    (`sdkModules` in the same file: go-redis, valkey-go, the AWS, Google and Azure SDKs, Kafka, pgx, MongoDB, the
    Teams client), nor the two packages of `pkgs` that hand an SDK type to their caller (`pkgs/awsnotmodified`,
    `pkgs/googlecreds`). Only an adapter does. The allow-list for this rule is empty.
+4. **JSON: `encoding/json/v2` through `pkgs/jsonkit`.** No file of the repository, test or not, imports `encoding/json`
+   (v1), and every `Marshal`, `Unmarshal`, `MarshalWrite` or `UnmarshalRead` of `encoding/json/v2` passes an option set:
+   `jsonkit.Wire()` (the bytes that v1 wrote: sorted keys, `null` for a nil slice or map, escaped `<>&`), `jsonkit.Lenient()` (what v1 and GO Feature Flag read: any case of a name, repeated names, invalid
+   UTF-8) or `jsonkit.Strict()` (`Lenient` that refuses an unknown member). Why: the defaults of v2 differ from v1 in
+   ways that a client, an ETag or a stored file can see. A number that must keep its spelling is a `jsonkit.Number`
+   (`jsonkit.LenientLiterals()` reads numbers of an `any` as such). On the request path the same options are passed as arguments by `jsonkit.Marshal`, `MarshalWrite`, `MarshalWireLine` and `Unmarshal`, because a set built for each call costs an allocation. There is no allow-list.
 
 ### Adding a segment store kind
 

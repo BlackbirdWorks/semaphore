@@ -1,7 +1,6 @@
 package flagdef_test
 
 import (
-	"encoding/json"
 	"log/slog"
 	"math"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -493,31 +493,49 @@ func TestSegmentAttributesOfTypedObjects(t *testing.T) {
 			wantVariant: variantOn,
 		},
 		{
-			name: "a json.Number integer", attr: map[string]any{"id": json.Number("12345")}, attrName: ownedUserKey,
-			path: pathUserID, wantLookups: [][]string{{"ids:12345"}}, wantVariant: variantOn,
+			name:        "a jsonkit.Number integer",
+			attr:        map[string]any{"id": jsonkit.Number("12345")},
+			attrName:    ownedUserKey,
+			path:        pathUserID,
+			wantLookups: [][]string{{"ids:12345"}},
+			wantVariant: variantOn,
 		},
 		{
-			name: "a json.Number written 1.0", attr: map[string]any{"id": json.Number("1.0")}, attrName: ownedUserKey,
-			path: pathUserID, wantLookups: [][]string{{"ids:1"}}, wantVariant: variantOn,
+			name:        "a jsonkit.Number written 1.0",
+			attr:        map[string]any{"id": jsonkit.Number("1.0")},
+			attrName:    ownedUserKey,
+			path:        pathUserID,
+			wantLookups: [][]string{{"ids:1"}},
+			wantVariant: variantOn,
 		},
 		{
-			name: "a json.Number written 1e3", attr: map[string]any{"id": json.Number("1e3")}, attrName: ownedUserKey,
-			path: pathUserID, wantLookups: [][]string{{"ids:1000"}}, wantVariant: variantOn,
+			name:        "a jsonkit.Number written 1e3",
+			attr:        map[string]any{"id": jsonkit.Number("1e3")},
+			attrName:    ownedUserKey,
+			path:        pathUserID,
+			wantLookups: [][]string{{"ids:1000"}},
+			wantVariant: variantOn,
 		},
 		{
-			name: "a json.Number with a fraction is not an identifier", attr: map[string]any{"id": json.Number("1.5")},
-			attrName: ownedUserKey, path: pathUserID, wantVariant: variantOff,
+			name:        "a jsonkit.Number with a fraction is not an identifier",
+			attr:        map[string]any{"id": jsonkit.Number("1.5")},
+			attrName:    ownedUserKey,
+			path:        pathUserID,
+			wantVariant: variantOff,
 		},
 		{
-			name: "a json.Number beyond any float is exact", attr: struct {
-				ID json.Number `json:"id"`
-			}{ID: json.Number("123456789012345678901234567890")},
+			name: "a jsonkit.Number beyond any float is exact", attr: struct {
+				ID jsonkit.Number `json:"id"`
+			}{ID: jsonkit.Number("123456789012345678901234567890")},
 			attrName: ownedUserKey, path: pathUserID, wantLookups: [][]string{{"ids:123456789012345678901234567890"}},
 			wantVariant: variantOn,
 		},
 		{
-			name: "a json.Number with a huge exponent is not read", attr: map[string]any{"id": json.Number("1e99999")},
-			attrName: ownedUserKey, path: pathUserID, wantVariant: variantOff,
+			name:        "a jsonkit.Number with a huge exponent is not read",
+			attr:        map[string]any{"id": jsonkit.Number("1e99999")},
+			attrName:    ownedUserKey,
+			path:        pathUserID,
+			wantVariant: variantOff,
 		},
 		{
 			name: "a nil embedded pointer whose type has MarshalJSON does not crash", attr: embedsTime{ID: keyAlice},

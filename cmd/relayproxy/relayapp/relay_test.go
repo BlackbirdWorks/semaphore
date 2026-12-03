@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -33,6 +33,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -679,7 +680,7 @@ func (r *relayRig) evaluate(key string) (int, any) {
 		Value any `json:"value"`
 	}
 
-	_ = json.Unmarshal([]byte(body), &out)
+	_ = jsonv2.Unmarshal([]byte(body), &out, jsonkit.Lenient())
 
 	return status, out.Value
 }
@@ -949,7 +950,7 @@ func TestRun_LogFormat(t *testing.T) {
 		wantLine string
 	}{
 		{name: "text is logfmt", format: "text", wantLine: `msg="crypto mode" fips140=false`},
-		{name: "json stays", format: "json", wantLine: `"msg":"crypto mode"`},
+		{name: "json stays", format: extJSON, wantLine: `"msg":"crypto mode"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

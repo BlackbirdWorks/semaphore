@@ -2,7 +2,7 @@ package postgresqlretriever
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -149,7 +150,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		// Parse the JSON config data into a map
 		var config map[string]any
 
-		unmarshalErr := json.Unmarshal(configData, &config)
+		unmarshalErr := jsonv2.Unmarshal(configData, &config, jsonkit.Lenient())
 		if unmarshalErr != nil {
 			r.logger.ErrorContext(ctx, "Failed to unmarshal config data",
 				slog.Any("error", unmarshalErr), slog.String("flagName", flagName))
@@ -172,7 +173,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	}
 
 	// Marshal the flag configurations to JSON
-	result, err := json.Marshal(flagConfigs)
+	result, err := jsonv2.Marshal(flagConfigs, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal flag configurations: %w", err)
 	}

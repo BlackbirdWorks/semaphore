@@ -1,7 +1,6 @@
 package flagdef
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -36,28 +36,28 @@ const (
 // converted into an InternalFlag to be used in the library.
 type InternalFlag struct {
 	// Variations are all the variations available for this flag. You can have as many variation as needed.
-	Variations *map[string]*any `json:"variations,omitempty" toml:"variations,omitempty" yaml:"variations,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Variations *map[string]*any `json:"variations,omitzero" toml:"variations,omitempty" yaml:"variations,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// Rules is the list of Rule for this flag.
 	// This an optional field.
-	Rules *[]Rule `json:"targeting,omitempty" toml:"targeting,omitempty" yaml:"targeting,omitempty"`
+	Rules *[]Rule `json:"targeting,omitzero" toml:"targeting,omitempty" yaml:"targeting,omitempty"`
 
 	// BucketingKey defines a source for a dynamic targeting key
-	BucketingKey *string `json:"bucketingKey,omitempty" toml:"bucketingKey,omitempty" yaml:"bucketingKey,omitempty"`
+	BucketingKey *string `json:"bucketingKey,omitzero" toml:"bucketingKey,omitempty" yaml:"bucketingKey,omitempty"`
 
 	// DefaultRule is the originalRule applied after checking that any other rules
 	// matched the user.
-	DefaultRule *Rule `json:"defaultRule,omitempty" toml:"defaultRule,omitempty" yaml:"defaultRule,omitempty"`
+	DefaultRule *Rule `json:"defaultRule,omitzero" toml:"defaultRule,omitempty" yaml:"defaultRule,omitempty"`
 
 	// Experimentation is your struct to configure an experimentation, it will allow you to configure a start date and
 	// an end date for your flag.
 	// When the experimentation is not running, the flag will serve the default value.
-	Experimentation *ExperimentationRollout `json:"experimentation,omitempty" toml:"experimentation,omitempty" yaml:"experimentation,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Experimentation *ExperimentationRollout `json:"experimentation,omitzero" toml:"experimentation,omitempty" yaml:"experimentation,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// Scheduled is your struct to configure an update on some fields of your flag over time.
 	// You can add several steps that updates the flag, this is typically used if you want to gradually add more user
 	// in your flag.
-	Scheduled *[]ScheduledStep `json:"scheduledRollout,omitempty" toml:"scheduledRollout,omitempty" yaml:"scheduledRollout,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	Scheduled *[]ScheduledStep `json:"scheduledRollout,omitzero" toml:"scheduledRollout,omitempty" yaml:"scheduledRollout,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 
 	// TrackEvents is false if you don't want to export the data in your data exporter.
 	// Default value is true
@@ -69,10 +69,10 @@ type InternalFlag struct {
 	// Version (optional) This field contains the version of the flag.
 	// The version is manually managed when you configure your flags, and it is used to display the information
 	// in the notifications and data collection.
-	Version *string `json:"version,omitempty" toml:"version,omitempty" yaml:"version,omitempty"`
+	Version *string `json:"version,omitzero" toml:"version,omitempty" yaml:"version,omitempty"`
 
 	// Metadata is a field containing information about your flag such as an issue tracker link, a description, etc ...
-	Metadata *map[string]any `json:"metadata,omitempty" toml:"metadata,omitempty" yaml:"metadata,omitempty"`
+	Metadata *map[string]any `json:"metadata,omitzero" toml:"metadata,omitempty" yaml:"metadata,omitempty"`
 }
 
 // Value is returning the Value associate to the flag.
@@ -579,14 +579,14 @@ func (f *InternalFlag) buildScheduledFlag(evaluationDate time.Time) (*InternalFl
 // deepCopyViaJSON copies the flag through its JSON form, so that modifying the copy never modifies the original flag.
 // The deep copy is done to fix this issue https://github.com/thomaspoignant/go-feature-flag/issues/2256
 func (f *InternalFlag) deepCopyViaJSON() (*InternalFlag, error) {
-	data, err := json.Marshal(f)
+	data, err := jsonkit.Marshal(f)
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag for the deep copy: %w", err)
 	}
 
 	var flagCopy *InternalFlag
 
-	unmarshalErr := json.Unmarshal(data, &flagCopy)
+	unmarshalErr := jsonkit.Unmarshal(data, &flagCopy)
 	if unmarshalErr != nil {
 		return nil, fmt.Errorf("decoding the flag for the deep copy: %w", unmarshalErr)
 	}

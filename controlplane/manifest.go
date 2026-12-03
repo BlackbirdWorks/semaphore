@@ -37,7 +37,7 @@ type ManifestObject struct { //nolint:govet // fieldalignment: the field order i
 	// Format is FormatYAML, FormatJSON or (flags only) FormatTOML.
 	Format string `json:"format" yaml:"format"`
 	// Version is the version of the content schema; 0 means ObjectVersion1.
-	Version int `json:"version,omitempty" yaml:"version,omitempty"`
+	Version int `json:"version,omitzero" yaml:"version,omitempty"`
 	// Checksum is the checksum of the exact stored bytes.
 	Checksum Checksum `json:"checksum" yaml:"checksum"`
 	// Size is the size of the stored bytes.

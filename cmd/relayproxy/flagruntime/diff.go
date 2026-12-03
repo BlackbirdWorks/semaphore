@@ -1,12 +1,13 @@
 package flagruntime
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Change tells what changed in one flag set. It is emitted once per rebuilt flag set after a swap.
@@ -163,7 +164,7 @@ func (r reevaluated) Internal() *flagdef.InternalFlag {
 
 // MarshalJSON encodes the flag.
 func (r reevaluated) MarshalJSON() ([]byte, error) {
-	data, err := json.Marshal(r.Flag)
+	data, err := jsonv2.Marshal(r.Flag, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag: %w", err)
 	}

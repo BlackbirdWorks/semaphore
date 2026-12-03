@@ -2,7 +2,7 @@ package sqsexporter
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var (
@@ -55,7 +56,7 @@ func (f *Exporter) Export(
 	}
 
 	for _, event := range events {
-		messageBody, err := json.Marshal(event)
+		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
 		if err != nil {
 			return fmt.Errorf("marshal SQS event: %w", err)
 		}

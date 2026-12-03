@@ -1,12 +1,14 @@
 package bootstrap
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"reflect"
 
 	"github.com/invopop/jsonschema"
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Connection types.
@@ -243,7 +245,7 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 func (c Connection) MarshalJSON() ([]byte, error) {
 	v, _ := c.MarshalYAML()
 
-	out, err := json.Marshal(v)
+	out, err := jsonv2.Marshal(v, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal connection: %w", err)
 	}
@@ -299,9 +301,9 @@ func (c Connection) aws() *AWS {
 
 // AWS holds the settings every AWS-family connection shares.
 type AWS struct {
-	Credentials *Credentials `json:"credentials,omitempty" yaml:"credentials,omitempty"`
-	Timeouts    *Timeouts    `json:"timeouts,omitempty"    yaml:"timeouts,omitempty"`
-	Retry       *Retry       `json:"retry,omitempty"       yaml:"retry,omitempty"`
+	Credentials *Credentials `json:"credentials,omitzero" yaml:"credentials,omitempty"`
+	Timeouts    *Timeouts    `json:"timeouts,omitzero"    yaml:"timeouts,omitempty"`
+	Retry       *Retry       `json:"retry,omitzero"       yaml:"retry,omitempty"`
 	// Endpoint overrides the service endpoint, for emulators.
 	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
 	Region   string `json:"region,omitempty"   yaml:"region,omitempty"`
