@@ -373,13 +373,9 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 		req.ETag = old.etag
 	}
 
-	obj, held, err := s.fetch(ctx, backend, w, old, req)
-	if held {
-		return old, nil
-	}
-
-	if err == nil && s.staleRead(w, old, &obj) {
-		return unavailable("the store answered with an older version than its listing named"), nil
+	obj, keep, err := s.fetch(ctx, backend, w, old, req)
+	if keep != nil {
+		return keep, nil
 	}
 
 	switch {
@@ -399,36 +395,41 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 	return &entry{listMarker: obj.Marker, etag: obj.ETag, body: obj.Bytes, modified: obj.Modified}, nil
 }
 
-// fetch reads the object, conditionally when a held entry has an ETag. A "not modified" answer says that the bytes held
-// are current. When the marker of those bytes is not known, or no listing was made, the answer proves nothing more and
-// the held entry stays (held is true). Otherwise the listing says another marker than the bytes held: the listing came
-// later than the answer, or the answer came from a replica that is behind. Neither may make the old bytes the newest
-// state under the marker of the listing, so the object is read whole, and its marker comes with its bytes.
+// fetch reads the object, conditionally when a held entry has an ETag. It returns the entry to use instead of the read
+// (keep) when there is one:
+//   - A "not modified" answer says that the bytes held are current. When the marker of those bytes is not known, or no
+//     listing was made, the answer proves nothing more and the held entry stays.
+//   - Otherwise the listing says another marker than the bytes held: the listing came later than the answer, or the
+//     answer came from a replica that is behind. Neither may make the old bytes the newest state under the marker of
+//     the listing, so the object is read whole, and its marker comes with its bytes.
+//   - A read that [lane.staleRead] refuses is a problem of this pass.
 func (s *lane) fetch(
 	ctx context.Context, backend Backend, w *want, old *entry, req objectstore.GetRequest,
-) (objectstore.Object, bool, error) {
+) (objectstore.Object, *entry, error) {
 	obj, err := backend.Store.Get(ctx, req)
-	if !errors.Is(err, objectstore.ErrNotModified) || old == nil {
-		return obj, false, wrapGet(err)
+	if errors.Is(err, objectstore.ErrNotModified) && old != nil {
+		if old.listMarker == "" || w.marker == "" {
+			return objectstore.Object{}, old, nil
+		}
+
+		s.disagreed.Add(1)
+
+		req.ETag = ""
+		obj, err = backend.Store.Get(ctx, req)
 	}
 
-	if old.listMarker == "" || w.marker == "" {
-		return objectstore.Object{}, true, nil
+	if err == nil && s.staleRead(w, old, &obj) {
+		return objectstore.Object{}, unavailable("the store answered with an older version than its listing named"), nil
 	}
 
-	s.disagreed.Add(1)
-
-	req.ETag = ""
-	obj, err = backend.Store.Get(ctx, req)
-
-	return obj, false, wrapGet(err)
+	return obj, nil, wrapGet(err)
 }
 
 // staleRead tells that a read is not the object the listing named and is provably older than what the lane knows, so
 // that it must not be applied: a replica that is behind answers with a version that was already delivered, and
-// delivering it again would make the consumer go back (the newest state wins). The object is a problem of this pass
-// only (as when the store fails): the consumer keeps the version it has, the held entry stays in the cache under its
-// own marker, which is not the listing's, and the next pass reads again.
+// delivering it again would make the consumer go back (the newest state wins). The object is then a problem of this
+// pass only (as when the store fails): the consumer keeps the version it has, the held entry stays in the cache under
+// its own marker, which is not the listing's, and the next pass reads again.
 //
 // What the lane knows is the date of the bytes it holds and the date that the listing gave for the object. The rule, in
 // full:

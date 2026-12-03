@@ -34,14 +34,6 @@ type racing struct {
 	notModified bool
 }
 
-// lag arms the replica that is behind: the next read of the key returns these bytes, dated at modified.
-func (r *racing) lag(body string, modified time.Time) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.older, r.olderModified = body, modified
-}
-
 func (r *racing) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if req.Key != r.key {
 		return r.memStore.Get(ctx, req)
@@ -73,6 +65,14 @@ func (r *racing) Get(ctx context.Context, req objectstore.GetRequest) (objectsto
 	}
 
 	return r.memStore.Get(ctx, req)
+}
+
+// lag arms the replica that is behind: the next read of the key returns these bytes, dated at modified.
+func (r *racing) lag(body string, modified time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.older, r.olderModified = body, modified
 }
 
 // flagBytesOf is the content of the flag file of the last flag set file event, "" when there is none.
@@ -217,7 +217,12 @@ func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 			run()
 
 			assert.Equal(t, tt.wantSeen, seen, "what the consumer was given, in order")
-			assert.Equal(t, tt.wantDisagreements, src.Stats().Disagreements, "reads of another marker than their listing")
+			assert.Equal(
+				t,
+				tt.wantDisagreements,
+				src.Stats().Disagreements,
+				"reads of another marker than their listing",
+			)
 		})
 	}
 }

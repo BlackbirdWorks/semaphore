@@ -122,39 +122,6 @@ func (s *advStore) Get(ctx context.Context, req objectstore.GetRequest) (objects
 	return obj, err
 }
 
-// advLagged is the answer of a replica that is behind.
-type advLagged struct {
-	err error
-	obj objectstore.Object
-}
-
-// laggingRead is the answer of a replica that has not seen the last write of the key: the version before it, with its
-// own marker and date. It reports false when the key was written once only.
-func (s *advStore) laggingRead(req objectstore.GetRequest) (advLagged, bool) {
-	s.mu.Lock()
-	prev, ok := s.behind[req.Key]
-	s.mu.Unlock()
-
-	if !ok || int64(len(prev.body)) > req.Limit {
-		return advLagged{}, false
-	}
-
-	body := []byte(prev.body)
-	tag := etagOf(body)
-	marker := tag + "/" + strconv.Itoa(len(body))
-
-	if !s.content {
-		tag = fmt.Sprintf("\"g%d\"", prev.gen)
-		marker = tag + "/" + strconv.Itoa(len(body))
-	}
-
-	if req.ETag != "" && req.ETag == tag {
-		return advLagged{err: objectstore.ErrNotModified}, true
-	}
-
-	return advLagged{obj: objectstore.Object{Bytes: body, ETag: tag, Marker: marker, Modified: prev.modified}}, true
-}
-
 func (s *advStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	var (
 		page objectstore.ListPage
@@ -211,6 +178,39 @@ func (s *advStore) Head(ctx context.Context, key string) (objectstore.ListEntry,
 	}
 
 	return entry, err
+}
+
+// advLagged is the answer of a replica that is behind.
+type advLagged struct {
+	err error
+	obj objectstore.Object
+}
+
+// laggingRead is the answer of a replica that has not seen the last write of the key: the version before it, with its
+// own marker and date. It reports false when the key was written once only.
+func (s *advStore) laggingRead(req objectstore.GetRequest) (advLagged, bool) {
+	s.mu.Lock()
+	prev, ok := s.behind[req.Key]
+	s.mu.Unlock()
+
+	if !ok || int64(len(prev.body)) > req.Limit {
+		return advLagged{}, false
+	}
+
+	body := []byte(prev.body)
+	tag := etagOf(body)
+	marker := tag + "/" + strconv.Itoa(len(body))
+
+	if !s.content {
+		tag = fmt.Sprintf("\"g%d\"", prev.gen)
+		marker = tag + "/" + strconv.Itoa(len(body))
+	}
+
+	if req.ETag != "" && req.ETag == tag {
+		return advLagged{err: objectstore.ErrNotModified}, true
+	}
+
+	return advLagged{obj: objectstore.Object{Bytes: body, ETag: tag, Marker: marker, Modified: prev.modified}}, true
 }
 
 // Modes of a held request: it answers with the data of the moment it was released (advFresh), of the moment it arrived

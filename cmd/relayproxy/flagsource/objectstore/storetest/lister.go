@@ -290,15 +290,11 @@ func caseGetMarker(t *testing.T, fix *ListerFixture) {
 	key := setsPrefix + "a.yaml"
 
 	markerOfKey := func() string {
-		for _, entry := range listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: setsPrefix}) {
-			if entry.Key == key {
-				return entry.Marker
-			}
-		}
+		entries := listEntries(t, fix.Lister, objectstore.ListRequest{Prefix: setsPrefix})
+		require.Len(t, entries, 1, "only the key is listed")
+		assert.Equal(t, key, entries[0].Key)
 
-		require.FailNow(t, "the key is not listed")
-
-		return ""
+		return entries[0].Marker
 	}
 
 	contents := []string{"first bytes", "second bytes, longer", "first bytes"}

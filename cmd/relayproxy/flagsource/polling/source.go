@@ -43,13 +43,13 @@ type Source struct {
 	log      *slog.Logger
 	sources  []SourceSpec
 	stats    flagsource.Stats
-	// disagreed counts the reads whose marker was not the listing's (see [flagsource.Stats.Disagreements]).
-	disagreed atomic.Uint64
 	cfg      Config
 	// seq counts the states that the outlet sent and the changes of the places to look at: a pass notes it when it
 	// starts. shaped is its value after the last change of the places: what a pass that started before it saw is old.
-	seq    atomic.Uint64
-	shaped uint64
+	seq atomic.Uint64
+	// disagreed counts the reads whose marker was not the listing's (see [flagsource.Stats.Disagreements]).
+	disagreed atomic.Uint64
+	shaped    uint64
 	// defRev counts the changes of def: the marker of its flag set file.
 	defRev uint64
 	// emitMu orders what the lanes send: the events of a lane and the end of its pass go out together.
