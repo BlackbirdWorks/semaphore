@@ -398,12 +398,14 @@ server:
 `SIGTERM` or `SIGINT` starts the shutdown. A second `SIGTERM` or `SIGINT` while it runs stops the relay hard at once.
 The steps run in this order:
 
-1. `/readyz` (on the `api` listener and on the `ops` listener) answers 503 `shutting-down`; the listeners stay open.
+1. `/readyz` (on the `api` listener and on the `ops` listener) answers 503 `shutting-down`; the listeners stay open, and
+   `/livez` keeps answering 200 until the process exits.
 2. The drain delay (`server.shutdown.drainDelay`, or `SEMAPHORE_SHUTDOWN_DRAIN_DELAY`): the relay keeps serving every
    request, so that load balancers and Kubernetes stop sending traffic. `0s` (the default) means no delay.
 3. The change streams close, so that their clients reconnect elsewhere and the server can drain.
 4. The HTTP servers stop gracefully: the requests in flight finish.
-5. The core stops: the event queues are flushed to the exporters and the cache directory is written.
+5. The core stops: its loops end, the exporters flush what they hold with the time that is left, the cache directory is
+   written, and the connections and the clients of the stores are released.
 6. OpenTelemetry stops last, so that the spans of the steps above are exported: it flushes the spans and the metrics
    within its own 3 seconds, which do not come out of the timeout.
 
@@ -412,6 +414,16 @@ bounds steps 3 to 5. Neither the drain delay nor step 6 is part of it, so the lo
 plus the timeout, plus up to 3 seconds for the last OpenTelemetry flush when a collector does not answer (one `warn`
 line, and the spans not yet sent are lost). When the timeout ends first the relay stops hard: the servers close, the requests still in flight are cut, the
 log lists what was cut (`shutdown: stopped hard`), and the process exits with status 1. A clean shutdown exits with 0.
+Every wait of steps 3 to 5 ends with the timeout, so the shutdown never waits for a part that does not answer:
+
+- An exporter flushes within its own `drainTimeout` (see [exporters](#exporters-name)) and never past the timeout. A call to
+  a destination that does not answer is cancelled at that deadline. The events that were not sent are counted as `drain`
+  drops in the exporter status, and the log has one `warn` line with their number (never the events or the error of the
+  destination).
+- A call to a store that ignores its context cannot be cancelled: the relay stops waiting for it at the deadline, logs
+  that the loops did not stop, and exits with status 1. The process exit ends the call.
+- A notifier call in progress cannot be cancelled either: what is still queued for the notifier is dropped and counted.
+
 Both settings are read at the start (a reload does not change them), are durations of at most `10m` (the timeout is positive, the drain delay may be `0s`), and the variable wins over the file, and a value that does not parse
 stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for Kubernetes.
 

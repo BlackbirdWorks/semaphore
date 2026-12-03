@@ -99,7 +99,8 @@ With the default sizes, the most events the relay holds for one exporter is the 
   error names the entry by section, index and name, never a secret.
 - An exporter whose settings are unchanged keeps its queue and events. A changed or removed exporter gets a final
   flush within `drainTimeout` (default `10s`, at most `10m`). Events it did not send by then are counted as `drain`.
-- On shutdown the relay delivers what it holds and flushes every exporter, each within `drainTimeout`.
+- On shutdown the relay delivers what it holds and flushes every exporter, each within `drainTimeout` and within the
+  shutdown timeout, whichever ends first. The call to a destination that does not answer is cancelled then.
 - An event is delivered once, to the old exporter or the new one, never twice.
 
 ## Notifiers
