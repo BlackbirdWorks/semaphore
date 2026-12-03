@@ -16,7 +16,8 @@ import (
 // flags themselves and the report of the unknown fields; the tree lets both use one parse, and lets a reader that
 // holds the previous generation decode only the flags whose text changed (see [FlagsTree.Entries]).
 //
-// A tree is not safe for concurrent use: the check of an entry rewrites time nodes of that entry.
+// A tree is not safe for concurrent use: the check of an entry rewrites time nodes of that entry, and a reader that
+// takes a tree from an earlier reader gets it back as the text gave it by [FlagsTree.Restore].
 type FlagsTree struct {
 	doc *yaml.Node
 	// second is why a second document could not be skipped: the unknown fields of such a file are not reported.
@@ -25,6 +26,12 @@ type FlagsTree struct {
 	fields map[reflect.Type]map[string]reflect.Type
 	// stack is the path stack of the checks, kept between them.
 	stack []pathElem
+	// entries and plain are the list of [FlagsTree.Entries], once listed is true.
+	entries []FlagEntry
+	// rewritten is what the checks rewrote in the tree, so that [FlagsTree.Restore] can put it back.
+	rewritten []rewrite
+	listed    bool
+	plain     bool
 }
 
 // FlagEntry is one flag of a flag file whose top level is a plain mapping.
@@ -114,57 +121,17 @@ func (t *FlagsTree) UnknownFields() (DecodeInfo, error) {
 }
 
 // Entries lists the flags of a file whose top level is a plain mapping of string keys that are all different, with no
-// merge key and no alias anywhere, sorted by name. ok is false for any other file: it is read as a whole.
+// merge key and no alias anywhere, sorted by name. ok is false for any other file: it is read as a whole. The list is
+// made by the first call, before any check of the tree, and the next calls give the same list (the digests are taken
+// over the text as it was read): a reader that takes the tree from an earlier one does not hash it again. The caller
+// does not change the list.
 func (t *FlagsTree) Entries() ([]FlagEntry, bool) {
-	top, ok := t.topMapping()
-	if !ok {
-		return nil, false
+	if !t.listed {
+		t.entries, t.plain = t.listEntries()
+		t.listed = true
 	}
 
-	entries := make([]FlagEntry, 0, len(top.Content)/keyPair)
-	seen := make(map[string]struct{}, len(top.Content)/keyPair)
-
-	var scratch []byte
-
-	for i := 0; i+1 < len(top.Content); i += keyPair {
-		key, value := top.Content[i], top.Content[i+1]
-		if key.Kind != yaml.ScalarNode || key.Tag != tagStr {
-			return nil, false
-		}
-
-		if _, dup := seen[key.Value]; dup {
-			return nil, false
-		}
-
-		seen[key.Value] = struct{}{}
-
-		var plain bool
-
-		scratch, plain = appendNode(scratch[:0], value)
-		if !plain {
-			return nil, false
-		}
-
-		entries = append(entries, FlagEntry{
-			Name:   key.Value,
-			Digest: sha256.Sum256(scratch),
-			key:    key,
-			value:  value,
-		})
-	}
-
-	slices.SortFunc(entries, func(a, b FlagEntry) int {
-		switch {
-		case a.Name < b.Name:
-			return -1
-		case a.Name > b.Name:
-			return 1
-		default:
-			return 0
-		}
-	})
-
-	return entries, true
+	return t.entries, t.plain
 }
 
 // appendNode writes the form of a node tree that its digest is taken over. Every field has a length or a kind in
@@ -256,6 +223,7 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 	}
 
 	t.fields, t.stack = walk.fields, walk.stack[:0]
+	t.rewritten = append(t.rewritten, walk.rewritten...)
 
 	if err != nil {
 		return nil, nil, err
@@ -281,7 +249,10 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error) {
 // entry: the check rewrites time nodes.
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 	walk := walker{fields: t.fields, stack: t.stack[:0]}
-	defer func() { t.fields, t.stack = walk.fields, walk.stack[:0] }()
+	defer func() {
+		t.fields, t.stack = walk.fields, walk.stack[:0]
+		t.rewritten = append(t.rewritten, walk.rewritten...)
+	}()
 
 	err := walk.walk(childPath(nil, entry.Name), entry.value, reflect.TypeFor[Flags]().Elem(), 1)
 	if err != nil {
@@ -297,6 +268,71 @@ func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error) {
 	}
 
 	return FlagCheck{Unknown: walk.unknown, Steps: walk.steps}, nil
+}
+
+// Restore puts back what the checks rewrote: a time that the strict read took for a timestamp is a string again, as
+// the text gave it. The tree is then the one that [ParseFlagsTree] returned, and a reader that decodes it sees what a
+// reader of a new parse sees. The digests of the entries are the same before and after: the checks do not change them
+// after the entries are listed, and Restore puts the nodes back.
+func (t *FlagsTree) Restore() {
+	for _, held := range slices.Backward(t.rewritten) {
+		held.node.Tag, held.node.Style = held.tag, held.style
+	}
+
+	t.rewritten = nil
+}
+
+// listEntries makes the list of [FlagsTree.Entries].
+func (t *FlagsTree) listEntries() ([]FlagEntry, bool) {
+	top, ok := t.topMapping()
+	if !ok {
+		return nil, false
+	}
+
+	entries := make([]FlagEntry, 0, len(top.Content)/keyPair)
+	seen := make(map[string]struct{}, len(top.Content)/keyPair)
+
+	var scratch []byte
+
+	for i := 0; i+1 < len(top.Content); i += keyPair {
+		key, value := top.Content[i], top.Content[i+1]
+		if key.Kind != yaml.ScalarNode || key.Tag != tagStr {
+			return nil, false
+		}
+
+		if _, dup := seen[key.Value]; dup {
+			return nil, false
+		}
+
+		seen[key.Value] = struct{}{}
+
+		var plain bool
+
+		scratch, plain = appendNode(scratch[:0], value)
+		if !plain {
+			return nil, false
+		}
+
+		entries = append(entries, FlagEntry{
+			Name:   key.Value,
+			Digest: sha256.Sum256(scratch),
+			key:    key,
+			value:  value,
+		})
+	}
+
+	slices.SortFunc(entries, func(a, b FlagEntry) int {
+		switch {
+		case a.Name < b.Name:
+			return -1
+		case a.Name > b.Name:
+			return 1
+		default:
+			return 0
+		}
+	})
+
+	return entries, true
 }
 
 // topMapping returns the mapping at the top of the document, when the document is one.

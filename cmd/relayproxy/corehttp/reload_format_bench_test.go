@@ -9,21 +9,26 @@ import (
 	"testing"
 )
 
+const (
+	formatJSON = "json"
+	formatTOML = "toml"
+)
+
 // reloadFlagsText is a flag file of n flags in the given format. It holds the same flags as
 // [loadtest.ManyFlagsYAMLChanged] (static, targeting and percentage rollout flags, in turn); the first changed flags
 // track events, the others are the same text in every variant.
-func reloadFlagsText(format string, n, changed int) string {
+func reloadFlagsText(format string, count, changed int) string {
 	var text strings.Builder
 
-	if format == "json" {
+	if format == formatJSON {
 		text.WriteString("{")
 	}
 
-	for i := range n {
+	for i := range count {
 		track := i < changed
 
 		switch format {
-		case "json":
+		case formatJSON:
 			if i > 0 {
 				text.WriteString(",")
 			}
@@ -34,11 +39,15 @@ func reloadFlagsText(format string, n, changed int) string {
 			case 0:
 				text.WriteString(`"defaultRule":{"variation":"A"}}`)
 			case 1:
-				fmt.Fprintf(&text, `"targeting":[{"query":"key eq \"user-%d\"","variation":"A"}],"defaultRule":{"variation":"B"}}`, i)
+				fmt.Fprintf(
+					&text,
+					`"targeting":[{"query":"key eq \"user-%d\"","variation":"A"}],"defaultRule":{"variation":"B"}}`,
+					i,
+				)
 			default:
 				text.WriteString(`"defaultRule":{"percentage":{"A":50,"B":50}}}`)
 			}
-		case "toml":
+		case formatTOML:
 			fmt.Fprintf(&text, "[flag-%d]\ntrackEvents = %t\n[flag-%d.variations]\nA = true\nB = false\n", i, track, i)
 
 			switch i % 3 {
@@ -58,7 +67,9 @@ func reloadFlagsText(format string, n, changed int) string {
 				text.WriteString("  defaultRule:\n    variation: A\n")
 			case 1:
 				fmt.Fprintf(
-					&text, "  targeting:\n    - query: key eq \"user-%d\"\n      variation: A\n  defaultRule:\n    variation: B\n", i,
+					&text,
+					"  targeting:\n    - query: key eq \"user-%d\"\n      variation: A\n  defaultRule:\n    variation: B\n",
+					i,
 				)
 			default:
 				text.WriteString("  defaultRule:\n    percentage:\n      A: 50\n      B: 50\n")
@@ -66,7 +77,7 @@ func reloadFlagsText(format string, n, changed int) string {
 		}
 	}
 
-	if format == "json" {
+	if format == formatJSON {
 		text.WriteString("}")
 	}
 
@@ -77,7 +88,7 @@ func reloadFlagsText(format string, n, changed int) string {
 // round (1% of its flags are edited, so the parse of the whole file is what the round costs), or it does not change
 // and the pass finds nothing to load. Allocations per operation are the evidence; time is noise below 5%.
 func BenchmarkReloadFormats(b *testing.B) {
-	for _, format := range []string{"yaml", "json", "toml"} {
+	for _, format := range []string{"yaml", formatJSON, formatTOML} {
 		for _, flags := range []int{100, 1000, 10000} {
 			name := format + "/flags=" + strconv.Itoa(flags)
 

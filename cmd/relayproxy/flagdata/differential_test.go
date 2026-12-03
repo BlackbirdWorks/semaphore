@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"embed"
-	jsonv2 "encoding/json/v2"
 	"encoding/hex"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"path"
 	"slices"
@@ -23,12 +23,23 @@ import (
 //go:embed testdata/fixtures
 var fixtures embed.FS
 
+// corpusFiles are the flag files that the load path reads in the differential test: the examples of the documents and
+// the flag files of the test data of the repository, as they were when the golden files were made.
+//
+//go:embed testdata/corpus
+var corpusFiles embed.FS
+
 const (
-	corpusDir     = "corpus/"
-	goldenCold    = "differential-cold.txt"
-	goldenReload  = "differential-reload.txt"
+	corpusDir    = "testdata/corpus"
+	goldenCold   = "differential-cold.txt"
+	goldenReload = "differential-reload.txt"
 	// listedFlags is the size of a flag set up to which every flag is listed in the golden files.
 	listedFlags   = 100
+	extYAML       = "yaml"
+	extJSON       = "json"
+	extTOML       = "toml"
+	extYML        = "yml"
+	jsonOneFlag   = `{"f": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}}}`
 	corpusFileKey = "flags/c."
 	corpusSetBody = "apiKeys: [key-a]\nflags:\n  - {key: flags/c.%s}\n"
 )
@@ -49,94 +60,157 @@ func hand() []corpusCase {
 	)
 
 	cases := []corpusCase{
-		{"empty", "yaml", ""},
-		{"blank", "yaml", "\n\n  \n"},
-		{"comment-only", "yaml", "# nothing here\n"},
-		{"good", "yaml", good},
-		{"good-two", "yaml", two},
-		{"duplicate-flag", "yaml", good + good},
-		{"duplicate-field", "yaml", "f:\n  variations: {a: 1}\n  variations: {a: 2}\n  defaultRule: {variation: a}\n"},
-		{"anchor-alias", "yaml", "f: &f\n  variations: {a: 1}\n  defaultRule: {variation: a}\ng: *f\n"},
-		{"merge-key", "yaml", "base: &b\n  variations: {a: 1}\n  defaultRule: {variation: a}\nf:\n  <<: *b\n  trackEvents: false\n"},
-		{"anchored-variation", "yaml", "f:\n  variations: {a: &v 1, b: *v}\n  defaultRule: {variation: a}\n"},
-		{"second-document", "yaml", good + "---\nh:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
-		{"second-document-invalid", "yaml", good + "---\n- not\n- a mapping: [\n"},
-		{"leading-document-marker", "yaml", "---\n" + good},
-		{"type-error-variations", "yaml", "f:\n  variations: [1, 2]\n  defaultRule: {variation: a}\n"},
-		{"type-error-track", "yaml", "f:\n  variations: {a: 1}\n  trackEvents: [x]\n  defaultRule: {variation: a}\n"},
-		{"type-error-percentage", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {percentage: {a: x, b: 50}}\n"},
-		{"unknown-field", "yaml", "f:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n  bogus: 1\n"},
-		{"unknown-nested", "yaml", "f:\n  variations: {a: 1}\n  defaultRule: {variation: a, bogus: {x: 1}}\n"},
-		{"unknown-and-good", "yaml", good + "g:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n  extra: [1, 2]\n"},
-		{"no-variations", "yaml", "f:\n  defaultRule: {variation: a}\n"},
-		{"unknown-variation", "yaml", "f:\n  variations: {a: 1}\n  defaultRule: {variation: nope}\n"},
-		{"bad-query", "yaml", "f:\n  variations: {a: 1}\n  targeting:\n    - query: key eq\n      variation: a\n  defaultRule: {variation: a}\n"},
-		{"one-bad-one-good", "yaml", good + "g:\n  variations: {a: 1}\n  defaultRule: {variation: zz}\n"},
-		{"date-quoted", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
-			"    - date: \"2030-01-01T12:00:00Z\"\n      variations: {a: 2}\n"},
-		{"date-unquoted", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
-			"    - date: 2030-01-01T12:00:00Z\n      variations: {a: 2}\n"},
-		{"date-plain-day", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
-			"    - date: 2030-01-01\n      variations: {a: 2}\n"},
-		{"date-bad", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+		{"empty", extYAML, ""},
+		{"blank", extYAML, "\n\n  \n"},
+		{"comment-only", extYAML, "# nothing here\n"},
+		{"good", extYAML, good},
+		{"good-two", extYAML, two},
+		{"duplicate-flag", extYAML, good + good},
+		{"duplicate-field", extYAML, "f:\n  variations: {a: 1}\n  variations: {a: 2}\n  defaultRule: {variation: a}\n"},
+		{"anchor-alias", extYAML, "f: &f\n  variations: {a: 1}\n  defaultRule: {variation: a}\ng: *f\n"},
+		{
+			"merge-key",
+			extYAML,
+			"base: &b\n  variations: {a: 1}\n  defaultRule: {variation: a}\nf:\n  <<: *b\n  trackEvents: false\n",
+		},
+		{"anchored-variation", extYAML, "f:\n  variations: {a: &v 1, b: *v}\n  defaultRule: {variation: a}\n"},
+		{"second-document", extYAML, good + "---\nh:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
+		{"second-document-invalid", extYAML, good + "---\n- not\n- a mapping: [\n"},
+		{"leading-document-marker", extYAML, "---\n" + good},
+		{"type-error-variations", extYAML, "f:\n  variations: [1, 2]\n  defaultRule: {variation: a}\n"},
+		{"type-error-track", extYAML, "f:\n  variations: {a: 1}\n  trackEvents: [x]\n  defaultRule: {variation: a}\n"},
+		{
+			"type-error-percentage",
+			extYAML,
+			"f:\n  variations: {a: 1, b: 2}\n  defaultRule: {percentage: {a: x, b: 50}}\n",
+		},
+		{"unknown-field", extYAML, "f:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n  bogus: 1\n"},
+		{"unknown-nested", extYAML, "f:\n  variations: {a: 1}\n  defaultRule: {variation: a, bogus: {x: 1}}\n"},
+		{
+			"unknown-and-good",
+			extYAML,
+			good + "g:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n  extra: [1, 2]\n",
+		},
+		{"no-variations", extYAML, "f:\n  defaultRule: {variation: a}\n"},
+		{"unknown-variation", extYAML, "f:\n  variations: {a: 1}\n  defaultRule: {variation: nope}\n"},
+		{
+			"bad-query",
+			extYAML,
+			"f:\n  variations: {a: 1}\n  targeting:\n    - query: key eq\n      variation: a\n  defaultRule: {variation: a}\n",
+		},
+		{"one-bad-one-good", extYAML, good + "g:\n  variations: {a: 1}\n  defaultRule: {variation: zz}\n"},
+		{
+			"date-quoted",
+			extYAML,
+			"f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+				"    - date: \"2030-01-01T12:00:00Z\"\n      variations: {a: 2}\n",
+		},
+		{
+			"date-unquoted",
+			extYAML,
+			"f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+				"    - date: 2030-01-01T12:00:00Z\n      variations: {a: 2}\n",
+		},
+		{
+			"date-plain-day",
+			extYAML,
+			"f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+				"    - date: 2030-01-01\n      variations: {a: 2}\n",
+		},
+		{"date-bad", extYAML, "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
 			"    - date: \"tomorrow\"\n      variations: {a: 2}\n"},
-		{"date-anchored", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
-			"    - date: &d \"2030-01-01T12:00:00Z\"\n      variations: {a: 2}\n"},
-		{"date-and-flag-after", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  experimentation:\n" +
-			"    start: \"2030-01-01T12:00:00Z\"\n    end: \"2030-02-01T12:00:00+02:00\"\n" + "g:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
-		{"top-level-list", "yaml", "- f\n- g\n"},
-		{"top-level-scalar", "yaml", "just text\n"},
-		{"non-string-key", "yaml", "1:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
-		{"null-key", "yaml", "~:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
-		{"flag-null", "yaml", "f:\n"},
-		{"flag-scalar", "yaml", "f: 3\n"},
-		{"tab-indent", "yaml", "f:\n\tvariations: {a: 1}\n"},
-		{"unterminated-flow", "yaml", "f: {variations: {a: 1\n"},
-		{"invalid-utf8", "yaml", "f:\n  variations: {a: \"\xff\xfe\"}\n  defaultRule: {variation: a}\n"},
-		{"json-text-in-yaml", "yaml", `{"f": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}}}`},
-		{"json-text-with-comment", "yaml", "{\"f\": {\"variations\": {\"a\": 1}, \"defaultRule\": {\"variation\": \"a\"}}} # tail\n"},
-		{"deep-nesting", "yaml", "f:\n  variations: {a: " + strings.Repeat("[", 400) + strings.Repeat("]", 400) + "}\n  defaultRule: {variation: a}\n"},
-		{"long-string", "yaml", "f:\n  variations: {a: \"" + strings.Repeat("x", 1<<20) + "\"}\n  defaultRule: {variation: a}\n"},
-		{"json-good", "json", `{"f": {"variations": {"a": 1, "b": 2}, "defaultRule": {"variation": "a"}}}`},
-		{"json-empty-object", "json", `{}`},
-		{"json-empty", "json", ``},
-		{"json-trailing-comma", "json", `{"f": {"variations": {"a": 1},}}`},
-		{"json-duplicate-flag", "json", `{"f": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}}, "f": {"variations": {"a": 2}}}`},
-		{"json-unknown-field", "json", `{"f": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}, "bogus": 1}}`},
-		{"json-type-error", "json", `{"f": {"variations": [1], "defaultRule": {"variation": "a"}}}`},
-		{"json-date", "json", `{"f": {"variations": {"a": 1, "b": 2}, "defaultRule": {"variation": "a"}, ` +
+		{
+			"date-anchored",
+			extYAML,
+			"f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+				"    - date: &d \"2030-01-01T12:00:00Z\"\n      variations: {a: 2}\n",
+		},
+		{
+			"date-and-flag-after",
+			extYAML,
+			"f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  experimentation:\n" +
+				"    start: \"2030-01-01T12:00:00Z\"\n    end: \"2030-02-01T12:00:00+02:00\"\n" +
+				"g:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n",
+		},
+		{"top-level-list", extYAML, "- f\n- g\n"},
+		{"top-level-scalar", extYAML, "just text\n"},
+		{"non-string-key", extYAML, "1:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
+		{"null-key", extYAML, "~:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
+		{"flag-null", extYAML, "f:\n"},
+		{"flag-scalar", extYAML, "f: 3\n"},
+		{"tab-indent", extYAML, "f:\n\tvariations: {a: 1}\n"},
+		{"unterminated-flow", extYAML, "f: {variations: {a: 1\n"},
+		{"invalid-utf8", extYAML, "f:\n  variations: {a: \"\xff\xfe\"}\n  defaultRule: {variation: a}\n"},
+		{"json-text-in-yaml", extYAML, jsonOneFlag},
+		{
+			"json-text-with-comment",
+			extYAML,
+			"{\"f\": {\"variations\": {\"a\": 1}, \"defaultRule\": {\"variation\": \"a\"}}} # tail\n",
+		},
+		{
+			"deep-nesting",
+			extYAML,
+			"f:\n  variations: {a: " + strings.Repeat(
+				"[",
+				400,
+			) + strings.Repeat(
+				"]",
+				400,
+			) + "}\n  defaultRule: {variation: a}\n",
+		},
+		{
+			"long-string",
+			extYAML,
+			"f:\n  variations: {a: \"" + strings.Repeat("x", 1<<20) + "\"}\n  defaultRule: {variation: a}\n",
+		},
+		{"json-good", extJSON, `{"f": {"variations": {"a": 1, "b": 2}, "defaultRule": {"variation": "a"}}}`},
+		{"json-empty-object", extJSON, `{}`},
+		{"json-empty", extJSON, ``},
+		{"json-trailing-comma", extJSON, `{"f": {"variations": {"a": 1},}}`},
+		{
+			"json-duplicate-flag",
+			extJSON,
+			`{"f": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}}, "f": {"variations": {"a": 2}}}`,
+		},
+		{
+			"json-unknown-field",
+			extJSON,
+			`{"f": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}, "bogus": 1}}`,
+		},
+		{"json-type-error", extJSON, `{"f": {"variations": [1], "defaultRule": {"variation": "a"}}}`},
+		{"json-date", extJSON, `{"f": {"variations": {"a": 1, "b": 2}, "defaultRule": {"variation": "a"}, ` +
 			`"scheduledRollout": [{"date": "2030-01-01T12:00:00Z", "variations": {"a": 2}}]}}`},
-		{"json-two-values", "json", `{"f": {"variations": {"a": 1}}} {"g": 1}`},
-		{"json-array", "json", `[1, 2]`},
-		{"toml-good", "toml", "[f]\n[f.variations]\na = 1\nb = 2\n[f.defaultRule]\nvariation = \"a\"\n"},
-		{"toml-empty", "toml", ""},
-		{"toml-bad", "toml", "[f\nvariations = 1\n"},
-		{"toml-unknown-field", "toml", "[f]\nbogus = 1\n[f.variations]\na = 1\n[f.defaultRule]\nvariation = \"a\"\n"},
-		{"toml-duplicate", "toml", "[f]\n[f.variations]\na = 1\n[f]\n"},
-		{"toml-date", "toml", "[f]\n[f.variations]\na = 1\nb = 2\n[f.defaultRule]\nvariation = \"a\"\n" +
+		{"json-two-values", extJSON, `{"f": {"variations": {"a": 1}}} {"g": 1}`},
+		{"json-array", extJSON, `[1, 2]`},
+		{"toml-good", extTOML, "[f]\n[f.variations]\na = 1\nb = 2\n[f.defaultRule]\nvariation = \"a\"\n"},
+		{"toml-empty", extTOML, ""},
+		{"toml-bad", extTOML, "[f\nvariations = 1\n"},
+		{"toml-unknown-field", extTOML, "[f]\nbogus = 1\n[f.variations]\na = 1\n[f.defaultRule]\nvariation = \"a\"\n"},
+		{"toml-duplicate", extTOML, "[f]\n[f.variations]\na = 1\n[f]\n"},
+		{"toml-date", extTOML, "[f]\n[f.variations]\na = 1\nb = 2\n[f.defaultRule]\nvariation = \"a\"\n" +
 			"[[f.scheduledRollout]]\ndate = 2030-01-01T12:00:00Z\n[f.scheduledRollout.variations]\na = 2\n"},
-		{"yml-extension", "yml", good},
+		{"yml-extension", extYML, good},
+		{"huge-many-flags", extYAML, manyFlags(20000, "")},
 	}
 
-	return append(cases, corpusCase{"huge-many-flags", "yaml", manyFlags(20000, "")})
+	return cases
 }
 
 // corpus lists the flag files of the differential test: the hand made ones and the files of the embedded corpus.
 func corpus(t *testing.T) []corpusCase {
 	t.Helper()
 
-	cases := hand()
+	cases := slices.Grow(hand(), 300)
 
-	for _, name := range fixture.List(t, fixtures) {
-		file, ok := strings.CutPrefix(name, corpusDir)
-		if !ok {
-			continue
-		}
+	files, err := corpusFiles.ReadDir(corpusDir)
+	require.NoError(t, err)
 
-		ext := strings.TrimPrefix(path.Ext(file), ".")
+	for _, entry := range files {
+		body, readErr := corpusFiles.ReadFile(path.Join(corpusDir, entry.Name()))
+		require.NoError(t, readErr)
+
 		cases = append(cases, corpusCase{
-			name: strings.TrimSuffix(file, path.Ext(file)) + "." + ext, ext: ext,
-			body: fixture.ReadString(t, fixtures, name),
+			name: entry.Name(), ext: strings.TrimPrefix(path.Ext(entry.Name()), "."), body: string(body),
 		})
 	}
 
@@ -146,9 +220,9 @@ func corpus(t *testing.T) []corpusCase {
 // baseFile is the flag file that a reload starts from, in the format of the file.
 func baseFile(ext string) string {
 	switch ext {
-	case "json":
+	case extJSON:
 		return `{"base": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}}}`
-	case "toml":
+	case extTOML:
 		return "[base]\n[base.variations]\na = 1\n[base.defaultRule]\nvariation = \"a\"\n"
 	default:
 		return "base:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"
@@ -158,7 +232,7 @@ func baseFile(ext string) string {
 // outcomeOf loads one flag file as the relay does: the consumer validates it, the builder builds what the consumer
 // hands over, and the result is written as text, error texts and built flags included. With reload set, a first
 // version of the file is loaded before it.
-func outcomeOf(t *testing.T, tc corpusCase, reload bool) string {
+func outcomeOf(t *testing.T, tcase corpusCase, reload bool) string {
 	t.Helper()
 
 	rig := newRig(t)
@@ -167,8 +241,8 @@ func outcomeOf(t *testing.T, tc corpusCase, reload bool) string {
 	t.Cleanup(svc.Close)
 
 	builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
-	key := corpusFileKey + tc.ext
-	body := fmt.Sprintf(corpusSetBody, tc.ext)
+	key := corpusFileKey + tcase.ext
+	body := fmt.Sprintf(corpusSetBody, tcase.ext)
 
 	var (
 		runtime *flagruntime.Runtime
@@ -188,11 +262,11 @@ func outcomeOf(t *testing.T, tc corpusCase, reload bool) string {
 	}
 
 	if reload {
-		rig.feed(setEvent(setOne, body, map[string]string{key: baseFile(tc.ext)}), pass(setOne))
+		rig.feed(setEvent(setOne, body, map[string]string{key: baseFile(tcase.ext)}), pass(setOne))
 		apply()
 	}
 
-	rig.feed(setEvent(setOne, body, map[string]string{key: tc.body}), pass(setOne))
+	rig.feed(setEvent(setOne, body, map[string]string{key: tcase.body}), pass(setOne))
 	apply()
 
 	var out strings.Builder
@@ -203,7 +277,13 @@ func outcomeOf(t *testing.T, tc corpusCase, reload bool) string {
 		status.Generation, status.FlagSets, status.Flags, status.LastError)
 
 	for _, problem := range status.Invalid {
-		fmt.Fprintf(&out, "invalid file=%s keptPrevious=%t reason=%q\n", problem.File, problem.KeptPrevious, problem.Reason)
+		fmt.Fprintf(
+			&out,
+			"invalid file=%s keptPrevious=%t reason=%q\n",
+			problem.File,
+			problem.KeptPrevious,
+			problem.Reason,
+		)
 	}
 
 	if runtime == nil {
@@ -265,6 +345,7 @@ func describe(t *testing.T, out *strings.Builder, runtime *flagruntime.Runtime) 
 			require.NoError(t, err)
 
 			sum := sha256.Sum256(encoded)
+
 			all.Write([]byte(flag))
 			all.Write(sum[:])
 

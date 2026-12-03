@@ -21,10 +21,19 @@ import (
 func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 	sum := obj.checksum()
 
-	tree, err := controlplane.ParseFlagsTree(obj.Bytes)
-	if err != nil {
-		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
+	tree := obj.Tree
+	if tree == nil {
+		var err error
+
+		tree, err = controlplane.ParseFlagsTree(obj.Bytes)
+		if err != nil {
+			return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, dto.DecodeFlagsError(err))}
+		}
 	}
+
+	// the checks of this read rewrite the tree: it is the way it was given when this read ends, whatever happens, so
+	// that a second build of the same content reads what the first one read
+	defer tree.Restore()
 
 	entries, plain := tree.Entries()
 	if !plain {
@@ -52,7 +61,7 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 
 	raw := make(map[string]dto.DTO, len(fresh))
 
-	err = tree.DecodeEntries(fresh, &raw)
+	err := tree.DecodeEntries(fresh, &raw)
 	if err != nil || len(raw) != len(fresh) {
 		// the message of the file is the one of the whole-file decode, with the lines of the whole file
 		return parseWhole(svc, tree, sum)

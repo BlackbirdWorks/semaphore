@@ -60,6 +60,11 @@ type Config struct {
 	MaxTotalBytes int64
 	// StartTimeout is how long a start with no state waits for every source to be listed once; zero waits for ever.
 	StartTimeout time.Duration
+	// HeldTreeBytes is how many bytes of YAML flag files the trees that wait for the builder may stand for in one pass;
+	// zero means 16 MiB. A tree of a YAML file is many times the size of its text, and the first pass reads every flag
+	// file, so the trees that the builder takes over, in place of parsing the file again, are bounded: a file whose tree
+	// does not fit is parsed again by the builder.
+	HeldTreeBytes int
 }
 
 // unit is one flag set file as the consumer knows it.
@@ -94,6 +99,8 @@ type Consumer struct {
 	now        func() time.Time
 	used       map[string]struct{}
 	checks     map[string]*checked
+	// trees are the trees of the flag files that passed the checks in this pass, by object name, for the builder.
+	trees map[string]heldTree
 	// passed holds, for each flag file, the flags that passed the checks at its last good read.
 	passed         map[string]map[flagID]int
 	ready          chan struct{}
@@ -108,6 +115,7 @@ type Consumer struct {
 	stats         Status
 	gen           uint64
 	revision      uint64
+	treeBytes     int
 	timedOut      bool
 	timeoutLogged bool
 	readyOnce     sync.Once
@@ -120,6 +128,7 @@ func New(cfg *Config) *Consumer {
 	conf := *cfg
 	conf.MaxObjects = cmp.Or(conf.MaxObjects, controlplane.DefaultMaxObjects)
 	conf.MaxTotalBytes = cmp.Or(conf.MaxTotalBytes, controlplane.DefaultMaxTotalBytes)
+	conf.HeldTreeBytes = cmp.Or(conf.HeldTreeBytes, defaultHeldTreeBytes)
 
 	logger := conf.Logger
 	logger = nilguard.LoggerOrDiscard(logger)
@@ -137,6 +146,7 @@ func New(cfg *Config) *Consumer {
 		units:    map[flagsource.Ref]*unit{},
 		lastGood: map[string]*variant{},
 		checks:   map[string]*checked{},
+		trees:    map[string]heldTree{},
 		passed:   map[string]map[flagID]int{},
 		used:     map[string]struct{}{},
 		ready:    make(chan struct{}),
@@ -389,6 +399,9 @@ func (c *Consumer) onPass(ctx context.Context, event *flagsource.Event) {
 // decide settles the claims of the end of a pass. A start with no state that waits for sources goes on when the time
 // of the start timeout is over (or when expire says so).
 func (c *Consumer) decide(ctx context.Context, event *flagsource.Event, expired bool) {
+	// the trees that the builder did not take with this pass are not kept for the next one
+	defer c.dropTrees()
+
 	if c.gen == 0 {
 		kept := *event
 		c.lastPass = &kept
@@ -689,8 +702,11 @@ func (c *Consumer) failed(ctx context.Context, err error) {
 // submit hands the content to the applier.
 func (c *Consumer) submit(res *result) {
 	if c.applier != nil {
+		objects := res.content()
+		c.handOver(objects)
+
 		c.applier.Submit(&flagruntime.Content{
-			Objects: res.content(), Generation: c.gen, Revision: c.revision,
+			Objects: objects, Generation: c.gen, Revision: c.revision,
 		})
 	}
 }

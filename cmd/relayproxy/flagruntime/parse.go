@@ -71,6 +71,8 @@ type parsedFlags struct {
 	rejected      []rejection
 	unknownFields []string
 	unknownCount  int
+	// treeTaken says that the object was read from the tree its caller handed over, not parsed from its bytes.
+	treeTaken bool
 	// reused is the number of flags taken over from the previous generation without being decoded or validated.
 	reused int
 }
@@ -108,7 +110,10 @@ type parsedDoc struct {
 // whose text equals the one of the same name in prev is taken from prev as it is (see [parseTree]).
 func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags {
 	if yamlFormat(obj.Format) && !jsonkit.Valid(obj.Bytes) {
-		return parseTree(svc, obj, prev)
+		out := parseTree(svc, obj, prev)
+		out.treeTaken = obj.Tree != nil
+
+		return out
 	}
 
 	sum := obj.checksum()

@@ -235,8 +235,14 @@ What the validation does now:
   readers as before, so what they refuse and the text of the refusal are the same as before. The answer that is kept
   for a flag is a function of its key and its digest only, so it cannot leak from one content to another.
 - What is not shared: the strict read and the flag check decode into different types (the typed format and the engine
-  loader), so each decodes the flags that changed, from one tree. The builder reads the file again, with its own tree: the
-  file is parsed twice per change (the validation and the build), and the rest is taken over per flag.
+  loader), so each decodes the flags that changed, from one tree.
+- The tree goes on to the builder: the consumer hands it over with the object (`flagruntime.Object.Tree`) and the builder
+  decodes the flags from it, so a changed YAML file is parsed once. The strict read rewrites the time nodes of the
+  tree (a quoted date becomes a timestamp), so the tree is restored (`FlagsTree.Restore`) before it is handed over and
+  after the builder is done with it. The trees wait for the end of a pass only, and only up to 16 MiB of files
+  (`Config.HeldTreeBytes`): a file whose tree does not fit, a file that is not a YAML tree (JSON, TOML) and a file whose
+  check was kept from an earlier read are parsed by the builder, as before. JSON still reads the text five times per
+  change (three readers of the validation, two of the builder); TOML is read once, by the builder.
 
 Measured with test binaries built once (`-pgo=off`), pinned to two cores (`taskset -c 2,3`), ten alternating rounds,
 `benchstat`, the same benchmark files on both sides (`BenchmarkReloadChanged` in `cmd/relayproxy/corehttp`). The base
@@ -252,9 +258,16 @@ in the last column, from the bisect of the performance run of 2026-12-01 (the al
 | Reload, 10,000 flags, 1% changed | 1,640 ms, 4.096M | 242 ms, 1.387M | -85.3% | |
 | Reload, 10,000 flags, all changed | 1,750 ms, 4.902M | 464 ms, 3.238M | -73.5% | |
 
-A reload that changes little is two parses of the file (the validation and the build) and the per-flag work of
-what changed, so it stays about twice the figure of #262: sharing the tree of the validation with the builder would
-take it to that figure, and needs the builder to be handed a parsed tree (a wider trust than it has now).
+After the tree of the validation is handed to the builder (`BenchmarkReloadFormats`, tag `bench`, one core, eight
+alternating runs, the file changes in every round and 1% of its flags are edited), a changed YAML file costs:
+
+| Row | Before | Now | Change |
+|---|---|---|---|
+| Reload, 100 flags | 3.19 ms, 15.05k allocations | 1.93 ms, 8.16k | -39.5%, -45.8% |
+| Reload, 1,000 flags | 30.3 ms, 139.8k | 16.8 ms, 71.4k | -44.5%, -48.9% |
+| Reload, 10,000 flags | 295 ms, 1.387M | 164 ms, 703k | -44.3%, -49.3% |
+
+A file that did not change is not parsed: a pass that finds the same bytes costs about 480 allocations at every size.
 
 ## Finding where a path allocates
 

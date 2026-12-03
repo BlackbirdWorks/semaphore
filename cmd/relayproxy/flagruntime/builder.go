@@ -37,6 +37,9 @@ type Stats struct {
 	// FlagsReused is the number of flags that a build took over from the running generation without decoding,
 	// converting or validating them again, because their text did not change.
 	FlagsReused int
+	// TreesTaken is the number of flags objects that were read from the tree that the caller handed over with the
+	// object ([Object.Tree]) instead of being parsed from their bytes.
+	TreesTaken int
 }
 
 // Built is the candidate of one [Builder.Build]. Nothing of the builder changes until [Builder.Commit].
