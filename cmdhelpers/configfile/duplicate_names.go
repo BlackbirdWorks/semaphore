@@ -70,12 +70,9 @@ func (e *DuplicateNameError) Error() string {
 	return "duplicate name in field " + stringsx.TruncateRunes(strings.Join(cleaned, "."), maxPath) + where
 }
 
-// flagOf is the name of the flag that a path starts with, made fit for a message.
+// flagOf is the name of the flag that a path starts with, made fit for a message. A path of a repeat is never empty:
+// it holds at least the name that is written twice.
 func flagOf(path []string) string {
-	if len(path) == 0 {
-		return ""
-	}
-
 	return stringsx.TruncateRunes(stringsx.SingleLine(path[0]), maxFlag)
 }
 
@@ -109,13 +106,39 @@ func DuplicateNames(data []byte, format string) []FlagError {
 	}
 }
 
-// ValidateFile is [ValidateFlags] of the decoded flags together with [DuplicateNames] of the file, sorted by flag
-// name. flags may be nil when the file did not decode.
-func ValidateFile(flags map[string]dto.DTO, data []byte, format string) []FlagError {
-	errs := append(ValidateFlags(flags), DuplicateNames(data, format)...)
-	slices.SortStableFunc(errs, func(a, b FlagError) int { return strings.Compare(a.Flag, b.Flag) })
+// ParseProblem is the part of the parse failure of a file that the duplicate names do not say: the error that
+// [ParseConfig] gave, without what [DuplicateNames] already lists of it. duplicates are the ones that DuplicateNames
+// found for the file. It is nil when there is no failure or the duplicates are all of it.
+//   - JSON: the file decodes with a repeated name, so a failure is never about a duplicate.
+//   - TOML: the reader stops at its first failure, which is the duplicate.
+//   - YAML: the failures that are not a repeated key stay, one for each line.
+func ParseProblem(err error, format string, duplicates []FlagError) error {
+	if err == nil {
+		return nil
+	}
 
-	return errs
+	if len(duplicates) == 0 || strings.EqualFold(format, formatJSON) {
+		return err
+	}
+
+	typed, ok := errors.AsType[*yaml.TypeError](err)
+	if strings.EqualFold(format, formatTOML) || !ok {
+		return nil
+	}
+
+	var rest []string
+
+	for _, msg := range typed.Errors {
+		if !strings.Contains(msg, "already defined at line") {
+			rest = append(rest, msg)
+		}
+	}
+
+	if len(rest) == 0 {
+		return nil
+	}
+
+	return fmt.Errorf("could not parse file (yaml): %w", dto.DecodeFlagsError(&yaml.TypeError{Errors: rest}))
 }
 
 // jsonDuplicate reads the file as the loader does, typed, and refuses a repeated name: the decoder compares the names
@@ -175,12 +198,18 @@ func yamlWalk(node *yaml.Node, path []string, out []FlagError) []FlagError {
 
 			here := append(slices.Clone(path), key.Value)
 
-			// the YAML reader compares the text of the keys, not their tags: 1 and "1" are the same key
-			if seen[key.Value] {
+			// the YAML reader compares the text of the keys, not their tags: 1 and "1" are the same key; the keys that
+			// are null (null, Null, ~, nothing) are all the one key that the reader resolves
+			id := key.Value
+			if key.ShortTag() == "!!null" {
+				id = "\x00null"
+			}
+
+			if seen[id] {
 				out = append(out, duplicateError(here, key.Line, 0))
 			}
 
-			seen[key.Value] = true
+			seen[id] = true
 			out = yamlWalk(value, here, out)
 		}
 	case yaml.DocumentNode, yaml.ScalarNode, yaml.AliasNode:
@@ -258,7 +287,23 @@ func tomlPath(data []byte, line int, fallback toml.Key) []string {
 // inlineDuplicate is the path of the first key that an inline table writes twice, below the path of the table, or nil.
 // The TOML reader reports such a repeat at the line and key of the whole expression.
 func inlineDuplicate(value *unstable.Node, path []string) []string {
-	if value == nil || value.Kind != unstable.InlineTable {
+	if value == nil {
+		return nil
+	}
+
+	// an array of inline tables: the repeat is in one of them, whose path is the one of the array
+	if value.Kind == unstable.Array {
+		items := value.Children()
+		for items.Next() {
+			if nested := inlineDuplicate(items.Node(), path); nested != nil {
+				return nested
+			}
+		}
+
+		return nil
+	}
+
+	if value.Kind != unstable.InlineTable {
 		return nil
 	}
 

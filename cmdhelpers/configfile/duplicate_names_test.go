@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -12,9 +13,12 @@ import (
 )
 
 const (
-	formatJSON = "json"
-	formatYAML = "yaml"
-	formatTOML = "toml"
+	brokenYAML    = "a: ["
+	brokenTOML    = "a = "
+	wantRepeatTwo = "duplicate flag name, the flag is written twice (repeated at line 2)"
+	formatJSON    = "json"
+	formatYAML    = "yaml"
+	formatTOML    = "toml"
 )
 
 type wantDuplicate struct {
@@ -146,14 +150,23 @@ func TestDuplicateNames(t *testing.T) {
 			body: "f:\n  1: a\n  \"1\": b\n",
 			want: []wantDuplicate{{"f", "duplicate name in field f.1 (repeated at line 3)"}},
 		},
+		{
+			name: "yaml null keys are one key", format: formatYAML,
+			body: "f:\n  metadata:\n    ~: 1\n    null: 2\n",
+			want: []wantDuplicate{{"f", "duplicate name in field f.metadata.null (repeated at line 4)"}},
+		},
+		{
+			name: "yaml null key and the string null are two keys", format: formatYAML,
+			body: "f:\n  metadata:\n    null: 1\n    'x': 2\n",
+		},
 		{name: "yaml empty", format: formatYAML, body: ""},
-		{name: "yaml syntax error", format: formatYAML, body: "a: ["},
+		{name: "yaml syntax error", format: formatYAML, body: brokenYAML},
 		{
 			name: "yaml key in a list of flags is a scalar entry", format: formatYAML,
 			body: "f:\n  ? [a, b]\n  : 1\n  ? [a, b]\n  : 2\n",
 		},
 		{name: "yaml legacy format name", format: "YML", body: "f: {a: 1}\nf: {a: 2}\n", want: []wantDuplicate{
-			{"f", "duplicate flag name, the flag is written twice (repeated at line 2)"},
+			{"f", wantRepeatTwo},
 		}},
 		// TOML: the decoder refuses the repeat, the parser of the library gives the path
 		{
@@ -192,10 +205,25 @@ func TestDuplicateNames(t *testing.T) {
 			want: []wantDuplicate{{"f", "duplicate name in field f.defaultRule.percentage.a (repeated at line 2)"}},
 		},
 		{
+			name: "toml table redefined as an inline table without a repeat inside", format: formatTOML,
+			body: "a = 1\na = { x = 1 }\n",
+			want: []wantDuplicate{{"a", wantRepeatTwo}},
+		},
+		{
+			name: "toml key redefined as an array", format: formatTOML,
+			body: "a = 1\na = [1, 2]\n",
+			want: []wantDuplicate{{"a", wantRepeatTwo}},
+		},
+		{
+			name: "toml repeat inside an array of inline tables", format: formatTOML,
+			body: "a = [\n {k=1,k=2}\n]\n",
+			want: []wantDuplicate{{"a", "duplicate name in field a.k (repeated at line 1)"}},
+		},
+		{
 			name: "toml array of tables is a list, not a duplicate", format: formatTOML,
 			body: "[f]\n[[f.targeting]]\nname=\"a\"\n[[f.targeting]]\nname=\"b\"\n",
 		},
-		{name: "toml syntax error", format: formatTOML, body: "a = "},
+		{name: "toml syntax error", format: formatTOML, body: brokenTOML},
 		{name: "toml empty", format: formatTOML, body: ""},
 	}
 
@@ -268,33 +296,78 @@ func TestDuplicateNameError_Error(t *testing.T) {
 	}
 }
 
-func TestValidateFile(t *testing.T) {
+func TestParseProblem(t *testing.T) {
+	t.Parallel()
+
+	const (
+		jsonBadFlag = `{"g":{"variations":{"a":1,"b":2},"defaultRule":{"variation":"a"},"metadata":{"x":1,"x":2}},` +
+			`"h":{"variations":5}}`
+		yamlBadFlag = "g:\n  metadata: {x: 1}\n  metadata: {x: 2}\nh:\n  variations: 5\n"
+		wantYAML    = "could not parse file (yaml): decoding the flags: yaml: unmarshal errors:\n" +
+			"  line 5: cannot unmarshal !!int `5` into map[string]*interface {}"
+	)
+
+	tests := []struct {
+		name       string
+		format     string
+		body       string
+		wantErr    string
+		wantRepeat int
+	}{
+		{name: "json: the repeat and the type error", format: formatJSON, body: jsonBadFlag, wantRepeat: 1,
+			wantErr: "could not parse file (json): decoding the flags: "},
+		{name: "yaml: the repeat and the type error", format: formatYAML, body: yamlBadFlag, wantRepeat: 1,
+			wantErr: wantYAML},
+		{name: "yaml: the repeat alone", format: formatYAML, body: "g:\n  x: 1\n  x: 2\n", wantRepeat: 1},
+		{name: "toml: the repeat is the failure", format: formatTOML, body: "[g]\n[g]\n", wantRepeat: 1},
+		{name: "toml: no repeat, the failure stays", format: formatTOML, body: brokenTOML,
+			wantErr: "could not parse file (toml): decoding the flags: "},
+		{name: "yaml: no repeat, the failure stays", format: formatYAML, body: "h:\n  variations: 5\n",
+			wantErr: "could not parse file (yaml): decoding the flags: yaml: unmarshal errors:\n  line 2: "},
+		{name: "a file that parses", format: formatYAML, body: "g:\n  x: 1\n"},
+		{name: "yaml syntax error with no repeat", format: formatYAML, body: brokenYAML,
+			wantErr: "could not parse file (yaml): decoding the flags: yaml: line 1: "},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, parseErr := configfile.ParseConfig([]byte(tt.body), tt.format)
+			duplicates := configfile.DuplicateNames([]byte(tt.body), tt.format)
+			assert.Len(t, duplicates, tt.wantRepeat)
+
+			got := configfile.ParseProblem(parseErr, tt.format, duplicates)
+			if tt.wantErr == "" {
+				assert.NoError(t, got)
+
+				return
+			}
+
+			require.Error(t, got)
+			assert.Contains(t, got.Error(), tt.wantErr)
+			assert.NotContains(t, got.Error(), "already defined")
+		})
+	}
+}
+
+// The detection of a TOML repeat reads the text of the library's refusal. If a new version words it differently, a
+// file that repeats a name gets the plain library error (a 400, and the parse error of the linter) instead of a
+// repeat: this test fails first, so the wording is looked at when the library is upgraded.
+func TestDuplicateNames_TOMLRefusalWording(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		format string
-		body   string
-		want   []wantDuplicate
+		name     string
+		body     string
+		wantText string
 	}{
+		{name: "a key twice", body: "[f.variations]\na=1\na=2\n", wantText: "toml: key a is already defined"},
+		{name: "a table twice", body: "[f]\n[f]\n", wantText: "toml: table f already exists"},
 		{
-			name: "valid file", format: formatJSON,
-			body: `{"f":{"variations":{"a":1,"b":2},"defaultRule":{"variation":"a"}}}`,
-		},
-		{
-			name:   "invalid flags and duplicates are sorted by flag",
-			format: formatJSON,
-			body:   `{"b":{"variations":{"a":1,"b":2}},"a":{"variations":{"a":1,"b":2}},"a":{"variations":{"a":1,"b":2}}}`,
-			want: []wantDuplicate{
-				{"a", "validating the flag: missing default rule"},
-				{"a", "duplicate flag name, the flag is written twice (repeated at byte offset 67)"},
-				{"b", "validating the flag: missing default rule"},
-			},
-		},
-		{
-			name: "yaml that does not decode is reported by its duplicates", format: formatYAML,
-			body: "f:\n  x: 1\n  x: 2\n",
-			want: []wantDuplicate{{"f", "duplicate name in field f.x (repeated at line 3)"}},
+			name:     "a key twice in an inline table",
+			body:     "f = {a = 1, a = 2}\n",
+			wantText: "toml: key a is already defined",
 		},
 	}
 
@@ -302,14 +375,12 @@ func TestValidateFile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			flags, _ := configfile.ParseConfig([]byte(tt.body), tt.format)
+			var out map[string]any
 
-			var got []wantDuplicate
-			for _, flagErr := range configfile.ValidateFile(flags, []byte(tt.body), tt.format) {
-				got = append(got, wantDuplicate{flagErr.Flag, flagErr.Err.Error()})
-			}
-
-			assert.Equal(t, tt.want, got)
+			err := toml.Unmarshal([]byte(tt.body), &out)
+			require.Error(t, err)
+			assert.Equal(t, tt.wantText, err.Error())
+			assert.Len(t, configfile.DuplicateNames([]byte(tt.body), formatTOML), 1)
 		})
 	}
 }

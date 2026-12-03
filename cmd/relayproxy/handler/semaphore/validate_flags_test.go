@@ -402,6 +402,30 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			},
 		},
 		{
+			name:        "json repeat and a wrongly typed flag are both reported",
+			contentType: protocol.MIMEApplicationJSON,
+			body: `{"g":{` + variations + `,"defaultRule":{"variation":"a"},"metadata":{"x":1,"x":2}},` +
+				`"h":{"variations":5}}`,
+			wantStatus: http.StatusUnprocessableEntity,
+			wantErrors: []controller.FlagValidationError{
+				{Flag: "g", Message: "duplicate name in field g.metadata.x (repeated at byte offset 83)"},
+				{
+					Message: "could not parse file (json): decoding the flags: flag \"h\": json: cannot unmarshal JSON number " +
+						"into Go map[string]*interface {} within \"/h/variations\"",
+				},
+			},
+		},
+		{
+			name: "yaml repeat and a wrongly typed flag are both reported", contentType: applicationYaml,
+			body:       "g:\n  metadata: {x: 1}\n  metadata: {x: 2}\nh:\n  variations: 5\n",
+			wantStatus: http.StatusUnprocessableEntity,
+			wantErrors: []controller.FlagValidationError{
+				{Flag: "g", Message: "duplicate name in field g.metadata (repeated at line 3)"},
+				{Message: "could not parse file (yaml): decoding the flags: yaml: unmarshal errors:\n" +
+					"  line 5: cannot unmarshal !!int `5` into map[string]*interface {}"},
+			},
+		},
+		{
 			name: "yaml anchor and merge key are not duplicates", contentType: applicationYaml,
 			body:       "base: &b\n" + goodYAML + "f:\n  <<: *b\n  defaultRule: {variation: b}\n",
 			wantStatus: http.StatusOK,

@@ -54,7 +54,10 @@ A name written twice is an error even where the relay still loads the file. For 
 
 - The message names the flag, the dotted path of the field and the place of the repeat: a byte offset for JSON, a line for YAML and TOML. A repeated flag name reads `duplicate flag name, the flag is written twice`.
 - JSON and TOML report the first repeat only (the reader stops there); YAML lists every repeat.
-- JSON reads `defaultRule`, `defaultrule` and `default_rule` as one name, so two of them in a flag are reported. YAML and TOML compare the names as written.
+- A JSON repeat that comes after a flag with a wrongly typed field is not reported until that flag is fixed.
+- A name repeated inside the value of a variation (a variation whose value is an object) is reported too: the relay keeps the last one.
+- When a file repeats a name and has another parse problem, both are reported, the repeats first.
+- JSON reads `defaultRule`, `defaultrule` and `default_rule` as one name, so two of them in a flag are reported, and the message names the repeat as written (`f.default_rule`). YAML and TOML compare the names as written.
 - A YAML anchor with a merge key (`<<: *base`) that overrides a member is not a duplicate.
 - A YAML or TOML file that repeats a name does not parse, but it still answers `422` with this message, not `400`.
 

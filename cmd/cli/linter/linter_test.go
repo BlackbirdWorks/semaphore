@@ -9,7 +9,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
-const invalidJSON = "testdata/invalid.json"
+const (
+	invalidJSON = "testdata/invalid.json"
+	jsonName    = "json"
+)
 
 func TestLinter_Lint(t *testing.T) {
 	t.Parallel()
@@ -58,7 +61,7 @@ func TestLinter_Lint(t *testing.T) {
 			name: "invalid json",
 			linter: linter.Linter{
 				InputFile:   invalidJSON,
-				InputFormat: "json",
+				InputFormat: jsonName,
 			},
 			wantErrs: []string{
 				"testdata/invalid.json: could not parse file (json): decoding the flags: " +
@@ -117,7 +120,7 @@ func TestLinter_Lint(t *testing.T) {
 		},
 		{
 			name:   "json flag name twice",
-			linter: linter.Linter{InputFile: "testdata/duplicate.json", InputFormat: "json"},
+			linter: linter.Linter{InputFile: "testdata/duplicate.json", InputFormat: jsonName},
 			wantErrs: []string{
 				"testdata/duplicate.json: invalid flag flag: duplicate flag name, the flag is written twice " +
 					"(repeated at byte offset 76)",
@@ -135,6 +138,26 @@ func TestLinter_Lint(t *testing.T) {
 			linter: linter.Linter{InputFile: "testdata/duplicate.toml", InputFormat: "toml"},
 			wantErrs: []string{
 				"testdata/duplicate.toml: invalid flag flag: duplicate name in field flag.defaultRule (repeated at line 6)",
+			},
+		},
+		{
+			name:   "yaml repeat and a wrongly typed flag",
+			linter: linter.Linter{InputFile: "testdata/duplicate-and-invalid.yaml", InputFormat: "yaml"},
+			wantErrs: []string{
+				"testdata/duplicate-and-invalid.yaml: invalid flag g: duplicate name in field g.defaultRule " +
+					"(repeated at line 7)",
+				"testdata/duplicate-and-invalid.yaml: could not parse file (yaml): decoding the flags: " +
+					"yaml: unmarshal errors:\n  line 10: cannot unmarshal !!int \u00605\u0060 into map[string]*interface {}",
+			},
+		},
+		{
+			name:   "json repeat and a wrongly typed flag",
+			linter: linter.Linter{InputFile: "testdata/duplicate-and-invalid.json", InputFormat: jsonName},
+			wantErrs: []string{
+				"testdata/duplicate-and-invalid.json: invalid flag g: duplicate name in field g.defaultRule " +
+					"(repeated at byte offset 72)",
+				"testdata/duplicate-and-invalid.json: could not parse file (json): decoding the flags: " +
+					"flag \"h\": json: cannot unmarshal JSON number into Go map[string]*interface {} within \"/h/variations\"",
 			},
 		},
 		{

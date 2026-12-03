@@ -2,6 +2,7 @@ package linter
 
 import (
 	"fmt"
+	"slices"
 
 	clihelper "github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	helper "github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
@@ -27,16 +28,24 @@ func (l *Linter) Lint() []error {
 	}
 
 	flags, parseErr := helper.ParseConfig(file.Data, file.Format)
-	problems := helper.ValidateFile(flags, file.Data, file.Format)
+	duplicates := helper.DuplicateNames(file.Data, file.Format)
 
-	// a YAML or TOML file that repeats a name does not parse: the duplicates say why
-	if parseErr != nil && len(problems) == 0 {
+	// a file that fails to parse for another reason than a repeated name is reported by that reason
+	if parseErr != nil && len(duplicates) == 0 {
 		return []error{fmt.Errorf("%s: %w", file.Path, parseErr)}
 	}
 
-	errs := make([]error, 0, len(problems))
+	problems := slices.Concat(duplicates, helper.ValidateFlags(flags))
+
+	errs := make([]error, 0, len(problems)+1)
 	for _, flagErr := range problems {
 		errs = append(errs, fmt.Errorf("%s: %w", file.Path, flagErr))
+	}
+
+	// what else is wrong with a file that repeats a name is reported after the repeats
+	rest := helper.ParseProblem(parseErr, file.Format, duplicates)
+	if rest != nil {
+		errs = append(errs, fmt.Errorf("%s: %w", file.Path, rest))
 	}
 
 	return errs
