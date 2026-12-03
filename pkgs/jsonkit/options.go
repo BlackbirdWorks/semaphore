@@ -1,10 +1,9 @@
 package jsonkit
 
 import (
+	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"sync"
-	"time"
 )
 
 // Wire is the option set of every encoding that a client, another replica, a file or a hash can see. It gives the
@@ -18,10 +17,22 @@ import (
 //   - AllowInvalidUTF8: a string with invalid UTF-8 is written with U+FFFD instead of failing (v1 did; v2 fails).
 //   - AllowDuplicateNames: the output of a custom marshaler is not refused for a repeated name (v1 did not check).
 //   - PreserveRawStrings: a raw value (jsontext.Value, a stored encoding) keeps its escapes (v1 did).
-//   - a [time.Duration] is a number of nanoseconds (v1 did; v2 has no default form for it and fails).
+//   - FormatDurationAsNano: a [time.Duration] is a number of nanoseconds (v1 did; v2 has no default form for it and
+//     fails). This flag is the one thing taken from encoding/json (v1): the other way, a function marshaler, costs
+//     about 5% of the time of every request, because v2 then looks up its marshalers for each value.
 //   - a [Number] is written as the literal that it holds.
 func Wire() interface{ jsonv2.Options } {
-	return sets().wire
+	return jsonv2.JoinOptions(
+		jsonv1.FormatDurationAsNano(true),
+		jsonv2.Deterministic(true),
+		jsonv2.FormatNilSliceAsNull(true),
+		jsonv2.FormatNilMapAsNull(true),
+		jsontext.EscapeForHTML(true),
+		jsontext.EscapeForJS(true),
+		jsontext.AllowInvalidUTF8(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.PreserveRawStrings(true),
+	)
 }
 
 // Lenient is the option set of input that GO Feature Flag accepts through encoding/json (v1), and so must be accepted
@@ -30,14 +41,19 @@ func Wire() interface{ jsonv2.Options } {
 //   - MatchCaseInsensitiveNames: "Key" and "KEY" fill the field "key" (v2 matches the exact case only).
 //   - AllowDuplicateNames: a repeated member is read, the last value wins (v2 fails).
 //   - AllowInvalidUTF8: invalid UTF-8 in a string becomes U+FFFD (v2 fails).
-//   - a [time.Duration] is read from a number of nanoseconds (v1 did; v2 has no default form for it and fails).
+//   - FormatDurationAsNano: a [time.Duration] is read from a number of nanoseconds (v1 did; v2 fails).
 //   - a [Number] is read as the literal of a JSON number.
 //
 // A repeated member inside an object that is read into an any or a typed value is merged by v2 where v1 replaced it;
 // [LenientReplacing] has the v1 reading for an any. [Lenient] does not, because the reader of an any that it needs is
 // slower than the one of v2 and every request body goes through it.
 func Lenient() interface{ jsonv2.Options } {
-	return sets().lenient
+	return jsonv2.JoinOptions(
+		jsonv1.FormatDurationAsNano(true),
+		jsonv2.MatchCaseInsensitiveNames(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
 }
 
 // LenientReplacing is [Lenient] with a reader for an any in which a repeated member replaces the earlier one, as it
@@ -51,9 +67,7 @@ func LenientReplacing() interface{ jsonv2.Options } {
 func withReader(anyReader func(*jsontext.Decoder, *any) error) interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
 		Lenient(),
-		jsonv2.WithUnmarshalers(
-			jsonv2.JoinUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration), jsonv2.UnmarshalFromFunc(anyReader)),
-		),
+		jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(anyReader)),
 	)
 }
 
@@ -73,67 +87,4 @@ func Readable() interface{ jsonv2.Options } {
 // document, the schemas, the output of the command line). It has no prefix.
 func Indented(indent string) interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(Wire(), jsontext.WithIndent(indent))
-}
-
-// optionSets are the two sets that every request goes through, [Wire] and [Lenient], built once.
-type optionSets struct {
-	wire, lenient jsonv2.Options
-}
-
-// sets builds [Wire] and [Lenient] once. They carry the marshaler and the unmarshaler of a [time.Duration] (a number
-// of nanoseconds, the form of encoding/json v1; v2 has no default form for it and fails), which are functions: v2 keeps
-// the table of the marshalers of an option in the option, so an option that is built for each call makes v2 build the
-// table for each call, and joining the options for each call costs two allocations and about 5% of the time of a
-// request. The other sets are joined from these for each call: they are used far less.
-//
-//nolint:gochecknoglobals // the option sets are built once and never change
-var sets = sync.OnceValue(func() optionSets {
-	durations := jsonv2.JoinOptions(
-		jsonv2.WithMarshalers(jsonv2.MarshalToFunc(writeDuration)),
-		jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration)),
-	)
-
-	return optionSets{
-		wire: jsonv2.JoinOptions(
-			durations,
-			jsonv2.Deterministic(true),
-			jsonv2.FormatNilSliceAsNull(true),
-			jsonv2.FormatNilMapAsNull(true),
-			jsontext.EscapeForHTML(true),
-			jsontext.EscapeForJS(true),
-			jsontext.AllowInvalidUTF8(true),
-			jsontext.AllowDuplicateNames(true),
-			jsontext.PreserveRawStrings(true),
-		),
-		lenient: jsonv2.JoinOptions(
-			durations,
-			jsonv2.MatchCaseInsensitiveNames(true),
-			jsontext.AllowDuplicateNames(true),
-			jsontext.AllowInvalidUTF8(true),
-		),
-	}
-})
-
-// writeDuration writes a duration as its number of nanoseconds, the form of encoding/json (v1).
-func writeDuration(enc *jsontext.Encoder, value time.Duration) error {
-	err := enc.WriteToken(jsontext.Int(int64(value)))
-	if err != nil {
-		return asIs(err)
-	}
-
-	return nil
-}
-
-// readDuration reads a duration from its number of nanoseconds, the form of encoding/json (v1).
-func readDuration(dec *jsontext.Decoder, value *time.Duration) error {
-	var nanos int64
-
-	err := jsonv2.UnmarshalDecode(dec, &nanos)
-	if err != nil {
-		return asIs(err)
-	}
-
-	*value = time.Duration(nanos)
-
-	return nil
 }

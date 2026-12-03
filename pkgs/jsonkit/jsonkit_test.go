@@ -213,9 +213,9 @@ func TestLenientLiterals_KeepsTheTypedReaders(t *testing.T) {
 			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
 		},
 		{
-			name: "lenient after the literal set reads the any as float64, and keeps the Number and the duration",
+			name: "lenient after the literal set is the same",
 			opts: []jsonv2.Options{jsonkit.LenientLiterals(), jsonkit.Lenient()},
-			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": 1.0}},
+			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
 		},
 	}
 	for _, tt := range tests {
