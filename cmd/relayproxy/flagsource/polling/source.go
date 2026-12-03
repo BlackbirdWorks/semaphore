@@ -166,7 +166,8 @@ func (s *Source) Nudge() bool {
 }
 
 // Refresh implements [flagsource.Source]: it runs a pass of every place that starts after the call, and returns when
-// they all ended. A place that hangs holds the call until its pass ends or ctx does: the other places are not held
+// they all ended, with the result of that pass of each place. When [Source.Run] stops before they ended it returns an
+// error that wraps [ErrStopped]. A place that hangs holds the call until its pass ends or ctx does: the other places are not held
 // back in their own schedule. Before [Source.Run] has made its lanes it waits for the pass of [Source.Poll] or for the
 // first pass of the lanes of Run, as it always did. It waits for the sources that exist when it is called: the lanes
 // are made by [Source.Run] only, so a source that [Source.SetSources] just added is read by the next pass
@@ -223,13 +224,33 @@ func (s *Source) Refresh(ctx context.Context) error {
 	return first
 }
 
+// resultOf is the error of the pass with the number, which has ended; the lock is held. A pass that is too old to be
+// remembered answers with the last error.
+func (s *lane) resultOf(need uint64) error {
+	err, ok := s.results[need]
+	if !ok {
+		err = s.lastErr
+	}
+
+	if err != nil {
+		select {
+		case <-s.halted:
+			// the pass was cut short by the stop of Run, or a pass that failed before it: say that Run stopped
+			return fmt.Errorf("%w: %w", ErrStopped, err)
+		default:
+		}
+	}
+
+	return err
+}
+
 // waitEndedOrLanes waits until the lane has ended the pass with the number, or until ready is closed (the lanes of Run
 // exist). It tells which one came.
 func (s *lane) waitEndedOrLanes(ctx context.Context, need uint64, ready <-chan struct{}) (bool, error) {
 	for {
 		s.mu.Lock()
 		if s.ended >= need {
-			err := s.lastErr
+			err := s.resultOf(need)
 			s.mu.Unlock()
 
 			return false, err
@@ -248,13 +269,13 @@ func (s *lane) waitEndedOrLanes(ctx context.Context, need uint64, ready <-chan s
 	}
 }
 
-// waitEnded waits until the lane has ended the pass with the number, and returns its error. It stops waiting for a lane
-// that is retired: that lane never starts the pass.
+// waitEnded waits until the lane has ended the pass with the number, and returns the error of that pass. It stops
+// waiting for a lane that is retired (that lane never starts the pass), and for a lane whose Run stopped.
 func (s *lane) waitEnded(ctx context.Context, need uint64) error {
 	for {
 		s.mu.Lock()
 		if s.ended >= need {
-			err := s.lastErr
+			err := s.resultOf(need)
 			s.mu.Unlock()
 
 			return err
@@ -267,6 +288,8 @@ func (s *lane) waitEnded(ctx context.Context, need uint64) error {
 		case <-ended:
 		case <-s.retired:
 			return nil
+		case <-s.halted:
+			return ErrStopped
 		case <-ctx.Done():
 			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
 		}
@@ -426,6 +449,8 @@ func (ls *laneSet) follow(ctx context.Context) {
 func (ls *laneSet) stopAll() {
 	for _, started := range ls.cancels {
 		started.cancel()
+		// a Refresh that waits for a pass that will not start is told now
+		close(started.lane.halted)
 	}
 
 	ls.wg.Wait()

@@ -34,6 +34,9 @@ const (
 	resultFailed     = "failed"
 )
 
+// resultsKept is how many finished passes a lane remembers the result of.
+const resultsKept = 64
+
 // lane is the passes of one place to look at: a source of the sources, the flag set of the bootstrap file, or (for
 // [Source.Poll]) all of them together. A lane runs one pass at a time, so a read that hangs is one attempt, never a
 // pile
@@ -56,6 +59,11 @@ type lane struct {
 	nudge   chan struct{}
 	endCh   chan struct{}
 	retired chan struct{}
+	// halted is closed when the [Source.Run] that made the lane stops: no pass starts after it.
+	halted chan struct{}
+	// results are the errors of the last passes by number: the answer of a [Source.Refresh] is the result of the pass
+	// that answers it, not of a later one.
+	results map[uint64]error
 	// misses are the flag files that were missing, and when they are asked for again.
 	misses     map[string]miss
 	cache      map[string]*entry
@@ -86,7 +94,8 @@ func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec
 		nudge: make(
 			chan struct{},
 			1,
-		), endCh: make(chan struct{}), retired: make(chan struct{}), slot: make(chan struct{}, 1),
+		), endCh: make(chan struct{}), retired: make(chan struct{}), halted: make(chan struct{}),
+		slot: make(chan struct{}, 1), results: map[uint64]error{},
 	}
 }
 
@@ -196,6 +205,8 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.mu.Lock()
 	s.ended = s.started
 	s.lastErr = err
+	s.results[s.ended] = err
+	delete(s.results, s.ended-resultsKept)
 	s.runningSince = time.Time{}
 	close(s.endCh)
 	s.endCh = make(chan struct{})

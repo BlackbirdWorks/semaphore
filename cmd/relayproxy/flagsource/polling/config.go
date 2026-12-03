@@ -61,6 +61,8 @@ var (
 	ErrUnknownConnection = errors.New("polling: unknown connection")
 	// ErrRunning is returned by a [Source.Run] while another one runs.
 	ErrRunning = errors.New("polling: the source runs already")
+	// ErrStopped is returned by [Source.Refresh] when [Source.Run] stops before the pass that answers the call.
+	ErrStopped = errors.New("polling: the source stopped")
 	// ErrPass is the cause of every failed pass: the previous state stays.
 	ErrPass = errors.New("polling: pass failed")
 	// ErrTooManyKeys is the cause of a listing that holds more keys than the limit allows.

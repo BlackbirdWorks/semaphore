@@ -29,9 +29,11 @@ type Source interface {
 type Stats struct {
 	// LastPass is the end of the last finished pass; zero when there was none.
 	LastPass time.Time `json:"lastPass,omitzero"`
-	// LastErrorAt is the time of LastError; zero when the last pass succeeded.
+	// LastErrorAt is the time of LastError; zero when LastError is empty.
 	LastErrorAt time.Time `json:"lastErrorAt,omitzero"`
-	// LastError is why the last pass failed; empty when it succeeded. It names objects, never values.
+	// LastError is why the last pass of a place failed; empty when the last pass of every place succeeded. A place
+	// that succeeds clears only its own failure, so the error of another place that still fails stays (the most recent
+	// one when several fail). It names objects, never values.
 	LastError string `json:"lastError,omitempty"`
 	// Sources are the places the source looks at, each with a loop of its own; empty while the source does not run.
 	Sources []SourceStats `json:"sources,omitempty"`
