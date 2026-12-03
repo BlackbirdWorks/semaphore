@@ -96,8 +96,8 @@ func TableOf(key string) (string, bool) {
 //   - The table is read with Scan, page after page, with consistent reads, and the read stops with
 //     [objectstore.ErrTooLarge] as soon as the file would be over the limit. The pages are not one snapshot: a change
 //     while they are read can tear the answer, and the next poll reads the new state.
-//   - Each Scan has its own request timeout (see [WithRequestTimeout]); the read as a whole ends with the context of the
-//     caller.
+//   - Each Scan has its own request timeout (see [WithRequestTimeout]); the read as a whole ends with the context of
+//     the caller.
 //   - The items that are left out are logged at every read.
 //   - The SDK retries a throttled or failed page by its own retryer, set on the connection (retry.maxAttempts); the
 //     store adds no retry of its own.

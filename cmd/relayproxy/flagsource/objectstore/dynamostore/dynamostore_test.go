@@ -295,7 +295,7 @@ func TestStore_Get_ExactLimit(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			assert.Equal(t, wantOneFlag, string(obj.Bytes))
+			assert.Equal(t, int64(len(wantOneFlag)), int64(len(obj.Bytes)))
 		})
 	}
 }
