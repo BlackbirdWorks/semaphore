@@ -167,8 +167,11 @@ func TestE2E_RelayConfigMapSourceIgnoresAnotherKey(t *testing.T) {
 	rig.store.gen++
 	rig.pollNext(rig.store.gen)
 
-	told := observer.next(t)
-	assert.NotEqual(t, state, told.id, "the first event of the stream is the real change")
+	// The relay may still announce the state the observer joined at (the delivery of a generation is queued after the
+	// generation is served): that event carries the old id and says nothing new. The first event with another id is
+	// the real change.
+	told := observer.nextNot(t, state)
+	assert.NotEqual(t, state, told.id, "the first new state of the stream is the real change")
 	assert.Equal(t, stateID(t, rig.url, tenantKey), told.id)
 
 	status, value := rig.evaluate(tenantKey)

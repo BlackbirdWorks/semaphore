@@ -350,6 +350,11 @@ func TestRun_OpenTelemetryStopsAfterTheCore(t *testing.T) {
 	}})
 	rig.awaitGeneration(1)
 
+	// The probe is made when the polling loop is told to stop while it waits for its next round. A loop that is still
+	// in its first round when the relay is cancelled leaves by the other path and never makes it: wait until the
+	// loop is waiting.
+	require.True(t, recv(rig.sched.entered), "the reader did not end its first round")
+
 	rig.cancel()
 
 	select {
