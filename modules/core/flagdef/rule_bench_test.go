@@ -344,8 +344,8 @@ type typedNest[T any] struct {
 }
 
 type wideObject struct {
-	Next typedLeaf[string] `json:"next"`
 	Rest map[string]int    `json:"rest"`
+	Next typedLeaf[string] `json:"next"`
 }
 
 // BenchmarkTypedAttributeSegment measures a segment lookup on an attribute that is read out of a typed object (a
