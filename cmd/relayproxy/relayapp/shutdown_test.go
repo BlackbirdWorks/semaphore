@@ -273,12 +273,64 @@ func TestShutdownKeepsServingDuringTheDrainDelay(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the API answers during the drain delay")
 	assert.NotNil(t, value)
 
+	status, body = doRequest(t, http.MethodGet, rig.opsURL+"/livez", "", nil)
+	assert.Equal(t, http.StatusOK, status, "the liveness stays alive while the relay shuts down")
+	assert.JSONEq(t, `{"live":true}`, body)
+
 	assert.Empty(t, rig.timeoutFor, "the timeout of the stop has not started during the drain delay")
 
 	close(release)
 
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
 	assert.Equal(t, 0, rig.awaitCode())
+}
+
+// A request that is in flight when the shutdown starts finishes after the drain delay, not before: the drain delay does
+// not cut it, and the timeout of the stop only starts when the delay is over.
+func TestShutdownLetsARequestInFlightFinishAcrossTheDrainDelay(t *testing.T) {
+	t.Parallel()
+
+	delays := make(chan time.Duration, 1)
+	release := make(chan struct{})
+	reads := make(chan string, 64)
+	rig := startRelay(t, &rigOptions{
+		extra: drainExtra,
+		reads: reads,
+		drainWait: func(ctx context.Context, delay time.Duration) error {
+			delays <- delay
+
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return fmt.Errorf("test gate: %w", ctx.Err())
+			}
+		},
+	})
+	rig.awaitGeneration(1)
+
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+
+	slow := startSlowRequest(t, rig, reads)
+
+	rig.cancel()
+	assert.Equal(t, 20*time.Second, <-delays)
+
+	// the drain delay is running: the request is still in flight, and it is served
+	assert.Empty(t, rig.timeoutFor, "the timeout of the stop has not started during the drain delay")
+	assert.Equal(t, http.StatusOK, slow.finish(t), "the request in flight was served during the drain delay")
+
+	close(release)
+
+	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+	assert.Equal(t, 0, rig.awaitCode())
+	assert.NotContains(t, rig.stderr.String(), "stopped hard")
 }
 
 // A start that failed (the port is in use) skips the drain delay: nothing serves, so there is nothing to drain.
