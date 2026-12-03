@@ -151,13 +151,12 @@ func TestDuplicateNames(t *testing.T) {
 			want: []wantDuplicate{{"f", "duplicate name in field f.1 (repeated at line 3)"}},
 		},
 		{
-			name: "yaml null keys are one key", format: formatYAML,
-			body: "f:\n  metadata:\n    ~: 1\n    null: 2\n",
-			want: []wantDuplicate{{"f", "duplicate name in field f.metadata.null (repeated at line 4)"}},
+			name: "yaml null keys written two ways are accepted, as the reader accepts them", format: formatYAML,
+			body: "f:\n  metadata: {~: 1, null: 2}\n",
 		},
 		{
-			name: "yaml null key and the string null are two keys", format: formatYAML,
-			body: "f:\n  metadata:\n    null: 1\n    'x': 2\n",
+			name: "yaml null keys at the root are accepted, as the reader accepts them", format: formatYAML,
+			body: "? \n: 1\n~: 2\nnull: 3\n",
 		},
 		{name: "yaml empty", format: formatYAML, body: ""},
 		{name: "yaml syntax error", format: formatYAML, body: brokenYAML},
@@ -303,8 +302,8 @@ func TestParseProblem(t *testing.T) {
 		jsonBadFlag = `{"g":{"variations":{"a":1,"b":2},"defaultRule":{"variation":"a"},"metadata":{"x":1,"x":2}},` +
 			`"h":{"variations":5}}`
 		yamlBadFlag = "g:\n  metadata: {x: 1}\n  metadata: {x: 2}\nh:\n  variations: 5\n"
-		wantYAML    = "could not parse file (yaml): decoding the flags: yaml: unmarshal errors:\n" +
-			"  line 5: cannot unmarshal !!int `5` into map[string]*interface {}"
+		wantYAML    = "could not parse file (yaml): decoding the flags: yaml: unmarshal errors: " +
+			"line 5: cannot unmarshal !!int `5` into map[string]*interface {}"
 	)
 
 	tests := []struct {
@@ -318,12 +317,16 @@ func TestParseProblem(t *testing.T) {
 			wantErr: "could not parse file (json): decoding the flags: "},
 		{name: "yaml: the repeat and the type error", format: formatYAML, body: yamlBadFlag, wantRepeat: 1,
 			wantErr: wantYAML},
+		{name: "yaml: two other failures are on one line", format: formatYAML,
+			body: "g:\n  x: 1\n  x: 2\nh:\n  variations: 5\nk:\n  variations: 6\n", wantRepeat: 1,
+			wantErr: "unmarshal errors: line 5: cannot unmarshal !!int `5` into map[string]*interface {} " +
+				"line 7: cannot unmarshal !!int `6` into map[string]*interface {}"},
 		{name: "yaml: the repeat alone", format: formatYAML, body: "g:\n  x: 1\n  x: 2\n", wantRepeat: 1},
 		{name: "toml: the repeat is the failure", format: formatTOML, body: "[g]\n[g]\n", wantRepeat: 1},
 		{name: "toml: no repeat, the failure stays", format: formatTOML, body: brokenTOML,
 			wantErr: "could not parse file (toml): decoding the flags: "},
 		{name: "yaml: no repeat, the failure stays", format: formatYAML, body: "h:\n  variations: 5\n",
-			wantErr: "could not parse file (yaml): decoding the flags: yaml: unmarshal errors:\n  line 2: "},
+			wantErr: "could not parse file (yaml): decoding the flags: yaml: unmarshal errors: line 2: "},
 		{name: "a file that parses", format: formatYAML, body: "g:\n  x: 1\n"},
 		{name: "yaml syntax error with no repeat", format: formatYAML, body: brokenYAML,
 			wantErr: "could not parse file (yaml): decoding the flags: yaml: line 1: "},
@@ -346,6 +349,7 @@ func TestParseProblem(t *testing.T) {
 
 			require.Error(t, got)
 			assert.Contains(t, got.Error(), tt.wantErr)
+			assert.NotContains(t, got.Error(), "\n")
 			assert.NotContains(t, got.Error(), "already defined")
 		})
 	}

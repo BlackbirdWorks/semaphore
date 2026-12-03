@@ -147,7 +147,7 @@ func TestLinter_Lint(t *testing.T) {
 				"testdata/duplicate-and-invalid.yaml: invalid flag g: duplicate name in field g.defaultRule " +
 					"(repeated at line 7)",
 				"testdata/duplicate-and-invalid.yaml: could not parse file (yaml): decoding the flags: " +
-					"yaml: unmarshal errors:\n  line 10: cannot unmarshal !!int \u00605\u0060 into map[string]*interface {}",
+					"yaml: unmarshal errors: line 10: cannot unmarshal !!int \u00605\u0060 into map[string]*interface {}",
 			},
 		},
 		{

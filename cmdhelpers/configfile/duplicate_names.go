@@ -106,6 +106,13 @@ func DuplicateNames(data []byte, format string) []FlagError {
 	}
 }
 
+// parseProblemError is a parse failure shown on one line: the text of the YAML reader has a line for each failure.
+type parseProblemError struct{ err error }
+
+func (p *parseProblemError) Error() string { return stringsx.SingleLine(p.err.Error()) }
+
+func (p *parseProblemError) Unwrap() error { return p.err }
+
 // ParseProblem is the part of the parse failure of a file that the duplicate names do not say: the error that
 // [ParseConfig] gave, without what [DuplicateNames] already lists of it. duplicates are the ones that DuplicateNames
 // found for the file. It is nil when there is no failure or the duplicates are all of it.
@@ -118,7 +125,7 @@ func ParseProblem(err error, format string, duplicates []FlagError) error {
 	}
 
 	if len(duplicates) == 0 || strings.EqualFold(format, formatJSON) {
-		return err
+		return &parseProblemError{err: err}
 	}
 
 	typed, ok := errors.AsType[*yaml.TypeError](err)
@@ -138,7 +145,9 @@ func ParseProblem(err error, format string, duplicates []FlagError) error {
 		return nil
 	}
 
-	return fmt.Errorf("could not parse file (yaml): %w", dto.DecodeFlagsError(&yaml.TypeError{Errors: rest}))
+	cause := dto.DecodeFlagsError(&yaml.TypeError{Errors: rest})
+
+	return &parseProblemError{err: fmt.Errorf("could not parse file (yaml): %w", cause)}
 }
 
 // jsonDuplicate reads the file as the loader does, typed, and refuses a repeated name: the decoder compares the names
@@ -198,12 +207,9 @@ func yamlWalk(node *yaml.Node, path []string, out []FlagError) []FlagError {
 
 			here := append(slices.Clone(path), key.Value)
 
-			// the YAML reader compares the text of the keys, not their tags: 1 and "1" are the same key; the keys that
-			// are null (null, Null, ~, nothing) are all the one key that the reader resolves
+			// the YAML reader compares the text of the keys, not their tags: 1 and "1" are the same key. The keys that
+			// are null (~, null) are not compared as one: the reader takes them as they are written
 			id := key.Value
-			if key.ShortTag() == "!!null" {
-				id = "\x00null"
-			}
 
 			if seen[id] {
 				out = append(out, duplicateError(here, key.Line, 0))
