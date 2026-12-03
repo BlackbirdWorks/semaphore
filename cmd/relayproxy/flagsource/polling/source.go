@@ -298,24 +298,41 @@ func (s *lane) waitEnded(ctx context.Context, need uint64) error {
 			return nil
 		case <-s.halted:
 			// the pass may have ended at the same moment: select takes either, and a refresh that completed has its result
-			return s.resultAfterStop(need)
+			return s.resultAfterStop(ctx, need)
 		case <-ctx.Done():
 			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
 		}
 	}
 }
 
-// resultAfterStop is the answer of a Refresh that sees the stop of Run: the result of its pass when that pass ended,
-// the stop otherwise.
-func (s *lane) resultAfterStop(need uint64) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// resultAfterStop is the answer of a Refresh that sees the stop of Run: the result of its pass when that pass ended;
+// the stop at once when the pass is still reading (a read may not end with the stop); and, when the pass is delivering
+// what it read (that ends with the consumer or the context), the result of the pass once it ended.
+func (s *lane) resultAfterStop(ctx context.Context, need uint64) error {
+	for {
+		s.mu.Lock()
+		if s.ended >= need {
+			err := s.resultOf(need)
+			s.mu.Unlock()
 
-	if s.ended >= need {
-		return s.resultOf(need)
+			return err
+		}
+
+		if s.delivering < need {
+			s.mu.Unlock()
+
+			return ErrStopped
+		}
+
+		ended := s.endCh
+		s.mu.Unlock()
+
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
+		}
 	}
-
-	return ErrStopped
 }
 
 // isHalted tells that the [Source.Run] that made the lane stopped.
@@ -479,17 +496,14 @@ func (ls *laneSet) follow(ctx context.Context) {
 
 // stopAll ends every lane and waits for them: no read is left when Run returns.
 func (ls *laneSet) stopAll() {
+	// a Refresh that waits is told before the lanes end (a read that ignores its context holds them): it takes the result
+	// of a pass that ended or is delivering, and the stop otherwise
 	for _, started := range ls.cancels {
+		close(started.lane.halted)
 		started.cancel()
 	}
 
 	ls.wg.Wait()
-
-	// the passes have ended: a Refresh that waits for a pass that will not start is told now, and one whose pass ended
-	// has its result (a pass cut short by the stop answers with the stop)
-	for _, started := range ls.cancels {
-		close(started.lane.halted)
-	}
 
 	ls.src.mu.Lock()
 	ls.src.lanes = map[string]*lane{}

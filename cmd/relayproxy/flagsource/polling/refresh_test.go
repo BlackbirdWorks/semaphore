@@ -258,3 +258,40 @@ func TestSource_Refresh_AnswersWithTheCompletedPassWhenRunStopsAtOnce(t *testing
 		}
 	})
 }
+
+// A Refresh that waits for a pass whose read does not stop for its context returns when Run is told to stop: it does
+// not wait for the read, which holds the lane (and Run) until it answers.
+func TestSource_Refresh_ReturnsWhileAReadThatIgnoresItsContextHangs(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		store := newGatedStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+		rig := startLanes(t, map[string]*gatedStore{"a": store},
+			[]polling.SourceSpec{{Connection: "a", Prefix: setsPrefix}})
+		rig.awaitSet(t, flagsource.Ref{Connection: "a", Key: setsPrefix + "a.yaml"}, 1)
+		synctest.Wait()
+
+		// the next read of the flag file hangs, and ignores the end of its context
+		store.slowReadBlind(flagFile(2))
+		store.put(fileA, flagFile(2))
+		require.True(t, rig.src.Nudge())
+		awaitEntered(t, store)
+
+		answer := refreshAsync(t.Context(), rig.src)
+
+		synctest.Wait()
+		rig.cancel()
+		<-store.sawCancel
+		synctest.Wait()
+
+		select {
+		case got := <-answer:
+			require.ErrorIs(t, got, polling.ErrStopped)
+		default:
+			require.FailNow(t, "the Refresh waits for the read that hangs")
+		}
+
+		store.release()
+		rig.stop(t)
+	})
+}

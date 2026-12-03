@@ -79,7 +79,10 @@ type lane struct {
 	roundNo uint64
 	started uint64
 	ended   uint64
-	backing atomic.Bool
+	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
+	// context, not with a read that hangs.
+	delivering uint64
+	backing    atomic.Bool
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
@@ -230,6 +233,10 @@ func (s *lane) pass(ctx context.Context, out outlet) error {
 
 		return err
 	}
+
+	s.mu.Lock()
+	s.delivering = s.started
+	s.mu.Unlock()
 
 	err = out.send(ctx, s, res)
 	if err != nil {
