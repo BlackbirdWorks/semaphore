@@ -1129,3 +1129,20 @@ func TestConsumer_Run_CancelDuringTheWait(t *testing.T) {
 		assert.False(t, rig.cons.Status().Ready)
 	})
 }
+
+// A run whose context is cancelled is no start bound: the consumer does not become ready on the way out.
+func TestConsumer_Run_CancelledContextIsNoStartBound(t *testing.T) {
+	t.Parallel()
+
+	for range 20 {
+		synctest.Test(t, func(t *testing.T) {
+			rig, _ := newBoundRig(t, time.Nanosecond)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			require.NoError(t, rig.cons.Run(ctx, make(chan flagsource.Event)))
+			assert.False(t, rig.cons.Status().Ready)
+			assert.Empty(t, rig.rec.all())
+		})
+	}
+}

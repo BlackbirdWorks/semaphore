@@ -35,7 +35,8 @@ curl -s http://localhost:1031/readyz
   - The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
     unauthenticated caller learns no name. To see the sources that have not answered (a connection and a prefix, at
     most ten), read `waitingFor` and `incompleteSources` in `/info` on the `ops` listener.
-  - Until the source answers, the clients of its flag sets get `401` from this replica, as for an unknown key.
+  - Until the source answers, the clients of its flag sets get `401` from this replica, as for an unknown key, unless the
+    cache directory restored the flag set: it is served as it was saved.
   - A `WARN` log names the sources once, and `/info` shows `startTimedOut` until they have reported.
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
@@ -173,7 +174,7 @@ What each probe is for:
 - `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied. It does not wait for the sources, so a
   source that hangs never makes the kubelet restart the pod.
 - `readinessProbe` on `/readyz` keeps a pod out of the Service until the first pull is complete, or until
-  `flagSets.startTimeout` (`1m`) has passed. A rolling update waits at most that long for each new pod.
+  `flagSets.startTimeout` (`1m`) has passed. The wait for the sources is bounded by that time; the first dial of a segment store and the engine can add to it.
 - `livenessProbe` on `/livez` never depends on a source.
 
 To keep the probes off the client port, define an `ops` listener and use its port (1032 here) in the same places.

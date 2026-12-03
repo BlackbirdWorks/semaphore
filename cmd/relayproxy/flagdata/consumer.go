@@ -121,9 +121,11 @@ type Consumer struct {
 	mu             sync.Mutex
 	running        atomic.Bool
 	firstPullOpen  bool
-	timedOut       bool
-	timeoutLogged  bool
-	pulled         bool
+	// unsaved tells that a generation was held back from the cache directory.
+	unsaved       bool
+	timedOut      bool
+	timeoutLogged bool
+	pulled        bool
 }
 
 // New returns a consumer. It starts nothing.
@@ -228,6 +230,11 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 				endStart()
 			}
 		case <-expired:
+			if ctx.Err() != nil {
+				// the run ends: that is no start bound
+				return nil
+			}
+
 			c.expire(ctx)
 			endStart()
 		}
@@ -695,6 +702,11 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		c.submit(res)
 	}
 
+	if !changed && c.unsaved && len(c.waiting) == 0 {
+		// the last waiting source reported and changed nothing: the state that was served is complete now
+		c.persist(res)
+	}
+
 	if c.pulled {
 		c.readyOnce.Do(func() { close(c.ready) })
 	}
@@ -775,12 +787,24 @@ func (c *Consumer) submit(res *result) {
 // publish hands the new content to the applier and to the cache directory.
 func (c *Consumer) publish(res *result) {
 	c.submit(res)
+	c.persist(res)
+}
 
-	// the cache directory gets only a generation that every source has reported: a partial one would be restored as if it
-	// were whole (it is served all the same)
-	if c.cfg.OnGeneration == nil || len(c.waiting) > 0 {
+// persist hands the content to the cache directory, when every source has reported: a partial generation would be
+// restored as if it were whole (it is served all the same). What was held back goes when the last source reports, also
+// when that changes nothing.
+func (c *Consumer) persist(res *result) {
+	if c.cfg.OnGeneration == nil {
 		return
 	}
+
+	if len(c.waiting) > 0 {
+		c.unsaved = true
+
+		return
+	}
+
+	c.unsaved = false
 
 	doc := &flagspec.Document{
 		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel,

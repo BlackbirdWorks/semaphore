@@ -115,14 +115,15 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	got := pick(claimants)
 	invalid, selected, origins := got.invalid, got.selected, got.origins
 
-	c.trackClaims(claimants)
-
 	slices.SortFunc(invalid, func(a, b Problem) int { return strings.Compare(a.File, b.File) })
 
 	res, err := c.assemble(selected, origins)
 	if err != nil {
 		return nil, nil, err
 	}
+
+	// a claim moved only when the generation that holds the move was built
+	c.trackClaims(claimants)
 
 	// the choice is the served state only now that the generation is built
 	next := map[string]*variant{}

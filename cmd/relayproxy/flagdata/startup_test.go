@@ -614,3 +614,27 @@ func TestStartup_DeletedFlagSetGoesWhileAnotherPlaceIsDown(t *testing.T) {
 		rig.stop()
 	})
 }
+
+// The last source to report may report nothing new (an empty listing): the state that was held back from the cache
+// directory is written then, not never.
+func TestStartup_CacheGetsTheStateWhenTheLastSourceReportsNothingNew(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		storeA := newHeldStore(teamIn(nameTeam, "key-a", "a", 1))
+		storeB := newHeldStore(map[string]string{})
+		releaseB := storeB.hold(dirSets)
+		specs := []polling.SourceSpec{placeOf(connA, dirSets), placeOf(connB, dirSets)}
+
+		rig := startUp(t, map[string]*heldStore{connA: storeA, connB: storeB}, specs)
+		assert.Equal(t, 0, rig.writtenCount())
+
+		releaseB()
+		synctest.Wait()
+
+		assert.Equal(t, 1, rig.writtenCount(), "the complete state is saved although nothing changed")
+		assert.Equal(t, uint64(1), rig.cons.Status().Generation)
+
+		rig.stop()
+	})
+}
