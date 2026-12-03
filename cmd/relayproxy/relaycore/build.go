@@ -129,7 +129,9 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 
 		set.stores[name], set.listers[name] = store, store
 	case conn.DynamoDB() != nil:
-		set.stores[name] = dynamostore.New(set.factory, name, set.logger)
+		set.stores[name] = dynamostore.New(
+			set.factory, name, set.logger, dynamostore.WithRequestTimeout(awsRequestTimeout(conn.Dynamo.Timeouts)),
+		)
 	case conn.MongoDB() != nil:
 		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers, set.logger)
 		if err != nil {
@@ -198,4 +200,13 @@ func openCacheDir(
 		MaxObjectBytes:   cachestate.DefaultMaxObjectBytes,
 		MaxBytes:         cachestate.DefaultMaxTotalBytes,
 	})
+}
+
+// awsRequestTimeout is the request timeout of the AWS settings of a connection, zero when none is set.
+func awsRequestTimeout(timeouts *bootstrap.Timeouts) time.Duration {
+	if timeouts == nil || timeouts.Request == nil {
+		return 0
+	}
+
+	return time.Duration(*timeouts.Request)
 }

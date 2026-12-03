@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -39,14 +40,38 @@ type Store struct {
 	provider   Provider
 	logger     *slog.Logger
 	connection string
+	timeout    time.Duration
+}
+
+// Option adjusts a [Store].
+type Option func(*Store)
+
+// WithRequestTimeout bounds each request of a read: one Scan call, a page. The read as a whole is bounded by the
+// context of the caller only, so a large table or a throttled one that takes several pages is not cut short. Zero or
+// less keeps [storekit.DefaultCloudRequestTimeout].
+func WithRequestTimeout(timeout time.Duration) Option {
+	return func(s *Store) {
+		if timeout > 0 {
+			s.timeout = timeout
+		}
+	}
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
 
 // New returns the store of the tables of the connection named connectionName. The logger receives the one line about
 // items that are not flags; nil discards it.
-func New(provider Provider, connectionName string, logger *slog.Logger) *Store {
-	return &Store{provider: provider, connection: connectionName, logger: nilguard.LoggerOrDiscard(logger)}
+func New(provider Provider, connectionName string, logger *slog.Logger, opts ...Option) *Store {
+	store := &Store{
+		provider: provider, connection: connectionName, logger: nilguard.LoggerOrDiscard(logger),
+		timeout: storekit.DefaultCloudRequestTimeout,
+	}
+
+	for _, opt := range opts {
+		opt(store)
+	}
+
+	return store
 }
 
 // Format implements [fmt.Formatter]: every verb prints the name of the connection and nothing else.
@@ -71,6 +96,9 @@ func TableOf(key string) (string, bool) {
 //   - The table is read with Scan, page after page, with consistent reads, and the read stops with
 //     [objectstore.ErrTooLarge] as soon as the file would be over the limit. The pages are not one snapshot: a change
 //     while they are read can tear the answer, and the next poll reads the new state.
+//   - Each Scan has its own request timeout (see [WithRequestTimeout]); the read as a whole ends with the context of the
+//     caller.
+//   - The items that are left out are logged at every read.
 //   - The SDK retries a throttled or failed page by its own retryer, set on the connection (retry.maxAttempts); the
 //     store adds no retry of its own.
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
@@ -91,10 +119,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	limit := max(req.Limit, 0)
 
-	ctx, cancel := context.WithTimeout(ctx, storekit.DefaultCloudRequestTimeout)
-	defer cancel()
-
-	set, err := scan(ctx, client, table, limit)
+	set, err := scan(ctx, client, table, limit, s.timeout)
 	if err != nil {
 		return objectstore.Object{}, err
 	}
@@ -103,6 +128,9 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	if err != nil {
 		return objectstore.Object{}, err
 	}
+
+	// the items that are left out are logged at every read, also when the file did not change
+	set.report(ctx, s.logger, s.connection, table)
 
 	sum := sha256.Sum256(body)
 	etag := hex.EncodeToString(sum[:])
@@ -115,20 +143,20 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	set.report(ctx, s.logger, s.connection, table)
-
 	return objectstore.Object{Bytes: body, ETag: etag}, nil
 }
 
 // scan reads every item of the table, a page at a time.
-func scan(ctx context.Context, client *dynamodb.Client, table string, limit int64) (*builder, error) {
+func scan(
+	ctx context.Context, client *dynamodb.Client, table string, limit int64, timeout time.Duration,
+) (*builder, error) {
 	build := newBuilder(limit)
 	input := &dynamodb.ScanInput{TableName: aws.String(table), ConsistentRead: aws.Bool(true)}
 
 	for {
-		out, err := client.Scan(ctx, input)
+		out, err := scanPage(ctx, client, input, timeout)
 		if err != nil {
-			return nil, classify(ctx, err)
+			return nil, err
 		}
 
 		for _, item := range out.Items {
@@ -144,4 +172,20 @@ func scan(ctx context.Context, client *dynamodb.Client, table string, limit int6
 
 		input.ExclusiveStartKey = out.LastEvaluatedKey
 	}
+}
+
+// scanPage sends one Scan, bounded by the request timeout. The deadline is the one of this page: the next page has its
+// own.
+func scanPage(
+	ctx context.Context, client *dynamodb.Client, input *dynamodb.ScanInput, timeout time.Duration,
+) (*dynamodb.ScanOutput, error) {
+	pageCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	out, err := client.Scan(pageCtx, input)
+	if err != nil {
+		return nil, classify(pageCtx, err)
+	}
+
+	return out, nil
 }

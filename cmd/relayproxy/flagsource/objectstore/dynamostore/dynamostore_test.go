@@ -227,6 +227,10 @@ func TestStore_Get_Limit(t *testing.T) {
 	}{
 		{name: "the file fits", limit: 1 << 20, wantRequests: 5},
 		{
+			name: "a sum that is equal to the limit does not stop the read", limit: 11, wantRequests: 2,
+			wantErr: objectstore.ErrTooLarge,
+		},
+		{
 			name: "the read stops at the page that goes over the limit", limit: 20, wantRequests: 2,
 			wantErr: objectstore.ErrTooLarge,
 		},
@@ -256,6 +260,42 @@ func TestStore_Get_Limit(t *testing.T) {
 			}
 
 			assert.Len(t, srv.Requests(), tt.wantRequests)
+		})
+	}
+}
+
+func TestStore_Get_ExactLimit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		limit   int64
+	}{
+		{name: "the file is as long as the limit", limit: int64(len(wantOneFlag))},
+		{
+			name:    "the file is one byte over the limit",
+			limit:   int64(len(wantOneFlag)) - 1,
+			wantErr: objectstore.ErrTooLarge,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, store := fakeStore(t)
+			srv.SetTable(table, itemA)
+
+			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyFlags, Limit: tt.limit})
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, wantOneFlag, string(obj.Bytes))
 		})
 	}
 }
@@ -401,6 +441,32 @@ func TestStore_Get_Failures(t *testing.T) {
 			wantCause: dynamostore.ErrAccessRefused, wantReason: objectstore.ReasonDenied,
 		},
 		{
+			name:          "throttled by the throttled code",
+			failure:       dynamofake.Failure{Status: 400, Code: "ThrottledException", Message: arn},
+			wantCause:     dynamostore.ErrThrottled,
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+			wantThrottled: true,
+		},
+		{
+			name:          "throttled by the too many requests code",
+			failure:       dynamofake.Failure{Status: 400, Code: "TooManyRequestsException", Message: arn},
+			wantCause:     dynamostore.ErrThrottled,
+			wantReason:    objectstore.ReasonError,
+			wantRetryable: true,
+			wantThrottled: true,
+		},
+		{
+			name:      "an unauthorized code is refused",
+			failure:   dynamofake.Failure{Status: 400, Code: "UnauthorizedException", Message: arn},
+			wantCause: dynamostore.ErrAccessRefused, wantReason: objectstore.ReasonDenied,
+		},
+		{
+			name:      "an access denied code is refused",
+			failure:   dynamofake.Failure{Status: 400, Code: "AccessDenied", Message: arn},
+			wantCause: dynamostore.ErrAccessRefused, wantReason: objectstore.ReasonDenied,
+		},
+		{
 			name:      "an expired token is refused",
 			failure:   dynamofake.Failure{Status: 400, Code: "ExpiredTokenException", Message: arn},
 			wantCause: dynamostore.ErrAccessRefused, wantReason: objectstore.ReasonDenied,
@@ -527,4 +593,80 @@ func TestStore_Get_Credentials(t *testing.T) {
 	}
 
 	assert.Equal(t, "AKIAWRONGKEY000002", srv.Requests()[1].AccessKey)
+}
+
+func TestStore_Get_ErrorCode(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("A", 64)
+
+	tests := []struct {
+		name     string
+		code     string
+		wantText string
+		wantNot  string
+	}{
+		{name: "a code of the longest length is kept", code: long, wantText: "(" + long + ")"},
+		{name: "a code that is one byte longer is dropped", code: long + "A", wantNot: long},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, store := fakeStore(t)
+			srv.SetTable(table, itemA)
+			srv.Fail(dynamofake.Failure{Status: 400, Code: tt.code, Message: "x"})
+
+			_, err := read(t.Context(), store, keyFlags, "")
+			require.ErrorIs(t, err, dynamostore.ErrRequestRefused)
+
+			if tt.wantText != "" {
+				assert.Contains(t, err.Error(), tt.wantText)
+			}
+
+			if tt.wantNot != "" {
+				assert.NotContains(t, err.Error(), tt.wantNot)
+			}
+		})
+	}
+}
+
+// nested is an item whose definition has a map in a map, depth levels deep.
+func nested(depth int) string {
+	return `{"flag":{"S":"deep"},"m":` + strings.Repeat(`{"M":{"m":`, depth-1) + `{"M":{"x":{"S":"1"}}}` +
+		strings.Repeat("}}", depth-1) + "}"
+}
+
+func TestStore_Get_Depth(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		item     string
+		wantBody string
+	}{
+		{name: "63 maps in each other are served", item: nested(63), wantBody: "deep"},
+		{name: "64 maps in each other are left out", item: nested(64), wantBody: "{}"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, store := fakeStore(t)
+			srv.SetTable(table, tt.item)
+
+			obj, err := read(t.Context(), store, keyFlags, "")
+			require.NoError(t, err)
+
+			if tt.wantBody == "{}" {
+				assert.Equal(t, "{}", string(obj.Bytes))
+
+				return
+			}
+
+			assert.Contains(t, string(obj.Bytes), `"deep"`)
+		})
+	}
 }

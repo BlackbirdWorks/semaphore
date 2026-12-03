@@ -12,6 +12,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
@@ -120,22 +121,23 @@ func TestStore_Logging(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		items    []string
-		wantLogs []string
+		name      string
+		items     []string
+		wantLogs  []string
+		wantLines int
 	}{
 		{name: "clean table logs nothing", items: []string{itemA}},
 		{
-			name:     "items that are no flags are counted",
-			items:    []string{itemA, `{"x":{"S":"` + marker + `"}}`, `{"flag":{"S":"b"},"blob":{"B":"AAEC"}}`},
-			wantLogs: []string{"left out", `"items":2`, `"table":"flags"`, `"connection":"flags-db"`},
+			name:      "items that are no flags are counted",
+			items:     []string{itemA, `{"x":{"S":"` + marker + `"}}`, `{"flag":{"S":"b"},"blob":{"B":"AAEC"}}`},
+			wantLines: 2, wantLogs: []string{"left out", `"items":2`, `"table":"flags"`, `"connection":"flags-db"`},
 		},
 		{
 			name: "a name used twice is warned about",
 			items: []string{
 				`{"flag":{"S":"a"},"v":{"S":"` + marker + `"}}`, `{"flag":{"S":"a"},"v":{"S":"0"}}`,
 			},
-			wantLogs: []string{"used by several items", `"replaced":1`},
+			wantLines: 2, wantLogs: []string{"used by several items", `"replaced":1`},
 		},
 	}
 
@@ -151,9 +153,14 @@ func TestStore_Logging(t *testing.T) {
 
 			store := dynamostore.New(factoryOn(t, srv.URL(), settings{}), connName, logger)
 
-			_, err := read(t.Context(), store, keyFlags, "")
+			first, err := read(t.Context(), store, keyFlags, "")
 			require.NoError(t, err)
 
+			// the same table again: not modified, and the line is logged again
+			_, err = read(t.Context(), store, keyFlags, first.ETag)
+			require.ErrorIs(t, err, objectstore.ErrNotModified)
+
+			assert.Equal(t, tt.wantLines, strings.Count(out.String(), "dynamodb table: "), "one line at every read")
 			assert.NotContains(t, out.String(), marker)
 			assert.NotContains(t, out.String(), secretKey)
 

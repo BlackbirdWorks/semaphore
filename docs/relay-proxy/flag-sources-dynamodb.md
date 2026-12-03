@@ -66,8 +66,9 @@ flags:
   [create flags](../configure-flags/create-flags.md).
 - Make `flag` the only key of the table (the partition key, no sort key). Any other key attribute of the table would be
   part of the definition of every flag.
-- An item without a `flag` attribute, or with one that is not a string, is left out. The relay logs it (see
-  [If it does not work](#if-it-does-not-work)); the other flags are served.
+- An item without a `flag` attribute, or with one that is not a string, is left out. **A left-out item means that flag
+  is not served.** The relay logs it at every poll (see [If it does not work](#if-it-does-not-work)); the other flags
+  are served.
 - Two items with the same `flag` (possible only with a sort key): the one whose definition is greater as JSON text is
   used, and the relay logs it. The answer never depends on the order of the scan.
 - The relay builds one JSON document from the table, with the flags in the order of their names. The same items give
@@ -91,7 +92,8 @@ flags:
 | `SS`, `NS` | an array, sorted (a set has no order) |
 | `B`, `BS` | not supported: JSON has no bytes |
 
-- An item that has a `B` or `BS` attribute, at any depth, is left out and logged like an item without a name.
+- An item that has a `B` or `BS` attribute, at any depth, or lists and maps nested 64 levels or more, is left out and
+  logged like an item without a name: its flag is not served.
 - DynamoDB keeps a number with at most 38 digits and writes it in its own normal form: `12.50` is read back as `12.5`
   (seen with the emulator below). The relay passes on what the service sends.
 
@@ -113,8 +115,28 @@ The relay only reads. It needs one action, on each table it names:
 - The relay never writes and never describes or lists the tables.
 - It reads with `ConsistentRead`, so a flag you just changed is not missed by a lagging replica. A consistent read
   costs twice an eventually consistent one in read capacity.
-- A table with a lot of data is read page by page (1 MB a page): each poll reads all of it, so the cost of a poll is the
-  size of the table. Keep the table small, and raise `flagSets.pollInterval` or set `maxRequestsPerSecond` if needed.
+- The relay reads the whole table at every poll, with no short-cut: DynamoDB gives no ETag, so the relay cannot ask
+  "has it changed". The cost of a poll is the size of the table.
+
+A worked example, a table of 10,000 flags of 1 KB each, polled every 30 seconds:
+
+| | |
+|---|---|
+| Data | 10,000 x 1 KB = about 10 MB |
+| Pages | 1 MB a page: 10 `Scan` requests for each poll |
+| Read capacity of one poll | a consistent read is 1 unit for 4 KB: about 2,560 read capacity units |
+| Polls an hour | 120 (every 30 s): about 307,000 units an hour, 1,200 requests an hour |
+
+What follows from it:
+
+- Keep the table small: one item for each flag, no other data in the table, no big definitions.
+- Raise `flagSets.pollInterval` when the table is large. At 5 minutes the example costs 12 polls an hour, about 31,000
+  units.
+- On demand billing charges for the units read: the example is the cost of 2,560 units for each poll. With provisioned
+  capacity, the table needs a rate that covers one poll (2,560 units over the seconds it takes), or the scan is
+  throttled and the poll takes longer. Throttled pages are retried by the SDK and then fail the poll, which keeps the
+  flags it has.
+- `maxRequestsPerSecond` on the connection slows the pages down; it does not reduce what a poll reads.
 
 ## Connection settings
 
@@ -126,12 +148,14 @@ A `dynamodb` connection takes the settings of the other AWS connections: `region
 | `region` | required | The AWS region of the tables |
 | `endpoint` | none (AWS) | The address of an emulator or a VPC endpoint |
 | `credentials` | `chain` | `chain`, `static`, `assumeRole` or `webIdentity`, the same as for S3 |
+| `timeouts.request` | `30s` | The longest one `Scan` request may take (one page, not the whole table) |
 | `retry.maxAttempts` | `3` | The attempts of the AWS SDK for one request. The relay adds no retry of its own |
 | `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
 
 - The AWS SDK retries a throttled request and a server error by itself, up to `retry.maxAttempts`. After that the poll
   fails and the relay tries again at the next poll.
-- A read never takes longer than 30 seconds, all pages together.
+- The request timeout of 30 seconds (`timeouts.request`) is for each `Scan`, one page. A table of many pages is not cut
+  short by it; the read ends when the relay stops or reloads, or when one page is slower than the timeout.
 
 ## What the relay does with an answer
 

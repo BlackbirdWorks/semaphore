@@ -48,8 +48,10 @@ func startEmulator(t *testing.T, name string) *emulator {
 
 	fac := connection.New()
 	require.NoError(t, fac.Set(connName, &connection.AWSSpec{
-		Type:   connection.KindDynamoDB,
-		Region: gopherstack.Region, Endpoint: srv.Endpoint, // the default retry of the SDK, as in production
+		Type: connection.KindDynamoDB,
+		// the retry is the default of the SDK, as in production: a 1 MB scan fails now and then on a loaded host
+		// (BlackbirdWorks/gopherstack issue 2568, reproduced with a bare SDK client)
+		Region: gopherstack.Region, Endpoint: srv.Endpoint,
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
 			AccessKeyID:     connection.NewSecret(gopherstack.AccessKey),
