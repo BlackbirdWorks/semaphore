@@ -161,10 +161,13 @@ func TestSource_Run_AnOldReadThatEndsAfterTheFileCameBackIsNotSent(t *testing.T)
 	require.True(t, rig.src.Nudge())
 	awaitEntered(t, store)
 
+	// the newer state is in the store before the new owner looks: the new owner (which wakes when the sources change)
+	// cannot read the older one
+	store.put(fileA, flagFile(3))
+
 	_, err := rig.src.SetSources([]polling.SourceSpec{keySpec(), prefixSpec()})
 	require.NoError(t, err)
 
-	store.put(fileA, flagFile(3))
 	require.True(t, rig.src.Nudge())
 
 	got := collect(t, rig, hasSet(3))
