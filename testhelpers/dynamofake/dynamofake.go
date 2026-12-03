@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 const (
@@ -326,7 +328,7 @@ func Transport(tb testing.TB) http.RoundTripper {
 
 // copyBody sends a request with a body of its own.
 type copyBody struct {
-	next http.RoundTripper
+	next *http.Transport
 }
 
 // RoundTrip reads the body of the request and sends the request with a copy of it.
@@ -335,7 +337,7 @@ func (c copyBody) RoundTrip(req *http.Request) (*http.Response, error) {
 		return c.send(req)
 	}
 
-	body, err := io.ReadAll(req.Body)
+	body, err := boundedio.Read(req.Body, maxRequestBytes)
 	_ = req.Body.Close()
 
 	if err != nil {
@@ -352,9 +354,7 @@ func (c copyBody) RoundTrip(req *http.Request) (*http.Response, error) {
 // CloseIdleConnections closes the idle connections of the transport, which the connection factory calls when it drops a
 // connection.
 func (c copyBody) CloseIdleConnections() {
-	if closer, ok := c.next.(interface{ CloseIdleConnections() }); ok {
-		closer.CloseIdleConnections()
-	}
+	c.next.CloseIdleConnections()
 }
 
 // send passes the request on.
