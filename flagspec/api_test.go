@@ -181,10 +181,10 @@ func TestStructTagSnapshot(t *testing.T) {
 	t.Parallel()
 
 	types := []reflect.Type{
-		reflect.TypeFor[flagspec.Manifest](),
-		reflect.TypeFor[flagspec.ManifestObject](),
+		reflect.TypeFor[flagspec.Document](),
+		reflect.TypeFor[flagspec.Object](),
 		reflect.TypeFor[flagspec.Checksum](),
-		reflect.TypeFor[flagspec.FlagSetDocument](),
+		reflect.TypeFor[flagspec.FlagSetFile](),
 		reflect.TypeFor[flagspec.FlagSet](),
 		reflect.TypeFor[flagspec.Flag](),
 		reflect.TypeFor[flagspec.Rule](),

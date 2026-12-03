@@ -48,7 +48,7 @@ func flagsObj(value int, names ...string) flagruntime.Object {
 func setsObj(tb testing.TB, sets ...flagspec.FlagSet) flagruntime.Object {
 	tb.Helper()
 
-	data, err := flagspec.MarshalFlagSet(&flagspec.FlagSetDocument{FlagSets: sets})
+	data, err := flagspec.MarshalFlagSet(&flagspec.FlagSetFile{FlagSets: sets})
 	require.NoError(tb, err)
 
 	return obj(flagruntime.KindFlagSets, data)

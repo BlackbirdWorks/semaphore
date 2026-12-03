@@ -5,7 +5,7 @@ import "fmt"
 // ValidateObject decodes and validates the bytes of one object by its kind. For a flag-set document it returns
 // the decoded document; the documents are validated together by the caller. The errors are the ones of the
 // flagspec package.
-func ValidateObject(entry *ManifestObject, body []byte) (DecodeInfo, *FlagSetDocument, error) {
+func ValidateObject(entry *Object, body []byte) (DecodeInfo, *FlagSetFile, error) {
 	switch entry.Kind {
 	case KindFlags:
 		if entry.Format == FormatTOML {

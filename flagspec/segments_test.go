@@ -373,9 +373,9 @@ func TestUnmarshalSegmentsStrictErrorsNameThePath(t *testing.T) {
 func TestFlagSetSegmentSourcesResolveInTheManifest(t *testing.T) {
 	t.Parallel()
 
-	manifest := &flagspec.Manifest{
+	manifest := &flagspec.Document{
 		Channel: "stable", Generation: 1,
-		Objects: []flagspec.ManifestObject{
+		Objects: []flagspec.Object{
 			object("flags-a", flagspec.KindFlags), object(segObjectA, flagspec.KindSegments),
 			object("segs-b", flagspec.KindSegments),
 		},
@@ -413,7 +413,7 @@ func TestFlagSetSegmentSourcesResolveInTheManifest(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			doc := &flagspec.FlagSetDocument{FlagSets: []flagspec.FlagSet{
+			doc := &flagspec.FlagSetFile{FlagSets: []flagspec.FlagSet{
 				{Name: frozenSetCheckout, Sources: []string{"flags-a"}, SegmentSources: tt.sources},
 			}}
 
@@ -431,13 +431,13 @@ func TestFlagSetSegmentSourcesResolveInTheManifest(t *testing.T) {
 	}
 
 	// without a manifest nothing is resolved
-	require.NoError(t, flagspec.ValidateFlagSet(&flagspec.FlagSetDocument{FlagSets: []flagspec.FlagSet{
+	require.NoError(t, flagspec.ValidateFlagSet(&flagspec.FlagSetFile{FlagSets: []flagspec.FlagSet{
 		{Name: frozenSetCheckout, Sources: []string{"x"}, SegmentSources: []string{"anything"}},
 	}}, nil))
 }
 
-func object(name, kind string) flagspec.ManifestObject {
-	return flagspec.ManifestObject{
+func object(name, kind string) flagspec.Object {
+	return flagspec.Object{
 		Name:       name,
 		Kind:       kind,
 		Connection: "control",

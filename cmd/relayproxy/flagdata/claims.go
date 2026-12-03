@@ -21,7 +21,7 @@ type result struct {
 	sum    string
 	// dates is the identity of the modification times of the objects: it differs when the same bytes were written again.
 	dates    string
-	objects  []flagspec.ManifestObject
+	objects  []flagspec.Object
 	flagSets int
 	flags    int
 }
@@ -332,16 +332,16 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 			c.cfg.MaxTotalBytes)
 	}
 
-	slices.SortFunc(objects, func(a, b flagspec.ManifestObject) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(objects, func(a, b flagspec.Object) int { return strings.Compare(a.Name, b.Name) })
 
-	manifest := &flagspec.Manifest{
+	manifest := &flagspec.Document{
 		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel, Generation: 1,
 		Objects: objects,
 	}
 
-	err := flagspec.ValidateManifest(manifest, flagspec.WithMaxObjects(c.cfg.MaxObjects))
+	err := flagspec.Validate(manifest, flagspec.WithMaxObjects(c.cfg.MaxObjects))
 	if err == nil {
-		err = flagspec.ValidateFlagSetDocuments(col.docs, manifest)
+		err = flagspec.ValidateFlagSets(col.docs, manifest)
 	}
 
 	if err != nil {
@@ -357,7 +357,7 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 		bare.Objects[i].Modified = nil
 	}
 
-	canonical, err := flagspec.MarshalManifest(&bare)
+	canonical, err := flagspec.Marshal(&bare)
 	if err != nil {
 		return nil, fmt.Errorf("%w: marshal manifest: %w", ErrGeneration, err)
 	}
@@ -375,7 +375,7 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 }
 
 // datesOf is the identity of the modification times of the objects, in the order of their names.
-func datesOf(objects []flagspec.ManifestObject) string {
+func datesOf(objects []flagspec.Object) string {
 	hash := sha256.New()
 
 	for i := range objects {
@@ -386,7 +386,7 @@ func datesOf(objects []flagspec.ManifestObject) string {
 }
 
 // modifiedOf is the modification time of a manifest object, zero when there is none.
-func modifiedOf(obj *flagspec.ManifestObject) time.Time {
+func modifiedOf(obj *flagspec.Object) time.Time {
 	if obj.Modified == nil {
 		return time.Time{}
 	}
@@ -409,8 +409,8 @@ func sumOf(sizes map[string]int64) int64 {
 type collected struct {
 	bodies   map[string][]byte
 	distinct map[string]int64
-	objects  []flagspec.ManifestObject
-	docs     []*flagspec.FlagSetDocument
+	objects  []flagspec.Object
+	docs     []*flagspec.FlagSetFile
 	flags    int
 }
 
@@ -418,7 +418,7 @@ type collected struct {
 func collectObjects(selected []*variant, origins []string) *collected {
 	col := &collected{
 		bodies: map[string][]byte{}, distinct: map[string]int64{},
-		docs: make([]*flagspec.FlagSetDocument, 0, len(selected)),
+		docs: make([]*flagspec.FlagSetFile, 0, len(selected)),
 	}
 	byName := map[string]struct{}{}
 

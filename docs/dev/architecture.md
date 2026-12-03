@@ -271,7 +271,7 @@ Nothing is stored on disk and no memory of the process decides a claim.
 - **The file that has a claim is one that serves it,** or holds it with nothing to serve (a stub). A file that lost a
   claim never blocks another through it, because the files are taken in order.
 - **Names are claims because the engine needs them unique:** it keys the flag sets by name (the runtime table, the change
-  streams, `/info`, the metric labels), and `flagspec.ValidateFlagSetDocuments` refuses two of one name.
+  streams, `/info`, the metric labels), and `flagspec.ValidateFlagSets` refuses two of one name.
 - **Replicas agree.** Two consumers that end with the same store state own the same claims, whatever the order of the
   events, the start time or the history. The exception, exactly: a long-running replica differs from a fresh one only in
   "serves its last good content" against "serves nothing" for the same owner, and, in phase two, in "the old owner

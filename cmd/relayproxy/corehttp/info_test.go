@@ -135,7 +135,7 @@ func TestInfo(t *testing.T) {
 			},
 			Data: flagdata.Status{
 				ContentChecksum: "sum", Generation: 4, Passes: 6, Failures: 1, FlagSets: 2, Flags: 3,
-				Objects: []flagspec.ManifestObject{
+				Objects: []flagspec.Object{
 					{Name: "flagsets/a", Kind: flagspec.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
 						Checksum: flagspec.Checksum{Value: "abc"}, Size: 12},
 				},

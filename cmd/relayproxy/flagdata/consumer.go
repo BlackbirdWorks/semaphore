@@ -703,7 +703,7 @@ func (c *Consumer) publish(res *result) {
 		return
 	}
 
-	manifest := &flagspec.Manifest{
+	manifest := &flagspec.Document{
 		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel,
 		Generation: c.gen, Objects: res.objects,
 	}
@@ -713,7 +713,7 @@ func (c *Consumer) publish(res *result) {
 		manifest.CreatedAt = &created
 	}
 
-	encoded, err := flagspec.MarshalManifest(manifest)
+	encoded, err := flagspec.Marshal(manifest)
 	if err != nil {
 		return
 	}

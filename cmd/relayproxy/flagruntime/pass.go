@@ -37,20 +37,20 @@ const (
 )
 
 // manifest returns a manifest that lists the flags objects of the stage, to resolve the sources of the entries.
-func (st *stage) manifest() *flagspec.Manifest {
+func (st *stage) manifest() *flagspec.Document {
 	if st.manif == nil {
-		objs := make([]flagspec.ManifestObject, 0, len(st.objects))
+		objs := make([]flagspec.Object, 0, len(st.objects))
 		for name := range st.objects {
-			objs = append(objs, flagspec.ManifestObject{Name: name, Kind: flagspec.KindFlags})
+			objs = append(objs, flagspec.Object{Name: name, Kind: flagspec.KindFlags})
 		}
 
 		for name, held := range st.segs {
 			if held.loaded {
-				objs = append(objs, flagspec.ManifestObject{Name: name, Kind: flagspec.KindSegments})
+				objs = append(objs, flagspec.Object{Name: name, Kind: flagspec.KindSegments})
 			}
 		}
 
-		st.manif = &flagspec.Manifest{Objects: objs}
+		st.manif = &flagspec.Document{Objects: objs}
 	}
 
 	return st.manif

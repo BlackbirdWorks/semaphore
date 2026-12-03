@@ -133,7 +133,7 @@ type stage struct {
 	// of the objects it is made of, so it is the same on every replica.
 	stamps  map[string]time.Time
 	built   *Built
-	manif   *flagspec.Manifest
+	manif   *flagspec.Document
 	changed []string // names of objects (any kind) whose state changed or that were removed
 	chFlags []string // names of flags objects that changed or were removed
 	chSegs  []string // names of segments objects that changed or were removed

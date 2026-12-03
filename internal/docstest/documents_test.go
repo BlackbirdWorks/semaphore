@@ -99,9 +99,9 @@ func TestDocumentedControlPlaneDocumentsAreValid(t *testing.T) {
 
 			switch doc.kind {
 			case kindManifest:
-				parsed, decoded, err := flagspec.UnmarshalManifest(data)
+				parsed, decoded, err := flagspec.Unmarshal(data)
 				require.NoError(t, err)
-				require.NoError(t, flagspec.ValidateManifest(parsed))
+				require.NoError(t, flagspec.Validate(parsed))
 
 				info = decoded
 			case kindFlagSet:

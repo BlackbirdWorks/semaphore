@@ -30,7 +30,7 @@ func TestMarshal_Fixtures(t *testing.T) {
 		{
 			"manifest yaml",
 			fileManifestYAML,
-			func() ([]byte, error) { return flagspec.MarshalManifest(fixtureManifest()) },
+			func() ([]byte, error) { return flagspec.Marshal(fixtureManifest()) },
 		},
 		{
 			"flagset yaml",
@@ -64,7 +64,7 @@ func TestRoundTrip(t *testing.T) {
 
 	t.Run("manifest yaml", func(t *testing.T) {
 		t.Parallel()
-		roundTripManifest(t, flagspec.MarshalManifest, wantManifest)
+		roundTripManifest(t, flagspec.Marshal, wantManifest)
 	})
 	t.Run("flagset yaml", func(t *testing.T) {
 		t.Parallel()
@@ -86,7 +86,7 @@ func TestFixturesAreRead(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
 
-			got, info, err := flagspec.UnmarshalManifest(fixture.Read(t, fixturesFS, file))
+			got, info, err := flagspec.Unmarshal(fixture.Read(t, fixturesFS, file))
 			require.NoError(t, err)
 			assert.Empty(t, info.UnknownFields)
 			assert.Equal(t, wantManifest, got)
@@ -131,15 +131,15 @@ func TestFixturesAreRead(t *testing.T) {
 
 func roundTripManifest(
 	t *testing.T,
-	marshal func(*flagspec.Manifest) ([]byte, error),
-	want *flagspec.Manifest,
+	marshal func(*flagspec.Document) ([]byte, error),
+	want *flagspec.Document,
 ) {
 	t.Helper()
 
 	b, err := marshal(fixtureManifest())
 	require.NoError(t, err)
 
-	got, info, err := flagspec.UnmarshalManifest(b)
+	got, info, err := flagspec.Unmarshal(b)
 	require.NoError(t, err)
 	assert.Empty(t, info.UnknownFields)
 	assert.Equal(t, want, got)
@@ -147,8 +147,8 @@ func roundTripManifest(
 
 func roundTripFlagSet(
 	t *testing.T,
-	marshal func(*flagspec.FlagSetDocument) ([]byte, error),
-	want *flagspec.FlagSetDocument,
+	marshal func(*flagspec.FlagSetFile) ([]byte, error),
+	want *flagspec.FlagSetFile,
 ) {
 	t.Helper()
 
@@ -164,10 +164,10 @@ func roundTripFlagSet(
 func TestMarshalNilAndHeader(t *testing.T) {
 	t.Parallel()
 
-	_, errManifest := flagspec.MarshalManifest(nil)
+	_, errManifest := flagspec.Marshal(nil)
 	_, errSet := flagspec.MarshalFlagSet(nil)
-	_, errVersion := flagspec.MarshalManifest(&flagspec.Manifest{APIVersion: "semaphore/v9"})
-	_, errKind := flagspec.MarshalFlagSet(&flagspec.FlagSetDocument{Kind: "Manifest"})
+	_, errVersion := flagspec.Marshal(&flagspec.Document{APIVersion: "semaphore/v9"})
+	_, errKind := flagspec.MarshalFlagSet(&flagspec.FlagSetFile{Kind: "Manifest"})
 
 	tests := []struct { //nolint:govet // fieldalignment: the columns of the table are in reading order
 		name    string
@@ -280,7 +280,7 @@ func TestScalarQuoting(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			set := &flagspec.FlagSetDocument{FlagSets: []flagspec.FlagSet{{
+			set := &flagspec.FlagSetFile{FlagSets: []flagspec.FlagSet{{
 				Name:           tt.value,
 				Sources:        []string{tt.value, tt.value + "x"},
 				SegmentSources: []string{tt.value},
@@ -434,13 +434,13 @@ func TestStringsRoundTripEveryPosition(t *testing.T) {
 		t.Run(strings.ToValidUTF8(text, "?")[:min(len(text), 12)], func(t *testing.T) {
 			t.Parallel()
 
-			set := &flagspec.FlagSetDocument{
+			set := &flagspec.FlagSetFile{
 				FlagSets: []flagspec.FlagSet{{Name: text, Sources: []string{text}, APIKeys: []string{text}}},
 			}
-			manifest := &flagspec.Manifest{
+			manifest := &flagspec.Document{
 				Channel:    text,
 				Generation: 1,
-				Objects: []flagspec.ManifestObject{
+				Objects: []flagspec.Object{
 					{Name: text, Kind: text, Connection: text, Key: text, Format: text, VersionID: text},
 				},
 			}
@@ -456,10 +456,10 @@ func TestStringsRoundTripEveryPosition(t *testing.T) {
 				gotSet.FlagSets[0],
 			)
 
-			data, err = flagspec.MarshalManifest(manifest)
+			data, err = flagspec.Marshal(manifest)
 			require.NoError(t, err)
 
-			gotManifest, _, err := flagspec.UnmarshalManifest(data)
+			gotManifest, _, err := flagspec.Unmarshal(data)
 			require.NoError(t, err, "%s", data)
 			assert.Equal(t, manifest.Objects, gotManifest.Objects)
 			assert.Equal(t, text, gotManifest.Channel)
@@ -476,7 +476,7 @@ func TestMarshalRejectsUnwritableValues(t *testing.T) {
 	}{
 		{
 			func() ([]byte, error) {
-				return flagspec.MarshalFlagSet(&flagspec.FlagSetDocument{
+				return flagspec.MarshalFlagSet(&flagspec.FlagSetFile{
 					FlagSets: []flagspec.FlagSet{{Name: "bad \xff utf8"}},
 				})
 			},
@@ -484,7 +484,7 @@ func TestMarshalRejectsUnwritableValues(t *testing.T) {
 		},
 		{
 			func() ([]byte, error) {
-				return flagspec.MarshalManifest(&flagspec.Manifest{Channel: "bad \xff"})
+				return flagspec.Marshal(&flagspec.Document{Channel: "bad \xff"})
 			},
 			"invalid UTF-8 in a manifest",
 		},
@@ -650,7 +650,7 @@ func TestMergeKeysCannotLoopOrHideTheHeader(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, _, err := flagspec.UnmarshalManifest([]byte(tt.data))
+			got, _, err := flagspec.Unmarshal([]byte(tt.data))
 			if tt.wantErr {
 				require.ErrorIs(t, err, flagspec.ErrDecode)
 
@@ -681,7 +681,7 @@ func TestAnAliasedStringIsNotTurnedIntoATimestamp(t *testing.T) {
 		t.Parallel()
 
 		data := "apiVersion: semaphore/v1\nkind: Manifest\ncreatedAt: &d \"" + stamp + "\"\n"
-		_, _, err := flagspec.UnmarshalManifest([]byte(data))
+		_, _, err := flagspec.Unmarshal([]byte(data))
 		require.ErrorIs(t, err, flagspec.ErrDecode)
 	})
 
@@ -689,7 +689,7 @@ func TestAnAliasedStringIsNotTurnedIntoATimestamp(t *testing.T) {
 		t.Parallel()
 
 		data := "apiVersion: semaphore/v1\nkind: Manifest\ncreatedAt: \"" + stamp + "\"\n"
-		got, _, err := flagspec.UnmarshalManifest([]byte(data))
+		got, _, err := flagspec.Unmarshal([]byte(data))
 		require.NoError(t, err)
 		assert.Equal(t, fixtureTime(2).UTC(), got.CreatedAt.UTC())
 	})

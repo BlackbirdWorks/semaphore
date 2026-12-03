@@ -91,15 +91,15 @@ func fixtureFlags() flagspec.Flags {
 	}
 }
 
-func fixtureManifest() *flagspec.Manifest {
+func fixtureManifest() *flagspec.Document {
 	flags := flagspec.ChecksumOf([]byte("flags"))
 	sets := flagspec.ChecksumOf([]byte("flag sets"))
 
-	return &flagspec.Manifest{
+	return &flagspec.Document{
 		Channel:    channelStable,
 		Generation: 7,
 		CreatedAt:  fixtureTime(2),
-		Objects: []flagspec.ManifestObject{
+		Objects: []flagspec.Object{
 			{
 				Name:       nameCheckoutFlags,
 				Kind:       flagspec.KindFlags,
@@ -124,8 +124,8 @@ func fixtureManifest() *flagspec.Manifest {
 	}
 }
 
-func fixtureFlagSet() *flagspec.FlagSetDocument {
-	return &flagspec.FlagSetDocument{FlagSets: []flagspec.FlagSet{
+func fixtureFlagSet() *flagspec.FlagSetFile {
+	return &flagspec.FlagSetFile{FlagSets: []flagspec.FlagSet{
 		{
 			Name:    "checkout",
 			Sources: []string{nameCheckoutFlags},

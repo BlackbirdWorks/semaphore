@@ -19,7 +19,7 @@ import (
 
 // builtObj is a manifest object with its bytes.
 type builtObj struct {
-	obj      flagspec.ManifestObject
+	obj      flagspec.Object
 	body     []byte
 	flagKeys []string
 	flags    int
@@ -27,7 +27,7 @@ type builtObj struct {
 
 // variant is one version of a flag set: what a generation serves for one flag set file.
 type variant struct {
-	doc  *flagspec.FlagSetDocument
+	doc  *flagspec.FlagSetFile
 	name string
 	// keys are the API keys; flagKeys are the flag keys the flag set defines, filled for a public flag set only.
 	keys     []string
@@ -211,7 +211,7 @@ const stepsMargin = 16
 // [flagspec.ValidateObject], [flagcheck.Check] and [flagspec.UnmarshalFlags].
 func validateFileFully(file *flagsource.File, format string) *checked {
 	kind := string(file.Kind)
-	probe := &flagspec.ManifestObject{Kind: kind, Format: format}
+	probe := &flagspec.Object{Kind: kind, Format: format}
 
 	_, _, err := flagspec.ValidateObject(probe, file.Bytes)
 
@@ -325,7 +325,7 @@ func (c *Consumer) variantOf(event *flagsource.Event, file *flagsource.SetFile, 
 
 		*into = append(*into, objName)
 		vari.objs = append(vari.objs, builtObj{
-			obj: flagspec.ManifestObject{
+			obj: flagspec.Object{
 				Name:       objName,
 				Kind:       string(item.Kind),
 				Connection: item.Ref.Connection,
@@ -352,7 +352,7 @@ func (*Consumer) finish(
 		}
 	}
 
-	vari.doc = &flagspec.FlagSetDocument{
+	vari.doc = &flagspec.FlagSetFile{
 		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindFlagSet,
 		FlagSets: []flagspec.FlagSet{*set},
 	}
@@ -366,14 +366,14 @@ func (*Consumer) finish(
 	id := setObjectName(origin.String())
 	key := "flagsets/" + strings.TrimPrefix(id, "s-") + ".yaml"
 	vari.objs = append(vari.objs, builtObj{
-		obj: flagspec.ManifestObject{
+		obj: flagspec.Object{
 			Name: id, Kind: flagspec.KindFlagSets, Connection: VirtualConnection, Key: key,
 			Format: flagspec.FormatYAML, Checksum: sum, Size: int64(len(body)), Modified: timePtr(modified),
 		},
 		body: body,
 	})
 
-	err = flagspec.ValidateFlagSetDocuments([]*flagspec.FlagSetDocument{vari.doc}, manifestOf(vari.objs))
+	err = flagspec.ValidateFlagSets([]*flagspec.FlagSetFile{vari.doc}, manifestOf(vari.objs))
 	if err != nil {
 		return nil, fmt.Errorf("flag set: %w", err)
 	}
@@ -381,8 +381,8 @@ func (*Consumer) finish(
 	return vari, nil
 }
 
-func manifestOf(objs []builtObj) *flagspec.Manifest {
-	manifest := &flagspec.Manifest{Objects: make([]flagspec.ManifestObject, len(objs))}
+func manifestOf(objs []builtObj) *flagspec.Document {
+	manifest := &flagspec.Document{Objects: make([]flagspec.Object, len(objs))}
 	for i := range objs {
 		manifest.Objects[i] = objs[i].obj
 	}

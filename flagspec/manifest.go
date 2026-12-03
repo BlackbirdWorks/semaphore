@@ -2,11 +2,11 @@ package flagspec
 
 import "time"
 
-// Manifest lists the source objects (flag set files, flag files, segment files) that make up the flag data of a
+// Document lists the source objects (flag set files, flag files, segment files) that make up the flag data of a
 // channel at one generation. The relay computes it itself, from the flag set files it reads on each pass, to
 // validate the files together, to tell whether the content changed and to hand the content on (the cache
 // directory); no publisher writes it to a store any more.
-type Manifest struct { //nolint:govet // fieldalignment: the field order is the wire order
+type Document struct { //nolint:govet // fieldalignment: the field order is the wire order
 	// APIVersion is the document version, "semaphore/v1". Empty means the current version when marshalling.
 	APIVersion string `json:"apiVersion" yaml:"apiVersion"`
 	// Kind is "Manifest". Empty means "Manifest" when marshalling.
@@ -20,12 +20,12 @@ type Manifest struct { //nolint:govet // fieldalignment: the field order is the 
 	// CreatedAt is informational: when the relay built this content (the last change), when set.
 	CreatedAt *time.Time `json:"createdAt,omitempty" yaml:"createdAt,omitempty"`
 	// Objects are the source objects of the generation, sorted by name.
-	Objects []ManifestObject `json:"objects" yaml:"objects"`
+	Objects []Object `json:"objects" yaml:"objects"`
 }
 
-// ManifestObject is one source object of a manifest: a file that the relay read from a connection, with the
+// Object is one source object of a manifest: a file that the relay read from a connection, with the
 // checksum and size of the bytes it read.
-type ManifestObject struct { //nolint:govet // fieldalignment: the field order is the wire order
+type Object struct { //nolint:govet // fieldalignment: the field order is the wire order
 	// Name is the logical name, unique in the manifest; flag sets reference objects by it.
 	Name string `json:"name" yaml:"name"`
 	// Kind is KindFlags, KindFlagSets or KindSegments.

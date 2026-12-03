@@ -49,7 +49,7 @@ func docEntry() entry {
 	return entry{kind: EntryDocument, name: "", index: NoIndex}
 }
 
-// ValidateManifest runs the checks the relay runs on a manifest (an empty header means the current one).
+// Validate runs the checks the relay runs on a manifest (an empty header means the current one).
 //
 // A wrong kind or an unsupported apiVersion rejects the document whole (*KindError, *UnsupportedVersionError,
 // both match ErrInvalid too). Every other problem is a *ValidationError whose FieldErrors name the entry, so a
@@ -57,7 +57,7 @@ func docEntry() entry {
 // with its Index. Of two objects with one name the first keeps it and the later one has the problem. An
 // object with a newer content version is an entry problem (CodeUnsupportedVersion), not a failure of the
 // manifest.
-func ValidateManifest(manifest *Manifest, opts ...ValidateOption) error {
+func Validate(manifest *Document, opts ...ValidateOption) error {
 	if manifest == nil {
 		return ErrNilDocument
 	}
@@ -107,7 +107,7 @@ func ValidateManifest(manifest *Manifest, opts ...ValidateOption) error {
 	return probs.err()
 }
 
-func validateManifestObject(probs *problems, owner entry, path string, obj *ManifestObject) {
+func validateManifestObject(probs *problems, owner entry, path string, obj *Object) {
 	if !validName(obj.Name) {
 		probs.addf(owner, CodeInvalidName, path+".name", "%q does not match ^[a-z][a-z0-9-]{0,62}$", obj.Name)
 	}
@@ -139,7 +139,7 @@ func validateManifestObject(probs *problems, owner entry, path string, obj *Mani
 	}
 }
 
-func validateKindFormat(probs *problems, owner entry, path string, obj *ManifestObject) {
+func validateKindFormat(probs *problems, owner entry, path string, obj *Object) {
 	switch obj.Kind {
 	case KindFlags:
 		if obj.Format != FormatYAML && obj.Format != FormatJSON && obj.Format != FormatTOML {
@@ -155,13 +155,13 @@ func validateKindFormat(probs *problems, owner entry, path string, obj *Manifest
 }
 
 // ValidateFlagSet checks a flag-set document. When manifest is not nil every source must name an object of kind
-// flags of the manifest. Header failures are returned as for ValidateManifest.
+// flags of the manifest. Header failures are returned as for Validate.
 //
 // Problems name the flag set (Kind EntryFlagSet, Name, Index) so a caller can keep the good flag sets. Of two
 // flag sets with one name, and of an API key held by two flag sets, the first in document order keeps it and
 // the later flag set has the problem (CodeDuplicateName, CodeDuplicateKey). The text of an API key is never
 // printed.
-func ValidateFlagSet(doc *FlagSetDocument, manifest *Manifest) error {
+func ValidateFlagSet(doc *FlagSetFile, manifest *Document) error {
 	if doc == nil {
 		return ErrNilDocument
 	}
@@ -183,13 +183,13 @@ func ValidateFlagSet(doc *FlagSetDocument, manifest *Manifest) error {
 	return probs.err()
 }
 
-// ValidateFlagSetDocuments checks a set of flag-set documents together, as the relay sees them: the flag sets of
+// ValidateFlagSets checks a set of flag-set documents together, as the relay sees them: the flag sets of
 // every document share one namespace. On top of what ValidateFlagSet checks per document, a flag-set name used in
 // two documents is CodeDuplicateName and an API key held by flag sets of two documents is CodeDuplicateKey.
 // The first in document order keeps the name or key and the later flag set has the problem. Paths are prefixed
 // with the position of the document (documents[1].flagSets[0].apiKeys[0]) and a duplicate key names the path of
 // the first use, never the text of the key. When manifest is not nil every source must resolve in it.
-func ValidateFlagSetDocuments(docs []*FlagSetDocument, manifest *Manifest) error {
+func ValidateFlagSets(docs []*FlagSetFile, manifest *Document) error {
 	var probs problems
 
 	objects := objectNamesOf(manifest)
@@ -219,7 +219,7 @@ type objectNames struct {
 	segments map[string]struct{}
 }
 
-func objectNamesOf(manifest *Manifest) objectNames {
+func objectNamesOf(manifest *Document) objectNames {
 	names := objectNames{flags: map[string]struct{}{}, segments: map[string]struct{}{}}
 
 	if manifest != nil {
@@ -241,7 +241,7 @@ func objectNamesOf(manifest *Manifest) objectNames {
 func validateFlagSets(
 	probs *problems,
 	prefix string,
-	doc *FlagSetDocument,
+	doc *FlagSetFile,
 	resolve bool,
 	objects *objectNames,
 	names, keys map[string]string,

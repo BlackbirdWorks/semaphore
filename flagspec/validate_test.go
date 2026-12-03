@@ -11,14 +11,14 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
-func validManifest() *flagspec.Manifest {
+func validManifest() *flagspec.Document {
 	m := fixtureManifest()
 	m.APIVersion, m.Kind = flagspec.APIVersion, flagspec.DocumentKindManifest
 
 	return m
 }
 
-func validFlagSet() *flagspec.FlagSetDocument {
+func validFlagSet() *flagspec.FlagSetFile {
 	d := fixtureFlagSet()
 	d.APIVersion, d.Kind = flagspec.APIVersion, flagspec.DocumentKindFlagSet
 
@@ -70,115 +70,115 @@ func docProblem(code flagspec.Code, path string) problem {
 	return problem{code: code, kind: flagspec.EntryDocument, name: "", index: flagspec.NoIndex, path: path}
 }
 
-func TestValidateManifest(t *testing.T) {
+func TestValidate(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		mutate func(*flagspec.Manifest)
+		mutate func(*flagspec.Document)
 		name   string
 		opts   []flagspec.ValidateOption
 		want   []problem
 	}{
-		{name: "valid manifest", mutate: func(*flagspec.Manifest) {}},
-		{name: "empty objects is valid", mutate: func(m *flagspec.Manifest) { m.Objects = nil }},
+		{name: "valid manifest", mutate: func(*flagspec.Document) {}},
+		{name: "empty objects is valid", mutate: func(m *flagspec.Document) { m.Objects = nil }},
 		{
 			name:   "size zero is valid: the reader marks the entry",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Size = 0 },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Size = 0 },
 		},
 		{
 			name:   "no channel",
-			mutate: func(m *flagspec.Manifest) { m.Channel = "" },
+			mutate: func(m *flagspec.Document) { m.Channel = "" },
 			want:   []problem{docProblem(flagspec.CodeMissingValue, "channel")},
 		},
 		{
 			name:   "generation zero",
-			mutate: func(m *flagspec.Manifest) { m.Generation = 0 },
+			mutate: func(m *flagspec.Document) { m.Generation = 0 },
 			want:   []problem{docProblem(flagspec.CodeInvalidValue, "generation")},
 		},
 		{
 			name:   "the later object keeps the problem of a duplicate name",
-			mutate: func(m *flagspec.Manifest) { m.Objects[1].Name = m.Objects[0].Name },
+			mutate: func(m *flagspec.Document) { m.Objects[1].Name = m.Objects[0].Name },
 			want:   []problem{obj(flagspec.CodeDuplicateName, nameCheckoutFlags, 1, "objects[1].name")},
 		},
 		{
 			name:   "bad name",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Name = "Bad_Name" },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Name = "Bad_Name" },
 			want:   []problem{obj(flagspec.CodeInvalidName, "Bad_Name", 0, pathObject0Name)},
 		},
 		{
 			name:   "long name",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Name = "a" + strings.Repeat("b", 63) },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Name = "a" + strings.Repeat("b", 63) },
 			want:   []problem{obj(flagspec.CodeInvalidName, "a"+strings.Repeat("b", 63), 0, pathObject0Name)},
 		},
 		{
 			name:   "digit first",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Name = "1a" },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Name = "1a" },
 			want:   []problem{obj(flagspec.CodeInvalidName, "1a", 0, pathObject0Name)},
 		},
 		{
 			name:   "max length name",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Name = "a" + strings.Repeat("9", 62) },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Name = "a" + strings.Repeat("9", 62) },
 		},
 		{
 			name:   "bad kind",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Kind = "x" },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Kind = "x" },
 			want:   []problem{obj(flagspec.CodeInvalidValue, nameCheckoutFlags, 0, "objects[0].kind")},
 		},
-		{name: "toml flags", mutate: func(m *flagspec.Manifest) { m.Objects[0].Format = flagspec.FormatTOML }},
+		{name: "toml flags", mutate: func(m *flagspec.Document) { m.Objects[0].Format = flagspec.FormatTOML }},
 		{
 			name:   "toml flag sets",
-			mutate: func(m *flagspec.Manifest) { m.Objects[1].Format = flagspec.FormatTOML },
+			mutate: func(m *flagspec.Document) { m.Objects[1].Format = flagspec.FormatTOML },
 			want:   []problem{obj(flagspec.CodeInvalidValue, nameFlagSets, 1, "objects[1].format")},
 		},
 		{
 			name:   "no connection",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Connection = "" },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Connection = "" },
 			want:   []problem{obj(flagspec.CodeMissingValue, nameCheckoutFlags, 0, "objects[0].connection")},
 		},
 		{
 			name:   "no key",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Key = "" },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Key = "" },
 			want:   []problem{obj(flagspec.CodeMissingValue, nameCheckoutFlags, 0, "objects[0].key")},
 		},
 		{
 			name:   "newer object version is an entry problem",
-			mutate: func(m *flagspec.Manifest) { m.Objects[1].Version = 2 },
+			mutate: func(m *flagspec.Document) { m.Objects[1].Version = 2 },
 			want:   []problem{obj(flagspec.CodeUnsupportedVersion, nameFlagSets, 1, "objects[1].version")},
 		},
 		{
 			name:   "negative size",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Size = -1 },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Size = -1 },
 			want:   []problem{obj(flagspec.CodeInvalidValue, nameCheckoutFlags, 0, "objects[0].size")},
 		},
 		{
 			name:   "md5",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Checksum.Algorithm = algoMD5 },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Checksum.Algorithm = algoMD5 },
 			want:   []problem{obj(flagspec.CodeInvalidChecksum, nameCheckoutFlags, 0, "objects[0].checksum")},
 		},
 		{
 			name:   "short digest",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Checksum.Value = "ab" },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Checksum.Value = "ab" },
 			want:   []problem{obj(flagspec.CodeInvalidChecksum, nameCheckoutFlags, 0, "objects[0].checksum")},
 		},
 		{
 			name:   "upper digest",
-			mutate: func(m *flagspec.Manifest) { m.Objects[0].Checksum.Value = strings.ToUpper(abcSum) },
+			mutate: func(m *flagspec.Document) { m.Objects[0].Checksum.Value = strings.ToUpper(abcSum) },
 			want:   []problem{obj(flagspec.CodeInvalidChecksum, nameCheckoutFlags, 0, "objects[0].checksum")},
 		},
 		{
 			name:   "limit option",
-			mutate: func(*flagspec.Manifest) {},
+			mutate: func(*flagspec.Document) {},
 			opts:   []flagspec.ValidateOption{flagspec.WithMaxObjects(1)},
 			want:   []problem{docProblem(flagspec.CodeTooManyObjects, "objects")},
 		},
 		{
 			name:   "raised limit option",
-			mutate: func(*flagspec.Manifest) {},
+			mutate: func(*flagspec.Document) {},
 			opts:   []flagspec.ValidateOption{flagspec.WithMaxObjects(2)},
 		},
 		{
 			name:   "non positive option keeps the default",
-			mutate: func(*flagspec.Manifest) {},
+			mutate: func(*flagspec.Document) {},
 			opts:   []flagspec.ValidateOption{flagspec.WithMaxObjects(0)},
 		},
 	}
@@ -190,7 +190,7 @@ func TestValidateManifest(t *testing.T) {
 			m := validManifest()
 			tt.mutate(m)
 
-			assert.Equal(t, tt.want, problemsOf(t, flagspec.ValidateManifest(m, tt.opts...)))
+			assert.Equal(t, tt.want, problemsOf(t, flagspec.Validate(m, tt.opts...)))
 		})
 	}
 }
@@ -201,15 +201,15 @@ func TestDefaultMaxObjects(t *testing.T) {
 	assert.Equal(t, 20000, flagspec.DefaultMaxObjects)
 
 	manifest := validManifest()
-	manifest.Objects = make([]flagspec.ManifestObject, flagspec.DefaultMaxObjects+1)
+	manifest.Objects = make([]flagspec.Object, flagspec.DefaultMaxObjects+1)
 
 	var verr *flagspec.ValidationError
 
-	require.ErrorAs(t, flagspec.ValidateManifest(manifest), &verr)
+	require.ErrorAs(t, flagspec.Validate(manifest), &verr)
 	assert.Equal(t, flagspec.CodeTooManyObjects, verr.Problems[0].Code)
 
 	manifest.Objects = manifest.Objects[:flagspec.DefaultMaxObjects]
-	require.ErrorAs(t, flagspec.ValidateManifest(manifest), &verr)
+	require.ErrorAs(t, flagspec.Validate(manifest), &verr)
 	assert.NotEqual(t, flagspec.CodeTooManyObjects, verr.Problems[0].Code)
 }
 
@@ -220,7 +220,7 @@ func TestValidateHeaderErrors(t *testing.T) {
 		m := validManifest()
 		m.APIVersion, m.Kind = apiVersion, kind
 
-		return flagspec.ValidateManifest(m)
+		return flagspec.Validate(m)
 	}
 
 	setWith := func(apiVersion, kind string) error {
@@ -278,51 +278,51 @@ func TestValidateFlagSet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		mutate func(*flagspec.FlagSetDocument)
+		mutate func(*flagspec.FlagSetFile)
 		name   string
 		want   []problem
 		noMani bool
 	}{
-		{name: "valid flag set", mutate: func(*flagspec.FlagSetDocument) {}},
-		{name: "empty list is valid", mutate: func(d *flagspec.FlagSetDocument) { d.FlagSets = nil }},
+		{name: "valid flag set", mutate: func(*flagspec.FlagSetFile) {}},
+		{name: "empty list is valid", mutate: func(d *flagspec.FlagSetFile) { d.FlagSets = nil }},
 		{
 			name:   "bad name",
-			mutate: func(d *flagspec.FlagSetDocument) { d.FlagSets[0].Name = "Up" },
+			mutate: func(d *flagspec.FlagSetFile) { d.FlagSets[0].Name = "Up" },
 			want:   []problem{set(flagspec.CodeInvalidName, "Up", 0, "flagSets[0].name")},
 		},
 		{
 			name:   "the later flag set has the duplicate name problem",
-			mutate: func(d *flagspec.FlagSetDocument) { d.FlagSets[1].Name = d.FlagSets[0].Name },
+			mutate: func(d *flagspec.FlagSetFile) { d.FlagSets[1].Name = d.FlagSets[0].Name },
 			want:   []problem{set(flagspec.CodeDuplicateName, "checkout", 1, "flagSets[1].name")},
 		},
 		{
 			name:   "no sources",
-			mutate: func(d *flagspec.FlagSetDocument) { d.FlagSets[0].Sources = nil },
+			mutate: func(d *flagspec.FlagSetFile) { d.FlagSets[0].Sources = nil },
 			want:   []problem{set(flagspec.CodeMissingValue, "checkout", 0, "flagSets[0].sources")},
 		},
 		{
 			name:   "unresolved source",
-			mutate: func(d *flagspec.FlagSetDocument) { d.FlagSets[0].Sources = []string{sourceNope} },
+			mutate: func(d *flagspec.FlagSetFile) { d.FlagSets[0].Sources = []string{sourceNope} },
 			want:   []problem{set(flagspec.CodeUnresolvedSource, "checkout", 0, "flagSets[0].sources[0]")},
 		},
 		{
 			name:   "source of kind flagSets",
-			mutate: func(d *flagspec.FlagSetDocument) { d.FlagSets[0].Sources = []string{nameFlagSets} },
+			mutate: func(d *flagspec.FlagSetFile) { d.FlagSets[0].Sources = []string{nameFlagSets} },
 			want:   []problem{set(flagspec.CodeUnresolvedSource, "checkout", 0, "flagSets[0].sources[0]")},
 		},
 		{
 			name:   "unresolved without manifest",
-			mutate: func(d *flagspec.FlagSetDocument) { d.FlagSets[0].Sources = []string{sourceNope} },
+			mutate: func(d *flagspec.FlagSetFile) { d.FlagSets[0].Sources = []string{sourceNope} },
 			noMani: true,
 		},
 		{
 			name:   "empty key",
-			mutate: func(d *flagspec.FlagSetDocument) { d.FlagSets[1].APIKeys = []string{""} },
+			mutate: func(d *flagspec.FlagSetFile) { d.FlagSets[1].APIKeys = []string{""} },
 			want:   []problem{set(flagspec.CodeInvalidValue, "no-keys-yet", 1, "flagSets[1].apiKeys[0]")},
 		},
 		{
 			name:   "the first flag set keeps a duplicate key, the later one has the problem",
-			mutate: func(d *flagspec.FlagSetDocument) { d.FlagSets[1].APIKeys = d.FlagSets[0].APIKeys },
+			mutate: func(d *flagspec.FlagSetFile) { d.FlagSets[1].APIKeys = d.FlagSets[0].APIKeys },
 			want:   []problem{set(flagspec.CodeDuplicateKey, "no-keys-yet", 1, "flagSets[1].apiKeys[0]")},
 		},
 	}
@@ -668,8 +668,8 @@ const (
 
 const canaryKeyAcrossDocs = "canary-cross-document-key-77"
 
-func docOf(sets ...flagspec.FlagSet) *flagspec.FlagSetDocument {
-	return &flagspec.FlagSetDocument{FlagSets: sets}
+func docOf(sets ...flagspec.FlagSet) *flagspec.FlagSetFile {
+	return &flagspec.FlagSetFile{FlagSets: sets}
 }
 
 func flagSetOf(name, key string) flagspec.FlagSet {
@@ -687,18 +687,18 @@ func TestValidateFlagSetDocuments(t *testing.T) {
 	tests := []struct {
 		wantErr error
 		name    string
-		docs    []*flagspec.FlagSetDocument
+		docs    []*flagspec.FlagSetFile
 		want    []problem
 		noMani  bool
 	}{
 		{name: "no documents", docs: nil},
 		{
 			name: "distinct names and keys across documents",
-			docs: []*flagspec.FlagSetDocument{docOf(flagSetOf("one", "k1")), docOf(flagSetOf("two", "k2"))},
+			docs: []*flagspec.FlagSetFile{docOf(flagSetOf("one", "k1")), docOf(flagSetOf("two", "k2"))},
 		},
 		{
 			name: "same name in two documents: the later one has the problem",
-			docs: []*flagspec.FlagSetDocument{
+			docs: []*flagspec.FlagSetFile{
 				docOf(flagSetOf("one", "k1")),
 				docOf(flagSetOf("two", "k2"), flagSetOf("one", "k3")),
 			},
@@ -706,33 +706,33 @@ func TestValidateFlagSetDocuments(t *testing.T) {
 		},
 		{
 			name: "same key in two documents is reported by position",
-			docs: []*flagspec.FlagSetDocument{
+			docs: []*flagspec.FlagSetFile{
 				docOf(flagSetOf("one", canaryKeyAcrossDocs)), docOf(flagSetOf("two", canaryKeyAcrossDocs)),
 			},
 			want: []problem{set(flagspec.CodeDuplicateKey, "two", 0, "documents[1].flagSets[0].apiKeys[0]")},
 		},
 		{
 			name: "unresolved source in the second document",
-			docs: []*flagspec.FlagSetDocument{
+			docs: []*flagspec.FlagSetFile{
 				docOf(flagSetOf("one", "")), docOf(flagspec.FlagSet{Name: "two", Sources: []string{sourceNope}}),
 			},
 			want: []problem{set(flagspec.CodeUnresolvedSource, "two", 0, "documents[1].flagSets[0].sources[0]")},
 		},
 		{
 			name: "without a manifest sources are not resolved",
-			docs: []*flagspec.FlagSetDocument{
+			docs: []*flagspec.FlagSetFile{
 				docOf(flagspec.FlagSet{Name: "two", Sources: []string{sourceNope}}),
 			},
 			noMani: true,
 		},
 		{
 			name:    "a nil document",
-			docs:    []*flagspec.FlagSetDocument{nil},
+			docs:    []*flagspec.FlagSetFile{nil},
 			wantErr: flagspec.ErrNilDocument,
 		},
 		{
 			name:    "a document of another kind is rejected whole",
-			docs:    []*flagspec.FlagSetDocument{{Kind: "Manifest"}},
+			docs:    []*flagspec.FlagSetFile{{Kind: "Manifest"}},
 			wantErr: flagspec.ErrWrongKind,
 		},
 	}
@@ -745,7 +745,7 @@ func TestValidateFlagSetDocuments(t *testing.T) {
 				manifest = nil
 			}
 
-			err := flagspec.ValidateFlagSetDocuments(tt.docs, manifest)
+			err := flagspec.ValidateFlagSets(tt.docs, manifest)
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 

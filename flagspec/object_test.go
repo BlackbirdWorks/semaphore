@@ -72,7 +72,7 @@ func TestValidateObject(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			entry := &flagspec.ManifestObject{Kind: tt.kind, Format: tt.format}
+			entry := &flagspec.Object{Kind: tt.kind, Format: tt.format}
 
 			_, doc, err := flagspec.ValidateObject(entry, []byte(tt.body))
 			if tt.wantErr != nil {

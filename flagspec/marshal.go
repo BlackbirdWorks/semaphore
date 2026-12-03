@@ -7,9 +7,9 @@ import (
 
 const yamlIndent = 2
 
-// MarshalManifest writes m as deterministic YAML. An empty APIVersion or Kind is filled in; any other value
+// Marshal writes m as deterministic YAML. An empty APIVersion or Kind is filled in; any other value
 // than the current one is an error. m is not changed and not validated.
-func MarshalManifest(m *Manifest) ([]byte, error) {
+func Marshal(m *Document) ([]byte, error) {
 	doc, err := headedManifest(m)
 	if err != nil {
 		return nil, err
@@ -18,8 +18,8 @@ func MarshalManifest(m *Manifest) ([]byte, error) {
 	return marshal(doc)
 }
 
-// MarshalFlagSet writes d as deterministic YAML. See MarshalManifest for the header rules.
-func MarshalFlagSet(d *FlagSetDocument) ([]byte, error) {
+// MarshalFlagSet writes d as deterministic YAML. See Marshal for the header rules.
+func MarshalFlagSet(d *FlagSetFile) ([]byte, error) {
 	doc, err := headedFlagSet(d)
 	if err != nil {
 		return nil, err
@@ -38,7 +38,7 @@ func marshal(value any) ([]byte, error) {
 }
 
 // headedManifest returns a copy of m with the header filled in.
-func headedManifest(m *Manifest) (*Manifest, error) {
+func headedManifest(m *Document) (*Document, error) {
 	if m == nil {
 		return nil, ErrNilDocument
 	}
@@ -54,7 +54,7 @@ func headedManifest(m *Manifest) (*Manifest, error) {
 }
 
 // headedFlagSet returns a copy of d with the header filled in.
-func headedFlagSet(d *FlagSetDocument) (*FlagSetDocument, error) {
+func headedFlagSet(d *FlagSetFile) (*FlagSetFile, error) {
 	if d == nil {
 		return nil, ErrNilDocument
 	}

@@ -22,17 +22,17 @@ type DecodeInfo struct {
 	UnknownFields []string
 }
 
-// UnmarshalManifest reads a manifest from YAML or JSON. It rejects another kind or an unsupported apiVersion
+// Unmarshal reads a manifest from YAML or JSON. It rejects another kind or an unsupported apiVersion
 // whole (*KindError, *UnsupportedVersionError) and reports unknown fields in DecodeInfo. It does not validate;
-// call ValidateManifest. The rules of every Unmarshal function:
+// call Validate. The rules of every Unmarshal function:
 //   - YAML and JSON go through one reader: field names are case sensitive, duplicate keys, non-string keys,
 //     NaN, infinity, a second YAML document and trailing JSON data are a *DecodeError;
 //   - an integer field rejects a fraction and an overflow; an integer value keeps its type (int, or uint64 above
 //     the int64 range) and a float keeps float64, in both formats;
 //   - anchors, aliases and merge keys are accepted on read (and never written);
 //   - an error never contains the text of a value.
-func UnmarshalManifest(data []byte) (*Manifest, DecodeInfo, error) {
-	var manifest Manifest
+func Unmarshal(data []byte) (*Document, DecodeInfo, error) {
+	var manifest Document
 
 	info, err := decodeDocument(data, DocumentKindManifest, &manifest)
 	if err != nil {
@@ -42,9 +42,9 @@ func UnmarshalManifest(data []byte) (*Manifest, DecodeInfo, error) {
 	return &manifest, info, nil
 }
 
-// UnmarshalFlagSet reads a flag-set document from YAML or JSON. See UnmarshalManifest.
-func UnmarshalFlagSet(data []byte) (*FlagSetDocument, DecodeInfo, error) {
-	var doc FlagSetDocument
+// UnmarshalFlagSet reads a flag-set document from YAML or JSON. See Unmarshal.
+func UnmarshalFlagSet(data []byte) (*FlagSetFile, DecodeInfo, error) {
+	var doc FlagSetFile
 
 	info, err := decodeDocument(data, DocumentKindFlagSet, &doc)
 	if err != nil {

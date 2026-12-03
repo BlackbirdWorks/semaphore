@@ -101,7 +101,7 @@ type SegmentCache struct { //nolint:govet // fieldalignment: the field order is 
 	TTL string `json:"ttl,omitempty" yaml:"ttl,omitempty"`
 }
 
-// UnmarshalSegments reads a segments document from YAML or JSON. See UnmarshalManifest.
+// UnmarshalSegments reads a segments document from YAML or JSON. See Unmarshal.
 func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error) {
 	var doc SegmentsDocument
 
@@ -114,7 +114,7 @@ func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error) {
 }
 
 // ValidateSegments checks a segments document (an empty header means the current one). Header failures are returned
-// as for ValidateManifest; the other problems are a *ValidationError whose problems have Kind EntrySegment, so a
+// as for Validate; the other problems are a *ValidationError whose problems have Kind EntrySegment, so a
 // caller can keep the good segments. Of two segments with one name the first keeps it. It mirrors the validation of
 // the engine's segment definition; the parity test of the flagcheck package keeps the two together.
 func ValidateSegments(doc *SegmentsDocument) error {

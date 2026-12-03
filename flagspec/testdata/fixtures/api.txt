@@ -110,19 +110,19 @@ func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error)
 func (t *FlagsTree) Single() bool
 func (t *FlagsTree) UnknownFields() (DecodeInfo, error)
 func ChecksumOf(data []byte) Checksum
-func MarshalFlagSet(d *FlagSetDocument) ([]byte, error)
-func MarshalManifest(m *Manifest) ([]byte, error)
+func Marshal(m *Document) ([]byte, error)
+func MarshalFlagSet(d *FlagSetFile) ([]byte, error)
 func ParseFlagsTree(data []byte) (*FlagsTree, error)
 func StepsExceeded(steps int) bool
-func UnmarshalFlagSet(data []byte) (*FlagSetDocument, DecodeInfo, error)
+func Unmarshal(data []byte) (*Document, DecodeInfo, error)
+func UnmarshalFlagSet(data []byte) (*FlagSetFile, DecodeInfo, error)
 func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error)
-func UnmarshalManifest(data []byte) (*Manifest, DecodeInfo, error)
 func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error)
-func ValidateFlagSet(doc *FlagSetDocument, manifest *Manifest) error
-func ValidateFlagSetDocuments(docs []*FlagSetDocument, manifest *Manifest) error
+func Validate(manifest *Document, opts ...ValidateOption) error
+func ValidateFlagSet(doc *FlagSetFile, manifest *Document) error
+func ValidateFlagSets(docs []*FlagSetFile, manifest *Document) error
 func ValidateFlags(flags Flags) error
-func ValidateManifest(manifest *Manifest, opts ...ValidateOption) error
-func ValidateObject(entry *ManifestObject, body []byte) (DecodeInfo, *FlagSetDocument, error)
+func ValidateObject(entry *Object, body []byte) (DecodeInfo, *FlagSetFile, error)
 func ValidateSegments(doc *SegmentsDocument) error
 func WithMaxObjects(limit int) ValidateOption
 type Checksum struct {
@@ -140,6 +140,19 @@ type DecodeError struct {
 }
 type DecodeInfo struct {
 	UnknownFields []string
+}
+type Document struct {
+	APIVersion	string	`json:"apiVersion" yaml:"apiVersion"`
+
+	Kind	string	`json:"kind" yaml:"kind"`
+
+	Channel	string	`json:"channel" yaml:"channel"`
+
+	Generation	uint64	`json:"generation" yaml:"generation"`
+
+	CreatedAt	*"time".Time	`json:"createdAt,omitempty" yaml:"createdAt,omitempty"`
+
+	Objects	[]Object	`json:"objects" yaml:"objects"`
 }
 type EntryKind string
 type Experimentation struct {
@@ -192,7 +205,7 @@ type FlagSet struct {
 
 	APIKeys	[]string	`json:"apiKeys,omitempty" yaml:"apiKeys,omitempty"`
 }
-type FlagSetDocument struct {
+type FlagSetFile struct {
 	APIVersion	string	`json:"apiVersion" yaml:"apiVersion"`
 
 	Kind	string	`json:"kind" yaml:"kind"`
@@ -208,20 +221,8 @@ type KindError struct {
 
 	Want	string
 }
-type Manifest struct {
-	APIVersion	string	`json:"apiVersion" yaml:"apiVersion"`
-
-	Kind	string	`json:"kind" yaml:"kind"`
-
-	Channel	string	`json:"channel" yaml:"channel"`
-
-	Generation	uint64	`json:"generation" yaml:"generation"`
-
-	CreatedAt	*"time".Time	`json:"createdAt,omitempty" yaml:"createdAt,omitempty"`
-
-	Objects	[]ManifestObject	`json:"objects" yaml:"objects"`
-}
-type ManifestObject struct {
+type MemberList []string
+type Object struct {
 	Name	string	`json:"name" yaml:"name"`
 
 	Kind	string	`json:"kind" yaml:"kind"`
@@ -242,7 +243,6 @@ type ManifestObject struct {
 
 	Modified	*"time".Time	`json:"modified,omitempty" yaml:"modified,omitempty"`
 }
-type MemberList []string
 type ProgressiveRollout struct {
 	Initial	*ProgressiveRolloutStep	`json:"initial,omitzero" yaml:"initial,omitempty"`
 	End	*ProgressiveRolloutStep	`json:"end,omitzero"     yaml:"end,omitempty"`

@@ -15,7 +15,7 @@ type Status struct {
 	Invalid         []Problem                 `json:"invalid,omitempty"`
 	Incomplete      []IncompleteSource        `json:"incompleteSources,omitempty"`
 	Waiting         []string                  `json:"waitingFor,omitempty"`
-	Objects         []flagspec.ManifestObject `json:"objects,omitempty"`
+	Objects         []flagspec.Object `json:"objects,omitempty"`
 	Passes          uint64                    `json:"passes"`
 	Failures        uint64                    `json:"failures"`
 	Generation      uint64                    `json:"generation"`

@@ -97,7 +97,7 @@ type rejection struct {
 // parsedDoc is the result of decoding one flag-set document. It is cached by checksum and never changed.
 type parsedDoc struct {
 	err           error
-	doc           *flagspec.FlagSetDocument
+	doc           *flagspec.FlagSetFile
 	unknownFields []string
 	unknownCount  int
 }

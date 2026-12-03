@@ -1,7 +1,7 @@
 package flagspec
 
-// FlagSetDocument is the document of kind FlagSet.
-type FlagSetDocument struct {
+// FlagSetFile is the document of kind FlagSet.
+type FlagSetFile struct {
 	// APIVersion is the document version, "semaphore/v1". Empty means the current version when marshalling.
 	APIVersion string `json:"apiVersion" yaml:"apiVersion"`
 	// Kind is "FlagSet". Empty means "FlagSet" when marshalling.

@@ -10,7 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
-func TestUnmarshalManifest(t *testing.T) {
+func TestUnmarshal(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -68,7 +68,7 @@ func TestUnmarshalManifest(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, info, err := flagspec.UnmarshalManifest([]byte(tt.in))
+			got, info, err := flagspec.Unmarshal([]byte(tt.in))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, got)
@@ -283,7 +283,7 @@ func TestDecodeRulesOfBothFormats(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, _, err := flagspec.UnmarshalManifest([]byte(tt.data))
+			_, _, err := flagspec.Unmarshal([]byte(tt.data))
 			require.Error(t, err)
 
 			require.ErrorIs(t, err, flagspec.ErrDecode)
@@ -305,7 +305,7 @@ func TestJSONIsReadLikeYAML(t *testing.T) {
 
 		data := `{"apiVersion":"semaphore/v1","kind":"Manifest",` +
 			`"Channel":"upper","channel":"lower","Generation":9,"generation":2}`
-		got, info, err := flagspec.UnmarshalManifest([]byte(data))
+		got, info, err := flagspec.Unmarshal([]byte(data))
 		require.NoError(t, err)
 		assert.Equal(t, "lower", got.Channel)
 		assert.Equal(t, uint64(2), got.Generation)
@@ -326,7 +326,7 @@ func TestJSONIsReadLikeYAML(t *testing.T) {
 	t.Run("a json string in an integer field is rejected", func(t *testing.T) {
 		t.Parallel()
 
-		_, _, err := flagspec.UnmarshalManifest(
+		_, _, err := flagspec.Unmarshal(
 			[]byte(`{"apiVersion":"semaphore/v1","kind":"Manifest","generation":"3"}`),
 		)
 		require.ErrorIs(t, err, flagspec.ErrDecode)
@@ -335,7 +335,7 @@ func TestJSONIsReadLikeYAML(t *testing.T) {
 	t.Run("timestamps are read from json strings", func(t *testing.T) {
 		t.Parallel()
 
-		got, _, err := flagspec.UnmarshalManifest(
+		got, _, err := flagspec.Unmarshal(
 			[]byte(`{"apiVersion":"semaphore/v1","kind":"Manifest","createdAt":"2026-01-02T03:04:05Z"}`),
 		)
 		require.NoError(t, err)
@@ -345,7 +345,7 @@ func TestJSONIsReadLikeYAML(t *testing.T) {
 	t.Run("a bad json timestamp is rejected", func(t *testing.T) {
 		t.Parallel()
 
-		_, _, err := flagspec.UnmarshalManifest(
+		_, _, err := flagspec.Unmarshal(
 			[]byte(`{"apiVersion":"semaphore/v1","kind":"Manifest","createdAt":"yesterday"}`),
 		)
 		require.ErrorIs(t, err, flagspec.ErrDecode)
@@ -354,7 +354,7 @@ func TestJSONIsReadLikeYAML(t *testing.T) {
 	t.Run("flow style yaml with bare keys is yaml, not json", func(t *testing.T) {
 		t.Parallel()
 
-		got, _, err := flagspec.UnmarshalManifest(
+		got, _, err := flagspec.Unmarshal(
 			[]byte("{apiVersion: semaphore/v1, kind: Manifest, channel: flow, generation: 3}"),
 		)
 		require.NoError(t, err)
@@ -421,7 +421,7 @@ func decodeWith(which decoderUnderTest, data string) error {
 	case decodeFlagSet:
 		_, _, err = flagspec.UnmarshalFlagSet([]byte(data))
 	case decodeManifest:
-		_, _, err = flagspec.UnmarshalManifest([]byte(data))
+		_, _, err = flagspec.Unmarshal([]byte(data))
 	case decodeFlags:
 		_, _, err = flagspec.UnmarshalFlags([]byte(data), flagspec.FormatYAML)
 	}
@@ -502,8 +502,8 @@ func TestHeaderValuesInErrorsAreShort(t *testing.T) {
 
 	long := strings.Repeat("v", 500)
 
-	_, _, versionErr := flagspec.UnmarshalManifest([]byte("apiVersion: " + long + "\nkind: Manifest\n"))
-	_, _, kindErr := flagspec.UnmarshalManifest([]byte("apiVersion: semaphore/v1\nkind: " + long + "\n"))
+	_, _, versionErr := flagspec.Unmarshal([]byte("apiVersion: " + long + "\nkind: Manifest\n"))
+	_, _, kindErr := flagspec.Unmarshal([]byte("apiVersion: semaphore/v1\nkind: " + long + "\n"))
 
 	require.ErrorIs(t, versionErr, flagspec.ErrUnsupportedAPIVersion)
 	require.ErrorIs(t, kindErr, flagspec.ErrWrongKind)

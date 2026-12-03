@@ -729,7 +729,7 @@ func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Conf
 
 	eng.Reload(cfg)
 
-	doc, err := flagspec.MarshalFlagSet(&flagspec.FlagSetDocument{FlagSets: rig.sets})
+	doc, err := flagspec.MarshalFlagSet(&flagspec.FlagSetFile{FlagSets: rig.sets})
 	require.NoError(tb, err)
 
 	objects := map[string]flagruntime.Object{

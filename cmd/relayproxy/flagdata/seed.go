@@ -27,7 +27,7 @@ type Restored struct {
 // security depends on what is stored on disk, so the first pass decides the claims as a start without a cache does.
 // Seed must be called before Run, and once.
 func (c *Consumer) Seed(restored *Restored) {
-	manifest, _, err := flagspec.UnmarshalManifest(restored.Manifest)
+	manifest, _, err := flagspec.Unmarshal(restored.Manifest)
 	if err != nil || manifest.Channel != Channel || c.gen > 0 {
 		return
 	}
@@ -68,7 +68,7 @@ func (c *Consumer) Seed(restored *Restored) {
 	c.revision++
 
 	sorted := slices.Clone(manifest.Objects)
-	slices.SortFunc(sorted, func(a, b flagspec.ManifestObject) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(sorted, func(a, b flagspec.Object) int { return strings.Compare(a.Name, b.Name) })
 	c.dates = datesOf(sorted)
 
 	if c.applier != nil {
@@ -85,7 +85,7 @@ func (c *Consumer) Seed(restored *Restored) {
 // restoredVariants rebuilds the last good version of each flag set file from a restored manifest, by the name of the
 // object of its flag set document: a flag set file that is not usable in the first pass after a restart keeps what it
 // served before it.
-func restoredVariants(manifest *flagspec.Manifest, objects [][]byte) map[string]*variant {
+func restoredVariants(manifest *flagspec.Document, objects [][]byte) map[string]*variant {
 	byChecksum := make(map[string][]byte, len(objects))
 	for _, body := range objects {
 		byChecksum[flagspec.ChecksumOf(body).Value] = body
@@ -120,7 +120,7 @@ func restoredVariants(manifest *flagspec.Manifest, objects [][]byte) map[string]
 }
 
 // restoredObject is a flag or segments object of a restored manifest with its bytes.
-func restoredObject(obj *flagspec.ManifestObject, body []byte) *builtObj {
+func restoredObject(obj *flagspec.Object, body []byte) *builtObj {
 	built := &builtObj{obj: *obj, body: body}
 
 	if obj.Kind == flagspec.KindFlags {
@@ -136,7 +136,7 @@ func restoredObject(obj *flagspec.ManifestObject, body []byte) *builtObj {
 
 // restoredVariant is the version a restored flag set document stands for; nil when the document or an object it names
 // is not there.
-func restoredVariant(obj *flagspec.ManifestObject, body []byte, byName map[string]*builtObj) *variant {
+func restoredVariant(obj *flagspec.Object, body []byte, byName map[string]*builtObj) *variant {
 	doc, _, err := flagspec.UnmarshalFlagSet(body)
 	if err != nil || len(doc.FlagSets) != 1 || body == nil {
 		return nil
