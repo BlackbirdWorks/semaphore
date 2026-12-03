@@ -67,7 +67,7 @@ func TestSource_Run_FirstReport(t *testing.T) {
 
 		storeA := newGatedStore(map[string]string{setsPrefix + "a.yaml": setA, fileA: flagFile(1)})
 		storeB := newGatedStore(nil)
-		storeB.failList = true
+		storeB.failList, storeB.failErr = true, errDown
 
 		rig := startLanes(t, map[string]*gatedStore{"a": storeA, "b": storeB}, []polling.SourceSpec{
 			{Connection: "a", Prefix: setsPrefix}, {Connection: "b", Prefix: setsPrefix},

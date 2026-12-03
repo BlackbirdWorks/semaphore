@@ -605,6 +605,16 @@ func (rig *v2) tick(tb testing.TB) {
 	rig.settle(tb)
 }
 
+// awaitIncomplete waits until the flag data has taken the failure of a source into its status: the pass of the reader
+// ends before the flag data handles what it sent, so a probe asked at once may still see the state before it.
+func (rig *v2) awaitIncomplete(tb testing.TB) {
+	tb.Helper()
+
+	require.Eventually(tb, func() bool {
+		return len(rig.core.Status().FlagSources.Data.Incomplete) > 0
+	}, waitBound, time.Millisecond, "the failure of the source is not in the status")
+}
+
 func (rig *v2) wantProbe(tb testing.TB, path string, wantCode int, wantBody string) {
 	tb.Helper()
 
@@ -620,6 +630,9 @@ func TestProbes_OutageAfterGoodLoadNeverUnready(t *testing.T) {
 	rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
 
 	require.NoError(t, os.Rename(rig.dir, rig.dir+".gone"))
+
+	rig.tick(t)
+	rig.awaitIncomplete(t)
 
 	for range 25 {
 		rig.tick(t)
@@ -687,6 +700,7 @@ func TestProbes_CacheDirRestoreWithStoreDownIsReady(t *testing.T) {
 		cacheDir: cacheDir, cold: true, down: true, dir: filepath.Join(t.TempDir(), "down"),
 	})
 	second.awaitGeneration(t, 1)
+	second.awaitIncomplete(t)
 	second.wantProbe(t, "/readyz", http.StatusOK, bodyDegraded)
 	assert.Equal(t, cachestate.RestoreRestored, second.core.Status().Source.State.Restore)
 	assert.Equal(t, uint64(1), second.core.Status().Source.Runtime.Generation)
