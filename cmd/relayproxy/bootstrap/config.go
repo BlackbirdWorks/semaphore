@@ -7,18 +7,21 @@ const Version = 2
 //
 //nolint:govet // the field order is the order of the effective print
 type Config struct {
-	Connections   map[string]Connection `json:"connections,omitempty"  yaml:"connections,omitempty"`
-	Exporters     map[string]Exporter   `json:"exporters,omitempty"    yaml:"exporters,omitempty"`
-	Notifiers     map[string]Notifier   `json:"notifiers,omitempty"    yaml:"notifiers,omitempty"`
-	ControlPlane  *ControlPlane         `json:"controlPlane,omitzero"  yaml:"controlPlane,omitempty"`
-	Flags         *DefaultFlagSet       `json:"flags,omitzero"         yaml:"flags,omitempty"`
-	FlagSets      *FlagSets             `json:"flagSets,omitzero"      yaml:"flagSets,omitempty"`
-	Segments      *Segments             `json:"segments,omitzero"      yaml:"segments,omitempty"`
-	Server        Server                `json:"server,omitzero"        yaml:"server"`
-	Observability Observability         `json:"observability,omitzero" yaml:"observability"`
-	Evaluation    Evaluation            `json:"evaluation,omitzero"    yaml:"evaluation"`
-	Auth          Auth                  `json:"auth,omitzero"          yaml:"auth"`
-	Version       int                   `json:"version"                jsonschema:"enum=2"           yaml:"version"`
+	Connections map[string]Connection `json:"connections,omitempty"  yaml:"connections,omitempty"`
+	Exporters   map[string]Exporter   `json:"exporters,omitempty"    yaml:"exporters,omitempty"`
+	Notifiers   map[string]Notifier   `json:"notifiers,omitempty"    yaml:"notifiers,omitempty"`
+	// CacheDir is the optional cache directory. The relay writes what it serves there and reads it at start, so that a
+	// start while the store is down serves the last generation. It is a cache: no rule of correctness or security
+	// depends on it, and a relay without it works the same. Empty, there is no cache directory.
+	CacheDir      string          `json:"cacheDir,omitempty"     yaml:"cacheDir,omitempty"`
+	Flags         *DefaultFlagSet `json:"flags,omitzero"         yaml:"flags,omitempty"`
+	FlagSets      *FlagSets       `json:"flagSets,omitzero"      yaml:"flagSets,omitempty"`
+	Segments      *Segments       `json:"segments,omitzero"      yaml:"segments,omitempty"`
+	Server        Server          `json:"server,omitzero"        yaml:"server"`
+	Observability Observability   `json:"observability,omitzero" yaml:"observability"`
+	Evaluation    Evaluation      `json:"evaluation,omitzero"    yaml:"evaluation"`
+	Auth          Auth            `json:"auth,omitzero"          yaml:"auth"`
+	Version       int             `json:"version"                jsonschema:"enum=2"           yaml:"version"`
 	// badEnv holds the shutdown variables that did not parse, by setting path, for the validation.
 	badEnv map[string]string
 }

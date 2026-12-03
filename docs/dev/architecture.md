@@ -584,7 +584,7 @@ segments files only.
   The functions that only publishing used (`ObjectKey`, the upload order, the signatures that were removed) are
   not removed in this change: the cache directory and the tests still use the manifest types.
 - A later change may move the manifest types to the package that uses them.
-- The cache directory (`controlPlane.cacheDir`, optional) holds `snapshot.json` (the encoded manifest and what it
+- The cache directory (`cacheDir`, optional) holds `snapshot.json` (the encoded manifest and what it
   names) and `objects/`. Earlier versions wrote `manifest.json` with the key `manifest`; a directory like that is read
   once, without a log line, and `manifest.json` is removed after the first save. A `VERSION` of the earlier name is
   still ours and is left as it is.

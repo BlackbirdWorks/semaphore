@@ -23,7 +23,7 @@ flagSets:
 | `flagSets.pollInterval` | Time between two looks (at least `1s`) | `60s` |
 | `flagSets.jitter` | Random spread of each wait, as a fraction (at least 0, less than 1) | `0.1` |
 | `flagSets.maxObjects` | Most objects one look may find; more fails the look | `20000` |
-| `controlPlane.cacheDir` | Optional directory that keeps the last good content over a restart | none |
+| `cacheDir` | Optional directory that keeps the last good content over a restart | none |
 
 Every key and default is in the [schema reference](../reference/schema.md).
 
@@ -58,7 +58,7 @@ The relay keeps serving the last good content and says why in `/info`.
 
 ## Cache directory
 
-By default the relay keeps everything in memory. With `controlPlane.cacheDir` a restarted relay serves the last good
+By default the relay keeps everything in memory. With `cacheDir` a restarted relay serves the last good
 content at once, even while the bucket is down. See [flag sets from your buckets](../relay-proxy/flag-sources.md#cache-directory).
 
 - The directory holds API keys in clear: [security](../relay-proxy/security.md#cache-directory).

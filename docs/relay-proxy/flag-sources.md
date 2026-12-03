@@ -99,7 +99,7 @@ acme-team-a/
 | `flagSets.startTimeout` | none (waits for ever) | How long a new relay waits for every source to be listed once, see [A source that never completes](#a-source-that-never-completes) |
 | `flagSets.eventAccelerator` | off | Look at once when S3 says something changed, see [event accelerator](event-accelerator.md) |
 | `connections.<name>.maxRequestsPerSecond` | none | Optional cap on the requests through one connection, see [Request limit](#request-limit) |
-| `controlPlane.cacheDir` | none | Optional, see [Cache directory](#cache-directory) |
+| `cacheDir` | none | Optional, see [Cache directory](#cache-directory) |
 
 - A source is a connection and a `prefix`. The word `path` is not used for S3.
 - A flag set file may only use the connections that the bootstrap file names.
@@ -392,7 +392,7 @@ key.
 | Add, change or remove a flag set file or a flag file | No |
 | Change `flagSets.sources` and send `SIGHUP` | No, when every connection it names is already in the running relay |
 | A source that names a new connection | Yes: connections are read at the start. The reload is refused and logged. |
-| Change `connections`, `controlPlane` or the polling keys of `flagSets` | Yes |
+| Change `connections`, `cacheDir` or the polling keys of `flagSets` | Yes |
 
 ## See what the relay holds
 
@@ -431,7 +431,7 @@ picks it up at the next look.
 By default the relay keeps everything in memory and writes nothing to disk. This is the right choice on Kubernetes
 without a volume: each replica reads the buckets itself.
 
-- `controlPlane.cacheDir` is optional.
+- `cacheDir` is optional.
 - Set it only if a restarted relay must serve the last good flags while the bucket is down.
 - It is a cache: an empty, old or damaged directory never changes what is served while the bucket is reachable.
 - The directory holds API keys in clear: see [security](security.md#cache-directory).

@@ -254,9 +254,9 @@ func TestReloadOf(t *testing.T) {
 		{name: "sources", path: "flagSets.sources[].prefix", wantFound: true, wantLive: true},
 		{
 			name:      "cache dir",
-			path:      "controlPlane.cacheDir",
+			path:      "cacheDir",
 			wantFound: true,
-			wantName:  flagruntime.SettingControlPlaneState,
+			wantName:  flagruntime.SettingCacheDir,
 		},
 		{
 			name:      "listener",

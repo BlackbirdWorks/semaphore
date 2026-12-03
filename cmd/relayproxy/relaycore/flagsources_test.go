@@ -40,7 +40,7 @@ const setFileOne = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yam
 func flagTail(sources, cacheDir string) string {
 	plane := ""
 	if cacheDir != "" {
-		plane = "controlPlane:\n  cacheDir: " + cacheDir + "\n"
+		plane = "cacheDir: " + cacheDir + "\n"
 	}
 
 	return "flagSets:\n  jitter: 0\n  sources:\n" + sources + plane +
@@ -271,7 +271,7 @@ func TestCore_Reload_DirectSources(t *testing.T) {
 		},
 		{
 			name: "no flagSets section", wantErr: relaycore.ErrNoFlagSets,
-			doc: conns + "controlPlane:\n  cacheDir: /tmp/x\n",
+			doc: conns + "cacheDir: /tmp/x\n",
 		},
 	}
 

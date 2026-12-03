@@ -158,10 +158,10 @@ func TestParseValidFixes(t *testing.T) {
 		doc          string
 		wantEndpoint string
 		wantExporter int
-		wantControl  bool
+		wantCacheDir string
 		wantExternal bool
 	}{
-		{name: "null controlPlane", doc: "version: 2\ncontrolPlane: null\n"},
+		{name: "null cacheDir", doc: "version: 2\ncacheDir: null\n"},
 		{
 			name:         "externalId by reference",
 			doc:          s3Pre + "    credentials: {type: assumeRole, roleArn: arn, externalId: {fromEnv: X}}\n",
@@ -186,7 +186,7 @@ func TestParseValidFixes(t *testing.T) {
 
 			cfg, err := bootstrap.Parse([]byte(tcase.doc), nil, options(nil, nil, false))
 			require.NoError(t, err)
-			assert.Equal(t, tcase.wantControl, cfg.ControlPlane != nil)
+			assert.Equal(t, tcase.wantCacheDir, cfg.CacheDir)
 			assert.Len(t, cfg.Exporters, tcase.wantExporter)
 			assert.Equal(t, tcase.wantEndpoint, cfg.Observability.Tracing.OTLPEndpoint)
 

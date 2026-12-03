@@ -390,8 +390,7 @@ connections:
 flagSets:
   sources: [{connection: main}]
   pollInterval: 30s
-controlPlane:
-  cacheDir: /var/a
+cacheDir: /var/a
 `
 
 func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
@@ -439,7 +438,7 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			},
 			wantAdmin: []string{adminOne},
 			wantPending: []string{
-				flagruntime.SettingControlPlaneState,
+				flagruntime.SettingCacheDir,
 				flagruntime.SettingFlagSetsPolling,
 				flagruntime.SettingServerUnixSocket,
 			},
@@ -467,12 +466,12 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			wantPending: []string{flagruntime.SettingConnections},
 		},
 		{
-			name: "a removed control plane is reported",
+			name: "a removed cache dir is reported",
 			edits: [][2]string{
-				{"controlPlane:\n  cacheDir: /var/a\n", ""},
+				{"cacheDir: /var/a\n", ""},
 			},
 			wantAdmin:   []string{adminOne},
-			wantPending: []string{flagruntime.SettingControlPlane},
+			wantPending: []string{flagruntime.SettingCacheDir},
 		},
 		{
 			name:      "exporters, notifiers and observability are reported",

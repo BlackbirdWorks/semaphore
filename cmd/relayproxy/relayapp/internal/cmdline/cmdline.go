@@ -104,7 +104,7 @@ func printHelp(_ kong.HelpOptions, ctx *kong.Context) error {
 // helpVars are the help texts of the flags: each names the setting and its environment variable.
 func helpVars() kong.Vars {
 	return kong.Vars{
-		"helpCacheDir":  "controlPlane.cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
+		"helpCacheDir":  "cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
 		"helpConfig":    "Location of the bootstrap file (or " + bootstrap.EnvConfig + ")",
 		"helpLogLevel":  "observability.logging.level (or " + bootstrap.EnvLogLevel + ")",
 		"helpLogFormat": "observability.logging.format (or " + bootstrap.EnvLogFormat + ")",

@@ -137,7 +137,7 @@ ADMIN_KEY=admin-key semaphore --config bootstrap.yaml
 | `hideBanner` | `server.hideBanner` |
 | `ofrepEventStream` | `server.ofrepEventStream` |
 | `openTelemetryOtlpEndpoint` | `observability.tracing.otlpEndpoint` |
-| `persistentFlagConfigurationFile` | Nothing is needed: the relay keeps no flag data on disk and reads the sources again at start. `controlPlane.cacheDir` is an optional directory for what it serves, for a restart while the bucket is down |
+| `persistentFlagConfigurationFile` | Nothing is needed: the relay keeps no flag data on disk and reads the sources again at start. `cacheDir` is an optional directory for what it serves, for a restart while the bucket is down |
 | `enableBulkMetricFlagNames` | `observability.metrics.perFlagLabels` |
 | `enablePollingJitter` | `flagSets.jitter`: always on, default `0.1` (`0` turns it off) |
 | Environment variables (`LOGLEVEL`, `SERVER_PORT`, ...) | Only the `SEMAPHORE_*` variables of the [bootstrap file](../relay-proxy/bootstrap-config.md#environment-variables) |
