@@ -34,6 +34,9 @@ type ListerFixture struct {
 	Lister objectstore.Lister
 	// Backend puts, overwrites and deletes objects. Fail, Hang and PutVersion are not used.
 	Backend Backend
+	// NoModified is why the store reports no modification time, empty for a store that does. The entry case then
+	// checks that the time is zero instead of set.
+	NoModified string
 }
 
 // ListerFactory returns a fresh fixture whose listing is empty: no object of another case is visible.
@@ -265,7 +268,12 @@ func caseEntry(t *testing.T, fix *ListerFixture) {
 
 	assert.Equal(t, "sets/a.yaml", got[0].Key)
 	assert.EqualValues(t, len(content), got[0].Size)
-	assert.False(t, got[0].Modified.IsZero(), "the store reports a modification time")
+
+	if fix.NoModified != "" {
+		assert.True(t, got[0].Modified.IsZero(), "the store reports no modification time: %s", fix.NoModified)
+	} else {
+		assert.False(t, got[0].Modified.IsZero(), "the store reports a modification time")
+	}
 
 	obj, err := fix.Store.Get(t.Context(), objectstore.GetRequest{Key: got[0].Key, Limit: getLimit})
 	require.NoError(t, err)

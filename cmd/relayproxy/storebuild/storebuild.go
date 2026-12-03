@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
-// type googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb, postgresql, http, github, gitlab and bitbucket
-// (flag sources); the bootstrap package holds the setting and its rules and names no store.
+// type googleStorage, azureBlobStorage, kubernetesConfigMap, redis, mongodb, postgresql, http, github, gitlab and
+// bitbucket (flag sources); the bootstrap package holds the setting and its rules and names no store.
 package storebuild
 
 import (
@@ -23,7 +23,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/postgresstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -311,6 +313,32 @@ func Azure(
 	})
 	if err != nil {
 		return nil, fmt.Errorf("azureBlobStorage store: %w", err)
+	}
+
+	return store, nil
+}
+
+// Redis builds the store of a redis connection: the client of the segment store (same address, credentials, TLS and
+// timeouts, see [redisdial.NewClient]) behind the object store. With the providers enabled its commands are traced. The
+// client sends nothing until the first read.
+func Redis(
+	conn *bootstrap.RedisConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*redisstore.Store, error) {
+	client, err := redisdial.NewClient(conn, opts, providers)
+	if err != nil {
+		return nil, fmt.Errorf("redis store: %w", err)
+	}
+
+	files := make([]redisstore.FlagFile, 0, len(conn.FlagFiles))
+	for _, file := range conn.FlagFiles {
+		files = append(files, redisstore.FlagFile{Key: file.Key, Prefix: file.Prefix})
+	}
+
+	store, err := redisstore.New(&redisstore.Config{Client: client, Cluster: client.Cluster(), FlagFiles: files})
+	if err != nil {
+		_ = client.Close()
+
+		return nil, fmt.Errorf("redis store: %w", err)
 	}
 
 	return store, nil

@@ -29,8 +29,11 @@ type ValkeyTimeouts struct {
 	IO *Duration `json:"io,omitempty" yaml:"io,omitempty"`
 }
 
-// RedisConnection is a connection of type redis: a store of dynamic segments, reached through go-redis.
+// RedisConnection is a connection of type redis: a store of dynamic segments and of flag set files and flag files,
+// reached through go-redis. One connection serves the segments and the flags.
 type RedisConnection struct {
+	RequestLimit `yaml:",inline"`
+
 	TLS      *StoreTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
 	Timeouts *RedisTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
@@ -47,6 +50,9 @@ type RedisConnection struct {
 	// KeyPrefix is the default prefix of the keys of the segments. Unset means semaphore:segment:.
 	KeyPrefix string `json:"keyPrefix,omitempty" yaml:"keyPrefix,omitempty"`
 	Password  Secret `json:"password,omitzero"   yaml:"password,omitempty"`
+	// FlagFiles are the flag files of the layout of GO Feature Flag: one flag for each key under a prefix. They are for
+	// flag sources only.
+	FlagFiles []RedisFlagFile `json:"flagFiles,omitempty" yaml:"flagFiles,omitempty"`
 	// Addresses are host:port. One address is a single node; several are a cluster.
 	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
 	// DB is the database number. It does not apply to a cluster.
