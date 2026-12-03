@@ -30,6 +30,8 @@ type racing struct {
 	olderModified time.Time
 	key           string
 	mu            sync.Mutex
+	// keepOlder makes the replica that is behind answer every read, not one.
+	keepOlder bool
 	// notModified makes the first conditional read of the key answer "not modified" whatever the object is.
 	notModified bool
 }
@@ -46,7 +48,7 @@ func (r *racing) Get(ctx context.Context, req objectstore.GetRequest) (objectsto
 	if stale {
 		// the answer is "not modified": the replica that is behind answers the whole read that follows
 		r.notModified = false
-	} else {
+	} else if !r.keepOlder {
 		r.older = ""
 	}
 	r.mu.Unlock()
@@ -70,12 +72,13 @@ func (r *racing) Get(ctx context.Context, req objectstore.GetRequest) (objectsto
 	return r.memStore.Get(ctx, req)
 }
 
-// lag arms the replica that is behind: the next read of the key returns these bytes, dated at modified.
-func (r *racing) lag(body string, modified time.Time) {
+// lag arms the replica that is behind: the next read of the key returns these bytes, dated at modified. With keep it
+// answers every read from then on.
+func (r *racing) lag(body string, modified time.Time, keep bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.older, r.olderModified = body, modified
+	r.older, r.olderModified, r.keepOlder = body, modified, keep
 }
 
 // flagBytesOf is the content of the flag file of the last flag set file event, "" when there is none.
@@ -153,7 +156,7 @@ func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 			between: func(store *memStore, racer *racing) {
 				store.put(fileA, flagFile(3))
 				store.setModified(date(30))
-				racer.lag(flagFile(1), date(10))
+				racer.lag(flagFile(1), date(10), false)
 			},
 			wantSeen:          []string{flagFile(2), flagFile(3)},
 			wantDisagreements: 1,
@@ -167,10 +170,25 @@ func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 			between: func(store *memStore, racer *racing) {
 				store.put(fileA, flagFile(3))
 				store.setModified(date(30))
-				racer.lag(flagFile(1), date(10))
+				racer.lag(flagFile(1), date(10), false)
 			},
 			wantSeen:          []string{flagFile(2), flagFile(3)},
 			wantDisagreements: 1,
+		},
+		{
+			// the refused read leaves the cache with its problem: the date of the bytes held stays the floor
+			name: "a replica that stays behind is refused on every pass, whatever the date of the listing",
+			held: date(30),
+			build: func(store *memStore) *racing {
+				return &racing{memStore: store, key: fileA}
+			},
+			between: func(store *memStore, racer *racing) {
+				store.put(fileA, flagFile(3))
+				store.setModified(date(10))
+				racer.lag(flagFile(1), date(20), true)
+			},
+			wantSeen:          []string{flagFile(2)},
+			wantDisagreements: 2,
 		},
 		{
 			name: "a restore of an older file that the listing names is applied",
@@ -191,7 +209,7 @@ func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 			},
 			between: func(store *memStore, racer *racing) {
 				store.put(fileA, flagFile(3))
-				racer.lag(flagFile(1), time.Time{})
+				racer.lag(flagFile(1), time.Time{}, false)
 			},
 			wantSeen:          []string{flagFile(2), flagFile(1), flagFile(3)},
 			wantDisagreements: 1,

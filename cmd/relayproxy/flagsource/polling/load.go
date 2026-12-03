@@ -426,7 +426,7 @@ func (s *lane) fetch(
 	if err == nil {
 		var other bool
 
-		stale, other = staleRead(w, old, &obj)
+		stale, other = staleRead(w, old, s.floors[w.cacheKey()], &obj)
 		disagreed = disagreed || other
 	}
 
@@ -448,7 +448,8 @@ func (s *lane) fetch(
 // entry that was held is not cached again, since an entry that is a problem is not kept (see [lane.loadAll]), so the
 // next pass reads the object whole and the date of the listing protects again.
 //
-// What the lane knows is the date of the bytes it holds and the date that the listing gave for the object. The rule, in
+// What the lane knows is the date of the bytes it holds (kept as a floor while reads are refused, since the refused
+// entry leaves the cache) and the date that the listing gave for the object. The rule, in
 // full:
 //   - A read whose marker is the listing's is the object the listing named: it is always applied. A restore of an old
 //     file arrives this way, whatever its date (a file store keeps the old modification time).
@@ -458,7 +459,7 @@ func (s *lane) fetch(
 //     must not freeze on its old bytes for ever. The stores that give no date on a read are Redis (and a store of a
 //     test); the others (S3, Google, Azure, file) date the bytes of a read. This is the one window left: bounded to
 //     stores without dates, and to a write inside one tick of the date of the store.
-func staleRead(w *want, old *entry, obj *objectstore.Object) (bool, bool) {
+func staleRead(w *want, old *entry, floor time.Time, obj *objectstore.Object) (bool, bool) {
 	if w.marker == "" || obj.Marker == w.marker {
 		return false, false
 	}
@@ -470,6 +471,10 @@ func staleRead(w *want, old *entry, obj *objectstore.Object) (bool, bool) {
 	known := w.modified
 	if old != nil && old.modified.After(known) {
 		known = old.modified
+	}
+
+	if floor.After(known) {
+		known = floor
 	}
 
 	return obj.Modified.Before(known), true
