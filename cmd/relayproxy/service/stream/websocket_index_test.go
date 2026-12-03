@@ -118,7 +118,9 @@ func TestWebsocketBroadcastWhileClientsMove(t *testing.T) {
 					svc.Deregister(conn)
 				case 1:
 					svc.RegisterKeyed(conn, set, key)
-					assert.True(t, svc.Activate(conn))
+					// another mover may revoke every key between the two calls, which is a valid outcome: the result is
+					// not asserted, and the revocation below ends the connection either way
+					_ = svc.Activate(conn)
 
 					// the key routes nowhere: the connection is revoked
 					for _, closeConn := range svc.DisconnectRevoked(routesOf(map[string]string{})) {
