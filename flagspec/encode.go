@@ -208,12 +208,12 @@ func writeYAML(root *yaml.Node) ([]byte, error) {
 
 	err := enc.Encode(root)
 	if err != nil {
-		return nil, fmt.Errorf("controlplane: encode yaml: %w", err)
+		return nil, fmt.Errorf("flagspec: encode yaml: %w", err)
 	}
 
 	err = enc.Close()
 	if err != nil {
-		return nil, fmt.Errorf("controlplane: encode yaml: %w", err)
+		return nil, fmt.Errorf("flagspec: encode yaml: %w", err)
 	}
 
 	return buf.Bytes(), nil

@@ -193,7 +193,7 @@ func TestUnmarshalFlagsNamesTheUnsupportedFormat(t *testing.T) {
 
 	_, _, err := flagspec.UnmarshalFlags([]byte("[f]\n"), flagspec.FormatTOML)
 	require.ErrorIs(t, err, flagspec.ErrUnsupportedFormat)
-	assert.EqualError(t, err, `controlplane: unsupported format: "toml"`)
+	assert.EqualError(t, err, `flagspec: unsupported format: "toml"`)
 }
 
 const manifestHead = "apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\n"

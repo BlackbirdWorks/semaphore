@@ -152,63 +152,63 @@ decoding the flags: jsontext: invalid character '\ufeff' at start of value
 decoding the flags: json: cannot unmarshal JSON array into Go dto.DTO within "/f"
 ######## flagspec_flags_json
 == duplicate_member
-controlplane: decode: f: duplicate key
+flagspec: decode: f: duplicate key
 == array_document
-controlplane: decode: expected a mapping
+flagspec: decode: expected a mapping
 == number_document
-controlplane: decode: expected a mapping
+flagspec: decode: expected a mapping
 == empty_input
-controlplane: decode: invalid JSON
+flagspec: decode: invalid JSON
 == trailing_value
-controlplane: decode: invalid JSON
+flagspec: decode: invalid JSON
 == trailing_garbage
-controlplane: decode: invalid JSON
+flagspec: decode: invalid JSON
 == trailing_comma
-controlplane: decode: invalid JSON
+flagspec: decode: invalid JSON
 == first_wrong_type_string
-controlplane: decode: f: expected a mapping
+flagspec: decode: f: expected a mapping
 == first_wrong_type_number
-controlplane: decode: f: expected a mapping
+flagspec: decode: f: expected a mapping
 == first_empty_array
-controlplane: decode: f: expected a mapping
+flagspec: decode: f: expected a mapping
 == escaped_lone_surrogate
-controlplane: decode: unknownS: expected a mapping
+flagspec: decode: unknownS: expected a mapping
 == leading_bom
-controlplane: decode: invalid JSON
+flagspec: decode: invalid JSON
 == nesting_deep
-controlplane: decode: the document is too deep or too large
+flagspec: decode: the document is too deep or too large
 ######## flagspec_flagset_json
 == wrong_case_first_upper
-controlplane: wrong document kind: got "", want "FlagSet"
+flagspec: wrong document kind: got "", want "FlagSet"
 == wrong_case_all_upper
-controlplane: wrong document kind: got "", want "FlagSet"
+flagspec: wrong document kind: got "", want "FlagSet"
 == snake_case_names
-controlplane: unsupported apiVersion: got "", supported "semaphore/v1"
+flagspec: unsupported apiVersion: got "", supported "semaphore/v1"
 == duplicate_member
-controlplane: decode: apiVersion: duplicate key
+flagspec: decode: apiVersion: duplicate key
 == null_document
-controlplane: wrong document kind: got "", want "FlagSet"
+flagspec: wrong document kind: got "", want "FlagSet"
 == empty_object
-controlplane: wrong document kind: got "", want "FlagSet"
+flagspec: wrong document kind: got "", want "FlagSet"
 == array_document
-controlplane: wrong document kind: got "", want "FlagSet"
+flagspec: wrong document kind: got "", want "FlagSet"
 == number_document
-controlplane: wrong document kind: got "", want "FlagSet"
+flagspec: wrong document kind: got "", want "FlagSet"
 == empty_input
-controlplane: wrong document kind: got "", want "FlagSet"
+flagspec: wrong document kind: got "", want "FlagSet"
 == trailing_value
-controlplane: decode: only one YAML document is allowed
+flagspec: decode: only one YAML document is allowed
 == trailing_garbage
-controlplane: decode: only one YAML document is allowed
+flagspec: decode: only one YAML document is allowed
 == first_null
-controlplane: unsupported apiVersion: got "null", supported "semaphore/v1"
+flagspec: unsupported apiVersion: got "null", supported "semaphore/v1"
 == first_wrong_type_string
-controlplane: unsupported apiVersion: got "text", supported "semaphore/v1"
+flagspec: unsupported apiVersion: got "text", supported "semaphore/v1"
 == first_wrong_type_number
-controlplane: unsupported apiVersion: got "12", supported "semaphore/v1"
+flagspec: unsupported apiVersion: got "12", supported "semaphore/v1"
 == first_empty_array
-controlplane: unsupported apiVersion: got "", supported "semaphore/v1"
+flagspec: unsupported apiVersion: got "", supported "semaphore/v1"
 == first_empty_object
-controlplane: unsupported apiVersion: got "", supported "semaphore/v1"
+flagspec: unsupported apiVersion: got "", supported "semaphore/v1"
 == nesting_deep
-controlplane: decode: the document is too deep or too large
+flagspec: decode: the document is too deep or too large

@@ -23,7 +23,7 @@ func ExampleUnmarshal() {
 func ExampleUnmarshal_unsupportedVersion() {
 	_, _, err := flagspec.Unmarshal([]byte("apiVersion: semaphore/v2\nkind: Manifest\n"))
 	fmt.Println(err)
-	// Output: controlplane: unsupported apiVersion: got "semaphore/v2", supported "semaphore/v1"
+	// Output: flagspec: unsupported apiVersion: got "semaphore/v2", supported "semaphore/v1"
 }
 
 func ExampleValidate_withMaxObjects() {

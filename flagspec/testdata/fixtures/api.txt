@@ -323,23 +323,23 @@ type ValidationError struct {
 	Problems []FieldError
 }
 var (
-	ErrUnsupportedAPIVersion	= "errors".New("controlplane: unsupported apiVersion")
+	ErrUnsupportedAPIVersion	= "errors".New("flagspec: unsupported apiVersion")
 
-	ErrWrongKind	= "errors".New("controlplane: wrong document kind")
+	ErrWrongKind	= "errors".New("flagspec: wrong document kind")
 
-	ErrInvalid	= "errors".New("controlplane: invalid document")
+	ErrInvalid	= "errors".New("flagspec: invalid document")
 
-	ErrUnsupportedChecksum	= "errors".New("controlplane: unsupported checksum algorithm")
+	ErrUnsupportedChecksum	= "errors".New("flagspec: unsupported checksum algorithm")
 
-	ErrInvalidChecksum	= "errors".New("controlplane: invalid checksum value")
+	ErrInvalidChecksum	= "errors".New("flagspec: invalid checksum value")
 
-	ErrNilDocument	= "errors".New("controlplane: nil document")
+	ErrNilDocument	= "errors".New("flagspec: nil document")
 
-	ErrUnsupportedFormat	= "errors".New("controlplane: unsupported format")
+	ErrUnsupportedFormat	= "errors".New("flagspec: unsupported format")
 
-	ErrUnsupportedValue	= "errors".New("controlplane: unsupported value")
+	ErrUnsupportedValue	= "errors".New("flagspec: unsupported value")
 
-	ErrDecode	= "errors".New("controlplane: decode")
+	ErrDecode	= "errors".New("flagspec: decode")
 )
 
 ## flagspec/flagcheck

@@ -87,7 +87,7 @@ func (e *ValidationError) Error() string {
 		parts[i] = e.Problems[i].Error()
 	}
 
-	return "controlplane: invalid document: " + strings.Join(parts, "; ")
+	return "flagspec: invalid document: " + strings.Join(parts, "; ")
 }
 
 // Is reports a match with ErrInvalid.
