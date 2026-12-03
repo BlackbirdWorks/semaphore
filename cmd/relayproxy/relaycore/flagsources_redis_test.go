@@ -50,17 +50,18 @@ func TestFlagSourcesRedis_BuildFailureNamesTheConnection(t *testing.T) {
 	assert.Contains(t, err.Error(), "tls.caBundleFile")
 }
 
-// A redis connection that no flag source names (it serves the segments) builds no flag store, so its settings are not
-// read for one.
-func TestFlagSourcesRedis_SegmentConnectionBuildsNoStore(t *testing.T) {
+// A redis connection that no bootstrap source names (it serves the segments) has a store too, because a flag set file
+// may name it.
+func TestFlagSourcesRedis_SegmentConnectionHasAStore(t *testing.T) {
 	t.Parallel()
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{hookEnv: hookURL})
 	deps, _ := newDeps(t, opts)
+	stub := dialtest.StartStub(t, nil, nil)
 
-	doc := "version: 2\nconnections:\n  seg:\n    type: redis\n    addresses: [\"cache.example.com:6379\"]\n" +
-		"    tls: {enable: true, caBundleFile: /etc/ca.pem}\n  files: {type: file, path: " + t.TempDir() + "}\n" +
+	doc := "version: 2\nconnections:\n  seg:\n    type: redis\n    addresses: [\"" + stub.Address() + "\"]\n" +
+		"  files: {type: file, path: " + t.TempDir() + "}\n" +
 		flagTail("    - {connection: files, prefix: flagsets/}\n", "")
 
 	core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)

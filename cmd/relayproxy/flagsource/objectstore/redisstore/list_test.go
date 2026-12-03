@@ -205,7 +205,7 @@ func TestRedisStore_List_Refuses(t *testing.T) {
 		})
 	}
 
-	assert.Empty(t, dataCommands(stub))
+	t.Cleanup(func() { assert.Empty(t, dataCommands(stub)) }) // after the parallel rows ran: no command for a refusal
 }
 
 func TestRedisStore_Head(t *testing.T) {

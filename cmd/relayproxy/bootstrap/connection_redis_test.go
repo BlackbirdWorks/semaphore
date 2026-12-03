@@ -56,6 +56,11 @@ func TestRedisConnection_FlagSource(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey,
 		},
 		{
+			name:    "a key with a control character",
+			doc:     redisDocHead + redisSets + "    - {connection: r, key: \"a\\nb.yaml\"}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSourceKey,
+		},
+		{
 			name:    "a flag file with no key",
 			doc:     redisDocHead + "    flagFiles: [{prefix: \"a:\"}]\n",
 			wantErr: bootstrap.ErrMissingValue, wantPath: pathFlagFileKey,

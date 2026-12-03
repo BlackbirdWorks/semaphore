@@ -33,12 +33,15 @@ flagSets:
     - {connection: redis, prefix: flagsets/}
 ```
 
-Load the keys with `redis-cli`. `-x` reads the value from the standard input:
+Load the keys with `redis-cli`, with the address, login and TLS settings of the connection (`-x` reads the value from
+the standard input):
 
 ```shell
-redis-cli -x SET flagsets/checkout.yaml < flagset-checkout.yaml
-redis-cli -x SET flags/checkout.yaml < flags-checkout.yaml
+redis-cli -h redis.internal -p 6379 --tls --cacert redis-ca.pem --user writer -x SET flagsets/checkout.yaml < flagset-checkout.yaml
+redis-cli -h redis.internal -p 6379 --tls --cacert redis-ca.pem --user writer -x SET flags/checkout.yaml < flags-checkout.yaml
 ```
+
+The user `writer` is a user that may `SET` the keys (the user of the relay only reads, see the ACL below). `redis-cli` reads its password from the `REDISCLI_AUTH` variable.
 
 The flag set file names its flag file by key (`flags/checkout.yaml`), the same way as in a bucket:
 

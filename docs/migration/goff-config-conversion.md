@@ -105,7 +105,7 @@ What differs is where the relay finds the file:
 |---|---|---|
 | Any file name, for example `flags.goff.yaml` | Any key with the extension `.yaml`, `.yml`, `.json` or `.toml`, named by a `key` entry of a flag set file | Keep the name, or copy the file to `flags/flags.yaml` |
 | `fileFormat: toml` and `.toml` files | A TOML flag file is read as it is | Keep it. Report nothing |
-| One file read from a URL, bucket, repository, ... | One flag file in the bucket or the directory of `flagSets.sources` | An `s3`, `googleStorage`, `azureBlobStorage`, `http` or `file` location is read in place. For other kinds, download the file once and report that the relay no longer reads the old location |
+| One file read from a URL, bucket, repository, ... | One flag file in the bucket or the directory of `flagSets.sources` | An `s3`, `googleStorage`, `azureBlobStorage`, `redis`, `http` or `file` location is read in place. For other kinds, download the file once and report that the relay no longer reads the old location |
 | Several retrievers, a later one overrides an earlier one | `flags: [a, b]` of the flag set file: a later entry wins on a duplicate flag key | Keep the order |
 | A flag set `name` | `name` of the flag set file, or its file name without the extension | Match `^[a-z][a-z0-9-]{0,62}$`; a flag set name is used once in all sources |
 
@@ -113,7 +113,7 @@ Keep flag files out of the prefix of `flagSets.sources`: every YAML or JSON file
 
 ### Where the files live
 
-The relay reads the flag set files and the flag files from `s3`, `googleStorage`, `azureBlobStorage`, `http`, `github`, `gitlab`, `bitbucket` or `file` connections. Pick them with this rule:
+The relay reads the flag set files and the flag files from `s3`, `googleStorage`, `azureBlobStorage`, `redis`, `http`, `github`, `gitlab`, `bitbucket` or `file` connections. Pick them with this rule:
 
 | The old relay read flags from | Use | Keys |
 |---|---|---|
@@ -121,6 +121,7 @@ The relay reads the flag set files and the flag files from `s3`, `googleStorage`
 | An `s3` retriever | An `s3` connection on the same bucket: the flag file is read in place | `connections.<name>.type: s3`, `connections.<name>.region`, `connections.<name>.bucket` |
 | A `googleStorage` retriever | A `googleStorage` connection on the same bucket: the flag file is read in place | `connections.<name>.type: googleStorage`, `connections.<name>.bucket`, see [Google Cloud Storage](../relay-proxy/flag-sources-gcs.md) |
 | An `azureBlobStorage` retriever | An `azureBlobStorage` connection on the same container: the flag file is read in place | `connections.<name>.type: azureBlobStorage`, `connections.<name>.accountName`, `connections.<name>.container`, see [Azure Blob Storage](../relay-proxy/flag-sources-azure.md) |
+| A `redis` retriever | A `redis` connection on the same server: the keys are read in place. One flag for each key (the layout of GO Feature Flag) is a `flagFiles` entry of the connection, one flag set file for each key is a `key` or `prefix` of `flagSets.sources` | `connections.<name>.type: redis`, `connections.<name>.addresses`, `connections.<name>.flagFiles`, see [Redis](../relay-proxy/flag-sources-redis.md) |
 | An `http` retriever | An `http` connection on the base URL: the flag file is read in place, by its path as `key`. A server cannot be listed: name each flag set file in `flagSets.sources[].key`. The key must end in `.yaml`, `.yml` or `.json` (the format is taken from the extension) and cannot carry a query string: a URL such as `/api/flags` or `/flags?env=prod` needs a URL with an extension. As in GO Feature Flag, a file that the server stops answering (404, 401, 403, 5xx) keeps its last flags | `connections.<name>.type: http`, `connections.<name>.url`, see [HTTP server](../relay-proxy/flag-sources-http.md) |
 | A `github` retriever | A `github` connection on the same repository and branch: the flag file is read in place, by its path as `key`. A repository cannot be listed: name each flag set file in `flagSets.sources[].key`, and commit it to the repository. The key must end in `.yaml`, `.yml` or `.json` (`.toml` for a flag file). As in GO Feature Flag, a file that GitHub stops answering keeps its last flags | `connections.<name>.type: github`, `connections.<name>.repositorySlug`, `connections.<name>.branch`, see [GitHub](../relay-proxy/flag-sources-github.md) |
 | A `gitlab` retriever | A `gitlab` connection on the same project and branch: the flag file is read in place, by its path as `key`. A project cannot be listed: name each flag set file in `flagSets.sources[].key`, and commit it to the project. The key must end in `.yaml`, `.yml` or `.json` (`.toml` for a flag file). As in GO Feature Flag, a file that GitLab stops answering keeps its last flags | `connections.<name>.type: gitlab`, `connections.<name>.repositorySlug`, `connections.<name>.branch`, see [GitLab](../relay-proxy/flag-sources-gitlab.md) |
@@ -343,7 +344,7 @@ and `flagsets[].retrievers[]`.
 | `redisOptions.poolFIFO`, `redisOptions.poolTimeout`, `redisOptions.minIdleConns`, `redisOptions.maxIdleConns`, `redisOptions.connMaxIdleTime`, `redisOptions.connMaxLifetime` | | `redis`: the pool settings of go-redis are kept | not supported |
 | `redisOptions.disableIdentity`, `redisOptions.disableIndentity`, `redisOptions.identitySuffix` | | `redis`: the client identifies itself with the defaults of go-redis | not supported |
 
-Tell the user for every retriever of another kind than `s3` and `file`: the relay no longer reads the old location.
+Tell the user for every retriever of another kind than the ones that are read in place (see [Where the files live](#where-the-files-live)): the relay no longer reads the old location.
 Propose a pipeline that copies the flag file to the bucket when the source changes.
 
 ### Table 6: exporters

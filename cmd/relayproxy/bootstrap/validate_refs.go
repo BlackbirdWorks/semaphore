@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // commonExporterKeys returns the keys that are valid for every exporter kind.
@@ -474,6 +475,10 @@ func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, k
 
 		if src.Key != "" {
 			v.setFileKey(base, src.Key)
+
+			if strings.ContainsFunc(src.Key, unicode.IsControl) { // the store refuses it before any command
+				v.failf(base+".key", ErrInvalidValue, "expected a key without a control character")
+			}
 		}
 
 		return

@@ -63,6 +63,12 @@ func (t *topology) index(key string) int {
 	return int(slotOf(key)) * len(t.nodes) / clusterSlots
 }
 
+// firstSlot is the first slot of node i: the lowest slot that index maps to i (a ceiling division), so the ranges that
+// CLUSTER SLOTS advertises are the ones that index answers by.
+func (t *topology) firstSlot(i int) int {
+	return (i*clusterSlots + len(t.nodes) - 1) / len(t.nodes)
+}
+
 func (t *topology) owner(key string) *Stub { return t.nodes[t.index(key)] }
 
 // route answers CLUSTER SLOTS and the MOVED of a GET on the wrong node; handled is false for every other command.
@@ -75,7 +81,7 @@ func (t *topology) route(self *Stub, name string, args []string) (string, bool) 
 
 		for i, node := range t.nodes {
 			host, port, _ := net.SplitHostPort(node.Address())
-			start, end := i*clusterSlots/len(t.nodes), (i+1)*clusterSlots/len(t.nodes)-1
+			start, end := t.firstSlot(i), t.firstSlot(i+1)-1
 
 			out.WriteString("*3\r\n:" + strconv.Itoa(start) + "\r\n:" + strconv.Itoa(end) + "\r\n")
 			out.WriteString("*3\r\n" + bulk(host) + ":" + port + "\r\n" + bulk("node"+strconv.Itoa(i)))
