@@ -89,6 +89,10 @@ func TestDuplicateNames(t *testing.T) {
 			body: `{"f":{},"F":{}}`,
 		},
 		{name: "json syntax error is not a duplicate", format: formatJSON, body: `{"f":`},
+		{
+			name: "json syntax error after a repeated name is not a duplicate", format: formatJSON,
+			body: `{"f":{},"f":{},`,
+		},
 		{name: "json type error is not a duplicate", format: formatJSON, body: `[1]`},
 		// YAML: the node tree, every repeat is listed, with the line
 		{
@@ -137,6 +141,11 @@ func TestDuplicateNames(t *testing.T) {
 				"f:\n  <<: *b\n  defaultRule: {variation: b}\ng:\n  <<: [*b]\n  variations: {a: 3, b: 4}\n" +
 				"h: *b\n",
 		},
+		{
+			name: "yaml keys of two tags with one text are one key", format: formatYAML,
+			body: "f:\n  1: a\n  \"1\": b\n",
+			want: []wantDuplicate{{"f", "duplicate name in field f.1 (repeated at line 3)"}},
+		},
 		{name: "yaml empty", format: formatYAML, body: ""},
 		{name: "yaml syntax error", format: formatYAML, body: "a: ["},
 		{
@@ -171,6 +180,16 @@ func TestDuplicateNames(t *testing.T) {
 			name: "toml dotted key twice", format: formatTOML,
 			body: "f.metadata.k=1\nf.metadata.k=2\n",
 			want: []wantDuplicate{{"f", "duplicate name in field f.metadata.k (repeated at line 2)"}},
+		},
+		{
+			name: "toml key twice in an inline table", format: formatTOML,
+			body: "f = { metadata = { k = 1, k = 2 } }\n",
+			want: []wantDuplicate{{"f", "duplicate name in field f.metadata.k (repeated at line 1)"}},
+		},
+		{
+			name: "toml key twice in an inline table below a table", format: formatTOML,
+			body: "[f.defaultRule]\npercentage = { a = 1, a = 2 }\n",
+			want: []wantDuplicate{{"f", "duplicate name in field f.defaultRule.percentage.a (repeated at line 2)"}},
 		},
 		{
 			name: "toml array of tables is a list, not a duplicate", format: formatTOML,

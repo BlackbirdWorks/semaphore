@@ -36,7 +36,7 @@ func (l *Linter) Lint() []error {
 
 	errs := make([]error, 0, len(problems))
 	for _, flagErr := range problems {
-		errs = append(errs, fmt.Errorf("%s: %w", l.InputFile, flagErr))
+		errs = append(errs, fmt.Errorf("%s: %w", file.Path, flagErr))
 	}
 
 	return errs

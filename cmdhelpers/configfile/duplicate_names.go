@@ -121,6 +121,11 @@ func ValidateFile(flags map[string]dto.DTO, data []byte, format string) []FlagEr
 // jsonDuplicate reads the file as the loader does, typed, and refuses a repeated name: the decoder compares the names
 // of a member with its own rules, so the answer is the one of the decoder, and its error has the pointer and offset.
 func jsonDuplicate(data []byte) []FlagError {
+	// a file that is not JSON is reported by its syntax error, even if a name is repeated before it
+	if !jsonkit.Valid(data) {
+		return nil
+	}
+
 	var flags map[string]dto.DTO
 
 	err := jsonv2.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
@@ -170,12 +175,12 @@ func yamlWalk(node *yaml.Node, path []string, out []FlagError) []FlagError {
 
 			here := append(slices.Clone(path), key.Value)
 
-			id := key.ShortTag() + " " + key.Value
-			if seen[id] {
+			// the YAML reader compares the text of the keys, not their tags: 1 and "1" are the same key
+			if seen[key.Value] {
 				out = append(out, duplicateError(here, key.Line, 0))
 			}
 
-			seen[id] = true
+			seen[key.Value] = true
 			out = yamlWalk(value, here, out)
 		}
 	case yaml.DocumentNode, yaml.ScalarNode, yaml.AliasNode:
@@ -239,9 +244,50 @@ func tomlPath(data []byte, line int, fallback toml.Key) []string {
 		}
 
 		if first == line {
+			if nested := inlineDuplicate(expr.Value(), key); nested != nil {
+				return nested
+			}
+
 			return key
 		}
 	}
 
 	return slices.Clone(fallback)
+}
+
+// inlineDuplicate is the path of the first key that an inline table writes twice, below the path of the table, or nil.
+// The TOML reader reports such a repeat at the line and key of the whole expression.
+func inlineDuplicate(value *unstable.Node, path []string) []string {
+	if value == nil || value.Kind != unstable.InlineTable {
+		return nil
+	}
+
+	seen := map[string]bool{}
+	children := value.Children()
+
+	for children.Next() {
+		child := children.Node()
+
+		var name []string
+
+		keys := child.Key()
+		for keys.Next() {
+			name = append(name, string(keys.Node().Data))
+		}
+
+		here := append(slices.Clone(path), name...)
+
+		id := strings.Join(name, "\x00")
+		if seen[id] {
+			return here
+		}
+
+		seen[id] = true
+
+		if nested := inlineDuplicate(child.Value(), here); nested != nil {
+			return nested
+		}
+	}
+
+	return nil
 }
