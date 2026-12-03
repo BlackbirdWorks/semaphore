@@ -1,0 +1,334 @@
+package postgresstore_test
+
+import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"errors"
+	"math/big"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/postgresstore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
+)
+
+func TestPostgresStore_New(t *testing.T) {
+	t.Parallel()
+
+	const uri = "postgres://127.0.0.1:5432/flags"
+
+	secret := storekit.NewSecret(uri)
+
+	tests := []struct {
+		wantErr error
+		name    string
+		wantMsg string
+		cfg     postgresstore.Config
+	}{
+		{name: "a valid setting", cfg: postgresstore.Config{URI: secret}},
+		{
+			name: "a key value connection string",
+			cfg:  postgresstore.Config{URI: storekit.NewSecret("host=127.0.0.1 dbname=flags")},
+		},
+		{
+			name: "the columns are set",
+			cfg: postgresstore.Config{
+				URI: secret, Columns: postgresstore.Columns{FlagName: "key", Flagset: "fs", Config: colBody},
+			},
+		},
+		{
+			name: "a request timeout at the bound",
+			cfg:  postgresstore.Config{URI: secret, RequestTimeout: storekit.MaxCloudRequestTimeout},
+		},
+		{
+			name:    "no URI",
+			cfg:     postgresstore.Config{},
+			wantErr: objectstore.ErrInvalidConfig,
+			wantMsg: "URI is required",
+		},
+		{
+			name: "a negative request timeout", cfg: postgresstore.Config{URI: secret, RequestTimeout: -time.Second},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
+		},
+		{
+			name:    "a request timeout over the bound",
+			cfg:     postgresstore.Config{URI: secret, RequestTimeout: storekit.MaxCloudRequestTimeout + 1},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
+		},
+		{
+			name: "a flag name column that is a statement",
+			cfg: postgresstore.Config{
+				URI: secret, Columns: postgresstore.Columns{FlagName: `x"; DROP TABLE flags; --`},
+			},
+		},
+		{
+			name: "a flag set column with a dot and a dash",
+			cfg:  postgresstore.Config{URI: secret, Columns: postgresstore.Columns{Flagset: "a.b-c"}},
+		},
+		{
+			name:    "a flag name column with a NUL",
+			cfg:     postgresstore.Config{URI: secret, Columns: postgresstore.Columns{FlagName: "a\x00b"}},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: msgColumn,
+		},
+		{
+			name:    "a config column that is no UTF-8",
+			cfg:     postgresstore.Config{URI: secret, Columns: postgresstore.Columns{Config: "a\xffb"}},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: msgColumn,
+		},
+		{
+			name:    "a config column that is too long",
+			cfg:     postgresstore.Config{URI: secret, Columns: postgresstore.Columns{Config: strings.Repeat("c", 64)}},
+			wantErr: objectstore.ErrInvalidConfig, wantMsg: msgColumn,
+		},
+		{
+			name:    "a string that is no connection string",
+			cfg:     postgresstore.Config{URI: storekit.NewSecret("postgres://user:planted@host:notaport/db")},
+			wantErr: postgresstore.ErrURI,
+		},
+		{
+			name: "an option the driver refuses",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret("postgres://user:planted@127.0.0.1/db?sslmode=bogus"),
+			},
+			wantErr: postgresstore.ErrURI,
+		},
+		{
+			name:    "a CA bundle without a certificate",
+			cfg:     postgresstore.Config{URI: secret, CABundlePEM: []byte("not a certificate")},
+			wantErr: postgresstore.ErrTLS,
+		},
+		{
+			name: "a TLS version with a TLS URI",
+			cfg: postgresstore.Config{
+				URI: storekit.NewSecret(uri + "?sslmode=require"), MinTLSVersion: tls.VersionTLS13,
+			},
+		},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, err := postgresstore.New(t.Context(), &tcase.cfg)
+			if tcase.wantErr == nil {
+				require.NoError(t, err)
+				require.NoError(t, store.Close())
+
+				return
+			}
+
+			require.ErrorIs(t, err, tcase.wantErr)
+			assert.Nil(t, store)
+			assert.Contains(t, err.Error(), tcase.wantMsg)
+			assert.NotContains(t, err.Error(), "planted", "an error never quotes the URI")
+		})
+	}
+}
+
+func TestPostgresStore_New_OpensNothing(t *testing.T) {
+	t.Parallel()
+
+	srv := pgfake.New(t)
+	store := storeOn(t, srv.URI(reader, readerPW), nil)
+
+	assert.Zero(t, srv.Connections(), "no connection before the first read")
+	require.NoError(t, store.Close())
+	assert.Zero(t, srv.Connections())
+}
+
+func TestPostgresStore_Format(t *testing.T) {
+	t.Parallel()
+
+	store, err := postgresstore.New(t.Context(), &postgresstore.Config{
+		URI: storekit.NewSecret("postgres://user:planted@127.0.0.1:1/db"),
+	})
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = store.Close() })
+
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {
+		assert.Equal(t, "PostgresStore", sprintf(verb, store), verb)
+	}
+
+	store.CloseIdleConnections()
+}
+
+func TestPostgresStore_TLS(t *testing.T) {
+	t.Parallel()
+
+	pair := longLivedPair(t)
+
+	serve := func(t *testing.T, maxVersion uint16) *pgfake.Server {
+		t.Helper()
+
+		cert, err := tls.X509KeyPair(pair.CertPEM, pair.KeyPEM)
+		require.NoError(t, err)
+
+		// the server speaks the old versions too, so that the lowest version of the client is what refuses them
+		srv := pgfake.NewTLS(t, &tls.Config{
+			Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS10, MaxVersion: maxVersion,
+		})
+		srv.Set("", table, goffRows()...)
+
+		return srv
+	}
+
+	tests := []struct {
+		mod        func(*postgresstore.Config)
+		name       string
+		suffix     string
+		maxVersion uint16
+		wantErr    bool
+	}{
+		{
+			name: "the CA bundle is trusted", maxVersion: tls.VersionTLS13,
+			mod: func(cfg *postgresstore.Config) { cfg.CABundlePEM = pair.CertPEM },
+		},
+		{name: "a server that is not verified", maxVersion: tls.VersionTLS13},
+		{
+			name: "the system roots do not know the server", maxVersion: tls.VersionTLS13, wantErr: true,
+			suffix: "&sslmode=verify-full",
+		},
+		{
+			name: "a server that speaks TLS 1.2 is read by default", maxVersion: tls.VersionTLS12,
+			mod: func(cfg *postgresstore.Config) { cfg.CABundlePEM = pair.CertPEM },
+		},
+		{
+			name:       "a lowest version of TLS 1.3 refuses a server of TLS 1.2",
+			maxVersion: tls.VersionTLS12,
+			wantErr:    true,
+			mod:        func(cfg *postgresstore.Config) { cfg.CABundlePEM, cfg.MinTLSVersion = pair.CertPEM, tls.VersionTLS13 },
+		},
+		{
+			name: "a lowest version of TLS 1.3 reads a server of TLS 1.3", maxVersion: tls.VersionTLS13,
+			mod: func(cfg *postgresstore.Config) { cfg.MinTLSVersion = tls.VersionTLS13 },
+		},
+		{
+			name:       "TLS 1.2 is the floor: a lowest version below it is lifted",
+			maxVersion: tls.VersionTLS11,
+			wantErr:    true,
+			mod:        func(cfg *postgresstore.Config) { cfg.CABundlePEM, cfg.MinTLSVersion = pair.CertPEM, tls.VersionTLS10 },
+		},
+		{
+			name: "TLS 1.2 is the floor also without a CA bundle", maxVersion: tls.VersionTLS11, wantErr: true,
+			mod: func(cfg *postgresstore.Config) { cfg.MinTLSVersion = tls.VersionTLS10 },
+		},
+		{
+			name:       "a lowest version of TLS 1.3 without a CA bundle refuses a server of TLS 1.2",
+			maxVersion: tls.VersionTLS12,
+			wantErr:    true,
+			mod:        func(cfg *postgresstore.Config) { cfg.MinTLSVersion = tls.VersionTLS13 },
+		},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := serve(t, tcase.maxVersion)
+			store := storeOn(t, srv.URI(reader, readerPW)+tcase.suffix, tcase.mod)
+
+			obj, err := read(t.Context(), store, keyFlags, "")
+			if tcase.wantErr {
+				fetch, ok := errors.AsType[*objectstore.FetchError](err)
+				require.True(t, ok, "%v", err)
+				assert.Equal(t, objectstore.ReasonError, fetch.Reason)
+				assert.True(t, fetch.Retryable)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.JSONEq(t, goffWant, string(obj.Bytes))
+		})
+	}
+
+	t.Run("a CA bundle turns TLS on and checks the server name", func(t *testing.T) {
+		t.Parallel()
+
+		srv := serve(t, tls.VersionTLS13)
+		uri := strings.Replace(srv.URI(reader, readerPW), "sslmode=require", "sslmode=disable", 1)
+
+		obj, err := read(
+			t.Context(),
+			storeOn(t, uri, func(cfg *postgresstore.Config) { cfg.CABundlePEM = pair.CertPEM }),
+			keyFlags,
+			"",
+		)
+		require.NoError(t, err)
+		assert.JSONEq(t, goffWant, string(obj.Bytes))
+
+		// the name of the server is not in the certificate: the bundle that signs it is not enough
+		named := strings.Replace(uri, "127.0.0.1", "localhost", 1)
+
+		_, err = read(
+			t.Context(),
+			storeOn(t, named, func(cfg *postgresstore.Config) { cfg.CABundlePEM = pair.CertPEM }),
+			keyFlags,
+			"",
+		)
+		require.ErrorIs(t, err, postgresstore.ErrUnavailable)
+	})
+
+	t.Run("a CA bundle does not fall back to a connection without TLS", func(t *testing.T) {
+		t.Parallel()
+
+		srv := pgfake.New(t)
+		srv.Set("", table, goffRows()...)
+
+		uri := strings.Replace(srv.URI(reader, readerPW), "sslmode=disable", "sslmode=prefer", 1)
+
+		_, err := read(
+			t.Context(),
+			storeOn(t, uri, func(cfg *postgresstore.Config) { cfg.CABundlePEM = pair.CertPEM }),
+			keyFlags,
+			"",
+		)
+		require.ErrorIs(t, err, postgresstore.ErrUnavailable)
+
+		obj, err := read(t.Context(), storeOn(t, uri, nil), keyFlags, "")
+		require.NoError(t, err, "without the bundle the URI decides: prefer falls back")
+		assert.JSONEq(t, goffWant, string(obj.Bytes))
+	})
+}
+
+// longLivedPair is a self-signed certificate for 127.0.0.1 that is valid from 2000 to 2100: the driver checks it
+// against the real clock, which the tests do not control.
+func longLivedPair(t *testing.T) pairPEM {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "semaphore-test"},
+		NotBefore: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC),
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true, IsCA: true, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")},
+	}
+
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	require.NoError(t, err)
+
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	require.NoError(t, err)
+
+	return pairPEM{
+		CertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}),
+		KeyPEM:  pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}),
+	}
+}
+
+type pairPEM struct{ CertPEM, KeyPEM []byte }

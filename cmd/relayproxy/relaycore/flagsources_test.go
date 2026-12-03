@@ -327,11 +327,17 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(
-		map[string]string{hookEnv: hookURL, "AZ_KEY": base64Key, "MONGO_URI": "mongodb://127.0.0.1:1"},
+		map[string]string{
+			hookEnv:     hookURL,
+			"AZ_KEY":    base64Key,
+			"MONGO_URI": "mongodb://127.0.0.1:1",
+			"PG_URI":    "postgres://u:p@127.0.0.1:1/db",
+		},
 	)
 
 	conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n" +
 		"  mdb: {type: mongodb, database: flags, uri: {fromEnv: MONGO_URI}}\n" +
+		"  pg: {type: postgresql, uri: {fromEnv: PG_URI}}\n" +
 		"  web: {type: http, url: \"http://127.0.0.1:1/flags\"}\n" +
 		"  kin: {type: kinesis, region: us-east-1}\n" +
 		"  gcs: {type: googleStorage, bucket: b, endpoint: \"http://127.0.0.1:1\"}\n" +
