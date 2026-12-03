@@ -479,3 +479,43 @@ func TestCategoryShapes(t *testing.T) {
 		})
 	}
 }
+
+func TestCheck_JSONKindsOfAWrongValue(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "string", body: `{"f":{"variations":"x"}}`, want: "a string where"},
+		{name: "number", body: `{"f":{"variations":1}}`, want: "a number where"},
+		{name: "array", body: `{"f":{"variations":[]}}`, want: "a array where"},
+		{name: "object", body: `{"f":{"trackEvents":{}}}`, want: "a object where"},
+		{name: "bool", body: `{"f":{"version":true}}`, want: "a bool where"},
+		{name: "null", body: `{"f":{"variations":{"a":1},"defaultRule":{"variation":"a"},"version":null}}`, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := flagcheck.Check([]byte(tt.body), formatJSON)
+			if tt.want == "" {
+				assert.NoError(t, err)
+
+				return
+			}
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}
+
+func TestCheck_YAMLKeyWrittenTwice(t *testing.T) {
+	t.Parallel()
+
+	err := flagcheck.Check([]byte("f:\n  variations: {a: 1}\n  variations: {b: 2}\n"), formatYAML)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid YAML")
+}

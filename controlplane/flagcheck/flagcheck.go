@@ -217,23 +217,25 @@ var (
 
 // jsonKindName names the kind of the JSON value that a decoder could not read.
 func jsonKindName(kind jsontext.Kind) string {
+	name := "value"
+
 	switch kind {
 	case jsontext.KindString:
-		return "string"
+		name = "string"
 	case jsontext.KindNumber:
-		return "number"
+		name = "number"
 	case jsontext.KindBeginArray:
-		return "array"
+		name = "array"
 	case jsontext.KindBeginObject:
-		return "object"
+		name = "object"
 	case jsontext.KindTrue, jsontext.KindFalse:
-		return "bool"
+		name = "bool"
 	case jsontext.KindNull:
-		return "null"
+		name = "null"
 	case jsontext.KindInvalid, jsontext.KindEndObject, jsontext.KindEndArray:
 	}
 
-	return "value"
+	return name
 }
 
 // jsonField is the path of a field as a dotted name ("f.variations.w"), from the JSON pointer of the failure.
