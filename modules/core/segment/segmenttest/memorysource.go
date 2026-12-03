@@ -1,4 +1,4 @@
-package segment
+package segmenttest
 
 import (
 	"context"
@@ -8,10 +8,9 @@ import (
 	"slices"
 	"strconv"
 	"sync"
-)
 
-// AbsentVersion is the version token that [MemorySource] gives a segment it does not hold.
-const AbsentVersion = "absent"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+)
 
 // Op names a call of [MemorySource] that a test can make fail or count.
 type Op string
@@ -25,37 +24,38 @@ const (
 	OpContains Op = "contains"
 )
 
-// MemorySource is the in-memory reference implementation of every store interface of the package: a [Provider]
-// (lookup), a [SnapshotSource], a [Versioner], an [Existencer] and a [ChangeNotifier]. Unlike [MemoryProvider] it is
-// mutable, with a version for each segment, injectable failures and a hook inside the member stream, so a test can
-// drive any state of a store. It is safe for concurrent use.
+// MemorySource is the in-memory reference implementation of every store interface of package segment: a
+// [segment.Provider] (lookup), a [segment.SnapshotSource], a [segment.Versioner], an [segment.Existencer] and a
+// [segment.ChangeNotifier]. Unlike [segment.MemoryProvider] it is mutable, with a version for each segment,
+// injectable failures and a hook inside the member stream, so a test can drive any state of a store. It is safe for
+// concurrent use.
 type MemorySource struct {
-	sets     map[string]*MemberSet
+	sets     map[string]*segment.MemberSet
 	versions map[string]string
 	fails    map[Op]error
 	calls    map[Op]int
 	subs     map[*subscription]struct{}
 	pinned   map[string]struct{} // every token ever pinned: a counter version never takes one
-	hook     func(segment string, yielded int)
+	hook     func(name string, yielded int)
 	midErr   error
-	missing  MissingKey
+	missing  segment.MissingKey
 	midAfter int
 	counter  int
 	mu       sync.Mutex
 }
 
 var (
-	_ Provider       = (*MemorySource)(nil)
-	_ SnapshotSource = (*MemorySource)(nil)
-	_ Versioner      = (*MemorySource)(nil)
-	_ Existencer     = (*MemorySource)(nil)
-	_ ChangeNotifier = (*MemorySource)(nil)
+	_ segment.Provider       = (*MemorySource)(nil)
+	_ segment.SnapshotSource = (*MemorySource)(nil)
+	_ segment.Versioner      = (*MemorySource)(nil)
+	_ segment.Existencer     = (*MemorySource)(nil)
+	_ segment.ChangeNotifier = (*MemorySource)(nil)
 )
 
 // NewMemorySource returns a source holding the members, each segment at a fresh version.
 func NewMemorySource(members map[string][]string) *MemorySource {
 	src := &MemorySource{
-		sets:     map[string]*MemberSet{},
+		sets:     map[string]*segment.MemberSet{},
 		versions: map[string]string{},
 		fails:    make(map[Op]error),
 		calls:    make(map[Op]int),
@@ -70,19 +70,21 @@ func NewMemorySource(members map[string][]string) *MemorySource {
 	return src
 }
 
-// Capabilities states the existence check of the source: it answers [Existencer] itself.
-func (m *MemorySource) Capabilities() Capabilities { return Capabilities{Existencer: m} }
+// Capabilities states the existence check of the source: it answers [segment.Existencer] itself.
+func (m *MemorySource) Capabilities() segment.Capabilities {
+	return segment.Capabilities{Existencer: m}
+}
 
 // Set replaces the members of a segment (creating it) and gives it a new version.
 func (m *MemorySource) Set(name string, ids []string) {
 	m.mu.Lock()
-	m.sets[name] = NewMemberSet(ids)
+	m.sets[name] = segment.NewMemberSet(ids)
 	m.versions[name] = m.nextVersion()
 	m.mu.Unlock()
 	m.publish(name)
 }
 
-// Delete removes a segment; its version goes back to [AbsentVersion].
+// Delete removes a segment; its version goes back to [segment.AbsentVersion].
 func (m *MemorySource) Delete(name string) {
 	m.mu.Lock()
 	delete(m.sets, name)
@@ -98,7 +100,7 @@ func (m *MemorySource) PinVersion(name, token string) {
 	m.mu.Lock()
 	switch {
 	case token != "":
-		if token == AbsentVersion && m.sets[name] != nil {
+		if token == segment.AbsentVersion && m.sets[name] != nil {
 			token += "-pinned" // the absent token is reserved for a segment that does not exist
 		}
 
@@ -136,14 +138,14 @@ func (m *MemorySource) FailMembersAfter(n int, err error) {
 
 // SetMembersHook sets a function that the member stream calls before it yields member number yielded (from zero) of
 // a segment, outside the lock of the source: the hook may block (a gate) or cancel a context.
-func (m *MemorySource) SetMembersHook(hook func(segment string, yielded int)) {
+func (m *MemorySource) SetMembersHook(hook func(name string, yielded int)) {
 	m.mu.Lock()
 	m.hook = hook
 	m.mu.Unlock()
 }
 
 // SetMissing sets what a lookup of a segment that does not exist answers: the default (empty) is NotMember.
-func (m *MemorySource) SetMissing(missing MissingKey) {
+func (m *MemorySource) SetMissing(missing segment.MissingKey) {
 	m.mu.Lock()
 	m.missing = missing
 	m.mu.Unlock()
@@ -157,7 +159,7 @@ func (m *MemorySource) Calls(op Op) int {
 	return m.calls[op]
 }
 
-// Version implements [Versioner].
+// Version implements [segment.Versioner].
 func (m *MemorySource) Version(ctx context.Context, name string) (string, error) {
 	err := m.enter(ctx, OpVersion)
 	if err != nil {
@@ -171,10 +173,10 @@ func (m *MemorySource) Version(ctx context.Context, name string) (string, error)
 		return token, nil
 	}
 
-	return AbsentVersion, nil
+	return segment.AbsentVersion, nil
 }
 
-// Members implements [SnapshotSource].
+// Members implements [segment.SnapshotSource].
 func (m *MemorySource) Members(ctx context.Context, name string) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		err := m.enter(ctx, OpMembers)
@@ -190,7 +192,7 @@ func (m *MemorySource) Members(ctx context.Context, name string) iter.Seq2[strin
 		m.mu.Unlock()
 
 		if !ok {
-			yield("", ErrSegmentMissing)
+			yield("", segment.ErrSegmentMissing)
 
 			return
 		}
@@ -221,9 +223,9 @@ func (m *MemorySource) Members(ctx context.Context, name string) iter.Seq2[strin
 	}
 }
 
-// Contains implements [Provider]: a segment the source does not hold is NotMember, or Unknown after
+// Contains implements [segment.Provider]: a segment the source does not hold is NotMember, or Unknown after
 // SetMissing(MissingUnknown).
-func (m *MemorySource) Contains(ctx context.Context, lookups []Lookup) error {
+func (m *MemorySource) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	err := m.enter(ctx, OpContains)
 	if err != nil {
 		return err
@@ -235,32 +237,32 @@ func (m *MemorySource) Contains(ctx context.Context, lookups []Lookup) error {
 	for i := range lookups {
 		set, ok := m.sets[lookups[i].Segment]
 		if !ok {
-			if m.missing.Effective() == MissingNotMember {
-				lookups[i].State = NotMember
+			if m.missing.Effective() == segment.MissingNotMember {
+				lookups[i].State = segment.NotMember
 			}
 
 			continue
 		}
 
-		lookups[i].State = NotMember
+		lookups[i].State = segment.NotMember
 		if set.Contains(lookups[i].ID) {
-			lookups[i].State = Member
+			lookups[i].State = segment.Member
 		}
 	}
 
 	return nil
 }
 
-// Exists implements [Existencer].
-func (m *MemorySource) Exists(_ context.Context, names []string) ([]State, error) {
+// Exists implements [segment.Existencer].
+func (m *MemorySource) Exists(_ context.Context, names []string) ([]segment.State, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	states := make([]State, len(names))
+	states := make([]segment.State, len(names))
 	for i, name := range names {
-		states[i] = NotMember
+		states[i] = segment.NotMember
 		if _, ok := m.sets[name]; ok {
-			states[i] = Member
+			states[i] = segment.Member
 		}
 	}
 
@@ -274,8 +276,9 @@ type subscription struct {
 	mu      sync.Mutex
 }
 
-// Changes implements [ChangeNotifier]. Changes of one segment between two reads are coalesced into the latest one.
-func (m *MemorySource) Changes(ctx context.Context) (iter.Seq2[Change, error], error) {
+// Changes implements [segment.ChangeNotifier]. Changes of one segment between two reads are coalesced into the
+// latest one.
+func (m *MemorySource) Changes(ctx context.Context) (iter.Seq2[segment.Change, error], error) {
 	err := ctx.Err()
 	if err != nil {
 		return nil, fmt.Errorf("memory source changes: %w", err)
@@ -294,7 +297,7 @@ func (m *MemorySource) Changes(ctx context.Context) (iter.Seq2[Change, error], e
 	}
 	stop := context.AfterFunc(ctx, unsubscribe)
 
-	return func(yield func(Change, error) bool) {
+	return func(yield func(segment.Change, error) bool) {
 		defer func() {
 			stop()
 			unsubscribe()
@@ -303,7 +306,7 @@ func (m *MemorySource) Changes(ctx context.Context) (iter.Seq2[Change, error], e
 		for {
 			select {
 			case <-ctx.Done():
-				yield(Change{}, fmt.Errorf("memory source changes: %w", ctx.Err()))
+				yield(segment.Change{}, fmt.Errorf("memory source changes: %w", ctx.Err()))
 
 				return
 			case <-sub.signal:
@@ -315,7 +318,7 @@ func (m *MemorySource) Changes(ctx context.Context) (iter.Seq2[Change, error], e
 			sub.mu.Unlock()
 
 			for _, name := range slices.Sorted(maps.Keys(batch)) {
-				if !yield(Change{Segment: name, Version: batch[name]}, nil) {
+				if !yield(segment.Change{Segment: name, Version: batch[name]}, nil) {
 					return
 				}
 			}
@@ -350,7 +353,7 @@ func (m *MemorySource) publish(name string) {
 	token, ok := m.versions[name]
 
 	if !ok {
-		token = AbsentVersion
+		token = segment.AbsentVersion
 	}
 
 	for sub := range m.subs {

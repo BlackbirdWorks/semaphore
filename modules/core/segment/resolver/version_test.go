@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 const segAlphaName = "alpha"
@@ -40,25 +41,25 @@ func ask(t *testing.T, res *resolver.Resolver) segment.State {
 func TestWithoutAVersionOnlyTheTTLApplies(t *testing.T) {
 	t.Parallel()
 
-	src := segment.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
 	res := versioned(t, src)
 
 	assert.Equal(t, segment.Member, ask(t, res))
 	assert.Equal(t, segment.Member, ask(t, res))
-	assert.Equal(t, 1, src.Calls(segment.OpContains), "the second answer came from the cache")
+	assert.Equal(t, 1, src.Calls(segmenttest.OpContains), "the second answer came from the cache")
 	assert.Empty(t, res.Status().Segments[segAlphaName].Version)
 }
 
 func TestSetVersionMakesOldEntriesMisses(t *testing.T) {
 	t.Parallel()
 
-	src := segment.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
 	res := versioned(t, src, segAlphaName)
 
 	assert.Equal(t, segment.Member, ask(t, res))
 	assert.False(t, res.SetVersion(segAlphaName, ""), "the same version changes nothing")
 	assert.Equal(t, segment.Member, ask(t, res))
-	assert.Equal(t, 1, src.Calls(segment.OpContains), "same version: a hit")
+	assert.Equal(t, 1, src.Calls(segmenttest.OpContains), "same version: a hit")
 
 	assert.True(t, res.SetVersion(segAlphaName, "v2"))
 	assert.Equal(t, 1, res.Status().Segments[segAlphaName].Entries, "no flush: the old entry is still there")
@@ -66,24 +67,24 @@ func TestSetVersionMakesOldEntriesMisses(t *testing.T) {
 	src.Set(segAlphaName, []string{"b"})
 
 	assert.Equal(t, segment.NotMember, ask(t, res), "another version: the store is asked again")
-	assert.Equal(t, 2, src.Calls(segment.OpContains))
+	assert.Equal(t, 2, src.Calls(segmenttest.OpContains))
 	assert.Equal(t, segment.NotMember, ask(t, res), "the new answer is cached under v2")
-	assert.Equal(t, 2, src.Calls(segment.OpContains))
+	assert.Equal(t, 2, src.Calls(segmenttest.OpContains))
 	assert.Equal(t, 1, res.Status().Segments[segAlphaName].Entries, "the entry was replaced, not added")
 	assert.Equal(t, "v2", res.Status().Segments[segAlphaName].Version)
 
 	assert.True(t, res.SetVersion(segAlphaName, ""), "back to the first token is a change too")
 	assert.Equal(t, segment.NotMember, ask(t, res))
-	assert.Equal(t, 3, src.Calls(segment.OpContains), "an entry of v2 is a miss under the old token")
+	assert.Equal(t, 3, src.Calls(segmenttest.OpContains), "an entry of v2 is a miss under the old token")
 }
 
 func TestSetVersionIgnoresWhatItDoesNotKnow(t *testing.T) {
 	t.Parallel()
 
-	res := versioned(t, segment.NewMemorySource(nil), segAlphaName)
+	res := versioned(t, segmenttest.NewMemorySource(nil), segAlphaName)
 	assert.False(t, res.SetVersion("ghost", "v1"))
 
-	uncached, err := resolver.New(segment.NewMemorySource(nil), &resolver.Options{
+	uncached, err := resolver.New(segmenttest.NewMemorySource(nil), &resolver.Options{
 		Segments: map[string]resolver.SegmentOptions{segAlphaName: {NoCache: true, Versioned: true}},
 	})
 	require.NoError(t, err)
@@ -94,7 +95,7 @@ func TestRefreshVersionsAsksOnlyVersionedSegments(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	src := segment.NewMemorySource(map[string][]string{segAlphaName: {"a"}, segBeta: {"b"}, "gamma": {"c"}})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlphaName: {"a"}, segBeta: {"b"}, "gamma": {"c"}})
 	opts := &resolver.Options{Segments: map[string]resolver.SegmentOptions{
 		segAlphaName: {Versioned: true}, segBeta: {}, "gamma": {Versioned: true},
 	}}
@@ -110,21 +111,21 @@ func TestRefreshVersionsAsksOnlyVersionedSegments(t *testing.T) {
 	segs := res.Status().Segments
 	assert.Equal(t, "a7", segs[segAlphaName].Version)
 	assert.Empty(t, segs[segBeta].Version, "beta is not versioned")
-	assert.Equal(t, 2, src.Calls(segment.OpVersion), "alpha and gamma only")
+	assert.Equal(t, 2, src.Calls(segmenttest.OpVersion), "alpha and gamma only")
 }
 
 func TestRefreshVersionsKeepsTheVersionOnFailure(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	src := segment.NewMemorySource(map[string][]string{segAlphaName: {"a"}, segBeta: {"b"}})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlphaName: {"a"}, segBeta: {"b"}})
 	res := versioned(t, src, segAlphaName, segBeta)
 
 	src.PinVersion(segAlphaName, "a1")
 	require.NoError(t, res.RefreshVersions(ctx, src))
 	assert.Equal(t, segment.Member, ask(t, res))
 
-	src.Fail(segment.OpVersion, assert.AnError)
+	src.Fail(segmenttest.OpVersion, assert.AnError)
 
 	err := res.RefreshVersions(ctx, src)
 	require.ErrorIs(t, err, assert.AnError)
@@ -132,9 +133,9 @@ func TestRefreshVersionsKeepsTheVersionOnFailure(t *testing.T) {
 	require.ErrorContains(t, err, `segment "beta" version`, "one failure does not stop the step")
 	assert.Equal(t, "a1", res.Status().Segments[segAlphaName].Version, "the version stays: the TTL is the fallback")
 	assert.Equal(t, segment.Member, ask(t, res))
-	assert.Equal(t, 1, src.Calls(segment.OpContains), "still a hit")
+	assert.Equal(t, 1, src.Calls(segmenttest.OpContains), "still a hit")
 
-	src.Fail(segment.OpVersion, nil)
+	src.Fail(segmenttest.OpVersion, nil)
 
 	ended, cancel := context.WithCancel(ctx)
 	cancel()
@@ -201,7 +202,7 @@ func TestAnAnswerFetchedUnderAnOldVersionIsNotCached(t *testing.T) {
 func TestAReturnToAnEarlierVersionDoesNotReviveItsEntries(t *testing.T) {
 	t.Parallel()
 
-	src := segment.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlphaName: {"a"}})
 	res := versioned(t, src, segAlphaName)
 
 	res.SetVersion(segAlphaName, "A")
@@ -212,7 +213,7 @@ func TestAReturnToAnEarlierVersionDoesNotReviveItsEntries(t *testing.T) {
 	assert.True(t, res.SetVersion(segAlphaName, "A"), "back to A is a new generation")
 
 	assert.Equal(t, segment.NotMember, ask(t, res), "the entry of the first A is a miss, the store says not a member")
-	assert.Equal(t, 2, src.Calls(segment.OpContains))
+	assert.Equal(t, 2, src.Calls(segmenttest.OpContains))
 }
 
 // slowVersioner waits inside Version until the test releases it, then returns its token.
@@ -232,7 +233,7 @@ func (s *slowVersioner) Version(context.Context, string) (string, error) {
 func TestANewerVersionSetDuringARefreshWins(t *testing.T) {
 	t.Parallel()
 
-	res := versioned(t, segment.NewMemorySource(nil), segAlphaName)
+	res := versioned(t, segmenttest.NewMemorySource(nil), segAlphaName)
 	slow := &slowVersioner{started: make(chan struct{}), release: make(chan struct{}), token: "stale"}
 
 	var (
@@ -259,7 +260,7 @@ func TestANewerVersionSetDuringARefreshWins(t *testing.T) {
 func TestRefreshVersionsIsAdmittedLikeALookup(t *testing.T) {
 	t.Parallel()
 
-	src := segment.NewMemorySource(nil)
+	src := segmenttest.NewMemorySource(nil)
 	res := versioned(t, src, segAlphaName)
 	slow := &slowVersioner{started: make(chan struct{}), release: make(chan struct{}), token: "v1"}
 
@@ -287,7 +288,7 @@ func TestRefreshVersionsIsAdmittedLikeALookup(t *testing.T) {
 		resolver.ErrClosed,
 		"refused once shutdown started",
 	)
-	assert.Equal(t, 0, src.Calls(segment.OpVersion), "the refused step did not reach the versioner")
+	assert.Equal(t, 0, src.Calls(segmenttest.OpVersion), "the refused step did not reach the versioner")
 
 	close(slow.release)
 	wait.Wait()

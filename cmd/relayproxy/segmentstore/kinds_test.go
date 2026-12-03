@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 // fakeKind is a kind of store for the tests of the core. It serves every mode, its dialer refuses, and it bounds a
@@ -38,7 +39,7 @@ func kindsOf(tb testing.TB, kinds ...segmentstore.Kind) segmentstore.Kinds {
 func (k fakeKind) Type() string { return k.typ }
 
 func (fakeKind) Capabilities() segment.StoreCapabilities {
-	source := (*segment.MemorySource)(nil)
+	source := (*segmenttest.MemorySource)(nil)
 
 	return segment.StoreCapabilities{Provider: source, Source: source, Versioner: source}
 }
