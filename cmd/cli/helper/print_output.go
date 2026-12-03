@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os"
 
 	"github.com/pterm/pterm"
 
@@ -77,12 +76,6 @@ func (o *Output) PrintLines(stdout, stderr io.Writer) error {
 	}
 
 	return nil
-}
-
-// PrintFatalAndExit prints err as an error on stderr and exits the process with the code of the error
-// ([ExitCodeOf]), 1 for an error that asks for none.
-func PrintFatalAndExit(err error) {
-	PrintFatal(FatalPrinter(os.Stderr), os.Exit, err)
 }
 
 // FatalPrinter returns the printer of the final error line of every command: it writes to stderr, so that stdout

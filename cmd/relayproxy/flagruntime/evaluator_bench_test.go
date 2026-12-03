@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
-	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 // benchContext is a realistic context with a few attributes.
@@ -203,7 +203,7 @@ int-flag:
 // BenchmarkDynamicSegments is the cost of an evaluation that reaches a dynamic segment answered from the cache of
 // the resolver (one batch, no call to the store), against a flag of the same set that uses none.
 func BenchmarkDynamicSegments(b *testing.B) {
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	builder := viewBuilder(b, &memBinder{source: source})
 	built, buildErr := builder.Build(b.Context(), viewContent(b, lookupDoc))
 	require.NoError(b, buildErr)
@@ -242,7 +242,7 @@ const staticAudienceDoc = segHeader + "  - name: audience\n    members: [alice, 
 func loadedSnapshotSet(tb testing.TB) *flagruntime.FlagSet {
 	tb.Helper()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice, carolKey}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice, carolKey}})
 	builder := viewBuilder(tb, &memBinder{source: source})
 	built, err := builder.Build(tb.Context(), viewContent(tb, audienceDoc(connAudiences, "")))
 	require.NoError(tb, err)

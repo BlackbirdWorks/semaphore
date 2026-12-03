@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
 
@@ -19,7 +20,7 @@ func BenchmarkLookup(b *testing.B) {
 
 	holder, err := snapshot.New(
 		segAlpha,
-		segment.NewMemorySource(map[string][]string{segAlpha: ids}),
+		segmenttest.NewMemorySource(map[string][]string{segAlpha: ids}),
 		snapshot.Options{},
 	)
 	require.NoError(b, err)

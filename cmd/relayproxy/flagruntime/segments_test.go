@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
@@ -815,8 +816,8 @@ func checkSpan(t *testing.T, tt *spanCase) {
 	otel.SetTracerProvider(provider)
 	t.Cleanup(func() { otel.SetTracerProvider(previous) })
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
-	source.Fail(segment.OpContains, tt.fail)
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source.Fail(segmenttest.OpContains, tt.fail)
 
 	builder := viewBuilderWith(t, &flagruntime.SegmentEnv{Binder: &memBinder{source: source}, Traced: tt.traced})
 	built, err := builder.Build(t.Context(), viewContent(t, lookupDoc))
@@ -860,8 +861,8 @@ func TestSegmentBindingsCountOpenBreakers(t *testing.T) {
 	t.Parallel()
 
 	failures := 1
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
-	source.Fail(segment.OpContains, errStoreDown)
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source.Fail(segmenttest.OpContains, errStoreDown)
 
 	builder := viewBuilderWith(t, &flagruntime.SegmentEnv{
 		Binder:   &memBinder{source: source},
@@ -896,7 +897,7 @@ func TestSegmentBindingsCountOpenBreakers(t *testing.T) {
 func TestRuntimeDynamicSegmentNames(t *testing.T) {
 	t.Parallel()
 
-	source := segment.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	builder := viewBuilder(t, &memBinder{source: source})
 	built, err := builder.Build(t.Context(), viewContent(t, lookupDoc))
 	require.NoError(t, err)

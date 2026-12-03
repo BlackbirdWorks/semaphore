@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
 
@@ -20,7 +21,7 @@ const answerMember = "alice"
 func neverLoaded(t *testing.T) *snapshot.Holder {
 	t.Helper()
 
-	holder, err := snapshot.New(segAlpha, segment.NewMemorySource(nil), snapshot.Options{})
+	holder, err := snapshot.New(segAlpha, segmenttest.NewMemorySource(nil), snapshot.Options{})
 	require.NoError(t, err)
 
 	return holder
@@ -38,7 +39,7 @@ func staleHolder(t *testing.T) *snapshot.Holder {
 	t.Helper()
 
 	holder, src := loaded(t, answerMember)
-	src.Fail(segment.OpVersion, errAnswerStore)
+	src.Fail(segmenttest.OpVersion, errAnswerStore)
 	require.Error(t, holder.Refresh(context.Background()))
 
 	return holder
@@ -59,7 +60,7 @@ func missingUnknownHolder(t *testing.T) *snapshot.Holder {
 
 	holder, err := snapshot.New(
 		segAlpha,
-		segment.NewMemorySource(nil),
+		segmenttest.NewMemorySource(nil),
 		snapshot.Options{Missing: segment.MissingUnknown},
 	)
 	require.NoError(t, err)
@@ -71,8 +72,8 @@ func missingUnknownHolder(t *testing.T) *snapshot.Holder {
 func failedFirstLoad(t *testing.T) *snapshot.Holder {
 	t.Helper()
 
-	src := segment.NewMemorySource(nil)
-	src.Fail(segment.OpVersion, errAnswerStore)
+	src := segmenttest.NewMemorySource(nil)
+	src.Fail(segmenttest.OpVersion, errAnswerStore)
 
 	holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
 	require.NoError(t, err)
@@ -84,13 +85,13 @@ func failedFirstLoad(t *testing.T) *snapshot.Holder {
 func missingUnknownThenFails(t *testing.T) *snapshot.Holder {
 	t.Helper()
 
-	src := segment.NewMemorySource(nil)
+	src := segmenttest.NewMemorySource(nil)
 
 	holder, err := snapshot.New(segAlpha, src, snapshot.Options{Missing: segment.MissingUnknown})
 	require.NoError(t, err)
 	require.Error(t, holder.Refresh(context.Background()))
 
-	src.Fail(segment.OpVersion, errAnswerStore)
+	src.Fail(segmenttest.OpVersion, errAnswerStore)
 	require.Error(t, holder.Refresh(context.Background()))
 
 	return holder
@@ -108,13 +109,13 @@ func overdueHolder(t *testing.T) *snapshot.Holder {
 func missingNotMemberThenFails(t *testing.T) *snapshot.Holder {
 	t.Helper()
 
-	src := segment.NewMemorySource(nil)
+	src := segmenttest.NewMemorySource(nil)
 
 	holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
 	require.NoError(t, err)
 	require.Error(t, holder.Refresh(context.Background()))
 
-	src.Fail(segment.OpVersion, errAnswerStore)
+	src.Fail(segmenttest.OpVersion, errAnswerStore)
 	require.Error(t, holder.Refresh(context.Background()))
 
 	return holder
@@ -208,7 +209,7 @@ func TestHolderClassOfAnAnsweredError(t *testing.T) {
 
 			holder, src := loaded(t, answerMember)
 			src.Set(segAlpha, []string{answerMember, "bob"}) // a new version: the members are pulled
-			src.Fail(segment.OpMembers, tt.err)
+			src.Fail(segmenttest.OpMembers, tt.err)
 
 			require.Error(t, holder.Refresh(context.Background()))
 			assert.Equal(t, tt.wantClass, holder.Status().LastError)

@@ -16,7 +16,8 @@ import (
 )
 
 var (
-	errNoSuchKey = errors.New("NoSuchKey")
+	errNoSuchKey          = errors.New("NoSuchKey")
+	errWriterAtIsRequired = errors.New("WriterAt is required")
 )
 
 // S3PrefixMock is an in-memory fake of a S3 bucket implementing both the lister and the
