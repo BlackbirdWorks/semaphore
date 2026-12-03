@@ -26,6 +26,8 @@ const (
 	defGoogleStorage       = "GoogleStorageConnection"
 	defAzureBlobStorage    = "AzureBlobStorageConnection"
 	defKubernetesConfigMap = "KubernetesConfigMapConnection"
+	defMongoDB             = "MongoDBConnection"
+	keyDatabase            = "database"
 
 	keyMeta = "meta"
 	keyKind = "kind"

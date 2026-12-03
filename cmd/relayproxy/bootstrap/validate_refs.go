@@ -452,17 +452,18 @@ func (v *validator) flagSets() {
 	}
 }
 
+// keyOnlyTypes names the connection types that cannot be listed: the text of the two refusals below.
+const keyOnlyTypes = "http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb"
+
 // errKeyKind is why a connection that lists takes no key.
-const errKeyKind = "connection %q is not of type http, github, gitlab, bitbucket, kubernetesConfigMap or redis: " +
-	"use prefix"
+const errKeyKind = "connection %q is not of type " + keyOnlyTypes + ": use prefix"
 
-// errHTTPPrefix is why an http, github, gitlab, bitbucket or kubernetesConfigMap connection takes no prefix.
-const errHTTPPrefix = "connection %q is of type http, github, gitlab, bitbucket or kubernetesConfigMap: " +
-	"it cannot be listed, so name the file with key"
+// errHTTPPrefix is why an http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb connection takes no prefix.
+const errHTTPPrefix = "connection %q is of type " + keyOnlyTypes + ": it cannot be listed, so name the file with key"
 
-// sourceKey checks the key of a flag set source: an http, github, gitlab, bitbucket or kubernetesConfigMap connection
-// must take one (none can be listed, so a prefix is refused), a redis connection may take one instead of a prefix, and
-// no other connection takes one.
+// sourceKey checks the key of a flag set source: an http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb
+// connection must take one (none can be listed, so a prefix is refused), a redis connection may take one instead of a
+// prefix, and no other connection takes one.
 func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, known bool) {
 	if !known {
 		return

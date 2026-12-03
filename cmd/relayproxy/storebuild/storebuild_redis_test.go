@@ -79,7 +79,7 @@ func TestRedis_StoreFailures(t *testing.T) {
 			wantContain: caBundleKey,
 		},
 		{
-			name: "a bundle that holds no certificate", extra: tlsOn,
+			name: "a CA bundle file with no certificate in it", extra: tlsOn,
 			opts: options(envMap{redisEnv: "x"}, fileMap{caPath: pemText}), wantContain: caBundleKey,
 		},
 	}
