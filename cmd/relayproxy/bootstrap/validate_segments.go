@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
@@ -88,6 +89,35 @@ func (v *validator) redisSettings(path string, r *RedisConnection) {
 
 	if r.DB != 0 && (r.Cluster || len(r.Addresses) > 1) {
 		v.failf(path+".db", ErrNotAllowed, "a cluster has no database number")
+	}
+
+	v.redisFlagFiles(path, r.FlagFiles)
+}
+
+// redisFlagFiles checks the virtual flag files of a redis connection: each has its own clean key, which ends in .json.
+func (v *validator) redisFlagFiles(path string, files []RedisFlagFile) {
+	seen := map[string]int{}
+
+	for i, file := range files {
+		base := path + ".flagFiles[" + strconv.Itoa(i) + "]"
+
+		switch {
+		case file.Key == "":
+			v.fail(base+".key", ErrMissingValue)
+		case !storekit.ValidCloudKey(file.Key) || !strings.HasSuffix(strings.ToLower(file.Key), ".json"):
+			v.failf(base+".key", ErrInvalidValue, "expected a clean relative key that ends in .json")
+		}
+
+		if len(file.Prefix) > storekit.MaxCloudKeyBytes || strings.ContainsFunc(file.Prefix, unicode.IsControl) {
+			v.failf(base+".prefix", ErrInvalidValue, "expected a prefix without control characters, at most %d bytes",
+				storekit.MaxCloudKeyBytes)
+		}
+
+		if first, dup := seen[file.Key]; dup && file.Key != "" {
+			v.failf(base+".key", ErrDuplicateKey, "same key as flagFiles[%d]", first)
+		}
+
+		seen[file.Key] = i
 	}
 }
 

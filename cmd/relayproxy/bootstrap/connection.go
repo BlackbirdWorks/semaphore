@@ -80,6 +80,8 @@ func (c Connection) MaxRequestsPerSecond() int {
 		limit = c.File.MaxRequestsPerSecond
 	case c.HTTP != nil:
 		limit = c.HTTP.MaxRequestsPerSecond
+	case c.Redis != nil:
+		limit = c.Redis.MaxRequestsPerSecond
 	default:
 		limit = c.Cloud.maxRequests()
 	}

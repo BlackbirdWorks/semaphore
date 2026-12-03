@@ -24,6 +24,7 @@ type memLister struct {
 	objects map[string][]byte
 	version map[string]int
 	head    bool
+	noTime  bool
 	mu      sync.Mutex
 }
 
@@ -130,26 +131,38 @@ func (m *memLister) Head(_ context.Context, key string) (objectstore.ListEntry, 
 }
 
 func (m *memLister) entry(key string) objectstore.ListEntry {
-	return objectstore.ListEntry{
+	entry := objectstore.ListEntry{
 		Key: key, Marker: strconv.Itoa(m.version[key]), Size: int64(len(m.objects[key])),
 		Modified: time.Unix(1, 0),
 	}
+
+	if m.noTime {
+		entry.Modified = time.Time{}
+	}
+
+	return entry
 }
 
 func TestRunLister(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range []struct {
-		name string
-		head bool
-	}{{name: "with a Head", head: true}, {name: "without a Head"}} {
+		name   string
+		noTime string
+		head   bool
+	}{
+		{name: "with a Head", head: true},
+		{name: "without a Head"},
+		{name: "a store that keeps no time", head: true, noTime: "the store keeps no time"},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
 			storetest.RunLister(t, "memory", func(*testing.T) storetest.ListerFixture {
 				store := newMemLister(tt.head)
+				store.noTime = tt.noTime != ""
 
-				return storetest.ListerFixture{Store: store, Lister: store, Backend: store}
+				return storetest.ListerFixture{Store: store, Lister: store, Backend: store, NoModified: tt.noTime}
 			})
 		})
 	}
