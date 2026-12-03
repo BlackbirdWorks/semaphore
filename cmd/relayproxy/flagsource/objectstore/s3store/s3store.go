@@ -84,7 +84,12 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, fmt.Errorf("%w", err)
 	}
 
-	return objectstore.Object{Bytes: buf, ETag: aws.ToString(out.ETag), Modified: aws.ToTime(out.LastModified)}, nil
+	etag := aws.ToString(out.ETag)
+
+	return objectstore.Object{
+		Bytes: buf, ETag: etag, Marker: etag + "/" + strconv.FormatInt(int64(len(buf)), 10),
+		Modified: aws.ToTime(out.LastModified),
+	}, nil
 }
 
 // classifyS3 maps an SDK error to the results of [objectstore.ObjectStore]. The 304 comes first: the SDK reports it as

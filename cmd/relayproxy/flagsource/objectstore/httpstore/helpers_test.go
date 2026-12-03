@@ -111,19 +111,19 @@ type httpWant struct {
 	tooLarge    bool
 }
 
-func assertHTTP(t *testing.T, want *httpWant, obj objectstore.Object, err error) {
+func assertHTTP(t *testing.T, want *httpWant, obj *objectstore.Object, err error) {
 	t.Helper()
 
 	switch {
 	case want.notFound:
 		require.ErrorIs(t, err, objectstore.ErrNotFound)
-		assert.Equal(t, objectstore.Object{}, obj)
+		assert.Equal(t, objectstore.Object{}, *obj)
 	case want.notModified:
 		require.ErrorIs(t, err, objectstore.ErrNotModified)
-		assert.Equal(t, objectstore.Object{}, obj)
+		assert.Equal(t, objectstore.Object{}, *obj)
 	case want.tooLarge:
 		require.ErrorIs(t, err, objectstore.ErrTooLarge)
-		assert.Equal(t, objectstore.Object{}, obj)
+		assert.Equal(t, objectstore.Object{}, *obj)
 	case want.fetchError:
 		fetchErr, ok := errors.AsType[*objectstore.FetchError](err)
 		require.True(t, ok, "%T %v", err, err)
@@ -131,7 +131,7 @@ func assertHTTP(t *testing.T, want *httpWant, obj objectstore.Object, err error)
 		assert.Equal(t, want.retryable, fetchErr.Retryable)
 		assert.Equal(t, want.throttled, fetchErr.Throttled)
 		assert.Equal(t, want.retryAfter, fetchErr.RetryAfter)
-		assert.Equal(t, objectstore.Object{}, obj)
+		assert.Equal(t, objectstore.Object{}, *obj)
 
 		if want.cause != nil {
 			require.ErrorIs(t, err, want.cause)

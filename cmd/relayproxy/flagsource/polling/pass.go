@@ -124,18 +124,7 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	offers := offersOf(units, fileEntries)
 
-	// the cache keeps what this pass used
-	next := map[string]*entry{}
-
-	for _, entries := range []map[string]*entry{setEntries, fileEntries} {
-		for key, ent := range entries {
-			if !ent.transient {
-				next[key] = ent
-			}
-		}
-	}
-
-	s.cache = next
+	s.keep(setEntries, fileEntries)
 
 	// what the lane lists is present, whether it reads the file or another lane does (see [merged])
 	present := presentOf(units, found.listed)
@@ -908,8 +897,8 @@ func (s *lane) fileWants(units []*unit) []want {
 
 		for _, loc := range unt.files {
 			wnt := want{
-				kind: string(loc.kind), ref: loc.ref, marker: loc.marker, size: loc.size, limit: s.cfg.MaxObjectBytes,
-				absent: loc.absent, probed: loc.probed, scope: unt.scope,
+				kind: string(loc.kind), ref: loc.ref, marker: loc.marker, modified: loc.modified, size: loc.size,
+				limit: s.cfg.MaxObjectBytes, absent: loc.absent, probed: loc.probed, scope: unt.scope,
 			}
 
 			if prev, ok := s.misses[wnt.cacheKey()]; ok && loc.explicit && unt.marker != "" &&
@@ -991,4 +980,29 @@ func refsOf(wants []want) []flagsource.Ref {
 	}
 
 	return out
+}
+
+// keep makes the cache of the lane what this pass used, and the floors the dates of the bytes that it applied.
+func (s *lane) keep(setEntries, fileEntries map[string]*entry) {
+	next := map[string]*entry{}
+	floors := map[string]time.Time{}
+
+	for _, entries := range []map[string]*entry{setEntries, fileEntries} {
+		for key, ent := range entries {
+			switch {
+			case !ent.transient:
+				next[key] = ent
+
+				if !ent.modified.IsZero() {
+					floors[key] = ent.modified
+				}
+			case !ent.missing && !s.floors[key].IsZero():
+				// a problem of this pass (a refused older read, a store that failed): the date of the bytes the lane
+				// applied before stays the floor of the next read
+				floors[key] = s.floors[key]
+			}
+		}
+	}
+
+	s.cache, s.floors = next, floors
 }

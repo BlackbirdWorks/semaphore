@@ -164,6 +164,26 @@ What a source (polling or push) must do for the consumer to be right:
 
 - **Per object order.** Events of one flag set file arrive in order. Delivery is at least once and idempotent: a repeat
   of a `Set` with the same marker changes nothing.
+- **A marker names its bytes.** A listing and a read are two requests, and a write, or a replica that is behind, can come
+  between them. A lane therefore keeps an object under the marker that the read itself carried (`objectstore.Object.Marker`:
+  the marker that a listing of the store gives for exactly those bytes), never under the marker of the listing that
+  asked for the read. It skips the read only when a later listing says that same marker; any other marker reads again,
+  once for each pass (no loop of its own). A store with a `Lister` must set `Marker` (`storetest` checks it); an object
+  with no marker is never skipped, it is read with a conditional request each pass.
+  - A marker holds nothing that a read can change: the Google and Azure markers are the generation and the ETag, with no
+    size, because a read of an object stored with `Content-Encoding: gzip` can be decoded by the client and then has no
+    stored size. S3 and the file store keep the size (S3 turns the transparent gzip of the transport off; a file is read
+    as stored).
+  - A "not modified" answer does not make the held bytes the state of the listing: when the listing marker differs from
+    the held one, the lane reads the object whole.
+  - A read whose marker is the listing's is always applied (a restore of an older file arrives so).
+  - A read with another marker is counted (`Stats.Disagreements`) and is refused when its date is before the date of the
+    bytes held or of the listing: a replica that is behind must not take the consumer back. A refused read is a problem of
+    this pass (`unavailable`, the consumer keeps what it has). The problem is not cached, so the next pass reads the object
+    whole again; the date of the bytes applied before stays the floor of that read until the object changes or goes.
+  - A read with another marker and no date is applied, so that a store that never agrees with its listing cannot freeze
+    the lane on old bytes: Redis gives no date on a read, the others do. That is the one window left, bounded to such
+    stores and to writes inside one tick of the date of the store.
 - **Content in the event.** The bytes of every file the flag set file names are in the `Set`. The consumer never reads a
   store. Text that comes from an object (a key, a connection name) is passed through `flagsource.Shown` or
   `flagsource.Label` before it enters a detail, a log line or the status.
@@ -340,6 +360,19 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
   queue of its flag set, served by a writer like a write; a client inside a write is closed by one goroutine for it,
   which ends the write. `BroadcastFlagChanges` must be called from one goroutine for the service (the relay's single
   lane does).
+- **A client that joins.** The handler registers the connection, then reads the snapshot (the number of the swap) of
+  the state it serves, and gives it to the service (`Baseline`). From the registration until the baseline the
+  connection is held (`RegisterAnonymous` and `RegisterKeyed` hold it): broadcasts are queued for it, and no writer
+  takes one before the baseline is known. Then the messages of swaps that are older than the baseline are dropped
+  (the client has their changes), and the others are written in order, once each: a swap is published before it is
+  broadcast, so a change that is broadcast after the registration is either in the baseline (and then its own diff is
+  still sent: the client may not have it, and a repeat names the same flags with the same values) or newer than it.
+  A change that is broadcast before the registration is in the state that the baseline names. A keyed connection is
+  held from `RegisterKeyed`, not from the check of its key: a change that comes between the two waits for it, and a
+  key that was revoked by then ends the connection before anything is written. The change worker merges the changes
+  of one flag set that wait together, so a client can get two swaps as one message; the service itself never merges,
+  reorders, drops (but for the older swaps above) or repeats a message. A burst of `WebsocketQueueDepth` swaps while
+  a connection is held closes it like any slow client.
 - **Order and one writer per connection.** A client is in the run queue once, so its writes are serial and in the order
   of the broadcasts. The ping loop shares the connection mutex of `threadSafeConn`, so a ping and a broadcast never
   interleave.

@@ -329,3 +329,25 @@ func TestFileStore_List_Delimiter(t *testing.T) {
 		})
 	}
 }
+
+// The marker of a read is the marker that the listing gives for the file that was read, after each change.
+func TestFileStore_Get_MarkerIsTheListingMarker(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	store := newFileStoreAt(t, dir)
+
+	for _, content := range []string{"alpha bytes", "longer beta bytes", "alpha bytes"} {
+		writeTree(t, dir, map[string]string{listFile: content})
+
+		page, err := store.List(t.Context(), objectstore.ListRequest{Limit: 10})
+		require.NoError(t, err)
+		require.Len(t, page.Entries, 1)
+
+		obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: listFile, Limit: 100})
+		require.NoError(t, err)
+		assert.Equal(t, content, string(obj.Bytes))
+		assert.NotEmpty(t, obj.Marker)
+		assert.Equal(t, page.Entries[0].Marker, obj.Marker)
+	}
+}

@@ -336,7 +336,7 @@ func TestCloudStore_NoAnswer(t *testing.T) {
 
 			obj, err := tt.build(t, cut).Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 
-			storetest.AssertGet(t, &storetest.WantGet{Reason: objectstore.ReasonError, Retryable: true}, obj, err)
+			storetest.AssertGet(t, &storetest.WantGet{Reason: objectstore.ReasonError, Retryable: true}, &obj, err)
 			assert.NotContains(t, err.Error(), "127.0.0.1")
 		})
 	}

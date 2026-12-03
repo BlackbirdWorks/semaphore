@@ -353,7 +353,7 @@ func TestHTTPStore_BodyEnd(t *testing.T) {
 
 			obj, err := getHTTP(t.Context(), store, "a", "")
 
-			assertHTTP(t, &tt.want, obj, err)
+			assertHTTP(t, &tt.want, &obj, err)
 		})
 	}
 }

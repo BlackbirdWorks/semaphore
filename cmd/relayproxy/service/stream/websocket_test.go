@@ -950,6 +950,8 @@ func TestWebsocketDisconnectAnonymous(t *testing.T) {
 
 			svc.RegisterAnonymous(anonA, setA)
 			svc.RegisterAnonymous(anonB, setB)
+			svc.Baseline(anonA, 0)
+			svc.Baseline(anonB, 0)
 			svc.Register(keyedA, setA)
 
 			svc.DisconnectAnonymous(tt.keep)
