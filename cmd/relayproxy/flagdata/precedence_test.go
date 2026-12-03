@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -119,11 +119,11 @@ func owners(t *testing.T, rec *recorder) map[string][]string {
 
 	for name := range last.Objects {
 		obj := last.Objects[name]
-		if obj.Kind != controlplane.KindFlagSets {
+		if obj.Kind != flagspec.KindFlagSets {
 			continue
 		}
 
-		doc, _, err := controlplane.UnmarshalFlagSet(obj.Bytes)
+		doc, _, err := flagspec.UnmarshalFlagSet(obj.Bytes)
 		require.NoError(t, err)
 
 		for _, set := range doc.FlagSets {

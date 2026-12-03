@@ -20,7 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -275,15 +275,15 @@ const (
 )
 
 // publicSets are the flag sets of the tests: the tenant, with its key, and flag sets without keys.
-func publicSets(open ...string) []controlplane.FlagSet {
-	sets := make([]controlplane.FlagSet, 0, 1+len(open))
+func publicSets(open ...string) []flagspec.FlagSet {
+	sets := make([]flagspec.FlagSet, 0, 1+len(open))
 	sets = append(
 		sets,
-		controlplane.FlagSet{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
+		flagspec.FlagSet{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
 	)
 
 	for _, name := range open {
-		sets = append(sets, controlplane.FlagSet{Name: name, Sources: []string{map[string]string{
+		sets = append(sets, flagspec.FlagSet{Name: name, Sources: []string{map[string]string{
 			openSet: openObject, "other": otherObject,
 		}[name]}})
 	}
@@ -352,7 +352,7 @@ func TestRunServesThePublicFlags(t *testing.T) {
 	assert.InDelta(t, 101, value, 0)
 
 	// generation 4 gives the flag set a key: nothing is public any more
-	rig.store.publishDocs([]controlplane.FlagSet{
+	rig.store.publishDocs([]flagspec.FlagSet{
 		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
 		{Name: openSet, Sources: []string{openObject}, APIKeys: []string{"55555555-5555-4555-8555-555555555555"}},
 	}, map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(101)})
@@ -699,7 +699,7 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	keylessSSE.awaitEvent(t, "refetchEvaluation")
 
 	// generation 4: the public flag set gets a key, and the flag set of the key changes
-	rig.store.publishDocs([]controlplane.FlagSet{
+	rig.store.publishDocs([]flagspec.FlagSet{
 		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
 		{Name: openSet, Sources: []string{openObject}, APIKeys: []string{"55555555-5555-4555-8555-555555555555"}},
 	}, map[string]string{flagsObject: flagYAML(2), openObject: flagYAML(101)})
@@ -757,8 +757,8 @@ const (
 )
 
 // keyedSets are the flag sets with keys: the tenant with the given keys, and another flag set with its own key.
-func keyedSets(tenantKeys ...string) []controlplane.FlagSet {
-	return []controlplane.FlagSet{
+func keyedSets(tenantKeys ...string) []flagspec.FlagSet {
+	return []flagspec.FlagSet{
 		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: tenantKeys},
 		{Name: otherSetName, Sources: []string{otherFlags}, APIKeys: []string{otherSetKey}},
 	}

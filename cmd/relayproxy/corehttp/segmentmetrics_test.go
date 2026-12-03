@@ -18,7 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // series reads one series of a family of the metrics of the relay by one label; false when there is none.
@@ -57,7 +57,7 @@ func TestE2E_DynamicSegmentsAreObservable(t *testing.T) {
 	rig := newV2With(t, &v2Options{connections: deadConnection(t), cold: true})
 	rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
 	rig.segments = map[string][]byte{segObjectName: []byte(segDocGood)}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}
@@ -123,7 +123,7 @@ func TestE2E_SnapshotSegmentsAreObservable(t *testing.T) {
 	rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
 	rig.segments = map[string][]byte{segObjectName: []byte(
 		segHeaderYAML + "  - name: audience\n    connection: audiences\n")}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}

@@ -30,11 +30,11 @@ func keptAssertions() []archtest.Allowed {
 				"goes through it: the type of the body is not ours to state",
 		},
 		{
-			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: typeUnwrapAll,
+			File: "flagspec/flagcheck/flagcheck.go", Func: "walk", Type: typeUnwrapAll,
 			Group: archtest.GroupKept, Reason: unwrap,
 		},
 		{
-			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: "interface{Unwrap() error}",
+			File: "flagspec/flagcheck/flagcheck.go", Func: "walk", Type: "interface{Unwrap() error}",
 			Group: archtest.GroupKept, Reason: unwrapOne,
 		},
 		{

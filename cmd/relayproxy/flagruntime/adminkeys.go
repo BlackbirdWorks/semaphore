@@ -7,15 +7,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // CodeAdminKeyCollision is the code of a [Problem] that says an API key of the flag set is also an admin key. The
 // key grants nothing while the collision exists: it is not routed to the flag set and it is not an admin key (it is
 // answered as an unknown key). The other keys of the flag set and the other admin keys work, and the generation is
-// applied. It is reported per key owner like [controlplane.CodeDuplicateKey], never as a rejected
+// applied. It is reported per key owner like [flagspec.CodeDuplicateKey], never as a rejected
 // generation, so a key in a flag set file can never keep the relay from serving.
-const CodeAdminKeyCollision controlplane.Code = "admin-key-collision"
+const CodeAdminKeyCollision flagspec.Code = "admin-key-collision"
 
 // heldRouting is the routing a build produced, before the admin keys are applied: the engine keeps it, so a reload
 // of the bootstrap file derives the served routing again from the content it already holds.

@@ -1,6 +1,6 @@
 package flagruntime
 
-import "github.com/blackbirdworks/semaphore/controlplane"
+import "github.com/blackbirdworks/semaphore/flagspec"
 
 // Outcome is the result of one reconcile round.
 type Outcome string
@@ -28,13 +28,13 @@ const (
 )
 
 // CodeSourceDegraded is the code of a [Problem] about a source object that is not ok. The codes of the
-// other problems are the controlplane codes ([controlplane.CodeUnresolvedSource], [controlplane.CodeDuplicateKey],
-// [controlplane.CodeDuplicateName]) and the entry codes of its validation.
-const CodeSourceDegraded controlplane.Code = "source-degraded"
+// other problems are the flagspec codes ([flagspec.CodeUnresolvedSource], [flagspec.CodeDuplicateKey],
+// [flagspec.CodeDuplicateName]) and the entry codes of its validation.
+const CodeSourceDegraded flagspec.Code = "source-degraded"
 
 // CodeDefinitionKept is the code of a [Problem] that says the flag set keeps its last valid definition because
 // its entry in the new document is invalid.
-const CodeDefinitionKept controlplane.Code = "definition-kept"
+const CodeDefinitionKept flagspec.Code = "definition-kept"
 
 // Reload is the result of one round. It never contains an API key.
 type Reload struct {

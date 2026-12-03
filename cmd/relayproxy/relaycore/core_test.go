@@ -28,8 +28,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
@@ -61,7 +61,7 @@ func twoSets(t *testing.T, put func(string, []byte)) *publication {
 	return &publication{
 		t: t, put: put,
 		flags: map[string][]byte{objA: flagsYAML(1), objB: flagsYAML(2)},
-		sets: []controlplane.FlagSet{
+		sets: []flagspec.FlagSet{
 			{Name: "one", Sources: []string{objA}, APIKeys: []string{"key-one"}},
 			{Name: "two", Sources: []string{objB}, APIKeys: []string{"key-two"}},
 		},

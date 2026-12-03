@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
@@ -20,7 +20,7 @@ func flagsAt(hours, value int, names ...string) flagruntime.Object {
 }
 
 // setsAt is a flag set document with a modification time that the store reported.
-func setsAt(tb testing.TB, hours int, sets ...controlplane.FlagSet) flagruntime.Object {
+func setsAt(tb testing.TB, hours int, sets ...flagspec.FlagSet) flagruntime.Object {
 	tb.Helper()
 
 	object := setsObj(tb, sets...)

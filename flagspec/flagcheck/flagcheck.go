@@ -1,0 +1,428 @@
+// Package flagcheck validates the bytes of a flag object with the engine of the relay: the same decoder and the
+// same validity checks of each flag that the relay applies when it loads a flag file.
+//
+// The check is what the relay would do, so a flag that passes here is not dropped at load time. Besides the
+// structural rules of flagspec.ValidateFlags it compiles the targeting queries, checks the percentages,
+// the variations and the rollouts, as the engine does.
+//
+// It does not report a name that a file writes twice: the relay still loads such a file (a JSON file keeps the last
+// definition, as GO Feature Flag does) and only "semaphore-cli lint" and the validate endpoint report it, see
+// [configfile.DuplicateNames]. A YAML or TOML file that repeats a name does not decode, and is refused here.
+//
+// The package imports the engine, which is heavy. It is separate from flagspec on purpose: a program that
+// only needs the document format does not pull it in.
+package flagcheck
+
+import (
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/pelletier/go-toml/v2"
+	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
+	"github.com/blackbirdworks/semaphore/rules/parser"
+)
+
+// The messages of this package are made of facts that do not depend on the content of the file: the key of a flag,
+// the line and column the decoder gives, the kind of value found and the type expected, and the category of the
+// engine's validation. They never repeat free text of the decoder or of the engine, which can quote a scalar (an API
+// key, a variation value) or a targeting query. The original error is always reachable with errors.Unwrap (the decode
+// failure) or FlagProblem.Err (the engine's reason): it may quote the file, so it must not be logged where an API key
+// matters.
+
+// ErrInvalid is matched (errors.Is) by every *Error, and by the failure to decode the file.
+var ErrInvalid = errors.New("flagcheck: invalid flag file")
+
+// maxKey is the longest flag key, in characters, that a message repeats.
+const maxKey = 80
+
+// FlagProblem is one flag that the engine rejects.
+type FlagProblem struct {
+	// Err is the reason given by the engine, as it is: it may quote the file (a query, a value), so do not log it
+	// where an API key matters. Error() of the *Error does not carry that text.
+	Err error
+	// Flag is the key of the flag.
+	Flag string
+}
+
+// Message is the text for one problem: "flag <key>: <category>". It is safe to print and to log: the key, and the
+// category of the engine's reason, never the text of the engine (see Err).
+func (p FlagProblem) Message() string {
+	return fmt.Sprintf("flag %s: %s", safeKey(p.Flag), category(p.Err))
+}
+
+// Error lists the flags that the engine rejects, sorted by flag key.
+type Error struct {
+	Problems []FlagProblem
+}
+
+// Error implements error. For each flag it gives the key (a name the operator wrote; made single-line and cut) and
+// the category of the engine's reason, never the text of the engine.
+func (e *Error) Error() string {
+	parts := make([]string, 0, len(e.Problems))
+	for i := range e.Problems {
+		parts = append(parts, e.Problems[i].Message())
+	}
+
+	return strings.Join(parts, "; ")
+}
+
+// Is reports a match with ErrInvalid.
+func (*Error) Is(target error) bool { return target == ErrInvalid }
+
+// Check decodes a flag file in the given format ("yaml", "json" or "toml") with the loader of the relay and
+// validates every flag. It returns nil, an error that matches ErrInvalid and wraps the decoding failure, or an
+// *Error.
+func Check(body []byte, format string) error {
+	flags, err := dto.ConvertToFlagStruct(body, format)
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, &decodeError{err: err, format: strings.ToLower(format), body: body})
+	}
+
+	return problemsOf(flags)
+}
+
+// Decoded is a flag file decoded with the loader of the relay, from a tree that was read once, and not yet checked.
+type Decoded struct{ flags map[string]dto.DTO }
+
+// DecodeTree decodes the flags of a tree, as [Check] decodes the file, a chunk of flags at a time (see
+// [flagspec.FlagsTree.DecodeEntries]): the time grows with the number of flags. entries are the ones that
+// [flagspec.FlagsTree.Entries] listed. The error is not meant to be shown: a caller that needs the text of the
+// refusal calls [Check]. Call it before any other read of the tree that rewrites its nodes.
+func DecodeTree(tree *flagspec.FlagsTree, entries []flagspec.FlagEntry) (*Decoded, error) {
+	flags := make(map[string]dto.DTO, len(entries))
+
+	err := tree.DecodeEntries(entries, &flags)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
+
+	return &Decoded{flags: flags}, nil
+}
+
+// Check validates every flag as [Check] does after its decode: nil, or an *Error.
+func (d *Decoded) Check() error { return problemsOf(d.flags) }
+
+// problemsOf validates every flag with the engine and gathers what it rejects.
+func problemsOf(flags map[string]dto.DTO) error {
+	flagErrors := configfile.ValidateFlags(flags)
+	if len(flagErrors) == 0 {
+		return nil
+	}
+
+	out := &Error{Problems: make([]FlagProblem, 0, len(flagErrors))}
+	for i := range flagErrors {
+		out.Problems = append(out.Problems, FlagProblem{Flag: flagErrors[i].Flag, Err: flagErrors[i].Err})
+	}
+
+	return out
+}
+
+// safeKey makes a flag key fit for a message: one line, control characters gone, at most maxKey characters.
+func safeKey(key string) string {
+	return stringsx.TruncateRunes(safeText(key), maxKey)
+}
+
+// safeText makes text fit for a message: one line, control characters gone.
+func safeText(key string) string {
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+
+		return r
+	}, key)), " ")
+}
+
+// decodeError is a failure to decode the file. Its text has the position and the kind of the failure only; Unwrap
+// gives the decoder's error, which can quote the file.
+type decodeError struct {
+	err    error
+	format string
+	body   []byte
+}
+
+func (d *decodeError) Unwrap() error { return d.err }
+
+func (d *decodeError) Error() string {
+	if d.isDateError() {
+		return "decoding the flags: " + d.dateFacts()
+	}
+
+	return "decoding the flags: " + decodeFacts(d.format, d.err)
+}
+
+// isDateError tells a date that the decoder does not read from any other failure. The TOML decoder reports its own
+// text for it, not a [time.ParseError].
+func (d *decodeError) isDateError() bool {
+	if _, isTime := errors.AsType[*time.ParseError](d.err); isTime {
+		return true
+	}
+
+	_, isToml := errors.AsType[*toml.DecodeError](d.err)
+
+	return isToml && (strings.Contains(d.err.Error(), "parsing time") ||
+		strings.Contains(d.err.Error(), "dates are expected to have the format"))
+}
+
+// maxPath is the longest field path, in characters, that a message repeats.
+const maxPath = 200
+
+// dateFacts says which date of which flag is not read, and which forms are. The file is read again by the strict
+// reader of the flagspec package, which knows the path of the field (the key of the flag, then field names and
+// indexes: never a value); TOML has no such reader, so the decoder's own key and position are given.
+func (d *decodeError) dateFacts() string {
+	if d.format == "toml" {
+		if decodeErr, ok := errors.AsType[*toml.DecodeError](d.err); ok {
+			row, column := decodeErr.Position()
+
+			return fmt.Sprintf("invalid TOML at line %d, column %d: a date is not read in %s: %s",
+				row, column, stringsx.TruncateRunes(safeText(strings.Join(decodeErr.Key(), ".")), maxPath), dateForms)
+		}
+	}
+
+	_, _, err := flagspec.UnmarshalFlags(d.body, d.format)
+
+	decode, ok := errors.AsType[*flagspec.DecodeError](err)
+	if ok && decode.Reason != "" && decode.Path != "" {
+		where := ""
+		if decode.Line > 0 {
+			where = fmt.Sprintf(" (line %d)", decode.Line)
+		}
+
+		return stringsx.TruncateRunes(safeText(decode.Path), maxPath) + ": " + decode.Reason + where
+	}
+
+	return decodeFacts(d.format, d.err)
+}
+
+// dateForms are the dates that the loader reads in TOML: an unquoted offset date-time, a local date-time (read in
+// the time zone of the relay) or a local date; a quoted string is not read.
+const dateForms = "an unquoted TOML date-time such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00 " +
+	"(a date-time without an offset is read in the local time zone of the process)"
+
+var (
+	yamlLine   = regexp.MustCompile(`^line (\d+):`)
+	yamlSyntax = regexp.MustCompile(`yaml: line (\d+):`)
+	yamlTypeOf = regexp.MustCompile(`^line (\d+): cannot unmarshal (!!\w+) `)
+	goTypeName = regexp.MustCompile(`^[\w.*\[\]]+$`)
+)
+
+// jsonKindName names the kind of the JSON value that a decoder could not read.
+func jsonKindName(kind jsontext.Kind) string {
+	name := "value"
+
+	switch kind {
+	case jsontext.KindString:
+		name = "string"
+	case jsontext.KindNumber:
+		name = "number"
+	case jsontext.KindBeginArray:
+		name = "array"
+	case jsontext.KindBeginObject:
+		name = "object"
+	case jsontext.KindTrue, jsontext.KindFalse:
+		name = "bool"
+	case jsontext.KindNull:
+		name = "null"
+	case jsontext.KindInvalid, jsontext.KindEndObject, jsontext.KindEndArray:
+	}
+
+	return name
+}
+
+// jsonField is the path of a field as a dotted name ("f.variations.w"), from the JSON pointer of the failure.
+func jsonField(pointer jsontext.Pointer) string {
+	var path []string
+
+	for token := range pointer.Tokens() {
+		path = append(path, token)
+	}
+
+	return strings.Join(path, ".")
+}
+
+// decodeFacts says where and what kind of failure it is, from the position and the types the decoders report.
+func decodeFacts(format string, err error) string {
+	switch format {
+	case "json":
+		return jsonFacts(err)
+	case "toml":
+		if decodeErr, ok := errors.AsType[*toml.DecodeError](err); ok {
+			row, column := decodeErr.Position()
+
+			return fmt.Sprintf("invalid TOML at line %d, column %d", row, column)
+		}
+
+		return "invalid TOML"
+	default:
+		return yamlFacts(err)
+	}
+}
+
+func jsonFacts(err error) string {
+	if syntax, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
+		return fmt.Sprintf("invalid JSON at byte %d", syntax.ByteOffset)
+	}
+
+	if typed, ok := errors.AsType[*jsonv2.SemanticError](err); ok {
+		kind := jsonKindName(typed.JSONKind)
+
+		return fmt.Sprintf("invalid JSON at byte %d: a %s where %s is expected (field %s)",
+			typed.ByteOffset, kind, typed.GoType, safeKey(jsonField(typed.JSONPointer)))
+	}
+
+	return "invalid JSON"
+}
+
+func yamlFacts(err error) string {
+	if typed, ok := errors.AsType[*yaml.TypeError](err); ok {
+		facts := make([]string, 0, len(typed.Errors))
+
+		for _, msg := range typed.Errors {
+			facts = append(facts, yamlTypeFact(msg))
+		}
+
+		return strings.Join(facts, "; ")
+	}
+
+	if match := yamlSyntax.FindStringSubmatch(err.Error()); match != nil {
+		return "invalid YAML at line " + match[1]
+	}
+
+	return "invalid YAML"
+}
+
+// yamlTypeFact reduces one message of a yaml.TypeError ("line 2: cannot unmarshal !!str `abc...` into dto.DTO") to
+// its line, the kind found and the type expected. The part between the kind and the type is the start of the value:
+// it is dropped, and the type is taken after the last " into " (the value is cut to a few characters, and the type
+// follows it).
+func yamlTypeFact(msg string) string {
+	match := yamlTypeOf.FindStringSubmatch(msg)
+	if match == nil {
+		if line := yamlLine.FindStringSubmatch(msg); line != nil {
+			return "invalid YAML value at line " + line[1]
+		}
+
+		return "invalid YAML value"
+	}
+
+	_, goType, found := strings.CutLast(msg, " into ")
+	if !found || !goTypeName.MatchString(goType) {
+		return fmt.Sprintf("line %s: cannot unmarshal a %s", match[1], match[2])
+	}
+
+	return fmt.Sprintf("line %s: cannot unmarshal a %s into %s", match[1], match[2], goType)
+}
+
+// categories are the fixed phrases of the validation of the engine. A category is a phrase of this list found in the
+// engine's message; nothing else of that message is repeated, because the rest can quote a query or a value.
+func categories() []string {
+	return []string{
+		"validating the flag",
+		"no default targeting for the flag",
+		"nil value for variation",
+		"all variations should have the same type",
+		"no variation available",
+		"missing default rule",
+		"duplicated rule name",
+		"invalid bucketing key",
+		"impossible to return value",
+		"invalid percentages: should not be empty",
+		"invalid percentages: should not be equal to 0",
+		"invalid percentages: the sum",
+		"invalid percentage: variation",
+		"invalid percentage",
+		"invalid progressive rollout, initial percentage should be lower than end percentage",
+		"invalid progressive rollout, initial and end steps are required",
+		"invalid progressive rollout, end variation",
+		"invalid progressive rollout, initial variation",
+		"invalid variation",
+		"each targeting should have a query",
+		"invalid jsonlogic query",
+		"invalid query",
+		"parsing the query",
+	}
+}
+
+// category names what the engine rejects. It walks the chain of wrapped errors, outermost first, and for each layer
+// takes the fixed phrase that is the PREFIX of that layer's own message (the longest one, at most one per layer): the
+// part after it is the wrapped error or a quoted value, and is never searched. A phrase that repeats the one before it
+// (a sentinel wrapped by a layer with the same prefix) is named once. A chain with none of them is "rejected by the
+// engine".
+func category(err error) string {
+	var out []string
+
+	walk(err, func(layer string) {
+		phrase := prefixPhrase(layer)
+		if phrase != "" && (len(out) == 0 || out[len(out)-1] != phrase) {
+			out = append(out, phrase)
+		}
+	})
+
+	if len(out) == 0 {
+		return "rejected by the engine"
+	}
+
+	text := strings.Join(out, ": ")
+
+	// the error of a query over a limit names the limit and the measured value and never quotes the query:
+	// it is the one reason of the engine that is repeated, because the user needs it to shorten the query
+	if limit, ok := errors.AsType[*parser.LimitError](err); ok {
+		text += ": " + limit.Error()
+	}
+
+	return text
+}
+
+// walk calls visit with the message of err and then of every error it wraps, depth first, in order.
+func walk(err error, visit func(layer string)) {
+	if err == nil {
+		return
+	}
+
+	visit(err.Error())
+
+	switch wrapper := err.(type) { //nolint:errorlint // the chain is walked on purpose, layer by layer
+	case interface{ Unwrap() []error }:
+		for _, inner := range wrapper.Unwrap() {
+			walk(inner, visit)
+		}
+	case interface{ Unwrap() error }:
+		walk(wrapper.Unwrap(), visit)
+	}
+}
+
+// prefixPhrase returns the longest fixed phrase that the message starts with, followed by the end of the message or by
+// a character that is not a letter or a digit, or "".
+func prefixPhrase(message string) string {
+	best := ""
+
+	for _, phrase := range categories() {
+		if len(phrase) <= len(best) || !strings.HasPrefix(message, phrase) {
+			continue
+		}
+
+		rest := message[len(phrase):]
+		if rest != "" {
+			if r, _ := utf8.DecodeRuneInString(rest); unicode.IsLetter(r) || unicode.IsDigit(r) {
+				continue
+			}
+		}
+
+		best = phrase
+	}
+
+	return best
+}

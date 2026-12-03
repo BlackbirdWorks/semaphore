@@ -9,7 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore/internal/statewriter"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
@@ -24,7 +24,7 @@ const (
 func objectOf(kind, content string) *cachestate.ObjectState {
 	return &cachestate.ObjectState{
 		Kind: kind, Format: "yaml", State: cachestate.StateOK, Bytes: []byte(content),
-		Checksum: controlplane.Checksum{Algorithm: "sha256", Value: content},
+		Checksum: flagspec.Checksum{Algorithm: "sha256", Value: content},
 	}
 }
 
@@ -47,7 +47,7 @@ func snapshotWith(revision uint64, flags, sets *cachestate.ObjectState) cachesta
 }
 
 func snapshotOf(revision uint64, flags, sets string) cachestate.Persist {
-	return snapshotWith(revision, objectOf(controlplane.KindFlags, flags), objectOf(controlplane.KindFlagSets, sets))
+	return snapshotWith(revision, objectOf(flagspec.KindFlags, flags), objectOf(flagspec.KindFlagSets, sets))
 }
 
 // round is a decided round: Applied with content, or not.
@@ -61,8 +61,8 @@ func round(revision uint64, outcome flagruntime.Outcome, content bool) *flagrunt
 // held is what the runtime holds: the checksum per object, and its state.
 func held(flags, sets string, flagsState flagruntime.ObjectState) map[string]*flagruntime.ObjectStatus {
 	return map[string]*flagruntime.ObjectStatus{
-		objFlags: {Name: objFlags, Kind: controlplane.KindFlags, State: flagsState, Checksum: flags},
-		objSets:  {Name: objSets, Kind: controlplane.KindFlagSets, State: flagruntime.ObjectOK, Checksum: sets},
+		objFlags: {Name: objFlags, Kind: flagspec.KindFlags, State: flagsState, Checksum: flags},
+		objSets:  {Name: objSets, Kind: flagspec.KindFlagSets, State: flagruntime.ObjectOK, Checksum: sets},
 	}
 }
 
@@ -121,7 +121,7 @@ func TestWriter_Decided(t *testing.T) {
 
 	one, two, three := snapshotOf(1, "f1", "s1"), snapshotOf(2, "f2", "s1"), snapshotOf(3, "f3", "s1")
 	// the generation 3 could not download its flags object: the reader serves the bytes of the rejected generation 2
-	downloadFailed := snapshotWith(3, staleOf(controlplane.KindFlags, "f2"), objectOf(controlplane.KindFlagSets, "s1"))
+	downloadFailed := snapshotWith(3, staleOf(flagspec.KindFlags, "f2"), objectOf(flagspec.KindFlagSets, "s1"))
 	downloadFailed.Snapshot = []byte("snapshot 3")
 	okState, stale, invalid := flagruntime.ObjectOK, flagruntime.ObjectStale, flagruntime.ObjectInvalid
 
@@ -396,9 +396,9 @@ func TestWriter_Stats(t *testing.T) {
 
 			for i := range tt.own {
 				name := fmt.Sprintf("obj-%d", i)
-				objects[name] = *objectOf(controlplane.KindFlags, fmt.Sprintf("listed-%d", i))
+				objects[name] = *objectOf(flagspec.KindFlags, fmt.Sprintf("listed-%d", i))
 				status[name] = &flagruntime.ObjectStatus{
-					Name: name, Kind: controlplane.KindFlags, State: flagruntime.ObjectOK,
+					Name: name, Kind: flagspec.KindFlags, State: flagruntime.ObjectOK,
 					Checksum: fmt.Sprintf("listed-%d", i),
 				}
 
@@ -419,7 +419,7 @@ func TestWriter_Stats(t *testing.T) {
 						sum = fmt.Sprintf("held-%d", i)
 					}
 
-					other[fmt.Sprintf("o-%d-%d", index, i)] = *objectOf(controlplane.KindFlags, sum)
+					other[fmt.Sprintf("o-%d-%d", index, i)] = *objectOf(flagspec.KindFlags, sum)
 				}
 
 				revision := uint64(index + 10)

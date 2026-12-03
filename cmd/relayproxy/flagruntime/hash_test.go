@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const jsonFlagX = `{"x": {"variations": {"v": 1}, "defaultRule": {"variation": "v"}}}`
@@ -49,7 +49,7 @@ func TestFlagSetHashFollowsTheEvaluableContent(t *testing.T) {
 		{
 			name: "the same flag from a json object has the same hash",
 			objects: base.with(objs{"f1": {
-				Kind: flagruntime.KindFlags, Format: controlplane.FormatJSON, Bytes: []byte(jsonFlagX),
+				Kind: flagruntime.KindFlags, Format: flagspec.FormatJSON, Bytes: []byte(jsonFlagX),
 				Checksum: "json-checksum",
 			}}),
 			wantSame: true,

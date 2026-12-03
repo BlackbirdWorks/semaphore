@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 )
 
@@ -46,7 +46,7 @@ type appliedRound struct {
 // content is the bytes of one object, with what a cache directory needs to name them.
 type content struct {
 	kind, format string
-	sum          controlplane.Checksum
+	sum          flagspec.Checksum
 	bytes        []byte
 }
 

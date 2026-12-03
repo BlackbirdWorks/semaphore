@@ -22,7 +22,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -204,7 +204,7 @@ func TestFleet_Files_Documents(t *testing.T) {
 			assert.Equal(t, []string{set.APIKey}, doc.APIKeys)
 			assert.Equal(t, []flagsource.Entry{{Key: fleet.FlagsKey(set.Name)}}, doc.Flags)
 
-			flags, _, flagsErr := controlplane.UnmarshalFlags(flagsFile.Body, controlplane.FormatYAML)
+			flags, _, flagsErr := flagspec.UnmarshalFlags(flagsFile.Body, flagspec.FormatYAML)
 			require.NoError(t, flagsErr)
 			assert.Len(t, flags, len(set.Flags))
 		}

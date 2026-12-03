@@ -38,7 +38,7 @@ task test-e2e         # docker-only tests with E2E in the name (gopherstack and 
 # says. The packages of both jobs come from those files and test function names, not from file names; `task test-shards-check` fails when a test would run in no job
 task lint             # golangci-lint on all modules
 task tidy-check       # go.mod / go.sum must be tidy
-task apidiff          # exported API of ./controlplane/... against the last release tag (BASE=<ref> for another); local only, not in CI
+task apidiff          # exported API of ./flagspec/... against the last release tag (BASE=<ref> for another); local only, not in CI
 UPDATE_FIXTURES=1 go test ./cmd/relayproxy/api   # refresh the fixtures (OpenAPI document, HTTP behaviour) after a deliberate change
 ```
 

@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
@@ -105,7 +105,7 @@ func (st *stage) summarize(spec *setSpec, notes []Problem) (*inputSummary, []*ob
 
 		if held == nil {
 			sum.problems = append(sum.problems, Problem{
-				Code: controlplane.CodeUnresolvedSource, Subject: source,
+				Code: flagspec.CodeUnresolvedSource, Subject: source,
 				Reason: "the source is not an object of kind flags in the content",
 			})
 			sum.degraded = true

@@ -8,7 +8,7 @@ import (
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 const (
@@ -50,7 +50,7 @@ func (c *Core) noteUnknownFields(ctx context.Context, res *flagruntime.RoundResu
 		}
 	}
 
-	kinds := []string{controlplane.KindFlags, controlplane.KindSegments}
+	kinds := []string{flagspec.KindFlags, flagspec.KindSegments}
 	for _, kind := range kinds {
 		c.logUnknownFieldsKind(ctx, kind, counts[kind], paths[kind])
 	}

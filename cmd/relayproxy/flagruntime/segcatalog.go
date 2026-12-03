@@ -7,7 +7,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -93,7 +93,7 @@ func (s *SetSegments) counts() *SegmentCounts {
 }
 
 // memberSets builds the member sets of the static segments of a document, once for the checksum of the object.
-func memberSets(doc *controlplane.SegmentsDocument) map[string]*segment.MemberSet {
+func memberSets(doc *flagspec.SegmentsDocument) map[string]*segment.MemberSet {
 	var sets map[string]*segment.MemberSet
 
 	for i := range doc.Segments {
@@ -122,7 +122,7 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 
 	var (
 		problems []Problem
-		defs     = map[string]*controlplane.SegmentDefinition{}
+		defs     = map[string]*flagspec.SegmentDefinition{}
 		sets     = map[string]*segment.MemberSet{}
 		owner    = map[string]*segState{}
 		hashes   = map[string]uint64{}
@@ -137,7 +137,7 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 
 		if held == nil || !held.loaded {
 			problems = append(problems, Problem{
-				Code: controlplane.CodeUnresolvedSource, Subject: source,
+				Code: flagspec.CodeUnresolvedSource, Subject: source,
 				Reason: "the segment source is not a segments object that was loaded",
 			})
 
@@ -185,7 +185,7 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 	catalog, err := segment.NewCatalogWithLive(sets, live, list...)
 	if err != nil {
 		problems = append(problems, Problem{
-			Code: controlplane.CodeUnresolvedSource, Reason: fmt.Sprintf("the segments of the flag set: %v", err),
+			Code: flagspec.CodeUnresolvedSource, Reason: fmt.Sprintf("the segments of the flag set: %v", err),
 		})
 
 		return inputs, nil, problems
@@ -196,7 +196,7 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 	return inputs, out, problems
 }
 
-func sortedNames(defs map[string]*controlplane.SegmentDefinition) []string {
+func sortedNames(defs map[string]*flagspec.SegmentDefinition) []string {
 	names := make([]string, 0, len(defs))
 	for name := range defs {
 		names = append(names, name)
@@ -212,7 +212,7 @@ func sortedNames(defs map[string]*controlplane.SegmentDefinition) []string {
 // connection is missing or cannot serve it) always answers not a member, whatever its failure policy says: it is a
 // configuration error of this relay, not an outage that the publisher chose a policy for, and it never grants
 // membership (a rule that says onError: match does not match either, because the answer is not unknown).
-func definitionOf(def *controlplane.SegmentDefinition, rejected bool) segment.Definition {
+func definitionOf(def *flagspec.SegmentDefinition, rejected bool) segment.Definition {
 	out := segment.Definition{
 		Name: def.Name, Type: segment.TypeFile, OnError: segment.OnError(def.OnError),
 	}
@@ -236,7 +236,7 @@ func definitionOf(def *controlplane.SegmentDefinition, rejected bool) segment.De
 
 // definitionHashes is the content hash of each definition of a document, the members of a static segment included,
 // computed once for the checksum of the object. A flag that uses a segment depends on it.
-func definitionHashes(doc *controlplane.SegmentsDocument) map[string]uint64 {
+func definitionHashes(doc *flagspec.SegmentsDocument) map[string]uint64 {
 	hashes := make(map[string]uint64, len(doc.Segments))
 
 	for i := range doc.Segments {
@@ -377,7 +377,7 @@ func nameSet(names []string) map[string]struct{} {
 
 // versionSpec is the version of a definition for the catalog; an interval that does not parse is left out (the
 // document was validated before).
-func versionSpec(version *controlplane.SegmentVersion) *segment.VersionSpec {
+func versionSpec(version *flagspec.SegmentVersion) *segment.VersionSpec {
 	if version == nil {
 		return nil
 	}
@@ -399,7 +399,7 @@ func versionSpec(version *controlplane.SegmentVersion) *segment.VersionSpec {
 // set binds nothing of its own. A definition that cannot be bound stays unserved and the flag set is degraded.
 func (st *stage) bindView(
 	out *SetSegments,
-	defs map[string]*controlplane.SegmentDefinition,
+	defs map[string]*flagspec.SegmentDefinition,
 	rejected map[string]struct{},
 	owner map[string]*segState,
 ) (*SegmentView, map[string]segment.Live, []Problem) {
@@ -420,7 +420,7 @@ func (st *stage) bindView(
 		b, err := owner[name].binds.binding(name)
 		if err != nil {
 			problems = append(problems, Problem{
-				Code: controlplane.CodeUnresolvedSource, Subject: name,
+				Code: flagspec.CodeUnresolvedSource, Subject: name,
 				Reason: fmt.Sprintf("the dynamic segment %q is not served: %v", name, err),
 			})
 
@@ -429,7 +429,7 @@ func (st *stage) bindView(
 
 		if refusal, refused := b.refused[name]; refused {
 			problems = append(problems, Problem{
-				Code: controlplane.CodeUnresolvedSource, Subject: name,
+				Code: flagspec.CodeUnresolvedSource, Subject: name,
 				Reason: fmt.Sprintf("the dynamic segment %q is not served: %v", name, refusal),
 			})
 

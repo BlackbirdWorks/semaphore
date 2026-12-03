@@ -18,7 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/ratelimit"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // located is an object a flag set file names: where it is, and what the listing said of it when it came from one.
@@ -673,8 +673,8 @@ func (s *lane) resolveAll(ctx context.Context, unt *unit, lists *listCache) erro
 		fkind   flagsource.FileKind
 		entries []flagsource.Entry
 	}{
-		{controlplane.KindFlags, flagsource.FileFlags, file.Flags},
-		{controlplane.KindSegments, flagsource.FileSegments, file.Segments},
+		{flagspec.KindFlags, flagsource.FileFlags, file.Flags},
+		{flagspec.KindSegments, flagsource.FileSegments, file.Segments},
 	} {
 		for _, loc := range group.entries {
 			found, err := s.resolveLoc(ctx, unt, &loc, group.kind, lists)

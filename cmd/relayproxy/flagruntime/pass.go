@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"slices"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // checkEvery is the number of flag sets between two checks of the context.
@@ -37,20 +37,20 @@ const (
 )
 
 // manifest returns a manifest that lists the flags objects of the stage, to resolve the sources of the entries.
-func (st *stage) manifest() *controlplane.Manifest {
+func (st *stage) manifest() *flagspec.Document {
 	if st.manif == nil {
-		objs := make([]controlplane.ManifestObject, 0, len(st.objects))
+		objs := make([]flagspec.Object, 0, len(st.objects))
 		for name := range st.objects {
-			objs = append(objs, controlplane.ManifestObject{Name: name, Kind: controlplane.KindFlags})
+			objs = append(objs, flagspec.Object{Name: name, Kind: flagspec.KindFlags})
 		}
 
 		for name, held := range st.segs {
 			if held.loaded {
-				objs = append(objs, controlplane.ManifestObject{Name: name, Kind: controlplane.KindSegments})
+				objs = append(objs, flagspec.Object{Name: name, Kind: flagspec.KindSegments})
 			}
 		}
 
-		st.manif = &controlplane.Manifest{Objects: objs}
+		st.manif = &flagspec.Document{Objects: objs}
 	}
 
 	return st.manif
@@ -67,9 +67,9 @@ func (st *stage) validateDocs(names []string, namesVer uint64) {
 
 		probs := map[int][]EntryProblem{}
 
-		err := controlplane.ValidateFlagSet(held.parsed.doc, st.manifest())
+		err := flagspec.ValidateFlagSet(held.parsed.doc, st.manifest())
 
-		var invalid *controlplane.ValidationError
+		var invalid *flagspec.ValidationError
 
 		switch {
 		case err == nil:
@@ -79,8 +79,8 @@ func (st *stage) validateDocs(names []string, namesVer uint64) {
 				probs[problem.Index] = append(probs[problem.Index], entryProblemOf(name, problem))
 			}
 		default:
-			probs[controlplane.NoIndex] = []EntryProblem{{
-				Object: name, Reason: err.Error(), Code: controlplane.CodeInvalidValue, Index: controlplane.NoIndex,
+			probs[flagspec.NoIndex] = []EntryProblem{{
+				Object: name, Reason: err.Error(), Code: flagspec.CodeInvalidValue, Index: flagspec.NoIndex,
 			}}
 		}
 
@@ -96,7 +96,7 @@ func hardProblems(list []EntryProblem) []EntryProblem {
 	var out []EntryProblem
 
 	for _, p := range list {
-		if p.Code == controlplane.CodeDuplicateKey || p.Code == controlplane.CodeDuplicateName {
+		if p.Code == flagspec.CodeDuplicateKey || p.Code == flagspec.CodeDuplicateName {
 			continue
 		}
 
@@ -154,7 +154,7 @@ func uniqueKeys(keys []string) ([]string, int) {
 
 // newSpec makes the definition of an entry. The keys of a flag set are unique: a key listed twice is one route,
 // and the second listing is reported by the caller (repeats).
-func newSpec(entry *controlplane.FlagSet) (*setSpec, int) {
+func newSpec(entry *flagspec.FlagSet) (*setSpec, int) {
 	sum := hashString(entry.Name)
 	for _, source := range entry.Sources {
 		sum = mixString(sum, source)
@@ -187,10 +187,10 @@ func (col *collector) repeatedKeys(spec *setSpec, repeats int, object string, id
 	const reason = "an API key is listed more than once in this flag set"
 
 	col.entries = append(col.entries, EntryProblem{
-		Object: object, Name: spec.name, Index: idx, Code: controlplane.CodeDuplicateKey, Reason: reason,
+		Object: object, Name: spec.name, Index: idx, Code: flagspec.CodeDuplicateKey, Reason: reason,
 	})
 
-	return []Problem{{Code: controlplane.CodeDuplicateKey, Reason: reason}}
+	return []Problem{{Code: flagspec.CodeDuplicateKey, Reason: reason}}
 }
 
 // fullPass reads every entry of the documents. It runs when a flag-set document changed or the set of object
@@ -299,7 +299,7 @@ func (st *stage) candidates(docNames []string) *collector {
 			continue
 		}
 
-		col.entries = append(col.entries, held.probs[controlplane.NoIndex]...)
+		col.entries = append(col.entries, held.probs[flagspec.NoIndex]...)
 
 		for idx := range held.parsed.doc.FlagSets {
 			st.collect(col, held, idx)
@@ -320,7 +320,7 @@ func (st *stage) collect(col *collector, held *docState, idx int) {
 
 	if _, dup := col.claimed[entry.Name]; dup {
 		col.entries = append(col.entries, EntryProblem{
-			Object: held.name, Name: entry.Name, Index: idx, Code: controlplane.CodeDuplicateName,
+			Object: held.name, Name: entry.Name, Index: idx, Code: flagspec.CodeDuplicateName,
 			Reason: "a flag set with this name is already defined",
 		})
 
@@ -342,7 +342,7 @@ func (st *stage) collect(col *collector, held *docState, idx int) {
 //     (pending), so a valid key reaches the "not available" answer;
 //   - otherwise the entry is reported in the status only.
 func (st *stage) collectInvalid(
-	col *collector, object string, idx int, entry *controlplane.FlagSet, hard []EntryProblem,
+	col *collector, object string, idx int, entry *flagspec.FlagSet, hard []EntryProblem,
 ) {
 	col.entries = append(col.entries, hard...)
 
@@ -397,7 +397,7 @@ func (st *stage) collectInvalid(
 var nameRule = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // routable says whether the name and every API key of an entry are valid, so its keys can be routed.
-func routable(entry *controlplane.FlagSet) bool {
+func routable(entry *flagspec.FlagSet) bool {
 	return nameRule.MatchString(entry.Name) && !slices.Contains(entry.APIKeys, "")
 }
 
@@ -483,9 +483,9 @@ func dropLostKeys(cands []*candidate, owner map[string]string, entries []EntryPr
 		}
 
 		cand.spec.keys = kept
-		cand.notes = append(slices.Clone(cand.notes), Problem{Code: controlplane.CodeDuplicateKey, Reason: reason})
+		cand.notes = append(slices.Clone(cand.notes), Problem{Code: flagspec.CodeDuplicateKey, Reason: reason})
 		entries = append(entries, EntryProblem{
-			Object: cand.object, Name: cand.spec.name, Index: cand.index, Code: controlplane.CodeDuplicateKey,
+			Object: cand.object, Name: cand.spec.name, Index: cand.index, Code: flagspec.CodeDuplicateKey,
 			Reason: reason,
 		})
 	}
