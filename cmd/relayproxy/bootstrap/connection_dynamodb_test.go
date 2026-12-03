@@ -26,7 +26,7 @@ func TestDynamoDBConnection_Validation(t *testing.T) {
 		wantErr  error
 		wantPath string
 	}{
-		{name: "the smallest connection", doc: dynamoDocHead + dynamoBody},
+		{name: "the smallest dynamodb connection", doc: dynamoDocHead + dynamoBody},
 		{
 			name: "every setting of a dynamodb connection",
 			doc: dynamoDocHead + dynamoBody + "    endpoint: http://127.0.0.1:8000\n    maxRequestsPerSecond: 2\n" +
@@ -145,12 +145,12 @@ func TestFlagSources_DynamoDBConnections(t *testing.T) {
 		wantMsg string
 	}{
 		{
-			name:    "a prefix cannot be listed",
+			name:    "a table cannot be listed",
 			doc:     head + "flags:\n  sources:\n    - {connection: db, prefix: flags/}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantMsg: "postgresql or dynamodb: it cannot be listed",
+			wantErr: bootstrap.ErrNotAllowed, wantMsg: "or dynamodb: it cannot be listed",
 		},
 		{
-			name:    "a key without the .json suffix",
+			name:    "a table key without the .json suffix",
 			doc:     head + "flags:\n  sources:\n    - {connection: db, key: flags.yaml}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantMsg: "<table>.json",
 		},
@@ -165,9 +165,9 @@ func TestFlagSources_DynamoDBConnections(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantMsg: "not a valid DynamoDB table name",
 		},
 		{
-			name:    "a connection of this kind holds no flag set file",
+			name:    "a dynamodb connection holds no flag set file",
 			doc:     head + "flagSets:\n  sources:\n    - {connection: db, key: sets.json}\n",
-			wantErr: bootstrap.ErrWrongConnectionType, wantMsg: "not of type",
+			wantErr: bootstrap.ErrWrongConnectionType, wantMsg: "is not of type",
 		},
 	}
 

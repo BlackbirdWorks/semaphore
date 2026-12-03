@@ -80,24 +80,8 @@ func (c Connection) MaxRequestsPerSecond() int {
 		limit = c.File.MaxRequestsPerSecond
 	case c.HTTP != nil:
 		limit = c.HTTP.MaxRequestsPerSecond
-	case c.Cloud.GitHubRepository() != nil:
-		limit = c.Cloud.GitHub.MaxRequestsPerSecond
-	case c.Cloud.GitLabProject() != nil:
-		limit = c.Cloud.GitLab.MaxRequestsPerSecond
-	case c.Cloud.BitbucketRepository() != nil:
-		limit = c.Cloud.Bitbucket.MaxRequestsPerSecond
-	case c.Cloud.GoogleStorage() != nil:
-		limit = c.Cloud.Google.MaxRequestsPerSecond
-	case c.Cloud.AzureBlobStorage() != nil:
-		limit = c.Cloud.Azure.MaxRequestsPerSecond
-	case c.Cloud.KubernetesConfigMap() != nil:
-		limit = c.Cloud.ConfigMap.MaxRequestsPerSecond
-	case c.Cloud.MongoDB() != nil:
-		limit = c.Cloud.Mongo.MaxRequestsPerSecond
-	case c.Cloud.PostgreSQL() != nil:
-		limit = c.Cloud.Postgres.MaxRequestsPerSecond
-	case c.Cloud.DynamoDB() != nil:
-		limit = c.Cloud.Dynamo.MaxRequestsPerSecond
+	default:
+		limit = c.Cloud.maxRequests()
 	}
 
 	if limit == nil {
@@ -371,6 +355,32 @@ func decodeVariant(node *yaml.Node, member any) error {
 	err := node.Decode(member)
 	if err != nil {
 		return fmt.Errorf("decode connection: %w", err)
+	}
+
+	return nil
+}
+
+// maxRequests is the request limit of the member, nil for none.
+func (c *CloudConnection) maxRequests() *int {
+	switch {
+	case c.GitHubRepository() != nil:
+		return c.GitHub.MaxRequestsPerSecond
+	case c.GitLabProject() != nil:
+		return c.GitLab.MaxRequestsPerSecond
+	case c.BitbucketRepository() != nil:
+		return c.Bitbucket.MaxRequestsPerSecond
+	case c.GoogleStorage() != nil:
+		return c.Google.MaxRequestsPerSecond
+	case c.AzureBlobStorage() != nil:
+		return c.Azure.MaxRequestsPerSecond
+	case c.KubernetesConfigMap() != nil:
+		return c.ConfigMap.MaxRequestsPerSecond
+	case c.MongoDB() != nil:
+		return c.Mongo.MaxRequestsPerSecond
+	case c.PostgreSQL() != nil:
+		return c.Postgres.MaxRequestsPerSecond
+	case c.DynamoDB() != nil:
+		return c.Dynamo.MaxRequestsPerSecond
 	}
 
 	return nil
