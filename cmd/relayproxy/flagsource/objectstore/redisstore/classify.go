@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
@@ -46,6 +47,12 @@ func isWrongType(err error) bool {
 func classify(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
+	}
+
+	// The socket deadline of the client is the deadline of the context, and it can fire before the context itself
+	// reports the end: a deadline that has passed is the same failure, whichever of the two is seen first.
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return &objectstore.FetchError{Err: context.DeadlineExceeded, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	fetch, own := errors.AsType[*objectstore.FetchError](err)
