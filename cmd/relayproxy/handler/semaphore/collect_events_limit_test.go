@@ -176,7 +176,7 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			body:        `{"events":5}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "number into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON number" + ofList,
+			wantMessage: unmarshalText + eventsAs("number") + ofList,
 		},
 		{
 			name:        "the refusal names the position: a string as the events",
@@ -184,7 +184,7 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			body:        `{"events":"x"}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "string into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON string" + ofList,
+			wantMessage: unmarshalText + eventsAs("string") + ofList,
 		},
 		{
 			name:        "the refusal names the position: an object as the events",
@@ -192,7 +192,7 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			body:        `{"events":{}}`,
 			wantCode:    http.StatusBadRequest,
 			wantExact:   true,
-			wantMessage: unmarshalText + "object into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON object" + ofList,
+			wantMessage: unmarshalText + eventsAs("object") + ofList,
 		},
 		{
 			name:        "the refusal names the position: a number as the meta",
@@ -297,4 +297,9 @@ func BenchmarkCollectEvalData_Handle(b *testing.B) {
 			}
 		})
 	}
+}
+
+// eventsAs is the start of the message about an events value that is not an array, of the given JSON kind.
+func eventsAs(kind string) string {
+	return kind + " into Go semaphore.boundedEvents within \"/events\": json: cannot unmarshal JSON " + kind
 }

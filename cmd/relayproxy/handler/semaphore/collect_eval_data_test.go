@@ -223,7 +223,7 @@ func Test_collect_eval_data_Handler_ErrorsAndMetadata(t *testing.T) {
 				httpCode:   http.StatusBadRequest,
 				errorMsg: "collectEvalData: invalid input data code=400, message=Bad Request, " +
 					"err=jsontext: invalid character '}' after array element (expecting ',' or ']') within " +
-						"\"/events\" after offset 321",
+					"\"/events\" after offset 321",
 				errorCode: http.StatusBadRequest,
 			},
 		},

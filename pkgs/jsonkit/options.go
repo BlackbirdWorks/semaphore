@@ -49,7 +49,11 @@ func Wire() interface{ jsonv2.Options } {
 func Lenient() interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
 		jsonv2.WithUnmarshalers(
-			jsonv2.JoinUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration), jsonv2.UnmarshalFromFunc(readNumber), jsonv2.UnmarshalFromFunc(readFloat)),
+			jsonv2.JoinUnmarshalers(
+				jsonv2.UnmarshalFromFunc(readDuration),
+				jsonv2.UnmarshalFromFunc(readNumber),
+				jsonv2.UnmarshalFromFunc(readFloat),
+			),
 		),
 		jsonv2.MatchCaseInsensitiveNames(true),
 		jsontext.AllowDuplicateNames(true),

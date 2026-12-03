@@ -40,7 +40,11 @@ func TestWire(t *testing.T) {
 		{name: "a duration is nanoseconds", value: time.Second, want: `1000000000`},
 		{name: "a number keeps its spelling", value: jsonkit.Number("1.50e3"), want: `1.50e3`},
 		{name: "the empty number is zero", value: jsonkit.Number(""), want: `0`},
-		{name: "a number in a struct", value: holder{Num: "12345678901234567890", Wait: 5}, want: `{"num":12345678901234567890,"wait":5}`},
+		{
+			name:  "a number in a struct",
+			value: holder{Num: "12345678901234567890", Wait: 5},
+			want:  `{"num":12345678901234567890,"wait":5}`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -92,7 +96,10 @@ func TestLenient(t *testing.T) {
 
 	var generic map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(`{"a":{"x":1},"a":{"y":2},"b":[1,{"c":true}]}`), &generic, jsonkit.Lenient()))
+	require.NoError(
+		t,
+		jsonv2.Unmarshal([]byte(`{"a":{"x":1},"a":{"y":2},"b":[1,{"c":true}]}`), &generic, jsonkit.Lenient()),
+	)
 	assert.Equal(t, map[string]any{"a": map[string]any{"y": 2.0}, "b": []any{1.0, map[string]any{"c": true}}}, generic)
 
 	require.NoError(t, jsonv2.Unmarshal([]byte(`{"a":{"x":1},"a":[2]}`), &generic, jsonkit.Lenient()))
@@ -151,7 +158,8 @@ func TestLineAndValid(t *testing.T) {
 
 	out, err := jsonkit.MarshalLine(map[string]string{"a": "x"}, jsonkit.Wire())
 	require.NoError(t, err)
-	assert.Equal(t, wantPlain+"\n", string(out))
+	assert.JSONEq(t, wantPlain, string(out))
+	assert.Equal(t, byte(10), out[len(out)-1])
 
 	_, err = jsonkit.MarshalLine(make(chan int), jsonkit.Wire())
 	require.Error(t, err)

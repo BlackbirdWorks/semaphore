@@ -49,7 +49,7 @@ const (
 // CollectEvalDataRequest has the name of the request of the handler: the decoder puts it in the text of an error.
 type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
-	Events boundedEvents               `json:"events"`
+	Events boundedEvents                 `json:"events"`
 }
 
 // boundedEvents is the list of events as a slice of maps decodes it, with the text of an error that the handler
