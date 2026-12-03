@@ -1,7 +1,6 @@
 package jsonkit
 
 import (
-	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 )
@@ -17,13 +16,9 @@ import (
 //   - AllowInvalidUTF8: a string with invalid UTF-8 is written with U+FFFD instead of failing (v1 did; v2 fails).
 //   - AllowDuplicateNames: the output of a custom marshaler is not refused for a repeated name (v1 did not check).
 //   - PreserveRawStrings: a raw value (jsontext.Value, a stored encoding) keeps its escapes (v1 did).
-//   - FormatDurationAsNano: a [time.Duration] is a number of nanoseconds (v1 did; v2 has no default form for it and
-//     fails). This flag is the one thing taken from encoding/json (v1): the other way, a function marshaler, costs
-//     about 5% of the time of every request, because v2 then looks up its marshalers for each value.
 //   - a [Number] is written as the literal that it holds.
 func Wire() interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
-		jsonv1.FormatDurationAsNano(true),
 		jsonv2.Deterministic(true),
 		jsonv2.FormatNilSliceAsNull(true),
 		jsonv2.FormatNilMapAsNull(true),
@@ -41,7 +36,6 @@ func Wire() interface{ jsonv2.Options } {
 //   - MatchCaseInsensitiveNames: "Key" and "KEY" fill the field "key" (v2 matches the exact case only).
 //   - AllowDuplicateNames: a repeated member is read, the last value wins (v2 fails).
 //   - AllowInvalidUTF8: invalid UTF-8 in a string becomes U+FFFD (v2 fails).
-//   - FormatDurationAsNano: a [time.Duration] is read from a number of nanoseconds (v1 did; v2 fails).
 //   - a [Number] is read as the literal of a JSON number.
 //
 // A repeated member inside an object that is read into an any or a typed value is merged by v2 where v1 replaced it;
@@ -49,7 +43,6 @@ func Wire() interface{ jsonv2.Options } {
 // slower than the one of v2 and every request body goes through it.
 func Lenient() interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
-		jsonv1.FormatDurationAsNano(true),
 		jsonv2.MatchCaseInsensitiveNames(true),
 		jsontext.AllowDuplicateNames(true),
 		jsontext.AllowInvalidUTF8(true),

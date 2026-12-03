@@ -66,19 +66,12 @@ func jsonV1Imports(t *testing.T, root string) []string {
 	return found
 }
 
-// optionsOfV1 is the one file that imports encoding/json (v1): it takes the option FormatDurationAsNano from it, a
-// plain flag. v2 has no way to give a [time.Duration] its form of v1 but this option and a function marshaler, and a
-// function marshaler costs about 5% of the time of every request (see pkgs/jsonkit/options.go).
-const optionsOfV1 = "pkgs/jsonkit/options.go"
-
-// TestJSON_NoV1Import fails when a file of the repository, test or not, imports encoding/json (v1), but the one file
-// that takes an option from it, [optionsOfV1]. The repository uses encoding/json/v2 through the option sets of
-// pkgs/jsonkit.
+// TestJSON_NoV1Import fails when a file of the repository, test or not, imports encoding/json (v1). The repository
+// uses encoding/json/v2 through the option sets of pkgs/jsonkit; there is no allow-list.
 func TestJSON_NoV1Import(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, []string{optionsOfV1}, jsonV1Imports(t, "../.."),
-		"import encoding/json/v2 with pkgs/jsonkit instead of encoding/json")
+	assert.Empty(t, jsonV1Imports(t, "../.."), "import encoding/json/v2 with pkgs/jsonkit instead of encoding/json")
 }
 
 // jsonV2Params is the number of arguments of a function of encoding/json/v2 that come before its options.

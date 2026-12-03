@@ -1,6 +1,7 @@
 package storekit_test
 
 import (
+	"encoding/json/jsontext"
 	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
@@ -76,7 +77,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 			slog.New(slog.NewTextHandler(&logged, nil)).
 				LogAttrs(t.Context(), slog.LevelInfo, "x", slog.Any("value", value))
 
-			asJSON, jsonErr := jsonv2.Marshal(value, jsonkit.Wire())
+			asJSON, jsonErr := jsonv2.Marshal(value, jsonkit.Wire(), nanoseconds())
 			require.NoError(t, jsonErr)
 
 			asYAML, yamlErr := yaml.Marshal(value)
@@ -401,4 +402,17 @@ func TestHTTPStore_CloseIdleConnections(t *testing.T) {
 	store.CloseIdleConnections()
 
 	requireClosed(t, closed)
+}
+
+// nanoseconds writes a time.Duration as a number of nanoseconds: v2 has no default form for it, and this test dumps
+// configuration structs that hold durations to look for a secret in the JSON.
+func nanoseconds() jsonv2.Options {
+	return jsonv2.WithMarshalers(jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
+		err := enc.WriteToken(jsontext.Int(int64(d)))
+		if err != nil {
+			return fmt.Errorf("writing the duration: %w", err)
+		}
+
+		return nil
+	}))
 }

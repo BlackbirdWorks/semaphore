@@ -2,7 +2,6 @@ package ofrep
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 
@@ -129,7 +128,7 @@ func (h *EvaluateCtrl) writeTagged(
 		}
 	}()
 
-	err := jsonv2.MarshalWrite(buf, response, jsonkit.Wire())
+	err := jsonkit.MarshalWrite(buf, response)
 	if err != nil {
 		return fmt.Errorf("writing the OFREP response: encoding the JSON response: %w", err)
 	}

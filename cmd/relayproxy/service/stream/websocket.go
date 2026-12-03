@@ -286,7 +286,7 @@ func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint
 // prepare encodes the payload as [websocket.Conn.WriteJSON] does (the JSON encoder of the standard library, which ends
 // the value with a newline) and prepares it once for all the clients: the library frames it once per setting.
 func prepare(payload any) (*websocket.PreparedMessage, error) {
-	data, err := jsonkit.MarshalLine(payload, jsonkit.Wire())
+	data, err := jsonkit.MarshalWireLine(payload)
 	if err != nil {
 		return nil, fmt.Errorf("encoding the websocket message: %w", err)
 	}

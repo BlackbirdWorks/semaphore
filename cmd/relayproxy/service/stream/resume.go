@@ -2,7 +2,6 @@ package stream
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strconv"
@@ -73,9 +72,9 @@ func eventFrame(config ConfigIdentity) (frame, error) {
 		modified = config.ModifiedAt.Unix()
 	}
 
-	data, err := jsonv2.Marshal(model.OFREPSSEEvent{
+	data, err := jsonkit.Marshal(model.OFREPSSEEvent{
 		Type: model.OFREPSSEEventTypeRefetchEvaluation, ETag: config.ETag, LastModified: modified,
-	}, jsonkit.Wire())
+	})
 	if err != nil {
 		return frame{}, fmt.Errorf("encoding the event: %w", err)
 	}

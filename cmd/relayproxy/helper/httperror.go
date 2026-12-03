@@ -3,7 +3,6 @@ package helper
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -151,7 +150,7 @@ func WriteJSON(w http.ResponseWriter, code int, body any) error {
 		}
 	}()
 
-	err := jsonv2.MarshalWrite(buf, body, jsonkit.Wire())
+	err := jsonkit.MarshalWrite(buf, body)
 	if err != nil {
 		return fmt.Errorf("encoding the JSON response: %w", err)
 	}

@@ -1,7 +1,6 @@
 package api
 
 import (
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -55,7 +54,7 @@ func jsonFormat() huma.Format {
 				}
 			}
 
-			data, err := jsonkit.MarshalLine(value, jsonkit.Wire())
+			data, err := jsonkit.MarshalWireLine(value)
 			if err != nil {
 				return fmt.Errorf("encoding the body: %w", err)
 			}
@@ -68,7 +67,7 @@ func jsonFormat() huma.Format {
 			return nil
 		},
 		Unmarshal: func(data []byte, value any) error {
-			return jsonv2.Unmarshal(data, value, jsonkit.Lenient())
+			return jsonkit.Unmarshal(data, value)
 		},
 	}
 }

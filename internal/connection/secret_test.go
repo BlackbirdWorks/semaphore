@@ -1,6 +1,8 @@
 package connection_test
 
 import (
+	"encoding/json/jsontext"
+	"time"
 	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
@@ -137,7 +139,7 @@ func TestCanary_NoSecretLeaks(t *testing.T) {
 	_, kindErr = fac.S3(t.Context(), "q")
 	require.Error(t, kindErr)
 
-	jsSpec, err := jsonv2.Marshal(spec, jsonkit.Wire())
+	jsSpec, err := jsonv2.Marshal(spec, jsonkit.Wire(), nanoseconds())
 	require.NoError(t, err)
 
 	jsCreds, err := jsonv2.Marshal(spec.Credentials, jsonkit.Wire())
@@ -329,7 +331,7 @@ func TestSecret_AsMapKeyCollides(t *testing.T) {
 				byKey[connection.NewSecret(key)] = i
 			}
 
-			encoded, err := jsonv2.Marshal(byKey, jsonkit.Wire())
+			encoded, err := jsonv2.Marshal(byKey, jsonkit.Wire(), nanoseconds())
 			require.NoError(t, err)
 			assert.NotContains(t, string(encoded), canary)
 			assert.Equal(t, tt.wantMembers, strings.Count(string(encoded), `"`+connection.RedactedValue+`":`))
@@ -343,7 +345,7 @@ func TestSecret_AsMapKeyCollides(t *testing.T) {
 }
 
 func marshalString(value any) (string, error) {
-	out, err := jsonv2.Marshal(value, jsonkit.Wire())
+	out, err := jsonv2.Marshal(value, jsonkit.Wire(), nanoseconds())
 
 	return string(out), err
 }
@@ -352,4 +354,17 @@ func textString(secret connection.Secret) (string, error) {
 	out, err := secret.MarshalText()
 
 	return string(out), err
+}
+
+// nanoseconds writes a time.Duration as a number of nanoseconds: v2 has no default form for it, and this test dumps
+// configuration structs that hold durations to look for a secret in the JSON.
+func nanoseconds() jsonv2.Options {
+	return jsonv2.WithMarshalers(jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
+		err := enc.WriteToken(jsontext.Int(int64(d)))
+		if err != nil {
+			return fmt.Errorf("writing the duration: %w", err)
+		}
+
+		return nil
+	}))
 }

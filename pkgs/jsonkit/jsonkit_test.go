@@ -2,8 +2,8 @@ package jsonkit_test
 
 import (
 	jsonv2 "encoding/json/v2"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -19,7 +19,6 @@ const (
 
 type holder struct {
 	Num  jsonkit.Number `json:"num"`
-	Wait time.Duration  `json:"wait"`
 }
 
 func TestWire(t *testing.T) {
@@ -38,13 +37,12 @@ func TestWire(t *testing.T) {
 		{name: "html is escaped", value: "<a&b>", want: "\"\\u003ca\\u0026b\\u003e\""},
 		{name: "line separators are escaped", value: "\u2028", want: "\"\\u2028\""},
 		{name: "invalid utf8 is replaced", value: "x\xff", want: "\"x�\""},
-		{name: "a duration is nanoseconds", value: time.Second, want: `1000000000`},
 		{name: "a number keeps its spelling", value: jsonkit.Number("1.50e3"), want: `1.50e3`},
 		{name: "the empty number is zero", value: jsonkit.Number(""), want: `0`},
 		{
 			name:  "a number in a struct",
-			value: holder{Num: "12345678901234567890", Wait: 5},
-			want:  `{"num":12345678901234567890,"wait":5}`,
+			value: holder{Num: "12345678901234567890"},
+			want:  `{"num":12345678901234567890}`,
 		},
 	}
 	for _, tt := range tests {
@@ -90,8 +88,8 @@ func TestLenient(t *testing.T) {
 
 	var held holder
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(`{"num":1.0,"wait":7}`), &held, jsonkit.Lenient()))
-	assert.Equal(t, holder{Num: literalOne, Wait: 7}, held)
+	require.NoError(t, jsonv2.Unmarshal([]byte(`{"num":1.0}`), &held, jsonkit.Lenient()))
+	assert.Equal(t, holder{Num: literalOne}, held)
 
 	held.Num = "5"
 
@@ -187,10 +185,9 @@ func TestLenientLiterals_KeepsTheTypedReaders(t *testing.T) {
 	type mixed struct {
 		Any  any            `json:"any"`
 		Num  jsonkit.Number `json:"num"`
-		Wait time.Duration  `json:"wait"`
-	}
+		}
 
-	const doc = `{"num":1.0,"wait":7,"any":{"n":1.0}}`
+	const doc = `{"num":1.0,"any":{"n":1.0}}`
 
 	tests := []struct {
 		want mixed
@@ -200,22 +197,22 @@ func TestLenientLiterals_KeepsTheTypedReaders(t *testing.T) {
 		{
 			name: "lenient reads an any as float64",
 			opts: []jsonv2.Options{jsonkit.Lenient()},
-			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": 1.0}},
+			want: mixed{Num: literalOne, Any: map[string]any{"n": 1.0}},
 		},
 		{
 			name: "the literal set reads the number, the duration and the any",
 			opts: []jsonv2.Options{jsonkit.LenientLiterals()},
-			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
+			want: mixed{Num: literalOne, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
 		},
 		{
 			name: "the literal set after lenient is the same",
 			opts: []jsonv2.Options{jsonkit.Lenient(), jsonkit.LenientLiterals()},
-			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
+			want: mixed{Num: literalOne, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
 		},
 		{
 			name: "lenient after the literal set is the same",
 			opts: []jsonv2.Options{jsonkit.LenientLiterals(), jsonkit.Lenient()},
-			want: mixed{Num: literalOne, Wait: 7, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
+			want: mixed{Num: literalOne, Any: map[string]any{"n": jsonkit.Number(literalOne)}},
 		},
 	}
 	for _, tt := range tests {
@@ -228,4 +225,34 @@ func TestLenientLiterals_KeepsTheTypedReaders(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+func TestDirectFormsGiveTheBytesOfTheSets(t *testing.T) {
+	t.Parallel()
+
+	value := map[string]any{"b": []int(nil), "a": "<x&y> ", "c": map[string]int(nil), "d": jsonkit.Number("1.50")}
+
+	viaSet, err := jsonv2.Marshal(value, jsonkit.Wire())
+	require.NoError(t, err)
+
+	direct, err := jsonkit.Marshal(value)
+	require.NoError(t, err)
+	assert.Equal(t, string(viaSet), string(direct))
+
+	var out strings.Builder
+
+	require.NoError(t, jsonkit.MarshalWrite(&out, value))
+	assert.Equal(t, string(viaSet), out.String())
+
+	_, err = jsonkit.Marshal(make(chan int))
+	require.Error(t, err)
+	require.Error(t, jsonkit.MarshalWrite(&out, make(chan int)))
+
+	var key struct {
+		Key string `json:"key"`
+	}
+
+	require.NoError(t, jsonkit.Unmarshal([]byte(`{"KEY":"a","key":"b"}`), &key))
+	assert.Equal(t, "b", key.Key)
+	require.Error(t, jsonkit.Unmarshal([]byte(`{`), &key))
 }
