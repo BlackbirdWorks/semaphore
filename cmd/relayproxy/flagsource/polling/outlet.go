@@ -115,8 +115,8 @@ type laneView struct {
 //   - Never older: a pass notes the counter of the states sent when it starts. An offer of a pass that started before
 //     the last state that another lane sent for the file may hold a version older than that state, so it is ignored and
 //     the lane reads again (one more pass: that pass starts after the send).
-//   - Gone: a flag set file that was sent is gone, once, when the lane that owns it can say so and does not list it (see
-//     [Source.takenOver]; what another lane listed earlier does not count); the outlet then forgets the file.
+//   - Gone: a flag set file that was sent is gone, once, when the lane that owns it can say so and does not list it
+//     (see [Source.takenOver]; what another lane listed earlier does not count); the outlet then forgets the file.
 //
 // The send holds emitMu while it waits for the consumer: a slow consumer holds the lanes back, and nothing is lost or
 // reordered. This cannot deadlock: the consumer never calls into the source from its receive loop, and the wait ends

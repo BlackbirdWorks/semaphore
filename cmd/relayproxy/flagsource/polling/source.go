@@ -167,11 +167,11 @@ func (s *Source) Nudge() bool {
 
 // Refresh implements [flagsource.Source]: it runs a pass of every place that starts after the call, and returns when
 // they all ended, with the result of that pass of each place. When [Source.Run] stops before they ended it returns an
-// error that wraps [ErrStopped]. A place that hangs holds the call until its pass ends or ctx does: the other places are not held
-// back in their own schedule. Before [Source.Run] has made its lanes it waits for the pass of [Source.Poll] or for the
-// first pass of the lanes of Run, as it always did. It waits for the sources that exist when it is called: the lanes
-// are made by [Source.Run] only, so a source that [Source.SetSources] just added is read by the next pass
-// ([Source.Nudge]), and a Refresh at once may return before it.
+// error that wraps [ErrStopped]. A place that hangs holds the call until its pass ends or ctx does: the other places
+// are not held back in their own schedule. Before [Source.Run] has made its lanes it waits for the pass of
+// [Source.Poll] or for the first pass of the lanes of Run, as it always did. It waits for the sources that exist when
+// it is called: the lanes are made by [Source.Run] only, so a source that [Source.SetSources] just added is read by
+// the next pass ([Source.Nudge]), and a Refresh at once may return before it.
 func (s *Source) Refresh(ctx context.Context) error {
 	// the call is made under the lock that a pass takes when it starts: the pass that starts after it is the one that
 	// answers it, and the one that started before it is not mistaken for it

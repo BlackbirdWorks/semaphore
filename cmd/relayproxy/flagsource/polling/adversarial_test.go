@@ -1092,7 +1092,7 @@ func advTwoSources(t *testing.T) (*polling.Source, chan flagsource.Event, func()
 	t.Helper()
 
 	first := advFreeStore(map[string]string{"sets/x.yaml": setA, fileA: flagFile(1)})
-	second := advFreeStore(map[string]string{"sets/y.yaml": setB, fileB: flagFile(1)})
+	second := advFreeStore(map[string]string{advYKey: setB, fileB: flagFile(1)})
 
 	src, err := polling.New(&polling.Config{
 		Backends: map[string]polling.Backend{"a": {Store: first, Lister: first}, "b": {Store: second, Lister: second}},
@@ -1122,13 +1122,14 @@ func TestSource_Nudge_AfterASourceWasAddedReadsIt(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		run := startAddedAndRemoved(t, onlyA, nil)
+		run := startAddedAndRemoved(t, onlyA(), nil)
+
 		synctest.Wait()
 		drainEvents(run.out)
 
 		// the first read of the flag file of the new place answers with the old value, late
 		run.b.slowRead(flagFile(1))
-		run.set(t, withB)
+		run.set(t, withB())
 		synctest.Wait()
 		awaitEntered(t, run.b)
 
@@ -1163,11 +1164,16 @@ type addedAndRemoved struct {
 	done   chan error
 }
 
-var (
-	onlyA = []polling.SourceSpec{{Connection: "a", Prefix: advSets}}
-	withB = []polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets}}
-	withC = []polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "c", Prefix: advSets}}
-)
+// onlyA(), withB and withC are the sources of a run: the place a alone, and with the place b or c.
+func onlyA() []polling.SourceSpec { return []polling.SourceSpec{{Connection: "a", Prefix: advSets}} }
+
+func withB() []polling.SourceSpec {
+	return []polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "b", Prefix: advSets}}
+}
+
+func withC() []polling.SourceSpec {
+	return []polling.SourceSpec{{Connection: "a", Prefix: advSets}, {Connection: "c", Prefix: advSets}}
+}
 
 // startAddedAndRemoved starts the source; before runs first, so that a store is set up before the first request.
 func startAddedAndRemoved(t *testing.T, specs []polling.SourceSpec, before func(*addedAndRemoved)) *addedAndRemoved {
@@ -1175,7 +1181,7 @@ func startAddedAndRemoved(t *testing.T, specs []polling.SourceSpec, before func(
 
 	first := advFreeStore(map[string]string{"sets/x.yaml": setA, fileA: flagFile(1)})
 	run := &addedAndRemoved{
-		b:    newGatedStore(map[string]string{"sets/y.yaml": setB, fileB: flagFile(1)}),
+		b:    newGatedStore(map[string]string{advYKey: setB, fileB: flagFile(1)}),
 		c:    newGatedStore(map[string]string{"sets/z.yaml": setB, fileB: flagFile(1)}),
 		out:  make(chan flagsource.Event, 1024),
 		done: make(chan error, 1),
@@ -1211,8 +1217,8 @@ func (r *addedAndRemoved) set(t *testing.T, specs []polling.SourceSpec) {
 	require.NoError(t, err)
 }
 
-// settled checks what is left of an added and removed source: Refresh returns, one source is in the status, and the last
-// end of a pass has no place that never ended its first look.
+// settled checks what is left of an added and removed source: Refresh returns, one source is in the status, and the
+// last end of a pass has no place that never ended its first look.
 func (r *addedAndRemoved) settled(t *testing.T) []flagsource.Event {
 	t.Helper()
 
@@ -1239,7 +1245,7 @@ func (r *addedAndRemoved) stop(t *testing.T) {
 func lastPassOf(t *testing.T, events []flagsource.Event) flagsource.Event {
 	t.Helper()
 
-	for i := len(events) - 1; i >= 0; i-- {
+	for i := range slices.Backward(events) {
 		if events[i].Kind == flagsource.KindPass {
 			return events[i]
 		}
@@ -1251,24 +1257,25 @@ func lastPassOf(t *testing.T, events []flagsource.Event) flagsource.Event {
 }
 
 // A source that is added and removed again leaves nothing behind. The lane of the added source starts before it is
-// removed (its first look is held): the pass in between names the place as incomplete, as a place that has not ended its
-// first look is never taken for removed, and no pass names it after the removal.
+// removed (its first look is held): the pass in between names the place as incomplete, as a place that has not ended
+// its first look is never taken for removed, and no pass names it after the removal.
 func TestSource_SetSources_AddedAndRemovedAgainLeavesNoLane(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		run := startAddedAndRemoved(t, onlyA, func(r *addedAndRemoved) { r.b.hangOn("list") })
+		run := startAddedAndRemoved(t, onlyA(), func(r *addedAndRemoved) { r.b.hangOn("list") })
+
 		synctest.Wait()
 		drainEvents(run.out)
 
-		run.set(t, withB)
+		run.set(t, withB())
 		synctest.Wait()
 
 		between := lastPassOf(t, drainEvents(run.out))
 		require.Len(t, between.Incomplete, 1, "the place that has not ended its first look")
 		assert.Equal(t, flagsource.Scope{Connection: "b", Prefix: advSets}, between.Incomplete[0].Scope)
 
-		run.set(t, onlyA)
+		run.set(t, onlyA())
 		synctest.Wait()
 
 		run.settled(t)
@@ -1282,17 +1289,18 @@ func TestSource_SetSources_AddedAndRemovedBeforeTheLanesFollowLeavesNoLane(t *te
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		run := startAddedAndRemoved(t, withC, func(r *addedAndRemoved) { r.c.slowReadBlind(setB) })
+		run := startAddedAndRemoved(t, withC(), func(r *addedAndRemoved) { r.c.slowReadBlind(setB) })
+
 		synctest.Wait()
 		awaitEntered(t, run.c)
 		drainEvents(run.out)
 
 		// Run is stopping the lane of c, whose read does not end: it follows the sources again when that read answers
-		run.set(t, onlyA)
+		run.set(t, onlyA())
 		synctest.Wait()
 
-		run.set(t, withB)
-		run.set(t, onlyA)
+		run.set(t, withB())
+		run.set(t, onlyA())
 		synctest.Wait()
 
 		run.c.release()
@@ -1342,7 +1350,7 @@ func TestSource_SetSources_TakesNoTimeWithAHungStore(t *testing.T) {
 		hung := newAdvStore()
 		hung.memStore.put("sets/x.yaml", setA)
 
-		live := advFreeStore(map[string]string{"sets/y.yaml": setB, fileB: flagFile(1)})
+		live := advFreeStore(map[string]string{advYKey: setB, fileB: flagFile(1)})
 
 		src, err := polling.New(&polling.Config{
 			Backends: map[string]polling.Backend{"a": {Store: hung, Lister: hung}, "b": {Store: live, Lister: live}},

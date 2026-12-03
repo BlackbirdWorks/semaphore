@@ -46,8 +46,8 @@ func TestSource_Refresh_ReturnsWhenRunStops(t *testing.T) {
 		synctest.Wait()
 
 		select {
-		case err := <-done:
-			require.ErrorIs(t, err, polling.ErrStopped)
+		case got := <-done:
+			require.ErrorIs(t, got, polling.ErrStopped)
 		default:
 			require.FailNow(t, "the Refresh waits after Run stopped")
 		}
@@ -84,8 +84,8 @@ func TestSource_Refresh_BeforeRunReturnsWhenRunStops(t *testing.T) {
 		require.NoError(t, <-run)
 
 		select {
-		case err := <-done:
-			require.ErrorIs(t, err, polling.ErrStopped)
+		case got := <-done:
+			require.ErrorIs(t, got, polling.ErrStopped)
 		default:
 			require.FailNow(t, "the Refresh waits after Run stopped")
 		}
