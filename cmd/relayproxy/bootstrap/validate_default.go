@@ -71,6 +71,7 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			TypeGoogleStorage,
 			TypeAzureBlobStorage,
 			TypeKubernetesConfigMap,
+			TypeRedis,
 			TypeMongoDB,
 			TypePostgreSQL,
 			TypeHTTP,
@@ -87,6 +88,7 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 		}
 
 		if ok {
+			v.redisPlaceOf(base, &entry, conn)
 			v.databaseKey(base+".key", entry.Key, conn)
 		}
 
@@ -95,6 +97,13 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 		}
 
 		v.flagEntryPlace(base, &entry, toml)
+	}
+}
+
+// redisPlaceOf checks the key and the prefix of an entry of a redis connection against the rules of its store.
+func (v *validator) redisPlaceOf(base string, entry *FlagEntry, conn Connection) {
+	if conn.Redis != nil {
+		v.redisPlace(base, entry.Key, entry.Prefix)
 	}
 }
 

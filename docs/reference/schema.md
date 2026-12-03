@@ -30,7 +30,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.credentials.tokenFile` | string | for `webIdentity` |  | restart |  | Only for `webIdentity`. |
 | `connections.<name>.credentials.type` | string |  | `chain` | restart | one of `chain`, `static`, `assumeRole`, `webIdentity` |  |
 | `connections.<name>.endpoint` | string |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `github`, `gitlab`, `googleStorage`, `kinesis`, `kubernetesConfigMap`, `redshift`, `s3`, `sqs`. |
-| `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `s3`. |
+| `connections.<name>.maxRequestsPerSecond` | integer |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `redis`, `s3`. |
 | `connections.<name>.pathStyle` | boolean |  |  | restart |  | Only for `s3`. |
 | `connections.<name>.region` | string | yes |  | restart | matches `\S` | Only for `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.requestChecksumCalculation` | string |  | `whenSupported` | restart | one of `whenSupported`, `whenRequired` | Only for `s3`. |
@@ -70,6 +70,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.atomic` | boolean |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.cluster` | boolean |  |  | restart |  | Only for `redis`. |
 | `connections.<name>.db` | integer |  |  | restart | at least 0 | Only for `redis`. |
+| `connections.<name>.flagFiles` | list of object |  |  | restart |  | Only for `redis`. |
+| `connections.<name>.flagFiles[].key` | string | yes |  | restart |  |  |
+| `connections.<name>.flagFiles[].prefix` | string |  |  | restart |  |  |
 | `connections.<name>.keyPrefix` | string |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.lookupTimeout` | duration |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.maxRetries` | integer |  |  | restart | at least -1 | Only for `redis`. |
