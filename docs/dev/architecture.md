@@ -177,6 +177,8 @@ What a source (polling or push) must do for the consumer to be right:
     sent, also when the file comes back to a lane with the content it sent before.
   - The pass started before another lane sent a state of the file: its read may be older, so the offer is ignored and
     the lane reads again. A pass notes a counter of the sent states when it starts, and a change of the sources moves it.
+  - `Refresh` answers with the result of the pass that answers it. A lane keeps the results of its last 64 passes; a call
+    that waited longer than that for another lane gets the error of the lane's last pass instead.
   - A store adapter must honour its context: a lane that is stopped (its source was removed, or the relay stops) waits for
     its request to end, and a request that ignores its context holds that wait.
   - A file is `Gone` once, when its owner can say so (it has ended a pass since the sources changed, did not fail, and

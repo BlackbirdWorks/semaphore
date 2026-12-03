@@ -168,11 +168,16 @@ func (s *Source) Nudge() bool {
 
 // Refresh implements [flagsource.Source]: it runs a pass of every place that starts after the call, and returns when
 // they all ended, with the result of that pass of each place. When [Source.Run] stops before they ended it returns an
-// error that wraps [ErrStopped]. A place that hangs holds the call until its pass ends or ctx does: the other places
-// are not held back in their own schedule. Before [Source.Run] has made its lanes it waits for the pass of
-// [Source.Poll] or for the first pass of the lanes of Run, as it always did. It waits for the sources that exist when
-// it is called: the lanes are made by [Source.Run] only, so a source that [Source.SetSources] just added is read by
-// the next pass ([Source.Nudge]), and a Refresh at once may return before it.
+// error that wraps [ErrStopped].
+//
+// A lane keeps the results of its last 64 passes: a call that waited so long for another place that its own pass of
+// this lane is older than that gets the error of the lane's last pass instead.
+//
+// A place that hangs holds the call until its pass ends or ctx does: the other places are not held back in their own
+// schedule. Before [Source.Run] has made its lanes it waits for the pass of [Source.Poll] or for the first pass of the
+// lanes of Run, as it always did. It waits for the sources that exist when it is called: the lanes are made by
+// [Source.Run] only, so a source that [Source.SetSources] just added is read by the next pass ([Source.Nudge]), and a
+// Refresh at once may return before it.
 func (s *Source) Refresh(ctx context.Context) error {
 	// the call is made under the lock that a pass takes when it starts: the pass that starts after it is the one that
 	// answers it, and the one that started before it is not mistaken for it
@@ -292,11 +297,25 @@ func (s *lane) waitEnded(ctx context.Context, need uint64) error {
 		case <-s.retired:
 			return nil
 		case <-s.halted:
-			return ErrStopped
+			// the pass may have ended at the same moment: select takes either, and a refresh that completed has its result
+			return s.resultAfterStop(need)
 		case <-ctx.Done():
 			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
 		}
 	}
+}
+
+// resultAfterStop is the answer of a Refresh that sees the stop of Run: the result of its pass when that pass ended,
+// the stop otherwise.
+func (s *lane) resultAfterStop(need uint64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.ended >= need {
+		return s.resultOf(need)
+	}
+
+	return ErrStopped
 }
 
 // isHalted tells that the [Source.Run] that made the lane stopped.
@@ -461,13 +480,16 @@ func (ls *laneSet) follow(ctx context.Context) {
 // stopAll ends every lane and waits for them: no read is left when Run returns.
 func (ls *laneSet) stopAll() {
 	for _, started := range ls.cancels {
-		// a Refresh that waits for a pass that will not start is told now, before the pass that the stop cuts short ends:
-		// that pass answers it with the stop, not with the error of its context
-		close(started.lane.halted)
 		started.cancel()
 	}
 
 	ls.wg.Wait()
+
+	// the passes have ended: a Refresh that waits for a pass that will not start is told now, and one whose pass ended
+	// has its result (a pass cut short by the stop answers with the stop)
+	for _, started := range ls.cancels {
+		close(started.lane.halted)
+	}
 
 	ls.src.mu.Lock()
 	ls.src.lanes = map[string]*lane{}

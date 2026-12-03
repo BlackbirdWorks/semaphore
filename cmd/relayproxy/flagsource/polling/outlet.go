@@ -348,25 +348,27 @@ func (s *Source) takenOver(ref flagsource.Ref) bool {
 		return s.listedByAny(ref)
 	}
 
+	return !s.ownerSaysAbsent(key, ref)
+}
+
+// ownerSaysAbsent tells whether the lane that owns the flag set file has looked, after the last change of the places,
+// and does not find the file: it can say that the file is not there. The caller holds emitMu and mu.
+func (s *Source) ownerSaysAbsent(key string, ref flagsource.Ref) bool {
 	if s.lanes[key] == nil {
-		return true
+		return false
 	}
 
 	view, known := s.views[key]
 	if !known || view.failed || slices.Contains(view.named, ref) ||
 		slices.ContainsFunc(view.incomplete, func(inc flagsource.Incomplete) bool { return inc.Scope.Contains(ref) }) {
-		return true
+		return false
 	}
 
 	// the owner looked before the places changed: what it saw is old. (Another lane decides to send a file only while it
 	// owns it, so a send that the owner's pass did not see comes before a change of the places, and this covers it. The
 	// send can end after the change, as note runs after deliver, which waits for the consumer: the lane's own view then
 	// lists the file.)
-	if view.stamp < s.shaped {
-		return true
-	}
-
-	return slices.Contains(view.present, ref)
+	return view.stamp >= s.shaped && !slices.Contains(view.present, ref)
 }
 
 // listedByAny tells whether a lane lists the flag set file. The caller holds emitMu and mu.
@@ -387,6 +389,17 @@ func (s *Source) view() flagsource.Event {
 	s.mu.Unlock()
 
 	event := flagsource.Event{Kind: flagsource.KindPass}
+	// a file that its owner looked for and did not find is not present, whatever the old view of a lane that hangs says
+	present := func(refs []flagsource.Ref) []flagsource.Ref {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+
+		return slices.DeleteFunc(slices.Clone(refs), func(ref flagsource.Ref) bool {
+			key, _ := s.ownerLocked(ref)
+
+			return key != "" && s.ownerSaysAbsent(key, ref)
+		})
+	}
 
 	for _, one := range lanes {
 		seen, known := s.views[one.key]
@@ -407,7 +420,7 @@ func (s *Source) view() flagsource.Event {
 			})
 		}
 
-		event.Present = append(event.Present, seen.present...)
+		event.Present = append(event.Present, present(seen.present)...)
 		event.Present = append(event.Present, seen.named...)
 		event.Incomplete = append(event.Incomplete, seen.incomplete...)
 		event.Ignored = append(event.Ignored, seen.ignored...)

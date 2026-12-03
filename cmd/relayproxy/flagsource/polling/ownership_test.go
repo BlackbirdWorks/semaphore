@@ -698,13 +698,20 @@ func TestSource_Run_AFileThatTheOwnerNoLongerFindsIsGoneWhileAnotherSourceHangs(
 
 		var gone []flagsource.Ref
 
+		afterGone := false
+
 		for _, event := range drainEvents(rig.out) {
-			if event.Kind == flagsource.KindGone {
+			switch {
+			case event.Kind == flagsource.KindGone:
 				gone = append(gone, event.Set)
+				afterGone = true
+			case event.Kind == flagsource.KindPass && afterGone:
+				assert.NotContains(t, event.Present, ref, "the pass that follows the Gone does not list the file")
 			}
 		}
 
 		assert.Equal(t, []flagsource.Ref{ref}, gone, "the owner looked and the file is not there: gone, once")
+		assert.True(t, afterGone)
 
 		store.open()
 		synctest.Wait()

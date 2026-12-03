@@ -2,6 +2,7 @@ package polling_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -193,5 +194,67 @@ func TestSource_Stats_LastErrorIsClearedByItsOwnPlace(t *testing.T) {
 		assert.True(t, stats.LastErrorAt.IsZero())
 
 		rig.stop(t)
+	})
+}
+
+// A Refresh whose pass completed and delivered returns that pass's result, also when Run stops at the same moment: the
+// consumer stops Run when it receives the end of the pass that answers the call, so the end of the pass and the stop
+// meet. It is a race by nature (which of the two a waiting Refresh sees first is up to the scheduler), so the test
+// repeats it: the answer is nil every time.
+func TestSource_Refresh_AnswersWithTheCompletedPassWhenRunStopsAtOnce(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		for range 200 {
+			store := newGatedStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
+			src, err := polling.New(&polling.Config{
+				Backends:    map[string]polling.Backend{"a": {Store: store, Lister: store}},
+				Sources:     []polling.SourceSpec{{Connection: "a", Prefix: setsPrefix}},
+				Concurrency: 2, DisableJitter: true,
+			})
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			out := make(chan flagsource.Event)
+			done := make(chan error, 1)
+			finished := make(chan struct{})
+
+			var armed atomic.Bool
+
+			go func() { done <- src.Run(ctx, out) }()
+
+			go func() {
+				for {
+					select {
+					case event := <-out:
+						if event.Kind == flagsource.KindPass && armed.Load() {
+							cancel()
+						}
+					case <-finished:
+						return
+					}
+				}
+			}()
+
+			// the first pass has ended and been received
+			synctest.Wait()
+			armed.Store(true)
+
+			answer := refreshAsync(t.Context(), src)
+
+			synctest.Wait()
+
+			select {
+			case err = <-answer:
+				require.NoError(t, err, "the pass that answers the call completed and delivered")
+			default:
+				require.FailNow(t, "the Refresh did not return")
+			}
+
+			require.NoError(t, <-done)
+			close(finished)
+			cancel()
+			synctest.Wait()
+		}
 	})
 }
