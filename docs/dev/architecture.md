@@ -576,15 +576,15 @@ standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not fl
 
 #### The `flagspec` package after publishing went away
 
-The relay builds a manifest of its own for each generation: the identity of the content and the format of the cache
+The relay builds a `Document` (kind `Manifest`) of its own for each generation: the identity of the content and the format of the cache
 directory. No program writes one for the relay any more, and the user page of the package shows flag files and
 segments files only.
 
 - Decision: the exported API of `flagspec` stays as it is (the Go API is internal, nothing imports this module).
   The functions that only publishing used (`ObjectKey`, the upload order, the signatures that were removed) are
-  not removed in this change: the cache directory and the tests still use the manifest types.
-- A later change may move the manifest types to the package that uses them.
-- The cache directory (`cacheDir`, optional) holds `snapshot.json` (the encoded manifest and what it
+  not removed in this change: the cache directory and the tests still use the `Document` types.
+- A later change may move the `Document` types to the package that uses them.
+- The cache directory (`cacheDir`, optional) holds `snapshot.json` (the encoded `Document` and what it
   names) and `objects/`. Earlier versions wrote `manifest.json` with the key `manifest`; a directory like that is read
   once, without a log line, and `manifest.json` is removed after the first save. A `VERSION` of the earlier name is
   still ours and is left as it is.
