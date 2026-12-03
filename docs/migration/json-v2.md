@@ -35,7 +35,7 @@ is `omitzero` in the exported structs, which writes the same JSON.
 
 ## A member written twice in a typed value
 
-A repeated member of an object read into an `any` (an evaluation context, a variation, the metadata) replaces the earlier one, as it did: `jsonkit.Lenient` has a reader for `any`. A flag written twice in a flag file is taken whole from its last place, and the collector reads its events from the bytes itself, so both give what they gave.
+A flag written twice in a flag file is taken whole from its last place, and the collector reads its events from the bytes itself, so both give what they gave. A repeated member inside an object that is read into an `any` (an evaluation context, a variation, the metadata) is merged by v2 where v1 replaced it, and an object followed by an array of the same name is an error: a reader that replaces (`jsonkit.LenientReplacing`) exists, but it allocates more for every value, so the request path does not use it.
 
 For a value read into a Go type with typed fields, v2 merges where v1 replaced, and no option changes that. It matters only for a document that has the same member twice, with objects or arrays inside, and for types that have typed fields below a map or a slice:
 
@@ -44,6 +44,8 @@ For a value read into a Go type with typed fields, v2 merges where v1 replaced, 
 | `map[string]map[string]int` | `{"M":{"a":{"x":1},"a":{"y":2}}}` | `{a:{y:2}}` | `{a:{x:1,y:2}}` |
 | `map[string]struct{A int; B string}` | `{"M":{"a":{"A":1},"a":{"B":"x"}}}` | `{A:0,B:x}` | `{A:1,B:x}` |
 | `[]struct{A int; B string}` | `{"L":[{"A":1}],"L":[{"B":"x"}]}` | `[{A:1,B:x}]` | `[{A:0,B:x}]` |
+| `map[string]any` | `{"a":{"x":1},"a":{"y":2}}` | `{a:{y:2}}` | `{a:{x:1,y:2}}` |
+| `map[string]any` | `{"a":{"x":1},"a":[2]}` | `{a:[2]}` | an error |
 | a plain field | `{"N":1,"N":null}` | `1` | `0` |
 
-In the product the typed fields below a map or slice are the rules of a flag (`targeting`, `progressiveRollout` steps, `defaultRule`) in a flag file. A flag file that writes `targeting` twice, or a rule twice, with objects that share some fields, is read by the rules of v2 in the rows above. Evaluation contexts, variations and metadata are `any` and are not affected. The relay proxy configuration is YAML and is not affected.
+In the product the typed fields below a map or slice are the rules of a flag (`targeting`, `progressiveRollout` steps, `defaultRule`) in a flag file. A flag file that writes `targeting` twice, or a rule twice, with objects that share some fields, is read by the rules of v2 in the rows above. This holds for evaluation contexts, variations and metadata too (they are `any`). The relay proxy configuration is YAML and is not affected.
