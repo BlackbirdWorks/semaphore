@@ -141,7 +141,8 @@ Each entry of `flagSets.sources`, and the `flags` section of the bootstrap file,
 that hangs or fails does not hold the other sources:
 
 - The flag sets of the other sources are read, applied and told to open change streams at their own interval.
-- A source has one request in flight, never one for each interval.
+- A source runs one pass at a time, never one for each interval. A pass that hangs is one pass: the source starts no
+  second one until it ends (a pass can read several objects at once).
 - A flag set that is already served keeps its last flags meanwhile.
 - `/info` lists the sources with the pass that runs (`runningSince`) and how many passes started (`attempts`).
 
@@ -154,7 +155,8 @@ A flag set file that two sources contain belongs to the first of them: only that
 
 - The consumers never get an older state of the file after a newer one, also when you change the sources: a read that
   began before a newer state was sent is dropped, and the source reads again.
-- A change of the sources keeps the file. Every source reads again at once, so the new first source takes it then.
+- A change of the sources keeps the file. Every source is asked to read again, so the new first source takes it then;
+  a source whose pass is still running does it when that pass ends.
 
 At the start, with no restored state:
 

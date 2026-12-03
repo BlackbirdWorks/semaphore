@@ -172,14 +172,16 @@ What a source (polling or push) must do for the consumer to be right:
   reads (an unchanged file costs no read). The outlet decides at that moment:
   - The lane is not the owner now (the first source that contains the file, in the order now): the offer is ignored.
     When that lane becomes the owner, it reads again at once and is taken.
-  - The state is the one last sent (same signature: content, marker, rank, date): nothing is sent. Any other state is
+  - The state is the one last sent (same signature: the content, as a digest of its bytes, the rank and the date; the
+    form of a marker does not count): nothing is sent. Any other state is
     sent, also when the file comes back to a lane with the content it sent before.
   - The pass started before another lane sent a state of the file: its read may be older, so the offer is ignored and
     the lane reads again. A pass notes a counter of the sent states when it starts, and a change of the sources moves it.
   - A store adapter must honour its context: a lane that is stopped (its source was removed, or the relay stops) waits for
     its request to end, and a request that ignores its context holds that wait.
-  - A file is `Gone` once, when no lane lists it and its owner can say so (it has ended a pass since the sources
-    changed, and did not fail); a sent file that is not gone stays in `Present`.
+  - A file is `Gone` once, when its owner can say so (it has ended a pass since the sources changed, did not fail, and
+    does not list the file): what another lane listed earlier does not keep it. A file that no source contains is
+    gone when no lane lists it. A sent file that is not gone stays in `Present`.
 - **`Present` is complete per place.** A flag set file in a place that was listed and is not in `Present` is gone, so a
   source that lists a place must list all of it. A `Gone` event removes the file at once from the unit table, and the
   claims are decided at the next `Pass`.
