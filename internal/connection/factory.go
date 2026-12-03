@@ -21,6 +21,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go/tracing"
@@ -90,6 +91,8 @@ type Factory struct {
 type entry struct {
 	cfg *aws.Config
 	s3  *s3.Client
+	// dynamo is the DynamoDB client of a dynamodb entry, built once.
+	dynamo *dynamodb.Client
 	// owned is the HTTP client the factory built for this entry; nil when the caller supplied it.
 	owned *http.Client
 	// roots are the root CAs parsed when the spec was accepted; nil means the system roots.

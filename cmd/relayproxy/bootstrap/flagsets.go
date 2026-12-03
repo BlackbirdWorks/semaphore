@@ -40,12 +40,12 @@ type DefaultFlagSet struct {
 // of a connection.
 type FlagEntry struct {
 	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, kubernetesConfigMap, mongodb,
-	// postgresql, http, github, gitlab or bitbucket.
+	// postgresql, dynamodb, http, github, gitlab or bitbucket.
 	Connection string `json:"connection" yaml:"connection"`
 	// Key is the key of one object.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
 	// Prefix names a directory: every object below it is used, in key order. An http, github, gitlab, bitbucket,
-	// kubernetesConfigMap, mongodb or postgresql connection cannot be listed.
+	// kubernetesConfigMap, mongodb, postgresql or dynamodb connection cannot be listed.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
 }
 

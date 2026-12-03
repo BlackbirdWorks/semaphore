@@ -28,6 +28,7 @@ const (
 	defKubernetesConfigMap = "KubernetesConfigMapConnection"
 	defMongoDB             = "MongoDBConnection"
 	defPostgreSQL          = "PostgreSQLConnection"
+	defDynamoDB            = "DynamoDBConnection"
 	keyDatabase            = "database"
 
 	keyMeta = "meta"

@@ -19,6 +19,7 @@ const (
 	defFlagSets          = "FlagSets"
 	endpointURLKey       = "endpointUrl"
 	typeKey              = "type"
+	regionKey            = "region"
 	webhookURLKey        = "webhookUrl"
 	v1Doc                = "version: 1\n"
 	fmtPlus              = "%+v"

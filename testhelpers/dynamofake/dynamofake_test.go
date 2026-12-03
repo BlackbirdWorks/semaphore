@@ -1,0 +1,268 @@
+package dynamofake_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
+)
+
+const (
+	tableBody  = `{"TableName":"t"}`
+	validation = "ValidationException"
+	scanTarget = "DynamoDB_20120810.Scan"
+	signed     = "AWS4-HMAC-SHA256 Credential=AKIATEST/20260101/us-east-1/dynamodb/aws4_request, SignedHeaders=host"
+)
+
+// call posts a body to the fake and returns the status and the answer.
+func call(t *testing.T, srv *dynamofake.Server, target, auth, body string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL(), strings.NewReader(body))
+	require.NoError(t, err)
+
+	req.Header.Set("X-Amz-Target", target)
+	req.Header.Set("Authorization", auth)
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+
+	defer func() { _ = resp.Body.Close() }()
+
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+
+	return resp.StatusCode, string(out)
+}
+
+func TestServer_Scan(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		setup      func(srv *dynamofake.Server)
+		name       string
+		target     string
+		body       string
+		wantBody   string
+		wantStatus int
+	}{
+		{
+			name: "the items of a table", body: tableBody,
+			setup:      func(srv *dynamofake.Server) { srv.SetTable("t", `{"a":{"S":"1"}}`) },
+			wantStatus: http.StatusOK, wantBody: `{"Items":[{"a":{"S":"1"}}],"Count":1}`,
+		},
+		{
+			name: "an empty table has an empty list", body: tableBody,
+			setup:      func(srv *dynamofake.Server) { srv.SetTable("t") },
+			wantStatus: http.StatusOK, wantBody: `{"Items":[],"Count":0}`,
+		},
+		{
+			name: "the first page names the cursor of the next", body: tableBody,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetPageSize(1)
+				srv.SetTable("t", `{"a":{"S":"1"}}`, `{"a":{"S":"2"}}`)
+			},
+			wantStatus: http.StatusOK,
+			wantBody:   `{"LastEvaluatedKey":{"fakeCursor":{"N":"1"}},"Items":[{"a":{"S":"1"}}],"Count":1}`,
+		},
+		{
+			name: "the next page from the cursor",
+			body: `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":{"N":"1"}}}`,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetPageSize(1)
+				srv.SetTable("t", `{"a":{"S":"1"}}`, `{"a":{"S":"2"}}`)
+			},
+			wantStatus: http.StatusOK,
+			wantBody:   `{"Items":[{"a":{"S":"2"}}],"Count":1}`,
+		},
+		{
+			name: "a cursor that is no number", body: `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":"x"}}`,
+			setup:      func(srv *dynamofake.Server) { srv.SetTable("t", `{"a":{"S":"1"}}`) },
+			wantStatus: http.StatusBadRequest, wantBody: validation,
+		},
+		{
+			name: "a missing table", body: `{"TableName":"gone"}`, setup: func(*dynamofake.Server) {},
+			wantStatus: http.StatusBadRequest, wantBody: "ResourceNotFoundException",
+		},
+		{
+			name: "a deleted table", body: tableBody,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetTable("t", `{"a":{"S":"1"}}`)
+				srv.DeleteTable("t")
+			},
+			wantStatus: http.StatusBadRequest, wantBody: "ResourceNotFoundException",
+		},
+		{
+			name: "another operation", target: "DynamoDB_20120810.GetItem", body: tableBody,
+			setup:      func(*dynamofake.Server) {},
+			wantStatus: http.StatusBadRequest, wantBody: validation,
+		},
+		{
+			name: "a body that is no JSON", body: `{`, setup: func(*dynamofake.Server) {},
+			wantStatus: http.StatusBadRequest, wantBody: validation,
+		},
+		{
+			name: "a scripted failure comes first", body: tableBody,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetTable("t", `{"a":{"S":"1"}}`)
+				srv.Fail(dynamofake.Failure{Status: 503, Code: "ServiceUnavailable", Message: "later"})
+			},
+			wantStatus: http.StatusServiceUnavailable, wantBody: "com.amazonaws.dynamodb.v20120810#ServiceUnavailable",
+		},
+		{
+			name: "a signature of another key", body: tableBody,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetTable("t", `{"a":{"S":"1"}}`)
+				srv.RequireAccessKey("AKIAOTHER")
+			},
+			wantStatus: http.StatusBadRequest, wantBody: "UnrecognizedClientException",
+		},
+		{
+			name: "the signature of the key", body: tableBody,
+			setup: func(srv *dynamofake.Server) {
+				srv.SetTable("t", `{"a":{"S":"1"}}`)
+				srv.RequireAccessKey("AKIATEST")
+			},
+			wantStatus: http.StatusOK, wantBody: `{"Items":[{"a":{"S":"1"}}],"Count":1}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := dynamofake.New(t)
+			tt.setup(srv)
+
+			target := tt.target
+			if target == "" {
+				target = scanTarget
+			}
+
+			status, body := call(t, srv, target, signed, tt.body)
+			assert.Equal(t, tt.wantStatus, status)
+
+			if strings.HasPrefix(tt.wantBody, "{") {
+				assert.JSONEq(t, tt.wantBody, body)
+
+				return
+			}
+
+			assert.Contains(t, body, tt.wantBody)
+		})
+	}
+}
+
+func TestServer_Requests(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	srv.SetTable("t", `{"a":{"S":"1"}}`)
+
+	call(t, srv, scanTarget, signed, `{"TableName":"t","ConsistentRead":true}`)
+	call(t, srv, scanTarget, "", `{"TableName":"t","ExclusiveStartKey":{"fakeCursor":{"N":"0"}}}`)
+
+	assert.Equal(t, []dynamofake.Request{
+		{Target: scanTarget, Table: "t", AccessKey: "AKIATEST", ConsistentRead: true},
+		{Target: scanTarget, Table: "t", Continued: true},
+	}, srv.Requests())
+}
+
+func TestServer_EndlessAndStall(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	srv.SetTable("t")
+	srv.SetEndless("t")
+
+	status, body := call(t, srv, scanTarget, signed, tableBody)
+	assert.Equal(t, http.StatusOK, status)
+	assert.JSONEq(t, `{"Items":[],"Count":0,"LastEvaluatedKey":{"fakeCursor":{"N":"1"}}}`, body)
+
+	srv.StallFrom(2)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL(), strings.NewReader(tableBody))
+	require.NoError(t, err)
+
+	req.Header.Set("X-Amz-Target", scanTarget)
+
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err, "the headers come at once")
+
+	defer func() { _ = resp.Body.Close() }()
+
+	_, err = io.ReadAll(resp.Body)
+	require.ErrorIs(t, err, context.DeadlineExceeded, "the body is held until the client gives up")
+}
+
+// A request that the transport sends has its body, also when the caller closes the body at once; a request with no
+// body is sent as it is.
+func TestTransport_SendsTheBody(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	client := &http.Client{Transport: dynamofake.Transport(t)}
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL(), strings.NewReader(tableBody))
+	require.NoError(t, err)
+
+	req.Header.Set("X-Amz-Target", scanTarget)
+	req.Header.Set("Authorization", signed)
+
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode, "no such table: the body arrived and was read")
+	assert.Contains(t, string(out), "ResourceNotFoundException")
+
+	bare, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL(), http.NoBody)
+	require.NoError(t, err)
+
+	resp, err = client.Do(bare)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	client.CloseIdleConnections()
+}
+
+// A body that cannot be read fails the request before anything is sent.
+func TestTransport_BodyReadError(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	client := &http.Client{Transport: dynamofake.Transport(t)}
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		srv.URL(),
+		io.NopCloser(failingReader{err: io.ErrClosedPipe}),
+	)
+	require.NoError(t, err)
+
+	resp, err := client.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+
+	require.ErrorIs(t, err, io.ErrClosedPipe)
+	assert.Empty(t, srv.Requests())
+}
+
+type failingReader struct{ err error }
+
+func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
