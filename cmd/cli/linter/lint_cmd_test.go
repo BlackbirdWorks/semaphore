@@ -51,7 +51,7 @@ func TestCmdLint(t *testing.T) {
 			args:    []string{invalidJSON, formatJSON},
 			wantErr: assert.Error,
 			expectedStderr: "ERROR: testdata/invalid.json: could not parse file (json): decoding the flags: " +
-				"invalid character ':' after top-level value\n",
+				"jsontext: invalid character ':' after top-level value after offset 11\n",
 			expectedErrString: "invalid Semaphore configuration",
 		},
 		{

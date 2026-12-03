@@ -6,7 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -166,10 +167,10 @@ func plantedServiceAccount(t *testing.T, tokenURL string) (string, string) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	require.NoError(t, err)
 
-	doc, err := json.Marshal(map[string]string{
+	doc, err := jsonv2.Marshal(map[string]string{
 		"type": "service_account", "project_id": "p", "private_key_id": "k", "client_email": "sa@p.example",
 		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), "token_uri": tokenURL,
-	})
+	}, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return string(doc), base64.StdEncoding.EncodeToString(der)[:40]

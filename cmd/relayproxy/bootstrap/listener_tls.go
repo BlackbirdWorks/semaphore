@@ -8,7 +8,7 @@ import "fmt"
 // documentation of the bootstrap file.
 type TLS struct {
 	// SelfSigned tunes the generated certificate; only without files and without cert and key.
-	SelfSigned *SelfSigned `json:"selfSigned,omitempty" yaml:"selfSigned,omitempty"`
+	SelfSigned *SelfSigned `json:"selfSigned,omitzero" yaml:"selfSigned,omitempty"`
 	// CertFile is the path of the PEM certificate chain, the leaf first.
 	CertFile string `json:"certFile,omitempty" yaml:"certFile,omitempty"`
 	// KeyFile is the path of the PEM private key of the leaf.

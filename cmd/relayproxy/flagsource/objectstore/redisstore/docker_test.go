@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // The servers the rows run against: a real Redis, and a Valkey (the connection of type redis speaks to both).
@@ -240,12 +241,12 @@ func TestDocker_RedisStore_FlagFile(t *testing.T) {
 		for name, value := range flags {
 			var decoded any
 
-			require.NoError(t, json.Unmarshal([]byte(value), &decoded))
+			require.NoError(t, json.Unmarshal([]byte(value), &decoded, jsonkit.Lenient()))
 
 			want[name] = decoded
 		}
 
-		wantJSON, err := json.Marshal(want)
+		wantJSON, err := json.Marshal(want, jsonkit.Wire())
 		require.NoError(t, err)
 		assert.JSONEq(t, string(wantJSON), string(obj.Bytes))
 

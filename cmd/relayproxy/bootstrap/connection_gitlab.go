@@ -10,8 +10,8 @@ const DefaultGitLabBranch = "main"
 type GitLabConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	TLS      *HTTPTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
-	Timeouts *HTTPTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
+	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
+	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=gitlab" yaml:"type"`
 	// RepositorySlug is the path of the project: group/project, or group/subgroup/project, or a numeric project ID.

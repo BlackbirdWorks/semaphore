@@ -2,7 +2,6 @@ package flagdef_test
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"math"
@@ -18,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -328,12 +328,16 @@ func TestSegmentAttributeIDByType(t *testing.T) {
 		{name: "NaN", attr: math.NaN(), wantID: ""},
 		{name: "+Inf", attr: math.Inf(1), wantID: ""},
 		{name: "-Inf", attr: math.Inf(-1), wantID: ""},
-		{name: "json.Number integer", attr: json.Number("42"), wantID: "42"},
-		{name: "json.Number big integer", attr: json.Number("9223372036854775807"), wantID: "9223372036854775807"},
-		{name: "json.Number whole float", attr: json.Number("42.0"), wantID: "42"},
-		{name: "json.Number exponent", attr: json.Number("4.2e1"), wantID: "42"},
-		{name: "json.Number fraction", attr: json.Number("42.5"), wantID: ""},
-		{name: "json.Number garbage", attr: json.Number("abc"), wantID: ""},
+		{name: "jsonkit.Number integer", attr: jsonkit.Number("42"), wantID: "42"},
+		{
+			name:   "jsonkit.Number big integer",
+			attr:   jsonkit.Number("9223372036854775807"),
+			wantID: "9223372036854775807",
+		},
+		{name: "jsonkit.Number whole float", attr: jsonkit.Number("42.0"), wantID: "42"},
+		{name: "jsonkit.Number exponent", attr: jsonkit.Number("4.2e1"), wantID: "42"},
+		{name: "jsonkit.Number fraction", attr: jsonkit.Number("42.5"), wantID: ""},
+		{name: "jsonkit.Number garbage", attr: jsonkit.Number("abc"), wantID: ""},
 		{name: "bool", attr: true, wantID: ""},
 		{name: "map", attr: map[string]any{"id": "x"}, wantID: ""},
 		{name: "slice", attr: []any{"x"}, wantID: ""},

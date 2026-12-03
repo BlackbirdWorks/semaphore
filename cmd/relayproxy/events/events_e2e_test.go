@@ -6,7 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -100,7 +101,7 @@ connections:
 			Key string `json:"key"`
 		}
 
-		require.NoError(t, json.Unmarshal(scanner.Bytes(), &event))
+		require.NoError(t, jsonv2.Unmarshal(scanner.Bytes(), &event, jsonkit.Lenient()))
 
 		got[event.Key]++
 	}
@@ -205,7 +206,7 @@ notifiers:
 		} `json:"events"`
 	}
 
-	require.NoError(t, json.Unmarshal(exported[0].body, &payload))
+	require.NoError(t, jsonv2.Unmarshal(exported[0].body, &payload, jsonkit.Lenient()))
 	assert.Len(t, payload.Events, 5)
 
 	require.Len(t, notified, 1, "the change reached the notifier")

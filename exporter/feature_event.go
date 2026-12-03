@@ -2,7 +2,7 @@ package exporter
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"text/template"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var (
@@ -131,7 +132,7 @@ func (f *FeatureEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, erro
 
 // FormatInJSON returns the feature event formatted as JSON.
 func (f *FeatureEvent) FormatInJSON() ([]byte, error) {
-	b, err := json.Marshal(f)
+	b, err := jsonv2.Marshal(f, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal feature event JSON: %w", err)
 	}
@@ -147,7 +148,7 @@ func (f *FeatureEvent) ConvertValueForParquet() (string, error) {
 		return "", errNoValueToConvert
 	}
 
-	b, err := json.Marshal(f.Value)
+	b, err := jsonv2.Marshal(f.Value, jsonkit.Wire())
 	if err != nil {
 		return "", fmt.Errorf("marshal feature event value for parquet: %w", err)
 	}

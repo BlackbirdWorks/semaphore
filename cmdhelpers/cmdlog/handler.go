@@ -2,7 +2,7 @@ package cmdlog
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io"
 	"log/slog"
 	"math"
@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Output keys.
@@ -346,7 +348,7 @@ func appendAny(buf []byte, isJSON bool, val any) []byte {
 		return appendStrings(buf, isJSON, typed)
 	}
 
-	encoded, err := json.Marshal(val)
+	encoded, err := jsonv2.Marshal(val, jsonkit.Wire())
 	if err != nil {
 		return appendString(buf, isJSON, "unsupported value type")
 	}

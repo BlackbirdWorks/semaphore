@@ -2,7 +2,7 @@ package schemagen
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -131,14 +131,19 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 
 // prettyString indents the JSON.
 func prettyString(raw []byte) ([]byte, error) {
-	var pretty bytes.Buffer
+	pretty := jsontext.Value(bytes.Clone(raw))
 
-	err := json.Indent(&pretty, raw, "", "    ")
+	err := pretty.Indent(
+		jsontext.WithIndent("    "),
+		jsontext.PreserveRawStrings(true),
+		jsontext.EscapeForHTML(true),
+		jsontext.EscapeForJS(true),
+	)
 	if err != nil {
 		return nil, fmt.Errorf("indent: %w", err)
 	}
 
-	return pretty.Bytes(), nil
+	return pretty, nil
 }
 
 // writeControlPlane writes the schemas of the flag set file and the segments file into the directory of cfg and, when

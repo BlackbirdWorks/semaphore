@@ -2,11 +2,12 @@
 package main
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log"
 	"os"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -32,7 +33,7 @@ func run() error {
 
 	var info map[string]any
 
-	unmarshalErr := json.Unmarshal(jsonFile, &info)
+	unmarshalErr := jsonv2.Unmarshal(jsonFile, &info, jsonkit.Lenient())
 	if unmarshalErr != nil {
 		return fmt.Errorf("error decoding obj from file: %w", unmarshalErr)
 	}

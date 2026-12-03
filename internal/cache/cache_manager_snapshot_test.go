@@ -2,7 +2,7 @@ package cache_test
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"sync"
 	"testing"
@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/model/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -235,7 +236,7 @@ func Test_AllFlags_ReturnsDeepCopies(t *testing.T) {
 			require.NoError(t, mgr.UpdateCache(flags, nil, false))
 			live, err := mgr.GetFlag(fixtures.NestedKey)
 			require.NoError(t, err)
-			before, err := json.Marshal(live)
+			before, err := jsonv2.Marshal(live, jsonkit.Wire())
 			require.NoError(t, err)
 
 			snap, err := mgr.AllFlags()
@@ -247,7 +248,7 @@ func Test_AllFlags_ReturnsDeepCopies(t *testing.T) {
 
 			live, err = mgr.GetFlag(fixtures.NestedKey)
 			require.NoError(t, err)
-			after, err := json.Marshal(live)
+			after, err := jsonv2.Marshal(live, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.Equal(
 				t,

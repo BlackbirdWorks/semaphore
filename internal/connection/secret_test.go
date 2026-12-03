@@ -3,11 +3,13 @@ package connection_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -15,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const canary = "CANARY-sEcReT-9f3a"
@@ -136,10 +139,10 @@ func TestCanary_NoSecretLeaks(t *testing.T) {
 	_, kindErr = fac.S3(t.Context(), "q")
 	require.Error(t, kindErr)
 
-	jsSpec, err := json.Marshal(spec)
+	jsSpec, err := jsonv2.Marshal(spec, jsonkit.Wire(), nanoseconds())
 	require.NoError(t, err)
 
-	jsCreds, err := json.Marshal(spec.Credentials)
+	jsCreds, err := jsonv2.Marshal(spec.Credentials, jsonkit.Wire())
 	require.NoError(t, err)
 
 	outputs := map[string]string{
@@ -328,21 +331,21 @@ func TestSecret_AsMapKeyCollides(t *testing.T) {
 				byKey[connection.NewSecret(key)] = i
 			}
 
-			encoded, err := json.Marshal(byKey)
+			encoded, err := jsonv2.Marshal(byKey, jsonkit.Wire(), nanoseconds())
 			require.NoError(t, err)
 			assert.NotContains(t, string(encoded), canary)
 			assert.Equal(t, tt.wantMembers, strings.Count(string(encoded), `"`+connection.RedactedValue+`":`))
 
 			var decoded map[string]int
 
-			require.NoError(t, json.Unmarshal(encoded, &decoded))
+			require.NoError(t, jsonv2.Unmarshal(encoded, &decoded, jsonkit.Lenient()))
 			assert.Len(t, decoded, tt.wantDecoded)
 		})
 	}
 }
 
 func marshalString(value any) (string, error) {
-	out, err := json.Marshal(value)
+	out, err := jsonv2.Marshal(value, jsonkit.Wire(), nanoseconds())
 
 	return string(out), err
 }
@@ -351,4 +354,17 @@ func textString(secret connection.Secret) (string, error) {
 	out, err := secret.MarshalText()
 
 	return string(out), err
+}
+
+// nanoseconds writes a [time.Duration] as a number of nanoseconds: v2 has no default form for it, and this test dumps
+// configuration structs that hold durations to look for a secret in the JSON.
+func nanoseconds() interface{ jsonv2.Options } {
+	return jsonv2.WithMarshalers(jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
+		err := enc.WriteToken(jsontext.Int(int64(d)))
+		if err != nil {
+			return fmt.Errorf("writing the duration: %w", err)
+		}
+
+		return nil
+	}))
 }

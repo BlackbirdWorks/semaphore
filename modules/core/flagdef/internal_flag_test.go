@@ -2,6 +2,7 @@ package flagdef_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -105,6 +106,9 @@ func runInternalFlagValueTests(t *testing.T, tests []internalFlagValueCase) {
 			}
 
 			got, got1 := tt.flag.Value(tt.args.flagName, userCtx, tt.args.flagContext)
+			// encoding/json/v2 words such an error with "cannot" or "unable to", chosen at random for each process
+			got1.ErrorMessage = strings.ReplaceAll(got1.ErrorMessage, "json: unable to ", "json: cannot ")
+
 			assert.Equalf(t, tt.want, got, notExpectedValueS, cmp.Diff(tt.want, got))
 			assert.Equalf(t, tt.want1, got1, notExpectedValueS, cmp.Diff(tt.want1, got1))
 		})
@@ -2251,10 +2255,11 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 			},
 			want: defaultSdk,
 			want1: flagdef.ResolutionDetails{
-				Variant:      sdkDefault,
-				Reason:       flagdef.ReasonError,
-				ErrorCode:    flagdef.ErrorCodeGeneral,
-				ErrorMessage: "encoding the flag for the deep copy: json: unsupported type: chan int",
+				Variant:   sdkDefault,
+				Reason:    flagdef.ReasonError,
+				ErrorCode: flagdef.ErrorCodeGeneral,
+				ErrorMessage: "encoding the flag for the deep copy: json: cannot marshal from Go chan int " +
+					"within \"/metadata/description\"",
 			},
 		},
 		{

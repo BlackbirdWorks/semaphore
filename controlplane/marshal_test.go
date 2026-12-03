@@ -2,6 +2,7 @@ package controlplane_test
 
 import (
 	"embed"
+	"encoding/json/jsontext"
 	"math"
 	"regexp"
 	"strings"
@@ -599,6 +600,16 @@ func TestVariationTypesMirrorTheEngine(t *testing.T) {
 		{map[string]any{"a": uint64(5), "b": 1}, "uint64 within int64", true},
 		{map[string]any{"a": uint64(math.MaxInt64) + 1, "b": 1}, "uint64 above int64", false},
 		{map[string]any{"a": hugeUnsigned}, "only uint64 above int64", false},
+		{map[string]any{"a": jsontext.Value("1"), "b": 2}, "a number literal", true},
+		{
+			map[string]any{"a": jsontext.Value("1.50e3"), "b": 2.5},
+			"a number literal with a fraction and exponent",
+			true,
+		},
+		{map[string]any{"a": jsontext.Value("12345678901234567890"), "b": 1}, "a literal above int64", false},
+		{map[string]any{"a": jsontext.Value("1e999"), "b": 1}, "a literal out of range", false},
+		{map[string]any{"a": jsontext.Value(`"x"`), "b": 1}, "a literal that is a string", false},
+		{map[string]any{"a": jsontext.Value("01"), "b": 1}, "a literal with a leading zero", false},
 	}
 
 	for _, tt := range tests {

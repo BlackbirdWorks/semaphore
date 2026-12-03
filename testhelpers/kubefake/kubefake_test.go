@@ -2,7 +2,7 @@ package kubefake_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 )
 
@@ -67,7 +68,7 @@ func decode(t *testing.T, got answer) configMapOf {
 
 	var doc configMapOf
 
-	require.NoError(t, json.Unmarshal([]byte(got.body), &doc))
+	require.NoError(t, jsonv2.Unmarshal([]byte(got.body), &doc, jsonkit.Lenient()))
 
 	return doc
 }

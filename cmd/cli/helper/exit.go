@@ -1,10 +1,11 @@
 package helper
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // The exit codes of the commands that report more than success or failure. A command returns an [ExitError] to
@@ -92,12 +93,14 @@ func WriteJSONError(w io.Writer, code string, err error, details []string) error
 		details = []string{}
 	}
 
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-
-	writeErr := enc.Encode(struct {
+	data, writeErr := jsonkit.MarshalLine(struct {
 		Error jsonErrorBody `json:"error"`
-	}{Error: jsonErrorBody{Code: code, Message: err.Error(), Details: details}})
+	}{Error: jsonErrorBody{Code: code, Message: err.Error(), Details: details}}, jsonkit.Indented("  "))
+	if writeErr != nil {
+		return fmt.Errorf("write output: %w", writeErr)
+	}
+
+	_, writeErr = w.Write(data)
 	if writeErr != nil {
 		return fmt.Errorf("write output: %w", writeErr)
 	}

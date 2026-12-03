@@ -1,7 +1,7 @@
 package relayapp_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -207,7 +208,7 @@ func (r *relayRig) infoInvalid(t *testing.T) map[string]model.FlagSourceInvalidI
 		} `json:"config"`
 	}
 
-	require.NoError(t, json.Unmarshal([]byte(body), &info))
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config.FlagSources, body)
 
 	out := map[string]model.FlagSourceInvalidInfo{}

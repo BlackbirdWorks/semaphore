@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -16,6 +17,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Allowed is one place that non-test code may assert to an interface. An entry matches the assertions of Type in the
@@ -236,12 +239,12 @@ func list(ctx context.Context, dir string, build Build, patterns, extra []string
 
 	var pkgs []listedPackage
 
-	dec := json.NewDecoder(bytes.NewReader(out))
+	dec := jsontext.NewDecoder(bytes.NewReader(out), jsonkit.Lenient())
 
 	for {
 		var pkg listedPackage
 
-		err = dec.Decode(&pkg)
+		err = jsonv2.UnmarshalDecode(dec, &pkg, jsonkit.Lenient())
 		if errors.Is(err, io.EOF) {
 			return pkgs, nil
 		}

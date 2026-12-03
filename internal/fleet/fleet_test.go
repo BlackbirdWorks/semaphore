@@ -3,7 +3,7 @@ package fleet_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"maps"
@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/fleet"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -753,9 +754,9 @@ func bulkAll(ctx context.Context, client *http.Client, base string, flt *fleet.F
 	for _, set := range flt.Sets {
 		evc := &set.Contexts[0]
 
-		data, err := json.Marshal(map[string]any{
+		data, err := jsonv2.Marshal(map[string]any{
 			bodyContext: ofrepContext(evc),
-		})
+		}, jsonkit.Wire())
 		if err != nil {
 			return fmt.Errorf("encode: %w", err)
 		}

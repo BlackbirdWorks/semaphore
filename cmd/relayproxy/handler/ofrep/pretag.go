@@ -2,7 +2,6 @@ package ofrep
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -10,6 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -128,10 +128,12 @@ func (h *EvaluateCtrl) writeTagged(
 		}
 	}()
 
-	err := json.NewEncoder(buf).Encode(response)
+	err := jsonkit.MarshalWrite(buf, response)
 	if err != nil {
 		return fmt.Errorf("writing the OFREP response: encoding the JSON response: %w", err)
 	}
+
+	buf.WriteByte('\n')
 
 	tag := middleware.BodyTag(buf.Bytes())
 	if remember {

@@ -1,7 +1,7 @@
 package corehttp_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -688,7 +689,7 @@ func getChange(t *testing.T, url string, headers http.Header) changeAnswer {
 	require.Equal(t, http.StatusOK, status, string(body))
 
 	var got changeAnswer
-	require.NoError(t, json.Unmarshal(body, &got))
+	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	return got
 }

@@ -3,7 +3,8 @@ package semaphore_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -48,27 +50,109 @@ const (
 // CollectEvalDataRequest has the name of the request of the handler: the decoder puts it in the text of an error.
 type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
-	Events referenceEvents               `json:"events"`
+	Events Events                        `json:"events"`
 }
 
-// referenceEvents is the list of events as a slice of maps decodes it, with the text of an error that the handler
+// Events is the list of events as a slice of maps decodes it, with the text of an error that the handler
 // gave it (the decoder of the whole request, as far as the handler could tell). raws holds the text of each event: a
 // map has no order of its keys, and the reference needs the one of the text, see [referenceResolved].
-type referenceEvents struct {
+type Events struct {
 	items []map[string]any
-	raws  []json.RawMessage
+	raws  []jsontext.Value
 }
 
-func (r *referenceEvents) UnmarshalJSON(data []byte) error {
+// errNotObject is the error of an event that is not an object, when the stock read has none.
+var errNotObject = errors.New("event is not an object")
+
+// plainValue is one JSON value read as v1 read an any: a number is a float64, a repeated member replaces the earlier
+// one whatever its kind (v2 merges two objects). Each kind is read by the stock decoder; the method picks the kind.
+type plainValue struct{ value any }
+
+func (p *plainValue) UnmarshalJSON(data []byte) error {
+	switch jsontext.Value(data).Kind() {
+	case jsontext.KindBeginObject:
+		var members map[string]plainValue
+
+		err := jsonkit.Unmarshal(data, &members)
+		if err != nil {
+			return fmt.Errorf("read value: %w", err)
+		}
+
+		object := make(map[string]any, len(members))
+		for name, member := range members {
+			object[name] = member.value
+		}
+
+		p.value = object
+	case jsontext.KindBeginArray:
+		var elems []plainValue
+
+		err := jsonkit.Unmarshal(data, &elems)
+		if err != nil {
+			return fmt.Errorf("read value: %w", err)
+		}
+
+		list := make([]any, len(elems))
+		for i, elem := range elems {
+			list[i] = elem.value
+		}
+
+		p.value = list
+	case jsontext.KindInvalid, jsontext.KindNull, jsontext.KindFalse, jsontext.KindTrue, jsontext.KindString,
+		jsontext.KindNumber, jsontext.KindEndObject, jsontext.KindEndArray:
+		var scalar any
+
+		err := jsonkit.Unmarshal(data, &scalar)
+		if err != nil {
+			return fmt.Errorf("read value: %w", err)
+		}
+
+		p.value = scalar
+	}
+
+	return nil
+}
+
+func (r *Events) UnmarshalJSON(data []byte) error {
 	// a request that has the key twice calls this twice: the second events replace the first, none of the first stays
 	r.items, r.raws = nil, nil
 
-	err := json.Unmarshal(data, &r.items)
+	// The replacing read decides what the events are. When it fails, or an event is not an object, the stock read gives
+	// the text of the error.
+	var decoded []plainValue
+
+	err := jsonkit.Unmarshal(data, &decoded)
+	if err == nil {
+		r.items = nil
+
+		if decoded != nil {
+			r.items = make([]map[string]any, len(decoded))
+		}
+
+		for i, event := range decoded {
+			object, isObject := event.value.(map[string]any)
+			if event.value != nil && !isObject {
+				err = errNotObject
+			}
+
+			r.items[i] = object
+		}
+	}
+
 	if err != nil {
+		var stock []map[string]any
+
+		stockErr := jsonkit.Unmarshal(data, &stock)
+		if stockErr != nil {
+			err = stockErr
+		}
+
+		r.items = nil
+
 		return referenceNamed(err)
 	}
 
-	err = json.Unmarshal(data, &r.raws)
+	err = jsonv2.Unmarshal(data, &r.raws, jsonkit.Lenient())
 	if err != nil {
 		return referenceNamed(err)
 	}
@@ -78,27 +162,26 @@ func (r *referenceEvents) UnmarshalJSON(data []byte) error {
 
 // keyOrder is the keys of an object in the order of the text, a key that is written twice at the place of its last
 // write; nil for a value that is not an object.
-func keyOrder(raw json.RawMessage) []string {
-	dec := json.NewDecoder(bytes.NewReader(raw))
+func keyOrder(raw jsontext.Value) []string {
+	dec := jsontext.NewDecoder(bytes.NewReader(raw), jsonkit.Lenient())
 
-	first, err := dec.Token()
-	if delim, ok := first.(json.Delim); err != nil || !ok || delim != '{' {
+	first, err := dec.ReadToken()
+	if err != nil || first.Kind() != '{' {
 		return nil
 	}
 
 	last := map[string]int{}
 
-	for pos := 0; dec.More(); pos++ {
-		token, tokenErr := dec.Token()
-
-		name, ok := token.(string)
-		if tokenErr != nil || !ok {
+	for pos := 0; dec.PeekKind() == '"'; pos++ {
+		token, tokenErr := dec.ReadToken()
+		if tokenErr != nil {
 			return nil
 		}
 
-		var skipped json.RawMessage
+		name := token.String()
 
-		if dec.Decode(&skipped) != nil {
+		_, valueErr := dec.ReadValue()
+		if valueErr != nil {
 			return nil
 		}
 
@@ -123,7 +206,7 @@ func referenceFeatureFields() []string {
 // exactly, mapstructure takes the first of the keys that are the field without case in the order of its map, which is
 // random: the reference sees only the one that is written last in the text, as the collector takes it, and the rest of
 // those keys are left out. A key that names a field exactly, and the keys that no field matches, stay as they are.
-func referenceResolved(event map[string]any, raw json.RawMessage) map[string]any {
+func referenceResolved(event map[string]any, raw jsontext.Value) map[string]any {
 	resolved := maps.Clone(event)
 
 	var order []string
@@ -163,30 +246,8 @@ func referenceResolved(event map[string]any, raw json.RawMessage) map[string]any
 }
 
 func referenceNamed(err error) error {
-	var typeErr *json.UnmarshalTypeError
-	if !errors.As(err, &typeErr) {
-		return fmt.Errorf("decode the events: %w", err)
-	}
-
-	if typeErr.Field != "" {
-		return &referenceElementError{err: typeErr}
-	}
-
-	named := *typeErr
-	named.Struct = "CollectEvalDataRequest"
-	named.Field = "events"
-
-	return &named
+	return fmt.Errorf("%w", err)
 }
-
-type referenceElementError struct{ err *json.UnmarshalTypeError }
-
-func (e *referenceElementError) Error() string {
-	return "json: cannot unmarshal " + e.err.Value + " into CollectEvalDataRequest.events." + e.err.Field +
-		" of type " + e.err.Type.String()
-}
-
-func (e *referenceElementError) Unwrap() error { return e.err }
 
 // referenceCreationDate returns the date in seconds.
 func referenceCreationDate(input int64) int64 {
@@ -212,7 +273,7 @@ func referenceMillis(input int64) int {
 
 // referenceFeature converts an event, and says whether its creation date was in milliseconds.
 func referenceFeature(
-	event map[string]any, raw json.RawMessage, meta exporter.FeatureEventMetadata,
+	event map[string]any, raw jsontext.Value, meta exporter.FeatureEventMetadata,
 ) (*exporter.FeatureEvent, int, error) {
 	var featureEv exporter.FeatureEvent
 
@@ -238,12 +299,17 @@ func referenceFeature(
 func referenceTracking(event map[string]any) (*exporter.TrackingEvent, int, error) {
 	var trackingEv exporter.TrackingEvent
 
-	marshalled, err := json.Marshal(event)
+	// encoding/json (v1) skipped a null member of a struct; encoding/json/v2 sets the zero value, which a member of the
+	// same name without case that came before would lose
+	present := maps.Clone(event)
+	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
+
+	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("marshal tracking event: %w", err)
 	}
 
-	err = json.Unmarshal(marshalled, &trackingEv)
+	err = jsonv2.Unmarshal(marshalled, &trackingEv, jsonkit.Lenient())
 	if err != nil {
 		return nil, 0, fmt.Errorf("unmarshal tracking event: %w", err)
 	}
@@ -276,7 +342,7 @@ func referenceAnswer(body []byte) (string, string) {
 		counts.WriteString(counted)
 	}
 
-	return out.String(), counts.String()
+	return strings.ReplaceAll(out.String(), "json: unable to ", "json: cannot "), counts.String()
 }
 
 // referenceOne is the answer to a body for a flag set that tells (and is public) or not, and the counters of the line
@@ -285,7 +351,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 	var request CollectEvalDataRequest
 
 	if len(body) > 0 {
-		err := json.Unmarshal(body, &request)
+		err := jsonv2.Unmarshal(body, &request, jsonkit.Lenient())
 		if err != nil {
 			return fmt.Sprintf("%d %q\n", 400, referenceRefusal(err)), noCounters
 		}

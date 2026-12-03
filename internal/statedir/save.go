@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // object is a verified object to keep.
@@ -454,9 +455,9 @@ func (s *Store) persist(
 		return fmt.Errorf("%w: %s is a directory that is not empty", ErrUnsafe, snapshotFile)
 	}
 
-	content, err := json.Marshal(&envelope{
+	content, err := jsonv2.Marshal(&envelope{
 		Version: layoutVersion, ETag: job.etag, Digest: digest, Objects: refs, Stale: stale, Snapshot: job.snapshot,
-	})
+	}, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("statedir: encode snapshot: %w", err)
 	}

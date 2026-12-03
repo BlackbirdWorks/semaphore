@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // lockedBuffer is the writer of the injected log handler of the tests.
@@ -98,7 +99,7 @@ func TestFlagSources_InvalidFlagFile(t *testing.T) {
 		_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
 		var info model.InfoResponse
-		require.NoError(t, json.Unmarshal(body, &info))
+		require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
 		require.NotNil(t, info.Config.FlagSources)
 
 		return info.Config.FlagSources.Invalid
@@ -177,7 +178,7 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 		_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
 		var out model.InfoResponse
-		require.NoError(t, json.Unmarshal(body, &out))
+		require.NoError(t, jsonv2.Unmarshal(body, &out, jsonkit.Lenient()))
 		require.NotNil(t, out.Config)
 
 		// the key is "admin-key": its only legitimate appearance is inside the code "admin-key-collision"

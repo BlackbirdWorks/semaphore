@@ -3,7 +3,6 @@ package flagdata
 import (
 	"cmp"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -15,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/controlplane/flagcheck"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // builtObj is a manifest object with its bytes.
@@ -171,7 +171,7 @@ func plainTreeOf(body []byte, format string) (*controlplane.FlagsTree, []control
 		return nil, nil, false
 	}
 
-	if json.Valid(body) {
+	if jsonkit.Valid(body) {
 		return nil, nil, false
 	}
 

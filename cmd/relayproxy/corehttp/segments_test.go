@@ -3,7 +3,8 @@ package corehttp_test
 import (
 	"bufio"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -75,7 +77,7 @@ func ofrepResult(t *testing.T, rig *v2, key string) bool {
 		Value bool `json:"value"`
 	}
 
-	require.NoError(t, json.Unmarshal(body, &got))
+	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	return got.Value
 }
@@ -109,7 +111,7 @@ func TestE2E_StaticSegmentsTargetThroughOFREP(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse
-	require.NoError(t, json.Unmarshal(body, &info))
+	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	var counts *model.SegmentCountsInfo
@@ -169,7 +171,7 @@ func TestE2E_PublicFlagsAreTargetedByTheirStaticSegments(t *testing.T) {
 				Value bool `json:"value"`
 			}
 
-			require.NoError(t, json.Unmarshal(body, &got))
+			require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantValue, got.Value)
 		})
 	}
@@ -592,7 +594,7 @@ func evalOFREP(t *testing.T, rig *v2, flag, key string) evalBody {
 
 	var got evalBody
 
-	require.NoError(t, json.Unmarshal(body, &got))
+	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	return got
 }
@@ -609,7 +611,7 @@ func evalGOFF(t *testing.T, rig *v2, flag, key string) (bool, map[string]any) {
 		Cacheable bool           `json:"cacheable"`
 	}
 
-	require.NoError(t, json.Unmarshal(body, &got))
+	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	return got.Cacheable, got.Metadata
 }
@@ -651,7 +653,7 @@ func tryInfo(ctx context.Context, rig *v2) (*model.ConfigInfo, int, error) {
 
 	var info model.InfoResponse
 
-	err = json.Unmarshal(body, &info)
+	err = jsonv2.Unmarshal(body, &info, jsonkit.Lenient())
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("decode: %w", err)
 	}
@@ -790,7 +792,7 @@ func assertNotCacheable(t *testing.T, rig *v2) {
 		} `json:"flags"`
 	}
 
-	require.NoError(t, json.Unmarshal(body, &bulk))
+	require.NoError(t, jsonv2.Unmarshal(body, &bulk, jsonkit.Lenient()))
 
 	seen := 0
 
@@ -817,10 +819,10 @@ func assertFlagConfigurationSegments(t *testing.T, rig *v2, want map[string]stri
 	require.Equal(t, http.StatusOK, code, string(body))
 
 	var got struct {
-		Flags map[string]json.RawMessage `json:"flags"`
+		Flags map[string]jsontext.Value `json:"flags"`
 	}
 
-	require.NoError(t, json.Unmarshal(body, &got))
+	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	for flag, fragment := range want {
 		require.Contains(t, got.Flags, flag)

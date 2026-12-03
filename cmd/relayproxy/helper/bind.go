@@ -2,12 +2,12 @@ package helper
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"sync"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -56,7 +56,7 @@ func BindBody(r *http.Request, target any) error {
 
 // DecodeJSON decodes a JSON document in target. A failure is a 400.
 func DecodeJSON(data []byte, target any) error {
-	err := json.Unmarshal(data, target)
+	err := jsonkit.Unmarshal(data, target)
 	if err != nil {
 		return WrapHTTPError(http.StatusBadRequest, err)
 	}

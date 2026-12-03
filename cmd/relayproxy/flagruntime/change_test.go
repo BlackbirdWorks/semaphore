@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"embed"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"math"
 	"reflect"
 	"runtime"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
@@ -230,7 +231,7 @@ func TestChange_Bytes(t *testing.T) {
 		got[name] = change
 	}
 
-	gotJSON, err := json.MarshalIndent(got, "", "  ")
+	gotJSON, err := jsonv2.Marshal(got, jsonkit.Indented("  "))
 	require.NoError(t, err)
 
 	fixture.Assert(t, fixturesFS, "change.json", append(gotJSON, '\n'))

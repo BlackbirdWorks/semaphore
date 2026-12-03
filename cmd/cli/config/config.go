@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // The values of --output.
@@ -206,7 +206,7 @@ func checkOutput(format string) error {
 type jsonValidation struct {
 	File  string     `json:"file"`
 	Valid bool       `json:"valid"`
-	Error *jsonError `json:"error,omitempty"`
+	Error *jsonError `json:"error,omitzero"`
 }
 
 // jsonError is the first error of an invalid file.
@@ -214,7 +214,7 @@ type jsonValidation struct {
 //nolint:govet // field order is the order of the JSON output
 type jsonError struct {
 	Path    string `json:"path,omitempty"`
-	Line    int    `json:"line,omitempty"`
+	Line    int    `json:"line,omitzero"`
 	Message string `json:"message"`
 }
 
@@ -263,10 +263,12 @@ func printValidation(w io.Writer, output string, report *jsonValidation, text st
 }
 
 func writeJSON(w io.Writer, v any) error {
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
+	data, err := jsonkit.MarshalLine(v, jsonkit.Indented("  "))
+	if err != nil {
+		return fmt.Errorf("write output: %w", err)
+	}
 
-	err := enc.Encode(v)
+	_, err = w.Write(data)
 	if err != nil {
 		return fmt.Errorf("write output: %w", err)
 	}

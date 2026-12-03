@@ -1,13 +1,14 @@
 package cloudfake
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -52,7 +53,7 @@ func gcsError(w http.ResponseWriter, status int, message string, header map[stri
 
 	doc.Error.Code, doc.Error.Message = status, message
 
-	body, err := json.Marshal(doc)
+	body, err := jsonv2.Marshal(doc, jsonkit.Wire())
 	if err == nil {
 		_, _ = w.Write(body)
 	}

@@ -1,7 +1,6 @@
 package flagstate
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -37,7 +36,7 @@ func (w *ObjectWriter) Int(value int64) { w.token(jsontext.Int(value)) }
 func (w *ObjectWriter) Bool(value bool) { w.token(jsontext.Bool(value)) }
 
 // Raw writes bytes that are a valid JSON value as they are.
-func (w *ObjectWriter) Raw(value json.RawMessage) {
+func (w *ObjectWriter) Raw(value jsontext.Value) {
 	if w.err != nil {
 		return
 	}

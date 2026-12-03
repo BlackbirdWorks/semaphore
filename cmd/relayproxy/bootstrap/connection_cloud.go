@@ -192,9 +192,9 @@ func (c *CloudConnection) member() any {
 type GoogleStorageConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
-	Type     string         `json:"type"               jsonschema:"enum=googleStorage" yaml:"type"`
-	Bucket   string         `json:"bucket,omitempty"   yaml:"bucket,omitempty"`
+	Timeouts *CloudTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
+	Type     string         `json:"type"              jsonschema:"enum=googleStorage" yaml:"type"`
+	Bucket   string         `json:"bucket,omitempty"  yaml:"bucket,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
 	Prefix string `json:"prefix,omitempty" yaml:"prefix,omitempty"`
 	// Endpoint overrides the JSON API address, for an emulator: https, or http for a loopback host.
@@ -209,7 +209,7 @@ type GoogleStorageConnection struct {
 type AzureBlobStorageConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	Timeouts    *CloudTimeouts `json:"timeouts,omitempty"    yaml:"timeouts,omitempty"`
+	Timeouts    *CloudTimeouts `json:"timeouts,omitzero"     yaml:"timeouts,omitempty"`
 	Type        string         `json:"type"                  jsonschema:"enum=azureBlobStorage" yaml:"type"`
 	AccountName string         `json:"accountName,omitempty" yaml:"accountName,omitempty"`
 	Container   string         `json:"container,omitempty"   yaml:"container,omitempty"`

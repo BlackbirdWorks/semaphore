@@ -1,13 +1,13 @@
 package ofrepconformance
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Requirement identifiers, as returned by [Spec.Requirements]. A conformance case reports what it exercised with
@@ -314,12 +314,14 @@ func (s *Spec) observedSecurity(req *Exchange) []string {
 func observedBody(s *Spec, req *Exchange) []string {
 	ids := s.observedSecurity(req)
 
-	var doc map[string]any
+	var parsed literal
 
-	dec := json.NewDecoder(bytes.NewReader(req.Body))
-	dec.UseNumber()
+	if jsonkit.Unmarshal(req.Body, &parsed) != nil {
+		return ids
+	}
 
-	if dec.Decode(&doc) != nil {
+	doc, isObject := parsed.value.(map[string]any)
+	if !isObject {
 		return ids
 	}
 
@@ -361,7 +363,7 @@ func observedItem(item map[string]any) []string {
 		return []string{BranchID("booleanFlag")}
 	case string:
 		return []string{BranchID("stringFlag")}
-	case json.Number:
+	case jsonkit.Number:
 		if strings.ContainsAny(typed.String(), ".eE") {
 			return []string{BranchID("floatFlag")}
 		}

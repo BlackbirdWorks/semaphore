@@ -10,10 +10,10 @@ type Config struct {
 	Connections   map[string]Connection `json:"connections,omitempty"  yaml:"connections,omitempty"`
 	Exporters     map[string]Exporter   `json:"exporters,omitempty"    yaml:"exporters,omitempty"`
 	Notifiers     map[string]Notifier   `json:"notifiers,omitempty"    yaml:"notifiers,omitempty"`
-	ControlPlane  *ControlPlane         `json:"controlPlane,omitempty" yaml:"controlPlane,omitempty"`
-	Flags         *DefaultFlagSet       `json:"flags,omitempty"        yaml:"flags,omitempty"`
-	FlagSets      *FlagSets             `json:"flagSets,omitempty"     yaml:"flagSets,omitempty"`
-	Segments      *Segments             `json:"segments,omitempty"     yaml:"segments,omitempty"`
+	ControlPlane  *ControlPlane         `json:"controlPlane,omitzero"  yaml:"controlPlane,omitempty"`
+	Flags         *DefaultFlagSet       `json:"flags,omitzero"         yaml:"flags,omitempty"`
+	FlagSets      *FlagSets             `json:"flagSets,omitzero"      yaml:"flagSets,omitempty"`
+	Segments      *Segments             `json:"segments,omitzero"      yaml:"segments,omitempty"`
 	Server        Server                `json:"server,omitzero"        yaml:"server"`
 	Observability Observability         `json:"observability,omitzero" yaml:"observability"`
 	Evaluation    Evaluation            `json:"evaluation,omitzero"    yaml:"evaluation"`
@@ -60,13 +60,13 @@ type Server struct {
 	// Collector limits the body of the data collector endpoint.
 	Collector Collector `json:"collector,omitzero" yaml:"collector,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.
-	HideBanner bool `json:"hideBanner,omitempty" yaml:"hideBanner,omitempty"`
+	HideBanner bool `json:"hideBanner,omitzero" yaml:"hideBanner,omitempty"`
 }
 
 // Listener is one address the relay listens on.
 type Listener struct {
 	// TLS makes the listener serve TLS. The unix socket never does.
-	TLS     *TLS   `json:"tls,omitempty"     yaml:"tls,omitempty"`
+	TLS     *TLS   `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Name    string `json:"name"              yaml:"name"`
 	Address string `json:"address,omitempty" yaml:"address"`
 	// Role is "api" (default) or "ops".
@@ -91,5 +91,5 @@ type Evaluation struct {
 	Environment string `json:"environment,omitempty" yaml:"environment,omitempty"`
 	// DisableSemaphoreMetadata keeps the semaphore_cacheable key out of the metadata of the OFREP answers; the
 	// legacy gofeatureflag_cacheable key is always sent.
-	DisableSemaphoreMetadata bool `json:"disableSemaphoreMetadata,omitempty" yaml:"disableSemaphoreMetadata,omitempty"`
+	DisableSemaphoreMetadata bool `json:"disableSemaphoreMetadata,omitzero" yaml:"disableSemaphoreMetadata,omitempty"`
 }

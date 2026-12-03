@@ -2,7 +2,8 @@ package flagruntime_test
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // errRefused is what the veto hook of the tests returns.
@@ -620,17 +622,17 @@ func TestStoredStatusHasNoEventCount(t *testing.T) {
 
 	round := harness.feed(content(1, simpleObjs(t, 1)))
 
-	stored, err := json.Marshal(harness.holder.Load().Status)
+	stored, err := jsonv2.Marshal(harness.holder.Load().Status, jsonkit.Wire())
 	require.NoError(t, err)
 
-	var status map[string]json.RawMessage
+	var status map[string]jsontext.Value
 
-	require.NoError(t, json.Unmarshal(stored, &status))
+	require.NoError(t, jsonv2.Unmarshal(stored, &status, jsonkit.Lenient()))
 
 	assert.JSONEq(t, `{"outcome":"applied","code":"applied","detail":"","generation":1,"snapshot":1}`,
 		string(status["lastReload"]), "the status carries the reload, and no event count")
 
-	reported, err := json.Marshal(round)
+	reported, err := jsonv2.Marshal(round, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.JSONEq(t,

@@ -2,7 +2,7 @@ package controlplane
 
 import (
 	"cmp"
-	"encoding/json"
+	"encoding/json/jsontext"
 	"math"
 	"slices"
 	"strconv"
@@ -462,13 +462,13 @@ func isJSONNumber(text string) bool {
 		return false
 	}
 
-	return json.Valid([]byte(text))
+	return validJSON([]byte(text))
 }
 
-// jsonNumberType types a [json.Number] as the writers would write it: a JSON number in range, and an integer
-// within the int64 range (the engine's YAML loader does not type a larger one).
-func jsonNumberType(number json.Number) string {
-	text := number.String()
+// jsonNumberType types a number literal (a [jsontext.Value] that holds a JSON number) as the writers would write it:
+// a JSON number in range, and an integer within the int64 range (the engine's YAML loader does not type a larger one).
+func jsonNumberType(number jsontext.Value) string {
+	text := string(number)
 
 	_, err := jsonNumber(text)
 	if err != nil || !isJSONNumber(text) {
@@ -502,7 +502,7 @@ func variationType(value any) string {
 		return "bool"
 	case int, int8, int16, int32, int64, uint8, uint16, uint32, float32, float64:
 		return typeNumber
-	case json.Number:
+	case jsontext.Value:
 		return jsonNumberType(typed)
 	case uint:
 		return uintType(uint64(typed))

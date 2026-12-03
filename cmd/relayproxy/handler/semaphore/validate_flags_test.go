@@ -1,7 +1,7 @@
 package semaphore_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -15,6 +15,7 @@ import (
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -105,7 +106,7 @@ func assertValidateResult(
 	assert.Equal(t, wantStatus, rec.Code)
 
 	var got controller.FlagValidationResponse
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 	assert.Equal(t, "v1.2.3", got.Version)
 	assert.Equal(t, wantValid, got.Valid)
 	normalizeAltMessage(got.Errors, altMessage, wantErrors)

@@ -1,0 +1,3 @@
+id: ff1fe653bb6557a3
+event: message
+data: {"type":"refetchEvaluation","etag":"ff1fe653bb6557a3","lastModified":<time>}

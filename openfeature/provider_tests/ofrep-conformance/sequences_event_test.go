@@ -1,7 +1,6 @@
 package ofrepconformance_test
 
 import (
-	"encoding/json"
 	"strconv"
 	"testing"
 	"time"
@@ -10,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // A notification of the configuration the relay started with, delivered to a client that subscribed after it was
@@ -27,9 +27,9 @@ func TestSequenceEventSkipsTheNotificationOfAnOlderConfiguration(t *testing.T) {
 
 	client := &sseClient{events: make(chan sseEvent, 3)}
 
-	client.events <- sseEvent{Type: eventRefetch, ETag: "old", LastModified: json.Number(strconv.FormatInt(stale, 10))}
+	client.events <- sseEvent{Type: eventRefetch, ETag: "old", LastModified: jsonkit.Number(strconv.FormatInt(stale, 10))}
 
-	client.events <- sseEvent{Type: eventRefetch, ETag: "new", LastModified: json.Number(strconv.FormatInt(fresh, 10))}
+	client.events <- sseEvent{Type: eventRefetch, ETag: "new", LastModified: jsonkit.Number(strconv.FormatInt(fresh, 10))}
 
 	run := &sequenceRun{
 		store: store, streams: map[string]*sseClient{"s1": client}, vars: map[string]map[string]string{},

@@ -7,7 +7,7 @@ package folderloader
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -298,7 +299,7 @@ func marshalFlags(format string, flags map[string]dto.DTO) ([]byte, error) {
 		err = toml.NewEncoder(buf).Encode(flags)
 		out = buf.Bytes()
 	default:
-		out, err = json.Marshal(flags)
+		out, err = jsonv2.Marshal(flags, jsonkit.Wire())
 	}
 
 	if err != nil {

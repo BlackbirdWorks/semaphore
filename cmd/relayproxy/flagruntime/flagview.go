@@ -2,7 +2,7 @@ package flagruntime
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
 	"strconv"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Configuration returns the flags of the flag set as the flag configuration endpoint lists them. A name in keys that
@@ -126,12 +127,12 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 	table.WriteByte('{')
 
 	for idx, key := range keys {
-		flagJSON, err := json.Marshal(flags[key])
+		flagJSON, err := jsonv2.Marshal(flags[key], jsonkit.Wire())
 		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag %q: %w", key, err)}
 		}
 
-		keyJSON, err := json.Marshal(key)
+		keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())
 		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag key %q: %w", key, err)}
 		}
@@ -185,7 +186,7 @@ func (f *FlagSet) ChangeBody() ([]byte, error) {
 			return
 		}
 
-		body, err := json.Marshal(memo.change)
+		body, err := jsonv2.Marshal(memo.change, jsonkit.Wire())
 		if err != nil {
 			memo.body = changeBody{err: fmt.Errorf("encoding the flag change: %w", err)}
 

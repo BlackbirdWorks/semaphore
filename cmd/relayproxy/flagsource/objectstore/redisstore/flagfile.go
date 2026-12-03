@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // assemble reads every key under prefix and returns one JSON object: the key without the prefix is the name of a flag,
@@ -28,7 +29,7 @@ func (s *Store) assemble(ctx context.Context, prefix string, limit int64) ([]byt
 	flags := 0
 
 	err = s.values(ctx, keys, limit, func(key string, value []byte) error {
-		name, nameErr := json.Marshal(strings.TrimPrefix(key, prefix), jsontext.AllowInvalidUTF8(true))
+		name, nameErr := json.Marshal(strings.TrimPrefix(key, prefix), jsonkit.Readable())
 		if nameErr != nil {
 			return errNotJSON()
 		}

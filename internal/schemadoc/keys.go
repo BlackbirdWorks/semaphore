@@ -1,12 +1,14 @@
 package schemadoc
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Key is one key of a schema: its path, type and constraints.
@@ -56,7 +58,7 @@ type walker struct {
 func Keys(raw []byte) ([]Key, error) {
 	var doc object
 
-	err := json.Unmarshal(raw, &doc)
+	err := jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient())
 	if err != nil {
 		return nil, fmt.Errorf("decode schema: %w", err)
 	}
@@ -345,7 +347,7 @@ func scalar(value any) string {
 	case float64:
 		return strconv.FormatFloat(typed, 'f', -1, 64)
 	default:
-		raw, err := json.Marshal(value)
+		raw, err := jsonv2.Marshal(value, jsonkit.Wire())
 		if err != nil {
 			return ""
 		}

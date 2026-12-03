@@ -5,7 +5,8 @@ package s3retrieverv2_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/s3retrieverv2"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -43,8 +45,8 @@ func flagYAML(key, value string) []byte {
 func flagKeys(t *testing.T, content []byte) []string {
 	t.Helper()
 
-	var m map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(content, &m))
+	var m map[string]jsontext.Value
+	require.NoError(t, jsonv2.Unmarshal(content, &m, jsonkit.Lenient()))
 
 	keys := make([]string, 0, len(m))
 	for k := range m {

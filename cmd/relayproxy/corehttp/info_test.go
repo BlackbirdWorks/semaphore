@@ -2,7 +2,8 @@ package corehttp_test
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os"
@@ -28,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -82,10 +84,10 @@ func infoConfig(t *testing.T, status *relaycore.Status) []byte {
 	require.Equal(t, http.StatusOK, code)
 
 	var info struct {
-		Config json.RawMessage `json:"config"`
+		Config jsontext.Value `json:"config"`
 	}
 
-	require.NoError(t, json.Unmarshal(body, &info))
+	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
 
 	return info.Config
 }
@@ -95,7 +97,7 @@ func infoOfStatus(t *testing.T, status *relaycore.Status) model.ConfigInfo {
 
 	var cfg model.ConfigInfo
 
-	require.NoError(t, json.Unmarshal(infoConfig(t, status), &cfg))
+	require.NoError(t, jsonv2.Unmarshal(infoConfig(t, status), &cfg, jsonkit.Lenient()))
 
 	return cfg
 }
@@ -234,7 +236,7 @@ func TestInfo(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			want, err := json.Marshal(tt.want)
+			want, err := jsonv2.Marshal(tt.want, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.JSONEq(t, string(want), string(infoConfig(t, tt.status)))
@@ -344,7 +346,7 @@ func configInfoOf(t *testing.T, base string) *model.InfoResponse {
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse
-	require.NoError(t, json.Unmarshal(body, &info))
+	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	return &info
@@ -556,7 +558,7 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 		assert.NotContains(t, string(body), secretValue)
 
 		var info model.InfoResponse
-		require.NoError(t, json.Unmarshal(body, &info))
+		require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
 		require.NotNil(t, info.Config)
 
 		return info.Config.UnknownFields

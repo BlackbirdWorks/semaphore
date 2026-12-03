@@ -14,5 +14,5 @@ type OFREPSSEEvent struct {
 	// checks its control plane before it answers.
 	ETag string `example:"3f9a1c" json:"etag,omitempty"`
 	// LastModified is the unix timestamp (in seconds) of the flag configuration change.
-	LastModified int64 `example:"1771622898" json:"lastModified,omitempty"`
+	LastModified int64 `example:"1771622898" json:"lastModified,omitzero"`
 }

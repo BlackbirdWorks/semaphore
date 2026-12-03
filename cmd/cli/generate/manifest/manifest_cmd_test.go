@@ -69,8 +69,8 @@ func TestManifestCmd(t *testing.T) {
 			name:        "should error if the default value cannot be encoded",
 			args:        []string{"--config=testdata/input/flag-nan.yaml"},
 			assertError: assert.Error,
-			expectedError: "encoding the flag manifest: json: error calling MarshalJSON for type *model.FlagManifest: " +
-				"encoding the flag manifest: json: unsupported value: NaN",
+			// encoding/json/v2 words the start of such an error with "cannot" or "unable to" at random
+			expectedError: "unsupported value: NaN",
 		},
 		{
 			name:          "should error if the manifest cannot be written",
@@ -121,7 +121,7 @@ func TestManifestCmd(t *testing.T) {
 			tt.assertError(t, err)
 
 			if tt.expectedError != "" {
-				require.EqualError(t, err, tt.expectedError)
+				require.ErrorContains(t, err, tt.expectedError)
 			}
 
 			assert.Equal(t, tt.wantStdout, pterm.RemoveColorFromString(stdout.String()), "stdout is not expected")

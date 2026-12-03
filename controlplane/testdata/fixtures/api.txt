@@ -162,14 +162,14 @@ type FieldError struct {
 type Flag struct {
 	TrackEvents		*bool			`json:"trackEvents,omitempty"      yaml:"trackEvents,omitempty"`
 	Disable			*bool			`json:"disable,omitempty"          yaml:"disable,omitempty"`
-	Version			*string			`json:"version,omitempty"          yaml:"version,omitempty"`
-	Converter		*string			`json:"converter,omitempty"        yaml:"converter,omitempty"`
+	Version			*string			`json:"version,omitzero"           yaml:"version,omitempty"`
+	Converter		*string			`json:"converter,omitzero"         yaml:"converter,omitempty"`
 	Variations		map[string]any		`json:"variations,omitempty"       yaml:"variations,omitempty"`
 	Targeting		[]Rule			`json:"targeting,omitempty"        yaml:"targeting,omitempty"`
-	BucketingKey		*string			`json:"bucketingKey,omitempty"     yaml:"bucketingKey,omitempty"`
-	DefaultRule		*Rule			`json:"defaultRule,omitempty"      yaml:"defaultRule,omitempty"`
+	BucketingKey		*string			`json:"bucketingKey,omitzero"      yaml:"bucketingKey,omitempty"`
+	DefaultRule		*Rule			`json:"defaultRule,omitzero"       yaml:"defaultRule,omitempty"`
 	ScheduledRollout	[]ScheduledStep		`json:"scheduledRollout,omitempty" yaml:"scheduledRollout,omitempty"`
-	Experimentation		*Experimentation	`json:"experimentation,omitempty"  yaml:"experimentation,omitempty"`
+	Experimentation		*Experimentation	`json:"experimentation,omitzero"   yaml:"experimentation,omitempty"`
 	Metadata		map[string]any		`json:"metadata,omitempty"         yaml:"metadata,omitempty"`
 }
 type FlagCheck struct {
@@ -232,7 +232,7 @@ type ManifestObject struct {
 
 	Format	string	`json:"format" yaml:"format"`
 
-	Version	int	`json:"version,omitempty" yaml:"version,omitempty"`
+	Version	int	`json:"version,omitzero" yaml:"version,omitempty"`
 
 	Checksum	Checksum	`json:"checksum" yaml:"checksum"`
 
@@ -244,37 +244,37 @@ type ManifestObject struct {
 }
 type MemberList []string
 type ProgressiveRollout struct {
-	Initial	*ProgressiveRolloutStep	`json:"initial,omitempty" yaml:"initial,omitempty"`
-	End	*ProgressiveRolloutStep	`json:"end,omitempty"     yaml:"end,omitempty"`
+	Initial	*ProgressiveRolloutStep	`json:"initial,omitzero" yaml:"initial,omitempty"`
+	End	*ProgressiveRolloutStep	`json:"end,omitzero"     yaml:"end,omitempty"`
 }
 type ProgressiveRolloutStep struct {
-	Variation	*string		`json:"variation,omitempty"  yaml:"variation,omitempty"`
+	Variation	*string		`json:"variation,omitzero"   yaml:"variation,omitempty"`
 	Percentage	*float64	`json:"percentage,omitempty" yaml:"percentage,omitempty"`
 	Date		*"time".Time	`json:"date,omitempty"       yaml:"date,omitempty"`
 }
 type Rule struct {
-	Name			*string			`json:"name,omitempty"               yaml:"name,omitempty"`
-	Query			*string			`json:"query,omitempty"              yaml:"query,omitempty"`
-	Variation		*string			`json:"variation,omitempty"          yaml:"variation,omitempty"`
-	Percentage		map[string]float64	`json:"percentage,omitempty"         yaml:"percentage,omitempty"`
-	ProgressiveRollout	*ProgressiveRollout	`json:"progressiveRollout,omitempty" yaml:"progressiveRollout,omitempty"`
-	Disable			*bool			`json:"disable,omitempty"            yaml:"disable,omitempty"`
-	OnError			*string			`json:"onError,omitempty"            yaml:"onError,omitempty"`
+	Name			*string			`json:"name,omitzero"               yaml:"name,omitempty"`
+	Query			*string			`json:"query,omitzero"              yaml:"query,omitempty"`
+	Variation		*string			`json:"variation,omitzero"          yaml:"variation,omitempty"`
+	Percentage		map[string]float64	`json:"percentage,omitempty"        yaml:"percentage,omitempty"`
+	ProgressiveRollout	*ProgressiveRollout	`json:"progressiveRollout,omitzero" yaml:"progressiveRollout,omitempty"`
+	Disable			*bool			`json:"disable,omitempty"           yaml:"disable,omitempty"`
+	OnError			*string			`json:"onError,omitzero"            yaml:"onError,omitempty"`
 }
 type ScheduledStep struct {
-	Date		*"time".Time		`json:"date,omitempty"            yaml:"date,omitempty"`
-	TrackEvents	*bool			`json:"trackEvents,omitempty"     yaml:"trackEvents,omitempty"`
-	Disable		*bool			`json:"disable,omitempty"         yaml:"disable,omitempty"`
-	Version		*string			`json:"version,omitempty"         yaml:"version,omitempty"`
-	Variations	map[string]any		`json:"variations,omitempty"      yaml:"variations,omitempty"`
-	Targeting	[]Rule			`json:"targeting,omitempty"       yaml:"targeting,omitempty"`
-	BucketingKey	*string			`json:"bucketingKey,omitempty"    yaml:"bucketingKey,omitempty"`
-	DefaultRule	*Rule			`json:"defaultRule,omitempty"     yaml:"defaultRule,omitempty"`
-	Experimentation	*Experimentation	`json:"experimentation,omitempty" yaml:"experimentation,omitempty"`
-	Metadata	map[string]any		`json:"metadata,omitempty"        yaml:"metadata,omitempty"`
+	Date		*"time".Time		`json:"date,omitempty"           yaml:"date,omitempty"`
+	TrackEvents	*bool			`json:"trackEvents,omitempty"    yaml:"trackEvents,omitempty"`
+	Disable		*bool			`json:"disable,omitempty"        yaml:"disable,omitempty"`
+	Version		*string			`json:"version,omitzero"         yaml:"version,omitempty"`
+	Variations	map[string]any		`json:"variations,omitempty"     yaml:"variations,omitempty"`
+	Targeting	[]Rule			`json:"targeting,omitempty"      yaml:"targeting,omitempty"`
+	BucketingKey	*string			`json:"bucketingKey,omitzero"    yaml:"bucketingKey,omitempty"`
+	DefaultRule	*Rule			`json:"defaultRule,omitzero"     yaml:"defaultRule,omitempty"`
+	Experimentation	*Experimentation	`json:"experimentation,omitzero" yaml:"experimentation,omitempty"`
+	Metadata	map[string]any		`json:"metadata,omitempty"       yaml:"metadata,omitempty"`
 }
 type SegmentCache struct {
-	MaxEntries	int	`json:"maxEntries,omitempty" yaml:"maxEntries,omitempty"`
+	MaxEntries	int	`json:"maxEntries,omitzero" yaml:"maxEntries,omitempty"`
 
 	TTL	string	`json:"ttl,omitempty" yaml:"ttl,omitempty"`
 }
@@ -295,9 +295,9 @@ type SegmentDefinition struct {
 
 	OnError	string	`json:"onError,omitempty" yaml:"onError,omitempty"`
 
-	Version	*SegmentVersion	`json:"version,omitempty" yaml:"version,omitempty"`
+	Version	*SegmentVersion	`json:"version,omitzero" yaml:"version,omitempty"`
 
-	Cache	*SegmentCache	`json:"cache,omitempty" yaml:"cache,omitempty"`
+	Cache	*SegmentCache	`json:"cache,omitzero" yaml:"cache,omitempty"`
 }
 type SegmentVersion struct {
 	Value	string	`json:"value,omitempty" yaml:"value,omitempty"`

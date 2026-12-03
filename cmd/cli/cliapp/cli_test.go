@@ -2,7 +2,8 @@ package cliapp_test
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/cliapp"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -298,18 +300,16 @@ type jsonDoc struct {
 // decodeOneJSON decodes stdout as exactly one JSON value. Trailing whitespace is fine; a trailing delimiter, any
 // other text or a second value is an error.
 func decodeOneJSON(stdout string) (jsonDoc, error) {
-	dec := json.NewDecoder(strings.NewReader(stdout))
+	dec := jsontext.NewDecoder(strings.NewReader(stdout), jsonkit.Lenient())
 
 	var doc jsonDoc
 
-	err := dec.Decode(&doc)
+	err := jsonv2.UnmarshalDecode(dec, &doc, jsonkit.Lenient())
 	if err != nil {
 		return doc, fmt.Errorf("first value: %w", err)
 	}
 
-	var extra json.RawMessage
-
-	err = dec.Decode(&extra)
+	_, err = dec.ReadValue()
 	if !errors.Is(err, io.EOF) {
 		return doc, fmt.Errorf("%w after the first value: %w", errNotOneValue, err)
 	}

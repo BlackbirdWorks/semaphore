@@ -4,9 +4,9 @@ package model
 type AllFlagRequest struct {
 	// LegacyUser captures the removed `user` request field so that the API can reject it
 	// with an explicit error instead of silently ignoring it. It is never documented.
-	LegacyUser any `hidden:"true" json:"user,omitempty"`
+	LegacyUser any `hidden:"true" json:"user,omitzero"`
 	// EvaluationContext The representation of a EvaluationContext for your feature flag system.
-	EvaluationContext *EvaluationContextRequest `form:"evaluationContext" json:"evaluationContext,omitempty" query:"evaluationContext" xml:"evaluationContext,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
+	EvaluationContext *EvaluationContextRequest `form:"evaluationContext" json:"evaluationContext,omitzero" query:"evaluationContext" xml:"evaluationContext,omitempty"` //nolint:lll // struct tags (json, yaml, toml, jsonschema, mapstructure) can not be wrapped
 }
 
 // EvalFlagRequest is the request body of a single flag evaluation API.
