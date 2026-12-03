@@ -133,6 +133,28 @@ func startRedisAndAddData(t *testing.T, files []string, prefix string) *redis.Op
 	return options
 }
 
+func Test_Redis_Retrieve_ScanError(t *testing.T) {
+	t.Parallel()
+
+	options := startRedisAndAddData(t, []string{flag1Json}, "")
+
+	retriever := redisretriever.Retriever{Options: options}
+
+	err := retriever.Init(context.Background(), slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+
+	defer func() {
+		assert.NoError(t, retriever.Shutdown(context.Background()))
+	}()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err = retriever.Retrieve(ctx)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.ErrorContains(t, err, "error iterating through Redis keys")
+}
+
 func TestRedisStatus(t *testing.T) {
 	t.Parallel()
 
