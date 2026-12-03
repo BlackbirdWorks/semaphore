@@ -299,7 +299,9 @@ func (r *relayRig) awaitPassesHandled(apiKey string) {
 		return sources.Passes > 0 && sources.PassesSeen >= sources.Passes
 	}
 
-	require.Eventually(r.store.t, handled, waitBound, time.Millisecond, "the flag data did not handle the end of the pass")
+	require.Eventually(
+		r.store.t, handled, waitBound, time.Millisecond, "the flag data did not handle the end of the pass",
+	)
 }
 
 func recv(ch chan struct{}) bool {
