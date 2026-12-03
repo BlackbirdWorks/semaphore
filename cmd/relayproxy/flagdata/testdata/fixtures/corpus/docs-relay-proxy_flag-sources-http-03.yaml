@@ -1,0 +1,6 @@
+connections:
+  web:
+    type: http
+    url: https://flags.example.com
+    headers:
+      Authorization: {fromEnv: FLAGS_TOKEN}      # the value of the variable is "Bearer <token>"

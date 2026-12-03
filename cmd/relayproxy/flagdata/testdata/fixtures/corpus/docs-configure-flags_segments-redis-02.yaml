@@ -1,0 +1,11 @@
+version: 2
+connections:
+  control: {type: s3, region: us-east-1, bucket: acme-control}
+  audiences:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    username: semaphore
+    password: {fromEnv: REDIS_PASSWORD}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}

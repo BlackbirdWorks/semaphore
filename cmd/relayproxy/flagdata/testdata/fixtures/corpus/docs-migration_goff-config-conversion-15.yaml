@@ -1,0 +1,4 @@
+# /var/lib/semaphore/control/flagsets/main.yaml
+apiKeys: [app-key]
+flags:
+  - key: flags/flags.yaml

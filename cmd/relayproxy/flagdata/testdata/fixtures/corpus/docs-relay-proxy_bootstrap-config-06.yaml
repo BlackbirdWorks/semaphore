@@ -1,0 +1,3 @@
+server:
+  unixSocketPath: /run/semaphore/api.sock
+  unixSocketMode: "0660"

@@ -1,0 +1,7 @@
+version: 2
+exporters:
+  evaluations:
+    kind: kafka
+    kafka:
+      topic: semaphore-events
+      addresses: ["localhost:9092"]

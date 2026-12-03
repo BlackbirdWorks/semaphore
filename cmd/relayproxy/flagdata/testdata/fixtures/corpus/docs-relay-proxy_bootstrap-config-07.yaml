@@ -1,0 +1,7 @@
+flags:
+  sources:
+    - {connection: team-a, prefix: flags/}
+    - {connection: team-a, key: shared/flags.yaml}
+  segments:
+    - {connection: team-a, key: segments/eu.yaml}
+  apiKeys: [key-1]

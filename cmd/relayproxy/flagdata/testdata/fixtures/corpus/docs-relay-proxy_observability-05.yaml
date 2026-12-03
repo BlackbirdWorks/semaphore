@@ -1,0 +1,5 @@
+version: 2
+server:
+  listeners:
+    - {name: api, address: ":1031"}
+    - {name: ops, address: ":1032", role: ops}

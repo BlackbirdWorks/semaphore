@@ -1,0 +1,9 @@
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: churned
+    connection: audiences
+    key: semaphore:segment:{churned}
+    version:
+      key: semaphore:segment:churned:version
+      interval: 5s

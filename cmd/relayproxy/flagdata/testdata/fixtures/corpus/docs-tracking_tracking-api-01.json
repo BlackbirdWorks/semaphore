@@ -1,0 +1,15 @@
+{
+  "kind": "tracking",
+  "contextKind": "user",
+  "userKey": "94a25909-20d8-40cc-8500-fee99b569345",
+  "creationDate": 1618909178,
+  "key": "clicked-checkout",
+  "evaluationContext": {
+    "targetingKey": "94a25909-20d8-40cc-8500-fee99b569345",
+    "email": "user@example.com"
+  },
+  "trackingEventDetails": {
+    "value": 99.77,
+    "currencyCode": "USD"
+  }
+}

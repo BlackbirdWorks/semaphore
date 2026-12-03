@@ -1,0 +1,5 @@
+flagSets:
+  startTimeout: 2m
+  sources:
+    - {connection: team-a, prefix: flagsets/}
+    - {connection: team-b, prefix: flagsets/}

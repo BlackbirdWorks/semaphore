@@ -1,0 +1,29 @@
+# goff-proxy.yaml
+logLevel: debug
+logFormat: logfmt
+hideBanner: true
+enablePprof: true
+server:
+  port: 1031
+  monitoringPort: 1032
+openTelemetryOtlpEndpoint: otel-collector:4317
+otel:
+  service:
+    name: acme-flags
+  traces:
+    sampler: parentbased_traceidratio
+retrievers:
+  - kind: file
+    path: /goff/flags.goff.yaml
+exporters:
+  - kind: kafka
+    kafka:
+      topic: goff-events
+      addresses:
+        - kafka-1:9092
+        - kafka-2:9092
+    flushInterval: 5000
+    maxEventInMemory: 5000
+authorizedKeys:
+  evaluation:
+    - app-key

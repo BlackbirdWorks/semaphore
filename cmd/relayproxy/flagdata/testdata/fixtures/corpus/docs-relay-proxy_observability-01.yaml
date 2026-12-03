@@ -1,0 +1,4 @@
+observability:
+  logging:
+    level: error
+    format: json

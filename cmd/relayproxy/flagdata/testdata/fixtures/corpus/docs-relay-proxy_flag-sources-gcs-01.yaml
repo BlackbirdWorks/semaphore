@@ -1,0 +1,12 @@
+version: 2
+connections:
+  gcs:
+    type: googleStorage
+    bucket: acme-flags
+    prefix: team-a                              # optional: every key lives below team-a/
+    credentialsJson: {fromFile: /run/secrets/gcs-key.json}   # optional: see Credentials
+    maxRequestsPerSecond: 20                    # optional
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: gcs, prefix: flagsets/}      # lists gs://acme-flags/team-a/flagsets/

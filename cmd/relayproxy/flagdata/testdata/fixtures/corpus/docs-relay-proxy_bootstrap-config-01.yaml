@@ -1,0 +1,3 @@
+accessKeyId: {fromEnv: DEV_S3_ACCESS_KEY}          # value of the environment variable
+secretAccessKey: {fromFile: /run/secrets/s3-key}   # content of the file, trailing newline removed
+cert: {fromEnvB64: TLS_CERT_B64}                   # variable holds the value base64-encoded; the relay decodes it

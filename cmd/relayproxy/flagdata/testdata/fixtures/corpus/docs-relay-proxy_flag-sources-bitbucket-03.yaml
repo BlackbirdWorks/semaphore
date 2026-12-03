@@ -1,0 +1,12 @@
+version: 2
+connections:
+  repo:
+    type: bitbucket
+    repositorySlug: acme/flags
+    endpoint: https://bitbucket-proxy.example.com/api
+    bitbucketToken: {fromFile: /run/secrets/bitbucket-token}
+    tls:
+      caBundleFile: /etc/ssl/company-ca.pem      # when the server has a private certificate authority
+flagSets:
+  sources:
+    - {connection: repo, key: flagsets/checkout.yaml}

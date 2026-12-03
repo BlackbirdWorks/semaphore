@@ -1,0 +1,4 @@
+apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]
+flags:
+  - connection: pg
+    key: go_feature_flag.json

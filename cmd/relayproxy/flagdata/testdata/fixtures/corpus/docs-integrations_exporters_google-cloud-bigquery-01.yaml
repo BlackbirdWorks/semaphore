@@ -1,0 +1,8 @@
+version: 2
+exporters:
+  evaluations:
+    kind: bigquery
+    projectId: my-project
+    datasetId: semaphore
+    tableName: feature_flag_evaluations
+    autoMigrate: true

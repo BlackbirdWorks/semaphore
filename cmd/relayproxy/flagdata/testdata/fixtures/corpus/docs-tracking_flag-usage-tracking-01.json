@@ -1,0 +1,12 @@
+{
+  "kind": "feature",
+  "contextKind": "user",
+  "userKey": "94a25909-20d8-40cc-8500-fee99b569345",
+  "creationDate": 1618909178,
+  "key": "my-feature-flag",
+  "variation": "true-variation",
+  "value": true,
+  "default": false,
+  "version": "1.0.0",
+  "source": "SERVER"
+}

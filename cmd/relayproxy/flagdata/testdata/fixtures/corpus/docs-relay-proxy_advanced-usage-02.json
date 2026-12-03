@@ -1,0 +1,5 @@
+{
+  "version": "v1.0.0",
+  "valid": false,
+  "errors": [{ "flag": "my-flag", "message": "duplicate name in field my-flag.defaultRule (repeated at byte offset 65)" }]
+}

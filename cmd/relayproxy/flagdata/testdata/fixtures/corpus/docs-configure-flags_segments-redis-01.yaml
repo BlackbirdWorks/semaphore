@@ -1,0 +1,9 @@
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: beta
+    connection: audiences
+    key: semaphore:segment:{beta}
+    version:
+      key: semaphore:segment:beta:version
+      interval: 5s

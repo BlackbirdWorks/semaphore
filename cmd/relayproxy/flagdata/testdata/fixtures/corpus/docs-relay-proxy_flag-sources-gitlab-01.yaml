@@ -1,0 +1,13 @@
+version: 2
+connections:
+  repo:
+    type: gitlab
+    repositorySlug: acme/platform/flags          # group/project, nested groups allowed, or a numeric project ID
+    branch: main                                 # optional, default main (a branch, tag or commit)
+    gitlabToken: {fromEnv: GITLAB_TOKEN}         # optional for a public project
+    maxRequestsPerSecond: 5                      # optional
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: repo, key: flagsets/checkout.yaml}   # the file flagsets/checkout.yaml of the branch
+    - {connection: repo, key: flagsets/search.yaml}

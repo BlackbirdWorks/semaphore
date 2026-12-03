@@ -1,0 +1,9 @@
+    progressiveRollout:
+      initial:
+        variation: variationA
+        percentage: 20
+        date: 2024-01-01T05:00:00.100Z
+      end:
+        variation: variationB
+        percentage: 80
+        date: 2024-01-05T05:00:00.100Z

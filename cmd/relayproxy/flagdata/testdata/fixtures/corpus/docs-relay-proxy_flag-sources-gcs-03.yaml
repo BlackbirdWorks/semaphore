@@ -1,0 +1,9 @@
+version: 2
+connections:
+  gcs:
+    type: googleStorage
+    bucket: acme-flags
+    endpoint: http://127.0.0.1:4443/storage/v1/
+flagSets:
+  sources:
+    - {connection: gcs, prefix: flagsets/}

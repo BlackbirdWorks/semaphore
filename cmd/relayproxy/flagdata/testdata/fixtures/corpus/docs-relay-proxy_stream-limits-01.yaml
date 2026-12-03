@@ -1,0 +1,11 @@
+version: 2
+connections:
+  control: {type: file, path: /srv/control}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
+server:
+  streams:
+    maxConnections: 5000
+    reconnectMin: 2s
+    reconnectMax: 30s

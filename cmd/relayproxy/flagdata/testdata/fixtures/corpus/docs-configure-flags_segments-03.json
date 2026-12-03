@@ -1,0 +1,4 @@
+{"and": [
+  {"inSegment": [{"var": "targetingKey"}, "beta-users"]},
+  {"!": {"inSegment": [{"var": "targetingKey"}, "churned"]}}
+]}

@@ -1,0 +1,19 @@
+# bootstrap.yaml
+version: 2
+connections:
+  control: {type: s3, region: eu-west-1, bucket: acme-flags}
+  web-events: {type: s3, region: eu-west-1, bucket: acme-web-events}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
+exporters:
+  web-events-s3:
+    kind: s3
+    connection: web-events
+    path: web/
+    format: parquet
+  mobile-events-gcs:
+    kind: googleStorage
+    bucket: acme-mobile-events
+auth:
+  adminKeys: [admin-key]

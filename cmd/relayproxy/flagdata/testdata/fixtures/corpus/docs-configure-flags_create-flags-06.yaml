@@ -1,0 +1,10 @@
+scream-level-feature:
+  variations:
+    low: 'whisper'
+    medium: 'talk'
+    high: 'scream'
+  targeting:
+    - query: targetingKey eq "aae1cb41-c3cb-4753-a117-031ddc958e81"
+      variation: high
+  defaultRule:
+    variation: low

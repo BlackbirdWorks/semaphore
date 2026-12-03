@@ -1,0 +1,13 @@
+version: 2
+connections:
+  redis:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    username: semaphore
+    password: {fromEnv: REDIS_PASSWORD}
+    tls: {enable: true, caBundleFile: /etc/semaphore/redis-ca.pem}
+    maxRequestsPerSecond: 20                    # optional
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: redis, prefix: flagsets/}

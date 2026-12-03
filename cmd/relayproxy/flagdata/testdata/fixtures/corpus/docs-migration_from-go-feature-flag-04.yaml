@@ -1,0 +1,4 @@
+flags:
+  sources:
+    - {connection: control, key: flags/flags.yaml}
+  apiKeys: [web-key]

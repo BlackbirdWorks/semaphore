@@ -1,0 +1,4 @@
+- name: blocked users
+  query: targetingKey in segment("blocked")
+  onError: match
+  variation: denied

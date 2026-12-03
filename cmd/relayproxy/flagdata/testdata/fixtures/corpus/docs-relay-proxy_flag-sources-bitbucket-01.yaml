@@ -1,0 +1,13 @@
+version: 2
+connections:
+  repo:
+    type: bitbucket
+    repositorySlug: acme/flags                   # workspace/repository
+    branch: main                                 # optional, default main (a branch, tag or commit)
+    bitbucketToken: {fromEnv: BITBUCKET_TOKEN}   # optional for a public repository
+    maxRequestsPerSecond: 5                      # optional
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: repo, key: flagsets/checkout.yaml}   # the file flagsets/checkout.yaml of the branch
+    - {connection: repo, key: flagsets/search.yaml}

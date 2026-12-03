@@ -1,0 +1,6 @@
+spec:
+  terminationGracePeriodSeconds: 38
+  containers:
+    - name: semaphore
+      env:
+        - {name: SEMAPHORE_SHUTDOWN_DRAIN_DELAY, value: "10s"}

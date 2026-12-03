@@ -1,0 +1,35 @@
+# goff-proxy.yaml
+server:
+  port: 1031
+authorizedKeys:
+  admin:
+    - admin-key
+flagsets:
+  - name: Web
+    apiKeys:
+      - web-key
+    retrievers:
+      - kind: s3
+        bucket: acme-flags
+        item: shared/flags.goff.yaml
+      - kind: s3
+        bucket: acme-flags
+        item: web/flags.goff.yaml
+    exporters:
+      - kind: s3
+        bucket: acme-web-events
+        path: web/
+        format: parquet
+  - name: mobile
+    apiKeys:
+      - mobile-key
+      - mobile-beta-key
+    retrievers:
+      - kind: s3
+        bucket: acme-flags
+        item: shared/flags.goff.yaml
+      - kind: file
+        path: /goff/mobile.goff.yaml
+    exporters:
+      - kind: googleStorage
+        bucket: acme-mobile-events

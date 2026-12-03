@@ -1,0 +1,5 @@
+version: 2
+notifiers:
+  flag-changes:
+    kind: microsoftteams
+    webhookUrl: {fromEnv: TEAMS_WEBHOOK_URL}

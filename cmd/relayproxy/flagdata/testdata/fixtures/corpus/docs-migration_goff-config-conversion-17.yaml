@@ -1,0 +1,27 @@
+# bootstrap.yaml
+version: 2
+server:
+  listeners:
+    - {name: api, address: ":1031"}
+observability:
+  logging: {level: info}
+connections:
+  repo:
+    type: github
+    repositorySlug: acme/flag-config
+    branch: main
+    githubToken: {fromEnv: GITHUB_TOKEN}
+flagSets:
+  pollInterval: 120s
+  sources:
+    - {connection: repo, key: flagsets/main.yaml}
+exporters:
+  events-file:
+    kind: file
+    outputDir: /goff/events
+    format: csv
+    flushInterval: 10s
+notifiers:
+  team-slack:
+    kind: slack
+    webhookUrl: {fromEnv: SLACK_WEBHOOK_URL}

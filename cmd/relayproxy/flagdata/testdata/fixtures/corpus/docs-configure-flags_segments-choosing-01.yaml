@@ -1,0 +1,5 @@
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: churned
+    members: [u-1, u-2, u-3]

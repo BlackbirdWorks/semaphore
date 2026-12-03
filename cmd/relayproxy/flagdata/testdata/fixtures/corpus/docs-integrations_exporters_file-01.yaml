@@ -1,0 +1,6 @@
+version: 2
+exporters:
+  evaluations:
+    kind: file
+    outputDir: /var/semaphore/exports
+    format: json

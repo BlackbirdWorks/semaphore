@@ -1,0 +1,8 @@
+version: 2
+exporters:
+  evaluations:
+    kind: webhook
+    endpointUrl: {fromEnv: EVALUATION_WEBHOOK_URL}
+    secret: {fromEnv: EVALUATION_WEBHOOK_SECRET}
+    headers:
+      X-Source: {fromEnv: EVALUATION_WEBHOOK_SOURCE}

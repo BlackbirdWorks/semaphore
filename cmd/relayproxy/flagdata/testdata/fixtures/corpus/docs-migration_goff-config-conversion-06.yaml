@@ -1,0 +1,30 @@
+# goff-proxy.yaml
+server:
+  port: 1031
+  monitoringPort: 1032
+logLevel: warn
+pollingInterval: 30000
+enablePollingJitter: true
+persistentFlagConfigurationFile: /goff/persist/flags.yaml
+retrievers:
+  - kind: s3
+    bucket: acme-flags
+    item: flags/flags.goff.yaml
+exporters:
+  - kind: webhook
+    endpointUrl: https://events.acme.example/goff
+    secret: events-signing-secret
+    flushInterval: 10000
+    maxEventInMemory: 5000
+    headers:
+      X-Team:
+        - flags
+notifiers:
+  - kind: slack
+    webhookUrl: https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX
+authorizedKeys:
+  evaluation:
+    - web-key
+    - mobile-key
+  admin:
+    - admin-key

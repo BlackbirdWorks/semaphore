@@ -1,0 +1,6 @@
+# smallest config for HTTP/2 over TLS: a generated self-signed certificate
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]

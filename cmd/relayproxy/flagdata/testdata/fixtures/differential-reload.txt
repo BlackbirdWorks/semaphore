@@ -1,0 +1,1817 @@
+== anchor-alias
+generation=2 flagSets=1 flags=2 lastError=""
+object f-e581b5cf82de-e921bd98 kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "f" d495a294b162ef90
+  flag "g" d495a294b162ef90
+== anchored-variation
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-72003015 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" 21d0aa7b3b0c13cd
+== bad-query
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 flags do not pass the flag check"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== blank
+generation=2 flagSets=1 flags=0 lastError=""
+object f-e581b5cf82de-60d54d1e kind=flags state=ok flags=0 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=0
+== comment-only
+generation=2 flagSets=1 flags=0 lastError=""
+object f-e581b5cf82de-81661c2d kind=flags state=ok flags=0 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=0
+== date-anchored
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== date-and-flag-after
+generation=2 flagSets=1 flags=2 lastError=""
+object f-e581b5cf82de-f7b9725c kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "f" 2e6d1048903457c1
+  flag "g" d495a294b162ef90
+== date-bad
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== date-plain-day
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-064047cb kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" b5273b86c4242760
+== date-quoted
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-142fb211 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" fe9c9dffe41b3f19
+== date-unquoted
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-fd450d8d kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" fe9c9dffe41b3f19
+== deep-nesting
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-concepts_connections-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-concepts_directory-flag-source-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-concepts_evaluation-context-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-concepts_evaluation-context-02.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-concepts_events-and-notifiers-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-concepts_exporter-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-concepts_flag-evaluation-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-26327582 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "new_checkout_flow" a6d421dac62ff6e8
+== docs-concepts_flagset-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-concepts_notifier-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-concepts_picking-up-changes-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_create-flags-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-05ce200d kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "display-banner" 50682c3bfe5bd642
+== docs-configure-flags_create-flags-02.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-a70c972f kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "scream-level-feature" 15a4a866bf8b4f74
+== docs-configure-flags_create-flags-03.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-8bf422eb kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "scream-level-feature" 69fbc5e6a220cfc4
+== docs-configure-flags_create-flags-04.yaml
+generation=2 flagSets=1 flags=4 lastError=""
+object f-e581b5cf82de-42d31cf6 kind=flags state=ok flags=4 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=4
+  flag "example-array" 8928430d27fc302e
+  flag "example-number" c0c15e6a123ac399
+  flag "example-object" 4dd69b031b5886e9
+  flag "example-string" 224c302d51529416
+== docs-configure-flags_create-flags-05.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-a70c972f kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "scream-level-feature" 15a4a866bf8b4f74
+== docs-configure-flags_create-flags-06.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-baacd5cf kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "scream-level-feature" 280de70936e14645
+== docs-configure-flags_create-flags-07.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-c8eece9f kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "scream-level-feature" 05dbb6a1c7184daf
+== docs-configure-flags_create-flags-08.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-57f6d07f kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "scream-level-feature" 011391b54cf1d313
+== docs-configure-flags_custom-bucketing-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-0c6d3222 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "scream-level-feature" 2e9b70beccab7945
+== docs-configure-flags_custom-bucketing-02.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-94f9efd0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "premium-feature" f1944794029fff89
+== docs-configure-flags_rollout-strategies_experimentation-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-833ed6a4 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "experimentation-flag" 15b2da768235c232
+== docs-configure-flags_rollout-strategies_percentage-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-1784159d kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "percentage-flag-1" 7e7543156465110f
+== docs-configure-flags_rollout-strategies_percentage-02.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-db73fc62 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "percentage-flag-1" cd385320ea2ee430
+== docs-configure-flags_rollout-strategies_progressive-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-b8d29073 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "progressive-flag" c52c0e1f252f49d4
+== docs-configure-flags_rollout-strategies_progressive-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_rollout-strategies_scheduled-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-31dbb26e kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "scheduled-flag" 3a5b1c182ced9fd2
+== docs-configure-flags_segments-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-aeeff251 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "beta-feature" a4815ab543b9bd3e
+== docs-configure-flags_segments-02.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-03.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-04.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-choosing-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-choosing-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-dynamic-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-dynamic-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-dynamic-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-redis-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-redis-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-static-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-static-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-valkey-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_segments-valkey-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_target-with-flags-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-d1afefc4 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "scream-level-feature" ed7fb02942042b09
+== docs-configure-flags_target-with-flags-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-configure-flags_target-with-flags-03.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-ef075aa4 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "my-flag" 50ad76ebf991ae37
+== docs-dev_relay-internals-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-dev_relay-internals-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-go-module_controlplane-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-fd6823b7 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "new-checkout" fef036d0ae8ed947
+== docs-go-module_controlplane-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-go-module_getting-started-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-455c4748 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "test-flag" e2ff350c7d8b3016
+== docs-go-module_target_user-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_aws-kinesis-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_aws-redshift-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_aws-s3-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_aws-sqs-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_azure-blob-storage-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_file-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_google-cloud-bigquery-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_google-cloud-pubsub-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_google-cloud-storage-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_kafka-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_log-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_minio-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_opentelemetry-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_webhook-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_exporters_webhook-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_notifiers_README-01.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-08c4e206 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "dark-mode" 7114906b0a77f49d
+== docs-integrations_notifiers_discord-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_notifiers_microsoft-teams-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_notifiers_slack-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_notifiers_webhook-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_notifiers_webhook-02.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 4 problems, first problem: missing-value"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_notifiers_webhook-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_retrievers_minio-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_retrievers_minio-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-integrations_retrievers_mongodb-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_from-go-feature-flag-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 12"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_from-go-feature-flag-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_from-go-feature-flag-03.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-05ce200d kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "display-banner" 50682c3bfe5bd642
+== docs-migration_from-go-feature-flag-04.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_from-go-feature-flag-05.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 3"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-04.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-05.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-06.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 7"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-07.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-08.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-09.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 8"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-10.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-11.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-12.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-13.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 5"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-14.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-15.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-16.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 7"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-17.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_goff-config-conversion-18.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-migration_remove-ffuser-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-openfeature_client-caching-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_advanced-usage-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_advanced-usage-02.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_advanced-usage-03.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_bootstrap-config-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 6 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_bootstrap-config-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_bootstrap-config-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_bootstrap-config-04.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_bootstrap-config-05.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_bootstrap-config-06.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_bootstrap-config-07.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_bootstrap-config-08.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_bootstrap-config-09.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_event-accelerator-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-04.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-05.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-azure-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-azure-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-azure-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-bitbucket-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-bitbucket-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-bitbucket-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-dynamodb-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-dynamodb-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-dynamodb-03.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-gcs-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-gcs-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-gcs-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-github-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-github-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-github-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-gitlab-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-gitlab-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-gitlab-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-http-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-http-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-http-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-kubernetes-configmap-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-kubernetes-configmap-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-kubernetes-configmap-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 11"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-kubernetes-configmap-04.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-mongodb-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-mongodb-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-postgresql-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-postgresql-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-redis-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-redis-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-redis-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_flag-sources-redis-04.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_observability-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_observability-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_observability-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_observability-04.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_observability-05.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_probes-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 6 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_probes-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_profiling-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-relay-proxy_stream-limits-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-tooling_generate-01.yaml
+generation=2 flagSets=1 flags=2 lastError=""
+object f-e581b5cf82de-3af6ce6b kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "enableFeatureA" 59dee08d964feaa0
+  flag "usernameMaxLength" c350294357a6756b
+== docs-tooling_generate-02.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 2 problems, first problem: missing-value"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-tooling_linter-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-tooling_segment-01.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-tooling_segment-02.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-tooling_segment-03.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-tracking_flag-usage-tracking-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== docs-tracking_tracking-api-01.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== duplicate-field
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 3"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== duplicate-flag
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 4"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== empty
+generation=2 flagSets=1 flags=0 lastError=""
+object f-e581b5cf82de-e3b0c442 kind=flags state=ok flags=0 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=0
+== flag-null
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== flag-scalar
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== good
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-f8184f37 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" 6a578fc5b876504a
+== good-two
+generation=2 flagSets=1 flags=2 lastError=""
+object f-e581b5cf82de-79233f1e kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "f" 6a578fc5b876504a
+  flag "g" 6b0fd2a9e67f6476
+== huge-many-flags
+generation=2 flagSets=1 flags=20000 lastError=""
+object f-e581b5cf82de-d2443da6 kind=flags state=ok flags=20000 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=20000
+  all flags 7fdb163cd1848574
+== invalid-utf8
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== json-array
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== json-date
+generation=2 flagSets=1 flags=1 lastError=""
+object f-c0f8f4547663-28541f73 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" fe9c9dffe41b3f19
+== json-duplicate-flag
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== json-empty
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== json-empty-object
+generation=2 flagSets=1 flags=0 lastError=""
+object f-c0f8f4547663-44136fa3 kind=flags state=ok flags=0 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=0
+== json-good
+generation=2 flagSets=1 flags=1 lastError=""
+object f-c0f8f4547663-a77f87c0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" 6a578fc5b876504a
+== json-text-in-yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-cc945399 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" d495a294b162ef90
+== json-text-with-comment
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-075c00b3 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" d495a294b162ef90
+== json-trailing-comma
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== json-two-values
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== json-type-error
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== json-unknown-field
+generation=2 flagSets=1 flags=1 lastError=""
+object f-c0f8f4547663-e110c870 kind=flags state=ok flags=1 unknown=1 reason="" unknownPaths=["f.bogus"]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" d495a294b162ef90
+== leading-document-marker
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-70f69cf6 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" 6a578fc5b876504a
+== long-string
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-1880fc0b kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" cc6274677568d18d
+== merge-key
+generation=2 flagSets=1 flags=2 lastError=""
+object f-e581b5cf82de-75538b03 kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "base" d495a294b162ef90
+  flag "f" 5b7d591e23e4d2f1
+== no-variations
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 2 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== non-string-key
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== null-key
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== one-bad-one-good
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: undeclared-variation"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== second-document
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 4"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== second-document-invalid
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== tab-indent
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-benchmark_flag-config.yaml
+generation=2 flagSets=1 flags=42 lastError=""
+object f-e581b5cf82de-d5169219 kind=flags state=ok flags=42 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=42
+  flag "bool-no-rule-0" c938e28e015dc82e
+  flag "bool-no-rule-100" 341bf7f7623aa456
+  flag "bool-no-rule-50" f984b6aa61e53c18
+  flag "bool-rollout-progressive" 3ab75924f1ad150e
+  flag "bool-rollout-scheduled" c684cead810e31ab
+  flag "bool-rule" 00f557625dd2b9a4
+  flag "bool-rule-complex" 19424ac3818ff4b3
+  flag "float64-no-rule-0" c69a99bff3463621
+  flag "float64-no-rule-100" a872b21684d6bc7e
+  flag "float64-no-rule-50" 414debb7fc622caa
+  flag "float64-rollout-progressive" 7b866d8e83d59ab0
+  flag "float64-rollout-scheduled" 4c2b91499740d0f8
+  flag "float64-rule" fdf75ab22a652bbc
+  flag "float64-rule-complex" 5904c7460091b1db
+  flag "int-no-rule-0" 3442547853bf5c2e
+  flag "int-no-rule-100" 5127e6c1e1f133c8
+  flag "int-no-rule-50" 0b97eeab2ead93b2
+  flag "int-rollout-progressive" 96b97857480ae0e8
+  flag "int-rollout-scheduled" 1a72cb4d7cbbdaf0
+  flag "int-rule" 956be5e30478dfa1
+  flag "int-rule-complex" f04906db89117bb8
+  flag "json-no-rule-0" 86c4014b19592397
+  flag "json-no-rule-100" 29e78231b30cf7c8
+  flag "json-no-rule-50" 14b0cce52c3d21e9
+  flag "json-rollout-progressive" 1d23b2fd93612dce
+  flag "json-rollout-scheduled" d319944807e9edee
+  flag "json-rule" 56edf6cbb0deedec
+  flag "json-rule-complex" b3a880a37d3c0a90
+  flag "jsonArr-no-rule-0" 3bc71a06d79f81e2
+  flag "jsonArr-no-rule-100" 7cc30fb7def60f4b
+  flag "jsonArr-no-rule-50" 9b707ad5feb5deae
+  flag "jsonArr-rollout-progressive" bce7516191a5ea9e
+  flag "jsonArr-rollout-scheduled" b833a5b87d69a8ed
+  flag "jsonArr-rule" 9cb49a8e00c7c394
+  flag "jsonArr-rule-complex" 0de12c9afb72b7d3
+  flag "string-no-rule-0" a6bbeb87922431fe
+  flag "string-no-rule-100" d8444bb4f05b4323
+  flag "string-no-rule-50" 75293b13a3c35b54
+  flag "string-rollout-progressive" 41be7f0cf5c1e104
+  flag "string-rollout-scheduled" 164e3def5c316ea4
+  flag "string-rule" bd0ec88d6c0ef180
+  flag "string-rule-complex" a89e45a1691a8cf9
+== testdata-ffclient_all_flags_config_flag_flag-config-all-flags.yaml
+generation=2 flagSets=1 flags=7 lastError=""
+object f-e581b5cf82de-af15a463 kind=flags state=ok flags=7 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=7
+  flag "test-flag0" d5340efbef43b82e
+  flag "test-flag1" cb9b9b7df59d9503
+  flag "test-flag2" d841c4439b20bd6a
+  flag "test-flag3" 9affa290710ba865
+  flag "test-flag4" 67bfec44be6ae200
+  flag "test-flag5" b807e54d30dedc4b
+  flag "test-flag6" 9fea7687a6174aba
+== testdata-ffclient_all_flags_config_flag_flag-config-with-error.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 3 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-ffclient_all_flags_marshal_json_error_in_flag_0.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-ffclient_all_flags_marshal_json_module_not_init.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-ffclient_all_flags_marshal_json_offline.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-ffclient_all_flags_marshal_json_valid_multiple_types.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-ffclient_get_flagstates_config_flag_flag-config-all-flags.yaml
+generation=2 flagSets=1 flags=7 lastError=""
+object f-e581b5cf82de-af15a463 kind=flags state=ok flags=7 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=7
+  flag "test-flag0" d5340efbef43b82e
+  flag "test-flag1" cb9b9b7df59d9503
+  flag "test-flag2" d841c4439b20bd6a
+  flag "test-flag3" 9affa290710ba865
+  flag "test-flag4" 67bfec44be6ae200
+  flag "test-flag5" b807e54d30dedc4b
+  flag "test-flag6" 9fea7687a6174aba
+== testdata-ffclient_get_flagstates_marshal_json_all_flags.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-ffclient_get_flagstates_marshal_json_valid_flag1_flag4.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-flag-config-2nd-file.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 25"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-flag-config-3rd-file.yaml
+generation=2 flagSets=1 flags=7 lastError=""
+object f-e581b5cf82de-1732ed89 kind=flags state=ok flags=7 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=7
+  flag "test-flag0" f6aa864bd56bf48c
+  flag "test-flag1" 6c4e38bcb97fb0d3
+  flag "test-flag2" 142698808fe313dc
+  flag "test-flag3" 3d3d21d60e42171b
+  flag "test-flag4" 91241a13d61d2c24
+  flag "test-flag5" f26d31de5b9a22c7
+  flag "test-flag6" dc5be7938d7f1b5c
+== testdata-flag-config-custom-bucketingkey.yaml
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-f785a56f kind=flags state=ok flags=1 unknown=2 reason="" unknownPaths=["my-flag.defaultRule.variation_A" "my-flag.defaultRule.variation_B"]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "my-flag" fcdc71e8f6264427
+== testdata-flag-config-multiline-query.json
+generation=2 flagSets=1 flags=1 lastError=""
+object f-c0f8f4547663-9f4a2ee7 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "test-flag" 3bc68c9474faf543
+== testdata-flag-config-rollouts.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-aeb7c82f kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "rollout-flag" 7845f80529884f66
+== testdata-flag-config-scheduled-v0.yaml
+generation=2 flagSets=1 flags=2 lastError=""
+object f-e581b5cf82de-fda91870 kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "test-flag" 6777932fbf66885b
+  flag "test-flag2" 0afdd91553b0bafd
+== testdata-flag-config-updated.yaml
+generation=2 flagSets=1 flags=2 lastError=""
+object f-e581b5cf82de-2ac92f0f kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "test-flag" 7c50990eee8a99f5
+  flag "test-flag2" 0afdd91553b0bafd
+== testdata-flag-config.json
+generation=2 flagSets=1 flags=2 lastError=""
+object f-c0f8f4547663-bd1545e6 kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "test-flag" c838cb32bcdd2e4d
+  flag "test-flag2" fabca3001a47c325
+== testdata-flag-config.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-d5050996 kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "test-flag" c838cb32bcdd2e4d
+  flag "test-flag2" fabca3001a47c325
+== testdata-flag-config.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 10"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-internal_dto_rollout.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-internal_dto_rollout.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-915c5c5e kind=flags state=invalid flags=0 unknown=0 reason="runtime: decode: decoding the flags: toml: cannot store an array table in a struct" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=0
+== testdata-internal_dto_rollout.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-internal_dto_rollout_v0.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not valid: 4 problems, first problem: missing-value"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-internal_dto_rollout_v0.toml
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-9dc69a0a kind=flags state=ok flags=0 unknown=0 reason="" unknownPaths=[]
+  rejected flag="experimentation" kept=false reason="no variation available"
+  rejected flag="scheduled" kept=false reason="no variation available"
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=0
+== testdata-internal_dto_rollout_v0.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 4 problems, first problem: missing-value"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-invalid-flag-config.json
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
+object f-c0f8f4547663-105fc0d0 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-invalid-flag-config.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 10"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-multiple_files_config-1.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 25"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-multiple_files_config-2.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 18"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-multiple_files_flag-config.yaml
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 10"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== testdata-test-instance2.yaml
+generation=2 flagSets=1 flags=2 lastError=""
+object f-e581b5cf82de-6713fe39 kind=flags state=ok flags=2 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "test-flag" 79b48f3fae1781bb
+  flag "test-flag2" 0afdd91553b0bafd
+== toml-bad
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-e9e3c5c6 kind=flags state=invalid flags=0 unknown=0 reason="runtime: decode: decoding the flags: toml: expected ']' to close table name" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=0
+== toml-date
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-adc4d68a kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" fe9c9dffe41b3f19
+== toml-duplicate
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-33a56578 kind=flags state=invalid flags=0 unknown=0 reason="runtime: decode: decoding the flags: toml: table f already exists" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=0
+== toml-empty
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-e3b0c442 kind=flags state=ok flags=0 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=0
+== toml-good
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-92f1cf15 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" 6a578fc5b876504a
+== toml-unknown-field
+generation=2 flagSets=1 flags=0 lastError=""
+object f-b8b7fb4fb9e2-afbbf025 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" d495a294b162ef90
+== top-level-list
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== top-level-scalar
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== type-error-percentage
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 3"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== type-error-track
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 3"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== type-error-variations
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== unknown-and-good
+generation=2 flagSets=1 flags=2 lastError=""
+object f-e581b5cf82de-b001ceae kind=flags state=ok flags=2 unknown=1 reason="" unknownPaths=["g.extra"]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=2
+  flag "f" 6a578fc5b876504a
+  flag "g" d495a294b162ef90
+== unknown-field
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-9567cbf6 kind=flags state=ok flags=1 unknown=1 reason="" unknownPaths=["f.bogus"]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" d495a294b162ef90
+== unknown-nested
+generation=2 flagSets=1 flags=1 lastError=""
+object f-e581b5cf82de-ade608d8 kind=flags state=ok flags=1 unknown=1 reason="" unknownPaths=["f.defaultRule.bogus"]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" d495a294b162ef90
+== unknown-variation
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: undeclared-variation"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== unterminated-flow
+generation=1 flagSets=1 flags=1 lastError=""
+invalid file=src/flagsets/one.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+object f-e581b5cf82de-f2868585 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "base" d495a294b162ef90
+== yml-extension
+generation=2 flagSets=1 flags=1 lastError=""
+object f-43b540034169-f8184f37 kind=flags state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+object s-7e2a9f95df45 kind=flagSets state=ok flags=1 unknown=0 reason="" unknownPaths=[]
+flagset one flags=1
+  flag "f" 6a578fc5b876504a

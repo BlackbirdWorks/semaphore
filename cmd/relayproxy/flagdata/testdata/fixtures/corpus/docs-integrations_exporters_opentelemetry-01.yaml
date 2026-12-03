@@ -1,0 +1,8 @@
+version: 2
+observability:
+  tracing:
+    otlpEndpoint: http://otel-collector:4318
+exporters:
+  traces:
+    kind: opentelemetry
+    tracerName: semaphore

@@ -1,0 +1,4 @@
+# s3://acme-flags/flagsets/main.yaml
+apiKeys: [web-key, mobile-key]
+flags:
+  - key: flags/flags.goff.yaml

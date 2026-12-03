@@ -1,0 +1,4 @@
+observability:
+  tracing:
+    otlpEndpoint: "collector:4317"
+    sampler: parentbased_traceidratio   # with OTEL_TRACES_SAMPLER_ARG=0.1 for a tenth of the traces

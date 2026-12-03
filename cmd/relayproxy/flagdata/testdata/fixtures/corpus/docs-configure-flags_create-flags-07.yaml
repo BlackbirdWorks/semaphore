@@ -1,0 +1,10 @@
+scream-level-feature:
+  variations:
+    low: 'whisper'
+    medium: 'talk'
+    high: 'scream'
+  defaultRule:
+    percentage:
+      low: 34
+      medium: 33
+      high: 33

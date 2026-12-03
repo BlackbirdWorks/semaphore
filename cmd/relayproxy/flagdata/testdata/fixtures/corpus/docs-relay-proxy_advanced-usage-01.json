@@ -1,0 +1,5 @@
+{
+  "version": "v1.0.0",
+  "valid": false,
+  "errors": [{ "flag": "my-flag", "message": "missing default rule" }]
+}

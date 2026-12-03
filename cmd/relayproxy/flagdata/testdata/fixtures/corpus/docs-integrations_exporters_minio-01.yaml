@@ -1,0 +1,16 @@
+version: 2
+connections:
+  evaluation-data:
+    type: s3
+    endpoint: http://minio:9000
+    region: us-east-1
+    bucket: evaluation-data-bucket
+    pathStyle: true
+    credentials:
+      type: static
+      accessKeyId: {fromEnv: MINIO_ACCESS_KEY}
+      secretAccessKey: {fromEnv: MINIO_SECRET_KEY}
+exporters:
+  evaluations:
+    kind: s3
+    connection: evaluation-data

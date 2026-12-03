@@ -1,0 +1,8 @@
+percentage-flag-1:
+  variations:
+    disabled: false
+    enabled: true
+  defaultRule:
+    percentage:
+      disabled: 99
+      enabled: 1

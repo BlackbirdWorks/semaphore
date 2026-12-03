@@ -1,0 +1,11 @@
+percentage-flag-1:
+  variations:
+    disabled: false
+    enabled: true
+  targeting:
+    - query: admin eq true
+      percentage:
+        disabled: 50
+        enabled: 50
+  defaultRule:
+    variation: disabled

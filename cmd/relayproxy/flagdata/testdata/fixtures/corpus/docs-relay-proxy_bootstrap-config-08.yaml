@@ -1,0 +1,5 @@
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: team-a, prefix: flagsets/}
+    - {connection: team-b}

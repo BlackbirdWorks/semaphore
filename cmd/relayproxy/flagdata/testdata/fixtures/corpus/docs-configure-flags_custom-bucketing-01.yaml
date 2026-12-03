@@ -1,0 +1,10 @@
+scream-level-feature:
+  bucketingKey: "teamId"
+  variations:
+    low: "whisper"
+    medium: "talk"
+    high: "scream"
+  defaultRule:
+    percentage:
+      medium: 50
+      high: 50

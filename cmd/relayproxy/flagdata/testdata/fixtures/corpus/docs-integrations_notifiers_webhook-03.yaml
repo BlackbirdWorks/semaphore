@@ -1,0 +1,8 @@
+version: 2
+notifiers:
+  flag-changes:
+    kind: webhook
+    endpointUrl: {fromEnv: CHANGE_WEBHOOK_URL}
+    secret: {fromEnv: CHANGE_WEBHOOK_SECRET}
+    headers:
+      X-Source: {fromEnv: CHANGE_WEBHOOK_SOURCE}

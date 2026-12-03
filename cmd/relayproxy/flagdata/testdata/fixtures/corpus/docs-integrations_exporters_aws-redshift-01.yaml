@@ -1,0 +1,13 @@
+version: 2
+connections:
+  warehouse:
+    type: redshift
+    region: eu-west-1
+exporters:
+  evaluations:
+    kind: redshift
+    connection: warehouse
+    database: analytics
+    workgroupName: analytics-serverless
+    tableName: feature_flag_evaluations
+    autoMigrate: true

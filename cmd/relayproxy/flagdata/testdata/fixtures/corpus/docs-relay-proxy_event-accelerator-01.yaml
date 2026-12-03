@@ -1,0 +1,15 @@
+version: 2
+connections:
+  control:
+    type: s3
+    region: us-east-1
+    bucket: my-flags
+  events:
+    type: sqs
+    region: us-east-1
+    queueUrl: https://sqs.us-east-1.amazonaws.com/123456789012/semaphore-flags-replica-1
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
+  eventAccelerator:
+    connection: events

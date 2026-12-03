@@ -1,0 +1,13 @@
+version: 2
+connections:
+  azure:
+    type: azureBlobStorage
+    accountName: acmeflags
+    container: flags
+    prefix: team-a                              # optional: every key lives below team-a/
+    accountKey: {fromEnv: AZURE_STORAGE_KEY}    # optional: see Credentials
+    maxRequestsPerSecond: 20                    # optional
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: azure, prefix: flagsets/}    # lists team-a/flagsets/ in the container

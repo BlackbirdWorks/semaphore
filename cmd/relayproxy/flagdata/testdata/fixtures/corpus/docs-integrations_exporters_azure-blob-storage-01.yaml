@@ -1,0 +1,7 @@
+version: 2
+exporters:
+  evaluations:
+    kind: azureBlobStorage
+    container: evaluation-data
+    accountName: myaccount
+    accountKey: {fromEnv: AZURE_STORAGE_KEY}

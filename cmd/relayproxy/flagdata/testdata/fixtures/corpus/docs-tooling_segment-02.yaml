@@ -1,0 +1,7 @@
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - name: vip
+    connection: audiences
+    mode: lookup
+    version: {key: "audiences:vip:version"}

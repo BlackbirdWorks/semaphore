@@ -1,0 +1,17 @@
+# goff-proxy.yaml
+server:
+  port: 1031
+  monitoringPort: 1032
+logLevel: info
+pollingInterval: 60000
+retrievers:
+  - kind: s3
+    bucket: acme-flags
+    item: flags.yaml
+exporters:
+  - kind: s3
+    bucket: acme-evals
+    path: evaluations/
+authorizedKeys:
+  admin: [admin-key]
+  evaluation: [web-key]

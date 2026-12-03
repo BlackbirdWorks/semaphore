@@ -1,0 +1,1 @@
+"eventStreams":[{"type":"sse","url":"http://127.0.0.1:1051/stream/v1/sse/flag/change?apiKey=example-key-web","inactivityDelaySec":120}]

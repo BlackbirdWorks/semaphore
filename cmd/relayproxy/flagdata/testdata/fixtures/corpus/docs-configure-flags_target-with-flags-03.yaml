@@ -1,0 +1,14 @@
+my-flag:
+  variations:
+    A: "A"
+    B: "B"
+    C: "C"
+  targeting:
+    - name: Target pre environment
+      query: env eq "pre"
+      variation: A
+    - name: Target pro environment
+      query: env eq "pro"
+      variation: B
+  defaultRule:
+    variation: C

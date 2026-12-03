@@ -1,0 +1,10 @@
+version: 2
+connections:
+  audiences:
+    type: valkey
+    addresses: ["valkey.internal:6379"]
+    username: segwriter
+    password: {fromEnv: SEGMENT_WRITER_PASSWORD}
+segments:
+  resolver:
+    default: {normalize: trimLower}

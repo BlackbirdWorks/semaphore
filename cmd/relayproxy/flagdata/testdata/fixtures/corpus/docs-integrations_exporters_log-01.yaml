@@ -1,0 +1,5 @@
+version: 2
+exporters:
+  evaluations:
+    kind: log
+    logFormat: '[{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}"'

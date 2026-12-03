@@ -1,0 +1,11 @@
+version: 2
+connections:
+  azure:
+    type: azureBlobStorage
+    accountName: devstoreaccount1
+    container: flags
+    endpoint: http://127.0.0.1:10000/devstoreaccount1
+    accountKey: {fromEnv: AZURITE_KEY}          # the well known key of Azurite
+flagSets:
+  sources:
+    - {connection: azure, prefix: flagsets/}

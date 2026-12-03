@@ -1,0 +1,10 @@
+beta-feature:
+  variations:
+    enabled: true
+    disabled: false
+  targeting:
+    - name: beta users that did not churn
+      query: targetingKey in segment("beta-users") and not (targetingKey in segment("churned"))
+      variation: enabled
+  defaultRule:
+    variation: disabled

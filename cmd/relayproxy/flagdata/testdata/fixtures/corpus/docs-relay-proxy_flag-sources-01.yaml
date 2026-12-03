@@ -1,0 +1,10 @@
+version: 2
+connections:
+  team-a: {type: s3, bucket: acme-team-a, region: us-east-1}
+flags:
+  sources:
+    - {connection: team-a, prefix: flags/}          # every .yaml, .yml, .json or .toml below it, in key order
+    - {connection: team-a, key: shared/flags.yaml}
+  segments:                                        # optional
+    - {connection: team-a, key: segments/eu.yaml}
+  apiKeys: [key-1]                                 # optional: none makes the flag set public

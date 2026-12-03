@@ -1,0 +1,22 @@
+scheduled-flag:
+  variations:
+    variationA: A
+    variationB: B
+  defaultRule:
+    name: defaultRule
+    percentage:
+      variationA: 100
+      variationB: 0
+  scheduledRollout:
+    - date: 2020-04-10T00:00:00.1+02:00
+      targeting:
+        - name: rule1
+          query: beta eq "true"
+          percentage:
+            variationA: 0
+            variationB: 100
+
+    - date: 2022-05-12T15:36:00.1+02:00
+      targeting:
+        - name: rule1
+          query: beta eq "false"

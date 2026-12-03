@@ -1,0 +1,29 @@
+# bootstrap.yaml
+version: 2
+server:
+  listeners:
+    - {name: api, address: ":1031"}
+    - {name: ops, address: ":1032", role: ops}
+observability:
+  logging: {level: warn}
+connections:
+  control: {type: s3, region: eu-west-1, bucket: acme-flags}
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: control, prefix: flagsets/}
+exporters:
+  events-webhook:
+    kind: webhook
+    endpointUrl: {fromEnv: EVENTS_WEBHOOK_URL}
+    secret: {fromEnv: EVENTS_WEBHOOK_SECRET}
+    headers:
+      X-Team: {fromEnv: EVENTS_WEBHOOK_TEAM}
+    flushInterval: 10s
+    maxEventInMemory: 5000
+notifiers:
+  team-slack:
+    kind: slack
+    webhookUrl: {fromEnv: SLACK_WEBHOOK_URL}
+auth:
+  adminKeys: [admin-key]

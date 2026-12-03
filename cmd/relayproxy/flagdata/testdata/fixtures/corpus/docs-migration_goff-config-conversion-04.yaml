@@ -1,0 +1,7 @@
+# bootstrap.yaml
+version: 2
+connections:
+  control: {type: file, path: /var/lib/semaphore/control}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}

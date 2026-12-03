@@ -1,0 +1,9 @@
+premium-feature:
+  bucketingKey: "company.id"
+  variations:
+    enabled: true
+    disabled: false
+  defaultRule:
+    percentage:
+      enabled: 20
+      disabled: 80

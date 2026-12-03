@@ -1,0 +1,9 @@
+version: 2
+connections:
+  pg:
+    type: postgresql
+    uri: {fromEnv: POSTGRES_URI}       # postgres://user:password@host:5432/flags?sslmode=verify-full
+    maxRequestsPerSecond: 5            # optional
+flags:
+  sources:
+    - {connection: pg, key: go_feature_flag.json}      # the table go_feature_flag

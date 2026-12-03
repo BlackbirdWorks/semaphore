@@ -1,0 +1,19 @@
+name: "Lint flags"
+on:
+  pull_request:
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: BlackbirdWorks/semaphore
+          path: semaphore
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: semaphore/go.mod
+      - run: cd semaphore && go build -o ../semaphore-cli ./cmd/cli
+      - uses: actions/checkout@v4
+        with:
+          path: flags
+      - run: ./semaphore-cli lint flags/path/to/your/config.yaml --format=yaml

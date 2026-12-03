@@ -1,0 +1,12 @@
+version: 2
+connections:
+  repo:
+    type: gitlab
+    repositorySlug: platform/flags
+    endpoint: https://example.com/gitlab         # or https://gitlab.example.com
+    gitlabToken: {fromFile: /run/secrets/gitlab-token}
+    tls:
+      caBundleFile: /etc/ssl/company-ca.pem      # when the server has a private certificate authority
+flagSets:
+  sources:
+    - {connection: repo, key: flagsets/checkout.yaml}

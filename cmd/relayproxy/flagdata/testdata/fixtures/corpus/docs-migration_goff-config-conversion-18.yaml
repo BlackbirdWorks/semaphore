@@ -1,0 +1,4 @@
+# flagsets/main.yaml, committed to acme/flag-config on main
+apiKeys: [web-key]
+flags:
+  - key: flags/flags.toml

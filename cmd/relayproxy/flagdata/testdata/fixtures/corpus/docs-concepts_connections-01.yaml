@@ -1,0 +1,22 @@
+version: 2
+connections:
+  control:
+    type: s3
+    region: eu-west-1
+    bucket: acme-flags
+    credentials:
+      type: assumeRole
+      roleArn: arn:aws:iam::123456789012:role/semaphore-reader
+  archive:
+    type: s3
+    endpoint: http://minio.internal:9000
+    region: us-east-1
+    bucket: acme-events
+    pathStyle: true
+    credentials:
+      type: static
+      accessKeyId: {fromEnv: ARCHIVE_ACCESS_KEY_ID}
+      secretAccessKey: {fromEnv: ARCHIVE_SECRET_ACCESS_KEY}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}

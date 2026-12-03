@@ -1,0 +1,6 @@
+{
+  "context": {
+    "targetingKey": "user-1",
+    "semaphore": { "currentDateTime": "2030-07-01T00:00:00Z" }
+  }
+}

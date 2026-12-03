@@ -2,6 +2,7 @@ package corehttp_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -188,6 +189,8 @@ type v2 struct {
 	core    *relaycore.Core
 	put     func(key string, data []byte)
 	flags   map[string][]byte
+	// flagsExt is the extension of the flag files that publish writes.
+	flagsExt string
 	// segments are the segments objects that publish writes, by name.
 	segments map[string][]byte
 	ready    *corehttp.Readiness
@@ -251,7 +254,7 @@ func (rig *v2) write(tb testing.TB) bool {
 	}
 
 	for name, data := range rig.flags {
-		put("flags/"+name+".yaml", data)
+		put("flags/"+name+"."+rig.flagsExt, data)
 	}
 
 	for name, data := range rig.segments {
@@ -272,7 +275,7 @@ func (rig *v2) write(tb testing.TB) bool {
 		doc.WriteString("flags:\n")
 
 		for _, source := range set.Sources {
-			doc.WriteString("  - {key: flags/" + source + ".yaml}\n")
+			doc.WriteString("  - {key: flags/" + source + "." + rig.flagsExt + "}\n")
 		}
 
 		if len(set.SegmentSources) > 0 {
@@ -391,7 +394,9 @@ type v2Options struct {
 	// moreSources are more sources of flagSets, one line each, listed after the one of the rig.
 	moreSources string
 	// flags is the content of the flags object of the first generation; empty keeps flagsYAML.
-	flags    string
+	flags string
+	// flagsExt is the extension of the flag files that the rig writes, and so their format: "yaml" when empty.
+	flagsExt string
 	cacheDir string
 	// streamOpts are the options of the change streams (a cap, a reconnect window, a jitter source).
 	streamOpts  []stream.Option
@@ -459,6 +464,8 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 		require.NoError(tb, rig.streams.Close(ctx))
 	})
+
+	rig.flagsExt = cmp.Or(opts.flagsExt, "yaml")
 
 	if opts.flags != "" {
 		rig.flags[flagsObject] = []byte(opts.flags)

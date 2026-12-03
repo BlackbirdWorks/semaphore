@@ -1,0 +1,30 @@
+example-string:
+  variations:
+    v1: "test"
+    v2: "prod"
+  defaultRule:
+    variation: v1
+
+example-number:
+  variations:
+    small: 1000
+    ratio: 1000.23
+  defaultRule:
+    variation: small
+
+example-array:
+  variations:
+    list:
+      - item1
+      - item2
+  defaultRule:
+    variation: list
+
+example-object:
+  variations:
+    config:
+      item1: 123
+      item2: "this is a string"
+      item3: false
+  defaultRule:
+    variation: config

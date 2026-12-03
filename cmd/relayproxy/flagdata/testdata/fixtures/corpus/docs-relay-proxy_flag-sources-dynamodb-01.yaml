@@ -1,0 +1,9 @@
+version: 2
+connections:
+  dynamo:
+    type: dynamodb
+    region: eu-west-1
+    maxRequestsPerSecond: 5            # optional
+flags:
+  sources:
+    - {connection: dynamo, key: checkout.json}     # the table checkout

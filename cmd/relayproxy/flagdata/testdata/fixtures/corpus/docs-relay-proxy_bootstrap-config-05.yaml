@@ -1,0 +1,10 @@
+# certificate files, TLS 1.3 only
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+      tls:
+        certFile: /etc/semaphore/tls/tls.crt
+        keyFile: /etc/semaphore/tls/tls.key
+        minVersion: "1.3"

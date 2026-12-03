@@ -1,0 +1,9 @@
+# the same, base64-encoded in the environment (no line breaks in a .env file or a CI variable)
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+      tls:
+        cert: {fromEnvB64: TLS_CERT_B64}
+        key: {fromEnvB64: TLS_KEY_B64}

@@ -1,0 +1,28 @@
+# bootstrap.yaml
+version: 2
+server:
+  hideBanner: true
+  listeners:
+    - {name: api, address: ":1031"}
+    - {name: ops, address: ":1032", role: ops}
+  ops:
+    pprof: {enabled: true}
+observability:
+  logging: {level: debug, format: text}
+  tracing:
+    otlpEndpoint: "otel-collector:4317"
+    serviceName: acme-flags
+    sampler: parentbased_traceidratio
+connections:
+  control: {type: file, path: /var/lib/semaphore/control}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
+exporters:
+  events-kafka:
+    kind: kafka
+    flushInterval: 5s
+    maxEventInMemory: 5000
+    kafka:
+      topic: goff-events
+      addresses: ["kafka-1:9092", "kafka-2:9092"]

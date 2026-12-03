@@ -1,0 +1,10 @@
+version: 2
+connections:
+  queue:
+    type: sqs
+    region: eu-west-1
+    queueUrl: https://sqs.eu-west-1.amazonaws.com/123456789012/evaluation-events
+exporters:
+  evaluations:
+    kind: sqs
+    connection: queue

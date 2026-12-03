@@ -1,0 +1,18 @@
+{
+    "meta": {
+        "hostname": "server01"
+    },
+    "events": [
+        {
+            "kind": "feature",
+            "contextKind": "anonymousUser",
+            "userKey": "14613538188334553206",
+            "creationDate": 1618909178,
+            "key": "test-flag",
+            "variation": "Default",
+            "value": false,
+            "default": false,
+            "source": "SERVER"
+        }
+    ]
+}

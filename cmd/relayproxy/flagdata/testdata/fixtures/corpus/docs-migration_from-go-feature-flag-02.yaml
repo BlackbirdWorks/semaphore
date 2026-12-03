@@ -1,0 +1,18 @@
+version: 2
+server:
+  listeners:
+    - {name: api, address: ":1031"}
+    - {name: ops, address: ":1032", role: ops}
+observability:
+  logging: {level: info}
+connections:
+  control: {type: s3, region: eu-west-1, bucket: acme-flags}
+  evals: {type: s3, region: eu-west-1, bucket: acme-evals}
+flagSets:
+  pollInterval: 60s
+  sources:
+    - {connection: control, prefix: flagsets/}
+exporters:
+  evals-archive: {kind: s3, connection: evals, path: evaluations/}
+auth:
+  adminKeys: [{fromEnv: ADMIN_KEY}]

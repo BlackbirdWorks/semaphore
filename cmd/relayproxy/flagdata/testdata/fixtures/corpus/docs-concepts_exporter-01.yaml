@@ -1,0 +1,5 @@
+exporters:
+  archive:
+    kind: s3
+    connection: archive
+    flushInterval: 60s

@@ -1,0 +1,11 @@
+version: 2
+connections:
+  redis:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    flagFiles:
+      - {key: goff-flags.json, prefix: "goff:"}   # a name for the flag file; the keys under goff: are its flags
+flags:
+  sources:
+    - {connection: redis, key: goff-flags.json}
+  apiKeys: [8d3b5f0e-6a4f-4c8e-9c3e-2f2f5d1a7b10]

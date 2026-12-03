@@ -1,0 +1,9 @@
+# a certificate and key from the environment (PEM text in CERT_PEM and KEY_PEM)
+server:
+  listeners:
+    - name: api
+      address: ":8443"
+      protocols: [http1, h2]
+      tls:
+        cert: {fromEnv: CERT_PEM}
+        key: {fromEnv: KEY_PEM}

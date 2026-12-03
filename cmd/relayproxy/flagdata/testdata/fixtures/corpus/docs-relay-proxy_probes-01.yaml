@@ -1,0 +1,10 @@
+startupProbe:
+  httpGet: {path: /startupz, port: 1031}
+  periodSeconds: 2
+  failureThreshold: 60
+livenessProbe:
+  httpGet: {path: /livez, port: 1031}
+  periodSeconds: 10
+readinessProbe:
+  httpGet: {path: /readyz, port: 1031}
+  periodSeconds: 5

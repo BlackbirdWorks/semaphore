@@ -1,0 +1,7 @@
+version: 2
+server:
+  listeners:
+    - {name: api, address: ":1031"}
+    - {name: ops, address: "127.0.0.1:1032", role: ops}
+  ops:
+    pprof: {enabled: true}

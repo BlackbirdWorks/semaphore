@@ -1,0 +1,21 @@
+version: 2
+connections:
+  events:
+    type: s3
+    region: eu-west-1
+    bucket: acme-events
+exporters:
+  archive:
+    kind: s3
+    connection: events
+    path: evaluations/
+    format: parquet
+    flushInterval: 30s
+    overflowPolicy: dropOldest
+    retry: {maxAttempts: 5, onExhausted: keep}
+  audit-log:
+    kind: log
+notifiers:
+  team-chat:
+    kind: slack
+    webhookUrl: {fromEnv: SLACK_WEBHOOK_URL}

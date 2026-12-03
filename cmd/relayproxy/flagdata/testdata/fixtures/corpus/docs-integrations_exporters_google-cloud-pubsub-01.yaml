@@ -1,0 +1,6 @@
+version: 2
+exporters:
+  evaluations:
+    kind: pubsub
+    projectId: my-project
+    topic: evaluation-events

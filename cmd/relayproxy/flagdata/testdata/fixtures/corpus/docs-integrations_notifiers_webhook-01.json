@@ -1,0 +1,19 @@
+{
+  "meta": {
+    "hostname": "server01"
+    // ...
+  },
+  "flags": {
+    "deleted": {},
+    // map of your deleted flags
+    "added": {},
+    // map of your added flags
+    "updated": {
+      "flag-name": {
+        // an object that contains old and new value
+        "old_value": {},
+        "new_value": {}
+      }
+    }
+  }
+}

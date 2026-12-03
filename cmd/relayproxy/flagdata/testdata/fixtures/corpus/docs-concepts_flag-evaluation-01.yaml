@@ -1,0 +1,11 @@
+new_checkout_flow:
+  variations:
+    enabled: true
+    disabled: false
+  targeting:
+    - query: user_segment eq "early_adopters"
+      variation: enabled
+  defaultRule:
+    percentage:
+      enabled: 20
+      disabled: 80

@@ -1,0 +1,12 @@
+version: 2
+connections:
+  repo:
+    type: github
+    repositorySlug: platform/flags
+    endpoint: https://github.example.com/api/v3
+    githubToken: {fromFile: /run/secrets/github-token}
+    tls:
+      caBundleFile: /etc/ssl/company-ca.pem      # when the server has a private certificate authority
+flagSets:
+  sources:
+    - {connection: repo, key: flagsets/checkout.yaml}

@@ -1,0 +1,10 @@
+version: 2
+connections:
+  flags:
+    type: s3
+    region: eu-west-1
+    bucket: acme-flags
+flagSets:
+  pollInterval: 60s
+  sources:
+    - {connection: flags, prefix: flagsets/}

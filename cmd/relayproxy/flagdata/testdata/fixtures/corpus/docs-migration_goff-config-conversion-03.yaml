@@ -1,0 +1,7 @@
+# goff-proxy.yaml
+retrievers:
+  - kind: file
+    path: /goff/flags.goff.yaml
+authorizedKeys:
+  evaluation:
+    - my-key

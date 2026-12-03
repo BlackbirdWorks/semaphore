@@ -1,0 +1,6 @@
+version: 2
+exporters:
+  evaluations:
+    kind: googleStorage
+    bucket: evaluation-data-bucket
+    path: evaluations/

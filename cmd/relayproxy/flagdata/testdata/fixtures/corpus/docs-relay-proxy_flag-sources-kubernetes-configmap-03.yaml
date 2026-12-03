@@ -1,0 +1,24 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: read-flag-sets
+  namespace: flags
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    resourceNames: ["flag-sets"]                # only this ConfigMap
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: read-flag-sets
+  namespace: flags
+subjects:
+  - kind: ServiceAccount
+    name: semaphore
+    namespace: relay
+roleRef:
+  kind: Role
+  name: read-flag-sets
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,13 @@
+version: 2
+connections:
+  cm:
+    type: kubernetesConfigMap
+    namespace: flags
+    configMap: flag-sets
+    endpoint: https://kube.example.com:6443
+    tokenFile: /etc/semaphore/kube-token
+    tls:
+      caBundleFile: /etc/semaphore/kube-ca.pem
+flagSets:
+  sources:
+    - {connection: cm, key: flagset-checkout.yaml}

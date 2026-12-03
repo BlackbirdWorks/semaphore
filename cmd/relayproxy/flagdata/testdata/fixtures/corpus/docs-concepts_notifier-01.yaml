@@ -1,0 +1,4 @@
+notifiers:
+  team-chat:
+    kind: slack
+    webhookUrl: {fromEnv: SLACK_WEBHOOK_URL}

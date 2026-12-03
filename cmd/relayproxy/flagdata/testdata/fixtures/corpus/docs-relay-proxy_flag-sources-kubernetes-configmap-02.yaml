@@ -1,0 +1,11 @@
+version: 2
+connections:
+  cm:
+    type: kubernetesConfigMap
+    namespace: flags                            # the namespace of the ConfigMap
+    configMap: flag-sets                        # the name of the ConfigMap
+    maxRequestsPerSecond: 5                     # optional
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: cm, key: flagset-checkout.yaml}

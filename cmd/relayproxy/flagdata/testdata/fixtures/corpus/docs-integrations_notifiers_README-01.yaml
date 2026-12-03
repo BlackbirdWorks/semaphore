@@ -1,0 +1,8 @@
+dark-mode:
+  variations:
+    enabled: true
+    disabled: false
+  defaultRule:
+    variation: enabled
+  metadata:
+    updatedBy: jane

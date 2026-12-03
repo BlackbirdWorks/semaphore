@@ -1,0 +1,14 @@
+{
+  "flags": {
+    "enableFeatureA": {
+      "flagType": "boolean",
+      "defaultValue": false,
+      "description": "Controls whether Feature A is enabled."
+    },
+    "greetingMessage": {
+      "flagType": "string",
+      "defaultValue": "Hello there!",
+      "description": "The message to use for greeting users."
+    }
+  }
+}

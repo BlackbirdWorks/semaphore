@@ -1,0 +1,17 @@
+version: 2
+connections:
+  control:
+    type: s3
+    endpoint: http://minio:9000
+    region: us-east-1
+    bucket: my-featureflag-bucket
+    pathStyle: true
+    credentials:
+      type: static
+      accessKeyId: {fromEnv: MINIO_ACCESS_KEY}
+      secretAccessKey: {fromEnv: MINIO_SECRET_KEY}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
+auth:
+  adminKeys: [{fromEnv: SEMAPHORE_ADMIN_KEY}]

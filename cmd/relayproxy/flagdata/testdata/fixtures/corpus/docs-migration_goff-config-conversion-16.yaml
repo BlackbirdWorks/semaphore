@@ -1,0 +1,38 @@
+# goff-proxy.yaml
+server:
+  port: 1031
+logLevel: info
+pollingInterval: 120000
+startWithRetrieverError: true
+disableNotifierOnInit: true
+exporterCleanQueueInterval: 2m
+disableVersionHeader: true
+envVariablePrefix: GOFF_
+fileFormat: toml
+swagger:
+  enabled: true
+  host: flags.acme.example
+jaeger:
+  sampler:
+    refresh:
+      interval: 30s
+otel:
+  traces:
+    sampler: jaeger_remote
+retrievers:
+  - kind: github
+    repositorySlug: acme/flag-config
+    branch: main
+    path: flags/flags.toml
+    githubToken: ghp_exampletoken
+exporters:
+  - kind: file
+    outputDir: /goff/events
+    format: csv
+    flushInterval: 10000
+notifiers:
+  - kind: slack
+    slackWebhookUrl: https://hooks.slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX
+authorizedKeys:
+  evaluation:
+    - web-key

@@ -1,0 +1,10 @@
+version: 2
+connections:
+  stream:
+    type: kinesis
+    region: eu-west-1
+    stream: evaluation-events
+exporters:
+  evaluations:
+    kind: kinesis
+    connection: stream

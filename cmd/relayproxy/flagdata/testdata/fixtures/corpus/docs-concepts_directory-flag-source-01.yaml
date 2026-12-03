@@ -1,0 +1,8 @@
+version: 2
+connections:
+  control:
+    type: file
+    path: /etc/semaphore/control
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}

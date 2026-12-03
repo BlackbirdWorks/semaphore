@@ -1,0 +1,323 @@
+package flagdata_test
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"embed"
+	jsonv2 "encoding/json/v2"
+	"encoding/hex"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
+)
+
+//go:embed testdata/fixtures
+var fixtures embed.FS
+
+const (
+	corpusDir     = "corpus/"
+	goldenCold    = "differential-cold.txt"
+	goldenReload  = "differential-reload.txt"
+	// listedFlags is the size of a flag set up to which every flag is listed in the golden files.
+	listedFlags   = 100
+	corpusFileKey = "flags/c."
+	corpusSetBody = "apiKeys: [key-a]\nflags:\n  - {key: flags/c.%s}\n"
+)
+
+// corpusCase is one flag file that the load path reads.
+type corpusCase struct {
+	name string
+	ext  string
+	body string
+}
+
+// hand are the malformed and the odd flag files that no document or test file holds: a duplicate key, an anchor, a
+// merge key, a second document, a type error, an unknown field, a date, an empty file.
+func hand() []corpusCase {
+	const (
+		good = "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n"
+		two  = good + "g:\n  variations: {a: true, b: false}\n  defaultRule: {variation: b}\n"
+	)
+
+	cases := []corpusCase{
+		{"empty", "yaml", ""},
+		{"blank", "yaml", "\n\n  \n"},
+		{"comment-only", "yaml", "# nothing here\n"},
+		{"good", "yaml", good},
+		{"good-two", "yaml", two},
+		{"duplicate-flag", "yaml", good + good},
+		{"duplicate-field", "yaml", "f:\n  variations: {a: 1}\n  variations: {a: 2}\n  defaultRule: {variation: a}\n"},
+		{"anchor-alias", "yaml", "f: &f\n  variations: {a: 1}\n  defaultRule: {variation: a}\ng: *f\n"},
+		{"merge-key", "yaml", "base: &b\n  variations: {a: 1}\n  defaultRule: {variation: a}\nf:\n  <<: *b\n  trackEvents: false\n"},
+		{"anchored-variation", "yaml", "f:\n  variations: {a: &v 1, b: *v}\n  defaultRule: {variation: a}\n"},
+		{"second-document", "yaml", good + "---\nh:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
+		{"second-document-invalid", "yaml", good + "---\n- not\n- a mapping: [\n"},
+		{"leading-document-marker", "yaml", "---\n" + good},
+		{"type-error-variations", "yaml", "f:\n  variations: [1, 2]\n  defaultRule: {variation: a}\n"},
+		{"type-error-track", "yaml", "f:\n  variations: {a: 1}\n  trackEvents: [x]\n  defaultRule: {variation: a}\n"},
+		{"type-error-percentage", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {percentage: {a: x, b: 50}}\n"},
+		{"unknown-field", "yaml", "f:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n  bogus: 1\n"},
+		{"unknown-nested", "yaml", "f:\n  variations: {a: 1}\n  defaultRule: {variation: a, bogus: {x: 1}}\n"},
+		{"unknown-and-good", "yaml", good + "g:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n  extra: [1, 2]\n"},
+		{"no-variations", "yaml", "f:\n  defaultRule: {variation: a}\n"},
+		{"unknown-variation", "yaml", "f:\n  variations: {a: 1}\n  defaultRule: {variation: nope}\n"},
+		{"bad-query", "yaml", "f:\n  variations: {a: 1}\n  targeting:\n    - query: key eq\n      variation: a\n  defaultRule: {variation: a}\n"},
+		{"one-bad-one-good", "yaml", good + "g:\n  variations: {a: 1}\n  defaultRule: {variation: zz}\n"},
+		{"date-quoted", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+			"    - date: \"2030-01-01T12:00:00Z\"\n      variations: {a: 2}\n"},
+		{"date-unquoted", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+			"    - date: 2030-01-01T12:00:00Z\n      variations: {a: 2}\n"},
+		{"date-plain-day", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+			"    - date: 2030-01-01\n      variations: {a: 2}\n"},
+		{"date-bad", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+			"    - date: \"tomorrow\"\n      variations: {a: 2}\n"},
+		{"date-anchored", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  scheduledRollout:\n" +
+			"    - date: &d \"2030-01-01T12:00:00Z\"\n      variations: {a: 2}\n"},
+		{"date-and-flag-after", "yaml", "f:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n  experimentation:\n" +
+			"    start: \"2030-01-01T12:00:00Z\"\n    end: \"2030-02-01T12:00:00+02:00\"\n" + "g:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
+		{"top-level-list", "yaml", "- f\n- g\n"},
+		{"top-level-scalar", "yaml", "just text\n"},
+		{"non-string-key", "yaml", "1:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
+		{"null-key", "yaml", "~:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"},
+		{"flag-null", "yaml", "f:\n"},
+		{"flag-scalar", "yaml", "f: 3\n"},
+		{"tab-indent", "yaml", "f:\n\tvariations: {a: 1}\n"},
+		{"unterminated-flow", "yaml", "f: {variations: {a: 1\n"},
+		{"invalid-utf8", "yaml", "f:\n  variations: {a: \"\xff\xfe\"}\n  defaultRule: {variation: a}\n"},
+		{"json-text-in-yaml", "yaml", `{"f": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}}}`},
+		{"json-text-with-comment", "yaml", "{\"f\": {\"variations\": {\"a\": 1}, \"defaultRule\": {\"variation\": \"a\"}}} # tail\n"},
+		{"deep-nesting", "yaml", "f:\n  variations: {a: " + strings.Repeat("[", 400) + strings.Repeat("]", 400) + "}\n  defaultRule: {variation: a}\n"},
+		{"long-string", "yaml", "f:\n  variations: {a: \"" + strings.Repeat("x", 1<<20) + "\"}\n  defaultRule: {variation: a}\n"},
+		{"json-good", "json", `{"f": {"variations": {"a": 1, "b": 2}, "defaultRule": {"variation": "a"}}}`},
+		{"json-empty-object", "json", `{}`},
+		{"json-empty", "json", ``},
+		{"json-trailing-comma", "json", `{"f": {"variations": {"a": 1},}}`},
+		{"json-duplicate-flag", "json", `{"f": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}}, "f": {"variations": {"a": 2}}}`},
+		{"json-unknown-field", "json", `{"f": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}, "bogus": 1}}`},
+		{"json-type-error", "json", `{"f": {"variations": [1], "defaultRule": {"variation": "a"}}}`},
+		{"json-date", "json", `{"f": {"variations": {"a": 1, "b": 2}, "defaultRule": {"variation": "a"}, ` +
+			`"scheduledRollout": [{"date": "2030-01-01T12:00:00Z", "variations": {"a": 2}}]}}`},
+		{"json-two-values", "json", `{"f": {"variations": {"a": 1}}} {"g": 1}`},
+		{"json-array", "json", `[1, 2]`},
+		{"toml-good", "toml", "[f]\n[f.variations]\na = 1\nb = 2\n[f.defaultRule]\nvariation = \"a\"\n"},
+		{"toml-empty", "toml", ""},
+		{"toml-bad", "toml", "[f\nvariations = 1\n"},
+		{"toml-unknown-field", "toml", "[f]\nbogus = 1\n[f.variations]\na = 1\n[f.defaultRule]\nvariation = \"a\"\n"},
+		{"toml-duplicate", "toml", "[f]\n[f.variations]\na = 1\n[f]\n"},
+		{"toml-date", "toml", "[f]\n[f.variations]\na = 1\nb = 2\n[f.defaultRule]\nvariation = \"a\"\n" +
+			"[[f.scheduledRollout]]\ndate = 2030-01-01T12:00:00Z\n[f.scheduledRollout.variations]\na = 2\n"},
+		{"yml-extension", "yml", good},
+	}
+
+	return append(cases, corpusCase{"huge-many-flags", "yaml", manyFlags(20000, "")})
+}
+
+// corpus lists the flag files of the differential test: the hand made ones and the files of the embedded corpus.
+func corpus(t *testing.T) []corpusCase {
+	t.Helper()
+
+	cases := hand()
+
+	for _, name := range fixture.List(t, fixtures) {
+		file, ok := strings.CutPrefix(name, corpusDir)
+		if !ok {
+			continue
+		}
+
+		ext := strings.TrimPrefix(path.Ext(file), ".")
+		cases = append(cases, corpusCase{
+			name: strings.TrimSuffix(file, path.Ext(file)) + "." + ext, ext: ext,
+			body: fixture.ReadString(t, fixtures, name),
+		})
+	}
+
+	return cases
+}
+
+// baseFile is the flag file that a reload starts from, in the format of the file.
+func baseFile(ext string) string {
+	switch ext {
+	case "json":
+		return `{"base": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}}}`
+	case "toml":
+		return "[base]\n[base.variations]\na = 1\n[base.defaultRule]\nvariation = \"a\"\n"
+	default:
+		return "base:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"
+	}
+}
+
+// outcomeOf loads one flag file as the relay does: the consumer validates it, the builder builds what the consumer
+// hands over, and the result is written as text, error texts and built flags included. With reload set, a first
+// version of the file is loaded before it.
+func outcomeOf(t *testing.T, tc corpusCase, reload bool) string {
+	t.Helper()
+
+	rig := newRig(t)
+
+	svc := flagdef.NewService()
+	t.Cleanup(svc.Close)
+
+	builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
+	key := corpusFileKey + tc.ext
+	body := fmt.Sprintf(corpusSetBody, tc.ext)
+
+	var (
+		runtime *flagruntime.Runtime
+		done    int
+	)
+
+	apply := func() {
+		for _, content := range rig.rec.all()[done:] {
+			built, err := builder.Build(t.Context(), content)
+			require.NoError(t, err)
+
+			builder.Commit(built)
+
+			runtime = built.Runtime
+			done++
+		}
+	}
+
+	if reload {
+		rig.feed(setEvent(setOne, body, map[string]string{key: baseFile(tc.ext)}), pass(setOne))
+		apply()
+	}
+
+	rig.feed(setEvent(setOne, body, map[string]string{key: tc.body}), pass(setOne))
+	apply()
+
+	var out strings.Builder
+
+	status := rig.cons.Status()
+
+	fmt.Fprintf(&out, "generation=%d flagSets=%d flags=%d lastError=%q\n",
+		status.Generation, status.FlagSets, status.Flags, status.LastError)
+
+	for _, problem := range status.Invalid {
+		fmt.Fprintf(&out, "invalid file=%s keptPrevious=%t reason=%q\n", problem.File, problem.KeptPrevious, problem.Reason)
+	}
+
+	if runtime == nil {
+		out.WriteString("no runtime\n")
+
+		return out.String()
+	}
+
+	describe(t, &out, runtime)
+
+	return out.String()
+}
+
+// describe writes what a runtime serves and reports: the objects with their states, reasons, rejected flags and
+// unknown fields, the flag sets, and a digest of every built flag.
+func describe(t *testing.T, out *strings.Builder, runtime *flagruntime.Runtime) {
+	t.Helper()
+
+	names := make([]string, 0, len(runtime.Status.Objects))
+	for name := range runtime.Status.Objects {
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	for _, name := range names {
+		obj := runtime.Status.Objects[name]
+		fmt.Fprintf(out, "object %s kind=%s state=%s flags=%d unknown=%d reason=%q unknownPaths=%q\n",
+			obj.Name, obj.Kind, obj.State, obj.Flags, obj.UnknownFields, obj.Reason, obj.UnknownFieldPaths)
+
+		for _, rej := range obj.Rejected {
+			fmt.Fprintf(out, "  rejected flag=%q kept=%t reason=%q\n", rej.Flag, rej.Kept, rej.Reason)
+		}
+	}
+
+	sets := make([]string, 0, len(runtime.FlagSets))
+	for name := range runtime.FlagSets {
+		sets = append(sets, name)
+	}
+
+	slices.Sort(sets)
+
+	for _, name := range sets {
+		set := runtime.FlagSets[name]
+		fmt.Fprintf(out, "flagset %s flags=%d\n", name, len(set.Flags))
+
+		flags := make([]string, 0, len(set.Flags))
+		for flag := range set.Flags {
+			flags = append(flags, flag)
+		}
+
+		slices.Sort(flags)
+
+		// a large set is told by one digest of all its flags
+		all := sha256.New()
+
+		for _, flag := range flags {
+			encoded, err := jsonv2.Marshal(set.Flags[flag], jsonkit.Wire(), jsonv2.Deterministic(true))
+			require.NoError(t, err)
+
+			sum := sha256.Sum256(encoded)
+			all.Write([]byte(flag))
+			all.Write(sum[:])
+
+			if len(flags) <= listedFlags {
+				fmt.Fprintf(out, "  flag %q %s\n", flag, hex.EncodeToString(sum[:8]))
+			}
+		}
+
+		if len(flags) > listedFlags {
+			fmt.Fprintf(out, "  all flags %s\n", hex.EncodeToString(all.Sum(nil)[:8]))
+		}
+	}
+}
+
+// Every flag file of the corpus, loaded cold and loaded as a reload of an earlier file, gives the answer that the
+// golden files hold. The golden files were written by the code before the change that parses a changed file once, so
+// a change of the load path that moves an accepted file, a refused one, an error text, a problem or a built flag fails
+// here.
+func TestLoadPath_Differential(t *testing.T) {
+	t.Parallel()
+
+	cases := corpus(t)
+	slices.SortFunc(cases, func(a, b corpusCase) int { return cmp.Compare(a.name, b.name) })
+
+	require.GreaterOrEqual(t, len(cases), 250, "the corpus is the hand made files and the documents and test files")
+
+	for _, mode := range []struct {
+		golden string
+		reload bool
+	}{{goldenCold, false}, {goldenReload, true}} {
+		t.Run(strings.TrimSuffix(mode.golden, ".txt"), func(t *testing.T) {
+			t.Parallel()
+
+			results := make([]string, len(cases))
+
+			// the group returns when its parallel cases have ended
+			t.Run("cases", func(t *testing.T) {
+				for i := range cases {
+					t.Run(cases[i].name, func(t *testing.T) {
+						t.Parallel()
+
+						results[i] = outcomeOf(t, cases[i], mode.reload)
+					})
+				}
+			})
+
+			var out strings.Builder
+
+			for i := range cases {
+				fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
+			}
+
+			fixture.Assert(t, fixtures, mode.golden, out.String())
+		})
+	}
+}

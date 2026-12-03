@@ -1,0 +1,13 @@
+version: 2
+connections:
+  web:
+    type: http
+    url: https://flags.example.com/semaphore     # the base URL: a key is read at <url>/<key>
+    headers:
+      Authorization: {fromEnv: FLAGS_TOKEN}      # optional: see Headers and secrets
+    maxRequestsPerSecond: 20                     # optional
+flagSets:
+  pollInterval: 30s
+  sources:
+    - {connection: web, key: flagsets/checkout.yaml}   # GET https://flags.example.com/semaphore/flagsets/checkout.yaml
+    - {connection: web, key: flagsets/search.yaml}

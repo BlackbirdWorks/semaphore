@@ -1,0 +1,10 @@
+version: 2
+connections:
+  redis:
+    type: redis
+    addresses: ["redis.internal:6379"]
+    password: {fromEnv: REDIS_PASSWORD}
+    keyPrefix: "acme:segment:"                  # the segments, see the segments page
+flagSets:
+  sources:
+    - {connection: redis, prefix: flagsets/}

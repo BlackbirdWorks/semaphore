@@ -1,0 +1,5 @@
+observability:
+  tracing:
+    otlpEndpoint: "localhost:4317"
+    serviceName: semaphore
+    sampler: parentbased_traceidratio
