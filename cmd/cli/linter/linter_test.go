@@ -1,9 +1,11 @@
 package linter_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/linter"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -151,16 +153,6 @@ func TestLinter_Lint(t *testing.T) {
 			},
 		},
 		{
-			name:   "json repeat and a wrongly typed flag",
-			linter: linter.Linter{InputFile: "testdata/duplicate-and-invalid.json", InputFormat: jsonName},
-			wantErrs: []string{
-				"testdata/duplicate-and-invalid.json: invalid flag g: duplicate name in field g.defaultRule " +
-					"(repeated at byte offset 72)",
-				"testdata/duplicate-and-invalid.json: could not parse file (json): decoding the flags: " +
-					"flag \"h\": json: cannot unmarshal JSON number into Go map[string]*interface {} within \"/h/variations\"",
-			},
-		},
-		{
 			name: "invalid file",
 			linter: linter.Linter{
 				InputFile:   "testdata/unknown.yaml",
@@ -181,4 +173,21 @@ func TestLinter_Lint(t *testing.T) {
 			assert.Equal(t, tt.wantErrs, gotErrs)
 		})
 	}
+}
+
+// The words of a JSON type error are the ones of the standard library, which changes between Go versions: the test
+// reads the parts that do not.
+func TestLinter_Lint_JSONRepeatAndTypeError(t *testing.T) {
+	t.Parallel()
+
+	file := "testdata/duplicate-and-invalid.json"
+	errs := (&linter.Linter{InputFile: file, InputFormat: jsonName}).Lint()
+	require.Len(t, errs, 2)
+	assert.Equal(t,
+		file+": invalid flag g: duplicate name in field g.defaultRule (repeated at byte offset 72)", errs[0].Error())
+	assert.True(
+		t,
+		strings.HasPrefix(errs[1].Error(), file+`: could not parse file (json): decoding the flags: flag "h": json: `),
+	)
+	assert.Contains(t, errs[1].Error(), `within "/h/variations"`)
 }

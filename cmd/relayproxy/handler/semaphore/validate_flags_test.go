@@ -402,20 +402,6 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			},
 		},
 		{
-			name:        "json repeat and a wrongly typed flag are both reported",
-			contentType: protocol.MIMEApplicationJSON,
-			body: `{"g":{` + variations + `,"defaultRule":{"variation":"a"},"metadata":{"x":1,"x":2}},` +
-				`"h":{"variations":5}}`,
-			wantStatus: http.StatusUnprocessableEntity,
-			wantErrors: []controller.FlagValidationError{
-				{Flag: "g", Message: "duplicate name in field g.metadata.x (repeated at byte offset 83)"},
-				{
-					Message: "could not parse file (json): decoding the flags: flag \"h\": json: cannot unmarshal JSON number " +
-						"into Go map[string]*interface {} within \"/h/variations\"",
-				},
-			},
-		},
-		{
 			name: "yaml repeat and a wrongly typed flag are both reported", contentType: applicationYaml,
 			body:       "g:\n  metadata: {x: 1}\n  metadata: {x: 2}\nh:\n  variations: 5\n",
 			wantStatus: http.StatusUnprocessableEntity,
@@ -448,4 +434,38 @@ func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
 			assertValidateResult(t, nil, rec, tt.wantStatus, tt.wantStatus == http.StatusOK, "", tt.wantErrors)
 		})
 	}
+}
+
+// The words of a JSON type error are the ones of the standard library, which changes between Go versions: the test
+// reads the parts that do not.
+func TestValidateFlags_Handler_JSONRepeatAndTypeError(t *testing.T) {
+	t.Parallel()
+
+	body := `{"g":{"variations":{"a":1,"b":2},"defaultRule":{"variation":"a"},"metadata":{"x":1,"x":2}},` +
+		`"h":{"variations":5}}`
+
+	metrics, err := metric.NewMetrics()
+	require.NoError(t, err)
+
+	ctrl := controller.NewValidateFlags("v1.2.3", metrics, controller.ValidateFlagsLimits{})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequestWithContext(
+		t.Context(), http.MethodPost, "/admin/v1/flags/validate", strings.NewReader(body))
+	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+	require.NoError(t, ctrl.Handler(rec, req))
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code)
+
+	var got controller.FlagValidationResponse
+	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+	require.Len(t, got.Errors, 2)
+	assert.Equal(t, controller.FlagValidationError{
+		Flag: "g", Message: "duplicate name in field g.metadata.x (repeated at byte offset 83)",
+	}, got.Errors[0])
+	assert.Empty(t, got.Errors[1].Flag)
+	assert.True(
+		t,
+		strings.HasPrefix(got.Errors[1].Message, `could not parse file (json): decoding the flags: flag "h": json: `),
+	)
+	assert.Contains(t, got.Errors[1].Message, `within "/h/variations"`)
 }
