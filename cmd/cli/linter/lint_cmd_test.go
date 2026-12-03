@@ -17,6 +17,8 @@ import (
 const (
 	formatJSON    = "--format=json"
 	validYAMLPath = "testdata/valid.yaml"
+	formatYAML    = "--format=yaml"
+	wantInvalid   = "invalid Semaphore configuration"
 )
 
 func TestMain(m *testing.M) {
@@ -44,7 +46,7 @@ func TestCmdLint(t *testing.T) {
 			wantErr: assert.Error,
 			expectedStderr: "ERROR: impossible to find config file in the default locations [./,/semaphore/,/etc/opt/se" +
 				"maphore/,/goff/,/etc/opt/goff/]\n",
-			expectedErrString: "invalid Semaphore configuration",
+			expectedErrString: wantInvalid,
 		},
 		{
 			name:    "invalid configuration",
@@ -52,11 +54,19 @@ func TestCmdLint(t *testing.T) {
 			wantErr: assert.Error,
 			expectedStderr: "ERROR: testdata/invalid.json: could not parse file (json): decoding the flags: " +
 				"jsontext: invalid character ':' after top-level value after offset 11\n",
-			expectedErrString: "invalid Semaphore configuration",
+			expectedErrString: wantInvalid,
+		},
+		{
+			name:    "a name written twice",
+			args:    []string{"testdata/duplicate.yaml", formatYAML},
+			wantErr: assert.Error,
+			expectedStderr: "ERROR: testdata/duplicate.yaml: invalid flag flag: duplicate name in field " +
+				"flag.defaultRule (repeated at line 7)\n",
+			expectedErrString: wantInvalid,
 		},
 		{
 			name:           "valid configuration",
-			args:           []string{validYAMLPath, "--format=yaml"},
+			args:           []string{validYAMLPath, formatYAML},
 			wantErr:        assert.NoError,
 			expectedStdout: "INFO: Valid Semaphore configuration\n",
 		},
@@ -124,7 +134,7 @@ func TestCmdLintWriteErrorsAndHelp(t *testing.T) {
 	}{
 		{
 			name:   "valid config stdout write error",
-			args:   []string{validYAMLPath, "--format=yaml"},
+			args:   []string{validYAMLPath, formatYAML},
 			stdout: failingWriter{},
 			stderr: io.Discard,
 		},

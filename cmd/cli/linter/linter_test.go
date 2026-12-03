@@ -116,6 +116,28 @@ func TestLinter_Lint(t *testing.T) {
 			},
 		},
 		{
+			name:   "json flag name twice",
+			linter: linter.Linter{InputFile: "testdata/duplicate.json", InputFormat: "json"},
+			wantErrs: []string{
+				"testdata/duplicate.json: invalid flag flag: duplicate flag name, the flag is written twice " +
+					"(repeated at byte offset 76)",
+			},
+		},
+		{
+			name:   "yaml member twice",
+			linter: linter.Linter{InputFile: "testdata/duplicate.yaml", InputFormat: "yaml"},
+			wantErrs: []string{
+				"testdata/duplicate.yaml: invalid flag flag: duplicate name in field flag.defaultRule (repeated at line 7)",
+			},
+		},
+		{
+			name:   "toml table twice",
+			linter: linter.Linter{InputFile: "testdata/duplicate.toml", InputFormat: "toml"},
+			wantErrs: []string{
+				"testdata/duplicate.toml: invalid flag flag: duplicate name in field flag.defaultRule (repeated at line 6)",
+			},
+		},
+		{
 			name: "invalid file",
 			linter: linter.Linter{
 				InputFile:   "testdata/unknown.yaml",

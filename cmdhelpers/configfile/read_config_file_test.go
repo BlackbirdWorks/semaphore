@@ -361,3 +361,39 @@ func TestConfigFileDefaultLocations(t *testing.T) {
 		[]string{"./", "/semaphore/", "/etc/opt/semaphore/", "/goff/", "/etc/opt/goff/"},
 		configfile.DefaultLocations())
 }
+
+func TestReadFlagFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir() + "/"
+	content := []byte("f: {a: 1}\n")
+	require.NoError(t, os.WriteFile(dir+"flags.semaphore.yml", content, 0o600))
+
+	explicit := dir + "explicit.json"
+	require.NoError(t, os.WriteFile(explicit, []byte("{}"), 0o600))
+
+	tests := []struct {
+		name     string
+		path     string
+		format   string
+		wantFile configfile.FlagFile
+	}{
+		{
+			name: "given path keeps the given format", path: explicit, format: "JSON",
+			wantFile: configfile.FlagFile{Path: explicit, Format: "JSON", Data: []byte("{}")},
+		},
+		{
+			name: "default location takes the format from the extension", format: "toml",
+			wantFile: configfile.FlagFile{Path: dir + "flags.semaphore.yml", Format: "yml", Data: content},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := configfile.ReadFlagFile(tt.path, tt.format, []string{dir}, nil)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantFile, got)
+		})
+	}
+}

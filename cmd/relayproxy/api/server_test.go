@@ -37,6 +37,8 @@ import (
 
 const (
 	adminKey                          = "admin-key"
+	bearerAdminKey                    = "Bearer " + adminKey
+	opsValidateURL                    = "http://ops/admin/v1/flags/validate"
 	contextTargetingKeyUserOne        = `{"context":{"targetingKey":"user-1"}}`
 	bearerTest                        = "Bearer test"
 	contextTargetingKeySomeKey        = `{ "context":{"targetingKey":"some-key"}}`
@@ -972,7 +974,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
 			endpoint:      "http://ops/admin/v1/retriever/refresh",
 			method:        http.MethodPost,
-			authHeader:    "Bearer admin-key",
+			authHeader:    bearerAdminKey,
 			want:          http.StatusOK,
 		},
 		{
@@ -986,16 +988,26 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		{
 			name:          "Admin validate endpoint - with valid admin key",
 			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
-			endpoint:      "http://ops/admin/v1/flags/validate",
+			endpoint:      opsValidateURL,
 			method:        http.MethodPost,
 			body:          `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`,
-			authHeader:    "Bearer admin-key",
+			authHeader:    bearerAdminKey,
 			want:          http.StatusOK,
+		},
+		{
+			name:          "Admin validate endpoint - a flag name written twice is invalid",
+			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			endpoint:      opsValidateURL,
+			method:        http.MethodPost,
+			body: `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}},` +
+				`"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"b"}}}`,
+			authHeader: bearerAdminKey,
+			want:       http.StatusUnprocessableEntity,
 		},
 		{
 			name:          "Admin validate endpoint - without admin key (should fail)",
 			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
-			endpoint:      "http://ops/admin/v1/flags/validate",
+			endpoint:      opsValidateURL,
 			method:        http.MethodPost,
 			body:          `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`,
 			authHeader:    "",

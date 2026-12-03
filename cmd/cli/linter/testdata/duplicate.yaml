@@ -1,0 +1,8 @@
+flag:
+  variations:
+    a: true
+    b: false
+  defaultRule:
+    variation: a
+  defaultRule:
+    variation: b

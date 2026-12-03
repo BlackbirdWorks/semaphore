@@ -129,7 +129,11 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 	defer span.End()
 
 	flags, err := configfile.ParseConfig(data, format)
-	if err != nil {
+
+	// the flags and the names that the file writes twice: a YAML or TOML file that repeats a name does not decode, and
+	// is reported by its duplicates, not as an unparseable body
+	problems := configfile.ValidateFile(flags, data, format)
+	if err != nil && len(problems) == 0 {
 		return outcomeError, fmt.Errorf(
 			"decoding the flags to validate: %w",
 			helper.NewHTTPError(http.StatusBadRequest, err.Error()),
@@ -141,7 +145,7 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 		Valid:   true,
 		Errors:  make([]FlagValidationError, 0),
 	}
-	for _, flagErr := range configfile.ValidateFlags(flags) {
+	for _, flagErr := range problems {
 		resp.Errors = append(resp.Errors, FlagValidationError{
 			Flag:    flagErr.Flag,
 			Message: flagErr.Err.Error(),

@@ -36,10 +36,32 @@ curl -X 'POST' \
 }
 ```
 
+### What it catches
+
+- A file that does not parse (`400`).
+- A flag the engine rejects: no variations, a missing default rule, a bad query, bad percentages, a duplicated rule name.
+- A name written twice in the same object (`422`): a flag name at the top level, or a member name anywhere inside a flag (two `defaultRule`, two variations with the same name, two keys in `metadata`).
+
+A name written twice is an error even where the relay still loads the file. For a JSON file the relay keeps the last definition, so the first one would be dropped without a sign.
+
+```json
+{
+  "version": "v1.0.0",
+  "valid": false,
+  "errors": [{ "flag": "my-flag", "message": "duplicate name in field my-flag.defaultRule (repeated at byte offset 65)" }]
+}
+```
+
+- The message names the flag, the dotted path of the field and the place of the repeat: a byte offset for JSON, a line for YAML and TOML. A repeated flag name reads `duplicate flag name, the flag is written twice`.
+- JSON and TOML report the first repeat only (the reader stops there); YAML lists every repeat.
+- JSON reads `defaultRule`, `defaultrule` and `default_rule` as one name, so two of them in a flag are reported. YAML and TOML compare the names as written.
+- A YAML anchor with a merge key (`<<: *base`) that overrides a member is not a duplicate.
+- A YAML or TOML file that repeats a name does not parse, but it still answers `422` with this message, not `400`.
+
 | Status | Meaning                                                              |
 |--------|----------------------------------------------------------------------|
 | `200`  | All the flags are valid.                                             |
-| `422`  | At least one flag is invalid, see `errors` (sorted by flag).         |
+| `422`  | At least one flag is invalid or a name is written twice, see `errors` (sorted by flag). |
 | `400`  | The body can't be parsed.                                            |
 | `413`  | The body is larger than the limit of its format.                     |
 | `415`  | The `Content-Type` header is missing or unsupported.                 |

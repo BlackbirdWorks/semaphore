@@ -1,9 +1,13 @@
 // Package flagcheck validates the bytes of a flag object with the engine of the relay: the same decoder and the
-// same validity checks the relay applies when it loads a flag file, and that "semaphore-cli lint" applies.
+// same validity checks of each flag that the relay applies when it loads a flag file.
 //
 // The check is what the relay would do, so a flag that passes here is not dropped at load time. Besides the
 // structural rules of controlplane.ValidateFlags it compiles the targeting queries, checks the percentages,
 // the variations and the rollouts, as the engine does.
+//
+// It does not report a name that a file writes twice: the relay still loads such a file (a JSON file keeps the last
+// definition, as GO Feature Flag does) and only "semaphore-cli lint" and the validate endpoint report it, see
+// [configfile.DuplicateNames]. A YAML or TOML file that repeats a name does not decode, and is refused here.
 //
 // The package imports the engine, which is heavy. It is separate from controlplane on purpose: a program that
 // only needs the document format does not pull it in.

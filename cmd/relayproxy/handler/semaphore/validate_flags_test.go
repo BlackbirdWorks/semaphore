@@ -352,3 +352,76 @@ func TestNewValidateFlags_Handler(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateFlags_Handler_DuplicateNames(t *testing.T) {
+	t.Parallel()
+
+	const (
+		variations = `"variations":{"a":1,"b":2}`
+		goodYAML   = "  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n"
+	)
+
+	tests := []struct {
+		name        string
+		contentType string
+		body        string
+		wantErrors  []controller.FlagValidationError
+		wantStatus  int
+	}{
+		{
+			name: "json flag name twice", contentType: protocol.MIMEApplicationJSON,
+			body: `{"f":{` + variations + `,"defaultRule":{"variation":"a"}},` +
+				`"f":{` + variations + `,"defaultRule":{"variation":"b"}}}`,
+			wantStatus: http.StatusUnprocessableEntity,
+			wantErrors: []controller.FlagValidationError{
+				{Flag: "f", Message: "duplicate flag name, the flag is written twice (repeated at byte offset 66)"},
+			},
+		},
+		{
+			name: "json member twice in a flag", contentType: protocol.MIMEApplicationJSON,
+			body:       `{"f":{` + variations + `,"defaultRule":{"variation":"a"},"metadata":{"k":1,"k":2}}}`,
+			wantStatus: http.StatusUnprocessableEntity,
+			wantErrors: []controller.FlagValidationError{
+				{Flag: "f", Message: "duplicate name in field f.metadata.k (repeated at byte offset 83)"},
+			},
+		},
+		{
+			name: "yaml member twice is reported, not an unparseable body", contentType: applicationYaml,
+			body:       "f:\n" + goodYAML + "  defaultRule: {variation: b}\n",
+			wantStatus: http.StatusUnprocessableEntity,
+			wantErrors: []controller.FlagValidationError{
+				{Flag: "f", Message: "duplicate name in field f.defaultRule (repeated at line 4)"},
+			},
+		},
+		{
+			name: "toml flag twice is reported, not an unparseable body", contentType: applicationToml,
+			body:       "[f]\n[f.variations]\na = 1\nb = 2\n[f]\n",
+			wantStatus: http.StatusUnprocessableEntity,
+			wantErrors: []controller.FlagValidationError{
+				{Flag: "f", Message: "duplicate flag name, the flag is written twice (repeated at line 5)"},
+			},
+		},
+		{
+			name: "yaml anchor and merge key are not duplicates", contentType: applicationYaml,
+			body:       "base: &b\n" + goodYAML + "f:\n  <<: *b\n  defaultRule: {variation: b}\n",
+			wantStatus: http.StatusOK,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			ctrl := controller.NewValidateFlags("v1.2.3", metrics, controller.ValidateFlagsLimits{})
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(
+				t.Context(), http.MethodPost, "/admin/v1/flags/validate", strings.NewReader(tt.body))
+			req.Header.Set(protocol.HeaderContentType, tt.contentType)
+
+			require.NoError(t, ctrl.Handler(rec, req))
+			assertValidateResult(t, nil, rec, tt.wantStatus, tt.wantStatus == http.StatusOK, "", tt.wantErrors)
+		})
+	}
+}
