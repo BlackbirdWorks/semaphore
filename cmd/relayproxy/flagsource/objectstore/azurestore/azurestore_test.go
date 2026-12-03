@@ -69,7 +69,7 @@ func TestAzureBlobStore_Get(t *testing.T) {
 			name: "ok",
 			resp: storetest.Answer{Status: 200, Body: bodyABC, Headers: tag},
 			req:  plain,
-			want: storetest.WantGet{ETag: tagOne, Marker: "0x1/3", Body: bodyABC},
+			want: storetest.WantGet{ETag: tagOne, Marker: "0x1", Body: bodyABC},
 		},
 		{
 			name: "304 for a condition",

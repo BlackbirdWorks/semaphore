@@ -120,6 +120,7 @@ func (m *memStore) Get(_ context.Context, req objectstore.GetRequest) (objectsto
 
 	return objectstore.Object{
 		Bytes: slices.Clone(body), ETag: etagOf(body), Marker: etagOf(body) + "/" + strconv.Itoa(len(body)),
+		Modified: m.modified[req.Key],
 	}, nil
 }
 
@@ -207,6 +208,14 @@ func (m *memStore) put(key, body string) {
 	defer m.mu.Unlock()
 
 	m.objects[key] = []byte(body)
+}
+
+// setModified sets the date that the store reports for the key, in a listing and in a read.
+func (m *memStore) setModified(key string, modified time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.modified[key] = modified
 }
 
 func (m *memStore) remove(key string) {

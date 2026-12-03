@@ -61,8 +61,8 @@ const (
 	xmlCode       = "x-ms-error-code"
 )
 
-// markerABC is the marker of the three bytes of generation 7.
-const markerABC = "7/3"
+// markerABC is the marker of generation 7: no size is in it, whatever the length of the body.
+const markerABC = "7"
 
 func TestGCSStore_Get(t *testing.T) {
 	t.Parallel()
@@ -207,7 +207,7 @@ func TestGCSStore_Get(t *testing.T) {
 				Key:   keyYAML,
 				Limit: 10,
 			},
-			want: storetest.WantGet{ETag: "7", Marker: "7/10", Body: strings.Repeat("x", 10)},
+			want: storetest.WantGet{ETag: "7", Marker: markerABC, Body: strings.Repeat("x", 10)},
 		},
 		{
 			name: "a version that is no generation",
@@ -392,7 +392,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
 
-	assert.Equal(t, objectstore.Object{ETag: "3", Marker: "3/2", Bytes: []byte("ok")}, obj)
+	assert.Equal(t, objectstore.Object{ETag: "3", Marker: "3", Bytes: []byte("ok")}, obj)
 	assert.Equal(t, "Bearer the-token", <-auth)
 }
 

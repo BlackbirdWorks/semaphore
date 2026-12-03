@@ -908,8 +908,8 @@ func (s *lane) fileWants(units []*unit) []want {
 
 		for _, loc := range unt.files {
 			wnt := want{
-				kind: string(loc.kind), ref: loc.ref, marker: loc.marker, size: loc.size, limit: s.cfg.MaxObjectBytes,
-				absent: loc.absent, probed: loc.probed, scope: unt.scope,
+				kind: string(loc.kind), ref: loc.ref, marker: loc.marker, modified: loc.modified, size: loc.size,
+				limit: s.cfg.MaxObjectBytes, absent: loc.absent, probed: loc.probed, scope: unt.scope,
 			}
 
 			if prev, ok := s.misses[wnt.cacheKey()]; ok && loc.explicit && unt.marker != "" &&

@@ -378,6 +378,10 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 		return old, nil
 	}
 
+	if err == nil && s.staleRead(w, old, &obj) {
+		return unavailable("the store answered with an older version than its listing named"), nil
+	}
+
 	switch {
 	case err != nil:
 		return unreadable(err, w.limit)
@@ -400,7 +404,7 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 // the held entry stays (held is true). Otherwise the listing says another marker than the bytes held: the listing came
 // later than the answer, or the answer came from a replica that is behind. Neither may make the old bytes the newest
 // state under the marker of the listing, so the object is read whole, and its marker comes with its bytes.
-func (*lane) fetch(
+func (s *lane) fetch(
 	ctx context.Context, backend Backend, w *want, old *entry, req objectstore.GetRequest,
 ) (objectstore.Object, bool, error) {
 	obj, err := backend.Store.Get(ctx, req)
@@ -412,10 +416,47 @@ func (*lane) fetch(
 		return objectstore.Object{}, true, nil
 	}
 
+	s.disagreed.Add(1)
+
 	req.ETag = ""
 	obj, err = backend.Store.Get(ctx, req)
 
 	return obj, false, wrapGet(err)
+}
+
+// staleRead tells that a read is not the object the listing named and is provably older than what the lane knows, so
+// that it must not be applied: a replica that is behind answers with a version that was already delivered, and
+// delivering it again would make the consumer go back (the newest state wins). The object is a problem of this pass
+// only (as when the store fails): the consumer keeps the version it has, the held entry stays in the cache under its
+// own marker, which is not the listing's, and the next pass reads again.
+//
+// What the lane knows is the date of the bytes it holds and the date that the listing gave for the object. The rule, in
+// full:
+//   - A read whose marker is the listing's is the object the listing named: it is always applied. A restore of an old
+//     file arrives this way, whatever its date (a file store keeps the old modification time).
+//   - A read with another marker is counted ([flagsource.Stats.Disagreements]). It is refused when its date is known
+//     and is before the date of the bytes held or before the date of the listing.
+//   - A read with another marker and no usable dates is applied: a store that can never make the two markers equal
+//     must not freeze on its old bytes for ever. The stores that give no date on a read are Redis (and a store of a
+//     test); the others (S3, Google, Azure, file) date the bytes of a read. This is the one window left: bounded to
+//     stores without dates, and to a write inside one tick of the date of the store.
+func (s *lane) staleRead(w *want, old *entry, obj *objectstore.Object) bool {
+	if w.marker == "" || obj.Marker == w.marker {
+		return false
+	}
+
+	s.disagreed.Add(1)
+
+	if obj.Modified.IsZero() {
+		return false
+	}
+
+	known := w.modified
+	if old != nil && old.modified.After(known) {
+		known = old.modified
+	}
+
+	return obj.Modified.Before(known)
 }
 
 // wrapGet adds the step to the error of a read; the sentinels and the typed error stay matchable.

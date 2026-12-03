@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,18 +17,29 @@ import (
 )
 
 // racing is a store whose reads are not the listing: before a read of the key it runs a step (a write that comes
-// between the listing and the read), and the answer of a read may be an older or an unconditional "not modified" one.
+// between the listing and the read), and the answer of a read may be an older version or an unconditional "not
+// modified" one.
 type racing struct {
 	*memStore
 
 	// before runs once, at the first read of the key, before the read.
 	before func()
-	// older is served once for a read of the key, with the marker of its own bytes: a replica that is behind.
-	older string
-	key   string
-	mu    sync.Mutex
+	// older is served once for a read of the key, with the marker and the date of its own bytes: a replica that is
+	// behind.
+	older         string
+	olderModified time.Time
+	key           string
+	mu            sync.Mutex
 	// notModified makes the first conditional read of the key answer "not modified" whatever the object is.
 	notModified bool
+}
+
+// lag arms the replica that is behind: the next read of the key returns these bytes, dated at modified.
+func (r *racing) lag(body string, modified time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.older, r.olderModified = body, modified
 }
 
 func (r *racing) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
@@ -36,7 +48,7 @@ func (r *racing) Get(ctx context.Context, req objectstore.GetRequest) (objectsto
 	}
 
 	r.mu.Lock()
-	before, older, stale := r.before, r.older, r.notModified && req.ETag != ""
+	before, older, modified, stale := r.before, r.older, r.olderModified, r.notModified && req.ETag != ""
 	r.before, r.older = nil, ""
 
 	if stale {
@@ -53,10 +65,11 @@ func (r *racing) Get(ctx context.Context, req objectstore.GetRequest) (objectsto
 		return objectstore.Object{}, objectstore.ErrNotModified
 	case older != "":
 		body := []byte(older)
-
 		tag := etagOf(body)
 
-		return objectstore.Object{Bytes: body, ETag: tag, Marker: tag + "/" + strconv.Itoa(len(body))}, nil
+		return objectstore.Object{
+			Bytes: body, ETag: tag, Marker: tag + "/" + strconv.Itoa(len(body)), Modified: modified,
+		}, nil
 	}
 
 	return r.memStore.Get(ctx, req)
@@ -81,44 +94,90 @@ func flagBytesOf(events []flagsource.Event, key string) string {
 	return ""
 }
 
+// date is a modification time of the store, in seconds.
+func date(seconds int64) time.Time { return time.Unix(1_000_000+seconds, 0).UTC() }
+
 // A flag file is stored under the marker of the bytes that were read, not under the marker of the listing: the bytes
-// of an object that the listing named are not always the bytes that the read returns (issue 322).
+// of an object that the listing named are not always the bytes that the read returns (issue 322). A read that is not
+// the object the listing named never takes the place of newer bytes: the consumer never goes back.
 func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
-		// build makes the store of the pass; between runs the object the store holds, then the pass is run again.
-		build     func(store *memStore) *racing
-		between   func(store *memStore)
-		wantFirst string
-		wantLast  string
+		// held is the date of the object when the first pass reads it; zero for a store that gives no date.
+		held time.Time
+		// build makes the store of the pass; between changes the store after the first pass.
+		build   func(store *memStore) *racing
+		between func(store *memStore, racer *racing)
+		// wantSeen is the content of the flag file as the consumer was given it, in order, over three passes.
+		wantSeen []string
+		// wantDisagreements is the reads that did not carry the marker of their listing.
+		wantDisagreements uint64
 	}{
 		{
 			name: "the read returns an older version than the listing named",
 			build: func(store *memStore) *racing {
 				return &racing{memStore: store, key: fileA, older: flagFile(1)}
 			},
-			wantFirst: flagFile(1),
-			wantLast:  flagFile(2),
+			wantSeen:          []string{flagFile(1), flagFile(2)},
+			wantDisagreements: 1,
 		},
 		{
 			name: "the object is written between the listing and the read, then written back",
 			build: func(store *memStore) *racing {
 				return &racing{memStore: store, key: fileA, before: func() { store.put(fileA, flagFile(3)) }}
 			},
-			between:   func(store *memStore) { store.put(fileA, flagFile(2)) },
-			wantFirst: flagFile(3),
-			wantLast:  flagFile(2),
+			between:           func(store *memStore, _ *racing) { store.put(fileA, flagFile(2)) },
+			wantSeen:          []string{flagFile(3), flagFile(2)},
+			wantDisagreements: 1,
 		},
 		{
 			name: "a not modified answer from a replica that is behind",
 			build: func(store *memStore) *racing {
 				return &racing{memStore: store, key: fileA, notModified: true}
 			},
-			between:   func(store *memStore) { store.put(fileA, flagFile(5)) },
-			wantFirst: flagFile(2),
-			wantLast:  flagFile(5),
+			between:           func(store *memStore, _ *racing) { store.put(fileA, flagFile(5)) },
+			wantSeen:          []string{flagFile(2), flagFile(5)},
+			wantDisagreements: 1,
+		},
+		{
+			name: "a replica that is behind never takes the consumer back to an older version",
+			held: date(20),
+			build: func(store *memStore) *racing {
+				return &racing{memStore: store, key: fileA}
+			},
+			between: func(store *memStore, racer *racing) {
+				store.put(fileA, flagFile(3))
+				store.setModified(fileA, date(30))
+				racer.lag(flagFile(1), date(10))
+			},
+			wantSeen:          []string{flagFile(2), flagFile(3)},
+			wantDisagreements: 1,
+		},
+		{
+			name: "a restore of an older file that the listing names is applied",
+			held: date(20),
+			build: func(store *memStore) *racing {
+				return &racing{memStore: store, key: fileA}
+			},
+			between: func(store *memStore, _ *racing) {
+				store.put(fileA, flagFile(1))
+				store.setModified(fileA, date(10))
+			},
+			wantSeen: []string{flagFile(2), flagFile(1)},
+		},
+		{
+			name: "a read of another marker from a store that gives no dates is applied",
+			build: func(store *memStore) *racing {
+				return &racing{memStore: store, key: fileA}
+			},
+			between: func(store *memStore, racer *racing) {
+				store.put(fileA, flagFile(3))
+				racer.lag(flagFile(1), time.Time{})
+			},
+			wantSeen:          []string{flagFile(2), flagFile(1), flagFile(3)},
+			wantDisagreements: 1,
 		},
 	}
 
@@ -127,6 +186,7 @@ func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 			t.Parallel()
 
 			store := newMemStore(map[string]string{fileA: flagFile(2), setsPrefix + "a.yaml": setA})
+			store.setModified(fileA, tt.held)
 			racer := tt.build(store)
 
 			src, err := polling.New(&polling.Config{
@@ -135,28 +195,29 @@ func TestSource_Poll_MarkerOfTheBodyRead(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			events, err := pass(t, src)
-			require.NoError(t, err)
+			var seen []string
 
-			assert.Equal(t, tt.wantFirst, flagBytesOf(events, fileA), "the first pass")
-
-			if tt.between != nil {
-				tt.between(store)
-			}
-
-			// two passes: the first may only learn that its bytes are not the listing's, the next holds the object
-			var last string
-
-			for range 2 {
-				events, err = pass(t, src)
-				require.NoError(t, err)
+			run := func() {
+				events, passErr := pass(t, src)
+				require.NoError(t, passErr)
 
 				if got := flagBytesOf(events, fileA); got != "" {
-					last = got
+					seen = append(seen, got)
 				}
 			}
 
-			assert.Equal(t, tt.wantLast, last, "the bytes the consumer ends on")
+			run()
+
+			if tt.between != nil {
+				tt.between(store, racer)
+			}
+
+			// two more passes: the first may only learn that its bytes are not the listing's, the next holds the object
+			run()
+			run()
+
+			assert.Equal(t, tt.wantSeen, seen, "what the consumer was given, in order")
+			assert.Equal(t, tt.wantDisagreements, src.Stats().Disagreements, "reads of another marker than their listing")
 		})
 	}
 }

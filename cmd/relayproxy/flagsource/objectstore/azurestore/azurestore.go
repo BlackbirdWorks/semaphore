@@ -218,7 +218,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	return objectstore.Object{
-		Bytes: body, ETag: tag, Marker: marker(tag, int64(len(body))), Modified: valueOrZero(resp.LastModified),
+		Bytes: body, ETag: tag, Marker: marker(tag), Modified: valueOrZero(resp.LastModified),
 	}, nil
 }
 

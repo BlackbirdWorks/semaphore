@@ -318,7 +318,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	return objectstore.Object{
-		Bytes: body, ETag: strconv.FormatInt(gen, 10), Marker: marker(gen, int64(len(body))),
+		Bytes: body, ETag: strconv.FormatInt(gen, 10), Marker: marker(gen),
 		Modified: reader.Attrs.LastModified,
 	}, nil
 }
