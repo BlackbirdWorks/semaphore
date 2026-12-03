@@ -2,8 +2,8 @@ package ffclient
 
 import (
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
 
 // Track is used to track an event.

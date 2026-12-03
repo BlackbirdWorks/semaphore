@@ -138,8 +138,6 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "modules/core/internalerror", Layer: layerDomain},
 		{Path: "modules/core/legacy", Layer: layerDomain},
 		{Path: "modules/core/model", Layer: layerDomain},
-		{Path: "ffcontext", Layer: layerDomain},
-		{Path: "model/...", Layer: layerDomain},
 		{Path: "flagspec", Layer: layerDomain},
 		{Path: "rules/...", Layer: layerDomain},
 

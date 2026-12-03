@@ -12,8 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	confighelper "github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest"
-	"github.com/blackbirdworks/semaphore/model/dto"
-	dtocore "github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -56,7 +55,7 @@ func (m *Manifest) Generate() (helper.Output, error) {
 
 	flags := make(map[string]flagdef.InternalFlag)
 	for k, v := range m.dtos {
-		flags[k] = dtocore.ConvertDtoToInternalFlag(&v)
+		flags[k] = dto.ConvertDtoToInternalFlag(&v)
 	}
 
 	output := helper.Output{}

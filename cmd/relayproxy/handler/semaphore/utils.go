@@ -6,8 +6,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
-	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
 
 // errLegacyUser is the message returned when a request still uses the removed `user` field.
