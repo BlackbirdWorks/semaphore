@@ -3,7 +3,7 @@ package stream_test
 import (
 	"bufio"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -142,7 +143,7 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 			assert.Equal(t, "message", fields["event"])
 
 			var got model.OFREPSSEEvent
-			require.NoError(t, json.Unmarshal([]byte(fields["data"]), &got))
+			require.NoError(t, jsonv2.Unmarshal([]byte(fields["data"]), &got, jsonkit.Lenient()))
 			assert.Equal(t, model.OFREPSSEEvent{
 				Type:         model.OFREPSSEEventTypeRefetchEvaluation,
 				LastModified: got.LastModified,
@@ -455,7 +456,7 @@ func TestSSEService_BroadcastConfigChange(t *testing.T) {
 
 			var got model.OFREPSSEEvent
 
-			require.NoError(t, json.Unmarshal([]byte(data), &got))
+			require.NoError(t, jsonv2.Unmarshal([]byte(data), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.want, got)
 		})
 	}

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const secretCanary = "canary-7f3a9c1e-secret-key"
@@ -322,10 +323,10 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 	}))
 
 	run := harness.holder.Load()
-	status, err := json.Marshal(run.Status)
+	status, err := jsonv2.Marshal(run.Status, jsonkit.Wire())
 	require.NoError(t, err)
 
-	result, err := json.Marshal(harness.eng.Result())
+	result, err := jsonv2.Marshal(harness.eng.Result(), jsonkit.Wire())
 	require.NoError(t, err)
 
 	var routeErrors bytes.Buffer

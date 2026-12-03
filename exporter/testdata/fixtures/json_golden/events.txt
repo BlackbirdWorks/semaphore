@@ -1,0 +1,14 @@
+== feature_nil_meta
+{"kind":"feature","userKey":"u\u003c1\u003e\u0026","creationDate":1617970547,"key":"k\u2028","variation":"v","value":"s","default":false,"version":"","source":""}
+== feature_empty_meta
+{"kind":"feature","userKey":"u\u003c1\u003e\u0026","creationDate":1617970547,"key":"k\u2028","variation":"v","value":"\u003cb\u003e\u0026","default":false,"version":"","source":""}
+== feature_nil_value
+{"kind":"feature","userKey":"u\u003c1\u003e\u0026","creationDate":1617970547,"key":"k\u2028","variation":"v","value":null,"default":false,"version":"","source":"","metadata":{"a":[],"z":1}}
+== feature_numbers
+{"kind":"feature","userKey":"u\u003c1\u003e\u0026","creationDate":1617970547,"key":"k\u2028","variation":"v","value":{"a":12345678901234567000,"b":1,"c":1152921504606846976,"d":1e+21},"default":false,"version":"","source":""}
+== feature_nested
+{"kind":"feature","userKey":"u\u003c1\u003e\u0026","creationDate":1617970547,"key":"k\u2028","variation":"v","value":{"n":[null,{},"é"]},"default":false,"version":"","source":""}
+== tracking_nil_maps
+{"kind":"tracking","userKey":"u","creationDate":2,"key":"k","evaluationContext":null,"trackingEventDetails":null}
+== tracking_values
+{"kind":"tracking","contextKind":"user","userKey":"u","creationDate":2,"key":"\u003ck\u003e","evaluationContext":{"a":null,"m":{"x":2,"y":1},"z":"\u0026"},"trackingEventDetails":{"a":1.5,"b":[]}}

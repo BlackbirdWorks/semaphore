@@ -1,10 +1,11 @@
 package flagstate
 
 import (
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // AllFlags is a snapshot of the state of multiple feature flags with regard to a specific user.
@@ -55,7 +56,7 @@ func (a AllFlags) MarshalJSON() ([]byte, error) {
 		Valid: a.IsValid(),
 	}
 
-	data, err := json.Marshal(res)
+	data, err := jsonkit.Marshal(res)
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flags: %w", err)
 	}

@@ -2,7 +2,7 @@ package pubsubexporterv2_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"testing"
 
@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/pubsubexporterv2"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -213,7 +214,7 @@ func assertMessages(
 
 		var event *exporter.FeatureEvent
 
-		err := json.Unmarshal(message.Data, &event)
+		err := jsonv2.Unmarshal(message.Data, &event, jsonkit.Lenient())
 		require.NoError(t, err)
 
 		events[i] = event

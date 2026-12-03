@@ -1,7 +1,7 @@
 package ffclient_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -36,12 +37,12 @@ func compareJSONWithTimestampHandling(t *testing.T, expectedFilePath string, act
 
 	var expectedFlags map[string]any
 
-	err = json.Unmarshal(expected, &expectedFlags)
+	err = jsonv2.Unmarshal(expected, &expectedFlags, jsonkit.Lenient())
 	require.NoError(t, err, "Failed to unmarshal expected JSON")
 
 	var actualFlags map[string]any
 
-	err = json.Unmarshal(actualJSON, &actualFlags)
+	err = jsonv2.Unmarshal(actualJSON, &actualFlags, jsonkit.Lenient())
 	require.NoError(t, err, "Failed to unmarshal actual JSON")
 
 	// Handle cases where there might not be a "flags" field (e.g., offline, module_not_init)
@@ -83,7 +84,7 @@ func compareJSONWithTimestampHandling(t *testing.T, expectedFilePath string, act
 	}
 
 	// Now compare the full JSON structures
-	expectedJSON, err := json.Marshal(expectedFlags)
+	expectedJSON, err := jsonv2.Marshal(expectedFlags, jsonkit.Wire())
 	require.NoError(t, err, "Failed to marshal normalized expected JSON")
 	assert.JSONEq(
 		t,

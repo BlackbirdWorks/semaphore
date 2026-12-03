@@ -1,9 +1,8 @@
 package flagdef
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -401,7 +401,7 @@ func (q *queryContext) failure(name string, state parser.SegmentState) parser.Se
 }
 
 // attributeID returns the value of the attribute at path as the identifier to look up. Strings are used as they
-// are. Integers of every kind are formatted in decimal, and so are the floats and the [json.Number] that hold a
+// are. Integers of every kind are formatted in decimal, and so are the floats and the [jsonkit.Number] that hold a
 // whole number (the number of a JSON document is a float64): "42", never "4.2e+01" or "42.0". A float is an exact
 // integer only up to 2^53, a larger one is the identifier of the number that the float holds, which can differ from
 // the number that was written. Everything else (missing, empty, boolean, a number with a fraction, NaN, infinity,
@@ -465,7 +465,7 @@ type typedObject struct {
 	ok    bool
 }
 
-// convertTyped converts a typed object to its decoded JSON form, numbers as [json.Number]. A panic of the conversion
+// convertTyped converts a typed object to its decoded JSON form, numbers as [jsonkit.Number]. A panic of the conversion
 // (a nil pointer embedded in the struct whose type has a MarshalJSON method, a marshaler that panics) is an
 // unreadable object: the panic value is not looked at, it can hold an identifier.
 //
@@ -477,17 +477,14 @@ func convertTyped(object any) (converted typedObject) {
 		}
 	}()
 
-	encoded, err := json.Marshal(object)
+	encoded, err := jsonkit.Marshal(object)
 	if err != nil {
 		return typedObject{}
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(encoded))
-	decoder.UseNumber()
-
 	var value any
 
-	err = decoder.Decode(&value)
+	err = jsonv2.Unmarshal(encoded, &value, jsonkit.LenientLiterals())
 	if err != nil {
 		return typedObject{}
 	}
@@ -531,7 +528,7 @@ func identifier(current any) (string, bool) {
 		return wholeFloatID(float64(val))
 	case float64:
 		return wholeFloatID(val)
-	case json.Number:
+	case jsonkit.Number:
 		return numberID(val)
 	}
 
@@ -579,12 +576,12 @@ func wholeFloatID(val float64) (string, bool) {
 	return strconv.FormatFloat(val, 'f', 0, 64), true
 }
 
-// maxNumberLen is the longest [json.Number] that is read as an identifier.
+// maxNumberLen is the longest [jsonkit.Number] that is read as an identifier.
 const maxNumberLen = 64
 
-// numberID is the identifier of a [json.Number]: the digits of a whole number, exactly, whatever its size and the way
-// it is written ("1.0" and "1e3" are "1" and "1000"). A number with a fraction is not an identifier.
-func numberID(num json.Number) (string, bool) {
+// numberID is the identifier of a [jsonkit.Number]: the digits of a whole number, exactly, whatever its size and the
+// way it is written ("1.0" and "1e3" are "1" and "1000"). A number with a fraction is not an identifier.
+func numberID(num jsonkit.Number) (string, bool) {
 	if len(num) > maxNumberLen || exponentTooLarge(string(num)) {
 		return "", false
 	}
@@ -597,7 +594,7 @@ func numberID(num json.Number) (string, bool) {
 	return exact.Num().String(), true
 }
 
-// maxExponent is the largest exponent of a [json.Number] that is read as an identifier: 10^400 is far beyond any id,
+// maxExponent is the largest exponent of a [jsonkit.Number] that is read as an identifier: 10^400 is far beyond any id,
 // and a larger one would make the conversion expensive.
 const maxExponent = 400
 

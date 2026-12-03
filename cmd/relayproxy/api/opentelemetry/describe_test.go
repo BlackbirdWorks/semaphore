@@ -2,7 +2,7 @@ package opentelemetry_test
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"testing"
 
@@ -11,6 +11,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -60,9 +61,9 @@ func started(t *testing.T, settings *opentelemetry.Settings) (map[string]any, st
 
 	var line map[string]any
 
-	require.NoError(t, json.Unmarshal(out.Bytes(), &line))
+	require.NoError(t, jsonv2.Unmarshal(out.Bytes(), &line, jsonkit.Lenient()))
 
-	infoJSON, err := json.Marshal(described)
+	infoJSON, err := jsonv2.Marshal(described, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return line, string(infoJSON)
@@ -218,7 +219,7 @@ func TestOtelService_Describe(t *testing.T) {
 			assert.Equal(t, "OpenTelemetry", line["msg"])
 			assert.Equal(t, tt.wantEnabled, line["enabled"])
 
-			serialized, err := json.Marshal(line)
+			serialized, err := jsonv2.Marshal(line, jsonkit.Wire())
 			require.NoError(t, err)
 
 			for _, secret := range []string{"secret", "pass", "user", "/v1/traces", "/path"} {

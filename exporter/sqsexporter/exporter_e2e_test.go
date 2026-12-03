@@ -5,7 +5,7 @@ package sqsexporter_test
 import (
 	"cmp"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,6 +22,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -91,7 +92,7 @@ func receiveAll(t *testing.T, client *sqs.Client, queueURL string, want int) []r
 
 		for _, msg := range out.Messages {
 			var e *exporter.FeatureEvent
-			require.NoError(t, json.Unmarshal([]byte(aws.ToString(msg.Body)), &e))
+			require.NoError(t, jsonv2.Unmarshal([]byte(aws.ToString(msg.Body)), &e, jsonkit.Lenient()))
 
 			r := received{event: e}
 			if a, ok := msg.MessageAttributes["emitter"]; ok {

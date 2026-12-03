@@ -4,7 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -188,7 +190,8 @@ func encoded(tb testing.TB, payload any) []byte {
 
 	var buf bytes.Buffer
 
-	require.NoError(tb, json.NewEncoder(&buf).Encode(payload))
+	require.NoError(tb, jsonv2.MarshalWrite(&buf, payload, jsonkit.Wire()))
+	buf.WriteByte('\n')
 
 	return buf.Bytes()
 }
@@ -805,10 +808,10 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 				}
 
 				var payload struct {
-					Added map[string]json.RawMessage `json:"added"`
+					Added map[string]jsontext.Value `json:"added"`
 				}
 
-				if !assert.NoError(t, json.Unmarshal(data, &payload)) {
+				if !assert.NoError(t, jsonv2.Unmarshal(data, &payload, jsonkit.Lenient())) {
 					return
 				}
 

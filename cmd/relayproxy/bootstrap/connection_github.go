@@ -15,8 +15,8 @@ const DefaultGitHubBranch = "main"
 type GitHubConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	TLS      *HTTPTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
-	Timeouts *HTTPTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
+	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
+	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=github" yaml:"type"`
 	// RepositorySlug is the repository: owner/repo.

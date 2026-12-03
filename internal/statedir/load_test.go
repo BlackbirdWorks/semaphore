@@ -2,7 +2,8 @@ package statedir_test
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"io/fs"
 	"log/slog"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 func flipByte(data []byte) []byte {
@@ -248,14 +250,14 @@ func legacyDisk(t *testing.T) *memDisk {
 	raw, ok := disk.read(snapshotName)
 	require.True(t, ok)
 
-	var doc map[string]json.RawMessage
+	var doc map[string]jsontext.Value
 
-	require.NoError(t, json.Unmarshal(raw, &doc))
+	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	doc["manifest"] = doc["snapshot"]
 	delete(doc, "snapshot")
 
-	legacy, err := json.Marshal(doc)
+	legacy, err := jsonv2.Marshal(doc, jsonkit.Wire())
 	require.NoError(t, err)
 
 	disk.remove(snapshotName)

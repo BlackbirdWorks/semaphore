@@ -18,7 +18,7 @@ type Context struct {
 	EvaluationContextEnrichment map[string]any `json:"evaluationContextEnrichment,omitempty"`
 
 	// DefaultSdkValue is the default value of the SDK when calling the variation.
-	DefaultSdkValue any `json:"defaultSdkValue,omitempty"`
+	DefaultSdkValue any `json:"defaultSdkValue,omitzero"`
 
 	// Service owns the caches that evaluating the flag uses. A client creates one and passes it
 	// here for every evaluation, so that the evaluations share the parsed queries and nothing else

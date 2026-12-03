@@ -2,7 +2,7 @@ package httpstore
 
 import (
 	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/url"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -109,7 +110,7 @@ func isBitbucketListing(body []byte) bool {
 		Values  *[]bitbucketEntry `json:"values"`
 	}
 
-	err := json.Unmarshal(body, &page)
+	err := jsonv2.Unmarshal(body, &page, jsonkit.Lenient())
 	if err != nil || page.Pagelen == nil || page.Values == nil {
 		return false
 	}

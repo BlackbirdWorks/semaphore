@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net"
@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -410,7 +411,7 @@ func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
 
 	slog.New(slog.NewJSONHandler(&logged, nil)).LogAttrs(t.Context(), slog.LevelInfo, "setting", slog.Any("cfg", cfg))
 
-	encoded, err := json.Marshal(cfg.Headers)
+	encoded, err := jsonv2.Marshal(cfg.Headers, jsonkit.Wire())
 	require.NoError(t, err)
 
 	yamlHeaders, err := yaml.Marshal(cfg.Headers)

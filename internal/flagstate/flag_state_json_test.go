@@ -1,13 +1,14 @@
 package flagstate_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // A state whose value is a stored encoding is written with the bytes of the state that holds the value itself: the
@@ -60,10 +61,10 @@ func TestFlagState_MarshalJSONTo_SameBytesAsTheValue(t *testing.T) {
 				spliced.AddFlag(key, &state)
 			}
 
-			want, err := json.Marshal(plain)
+			want, err := jsonv2.Marshal(plain, jsonkit.Wire())
 			require.NoError(t, err)
 
-			got, err := json.Marshal(spliced)
+			got, err := jsonv2.Marshal(spliced, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.JSONEq(t, string(want), string(got))
@@ -96,13 +97,13 @@ func TestFlagState_MarshalJSONTo_OtherStatesAreUnchanged(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := json.Marshal(flagstate.FlagState{Value: tt.value})
+			got, err := jsonv2.Marshal(flagstate.FlagState{Value: tt.value}, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.want, string(got))
 		})
 	}
 
-	_, err := json.Marshal(flagstate.FlagState{Value: flagstate.EncodedValue{}})
+	_, err := jsonv2.Marshal(flagstate.FlagState{Value: flagstate.EncodedValue{}}, jsonkit.Wire())
 	require.ErrorIs(t, err, flagstate.ErrNoEncoding, "the zero encoding is still refused, as before")
 }
 

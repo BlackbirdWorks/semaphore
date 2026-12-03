@@ -1,7 +1,7 @@
 package discordnotifier_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os"
@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/notifier/discordnotifier"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
@@ -433,7 +434,7 @@ func checkEmbeds(t *testing.T, body string, want *discordNotifyExpected) {
 		} `json:"embeds"`
 	}
 
-	require.NoError(t, json.Unmarshal([]byte(body), &msg))
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &msg, jsonkit.Lenient()))
 
 	total := 0
 

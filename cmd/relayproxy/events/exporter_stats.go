@@ -3,7 +3,7 @@ package events
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -308,17 +309,15 @@ func scrubForms(secrets []string) []string {
 
 // jsonEscaped returns the content of the JSON string that encodes secret.
 func jsonEscaped(secret string, escapeHTML bool) string {
-	var out strings.Builder
+	opts := jsonkit.Readable()
+	if escapeHTML {
+		opts = jsonkit.Wire()
+	}
 
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(escapeHTML)
-
-	err := enc.Encode(secret)
+	encoded, err := jsonv2.Marshal(secret, opts)
 	if err != nil {
 		return ""
 	}
 
-	encoded := strings.TrimSuffix(out.String(), "\n")
-
-	return encoded[1 : len(encoded)-1]
+	return string(encoded[1 : len(encoded)-1])
 }

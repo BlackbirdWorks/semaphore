@@ -7,7 +7,7 @@ package kubefake
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"maps"
 	"net/http"
 	"strconv"
@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/apifake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
@@ -245,13 +246,13 @@ func (s *Server) publish(namespace, name string, entry *state) {
 	s.version++
 	entry.resourceVersion = strconv.Itoa(s.version)
 
-	doc, err := json.Marshal(configMapDoc{
+	doc, err := jsonv2.Marshal(configMapDoc{
 		Kind: "ConfigMap", APIVersion: "v1", Data: entry.data, BinaryData: entry.binaryData,
 		Metadata: metadata{
 			Name: name, Namespace: namespace, ResourceVersion: entry.resourceVersion,
 			Created: entry.created.UTC().Format(time.RFC3339),
 		},
-	})
+	}, jsonkit.Wire())
 	if err != nil {
 		return // the document holds strings and byte slices only: it always encodes
 	}
@@ -266,9 +267,9 @@ func status(w http.ResponseWriter, code int, reason, echo string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 
-	body, err := json.Marshal(statusDoc{
+	body, err := jsonv2.Marshal(statusDoc{
 		Kind: "Status", APIVersion: "v1", Status: "Failure", Message: reason + " " + echo, Reason: reason, Code: code,
-	})
+	}, jsonkit.Wire())
 	if err == nil { // the document holds strings and an integer only: it always encodes
 		_, _ = w.Write(body)
 	}

@@ -3,7 +3,7 @@ package config_test
 import (
 	"bytes"
 	"embed"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io/fs"
 	"testing"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/config"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
@@ -288,7 +289,7 @@ func TestPrintEffectiveJSONIsOneDocument(t *testing.T) {
 
 	var doc map[string]any
 
-	require.NoError(t, json.Unmarshal([]byte(out), &doc))
+	require.NoError(t, jsonv2.Unmarshal([]byte(out), &doc, jsonkit.Lenient()))
 	assert.InDelta(t, 2, doc["version"], 0)
 }
 
@@ -349,7 +350,7 @@ func TestParseErrorsInJSONMode(t *testing.T) {
 					Code string `json:"code"`
 				} `json:"error"`
 			}
-			require.NoError(t, json.Unmarshal([]byte(out), &doc))
+			require.NoError(t, jsonv2.Unmarshal([]byte(out), &doc, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantCode, doc.Error.Code)
 		})
 	}

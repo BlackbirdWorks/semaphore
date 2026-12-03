@@ -36,8 +36,8 @@ type HTTPTimeouts struct {
 type HTTPConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	TLS      *HTTPTLS      `json:"tls,omitempty"      yaml:"tls,omitempty"`
-	Timeouts *HTTPTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
+	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
+	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	// Headers are sent with every request, for example Authorization. Each value is a secret reference.
 	Headers map[string]Secret `json:"headers,omitempty" yaml:"headers,omitempty"`
 	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.
@@ -49,7 +49,7 @@ type HTTPConnection struct {
 	// allowCleartext). No credentials, query or fragment.
 	URL string `json:"url,omitempty" yaml:"url,omitempty"`
 	// AllowCleartext lets url be http:// for a host that is not a loopback address. Default false.
-	AllowCleartext bool `json:"allowCleartext,omitempty" yaml:"allowCleartext,omitempty"`
+	AllowCleartext bool `json:"allowCleartext,omitzero" yaml:"allowCleartext,omitempty"`
 }
 
 func (h *HTTPConnection) applyDefaults() {

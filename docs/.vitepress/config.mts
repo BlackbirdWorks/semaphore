@@ -355,6 +355,7 @@ export default withMermaid({
           { text: 'Removal of ffuser', link: '/migration/remove-ffuser' },
           { text: 'Removal of Singleton Client', link: '/migration/remove-singleton' },
           { text: 'JsonLogic v3.11.0 Changes', link: '/migration/jsonlogic-3-11' },
+          { text: 'JSON handling (json/v2)', link: '/migration/json-v2' },
         ],
       },
     ],

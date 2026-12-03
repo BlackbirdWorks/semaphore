@@ -2,7 +2,7 @@ package kinesisexporter
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -430,7 +431,7 @@ func (*Exporter) wait(ctx context.Context, d time.Duration) error {
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.
 func (*Exporter) formatMessage(event exporter.ExportableEvent) ([]byte, error) {
-	b, err := json.Marshal(event)
+	b, err := jsonv2.Marshal(event, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal kinesis event: %w", err)
 	}

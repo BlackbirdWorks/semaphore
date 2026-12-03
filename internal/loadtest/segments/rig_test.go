@@ -5,7 +5,7 @@ package segments_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -320,7 +321,7 @@ func (r *rig) eval(flag, key string) (answer, error) {
 
 	var got answer
 
-	err = json.Unmarshal(raw, &got)
+	err = jsonv2.Unmarshal(raw, &got, jsonkit.Lenient())
 
 	return got, err
 }
@@ -351,7 +352,7 @@ func (r *rig) info(tb testing.TB) *model.ConfigInfo {
 
 	var info model.InfoResponse
 
-	require.NoError(tb, json.Unmarshal(raw, &info))
+	require.NoError(tb, jsonv2.Unmarshal(raw, &info, jsonkit.Lenient()))
 	require.NotNil(tb, info.Config)
 
 	return info.Config

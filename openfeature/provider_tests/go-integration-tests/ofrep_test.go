@@ -1,8 +1,7 @@
 package integrationtests_test
 
 import (
-	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,9 +49,7 @@ func loadOFREPScenarios(t *testing.T) []ofrepScenario {
 		Scenarios   []ofrepScenario `json:"scenarios"`
 	}
 
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	require.NoError(t, decoder.Decode(&file))
+	require.NoError(t, jsonv2.Unmarshal(raw, &file, jsonv2.RejectUnknownMembers(true)))
 	require.NotEmpty(t, file.Scenarios)
 
 	return file.Scenarios

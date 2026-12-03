@@ -1,8 +1,7 @@
 package schemadoc
 
 import (
-	"bytes"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -14,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const modulePath = "github.com/blackbirdworks/semaphore"
@@ -56,21 +56,12 @@ func ControlPlaneSchemas(root string) (map[string][]byte, error) {
 		schema := reflector.Reflect(spec.value)
 		schema.Title = spec.title
 
-		raw, marshalErr := json.Marshal(schema)
+		indented, marshalErr := jsonv2.Marshal(schema, jsonkit.Indented("    "))
 		if marshalErr != nil {
 			return nil, fmt.Errorf("marshal %s: %w", reflect.TypeOf(spec.value), marshalErr)
 		}
 
-		var indented bytes.Buffer
-
-		err = json.Indent(&indented, raw, "", "    ")
-		if err != nil {
-			return nil, fmt.Errorf("indent %s: %w", file, err)
-		}
-
-		indented.WriteByte('\n')
-
-		out[file] = indented.Bytes()
+		out[file] = append(indented, '\n')
 	}
 
 	return out, nil

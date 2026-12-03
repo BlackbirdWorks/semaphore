@@ -6,15 +6,15 @@ import "time"
 // bytes of an object.
 type ConfigInfo struct {
 	// FlagSources is the state of the change source and of the flag data it feeds: the flag set files the relay found.
-	FlagSources *FlagSourceInfo `json:"flagSources,omitempty"`
+	FlagSources *FlagSourceInfo `json:"flagSources,omitzero"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, with the requests each one refused because
 	// the limit was reached; left out when no connection has a limit.
 	RequestLimits []RequestLimitInfo `json:"requestLimits,omitempty"`
 	// EventAccelerator is the state of the event accelerator (S3 notifications through SQS); absent
 	// when the file does not configure it. A queue that is down shows here and never makes the relay not ready.
-	EventAccelerator *EventAcceleratorInfo `json:"eventAccelerator,omitempty"`
+	EventAccelerator *EventAcceleratorInfo `json:"eventAccelerator,omitzero"`
 	// LastRejected is the most recent rejected round, kept until a later applied round supersedes it; absent then.
-	LastRejected *ReloadInfo `json:"lastRejected,omitempty"`
+	LastRejected *ReloadInfo `json:"lastRejected,omitzero"`
 	// Reloads counts the rounds by outcome: applied, rejected, ignored.
 	Reloads map[string]uint64 `json:"reloads"`
 	// Staleness says how long ago the held configuration was last confirmed by the sources.
@@ -31,7 +31,7 @@ type ConfigInfo struct {
 	// none.
 	SegmentStores []SegmentStoreInfo `json:"segmentStores,omitempty"`
 	// SegmentBindings is what the flag sets share of the dynamic segments; left out when none is served.
-	SegmentBindings *SegmentBindingsInfo `json:"segmentBindings,omitempty"`
+	SegmentBindings *SegmentBindingsInfo `json:"segmentBindings,omitzero"`
 	// UnknownFields reports unknown fields noticed in flag files and segments files, by kind; absent when zero.
 	UnknownFields []UnknownFieldsInfo `json:"unknownFields,omitempty"`
 	// Withdrawn lists the flag sets that the sources do not hold any more.

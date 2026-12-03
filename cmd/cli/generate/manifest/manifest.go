@@ -1,7 +1,7 @@
 package manifest
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/model/dto"
 	dtocore "github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var (
@@ -89,7 +90,7 @@ func (m *Manifest) Generate() (helper.Output, error) {
 
 // toJSON will convert the definitions to a JSON string.
 func (*Manifest) toJSON(flagManifest model.FlagManifest) (string, error) {
-	definitionsJSON, err := json.MarshalIndent(flagManifest, "", "  ")
+	definitionsJSON, err := jsonv2.Marshal(flagManifest, jsonkit.Indented("  "))
 	if err != nil {
 		return "", fmt.Errorf("encoding the flag manifest: %w", err)
 	}

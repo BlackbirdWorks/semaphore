@@ -1,7 +1,7 @@
 package flagruntime_test
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 func shapesSet(tb testing.TB) *flagruntime.FlagSet {
@@ -477,7 +478,7 @@ func evaluateAndEncode(
 	states := eval.AllFlagsState(t.Context(), set, ctx)
 	meta := eval.ResponseMetadata(&raw)
 
-	encoded, err := json.Marshal([]any{raw, typed, states, meta})
+	encoded, err := jsonv2.Marshal([]any{raw, typed, states, meta}, jsonkit.Wire())
 	if err != nil {
 		assert.Fail(t, "the results do not encode", err.Error())
 
@@ -495,7 +496,7 @@ func evaluateAndEncode(
 
 	assert.Len(t, change.Flags, 2)
 
-	conf, err := json.Marshal(set.Configuration(nil))
+	conf, err := jsonv2.Marshal(set.Configuration(nil), jsonkit.Wire())
 	if err != nil {
 		assert.Fail(t, "the configuration does not encode", err.Error())
 

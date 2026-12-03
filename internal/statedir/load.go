@@ -2,7 +2,7 @@ package statedir
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // restore is the Restore hook: it loads the saved snapshot and the objects that verify, and nothing else.
@@ -155,7 +156,7 @@ func (s *Store) load() (*cachestate.Restored, int, error) {
 // validEnvelope decodes the state file and checks its version, the bounds of its lists, the form of its
 // entries, their order and its digest. A legacy file keeps its snapshot under the key "manifest".
 func (s *Store) validEnvelope(raw []byte, legacy bool, env *envelope) bool {
-	err := json.Unmarshal(raw, env)
+	err := jsonv2.Unmarshal(raw, env, jsonkit.Lenient())
 
 	if legacy {
 		env.Snapshot = env.Legacy

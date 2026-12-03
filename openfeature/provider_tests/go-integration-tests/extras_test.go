@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os"
@@ -85,7 +85,9 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 			Value string `json:"value"`
 		}
 
-		return json.NewDecoder(resp.Body).Decode(&body) == nil && body.Value == wantString
+		decodeErr := jsonv2.UnmarshalRead(resp.Body, &body, jsonv2.MatchCaseInsensitiveNames(true))
+
+		return decodeErr == nil && body.Value == wantString
 	}, extrasWait, extrasPollEvery, "the relay does not serve %s", file)
 }
 
@@ -106,7 +108,7 @@ func (e extrasEnv) events(t *testing.T, dir string) []map[string]any {
 		for scan.Scan() {
 			var doc map[string]any
 
-			require.NoError(t, json.Unmarshal(scan.Bytes(), &doc))
+			require.NoError(t, jsonv2.Unmarshal(scan.Bytes(), &doc, jsonv2.MatchCaseInsensitiveNames(true)))
 
 			out = append(out, doc)
 		}

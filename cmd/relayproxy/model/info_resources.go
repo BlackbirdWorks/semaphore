@@ -9,7 +9,7 @@ type FlagSetInfo struct { //nolint:govet // fieldalignment: the field order is t
 	APIKeys  int           `json:"apiKeys"`
 	Rejected int           `json:"rejected"`
 	// Segments counts the segments of the flag set by kind; it is left out for a flag set without segments.
-	Segments *SegmentCountsInfo `json:"segments,omitempty"`
+	Segments *SegmentCountsInfo `json:"segments,omitzero"`
 }
 
 // ProblemInfo is a reported problem of a flag set: a closed code and the object it is about. The free text of the

@@ -23,7 +23,7 @@ Object and array variation values are encoded once, when the flags are loaded, s
   4.5 MiB. The gauge `semaphore_config_encoded_bytes` reports the bytes of the running generation.
 - A value larger than 64 KiB is not stored, and once the stored values of one flags object reach 16 MiB the others are
   not stored. They are encoded by the request instead. A flag with `scheduledRollout` is never stored.
-- The relay needs the default JSON implementation of Go 1.27. Building with `GOEXPERIMENT=nojsonv2` is not supported.
+- The relay is built on `encoding/json/v2` (the default of Go 1.27) through the option sets of `pkgs/jsonkit`; building with `GOEXPERIMENT=nojsonv2` is not supported, and `encoding/json` (v1) is not imported anywhere (a test fails for it).
 
 ## Conditional requests
 

@@ -127,7 +127,7 @@ func TestNoSynchronousSpanExport_Repository(t *testing.T) {
 
 		if entry.IsDir() {
 			switch entry.Name() {
-			case ".git", "node_modules", "vendor", "docs", ".github":
+			case dirGit, "node_modules", "vendor", "docs", ".github":
 				return filepath.SkipDir
 			}
 

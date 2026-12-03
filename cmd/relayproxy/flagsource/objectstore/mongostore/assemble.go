@@ -9,6 +9,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -98,7 +99,7 @@ func flagOf(raw bson.Raw) (string, jsontext.Value, bool) {
 	delete(doc, flagField)
 	delete(doc, idField)
 
-	definition, err := json.Marshal(doc, json.Deterministic(true))
+	definition, err := json.Marshal(doc, jsonkit.Wire())
 	if err != nil {
 		return "", nil, false
 	}
@@ -108,7 +109,7 @@ func flagOf(raw bson.Raw) (string, jsontext.Value, bool) {
 
 // finish writes the flag set file.
 func (b *builder) finish() (*flagSet, error) {
-	body, err := json.Marshal(b.flags, json.Deterministic(true))
+	body, err := json.Marshal(b.flags, jsonkit.Wire())
 	if err != nil {
 		return nil, &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
 	}

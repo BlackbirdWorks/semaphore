@@ -6,7 +6,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -80,7 +81,7 @@ func (h HTTPHeaders) Format(f fmt.State, _ rune) {
 
 // MarshalJSON implements [json.Marshaler]: a value is never written.
 func (HTTPHeaders) MarshalJSON() ([]byte, error) {
-	out, err := json.Marshal(headersRedacted)
+	out, err := jsonv2.Marshal(headersRedacted, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("headers: %w", err)
 	}

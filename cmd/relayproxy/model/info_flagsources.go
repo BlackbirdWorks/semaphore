@@ -24,7 +24,7 @@ type FlagSourceInfo struct {
 	WaitingFor []string `json:"waitingFor,omitempty"`
 	// StartTimedOut says that flagSets.startTimeout ended the wait of the start: the relay is ready without the
 	// sources of incompleteSources, and the API keys of their flag sets answer as unknown keys until they are listed.
-	StartTimedOut bool `json:"startTimedOut,omitempty"`
+	StartTimedOut bool `json:"startTimedOut,omitzero"`
 	// Generation is the computed generation of this relay, not comparable between relays.
 	Generation uint64 `json:"generation"`
 	// Passes and Failures count the passes and the failed ones.

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // validators is what a test server sends to let a client ask "has it changed?".
@@ -563,7 +564,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 				t.Context(), slog.LevelInfo, "setting", slog.Any("cfg", cfg),
 			)
 
-			encoded, jsonErr := json.Marshal(cfg.Headers)
+			encoded, jsonErr := jsonv2.Marshal(cfg.Headers, jsonkit.Wire())
 			require.NoError(t, jsonErr)
 
 			for name, out := range map[string]string{
