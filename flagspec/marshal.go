@@ -15,7 +15,7 @@ func Marshal(m *Document) ([]byte, error) {
 		return nil, err
 	}
 
-	return marshal(doc)
+	return marshalDoc(doc)
 }
 
 // MarshalFlagSet writes d as deterministic YAML. See Marshal for the header rules.
@@ -25,10 +25,10 @@ func MarshalFlagSet(d *FlagSetFile) ([]byte, error) {
 		return nil, err
 	}
 
-	return marshal(doc)
+	return marshalDoc(doc)
 }
 
-func marshal(value any) ([]byte, error) {
+func marshalDoc(value any) ([]byte, error) {
 	root, err := encoder{}.encode("", reflect.ValueOf(value))
 	if err != nil {
 		return nil, err

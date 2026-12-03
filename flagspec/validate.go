@@ -178,7 +178,7 @@ func ValidateFlagSet(doc *FlagSetFile, manifest *Document) error {
 	names := map[string]string{}
 	keys := map[string]string{}
 
-	validateFlagSets(&probs, "", doc, manifest != nil, &objects, names, keys)
+	validateFlagSetDocs(&probs, "", doc, manifest != nil, &objects, names, keys)
 
 	return probs.err()
 }
@@ -207,7 +207,7 @@ func ValidateFlagSets(docs []*FlagSetFile, manifest *Document) error {
 			return err
 		}
 
-		validateFlagSets(&probs, "documents["+strconv.Itoa(i)+"].", doc, manifest != nil, &objects, names, keys)
+		validateFlagSetDocs(&probs, "documents["+strconv.Itoa(i)+"].", doc, manifest != nil, &objects, names, keys)
 	}
 
 	return probs.err()
@@ -238,7 +238,7 @@ func objectNamesOf(manifest *Document) objectNames {
 
 // validateFlagSets checks the flag sets of one document; names and keys map a name or key to the path of its
 // first use and are shared by all the documents of a set.
-func validateFlagSets(
+func validateFlagSetDocs(
 	probs *problems,
 	prefix string,
 	doc *FlagSetFile,
