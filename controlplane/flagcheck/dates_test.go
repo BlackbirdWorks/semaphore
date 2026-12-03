@@ -1,7 +1,6 @@
 package flagcheck_test
 
 import (
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -294,7 +293,8 @@ func TestCheck_Dates(t *testing.T) {
 
 			if tt.wantCheck != "" {
 				require.EqualError(t, checkErr, tt.wantCheck)
-				require.EqualError(t, normalizeVerb(decodeErr), tt.wantDecode)
+				require.Error(t, decodeErr)
+				assert.Equal(t, tt.wantDecode, normalizeVerb(decodeErr))
 
 				return
 			}
@@ -333,7 +333,8 @@ func TestCheck_ExperimentationEndsBeforeItStarts(t *testing.T) {
 	require.NoError(t, flagcheck.Check([]byte(body), formatYAML))
 }
 
-// normalizeVerb reads the error with the verb "cannot" that encoding/json/v2 chooses at random, with "unable to".
-func normalizeVerb(err error) error {
-	return errors.New(strings.ReplaceAll(err.Error(), "json: unable to ", "json: cannot "))
+// normalizeVerb is the text of the error with the verb "cannot" in place of the "unable to" that encoding/json/v2
+// chooses at random for each process.
+func normalizeVerb(err error) string {
+	return strings.ReplaceAll(err.Error(), "json: unable to ", "json: cannot ")
 }
