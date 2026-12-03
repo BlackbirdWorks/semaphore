@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -131,7 +131,7 @@ func (s *Store) load() (*cachestate.Restored, int, error) {
 		if _, ok := objects[ref.Sum]; ok {
 			restored.Stale = append(restored.Stale, cachestate.StaleObject{
 				Name: ref.Name, Kind: ref.Kind, Format: ref.Format,
-				Checksum: controlplane.Checksum{Algorithm: ref.Algorithm, Value: ref.Sum},
+				Checksum: flagspec.Checksum{Algorithm: ref.Algorithm, Value: ref.Sum},
 			})
 		}
 	}
@@ -203,7 +203,7 @@ func (s *Store) readObject(ref objectRef) ([]byte, bool) {
 		return nil, false
 	}
 
-	if controlplane.ChecksumOf(content).Value != ref.Sum {
+	if flagspec.ChecksumOf(content).Value != ref.Sum {
 		return nil, false
 	}
 

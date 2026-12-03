@@ -11,7 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // TestEngine_AdminKeyCollision: an API key of a flag set that is also an admin key is not routed to the flag set, the
@@ -183,7 +183,7 @@ func TestEngine_AdminKeyCollision(t *testing.T) {
 					keys = tt.laterKeys
 				}
 
-				sets := []controlplane.FlagSet{fset("a", src("f1"), keys...)}
+				sets := []flagspec.FlagSet{fset("a", src("f1"), keys...)}
 				if tt.keysB != nil {
 					sets = append(sets, fset("b", src("f1"), tt.keysB...))
 				}

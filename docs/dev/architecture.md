@@ -271,7 +271,7 @@ Nothing is stored on disk and no memory of the process decides a claim.
 - **The file that has a claim is one that serves it,** or holds it with nothing to serve (a stub). A file that lost a
   claim never blocks another through it, because the files are taken in order.
 - **Names are claims because the engine needs them unique:** it keys the flag sets by name (the runtime table, the change
-  streams, `/info`, the metric labels), and `controlplane.ValidateFlagSetDocuments` refuses two of one name.
+  streams, `/info`, the metric labels), and `flagspec.ValidateFlagSetDocuments` refuses two of one name.
 - **Replicas agree.** Two consumers that end with the same store state own the same claims, whatever the order of the
   events, the start time or the history. The exception, exactly: a long-running replica differs from a fresh one only in
   "serves its last good content" against "serves nothing" for the same owner, and, in phase two, in "the old owner
@@ -403,7 +403,7 @@ that each one may import.
 | Layer | What is in it | May import |
 |---|---|---|
 | `pkgs` | shared code that knows nothing of the application (`pkgs/...`) | `pkgs` |
-| `domain` | flag definitions, evaluation, contexts, the segment model, the rules engine, the document model (`controlplane`) | `pkgs` |
+| `domain` | flag definitions, evaluation, contexts, the segment model, the rules engine, the document model (`flagspec`) | `pkgs` |
 | `ports` | the interfaces that the core owns: `retriever`, `exporter`, `notifier`, `flagsource`, `flagsource/objectstore` | `pkgs`, `domain` |
 | `core` | what the engine and the relay do with them: the engine, the cache, flag state, flag data, the config, the services | `pkgs`, `domain`, `port`, `support` |
 | `support` | helpers that several adapters share and that name no adapter | `pkgs`, `domain`, `port` |
@@ -441,10 +441,10 @@ that each one may import.
 The imports that go against the direction today are listed in `keptImports` of the same file: the importing package,
 the imported package, the number of files that import it, and the reason with what removes it. The list only shrinks: a
 new violation is not added to it, it is fixed. An entry whose import is gone fails the test (remove it), and so does an
-entry with too high a count. The list is empty now: the last two entries were tests of `controlplane` and `flagdef` that
+entry with too high a count. The list is empty now: the last two entries were tests of `flagspec` and `flagdef` that
 decoded flag files with the converter of the cache, and the converter (`dto.ConvertToFlagStruct`) is in the domain,
 with the flag document model. The mechanism stays, with its stale check, for the next import that has to be let through.
-`internal/cache` keeps a forwarding `ConvertToFlagStruct` only for `controlplane/flagcheck`, which another pull request
+`internal/cache` keeps a forwarding `ConvertToFlagStruct` only for `flagspec/flagcheck`, which another pull request
 changes.
 The segment providers share `modules/core/segment/redisproto`, the object-store exporters share `exporter/filebatch`,
 the retrievers that fetch over HTTP share `retriever/shared`, and the object stores share `flagsource/objectstore/storekit`.
@@ -574,13 +574,13 @@ standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not fl
   has an allow-list entry with that reason.
 - Type switches and assertions in test files are not checked: tests may use them.
 
-#### The `controlplane` package after publishing went away
+#### The `flagspec` package after publishing went away
 
 The relay builds a manifest of its own for each generation: the identity of the content and the format of the cache
 directory. No program writes one for the relay any more, and the user page of the package shows flag files and
 segments files only.
 
-- Decision: the exported API of `controlplane` stays as it is (the Go API is internal, nothing imports this module).
+- Decision: the exported API of `flagspec` stays as it is (the Go API is internal, nothing imports this module).
   The functions that only publishing used (`ObjectKey`, the upload order, the signatures that were removed) are
   not removed in this change: the cache directory and the tests still use the manifest types.
 - A later change may move the manifest types to the package that uses them.

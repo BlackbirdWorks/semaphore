@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
@@ -62,8 +62,8 @@ type dynamicCheck struct {
 
 // checkDynamic checks every dynamic definition of the document against the connections of the bootstrap file: the
 // connection exists, its kind can serve segments, and it serves the mode of the definition. The shape of a definition
-// (the keys layout with the snapshot mode, the version block) is checked by [controlplane.ValidateSegments] before.
-func checkDynamic(doc *controlplane.SegmentsDocument, stores SegmentStores) dynamicCheck {
+// (the keys layout with the snapshot mode, the version block) is checked by [flagspec.ValidateSegments] before.
+func checkDynamic(doc *flagspec.SegmentsDocument, stores SegmentStores) dynamicCheck {
 	var out dynamicCheck
 
 	for i := range doc.Segments {

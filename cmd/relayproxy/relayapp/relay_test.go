@@ -31,7 +31,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -257,7 +257,7 @@ func (s *store) remove(key string) {
 func (s *store) publish(value int) {
 	s.t.Helper()
 
-	s.publishDocs([]controlplane.FlagSet{
+	s.publishDocs([]flagspec.FlagSet{
 		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
 	}, map[string]string{flagsObject: flagYAML(value)})
 }
@@ -272,7 +272,7 @@ func flagYAMLOf(key string, value int) string {
 
 // publishDocs writes the flag set files and the flag files (by name) over what the store held: a flag set or flag
 // file that is not in the call is removed. The relay finds the change on its next pass.
-func (s *store) publishDocs(sets []controlplane.FlagSet, flags map[string]string) {
+func (s *store) publishDocs(sets []flagspec.FlagSet, flags map[string]string) {
 	s.t.Helper()
 
 	s.gen++

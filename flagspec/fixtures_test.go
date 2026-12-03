@@ -1,0 +1,141 @@
+package flagspec_test
+
+import (
+	"time"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
+)
+
+const (
+	fileManifestYAML  = "manifest.yaml"
+	fileFlagSetYAML   = "flagset.yaml"
+	nameCheckoutFlags = "checkout-flags"
+	nameFlagSets      = "flagsets"
+	channelStable     = "stable"
+	variationOff      = "off"
+	queryBeta         = "beta eq true"
+	queryXEq1         = "x eq 1"
+	keyOwner          = "owner"
+	textABC           = "abc"
+	textYes           = "yes"
+	textNull          = "null"
+	algoMD5           = "md5"
+	extJSON           = ".json"
+	extYAML           = ".yaml"
+	pathObject0Name   = "objects[0].name"
+	connFlagsEU       = "flags-eu"
+	connControl       = "control"
+	apiKeyOne         = "6f1f1b7e-6a0e-4d4c-9d8e-2f6f3f1a0b11"
+	textExp           = "1e3"
+	textTrue          = "true"
+	textDate          = "2026-01-01"
+	keyFloat          = "float"
+	resultOK          = "ok 2"
+	reasonSyntax      = "syntax error"
+	keyInt            = "int"
+	keyHuge           = "huge"
+	keyList           = "list"
+)
+
+// fixtureTime is a fixed instant: the tests never read the wall clock.
+func fixtureTime(day int) *time.Time {
+	t := time.Date(2026, time.January, day, 3, 4, 5, 0, time.UTC)
+
+	return &t
+}
+
+// fixtureFlags covers every flag type; its values survive a JSON round trip (no integers in any values).
+func fixtureFlags() flagspec.Flags {
+	return flagspec.Flags{
+		"new-checkout": {
+			TrackEvents: new(false),
+			Disable:     new(false),
+			Version:     new("1.2"),
+			Variations:  map[string]any{"on": true, variationOff: false},
+			Targeting: []flagspec.Rule{
+				{
+					Name: new("beta"), Query: new(queryBeta), OnError: new("match"),
+					Percentage: map[string]float64{"on": 100, variationOff: 0},
+				},
+				{
+					Name:  new("ramp"),
+					Query: new(`country eq "FR"`),
+					ProgressiveRollout: &flagspec.ProgressiveRollout{
+						Initial: &flagspec.ProgressiveRolloutStep{
+							Variation:  new(variationOff),
+							Percentage: new(0.0),
+							Date:       fixtureTime(1),
+						},
+						End: &flagspec.ProgressiveRolloutStep{
+							Variation:  new("on"),
+							Percentage: new(100.0),
+							Date:       fixtureTime(2),
+						},
+					},
+				},
+			},
+			BucketingKey: new("targetingKey"),
+			DefaultRule:  &flagspec.Rule{Variation: new(variationOff)},
+			ScheduledRollout: []flagspec.ScheduledStep{{
+				Date:        fixtureTime(3),
+				DefaultRule: &flagspec.Rule{Variation: new("on")},
+				Metadata:    map[string]any{"step": "full"},
+			}},
+			Experimentation: &flagspec.Experimentation{Start: fixtureTime(4), End: fixtureTime(5)},
+			Metadata:        map[string]any{keyOwner: "payments", "ratio": 1.5, "tags": []any{textYes, "007"}},
+		},
+		"banner": {
+			Variations:  map[string]any{"a": textYes, "b": "no", "c": 0.5, "d": textDate},
+			DefaultRule: &flagspec.Rule{Variation: new("a")},
+		},
+	}
+}
+
+func fixtureManifest() *flagspec.Manifest {
+	flags := flagspec.ChecksumOf([]byte("flags"))
+	sets := flagspec.ChecksumOf([]byte("flag sets"))
+
+	return &flagspec.Manifest{
+		Channel:    channelStable,
+		Generation: 7,
+		CreatedAt:  fixtureTime(2),
+		Objects: []flagspec.ManifestObject{
+			{
+				Name:       nameCheckoutFlags,
+				Kind:       flagspec.KindFlags,
+				Connection: connFlagsEU,
+				Key:        keyOf(flags),
+				Checksum:   flags,
+				Size:       5,
+				Format:     flagspec.FormatYAML,
+				VersionID:  "v1",
+			},
+			{
+				Name:       nameFlagSets,
+				Kind:       flagspec.KindFlagSets,
+				Connection: connControl,
+				Version:    1,
+				Key:        keyOf(sets),
+				Checksum:   sets,
+				Size:       9,
+				Format:     flagspec.FormatYAML,
+			},
+		},
+	}
+}
+
+func fixtureFlagSet() *flagspec.FlagSetDocument {
+	return &flagspec.FlagSetDocument{FlagSets: []flagspec.FlagSet{
+		{
+			Name:    "checkout",
+			Sources: []string{nameCheckoutFlags},
+			APIKeys: []string{apiKeyOne},
+		},
+		{Name: "no-keys-yet", Sources: []string{nameCheckoutFlags}},
+	}}
+}
+
+// keyOf is the key of an object of that checksum in a store: objects/sha256/<2 hex>/<hex>.yaml.
+func keyOf(sum flagspec.Checksum) string {
+	return "objects/" + sum.Algorithm + "/" + sum.Value[:2] + "/" + sum.Value + "." + flagspec.FormatYAML
+}

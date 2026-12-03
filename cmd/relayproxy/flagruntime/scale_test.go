@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // TestScaleOneObjectChange: a change of some flags objects rebuilds exactly the flag sets that list them. Every other
@@ -511,7 +511,7 @@ func scaleFleet(
 	}
 
 	objects := objs{}
-	flagSets := make([]controlplane.FlagSet, 0, sets)
+	flagSets := make([]flagspec.FlagSet, 0, sets)
 
 	for idx := range sets / scaleSetsPerObject {
 		objects[scaleObjectName(idx)] = flagsObj(valueOf(idx), names...)

@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -273,7 +273,7 @@ func TestBuilder_Build_ReusedFlags(t *testing.T) {
 
 			format := tt.format
 			if format == "" {
-				format = controlplane.FormatYAML
+				format = flagspec.FormatYAML
 			}
 
 			texts := []string{tt.before, tt.after}
@@ -349,11 +349,11 @@ func readerReason(t *testing.T, format, text string) string {
 func referenceUnknown(t *testing.T, format, text string) []string {
 	t.Helper()
 
-	if format == controlplane.FormatTOML {
+	if format == flagspec.FormatTOML {
 		return nil
 	}
 
-	_, info, err := controlplane.UnmarshalFlags([]byte(text), format)
+	_, info, err := flagspec.UnmarshalFlags([]byte(text), format)
 	if err != nil {
 		return nil
 	}
@@ -369,12 +369,12 @@ func TestBuilder_Build_ReusedFlagsShared(t *testing.T) {
 	svc := newService(t)
 	builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
 
-	first, err := builder.Build(context.Background(), treeContent(t, 1, controlplane.FormatYAML,
+	first, err := builder.Build(context.Background(), treeContent(t, 1, flagspec.FormatYAML,
 		treeFlag("a", 1, "")+treeFlag("b", 2, "")))
 	require.NoError(t, err)
 	builder.Commit(first)
 
-	second, err := builder.Build(context.Background(), treeContent(t, 2, controlplane.FormatYAML,
+	second, err := builder.Build(context.Background(), treeContent(t, 2, flagspec.FormatYAML,
 		treeFlag("a", 1, "")+treeFlag("b", 3, "")))
 	require.NoError(t, err)
 
@@ -400,7 +400,7 @@ func TestBuilder_Build_ReusedFlagsReleased(t *testing.T) {
 	)
 
 	build := func(gen uint64, text string) *flagruntime.Built {
-		built, err := builder.Build(context.Background(), treeContent(t, gen, controlplane.FormatYAML, text))
+		built, err := builder.Build(context.Background(), treeContent(t, gen, flagspec.FormatYAML, text))
 		require.NoError(t, err)
 
 		builder.Commit(built)
@@ -526,8 +526,8 @@ func TestBuilder_Build_ReusedFlagsAnchors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			built := treeBuild(t, controlplane.FormatYAML, tt.before, tt.after)
-			fresh := treeBuild(t, controlplane.FormatYAML, tt.after)
+			built := treeBuild(t, flagspec.FormatYAML, tt.before, tt.after)
+			fresh := treeBuild(t, flagspec.FormatYAML, tt.after)
 
 			got, want := answerOf(t, built), answerOf(t, fresh)
 
@@ -541,7 +541,7 @@ func TestBuilder_Build_ReusedFlagsAnchors(t *testing.T) {
 			)
 			assert.Equal(
 				t,
-				referenceUnknown(t, controlplane.FormatYAML, tt.after),
+				referenceUnknown(t, flagspec.FormatYAML, tt.after),
 				got.status.UnknownFieldPaths,
 				"the format reader",
 			)

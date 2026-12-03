@@ -40,7 +40,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -216,8 +216,8 @@ func segmentRigTraced(tb testing.TB, kind, address string, tracer *sdktrace.Trac
 	return rig
 }
 
-func valkeyRigSets() []controlplane.FlagSet {
-	return []controlplane.FlagSet{{
+func valkeyRigSets() []flagspec.FlagSet {
+	return []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}
@@ -770,7 +770,7 @@ func aclRig(t *testing.T, store *valkeyStore, kind, user, password string) *v2 {
 	)
 	rig.flags[dynFlagsObject] = []byte(aclFlagsYAML)
 	rig.segments = map[string][]byte{segObjectName: []byte(aclSegmentsYAML)}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}
@@ -1097,7 +1097,7 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 					})
 					rig.flags[dynFlagsObject] = []byte(aclFlagsYAML)
 					rig.segments = map[string][]byte{segObjectName: []byte(aclSegmentsYAML)}
-					rig.sets = []controlplane.FlagSet{{
+					rig.sets = []flagspec.FlagSet{{
 						Name: setName, Sources: []string{flagsObject, dynFlagsObject},
 						SegmentSources: []string{segObjectName}, APIKeys: []string{tenantKey},
 					}}

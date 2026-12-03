@@ -20,7 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -99,7 +99,7 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 	})
 	rig.flags[dynFlagsObject] = []byte(canaryFlagsYAML)
 	rig.segments = map[string][]byte{segObjectName: []byte(canarySegmentsYAML)}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
 		APIKeys: []string{tenantKey},
 	}}

@@ -1,0 +1,364 @@
+## flagspec
+const (
+	APIVersion	= "semaphore/v1"
+
+	DocumentKindManifest	= "Manifest"
+
+	DocumentKindFlagSet	= "FlagSet"
+
+	DocumentKindSegments	= "Segments"
+
+	KindFlags	= "flags"
+
+	KindFlagSets	= "flagSets"
+
+	KindSegments	= "segments"
+
+	FormatYAML	= "yaml"
+
+	FormatJSON	= "json"
+
+	FormatTOML	= "toml"
+
+	AlgorithmSHA256	= "sha256"
+
+	ObjectVersion1	= 1
+)
+const (
+	CodeUnresolvedSource	Code	= "unresolved-source"
+
+	CodeDuplicateKey	Code	= "duplicate-key"
+
+	CodeDuplicateName	Code	= "duplicate-name"
+
+	CodeInvalidName	Code	= "invalid-name"
+
+	CodeUnsupportedVersion	Code	= "unsupported-version"
+
+	CodeInvalidChecksum	Code	= "invalid-checksum"
+
+	CodeInvalidValue	Code	= "invalid-value"
+
+	CodeMissingValue	Code	= "missing-value"
+
+	CodeTooManyObjects	Code	= "too-many-objects"
+
+	CodeUndeclaredVariation	Code	= "undeclared-variation"
+)
+const (
+	DefaultMaxObjectBytes	int64	= 16 << 20
+
+	DefaultMaxTotalBytes	int64	= 1 << 30
+)
+const (
+	EntryDocument	EntryKind	= "document"
+
+	EntryObject	EntryKind	= "object"
+
+	EntryFlagSet	EntryKind	= "flagSet"
+
+	EntrySegment	EntryKind	= "segment"
+
+	EntryFlag	EntryKind	= "flag"
+)
+const (
+	MaxSegmentMembers	= 100_000
+
+	MaxSegmentMemberBytes	= 4 << 20
+
+	MaxSegmentMemberLen	= 4096
+
+	MaxSegmentNameLen	= 64
+
+	MaxSegmentKeyLen	= 512
+
+	MinVersionInterval	= 100 * "time".Millisecond
+
+	MaxSegmentDuration	= 24 * "time".Hour
+
+	MaxCacheEntries	= 10_000_000
+)
+const (
+	SegmentModeSnapshot	= "snapshot"
+
+	SegmentModeLookup	= "lookup"
+
+	SegmentLayoutSet	= "set"
+
+	SegmentLayoutKeys	= "keys"
+
+	SegmentMissingNotMember	= "notMember"
+
+	SegmentMissingUnknown	= "unknown"
+)
+const DefaultMaxObjects = 20000
+const NoIndex = -1
+func (*DecodeError) Is(target error) bool
+func (*FlagsTree) DecodeEntries(entries []FlagEntry, out any) error
+func (*KindError) Is(target error) bool
+func (*UnsupportedVersionError) Is(target error) bool
+func (*ValidationError) Is(target error) bool
+func (e *DecodeError) Error() string
+func (e *FieldError) Error() string
+func (e *KindError) Error() string
+func (e *UnsupportedVersionError) Error() string
+func (e *ValidationError) Error() string
+func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
+func (t *FlagsTree) Decode(out any) error
+func (t *FlagsTree) Entries() ([]FlagEntry, bool)
+func (t *FlagsTree) ReadEntries(entries []FlagEntry) (Flags, []int, error)
+func (t *FlagsTree) Single() bool
+func (t *FlagsTree) UnknownFields() (DecodeInfo, error)
+func ChecksumOf(data []byte) Checksum
+func MarshalFlagSet(d *FlagSetDocument) ([]byte, error)
+func MarshalManifest(m *Manifest) ([]byte, error)
+func ParseFlagsTree(data []byte) (*FlagsTree, error)
+func StepsExceeded(steps int) bool
+func UnmarshalFlagSet(data []byte) (*FlagSetDocument, DecodeInfo, error)
+func UnmarshalFlags(data []byte, format string) (Flags, DecodeInfo, error)
+func UnmarshalManifest(data []byte) (*Manifest, DecodeInfo, error)
+func UnmarshalSegments(data []byte) (*SegmentsDocument, DecodeInfo, error)
+func ValidateFlagSet(doc *FlagSetDocument, manifest *Manifest) error
+func ValidateFlagSetDocuments(docs []*FlagSetDocument, manifest *Manifest) error
+func ValidateFlags(flags Flags) error
+func ValidateManifest(manifest *Manifest, opts ...ValidateOption) error
+func ValidateObject(entry *ManifestObject, body []byte) (DecodeInfo, *FlagSetDocument, error)
+func ValidateSegments(doc *SegmentsDocument) error
+func WithMaxObjects(limit int) ValidateOption
+type Checksum struct {
+	Algorithm	string	`json:"algorithm" yaml:"algorithm"`
+
+	Value	string	`json:"value" yaml:"value"`
+}
+type Code string
+type DecodeError struct {
+	Path	string
+
+	Reason	string
+
+	Line	int
+}
+type DecodeInfo struct {
+	UnknownFields []string
+}
+type EntryKind string
+type Experimentation struct {
+	Start	*"time".Time	`json:"start,omitempty" yaml:"start,omitempty"`
+	End	*"time".Time	`json:"end,omitempty"   yaml:"end,omitempty"`
+}
+type FieldError struct {
+	Path	string
+
+	Reason	string
+
+	Code	Code
+
+	Kind	EntryKind
+
+	Name	string
+
+	Index	int
+}
+type Flag struct {
+	TrackEvents		*bool			`json:"trackEvents,omitempty"      yaml:"trackEvents,omitempty"`
+	Disable			*bool			`json:"disable,omitempty"          yaml:"disable,omitempty"`
+	Version			*string			`json:"version,omitzero"           yaml:"version,omitempty"`
+	Converter		*string			`json:"converter,omitzero"         yaml:"converter,omitempty"`
+	Variations		map[string]any		`json:"variations,omitempty"       yaml:"variations,omitempty"`
+	Targeting		[]Rule			`json:"targeting,omitempty"        yaml:"targeting,omitempty"`
+	BucketingKey		*string			`json:"bucketingKey,omitzero"      yaml:"bucketingKey,omitempty"`
+	DefaultRule		*Rule			`json:"defaultRule,omitzero"       yaml:"defaultRule,omitempty"`
+	ScheduledRollout	[]ScheduledStep		`json:"scheduledRollout,omitempty" yaml:"scheduledRollout,omitempty"`
+	Experimentation		*Experimentation	`json:"experimentation,omitzero"   yaml:"experimentation,omitempty"`
+	Metadata		map[string]any		`json:"metadata,omitempty"         yaml:"metadata,omitempty"`
+}
+type FlagCheck struct {
+	Unknown	[]string
+
+	Steps	int
+}
+type FlagEntry struct {
+	Name	string
+
+	Digest	["crypto/sha256".Size]byte
+	// contains filtered or unexported fields
+}
+type FlagSet struct {
+	Name	string	`json:"name" yaml:"name"`
+
+	Sources	[]string	`json:"sources" yaml:"sources"`
+
+	SegmentSources	[]string	`json:"segmentSources,omitempty" yaml:"segmentSources,omitempty"`
+
+	APIKeys	[]string	`json:"apiKeys,omitempty" yaml:"apiKeys,omitempty"`
+}
+type FlagSetDocument struct {
+	APIVersion	string	`json:"apiVersion" yaml:"apiVersion"`
+
+	Kind	string	`json:"kind" yaml:"kind"`
+
+	FlagSets	[]FlagSet	`json:"flagSets" yaml:"flagSets"`
+}
+type Flags map[string]Flag
+type FlagsTree struct {
+	// contains filtered or unexported fields
+}
+type KindError struct {
+	Got	string
+
+	Want	string
+}
+type Manifest struct {
+	APIVersion	string	`json:"apiVersion" yaml:"apiVersion"`
+
+	Kind	string	`json:"kind" yaml:"kind"`
+
+	Channel	string	`json:"channel" yaml:"channel"`
+
+	Generation	uint64	`json:"generation" yaml:"generation"`
+
+	CreatedAt	*"time".Time	`json:"createdAt,omitempty" yaml:"createdAt,omitempty"`
+
+	Objects	[]ManifestObject	`json:"objects" yaml:"objects"`
+}
+type ManifestObject struct {
+	Name	string	`json:"name" yaml:"name"`
+
+	Kind	string	`json:"kind" yaml:"kind"`
+
+	Connection	string	`json:"connection" yaml:"connection"`
+
+	Key	string	`json:"key" yaml:"key"`
+
+	Format	string	`json:"format" yaml:"format"`
+
+	Version	int	`json:"version,omitzero" yaml:"version,omitempty"`
+
+	Checksum	Checksum	`json:"checksum" yaml:"checksum"`
+
+	Size	int64	`json:"size" yaml:"size"`
+
+	VersionID	string	`json:"versionId,omitempty" yaml:"versionId,omitempty"`
+
+	Modified	*"time".Time	`json:"modified,omitempty" yaml:"modified,omitempty"`
+}
+type MemberList []string
+type ProgressiveRollout struct {
+	Initial	*ProgressiveRolloutStep	`json:"initial,omitzero" yaml:"initial,omitempty"`
+	End	*ProgressiveRolloutStep	`json:"end,omitzero"     yaml:"end,omitempty"`
+}
+type ProgressiveRolloutStep struct {
+	Variation	*string		`json:"variation,omitzero"   yaml:"variation,omitempty"`
+	Percentage	*float64	`json:"percentage,omitempty" yaml:"percentage,omitempty"`
+	Date		*"time".Time	`json:"date,omitempty"       yaml:"date,omitempty"`
+}
+type Rule struct {
+	Name			*string			`json:"name,omitzero"               yaml:"name,omitempty"`
+	Query			*string			`json:"query,omitzero"              yaml:"query,omitempty"`
+	Variation		*string			`json:"variation,omitzero"          yaml:"variation,omitempty"`
+	Percentage		map[string]float64	`json:"percentage,omitempty"        yaml:"percentage,omitempty"`
+	ProgressiveRollout	*ProgressiveRollout	`json:"progressiveRollout,omitzero" yaml:"progressiveRollout,omitempty"`
+	Disable			*bool			`json:"disable,omitempty"           yaml:"disable,omitempty"`
+	OnError			*string			`json:"onError,omitzero"            yaml:"onError,omitempty"`
+}
+type ScheduledStep struct {
+	Date		*"time".Time		`json:"date,omitempty"           yaml:"date,omitempty"`
+	TrackEvents	*bool			`json:"trackEvents,omitempty"    yaml:"trackEvents,omitempty"`
+	Disable		*bool			`json:"disable,omitempty"        yaml:"disable,omitempty"`
+	Version		*string			`json:"version,omitzero"         yaml:"version,omitempty"`
+	Variations	map[string]any		`json:"variations,omitempty"     yaml:"variations,omitempty"`
+	Targeting	[]Rule			`json:"targeting,omitempty"      yaml:"targeting,omitempty"`
+	BucketingKey	*string			`json:"bucketingKey,omitzero"    yaml:"bucketingKey,omitempty"`
+	DefaultRule	*Rule			`json:"defaultRule,omitzero"     yaml:"defaultRule,omitempty"`
+	Experimentation	*Experimentation	`json:"experimentation,omitzero" yaml:"experimentation,omitempty"`
+	Metadata	map[string]any		`json:"metadata,omitempty"       yaml:"metadata,omitempty"`
+}
+type SegmentCache struct {
+	MaxEntries	int	`json:"maxEntries,omitzero" yaml:"maxEntries,omitempty"`
+
+	TTL	string	`json:"ttl,omitempty" yaml:"ttl,omitempty"`
+}
+type SegmentDefinition struct {
+	Name	string	`json:"name" yaml:"name"`
+
+	Connection	string	`json:"connection,omitempty" yaml:"connection,omitempty"`
+
+	Members	MemberList	`json:"members,omitempty" yaml:"members,omitempty"`
+
+	Mode	string	`json:"mode,omitempty" yaml:"mode,omitempty"`
+
+	Key	string	`json:"key,omitempty" yaml:"key,omitempty"`
+
+	Layout	string	`json:"layout,omitempty" yaml:"layout,omitempty"`
+
+	MissingKey	string	`json:"missingKey,omitempty" yaml:"missingKey,omitempty"`
+
+	OnError	string	`json:"onError,omitempty" yaml:"onError,omitempty"`
+
+	Version	*SegmentVersion	`json:"version,omitzero" yaml:"version,omitempty"`
+
+	Cache	*SegmentCache	`json:"cache,omitzero" yaml:"cache,omitempty"`
+}
+type SegmentVersion struct {
+	Value	string	`json:"value,omitempty" yaml:"value,omitempty"`
+
+	Key	string	`json:"key,omitempty" yaml:"key,omitempty"`
+
+	Interval	string	`json:"interval,omitempty" yaml:"interval,omitempty"`
+}
+type SegmentsDocument struct {
+	APIVersion	string	`json:"apiVersion" yaml:"apiVersion"`
+
+	Kind	string	`json:"kind" yaml:"kind"`
+
+	Segments	[]SegmentDefinition	`json:"segments" yaml:"segments"`
+}
+type UnsupportedVersionError struct {
+	Got	string
+
+	Supported	string
+}
+type ValidateOption func(*validateConfig)
+type ValidationError struct {
+	Problems []FieldError
+}
+var (
+	ErrUnsupportedAPIVersion	= "errors".New("controlplane: unsupported apiVersion")
+
+	ErrWrongKind	= "errors".New("controlplane: wrong document kind")
+
+	ErrInvalid	= "errors".New("controlplane: invalid document")
+
+	ErrUnsupportedChecksum	= "errors".New("controlplane: unsupported checksum algorithm")
+
+	ErrInvalidChecksum	= "errors".New("controlplane: invalid checksum value")
+
+	ErrNilDocument	= "errors".New("controlplane: nil document")
+
+	ErrUnsupportedFormat	= "errors".New("controlplane: unsupported format")
+
+	ErrUnsupportedValue	= "errors".New("controlplane: unsupported value")
+
+	ErrDecode	= "errors".New("controlplane: decode")
+)
+
+## flagspec/flagcheck
+func (*Error) Is(target error) bool
+func (d *Decoded) Check() error
+func (e *Error) Error() string
+func (p FlagProblem) Message() string
+func Check(body []byte, format string) error
+func DecodeTree(tree *"github.com/blackbirdworks/semaphore/flagspec".FlagsTree, entries []"github.com/blackbirdworks/semaphore/flagspec".FlagEntry) (*Decoded, error)
+type Decoded struct {
+	// contains filtered or unexported fields
+}
+type Error struct {
+	Problems []FlagProblem
+}
+type FlagProblem struct {
+	Err	error
+
+	Flag	string
+}
+var ErrInvalid = "errors".New("flagcheck: invalid flag file")
+

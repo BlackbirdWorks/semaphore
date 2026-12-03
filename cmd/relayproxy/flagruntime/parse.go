@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -97,7 +97,7 @@ type rejection struct {
 // parsedDoc is the result of decoding one flag-set document. It is cached by checksum and never changed.
 type parsedDoc struct {
 	err           error
-	doc           *controlplane.FlagSetDocument
+	doc           *flagspec.FlagSetDocument
 	unknownFields []string
 	unknownCount  int
 }
@@ -132,8 +132,8 @@ func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags 
 		refs:   map[string][]string{},
 	}
 
-	if obj.Format != controlplane.FormatTOML {
-		_, info, uerr := controlplane.UnmarshalFlags(obj.Bytes, obj.Format)
+	if obj.Format != flagspec.FormatTOML {
+		_, info, uerr := flagspec.UnmarshalFlags(obj.Bytes, obj.Format)
 		if uerr == nil && len(info.UnknownFields) > 0 {
 			out.unknownCount = len(info.UnknownFields)
 			out.unknownFields = CapUnknownFieldPaths(info.UnknownFields)
@@ -164,7 +164,7 @@ func parseFlags(svc *flagdef.Service, obj *Object, prev *objState) *parsedFlags 
 
 // parseDoc decodes a flag-set document.
 func parseDoc(obj *Object) *parsedDoc {
-	doc, info, err := controlplane.UnmarshalFlagSet(obj.Bytes)
+	doc, info, err := flagspec.UnmarshalFlagSet(obj.Bytes)
 	if err != nil {
 		return &parsedDoc{err: fmt.Errorf("%w: %w", ErrDecode, err)}
 	}
@@ -192,7 +192,7 @@ func contentHash(fl *flagdef.InternalFlag, checksum, key string) (uint64, bool) 
 // yamlFormat tells whether a flags object is read as YAML by both readers of the flag file.
 func yamlFormat(format string) bool {
 	switch strings.ToLower(format) {
-	case "", controlplane.FormatYAML, "yml":
+	case "", flagspec.FormatYAML, "yml":
 		return true
 	default:
 		return false

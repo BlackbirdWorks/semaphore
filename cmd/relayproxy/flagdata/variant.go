@@ -12,14 +12,14 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
-	"github.com/blackbirdworks/semaphore/controlplane"
-	"github.com/blackbirdworks/semaphore/controlplane/flagcheck"
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // builtObj is a manifest object with its bytes.
 type builtObj struct {
-	obj      controlplane.ManifestObject
+	obj      flagspec.ManifestObject
 	body     []byte
 	flagKeys []string
 	flags    int
@@ -27,7 +27,7 @@ type builtObj struct {
 
 // variant is one version of a flag set: what a generation serves for one flag set file.
 type variant struct {
-	doc  *controlplane.FlagSetDocument
+	doc  *flagspec.FlagSetDocument
 	name string
 	// keys are the API keys; flagKeys are the flag keys the flag set defines, filled for a public flag set only.
 	keys     []string
@@ -60,7 +60,7 @@ func shown(text string) string { return flagsource.Shown(text) }
 
 // check validates one flag or segments file as the relay always did, and keeps the answer for the content: the same
 // bytes are validated once however many flag set files name them.
-func (c *Consumer) check(file *flagsource.File, format string, sum controlplane.Checksum) *checked {
+func (c *Consumer) check(file *flagsource.File, format string, sum flagspec.Checksum) *checked {
 	key := string(file.Kind) + "\x00" + format + "\x00" + sum.Value
 	c.used[key] = struct{}{}
 
@@ -91,7 +91,7 @@ func passedKey(kind flagsource.FileKind, file flagsource.Ref) string {
 // and where, never a value: a flag set file can name any object the relay can read. prior is what the validation of
 // the same file at an earlier read kept (see [validateFlagsOnce]).
 func validateFile(file *flagsource.File, format string, prior map[flagID]int) *checked {
-	if file.Kind == flagsource.FileFlags && format != controlplane.FormatTOML {
+	if file.Kind == flagsource.FileFlags && format != flagspec.FormatTOML {
 		if got := validateFlagsOnce(file.Bytes, format, prior); got != nil {
 			return got
 		}
@@ -121,7 +121,7 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checke
 	}
 
 	passed := make(map[flagID]int, len(entries))
-	fresh := make([]controlplane.FlagEntry, 0, len(entries))
+	fresh := make([]flagspec.FlagEntry, 0, len(entries))
 	total := 1 // the top level of the file
 
 	for i := range entries {
@@ -150,7 +150,7 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checke
 	}
 
 	// the margin is for what the whole file check counts besides the flags
-	if controlplane.StepsExceeded(total + stepsMargin) {
+	if flagspec.StepsExceeded(total + stepsMargin) {
 		return nil
 	}
 
@@ -163,10 +163,10 @@ func validateFlagsOnce(body []byte, format string, prior map[flagID]int) *checke
 }
 
 // plainTreeOf reads a YAML flag file that is not JSON text and holds one document into a tree, with its entries, when
-// its top level is a plain mapping (see [controlplane.FlagsTree.Entries]).
-func plainTreeOf(body []byte, format string) (*controlplane.FlagsTree, []controlplane.FlagEntry, bool) {
+// its top level is a plain mapping (see [flagspec.FlagsTree.Entries]).
+func plainTreeOf(body []byte, format string) (*flagspec.FlagsTree, []flagspec.FlagEntry, bool) {
 	switch strings.ToLower(format) {
-	case "", controlplane.FormatYAML, "yml":
+	case "", flagspec.FormatYAML, "yml":
 	default:
 		return nil, nil, false
 	}
@@ -175,7 +175,7 @@ func plainTreeOf(body []byte, format string) (*controlplane.FlagsTree, []control
 		return nil, nil, false
 	}
 
-	tree, err := controlplane.ParseFlagsTree(body)
+	tree, err := flagspec.ParseFlagsTree(body)
 	if err != nil || !tree.Single() {
 		return nil, nil, false
 	}
@@ -187,7 +187,7 @@ func plainTreeOf(body []byte, format string) (*controlplane.FlagsTree, []control
 
 // checkFresh runs the checks of the flags of a tree that were not checked before, and gives the steps of each. ok is
 // false when any of them refuses: the answer, with its text, is the one of the readers of the whole file.
-func checkFresh(tree *controlplane.FlagsTree, fresh []controlplane.FlagEntry) ([]int, bool) {
+func checkFresh(tree *flagspec.FlagsTree, fresh []flagspec.FlagEntry) ([]int, bool) {
 	// the decode of the flag check reads the nodes as the text is: the strict read rewrites time nodes, so it comes
 	// second
 	decoded, err := flagcheck.DecodeTree(tree, fresh)
@@ -208,14 +208,14 @@ func checkFresh(tree *controlplane.FlagsTree, fresh []controlplane.FlagEntry) ([
 const stepsMargin = 16
 
 // validateFileFully is the validation of a flag or segments file by its three readers, each reading the text:
-// [controlplane.ValidateObject], [flagcheck.Check] and [controlplane.UnmarshalFlags].
+// [flagspec.ValidateObject], [flagcheck.Check] and [flagspec.UnmarshalFlags].
 func validateFileFully(file *flagsource.File, format string) *checked {
 	kind := string(file.Kind)
-	probe := &controlplane.ManifestObject{Kind: kind, Format: format}
+	probe := &flagspec.ManifestObject{Kind: kind, Format: format}
 
-	_, _, err := controlplane.ValidateObject(probe, file.Bytes)
+	_, _, err := flagspec.ValidateObject(probe, file.Bytes)
 
-	if err == nil && kind == controlplane.KindFlags && format != controlplane.FormatTOML {
+	if err == nil && kind == flagspec.KindFlags && format != flagspec.FormatTOML {
 		err = flagcheck.Check(file.Bytes, format)
 	}
 
@@ -225,8 +225,8 @@ func validateFileFully(file *flagsource.File, format string) *checked {
 
 	got := &checked{}
 
-	if kind == controlplane.KindFlags && format != controlplane.FormatTOML {
-		flags, _, decodeErr := controlplane.UnmarshalFlags(file.Bytes, format)
+	if kind == flagspec.KindFlags && format != flagspec.FormatTOML {
+		flags, _, decodeErr := flagspec.UnmarshalFlags(file.Bytes, format)
 		if decodeErr == nil {
 			got.flags = len(flags)
 			got.flagKeys = slices.Sorted(maps.Keys(flags))
@@ -239,7 +239,7 @@ func validateFileFully(file *flagsource.File, format string) *checked {
 // redact turns the error of a decoder or of a validation into text that holds no value and no name from the object:
 // its class, and the line when the decoder gives one.
 func redact(err error) error {
-	if decode, ok := errors.AsType[*controlplane.DecodeError](err); ok {
+	if decode, ok := errors.AsType[*flagspec.DecodeError](err); ok {
 		if decode.Line > 0 {
 			return problemf("the object is not a valid document: decode error at line %d", decode.Line)
 		}
@@ -247,7 +247,7 @@ func redact(err error) error {
 		return problemf("the object is not a valid document: decode error")
 	}
 
-	if valid, ok := errors.AsType[*controlplane.ValidationError](err); ok {
+	if valid, ok := errors.AsType[*flagspec.ValidationError](err); ok {
 		first := ""
 		if len(valid.Problems) > 0 {
 			first = ", first problem: " + string(valid.Problems[0].Code)
@@ -292,7 +292,7 @@ func claimsOf(ref flagsource.Ref, body []byte) (*flagsource.SetFile, *setClaims,
 // why the flag set file is not usable, never a value.
 func (c *Consumer) variantOf(event *flagsource.Event, file *flagsource.SetFile, name string) (*variant, error) {
 	vari := &variant{name: name, keys: slices.Clone(file.APIKeys)}
-	set := controlplane.FlagSet{Name: name, APIKeys: slices.Clone(file.APIKeys)}
+	set := flagspec.FlagSet{Name: name, APIKeys: slices.Clone(file.APIKeys)}
 
 	for i := range event.Files {
 		item := &event.Files[i]
@@ -306,7 +306,7 @@ func (c *Consumer) variantOf(event *flagsource.Event, file *flagsource.SetFile, 
 			)
 		}
 
-		sum := controlplane.ChecksumOf(item.Bytes)
+		sum := flagspec.ChecksumOf(item.Bytes)
 
 		got := c.check(item, format, sum)
 		if got.err != nil {
@@ -325,7 +325,7 @@ func (c *Consumer) variantOf(event *flagsource.Event, file *flagsource.SetFile, 
 
 		*into = append(*into, objName)
 		vari.objs = append(vari.objs, builtObj{
-			obj: controlplane.ManifestObject{
+			obj: flagspec.ManifestObject{
 				Name:       objName,
 				Kind:       string(item.Kind),
 				Connection: item.Ref.Connection,
@@ -344,7 +344,7 @@ func (c *Consumer) variantOf(event *flagsource.Event, file *flagsource.SetFile, 
 
 // finish adds the document of the flag set to the variant and validates the whole.
 func (*Consumer) finish(
-	vari *variant, set *controlplane.FlagSet, origin flagsource.Ref, modified time.Time,
+	vari *variant, set *flagspec.FlagSet, origin flagsource.Ref, modified time.Time,
 ) (*variant, error) {
 	if len(vari.keys) == 0 {
 		for i := range vari.objs {
@@ -352,28 +352,28 @@ func (*Consumer) finish(
 		}
 	}
 
-	vari.doc = &controlplane.FlagSetDocument{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindFlagSet,
-		FlagSets: []controlplane.FlagSet{*set},
+	vari.doc = &flagspec.FlagSetDocument{
+		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindFlagSet,
+		FlagSets: []flagspec.FlagSet{*set},
 	}
 
-	body, err := controlplane.MarshalFlagSet(vari.doc)
+	body, err := flagspec.MarshalFlagSet(vari.doc)
 	if err != nil {
 		return nil, fmt.Errorf("flag set: %w", err)
 	}
 
-	sum := controlplane.ChecksumOf(body)
+	sum := flagspec.ChecksumOf(body)
 	id := setObjectName(origin.String())
 	key := "flagsets/" + strings.TrimPrefix(id, "s-") + ".yaml"
 	vari.objs = append(vari.objs, builtObj{
-		obj: controlplane.ManifestObject{
-			Name: id, Kind: controlplane.KindFlagSets, Connection: VirtualConnection, Key: key,
-			Format: controlplane.FormatYAML, Checksum: sum, Size: int64(len(body)), Modified: timePtr(modified),
+		obj: flagspec.ManifestObject{
+			Name: id, Kind: flagspec.KindFlagSets, Connection: VirtualConnection, Key: key,
+			Format: flagspec.FormatYAML, Checksum: sum, Size: int64(len(body)), Modified: timePtr(modified),
 		},
 		body: body,
 	})
 
-	err = controlplane.ValidateFlagSetDocuments([]*controlplane.FlagSetDocument{vari.doc}, manifestOf(vari.objs))
+	err = flagspec.ValidateFlagSetDocuments([]*flagspec.FlagSetDocument{vari.doc}, manifestOf(vari.objs))
 	if err != nil {
 		return nil, fmt.Errorf("flag set: %w", err)
 	}
@@ -381,8 +381,8 @@ func (*Consumer) finish(
 	return vari, nil
 }
 
-func manifestOf(objs []builtObj) *controlplane.Manifest {
-	manifest := &controlplane.Manifest{Objects: make([]controlplane.ManifestObject, len(objs))}
+func manifestOf(objs []builtObj) *flagspec.Manifest {
+	manifest := &flagspec.Manifest{Objects: make([]flagspec.ManifestObject, len(objs))}
 	for i := range objs {
 		manifest.Objects[i] = objs[i].obj
 	}

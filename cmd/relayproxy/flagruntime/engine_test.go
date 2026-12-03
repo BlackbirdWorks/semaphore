@@ -16,7 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -1154,8 +1154,8 @@ func TestEngineAwaitDecisionHoldsTheGenerationOfTheDecision(t *testing.T) {
 	assert.Equal(t, uint64(2), second.Running)
 }
 
-func namedSets(names ...string) []controlplane.FlagSet {
-	out := make([]controlplane.FlagSet, 0, len(names))
+func namedSets(names ...string) []flagspec.FlagSet {
+	out := make([]flagspec.FlagSet, 0, len(names))
 	for _, name := range names {
 		out = append(out, fset(name, src("f1"), "key-"+name))
 	}

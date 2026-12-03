@@ -15,7 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -25,7 +25,7 @@ func generationContent(t *testing.T, gen uint64, sets int) *flagruntime.Content 
 	t.Helper()
 
 	objects := objs{"common": flagsObj(int(gen), "c", "d")}
-	flagSets := make([]controlplane.FlagSet, 0, sets)
+	flagSets := make([]flagspec.FlagSet, 0, sets)
 
 	for i := range sets {
 		object := fmt.Sprintf("own-%d", i)
@@ -163,8 +163,8 @@ func checkOneGeneration(t *testing.T, current *flagruntime.Runtime, sets int) {
 	assert.Equal(t, current.Snapshot, current.Status.Snapshot)
 
 	// the status tree is the one of the same generation: the objects hold the checksums of this generation
-	own := controlplane.ChecksumOf(flagsYAML(int(current.Generation), "a", "b")).Value
-	common := controlplane.ChecksumOf(flagsYAML(int(current.Generation), "c", "d")).Value
+	own := flagspec.ChecksumOf(flagsYAML(int(current.Generation), "a", "b")).Value
+	common := flagspec.ChecksumOf(flagsYAML(int(current.Generation), "c", "d")).Value
 
 	assert.Len(t, current.Status.Objects, sets+2)
 	assert.Len(t, current.Status.FlagSets, sets)
@@ -208,7 +208,7 @@ func TestSwapBuildsOnlyTheChangedFlagSetsAndSharesTheRest(t *testing.T) {
 	}})
 	r.start()
 
-	flagSets := make([]controlplane.FlagSet, 0, changed+unchanged)
+	flagSets := make([]flagspec.FlagSet, 0, changed+unchanged)
 	for i := range changed {
 		flagSets = append(flagSets, fset(fmt.Sprintf("hot-%d", i), src("hot"), fmt.Sprintf("key-hot-%d", i)))
 	}
@@ -344,15 +344,15 @@ func TestNoSecretInAnyOutput(t *testing.T) {
 	assert.True(t, isAdmin(current, adminKey))
 	assert.True(t, isAdmin(current, envValue))
 
-	problems := make([]controlplane.Code, 0, len(current.Status.Entries))
+	problems := make([]flagspec.Code, 0, len(current.Status.Entries))
 
 	for _, entry := range current.Status.Entries {
 		problems = append(problems, entry.Code)
 	}
 
-	assert.Contains(t, problems, controlplane.CodeDuplicateKey, "the conflict is reported")
-	assert.Contains(t, problems, controlplane.CodeMissingValue)
-	assert.Contains(t, problems, controlplane.CodeUnresolvedSource)
+	assert.Contains(t, problems, flagspec.CodeDuplicateKey, "the conflict is reported")
+	assert.Contains(t, problems, flagspec.CodeMissingValue)
+	assert.Contains(t, problems, flagspec.CodeUnresolvedSource)
 
 	statusJSON, err := jsonv2.Marshal(current.Status, jsonkit.Wire())
 	require.NoError(t, err)

@@ -7,8 +7,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
@@ -208,7 +208,7 @@ func twoSegmentSources(t *testing.T) flagruntime.Object {
 
 	return setsObj(
 		t,
-		controlplane.FlagSet{
+		flagspec.FlagSet{
 			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject, segTwo}, APIKeys: []string{keyA},
 		},
 	)
@@ -306,18 +306,18 @@ func TestThePublicFlagSetEvaluatesEachFlagAgainstTheCatalogOfItsOwnFlagSet(t *te
 	tests := []struct {
 		wantByFlag map[string]map[string]bool // flag, key: value
 		name       string
-		sets       []controlplane.FlagSet
+		sets       []flagspec.FlagSet
 	}{
 		{
 			name: "one public flag set",
-			sets: []controlplane.FlagSet{
+			sets: []flagspec.FlagSet{
 				{Name: "pub-one", Sources: src("f1"), SegmentSources: []string{segOneName}},
 			},
 			wantByFlag: map[string]map[string]bool{betaFlagName: {memberAlice: true, memberBob: false}},
 		},
 		{
 			name: "two public flag sets, the same segment name, other members",
-			sets: []controlplane.FlagSet{
+			sets: []flagspec.FlagSet{
 				{Name: "pub-one", Sources: src("f1"), SegmentSources: []string{segOneName}},
 				{Name: "pub-two", Sources: src("f2"), SegmentSources: []string{"seg-two"}},
 			},

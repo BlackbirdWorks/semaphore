@@ -18,7 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
@@ -80,7 +80,7 @@ type segBinding struct {
 // of the object.
 type bindCache struct {
 	env   *SegmentEnv
-	defs  map[bindKey][]*controlplane.SegmentDefinition
+	defs  map[bindKey][]*flagspec.SegmentDefinition
 	keyOf map[string]bindKey
 	built map[bindKey]bound
 	carry *carry
@@ -110,7 +110,7 @@ type carriedLookup struct {
 // defIdentity is what a binding needs to serve a definition the same way: everything of the definition except its name
 // and its failure policy (the catalog applies that one). For a snapshot definition the cache block and the interval of
 // the version do not count: a snapshot has no cache, and the interval is the one of the binding.
-func defIdentity(def *controlplane.SegmentDefinition) string {
+func defIdentity(def *flagspec.SegmentDefinition) string {
 	same := *def
 	same.Name, same.OnError = "", ""
 	same.Mode = string(segment.Mode(def.Mode).Effective())
@@ -180,14 +180,14 @@ type bound struct {
 
 // newBindCache groups the definitions of a document that the relay can serve. It binds nothing.
 func newBindCache(
-	env *SegmentEnv, doc *controlplane.SegmentsDocument, rejected map[string]struct{}, prev *bindCache,
+	env *SegmentEnv, doc *flagspec.SegmentsDocument, rejected map[string]struct{}, prev *bindCache,
 ) *bindCache {
 	if !env.enabled() {
 		return nil
 	}
 
 	cache := &bindCache{
-		env: env, defs: map[bindKey][]*controlplane.SegmentDefinition{}, keyOf: map[string]bindKey{},
+		env: env, defs: map[bindKey][]*flagspec.SegmentDefinition{}, keyOf: map[string]bindKey{},
 		built: map[bindKey]bound{},
 	}
 
@@ -219,7 +219,7 @@ func newBindCache(
 	keys := make(map[bindKey]struct{}, len(cache.defs))
 
 	for key, defs := range cache.defs {
-		if slices.ContainsFunc(defs, func(def *controlplane.SegmentDefinition) bool { return !isSnapshot(def) }) {
+		if slices.ContainsFunc(defs, func(def *flagspec.SegmentDefinition) bool { return !isSnapshot(def) }) {
 			keys[key] = struct{}{}
 		}
 	}
@@ -256,12 +256,12 @@ func (c *bindCache) binding(name string) (*segBinding, error) {
 }
 
 // isSnapshot reports whether the definition is served from a held set.
-func isSnapshot(def *controlplane.SegmentDefinition) bool {
+func isSnapshot(def *flagspec.SegmentDefinition) bool {
 	return segment.Mode(def.Mode).Effective() == segment.ModeSnapshot
 }
 
 func (e *SegmentEnv) bindObject(
-	key bindKey, defs []*controlplane.SegmentDefinition, carried *carry,
+	key bindKey, defs []*flagspec.SegmentDefinition, carried *carry,
 ) (*segBinding, error) {
 	bounds := make([]BoundDefinition, 0, len(defs))
 	segs := map[string]resolver.SegmentOptions{}

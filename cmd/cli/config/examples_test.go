@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/config"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // TestShippedExamplesValidate runs `config validate` on every bootstrap file the repository ships as an example
@@ -102,9 +102,9 @@ func TestShippedStoresAreConsistent(t *testing.T) {
 					data, flagsErr := os.ReadFile(filepath.Join(dir, filepath.FromSlash(entry.Key)))
 					require.NoError(t, flagsErr, entry.Key)
 
-					flags, _, unmarshalErr := controlplane.UnmarshalFlags(data, controlplane.FormatYAML)
+					flags, _, unmarshalErr := flagspec.UnmarshalFlags(data, flagspec.FormatYAML)
 					require.NoError(t, unmarshalErr, entry.Key)
-					require.NoError(t, controlplane.ValidateFlags(flags), entry.Key)
+					require.NoError(t, flagspec.ValidateFlags(flags), entry.Key)
 				}
 			}
 		})

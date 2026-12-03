@@ -25,7 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -135,9 +135,9 @@ func TestInfo(t *testing.T) {
 			},
 			Data: flagdata.Status{
 				ContentChecksum: "sum", Generation: 4, Passes: 6, Failures: 1, FlagSets: 2, Flags: 3,
-				Objects: []controlplane.ManifestObject{
-					{Name: "flagsets/a", Kind: controlplane.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
-						Checksum: controlplane.Checksum{Value: "abc"}, Size: 12},
+				Objects: []flagspec.ManifestObject{
+					{Name: "flagsets/a", Kind: flagspec.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
+						Checksum: flagspec.Checksum{Value: "abc"}, Size: 12},
 				},
 				Invalid: []flagdata.Problem{{File: "c/flagsets/b.yaml", Reason: "not valid", KeptPrevious: true}},
 			},
@@ -180,7 +180,7 @@ func TestInfo(t *testing.T) {
 			FlagSets:        2,
 			Flags:           3,
 			Objects: []model.FlagSourceObjectInfo{
-				{Name: "flagsets/a", Kind: controlplane.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
+				{Name: "flagsets/a", Kind: flagspec.KindFlagSets, Connection: "c", Key: "flagsets/a.yaml",
 					Checksum: "abc", Size: 12},
 			},
 			Invalid: []model.FlagSourceInvalidInfo{
@@ -379,7 +379,7 @@ func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 				"a":   unknownFlagFile("flag-a", "f", tt.countA),
 				"a-b": unknownFlagFile("flag-ab", "f", tt.countAB),
 			}
-			rig.sets = []controlplane.FlagSet{
+			rig.sets = []flagspec.FlagSet{
 				{Name: setName, Sources: []string{"a", "a-b"}, APIKeys: []string{tenantKey}},
 			}
 			rig.publish(t)
@@ -408,7 +408,7 @@ func TestInfo_UnknownFieldsAreSortedAfterThePrefix(t *testing.T) {
 			slices.Sort(want)
 
 			assert.Equal(t, []model.UnknownFieldsInfo{
-				{Kind: controlplane.KindFlags, Fields: want[:tt.wantLen], Count: tt.wantCount},
+				{Kind: flagspec.KindFlags, Fields: want[:tt.wantLen], Count: tt.wantCount},
 			}, info.Config.UnknownFields)
 		})
 	}
@@ -429,7 +429,7 @@ func TestInfo_UnknownFieldsSurviveARestartFromTheCacheDirectory(t *testing.T) {
 
 	want := configInfoOf(t, first.opsURL).Config.UnknownFields
 	require.Len(t, want, 1)
-	assert.Equal(t, controlplane.KindFlags, want[0].Kind)
+	assert.Equal(t, flagspec.KindFlags, want[0].Kind)
 	assert.Contains(t, want[0].Fields[0], "/bool-flag.future00")
 
 	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
@@ -540,7 +540,7 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 		segsName: []byte("apiVersion: semaphore/v1\nkind: Segments\nextraSeg: true\n" +
 			"segments:\n  - name: beta\n    members: [u1]\n"),
 	}
-	rig.sets = []controlplane.FlagSet{{
+	rig.sets = []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject}, SegmentSources: []string{segsName}, APIKeys: []string{tenantKey},
 	}}
 	rig.publish(t)
@@ -566,10 +566,10 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 
 	got := unknown()
 	require.Len(t, got, 2)
-	assert.Equal(t, controlplane.KindFlags, got[0].Kind)
+	assert.Equal(t, flagspec.KindFlags, got[0].Kind)
 	assert.Equal(t, 2, got[0].Count)
 	assert.Len(t, got[0].Fields, 2)
-	assert.Equal(t, controlplane.KindSegments, got[1].Kind)
+	assert.Equal(t, flagspec.KindSegments, got[1].Kind)
 	assert.Equal(t, 1, got[1].Count)
 	assert.Len(t, got[1].Fields, 1)
 

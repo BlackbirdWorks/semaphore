@@ -19,9 +19,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/controlplane"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -199,7 +199,7 @@ func TestServer_FlagSetLifecycle(t *testing.T) {
 
 	// a flag set file that names a flag file that does not exist: the flag set is not served (the file is named in
 	// /info), its key is unknown, the others keep serving. The pass makes no new generation.
-	rig.sets = append(rig.sets, controlplane.FlagSet{Name: pendingName, Sources: []string{"not-published"},
+	rig.sets = append(rig.sets, flagspec.FlagSet{Name: pendingName, Sources: []string{"not-published"},
 		APIKeys: []string{pendingKey}})
 	rig.refreshWithoutChange(t)
 
@@ -367,7 +367,7 @@ func TestNewAdapter_ReleasesThePreviousRuntimeAtTheSwap(t *testing.T) {
 			name: "a request was served before the swap, another flag set changed", served: true, wantSameView: true,
 			reload: func(rig *v2) {
 				rig.flags[otherSetName] = []byte(addedFlagYAML)
-				rig.sets = append(rig.sets, controlplane.FlagSet{
+				rig.sets = append(rig.sets, flagspec.FlagSet{
 					Name: otherSetName, Sources: []string{otherSetName}, APIKeys: []string{otherKey},
 				})
 			},

@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // markerFragment marks a block that shows part of a document: the test skips it.
@@ -95,25 +95,25 @@ func TestDocumentedControlPlaneDocumentsAreValid(t *testing.T) {
 
 			data := []byte(doc.body)
 
-			var info controlplane.DecodeInfo
+			var info flagspec.DecodeInfo
 
 			switch doc.kind {
 			case kindManifest:
-				parsed, decoded, err := controlplane.UnmarshalManifest(data)
+				parsed, decoded, err := flagspec.UnmarshalManifest(data)
 				require.NoError(t, err)
-				require.NoError(t, controlplane.ValidateManifest(parsed))
+				require.NoError(t, flagspec.ValidateManifest(parsed))
 
 				info = decoded
 			case kindFlagSet:
-				parsed, decoded, err := controlplane.UnmarshalFlagSet(data)
+				parsed, decoded, err := flagspec.UnmarshalFlagSet(data)
 				require.NoError(t, err)
-				require.NoError(t, controlplane.ValidateFlagSet(parsed, nil))
+				require.NoError(t, flagspec.ValidateFlagSet(parsed, nil))
 
 				info = decoded
 			default:
-				parsed, decoded, err := controlplane.UnmarshalSegments(data)
+				parsed, decoded, err := flagspec.UnmarshalSegments(data)
 				require.NoError(t, err)
-				require.NoError(t, controlplane.ValidateSegments(parsed))
+				require.NoError(t, flagspec.ValidateSegments(parsed))
 
 				info = decoded
 			}
@@ -201,9 +201,9 @@ func TestMigrationPageDocuments(t *testing.T) {
 		case block.marker == "flags":
 			flagFiles++
 
-			flags, _, err := controlplane.UnmarshalFlags([]byte(block.body), controlplane.FormatYAML)
+			flags, _, err := flagspec.UnmarshalFlags([]byte(block.body), flagspec.FormatYAML)
 			require.NoError(t, err)
-			require.NoError(t, controlplane.ValidateFlags(flags))
+			require.NoError(t, flagspec.ValidateFlags(flags))
 
 		case block.lang == langYAML && strings.HasPrefix(block.body, "apiKeys:"):
 			flagSets++

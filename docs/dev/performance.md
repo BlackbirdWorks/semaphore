@@ -212,9 +212,9 @@ What is left in the profile:
 
 Before a flag file reaches the builder, the flag data validates it (`cmd/relayproxy/flagdata`, a flag set file is
 refused as a whole when one of its files fails). Three readers look at a YAML flag file: the strict read of the format
-package (`controlplane.ValidateObject`: the size and shape limits, duplicate and non-string keys, the validation of every
+package (`flagspec.ValidateObject`: the size and shape limits, duplicate and non-string keys, the validation of every
 flag), the flag check of the engine (`flagcheck.Check`: the loader of the relay and the validation of its flags) and
-the list of the flag keys (`controlplane.UnmarshalFlags`, which is the strict read again). In the pull request that
+the list of the flag keys (`flagspec.UnmarshalFlags`, which is the strict read again). In the pull request that
 moved the format package to a strict reader (#265) each of them read the whole text, so a reload read it three more
 times before the builder, and the digest reuse of the builder started only after that. The reload of 1,000 flags with
 nothing changed went from 12 ms to 62 ms, and at 10,000 flags from 125 ms to 1.65 s (the decoder of the YAML library

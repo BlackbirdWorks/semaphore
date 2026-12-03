@@ -21,7 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -85,7 +85,7 @@ func TestFlagSources_InvalidFlagFile(t *testing.T) {
 	logs := &lockedBuffer{}
 	rig := newV2With(t, &v2Options{cold: true, logger: newTestLogger(logs)})
 
-	rig.sets = []controlplane.FlagSet{
+	rig.sets = []flagspec.FlagSet{
 		{Name: setName, Sources: []string{flagsB}, APIKeys: []string{tenantKey}},
 	}
 
@@ -151,7 +151,7 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 	logs := &lockedBuffer{}
 	rig := newV2With(t, &v2Options{cold: true, logger: newTestLogger(logs)})
 
-	rig.sets = []controlplane.FlagSet{
+	rig.sets = []flagspec.FlagSet{
 		{Name: setName, Sources: []string{flagsObject}, APIKeys: []string{adminKey, tenantKey}},
 	}
 	rig.publish(t)

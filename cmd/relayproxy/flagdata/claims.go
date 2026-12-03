@@ -12,7 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // result is what a pass computed.
@@ -21,7 +21,7 @@ type result struct {
 	sum    string
 	// dates is the identity of the modification times of the objects: it differs when the same bytes were written again.
 	dates    string
-	objects  []controlplane.ManifestObject
+	objects  []flagspec.ManifestObject
 	flagSets int
 	flags    int
 }
@@ -332,16 +332,16 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 			c.cfg.MaxTotalBytes)
 	}
 
-	slices.SortFunc(objects, func(a, b controlplane.ManifestObject) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(objects, func(a, b flagspec.ManifestObject) int { return strings.Compare(a.Name, b.Name) })
 
-	manifest := &controlplane.Manifest{
-		APIVersion: controlplane.APIVersion, Kind: controlplane.DocumentKindManifest, Channel: Channel, Generation: 1,
+	manifest := &flagspec.Manifest{
+		APIVersion: flagspec.APIVersion, Kind: flagspec.DocumentKindManifest, Channel: Channel, Generation: 1,
 		Objects: objects,
 	}
 
-	err := controlplane.ValidateManifest(manifest, controlplane.WithMaxObjects(c.cfg.MaxObjects))
+	err := flagspec.ValidateManifest(manifest, flagspec.WithMaxObjects(c.cfg.MaxObjects))
 	if err == nil {
-		err = controlplane.ValidateFlagSetDocuments(col.docs, manifest)
+		err = flagspec.ValidateFlagSetDocuments(col.docs, manifest)
 	}
 
 	if err != nil {
@@ -357,7 +357,7 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 		bare.Objects[i].Modified = nil
 	}
 
-	canonical, err := controlplane.MarshalManifest(&bare)
+	canonical, err := flagspec.MarshalManifest(&bare)
 	if err != nil {
 		return nil, fmt.Errorf("%w: marshal manifest: %w", ErrGeneration, err)
 	}
@@ -375,7 +375,7 @@ func (c *Consumer) assemble(selected []*variant, origins []string) (*result, err
 }
 
 // datesOf is the identity of the modification times of the objects, in the order of their names.
-func datesOf(objects []controlplane.ManifestObject) string {
+func datesOf(objects []flagspec.ManifestObject) string {
 	hash := sha256.New()
 
 	for i := range objects {
@@ -386,7 +386,7 @@ func datesOf(objects []controlplane.ManifestObject) string {
 }
 
 // modifiedOf is the modification time of a manifest object, zero when there is none.
-func modifiedOf(obj *controlplane.ManifestObject) time.Time {
+func modifiedOf(obj *flagspec.ManifestObject) time.Time {
 	if obj.Modified == nil {
 		return time.Time{}
 	}
@@ -409,8 +409,8 @@ func sumOf(sizes map[string]int64) int64 {
 type collected struct {
 	bodies   map[string][]byte
 	distinct map[string]int64
-	objects  []controlplane.ManifestObject
-	docs     []*controlplane.FlagSetDocument
+	objects  []flagspec.ManifestObject
+	docs     []*flagspec.FlagSetDocument
 	flags    int
 }
 
@@ -418,7 +418,7 @@ type collected struct {
 func collectObjects(selected []*variant, origins []string) *collected {
 	col := &collected{
 		bodies: map[string][]byte{}, distinct: map[string]int64{},
-		docs: make([]*controlplane.FlagSetDocument, 0, len(selected)),
+		docs: make([]*flagspec.FlagSetDocument, 0, len(selected)),
 	}
 	byName := map[string]struct{}{}
 

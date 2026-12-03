@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
@@ -138,8 +138,8 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 	dcfg := &flagdata.Config{
 		Applier:       c.engine,
 		Logger:        c.log,
-		MaxObjects:    cmp.Or(pollingMaxObjects(sets), controlplane.DefaultMaxObjects) * sources,
-		MaxTotalBytes: controlplane.DefaultMaxTotalBytes * int64(sources),
+		MaxObjects:    cmp.Or(pollingMaxObjects(sets), flagspec.DefaultMaxObjects) * sources,
+		MaxTotalBytes: flagspec.DefaultMaxTotalBytes * int64(sources),
 	}
 
 	if sets.StartTimeout != nil {

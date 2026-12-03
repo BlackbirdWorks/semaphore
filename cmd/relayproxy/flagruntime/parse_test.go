@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -38,51 +38,51 @@ func TestFlagsObjectsAreParsedLikeTheEngineParser(t *testing.T) {
 		format string
 		bytes  string
 	}{
-		{name: "json blank", format: controlplane.FormatJSON, bytes: ""},
-		{name: "json whitespace", format: controlplane.FormatJSON, bytes: " \n\t "},
-		{name: "json null", format: controlplane.FormatJSON, bytes: nullText},
-		{name: "json empty object", format: controlplane.FormatJSON, bytes: "{}"},
-		{name: "json empty list", format: controlplane.FormatJSON, bytes: "[]"},
-		{name: "json that is only a comment", format: controlplane.FormatJSON, bytes: "# nothing"},
-		{name: "yaml blank", format: controlplane.FormatYAML, bytes: ""},
-		{name: "yaml whitespace", format: controlplane.FormatYAML, bytes: " \n "},
-		{name: "yaml null", format: controlplane.FormatYAML, bytes: nullText},
-		{name: "yaml empty object", format: controlplane.FormatYAML, bytes: "{}"},
-		{name: "yaml empty list", format: controlplane.FormatYAML, bytes: "[]"},
-		{name: "yaml that is only a comment", format: controlplane.FormatYAML, bytes: commentOnly},
-		{name: "toml blank", format: controlplane.FormatTOML, bytes: ""},
-		{name: "toml whitespace", format: controlplane.FormatTOML, bytes: "  \n"},
-		{name: "toml that is only a comment", format: controlplane.FormatTOML, bytes: commentOnly},
-		{name: "toml null", format: controlplane.FormatTOML, bytes: nullText},
-		{name: "toml empty object", format: controlplane.FormatTOML, bytes: "{}"},
-		{name: "json integers above 2^53", format: controlplane.FormatJSON, bytes: flagJSON(`"a": 9007199254740993`)},
+		{name: "json blank", format: flagspec.FormatJSON, bytes: ""},
+		{name: "json whitespace", format: flagspec.FormatJSON, bytes: " \n\t "},
+		{name: "json null", format: flagspec.FormatJSON, bytes: nullText},
+		{name: "json empty object", format: flagspec.FormatJSON, bytes: "{}"},
+		{name: "json empty list", format: flagspec.FormatJSON, bytes: "[]"},
+		{name: "json that is only a comment", format: flagspec.FormatJSON, bytes: "# nothing"},
+		{name: "yaml blank", format: flagspec.FormatYAML, bytes: ""},
+		{name: "yaml whitespace", format: flagspec.FormatYAML, bytes: " \n "},
+		{name: "yaml null", format: flagspec.FormatYAML, bytes: nullText},
+		{name: "yaml empty object", format: flagspec.FormatYAML, bytes: "{}"},
+		{name: "yaml empty list", format: flagspec.FormatYAML, bytes: "[]"},
+		{name: "yaml that is only a comment", format: flagspec.FormatYAML, bytes: commentOnly},
+		{name: "toml blank", format: flagspec.FormatTOML, bytes: ""},
+		{name: "toml whitespace", format: flagspec.FormatTOML, bytes: "  \n"},
+		{name: "toml that is only a comment", format: flagspec.FormatTOML, bytes: commentOnly},
+		{name: "toml null", format: flagspec.FormatTOML, bytes: nullText},
+		{name: "toml empty object", format: flagspec.FormatTOML, bytes: "{}"},
+		{name: "json integers above 2^53", format: flagspec.FormatJSON, bytes: flagJSON(`"a": 9007199254740993`)},
 		{
-			name: "json small and large numbers in one flag", format: controlplane.FormatJSON,
+			name: "json small and large numbers in one flag", format: flagspec.FormatJSON,
 			bytes: flagJSON(`"a": 1, "b": 9007199254740993, "c": 1.5`),
 		},
-		{name: "json surrogate pair", format: controlplane.FormatJSON, bytes: flagJSON(`"a": "\uD83D\uDE00"`)},
-		{name: "json lone high surrogate", format: controlplane.FormatJSON, bytes: flagJSON(`"a": "\uD83D"`)},
-		{name: "json lone low surrogate", format: controlplane.FormatJSON, bytes: flagJSON(`"a": "\uDE00"`)},
+		{name: "json surrogate pair", format: flagspec.FormatJSON, bytes: flagJSON(`"a": "\uD83D\uDE00"`)},
+		{name: "json lone high surrogate", format: flagspec.FormatJSON, bytes: flagJSON(`"a": "\uD83D"`)},
+		{name: "json lone low surrogate", format: flagspec.FormatJSON, bytes: flagJSON(`"a": "\uDE00"`)},
 		{
 			name:   "json escaped backslash before letters",
-			format: controlplane.FormatJSON,
+			format: flagspec.FormatJSON,
 			bytes:  flagJSON(`"a": "\\uD83D"`),
 		},
-		{name: "json duplicate variation names", format: controlplane.FormatJSON, bytes: flagJSON(`"a": 1, "a": 2`)},
+		{name: "json duplicate variation names", format: flagspec.FormatJSON, bytes: flagJSON(`"a": 1, "a": 2`)},
 		{
-			name: "json duplicate flag names", format: controlplane.FormatJSON,
+			name: "json duplicate flag names", format: flagspec.FormatJSON,
 			bytes: `{"x": {"variations": {"a": 1}, "defaultRule": {"variation": "a"}}, ` +
 				`"x": {"variations": {"a": 2}, "defaultRule": {"variation": "a"}}}`,
 		},
 		{
 			name:   "yaml integers above 2^53",
-			format: controlplane.FormatYAML,
+			format: flagspec.FormatYAML,
 			bytes:  flagYAML("    a: 9007199254740993\n"),
 		},
-		{name: "yaml surrogate pair", format: controlplane.FormatYAML, bytes: flagYAML("    a: \"\\uD83D\\uDE00\"\n")},
+		{name: "yaml surrogate pair", format: flagspec.FormatYAML, bytes: flagYAML("    a: \"\\uD83D\\uDE00\"\n")},
 		{
 			name:   "yaml duplicate variation names",
-			format: controlplane.FormatYAML,
+			format: flagspec.FormatYAML,
 			bytes:  flagYAML("    a: 1\n    a: 2\n"),
 		},
 	}
@@ -103,7 +103,7 @@ func TestFlagsObjectsAreParsedLikeTheEngineParser(t *testing.T) {
 				Kind:     flagruntime.KindFlags,
 				Format:   tt.format,
 				Bytes:    data,
-				Checksum: controlplane.ChecksumOf(data).Value,
+				Checksum: flagspec.ChecksumOf(data).Value,
 			}
 			built := buildAndCommit(t, builder, content(2, base.with(objs{"f1": object})))
 			served := built.Runtime.FlagSets["a"]
@@ -164,7 +164,7 @@ func knownLimits() []knownLimit {
 		invalid = flagruntime.ObjectInvalid
 	)
 
-	jsonFmt, yamlFmt, tomlFmt := controlplane.FormatJSON, controlplane.FormatYAML, controlplane.FormatTOML
+	jsonFmt, yamlFmt, tomlFmt := flagspec.FormatJSON, flagspec.FormatYAML, flagspec.FormatTOML
 	one := []string{"x"}
 
 	return []knownLimit{
@@ -280,7 +280,7 @@ func TestKnownLimitsOfTheEngineParser(t *testing.T) {
 				Kind:     flagruntime.KindFlags,
 				Format:   tt.format,
 				Bytes:    data,
-				Checksum: controlplane.ChecksumOf(data).Value,
+				Checksum: flagspec.ChecksumOf(data).Value,
 			}
 			built := buildAndCommit(
 				t,
