@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -110,7 +112,7 @@ func convertToSlackMessage(diffCache notifier.DiffCache) slackMessage {
 
 func convertDeletedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachment {
 	attachments := make([]attachment, 0, len(diffCache.Deleted))
-	for key := range diffCache.Deleted {
+	for _, key := range slices.Sorted(maps.Keys(diffCache.Deleted)) {
 		attachment := attachment{
 			Title:  fmt.Sprintf("❌ Flag %q deleted", key),
 			Color:  colorDeleted,
@@ -124,7 +126,8 @@ func convertDeletedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachmen
 
 func convertUpdatedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachment {
 	attachments := make([]attachment, 0, len(diffCache.Updated))
-	for key, value := range diffCache.Updated {
+	for _, key := range slices.Sorted(maps.Keys(diffCache.Updated)) {
+		value := diffCache.Updated[key]
 		attachment := attachment{
 			Title:    fmt.Sprintf("✏️ Flag %q updated%s", key, notifier.UpdatedBySuffix(value.After)),
 			Color:    colorUpdated,
@@ -147,7 +150,8 @@ func convertUpdatedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachmen
 
 func convertAddedFlagsToSlackMessage(diff notifier.DiffCache) []attachment {
 	attachments := make([]attachment, 0, len(diff.Added))
-	for key, value := range diff.Added {
+	for _, key := range slices.Sorted(maps.Keys(diff.Added)) {
+		value := diff.Added[key]
 		attachment := attachment{
 			Title:  fmt.Sprintf("🆕 Flag %q created%s", key, notifier.UpdatedBySuffix(value)),
 			Color:  colorAdded,

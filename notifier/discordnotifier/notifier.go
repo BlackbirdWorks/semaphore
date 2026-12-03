@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -131,7 +132,7 @@ func convertToDiscordMessage(diffCache notifier.DiffCache) discordMessage {
 
 func convertDeletedFlagsToDiscordEmbed(diffCache notifier.DiffCache) []embed {
 	embeds := make([]embed, 0, len(diffCache.Deleted))
-	for key := range diffCache.Deleted {
+	for _, key := range slices.Sorted(maps.Keys(diffCache.Deleted)) {
 		embeds = append(embeds, embed{
 			Title: fmt.Sprintf("❌ Flag %q deleted", key),
 			Color: colorDeleted,
@@ -143,7 +144,8 @@ func convertDeletedFlagsToDiscordEmbed(diffCache notifier.DiffCache) []embed {
 
 func convertUpdatedFlagsToDiscordEmbed(diffCache notifier.DiffCache) []embed {
 	embeds := make([]embed, 0, len(diffCache.Updated))
-	for key, value := range diffCache.Updated {
+	for _, key := range slices.Sorted(maps.Keys(diffCache.Updated)) {
+		value := diffCache.Updated[key]
 		title := fmt.Sprintf("✏️ Flag %q updated%s", key, notifier.UpdatedBySuffix(value.After))
 		item := embed{Title: title, Color: colorUpdated}
 
@@ -163,7 +165,8 @@ func convertUpdatedFlagsToDiscordEmbed(diffCache notifier.DiffCache) []embed {
 
 func convertAddedFlagsToDiscordEmbed(diff notifier.DiffCache) []embed {
 	embeds := make([]embed, 0, len(diff.Added))
-	for key, value := range diff.Added {
+	for _, key := range slices.Sorted(maps.Keys(diff.Added)) {
+		value := diff.Added[key]
 		embeds = append(embeds, embed{
 			Title: fmt.Sprintf("🆕 Flag %q created%s", key, notifier.UpdatedBySuffix(value)),
 			Color: colorAdded,
