@@ -25,6 +25,6 @@ func Valid(data []byte) bool {
 }
 
 // asIs returns err unchanged. The functions that read and write a value for v2 return the errors of the decoder as
-// they are: v2 passes a syntax error on as it is and words the others with the Go type and the path of the value, so the
-// text that a client reads is the one of v2 and not a second one in front of it.
+// they are: v2 passes a syntax error on as it is and words the others with the Go type and the path of the value, so
+// the text that a client reads is the one of v2 and not a second one in front of it.
 func asIs(err error) error { return err }
