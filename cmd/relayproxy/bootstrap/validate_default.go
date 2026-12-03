@@ -38,6 +38,26 @@ func (v *validator) defaultFlagSet() {
 	}
 }
 
+// databaseKey checks the key of a flag source of a mongodb or a postgresql connection: it names a collection or table.
+func (v *validator) databaseKey(path, key string, conn Connection) {
+	if key == "" {
+		return
+	}
+
+	var problem string
+
+	switch {
+	case conn.Cloud.MongoDB() != nil:
+		problem = conn.Cloud.Mongo.keyProblem(key)
+	case conn.Cloud.PostgreSQL() != nil:
+		problem = conn.Cloud.Postgres.keyProblem(key)
+	}
+
+	if problem != "" {
+		v.failf(path, ErrInvalidValue, "%s", problem)
+	}
+}
+
 // flagEntries checks the entries of the sources or the segments of the default flag set.
 func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 	for i, entry := range entries {
@@ -53,6 +73,7 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 			TypeKubernetesConfigMap,
 			TypeRedis,
 			TypeMongoDB,
+			TypePostgreSQL,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,
@@ -67,7 +88,8 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 		}
 
 		if ok {
-			v.connectionPlace(base, &entry, conn)
+			v.redisPlaceOf(base, &entry, conn)
+			v.databaseKey(base+".key", entry.Key, conn)
 		}
 
 		if (entry.Key == "") == (entry.Prefix == "") {
@@ -78,12 +100,9 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 	}
 }
 
-// connectionPlace checks the key and the prefix of an entry against the rules of the store of its connection.
-func (v *validator) connectionPlace(base string, entry *FlagEntry, conn Connection) {
-	switch {
-	case entry.Key != "" && conn.Cloud.MongoDB() != nil && conn.Cloud.Mongo.keyProblem(entry.Key) != "":
-		v.failf(base+".key", ErrInvalidValue, "%s", conn.Cloud.Mongo.keyProblem(entry.Key))
-	case conn.Redis != nil:
+// redisPlaceOf checks the key and the prefix of an entry of a redis connection against the rules of its store.
+func (v *validator) redisPlaceOf(base string, entry *FlagEntry, conn Connection) {
+	if conn.Redis != nil {
 		v.redisPlace(base, entry.Key, entry.Prefix)
 	}
 }

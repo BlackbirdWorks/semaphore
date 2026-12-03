@@ -1,6 +1,6 @@
 # Relay Proxy
 
-The **relay proxy** is the stateless HTTP backend for Semaphore. It reads flag sets from flag set files in S3, Google Cloud Storage, Azure Blob Storage, an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository, a Kubernetes ConfigMap, a MongoDB collection, a Redis server or a directory, keeps them in memory, and serves evaluations to any [OpenFeature](https://openfeature.dev) SDK using [OFREP](../openfeature/ofrep.md).
+The **relay proxy** is the stateless HTTP backend for Semaphore. It reads flag sets from flag set files in S3, Google Cloud Storage, Azure Blob Storage, an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository, a Kubernetes ConfigMap, a MongoDB collection, a PostgreSQL table, a Redis server or a directory, keeps them in memory, and serves evaluations to any [OpenFeature](https://openfeature.dev) SDK using [OFREP](../openfeature/ofrep.md).
 
 ## Key traits
 

@@ -270,6 +270,9 @@
                 },
                 {
                     "$ref": "#/$defs/MongoDBConnection"
+                },
+                {
+                    "$ref": "#/$defs/PostgreSQLConnection"
                 }
             ]
         },
@@ -2350,6 +2353,53 @@
             },
             "additionalProperties": false,
             "type": "object"
+        },
+        "PostgreSQLColumns": {
+            "properties": {
+                "flagName": {
+                    "type": "string"
+                },
+                "flagset": {
+                    "type": "string"
+                },
+                "config": {
+                    "type": "string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
+        "PostgreSQLConnection": {
+            "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
+                "tls": {
+                    "$ref": "#/$defs/HTTPTLS"
+                },
+                "timeouts": {
+                    "$ref": "#/$defs/CloudTimeouts"
+                },
+                "columns": {
+                    "$ref": "#/$defs/PostgreSQLColumns"
+                },
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "postgresql"
+                    ]
+                },
+                "uri": {
+                    "$ref": "#/$defs/Secret",
+                    "pattern": "\\S"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "type",
+                "uri"
+            ]
         },
         "Pprof": {
             "properties": {

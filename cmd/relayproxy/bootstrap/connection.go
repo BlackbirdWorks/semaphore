@@ -28,6 +28,8 @@ const (
 	TypeValkey              = "valkey"
 	// TypeMongoDB is a MongoDB database: a collection is a flag set.
 	TypeMongoDB = "mongodb"
+	// TypePostgreSQL is a PostgreSQL database: a table is a flag set.
+	TypePostgreSQL = "postgresql"
 )
 
 // Credential types.
@@ -59,9 +61,10 @@ type Connection struct {
 }
 
 // KeyOnly reports a connection that cannot be listed (an http, github, gitlab, bitbucket, kubernetesConfigMap or
-// mongodb one): a flag set file or a flag file is named by its key.
+// mongodb or postgresql one): a flag set file or a flag file is named by its key.
 func (c Connection) KeyOnly() bool {
-	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil || c.Cloud.MongoDB() != nil
+	return c.HTTP != nil || c.Cloud.Repository() || c.Cloud.KubernetesConfigMap() != nil ||
+		c.Cloud.MongoDB() != nil || c.Cloud.PostgreSQL() != nil
 }
 
 // MaxRequestsPerSecond is the cap on the requests through the connection, zero for none.
@@ -75,22 +78,10 @@ func (c Connection) MaxRequestsPerSecond() int {
 		limit = c.File.MaxRequestsPerSecond
 	case c.HTTP != nil:
 		limit = c.HTTP.MaxRequestsPerSecond
-	case c.Cloud.GitHubRepository() != nil:
-		limit = c.Cloud.GitHub.MaxRequestsPerSecond
-	case c.Cloud.GitLabProject() != nil:
-		limit = c.Cloud.GitLab.MaxRequestsPerSecond
-	case c.Cloud.BitbucketRepository() != nil:
-		limit = c.Cloud.Bitbucket.MaxRequestsPerSecond
-	case c.Cloud.GoogleStorage() != nil:
-		limit = c.Cloud.Google.MaxRequestsPerSecond
-	case c.Cloud.AzureBlobStorage() != nil:
-		limit = c.Cloud.Azure.MaxRequestsPerSecond
-	case c.Cloud.KubernetesConfigMap() != nil:
-		limit = c.Cloud.ConfigMap.MaxRequestsPerSecond
 	case c.Redis != nil:
 		limit = c.Redis.MaxRequestsPerSecond
-	case c.Cloud.MongoDB() != nil:
-		limit = c.Cloud.Mongo.MaxRequestsPerSecond
+	default:
+		limit = c.cloudLimit()
 	}
 
 	if limit == nil {
@@ -150,7 +141,7 @@ func connectionVariant(name string) (reflect.Type, error) {
 		return reflect.TypeFor[HTTPConnection](), nil
 	case TypeGitHub, TypeGitLab, TypeBitbucket:
 		return repositoryVariant(name), nil
-	case TypeGoogleStorage, TypeAzureBlobStorage, TypeKubernetesConfigMap, TypeMongoDB:
+	case TypeGoogleStorage, TypeAzureBlobStorage, TypeKubernetesConfigMap, TypeMongoDB, TypePostgreSQL:
 		return storageVariant(name), nil
 	case TypeRedis:
 		return reflect.TypeFor[RedisConnection](), nil
@@ -200,7 +191,8 @@ func (c *Connection) UnmarshalYAML(node *yaml.Node) error {
 
 		return c.Cloud.decodeRepository(node, name)
 	case reflect.TypeFor[GoogleStorageConnection](), reflect.TypeFor[AzureBlobStorageConnection](),
-		reflect.TypeFor[KubernetesConfigMapConnection](), reflect.TypeFor[MongoDBConnection]():
+		reflect.TypeFor[KubernetesConfigMapConnection](), reflect.TypeFor[MongoDBConnection](),
+		reflect.TypeFor[PostgreSQLConnection]():
 		c.Cloud = &CloudConnection{}
 
 		return c.Cloud.decodeStorage(node, name)
@@ -275,6 +267,7 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		"RedisConnection",
 		"ValkeyConnection",
 		defMongoDB,
+		defPostgreSQL,
 	}
 	one := make([]*jsonschema.Schema, 0, len(names))
 
@@ -361,6 +354,30 @@ func decodeVariant(node *yaml.Node, member any) error {
 	err := node.Decode(member)
 	if err != nil {
 		return fmt.Errorf("decode connection: %w", err)
+	}
+
+	return nil
+}
+
+// cloudLimit is the cap of a connection of the cloud kinds, nil for none.
+func (c Connection) cloudLimit() *int {
+	switch {
+	case c.Cloud.GitHubRepository() != nil:
+		return c.Cloud.GitHub.MaxRequestsPerSecond
+	case c.Cloud.GitLabProject() != nil:
+		return c.Cloud.GitLab.MaxRequestsPerSecond
+	case c.Cloud.BitbucketRepository() != nil:
+		return c.Cloud.Bitbucket.MaxRequestsPerSecond
+	case c.Cloud.GoogleStorage() != nil:
+		return c.Cloud.Google.MaxRequestsPerSecond
+	case c.Cloud.AzureBlobStorage() != nil:
+		return c.Cloud.Azure.MaxRequestsPerSecond
+	case c.Cloud.KubernetesConfigMap() != nil:
+		return c.Cloud.ConfigMap.MaxRequestsPerSecond
+	case c.Cloud.MongoDB() != nil:
+		return c.Cloud.Mongo.MaxRequestsPerSecond
+	case c.Cloud.PostgreSQL() != nil:
+		return c.Cloud.Postgres.MaxRequestsPerSecond
 	}
 
 	return nil

@@ -28,9 +28,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
-// listPrefix is the prefix the listing test lists below.
-const listPrefix = "sets/"
-
 // connControl is the name of the connection of the S3 tests.
 // The listing of an S3 prefix pages through the whole bucket, sorted, with the token of each page.
 const connControl = "control"
@@ -205,7 +202,6 @@ func TestS3Store_MissingBucket(t *testing.T) {
 const (
 	flagsFolder = "flags/"
 	flagsTop    = "top.yaml"
-	flagsA      = "flags/a.yaml"
 	flagsB      = "flags/b.yaml"
 	flagsC      = "flags/sub/c.yaml"
 	flagsD      = "flags/sub/deep/d.yaml"

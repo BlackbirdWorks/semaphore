@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
-// type googleStorage, azureBlobStorage, kubernetesConfigMap, redis, mongodb, http, github, gitlab and bitbucket (flag
-// sources); the bootstrap package holds the setting and its rules and names no store.
+// type googleStorage, azureBlobStorage, kubernetesConfigMap, redis, mongodb, postgresql, http, github, gitlab and
+// bitbucket (flag sources); the bootstrap package holds the setting and its rules and names no store.
 package storebuild
 
 import (
@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/mongostore"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/redisdial"
@@ -386,6 +387,40 @@ func MongoDB(
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mongodb store: %w", err)
+	}
+
+	return store, nil
+}
+
+// PostgreSQL builds the store of a postgresql connection. With the providers enabled its statements are traced. The
+// logger receives the one line about the rows of a table that are not flags.
+func PostgreSQL(
+	ctx context.Context, conn *bootstrap.PostgreSQLConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+	logger *slog.Logger,
+) (*postgresstore.Store, error) {
+	uri, err := resolveCredential(conn.URI, opts)
+	if err != nil {
+		return nil, fmt.Errorf("uri: %w", err)
+	}
+
+	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	var columns postgresstore.Columns
+	if conn.Columns != nil {
+		columns = postgresstore.Columns{
+			FlagName: conn.Columns.FlagName, Flagset: conn.Columns.Flagset, Config: conn.Columns.Config,
+		}
+	}
+
+	store, err := postgresstore.New(ctx, &postgresstore.Config{
+		Tracing: providers, Logger: logger, URI: uri, Columns: columns, CABundlePEM: caBundle,
+		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("postgresql store: %w", err)
 	}
 
 	return store, nil
