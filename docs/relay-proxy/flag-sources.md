@@ -35,6 +35,8 @@ flags:
   apiKeys: [key-1]                                 # optional: none makes the flag set public
 ```
 
+A MongoDB collection can be one of these flag files: see [flags from MongoDB](flag-sources-mongodb.md).
+
 The relay lists and reads these files like the ones of a flag set file: a change, a new file and a removed file apply at
 the next look, and a later file wins on a duplicate flag key. The rest of this page is about **flag set files**, for
 several flag sets or an API key for each team. Both forms can run together: a flag set file may not be named `default`
