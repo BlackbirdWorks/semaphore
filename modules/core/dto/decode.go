@@ -52,13 +52,26 @@ func decodeJSONFlags(data []byte) (map[string]DTO, error) {
 	err := jsonv2.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
 	if !errors.Is(err, jsontext.ErrDuplicateName) {
 		if err != nil {
-			return nil, fmt.Errorf("%w", err)
+			return nil, firstError(data, err)
 		}
 
 		return flags, nil
 	}
 
 	return decodeJSONFlagsReplacing(data)
+}
+
+// firstError is the error of a file that did not decode: the error of its syntax if it has one, as encoding/json (v1)
+// checked the syntax of the whole file before it decoded it, else err, the error of the type of a value.
+func firstError(data []byte, err error) error {
+	var doc jsontext.Value
+
+	syntaxErr := jsonv2.Unmarshal(data, &doc, jsonkit.Lenient())
+	if syntaxErr != nil {
+		return fmt.Errorf("%w", syntaxErr)
+	}
+
+	return fmt.Errorf("%w", err)
 }
 
 // decodeJSONFlagsReplacing reads a file that repeats a name, and takes each flag whole from its last place.

@@ -3,7 +3,6 @@ package jsonkit
 import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
-	"slices"
 	"sync"
 	"time"
 )
@@ -22,18 +21,8 @@ import (
 //   - a [time.Duration] is a number of nanoseconds (v1 did; v2 has no default form for it and fails).
 //   - a [Number] is written as the literal that it holds.
 func Wire() interface{ jsonv2.Options } {
-	return wireSet()
-}
-
-// wireSet is [Wire], built once: the marshalers of an option set are looked up by the identity of the set, so a set
-// that is built for each call makes v2 build its table of marshalers for each call (about half of an answer).
-//
-//nolint:gochecknoglobals // a set of options is built once and never changes
-var wireSet = sync.OnceValue(func() jsonv2.Options {
 	return jsonv2.JoinOptions(
-		jsonv2.WithMarshalers(
-			jsonv2.JoinMarshalers(jsonv2.MarshalToFunc(writeDuration), jsonv2.MarshalToFunc(writeNumber)),
-		),
+		durationSet(),
 		jsonv2.Deterministic(true),
 		jsonv2.FormatNilSliceAsNull(true),
 		jsonv2.FormatNilMapAsNull(true),
@@ -43,7 +32,7 @@ var wireSet = sync.OnceValue(func() jsonv2.Options {
 		jsontext.AllowDuplicateNames(true),
 		jsontext.PreserveRawStrings(true),
 	)
-})
+}
 
 // Lenient is the option set of input that GO Feature Flag accepts through encoding/json (v1), and so must be accepted
 // here with the same meaning: SDK requests, flag set and flag files, admin requests, documents of the control plane.
@@ -58,44 +47,32 @@ var wireSet = sync.OnceValue(func() jsonv2.Options {
 // [LenientReplacing] has the v1 reading for an any. [Lenient] does not, because the reader of an any that it needs is
 // slower than the one of v2 and every request body goes through it.
 func Lenient() interface{ jsonv2.Options } {
-	return lenientSet()
+	return lenientFlags()
+}
+
+func lenientFlags() interface{ jsonv2.Options } {
+	return jsonv2.JoinOptions(
+		durationSet(),
+		jsonv2.MatchCaseInsensitiveNames(true),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
 }
 
 // LenientReplacing is [Lenient] with a reader for an any in which a repeated member replaces the earlier one, as it
 // did in v1 (v2 merges two objects, and refuses an object followed by an array of the same name). It is slower: use it
 // where that reading is the point.
 func LenientReplacing() interface{ jsonv2.Options } {
-	return replacingSet()
+	return withReader(readFloat)
 }
 
-// The sets are built once: v2 looks up the table of marshalers and unmarshalers of an option set by the identity of
-// the set, so a set that is built for each call makes v2 build the table for each call (about half of the time of a
-// request, and half of its allocations).
-//
-//nolint:gochecknoglobals // a set of options is built once and never changes
-var lenientSet = sync.OnceValue(func() jsonv2.Options { return withReaders() })
-
-//nolint:gochecknoglobals // a set of options is built once and never changes
-var replacingSet = sync.OnceValue(func() jsonv2.Options { return withReaders(readFloat) })
-
-//nolint:gochecknoglobals // a set of options is built once and never changes
-var literalSet = sync.OnceValue(func() jsonv2.Options { return withReaders(readLiteral) })
-
-// withReaders is the option set of [Lenient] with the reader of an any that it is given, if any: the options that
-// replace one another (the list of unmarshalers) are in one set, so that no order of the options of a call drops one.
-func withReaders(anyReader ...func(*jsontext.Decoder, *any) error) interface{ jsonv2.Options } {
-	readers := []*jsonv2.Unmarshalers{jsonv2.UnmarshalFromFunc(readDuration), jsonv2.UnmarshalFromFunc(readNumber)}
-	readers = slices.Grow(readers, len(anyReader))
-
-	for _, reader := range anyReader {
-		readers = append(readers, jsonv2.UnmarshalFromFunc(reader))
-	}
-
+// withReader is [Lenient] with the reader of an any that it is given.
+func withReader(anyReader func(*jsontext.Decoder, *any) error) interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(
-		jsonv2.WithUnmarshalers(jsonv2.JoinUnmarshalers(readers...)),
-		jsonv2.MatchCaseInsensitiveNames(true),
-		jsontext.AllowDuplicateNames(true),
-		jsontext.AllowInvalidUTF8(true),
+		lenientFlags(),
+		jsonv2.WithUnmarshalers(
+			jsonv2.JoinUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration), jsonv2.UnmarshalFromFunc(anyReader)),
+		),
 	)
 }
 
@@ -116,6 +93,19 @@ func Readable() interface{ jsonv2.Options } {
 func Indented(indent string) interface{ jsonv2.Options } {
 	return jsonv2.JoinOptions(Wire(), jsontext.WithIndent(indent))
 }
+
+// durationSet is the option that gives a [time.Duration] the form of encoding/json (v1), a number of nanoseconds, to
+// write and to read: v2 has no default form for it and fails. It is built once. The marshalers of an option are looked
+// up in a table that belongs to the option, so an option that is built for each call makes v2 build the table for each
+// call (half of the time of an answer). The other sets hold flags only and are joined for each call at no cost.
+//
+//nolint:gochecknoglobals // an option that carries functions is built once and never changes
+var durationSet = sync.OnceValue(func() jsonv2.Options {
+	return jsonv2.JoinOptions(
+		jsonv2.WithMarshalers(jsonv2.MarshalToFunc(writeDuration)),
+		jsonv2.WithUnmarshalers(jsonv2.UnmarshalFromFunc(readDuration)),
+	)
+})
 
 // writeDuration writes a duration as its number of nanoseconds, the form of encoding/json (v1).
 func writeDuration(enc *jsontext.Encoder, value time.Duration) error {

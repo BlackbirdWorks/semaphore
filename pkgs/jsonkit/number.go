@@ -38,45 +38,37 @@ func (n Number) Float64() (float64, error) {
 	return val, nil
 }
 
-// writeNumber writes the literal of a [Number]. It is a marshaler of [Wire], not a method of the type, so that every
-// method of the type has a value receiver.
-func writeNumber(enc *jsontext.Encoder, num Number) error {
-	lit := string(num)
+// MarshalJSON writes the literal. The empty Number is written as 0. It is a method of the type, so that no option has
+// to carry it: an option that carries a function makes v2 build its table of marshalers for each call that builds the
+// option anew.
+func (n Number) MarshalJSON() ([]byte, error) {
+	lit := string(n)
 	if lit == "" {
 		lit = "0"
 	}
 
 	if jsontext.Value(lit).Kind() != jsontext.KindNumber || !jsontext.Value(lit).IsValid() {
-		return fmt.Errorf("write %q: %w", lit, ErrNotNumber)
+		return nil, fmt.Errorf("write %q: %w", lit, ErrNotNumber)
 	}
 
-	err := enc.WriteValue(jsontext.Value(lit))
-	if err != nil {
-		return asIs(err)
-	}
-
-	return nil
+	return []byte(lit), nil
 }
 
-// readNumber reads the literal of a JSON number into a [Number]; it is an unmarshaler of [Lenient].
-func readNumber(dec *jsontext.Decoder, num *Number) error {
-	if dec.PeekKind() == jsontext.KindNull {
-		// a null leaves the number as it is, as it did for a json.Number of v1
-		_, err := dec.ReadToken()
+// UnmarshalJSON reads the literal of a JSON number. A null leaves the number as it is, as it did for a json.Number of
+// v1.
+func (n *Number) UnmarshalJSON(data []byte) error {
+	value := jsontext.Value(data)
 
-		return asIs(err)
+	switch value.Kind() {
+	case jsontext.KindNull:
+		return nil
+	case jsontext.KindNumber:
+		*n = Number(data)
+
+		return nil
+	case jsontext.KindInvalid, jsontext.KindFalse, jsontext.KindTrue, jsontext.KindString, jsontext.KindBeginObject,
+		jsontext.KindEndObject, jsontext.KindBeginArray, jsontext.KindEndArray:
 	}
 
-	if dec.PeekKind() != jsontext.KindNumber {
-		return fmt.Errorf("read %v: %w", dec.PeekKind(), ErrNotNumber)
-	}
-
-	val, err := dec.ReadValue()
-	if err != nil {
-		return asIs(err)
-	}
-
-	*num = Number(val)
-
-	return nil
+	return fmt.Errorf("read %v: %w", value.Kind(), ErrNotNumber)
 }

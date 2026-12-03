@@ -137,7 +137,7 @@ decoding the flags: jsontext: invalid character '{' after top-level value after 
 == trailing_garbage
 decoding the flags: jsontext: invalid character 'x' after top-level value after offset 361
 == trailing_comma
-decoding the flags: jsontext: invalid character ',' at start of value after offset 360
+decoding the flags: jsontext: invalid character '}' at start of string (expecting '"') after offset 361
 == first_wrong_type_string
 decoding the flags: json: cannot unmarshal JSON string into Go dto.DTO within "/f"
 == first_wrong_type_number
