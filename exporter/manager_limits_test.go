@@ -16,19 +16,26 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
-// outageExporter fails until recovered is set, then counts what it receives.
+// outageExporter fails until recovered is set, then counts what it receives. It keeps the size of the largest batch it
+// was handed, failed or not: a batch is the backlog of the exporter at the moment it was read.
 type outageExporter struct {
 	recovered atomic.Bool
 	events    atomic.Int64
+	maxBatch  atomic.Int64
 }
 
 func (*outageExporter) IsBulk() bool { return true }
-func (e *outageExporter) Export(_ context.Context, _ *slog.Logger, ev []exporter.ExportableEvent) error {
+func (e *outageExporter) Export(_ context.Context, _ *slog.Logger, batch []exporter.ExportableEvent) error {
+	size := int64(len(batch))
+	for current := e.maxBatch.Load(); size > current && !e.maxBatch.CompareAndSwap(current, size); {
+		current = e.maxBatch.Load()
+	}
+
 	if !e.recovered.Load() {
 		return assert.AnError
 	}
 
-	e.events.Add(int64(len(ev)))
+	e.events.Add(size)
 
 	return nil
 }
@@ -87,7 +94,10 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 
 			small.recovered.Store(true)
 			mgr.Stop()
-			assert.LessOrEqual(t, small.events.Load(), tt.wantSmallMax, "the small exporter keeps at most its limit")
+			// The limit is on the backlog, not on the total delivered: a flush that was running when the exporter
+			// recovered delivers the backlog it had read, and the final flush the events that came after it.
+			// Every batch is the backlog at the moment it was read, so none may be above the limit.
+			assert.LessOrEqual(t, small.maxBatch.Load(), tt.wantSmallMax, "the small exporter keeps at most its limit")
 			assert.Equal(t, tt.wantLarge, large.events.Load(), "the other exporter loses nothing")
 			assert.Equal(t, tt.wantDropped, dropped, "every event given up is counted")
 		})
@@ -590,5 +600,41 @@ func Test_Manager_SuccessfulFlushDoesNotBackOff(t *testing.T) {
 		asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
 		synctest.Wait()
 		assert.Equal(t, int64(3*threshold), exp.events.Load())
+	})
+}
+
+// A handoff of one event waits for the running flush to make room, like a handoff of several events does: with the
+// queue full because a flush is in flight (its events leave the queue when it ends), the event is not given up while
+// the exporter is healthy. The last event of a burst is often alone in its handoff, so a limit close to the flush
+// threshold lost it under a slow flush.
+func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
+	t.Parallel()
+
+	const threshold, limit = 64, 100
+
+	synctest.Test(t, func(t *testing.T) {
+		exp := &gatedExporter{gate: make(chan struct{}), started: make(chan struct{})}
+
+		mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
+			Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: threshold, MaxQueuedEvents: limit,
+		}}, time.Hour, nil, exporter.WithFlushWaitBudget(time.Hour))
+		defer mgr.Stop()
+
+		mgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
+		<-exp.started
+		// the queue holds the limit: the batch in flight and the events that came after it
+		mgr.QueueEvents(make([]*exporter.FeatureEvent, limit-threshold))
+
+		var handed sync.WaitGroup
+
+		handed.Go(func() { mgr.QueueEvents(make([]*exporter.FeatureEvent, 1)) })
+		synctest.Wait()
+
+		close(exp.gate)
+		handed.Wait()
+		mgr.Stop()
+
+		assert.Zero(t, mgr.DroppedEvents(), "the event waited for the flush instead of being dropped")
+		assert.EqualValues(t, limit+1, exp.events.Load(), "every event is delivered")
 	})
 }

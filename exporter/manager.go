@@ -284,7 +284,7 @@ func (m *managerImpl[T]) AddEvent(event T) {
 
 func (m *managerImpl[T]) addEvents(events []T, async bool) {
 	store := *m.eventStore
-	if async && len(events) > 1 {
+	if async {
 		m.addEventsWaiting(store, events)
 
 		return
@@ -298,9 +298,9 @@ func (*managerImpl[T]) addAll(store EventStore[T], events []T) {
 	store.AddAll(events)
 }
 
-// addEventsWaiting adds a handoff that may be larger than the room of the store: what fits is added,
-// the flush the consumers reach is started, and if the consumer that holds the most events is
-// flushing the handoff waits (at most the flush wait budget, and never for a consumer that is known to be
+// addEventsWaiting adds a handoff (of one event or more) that may be larger than the room of the store: what fits
+// is added, the flush the consumers reach is started, and if the consumer that holds the most events is flushing
+// the handoff waits (at most the flush wait budget, and never for a consumer that is known to be
 // stuck) for the room it will make, instead of dropping events an idle exporter could have taken.
 // Only what still does not fit is added with the drop policy of the store.
 func (m *managerImpl[T]) addEventsWaiting(
