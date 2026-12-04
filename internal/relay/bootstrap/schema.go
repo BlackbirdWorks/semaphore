@@ -13,6 +13,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// schemaID is the stable identifier of the schema: the published file, not the Go package path the generator would
+// derive (that one changes when a package moves).
+const schemaID jsonschema.ID = "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/bootstrap-schema.json"
+
 // JSONSchema returns the JSON Schema of the bootstrap file, generated from the Go types, indented with 4 spaces
 // like the other schema of the repository.
 func JSONSchema() ([]byte, error) {
@@ -21,6 +25,7 @@ func JSONSchema() ([]byte, error) {
 	}
 
 	root := r.Reflect(&Config{})
+	root.ID = schemaID
 
 	for _, t := range []reflect.Type{
 		reflect.TypeFor[S3Connection](), reflect.TypeFor[KinesisConnection](),

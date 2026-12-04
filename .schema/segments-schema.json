@@ -1,6 +1,6 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://github.com/blackbirdworks/semaphore/flagspec/segments-document",
+    "$id": "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/segments-schema.json",
     "$ref": "#/$defs/SegmentsDocument",
     "$defs": {
         "MemberList": {
