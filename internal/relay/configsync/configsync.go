@@ -208,7 +208,6 @@ func (g *Gate) run(ctx context.Context, refresher service.Refresher, rnd *round,
 	defer cancel()
 
 	ctx, span := g.tracing.Background(ctx, tracing.ComponentConfigSync, "check", trace.WithLinks(causes...))
-	defer span.End()
 
 	_, err := refresher.Refresh(ctx)
 	rnd.ok = err == nil
@@ -216,6 +215,9 @@ func (g *Gate) run(ctx context.Context, refresher service.Refresher, rnd *round,
 	if err != nil {
 		span.SetStatus(codes.Error, "check failed")
 	}
+
+	// the span ends before the requests are told: a request that returns finds it ended
+	span.End()
 
 	close(rnd.done)
 }

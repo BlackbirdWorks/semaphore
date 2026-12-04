@@ -109,17 +109,24 @@ func (h *handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		merged = append(merged, prefixAttr(h.prefix, a))
 	}
 
-	return &handler{core: h.core, prefix: h.prefix, attrs: merged, hasTrace: h.hasTrace || hasKey(attrs, TraceIDKey)}
+	return &handler{
+		core:     h.core,
+		prefix:   h.prefix,
+		attrs:    merged,
+		hasTrace: h.hasTrace || h.prefix == "" && hasKey(attrs, TraceIDKey),
+	}
 }
 
-// hasKey reports whether the attributes (and the groups without a key, which the output inlines) hold key.
+// hasKey reports whether the attributes (and the groups without a key, which the output inlines, after the values that
+// resolve to a group) hold key at the top level.
 func hasKey(attrs []slog.Attr, key string) bool {
-	for _, a := range attrs {
-		if a.Key == key {
+	for _, attr := range attrs {
+		if attr.Key == key {
 			return true
 		}
 
-		if a.Key == "" && a.Value.Kind() == slog.KindGroup && hasKey(a.Value.Group(), key) {
+		value := attr.Value.Resolve()
+		if attr.Key == "" && value.Kind() == slog.KindGroup && hasKey(value.Group(), key) {
 			return true
 		}
 	}
@@ -213,13 +220,16 @@ func (h *handler) appendTrace(ctx context.Context, buf []byte, isJSON bool, r *s
 		return buf
 	}
 
+	// the attributes of the record are under the groups of the logger: only top-level ones are the IDs
 	found := false
 
-	r.Attrs(func(a slog.Attr) bool {
-		found = hasKey([]slog.Attr{a}, TraceIDKey)
+	if h.prefix == "" {
+		r.Attrs(func(a slog.Attr) bool {
+			found = hasKey([]slog.Attr{a}, TraceIDKey)
 
-		return !found
-	})
+			return !found
+		})
+	}
 
 	if found {
 		return buf

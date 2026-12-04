@@ -64,6 +64,12 @@ func TestHandler_TraceIDs(t *testing.T) {
 			},
 		},
 		{
+			name: "a value that resolves to the IDs", format: formatJSON, wantCount: 1,
+			log: func(logger *slog.Logger) {
+				logger.InfoContext(spanContext(), "x", slog.Any("", idsValuer{}))
+			},
+		},
+		{
 			name: "the record has them", format: formatJSON, wantCount: 1,
 			log: func(logger *slog.Logger) { logger.InfoContext(spanContext(), "x", ids...) },
 		},
@@ -98,4 +104,31 @@ func TestHandler_TraceIDs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// idsValuer is a value that resolves to a group of no key with the IDs.
+type idsValuer struct{}
+
+func (idsValuer) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("trace_id", wantTraceID), slog.String("span_id", wantSpanID))
+}
+
+// A key of the same name under a group is not the ID: the line has the top-level IDs as well.
+func TestHandler_TraceIDs_Group(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	logger, err := slogkit.New("json", "debug", slogkit.WithWriter(&out))
+	require.NoError(t, err)
+
+	logger.Slog.WithGroup("g").
+		With(slog.String("trace_id", "local")).
+		LogAttrs(spanContext(), slog.LevelInfo, "x", slog.String("trace_id", "again"))
+
+	line := out.String()
+	assert.Contains(t, line, `"g.trace_id":"local"`)
+	assert.Contains(t, line, `"g.trace_id":"again"`)
+	assert.Contains(t, line, `"trace_id":"`+wantTraceID+`"`)
+	assert.Contains(t, line, `"span_id":"`+wantSpanID+`"`)
 }
