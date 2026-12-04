@@ -4,7 +4,6 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
-	"log/slog"
 
 	"cloud.google.com/go/pubsub/v2"
 	"google.golang.org/api/option"
@@ -36,7 +35,6 @@ type Exporter struct {
 // Export publishes a PubSub message for each exporter.FeatureEvent received.
 func (e *Exporter) Export(
 	ctx context.Context,
-	_ *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
 	if e.publisher == nil {

@@ -218,7 +218,7 @@ func TestExporter_Export(t *testing.T) {
 			var wg sync.WaitGroup
 
 			for i := range errs {
-				wg.Go(func() { errs[i] = exp.Export(t.Context(), nil, tt.events) })
+				wg.Go(func() { errs[i] = exp.Export(t.Context(), tt.events) })
 			}
 
 			wg.Wait()
@@ -293,7 +293,7 @@ func TestExporter_Export_Environment(t *testing.T) {
 			}
 
 			events := []exporter.ExportableEvent{event("u")}
-			err := exp.Export(t.Context(), nil, events)
+			err := exp.Export(t.Context(), events)
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -307,8 +307,8 @@ func TestExporter_Export_Environment(t *testing.T) {
 					t.Setenv(key, value)
 				}
 
-				require.NoError(t, exp.Export(t.Context(), nil, events))
-				require.NoError(t, exp.Export(t.Context(), nil, events))
+				require.NoError(t, exp.Export(t.Context(), events))
+				require.NoError(t, exp.Export(t.Context(), events))
 			}
 
 			want := slices.Clone(tt.wantSent)

@@ -76,7 +76,7 @@ func (s *Server) tracingOptions() []tracing.Option {
 // pays for no logger.
 func (s *Server) requestLogger() middleware.Func {
 	return func(next http.Handler) http.Handler {
-		return logging.Handler(next, logging.WithLogger(s.logger))
+		return logging.Handler(requestlog.Handler(next), logging.WithLogger(s.logger))
 	}
 }
 

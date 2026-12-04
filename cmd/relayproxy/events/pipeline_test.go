@@ -107,7 +107,7 @@ func (m *storeManager) Stop(context.Context) error {
 	m.mu.Unlock()
 
 	export := func(ctx context.Context, batch []exporter.ExportableEvent) error {
-		return m.cfg.Exporter.Export(ctx, nil, batch)
+		return m.cfg.Exporter.Export(ctx, batch)
 	}
 
 	batches, ok := store.(batchStore)
@@ -152,7 +152,7 @@ type flaky struct {
 
 func (*flaky) IsBulk() bool { return true }
 
-func (f *flaky) Export(_ context.Context, _ *slog.Logger, batch []exporter.ExportableEvent) error {
+func (f *flaky) Export(_ context.Context, batch []exporter.ExportableEvent) error {
 	call := int(f.calls.Add(1))
 
 	// failFirst: the number of calls that fail, -1 for all of them, -2 for all but the first
@@ -808,7 +808,7 @@ type gated struct {
 
 func (*gated) IsBulk() bool { return true }
 
-func (g *gated) Export(_ context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (g *gated) Export(_ context.Context, _ []exporter.ExportableEvent) error {
 	if g.calls.Add(1) == 1 {
 		g.entered <- struct{}{}
 
@@ -1117,7 +1117,7 @@ type scripted struct {
 
 func (*scripted) IsBulk() bool { return true }
 
-func (s *scripted) Export(_ context.Context, _ *slog.Logger, batch []exporter.ExportableEvent) error {
+func (s *scripted) Export(_ context.Context, batch []exporter.ExportableEvent) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

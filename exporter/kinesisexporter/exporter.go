@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -156,9 +157,10 @@ func NewSettings(options ...Option) *Settings {
 // Export sends the events to Kinesis.
 func (e *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	featureEvents []exporter.ExportableEvent,
 ) error {
+	logger := logctx.From(ctx)
+
 	err := e.initializeProducer(ctx)
 	if err != nil {
 		return fmt.Errorf("writer: %w", err)

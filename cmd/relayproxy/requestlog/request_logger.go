@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -42,6 +43,31 @@ func skipURL(target *url.URL) bool {
 	}
 
 	return false
+}
+
+// Handler puts the logger of the request into the request context, for [logctx.From]: everything that runs in the flow
+// of the request (handlers, evaluation, a port call on the stack of the request) pulls the request logger from its
+// context and logs with the attributes of the request. It runs after the logging middleware, which builds that
+// logger; the logger lives as long as the request context and is never copied into work that outlives the request.
+func Handler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		withLogger := r.WithContext(logctx.With(ctx, logging.FromContext(ctx)))
+
+		// what the router and the form parser set on the request they receive goes back to the one this handler got,
+		// as the logging middleware does for its own copy
+		defer func() {
+			if withLogger.MultipartForm != nil {
+				r.MultipartForm = withLogger.MultipartForm
+			}
+
+			if withLogger.Pattern != "" {
+				r.Pattern = withLogger.Pattern
+			}
+		}()
+
+		next.ServeHTTP(w, withLogger)
+	})
 }
 
 // Skip is the skipper of the access log: the monitoring endpoints are not logged, unless the debug level is on

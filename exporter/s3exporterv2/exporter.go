@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -71,10 +72,10 @@ type Exporter struct {
 // Export is saving a collection of events in a file.
 func (f *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
 	ctx = nilguard.ContextOrBackground(ctx)
+	logger := logctx.From(ctx)
 
 	if f.Bucket == "" {
 		return errNoBucket

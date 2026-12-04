@@ -29,13 +29,13 @@ A retriever is any value that implements [`retriever.Retriever`](https://pkg.go.
 ```go
 type InitializableRetriever interface {
   Retriever
-  Init(ctx context.Context, logger *slog.Logger, flagset *string) error
+  Init(ctx context.Context, flagset *string) error
   Shutdown(ctx context.Context) error
   Status() retriever.Status
 }
 ```
 
-Semaphore calls `Init` once before the first `Retrieve`, `Shutdown` when the client closes, and `Retrieve` only while `Status()` returns `retriever.RetrieverReady`. The retriever logs through the `*slog.Logger` it receives. `flagset` is the name of the flag set the retriever loads for, or `nil`; ignore it when the source has no flag sets. A complete example:
+Semaphore calls `Init` once before the first `Retrieve`, `Shutdown` when the client closes, and `Retrieve` only while `Status()` returns `retriever.RetrieverReady`. `logctx.From(ctx)` (package `pkgs/logctx`) gives you the logger of this retriever, already carrying its type (`component=retriever`): log with it, do not take a logger as a parameter. `flagset` is the name of the flag set the retriever loads for, or `nil`; ignore it when the source has no flag sets. A complete example:
 
 ```go
 // stringRetriever serves a flag file that it holds in memory.
@@ -45,8 +45,8 @@ type stringRetriever struct {
 }
 
 // Init prepares the retriever. The flagset is nil when the retriever has none.
-func (r *stringRetriever) Init(ctx context.Context, logger *slog.Logger, _ *string) error {
-	logger.InfoContext(ctx, "string retriever ready")
+func (r *stringRetriever) Init(ctx context.Context, _ *string) error {
+	logctx.From(ctx).InfoContext(ctx, "string retriever ready")
 	r.ready.Store(true)
 
 	return nil

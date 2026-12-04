@@ -21,6 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/gcstorageexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -293,7 +294,7 @@ func runExportCase(t *testing.T, tt *exportCase) {
 	var err error
 
 	for _, batch := range batches {
-		err = gcsExp.Export(context.Background(), slog.New(slog.DiscardHandler), batch)
+		err = gcsExp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), batch)
 		if err != nil {
 			break
 		}
@@ -433,22 +434,18 @@ func TestGoogleStorage_Export_UploadError(t *testing.T) {
 		},
 	}
 
-	err := gcsExp.Export(
-		context.Background(),
-		slog.Default(),
-		[]exporter.ExportableEvent{
-			&exporter.FeatureEvent{
-				Kind:         fixtures.KindFeature,
-				ContextKind:  fixtures.UserKeyAnonymous,
-				UserKey:      fixtures.UserKeyABCD,
-				CreationDate: 1617970547,
-				Key:          fixtures.UserKeyRandom,
-				Variation:    fixtures.VariationDefault,
-				Value:        "YO",
-				Default:      false,
-			},
+	err := gcsExp.Export(logctx.With(context.Background(), slog.Default()), []exporter.ExportableEvent{
+		&exporter.FeatureEvent{
+			Kind:         fixtures.KindFeature,
+			ContextKind:  fixtures.UserKeyAnonymous,
+			UserKey:      fixtures.UserKeyABCD,
+			CreationDate: 1617970547,
+			Key:          fixtures.UserKeyRandom,
+			Variation:    fixtures.VariationDefault,
+			Value:        "YO",
+			Default:      false,
 		},
-	)
+	})
 	assert.EqualError(
 		t,
 		err,

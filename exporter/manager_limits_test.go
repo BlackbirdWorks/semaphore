@@ -2,7 +2,6 @@ package exporter_test
 
 import (
 	"context"
-	"log/slog"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,7 +24,7 @@ type outageExporter struct {
 }
 
 func (*outageExporter) IsBulk() bool { return true }
-func (e *outageExporter) Export(_ context.Context, _ *slog.Logger, batch []exporter.ExportableEvent) error {
+func (e *outageExporter) Export(_ context.Context, batch []exporter.ExportableEvent) error {
 	size := int64(len(batch))
 	for current := e.maxBatch.Load(); size > current && !e.maxBatch.CompareAndSwap(current, size); {
 		current = e.maxBatch.Load()
@@ -116,7 +115,7 @@ type signalExporter struct {
 
 func (*signalExporter) IsBulk() bool { return true }
 
-func (s *signalExporter) Export(_ context.Context, _ *slog.Logger, batch []exporter.ExportableEvent) error {
+func (s *signalExporter) Export(_ context.Context, batch []exporter.ExportableEvent) error {
 	s.mu.Lock()
 	s.total += len(batch)
 	s.mu.Unlock()
@@ -436,7 +435,7 @@ type gatedExporter struct {
 }
 
 func (*gatedExporter) IsBulk() bool { return true }
-func (g *gatedExporter) Export(_ context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (g *gatedExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	if g.started != nil {
 		g.once.Do(func() { close(g.started) })
 	}

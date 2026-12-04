@@ -16,7 +16,9 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/requestlog"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -503,4 +505,62 @@ func TestSkip(t *testing.T) {
 			assert.Equal(t, tt.want, requestlog.Skip(tt.debug)(req))
 		})
 	}
+}
+
+// TestHandler_PutsTheRequestLoggerInTheContext checks that code below the middleware pulls the request logger with
+// logctx.From, that a port called on the stack of the request (here an exporter) gets that same logger, and that
+// neither carries a background attribute.
+func TestHandler_PutsTheRequestLoggerInTheContext(t *testing.T) {
+	t.Parallel()
+
+	service, logs := slogutil.NewObserver(slog.LevelDebug)
+	sink := &mock.Exporter{}
+
+	var fromContext, fromMiddleware *slog.Logger
+
+	handler := logging.Handler(requestlog.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fromContext = logctx.From(r.Context())
+		fromMiddleware = logging.FromContext(r.Context())
+
+		// the export runs on the stack of the request, with the context of the request
+		assert.NoError(t, sink.Export(r.Context(), nil))
+		logctx.From(r.Context()).InfoContext(r.Context(), "in the flow")
+		w.WriteHeader(http.StatusOK)
+	})), logging.WithLogger(service))
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil)
+	req.Header.Set("X-Request-ID", fromRequest)
+	handler.ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.Same(t, fromMiddleware, fromContext, "the request logger itself, not a copy")
+
+	received := sink.GetReceivedLoggers()
+	require.Len(t, received, 1)
+	assert.Same(t, fromMiddleware, received[0], "the exporter called by the request gets the request logger")
+
+	records := logs.FilterMessage("in the flow").All()
+	require.Len(t, records, 1)
+	assert.Equal(t, fromRequest, records[0].ContextMap()[requestID])
+	assert.NotContains(t, records[0].ContextMap(), "component")
+}
+
+// TestHandler_KeepsWhatTheRouterSetsOnTheRequest checks that the pattern the router sets on its request reaches the
+// request the middleware received, as the logging middleware does for its own copy.
+func TestHandler_KeepsWhatTheRouterSetsOnTheRequest(t *testing.T) {
+	t.Parallel()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /something", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	var seen string
+
+	outer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestlog.Handler(mux).ServeHTTP(w, r)
+
+		seen = r.Pattern
+	})
+
+	outer.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil))
+
+	assert.Equal(t, getSomethingRoute, seen)
 }

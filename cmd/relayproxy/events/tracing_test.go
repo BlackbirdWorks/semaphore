@@ -31,6 +31,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -137,7 +138,7 @@ func TestExporterFlushSpan(t *testing.T) {
 
 			exp := built[0].Config.Exporter
 
-			err = exp.Export(t.Context(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{ev(1)})
+			err = exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
 			} else {
@@ -337,7 +338,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 
 			exp := built[0].Config.Exporter
 
-			err = exp.Export(t.Context(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{ev(1)})
+			err = exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
 			} else {

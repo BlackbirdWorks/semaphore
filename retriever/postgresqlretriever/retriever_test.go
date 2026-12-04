@@ -110,7 +110,7 @@ func TestPostgreSQLRetriever(t *testing.T) {
 				Columns: tt.columns,
 			}
 
-			require.NoError(t, r.Init(context.TODO(), nil, &tt.flagset))
+			require.NoError(t, r.Init(context.TODO(), &tt.flagset))
 			defer func() {
 				assert.NoError(t, r.Shutdown(context.TODO()))
 			}()
@@ -189,7 +189,7 @@ func TestRetrieverErrorHandling(t *testing.T) {
 			Table: testTable,
 		}
 
-		err := r.Init(context.Background(), nil, nil)
+		err := r.Init(context.Background(), nil)
 		require.Error(t, err)
 		assert.Equal(t, retriever.RetrieverError, r.Status())
 	})
@@ -206,7 +206,7 @@ func TestRetrieverErrorHandling(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 		defer cancel()
 
-		err := r.Init(ctx, nil, nil)
+		err := r.Init(ctx, nil)
 		require.Error(t, err)
 		assert.Equal(t, retriever.RetrieverError, r.Status())
 	})
@@ -220,7 +220,7 @@ func TestRetrieverErrorHandling(t *testing.T) {
 			Table: testTable,
 		}
 
-		err := r.Init(context.Background(), nil, nil)
+		err := r.Init(context.Background(), nil)
 		require.Error(t, err)
 		assert.Equal(t, retriever.RetrieverError, r.Status())
 	})
@@ -285,7 +285,7 @@ func TestRetrieverQueryErrors(t *testing.T) {
 			Table: "nonexistent_table",
 		}
 
-		err := r.Init(context.Background(), nil, nil)
+		err := r.Init(context.Background(), nil)
 
 		require.NoError(t, err)
 		defer func() {
@@ -309,7 +309,7 @@ func TestRetrieverQueryErrors(t *testing.T) {
 			},
 		}
 
-		err := r.Init(context.Background(), nil, nil)
+		err := r.Init(context.Background(), nil)
 
 		require.NoError(t, err)
 		defer func() {
@@ -329,7 +329,7 @@ func TestRetrieverQueryErrors(t *testing.T) {
 			Table: goFeatureFlag,
 		}
 
-		err := r.Init(context.Background(), nil, nil)
+		err := r.Init(context.Background(), nil)
 
 		require.NoError(t, err)
 		defer func() {
@@ -382,7 +382,7 @@ func TestRetrieverDataHandlingErrors(t *testing.T) {
 			Table: goFeatureFlag,
 		}
 
-		initErr := r.Init(context.Background(), nil, nil)
+		initErr := r.Init(context.Background(), nil)
 
 		require.NoError(t, initErr)
 		defer func() {
@@ -406,7 +406,7 @@ func TestRetrieverDataHandlingErrors(t *testing.T) {
 			Table: goFeatureFlag,
 		}
 
-		initErr := r.Init(context.Background(), nil, nil)
+		initErr := r.Init(context.Background(), nil)
 
 		require.NoError(t, initErr)
 		defer func() {
@@ -439,7 +439,7 @@ func TestRetrieverEdgeCases(t *testing.T) {
 			Table: goFeatureFlag, // Empty table
 		}
 
-		err := r.Init(context.Background(), nil, nil)
+		err := r.Init(context.Background(), nil)
 
 		require.NoError(t, err)
 		defer func() {
@@ -477,7 +477,7 @@ func TestRetrieverEdgeCases(t *testing.T) {
 			Table: "flagset_filter_flags",
 		}
 
-		err = r.Init(context.Background(), nil, &nonExistentFlagset)
+		err = r.Init(context.Background(), &nonExistentFlagset)
 
 		require.NoError(t, err)
 		defer func() {
@@ -498,12 +498,12 @@ func TestRetrieverEdgeCases(t *testing.T) {
 		}
 
 		// First init should succeed
-		err := r.Init(context.Background(), nil, nil)
+		err := r.Init(context.Background(), nil)
 		require.NoError(t, err)
 		assert.Equal(t, retriever.RetrieverReady, r.Status())
 
 		// Second init should also succeed (should reuse connection)
-		err = r.Init(context.Background(), nil, nil)
+		err = r.Init(context.Background(), nil)
 		require.NoError(t, err)
 		assert.Equal(t, retriever.RetrieverReady, r.Status())
 
@@ -547,7 +547,7 @@ func TestRetrieverEdgeCases(t *testing.T) {
 			},
 		}
 
-		err = r.Init(context.Background(), nil, nil)
+		err = r.Init(context.Background(), nil)
 
 		require.NoError(t, err)
 		defer func() {
@@ -574,7 +574,7 @@ func TestRetrieverShutdownErrors(t *testing.T) {
 			Table: goFeatureFlag,
 		}
 
-		err := r.Init(context.Background(), nil, nil)
+		err := r.Init(context.Background(), nil)
 		require.NoError(t, err)
 
 		// Shutdown should succeed
@@ -597,7 +597,7 @@ func TestRetrieverShutdownErrors(t *testing.T) {
 			Table: goFeatureFlag,
 		}
 
-		err := r.Init(context.Background(), nil, nil)
+		err := r.Init(context.Background(), nil)
 		require.NoError(t, err)
 
 		// Create a cancelled context
@@ -644,8 +644,8 @@ func TestRetrieverShutdownOfASharedPool(t *testing.T) {
 	first := &postgresqlretriever.Retriever{URI: connectionString, Table: goFeatureFlag, Pools: pools}
 	second := &postgresqlretriever.Retriever{URI: connectionString, Table: goFeatureFlag, Pools: pools}
 
-	require.NoError(t, first.Init(context.Background(), nil, nil))
-	require.NoError(t, second.Init(context.Background(), nil, nil))
+	require.NoError(t, first.Init(context.Background(), nil))
+	require.NoError(t, second.Init(context.Background(), nil))
 	want, err := second.Retrieve(context.Background())
 	require.NoError(t, err)
 	// the test holds a reference of its own: the pool is only closed when the last reference is released, which

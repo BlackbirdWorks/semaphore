@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -61,7 +60,7 @@ func NewExporter(mode ExporterMode) *Exporter {
 func (*Exporter) IsBulk() bool { return true }
 
 // Export implements exporter.Exporter.
-func (e *Exporter) Export(ctx context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	switch e.Mode {
 	case ExporterFailing:
 		e.Failures.Add(1)

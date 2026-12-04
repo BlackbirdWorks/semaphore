@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/s3retrieverv2"
 	"github.com/blackbirdworks/semaphore/testhelpers"
@@ -367,7 +368,7 @@ func runRetrieveCase(t *testing.T, setup func(*testhelpers.S3PrefixMock), conf c
 
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
-	require.NoError(t, r.Init(t.Context(), logger, nil))
+	require.NoError(t, r.Init(logctx.With(t.Context(), logger), nil))
 
 	if conf.noLister {
 		r.SetLister(nil)
@@ -546,7 +547,7 @@ func TestRetriever_Init(t *testing.T) {
 			r.SetDownloader(m)
 			r.SetLister(m)
 
-			err := r.Init(t.Context(), slog.New(slog.DiscardHandler), nil)
+			err := r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 				assert.Equal(t, retriever.RetrieverError, r.Status())
@@ -568,7 +569,7 @@ func TestRetriever_Init(t *testing.T) {
 
 		r := cfg{Item: fixtures.AYAML}.build()
 		r.SetDownloader(&testhelpers.S3PrefixMock{})
-		require.NoError(t, r.Init(t.Context(), slog.New(slog.DiscardHandler), nil))
+		require.NoError(t, r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil))
 		assert.Nil(t, r.AwsConfig)
 	})
 }
@@ -586,7 +587,7 @@ func TestRetriever_Shutdown(t *testing.T) {
 
 	r.SetDownloader(mockS3)
 	r.SetLister(mockS3)
-	require.NoError(t, r.Init(t.Context(), logger, nil))
+	require.NoError(t, r.Init(logctx.With(t.Context(), logger), nil))
 	_, err := r.Retrieve(t.Context())
 	require.NoError(t, err)
 
@@ -599,7 +600,7 @@ func TestRetriever_Shutdown(t *testing.T) {
 	// Shutdown clears the skipped files, so a new Init warns again about them.
 	r.SetDownloader(mockS3)
 	r.SetLister(mockS3)
-	require.NoError(t, r.Init(t.Context(), logger, nil))
+	require.NoError(t, r.Init(logctx.With(t.Context(), logger), nil))
 	_, err = r.Retrieve(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(logs.String(), "key=f/readme.txt"))
@@ -618,13 +619,13 @@ func TestRetriever_Init_KeepsLoader(t *testing.T) {
 	r := cfg{Prefix: "f/"}.build()
 	r.SetDownloader(mockS3)
 	r.SetLister(mockS3)
-	require.NoError(t, r.Init(t.Context(), logger, nil))
+	require.NoError(t, r.Init(logctx.With(t.Context(), logger), nil))
 	_, err := r.Retrieve(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "yaml", r.OutputFormat())
 
 	// a second Init keeps the cache and the last output format
-	require.NoError(t, r.Init(t.Context(), logger, nil))
+	require.NoError(t, r.Init(logctx.With(t.Context(), logger), nil))
 	assert.Equal(t, "yaml", r.OutputFormat())
 	_, err = r.Retrieve(t.Context())
 	require.NoError(t, err)
@@ -641,13 +642,13 @@ func TestRetriever_Init_ChangedSelection(t *testing.T) {
 	r := cfg{Prefix: "f/"}.build()
 	r.SetDownloader(mock)
 	r.SetLister(mock)
-	require.NoError(t, r.Init(t.Context(), slog.New(slog.DiscardHandler), nil))
+	require.NoError(t, r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil))
 	got, err := r.Retrieve(t.Context())
 	require.NoError(t, err)
 	assert.Contains(t, string(got), fixtures.FlagKeyA)
 
 	r.Prefix = "g/"
-	require.NoError(t, r.Init(t.Context(), slog.New(slog.DiscardHandler), nil))
+	require.NoError(t, r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil))
 	got, err = r.Retrieve(t.Context())
 	require.NoError(t, err)
 	assert.Contains(t, string(got), fixtures.FlagKeyB)
@@ -656,7 +657,7 @@ func TestRetriever_Init_ChangedSelection(t *testing.T) {
 	// switching to single file mode drops the folder output format
 	r.Prefix = ""
 	r.Item = "g/b.yaml"
-	require.NoError(t, r.Init(t.Context(), slog.New(slog.DiscardHandler), nil))
+	require.NoError(t, r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil))
 	assert.Empty(t, r.OutputFormat())
 }
 
@@ -669,7 +670,7 @@ func TestRetriever_SetLister(t *testing.T) {
 	r := cfg{Prefix: "f/"}.build()
 	r.SetDownloader(mockS3)
 	r.SetLister(mockS3)
-	require.NoError(t, r.Init(t.Context(), slog.New(slog.DiscardHandler), nil))
+	require.NoError(t, r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil))
 	got, err := r.Retrieve(t.Context())
 	require.NoError(t, err)
 	assert.Contains(t, string(got), fixtures.FlagKeyA)
@@ -736,7 +737,7 @@ func TestRetriever_OutputFormat(t *testing.T) {
 			m := &testhelpers.S3PrefixMock{}
 			r.SetDownloader(m)
 			r.SetLister(m)
-			require.NoError(t, r.Init(t.Context(), slog.New(slog.DiscardHandler), nil))
+			require.NoError(t, r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil))
 			assert.Equal(t, tt.want, r.OutputFormat())
 		})
 	}

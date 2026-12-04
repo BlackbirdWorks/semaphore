@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/s3retrieverv2"
 )
@@ -119,7 +120,12 @@ func TestRetriever_Init_defaultClients(t *testing.T) {
 				ctx = nil
 			}
 
-			err := r.Init(ctx, slog.New(slog.DiscardHandler), nil)
+			initCtx := ctx
+			if ctx != nil {
+				initCtx = logctx.With(ctx, slog.New(slog.DiscardHandler))
+			}
+
+			err := r.Init(initCtx, nil)
 			if tt.wantErr {
 				require.Error(t, err)
 				assert.Equal(t, retriever.RetrieverError, r.Status())

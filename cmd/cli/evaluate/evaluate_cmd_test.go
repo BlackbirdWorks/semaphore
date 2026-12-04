@@ -2,7 +2,6 @@ package evaluate_test
 
 import (
 	"bytes"
-	"errors"
 	"os"
 	"testing"
 
@@ -149,7 +148,7 @@ func TestCmdEvaluate(t *testing.T) {
 		{
 			name: "should return an error if configuration file does not exist",
 			args: []string{
-				"--config",
+				pathFlag,
 				"testdata/does-not-exist.yaml",
 				flagFlag,
 				fixtures.FlagKeyTest,
@@ -552,11 +551,10 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 			expectedErr: "usage: unknown flag --nope",
 		},
 		{
-			name: "deprecated --github-token and malformed headers and columns are handled",
+			name: "malformed headers and columns are handled",
 			args: []string{
 				kindFlag, fixtures.KindFile,
 				pathFlag, fixtures.FlagGoffYAMLPath,
-				"--github-token", "tok",
 				headerFlag, "malformed",
 				columnFlag, "malformed",
 				ctxFlag, targetingKeyUser123,
@@ -570,12 +568,10 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 	assert.NotEmpty(t, (&evaluate.Cmd{}).Help())
 }
 
-var errStdoutClosed = errors.New("stdout closed")
-
 // failingWriter is a stdout that cannot be written to.
 type failingWriter struct{}
 
-func (failingWriter) Write([]byte) (int, error) { return 0, errStdoutClosed }
+func (failingWriter) Write([]byte) (int, error) { return 0, assert.AnError }
 
 func TestCmdEvaluate_StdoutWriteFailure(t *testing.T) {
 	t.Parallel()
@@ -591,7 +587,7 @@ func TestCmdEvaluate_StdoutWriteFailure(t *testing.T) {
 				kindFlag, fixtures.KindFile, pathFlag, fixtures.FlagGoffYAMLPath, ctxFlag, targetingKeyUser123,
 				formatFlag, protocol.FormatYAML, checkModeFlag,
 			},
-			wantErr: "print check output: write output: stdout closed",
+			wantErr: "print check output: write output: assert.AnError general error for testing",
 		},
 		{
 			name: "evaluation",
@@ -599,7 +595,7 @@ func TestCmdEvaluate_StdoutWriteFailure(t *testing.T) {
 				kindFlag, fixtures.KindFile, pathFlag, fixtures.FlagGoffYAMLPath, flagFlag, fixtures.FlagKeyTest,
 				ctxFlag, targetingKeyUser123, formatFlag, protocol.FormatYAML,
 			},
-			wantErr: "print evaluation output: write output: stdout closed",
+			wantErr: "print evaluation output: write output: assert.AnError general error for testing",
 		},
 	}
 
@@ -610,7 +606,7 @@ func TestCmdEvaluate_StdoutWriteFailure(t *testing.T) {
 			var stdErr bytes.Buffer
 
 			err := evaluate.Run(t.Context(), tt.args, &helper.Streams{Stdout: failingWriter{}, Stderr: &stdErr})
-			require.ErrorIs(t, err, errStdoutClosed)
+			require.ErrorIs(t, err, assert.AnError)
 			assert.EqualError(t, err, tt.wantErr)
 		})
 	}

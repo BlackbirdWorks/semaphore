@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/s3retrieverv2"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -117,7 +118,7 @@ func TestE2E_SingleItem(t *testing.T) {
 			}
 
 			r := &s3retrieverv2.Retriever{Bucket: bucket, Item: item, AwsConfig: &cfg}
-			require.NoError(t, r.Init(context.Background(), slog.New(slog.DiscardHandler), nil))
+			require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
 			t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
 			assert.Equal(t, retriever.RetrieverReady, r.Status())
 
@@ -163,7 +164,7 @@ func TestE2E_SingleItem_UpdateVisibleOnNextRetrieve(t *testing.T) {
 		},
 	}
 	r := &s3retrieverv2.Retriever{Bucket: bucket, Item: flagsJSON, AwsConfig: &cfg}
-	require.NoError(t, r.Init(context.Background(), slog.New(slog.DiscardHandler), nil))
+	require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
 	t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
 	// steps are sequential by nature: each one depends on the previous object version.
 	for _, s := range steps {
@@ -181,7 +182,7 @@ func TestE2E_Retriever_NotFoundBeforeCreation(t *testing.T) {
 	bucket := srv.CreateBucket(t, "late")
 	cfg := srv.MustAwsConfig(t)
 	r := &s3retrieverv2.Retriever{Bucket: bucket, Item: "late.json", AwsConfig: &cfg}
-	require.NoError(t, r.Init(context.Background(), slog.New(slog.DiscardHandler), nil))
+	require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
 	_, err := r.Retrieve(context.Background())
 	require.Error(t, err)
 
@@ -272,7 +273,7 @@ func TestE2E_FolderMode(t *testing.T) {
 				Bucket: bucket, Prefix: tt.prefix, Pattern: tt.pattern, Recursive: tt.recursive, AwsConfig: &cfg,
 			}
 
-			err := r.Init(context.Background(), slog.New(slog.DiscardHandler), nil)
+			err := r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErr)
@@ -312,7 +313,7 @@ func TestE2E_FolderMode_ChangesAreSeen(t *testing.T) {
 	srv.PutObject(t, bucket, fileAJSON, flagJSON(flagA, "v1"))
 
 	r := &s3retrieverv2.Retriever{Bucket: bucket, Prefix: "f/", Pattern: "*.json", AwsConfig: &cfg}
-	require.NoError(t, r.Init(context.Background(), slog.New(slog.DiscardHandler), nil))
+	require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
 	t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
 
 	got, err := r.Retrieve(context.Background())

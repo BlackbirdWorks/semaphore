@@ -16,6 +16,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/azure/azurite"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	azblobretriever "github.com/blackbirdworks/semaphore/retriever/azblobstorageretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -85,7 +86,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 			require.NoError(t, err)
 
 			tt.retriever.ServiceURL = fmt.Sprintf("%s/%s", blobURL, azurite.AccountName)
-			err = tt.retriever.Init(context.Background(), slog.Default(), nil)
+			err = tt.retriever.Init(logctx.With(context.Background(), slog.Default()), nil)
 			require.NoError(t, err)
 
 			defer func() {
@@ -116,7 +117,7 @@ func TestInit(t *testing.T) {
 			AccountKey: azurite.AccountKey,
 			Object:     fixtures.FlagConfigFile,
 		}
-		err := retriever.Init(context.Background(), slog.Default(), nil)
+		err := retriever.Init(logctx.With(context.Background(), slog.Default()), nil)
 		assert.EqualError(t, err, "unable to connect to Azure Blob Storage, \"AccountName\" cannot be empty")
 	})
 

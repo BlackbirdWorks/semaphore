@@ -13,6 +13,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -37,11 +38,11 @@ type Retriever struct {
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
-func (r *Retriever) Init(ctx context.Context, logger *slog.Logger, _ *string) error {
+func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.logger = logger
+	r.logger = logctx.From(ctx)
 	if r.dbConnection == nil {
 		r.status = retriever.RetrieverNotReady
 
@@ -158,3 +159,5 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 func (*Retriever) OutputFormat() string {
 	return "json"
 }
+
+var _ retriever.InitializableRetriever = (*Retriever)(nil)

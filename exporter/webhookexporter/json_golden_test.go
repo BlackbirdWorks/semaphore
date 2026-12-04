@@ -39,7 +39,7 @@ func TestExporter_Export_Golden(t *testing.T) {
 		&exporter.TrackingEvent{Kind: "tracking", UserKey: "u", Key: "k"},
 	}
 
-	require.NoError(t, exp.Export(context.Background(), nil, events))
+	require.NoError(t, exp.Export(context.Background(), events))
 
 	reqs := sink.Requests()
 	require.Len(t, reqs, 1)

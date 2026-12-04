@@ -32,7 +32,7 @@ type slowExporter struct {
 	exportCall atomic.Int32
 }
 
-func (s *slowExporter) Export(ctx context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (s *slowExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
 	s.exportCall.Add(1)
 	time.Sleep(s.delay)
 
@@ -227,7 +227,7 @@ type bulkExporter struct{}
 
 func (bulkExporter) IsBulk() bool { return true }
 
-func (bulkExporter) Export(context.Context, *slog.Logger, []exporter.ExportableEvent) error {
+func (bulkExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	return nil
 }
 

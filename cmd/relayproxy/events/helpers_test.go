@@ -158,7 +158,7 @@ func (f *fakeManager) Stop(ctx context.Context) error {
 	f.mu.Unlock()
 
 	if f.exp != nil && len(pending) > 0 {
-		_ = f.exp.Export(ctx, nil, pending)
+		_ = f.exp.Export(ctx, pending)
 	}
 
 	return nil
@@ -253,7 +253,7 @@ type nopExporter struct {
 
 func (*nopExporter) IsBulk() bool { return true }
 
-func (n *nopExporter) Export(_ context.Context, _ *slog.Logger, batch []exporter.ExportableEvent) error {
+func (n *nopExporter) Export(_ context.Context, batch []exporter.ExportableEvent) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
@@ -639,7 +639,7 @@ type gatedExporter struct {
 
 func (*gatedExporter) IsBulk() bool { return true }
 
-func (g *gatedExporter) Export(_ context.Context, _ *slog.Logger, batch []exporter.ExportableEvent) error {
+func (g *gatedExporter) Export(_ context.Context, batch []exporter.ExportableEvent) error {
 	if g.entered != nil {
 		g.enterOnce.Do(func() { close(g.entered) })
 	}

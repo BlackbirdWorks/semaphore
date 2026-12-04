@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever/mongodbretriever"
 )
@@ -81,7 +82,7 @@ func scenarioGoff(t *testing.T, server *realMongo, reader string) {
 
 	// the retriever of GO Feature Flag gives the same flags, with the _id of each document in the definition
 	old := &mongodbretriever.Retriever{URI: reader, Database: database, Collection: "goff"}
-	require.NoError(t, old.Init(t.Context(), nilguard.Discard(), nil))
+	require.NoError(t, old.Init(logctx.With(t.Context(), nilguard.Discard()), nil))
 
 	t.Cleanup(func() { _ = old.Shutdown(t.Context()) })
 

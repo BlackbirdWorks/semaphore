@@ -14,6 +14,7 @@ import (
 	ffclient "github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -36,8 +37,8 @@ type stringRetriever struct {
 }
 
 // Init prepares the retriever. The flagset is nil when the retriever has none.
-func (r *stringRetriever) Init(ctx context.Context, logger *slog.Logger, _ *string) error {
-	logger.InfoContext(ctx, "string retriever ready")
+func (r *stringRetriever) Init(ctx context.Context, _ *string) error {
+	logctx.From(ctx).InfoContext(ctx, "string retriever ready")
 	r.ready.Store(true)
 
 	return nil
@@ -78,9 +79,9 @@ type countExporter struct {
 // IsBulk is false: each event is sent as soon as it is produced.
 func (*countExporter) IsBulk() bool { return false }
 
-// Export receives the events. It logs through logger.
-func (e *countExporter) Export(ctx context.Context, logger *slog.Logger, events []exporter.ExportableEvent) error {
-	logger.InfoContext(ctx, "events received", slog.Int("events", len(events)))
+// Export receives the events. The logger of the exporter is in the context.
+func (e *countExporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
+	logctx.From(ctx).InfoContext(ctx, "events received", slog.Int("events", len(events)))
 	e.count.Add(int64(len(events)))
 
 	return nil

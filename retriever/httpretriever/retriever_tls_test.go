@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	retrieverpkg "github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/httpretriever"
 )
@@ -231,7 +232,7 @@ func TestRetriever_TLS(t *testing.T) {
 
 			var err error
 			if !tt.noInit {
-				err = r.Init(t.Context(), slog.New(slog.DiscardHandler), nil)
+				err = r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil)
 			}
 
 			switch {

@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kinesisexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -530,7 +531,7 @@ func checkExport(t *testing.T, tt *exportCase) {
 		AwsConfig: connection(fake), Settings: tt.settings, BaseBackoff: backoff, MaxBackoff: backoff,
 	}
 
-	err := exp.Export(ctx, slog.New(slog.DiscardHandler), tt.events)
+	err := exp.Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), tt.events)
 	if len(tt.wantErr) > 0 {
 		require.Error(t, err)
 
@@ -622,7 +623,7 @@ func TestExporter_Export_Environment(t *testing.T) {
 				exp.AwsConfig = connection(fake)
 			}
 
-			err := exp.Export(t.Context(), slog.Default(), newEvents(1))
+			err := exp.Export(logctx.With(t.Context(), slog.Default()), newEvents(1))
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -636,7 +637,7 @@ func TestExporter_Export_Environment(t *testing.T) {
 					t.Setenv(key, value)
 				}
 
-				require.NoError(t, exp.Export(t.Context(), slog.Default(), newEvents(1)))
+				require.NoError(t, exp.Export(logctx.With(t.Context(), slog.Default()), newEvents(1)))
 			}
 
 			keyIDs := make([]string, 0, len(tt.wantKeyIDs))

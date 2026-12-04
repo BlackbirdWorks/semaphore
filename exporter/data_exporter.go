@@ -9,7 +9,15 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+)
+
+const (
+	// componentKey is the attribute that names the kind of background process that logs.
+	componentKey = "component"
+	// componentExporter is the value of componentKey for the exporter.
+	componentExporter = "exporter"
 )
 
 const (
@@ -104,7 +112,7 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 	return &dataExporterImpl[T]{
 		consumerID: consumerID,
 		eventStore: eventStore,
-		logger:     nilguard.LoggerOrDiscard(logger),
+		logger:     nilguard.LoggerOrDiscard(logger).With(slog.String(componentKey, componentExporter)),
 		exporter:   exporter,
 		daemonChan: make(chan struct{}),
 		ticker:     time.NewTicker(exporter.FlushInterval),
@@ -297,7 +305,8 @@ func (d *dataExporterImpl[T]) sendEvents(ctx context.Context, events []T) error 
 		exportableEvents[i] = ExportableEvent(event)
 	}
 
-	err := d.exporter.Exporter.Export(ctx, d.logger, exportableEvents)
+	// the exporter logs through the logger of its own process, which carries its type
+	err := d.exporter.Exporter.Export(logctx.With(ctx, d.logger), exportableEvents)
 	if err != nil {
 		return fmt.Errorf("error while exporting data: %w", err)
 	}

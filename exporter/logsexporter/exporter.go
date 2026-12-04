@@ -8,6 +8,7 @@ import (
 	"text/template"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 var _ exporter.Exporter = &Exporter{}
@@ -17,12 +18,7 @@ const defaultLoggerFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", flag=
 // Exporter writes evaluation events to the logs.
 type Exporter struct {
 	logTemplate *template.Template
-	// Format is the template configuration of the output format of your log.
-	// You can use all the key from the exporter.FeatureEvent + a key called FormattedDate that represent the date with
-	// the RFC 3339 Format
-	// Default: [{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}"
-	Format string // Deprecated: use LogFormat instead.
-	// Format is the template configuration of the output format of your log.
+	// LogFormat is the template configuration of the output format of your log.
 	// You can use all the key from the exporter.FeatureEvent + a key called FormattedDate that represent the date with
 	// the RFC 3339 Format
 	// Default: [{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}"
@@ -33,15 +29,11 @@ type Exporter struct {
 // Export is saving a collection of events in a file.
 func (f *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
-	f.initTemplates.Do(func() {
-		// Remove below after deprecation of Format
-		if f.LogFormat == "" && f.Format != "" {
-			f.LogFormat = f.Format
-		}
+	logger := logctx.From(ctx)
 
+	f.initTemplates.Do(func() {
 		f.logTemplate = exporter.ParseTemplate("logFormat", f.LogFormat, defaultLoggerFormat)
 	})
 

@@ -53,7 +53,7 @@ type finalFlushHookExporter struct {
 }
 
 func (*finalFlushHookExporter) IsBulk() bool { return true }
-func (e *finalFlushHookExporter) Export(ctx context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (e *finalFlushHookExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
 	e.once.Do(e.onFinalFlush)
 
 	return ctx.Err()
@@ -316,7 +316,7 @@ type collectingExporter struct {
 }
 
 func (*collectingExporter) IsBulk() bool { return true }
-func (c *collectingExporter) Export(_ context.Context, _ *slog.Logger, ev []exporter.ExportableEvent) error {
+func (c *collectingExporter) Export(_ context.Context, ev []exporter.ExportableEvent) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -425,7 +425,7 @@ type queueTestExporter struct {
 }
 
 func (e *queueTestExporter) IsBulk() bool { return e.bulk }
-func (e *queueTestExporter) Export(_ context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (e *queueTestExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	if e.block != nil {
 		<-e.block
 	}
@@ -859,7 +859,7 @@ type captureExporter struct {
 
 func (*captureExporter) IsBulk() bool { return true }
 
-func (e *captureExporter) Export(_ context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (e *captureExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 

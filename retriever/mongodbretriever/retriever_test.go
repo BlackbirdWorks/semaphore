@@ -18,6 +18,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/mongodbretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers"
@@ -92,7 +93,7 @@ func Test_MongoDBRetriever_Retrieve(t *testing.T) {
 				Database:   database,
 			}
 			assert.Equal(t, retriever.RetrieverNotReady, mdb.Status())
-			err = mdb.Init(context.TODO(), slog.New(slog.DiscardHandler), nil)
+			err = mdb.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
 
 			require.NoError(t, err)
 			defer func() {
@@ -125,7 +126,7 @@ func Test_MongoDBRetriever_InvalidURI(t *testing.T) {
 		Database:   database,
 	}
 	assert.Equal(t, retriever.RetrieverNotReady, mdb.Status())
-	err := mdb.Init(context.TODO(), slog.New(slog.DiscardHandler), nil)
+	err := mdb.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
 	require.Error(t, err)
 	assert.Equal(t, retriever.RetrieverError, mdb.Status())
 }

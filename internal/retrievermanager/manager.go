@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -70,9 +71,10 @@ func NewManager(
 		retrievers:       retrievers,
 		managed:          adaptAll(retrievers),
 		onErrorRetriever: make([]retriever.Retriever, 0),
-		logger:           nilguard.LoggerOrDiscard(logger),
-		cacheManager:     cacheManager,
-		config:           config,
+		// the child belongs to this process: its lines and the calls of its retrievers carry the type
+		logger:       nilguard.LoggerOrDiscard(logger).With(slog.String("component", "retriever")),
+		cacheManager: cacheManager,
+		config:       config,
 	}
 }
 
@@ -89,6 +91,8 @@ func adaptAll(retrievers []retriever.Retriever) []retriever.Managed {
 // Init the retrievers.
 // This function will call the Init function of the retrievers that implements the InitializableRetriever interface.
 func (m *Manager) Init(ctx context.Context) error {
+	ctx = logctx.With(ctx, m.logger)
+
 	err := m.initRetrievers(ctx, m.managed)
 	if err != nil {
 		return err
@@ -112,6 +116,8 @@ func (m *Manager) Init(ctx context.Context) error {
 
 // StartPolling is the daemon that refreshes the cache every X seconds.
 func (m *Manager) StartPolling(ctx context.Context) {
+	ctx = logctx.With(ctx, m.logger)
+
 	if m.bgUpdater.ticks == nil {
 		// polling is disabled (PollingInterval <= 0), there is nothing to poll.
 		return
@@ -155,6 +161,8 @@ func (m *Manager) StopPolling() {
 // Shutdown the retrievers.
 // This function will call the Shutdown function of the retrievers that implements the InitializableRetriever interface.
 func (m *Manager) Shutdown(ctx context.Context) error {
+	ctx = logctx.With(ctx, m.logger)
+
 	// Stop the background updater before shutting the retrievers down, otherwise the polling
 	// goroutine could use a retriever that is already shut down, and could keep writing the
 	// persistent flag configuration file after Close() returned.
@@ -226,6 +234,8 @@ func (m *Manager) GetFlagsFromCacheReadOnly(_ context.Context) (map[string]flagd
 
 // ForceRefresh refreshes the flag configurations now and reports whether the refresh succeeded.
 func (m *Manager) ForceRefresh(ctx context.Context) bool {
+	ctx = logctx.With(ctx, m.logger)
+
 	err := m.retrieveFlagsAndUpdateCache(ctx, false)
 	if err != nil {
 		m.logger.ErrorContext(
@@ -245,7 +255,7 @@ func (m *Manager) ForceRefresh(ctx context.Context) bool {
 func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []retriever.Managed) error {
 	m.onErrorRetriever = make([]retriever.Retriever, 0)
 	for _, managed := range retrieversToInit {
-		if managed.Init(ctx, m.logger, m.config.Name) != nil {
+		if managed.Init(ctx, m.config.Name) != nil {
 			m.onErrorRetriever = append(m.onErrorRetriever, managed.Source)
 		}
 	}

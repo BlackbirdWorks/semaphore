@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
@@ -53,13 +53,10 @@ type Retriever struct {
 }
 
 // Init connects to PostgreSQL and prepares the retriever for the flagset.
-func (r *Retriever) Init(ctx context.Context, logger *slog.Logger, flagset *string) error {
+func (r *Retriever) Init(ctx context.Context, flagset *string) error {
 	r.status = retriever.RetrieverNotReady
 
-	r.logger = logger
-	if r.logger == nil {
-		r.logger = nilguard.Discard()
-	}
+	r.logger = logctx.From(ctx)
 
 	r.columnNames = r.getColumnNames()
 	r.flagset = flagset

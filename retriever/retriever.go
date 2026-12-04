@@ -3,7 +3,6 @@ package retriever
 import (
 	"context"
 	"errors"
-	"log/slog"
 )
 
 // ErrEmptyContent is reported when, on a refresh, a retriever returns no bytes or only white space, or content
@@ -36,9 +35,9 @@ type FormatHinter interface {
 // implements [Retriever] only; it is then initialised and shut down by doing nothing, and is always ready.
 type InitializableRetriever interface {
 	Retriever
-	// Init prepares the retriever. It logs through logger. The flagset is the name of the flag set that the retriever
-	// loads for, or nil when it has none; a retriever that does not use it ignores it.
-	Init(ctx context.Context, logger *slog.Logger, flagset *string) error
+	// Init prepares the retriever. It logs with logctx.From(ctx). The flagset is the name of the flag set that the
+	// retriever loads for, or nil when it has none; a retriever that does not use it ignores it.
+	Init(ctx context.Context, flagset *string) error
 	// Shutdown releases what Init acquired.
 	Shutdown(ctx context.Context) error
 	// Status tells whether the retriever may be used: a retriever that is not ready is skipped.

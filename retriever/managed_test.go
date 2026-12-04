@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock/mockretriever"
 )
@@ -38,7 +39,7 @@ func TestAdapt_Lifecycle(t *testing.T) {
 		plain := mockretriever.NewSimpleRetriever("plain")
 		managed := retriever.Adapt(plain)
 
-		require.NoError(t, managed.Init(context.Background(), logger, &flagset))
+		require.NoError(t, managed.Init(logctx.With(context.Background(), logger), &flagset))
 		require.NoError(t, managed.Shutdown(context.Background()))
 		assert.True(t, managed.Ready())
 		assert.Same(t, plain, managed.Source)
@@ -50,7 +51,7 @@ func TestAdapt_Lifecycle(t *testing.T) {
 		mock := mockretriever.NewInitializableRetriever("standard")
 		managed := retriever.Adapt(mock)
 
-		require.NoError(t, managed.Init(context.Background(), logger, &flagset))
+		require.NoError(t, managed.Init(logctx.With(context.Background(), logger), &flagset))
 		require.NoError(t, managed.Shutdown(context.Background()))
 		assert.Same(t, logger, mock.ReceivedLogger)
 		assert.Same(t, &flagset, mock.ReceivedFlagset)
@@ -66,7 +67,7 @@ func TestAdapt_Lifecycle(t *testing.T) {
 		mock.InitShouldFail = true
 		managed := retriever.Adapt(mock)
 
-		require.Error(t, managed.Init(context.Background(), logger, &flagset))
+		require.Error(t, managed.Init(logctx.With(context.Background(), logger), &flagset))
 		assert.False(t, managed.Ready())
 	})
 }

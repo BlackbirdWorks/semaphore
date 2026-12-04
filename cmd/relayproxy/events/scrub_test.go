@@ -48,7 +48,7 @@ type echoExporter struct{ err error }
 
 func (echoExporter) IsBulk() bool { return true }
 
-func (e echoExporter) Export(context.Context, *slog.Logger, []exporter.ExportableEvent) error {
+func (e echoExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	return e.err
 }
 
@@ -158,7 +158,7 @@ func TestNewExporterDef(t *testing.T) {
 				exporter.Config{},
 				secrets...)
 
-			err := def.Config.Exporter.Export(context.Background(), nil, nil)
+			err := def.Config.Exporter.Export(context.Background(), nil)
 			require.Error(t, err)
 			assert.Equal(t, tt.want, err.Error())
 			require.ErrorIs(t, err, errRemote, "the cause is still reachable")

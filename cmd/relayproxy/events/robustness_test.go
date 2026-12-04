@@ -26,7 +26,7 @@ type panicExporter struct {
 
 func (*panicExporter) IsBulk() bool { return true }
 
-func (p *panicExporter) Export(context.Context, *slog.Logger, []exporter.ExportableEvent) error {
+func (p *panicExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	p.calls.Add(1)
 
 	select {

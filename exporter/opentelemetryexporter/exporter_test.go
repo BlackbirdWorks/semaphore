@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/opentelemetryexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -166,7 +167,7 @@ func TestExporter_Export(t *testing.T) {
 				exp.TracerProvider = sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 			}
 
-			require.NoError(t, exp.Export(t.Context(), slog.New(slog.DiscardHandler), tt.events))
+			require.NoError(t, exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.events))
 
 			spans := recorder.Ended()
 			require.Len(t, spans, len(tt.wantAttrs))

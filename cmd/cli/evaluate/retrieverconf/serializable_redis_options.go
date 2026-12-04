@@ -76,8 +76,6 @@ type SerializableRedisOptions struct {
 	// TLS Config (simplified - only enable/disable for now)
 	// For more complex TLS configurations, use the non-serializable RedisOptions
 	TLSEnabled bool `json:"tlsEnabled,omitzero" mapstructure:"tlsEnabled"`
-	// DisableIndentity disables set-lib on connect.
-	DisableIndentity bool `json:"disableIndentity,omitzero" mapstructure:"disableIndentity"`
 	// DisableIdentity disables set-lib on connect.
 	DisableIdentity bool `json:"disableIdentity,omitzero" mapstructure:"disableIdentity"`
 	// ContextTimeoutEnabled controls whether the client respects context timeouts and deadlines.
@@ -87,14 +85,6 @@ type SerializableRedisOptions struct {
 
 // ToRedisOptions converts SerializableRedisOptions to redis.Options.
 func (s *SerializableRedisOptions) ToRedisOptions() *redis.Options {
-	// DisableIdentity overrides DisableIndentity.
-	// This is to maintain backward compatibility with the deprecated flag and to
-	// be consistent with the non-serializable RedisOptions.
-	disableIdentity := s.DisableIndentity
-	if s.DisableIdentity {
-		disableIdentity = true
-	}
-
 	opts := &redis.Options{
 		Network:               s.Network,
 		Addr:                  s.Addr,
@@ -107,7 +97,7 @@ func (s *SerializableRedisOptions) ToRedisOptions() *redis.Options {
 		PoolSize:              s.PoolSize,
 		MinIdleConns:          s.MinIdleConns,
 		MaxIdleConns:          s.MaxIdleConns,
-		DisableIdentity:       disableIdentity,
+		DisableIdentity:       s.DisableIdentity,
 		IdentitySuffix:        s.IdentitySuffix,
 		ContextTimeoutEnabled: s.ContextTimeoutEnabled,
 	}

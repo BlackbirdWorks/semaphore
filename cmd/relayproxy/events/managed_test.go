@@ -65,7 +65,7 @@ type closerExporter struct {
 
 func (closerExporter) IsBulk() bool { return true }
 
-func (closerExporter) Export(context.Context, *slog.Logger, []exporter.ExportableEvent) error {
+func (closerExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	return nil
 }
 

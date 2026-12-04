@@ -274,7 +274,7 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 	handler.AssertPrecise(slogassert.LogMessageMatch{
 		Message:       "error while exporting the pending events",
 		Level:         slog.LevelError,
-		Attrs:         map[string]any{"error": "error while exporting data: random err"},
+		Attrs:         map[string]any{"component": "exporter", "error": "error while exporting data: random err"},
 		AllAttrsMatch: true,
 	})
 }
@@ -455,7 +455,7 @@ type batchRecorder struct {
 	mu      sync.Mutex
 }
 
-func (r *batchRecorder) Export(_ context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (r *batchRecorder) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -740,7 +740,7 @@ type countingExporter struct {
 }
 
 func (c *countingExporter) IsBulk() bool { return c.bulk }
-func (c *countingExporter) Export(_ context.Context, _ *slog.Logger, evts []exporter.ExportableEvent) error {
+func (c *countingExporter) Export(_ context.Context, evts []exporter.ExportableEvent) error {
 	c.calls.Add(1)
 
 	if c.fail {
@@ -849,7 +849,7 @@ type firstFailsExporter struct {
 }
 
 func (*firstFailsExporter) IsBulk() bool { return true }
-func (e *firstFailsExporter) Export(_ context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (e *firstFailsExporter) Export(_ context.Context, _ []exporter.ExportableEvent) error {
 	e.mu.Lock()
 	e.starts = append(e.starts, e.clock.now())
 	n := len(e.starts)
@@ -1060,7 +1060,7 @@ type downThenUp struct {
 
 func (*downThenUp) IsBulk() bool { return true }
 
-func (e *downThenUp) Export(_ context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (e *downThenUp) Export(_ context.Context, _ []exporter.ExportableEvent) error {
 	e.calls.Add(1)
 
 	if !e.recovered.Load() {
