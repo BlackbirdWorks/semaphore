@@ -21,9 +21,22 @@ jobs:
       - id: metadata
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
 
-      # Major updates need code changes and a human; everything else merges once the required checks pass.
+      # Major updates need code changes and a human; everything else merges once the required checks pass. A grouped
+      # pull request can mix both, so every updated dependency is checked (not only the highest type of the metadata),
+      # and an unknown or missing type is no auto-merge (.github/ci-scripts/automerge-safe.py).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/ci-scripts/automerge-safe.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - id: gate
+        env:
+          DEPENDENCIES_JSON: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: echo "safe=$(python3 .github/ci-scripts/automerge-safe.py)" >> "$GITHUB_OUTPUT"
+
       - name: Enable auto-merge (squash)
-        if: steps.metadata.outputs.update-type != 'version-update:semver-major'
+        if: steps.gate.outputs.safe == 'true'
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
