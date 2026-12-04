@@ -48,7 +48,7 @@ func WithCloseTimeout(timeout time.Duration) DispatcherOption {
 
 // NewDispatcher returns a notification service that sends flag changes to the notifiers.
 func NewDispatcher(notifiers []notifier.Notifier, opts ...DispatcherOption) *Dispatcher {
-	c := &Dispatcher{
+	disp := &Dispatcher{
 		Notifiers:    notifiers,
 		cancels:      map[uint64]context.CancelFunc{},
 		waitGroup:    &sync.WaitGroup{},
@@ -56,10 +56,10 @@ func NewDispatcher(notifiers []notifier.Notifier, opts ...DispatcherOption) *Dis
 	}
 
 	for _, opt := range opts {
-		opt(c)
+		opt(disp)
 	}
 
-	return c
+	return disp
 }
 
 // Notify is sending the notification to the notifiers.
@@ -75,18 +75,40 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 	// the sends are background work: the logger of the call is their logger, with the component
 	base := logctx.With(context.Background(), logctx.Component(nilguard.LoggerOrDiscard(log), "notification"))
 
-	for _, n := range c.Notifiers {
+	for _, notif := range c.Notifiers {
 		sendCtx, cancel := context.WithCancel(base)
 		id := c.register(cancel)
 
 		c.waitGroup.Go(func() {
 			defer c.forget(id)
 
-			err := n.Notify(sendCtx, diff)
+			err := notif.Notify(sendCtx, diff)
 			if err != nil {
 				logctx.From(sendCtx).ErrorContext(sendCtx, "error while calling the notifier", slog.Any("error", err))
 			}
 		})
+	}
+}
+
+// Close stops the notification service: it waits for the sends in flight, and when they have not ended within the
+// close timeout it cancels their context and waits for them to return. A send that was started before Close is
+// delivered, unless the notifier is still busy when the bound passes.
+func (c *Dispatcher) Close() {
+	done := make(chan struct{})
+
+	go func() {
+		c.waitGroup.Wait()
+		close(done)
+	}()
+
+	timer := time.NewTimer(max(c.closeTimeout, 0))
+	defer timer.Stop()
+
+	select {
+	case <-done:
+	case <-timer.C:
+		c.cancelAll()
+		<-done
 	}
 }
 
@@ -118,28 +140,6 @@ func (c *Dispatcher) cancelAll() {
 
 	for _, cancel := range c.cancels {
 		cancel()
-	}
-}
-
-// Close stops the notification service: it waits for the sends in flight, and when they have not ended within the
-// close timeout it cancels their context and waits for them to return. A send that was started before Close is
-// delivered, unless the notifier is still busy when the bound passes.
-func (c *Dispatcher) Close() {
-	done := make(chan struct{})
-
-	go func() {
-		c.waitGroup.Wait()
-		close(done)
-	}()
-
-	timer := time.NewTimer(max(c.closeTimeout, 0))
-	defer timer.Stop()
-
-	select {
-	case <-done:
-	case <-timer.C:
-		c.cancelAll()
-		<-done
 	}
 }
 
