@@ -75,5 +75,11 @@ word is the same:
 
 ## Pools
 
-Request and response bytes are never kept in a `sync.Pool`: a buffer that is used for one request is a local value that
-the garbage collector takes (the body dump, the response recorder of the metrics, the buffer of a bulk evaluation).
+Request data is never kept in a `sync.Pool`: a buffer, an evaluation context map or a list of member ids that is used
+for one request is a local value that the garbage collector takes (the body dump, the response recorder of the metrics,
+the buffer of a bulk evaluation, the maps of the targeting queries, the plan of a segment lookup). A pool keeps what it
+was last given until a collection, and the extra allocations are accepted for the safety.
+
+`internal/archtest` fails for a `sync.Pool` in non-test code outside `pkgs/slogkit`; there is no allow-list. The log
+handler is the one exception: its buffer holds one bounded log line, is taken and returned inside a single call, and
+never sees request data outside it.

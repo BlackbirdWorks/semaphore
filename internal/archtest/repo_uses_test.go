@@ -1,0 +1,136 @@
+package archtest_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	// poolDir is the one package of non-test code that may use a sync.Pool: the log handler keeps a bounded line buffer
+	// that it takes and returns inside one call.
+	poolDir = "pkgs/slogkit"
+
+	syncPath = "sync"
+)
+
+// importedUses lists the uses of the names of the package importPath (pkg.Name) in the source of one file.
+func importedUses(t *testing.T, path string, src any, importPath string, names ...string) []string {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
+	require.NoError(t, err)
+
+	pkg := importAliases(t, file)[importPath]
+	if pkg == "" {
+		return nil
+	}
+
+	var found []string
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		sel, ok := node.(*ast.SelectorExpr)
+		if !ok || !slices.Contains(names, sel.Sel.Name) {
+			return true
+		}
+
+		if ident, isIdent := sel.X.(*ast.Ident); isIdent && ident.Name == pkg {
+			found = append(found, pkg+"."+sel.Sel.Name)
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// repositoryUses lists the uses of the names of importPath in every non-test file of the repository outside skipDir.
+func repositoryUses(t *testing.T, skipDir, importPath string, names ...string) []string {
+	t.Helper()
+
+	root := "../.."
+
+	var problems []string
+
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+
+		rel = filepath.ToSlash(rel)
+
+		if entry.IsDir() {
+			skipped := (strings.HasPrefix(entry.Name(), ".") && rel != ".") || entry.Name() == dirNodeModules ||
+				rel == skipDir
+			if skipped {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
+		if strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") {
+			for _, use := range importedUses(t, path, nil, importPath, names...) {
+				problems = append(problems, rel+": "+use)
+			}
+		}
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	slices.Sort(problems)
+
+	return problems
+}
+
+func TestImportedUses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{name: "a type", src: "package p\nimport \"sync\"\nvar x sync.Pool", want: []string{"sync.Pool"}},
+		{name: "a literal", src: "package p\nimport \"sync\"\nvar x = sync.Pool{}", want: []string{"sync.Pool"}},
+		{name: "renamed import", src: "package p\nimport s \"sync\"\nvar x s.Pool", want: []string{"s.Pool"}},
+		{name: "another name", src: "package p\nimport \"sync\"\nvar x sync.Map"},
+		{name: "another package", src: "package p\nimport \"y/sync\"\nvar x sync.Pool"},
+		{name: "a field of a value", src: "package p\nfunc f(v T) { _ = v.Pool }"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, importedUses(t, "p.go", tt.src, syncPath, "Pool"))
+		})
+	}
+}
+
+// TestSyncPool_Repository fails when non-test code outside pkgs/slogkit uses a sync.Pool. A pool keeps what it was
+// last given until a collection, so request content (an evaluation context, a member id, a body) must never sit in
+// one: such data is plain memory that the garbage collector takes. The log handler is the one exception: its buffer
+// holds one bounded log line, is taken and returned inside a single call, and has no request content outside it.
+// There is no allow-list.
+func TestSyncPool_Repository(t *testing.T) {
+	t.Parallel()
+
+	for _, problem := range repositoryUses(t, poolDir, syncPath, "Pool") {
+		assert.Fail(t, problem+": request data is plain memory, never kept in a sync.Pool (docs/dev/logging.md)")
+	}
+}
