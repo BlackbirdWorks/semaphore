@@ -119,7 +119,8 @@ func (f *flagSet) report(ctx context.Context, seen *storekit.LeftOut, table stri
 	case storekit.LeftOutSame:
 		return
 	case storekit.LeftOutCleared:
-		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: no rows are left out any more", slog.String("table", table))
+		logger.LogAttrs(ctx, slog.LevelInfo, "postgresql table: no rows are left out any more",
+			slog.String("table", table))
 
 		return
 	case storekit.LeftOutChanged:

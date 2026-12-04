@@ -124,13 +124,13 @@ func (s *SSEBroker) BroadcastFlagChanges(flagsetName string, _ notifier.DiffCach
 type ConfigIdentity struct {
 	ModifiedAt time.Time
 	ETag       string
+	// Stamp names the scheduled steps that have taken effect (see [service.ConfigVersioned.ConfigStamp]): empty for
+	// none. It does not change the ETag the event carries, only the id of the event.
+	Stamp string
 	// Snapshot orders the configurations of a flag set: the number of the swap of the relay that produced it, which only
 	// grows. A stream never announces a change that is older than the state its client connected at, nor older than
 	// one it announced already. Zero means unknown: the event is not compared with any other.
 	Snapshot uint64
-	// Stamp names the scheduled steps that have taken effect (see [service.ConfigVersioned.ConfigStamp]): empty for
-	// none. It does not change the ETag the event carries, only the id of the event.
-	Stamp string
 }
 
 // ID is the id of the event that announces the configuration, and the id a client resumes with: the ETag, followed by

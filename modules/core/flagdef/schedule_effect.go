@@ -14,17 +14,17 @@ func (f *InternalFlag) DependsOnDate() bool {
 // CrossesBoundary reports whether a date of the flag lies in [from, to]: the date of a scheduled step, or the start or
 // the end of an experimentation window (the flag's own or the one of a step). Both ends count: a step is due at its
 // date, so it is in effect at "from" when its date is "from", and an experimentation window that ends at "from" is
-// still open at "from" and closed just after; whether the flag is served differently is for [InternalFlag.ChangedBetween].
-// It reads dates only, so it is cheap.
-func (f *InternalFlag) CrossesBoundary(from, to time.Time) bool {
-	if to.Before(from) {
+// still open at "from" and closed just after; whether the flag is served differently is for
+// [InternalFlag.ChangedBetween]. It reads dates only, so it is cheap.
+func (f *InternalFlag) CrossesBoundary(from, until time.Time) bool {
+	if until.Before(from) {
 		return false
 	}
 
 	found := false
 
 	f.Boundaries(func(date time.Time) {
-		if !date.Before(from) && !date.After(to) {
+		if !date.Before(from) && !date.After(until) {
 			found = true
 		}
 	})

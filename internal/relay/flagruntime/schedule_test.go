@@ -75,7 +75,10 @@ func TestEngine_ScheduleTick(t *testing.T) {
 		{name: "a tick that moves back does nothing", now: at(11, 0)},
 		{name: "the clock forward again: the step is not news again", now: at(12, 30)},
 		{name: "exactly at the end: the flag is still served", now: at(13, 0)},
-		{name: "one nanosecond after the end: closed", now: at(13, 0).Add(nano), wantSets: 1, wantUpdated: []string{"e"}},
+		{
+			name: "one nanosecond after the end: closed", now: at(13, 0).Add(nano), wantSets: 1,
+			wantUpdated: []string{"e"},
+		},
 		{name: "the same instant again", now: at(13, 0).Add(nano)},
 		{name: "later, nothing is due", now: at(14, 0)},
 	}
@@ -106,19 +109,19 @@ func TestEngine_ScheduleTick_SwapInTheWindow(t *testing.T) {
 	t.Parallel()
 
 	var (
-		armed atomic.Bool
-		rg    atomic.Pointer[rig]
+		armed  atomic.Bool
+		holder atomic.Pointer[rig]
 	)
 
 	r := newRig(t, flagruntime.Hooks{BeforeSwap: func(*flagruntime.Runtime) error {
 		// the tick finds the step on the flag set that the swap replaces
 		if armed.CompareAndSwap(true, false) {
-			rg.Load().eng.ScheduleTick(at(12, 30))
+			holder.Load().eng.ScheduleTick(at(12, 30))
 		}
 
 		return nil
 	}})
-	rg.Store(r)
+	holder.Store(r)
 	r.start()
 
 	objects := objs{
@@ -159,8 +162,8 @@ func TestFlagSet_Stamp(t *testing.T) {
 	require.True(t, ok)
 
 	tests := []struct {
-		name string
 		now  time.Time
+		name string
 	}{
 		{name: "before every date", now: at(10, 0)},
 		{name: "at the start of the window", now: at(11, 0)},

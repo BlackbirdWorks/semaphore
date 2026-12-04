@@ -41,22 +41,22 @@ type rig struct {
 	once   sync.Once
 }
 
-func newRig(t testing.TB, hooks flagruntime.Hooks, opts ...flagruntime.Option) *rig {
-	t.Helper()
+func newRig(tb testing.TB, hooks flagruntime.Hooks, opts ...flagruntime.Option) *rig {
+	tb.Helper()
 
-	return newRigLogger(t, nil, hooks, opts...)
+	return newRigLogger(tb, nil, hooks, opts...)
 }
 
-func newRigLogger(t testing.TB, logger *slog.Logger, hooks flagruntime.Hooks, opts ...flagruntime.Option) *rig {
-	t.Helper()
+func newRigLogger(tb testing.TB, logger *slog.Logger, hooks flagruntime.Hooks, opts ...flagruntime.Option) *rig {
+	tb.Helper()
 
 	harness := &rig{
-		t:       t,
+		t:       tb,
 		holder:  flagruntime.NewHolder(),
 		rounds:  make(chan flagruntime.RoundResult, 1024),
 		emitted: make(chan flagruntime.Change, 1024),
 		done:    make(chan struct{}),
-		label:   fmt.Sprintf("%s-%p", t.Name(), t),
+		label:   fmt.Sprintf("%s-%p", tb.Name(), tb),
 	}
 
 	user := hooks
@@ -78,11 +78,11 @@ func newRigLogger(t testing.TB, logger *slog.Logger, hooks flagruntime.Hooks, op
 
 	harness.eng = flagruntime.NewEngine(
 		logger,
-		newService(t),
+		newService(tb),
 		harness.holder,
 		append([]flagruntime.Option{flagruntime.WithHooks(hooks)}, opts...)...)
 
-	t.Cleanup(harness.stop)
+	tb.Cleanup(harness.stop)
 
 	return harness
 }

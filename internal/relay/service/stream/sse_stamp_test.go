@@ -12,9 +12,9 @@ import (
 )
 
 // stamped is a state with the stamp of the steps that have taken effect.
-func stamped(etag, stamp string, snapshot uint64) stream.State {
+func stamped(stamp string) stream.State {
 	return func() (stream.ConfigIdentity, error) {
-		return stream.ConfigIdentity{ETag: etag, Stamp: stamp, Snapshot: snapshot}, nil
+		return stream.ConfigIdentity{ETag: etagB, Stamp: stamp, Snapshot: 6}, nil
 	}
 }
 
@@ -46,22 +46,22 @@ func TestSSEService_ScheduleEventHasItsOwnID(t *testing.T) {
 	}{
 		{
 			name: "a client with the id of the configuration is told of the step", lastID: etagB,
-			state: stamped(etagB, "", 6), live: []string{"s1"}, want: []string{stepOne},
+			state: stamped(""), live: []string{"s1"}, want: []string{stepOne},
 		},
 		{
 			name: "a client with the id of the step is not told of it again", lastID: stepOne,
-			state: stamped(etagB, "s1", 6), live: []string{"s1", "s2"}, want: []string{stepTwo},
+			state: stamped("s1"), live: []string{"s1", "s2"}, want: []string{stepTwo},
 		},
 		{
-			name: "a client that reconnects after the step with the id of the configuration is told at once",
-			lastID: etagB, state: stamped(etagB, "s1", 6), catchUp: []string{stepOne}, live: []string{"s1"},
+			name:   "a client that reconnects after the step with the id of the configuration is told at once",
+			lastID: etagB, state: stamped("s1"), catchUp: []string{stepOne}, live: []string{"s1"},
 		},
 		{
-			name: "a client with no id is told of the step", state: stamped(etagB, "", 6), live: []string{"s1"},
+			name: "a client with no id is told of the step", state: stamped(""), live: []string{"s1"},
 			want: []string{stepOne},
 		},
 		{
-			name: "a configuration with no step has the id of its ETag", lastID: etagB, state: stamped(etagB, "", 6),
+			name: "a configuration with no step has the id of its ETag", lastID: etagB, state: stamped(""),
 			live: []string{""}, want: nil,
 		},
 	}

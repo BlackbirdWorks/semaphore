@@ -103,9 +103,9 @@ func (f *FlagSet) dueIn(from, to time.Time) bool {
 // their next poll. It queues nothing when no flag is served differently, and the first tick only records its time. A
 // tick whose time is not after the previous one does nothing and keeps that time: a clock that moves back does not make
 // the same step news again when it moves forward. Changes of several ticks that were not handed over yet merge like the
-// changes of several swaps, and a flag set that a swap replaced before its change was taken is computed again on the new
-// one. The work is a read of the current runtime; the queue is the engine's, which takes the changes in its own loop. A
-// flag set with no date in the window costs one search. It returns the number of flag sets with a change. Call it from
+// changes of several swaps, and a flag set that a swap replaced before its change was taken is computed again on the
+// new one. The work is a read of the current runtime; the queue is the engine's, which takes the changes in its own
+// loop. A flag set with no date in the window costs one search. It returns the number of flag sets with a change. Call it from
 // one goroutine, with the time of the clock of the relay.
 func (e *Engine) ScheduleTick(now time.Time) int {
 	e.sched.mu.Lock()
@@ -198,7 +198,8 @@ func (e *Engine) takeScheduled() {
 	e.sched.pending = nil
 	e.sched.mu.Unlock()
 
-	for _, item := range pending {
+	for idx := range pending {
+		item := &pending[idx]
 		name := item.change.FlagSet
 
 		set, present := e.cur.FlagSets[name]
@@ -216,7 +217,9 @@ func (e *Engine) takeScheduled() {
 			}
 
 			change.Diff = diff
-			change.Config = &ConfigIdentity{ModifiedAt: set.ModifiedAt, ETag: set.ConfigETag(), Stamp: set.Stamp(item.to)}
+			change.Config = &ConfigIdentity{
+				ModifiedAt: set.ModifiedAt, ETag: set.ConfigETag(), Stamp: set.Stamp(item.to),
+			}
 		}
 
 		_, known := e.announced[name]

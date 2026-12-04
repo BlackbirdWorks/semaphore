@@ -23,9 +23,9 @@ const (
 	LeftOutCleared
 )
 
-// Observe compares the counts of the table with the ones of the last read, and remembers them. The first read of a table
-// with something left out is a change, and so is the first one after a read that left nothing out. Two reads with the
-// same counts are the same state even if the rows differ: the counts are what the store knows without keeping the
+// Observe compares the counts of the table with the ones of the last read, and remembers them. The first read of a
+// table with something left out is a change, and so is the first one after a read that left nothing out. Two reads with
+// the same counts are the same state even if the rows differ: the counts are what the store knows without keeping the
 // names of the rows.
 func (l *LeftOut) Observe(table string, notFlag, replaced int) LeftOutChange {
 	l.mu.Lock()

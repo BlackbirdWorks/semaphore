@@ -345,7 +345,7 @@ func (v *view) GetCacheRefreshDate() time.Time { return v.set.ModifiedAt }
 // ConfigETag is the identity of the configuration of the flag set.
 func (v *view) ConfigETag() string { return v.set.ConfigETag() }
 
-// ConfigStamp names the scheduled steps that have taken effect at the time of the call (see [flagruntime.FlagSet.Stamp]).
+// ConfigStamp names the scheduled steps that have taken effect now (see [flagruntime.FlagSet.Stamp]).
 func (v *view) ConfigStamp() string { return v.set.Stamp(clock.Now()) }
 
 // ConfigSnapshot is the snapshot of the swap that produced the configuration of the flag set: the view is made when
