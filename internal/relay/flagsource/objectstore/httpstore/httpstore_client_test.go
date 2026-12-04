@@ -214,19 +214,18 @@ func TestNew_ClientSectionOneConnectionStall(t *testing.T) {
 		release = make(chan struct{})
 	)
 
+	// the server holds every request until it is released: the held one times out first and frees the connection, and
+	// the one that waited for it is held in turn and ends at its own timeout
 	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) == 1 {
 			close(started)
-
-			select {
-			case <-release:
-			case <-r.Context().Done():
-			}
-
-			return
 		}
 
-		_, _ = w.Write([]byte(helloBody))
+		select {
+		case <-release:
+			_, _ = w.Write([]byte(helloBody))
+		case <-r.Context().Done():
+		}
 	}))
 
 	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
