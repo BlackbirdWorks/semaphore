@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -125,10 +125,10 @@ func TestCustomPortExamplesWorkAndArePublishedAsWritten(t *testing.T) {
 	source1 := &stringRetriever{flags: flags}
 	sink := &countExporter{}
 
-	client, err := ffclient.New(&ffclient.Config{
+	client, err := semaphore.New(&semaphore.Config{
 		Retriever:     source1,
 		LeveledLogger: slog.New(slog.DiscardHandler),
-		DataExporters: []ffclient.DataExporter{{Exporter: sink, FlushInterval: time.Hour}},
+		DataExporters: []semaphore.DataExporter{{Exporter: sink, FlushInterval: time.Hour}},
 	})
 	require.NoError(t, err)
 

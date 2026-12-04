@@ -1,4 +1,4 @@
-package ffclient_test
+package semaphore_test
 
 import (
 	"testing"
@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -22,15 +22,15 @@ func TestValidTrackingEvent(t *testing.T) {
 	t.Parallel()
 
 	exp := mock.TrackingEventExporter{Bulk: false}
-	goff, err := ffclient.New(&ffclient.Config{
+	goff, err := semaphore.New(&semaphore.Config{
 		PollingInterval: 500 * time.Millisecond,
 		Retriever:       &fileretriever.Retriever{Path: "./testdata/flag-config.yaml"},
-		DataExporters: []ffclient.DataExporter{
+		DataExporters: []semaphore.DataExporter{
 			{
 				FlushInterval:     100 * time.Millisecond,
 				MaxEventInMemory:  100,
 				Exporter:          &exp,
-				ExporterEventType: ffclient.TrackingEventExporter,
+				ExporterEventType: semaphore.TrackingEventExporter,
 			},
 		},
 	})

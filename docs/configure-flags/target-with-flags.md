@@ -138,7 +138,7 @@ evaluation:
 ### Go Module
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
   // ...
   Environment: "prod",
   // ...

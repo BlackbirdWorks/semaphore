@@ -22,26 +22,26 @@ This is a streaming exporter (not a bulk exporter): it creates one span per feat
 
 ## Configure the Go module
 
-Provide an `&opentelemetryexporter.Exporter{}` in `ffclient.Config.DataExporter.Exporter` and optionally override the tracer name with `TracerName`:
+Provide an `&opentelemetryexporter.Exporter{}` in `semaphore.Config.DataExporter.Exporter` and optionally override the tracer name with `TracerName`:
 
 ```go
 import (
-    ffclient "github.com/blackbirdworks/semaphore"
+    "github.com/blackbirdworks/semaphore"
     "github.com/blackbirdworks/semaphore/exporter/opentelemetryexporter"
 )
 
 // ... initialize your OpenTelemetry TracerProvider here (OTLP, resource, etc.) ...
 
-cfg := ffclient.Config{
+cfg := semaphore.Config{
     // ... other config ...
-    DataExporter: ffclient.DataExporter{
+    DataExporter: semaphore.DataExporter{
         Exporter: &opentelemetryexporter.Exporter{
             TracerName: "app-featureflags", // optional, default: "semaphore"
         },
     },
 }
 
-client, _ := ffclient.New(cfg)
+client, _ := semaphore.New(cfg)
 defer client.Close()
 ```
 

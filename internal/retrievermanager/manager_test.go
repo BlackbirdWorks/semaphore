@@ -445,7 +445,7 @@ func newPollingManager(
 
 	logger := slog.New(slog.DiscardHandler)
 	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
-	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in ffclient.Config.
+	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in semaphore.Config.
 	return retrievermanager.NewManager(retrievermanager.ManagerConfig{
 		FileFormat:          protocol.FormatJSON,
 		PollingInterval:     pollingInterval,

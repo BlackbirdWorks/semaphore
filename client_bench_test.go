@@ -1,6 +1,6 @@
 //go:build bench
 
-package ffclient_test
+package semaphore_test
 
 import (
 	"fmt"
@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -29,10 +29,10 @@ const (
 
 // newFixtureClient starts a client on the benchmark fixture, closed when the benchmark ends. It fails the
 // benchmark on error so that it never runs against an empty flag set.
-func newFixtureClient(b *testing.B) *ffclient.GoFeatureFlag {
+func newFixtureClient(b *testing.B) *semaphore.Client {
 	b.Helper()
 
-	client, err := ffclient.New(&ffclient.Config{
+	client, err := semaphore.New(&semaphore.Config{
 		PollingInterval: 1 * time.Second,
 		Retriever:       &fileretriever.Retriever{Path: "testdata/benchmark/flag-config.yaml"},
 	})
@@ -55,7 +55,7 @@ func fixtureUsers() []ffcontext.Context {
 
 // benchVariation runs one evaluation per iteration on the fixture client, for the users in turn. The error of every
 // call is checked, so the evaluation cannot be dropped, and the allocations are reported.
-func benchVariation(b *testing.B, call func(*ffclient.GoFeatureFlag, ffcontext.Context) error) {
+func benchVariation(b *testing.B, call func(*semaphore.Client, ffcontext.Context) error) {
 	b.Helper()
 
 	client := newFixtureClient(b)
@@ -88,7 +88,7 @@ func BenchmarkAllFlags(b *testing.B) {
 }
 
 func BenchmarkBoolVar_NoRule100(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.BoolVariation("bool-no-rule-100", user, false)
 
 		return err
@@ -96,7 +96,7 @@ func BenchmarkBoolVar_NoRule100(b *testing.B) {
 }
 
 func BenchmarkBoolVar_NoRule0(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.BoolVariation("bool-no-rule-0", user, false)
 
 		return err
@@ -104,7 +104,7 @@ func BenchmarkBoolVar_NoRule0(b *testing.B) {
 }
 
 func BenchmarkBoolVar_NoRule50(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.BoolVariation("bool-no-rule-50", user, false)
 
 		return err
@@ -112,7 +112,7 @@ func BenchmarkBoolVar_NoRule50(b *testing.B) {
 }
 
 func BenchmarkBoolVar_Rule(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.BoolVariation("bool-rule", user, false)
 
 		return err
@@ -120,7 +120,7 @@ func BenchmarkBoolVar_Rule(b *testing.B) {
 }
 
 func BenchmarkBoolVar_RuleComplex(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.BoolVariation("bool-rule-complex", user, false)
 
 		return err
@@ -128,7 +128,7 @@ func BenchmarkBoolVar_RuleComplex(b *testing.B) {
 }
 
 func BenchmarkBoolVar_RolloutProgressive(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.BoolVariation("bool-rollout-progressive", user, false)
 
 		return err
@@ -136,7 +136,7 @@ func BenchmarkBoolVar_RolloutProgressive(b *testing.B) {
 }
 
 func BenchmarkBoolVar_RolloutScheduled(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.BoolVariation("bool-rollout-scheduled", user, false)
 
 		return err
@@ -144,7 +144,7 @@ func BenchmarkBoolVar_RolloutScheduled(b *testing.B) {
 }
 
 func BenchmarkStringVar_NoRule100(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.StringVariation("string-no-rule-100", user, fixtures.LogLevelError)
 
 		return err
@@ -152,7 +152,7 @@ func BenchmarkStringVar_NoRule100(b *testing.B) {
 }
 
 func BenchmarkStringVar_NoRule0(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.StringVariation("string-no-rule-0", user, fixtures.LogLevelError)
 
 		return err
@@ -160,7 +160,7 @@ func BenchmarkStringVar_NoRule0(b *testing.B) {
 }
 
 func BenchmarkStringVar_NoRule50(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.StringVariation("string-no-rule-50", user, fixtures.LogLevelError)
 
 		return err
@@ -168,7 +168,7 @@ func BenchmarkStringVar_NoRule50(b *testing.B) {
 }
 
 func BenchmarkStringVar_Rule(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.StringVariation("string-rule", user, fixtures.LogLevelError)
 
 		return err
@@ -176,7 +176,7 @@ func BenchmarkStringVar_Rule(b *testing.B) {
 }
 
 func BenchmarkStringVar_RuleComplex(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.StringVariation("string-rule-complex", user, fixtures.LogLevelError)
 
 		return err
@@ -184,7 +184,7 @@ func BenchmarkStringVar_RuleComplex(b *testing.B) {
 }
 
 func BenchmarkStringVar_RolloutProgressive(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.StringVariation("string-rollout-progressive", user, fixtures.LogLevelError)
 
 		return err
@@ -192,7 +192,7 @@ func BenchmarkStringVar_RolloutProgressive(b *testing.B) {
 }
 
 func BenchmarkStringVar_RolloutScheduled(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.StringVariation("string-rollout-scheduled", user, fixtures.LogLevelError)
 
 		return err
@@ -200,7 +200,7 @@ func BenchmarkStringVar_RolloutScheduled(b *testing.B) {
 }
 
 func BenchmarkIntVar_NoRule100(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.IntVariation("int-no-rule-100", user, 4)
 
 		return err
@@ -208,7 +208,7 @@ func BenchmarkIntVar_NoRule100(b *testing.B) {
 }
 
 func BenchmarkIntVar_NoRule0(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.IntVariation("int-no-rule-0", user, 4)
 
 		return err
@@ -216,7 +216,7 @@ func BenchmarkIntVar_NoRule0(b *testing.B) {
 }
 
 func BenchmarkIntVar_NoRule50(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.IntVariation("int-no-rule-50", user, 4)
 
 		return err
@@ -224,7 +224,7 @@ func BenchmarkIntVar_NoRule50(b *testing.B) {
 }
 
 func BenchmarkIntVar_Rule(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.IntVariation("int-rule", user, 4)
 
 		return err
@@ -232,7 +232,7 @@ func BenchmarkIntVar_Rule(b *testing.B) {
 }
 
 func BenchmarkIntVar_RuleComplex(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.IntVariation("int-rule-complex", user, 4)
 
 		return err
@@ -240,7 +240,7 @@ func BenchmarkIntVar_RuleComplex(b *testing.B) {
 }
 
 func BenchmarkIntVar_RolloutProgressive(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.IntVariation("int-rollout-progressive", user, 4)
 
 		return err
@@ -248,7 +248,7 @@ func BenchmarkIntVar_RolloutProgressive(b *testing.B) {
 }
 
 func BenchmarkIntVar_RolloutScheduled(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.IntVariation("int-rollout-scheduled", user, 4)
 
 		return err
@@ -256,7 +256,7 @@ func BenchmarkIntVar_RolloutScheduled(b *testing.B) {
 }
 
 func BenchmarkFloat64Var_NoRule100(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.Float64Variation("float64-no-rule-100", user, 4.0)
 
 		return err
@@ -264,7 +264,7 @@ func BenchmarkFloat64Var_NoRule100(b *testing.B) {
 }
 
 func BenchmarkFloat64Var_NoRule0(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.Float64Variation("float64-no-rule-0", user, 4.0)
 
 		return err
@@ -272,7 +272,7 @@ func BenchmarkFloat64Var_NoRule0(b *testing.B) {
 }
 
 func BenchmarkFloat64Var_NoRule50(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.Float64Variation("float64-no-rule-50", user, 4.0)
 
 		return err
@@ -280,7 +280,7 @@ func BenchmarkFloat64Var_NoRule50(b *testing.B) {
 }
 
 func BenchmarkFloat64Var_Rule(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.Float64Variation("float64-rule", user, 4.0)
 
 		return err
@@ -288,7 +288,7 @@ func BenchmarkFloat64Var_Rule(b *testing.B) {
 }
 
 func BenchmarkFloat64Var_RuleComplex(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.Float64Variation("float64-rule-complex", user, 4.0)
 
 		return err
@@ -296,7 +296,7 @@ func BenchmarkFloat64Var_RuleComplex(b *testing.B) {
 }
 
 func BenchmarkFloat64Var_RolloutProgressive(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.Float64Variation("float64-rollout-progressive", user, 4.0)
 
 		return err
@@ -304,7 +304,7 @@ func BenchmarkFloat64Var_RolloutProgressive(b *testing.B) {
 }
 
 func BenchmarkFloat64Var_RolloutScheduled(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.Float64Variation("float64-rollout-scheduled", user, 4.0)
 
 		return err
@@ -312,7 +312,7 @@ func BenchmarkFloat64Var_RolloutScheduled(b *testing.B) {
 }
 
 func BenchmarkJSONVar_NoRule100(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONVariation("json-no-rule-100", user, map[string]any{sdkDefault: fixtures.FlagsetDefault})
 
 		return err
@@ -320,7 +320,7 @@ func BenchmarkJSONVar_NoRule100(b *testing.B) {
 }
 
 func BenchmarkJSONVar_NoRule0(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONVariation("json-no-rule-0", user, map[string]any{sdkDefault: fixtures.FlagsetDefault})
 
 		return err
@@ -328,7 +328,7 @@ func BenchmarkJSONVar_NoRule0(b *testing.B) {
 }
 
 func BenchmarkJSONVar_NoRule50(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONVariation("json-no-rule-50", user, map[string]any{sdkDefault: fixtures.FlagsetDefault})
 
 		return err
@@ -336,7 +336,7 @@ func BenchmarkJSONVar_NoRule50(b *testing.B) {
 }
 
 func BenchmarkJSONVar_Rule(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONVariation("json-rule", user, map[string]any{sdkDefault: fixtures.FlagsetDefault})
 
 		return err
@@ -344,7 +344,7 @@ func BenchmarkJSONVar_Rule(b *testing.B) {
 }
 
 func BenchmarkJSONVar_RuleComplex(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONVariation("json-rule-complex", user, map[string]any{sdkDefault: fixtures.FlagsetDefault})
 
 		return err
@@ -352,7 +352,7 @@ func BenchmarkJSONVar_RuleComplex(b *testing.B) {
 }
 
 func BenchmarkJSONVar_RolloutProgressive(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONVariation(
 			"json-rollout-progressive",
 			user,
@@ -364,7 +364,7 @@ func BenchmarkJSONVar_RolloutProgressive(b *testing.B) {
 }
 
 func BenchmarkJSONVar_RolloutScheduled(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONVariation(
 			"json-rollout-scheduled",
 			user,
@@ -376,7 +376,7 @@ func BenchmarkJSONVar_RolloutScheduled(b *testing.B) {
 }
 
 func BenchmarkJSONArrayVar_NoRule100(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONArrayVariation("jsonArr-no-rule-100", user, []any{sdkDefault, fixtures.FlagsetDefault})
 
 		return err
@@ -384,7 +384,7 @@ func BenchmarkJSONArrayVar_NoRule100(b *testing.B) {
 }
 
 func BenchmarkJSONArrayVar_NoRule0(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONArrayVariation("jsonArr-no-rule-0", user, []any{sdkDefault, fixtures.FlagsetDefault})
 
 		return err
@@ -392,7 +392,7 @@ func BenchmarkJSONArrayVar_NoRule0(b *testing.B) {
 }
 
 func BenchmarkJSONArrayVar_NoRule50(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONArrayVariation("jsonArr-no-rule-50", user, []any{sdkDefault, fixtures.FlagsetDefault})
 
 		return err
@@ -400,7 +400,7 @@ func BenchmarkJSONArrayVar_NoRule50(b *testing.B) {
 }
 
 func BenchmarkJSONArrayVar_Rule(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONArrayVariation("jsonArr-rule", user, []any{sdkDefault, fixtures.FlagsetDefault})
 
 		return err
@@ -408,7 +408,7 @@ func BenchmarkJSONArrayVar_Rule(b *testing.B) {
 }
 
 func BenchmarkJSONArrayVar_RuleComplex(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONArrayVariation("jsonArr-rule-complex", user, []any{sdkDefault, fixtures.FlagsetDefault})
 
 		return err
@@ -416,7 +416,7 @@ func BenchmarkJSONArrayVar_RuleComplex(b *testing.B) {
 }
 
 func BenchmarkJSONArrayVar_RolloutProgressive(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONArrayVariation(
 			"jsonArr-rollout-progressive",
 			user,
@@ -428,7 +428,7 @@ func BenchmarkJSONArrayVar_RolloutProgressive(b *testing.B) {
 }
 
 func BenchmarkJSONArrayVar_RolloutScheduled(b *testing.B) {
-	benchVariation(b, func(client *ffclient.GoFeatureFlag, user ffcontext.Context) error {
+	benchVariation(b, func(client *semaphore.Client, user ffcontext.Context) error {
 		_, err := client.JSONArrayVariation(
 			"jsonArr-rollout-scheduled",
 			user,
@@ -439,32 +439,32 @@ func BenchmarkJSONArrayVar_RolloutScheduled(b *testing.B) {
 	})
 }
 
-func newBenchClient(b *testing.B, yaml string, withExporter bool) *ffclient.GoFeatureFlag {
+func newBenchClient(b *testing.B, yaml string, withExporter bool) *semaphore.Client {
 	b.Helper()
 	dir := b.TempDir()
 	path := filepath.Join(dir, "flags.yaml")
 	require.NoError(b, os.WriteFile(path, []byte(yaml), 0o600))
 
-	cfg := ffclient.Config{
+	cfg := semaphore.Config{
 		PollingInterval: time.Hour,
 		Retriever:       &fileretriever.Retriever{Path: path},
 	}
 	if withExporter {
-		cfg.DataExporter = ffclient.DataExporter{
+		cfg.DataExporter = semaphore.DataExporter{
 			FlushInterval:    time.Second,
 			MaxEventInMemory: 10000,
 			Exporter:         loadtest.NewExporter(loadtest.ExporterDiscard),
 		}
 	}
 
-	c, err := ffclient.New(&cfg)
+	c, err := semaphore.New(&cfg)
 	require.NoError(b, err)
 
 	return c
 }
 
 // getScenarioClient starts a client on the scenarios flags, closed when the benchmark ends.
-func getScenarioClient(b *testing.B) *ffclient.GoFeatureFlag {
+func getScenarioClient(b *testing.B) *semaphore.Client {
 	b.Helper()
 	c := newBenchClient(b, loadtest.FlagsYAML(), true)
 	b.Cleanup(c.Close)
@@ -487,7 +487,7 @@ func benchContext(i int) ffcontext.EvaluationContext {
 		Build()
 }
 
-func evalOne(client *ffclient.GoFeatureFlag, key, typ string, ctx ffcontext.Context) error {
+func evalOne(client *semaphore.Client, key, typ string, ctx ffcontext.Context) error {
 	var err error
 
 	switch typ {

@@ -11,7 +11,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 
 ## Where things are
 
-- Root `.go` files: the engine, `package ffclient` (`feature_flag.go`, `variation*.go`, `config*.go`, `tracking.go`).
+- Root `.go` files: the engine, `package semaphore` (`client.go`, `variation*.go`, `config*.go`, `tracking.go`).
 - `cmd/relayproxy/`: `main.go` and `relayapp` (the wiring of the relay proxy); the relay itself is in `internal/relay/` (`net/http` ServeMux, huma operations, `log/slog`, Prometheus, OpenTelemetry); the OpenAPI document is generated from the registered operations at runtime (`api.OpenAPI`), `internal/relay/api/testdata/fixtures/openapi.json` pins it.
 - `cmd/cli/`, `cmd/jsonschema-generator/`: command line (`evaluate`, `lint`, `generate`) and the schema generator.
 - `modules/core/`: flag definitions, evaluation context, evaluation, segments, `clock` (directories of the root module, not separate modules).
@@ -24,7 +24,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - `openfeature/provider_tests/`: compatibility tests of the relay proxy against real OpenFeature providers.
 - `.github/ci-scripts/`: CI helper scripts (test sharding, coverage, fuzz); `docs/`: Markdown documentation (`docs/README.md`) and inline VitePress site (`docs/.vitepress/`).
 - `.schema/flag-schema.json`: JSON schema of the flag file.
-- Entry points: `ffclient.New()`, `cmd/relayproxy/main.go`, `cmd/cli/main.go`; interfaces `Retriever`, `Exporter`, `Notifier`.
+- Entry points: `semaphore.New()`, `cmd/relayproxy/main.go`, `cmd/cli/main.go`; interfaces `Retriever`, `Exporter`, `Notifier`.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 # Retrievers
 
-A **retriever** loads flag configuration into the Go module (`ffclient`) from a file, URL, bucket, Git repository,
+A **retriever** loads flag configuration into the Go module (`semaphore`) from a file, URL, bucket, Git repository,
 Kubernetes ConfigMap or database. The relay proxy does not run retrievers: it reads
 [flag set files](../relay-proxy/flag-sources.md) from a bucket, directory, server, repository, ConfigMap or database
 through a [connection](connections.md).
@@ -10,7 +10,7 @@ through a [connection](connections.md).
 Several retrievers in the Go module; a later retriever wins on a duplicate flag key:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 10 * time.Second,
     Retrievers: []retriever.Retriever{
         &fileretriever.Retriever{Path: "flags/base.yaml"},

@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
@@ -87,10 +87,10 @@ func (c *collector) Export(_ context.Context, events []exporter.ExportableEvent)
 // versionOne starts a version 1 client on a flag file. It exports to sink when sink is not nil.
 func versionOne(
 	tb testing.TB, path string, enrichment map[string]any, env string, sink *collector,
-) *ffclient.GoFeatureFlag {
+) *semaphore.Client {
 	tb.Helper()
 
-	cfg := ffclient.Config{
+	cfg := semaphore.Config{
 		PollingInterval:             time.Hour,
 		Retriever:                   &fileretriever.Retriever{Path: path},
 		FileFormat:                  formatOf(path),
@@ -99,12 +99,12 @@ func versionOne(
 	}
 
 	if sink != nil {
-		cfg.DataExporter = ffclient.DataExporter{
+		cfg.DataExporter = semaphore.DataExporter{
 			FlushInterval: time.Hour, MaxEventInMemory: 100000, Exporter: sink,
 		}
 	}
 
-	client, err := ffclient.New(&cfg)
+	client, err := semaphore.New(&cfg)
 	require.NoError(tb, err)
 
 	tb.Cleanup(client.Close)

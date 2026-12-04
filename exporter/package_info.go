@@ -2,9 +2,9 @@
 //
 // These exporters are usable in your init configuration.
 //
-//	client, err := ffclient.New(&ffclient.Config{
+//	client, err := semaphore.New(&semaphore.Config{
 //	  //...
-//	   DataExporter: ffclient.DataExporter{
+//	   DataExporter: semaphore.DataExporter{
 //	   FlushInterval:   10 * time.Second,
 //	   MaxEventInMemory: 1000,
 //	   Exporter: &s3exporterv2.Exporter{

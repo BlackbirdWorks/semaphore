@@ -27,7 +27,7 @@ provider, err := resolver.New(store, &resolver.Options{
         "beta": {TTL: time.Minute, NegativeTTL: 10 * time.Second, MaxEntries: 50000},
     },
 })
-client, err := ffclient.New(&ffclient.Config{ /* ... */ Segments: catalog, SegmentProvider: provider })
+client, err := semaphore.New(&semaphore.Config{ /* ... */ Segments: catalog, SegmentProvider: provider })
 ```
 
 - `redissegment.New` takes any go-redis client (a single node, a failover set or a cluster). `Dial` builds the client from

@@ -46,13 +46,13 @@ func (e *EnrichedContext) AddCustomAttribute(name string, value any) {
 	e.merged.AddCustomAttribute(name, value)
 }
 
-// ExtractGOFFProtectedFields reads the protected fields where the enrichment can have set them.
-func (e *EnrichedContext) ExtractGOFFProtectedFields() ffcontext.GoffContextSpecifics {
+// ExtractProtectedFields reads the protected fields where the enrichment can have set them.
+func (e *EnrichedContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
 	if e.hasProtected {
-		return e.merged.ExtractGOFFProtectedFields()
+		return e.merged.ExtractProtectedFields()
 	}
 
-	return e.Context.ExtractGOFFProtectedFields()
+	return e.Context.ExtractProtectedFields()
 }
 
 // IsAnonymous is the merged "anonymous" attribute when the enrichment sets it (as it was when the

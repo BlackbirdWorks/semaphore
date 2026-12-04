@@ -21,7 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/thejerf/slogassert"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
@@ -354,14 +354,14 @@ func TestAddExporterMetadataFromContextToExporter(t *testing.T) {
 			t.Parallel()
 
 			mockExporter := &mock.Exporter{}
-			config := ffclient.Config{
+			config := semaphore.Config{
 				Retriever: &fileretriever.Retriever{Path: "../testdata/flag-config.yaml"},
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					Exporter:      mockExporter,
 					FlushInterval: 100 * time.Millisecond,
 				},
 			}
-			goff, err := ffclient.New(&config)
+			goff, err := semaphore.New(&config)
 			require.NoError(t, err)
 
 			defer goff.Close()
@@ -531,14 +531,14 @@ func TestDataExporterManager_ValidateNumberOfEvents(t *testing.T) {
 			t.Parallel()
 
 			mockExporter := mock.Exporter{Bulk: true}
-			// Init ffclient with a file retriever.
-			client, err := ffclient.New(&ffclient.Config{
+			// Init the client with a file retriever.
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: 10 * time.Second,
 				LeveledLogger:   slog.Default(),
 				Retriever: &fileretriever.Retriever{
 					Path: "../testdata/flag-config.yaml",
 				},
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					FlushInterval:    150 * time.Millisecond,
 					MaxEventInMemory: 100,
 					Exporter:         &mockExporter,

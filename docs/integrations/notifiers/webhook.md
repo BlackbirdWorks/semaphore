@@ -110,10 +110,10 @@ notifiers:
 
 ## Configure the Go module
 
-Add `&webhooknotifier.Notifier` to `ffclient.Config.Notifiers`:
+Add `&webhooknotifier.Notifier` to `semaphore.Config.Notifiers`:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     // ...
     Notifiers: []notifier.Notifier{
         &webhooknotifier.Notifier{
