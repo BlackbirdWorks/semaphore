@@ -176,6 +176,11 @@ type Fixture struct {
 	Backend Backend
 	// Unsupported lists the capabilities the backend cannot arrange, with the reason.
 	Unsupported Waivers
+	// InFlightError says which error a read that runs while the object is being replaced may return and still be
+	// right: a retryable answer that the read was older than another one (a store that refuses to go back in time).
+	// Nil tolerates none. The reads of the concurrent case that fail with it are dropped, and the case then reads the
+	// object once more: that read must be the last content written.
+	InFlightError func(error) bool
 }
 
 // Waivers are the capabilities a store does not offer, with the reason, as the test of the store states them.

@@ -1,10 +1,12 @@
 package configmapstore_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 )
 
@@ -30,7 +32,11 @@ func fixture(t *testing.T) storetest.Fixture {
 	api, srv := startAPI(t)
 	store := storeOn(t, srv.URL, nil)
 
-	return storetest.Fixture{Store: store, Backend: backend{api: api}, Unsupported: waivers()}
+	return storetest.Fixture{
+		Store: store, Backend: backend{api: api}, Unsupported: waivers(),
+		// a read that overlaps another and is older than it is refused, as a retryable answer
+		InFlightError: func(err error) bool { return errors.Is(err, configmapstore.ErrStaleRead) },
+	}
 }
 
 func TestConformance_ConfigMapStore(t *testing.T) {

@@ -146,11 +146,11 @@ func (w *watchState) began() int {
 
 // admit decides whether a read is the newest state or goes back, and remembers it when it is taken. A ConfigMap with
 // another uid is a new object (deleted and made again): always taken. A version that is no number, or not lower, is
-// taken. A lower number of the same object, in a read that began after the newer read had ended, is refused, until
-// staleLimit reads in a row say it: the cluster went back, so the read is taken. A lower number in a read that
-// overlapped the newer one is just a slow answer of an earlier request (the reads of the lanes run at the same time):
-// it is taken and remembers nothing. It returns whether the read is taken, and whether the cluster went back (the
-// caller warns once).
+// taken. A lower number of the same object is refused. When the read began after the newer read had ended, staleLimit
+// such reads in a row say that the cluster went back: the read is taken. A lower number in a read that overlapped the
+// newer one is the slow answer of an earlier request (the lanes read at the same time): it is refused too, and counts
+// for nothing, so that concurrent laggards never force a go-back. It returns whether the read is taken, and whether
+// the cluster went back (the caller warns once).
 func (w *watchState) admit(uid, version string, began int) (bool, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -164,7 +164,9 @@ func (w *watchState) admit(uid, version string, began int) (bool, bool) {
 	}
 
 	if began < w.applied {
-		return true, false
+		w.status.StaleReads++
+
+		return false, false
 	}
 
 	w.lower++

@@ -781,6 +781,10 @@ func caseETagDescribesBytes(t TB, fixture Fixture) {
 		group.Go(func() {
 			for range reads {
 				obj, err := get(t.Context(), t, fixture, keyMain, "", bigLimit)
+				if err != nil && fixture.InFlightError != nil && fixture.InFlightError(err) {
+					continue
+				}
+
 				if !assert.NoError(t, err) { //nolint:testifylint // require is not allowed off the test goroutine
 					return
 				}
@@ -795,6 +799,9 @@ func caseETagDescribesBytes(t TB, fixture Fixture) {
 	}
 
 	group.Wait()
+
+	// the last write was contentA: whatever the reads of the storm saw, the next one ends on it
+	sameBytes(t, contentA, mustGet(t, fixture, keyMain, "", bigLimit).Bytes, "the read after the storm is the last write")
 
 	contentOf := map[string][]byte{}
 

@@ -831,3 +831,98 @@ func TestConfigMapStore_Kubeconfig_InsecureTLS(t *testing.T) {
 	require.NoError(t, err, "the certificate is not checked")
 	assert.Equal(t, "insecure\n", string(got.Bytes))
 }
+
+// TestConfigMapStore_Get_StaleOverlap: a read that was slow, and answers an older version of the ConfigMap after a newer
+// read has ended, is a stale read as well: the state served stays the newest, however many laggards there are, and
+// laggards never add up to a go-back.
+func TestConfigMapStore_Get_StaleOverlap(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		laggards  int
+		wantStale uint64
+	}{
+		{name: "one lagging read", laggards: 1, wantStale: 1},
+		{name: "three lagging reads do not force a go-back", laggards: 3, wantStale: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			api, srv := startAPI(t)
+			api.Create(nsName, cmName, map[string]string{keyFlags: "twelve\n"})
+			api.SetVersion(nsName, cmName, 12)
+
+			store := storeOn(t, srv.URL, nil)
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			ctx := logctx.With(t.Context(), logger)
+
+			got, err := read(ctx, store, keyFlags, "")
+			require.NoError(t, err)
+			assert.Equal(t, "twelve\n", string(got.Bytes))
+
+			// the lagging answer: version 11, "old". Its response is held half way, on a channel the test owns
+			api.SetKey(nsName, cmName, keyFlags, []byte("old\n"))
+			api.SetVersion(nsName, cmName, 11)
+
+			entered, release := make(chan struct{}, tt.laggards), make(chan struct{})
+			api.Stall(func(ctx context.Context) error {
+				entered <- struct{}{}
+
+				select {
+				case <-release:
+					return nil
+				case <-ctx.Done():
+					return context.Cause(ctx)
+				}
+			})
+
+			answers := make(chan error, tt.laggards)
+			contents := make(chan string, tt.laggards)
+
+			for range tt.laggards {
+				go func() {
+					obj, readErr := read(ctx, store, keyFlags, "")
+					contents <- string(obj.Bytes)
+					answers <- readErr
+				}()
+			}
+
+			for range tt.laggards {
+				<-entered
+			}
+
+			api.Stall(nil)
+
+			// meanwhile a read of version 13 starts and ends
+			api.SetKey(nsName, cmName, keyFlags, []byte("thirteen\n"))
+			api.SetVersion(nsName, cmName, 13)
+
+			got, err = read(ctx, store, keyFlags, "")
+			require.NoError(t, err)
+			assert.Equal(t, "thirteen\n", string(got.Bytes))
+
+			// the held reads return, with version 11: refused, with nothing of the old content
+			close(release)
+
+			for range tt.laggards {
+				readErr := <-answers
+				require.ErrorIs(t, readErr, configmapstore.ErrStaleRead)
+
+				fetchErr, ok := errorAs(readErr)
+				require.True(t, ok)
+				assert.True(t, fetchErr.Retryable)
+				assert.Empty(t, <-contents, "no content with a refused read")
+			}
+
+			assert.Equal(t, tt.wantStale, store.WatchStatus().StaleReads)
+			assert.Empty(t, warnings(logs), "laggards are no go-back")
+
+			got, err = read(ctx, store, keyFlags, "")
+			require.NoError(t, err)
+			assert.Equal(t, "thirteen\n", string(got.Bytes), "the newest state is still the one served")
+		})
+	}
+}
