@@ -150,7 +150,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "retriever/shared", Layer: layerSupport},
 		{Path: "exporter/filebatch", Layer: layerSupport},
 		{Path: "cmdhelpers/err", Layer: layerSupport},
-		{Path: "cmdhelpers/api/middleware", Layer: layerSupport},
+		{Path: "cmd/relayproxy/requestlog", Layer: layerSupport},
 		{Path: "internal/connection/internal/...", Layer: layerSupport},
 		{Path: pkgObjStore + "/storekit/...", Layer: layerSupport},
 		{Path: pkgObjStore + "/ratelimit", Layer: layerSupport},

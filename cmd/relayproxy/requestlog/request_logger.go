@@ -1,4 +1,4 @@
-package middleware
+package requestlog
 
 import (
 	"context"
@@ -44,9 +44,9 @@ func skipURL(target *url.URL) bool {
 	return false
 }
 
-// SkipRequest is the skipper of the access log: the monitoring endpoints are not logged, unless the debug level is on
+// Skip is the skipper of the access log: the monitoring endpoints are not logged, unless the debug level is on
 // and everything is logged.
-func SkipRequest(debug bool) func(*http.Request) bool {
+func Skip(debug bool) func(*http.Request) bool {
 	return func(r *http.Request) bool { return !debug && skipURL(r.URL) }
 }
 
@@ -60,7 +60,7 @@ func RecordError(ctx context.Context, err error) {
 // errorKey is the name of the attribute that carries the error of the request.
 const errorKey = "error"
 
-// AccessLog writes the access log record of a request, the one [LogRequest] defines, from what the accesslog
+// AccessLog writes the access log record of a request, the one [Log] defines, from what the accesslog
 // middleware of huma-middleware knows about it. It is the function given to accesslog.WithRecordFunc: the record is
 // pooled, everything is copied during the call. The error of the request ([RecordError]) is not read from the
 // record: the logger the function receives is the one of the request logger, which adds the attributes of the request
@@ -72,7 +72,7 @@ func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Rec
 			return
 		}
 
-		rec := RequestRecord{
+		rec := Record{
 			RemoteIP:  remoteIP(r.RemoteAddr),
 			Latency:   r.Duration,
 			Host:      r.Host,
@@ -83,7 +83,7 @@ func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Rec
 			Status:    r.Status,
 			Size:      r.Size,
 		}
-		LogRequest(ctx, logger, &rec)
+		Log(ctx, logger, &rec)
 	}
 }
 
@@ -97,9 +97,9 @@ func remoteIP(addr string) string {
 	return host
 }
 
-// RequestRecord is what the request logger logs about a request. It holds no framework type, so the logging is
+// Record is what the request logger logs about a request. It holds no framework type, so the logging is
 // the same whatever the router that fills it.
-type RequestRecord struct {
+type Record struct {
 	Err       error
 	RemoteIP  string
 	Host      string
@@ -129,9 +129,9 @@ func requestLevel(status int) slog.Level {
 	}
 }
 
-// LogRequest logs a request at the level of its status: server errors are errors, client errors warnings
+// Log logs a request at the level of its status: server errors are errors, client errors warnings
 // (a refused API key, 401, is debug), the rest is debug. Nothing is built when the level is disabled.
-func LogRequest(ctx context.Context, logger *slog.Logger, r *RequestRecord) {
+func Log(ctx context.Context, logger *slog.Logger, r *Record) {
 	level := requestLevel(r.Status)
 
 	if !logger.Enabled(ctx, level) {

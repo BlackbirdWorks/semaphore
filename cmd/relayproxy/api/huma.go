@@ -8,7 +8,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
-	reqlog "github.com/blackbirdworks/semaphore/cmdhelpers/api/middleware"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
@@ -82,7 +82,7 @@ func errorTransformer(exposeError bool) huma.Transformer {
 			ctx.SetHeader(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 
 			herr := modelError(model)
-			reqlog.RecordError(ctx.Context(), herr)
+			requestlog.RecordError(ctx.Context(), herr)
 			_, body := helper.ErrorResponse(herr, exposeError)
 
 			return body, nil
@@ -94,7 +94,7 @@ func errorTransformer(exposeError bool) huma.Transformer {
 		}
 
 		_, body := helper.ErrorResponse(herr, exposeError)
-		reqlog.RecordError(ctx.Context(), herr)
+		requestlog.RecordError(ctx.Context(), herr)
 
 		return body, nil
 	}

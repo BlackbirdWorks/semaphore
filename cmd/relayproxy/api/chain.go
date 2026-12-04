@@ -19,7 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
-	reqlog "github.com/blackbirdworks/semaphore/cmdhelpers/api/middleware"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -83,8 +83,8 @@ func (s *Server) requestLogger() middleware.Func {
 func (s *Server) accessLog() middleware.Func {
 	return accesslog.Handler(
 		accesslog.WithLogger(s.logger),
-		accesslog.WithRecordFunc(reqlog.AccessLog()),
-		accesslog.WithRequestSkip(reqlog.SkipRequest(s.settings.Debug)),
+		accesslog.WithRecordFunc(requestlog.AccessLog()),
+		accesslog.WithRequestSkip(requestlog.Skip(s.settings.Debug)),
 	)
 }
 
@@ -211,7 +211,7 @@ func (s *Server) recovery() middleware.Func {
 	return recovery.Handler(
 		recovery.WithRequestHandler(func(w http.ResponseWriter, r *http.Request, recovered any) {
 			err := &recovery.PanicError{Value: recovered}
-			reqlog.RecordError(r.Context(), err)
+			requestlog.RecordError(r.Context(), err)
 			helper.WriteError(w, r, err, debug)
 		}),
 	)

@@ -1,4 +1,4 @@
-package middleware_test
+package requestlog_test
 
 import (
 	"errors"
@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/api/middleware"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/requestlog"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -40,8 +40,8 @@ func requestLogger(logger *slog.Logger, debug bool) func(http.Handler) http.Hand
 	return func(next http.Handler) http.Handler {
 		access := accesslog.Handler(
 			accesslog.WithLogger(logger),
-			accesslog.WithRecordFunc(middleware.AccessLog()),
-			accesslog.WithRequestSkip(middleware.SkipRequest(debug)),
+			accesslog.WithRecordFunc(requestlog.AccessLog()),
+			accesslog.WithRequestSkip(requestlog.Skip(debug)),
 		)
 
 		return logging.Handler(access(next), logging.WithLogger(logger))
@@ -206,7 +206,7 @@ func TestRequestLoggerRedactsAPIKey(t *testing.T) {
 
 var errBoom = errors.New("boom")
 
-func TestLogRequest(t *testing.T) {
+func TestLog(t *testing.T) {
 	t.Parallel()
 
 	tracedSpan := trace.NewSpanContext(trace.SpanContextConfig{
@@ -221,12 +221,12 @@ func TestLogRequest(t *testing.T) {
 		name        string
 		wantMessage string
 		span        trace.SpanContext
-		rec         middleware.RequestRecord
+		rec         requestlog.Record
 		wantLevel   slog.Level
 	}{
 		{
 			name: "server error",
-			rec: middleware.RequestRecord{
+			rec: requestlog.Record{
 				Status: http.StatusBadGateway, Method: http.MethodPost, URI: "/v1/eval", Err: errBoom,
 				RemoteIP: "10.0.0.1", Host: "relay", UserAgent: "curl", RequestID: "id-1", Size: 7,
 				Latency: 1500 * time.Microsecond,
@@ -240,7 +240,7 @@ func TestLogRequest(t *testing.T) {
 		},
 		{
 			name: "client error redacts the apiKey",
-			rec: middleware.RequestRecord{
+			rec: requestlog.Record{
 				Status: http.StatusBadRequest, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
 			},
 			wantLevel: slog.LevelWarn, wantMessage: clientError,
@@ -257,7 +257,7 @@ func TestLogRequest(t *testing.T) {
 		},
 		{
 			name: "a refused key is logged at the debug level, the apiKey redacted",
-			rec: middleware.RequestRecord{
+			rec: requestlog.Record{
 				Status: http.StatusUnauthorized, Method: http.MethodGet, URI: "/ws/v1/flag/change?apiKey=s3cr3t&a=b",
 			},
 			wantLevel: slog.LevelDebug, wantMessage: clientError,
@@ -274,7 +274,7 @@ func TestLogRequest(t *testing.T) {
 		},
 		{
 			name:      "traced",
-			rec:       middleware.RequestRecord{Status: http.StatusOK, Method: http.MethodGet, URI: "/"},
+			rec:       requestlog.Record{Status: http.StatusOK, Method: http.MethodGet, URI: "/"},
 			span:      tracedSpan,
 			wantLevel: slog.LevelDebug, wantMessage: fixtures.LogMessageSuccess,
 			wantContext: map[string]any{
@@ -285,7 +285,7 @@ func TestLogRequest(t *testing.T) {
 		},
 		{
 			name:      "redirection",
-			rec:       middleware.RequestRecord{Status: http.StatusFound, Method: http.MethodGet, URI: "/"},
+			rec:       requestlog.Record{Status: http.StatusFound, Method: http.MethodGet, URI: "/"},
 			wantLevel: slog.LevelDebug, wantMessage: "Redirection",
 			wantContext: map[string]any{
 				remoteIP: "", latency: "0s", hostKey: "", fixtures.LogKeyRequest: "GET /", statusKey: int64(302),
@@ -294,7 +294,7 @@ func TestLogRequest(t *testing.T) {
 		},
 		{
 			name:      "success",
-			rec:       middleware.RequestRecord{Status: http.StatusOK, Method: http.MethodGet, URI: "/?x"},
+			rec:       requestlog.Record{Status: http.StatusOK, Method: http.MethodGet, URI: "/?x"},
 			wantLevel: slog.LevelDebug, wantMessage: fixtures.LogMessageSuccess,
 			wantContext: map[string]any{
 				remoteIP: "", latency: "0s", hostKey: "", fixtures.LogKeyRequest: "GET /?x", statusKey: int64(200),
@@ -308,7 +308,7 @@ func TestLogRequest(t *testing.T) {
 
 			obs, logs := slogutil.NewObserver(slog.LevelDebug)
 			ctx := trace.ContextWithSpanContext(t.Context(), tt.span)
-			middleware.LogRequest(ctx, obs, &tt.rec)
+			requestlog.Log(ctx, obs, &tt.rec)
 
 			got := logs.All()
 			require.Len(t, got, 1)
@@ -430,11 +430,11 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			wantMessage: clientError,
 		},
 		{name: "unauthorized", handler: func(w http.ResponseWriter, r *http.Request) {
-			middleware.RecordError(r.Context(), errBoom)
+			requestlog.RecordError(r.Context(), errBoom)
 			w.WriteHeader(http.StatusUnauthorized)
 		}, wantStatus: http.StatusUnauthorized, wantLevel: slog.LevelDebug, wantMessage: clientError, wantErr: true},
 		{name: "server error", handler: func(w http.ResponseWriter, r *http.Request) {
-			middleware.RecordError(r.Context(), errBoom)
+			requestlog.RecordError(r.Context(), errBoom)
 			w.WriteHeader(http.StatusInternalServerError)
 		},
 			wantStatus: http.StatusInternalServerError, wantLevel: slog.LevelError,
@@ -474,7 +474,7 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 
 const healthPath = "/health"
 
-func TestSkipRequest(t *testing.T) {
+func TestSkip(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -500,7 +500,7 @@ func TestSkipRequest(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
 			req.URL.Path, req.URL.RawQuery = tt.path, tt.query
 
-			assert.Equal(t, tt.want, middleware.SkipRequest(tt.debug)(req))
+			assert.Equal(t, tt.want, requestlog.Skip(tt.debug)(req))
 		})
 	}
 }

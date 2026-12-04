@@ -1,4 +1,4 @@
-package middleware_test
+package requestlog_test
 
 import (
 	"net/http"
