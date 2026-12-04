@@ -281,12 +281,12 @@ jobs:
           [[ -n "$image" ]] || { echo "::error::cannot read the gopherstack image"; exit 1; }
           .github/ci-scripts/pull-images.sh \
             "$image" \
-            mcr.microsoft.com/azure-storage/azurite:3.35.0 \
-            mongo:6 \
-            postgres:15-alpine \
-            redis:7 \
-            docker.io/redis:7-alpine \
-            docker.io/valkey/valkey:8-alpine
+            mcr.microsoft.com/azure-storage/azurite:3.38.0 \
+            mongo:9 \
+            postgres:19-alpine \
+            redis:8 \
+            docker.io/redis:8-alpine \
+            docker.io/valkey/valkey:9-alpine
       - name: Run integration tests with the race detector
         run: |
           mkdir -p test-logs coverage
@@ -348,7 +348,7 @@ jobs:
           # segment provider tests (modules/core/segment/redissegment).
           image=$(sed -n 's/^[[:space:]]*Image = "\(.*\)"$/\1/p' testhelpers/gopherstack/gopherstack.go)
           [[ -n "$image" ]] || { echo "::error::cannot read the gopherstack image"; exit 1; }
-          .github/ci-scripts/pull-images.sh "$image" docker.io/valkey/valkey:8-alpine docker.io/redis:7-alpine
+          .github/ci-scripts/pull-images.sh "$image" docker.io/valkey/valkey:9-alpine docker.io/redis:8-alpine
       - name: Run e2e tests with the race detector
         run: |
           mkdir -p test-logs coverage
@@ -584,7 +584,7 @@ jobs:
       # Maven is the one of the runner image (3.9 or later: its native HTTP transport retries a dropped connection and a
       # 429 or 503 answer, with the settings of the .mvn/maven.config of each Maven project; the script checks the
       # version). Nothing is downloaded for it, so the setup of Maven cannot fail on a download.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 23
           package-manager-cache: false
@@ -661,7 +661,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm

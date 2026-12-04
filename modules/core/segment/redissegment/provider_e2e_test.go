@@ -36,8 +36,8 @@ import (
 )
 
 const (
-	valkeyImage = "docker.io/valkey/valkey:8-alpine"
-	redisImage  = "docker.io/redis:7-alpine"
+	valkeyImage = "docker.io/valkey/valkey:9-alpine"
+	redisImage  = "docker.io/redis:8-alpine"
 )
 
 type server struct {

@@ -1,12 +1,13 @@
 package mongostore
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"log/slog"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -87,7 +88,12 @@ func (b *builder) add(raw bson.Raw) error {
 func flagOf(raw bson.Raw) (string, jsontext.Value, bool) {
 	var doc bson.M
 
-	if bson.Unmarshal(raw, &doc) != nil {
+	// DefaultDocumentM: a nested document is a map, as with driver v1, so its keys come out sorted and the bytes (and the
+	// ETag) of a flag set do not depend on the order of the fields in the collection.
+	decoder := bson.NewDecoder(bson.NewDocumentReader(bytes.NewReader(raw)))
+	decoder.DefaultDocumentM()
+
+	if decoder.Decode(&doc) != nil {
 		return "", nil, false
 	}
 

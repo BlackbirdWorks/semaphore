@@ -46,7 +46,7 @@ import (
 )
 
 const (
-	valkeyImage = "docker.io/valkey/valkey:8-alpine"
+	valkeyImage = "docker.io/valkey/valkey:9-alpine"
 	eventually  = 8 * time.Second
 	poll        = 25 * time.Millisecond
 

@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
@@ -54,7 +54,7 @@ func storeOn(t *testing.T, uri string, mod func(*mongostore.Config)) *mongostore
 		mod(cfg)
 	}
 
-	store, err := mongostore.New(t.Context(), cfg)
+	store, err := mongostore.New(cfg)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
