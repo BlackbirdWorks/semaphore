@@ -65,8 +65,8 @@ func (f *FlagSet) boundDates() []time.Time {
 const stampBase = 36
 
 // Stamp names the scheduled steps of the flag set that have taken effect at the time: empty when no date of the flag
-// set has passed, else the latest date (a step, the start or the end of an experimentation window) that is not after the
-// time, whenever it passed. It is a function of the content of the flag set and of the time alone, so every replica,
+// set has passed, else the latest date (a step, the start or the end of an experimentation window) that is not after
+// the time, whenever it passed. It is a function of the content of the flag set and of the time alone, so every replica,
 // and a relay after a restart, gives the same text for the same content at the same time. The change streams put it in
 // the id of their events (see [stream.ConfigIdentity.ID]). One search in the sorted dates.
 func (f *FlagSet) Stamp(at time.Time) string {
