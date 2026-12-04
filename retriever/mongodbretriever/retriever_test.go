@@ -62,7 +62,7 @@ func Test_MongoDBRetriever_Retrieve(t *testing.T) {
 	}
 	for _, tt := range tests {
 		mtDB.Run(tt.name, func(t *mtest.T) {
-			mongodbContainer, err := mongodb.Run(context.TODO(), "mongo:6")
+			mongodbContainer, err := mongodb.Run(context.TODO(), "mongo:9")
 			testcontainers.CleanupContainer(t, mongodbContainer)
 			require.NoError(t, err)
 
