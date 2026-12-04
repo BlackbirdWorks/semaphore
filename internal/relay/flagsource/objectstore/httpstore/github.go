@@ -1,8 +1,10 @@
 package httpstore
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -28,19 +30,27 @@ var ErrGitHubSlug = errors.New("objectstore: expected a github repository slug o
 type GitHubConfig struct {
 	// Tracing are the OpenTelemetry providers: every request has a client span (see [Config.Tracing]).
 	Tracing tracing.Providers
-	// Now is the clock of the wait after a rate limit answer; nil means the clock of the module.
+	// Now is the clock of the wait after a rate limit answer and of the App tokens; nil means the clock of the module.
 	Now func() time.Time `json:"-" yaml:"-"`
+	// Branch is the branch, tag or commit that is read. Empty means [GitHubDefaultBranch].
+	Branch string
 	// Token is the access token (a personal access token, fine-grained with read access to Contents). Empty reads
 	// public repositories without one. It is sent to the endpoint only, never to another host.
 	Token storekit.Secret
-	// RepositorySlug is owner/repo.
-	RepositorySlug string
-	// Branch is the branch, tag or commit that is read. Empty means [GitHubDefaultBranch].
-	Branch string
 	// Endpoint is the API address, for GitHub Enterprise Server https://host/api/v3. Empty means [GitHubDefaultEndpoint].
 	Endpoint string
+	// AppPrivateKey, AppID and InstallationID set GitHub App authentication instead of Token: the store signs a JWT
+	// with the key (PEM, PKCS#1 or PKCS#8), exchanges it for an installation token with read access to Contents at
+	// the Endpoint and renews that token in memory before it expires. Exactly one of Token and the three App settings
+	// may be set, and the three go together, else [ErrGitHubAuth].
+	AppPrivateKey storekit.Secret
+	// RepositorySlug is owner/repo.
+	RepositorySlug string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
+	// InstallationID and AppID are the numbers of the installation and of the GitHub App.
+	InstallationID int64
+	AppID          int64
 	// ConnectTimeout, HeaderTimeout and RequestTimeout are the timeouts of [Config].
 	ConnectTimeout time.Duration
 	HeaderTimeout  time.Duration
@@ -80,9 +90,21 @@ func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 		headers["Authorization"] = "Bearer " + cfg.Token.Reveal()
 	}
 
+	var authorize func(context.Context, *http.Client) (string, error)
+
+	if cfg.AppID != 0 || cfg.InstallationID != 0 || cfg.AppPrivateKey.IsSet() {
+		var err error
+
+		authorize, err = cfg.appAuthorizer(strings.TrimRight(endpoint, "/"))
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return &Config{
 		Tracing:          cfg.Tracing,
 		Headers:          headers,
+		Authorize:        authorize,
 		BaseURL:          base,
 		Accept:           ghRawMedia,
 		Query:            url.Values{"ref": {branch}}.Encode(),
@@ -97,4 +119,19 @@ func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 		MinTLSVersion:  cfg.MinTLSVersion,
 		MaxRedirects:   -1,
 	}, nil
+}
+
+// appAuthorizer checks that the token is not set next to the App settings, and that the App settings are whole. It
+// returns the source of the installation tokens.
+func (cfg *GitHubConfig) appAuthorizer(endpoint string) (func(context.Context, *http.Client) (string, error), error) {
+	if cfg.Token.IsSet() {
+		return nil, ErrGitHubAuth
+	}
+
+	tokens, err := NewGitHubAppTokens(cfg.AppID, cfg.InstallationID, cfg.AppPrivateKey, endpoint, cfg.Now)
+	if err != nil {
+		return nil, err
+	}
+
+	return tokens.Authorize, nil
 }

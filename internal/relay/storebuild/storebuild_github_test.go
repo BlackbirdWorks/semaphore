@@ -1,6 +1,11 @@
 package storebuild_test
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -106,5 +111,53 @@ func TestGitHub_StoreFailures(t *testing.T) {
 
 			assertStoreRefused(t, store, err, tt.wantContain, tt.wantErr)
 		})
+	}
+}
+
+// A github connection with App settings reads the key from its reference, exchanges the JWT at the endpoint and reads
+// with the installation token.
+func TestGitHub_StoreApp(t *testing.T) {
+	t.Parallel()
+
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+
+	const installToken = "ghs_APP-TOKEN"
+
+	fake := githubfake.New("", "acme/flags", "main")
+	fake.Put(redisSetKey, []byte("name: a\n"))
+	fake.Installation(2, func(string) (int, string) {
+		fake.RequireToken(installToken)
+
+		return http.StatusCreated, `{"token":"` + installToken + `","expires_at":"2099-01-01T00:00:00Z"}`
+	})
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	opts := options(envMap{"KEY": keyPEM}, fileMap{})
+	doc := ghDocHead + "    endpoint: " + srv.URL +
+		"\n    appId: 1\n    installationId: 2\n    appPrivateKey: {fromEnv: KEY}\n"
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
+	require.NoError(t, err)
+
+	store, err := storebuild.GitHub(cfg.Connections["gh"].Cloud.GitHub, opts, tracing.Providers{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(store.CloseIdleConnections)
+
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "name: a\n", string(obj.Bytes))
+
+	// the key reference that does not resolve, and a key that is not a key, name the setting and never the value
+	for name, env := range map[string]envMap{"unset": {}, "not a key": {"KEY": "CANARY-NOT-A-KEY"}} {
+		conn := cfg.Connections["gh"].Cloud.GitHub
+
+		_, err = storebuild.GitHub(conn, options(env, fileMap{}), tracing.Providers{}, nil)
+		require.Error(t, err, name)
+		assert.NotContains(t, err.Error(), "CANARY", name)
 	}
 }

@@ -198,12 +198,18 @@ func GitHub(
 		return nil, fmt.Errorf("githubToken: %w", err)
 	}
 
+	appKey, err := resolveCredential(conn.AppPrivateKey, opts)
+	if err != nil {
+		return nil, fmt.Errorf("appPrivateKey: %w", err)
+	}
+
 	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
 
 	settings, err := (&httpstore.GitHubConfig{
+		AppID: conn.AppID, InstallationID: conn.InstallationID, AppPrivateKey: appKey,
 		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
 		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
 		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
