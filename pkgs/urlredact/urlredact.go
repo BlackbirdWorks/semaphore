@@ -20,7 +20,7 @@ const trailingPunctuation = ".,;:!)]}>"
 
 // embeddedURL finds a URL in a text: from its scheme to the next space or double quote. A single quote is a character
 // of a URL (RFC 3986), so it ends the match only when the URL was opened by one, see reduceText.
-var embeddedURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"]*`)
+var embeddedURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"<>]*`)
 
 // RedactURLError reduces every URL in the text of err by the rule of the package (scheme, host and path stay): the URL
 // of a [*url.Error] and the URLs that a plain text error quotes (a wrapped chain, a cause that quotes a redirect
@@ -138,10 +138,17 @@ func reduceURL(parsed *url.URL, hostOnly bool) *url.URL {
 func reduceText(text string, hostOnly bool) string {
 	var out strings.Builder
 
-	last := 0
+	// the search resumes at the end of what was reduced, which is the closing quote for a URL in single quotes: the
+	// rest of the match is text again, and can hold another URL
+	pos := 0
 
-	for _, loc := range embeddedURL.FindAllStringIndex(text, -1) {
-		start, end := loc[0], loc[1]
+	for {
+		loc := embeddedURL.FindStringIndex(text[pos:])
+		if loc == nil {
+			break
+		}
+
+		start, end := pos+loc[0], pos+loc[1]
 
 		if start > 0 && text[start-1] == '\'' {
 			// a URL in single quotes ends at the closing quote
@@ -150,19 +157,38 @@ func reduceText(text string, hostOnly bool) string {
 			}
 		}
 
+		end = start + endOfFirstURL(text[start:end])
+
 		found := text[start:end]
 		trimmed := strings.TrimRight(found, trailingPunctuation)
 
-		out.WriteString(text[last:start])
+		out.WriteString(text[pos:start])
 		out.WriteString(reduceRaw(trimmed, hostOnly))
 		out.WriteString(found[len(trimmed):])
 
-		last = end
+		pos = end
 	}
 
-	out.WriteString(text[last:])
+	out.WriteString(text[pos:])
 
 	return out.String()
+}
+
+// endOfFirstURL is the length of the first URL of a match: a match that holds the scheme of another URL (two URLs with
+// only a delimiter between them) ends where that one starts, so that each is reduced on its own.
+func endOfFirstURL(match string) int {
+	_, afterScheme, found := strings.Cut(match, "://")
+	if !found {
+		return len(match)
+	}
+
+	offset := len(match) - len(afterScheme)
+
+	if loc := embeddedURL.FindStringIndex(afterScheme); loc != nil {
+		return offset + loc[0]
+	}
+
+	return len(match)
 }
 
 // textError is an error with the text of the error it wraps reduced. It prints the reduced text with every verb and

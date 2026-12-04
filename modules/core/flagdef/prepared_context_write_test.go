@@ -1,6 +1,7 @@
 package flagdef_test
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -298,25 +299,45 @@ func TestContext_AddCustomAttribute_EveryImplementation(t *testing.T) {
 	}
 }
 
-// A fork made while another goroutine writes to the source sees one state: what its attributes hold is what its query
-// map holds (run with -race).
+// A fork made while another goroutine writes to the source sees ONE state: its attributes hold a key if and only if its
+// query map does (run with -race). Each round releases the fork and the write at the same moment, many rounds.
 func TestPreparedContext_Fork_WhileWriting(t *testing.T) {
 	t.Parallel()
 
-	_, shared := newRequest()
+	const rounds = 20000
 
-	runParallel(200, func(i int) {
-		if i%2 == 0 {
-			shared.AddCustomAttribute("x", i)
+	torn := 0
 
-			return
-		}
+	for range rounds {
+		_, shared := newRequest()
+		gate := make(chan struct{})
 
-		forked := shared.Fork()
+		var (
+			wg     sync.WaitGroup
+			forked *flagdef.PreparedContext
+		)
+
+		wg.Go(func() {
+			<-gate
+			shared.AddCustomAttribute("x", 1)
+		})
+
+		wg.Go(func() {
+			<-gate
+
+			forked = shared.Fork()
+		})
+
+		close(gate)
+		wg.Wait()
+
 		_, inCustom := forked.GetCustom()["x"]
-		got, inQuery := forked.Attribute([]string{"x"})
+		got, _ := forked.Attribute([]string{"x"})
 
-		assert.Equal(t, inCustom, got != nil, "the two views of the fork agree")
-		assert.True(t, inQuery)
-	})
+		if inCustom != (got != nil) {
+			torn++
+		}
+	}
+
+	assert.Zero(t, torn, "forks whose two views disagree")
 }
