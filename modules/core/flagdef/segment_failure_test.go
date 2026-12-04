@@ -127,7 +127,10 @@ func TestSegmentFailureMatrix(t *testing.T) {
 					t.Run(name, func(t *testing.T) {
 						t.Parallel()
 
-						assertMatrixCell(tt.reqCtx, t, tt.provider, policy, query, onError, tt.wantStatus, tt.wantCalls)
+						assertMatrixCell(
+							t, flagdef.Context{RequestContext: tt.reqCtx}, tt.provider, policy, query, onError,
+							tt.wantStatus, tt.wantCalls,
+						)
 					})
 				}
 			}
@@ -137,8 +140,9 @@ func TestSegmentFailureMatrix(t *testing.T) {
 
 // assertMatrixCell evaluates the flag of one cell (the query, the on-error mode of the rule, the on-error policy of
 // the segment) against the failing provider, and checks the outcome, the status and the calls that the provider saw.
+// flagCtx carries the request context of the case.
 func assertMatrixCell(
-	reqCtx context.Context, t *testing.T, inner segment.Provider, policy segment.OnError, query string,
+	t *testing.T, flagCtx flagdef.Context, inner segment.Provider, policy segment.OnError, query string,
 	onError *string, wantStatus segment.Status, wantCalls [][]string,
 ) {
 	t.Helper()
@@ -150,8 +154,8 @@ func assertMatrixCell(
 		provider = &recordingProvider{inner: inner}
 	}
 
-	_, details := flag.Value("f", ffcontext.NewEvaluationContext(keyAlice),
-		flagdef.Context{Service: svc, Segments: provider, RequestContext: reqCtx})
+	flagCtx.Service, flagCtx.Segments = svc, provider
+	_, details := flag.Value("f", ffcontext.NewEvaluationContext(keyAlice), flagCtx)
 
 	wantVariant, wantReason := matrixWantOutcome(policy, onError)
 

@@ -1212,27 +1212,35 @@ func TestRule_Evaluate_NearIdenticalLongQueries(t *testing.T) {
 
 			for range 8 {
 				wg.Go(func() {
-					for range 3 {
-						for _, r := range rulesA {
-							assert.True(t, applies(svc, r, tt.wantOnlyA), "the id of list A must match list A")
-							assert.False(t, applies(svc, r, tt.wantOnlyB), "the id of list B must not match list A")
-							assert.True(t, applies(svc, r, user0000001))
-							assert.False(t, applies(svc, r, nobody))
-						}
-
-						for _, r := range rulesB {
-							assert.True(t, applies(svc, r, tt.wantOnlyB), "the id of list B must match list B")
-							assert.False(t, applies(svc, r, tt.wantOnlyA), "the id of list A must not match list B")
-							assert.True(t, applies(svc, r, user0000001))
-							assert.False(t, applies(svc, r, nobody))
-						}
-					}
+					hammerRules(t, svc, rulesA, rulesB, tt.wantOnlyA, tt.wantOnlyB)
 				})
 			}
 
 			wg.Wait()
 			runtime.KeepAlive(flags)
 		})
+	}
+}
+
+// hammerRules evaluates the ids of the two lists against the rules of both lists, three times over: the rules of a
+// list match the id that is only in their list and none of the other list.
+func hammerRules(t *testing.T, svc *flagdef.Service, rulesA, rulesB []*flagdef.Rule, onlyA, onlyB string) {
+	t.Helper()
+
+	for range 3 {
+		for _, r := range rulesA {
+			assert.True(t, applies(svc, r, onlyA), "the id of list A must match list A")
+			assert.False(t, applies(svc, r, onlyB), "the id of list B must not match list A")
+			assert.True(t, applies(svc, r, user0000001))
+			assert.False(t, applies(svc, r, nobody))
+		}
+
+		for _, r := range rulesB {
+			assert.True(t, applies(svc, r, onlyB), "the id of list B must match list B")
+			assert.False(t, applies(svc, r, onlyA), "the id of list A must not match list B")
+			assert.True(t, applies(svc, r, user0000001))
+			assert.False(t, applies(svc, r, nobody))
+		}
 	}
 }
 
