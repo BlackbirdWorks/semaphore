@@ -35,7 +35,7 @@ The `component` attribute names the kind of background process that wrote the li
 
 | Value | Component | Where the child is put in the context |
 | --- | --- | --- |
-| `exporter` | the exporter manager (`exporter`) | every `Export` call |
+| `exporter` | the exporter manager (`exporter`); its flush span has the same value in `semaphore.component` | every `Export` call |
 | `flagsource` | the polling lane of the flag sources | the lane (the logger of the source) |
 | `segments` | the segment version loop (`segmentruntime.RunVersions`) | the loop |
 | `eventqueue` | the event accelerator | the loop |
@@ -44,7 +44,7 @@ The `component` attribute names the kind of background process that wrote the li
 | `engine` | the flag runtime engine (`internal/relay/flagruntime`) | the reconcile loop (`Run`) |
 | `dynamostore`, `mongostore`, `postgresstore` | the object stores | the read of a table, a collection or a table |
 | `statedir` | the cache directory (`internal/statedir`) | the writer (`Run`) and the opening of the directory |
-| `segmentsync` | the sync of a segment (`segmentadmin.Sync`) | the line of each round |
+| `segmentsync` | the sync of a segment (`segmentadmin.SyncRound`) | the line of each round |
 
 A request line carries the attributes of the request instead and no `component`.
 
@@ -71,7 +71,7 @@ word is the same:
 | flag runtime engine | `engine` | none |
 | object stores (Dynamo, Mongo, Postgres) | `dynamostore`, `mongostore`, `postgresstore` | none (client spans only, under the span of the pass) |
 | cache directory | `statedir` | none |
-| segment sync (`segmentadmin.Sync`) | `segmentsync` | none |
+| segment sync (`segmentadmin.SyncRound`) | `segmentsync` | none |
 
 ## Pools
 

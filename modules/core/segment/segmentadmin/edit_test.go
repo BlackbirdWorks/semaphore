@@ -760,6 +760,52 @@ func TestEdit_bumpPauses(t *testing.T) {
 	_, err = segmentadmin.Edit(t.Context(), store, vipTarget(), reader, false, segmentadmin.EditOptions{Wait: wait})
 	require.ErrorIs(t, err, segmentadmin.ErrNotBumped)
 
-	require.GreaterOrEqual(t, len(delays), 2)
-	assert.Equal(t, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}, delays[len(delays)-2:])
+	assert.Equal(t, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}, delays)
+}
+
+// TestImport_retryPauses checks the whole sequence of pauses of each step that is tried three times when its reply may
+// be lost (the lock, a staged batch, the bump of the version): 100 ms, then 200 ms, and none after the last try.
+func TestImport_retryPauses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		failOp  string
+		wantErr error
+	}{
+		{name: "the lock", failOp: "LOCK"},
+		{name: "a staged batch", failOp: "SADD"},
+		{name: "the bump of the version", failOp: "SET", wantErr: segmentadmin.ErrNotBumped},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := admintest.New()
+			store.FailFrom(tt.failOp, 1)
+
+			var delays []time.Duration
+
+			wait := func(_ context.Context, delay time.Duration) error {
+				delays = append(delays, delay)
+
+				return nil
+			}
+
+			reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
+			require.NoError(t, err)
+
+			_, err = segmentadmin.Import(
+				t.Context(), store, vipTarget(), reader, segmentadmin.ImportOptions{Token: runToken, Wait: wait})
+
+			require.ErrorIs(t, err, admintest.ErrInjected)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+
+			assert.Equal(t, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}, delays)
+		})
+	}
 }

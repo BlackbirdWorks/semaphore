@@ -3,6 +3,7 @@ package retrievermanager_test
 import (
 	"context"
 	"log/slog"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -160,4 +161,81 @@ func TestManager_RetrieveLoggerFromContext(t *testing.T) {
 			assert.Equal(t, componentValue, probed[0].ContextMap()[componentKey])
 		})
 	}
+}
+
+// heldRetriever hands the logger of each retrieval to the test, and holds every retrieval after the first (the one of
+// Init) until release is closed.
+type heldRetriever struct {
+	retrieved chan *slog.Logger
+	release   chan struct{}
+	calls     atomic.Int64
+}
+
+func (*heldRetriever) Init(context.Context, *string) error { return nil }
+func (*heldRetriever) Shutdown(context.Context) error      { return nil }
+func (*heldRetriever) Status() retriever.Status            { return retriever.RetrieverReady }
+
+func (r *heldRetriever) Retrieve(ctx context.Context) ([]byte, error) {
+	r.retrieved <- logctx.From(ctx)
+
+	if r.calls.Add(1) > 1 {
+		<-r.release
+	}
+
+	return []byte(`{"flag": {"variations": {"a": true, "b": false}, "defaultRule": {"variation": "a"}}}`), nil
+}
+
+// A poll that StartPolling runs on a bare context (a client that goes back online passes the context of its user) gives
+// its retrievals the child of the service logger that carries the type of the retriever manager. Two polling loops
+// read the ticks (the one of Init and the one started here): each takes one tick and holds its retrieval, so the
+// retrieval of the loop started here is seen whichever loop takes which tick.
+func TestManager_StartPollingLoggerFromContext(t *testing.T) {
+	t.Parallel()
+
+	service, logs := slogutil.NewObserver(slog.LevelDebug)
+	source := &heldRetriever{retrieved: make(chan *slog.Logger, 8), release: make(chan struct{})}
+	ticks := make(chan time.Time)
+	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", service)
+
+	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{
+		FileFormat:      protocol.FormatJSON,
+		PollingInterval: time.Hour,
+		Ticker:          func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} },
+	}, []retriever.Retriever{source}, cacheManager, service)
+
+	require.NoError(t, manager.Init(t.Context()))
+	<-source.retrieved // the retrieval of Init
+
+	started := make(chan struct{})
+
+	go func() {
+		defer close(started)
+
+		manager.StartPolling(context.Background()) // no logger, no cancellation
+	}()
+
+	ticks <- time.Time{}
+
+	first := <-source.retrieved
+
+	ticks <- time.Time{}
+
+	second := <-source.retrieved
+
+	for _, got := range []*slog.Logger{first, second} {
+		assert.NotSame(t, service, got)
+
+		got.InfoContext(t.Context(), probeMessage)
+	}
+
+	probed := logs.FilterMessage(probeMessage).All()
+	require.Len(t, probed, 2)
+
+	for _, entry := range probed {
+		assert.Equal(t, componentValue, entry.ContextMap()[componentKey])
+	}
+
+	close(source.release)
+	require.NoError(t, manager.Shutdown(context.WithoutCancel(t.Context())))
+	<-started
 }

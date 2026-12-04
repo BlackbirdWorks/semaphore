@@ -121,6 +121,10 @@ func (m *Manager) StartPolling(ctx context.Context) {
 		return
 	}
 
+	// the caller (a client that goes back online) gives a context with no logger: the retrievers get the child of this
+	// manager, as in Init
+	ctx = logctx.With(ctx, m.logger)
+
 	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
 	loopCtx, release := m.bgUpdater.loopContext(ctx)
 	defer release()
