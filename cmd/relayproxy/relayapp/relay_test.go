@@ -1178,6 +1178,8 @@ func TestRunExitsWhenAStateWriteHoldsTheShutdown(t *testing.T) {
 	// the timeout of the shutdown is the one of the file, and it ends when the test says so
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
 	(<-rig.timeoutEnd)()
+	// the rest of the shutdown has a context of its own, made when the servers stopped: ended too
+	(<-rig.timeoutEnd)()
 
 	select {
 	case code := <-rig.done:
