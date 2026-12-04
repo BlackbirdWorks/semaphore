@@ -187,6 +187,15 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte("no"))
 	})
+	// every status that has a label of its own, and one that has none
+	for path, status := range map[string]int{
+		"/nocontent": http.StatusNoContent, "/bad": http.StatusBadRequest, "/forbidden": http.StatusForbidden,
+		"/missing": http.StatusNotFound, "/toolarge": http.StatusRequestEntityTooLarge,
+		"/boom": http.StatusInternalServerError, "/teapot": http.StatusTeapot,
+	} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+	}
+
 	mux.HandleFunc("GET /stream", func(w http.ResponseWriter, _ *http.Request) {
 		flusher := http.NewResponseController(w)
 
@@ -225,10 +234,16 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 		perRoute = 25
 	)
 
-	paths := []string{"/plain", "/unchanged", "/refused", "/stream", "/hijack"}
+	paths := []string{
+		"/plain", "/unchanged", "/refused", "/stream", "/hijack", "/nocontent", "/bad", "/forbidden", "/missing",
+		"/toolarge", "/boom", "/teapot",
+	}
 	wantStatus := map[string]int{
 		"/plain": http.StatusOK, "/unchanged": http.StatusNotModified, "/refused": http.StatusUnauthorized,
-		"/stream": http.StatusOK, "/hijack": http.StatusOK,
+		"/stream": http.StatusOK, "/hijack": http.StatusOK, "/nocontent": http.StatusNoContent,
+		"/bad": http.StatusBadRequest, "/forbidden": http.StatusForbidden, "/missing": http.StatusNotFound,
+		"/toolarge": http.StatusRequestEntityTooLarge, "/boom": http.StatusInternalServerError,
+		"/teapot": http.StatusTeapot,
 	}
 
 	var wg sync.WaitGroup
