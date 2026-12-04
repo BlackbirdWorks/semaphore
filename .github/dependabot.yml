@@ -18,6 +18,7 @@ multi-ecosystem-groups:
       - "automerge"
     commit-message:
       prefix: "chore"
+    open-pull-requests-limit: 2
   clients:
     schedule:
       interval: weekly
@@ -28,6 +29,7 @@ multi-ecosystem-groups:
       - "automerge"
     commit-message:
       prefix: "chore"
+    open-pull-requests-limit: 2
 
 updates:
   # Go modules: the main module
@@ -41,7 +43,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
     # Never let a bot bump a module that is replaced by a local directory or published
     # by the original upstream project: that would pull upstream code into this tree.
     ignore:
@@ -66,7 +67,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
     ignore:
       - dependency-name: "github.com/blackbirdworks/semaphore*"
       - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
@@ -86,7 +86,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
 
   # Base images of the release and local Dockerfiles (pinned by digest)
   - package-ecosystem: "docker"
@@ -101,7 +100,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
 
   # npm: docs site
   - package-ecosystem: "npm"
@@ -114,7 +112,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
 
   # npm: the JavaScript provider test projects. Their OpenFeature SDK and provider packages are
   # the client compatibility matrix: see the Go test module above for why a bot must not move them.
@@ -132,7 +129,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
     ignore:
       - dependency-name: "@openfeature/server-sdk"
       - dependency-name: "@openfeature/web-sdk"
@@ -154,7 +150,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
     ignore:
       - dependency-name: "dev.openfeature:sdk"
       - dependency-name: "dev.openfeature.contrib.providers:go-feature-flag"
@@ -174,7 +169,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
     ignore:
       - dependency-name: "OpenFeature"
       - dependency-name: "OpenFeature.Providers.Ofrep"
@@ -192,7 +186,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 2
     ignore:
       - dependency-name: "openfeature-sdk"
       - dependency-name: "openfeature-provider-ofrep"
