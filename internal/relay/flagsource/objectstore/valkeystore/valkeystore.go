@@ -1,0 +1,233 @@
+package valkeystore
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+)
+
+// FlagFile is a virtual flag file: the keys under Prefix are the flags of one flag file named Key, one flag for each
+// key, as GO Feature Flag lays them out in Redis (see [Store]).
+type FlagFile = storekit.KeyFlagFile
+
+// Config is the setting of a [Store].
+type Config struct {
+	// Dial makes the valkey-go client of the connection, with its settings and its tracing hook. The store calls it at
+	// the first read (and again at the next read after a failure), so that a server that is down at the start does not
+	// stop it. The store owns the client: Close closes it.
+	Dial func() (valkey.Client, error)
+	// FlagFiles are the virtual flag files of the layout of GO Feature Flag.
+	FlagFiles []FlagFile
+	// RequestTimeout bounds one Get or List, every command of it together. Zero means
+	// [storekit.DefaultCloudRequestTimeout].
+	RequestTimeout time.Duration
+}
+
+// Store is an [objectstore.ObjectStore] and [objectstore.Lister] on the string keys of a Valkey server. The layout is
+// the one of the redis store of the relay: a key is an object, its value the content; List is SCAN with MATCH on the
+// prefix; a key that holds no string is no object; the ETag and the marker of a listing are the SHA-256 of the value
+// and the modification time is zero. A [FlagFile] is a key that does not exist on the server: Get scans the prefix and
+// returns one JSON object, flag name to flag, sorted by name.
+//
+// The commands of a read go to the client of the connection as one batch (DoMulti), which sends them pipelined or not
+// as the connection is configured. On a cluster every primary is scanned and the batch goes to the node of each key.
+type Store struct {
+	dial    func() (valkey.Client, error)
+	client  valkey.Client
+	dialing *dialCall
+	virtual map[string]string
+	timeout time.Duration
+	mu      sync.Mutex
+	closed  bool
+}
+
+var (
+	_ objectstore.ObjectStore = (*Store)(nil)
+	_ objectstore.Lister      = (*Store)(nil)
+)
+
+// New checks the setting and returns the store. It sends no command and makes no client.
+func New(cfg *Config) (*Store, error) {
+	if cfg.Dial == nil {
+		return nil, fmt.Errorf("%w: no client", objectstore.ErrInvalidConfig)
+	}
+
+	if cfg.RequestTimeout < 0 || cfg.RequestTimeout > storekit.MaxCloudRequestTimeout {
+		return nil, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
+	}
+
+	virtual, err := storekit.KeyFlagFiles(cfg.FlagFiles)
+	if err != nil {
+		return nil, fmt.Errorf("valkey store: %w", err)
+	}
+
+	timeout := cfg.RequestTimeout
+	if timeout == 0 {
+		timeout = storekit.DefaultCloudRequestTimeout
+	}
+
+	return &Store{dial: cfg.Dial, virtual: virtual, timeout: timeout}, nil
+}
+
+// Format implements [fmt.Formatter]: every verb prints the kind of the store and nothing of the setting.
+func (*Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("ValkeyStore{}")) }
+
+// Close closes the client, when one was made.
+func (s *Store) Close(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.closed = true
+
+	if s.client != nil {
+		s.client.Close()
+		s.client = nil
+	}
+
+	return nil
+}
+
+// CloseIdleConnections does nothing: valkey-go keeps its connections itself.
+func (*Store) CloseIdleConnections() {}
+
+// Get implements [objectstore.ObjectStore]. See [Store] for the rules.
+func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	if !storekit.ValidCloudKey(req.Key) {
+		return objectstore.Object{}, &objectstore.FetchError{
+			Err:    storekit.ErrCloudKeyRefused,
+			Reason: objectstore.ReasonDenied,
+		}
+	}
+
+	if req.VersionID != "" {
+		return objectstore.Object{}, objectstore.ErrNotFound // the server keeps no versions
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+
+	value, err := s.object(ctx, req.Key, req.Limit)
+	if err != nil {
+		return objectstore.Object{}, err
+	}
+
+	etag := storekit.ValueHash(value)
+
+	switch {
+	case req.ETag == etag:
+		return objectstore.Object{}, objectstore.ErrNotModified
+	case int64(len(value)) > max(req.Limit, 0):
+		return objectstore.Object{}, objectstore.ErrTooLarge
+	}
+
+	return objectstore.Object{Bytes: value, ETag: etag, Marker: etag}, nil
+}
+
+// object is the content of a key: the value of a real key, or the assembled flag file of a virtual one. limit bounds
+// the value and the assembled document.
+func (s *Store) object(ctx context.Context, key string, limit int64) ([]byte, error) {
+	if prefix, virtual := s.virtual[key]; virtual {
+		return s.assemble(ctx, prefix, limit)
+	}
+
+	var (
+		content []byte
+		found   bool
+	)
+
+	err := s.values(ctx, []string{key}, limit, func(_ string, value []byte) error {
+		content, found = value, true
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !found {
+		return nil, objectstore.ErrNotFound
+	}
+
+	return content, nil
+}
+
+// conn returns the client, made at the first call. A store that was closed has none. The client is made once, by one
+// call of the dialer at a time, whatever number of reads wait for it; a read stops waiting at the end of its own
+// context, and a client that is made after the store was closed is closed.
+func (s *Store) conn(ctx context.Context) (*connection, error) {
+	s.mu.Lock()
+
+	switch {
+	case s.closed:
+		s.mu.Unlock()
+
+		return nil, classify(ctx, ErrUnavailable)
+	case s.client != nil:
+		client := s.client
+
+		s.mu.Unlock()
+
+		return &connection{Client: client}, nil
+	}
+
+	call := s.dialing
+	if call == nil {
+		call = &dialCall{done: make(chan struct{})}
+		s.dialing = call
+
+		go s.makeClient(call)
+	}
+
+	s.mu.Unlock()
+
+	select {
+	case <-call.done:
+		if call.err != nil {
+			return nil, classify(ctx, call.err)
+		}
+
+		return &connection{Client: call.client}, nil
+	case <-ctx.Done():
+		return nil, classify(ctx, ctx.Err())
+	}
+}
+
+// dialCall is a call of the dialer that reads wait for.
+type dialCall struct {
+	client valkey.Client
+	err    error
+	done   chan struct{}
+}
+
+// makeClient calls the dialer and keeps the client, unless the store was closed meanwhile: then it closes it.
+func (s *Store) makeClient(call *dialCall) {
+	client, err := s.dial()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.dialing = nil
+
+	switch {
+	case err != nil:
+		call.err = err
+	case s.closed:
+		client.Close()
+
+		call.err = ErrUnavailable
+	default:
+		s.client = client
+		call.client = client
+	}
+
+	close(call.done)
+}
+
+// connection is the client of the store, as a value that a read passes on.
+type connection struct{ valkey.Client }

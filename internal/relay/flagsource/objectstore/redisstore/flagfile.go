@@ -1,15 +1,12 @@
 package redisstore
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/jsontext"
-	"encoding/json/v2"
+	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
 // assemble reads every key under prefix and returns one JSON object: the key without the prefix is the name of a flag,
@@ -22,37 +19,16 @@ func (s *Store) assemble(ctx context.Context, prefix string, limit int64) ([]byt
 		return nil, err
 	}
 
-	var doc bytes.Buffer
-
-	doc.WriteByte('{')
-
-	flags := 0
+	doc := storekit.NewFlagDocument(prefix, limit)
 
 	err = s.values(ctx, keys, limit, func(key string, value []byte) error {
-		name, nameErr := json.Marshal(strings.TrimPrefix(key, prefix), jsonkit.Readable())
-		if nameErr != nil {
+		addErr := doc.Add(key, value)
+		if errors.Is(addErr, storekit.ErrFlagNotJSON) {
 			return errNotJSON()
 		}
 
-		flag := jsontext.Value(bytes.Clone(value))
-
-		compactErr := flag.Compact(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
-		if compactErr != nil {
-			return errNotJSON()
-		}
-
-		if flags > 0 {
-			doc.WriteByte(',')
-		}
-
-		doc.Write(name)
-		doc.WriteByte(':')
-		doc.Write(flag)
-
-		flags++
-
-		if int64(doc.Len()) > max(limit, 0) {
-			return objectstore.ErrTooLarge
+		if addErr != nil {
+			return fmt.Errorf("flag file: %w", addErr)
 		}
 
 		return nil
@@ -60,8 +36,6 @@ func (s *Store) assemble(ctx context.Context, prefix string, limit int64) ([]byt
 	if err != nil {
 		return nil, err
 	}
-
-	doc.WriteByte('}')
 
 	return doc.Bytes(), nil
 }

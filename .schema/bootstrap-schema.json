@@ -3064,6 +3064,9 @@
                 }
             ],
             "properties": {
+                "maxRequestsPerSecond": {
+                    "type": "integer"
+                },
                 "tls": {
                     "$ref": "#/$defs/StoreTLS"
                 },
@@ -3099,6 +3102,12 @@
                 },
                 "password": {
                     "$ref": "#/$defs/Secret"
+                },
+                "flagFiles": {
+                    "items": {
+                        "$ref": "#/$defs/RedisFlagFile"
+                    },
+                    "type": "array"
                 },
                 "addresses": {
                     "items": {

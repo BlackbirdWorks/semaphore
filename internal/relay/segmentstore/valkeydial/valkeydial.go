@@ -6,8 +6,10 @@ package valkeydial
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -116,7 +118,30 @@ func dial(
 	conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
 ) segmentstore.Dialer {
 	return func(context.Context) (segmentstore.Handle, error) {
-		opt, timeout, err := ClientOption(conn, secrets)
+		client, err := Dialer(conn, secrets, providers)()
+		if err != nil {
+			return nil, err
+		}
+
+		return &valkeyHandle{
+			client: client, prefix: conn.KeyPrefix, timeout: dialkit.LookupTimeout(conn.LookupTimeout),
+			atomic: conn.Atomic,
+		}, nil
+	}
+}
+
+// Dialer is the function that makes the valkey-go client of a connection, with the tracing hook when the providers are
+// enabled. The client takes every setting of the connection (the addresses, the credentials, TLS, the timeouts, the
+// pipelining and the retries) through [ClientOption], so the flag source and the segment store of one connection are
+// dialled by one code path, with whatever pipelining the connection says. valkey-go connects when the client is made,
+// so a reader that must not connect before its first read calls the function then. A failure is the class of the
+// failure only, never an address; a login that the server refuses is [dialkit.ErrCredentials]. The caller closes the
+// client.
+func Dialer(
+	conn *bootstrap.ValkeyConnection, secrets bootstrap.LoadOptions, providers tracing.Providers,
+) func() (valkey.Client, error) {
+	return func() (valkey.Client, error) {
+		opt, _, err := ClientOption(conn, secrets)
 		if err != nil {
 			return nil, err
 		}
@@ -131,14 +156,22 @@ func dial(
 
 		if err != nil {
 			// the error holds an address: only its class is kept
+			reply, replied := errors.AsType[*valkey.ValkeyError](err)
+			if replied && refusedLogin(reply.Error()) {
+				return nil, fmt.Errorf("valkey: %w", dialkit.ErrCredentials)
+			}
+
 			return nil, fmt.Errorf("valkey: %w", dialkit.DialClass(err, valkeysegment.ErrUnavailable))
 		}
 
-		return &valkeyHandle{
-			client: client, prefix: conn.KeyPrefix, timeout: timeout,
-			atomic: conn.Atomic,
-		}, nil
+		return client, nil
 	}
+}
+
+// refusedLogin reports whether the error of the server is a refusal of the login.
+func refusedLogin(text string) bool {
+	return strings.HasPrefix(text, "NOAUTH") || strings.HasPrefix(text, "WRONGPASS") ||
+		strings.HasPrefix(text, "NOPERM")
 }
 
 // valkeyTracing are the options of the client of valkeyotel: the tracer provider and the meter provider of the relay.
