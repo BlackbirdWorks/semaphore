@@ -80,15 +80,16 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			oldMaster, err := dep.MasterAddr(ctx)
 			require.NoError(t, err)
 
-			failuresBefore := harness.core.Status().FlagSources.Data.Failures
+			failuresBefore := harness.core.Status().FlagSources.Source.Failures
 			stopped := time.Now()
 
 			dep.StopMaster(t)
 			harness.poll(t)
 
-			status := harness.core.Status().FlagSources.Data
+			status := harness.core.Status().FlagSources.Source
 			assert.Greater(t, status.Failures, failuresBefore, "the read of the stopped master fails")
 			assert.NotEmpty(t, status.LastError)
+			t.Logf("%s: the failed pass says: %s", tt.name, status.LastError)
 			assert.NotContains(t, status.LastError, "data-pw")
 			assert.NotContains(t, status.LastError, "sentinel-pw")
 
@@ -127,10 +128,10 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			assert.Equal(t, 10, seen[len(seen)-1], "the newer state is served after the failover")
 			assert.IsIncreasing(t, append([]int{0}, dedupe(seen)...), "an older state is never served")
 
-			recovered := harness.core.Status().FlagSources.Data.Failures
+			recovered := harness.core.Status().FlagSources.Source.Failures
 
 			harness.poll(t)
-			assert.Equal(t, recovered, harness.core.Status().FlagSources.Data.Failures, "the reads succeed again")
+			assert.Equal(t, recovered, harness.core.Status().FlagSources.Source.Failures, "the reads succeed again")
 		})
 	}
 }
