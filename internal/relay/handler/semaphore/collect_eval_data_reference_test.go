@@ -68,49 +68,89 @@ var errNotObject = errors.New("event is not an object")
 // one whatever its kind (v2 merges two objects). Each kind is read by the stock decoder; the method picks the kind.
 type plainValue struct{ value any }
 
+// UnmarshalJSON reads the value in one pass over its tokens: a method on every level of the nesting would make the
+// decoder scan the rest of the value once per level, which is the square of the depth for a deep body.
 func (p *plainValue) UnmarshalJSON(data []byte) error {
-	switch jsontext.Value(data).Kind() {
-	case jsontext.KindBeginObject:
-		var members map[string]plainValue
-
-		err := jsonkit.Unmarshal(data, &members)
-		if err != nil {
-			return fmt.Errorf("read value: %w", err)
-		}
-
-		object := make(map[string]any, len(members))
-		for name, member := range members {
-			object[name] = member.value
-		}
-
-		p.value = object
-	case jsontext.KindBeginArray:
-		var elems []plainValue
-
-		err := jsonkit.Unmarshal(data, &elems)
-		if err != nil {
-			return fmt.Errorf("read value: %w", err)
-		}
-
-		list := make([]any, len(elems))
-		for i, elem := range elems {
-			list[i] = elem.value
-		}
-
-		p.value = list
-	case jsontext.KindInvalid, jsontext.KindNull, jsontext.KindFalse, jsontext.KindTrue, jsontext.KindString,
-		jsontext.KindNumber, jsontext.KindEndObject, jsontext.KindEndArray:
-		var scalar any
-
-		err := jsonkit.Unmarshal(data, &scalar)
-		if err != nil {
-			return fmt.Errorf("read value: %w", err)
-		}
-
-		p.value = scalar
+	value, err := readPlain(jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient()))
+	if err != nil {
+		return err
 	}
 
+	p.value = value
+
 	return nil
+}
+
+// readPlain reads the next value of the decoder as plainValue defines it. A scalar is read by the stock decoder.
+func readPlain(dec *jsontext.Decoder) (any, error) {
+	kind := dec.PeekKind()
+	if kind == jsontext.KindBeginObject {
+		return readPlainObject(dec)
+	}
+
+	if kind == jsontext.KindBeginArray {
+		return readPlainList(dec)
+	}
+
+	raw, err := dec.ReadValue()
+	if err != nil {
+		return nil, fmt.Errorf("read value: %w", err)
+	}
+
+	var scalar any
+
+	err = jsonkit.Unmarshal(raw, &scalar)
+	if err != nil {
+		return nil, fmt.Errorf("read value: %w", err)
+	}
+
+	return scalar, nil
+}
+
+func readPlainObject(dec *jsontext.Decoder) (any, error) {
+	_, _ = dec.ReadToken()
+
+	object := map[string]any{}
+
+	for dec.PeekKind() != jsontext.KindEndObject {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return nil, fmt.Errorf("read value: %w", err)
+		}
+
+		// the token is valid until the next read
+		key := name.String()
+
+		member, err := readPlain(dec)
+		if err != nil {
+			return nil, err
+		}
+
+		object[key] = member
+	}
+
+	_, _ = dec.ReadToken()
+
+	return object, nil
+}
+
+func readPlainList(dec *jsontext.Decoder) (any, error) {
+	_, _ = dec.ReadToken()
+
+	list := []any{}
+
+	for dec.PeekKind() != jsontext.KindEndArray {
+		elem, err := readPlain(dec)
+		if err != nil {
+			return nil, err
+		}
+
+		list = append(list, elem)
+	}
+
+	_, _ = dec.ReadToken()
+
+	return list, nil
 }
 
 func (r *Events) UnmarshalJSON(data []byte) error {
