@@ -138,7 +138,7 @@ func reduceURL(parsed *url.URL, hostOnly bool) *url.URL {
 //
 // The start of another URL ends the one before it only when that one has no query and no fragment yet: after a "?" or a
 // "#" a scheme belongs to the query or the fragment (a redirect target, say), which are dropped as a whole, with
-// whatever URL they hold. So `https://h/a?x=1,https://h2/b?y=2` is one URL whose second half is lost: a loss of
+// whatever URL they hold. In host-only mode the path is dropped as well, so a scheme in it never ends the URL. So `https://h/a?x=1,https://h2/b?y=2` is one URL whose second half is lost: a loss of
 // fidelity that is accepted, a secret that survives is not. A URL that follows a single quote may hold apostrophes (a
 // URL character): a closing quote is only the last apostrophe of its span, so that what lies before it is dropped
 // with the URL. When the end is ambiguous, more is dropped, never less. The cost is linear in the length of the text,
@@ -160,7 +160,7 @@ func reduceText(text string, hostOnly bool) string {
 			continue // in the query or the fragment of the URL that was just reduced
 		}
 
-		end := endOfURL(text, loc[1], starts, &next)
+		end := endOfURL(text, loc[1], starts, &next, hostOnly)
 		if start > 0 && text[start-1] == '\'' {
 			end = beforeClosingQuote(text, start, end)
 		}
@@ -181,10 +181,12 @@ func reduceText(text string, hostOnly bool) string {
 }
 
 // endOfURL is the end of the URL whose body starts at from: the first space, double quote, "<" or ">", or the start of
-// the next URL while the URL has no query and no fragment. next is the index of the first start that is not before the
-// byte that is read; it only moves forward, so the text is read once.
-func endOfURL(text string, from int, starts [][]int, next *int) int {
-	end, inQuery := from, false
+// the next URL while the URL has no query and no fragment (and never, in host-only mode, where the path is dropped as
+// well). next is the index of the first start that is not before the byte that is read; it only moves forward, so the
+// text is read once.
+func endOfURL(text string, from int, starts [][]int, next *int, hostOnly bool) int {
+	// in host-only mode the path is a secret too: a scheme in it belongs to the URL, whose end is its real end
+	end, inQuery := from, hostOnly
 
 	for end < len(text) && !isURLEnd(text[end]) {
 		for *next < len(starts) && starts[*next][0] < end {

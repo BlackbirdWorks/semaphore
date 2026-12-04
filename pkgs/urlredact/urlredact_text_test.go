@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,17 +88,32 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		{
 			name: "a URL in the path of another URL loses its user info and its query",
 			text: `fetch https://proxy/https://u:SECRET4@h/p?x=SECRET5 end`,
-			want: `fetch https://proxy/https://h/p end`, wantHostOnly: `fetch https://proxyhttps://h end`,
+			want: `fetch https://proxy/https://h/p end`, wantHostOnly: `fetch https://proxy end`,
 		},
 		{
 			name: "two URLs with a comma and no space, the first without a query",
 			text: `fetch https://h/a,https://h2/b?y=SECRET6 end`,
-			want: `fetch https://h/a,https://h2/b end`, wantHostOnly: `fetch https://h,https://h2 end`,
+			want: `fetch https://h/a,https://h2/b end`, wantHostOnly: fetchHostEnd,
 		},
 		{
 			name: "two URLs with a comma and no space, the first with a query: the second is part of it",
 			text: `fetch https://h/a?x=1,https://h2/b?y=SECRET7 end`,
 			want: `fetch https://h/a end`, wantHostOnly: fetchHostEnd,
+		},
+		{
+			name: "a URL in the path, host-only: the path is the secret, the nested URL goes with it",
+			text: `fetch https://proxy/hooks/ABC/https://o/DEF end`,
+			want: `fetch https://proxy/hooks/ABC/https://o/DEF end`, wantHostOnly: `fetch https://proxy end`,
+		},
+		{
+			name: "the same in single quotes",
+			text: `fetch 'https://proxy/hooks/ABC/https://o/DEF' end`,
+			want: `fetch 'https://proxy/hooks/ABC/https://o/DEF' end`, wantHostOnly: `fetch 'https://proxy' end`,
+		},
+		{
+			name: "a URL with user info in the path, host-only",
+			text: `fetch https://proxy/hooks/ABC/https://u:SECRET8@o/DEF?k=SECRET9 end`,
+			want: `fetch https://proxy/hooks/ABC/https://o/DEF end`, wantHostOnly: `fetch https://proxy end`,
 		},
 		{
 			name: "double-quoted URLs",
@@ -146,9 +162,16 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 		"%[1]s://h.example/redirect/https://o.example/x?k=%[2]s", "%[1]s://h.example/p?q=%[2]s'",
 		"%[1]s://h.example:443/p?q='%[2]s",
 	}
+	// in host-only mode the path is dropped too: a URL in the path of another one (its user info, host, path, query) goes
+	// with it, and only the host of the outermost URL may stay
+	pathShapes := []string{
+		"%[1]s://h.example/hooks/https://%[2]s.example/%[2]s", "%[1]s://h.example/hooks/%[2]s/https://o.example/%[2]s",
+		"%[1]s://h.example/hooks/https://u:%[2]s@%[2]s.example/%[2]s?k=%[2]s#%[2]s",
+		"%[1]s://h.example/%[2]s/wss://%[2]s.example:443/%[2]s'x",
+	}
 	rng := rand.New(rand.NewPCG(7, 11))
 
-	for round := range 20000 {
+	build := func(shapeList []string) message {
 		var text strings.Builder
 
 		for piece := range 1 + rng.IntN(6) {
@@ -159,14 +182,22 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 			secret := fmt.Sprintf("SECRET%d", piece)
 			scheme := schemes[rng.IntN(len(schemes))]
 
-			fmt.Fprintf(&text, shapes[rng.IntN(len(shapes))], scheme, secret)
+			fmt.Fprintf(&text, shapeList[rng.IntN(len(shapeList))], scheme, secret)
 			text.WriteString(delimiters[rng.IntN(len(delimiters))])
 		}
 
-		input := message(text.String())
+		return message(text.String())
+	}
+
+	for round := range 20000 {
+		input := build(shapes)
 
 		assert.NotContains(t, urlredact.ErrorText(input), "SECRET", "round %d: %s", round, input)
 		assert.NotContains(t, urlredact.RedactSecretPathError(input).Error(), "SECRET", "round %d", round)
+
+		hostInput := build(slices.Concat(shapes, pathShapes))
+
+		assert.NotContains(t, urlredact.RedactSecretPathError(hostInput).Error(), "SECRET", "host-only, round %d: %s", round, hostInput)
 	}
 }
 
