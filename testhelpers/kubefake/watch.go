@@ -111,13 +111,10 @@ func (s *Server) CloseWatches() {
 // and the object has that resourceVersion (and data, when not nil). It sets no state of the ConfigMap: it is how a test
 // makes a late or an out of order event.
 func (s *Server) Emit(namespace, name, kind, resourceVersion string, data map[string]string) {
-	doc, err := jsonv2.Marshal(configMapDoc{
+	doc := encode(configMapDoc{
 		Kind: "ConfigMap", APIVersion: "v1", Data: data,
 		Metadata: metadata{Name: name, Namespace: namespace, ResourceVersion: resourceVersion},
-	}, jsonkit.Wire())
-	if err != nil {
-		return // strings only: it always encodes
-	}
+	})
 
 	s.mu.Lock()
 	s.broadcast(namespace, name, eventLine(kind, doc))
@@ -126,13 +123,10 @@ func (s *Server) Emit(namespace, name, kind, resourceVersion string, data map[st
 
 // EmitError sends an ERROR event with a Status of that code to every open stream of the ConfigMap, and ends them.
 func (s *Server) EmitError(namespace, name string, code int) {
-	doc, err := jsonv2.Marshal(statusDoc{
+	doc := encode(statusDoc{
 		Kind: kindStatus, APIVersion: "v1", Status: statusFailure, Reason: http.StatusText(code), Code: code,
 		Message: "a watch error",
-	}, jsonkit.Wire())
-	if err != nil {
-		return
-	}
+	})
 
 	s.mu.Lock()
 	streams := append([]*watchStream(nil), s.streams...)
@@ -276,13 +270,15 @@ func (s *Server) initial(stream *watchStream, query url.Values) {
 
 // goneLine is the ERROR event of an expired resourceVersion.
 func goneLine() []byte {
-	doc, err := jsonv2.Marshal(statusDoc{
+	return eventLine("ERROR", encode(statusDoc{
 		Kind: kindStatus, APIVersion: "v1", Status: statusFailure, Reason: "Expired", Code: http.StatusGone,
 		Message: "too old resource version",
-	}, jsonkit.Wire())
-	if err != nil {
-		return nil
-	}
+	}))
+}
 
-	return eventLine("ERROR", doc)
+// encode is the JSON of a document that holds strings and numbers only: it always encodes.
+func encode(doc any) []byte {
+	out, _ := jsonv2.Marshal(doc, jsonkit.Wire())
+
+	return out
 }

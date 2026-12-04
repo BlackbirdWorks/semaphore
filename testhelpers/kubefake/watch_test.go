@@ -199,4 +199,7 @@ func TestKubeServer_WatchFails(t *testing.T) {
 
 	other := openWatch(t, api, srv, "/api/v1/namespaces/flags/configmaps?watch=true")
 	assert.Equal(t, http.StatusNotFound, other.resp.StatusCode)
+
+	elsewhere := openWatch(t, api, srv, "/api/v1/configmaps?watch=true&fieldSelector=metadata.name%3Dsets")
+	assert.Equal(t, http.StatusNotFound, elsewhere.resp.StatusCode, "only the ConfigMaps of a namespace are watched")
 }
