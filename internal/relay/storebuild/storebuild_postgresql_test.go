@@ -53,7 +53,6 @@ func TestPostgreSQL_Store(t *testing.T) {
 		cfg.Connections["db"].Cloud.Postgres,
 		opts,
 		tracing.Providers{},
-		nil,
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
@@ -103,7 +102,7 @@ func TestPostgreSQL_StoreFailures(t *testing.T) {
 			require.NoError(t, err)
 
 			store, err := storebuild.PostgreSQL(
-				t.Context(), cfg.Connections["db"].Cloud.Postgres, options(tt.env, tt.files), tracing.Providers{}, nil,
+				t.Context(), cfg.Connections["db"].Cloud.Postgres, options(tt.env, tt.files), tracing.Providers{},
 			)
 
 			require.Error(t, err)

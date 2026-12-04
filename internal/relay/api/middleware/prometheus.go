@@ -140,26 +140,18 @@ func Prometheus(cfg PrometheusConfig) (Func, error) {
 	// have a label.
 	hosts, paths := newLabelGuard(maxClientLabelValues), newLabelGuard(maxClientLabelValues)
 	routes := &routeLabels{}
-	// the recorders of the requests that are being served: one is taken for the length of a request, and given back
-	// when the handler has returned and its status and size are read
-	recorders := &sync.Pool{New: func() any { return &recorder{} }}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			reqSize := approximateRequestSize(r)
-			rec, _ := recorders.Get().(*recorder)
-			rec.ResponseWriter = w
+			// the recorder of the request: plain memory of the request, nothing is kept once the handler has returned
+			rec := &recorder{ResponseWriter: w}
 			start := time.Now()
 
 			next.ServeHTTP(rec, r)
 
 			elapsed := time.Since(start).Seconds()
 			status, size := rec.Status(), rec.Size()
-
-			// nothing keeps the recorder once the handler has returned (a hijacked connection is the connection, a
-			// stream ends with the handler): it is emptied, so it holds neither the writer nor a count
-			*rec = recorder{}
-			recorders.Put(rec)
 
 			// only a request that was served (below 400) takes a new slot: a flood of refused requests (a wrong key, a
 			// path that no route serves) can not fill the slots and turn the label of a real host into "other".

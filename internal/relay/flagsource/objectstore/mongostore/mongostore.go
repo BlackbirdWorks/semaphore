@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -28,6 +29,9 @@ const (
 
 	appName      = "semaphore"
 	closeTimeout = 10 * time.Second
+
+	// componentMongoDB is the value of the component attribute of the lines of the store.
+	componentMongoDB = "mongostore"
 )
 
 // The causes of a refused setting or key. None of them holds a host, a name or a credential.
@@ -113,7 +117,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 	return &Store{
 		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
-		logger: nilguard.LoggerOrDiscard(cfg.Logger),
+		logger: logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
 	}, nil
 }
 
@@ -226,7 +230,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	set.report(ctx, s.logger, s.name, collection)
+	set.report(logctx.With(ctx, s.logger), s.name, collection)
 
 	return objectstore.Object{Bytes: set.body, ETag: etag}, nil
 }

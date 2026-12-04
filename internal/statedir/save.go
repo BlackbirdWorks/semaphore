@@ -295,7 +295,7 @@ func (s *Store) reopen(ctx context.Context) error {
 		s.root = nil
 	}
 
-	root, err := openOwned(ctx, s.fsys, s.dir, s.log)
+	root, err := openOwned(ctx, s.fsys, s.dir)
 	if err != nil {
 		s.noteParentSync(ctx, nil, err)
 

@@ -129,6 +129,11 @@ func TestPostgresStore_Get(t *testing.T) {
 
 			if tcase.wantLog != "" {
 				assert.Contains(t, logs.String(), tcase.wantLog)
+				assert.Contains(t, logs.String(), `"component":"postgresstore"`)
+
+				// the service logger that the store was given is not changed: its own lines carry no component
+				logger.Info("service line")
+				assert.NotContains(t, lastLine(logs.String()), `"component"`)
 			} else {
 				assert.Empty(t, logs.String())
 			}
@@ -440,6 +445,7 @@ func TestPostgresStore_Get_Failures(t *testing.T) {
 
 		// the reader tells only that the read failed: the store says which setting is wrong, with names and no values
 		assert.Contains(t, logs.String(), "a configured column is not in the table")
+		assert.Contains(t, logs.String(), `"component":"postgresstore"`)
 		assert.Contains(t, logs.String(), `"table":"flags"`)
 		assert.Contains(t, logs.String(), `"config":"body"`)
 		assert.Contains(t, logs.String(), `"flagName":"flag_name"`)

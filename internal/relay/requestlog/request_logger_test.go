@@ -310,7 +310,7 @@ func TestLog(t *testing.T) {
 
 			obs, logs := slogutil.NewObserver(slog.LevelDebug)
 			ctx := trace.ContextWithSpanContext(t.Context(), tt.span)
-			requestlog.Log(ctx, obs, &tt.rec)
+			requestlog.Log(logctx.With(ctx, obs), &tt.rec)
 
 			got := logs.All()
 			require.Len(t, got, 1)

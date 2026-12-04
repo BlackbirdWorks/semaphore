@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -51,12 +52,12 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 // first read). now is the clock of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
-	providers tracing.Providers, now func() time.Time, logger *slog.Logger,
+	providers tracing.Providers, now func() time.Time,
 ) (map[string]objectstore.ObjectStore, map[string]objectstore.Lister, error) {
 	stores := make(map[string]objectstore.ObjectStore)
 	listers := make(map[string]objectstore.Lister)
 	set := &storeSetting{
-		opts: opts, factory: factory, providers: providers, now: now, logger: logger, stores: stores,
+		opts: opts, factory: factory, providers: providers, now: now, stores: stores,
 		listers: listers,
 	}
 
@@ -104,7 +105,6 @@ type storeSetting struct {
 	factory   *connection.Factory
 	providers tracing.Providers
 	now       func() time.Time
-	logger    *slog.Logger
 	stores    map[string]objectstore.ObjectStore
 	listers   map[string]objectstore.Lister
 	opts      bootstrap.LoadOptions
@@ -210,16 +210,16 @@ func addDatabaseStore(
 ) (bool, error) {
 	switch {
 	case conn.PostgreSQL() != nil:
-		store, err := storebuild.PostgreSQL(ctx, conn.Postgres, set.opts, set.providers, set.logger)
+		store, err := storebuild.PostgreSQL(ctx, conn.Postgres, set.opts, set.providers)
 		if err != nil {
 			return true, fmt.Errorf("%w", err)
 		}
 
 		set.stores[name] = store
 	case conn.DynamoDB() != nil:
-		set.stores[name] = storebuild.DynamoDB(set.factory, name, conn.Dynamo, set.logger)
+		set.stores[name] = storebuild.DynamoDB(set.factory, name, conn.Dynamo, logctx.From(ctx))
 	case conn.MongoDB() != nil:
-		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers, set.logger)
+		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers)
 		if err != nil {
 			return true, fmt.Errorf("%w", err)
 		}

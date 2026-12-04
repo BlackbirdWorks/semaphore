@@ -14,7 +14,17 @@ import (
 	"log/slog"
 )
 
+// ComponentKey is the attribute that names the kind of component whose background work logs a line.
+const ComponentKey = "component"
+
 type ctxKey struct{}
+
+// Component returns a child of logger whose lines carry component=name. A component derives it once, from the service
+// logger it was built with, and puts it in the context of its own work with [With]; it never hands the child to
+// another component. logger must not be nil.
+func Component(logger *slog.Logger, name string) *slog.Logger {
+	return logger.With(slog.String(ComponentKey, name))
+}
 
 // With returns a context that carries logger. The pointer is stored as it is. A nil logger leaves ctx unchanged.
 func With(ctx context.Context, logger *slog.Logger) context.Context {

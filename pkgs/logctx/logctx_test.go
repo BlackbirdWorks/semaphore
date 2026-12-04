@@ -3,6 +3,7 @@ package logctx_test
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -80,4 +81,31 @@ func TestWith_NilLoggerIsTheSameContext(t *testing.T) {
 	ctx := context.WithValue(context.Background(), otherKey{}, 1)
 
 	assert.Equal(t, ctx, logctx.With(ctx, nil))
+}
+
+func TestComponent(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	service := slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, attr slog.Attr) slog.Attr {
+			if attr.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+
+			return attr
+		},
+	}))
+
+	child := logctx.Component(service, "poller")
+	child.Info("from the child")
+	service.Info("from the service")
+
+	assert.NotSame(t, service, child)
+	assert.Equal(
+		t,
+		"level=INFO msg=\"from the child\" component=poller\nlevel=INFO msg=\"from the service\"\n",
+		out.String(),
+	)
 }

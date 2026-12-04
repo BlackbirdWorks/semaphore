@@ -163,10 +163,10 @@ func requestsOf(t *testing.T, reg *prometheus.Registry) map[string]int {
 	return out
 }
 
-// The recorder of a request is taken from a pool and given back when the handler has returned. Requests of every kind
-// at once (an answer with a body, one without, a refusal, a stream that flushes in pieces, a connection that is
-// hijacked) are each counted with their own status: a recorder that kept the status or the writer of an earlier
-// request, or one that was given back while a request still used it, fails here, and under the race detector.
+// The recorder of a request is memory of that request alone. Requests of every kind at once (an answer with a body,
+// one without, a refusal, a stream that flushes in pieces, a connection that is hijacked) are each counted with their
+// own status: a recorder that is shared between requests and kept the status or the writer of an earlier one fails
+// here, and under the race detector.
 func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 	t.Parallel()
 
@@ -187,6 +187,20 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte("no"))
 	})
+	// every status that has a label of its own, and one that has none
+	statuses := []struct {
+		path   string
+		status int
+	}{
+		{"/nocontent", http.StatusNoContent}, {"/bad", http.StatusBadRequest}, {"/forbidden", http.StatusForbidden},
+		{"/missing", http.StatusNotFound}, {"/toolarge", http.StatusRequestEntityTooLarge},
+		{"/boom", http.StatusInternalServerError}, {"/teapot", http.StatusTeapot},
+	}
+
+	for _, entry := range statuses {
+		mux.HandleFunc("GET "+entry.path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(entry.status) })
+	}
+
 	mux.HandleFunc("GET /stream", func(w http.ResponseWriter, _ *http.Request) {
 		flusher := http.NewResponseController(w)
 
@@ -225,10 +239,16 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 		perRoute = 25
 	)
 
-	paths := []string{"/plain", "/unchanged", "/refused", "/stream", "/hijack"}
+	paths := make([]string, 0, 5+len(statuses))
+	paths = append(paths, "/plain", "/unchanged", "/refused", "/stream", "/hijack")
 	wantStatus := map[string]int{
 		"/plain": http.StatusOK, "/unchanged": http.StatusNotModified, "/refused": http.StatusUnauthorized,
 		"/stream": http.StatusOK, "/hijack": http.StatusOK,
+	}
+
+	for _, entry := range statuses {
+		paths = append(paths, entry.path)
+		wantStatus[entry.path] = entry.status
 	}
 
 	var wg sync.WaitGroup

@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -366,11 +367,11 @@ func ConfigMap(
 	return store, nil
 }
 
-// MongoDB builds the store of a mongodb connection. With the providers enabled its commands are traced. The logger
-// receives the one line about the documents of a collection that are not flags.
+// MongoDB builds the store of a mongodb connection. With the providers enabled its commands are traced. The store
+// keeps the logger that ctx carries ([logctx.From]); it receives the one line about the documents of a collection that
+// are not flags.
 func MongoDB(
 	ctx context.Context, conn *bootstrap.MongoDBConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
-	logger *slog.Logger,
 ) (*mongostore.Store, error) {
 	uri, err := resolveCredential(conn.URI, opts)
 	if err != nil {
@@ -383,7 +384,7 @@ func MongoDB(
 	}
 
 	store, err := mongostore.New(ctx, &mongostore.Config{
-		Tracing: providers, Logger: logger, URI: uri, Database: conn.Database, CABundlePEM: caBundle,
+		Tracing: providers, Logger: logctx.From(ctx), URI: uri, Database: conn.Database, CABundlePEM: caBundle,
 		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
 	})
 	if err != nil {
@@ -394,10 +395,10 @@ func MongoDB(
 }
 
 // PostgreSQL builds the store of a postgresql connection. With the providers enabled its statements are traced. The
-// logger receives the one line about the rows of a table that are not flags.
+// store keeps the logger that ctx carries ([logctx.From]); it receives the one line about the rows of a table that
+// are not flags.
 func PostgreSQL(
 	ctx context.Context, conn *bootstrap.PostgreSQLConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
-	logger *slog.Logger,
 ) (*postgresstore.Store, error) {
 	uri, err := resolveCredential(conn.URI, opts)
 	if err != nil {
@@ -417,7 +418,7 @@ func PostgreSQL(
 	}
 
 	store, err := postgresstore.New(ctx, &postgresstore.Config{
-		Tracing: providers, Logger: logger, URI: uri, Columns: columns, CABundlePEM: caBundle,
+		Tracing: providers, Logger: logctx.From(ctx), URI: uri, Columns: columns, CABundlePEM: caBundle,
 		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
 	})
 	if err != nil {

@@ -469,3 +469,45 @@ func TestWithGlobalTelemetry(t *testing.T) {
 		})
 	}
 }
+
+// The error handler that the server installs logs through the logger of the server, which the server puts in the
+// context that it gives to the installation. The handler is process-wide state: the test restores it.
+func TestWithGlobalTelemetry_ErrorHandlerLogsThroughTheServerLogger(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://example.com:4318")
+
+	before, beforePropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+
+	t.Cleanup(func() {
+		otel.SetTracerProvider(before)
+		otel.SetTextMapPropagator(beforePropagator)
+		otel.SetErrorHandler(otel.ErrorHandlerFunc(func(error) {}))
+	})
+
+	listener, port := testhelpers.ListenLocal(t)
+	conf := &testConf{settings: api.Settings{Mode: api.ServerModeHTTP, Port: port}}
+	conf.flags = newDefaultFlags(t, nil)
+
+	t.Cleanup(conf.flags.Close)
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	srv := newTestServer(t, conf, &service.Services{}, logger,
+		api.WithListener(listener), api.WithGlobalTelemetry())
+
+	go srv.StartWithContext(context.Background())
+
+	t.Cleanup(func() { srv.Stop(context.Background()) })
+
+	waitForServer(t, fmt.Sprintf(httpLocalhostD, port))
+
+	otel.Handle(errBind)
+
+	lines := 0
+
+	for _, rec := range logs.All() {
+		if rec.Message == "OTel error" {
+			lines++
+		}
+	}
+
+	assert.Equal(t, 1, lines)
+}

@@ -358,6 +358,7 @@ func TestStore_LegacyCacheRemovalFails(t *testing.T) {
 	assert.Contains(t, disk.names(), legacyStateName, "the file stays")
 	assert.Equal(t, 1, strings.Count(logs.String(), "could not be removed"), "logged once, at WARN")
 	assert.Contains(t, logs.String(), "level=WARN")
+	assert.Contains(t, logs.String(), "component=statedir", "the writer logs with its component")
 	assert.Contains(t, logs.String(), legacyStateName)
 	assert.Contains(t, logs.String(), "permission denied")
 	assert.Equal(t, 1, fsys.faults.count("remove "+legacyStateName), "tried once")

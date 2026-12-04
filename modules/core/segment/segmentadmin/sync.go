@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -40,9 +41,12 @@ const (
 	OutcomeStopped Outcome = "stopped"
 )
 
+// componentSegmentSync is the value of the component attribute of the line of a round.
+const componentSegmentSync = "segmentsync"
+
 // SyncOptions set how a sync runs.
 type SyncOptions struct {
-	// Log gets one line for each round (counts only, never an id). Nil logs nothing.
+	// Log gets one line for each round (counts only, never an id), with component=segmentsync. Nil logs nothing.
 	Log *slog.Logger
 	// Wait pauses between rounds. Nil means a timer; a test injects one that returns at once.
 	Wait func(ctx context.Context, delay time.Duration) error
@@ -88,7 +92,7 @@ func SyncRound(
 	}
 
 	if opts.Log != nil {
-		logRound(ctx, opts.Log, &round, clock.Now().Sub(started))
+		logRound(logctx.With(ctx, logctx.Component(opts.Log, componentSegmentSync)), &round, clock.Now().Sub(started))
 	}
 
 	return round
@@ -209,7 +213,7 @@ var errRoundFailed = errors.New("segmentadmin: sync round failed")
 
 // logRound writes the line of a round: counts and the duration, never an id. A skipped round and a failed one are
 // warnings with their reason; a round that the end of the context stopped is information.
-func logRound(ctx context.Context, log *slog.Logger, round *Round, took time.Duration) {
+func logRound(ctx context.Context, round *Round, took time.Duration) {
 	attrs := []slog.Attr{slog.String("outcome", string(round.Outcome)), slog.Duration("duration", took)}
 
 	if rep := round.Report; rep != nil {
@@ -233,5 +237,5 @@ func logRound(ctx context.Context, log *slog.Logger, round *Round, took time.Dur
 		attrs = append(attrs, slog.String("error", round.Err.Error()))
 	}
 
-	log.LogAttrs(ctx, level, "segment sync round", attrs...)
+	logctx.From(ctx).LogAttrs(ctx, level, "segment sync round", attrs...)
 }

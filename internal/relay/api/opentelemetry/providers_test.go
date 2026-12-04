@@ -11,6 +11,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -91,7 +92,7 @@ func TestOtelService_Propagator_BuiltOnce(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
 
 	logger, logs := slogutil.NewObserver(slog.LevelInfo)
-	svc.Install(t.Context(), logger)
+	svc.Install(logctx.With(t.Context(), logger))
 
 	for range 3 {
 		_ = svc.Describe(&opentelemetry.Settings{})
@@ -118,7 +119,7 @@ func TestOtelService_Install_MetricsOnlyErrorHandler(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })
 
 	logger, logs := slogutil.NewObserver(slog.LevelInfo)
-	svc.Install(t.Context(), logger)
+	svc.Install(logctx.With(t.Context(), logger))
 	otel.Handle(errTestError)
 
 	got := logs.All()
