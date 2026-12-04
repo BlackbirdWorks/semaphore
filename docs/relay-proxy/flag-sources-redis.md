@@ -195,7 +195,9 @@ flagSets:
 - **A cluster** (valkey-go finds out whether the addresses are one) is scanned on every primary, and the reads go to
   the node of each key. A listing that reaches no primary (a cluster in a failover) fails and is tried again at the next
   poll: the flag sets keep what they served, they are never taken as deleted.
-- `keyPrefix`, `atomic` and `lookupTimeout` are settings of the segments: a flag source does not use them.
+- `keyPrefix` and `atomic` are settings of the segments: a flag source does not use them. `lookupTimeout` is the
+  segments' lookup bound, but it also sets the default read and write timeout of the connection's client (ten lookup
+  timeouts, at least 1s), which the flag source uses unless `timeouts.io` is set.
 - With the default `retry: false`, a read that was cancelled while it waited can leave a connection that the next read
   finds cut: that read fails once and the poll that follows reads again. `retry: true` lets valkey-go send it again, and
   also makes it keep trying while the server is loading, until the deadline of the read.

@@ -40,6 +40,7 @@ type Config struct {
 type Store struct {
 	dial    func() (valkey.Client, error)
 	client  valkey.Client
+	dialing *dialCall
 	virtual map[string]string
 	timeout time.Duration
 	mu      sync.Mutex
@@ -156,27 +157,76 @@ func (s *Store) object(ctx context.Context, key string, limit int64) ([]byte, er
 	return content, nil
 }
 
-// conn returns the client, made at the first call. A store that was closed has none.
+// conn returns the client, made at the first call. A store that was closed has none. The client is made once, by one
+// call of the dialer at a time, whatever number of reads wait for it; a read stops waiting at the end of its own
+// context, and a client that is made after the store was closed is closed.
 func (s *Store) conn(ctx context.Context) (*connection, error) {
+	s.mu.Lock()
+
+	switch {
+	case s.closed:
+		s.mu.Unlock()
+
+		return nil, classify(ctx, ErrUnavailable)
+	case s.client != nil:
+		client := s.client
+
+		s.mu.Unlock()
+
+		return &connection{Client: client}, nil
+	}
+
+	call := s.dialing
+	if call == nil {
+		call = &dialCall{done: make(chan struct{})}
+		s.dialing = call
+
+		go s.makeClient(call)
+	}
+
+	s.mu.Unlock()
+
+	select {
+	case <-call.done:
+		if call.err != nil {
+			return nil, classify(ctx, call.err)
+		}
+
+		return &connection{Client: call.client}, nil
+	case <-ctx.Done():
+		return nil, classify(ctx, ctx.Err())
+	}
+}
+
+// dialCall is a call of the dialer that reads wait for.
+type dialCall struct {
+	client valkey.Client
+	err    error
+	done   chan struct{}
+}
+
+// makeClient calls the dialer and keeps the client, unless the store was closed meanwhile: then it closes it.
+func (s *Store) makeClient(call *dialCall) {
+	client, err := s.dial()
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.closed {
-		return nil, classify(ctx, ErrUnavailable)
+	s.dialing = nil
+
+	switch {
+	case err != nil:
+		call.err = err
+	case s.closed:
+		client.Close()
+
+		call.err = ErrUnavailable
+	default:
+		s.client = client
+		call.client = client
 	}
 
-	if s.client != nil {
-		return &connection{Client: s.client}, nil
-	}
-
-	client, err := s.dial()
-	if err != nil {
-		return nil, classify(ctx, err)
-	}
-
-	s.client = client
-
-	return &connection{Client: client}, nil
+	close(call.done)
 }
 
 // connection is the client of the store, as a value that a read passes on.

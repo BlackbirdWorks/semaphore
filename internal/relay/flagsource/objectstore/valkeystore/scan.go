@@ -3,8 +3,10 @@ package valkeystore
 import (
 	"context"
 	"fmt"
+	"net"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/valkey-io/valkey-go"
@@ -18,8 +20,10 @@ const (
 	scanCount = 1000
 	// maxScanRounds ends a scan that never ends: the server would have to hold more than a billion keys.
 	maxScanRounds = 1 << 20
-	// rolePrimary is the first element of the answer of ROLE on a primary.
-	rolePrimary = "master"
+	// minSlotParts is the least number of parts of a range of slots: its first slot, its last slot and its primary.
+	minSlotParts = 3
+	// primaryAt is where a range of slots names its primary.
+	primaryAt = 2
 )
 
 // scan returns the keys that start with prefix, sorted. SCAN guarantees every key that exists for the whole scan, and
@@ -67,40 +71,87 @@ func (s *Store) scan(ctx context.Context, prefix string) ([]string, error) {
 }
 
 // scanPrimaries scans each primary of a cluster, one after the other: a replica holds the keys of its primary, so it is
-// skipped. A scan that reached no primary is a failure, never an empty listing.
+// not asked. The primaries are the ones that the slots of the cluster name (one CLUSTER SLOTS, so a replica that is
+// down does not stop a listing), each found among the nodes of the client; one that is not found, or that cannot be
+// scanned, fails the listing. A scan that reached no primary is a failure, never an empty listing.
 func scanPrimaries(ctx context.Context, client valkey.Client, match string, add func([]string)) error {
-	scanned := 0
+	slots, err := client.Do(ctx, client.B().ClusterSlots().Build()).ToArray()
+	if err != nil {
+		return fmt.Errorf("cluster slots: %w", err)
+	}
 
-	for _, node := range client.Nodes() {
-		role, err := node.Do(ctx, node.B().Role().Build()).ToArray()
-		if err != nil {
-			return fmt.Errorf("role: %w", err)
+	nodes := client.Nodes()
+	done := map[string]struct{}{}
+
+	for _, slot := range slots {
+		host, port, ok := primaryOf(slot)
+		if !ok {
+			return fmt.Errorf("cluster slots: %w", storekit.NoPrimaryScanned())
 		}
 
-		if len(role) == 0 {
+		addr, found := nodeAddress(nodes, host, port)
+		if !found {
+			return fmt.Errorf("cluster nodes: %w", storekit.NoPrimaryScanned())
+		}
+
+		if _, scanned := done[addr]; scanned {
 			continue
 		}
 
-		name, nameErr := role[0].ToString()
-		if nameErr != nil || name != rolePrimary {
-			continue
-		}
-
-		err = scanNode(ctx, node, match, add)
+		err = scanNode(ctx, nodes[addr], match, add)
 		if err != nil {
 			return err
 		}
 
-		scanned++
+		done[addr] = struct{}{}
 	}
 
 	// a cluster in a failover, or a topology with no primary, has no complete listing: an empty one would read as every
 	// object deleted
-	if scanned == 0 {
+	if len(done) == 0 {
 		return fmt.Errorf("scan: %w", storekit.NoPrimaryScanned())
 	}
 
 	return nil
+}
+
+// primaryOf is the host and the port of the primary of one range of slots of CLUSTER SLOTS: [start, end, [host, port,
+// ...], replicas...].
+func primaryOf(slot valkey.ValkeyMessage) (string, int64, bool) {
+	parts, err := slot.ToArray()
+	if err != nil || len(parts) < minSlotParts {
+		return "", 0, false
+	}
+
+	primary, err := parts[primaryAt].ToArray()
+	if err != nil || len(primary) < 2 {
+		return "", 0, false
+	}
+
+	host, hostErr := primary[0].ToString()
+	port, portErr := primary[1].AsInt64()
+
+	return host, port, hostErr == nil && portErr == nil
+}
+
+// nodeAddress is the address among the nodes of the client of a primary that CLUSTER SLOTS names. A server that names
+// itself with an empty host (it is the one that answered) matches a node by its port.
+func nodeAddress(nodes map[string]valkey.Client, host string, port int64) (string, bool) {
+	suffix := ":" + strconv.FormatInt(port, 10)
+
+	if host != "" {
+		_, found := nodes[net.JoinHostPort(host, strconv.FormatInt(port, 10))]
+
+		return net.JoinHostPort(host, strconv.FormatInt(port, 10)), found
+	}
+
+	for addr := range nodes {
+		if strings.HasSuffix(addr, suffix) {
+			return addr, true
+		}
+	}
+
+	return "", false
 }
 
 // scanNode runs the cursor loop of SCAN to its end on one node.

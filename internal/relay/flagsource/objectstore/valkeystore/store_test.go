@@ -21,7 +21,7 @@ import (
 const (
 	keyOversize  = "big.yaml"
 	keyMissing   = "missing.yaml"
-	replyReplica = "*1\r\n$5\r\nslave\r\n"
+	replyNoSlots = "*0\r\n"
 	cmdGetRange  = "getrange"
 	cmdStrlen    = "strlen"
 )
@@ -362,9 +362,10 @@ func TestValkeyStore_CloseIdleConnections(t *testing.T) {
 	storeOn(t, "127.0.0.1:1", nil, nil).CloseIdleConnections()
 }
 
-// A cluster that has no primary (every node answers ROLE as a replica, as in a failover) has no complete listing: it is
-// a retryable failure, never an empty page, which would read as every object deleted. A failed read keeps the last
-// good state of the flag sets that the consumer holds; the next listing, with a primary back, is whole again.
+// A cluster that names no primary (every node answers CLUSTER SLOTS with no range, as in a failover) has no complete
+// listing: it is a retryable failure, never an empty page, which would read as every object deleted. A failed read
+// keeps the last good state of the flag sets that the consumer holds; the next listing, with a primary back, is whole
+// again.
 func TestValkeyStore_Cluster_NoPrimary(t *testing.T) {
 	t.Parallel()
 
@@ -376,11 +377,14 @@ func TestValkeyStore_Cluster_NoPrimary(t *testing.T) {
 
 	store := storeWith(t, cluster.Addresses(), func(o *valkey.ClientOption) { o.ForceSingleClient = false }, nil)
 
+	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
+	require.NoError(t, err, "the client is made while the cluster is whole")
+
 	for _, node := range cluster.Nodes() {
-		node.FailCommand("ROLE", replyReplica)
+		node.FailCommand("CLUSTER", replyNoSlots)
 	}
 
-	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
+	_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
 
 	fetch, ok := errorAs(err)
 	require.True(t, ok)
@@ -389,7 +393,7 @@ func TestValkeyStore_Cluster_NoPrimary(t *testing.T) {
 	assert.Equal(t, objectstore.ReasonError, fetch.Reason)
 
 	for _, node := range cluster.Nodes() {
-		node.FailCommand("ROLE", "")
+		node.FailCommand("CLUSTER", "")
 	}
 
 	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
@@ -402,10 +406,15 @@ type countingClient struct {
 	valkey.Client
 
 	closes *int
+	done   chan struct{}
 }
 
 func (c countingClient) Close() {
 	*c.closes++
+
+	if c.done != nil {
+		defer close(c.done)
+	}
 
 	c.Client.Close()
 }
@@ -463,4 +472,52 @@ func TestValkeyStore_OneClientForEveryRead(t *testing.T) {
 	require.NoError(t, store.Close(t.Context()))
 	require.NoError(t, store.Close(t.Context()))
 	assert.Equal(t, 1, closes, "the client is closed once")
+}
+
+// A read that waits for a client that is slow to be made stops at the end of its own context, a closed store does not
+// wait for the dialer, and a client that is made after the close is closed.
+func TestValkeyStore_SlowDial(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	opt := optionOn(stub.Address(), nil)
+	release, started, closed := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	closes := 0
+
+	store, err := valkeystore.New(&valkeystore.Config{Dial: func() (valkey.Client, error) {
+		close(started)
+		<-release
+
+		client, dialErr := valkey.NewClient(opt)
+		if dialErr != nil {
+			return nil, fmt.Errorf("dial: %w", dialErr)
+		}
+
+		return countingClient{Client: client, closes: &closes, done: closed}, nil
+	}})
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	errs := make(chan error, 1)
+
+	go func() {
+		_, readErr := read(ctx, store, keyFlagsA, "")
+		errs <- readErr
+	}()
+
+	<-started
+	cancel()
+
+	fetch, ok := errorAs(<-errs)
+	require.True(t, ok)
+	assert.True(t, fetch.Retryable, "the read ended with its context while the client was being made")
+
+	require.NoError(t, store.Close(t.Context()), "a close does not wait for the dialer")
+	close(release)
+
+	<-closed
+	assert.Equal(t, 1, closes, "the client made after the close is closed")
+
+	_, err = read(t.Context(), store, keyFlagsA, "")
+	require.Error(t, err)
 }

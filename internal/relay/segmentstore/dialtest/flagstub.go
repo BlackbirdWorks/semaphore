@@ -318,8 +318,6 @@ func (s *Stub) serveCommand(name string, args []string) (string, bool) {
 	switch name {
 	case "COMMAND":
 		return "*0\r\n", true // no command table: a client that asks does without
-	case "ROLE":
-		return "*3\r\n$6\r\nmaster\r\n:0\r\n*0\r\n", true // every stub is a primary
 	case "SCAN":
 		return s.scan(args), true
 	case cmdGet:
