@@ -404,19 +404,21 @@ in every stage below. The shutdown has three stages, in this order:
    HTTP servers stop gracefully: the requests in flight finish. The timeout (`server.shutdown.timeout`, or
    `SEMAPHORE_SHUTDOWN_TIMEOUT`, default `15s`) bounds the streams and the servers; a request still in flight when it ends
    is cut and the process exits with status 1.
-2. **The exporters drain.** Once the servers stopped, the events of the last requests are in, and each exporter sends
+2. **The exporters and notifiers drain.** Once the servers stopped, the events of the last requests are in, and each exporter sends
    what it holds. Every exporter has a window of its own, `exporters.<name>.drainTimeout` (default `10s`), that starts
    when the servers stopped: it does not come out of the timeout, and a stage 1 that used the whole timeout leaves it
    whole. An exporter is stopped only when its window has passed: the call to its destination is cancelled, the
    events it did not confirm are counted as `drain` drops in the exporter status, there is one `warn` line with their
    number (never the events or the error of the destination), and the exit status is 1. The window of the stage is the
    longest `drainTimeout`.
-3. **Everything else stops.** The loops end, the notifiers drain what is queued within what is left of the timeout (the rest is dropped and counted),
-   the cache directory is written, the connections and the clients of the stores are released, and OpenTelemetry stops
+   The notifiers drain in the same window, side by side with the exporters: each sends the changes it holds, and when
+   the window ends a call still running is cancelled and what is queued is dropped and counted. No change is taken
+   after this stage.
+3. **Everything else stops.** The loops end, the cache directory is written, the connections and the clients of the stores are released, and OpenTelemetry stops
    last, so that the spans of the steps above are exported: it flushes within its own 3 seconds.
 
 The timeout covers stages 1 and 3 together: the clock of the timeout does not run during stage 2, so stage 3 has what
-was left of the timeout when the servers stopped (nothing, if stage 1 used all of it). The exporter windows are on top of
+was left of the timeout when the servers stopped (nothing, if stage 1 used all of it). The window of stage 2 is on top of
 the timeout.
 
 The longest a shutdown takes is therefore `drainDelay + timeout + the longest exporter drainTimeout + 3 seconds`; with

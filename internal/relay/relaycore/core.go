@@ -215,11 +215,12 @@ func (c *Core) Holder() *flagruntime.Holder { return c.holder }
 // Evaluator returns the evaluator of the flag sets. The events of the flags that track them reach the exporters.
 func (c *Core) Evaluator() *flagruntime.Evaluator { return c.eval }
 
-// DrainExporters stops taking events and flushes the exporters, each within its own drain deadline and all within
+// DrainEvents stops taking events and flushes the exporters, each within its own drain deadline and all within
 // ctx; the relay calls it once the servers stopped, so that the events of the last requests are in. The rest of the
-// core goes on until [Core.Shutdown]. The report says what was cut and what stays unconfirmed.
-func (c *Core) DrainExporters(ctx context.Context) (events.ShutdownReport, error) {
-	report, err := c.events.DrainExporters(ctx)
+// core goes on until [Core.Shutdown]. The notifiers drain in the same window and take no change after it. The report
+// says what was cut and what stays unconfirmed.
+func (c *Core) DrainEvents(ctx context.Context) (events.ShutdownReport, error) {
+	report, err := c.events.DrainEvents(ctx)
 	if err != nil {
 		return report, fmt.Errorf("core: %w", err)
 	}
@@ -227,8 +228,9 @@ func (c *Core) DrainExporters(ctx context.Context) (events.ShutdownReport, error
 	return report, nil
 }
 
-// ExporterDrainWindow is the longest drain deadline of the exporters: the time [Core.DrainExporters] may take.
-func (c *Core) ExporterDrainWindow() time.Duration { return c.events.ExporterDrainWindow() }
+// DrainWindow is the time [Core.DrainEvents] may take: the longest drain deadline of the exporters, or the drain
+// timeout of the notifiers when that is longer.
+func (c *Core) DrainWindow() time.Duration { return c.events.DrainWindow() }
 
 // Collect hands an event to the exporters, the way the evaluator does for the events of the flags that track them.
 // It reports whether the event was accepted. The event belongs to the exporters from the call: the caller must not
