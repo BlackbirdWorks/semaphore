@@ -35,10 +35,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // requestCounter counts the requests of the relay to the store, by kind.
 type requestCounter struct {
+	next                            http.RoundTripper
 	lists, heads, gets, conditional atomic.Int64
 }
 
@@ -56,7 +58,7 @@ func (c *requestCounter) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 
-	got, err := http.DefaultTransport.RoundTrip(req)
+	got, err := c.next.RoundTrip(req)
 	if err != nil {
 		return got, fmt.Errorf("round trip: %w", err)
 	}
@@ -71,7 +73,7 @@ func TestE2E_FlagSourcesS3(t *testing.T) {
 
 	srv := gopherstack.Connect(t)
 	bucket := srv.CreateBucket(t, "direct")
-	wire := &requestCounter{}
+	wire := &requestCounter{next: testclient.New(t).Transport}
 
 	doc := "version: 2\nconnections:\n  src:\n    type: s3\n    endpoint: " + srv.Endpoint +
 		"\n    region: " + gopherstack.Region + "\n    bucket: " + bucket + "\n    pathStyle: true\n" +
@@ -113,6 +115,7 @@ var errStoreDown = errors.New("the store is down")
 
 // outage is a round tripper that can make the emulator unreachable.
 type outage struct {
+	next http.RoundTripper
 	down atomic.Bool
 }
 
@@ -121,7 +124,7 @@ func (o *outage) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, errStoreDown
 	}
 
-	got, err := http.DefaultTransport.RoundTrip(req)
+	got, err := o.next.RoundTrip(req)
 	if err != nil {
 		return got, fmt.Errorf("round trip: %w", err)
 	}
@@ -135,7 +138,7 @@ func TestE2E_FlagSourcesS3Restart(t *testing.T) {
 
 	srv := gopherstack.Connect(t)
 	bucket := srv.CreateBucket(t, "restart")
-	wire := &outage{}
+	wire := &outage{next: testclient.New(t).Transport}
 
 	doc := "version: 2\nconnections:\n  src:\n    type: s3\n    endpoint: " + srv.Endpoint +
 		"\n    region: " + gopherstack.Region + "\n    bucket: " + bucket + "\n    pathStyle: true\n" +
@@ -260,7 +263,7 @@ func TestE2E_FlagSourcesUnchangedPassReadsNothing(t *testing.T) {
 
 	srv := gopherstack.Connect(t)
 	bucket := srv.CreateBucket(t, "relaycore-reqs")
-	wire := &requestCounter{}
+	wire := &requestCounter{next: testclient.New(t).Transport}
 
 	doc := s3Doc(srv, bucket, "", flagTail("    - {connection: src, prefix: flagsets/}\n", ""))
 
@@ -412,7 +415,7 @@ func startAccelerated(t *testing.T, accelerator string) *acceleratorRig {
 	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})
 
 	deps, harness := newDeps(t, opts)
-	wire := &requestCounter{}
+	wire := &requestCounter{next: testclient.New(t).Transport}
 	win := newWindows(acceleratorInterval)
 
 	deps.Connection = append(deps.Connection, connection.WithRoundTripper(wire))
@@ -595,7 +598,7 @@ func TestE2E_FlagsSectionS3(t *testing.T) {
 
 	srv := gopherstack.Connect(t)
 	bucket := srv.CreateBucket(t, "plain")
-	wire := &requestCounter{}
+	wire := &requestCounter{next: testclient.New(t).Transport}
 
 	hookURL, _ := hookServer(t)
 	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey, hookEnv: hookURL})

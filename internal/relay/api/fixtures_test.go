@@ -952,9 +952,8 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
-	client := &http.Client{
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
+	client := testclient.New(t)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	doReq := func(extra map[string]string) *http.Response {
 		var body io.Reader
 		if tt.body != "" {

@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // wireFixtures hold the bytes that the service of the previous release (the library based one) wrote to a client: the
@@ -57,7 +58,7 @@ func openWire(t *testing.T, svc *stream.SSEBroker, state stream.State, lastID st
 		req.Header.Set("Last-Event-ID", lastID)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = resp.Body.Close() })
 

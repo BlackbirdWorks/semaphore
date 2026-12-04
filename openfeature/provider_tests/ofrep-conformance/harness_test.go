@@ -19,6 +19,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
+
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -196,7 +198,10 @@ func (h *harness) send(t *testing.T, call *request) *response {
 	req, err := newHTTPRequest(t.Context(), call)
 	require.NoError(t, err)
 
-	resp, err := (&http.Client{Timeout: httpClientTimeout}).Do(req)
+	client := testclient.New(t)
+	client.Timeout = httpClientTimeout
+
+	resp, err := client.Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = resp.Body.Close() }()
