@@ -10,11 +10,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/configsync"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -166,7 +166,7 @@ func TestClientCachingPageLimitsAreTrueOfTheCode(t *testing.T) {
 	)
 	assert.Contains(t, page, "`apiKey` query parameter")
 	// "the relay does not replay events" is a behaviour, asserted by TestSSEServiceDoesNotReplayEventsToANewClient in
-	// cmd/relayproxy/service/stream
+	// internal/relay/service/stream
 }
 
 // The page is reachable: listed in the index and in the sidebar.

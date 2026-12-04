@@ -9,7 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 )
 
 // halfDivisor splits a body in two: a stalled body leaves after its first half.

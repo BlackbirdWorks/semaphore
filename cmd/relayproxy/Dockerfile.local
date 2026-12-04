@@ -13,7 +13,7 @@
 #
 # Run it (the example bootstrap file and its file store, read from the working directory):
 #   docker run -p 1031:1031 -w /semaphore \
-#     -v $(pwd)/cmd/relayproxy/testdata/dockerhub-example:/semaphore:ro \
+#     -v $(pwd)/internal/relay/testdata/dockerhub-example:/semaphore:ro \
 #     semaphore:local --config bootstrap.yaml
 
 FROM golang:1.27 AS build

@@ -26,9 +26,9 @@ import (
 	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/valkey-io/valkey-go"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 

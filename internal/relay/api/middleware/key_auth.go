@@ -1,0 +1,169 @@
+package middleware
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+)
+
+// The bodies of the refusals, as the JSON encoder writes them: a refusal sends a constant, it builds nothing (no
+// error value, no formatted message, no encoder). The messages are part of the API; the tests pin them.
+const (
+	// refusedKey is the refusal of a key sent in X-API-Key that is not accepted.
+	refusedKey = `{"message":"Unauthorized"}` + "\n"
+	// refusedBearer is the refusal of a bearer token that is not accepted.
+	refusedBearer = `{"message":"authenticating the API key: code=401, message=invalid key"}` + "\n"
+	// refusedMissing is the refusal of a request without a key where one is required.
+	refusedMissing = `{"message":"missing value in request header"}` + "\n"
+	// refusedInvalid is the refusal of an Authorization header that holds no bearer token.
+	refusedInvalid = `{"message":"invalid value in request header"}` + "\n"
+)
+
+// KeyAuthConfig defines the configuration of the API key authentication.
+type KeyAuthConfig struct {
+	// Validator reports whether the key is accepted. It returns the context to give to the handler, which may
+	// carry values resolved while validating the key.
+	Validator func(ctx context.Context, key string) (context.Context, bool)
+	// Skipper reports that the requests need no authentication.
+	Skipper func() bool
+	// AllowAnonymous makes the Validator decide a request that carries no key at all: it is called with an empty
+	// key. A request with a key, right or wrong, is never given to it that way.
+	AllowAnonymous bool
+}
+
+// KeyAuth is the middleware that authenticates a request with the API key of its X-API-Key header, or else with
+// the bearer token of its Authorization header. A request that is refused gets a 401 and a {"message": ...} body.
+// It has two entry points that share the same rules: [KeyAuth.HTTP] for a [http.Handler], [KeyAuth.Huma] for a
+// huma operation.
+type KeyAuth struct {
+	cfg KeyAuthConfig
+}
+
+// NewKeyAuth returns the authentication middleware of the configuration.
+func NewKeyAuth(cfg KeyAuthConfig) KeyAuth { return KeyAuth{cfg: cfg} }
+
+// AllowsAnonymous reports whether a request without a key reaches the validator: the operations behind this
+// middleware are documented with an optional key.
+func (k KeyAuth) AllowsAnonymous() bool { return k.cfg.AllowAnonymous }
+
+// HTTP is the entry point for a [http.Handler].
+func (k KeyAuth) HTTP() Func {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx, refusal := k.authenticate(
+				r.Context(),
+				r.Header.Get,
+				func(name string) []string { return r.Header.Values(name) },
+			)
+			if refusal != "" {
+				helper.WriteRefusal(w, r, http.StatusUnauthorized, refusal)
+
+				return
+			}
+
+			if ctx != r.Context() {
+				r = r.WithContext(ctx)
+			}
+
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// Huma is the entry point for a huma operation, it only uses the huma.Context interface.
+func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) {
+	return func(hctx huma.Context, next func(huma.Context)) {
+		values := func(name string) []string {
+			var out []string
+
+			hctx.EachHeader(func(n, v string) {
+				if strings.EqualFold(n, name) {
+					out = append(out, v)
+				}
+			})
+
+			return out
+		}
+
+		ctx, refusal := k.authenticate(hctx.Context(), hctx.Header, values)
+		if refusal != "" {
+			// the request is refused before huma reads its parameters or its body, and the body is not read after
+			// it: on HTTP/1 the connection is closed instead of drained.
+			if hctx.Version().ProtoMajor == 1 &&
+				helper.HasBody(hctx.Header("Content-Length"), hctx.Header("Transfer-Encoding")) {
+				hctx.SetHeader("Connection", "close")
+			}
+			// the headers first: setting the status sends them.
+			hctx.SetHeader(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			hctx.SetStatus(http.StatusUnauthorized)
+			_, _ = io.WriteString(hctx.BodyWriter(), refusal)
+
+			return
+		}
+
+		if ctx != hctx.Context() {
+			hctx = huma.WithContext(hctx, ctx)
+		}
+
+		next(hctx)
+	}
+}
+
+// authenticate returns the context to give to the handler, or the body of the refusal (empty when the request is
+// accepted). values returns all the values of a header.
+func (k KeyAuth) authenticate(
+	ctx context.Context, header func(string) string, values func(string) []string,
+) (context.Context, string) {
+	if k.cfg.Skipper != nil && k.cfg.Skipper() {
+		return ctx, ""
+	}
+
+	// the X-API-Key header takes precedence: a key that is refused is not tried again as a bearer token.
+	if xAPIKey := header(helper.XAPIKeyHeader); xAPIKey != "" {
+		if out, ok := k.cfg.Validator(ctx, xAPIKey); ok {
+			return out, ""
+		}
+
+		return ctx, refusedKey
+	}
+
+	key, refusal := bearerToken(values(protocol.HeaderAuthorization))
+	if refusal != "" {
+		if k.cfg.AllowAnonymous && refusal == refusedMissing {
+			if out, ok := k.cfg.Validator(ctx, ""); ok {
+				return out, ""
+			}
+		}
+
+		return ctx, refusal
+	}
+
+	out, ok := k.cfg.Validator(ctx, key)
+	if !ok {
+		return ctx, refusedBearer
+	}
+
+	return out, ""
+}
+
+// bearerToken returns the key of the first Authorization header that holds a bearer token, or the body of the refusal.
+func bearerToken(values []string) (string, string) {
+	if len(values) == 0 {
+		return "", refusedMissing
+	}
+
+	for _, value := range values {
+		if len(value) > len(protocol.BearerPrefix) &&
+			strings.EqualFold(value[:len(protocol.BearerPrefix)], protocol.BearerPrefix) {
+			return value[len(protocol.BearerPrefix):], ""
+		}
+	}
+
+	return "", refusedInvalid
+}

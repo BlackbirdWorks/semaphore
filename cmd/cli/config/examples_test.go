@@ -12,8 +12,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/config"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
 // TestShippedExamplesValidate runs `config validate` on every bootstrap file the repository ships as an example
@@ -26,10 +26,10 @@ func TestShippedExamplesValidate(t *testing.T) {
 		name string
 		file string
 	}{
-		{name: "docker example", file: "cmd/relayproxy/testdata/dockerhub-example/bootstrap.yaml"},
+		{name: "docker example", file: "internal/relay/testdata/dockerhub-example/bootstrap.yaml"},
 		{name: "provider tests relay", file: "openfeature/provider_tests/bootstrap.yaml"},
 		{name: "provider tests relay with keys", file: "openfeature/provider_tests/bootstrap-authenticated.yaml"},
-		{name: "complete example of the loader", file: "cmd/relayproxy/bootstrap/testdata/bootstrap.yaml"},
+		{name: "complete example of the loader", file: "internal/relay/bootstrap/testdata/bootstrap.yaml"},
 	}
 
 	for _, tt := range tests {
@@ -120,7 +120,7 @@ func TestDocumentedFullExampleValidates(t *testing.T) {
 	require.NoError(t, err)
 
 	file, err := os.ReadFile(
-		filepath.Join("..", "..", "..", "cmd", "relayproxy", "bootstrap", "testdata", "bootstrap.yaml"),
+		filepath.Join("..", "..", "..", "internal", "relay", "bootstrap", "testdata", "bootstrap.yaml"),
 	)
 	require.NoError(t, err)
 
