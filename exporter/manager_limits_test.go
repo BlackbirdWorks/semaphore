@@ -283,6 +283,38 @@ type batchProcessor interface {
 	PendingBytes(consumerID string) int64
 }
 
+// runBatches processes the pending events of the consumer "c" in batches of at most maxBytes. The call number
+// failOn fails (0: none). It returns the size of each batch that succeeded and the keys that went out.
+func runBatches(batches batchProcessor, maxBytes int64, failOn int) ([]int, []string, error) {
+	got := []int{}
+	keys := []string{}
+	call := 0
+
+	err := batches.ProcessPendingBatches(
+		"c",
+		maxBytes,
+		func(_ context.Context, batch []*exporter.FeatureEvent) error {
+			call++
+			if call == failOn {
+				return assert.AnError
+			}
+
+			got = append(got, len(batch))
+
+			for _, event := range batch {
+				keys = append(keys, event.Key)
+			}
+
+			return nil
+		},
+	)
+	if err != nil {
+		return got, keys, fmt.Errorf("process pending batches: %w", err)
+	}
+
+	return got, keys, nil
+}
+
 // TestEventStore_ProcessPendingBatches: the pending events go out in batches of at most the limit (an event larger
 // than it alone), the offset moves after each batch that succeeds, and a batch that fails leaves itself and the
 // ones after it pending: what went out is not sent again.
@@ -328,33 +360,7 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 			assert.Equal(t, 5*one, batches.PendingBytes("c"))
 
 			run := func(failOn int) ([]int, []string, error) {
-				got := []int{}
-				keys := []string{}
-				call := 0
-
-				err := batches.ProcessPendingBatches(
-					"c",
-					tt.maxBytes,
-					func(_ context.Context, batch []*exporter.FeatureEvent) error {
-						call++
-						if call == failOn {
-							return assert.AnError
-						}
-
-						got = append(got, len(batch))
-
-						for _, event := range batch {
-							keys = append(keys, event.Key)
-						}
-
-						return nil
-					},
-				)
-				if err != nil {
-					return got, keys, fmt.Errorf("process pending batches: %w", err)
-				}
-
-				return got, keys, nil
+				return runBatches(batches, tt.maxBytes, failOn)
 			}
 
 			sent := 0

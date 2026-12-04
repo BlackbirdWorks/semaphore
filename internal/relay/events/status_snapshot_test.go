@@ -168,34 +168,9 @@ func TestDispatcher_StatusIsConsistentInEverySnapshot(t *testing.T) {
 			var (
 				producers sync.WaitGroup
 				stop      = make(chan struct{})
-				first     = make(chan string, 1)
-				snapshots atomic.Uint64
 			)
 
-			reader := make(chan struct{})
-
-			go func() {
-				defer close(reader)
-
-				for {
-					status := disp.Status()
-
-					snapshots.Add(1)
-
-					if msg := snapshotViolation(&status.Exporters[0], tt.limit); msg != "" {
-						select {
-						case first <- msg:
-						default:
-						}
-					}
-
-					select {
-					case <-stop:
-						return
-					default:
-					}
-				}
-			}()
+			reader := startSnapshotReader(disp, tt.limit, stop)
 
 			for p := range tt.producers {
 				producers.Go(func() {
@@ -207,15 +182,52 @@ func TestDispatcher_StatusIsConsistentInEverySnapshot(t *testing.T) {
 
 			producers.Wait()
 			close(stop)
-			<-reader
+			<-reader.done
 
-			assert.Positive(t, snapshots.Load())
+			assert.Positive(t, reader.snapshots.Load())
 
 			select {
-			case msg := <-first:
+			case msg := <-reader.first:
 				assert.Fail(t, "an inconsistent snapshot", msg)
 			default:
 			}
 		})
 	}
+}
+
+// snapshotReader reads the status without pause until stop is closed and keeps the first broken invariant.
+type snapshotReader struct {
+	first     chan string
+	done      chan struct{}
+	snapshots atomic.Uint64
+}
+
+// startSnapshotReader starts the reader goroutine; done is closed when it returned.
+func startSnapshotReader(disp *events.Dispatcher, limit int, stop <-chan struct{}) *snapshotReader {
+	reader := &snapshotReader{first: make(chan string, 1), done: make(chan struct{})}
+
+	go func() {
+		defer close(reader.done)
+
+		for {
+			status := disp.Status()
+
+			reader.snapshots.Add(1)
+
+			if msg := snapshotViolation(&status.Exporters[0], limit); msg != "" {
+				select {
+				case reader.first <- msg:
+				default:
+				}
+			}
+
+			select {
+			case <-stop:
+				return
+			default:
+			}
+		}
+	}()
+
+	return reader
 }

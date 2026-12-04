@@ -52,81 +52,48 @@ func requestLogger(logger *slog.Logger, debug bool) func(http.Handler) http.Hand
 	}
 }
 
-func TestRequestLogger200(t *testing.T) {
-	t.Parallel()
+// assertAccessLogged serves one request to a handler that answers with the status and checks the single access
+// log line it produced, for an observer that keeps entries from the given level.
+func assertAccessLogged(t *testing.T, level slog.Level, status int) {
+	t.Helper()
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil)
-	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
 
-	obs, logs := slogutil.NewObserver(slog.LevelDebug)
-	logger := obs
+	logger, logs := slogutil.NewObserver(level)
 	requestLogger(logger, false)(h).ServeHTTP(httptest.NewRecorder(), req)
 
 	logFields := logs.All()[0].ContextMap()
 	assert.Equal(t, 1, logs.Len())
-	assert.Equal(t, int64(200), logFields[statusKey])
+	assert.Equal(t, int64(status), logFields[statusKey])
 	assert.NotNil(t, logFields[latency])
 	assert.Equal(t, getSomethingRoute, logFields[fixtures.LogKeyRequest])
 	assert.NotNil(t, logFields[hostKey])
 	assert.NotNil(t, logFields[sizeKey])
+}
+
+func TestRequestLogger200(t *testing.T) {
+	t.Parallel()
+
+	assertAccessLogged(t, slog.LevelDebug, http.StatusOK)
 }
 
 func TestRequestLogger300(t *testing.T) {
 	t.Parallel()
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil)
-	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusFound) })
-
-	obs, logs := slogutil.NewObserver(slog.LevelDebug)
-	logger := obs
-	requestLogger(logger, false)(h).ServeHTTP(httptest.NewRecorder(), req)
-
-	logFields := logs.All()[0].ContextMap()
-	assert.Equal(t, 1, logs.Len())
-	assert.Equal(t, int64(302), logFields[statusKey])
-	assert.NotNil(t, logFields[latency])
-	assert.Equal(t, getSomethingRoute, logFields[fixtures.LogKeyRequest])
-	assert.NotNil(t, logFields[hostKey])
-	assert.NotNil(t, logFields[sizeKey])
+	assertAccessLogged(t, slog.LevelDebug, http.StatusFound)
 }
+
 func TestRequestLogger400(t *testing.T) {
 	t.Parallel()
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil)
-	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) })
-
-	obs, logs := slogutil.NewObserver(slog.LevelDebug)
-	logger := obs
-	requestLogger(logger, false)(h).ServeHTTP(httptest.NewRecorder(), req)
-
-	logFields := logs.All()[0].ContextMap()
-	assert.Equal(t, 1, logs.Len())
-	assert.Equal(t, int64(400), logFields[statusKey])
-	assert.NotNil(t, logFields[latency])
-	assert.Equal(t, getSomethingRoute, logFields[fixtures.LogKeyRequest])
-	assert.NotNil(t, logFields[hostKey])
-	assert.NotNil(t, logFields[sizeKey])
+	assertAccessLogged(t, slog.LevelDebug, http.StatusBadRequest)
 }
 
 func TestRequestLogger500(t *testing.T) {
 	t.Parallel()
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil)
-	handler := http.HandlerFunc(
-		func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
-	)
-
-	obs, logs := slogutil.NewObserver(slog.LevelError)
-	logger := obs
-	requestLogger(logger, false)(handler).ServeHTTP(httptest.NewRecorder(), req)
-
-	logFields := logs.All()[0].ContextMap()
-	assert.Equal(t, 1, logs.Len())
-	assert.Equal(t, int64(500), logFields[statusKey])
-	assert.NotNil(t, logFields[latency])
-	assert.Equal(t, getSomethingRoute, logFields[fixtures.LogKeyRequest])
-	assert.NotNil(t, logFields[hostKey])
-	assert.NotNil(t, logFields[sizeKey])
+	assertAccessLogged(t, slog.LevelError, http.StatusInternalServerError)
 }
 
 func TestRequestLoggerHealth(t *testing.T) {

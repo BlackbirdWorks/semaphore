@@ -47,20 +47,7 @@ func TestLogNotifier_Notify(t *testing.T) {
 			name: "Flag deleted",
 			diff: notifier.DiffCache{
 				Deleted: map[string]flagdef.Flag{
-					fixtures.FlagKeyTest: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleDefault),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyTest: plainFlag(),
 				},
 				Updated: map[string]notifier.DiffUpdated{},
 				Added:   map[string]flagdef.Flag{},
@@ -80,41 +67,8 @@ func TestLogNotifier_Notify(t *testing.T) {
 				Deleted: map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{
 					fixtures.FlagKeyTest: {
-						Before: &flagdef.InternalFlag{
-							Rules: &[]flagdef.Rule{
-								{
-									Name:  new(fixtures.RuleOne),
-									Query: new(fixtures.QueryKeyEqRandomKey),
-									Percentages: &map[string]float64{
-										fixtures.VariationFalse: 0,
-										fixtures.VariationTrue:  100,
-									},
-								},
-							},
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(false)),
-								fixtures.VariationFalse:   new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name:            new(fixtures.RuleDefault),
-								VariationResult: new(fixtures.VariationDefault),
-							},
-						},
-						After: &flagdef.InternalFlag{
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(false)),
-								fixtures.VariationFalse:   new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name: new(fixtures.RuleDefault),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
+						Before: ruleFlag(),
+						After:  plainFlag(),
 					},
 				},
 				Added: map[string]flagdef.Flag{},
@@ -134,49 +88,8 @@ func TestLogNotifier_Notify(t *testing.T) {
 				Deleted: map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{
 					fixtures.FlagKeyTest: {
-						Before: &flagdef.InternalFlag{
-							Rules: &[]flagdef.Rule{
-								{
-									Name:  new(fixtures.RuleOne),
-									Query: new(fixtures.QueryKeyEqRandomKey),
-									Percentages: &map[string]float64{
-										fixtures.VariationFalse: 0,
-										fixtures.VariationTrue:  100,
-									},
-								},
-							},
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(false)),
-								fixtures.VariationFalse:   new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name:            new(fixtures.RuleDefault),
-								VariationResult: new(fixtures.VariationDefault),
-							},
-						},
-						After: &flagdef.InternalFlag{
-							Rules: &[]flagdef.Rule{
-								{
-									Name:  new(fixtures.RuleOne),
-									Query: new(fixtures.QueryKeyEqRandomKey),
-									Percentages: &map[string]float64{
-										fixtures.VariationFalse: 0,
-										fixtures.VariationTrue:  100,
-									},
-								},
-							},
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(false)),
-								fixtures.VariationFalse:   new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name:            new(fixtures.RuleDefault),
-								VariationResult: new(fixtures.VariationDefault),
-							},
-							Disable: new(true),
-						},
+						Before: ruleFlag(),
+						After:  disabledRuleFlag(),
 					},
 				},
 				Added: map[string]flagdef.Flag{},
@@ -196,27 +109,7 @@ func TestLogNotifier_Notify(t *testing.T) {
 				Deleted: map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{},
 				Added: map[string]flagdef.Flag{
-					"add-test-flag": &flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqRandomKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					},
+					"add-test-flag": ruleFlag(),
 				},
 			},
 			expectedLog: &slogassert.LogMessageMatch{
@@ -234,49 +127,8 @@ func TestLogNotifier_Notify(t *testing.T) {
 				Deleted: map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{
 					fixtures.FlagKeyTest: {
-						After: &flagdef.InternalFlag{
-							Rules: &[]flagdef.Rule{
-								{
-									Name:  new(fixtures.RuleOne),
-									Query: new(fixtures.QueryKeyEqRandomKey),
-									Percentages: &map[string]float64{
-										fixtures.VariationFalse: 0,
-										fixtures.VariationTrue:  100,
-									},
-								},
-							},
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(false)),
-								fixtures.VariationFalse:   new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name:            new(fixtures.RuleDefault),
-								VariationResult: new(fixtures.VariationDefault),
-							},
-						},
-						Before: &flagdef.InternalFlag{
-							Rules: &[]flagdef.Rule{
-								{
-									Name:  new(fixtures.RuleOne),
-									Query: new(fixtures.QueryKeyEqRandomKey),
-									Percentages: &map[string]float64{
-										fixtures.VariationFalse: 0,
-										fixtures.VariationTrue:  100,
-									},
-								},
-							},
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(false)),
-								fixtures.VariationFalse:   new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name:            new(fixtures.RuleDefault),
-								VariationResult: new(fixtures.VariationDefault),
-							},
-							Disable: new(true),
-						},
+						After:  ruleFlag(),
+						Before: disabledRuleFlag(),
 					},
 				},
 				Added: map[string]flagdef.Flag{},
@@ -291,4 +143,73 @@ func TestLogNotifier_Notify(t *testing.T) {
 			},
 		},
 	})
+}
+
+// plainFlag is a flag with variations and a default rule, and no rules.
+func plainFlag() *flagdef.InternalFlag {
+	return &flagdef.InternalFlag{
+		Variations: &map[string]*any{
+			fixtures.VariationDefault: new(any(false)),
+			fixtures.VariationFalse:   new(any(false)),
+			fixtures.VariationTrue:    new(any(true)),
+		},
+		DefaultRule: &flagdef.Rule{
+			Name: new(fixtures.RuleDefault),
+			Percentages: &map[string]float64{
+				fixtures.VariationFalse: 0,
+				fixtures.VariationTrue:  100,
+			},
+		},
+	}
+}
+
+// ruleFlag is plainFlag with one rule.
+func ruleFlag() *flagdef.InternalFlag {
+	return &flagdef.InternalFlag{
+		Rules: &[]flagdef.Rule{
+			{
+				Name:  new(fixtures.RuleOne),
+				Query: new(fixtures.QueryKeyEqRandomKey),
+				Percentages: &map[string]float64{
+					fixtures.VariationFalse: 0,
+					fixtures.VariationTrue:  100,
+				},
+			},
+		},
+		Variations: &map[string]*any{
+			fixtures.VariationDefault: new(any(false)),
+			fixtures.VariationFalse:   new(any(false)),
+			fixtures.VariationTrue:    new(any(true)),
+		},
+		DefaultRule: &flagdef.Rule{
+			Name:            new(fixtures.RuleDefault),
+			VariationResult: new(fixtures.VariationDefault),
+		},
+	}
+}
+
+// disabledRuleFlag is ruleFlag, disabled.
+func disabledRuleFlag() *flagdef.InternalFlag {
+	return &flagdef.InternalFlag{
+		Rules: &[]flagdef.Rule{
+			{
+				Name:  new(fixtures.RuleOne),
+				Query: new(fixtures.QueryKeyEqRandomKey),
+				Percentages: &map[string]float64{
+					fixtures.VariationFalse: 0,
+					fixtures.VariationTrue:  100,
+				},
+			},
+		},
+		Variations: &map[string]*any{
+			fixtures.VariationDefault: new(any(false)),
+			fixtures.VariationFalse:   new(any(false)),
+			fixtures.VariationTrue:    new(any(true)),
+		},
+		DefaultRule: &flagdef.Rule{
+			Name:            new(fixtures.RuleDefault),
+			VariationResult: new(fixtures.VariationDefault),
+		},
+		Disable: new(true),
+	}
 }
