@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
+	jsonv2 "encoding/json/v2"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -29,10 +30,12 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 )
@@ -723,13 +726,15 @@ func TestGitHubApp_FailedFirstExchangeIsNotRepeatedAtOnce(t *testing.T) {
 
 // hungExchange makes the exchange of the fake wait until release is closed, then answer as a good one. entered is
 // closed when the first exchange request arrived.
-func hungExchange(t *testing.T, env *appEnv) (entered <-chan struct{}, release func()) {
-	in, out := make(chan struct{}), make(chan struct{})
+func hungExchange(t *testing.T, env *appEnv) (<-chan struct{}, func()) {
+	t.Helper()
+
+	entered, out := make(chan struct{}), make(chan struct{})
 
 	var once sync.Once
 
 	env.fake.Installation(appInstall, func(jwtText string) (int, string) {
-		once.Do(func() { close(in) })
+		once.Do(func() { close(entered) })
 		<-out
 
 		return env.issue(jwtText)
@@ -739,7 +744,7 @@ func hungExchange(t *testing.T, env *appEnv) (entered <-chan struct{}, release f
 
 	t.Cleanup(func() { done.Do(func() { close(out) }) })
 
-	return in, func() { done.Do(func() { close(out) }) }
+	return entered, func() { done.Do(func() { close(out) }) }
 }
 
 // A caller whose context ends while the exchange hangs returns at once, with an interrupted error; the callers that
@@ -978,4 +983,71 @@ func TestHTTPHeaders_LogValue(t *testing.T) {
 
 	assert.NotContains(t, logged.String(), appTokenMarker)
 	assert.Contains(t, logged.String(), "headers")
+}
+
+// The source of the installation tokens holds the key and the token, and prints neither, in any verb, log or encoding.
+func TestGitHubAppTokens_NeverPrints(t *testing.T) {
+	t.Parallel()
+
+	env := &appEnv{clock: newAppClock(), lifetime: time.Hour, fake: githubfake.New("", ghSlug, ghBranchMain)}
+	_, env.pem = appKey(t, false)
+	env.fake.Installation(appInstall, env.issue)
+
+	srv := httptest.NewServer(env.fake)
+	t.Cleanup(srv.Close)
+
+	tokens, err := httpstore.NewGitHubAppTokens(
+		appID, appInstall, storekit.NewSecret(env.pem), srv.URL, env.clock.Now)
+	require.NoError(t, err)
+
+	auth, err := tokens.Authorize(t.Context(), srv.Client())
+	require.NoError(t, err)
+	require.Equal(t, "Bearer "+appToken(1), auth, "the token is held")
+
+	asJSON, err := jsonv2.Marshal(tokens, jsonkit.Wire())
+	require.NoError(t, err)
+
+	asYAML, err := yaml.Marshal(tokens)
+	require.NoError(t, err)
+
+	var logged bytes.Buffer
+
+	slog.New(slog.NewJSONHandler(&logged, nil)).
+		LogAttrs(t.Context(), slog.LevelInfo, "tokens", slog.Any("tokens", tokens))
+	slog.New(slog.NewTextHandler(&logged, nil)).
+		LogAttrs(t.Context(), slog.LevelInfo, "tokens", slog.Any("tokens", tokens))
+
+	for name, out := range map[string]string{
+		"verbs": fmt.Sprintf("%v %+v %#v %s", tokens, tokens, tokens, tokens), "json": string(asJSON),
+		"yaml": string(asYAML), "log": logged.String(),
+	} {
+		assert.NotContains(t, out, appTokenMarker, name)
+		assert.NotContains(t, out, "PRIVATE KEY", name)
+
+		for marker := range secretMarkers(env) {
+			if strings.HasPrefix(marker, "key line") {
+				assert.NotContains(t, out, secretMarkers(env)[marker], name)
+			}
+		}
+	}
+}
+
+func TestNewGitHubAppTokens_Endpoint(t *testing.T) {
+	t.Parallel()
+
+	_, key := appKey(t, false)
+
+	_, err := httpstore.NewGitHubAppTokens(appID, appInstall, storekit.NewSecret(key), "https://host:bad/x", nil)
+	require.ErrorIs(t, err, httpstore.ErrGitHubAuth)
+	assert.NotContains(t, err.Error(), "PRIVATE KEY")
+
+	tokens, err := httpstore.NewGitHubAppTokens(
+		appID,
+		appInstall,
+		storekit.NewSecret(key),
+		"https://api.github.com",
+		nil,
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "githubAppTokens{[redacted]}", fmt.Sprint(tokens))
 }

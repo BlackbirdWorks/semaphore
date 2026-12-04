@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,26 +57,26 @@ var (
 	ErrGitHubAppExchange = errors.New("objectstore: the github app installation token could not be obtained")
 )
 
-// installationTokens signs the JWT of a GitHub App, exchanges it for an installation token and renews the token in
+// GitHubAppTokens signs the JWT of a GitHub App, exchanges it for an installation token and renews the token in
 // memory shortly before it expires. Nothing is written to disk. It is safe for concurrent use.
 //
-// One exchange runs at a time (see [installationTokens.authorize]); no two exchanges start less than [appRetryDelay]
+// One exchange runs at a time (see [GitHubAppTokens.Authorize]); no two exchanges start less than [appRetryDelay]
 // apart, whether the first one succeeded or not.
-type installationTokens struct {
+type GitHubAppTokens struct {
 	key     *rsa.PrivateKey
 	now     func() time.Time
 	lastErr error
 	flight  *tokenFlight
 	// expires, refresh and next are the end of the token, the time its renewal starts and the earliest time of the
 	// next exchange.
-	expires  time.Time
-	refresh  time.Time
-	next     time.Time
-	token    storekit.Secret
-	endpoint string
-	appID    int64
-	install  int64
-	mu       sync.Mutex
+	expires time.Time
+	refresh time.Time
+	next    time.Time
+	token   storekit.Secret
+	address *url.URL
+	appID   int64
+	install int64
+	mu      sync.Mutex
 }
 
 // tokenFlight is the exchange that is in progress. done is closed when it ended; err is its result.
@@ -91,15 +92,15 @@ type grant struct {
 }
 
 // Format implements [fmt.Formatter]: no verb prints the token or the key.
-func (*installationTokens) Format(f fmt.State, _ rune) {
+func (*GitHubAppTokens) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("githubAppTokens{[redacted]}"))
 }
 
-// String implements [fmt.Stringer].
-func (*installationTokens) String() string { return "githubAppTokens{[redacted]}" }
+// MarshalJSON implements [json.Marshaler]: a marker, never the token or the key.
+func (*GitHubAppTokens) MarshalJSON() ([]byte, error) { return []byte(`"[redacted]"`), nil }
 
 // LogValue implements [slog.LogValuer].
-func (*installationTokens) LogValue() slog.Value {
+func (*GitHubAppTokens) LogValue() slog.Value {
 	return slog.StringValue("githubAppTokens{[redacted]}")
 }
 
@@ -128,14 +129,14 @@ func parseAppKey(pemText string) (*rsa.PrivateKey, error) {
 	return nil, ErrGitHubAppKey
 }
 
-// authorize is [Config.Authorize]: the Authorization header value with the current installation token.
+// Authorize is [Config.Authorize]: the Authorization header value with the current installation token.
 //
 // The exchange of a token runs once for all callers: the first caller that needs it starts it, the others wait for
 // it. It runs in its own goroutine on a context without the cancellation of the first caller (its values, such as the
 // logger and the span, stay), so a caller that leaves does not fail the others. Every caller, the first included,
 // waits on the exchange and on its own context, and returns at once when its context ends. The goroutine ends at the
 // latest when the timeout of the client of the store ends the request: nothing outlives the store without a bound.
-func (t *installationTokens) authorize(ctx context.Context, client *http.Client) (string, error) {
+func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (string, error) {
 	for {
 		t.mu.Lock()
 		now := t.now()
@@ -177,7 +178,7 @@ func (t *installationTokens) authorize(ctx context.Context, client *http.Client)
 
 // withoutExchange answers while no new exchange may start: the token that is still valid, else the error of the last
 // exchange, else the error of a token that ended. The caller holds the lock.
-func (t *installationTokens) withoutExchange(now time.Time) (string, error) {
+func (t *GitHubAppTokens) withoutExchange(now time.Time) (string, error) {
 	switch {
 	case t.token.IsSet() && now.Before(t.expires):
 		return "Bearer " + t.token.Reveal(), nil
@@ -192,7 +193,7 @@ func (t *installationTokens) withoutExchange(now time.Time) (string, error) {
 }
 
 // run is the exchange of a flight. It holds the result, then lets the waiters go.
-func (t *installationTokens) run(
+func (t *GitHubAppTokens) run(
 	ctx context.Context, client *http.Client, flight *tokenFlight, now time.Time, hadToken bool,
 ) {
 	got, err := t.exchange(ctx, client, now, hadToken)
@@ -218,7 +219,7 @@ func (t *installationTokens) run(
 }
 
 // exchange signs a JWT and asks for an installation token. It holds no lock and changes no state.
-func (t *installationTokens) exchange(
+func (t *GitHubAppTokens) exchange(
 	ctx context.Context, client *http.Client, now time.Time, hadToken bool,
 ) (grant, error) {
 	// iss is a number, as GO Feature Flag sends it
@@ -231,12 +232,9 @@ func (t *installationTokens) exchange(
 		return grant{}, &objectstore.FetchError{Err: ErrGitHubAppKey, Reason: objectstore.ReasonDenied}
 	}
 
-	addr := t.endpoint + "/app/installations/" + strconv.FormatInt(t.install, 10) + "/access_tokens"
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, addr, http.NoBody)
-	if err != nil {
-		return grant{}, &objectstore.FetchError{Err: ErrGitHubAppExchange, Reason: objectstore.ReasonDenied}
-	}
+	req := (&http.Request{
+		Method: http.MethodPost, URL: t.address, Header: http.Header{}, Body: http.NoBody,
+	}).WithContext(ctx)
 
 	req.Header.Set("Authorization", "Bearer "+signed)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -312,10 +310,12 @@ func accept(body io.Reader, now time.Time) (grant, error) {
 	return grant{token: storekit.NewSecret(token), expires: expires}, nil
 }
 
-// newInstallationTokens checks the App settings and returns the source of installation tokens for the API address.
-func newInstallationTokens(
+// NewGitHubAppTokens checks the App settings and returns the source of installation tokens for the API address
+// (the endpoint of the contents API: https://api.github.com or https://host/api/v3). now nil means the clock of the
+// module. Its [GitHubAppTokens.Authorize] is a [Config.Authorize].
+func NewGitHubAppTokens(
 	appID, install int64, privateKey storekit.Secret, endpoint string, now func() time.Time,
-) (*installationTokens, error) {
+) (*GitHubAppTokens, error) {
 	if appID <= 0 || install <= 0 || !privateKey.IsSet() {
 		return nil, ErrGitHubAuth
 	}
@@ -329,5 +329,10 @@ func newInstallationTokens(
 		now = clock.Now
 	}
 
-	return &installationTokens{key: key, now: now, endpoint: endpoint, appID: appID, install: install}, nil
+	address, err := url.Parse(endpoint + "/app/installations/" + strconv.FormatInt(install, 10) + "/access_tokens")
+	if err != nil {
+		return nil, fmt.Errorf("%w: the endpoint is not an address", ErrGitHubAuth)
+	}
+
+	return &GitHubAppTokens{key: key, now: now, address: address, appID: appID}, nil
 }

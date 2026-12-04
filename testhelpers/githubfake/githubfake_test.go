@@ -199,3 +199,29 @@ func TestServer_Installation(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, post("/api/v3/app/installations/8/access_tokens", "Bearer other"))
 	assert.Equal(t, []string{"the-jwt"}, fake.Exchanges(), "only the exchange of the installation is recorded")
 }
+
+func TestServer_ExchangeHeader(t *testing.T) {
+	t.Parallel()
+
+	fake := githubfake.New("", "acme/flags", "main")
+	fake.Installation(7, func(string) (int, string) { return http.StatusForbidden, "{}" })
+	fake.ExchangeHeader("Retry-After", "30")
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodPost,
+		srv.URL+"/app/installations/7/access_tokens",
+		http.NoBody,
+	)
+	require.NoError(t, err)
+
+	resp, err := testclient.New(t).Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	assert.Equal(t, "30", resp.Header.Get("Retry-After"))
+}
