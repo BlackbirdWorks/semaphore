@@ -4,7 +4,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest/model"
+	"github.com/blackbirdworks/semaphore/internal/flagmanifest/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 

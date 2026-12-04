@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/tlscert"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // gracefulShutdownTimeout is the time given to in-flight requests to complete when the servers are stopped.
@@ -50,7 +50,7 @@ func (s *Server) StartWithContext(ctx context.Context) {
 		if err != nil {
 			s.logger.LogAttrs(ctx, slog.LevelError,
 				"error while initializing OTel, continuing without tracing enabled",
-				cmdlog.Err(err),
+				slogkit.Err(err),
 			)
 			// we can continue because otel is not mandatory to start the server
 		}
@@ -128,8 +128,8 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 
 	listener, err := ListenUnix(ctx, socketPath, mode)
 	if err != nil {
-		s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error creating Unix listener",
-			slog.String("path", socketPath), cmdlog.Err(err))
+		s.logger.LogAttrs(ctx, slogkit.LevelFatal, "Error creating Unix listener",
+			slog.String("path", socketPath), slogkit.Err(err))
 		s.exit()
 	}
 
@@ -141,7 +141,7 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 				context.WithoutCancel(ctx),
 				slog.LevelError,
 				"error closing unix socket listener",
-				cmdlog.Err(closeErr),
+				slogkit.Err(closeErr),
 			)
 		}
 	}()
@@ -154,7 +154,7 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 
 	err = s.serve(ctx, s.apiHandler, listener, serveOptions{}, "api")
 	if err != nil {
-		s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error starting relay proxy as unix socket", cmdlog.Err(err))
+		s.logger.LogAttrs(ctx, slogkit.LevelFatal, "Error starting relay proxy as unix socket", slogkit.Err(err))
 		s.exit()
 	}
 }
@@ -198,7 +198,7 @@ func (s *Server) startAsHTTPServer(ctx context.Context) {
 	}
 
 	if err != nil {
-		s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error starting relay proxy", cmdlog.Err(err))
+		s.logger.LogAttrs(ctx, slogkit.LevelFatal, "Error starting relay proxy", slogkit.Err(err))
 		s.exit()
 	}
 }
@@ -224,7 +224,7 @@ func (s *Server) listenOn(ctx context.Context, address string, given net.Listene
 
 // failTLS logs a certificate that can not be loaded and ends the start.
 func (s *Server) failTLS(ctx context.Context, err error) {
-	s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error loading the TLS certificate of the relay proxy", cmdlog.Err(err))
+	s.logger.LogAttrs(ctx, slogkit.LevelFatal, "Error loading the TLS certificate of the relay proxy", slogkit.Err(err))
 	s.exit()
 }
 
@@ -310,7 +310,7 @@ func (s *Server) filesStore(ctx context.Context, name string, settings *TLS) (*t
 			}
 
 			s.logger.LogAttrs(ctx, slog.LevelError, "tls certificate reload failed, keeping the last good one",
-				cmdlog.Err(err))
+				slogkit.Err(err))
 
 			if s.services.Metrics != nil {
 				s.services.Metrics.IncTLSReloadFailure()
@@ -338,7 +338,7 @@ func (s *Server) selfSignedStore(ctx context.Context, name string, settings *TLS
 		OnRenewError: func(renewErr error) {
 			s.logger.LogAttrs(ctx, slog.LevelError,
 				"self-signed tls certificate not renewed: the current one stays in use, the next try is in a minute",
-				slog.String("listener", name), cmdlog.Err(renewErr))
+				slog.String("listener", name), slogkit.Err(renewErr))
 		},
 	})
 	if err != nil {
@@ -425,13 +425,13 @@ func (s *Server) serve(
 			if cut == 0 {
 				s.logger.LogAttrs(context.WithoutCancel(gCtx), slog.LevelDebug,
 					"Server closed at the hard stop, no request in flight",
-					slog.String("server", serverName), cmdlog.Err(err))
+					slog.String("server", serverName), slogkit.Err(err))
 
 				return
 			}
 
 			s.logger.LogAttrs(context.WithoutCancel(gCtx), slog.LevelError, "Error shutting down the server, cut",
-				slog.String("server", serverName), slog.Int("inFlightRequests", cut), cmdlog.Err(err))
+				slog.String("server", serverName), slog.Int("inFlightRequests", cut), slogkit.Err(err))
 		}
 	})
 
@@ -461,7 +461,7 @@ func (s *Server) startMonitoringServer(ctx context.Context, opts serveOptions) {
 	}
 
 	if err != nil {
-		s.logger.LogAttrs(ctx, cmdlog.LevelFatal, "Error starting monitoring", cmdlog.Err(err))
+		s.logger.LogAttrs(ctx, slogkit.LevelFatal, "Error starting monitoring", slogkit.Err(err))
 		s.exit()
 	}
 }
@@ -495,12 +495,12 @@ func (s *Server) stopOtel(ctx context.Context) {
 	if bounded.Err() != nil {
 		s.logger.LogAttrs(logCtx, slog.LevelWarn,
 			"OpenTelemetry did not stop in time: the spans and metrics that were not exported are lost",
-			slog.Duration("bound", otelStopBound), cmdlog.Err(err))
+			slog.Duration("bound", otelStopBound), slogkit.Err(err))
 
 		return
 	}
 
-	s.logger.LogAttrs(logCtx, slog.LevelError, "impossible to stop otel", cmdlog.Err(err))
+	s.logger.LogAttrs(logCtx, slog.LevelError, "impossible to stop otel", slogkit.Err(err))
 }
 
 // boundedStop is ctx when it has a deadline, else ctx with the deadline of d.
@@ -544,7 +544,7 @@ func (s *Server) drain(ctx context.Context) error {
 	case <-s.stopped:
 	case <-ctx.Done():
 		s.logger.LogAttrs(
-			context.WithoutCancel(ctx), slog.LevelError, "error stopping relay proxy", cmdlog.Err(ctx.Err()))
+			context.WithoutCancel(ctx), slog.LevelError, "error stopping relay proxy", slogkit.Err(ctx.Err()))
 
 		// Once the servers serve they close hard as soon as the context is done, which is prompt. While the
 		// initialisation still runs nothing answers the stop: Shutdown does not wait for it.

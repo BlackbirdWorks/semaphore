@@ -16,8 +16,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 const (
@@ -508,7 +508,7 @@ func TestConsumer_SourcePrecedence_ReasonNamesNoKey(t *testing.T) {
 	status := rig.cons.Status()
 	prob, lost := problemOf(&status, connSrc, "b/two.yaml")
 	require.True(t, lost)
-	assert.Contains(t, prob.Reason, cmdlog.RedactedValue)
+	assert.Contains(t, prob.Reason, slogkit.RedactedValue)
 	assert.NotContains(t, prob.Reason, "secret-key-1")
 	assert.Contains(t, prob.Reason, "is claimed by "+connSrc+"/a/one.yaml in an earlier source")
 }

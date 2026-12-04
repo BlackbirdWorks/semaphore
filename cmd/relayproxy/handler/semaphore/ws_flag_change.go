@@ -12,10 +12,10 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/requestlog"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
-	reqlog "github.com/blackbirdworks/semaphore/cmdhelpers/api/middleware"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // threadSafeConn serializes all writes to a single websocket connection.
@@ -191,7 +191,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	conn, err := f.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		// the upgrader sent the error response (a 400 or a 426): only the access log has the reason.
-		reqlog.RecordError(r.Context(), err)
+		requestlog.RecordError(r.Context(), err)
 
 		return nil
 	}
@@ -262,7 +262,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		if readMessageErr != nil {
 			logger.LogAttrs(r.Context(), slog.LevelDebug,
 				"closing websocket connection",
-				cmdlog.Err(readMessageErr),
+				slogkit.Err(readMessageErr),
 				slog.Any("connection", conn),
 			)
 
@@ -303,7 +303,7 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 			if err != nil {
 				logging.FromContext(ctx).LogAttrs(ctx, slog.LevelDebug,
 					"closing websocket connection",
-					cmdlog.Err(err),
+					slogkit.Err(err),
 					slog.Any("connection", conn),
 				)
 

@@ -71,9 +71,16 @@ type Server struct {
 	accessKey string
 	failures  []Failure
 	requests  []Request
+	waiting   []waiter
 	pageSize  int
 	stallFrom int
 	mu        sync.Mutex
+}
+
+// waiter is a channel that is closed when the fake has seen at least count requests.
+type waiter struct {
+	reached chan struct{}
+	count   int
 }
 
 // New starts a fake and stops it when the test ends. The listener is open from the start.
@@ -153,12 +160,48 @@ func (s *Server) Fail(failures ...Failure) {
 	s.failures = append(s.failures, failures...)
 }
 
+// Reached returns a channel that is closed once the fake has seen count requests (counted from 1), the one that makes
+// the count included. It is closed at once when the fake has seen them already. A test waits on it instead of on the
+// clock.
+func (s *Server) Reached(count int) <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	reached := make(chan struct{})
+	if len(s.requests) >= count {
+		close(reached)
+
+		return reached
+	}
+
+	s.waiting = append(s.waiting, waiter{count: count, reached: reached})
+
+	return reached
+}
+
 // Requests are the requests seen so far, in order.
 func (s *Server) Requests() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	return append([]Request(nil), s.requests...)
+}
+
+// release closes the channels of the waiters whose count of requests is reached. The caller holds the lock.
+func (s *Server) release() {
+	kept := s.waiting[:0]
+
+	for _, wait := range s.waiting {
+		if len(s.requests) >= wait.count {
+			close(wait.reached)
+
+			continue
+		}
+
+		kept = append(kept, wait)
+	}
+
+	s.waiting = kept
 }
 
 // scanInput is the part of a Scan request that the fake reads.
@@ -215,6 +258,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		Target: target, Table: input.table, AccessKey: key, ConsistentRead: input.consistentRead,
 		Continued: len(input.start) > 0,
 	})
+	s.release()
 
 	stall := s.stallFrom > 0 && len(s.requests) >= s.stallFrom
 

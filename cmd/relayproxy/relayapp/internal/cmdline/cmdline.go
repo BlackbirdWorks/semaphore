@@ -12,7 +12,7 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
+	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 )
 
 // ErrUsage is wrapped by the error of command line flags that do not parse.

@@ -26,7 +26,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace/noop"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -289,7 +289,7 @@ func newErrorHandler(ctx context.Context, logger *slog.Logger) otel.ErrorHandler
 	logCtx := context.WithoutCancel(ctx)
 
 	return otel.ErrorHandlerFunc(func(err error) {
-		logger.LogAttrs(logCtx, slog.LevelError, "OTel error", cmdlog.Err(err))
+		logger.LogAttrs(logCtx, slog.LevelError, "OTel error", slogkit.Err(err))
 	})
 }
 

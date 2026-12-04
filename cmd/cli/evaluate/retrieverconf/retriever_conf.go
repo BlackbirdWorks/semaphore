@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/err"
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
 )
 
@@ -342,5 +341,5 @@ func (c *RetrieverConf) validateS3Retriever() error {
 
 // missingProperty is the error of a retriever of the kind that has no value for property.
 func missingProperty(property, kind string) error {
-	return fmt.Errorf("validating the retriever configuration: %w", err.NewRetrieverConfError(property, kind))
+	return fmt.Errorf("validating the retriever configuration: %w", NewError(property, kind))
 }
