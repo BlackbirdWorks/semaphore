@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/testhelpers/bitbucketfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -116,7 +117,7 @@ func TestServer_ServeHTTP(t *testing.T) {
 
 			maps.Copy(req.Header, tt.header)
 
-			resp, err := http.DefaultClient.Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			defer func() { _ = resp.Body.Close() }()
@@ -160,7 +161,7 @@ func TestServer_Requests(t *testing.T) {
 
 	req.Header.Set("Authorization", "Bearer tok")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 

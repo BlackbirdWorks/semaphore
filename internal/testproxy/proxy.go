@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,11 +15,41 @@ import (
 const (
 	dialTimeout = 2 * time.Second
 	chunkSize   = 32 * 1024
+	// queueDepth is how many chunks wait for their time in one direction before the reader waits too.
+	queueDepth = 1024
 )
+
+// Clock is the time source of the delay: a test drives it by hand to pin when a chunk is released.
+type Clock struct {
+	// Now is the time at which a chunk is read and the one it is compared with.
+	Now func() time.Time
+	// After returns a channel that receives after d, and the function that stops the wait.
+	After func(d time.Duration) (<-chan time.Time, func() bool)
+}
+
+// Option changes how [Start] builds the proxy.
+type Option func(*Proxy)
+
+// WithClock replaces the real clock that holds the delayed chunks.
+func WithClock(clock Clock) Option {
+	return func(p *Proxy) { p.clock = clock }
+}
+
+func realClock() Clock {
+	return Clock{
+		Now: time.Now,
+		After: func(d time.Duration) (<-chan time.Time, func() bool) {
+			timer := time.NewTimer(d)
+
+			return timer.C, timer.Stop
+		},
+	}
+}
 
 // Proxy forwards the connections that reach Addr to the target.
 type Proxy struct {
 	listener net.Listener
+	clock    Clock
 	conns    map[net.Conn]struct{}
 	done     chan struct{}
 	target   string
@@ -30,18 +61,22 @@ type Proxy struct {
 }
 
 // Start listens on a free loopback port and forwards to target.
-func Start(target string) (*Proxy, error) {
+func Start(target string, opts ...Option) (*Proxy, error) {
 	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("listen: %w", err)
 	}
 
-	p := &Proxy{listener: listener, conns: map[net.Conn]struct{}{}, done: make(chan struct{})}
+	proxy := &Proxy{listener: listener, conns: map[net.Conn]struct{}{}, done: make(chan struct{}), clock: realClock()}
 
-	p.target = target
-	p.wg.Go(p.accept)
+	for _, opt := range opts {
+		opt(proxy)
+	}
 
-	return p, nil
+	proxy.target = target
+	proxy.wg.Go(proxy.accept)
+
+	return proxy, nil
 }
 
 // SetTarget changes the address that new connections are forwarded to (a server that came back on another port).
@@ -171,34 +206,75 @@ func (p *Proxy) accept() {
 	}
 }
 
-// pump copies src to dst chunk by chunk, holding each chunk for the current delay, and closes both ends at the end.
-func (p *Proxy) pump(dst, src net.Conn) {
-	defer func() {
-		_ = dst.Close()
-		_ = src.Close()
+// held is a chunk that waits for its time: due is zero when no delay was set when it was read.
+type held struct {
+	due  time.Time
+	data []byte
+}
 
-		p.untrack(dst, src)
-	}()
+// pump copies src to dst chunk by chunk, and closes both ends at the end. Each chunk is held for the delay that was
+// set when it was read, counted from the moment it was read: a chunk that arrives while another one waits is not
+// queued behind that wait, as it would not be on a real network, where a delay is latency and not a rate.
+func (p *Proxy) pump(dst, src net.Conn) {
+	queue := make(chan held, queueDepth)
+	stopped := make(chan struct{})
+
+	p.wg.Go(func() {
+		defer func() {
+			close(stopped)
+
+			_ = dst.Close()
+			_ = src.Close()
+
+			p.untrack(dst, src)
+		}()
+
+		p.forward(dst, queue)
+	})
+
+	defer close(queue)
 
 	buf := make([]byte, chunkSize)
 
 	for {
 		read, err := src.Read(buf)
 		if read > 0 {
+			chunk := held{data: slices.Clone(buf[:read])}
 			if wait := time.Duration(p.delay.Load()); wait > 0 {
-				select {
-				case <-time.After(wait):
-				case <-p.done:
-					return
-				}
+				chunk.due = p.clock.Now().Add(wait)
 			}
 
-			_, werr := dst.Write(buf[:read])
-			if werr != nil {
+			select {
+			case queue <- chunk:
+			case <-stopped:
+				return
+			case <-p.done:
 				return
 			}
 		}
 
+		if err != nil {
+			return
+		}
+	}
+}
+
+// forward writes the chunks of the queue to dst, each one when it is due, until the queue is closed and empty.
+func (p *Proxy) forward(dst net.Conn, queue <-chan held) {
+	for chunk := range queue {
+		if wait := chunk.due.Sub(p.clock.Now()); !chunk.due.IsZero() && wait > 0 {
+			fired, stop := p.clock.After(wait)
+
+			select {
+			case <-fired:
+			case <-p.done:
+				stop()
+
+				return
+			}
+		}
+
+		_, err := dst.Write(chunk.data)
 		if err != nil {
 			return
 		}

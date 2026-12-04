@@ -163,7 +163,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 				srv.URL+"/stream/v1/sse/flag/change", http.NoBody)
 			require.NoError(t, err)
 
-			resp, err := (&http.Client{}).Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			defer resp.Body.Close()
@@ -246,7 +246,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 
 			maps.Copy(req.Header, tt.header)
 
-			resp, err := (&http.Client{}).Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			defer resp.Body.Close()
@@ -363,7 +363,7 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 			require.NoError(t, err)
 
-			resp, err := (&http.Client{}).Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			defer resp.Body.Close()

@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -93,7 +94,7 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 				}
 			})
 
-			resp, err := (&http.Client{}).Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			defer resp.Body.Close()
@@ -197,7 +198,7 @@ func TestSSEService_Close(t *testing.T) {
 
 				req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+streamFlagsetA, http.NoBody)
 				require.NoError(t, err)
-				resp, err := (&http.Client{}).Do(req)
+				resp, err := testclient.New(t).Do(req)
 				require.NoError(t, err)
 				t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
@@ -309,7 +310,7 @@ func TestSSEService_Comments(t *testing.T) {
 
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+tt.query, http.NoBody)
 			require.NoError(t, err)
-			resp, err := (&http.Client{}).Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			defer resp.Body.Close()
@@ -434,7 +435,7 @@ func TestSSEService_BroadcastConfigChange(t *testing.T) {
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+streamFlagsetA, http.NoBody)
 			require.NoError(t, err)
 
-			resp, err := (&http.Client{}).Do(req)
+			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
 			defer resp.Body.Close()

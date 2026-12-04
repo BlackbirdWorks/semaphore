@@ -361,14 +361,22 @@ func Test_Upload(t *testing.T) {
 			}
 
 			// the listener of the server: its connections get a read deadline only when the server has a read timeout
-			// (a request of a client that does not stall is served in both cases)
+			// (a request of a client that does not stall is served in both cases). The length of the timeout is
+			// asserted above and by the stalled upload below; here only whether the server arms a deadline is, and the
+			// deadline counts from the accept of the connection: a short one would cut a request of a client that the
+			// scheduler of a loaded machine did not run for that long (Post: EOF), so a timeout that is on is a long one.
+			serveTimeout := tt.timeout
+			if serveTimeout > 0 {
+				serveTimeout = time.Minute
+			}
+
 			var watched *watchedListener
 
 			base := startWrappedServer(t, testConfig(t), func(ln net.Listener) net.Listener {
 				watched = &watchedListener{Listener: ln}
 
 				return watched
-			}, api.WithReadTimeout(tt.timeout))
+			}, api.WithReadTimeout(serveTimeout))
 			postReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,

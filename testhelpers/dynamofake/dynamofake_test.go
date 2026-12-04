@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -31,7 +32,7 @@ func call(t *testing.T, srv *dynamofake.Server, target, auth, body string) (int,
 	req.Header.Set("X-Amz-Target", target)
 	req.Header.Set("Authorization", auth)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = resp.Body.Close() }()
@@ -227,7 +228,7 @@ func TestServer_EndlessAndStall(t *testing.T) {
 
 	req.Header.Set("X-Amz-Target", scanTarget)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err, "the headers come at once")
 
 	defer func() { _ = resp.Body.Close() }()

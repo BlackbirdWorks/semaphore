@@ -154,10 +154,11 @@ func TestServer_Hang(t *testing.T) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/a.yaml", http.NoBody)
 	require.NoError(t, err)
 
+	client := testclient.New(t)
 	done := make(chan error, 1)
 
 	go func() {
-		resp, doErr := http.DefaultClient.Do(req)
+		resp, doErr := client.Do(req)
 		if resp != nil {
 			_ = resp.Body.Close()
 		}

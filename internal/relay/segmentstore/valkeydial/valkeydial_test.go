@@ -26,7 +26,7 @@ const (
 	segVersion     = "aud-version"
 	memberAlice    = "alice"
 	stubNoPerm     = "-NOPERM this user has no permissions to run the command\r\n"
-	suiteSettings  = "forceSingleClient: true, timeouts: {connect: 200ms}"
+	suiteSettings  = "forceSingleClient: true"
 	connectedState = "connected"
 )
 

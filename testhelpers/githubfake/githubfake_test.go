@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const bodyOne = "one"
@@ -30,7 +31,8 @@ func get(t *testing.T, url string, header http.Header) answer {
 
 	maps.Copy(req.Header, header)
 
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := testclient.New(t)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 	resp, err := client.Do(req)
 	require.NoError(t, err)
