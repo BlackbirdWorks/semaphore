@@ -136,7 +136,8 @@ var ErrStaleRead = errors.New("objectstore: the ConfigMap read is older than the
 // admit decides whether a read is the newest state or goes back, and remembers it when it is taken. A ConfigMap with
 // another uid is a new object (deleted and made again): always taken. A version that is no number, or not lower, is
 // taken. A lower number of the same object is refused, until staleLimit reads in a row say it: the cluster went back,
-// so the read is taken. It returns whether the read is taken, and whether the cluster went back (the caller warns once).
+// so the read is taken. It returns whether the read is taken, and whether the cluster went back (the caller warns
+// once).
 func (w *watchState) admit(uid, version string) (bool, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
