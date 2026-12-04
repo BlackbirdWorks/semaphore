@@ -27,7 +27,7 @@ import (
 
 // EvaluateCtrl serves the OFREP evaluation requests of the relay proxy.
 type EvaluateCtrl struct {
-	// configGate starts the control plane checks that a bulk evaluation naming a newer configuration asks for.
+	// configGate starts the flag source checks that a bulk evaluation naming a newer configuration asks for.
 	configGate     *configsync.Gate
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
@@ -48,7 +48,7 @@ func WithTracing(providers tracing.Providers) Option {
 	return func(h *EvaluateCtrl) { h.tracing = providers }
 }
 
-// WithConfigGate sets the gate that starts the control plane checks of the bulk evaluations that name a newer
+// WithConfigGate sets the gate that starts the flag source checks of the bulk evaluations that name a newer
 // configuration. Without it a bulk evaluation never waits for a check (the gate runs under the server, see
 // [configsync.Gate.Run]).
 func WithConfigGate(gate *configsync.Gate) Option {

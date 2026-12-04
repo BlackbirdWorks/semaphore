@@ -39,7 +39,7 @@ func (servedSet) ConfigETag() string { return "served" }
 
 func (servedSet) ConfigModified() time.Time { return time.Unix(1000, 0) }
 
-// heldCheckResolver is a resolver whose control plane check is held until the test releases it, and that remembers
+// heldCheckResolver is a resolver whose flag source check is held until the test releases it, and that remembers
 // whether the context of the check was still alive when it was released.
 type heldCheckResolver struct {
 	*mock.Resolver
@@ -64,7 +64,7 @@ func (r *heldCheckResolver) Refresh(ctx context.Context) (service.RefreshOutcome
 	return service.RefreshOutcome{Changed: true, Applied: true}, nil
 }
 
-// A bulk evaluation that waits for a control plane check while the servers drain gets its check: the check runs until
+// A bulk evaluation that waits for a flag source check while the servers drain gets its check: the check runs until
 // the servers have stopped, not until the stop is asked for.
 func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 	t.Parallel()

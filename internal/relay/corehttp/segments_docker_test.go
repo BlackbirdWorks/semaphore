@@ -204,7 +204,7 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 }
 
 // cliRig is a relay on a real Valkey, an S3 emulator with a bucket, and the bootstrap file of the command line: the
-// relay's own (it holds the control plane and the store), plus the connection of the sources.
+// relay's own (it holds the flag sources and the store), plus the connection of the sources.
 type cliRig struct {
 	rig      *v2
 	store    *valkeyStore

@@ -87,7 +87,7 @@ func NewAdapter(src Source) *Adapter {
 	return adapter
 }
 
-// Capabilities implements [service.FlagSetResolver]: the adapter polls the control plane on request.
+// Capabilities implements [service.FlagSetResolver]: the adapter polls the flag sources on request.
 func (a *Adapter) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: a}
 }
@@ -436,7 +436,7 @@ func (v *view) EncodedValue(flagKey, variation string) flagstate.EncodedValue {
 // CollectTrackingEventData hands the event to the exporters of event type tracking; the others never get it.
 func (v *view) CollectTrackingEventData(event *exporter.TrackingEvent) { v.adapter.collect(event) }
 
-// ForceRefresh is false: a core follows its control plane by polling and does not refresh on request.
+// ForceRefresh is false: a core follows its flag sources by polling and does not refresh on request.
 func (*view) ForceRefresh() bool { return false }
 
 // rejection is the closed code of a generation the engine rejected, empty when it did not.

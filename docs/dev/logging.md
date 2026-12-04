@@ -39,7 +39,7 @@ The `component` attribute names the kind of background process that wrote the li
 | `flagsource` | the polling lane of the flag sources | the lane (the logger of the source) |
 | `segments` | the segment version loop (`segmentruntime.RunVersions`) | the loop |
 | `eventqueue` | the event accelerator | the loop |
-| `configsync` | the control plane check that a request asks for (`configsync.Gate`) | the check |
+| `configsync` | the flag source check that a request asks for (`configsync.Gate`) | the check |
 | `retriever` | the retriever manager | every `Retrieve` call |
 | `engine` | the flag runtime engine (`internal/relay/flagruntime`) | the reconcile loop (`Run`) |
 | `dynamostore`, `mongostore`, `postgresstore` | the object stores | the read of a table, a collection or a table |
@@ -66,7 +66,7 @@ word is the same:
 | exporter flush | `exporter` | `exporter` |
 | segment version check and snapshot refresh | `segments` | `segments` |
 | event accelerator (SQS queue) | `eventqueue` | `eventqueue` |
-| control plane check that a request asks for | `configsync` | `configsync` |
+| flag source check that a request asks for | `configsync` | `configsync` |
 | retriever manager | `retriever` | none (no span) |
 | flag runtime engine | `engine` | none |
 | object stores (Dynamo, Mongo, Postgres) | `dynamostore`, `mongostore`, `postgresstore` | none (client spans only, under the span of the pass) |

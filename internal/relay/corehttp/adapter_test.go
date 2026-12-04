@@ -506,7 +506,7 @@ func TestNewAdapter_TableOfTheRuntimeCurrentAtCreation(t *testing.T) {
 }
 
 // The flag set of the runtime states every optional behaviour of a flag set, and the adapter states that it polls the
-// control plane on request.
+// flag sources on request.
 func TestAdapter_CapabilitiesAreStated(t *testing.T) {
 	t.Parallel()
 
