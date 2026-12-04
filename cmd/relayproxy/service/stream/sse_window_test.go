@@ -1,6 +1,7 @@
 package stream_test
 
 import (
+	"context"
 	"testing"
 	"testing/synctest"
 
@@ -169,7 +170,8 @@ func TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn(t *te
 
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEService()
-				t.Cleanup(svc.Close)
+
+				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				client := bubbleClient(t, svc, resumeStream, swapDuringRead(t, svc, tt.during, tt.read), tt.lastID)
 
@@ -196,7 +198,8 @@ func TestSSEServiceDeliversTheEventOfTheStateTheClientConnectedAt(t *testing.T) 
 	synctest.Test(t, func(t *testing.T) {
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEService(stream.WithLimiter(limiter))
-		t.Cleanup(svc.Close)
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, 6), "")
 
@@ -235,7 +238,8 @@ func TestWebsocketDeliversTheDiffOfTheSwapOfTheBaseline(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketService()
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			client := dial(t)
 			svc.Register(client, "set")
@@ -283,7 +287,8 @@ func TestSSEServiceDoesNotReplayEventsToANewClient(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEService()
-				t.Cleanup(svc.Close)
+
+				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				for _, config := range tt.before {
 					require.NoError(t, svc.BroadcastConfigChange(resumeStream, config))
@@ -309,7 +314,8 @@ func TestSSEServiceSupersedesAWaitingEventWithTheNewestOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEService(stream.WithLimiter(limiter))
-		t.Cleanup(svc.Close)
+
+		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 0), etagA)
 		release := client.holdWrites()

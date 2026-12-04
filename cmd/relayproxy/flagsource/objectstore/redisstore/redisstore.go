@@ -111,7 +111,7 @@ func validPrefix(prefix string) bool {
 func (*Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("RedisStore{}")) }
 
 // Close closes the client.
-func (s *Store) Close() error {
+func (s *Store) Close(context.Context) error {
 	err := s.client.Close()
 	if err != nil && !errors.Is(err, redis.ErrClosed) {
 		return fmt.Errorf("close the redis client: %w", classifyClose(err))

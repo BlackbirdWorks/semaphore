@@ -200,7 +200,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketService()
-	defer wsService.Close() // close all the open connections
+	defer func() { _ = wsService.Close(context.Background()) }() // close all the open connections
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -310,7 +310,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketService()
-	defer wsService.Close() // close all the open connections
+	defer func() { _ = wsService.Close(context.Background()) }() // close all the open connections
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -384,7 +384,7 @@ func Test_Middleware_VersionHeader_Enabled_Default(t *testing.T) {
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketService()
-	defer wsService.Close()
+	defer func() { _ = wsService.Close(context.Background()) }()
 
 	flagsetManager := newDefaultFlags(t, nil)
 	proxyConf.flags = flagsetManager
@@ -426,7 +426,7 @@ func Test_VersionHeader_Disabled(t *testing.T) {
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketService()
-	defer wsService.Close()
+	defer func() { _ = wsService.Close(context.Background()) }()
 
 	flagsetManager := newDefaultFlags(t, nil)
 	proxyConf.flags = flagsetManager
@@ -594,7 +594,7 @@ func runAuthMiddlewareTests(
 			require.NoError(t, err)
 
 			wsService := stream.NewWebsocketService()
-			defer wsService.Close()
+			defer func() { _ = wsService.Close(context.Background()) }()
 
 			flagsetManager := newDefaultFlags(t, nil)
 			proxyConf.flags = flagsetManager
@@ -670,7 +670,7 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketService()
-	defer wsService.Close()
+	defer func() { _ = wsService.Close(context.Background()) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -751,7 +751,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketService()
-	defer wsService.Close()
+	defer func() { _ = wsService.Close(context.Background()) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -849,7 +849,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketService()
-	defer wsService.Close()
+	defer func() { _ = wsService.Close(context.Background()) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -1041,7 +1041,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			require.NoError(t, err)
 
 			wsService := stream.NewWebsocketService()
-			defer wsService.Close()
+			defer func() { _ = wsService.Close(context.Background()) }()
 
 			flagsetManager := newDefaultFlags(t, nil)
 			proxyConf.flags = flagsetManager
@@ -1156,7 +1156,7 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 			require.NoError(t, err)
 
 			wsService := stream.NewWebsocketService()
-			defer wsService.Close()
+			defer func() { _ = wsService.Close(context.Background()) }()
 
 			flagsetManager := newDefaultFlags(t, nil)
 			proxyConf.flags = flagsetManager
@@ -1228,7 +1228,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketService()
-	defer wsService.Close()
+	defer func() { _ = wsService.Close(context.Background()) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 
@@ -1382,7 +1382,8 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 
 	// Cancel the context to simulate Ctrl+C.
 	cancel()
-	wsService.Close()
+
+	_ = wsService.Close(context.Background())
 
 	// Wait for StartWithContext to return.
 	select {

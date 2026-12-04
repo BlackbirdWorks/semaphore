@@ -103,5 +103,5 @@ func TestStore_Lifecycle(t *testing.T) {
 	_, store := fakeStore(t)
 
 	store.CloseIdleConnections()
-	require.NoError(t, store.Close())
+	require.NoError(t, store.Close(context.Background()))
 }

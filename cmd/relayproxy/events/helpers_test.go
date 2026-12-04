@@ -132,7 +132,7 @@ func (f *fakeManager) Start() {
 	f.mu.Unlock()
 }
 
-func (f *fakeManager) Stop() {
+func (f *fakeManager) Stop(ctx context.Context) error {
 	f.mu.Lock()
 	f.stops++
 	f.mu.Unlock()
@@ -158,8 +158,10 @@ func (f *fakeManager) Stop() {
 	f.mu.Unlock()
 
 	if f.exp != nil && len(pending) > 0 {
-		_ = f.exp.Export(context.Background(), nil, pending)
+		_ = f.exp.Export(ctx, nil, pending)
 	}
+
+	return nil
 }
 
 func (f *fakeManager) DroppedEvents() int64 { return f.dropped.Load() }

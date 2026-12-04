@@ -76,7 +76,8 @@ func startTestServer(t *testing.T, conf *testConf, withMonitoring bool) (string,
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketService()
-	t.Cleanup(wsService.Close)
+
+	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
 	flagsetManager := newDefaultFlags(t, nil)
 	conf.flags = flagsetManager
@@ -467,7 +468,7 @@ func TestDeprecatedAliasHeaders(t *testing.T) {
 	cfg.flags = flagsetManager
 
 	sseService := stream.NewSSEService()
-	defer sseService.Close()
+	defer func() { _ = sseService.Close(context.Background()) }()
 
 	apiServer := newTestServer(t, cfg, &service.Services{
 		WebsocketService: stream.NewWebsocketService(),
@@ -575,7 +576,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	wsService := stream.NewWebsocketService()
 
-	t.Cleanup(func() { wsService.Close() })
+	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
 	flagset := func(name, apiKey, path string) mock.Named {
 		cfg := mock.FileConfig(path)

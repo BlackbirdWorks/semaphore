@@ -877,10 +877,13 @@ type stopWatcher struct {
 	result chan<- error
 }
 
-func (s *stopWatcher) Stop() {
-	s.result <- s.wait(canceled())
+func (s *stopWatcher) Stop(ctx context.Context) error {
+	ended, end := context.WithCancel(ctx)
+	end()
 
-	s.EventManager.Stop()
+	s.result <- s.wait(ended)
+
+	return s.EventManager.Stop(ctx)
 }
 
 // TestDispatcher_ShutdownPublishesTheExporterBeforeItsStop calls WaitDrains from the Stop of the exporter that a

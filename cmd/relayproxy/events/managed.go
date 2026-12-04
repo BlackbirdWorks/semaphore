@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"sync"
@@ -434,11 +435,44 @@ func (m *managed) startClose(ctx context.Context) {
 			m.blockers.Wait()
 			close(m.in)
 			<-m.consumed
-			m.mgr.Stop()
+			m.stopManager(drain)
 			m.release(context.WithoutCancel(ctx))
 			m.finalize()
 		}()
 	})
+}
+
+// stopManager stops the manager within the drain deadline of the instance: the last flush runs with what is left of
+// it, and when it ends first the exporter calls in progress are cancelled and the events that were not sent are
+// logged with their count (the events themselves never, nor the error of the exporter). The instance then waits, in
+// its own goroutine and not for the shutdown, for the calls that it cancelled to return: an exporter that honours its
+// context returns at once, and one that does not keeps the instance closing (state cut) until its call returns, so
+// that [managed.finalize] counts what became of the events of that call, as it does for a drain that was cut.
+func (m *managed) stopManager(drain context.Context) {
+	err := m.mgr.Stop(drain)
+	if err == nil {
+		return
+	}
+
+	pending := int64(0)
+
+	stopErr, ok := errors.AsType[*exporter.StopError](err)
+	if ok {
+		pending = stopErr.Pending
+	}
+
+	m.logger.LogAttrs(context.WithoutCancel(drain), slog.LevelWarn,
+		"the exporter was abandoned at the end of its drain window: its pending events are not confirmed delivered",
+		slog.String("exporter", m.def.Name), slog.Int64("pending", pending),
+		// the message of the error is not logged: an exporter error can carry the URL of its destination
+		slog.Bool("deadlinePassed", drain.Err() != nil))
+
+	if drain.Err() == nil {
+		return // the last flush failed, the deadline did not pass: nothing was cancelled
+	}
+
+	// the calls were cancelled: this waits for them to return and flushes nothing more
+	_ = m.mgr.Stop(context.WithoutCancel(drain))
 }
 
 // finalize folds the instance in its name: the drops of the manager, and the events that were handed and are

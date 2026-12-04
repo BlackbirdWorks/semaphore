@@ -9,12 +9,12 @@ import (
 	"maps"
 	"math/big"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
@@ -148,7 +148,7 @@ type passRunner struct {
 	running map[string]*passState // only the loop touches the map
 	hung    map[string]bool       // only the loop touches hung and down: it is the one place that commits the state
 	down    map[string]bool
-	passes  sync.WaitGroup
+	passes  ctxwait.Group
 	clock   atomic.Int64 // the time of the loop, for the passes
 }
 
@@ -161,22 +161,15 @@ func (r *passRunner) busy(connection string) bool {
 // join waits for the passes, for at most the join timeout: a pass that ignores its context is left behind, with one
 // line.
 func (r *passRunner) join(ctx context.Context) {
-	done := make(chan struct{})
+	// the wait is bounded by the join timeout, from now: ctx has ended (it is the end of the loop)
+	waitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cmp.Or(r.poll.JoinTimeout, DefaultJoinTimeout))
+	defer cancel()
 
-	go func() {
-		r.passes.Wait()
-		close(done)
-	}()
-
-	timeout := cmp.Or(r.poll.JoinTimeout, DefaultJoinTimeout)
-
-	select {
-	case <-done:
-	case <-time.After(timeout):
-		if r.poll.Logger != nil {
-			r.poll.Logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelWarn,
-				"a segment pass did not end with the relay: a store call ignores its context")
-		}
+	err := r.passes.Wait(waitCtx)
+	if err != nil && r.poll.Logger != nil {
+		r.poll.Logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelWarn,
+			"a segment pass did not end with the relay: a store call ignores its context",
+			slog.Int("passes", r.passes.Running()))
 	}
 }
 

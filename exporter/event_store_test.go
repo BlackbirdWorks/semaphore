@@ -1123,7 +1123,7 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQ,
 				Now: clk.now,
 			}}, time.Hour, nil)
-			defer mgr.Stop()
+			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			const totalEvents = 100000
 			for range totalEvents {

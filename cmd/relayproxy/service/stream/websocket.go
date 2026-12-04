@@ -15,6 +15,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -135,10 +136,11 @@ type WebsocketService interface {
 	// Connections is the number of open connections.
 	Connections() int
 
-	// Close stops the writers and closes all open connections.
-	Close()
-	// WaitForCleanup waits for all connections to be properly closed
-	WaitForCleanup(timeout time.Duration) error
+	// Close stops the writers and closes all open connections. It returns when the writers and the closes ended, or
+	// when ctx ends first: the error then wraps the cause of ctx and says how many goroutines it did not wait for.
+	Close(ctx context.Context) error
+	// WaitForCleanup waits for all connections to be properly closed, or for the end of ctx.
+	WaitForCleanup(ctx context.Context) error
 }
 
 // wsClient is a connected websocket client: the connection and the messages that wait for it. The queue is a ring
@@ -183,22 +185,23 @@ type wsEntry struct {
 // times out, or that has [WebsocketQueueDepth] messages waiting, is closed and removed: it reconnects, which is the
 // recovery of the protocol.
 type WebsocketServiceImpl struct {
-	log                *slog.Logger
+	sets               map[string]*flagsetRun
 	anonymous          map[WebsocketConnector]struct{}
 	keyed              map[WebsocketConnector]uint64
 	mutex              *sync.RWMutex
 	closed             chan struct{}
 	ready              *sync.Cond
-	sets               map[string]*flagsetRun
+	log                *slog.Logger
 	limiter            *Limiter
 	clients            map[WebsocketConnector]*wsClient
 	waiters            []chan struct{}
+	writers            ctxwait.Group
+	closers            ctxwait.Group
 	rotation           fifo[*flagsetRun]
-	writers            sync.WaitGroup
-	writes             atomic.Uint64
-	maxWriters         int
-	started            int
 	flagsetCap         int
+	pending            atomic.Int64
+	started            int
+	writes             atomic.Uint64
 	idle               int
 	writeTimeout       time.Duration
 	queueFull          atomic.Uint64
@@ -206,10 +209,11 @@ type WebsocketServiceImpl struct {
 	eligible           int
 	deferred           atomic.Uint64
 	writeErrors        atomic.Uint64
-	pending            atomic.Int64
+	maxWriters         int
 	timeouts           atomic.Uint64
 	hasher             keyHasher
 	closeOnce          sync.Once
+	closedOnce         sync.Once
 	idleMu             sync.Mutex
 	runMu              sync.Mutex
 	stopped            bool
@@ -573,15 +577,25 @@ func (w *WebsocketServiceImpl) Connections() int {
 // Close removes all open connections, stops the writers and closes the connections: a connection that a writer is
 // writing to is closed at once (it ends the write), the others by the writers, so that the close of many connections
 // is not serial. The messages that wait are dropped. It returns when the writers ended.
-func (w *WebsocketServiceImpl) Close() {
+func (w *WebsocketServiceImpl) Close(ctx context.Context) error {
 	w.closeOnce.Do(w.shutdown)
+
+	err := w.writers.Wait(ctx)
+	if err == nil {
+		err = w.closers.Wait(ctx)
+	}
+
+	if err != nil {
+		return fmt.Errorf("closing the websocket service: %w", err)
+	}
+
+	w.closedOnce.Do(func() { close(w.closed) })
+
+	return nil
 }
 
 // WaitForCleanup waits for all connections to be properly closed.
-func (w *WebsocketServiceImpl) WaitForCleanup(timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
+func (w *WebsocketServiceImpl) WaitForCleanup(ctx context.Context) error {
 	select {
 	case <-w.closed:
 		return nil
@@ -711,9 +725,7 @@ func (w *WebsocketServiceImpl) wakeLocked(runnable int) {
 	case runnable > w.idle && w.started < w.maxWriters:
 		w.started++
 
-		w.writers.Add(1)
-
-		go w.writer()
+		w.writers.Go(w.writer)
 	case w.idle > 0:
 		// the waker takes the writer out of the idle count, so the next client sees the ones that are still idle
 		w.idle--
@@ -788,7 +800,6 @@ func (w *WebsocketServiceImpl) release(flagsetName string) {
 
 // writer is one goroutine of the pool.
 func (w *WebsocketServiceImpl) writer() {
-	defer w.writers.Done()
 	defer w.writerEnded()
 
 	for {
@@ -961,7 +972,7 @@ func (w *WebsocketServiceImpl) dropClientAsync(client *wsClient, reason *atomic.
 		client.closeRequested = true
 		client.mu.Unlock()
 
-		go func() { _ = client.conn.Close() }()
+		w.closers.Go(func() { _ = client.conn.Close() })
 
 		return
 	}
@@ -975,7 +986,7 @@ func (w *WebsocketServiceImpl) dropClientAsync(client *wsClient, reason *atomic.
 	// a client that is scheduled is in the run queue or in the hands of a writer that is about to read closeRequested:
 	// the one that is not has a close job pushed for it
 	if queue && !w.pushClose(client) {
-		go func() { _ = client.conn.Close() }()
+		w.closers.Go(func() { _ = client.conn.Close() })
 	}
 }
 
@@ -1060,17 +1071,13 @@ func (w *WebsocketServiceImpl) shutdown() {
 	}
 
 	for _, client := range inline {
-		_ = client.conn.Close()
+		w.closers.Go(func() { _ = client.conn.Close() })
 	}
 
 	w.runMu.Lock()
 	w.stopped = true
 	w.ready.Broadcast()
 	w.runMu.Unlock()
-
-	w.writers.Wait()
-
-	close(w.closed)
 }
 
 // pushClose puts a client whose connection must be closed in the run queue, and starts a writer for it when the pool
@@ -1096,7 +1103,7 @@ func (w *WebsocketServiceImpl) refuseLocked(conn WebsocketConnector) bool {
 		return false
 	}
 
-	go func() { _ = conn.Close() }()
+	w.closers.Go(func() { _ = conn.Close() })
 
 	return true
 }

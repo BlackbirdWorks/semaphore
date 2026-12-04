@@ -118,7 +118,7 @@ func TestServerTLS(t *testing.T) {
 			require.NoError(t, err)
 
 			wsSvc := stream.NewWebsocketService()
-			defer wsSvc.Close()
+			defer func() { _ = wsSvc.Close(context.Background()) }()
 
 			conf := &testConf{
 				settings: settings,
@@ -686,7 +686,7 @@ func TestServerEnableH2C(t *testing.T) {
 			require.NoError(t, err)
 
 			wsSvc := stream.NewWebsocketService()
-			defer wsSvc.Close()
+			defer func() { _ = wsSvc.Close(context.Background()) }()
 
 			flagsetMgr := newDefaultFlags(t, []notifier.Notifier{metric.NewPrometheusNotifier(metrics)})
 			conf.flags = flagsetMgr
@@ -860,10 +860,12 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 	log := newTestLogger(t)
 
 	wsService := stream.NewWebsocketService()
-	t.Cleanup(wsService.Close)
+
+	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
 	sseService := stream.NewSSEService()
-	t.Cleanup(sseService.Close)
+
+	t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 	proxyConf.flags = mock.NewNamed(t, mock.Named{
 		Name: "tenant", APIKeys: []string{flagSetKey}, Config: mock.FileConfig(fixtures.FlagConfigYAMLParentPath),
 	}).WithAdminKeys(adminKey)

@@ -152,8 +152,8 @@ func (l *Lister) Head(ctx context.Context, key string) (objectstore.ListEntry, e
 func (s *Store) CloseIdleConnections() { s.inner.CloseIdleConnections() }
 
 // Close closes the store behind the limit.
-func (s *Store) Close() error {
-	err := s.inner.Close()
+func (s *Store) Close(ctx context.Context) error {
+	err := s.inner.Close(ctx)
 	if err != nil {
 		return fmt.Errorf("close: %w", err)
 	}

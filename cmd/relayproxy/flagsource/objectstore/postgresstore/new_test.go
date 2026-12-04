@@ -1,6 +1,7 @@
 package postgresstore_test
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -124,7 +125,7 @@ func TestPostgresStore_New(t *testing.T) {
 			store, err := postgresstore.New(t.Context(), &tcase.cfg)
 			if tcase.wantErr == nil {
 				require.NoError(t, err)
-				require.NoError(t, store.Close())
+				require.NoError(t, store.Close(context.Background()))
 
 				return
 			}
@@ -144,7 +145,7 @@ func TestPostgresStore_New_OpensNothing(t *testing.T) {
 	store := storeOn(t, srv.URI(reader, readerPW), nil)
 
 	assert.Zero(t, srv.Connections(), "no connection before the first read")
-	require.NoError(t, store.Close())
+	require.NoError(t, store.Close(context.Background()))
 	assert.Zero(t, srv.Connections())
 }
 
@@ -156,7 +157,7 @@ func TestPostgresStore_Format(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {
 		assert.Equal(t, "PostgresStore", sprintf(verb, store), verb)

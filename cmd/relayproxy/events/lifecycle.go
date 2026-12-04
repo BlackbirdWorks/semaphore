@@ -28,7 +28,8 @@ type ReloadSet struct {
 type DrainResult struct {
 	Name string
 	Kind string
-	// Undelivered is the number of events that were not delivered when the drain ended: for a drain that was
+	// Undelivered is the number of events that were not confirmed delivered when the drain ended (an exporter that
+	// ignores its context may still deliver them, and the counters then show it): for a drain that was
 	// cut, the events that are still pending (they are delivered, or counted as dropped, when the exporter
 	// finishes).
 	Undelivered int64

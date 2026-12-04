@@ -51,7 +51,7 @@ func storeOn(t *testing.T, uri string, mod func(*mongostore.Config)) *mongostore
 	store, err := mongostore.New(t.Context(), cfg)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	return store
 }

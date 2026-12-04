@@ -3,6 +3,7 @@
 package stream_test
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"strconv"
@@ -24,7 +25,7 @@ func BenchmarkWebsocketBroadcast(b *testing.B) {
 		b.Run("clients="+strconv.Itoa(clients), func(b *testing.B) {
 			svc := stream.NewWebsocketService()
 
-			b.Cleanup(svc.Close)
+			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			var total, count atomic.Int64
 

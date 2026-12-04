@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -28,18 +29,21 @@ const (
 type DataExporter[T ExportableEvent] interface {
 	// Start is launching the ticker to periodically flush the data
 	Start()
-	// Stop is stopping the ticker
-	Stop()
+	// Stop stops the ticker, waits for the periodic flush and flushes the data one last time, all within ctx. When
+	// ctx ends first it cancels the flushes in progress (the context of their Export call), abandons what it did
+	// not send and returns an error that wraps the cause of ctx.
+	Stop(ctx context.Context) error
 	// Flush is sending the data to the exporter
-	Flush()
+	Flush(ctx context.Context)
 	// IsBulk return false if we should directly send the data as soon as it is produce
 	IsBulk() bool
 	// GetConsumerID return the consumer ID used in the event store
 	GetConsumerID() string
 	// GetMaxEventInMemory return the maximum number of event you keep in the cache before calling Flush()
 	GetMaxEventInMemory() int64
-	// FlushQueue is Flush that returns the error of the flush (the manager uses it to back off).
-	FlushQueue() error
+	// FlushQueue is Flush that returns the error of the flush (the manager uses it to back off). The context of the
+	// Export call ends with ctx and with the abort of [DataExporter.Stop].
+	FlushQueue(ctx context.Context) error
 }
 
 var _ DataExporter[*FeatureEvent] = (*dataExporterImpl[*FeatureEvent])(nil)
@@ -76,17 +80,21 @@ type dataExporterImpl[T ExportableEvent] struct {
 	daemonChan chan struct{}
 	ticker     *time.Ticker
 	consumerID string
-	exporter   Config
+	// flights are the flushes in progress: Stop cancels them when its context ends.
+	flights flights
+	// worker joins the goroutine that runs Start, so that Stop does not return while a periodic flush is
+	// in flight. stopped (under mu) keeps a Start that runs after Stop from beginning a flush.
+	worker ctxwait.Group
+	// last joins the goroutine of the last flush of Stop.
+	last     ctxwait.Group
+	exporter Config
 	// stopOnce guarantees that we stop the daemon only once: Close() can be called several times
 	// on a Semaphore client, and closing an already closed channel panics.
 	stopOnce sync.Once
-	// worker joins the goroutine that runs Start, so that Stop does not return while a periodic flush is
-	// in flight. stopped (under mu) keeps a Start that runs after Stop from beginning a flush.
-	worker  sync.WaitGroup
-	mu      sync.Mutex
-	stopped bool
+	mu       sync.Mutex
 	// running is true while Start runs: Stop logs that it waits for it.
 	running atomic.Bool
+	stopped bool
 }
 
 // NewDataExporter create a new DataExporter with the given exporter and his consumer information to consume the data
@@ -127,7 +135,7 @@ func (d *dataExporterImpl[T]) Start() {
 		return
 	}
 
-	d.worker.Add(1)
+	d.worker.Add()
 	d.running.Store(true)
 	d.mu.Unlock()
 
@@ -146,7 +154,8 @@ func (d *dataExporterImpl[T]) Start() {
 			default:
 			}
 
-			d.Flush()
+			// the periodic flush has no caller: the abort of Stop cancels it through the flights
+			d.Flush(context.Background())
 		case <-d.daemonChan:
 			// stop the daemon
 			return
@@ -155,15 +164,14 @@ func (d *dataExporterImpl[T]) Start() {
 }
 
 // Stop stops the ticker, waits for the periodic worker (and the flush it has in flight) to end, then flushes the
-// data one last time. When it returns nothing started by the consumer runs any more: no call of the exporter can
-// follow it, so the exporter can be closed. It is safe to call it several times. The wait has no deadline of its
-// own: a caller that needs one runs Stop in a goroutine of its own and gives up waiting for it (the relay does).
-func (d *dataExporterImpl[T]) Stop() {
+// data one last time, all within ctx. When it returns nil nothing started by the consumer runs any more: no call of
+// the exporter can follow it, so the exporter can be closed. When ctx ends first Stop cancels the flushes in progress
+// (the context of their Export call; an exporter that ignores it keeps its goroutine until the call returns), flushes
+// nothing more and returns the error. It is safe to call it several times.
+func (d *dataExporterImpl[T]) Stop(ctx context.Context) error {
 	// we don't start the daemon if we are not in bulk mode
 	if !d.IsBulk() {
-		d.Flush()
-
-		return
+		return d.flushLast(ctx)
 	}
 
 	d.stopOnce.Do(func() {
@@ -176,33 +184,91 @@ func (d *dataExporterImpl[T]) Stop() {
 	})
 
 	if d.running.Load() {
-		d.logger.Debug("waiting for the periodic flush to end")
+		d.logger.DebugContext(ctx, "waiting for the periodic flush to end")
 	}
 
-	d.worker.Wait()
-	d.Flush()
+	err := d.worker.Wait(ctx)
+	if err != nil {
+		return d.abandon(ctx, fmt.Errorf("the periodic flush did not end: %w", err))
+	}
+
+	return d.flushLast(ctx)
+}
+
+// flushLast is the last flush of Stop; a context that has ended sends nothing.
+func (d *dataExporterImpl[T]) flushLast(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return d.abandon(ctx, fmt.Errorf("the last flush did not run: %w", context.Cause(ctx)))
+	}
+
+	// the flush waits for the consumer of the store, which a flush that hangs in the exporter holds (an evaluation
+	// that flushed itself, see AddEvent): it runs apart, so that Stop gives up at the end of ctx. The goroutine is
+	// the group's, it ends when the consumer is free and the flush, now aborted, returns.
+	var err error
+
+	d.last.Go(func() { err = d.FlushQueue(ctx) })
+
+	waitErr := d.last.Wait(ctx)
+	if waitErr != nil {
+		return d.abandon(ctx, fmt.Errorf("the last flush did not end: %w", waitErr))
+	}
+
+	if err != nil {
+		return d.abandon(ctx, err)
+	}
+
+	return nil
+}
+
+// abandon cancels the flushes in progress when ctx ended, and returns err.
+func (d *dataExporterImpl[T]) abandon(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		d.flights.abort(context.Cause(ctx))
+	}
+
+	return err
 }
 
 // Flush is sending the data to the exporter.
-func (d *dataExporterImpl[T]) Flush() {
-	_ = d.FlushQueue()
+func (d *dataExporterImpl[T]) Flush(ctx context.Context) {
+	_ = d.FlushQueue(ctx)
 }
 
 // FlushQueue is Flush, it also returns the error of the flush (the manager uses it to back off).
-func (d *dataExporterImpl[T]) FlushQueue() error {
+func (d *dataExporterImpl[T]) FlushQueue(ctx context.Context) error {
 	store := d.eventStore
+
+	// the flush is a flight: the abort of Stop cancels it, and with it the context that the exporter gets
+	ctx, end := d.flights.begin(ctx)
+	defer end()
+
+	// a flush that begins after the abort of Stop calls no exporter: its context is already cancelled
+	if ctx.Err() != nil {
+		return fmt.Errorf("the flush was abandoned: %w", context.Cause(ctx))
+	}
+
+	send := func(storeCtx context.Context, events []T) error {
+		// the values of the store (the number of the flush) with the end of ctx
+		sendCtx, cancel := context.WithCancelCause(storeCtx)
+		defer cancel(nil)
+
+		stop := context.AfterFunc(ctx, func() { cancel(context.Cause(ctx)) })
+		defer stop()
+
+		return d.sendEvents(sendCtx, events)
+	}
 
 	var err error
 
 	if d.exporter.MaxBytes > 0 {
-		err = store.ProcessPendingBatches(d.consumerID, d.exporter.MaxBytes, d.sendEvents)
+		err = store.ProcessPendingBatches(d.consumerID, d.exporter.MaxBytes, send)
 	} else {
-		err = store.ProcessPendingEvents(d.consumerID, d.sendEvents)
+		err = store.ProcessPendingEvents(d.consumerID, send)
 	}
 
 	if err != nil {
 		if d != nil && d.logger != nil {
-			d.logger.Error("error while exporting the pending events", slog.String("error", err.Error()))
+			d.logger.ErrorContext(ctx, "error while exporting the pending events", slog.String("error", err.Error()))
 		}
 
 		return fmt.Errorf("process pending events: %w", err)

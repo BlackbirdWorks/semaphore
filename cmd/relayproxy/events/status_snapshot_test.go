@@ -47,9 +47,9 @@ func (l *limitedManager) QueueEvents(batch []events.Event) {
 	}
 }
 
-func (*limitedManager) Start()                 {}
-func (*limitedManager) Stop()                  {}
-func (l *limitedManager) DroppedEvents() int64 { return l.dropped.Load() }
+func (*limitedManager) Start()                     {}
+func (*limitedManager) Stop(context.Context) error { return nil }
+func (l *limitedManager) DroppedEvents() int64     { return l.dropped.Load() }
 
 // newLimitedDispatcher returns a started dispatcher whose only exporter, "a", has a limitedManager.
 func newLimitedDispatcher(tb testing.TB, mgr *limitedManager, cfg *events.DispatcherConfig) *events.Dispatcher {

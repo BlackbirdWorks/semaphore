@@ -282,7 +282,8 @@ func TestSSEService_Resume(t *testing.T) {
 			svc := stream.NewSSEService(
 				stream.WithLimiter(limiter), stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
 			)
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			state := func() (stream.ConfigIdentity, error) {
 				if tt.seam.during != nil {
@@ -351,7 +352,8 @@ func TestSSEService_ResumeStateErrorLogIsPaced(t *testing.T) {
 		stream.WithLimiter(limiter), stream.WithClock(now),
 		stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
 	)
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	failing := func() (stream.ConfigIdentity, error) { return stream.ConfigIdentity{}, errSecretLookup }
 
@@ -426,7 +428,8 @@ func TestSSEService_EventIDs(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewSSEService(stream.WithSSEHeartbeatInterval(time.Millisecond))
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			events := openResume(t, svc, nil, "")
 			awaitConnected(t, events)
@@ -513,7 +516,8 @@ func TestSSEService_ResumeConfigurationThatGoesBack(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEService()
-				t.Cleanup(svc.Close)
+
+				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				for _, id := range tt.before {
 					require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: id}))
@@ -551,7 +555,7 @@ func serveOnce(t *testing.T, current string, header http.Header, query string) *
 	t.Helper()
 
 	svc := stream.NewSSEService()
-	defer svc.Close()
+	defer func() { _ = svc.Close(context.Background()) }()
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

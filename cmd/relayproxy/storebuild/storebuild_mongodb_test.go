@@ -1,6 +1,7 @@
 package storebuild_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,7 +44,7 @@ func TestMongoDB_Store(t *testing.T) {
 
 	store, err := storebuild.MongoDB(t.Context(), cfg.Connections["db"].Cloud.Mongo, opts, tracing.Providers{}, nil)
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets.json", Limit: 1 << 20})
 	require.NoError(t, err)

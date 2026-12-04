@@ -94,7 +94,7 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		}
 
 		out.ws.BroadcastChange(change.FlagSet, change.Snapshot, change.Diff)
-	}, func() {})
+	})
 	out.lane[1] = startLane(cfg.Labels, cfg.Label+"/sse", limit, func(change *flagruntime.Change) {
 		// a change that undid itself still tells the client to fetch again: it may have fetched the flag meanwhile
 		// the SSE service fails only when it can not encode its fixed event, it has nothing to tell the core
@@ -106,7 +106,7 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		config.Snapshot = change.Snapshot
 
 		_ = out.sse.BroadcastConfigChange(change.FlagSet, config)
-	}, out.sse.Close)
+	})
 
 	return out
 }
@@ -205,33 +205,44 @@ type DropCounts struct {
 	Websocket, SSE uint64
 }
 
-// Close stops the workers and, once a worker is idle, closes the SSE service. It returns when both ended or when ctx
-// ends, whichever is first; a worker that is stuck in a delivery closes its service when the delivery returns. The
-// websocket service closes last: the changes that its writers hold are given to the clients first, within ctx, and
-// the clients that do not take them are closed with the rest.
+// Close stops the workers, then closes the SSE service and the websocket service, all within ctx. It returns when
+// both ended or when ctx ends first, whichever is first; a worker that is stuck in a delivery ends when the delivery
+// returns (it is not cancelled), and the error says so (it wraps [ErrNotStopped]). The services close also when the
+// wait ended early, the websocket service last: the changes that its writers hold are given to the clients first,
+// within ctx, and the clients that do not take them are closed with the rest. A service that did not finish closing
+// within ctx is named in the error.
 func (s *Streams) Close(ctx context.Context) error {
-	// the websocket service closes last, also when the wait ends early: its writers end with it
-	defer s.ws.Close()
-
 	for _, l := range s.lane {
 		l.close()
 	}
 
 	s.reaper.close()
 
+	var errs []error
+
+	stopped := true
+
 	for _, done := range []chan struct{}{s.lane[0].done, s.lane[1].done, s.reaper.done} {
 		select {
 		case <-done:
 		case <-ctx.Done():
-			return fmt.Errorf("%w: %w", ErrNotStopped, ctx.Err())
+			stopped = false
+
+			errs = append(errs, fmt.Errorf("%w: %w", ErrNotStopped, context.Cause(ctx)))
+		}
+
+		if !stopped {
+			break
 		}
 	}
 
-	// the changes that the workers handed over reach the clients that take them, within the budget of ctx; a client
-	// that does not is closed by the service with the rest
-	_ = s.ws.WaitIdle(ctx)
+	if stopped {
+		// the changes that the workers handed over reach the clients that take them, within the budget of ctx; a
+		// client that does not is closed by the service with the rest
+		_ = s.ws.WaitIdle(ctx)
+	}
 
-	return nil
+	return errors.Join(append(errs, s.sse.Close(ctx), s.ws.Close(ctx))...)
 }
 
 // AwaitStarted returns once the two workers entered their run loops, or when ctx ends first.
@@ -256,7 +267,6 @@ type lane struct {
 	// started is closed when the worker entered its run loop.
 	started chan struct{}
 	send    func(*flagruntime.Change)
-	onExit  func()
 	order   []string
 	limit   int
 	dropped atomic.Uint64
@@ -264,10 +274,10 @@ type lane struct {
 	closed  bool
 }
 
-func startLane(labels context.Context, label string, limit int, send func(*flagruntime.Change), onExit func()) *lane {
+func startLane(labels context.Context, label string, limit int, send func(*flagruntime.Change)) *lane {
 	queue := &lane{
 		pending: make(map[string]*flagruntime.Change), wake: make(chan struct{}, 1), stop: make(chan struct{}),
-		done: make(chan struct{}), started: make(chan struct{}), send: send, onExit: onExit, limit: limit,
+		done: make(chan struct{}), started: make(chan struct{}), send: send, limit: limit,
 	}
 
 	go func() {
@@ -355,8 +365,6 @@ func (l *lane) next() (*flagruntime.Change, bool) {
 
 func (l *lane) run() {
 	close(l.started)
-
-	defer l.onExit()
 
 	for {
 		select {
