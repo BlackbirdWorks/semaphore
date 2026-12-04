@@ -21,18 +21,19 @@ import (
 )
 
 const (
-	keyHTTP        = "http"
-	keyMinCompress = "requestMinCompressSizeBytes"
-	keyAccelerate  = "useAccelerate"
-	keyFIPS        = "useFIPSEndpoint"
-	keyIdle        = "idleConnTimeout"
-	keyKeepAlive   = "disableKeepAlives"
-	keyHandshake   = "tlsHandshakeTimeout"
-	keyReadBuffer  = "readBufferSize"
-	keyMaxConns    = "maxConnsPerHost"
-	keyMaxIdle     = "maxIdleConns"
-	keyWriteBuffer = "writeBufferSize"
-	bucketHost     = "bucket.s3.us-east-1.amazonaws.com"
+	keyHTTP           = "http"
+	keyMinCompress    = "requestMinCompressSizeBytes"
+	keyAccelerate     = "useAccelerate"
+	keyFIPS           = "useFIPSEndpoint"
+	keyIdle           = "idleConnTimeout"
+	keyKeepAlive      = "disableKeepAlives"
+	keyHandshake      = "tlsHandshakeTimeout"
+	keyReadBuffer     = "readBufferSize"
+	keyMaxConns       = "maxConnsPerHost"
+	keyMaxIdle        = "maxIdleConns"
+	keyMaxIdlePerHost = "maxIdleConnsPerHost"
+	keyWriteBuffer    = "writeBufferSize"
+	bucketHost        = "bucket.s3.us-east-1.amazonaws.com"
 )
 
 // httpSection is a client section with the options of the HTTP transport.
@@ -238,7 +239,7 @@ func TestFactory_ClientSectionKeepsTheGuards(t *testing.T) {
 	spec := testS3()
 	spec.Endpoint = srv.URL
 	spec.Client = map[string]any{keyHTTP: map[string]any{
-		keyMaxIdle: 1, "maxIdleConnsPerHost": 1, keyMaxConns: 1, keyIdle: "1s",
+		keyMaxIdle: 1, keyMaxIdlePerHost: 1, keyMaxConns: 1, keyIdle: "1s",
 		keyHandshake: "1s", "expectContinueTimeout": "1s", keyKeepAlive: true,
 		"forceAttemptHTTP2": true, keyReadBuffer: 4096, keyWriteBuffer: 4096,
 	}}
