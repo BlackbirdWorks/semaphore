@@ -127,46 +127,73 @@ func TestSegmentFailureMatrix(t *testing.T) {
 					t.Run(name, func(t *testing.T) {
 						t.Parallel()
 
-						catalog := mustCatalog(
-							t,
-							segment.Definition{Name: segBeta, Type: segment.TypeValkey, OnError: policy},
+						assertMatrixCell(
+							t, flagdef.Context{RequestContext: tt.reqCtx}, tt.provider, policy, query, onError,
+							tt.wantStatus, tt.wantCalls,
 						)
-						svc := flagdef.NewService(flagdef.WithSegments(catalog))
-						rule := queryRule("r", query)
-						rule.OnError = onError
-						flag := onOffFlag(rule)
-						require.NoError(t, flag.IsValid(svc))
-
-						var provider segment.Provider
-						if tt.provider != nil {
-							provider = &recordingProvider{inner: tt.provider}
-						}
-
-						_, details := flag.Value("f", ffcontext.NewEvaluationContext(keyAlice),
-							flagdef.Context{Service: svc, Segments: provider, RequestContext: tt.reqCtx})
-
-						// the segment policy resolves the unknown lookup first; if it stays unknown the rule decides
-						ruleMatches := onError != nil && *onError == ruleOnErrorMatch
-						wantOn := policy == segment.OnErrorMember || policy == segment.OnErrorUnknown && ruleMatches
-
-						wantVariant, wantReason := variantOff, flagdef.ReasonDefault
-						if wantOn {
-							wantVariant, wantReason = variantOn, flagdef.ReasonTargetingMatch
-						}
-
-						assert.Equal(t, wantVariant, details.Variant)
-						assert.Equal(t, wantReason, details.Reason)
-						assert.Equal(t, tt.wantStatus, details.SegmentStatus)
-						assert.False(t, details.Cacheable, "a value that could not read the store is not cacheable")
-
-						if rec, ok := provider.(*recordingProvider); ok {
-							assert.Equal(t, tt.wantCalls, rec.calls)
-						}
 					})
 				}
 			}
 		}
 	}
+}
+
+// assertMatrixCell evaluates the flag of one cell (the query, the on-error mode of the rule, the on-error policy of
+// the segment) against the failing provider, and checks the outcome, the status and the calls that the provider saw.
+// flagCtx carries the request context of the case.
+func assertMatrixCell(
+	t *testing.T, flagCtx flagdef.Context, inner segment.Provider, policy segment.OnError, query string,
+	onError *string, wantStatus segment.Status, wantCalls [][]string,
+) {
+	t.Helper()
+
+	svc, flag := matrixFlag(t, policy, query, onError)
+
+	var provider segment.Provider
+	if inner != nil {
+		provider = &recordingProvider{inner: inner}
+	}
+
+	flagCtx.Service, flagCtx.Segments = svc, provider
+	_, details := flag.Value("f", ffcontext.NewEvaluationContext(keyAlice), flagCtx)
+
+	wantVariant, wantReason := matrixWantOutcome(policy, onError)
+
+	assert.Equal(t, wantVariant, details.Variant)
+	assert.Equal(t, wantReason, details.Reason)
+	assert.Equal(t, wantStatus, details.SegmentStatus)
+	assert.False(t, details.Cacheable, "a value that could not read the store is not cacheable")
+
+	if rec, ok := provider.(*recordingProvider); ok {
+		assert.Equal(t, wantCalls, rec.calls)
+	}
+}
+
+// matrixFlag builds the flag of the matrix: the rule with its own on-error mode over the segment with the policy.
+func matrixFlag(
+	t *testing.T, policy segment.OnError, query string, onError *string,
+) (*flagdef.Service, *flagdef.InternalFlag) {
+	t.Helper()
+
+	catalog := mustCatalog(t, segment.Definition{Name: segBeta, Type: segment.TypeValkey, OnError: policy})
+	svc := flagdef.NewService(flagdef.WithSegments(catalog))
+	rule := queryRule("r", query)
+	rule.OnError = onError
+	flag := onOffFlag(rule)
+	require.NoError(t, flag.IsValid(svc))
+
+	return svc, flag
+}
+
+// matrixWantOutcome is the variant and the reason of a lookup that failed: the segment policy resolves the unknown
+// lookup first; if it stays unknown the rule decides.
+func matrixWantOutcome(policy segment.OnError, onError *string) (string, string) {
+	ruleMatches := onError != nil && *onError == ruleOnErrorMatch
+	if policy == segment.OnErrorMember || policy == segment.OnErrorUnknown && ruleMatches {
+		return variantOn, flagdef.ReasonTargetingMatch
+	}
+
+	return variantOff, flagdef.ReasonDefault
 }
 
 func TestSegmentProviderPanicIsLoggedByTypeOnly(t *testing.T) {

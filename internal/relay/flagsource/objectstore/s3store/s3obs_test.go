@@ -62,8 +62,10 @@ func spanText(span sdktrace.ReadOnlySpan) string {
 func TestS3Store_Spans(t *testing.T) {
 	t.Parallel()
 
+	ops := storeOperations()
+
 	tests := []struct {
-		call     func(context.Context, *testing.T, *s3store.Store) error
+		call     func(context.Context, *s3store.Store) error
 		name     string
 		wantSpan string
 		steps    []httpStep
@@ -71,61 +73,26 @@ func TestS3Store_Spans(t *testing.T) {
 	}{
 		{
 			name: "GetObject", wantSpan: spanGet, steps: []httpStep{okAnswer(flagContent)},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
-				if err != nil {
-					return fmt.Errorf("get: %w", err)
-				}
-
-				return nil
-			},
+			call: ops["get"],
 		},
 		{
 			name: "GetObject retried once is still one span", wantSpan: spanGet,
 			steps: []httpStep{{status: 500, body: internalXML}, okAnswer(flagContent)},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
-				if err != nil {
-					return fmt.Errorf("get: %w", err)
-				}
-
-				return nil
-			},
+			call:  ops["get"],
 		},
 		{
 			name: "ListObjectsV2", wantSpan: "S3.ListObjectsV2",
 			steps: []httpStep{{status: 200, body: xmlHead + `<ListBucketResult></ListBucketResult>`}},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.List(ctx, objectstore.ListRequest{})
-				if err != nil {
-					return fmt.Errorf("list: %w", err)
-				}
-
-				return nil
-			},
+			call:  ops[opList],
 		},
 		{
 			name: "HeadObject", wantSpan: "S3.HeadObject", steps: []httpStep{okAnswer("")},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.Head(ctx, "k")
-				if err != nil {
-					return fmt.Errorf("head: %w", err)
-				}
-
-				return nil
-			},
+			call: ops[opHead],
 		},
 		{
 			name: "a denied request ends its span with an error", wantSpan: spanGet, wantErr: true,
 			steps: []httpStep{{status: 403, body: deniedXML}},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
-				if err != nil {
-					return fmt.Errorf("get: %w", err)
-				}
-
-				return nil
-			},
+			call:  ops["get"],
 		},
 	}
 
@@ -142,7 +109,7 @@ func TestS3Store_Spans(t *testing.T) {
 				connection.WithTracing(tracing.New(provider, nil, nil)))
 
 			ctx, parent := provider.Tracer("test").Start(t.Context(), "caller")
-			err := tt.call(ctx, t, store)
+			err := tt.call(ctx, store)
 
 			parent.End()
 

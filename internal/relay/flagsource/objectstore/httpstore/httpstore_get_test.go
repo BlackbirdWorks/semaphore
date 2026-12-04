@@ -517,6 +517,57 @@ func TestHTTPStore_Compression(t *testing.T) {
 	}
 }
 
+// reply is what the server answers to a request of a validator case.
+type reply struct {
+	headers map[string]string
+	body    string
+	status  int
+}
+
+// validatorCase is a row of the tables of the validators: the tag the reader holds, the answer of the server, and
+// what the store must send and return.
+type validatorCase struct {
+	name string
+	// held is the tag the reader holds
+	held  string
+	reply reply
+	// wantIfNoneMatch and wantIfModifiedSince are the headers of the request
+	wantIfNoneMatch, wantIfModifiedSince string
+	wantTag                              string
+	want                                 httpWant
+}
+
+// runValidatorCase serves the reply, reads the object with the held tag, and checks the result and the one request.
+func runValidatorCase(t *testing.T, tt *validatorCase) {
+	t.Helper()
+
+	srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for name, value := range tt.reply.headers {
+			w.Header().Set(name, value)
+		}
+
+		w.WriteHeader(tt.reply.status)
+
+		if tt.reply.body != "" {
+			_, _ = w.Write([]byte(tt.reply.body))
+		}
+	}))
+	store := storeOn(t, srv.URL, nil)
+
+	obj, err := getHTTP(t.Context(), store, "a", tt.held)
+
+	assertHTTP(t, &tt.want, &obj, err)
+
+	if tt.want.body != "" {
+		assert.Equal(t, tt.wantTag, obj.ETag)
+	}
+
+	seen := log.all()
+	require.Len(t, seen, 1)
+	assert.Equal(t, tt.wantIfNoneMatch, seen[0].header.Get("If-None-Match"))
+	assert.Equal(t, tt.wantIfModifiedSince, seen[0].header.Get("If-Modified-Since"))
+}
+
 // TestHTTPStore_Validators: what the store sends and what tag it returns, for a server with an ETag, one with only
 // a modification date, and one with neither.
 func TestHTTPStore_Validators(t *testing.T) {
@@ -527,22 +578,7 @@ func TestHTTPStore_Validators(t *testing.T) {
 		digestA = "sha256:" + "b4d6bf8e3f7d1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3"
 	)
 
-	type reply struct {
-		headers map[string]string
-		body    string
-		status  int
-	}
-
-	tests := []struct {
-		name string
-		// held is the tag the reader holds
-		held  string
-		reply reply
-		// wantIfNoneMatch and wantIfModifiedSince are the headers of the request
-		wantIfNoneMatch, wantIfModifiedSince string
-		wantTag                              string
-		want                                 httpWant
-	}{
+	tests := []validatorCase{
 		{
 			name:    "no tag held: an unconditional request, the tag is the ETag of the server",
 			reply:   reply{status: 200, body: "v1", headers: map[string]string{headerETag: etagABC}},
@@ -690,31 +726,7 @@ func TestHTTPStore_Validators(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				for name, value := range tt.reply.headers {
-					w.Header().Set(name, value)
-				}
-
-				w.WriteHeader(tt.reply.status)
-
-				if tt.reply.body != "" {
-					_, _ = w.Write([]byte(tt.reply.body))
-				}
-			}))
-			store := storeOn(t, srv.URL, nil)
-
-			obj, err := getHTTP(t.Context(), store, "a", tt.held)
-
-			assertHTTP(t, &tt.want, &obj, err)
-
-			if tt.want.body != "" {
-				assert.Equal(t, tt.wantTag, obj.ETag)
-			}
-
-			seen := log.all()
-			require.Len(t, seen, 1)
-			assert.Equal(t, tt.wantIfNoneMatch, seen[0].header.Get("If-None-Match"))
-			assert.Equal(t, tt.wantIfModifiedSince, seen[0].header.Get("If-Modified-Since"))
+			runValidatorCase(t, &tt)
 		})
 	}
 }
@@ -870,20 +882,7 @@ func TestHTTPStore_ConditionalOutcomes(t *testing.T) {
 		other = `"def"`
 	)
 
-	type reply struct {
-		headers map[string]string
-		body    string
-		status  int
-	}
-
-	tests := []struct {
-		name                                 string
-		held                                 string
-		reply                                reply
-		wantIfNoneMatch, wantIfModifiedSince string
-		wantTag                              string
-		want                                 httpWant
-	}{
+	tests := []validatorCase{
 		{
 			name: "an ETag held, a 304 that names another ETag: the held object is not the current one",
 			held: tagETagABC, wantIfNoneMatch: etagABC,
@@ -949,31 +948,7 @@ func TestHTTPStore_ConditionalOutcomes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				for name, value := range tt.reply.headers {
-					w.Header().Set(name, value)
-				}
-
-				w.WriteHeader(tt.reply.status)
-
-				if tt.reply.body != "" {
-					_, _ = w.Write([]byte(tt.reply.body))
-				}
-			}))
-			store := storeOn(t, srv.URL, nil)
-
-			obj, err := getHTTP(t.Context(), store, "a", tt.held)
-
-			assertHTTP(t, &tt.want, &obj, err)
-
-			if tt.want.body != "" {
-				assert.Equal(t, tt.wantTag, obj.ETag)
-			}
-
-			seen := log.all()
-			require.Len(t, seen, 1)
-			assert.Equal(t, tt.wantIfNoneMatch, seen[0].header.Get("If-None-Match"))
-			assert.Equal(t, tt.wantIfModifiedSince, seen[0].header.Get("If-Modified-Since"))
+			runValidatorCase(t, &tt)
 		})
 	}
 }

@@ -45,6 +45,27 @@ func (q *tracedQueue) Delete(ctx context.Context, messages []eventaccel.Message)
 	return q.scriptedQueue.Delete(ctx, messages)
 }
 
+// tracingWait is the wait of the accelerator: the window of 10 seconds ends when the test says so. Any other wait is
+// the backoff after a failed receive: it ends at once, and says whether the span of the turn had ended before it.
+func tracingWait(
+	window <-chan struct{}, sink *tracetest.SpanRecorder, endedWait *atomic.Bool,
+) func(context.Context, time.Duration) error {
+	return func(ctx context.Context, d time.Duration) error {
+		if d != 10*time.Second {
+			endedWait.Store(len(batchSpans(sink)) > 0)
+
+			return nil
+		}
+
+		select {
+		case <-window:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 func TestAccelerator_Run_Tracing(t *testing.T) {
 	t.Parallel()
 
@@ -99,21 +120,7 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 				Queue:   queue,
 				Poller:  poller,
 				Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
-				Wait: func(ctx context.Context, d time.Duration) error {
-					if d != 10*time.Second {
-						// the backoff after a failed receive: the span of the turn has ended before it
-						endedWait.Store(len(batchSpans(sink)) > 0)
-
-						return nil
-					}
-
-					select {
-					case <-window:
-						return nil
-					case <-ctx.Done():
-						return ctx.Err()
-					}
-				},
+				Wait:    tracingWait(window, sink, &endedWait),
 				Jitter:  func() float64 { return 0.5 },
 				Tracing: tracing.New(provider, nil, nil),
 				Logger:  service.Slog,

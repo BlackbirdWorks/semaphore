@@ -19,6 +19,20 @@ const (
 	bodyStreamDraining = `{"message":"Shutting down, retry later"}` + "\n"
 )
 
+// prepareLimiter opens streams on the limiter, and starts its drain when drain is set.
+func prepareLimiter(t *testing.T, limiter *stream.Limiter, preOpened int, drain bool) {
+	t.Helper()
+
+	for range preOpened {
+		_, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
+		require.True(t, ok)
+	}
+
+	if drain {
+		require.NoError(t, limiter.Drain(t.Context(), 0, nil))
+	}
+}
+
 func TestStreamLimiter(t *testing.T) {
 	t.Parallel()
 
@@ -86,14 +100,7 @@ func TestStreamLimiter(t *testing.T) {
 				stream.WithJitter(func() float64 { return tt.jitter }),
 			)
 
-			for range tt.preOpened {
-				_, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
-				require.True(t, ok)
-			}
-
-			if tt.drain {
-				require.NoError(t, limiter.Drain(t.Context(), 0, nil))
-			}
+			prepareLimiter(t, limiter, tt.preOpened, tt.drain)
 
 			var (
 				called, ctxEnded bool

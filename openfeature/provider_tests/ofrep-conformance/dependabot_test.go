@@ -77,6 +77,19 @@ func containsAny(values []any, want string) bool {
 	return false
 }
 
+// ignoredByAny reports whether an update entry of the ecosystem and the directory ignores the package.
+func ignoredByAny(updates []map[string]any, ecosystem, dir, pkg string) bool {
+	for _, entry := range updates {
+		for _, name := range ignoredIn(entry, ecosystem, dir) {
+			if ok, _ := path.Match(name, pkg); ok {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 // A version of a package of the compatibility table is a statement of what was tested: a bot must not move it.
 func TestDependabotLeavesTheCompatibilityMatrixAlone(t *testing.T) {
 	t.Parallel()
@@ -93,15 +106,7 @@ func TestDependabotLeavesTheCompatibilityMatrixAlone(t *testing.T) {
 	for ecosystem, dirs := range matrixPackages() {
 		for dir, packages := range dirs {
 			for _, pkg := range packages {
-				covered := false
-
-				for _, entry := range config.Updates {
-					for _, name := range ignoredIn(entry, ecosystem, dir) {
-						if ok, _ := path.Match(name, pkg); ok {
-							covered = true
-						}
-					}
-				}
+				covered := ignoredByAny(config.Updates, ecosystem, dir, pkg)
 
 				assert.True(t, covered, "%s %s: %s feeds the compatibility table and must be ignored by Dependabot",
 					ecosystem, dir, pkg)

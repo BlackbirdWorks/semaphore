@@ -95,6 +95,53 @@ func assertFields(t *testing.T, rec *recorder, got map[string]any, scen *scenari
 	}
 }
 
+// assertSingleAndBulkAgree checks that the bulk item of the flag has the fields of the single answer, or that the bulk
+// response has no item for a flag that the single endpoint does not find.
+func assertSingleAndBulkAgree(t *testing.T, hns *harness, base string, scen *scenario, body []byte) {
+	t.Helper()
+
+	single := hns.send(t, &request{
+		method: http.MethodPost, url: base + singleFlagPrefix + scen.Flag,
+		headers: keyHeader(), body: string(body),
+	})
+	bulk := hns.send(t, &request{
+		method: http.MethodPost, url: base + bulkFlagsPath, headers: keyHeader(), body: string(body),
+	})
+	require.Equal(t, http.StatusOK, bulk.status, string(bulk.body))
+
+	singleAnswer := decodeObject(t, single.body)
+	item, found := parseBulkFlags(t, bulk.body)[scen.Flag]
+
+	if scen.Status == http.StatusNotFound {
+		assert.False(t, found, "the bulk response has an item for %s", scen.Flag)
+
+		return
+	}
+
+	require.True(t, found)
+
+	fields := []string{jsonValueField, "variant", jsonReasonField, "metadata"}
+	if scen.Status != http.StatusOK {
+		// an error answer of the single endpoint has the error code only
+		fields = []string{jsonErrorCodeField, jsonValueField}
+	}
+
+	// the cacheable keys are a hint of the single evaluation: the bulk endpoints never send them (endpoints.md)
+	for _, key := range []string{"semaphore_cacheable", "gofeatureflag_cacheable"} {
+		if meta, isMap := singleAnswer["metadata"].(map[string]any); isMap {
+			delete(meta, key)
+
+			if len(meta) == 0 {
+				delete(singleAnswer, "metadata")
+			}
+		}
+	}
+
+	for _, field := range fields {
+		assert.Equal(t, singleAnswer[field], item[field], "field %s of %v and %v", field, singleAnswer, item)
+	}
+}
+
 func conformanceScenarios(t *testing.T, hns *harness) {
 	t.Helper()
 
@@ -128,46 +175,7 @@ func conformanceScenarios(t *testing.T, hns *harness) {
 		t.Run("same answer, single and bulk: "+scen.Name, func(t *testing.T) {
 			t.Parallel()
 
-			single := hns.send(t, &request{
-				method: http.MethodPost, url: base + singleFlagPrefix + scen.Flag,
-				headers: keyHeader(), body: string(body),
-			})
-			bulk := hns.send(t, &request{
-				method: http.MethodPost, url: base + bulkFlagsPath, headers: keyHeader(), body: string(body),
-			})
-			require.Equal(t, http.StatusOK, bulk.status, string(bulk.body))
-
-			singleAnswer := decodeObject(t, single.body)
-			item, found := parseBulkFlags(t, bulk.body)[scen.Flag]
-
-			if scen.Status == http.StatusNotFound {
-				assert.False(t, found, "the bulk response has an item for %s", scen.Flag)
-
-				return
-			}
-
-			require.True(t, found)
-
-			fields := []string{jsonValueField, "variant", jsonReasonField, "metadata"}
-			if scen.Status != http.StatusOK {
-				// an error answer of the single endpoint has the error code only
-				fields = []string{jsonErrorCodeField, jsonValueField}
-			}
-
-			// the cacheable keys are a hint of the single evaluation: the bulk endpoints never send them (endpoints.md)
-			for _, key := range []string{"semaphore_cacheable", "gofeatureflag_cacheable"} {
-				if meta, isMap := singleAnswer["metadata"].(map[string]any); isMap {
-					delete(meta, key)
-
-					if len(meta) == 0 {
-						delete(singleAnswer, "metadata")
-					}
-				}
-			}
-
-			for _, field := range fields {
-				assert.Equal(t, singleAnswer[field], item[field], "field %s of %v and %v", field, singleAnswer, item)
-			}
+			assertSingleAndBulkAgree(t, hns, base, &scen, body)
 		})
 
 		t.Run("bulk: "+scen.Name, func(t *testing.T) {

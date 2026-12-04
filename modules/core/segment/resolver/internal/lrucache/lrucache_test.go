@@ -148,17 +148,7 @@ func TestCache_Put(t *testing.T) {
 				require.LessOrEqual(t, cch.Len(), tt.wantAtMostLn, "the bound, after %d puts", i+1)
 			}
 
-			gotHits := make(map[string]bool, len(tt.wantHits))
-			gotStates := make(map[string]segment.State, len(tt.wantStates))
-
-			for key := range tt.wantHits {
-				state, hit := cch.Get(key, base())
-				gotHits[key] = hit
-
-				if _, want := tt.wantStates[key]; want {
-					gotStates[key] = state
-				}
-			}
+			gotHits, gotStates := readBack(cch, tt.wantHits, tt.wantStates)
 
 			if len(tt.wantHits) == 0 {
 				assert.Empty(t, gotHits)
@@ -173,6 +163,25 @@ func TestCache_Put(t *testing.T) {
 			}
 		})
 	}
+}
+
+// readBack reads the keys of wantHits: whether each is a hit, and the state of the ones that wantStates names.
+func readBack(
+	cch *lrucache.Cache, wantHits map[string]bool, wantStates map[string]segment.State,
+) (map[string]bool, map[string]segment.State) {
+	gotHits := make(map[string]bool, len(wantHits))
+	gotStates := make(map[string]segment.State, len(wantStates))
+
+	for key := range wantHits {
+		state, hit := cch.Get(key, base())
+		gotHits[key] = hit
+
+		if _, want := wantStates[key]; want {
+			gotStates[key] = state
+		}
+	}
+
+	return gotHits, gotStates
 }
 
 func TestCache_Clear(t *testing.T) {

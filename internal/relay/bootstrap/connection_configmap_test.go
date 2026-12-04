@@ -177,20 +177,12 @@ func TestFlagSources_KubernetesConfigMapConnections(t *testing.T) {
 		head = "version: 2\nconnections:\n"
 	)
 
-	for name, doc := range map[string]string{
+	runRequestLimitDocs(t, map[string]string{
 		"kubernetesConfigMap flag set files": head + conn +
 			"flagSets:\n  sources:\n    - {connection: cm, key: team-a.yaml}\n",
 		"kubernetesConfigMap flag files": head + conn +
 			"flags:\n  sources:\n    - {connection: cm, key: flags-a.toml}\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
-			require.NoError(t, err)
-			assert.InDelta(t, 3, cfg.Connections["cm"].MaxRequestsPerSecond(), 0)
-		})
-	}
+	}, "cm", 3)
 
 	runParseErrors(t, []parseErrorCase{
 		{

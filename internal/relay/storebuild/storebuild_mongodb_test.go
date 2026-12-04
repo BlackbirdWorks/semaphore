@@ -97,14 +97,7 @@ func TestMongoDB_StoreFailures(t *testing.T) {
 				tracing.Providers{},
 			)
 
-			require.Error(t, err)
-			assert.Nil(t, store)
-			assert.Contains(t, err.Error(), tt.wantContain)
-			assert.NotContains(t, err.Error(), "CANARY")
-
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-			}
+			assertStoreRefused(t, store, err, tt.wantContain, tt.wantErr)
 		})
 	}
 }

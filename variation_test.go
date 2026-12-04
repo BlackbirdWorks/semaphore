@@ -87,6 +87,32 @@ func newFlagSource(flg *flagdef.InternalFlag, err error) flagSource {
 	return flagSource{flag: flg, err: err}
 }
 
+// mapRolloutFlag is a flag of map variations with one rule that serves the false and the true variation by the
+// percentages, and the default variation otherwise.
+func mapRolloutFlag(query string, falsePercent, truePercent float64) *flagdef.InternalFlag {
+	return &flagdef.InternalFlag{
+		Rules: &[]flagdef.Rule{
+			{
+				Name:  new(fixtures.RuleOne),
+				Query: new(query),
+				Percentages: &map[string]float64{
+					fixtures.VariationFalse: falsePercent,
+					fixtures.VariationTrue:  truePercent,
+				},
+			},
+		},
+		Variations: &map[string]*any{
+			fixtures.VariationDefault: new(any(map[string]any{fixtures.FlagsetDefault: true})),
+			fixtures.VariationTrue:    new(any(map[string]any{fixtures.TrueLiteral: true})),
+			fixtures.VariationFalse:   new(any(map[string]any{fixtures.FalseLiteral: true})),
+		},
+		DefaultRule: &flagdef.Rule{
+			Name:            new(fixtures.RuleDefault),
+			VariationResult: new(fixtures.VariationDefault),
+		},
+	}
+}
+
 // staticRetriever returns the same flag file on every call.
 type staticRetriever struct {
 	content []byte
@@ -2250,27 +2276,7 @@ func TestClient_JSONVariation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: newFlagSource(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(map[string]any{fixtures.FlagsetDefault: true})),
-							fixtures.VariationTrue:    new(any(map[string]any{fixtures.TrueLiteral: true})),
-							fixtures.VariationFalse:   new(any(map[string]any{fixtures.FalseLiteral: true})),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
+					cacheMock:     newFlagSource(mapRolloutFlag(fixtures.QueryKeyEqKey, 0, 100), nil),
 				},
 				want:        map[string]any{fixtures.FlagsetDefault: true},
 				wantErr:     false,
@@ -2282,27 +2288,7 @@ func TestClient_JSONVariation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: newFlagSource(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.QueryKeyEqRandomKey),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(map[string]any{fixtures.FlagsetDefault: true})),
-							fixtures.VariationTrue:    new(any(map[string]any{fixtures.TrueLiteral: true})),
-							fixtures.VariationFalse:   new(any(map[string]any{fixtures.FalseLiteral: true})),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
+					cacheMock:     newFlagSource(mapRolloutFlag(fixtures.QueryKeyEqRandomKey, 0, 100), nil),
 				},
 				want:        map[string]any{fixtures.TrueLiteral: true},
 				wantErr:     false,
@@ -2314,27 +2300,7 @@ func TestClient_JSONVariation(t *testing.T) {
 					flagKey:       fixtures.FlagKeyTest,
 					evaluationCtx: anonymousContext(randomKeySsssOne),
 					defaultValue:  map[string]any{defaultNotkey: true},
-					cacheMock: newFlagSource(&flagdef.InternalFlag{
-						Rules: &[]flagdef.Rule{
-							{
-								Name:  new(fixtures.RuleOne),
-								Query: new(fixtures.AnonymousEqTrue),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 90,
-									fixtures.VariationTrue:  10,
-								},
-							},
-						},
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(map[string]any{fixtures.FlagsetDefault: true})),
-							fixtures.VariationTrue:    new(any(map[string]any{fixtures.TrueLiteral: true})),
-							fixtures.VariationFalse:   new(any(map[string]any{fixtures.FalseLiteral: true})),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name:            new(fixtures.RuleDefault),
-							VariationResult: new(fixtures.VariationDefault),
-						},
-					}, nil),
+					cacheMock:     newFlagSource(mapRolloutFlag(fixtures.AnonymousEqTrue, 90, 10), nil),
 				},
 				want:        map[string]any{fixtures.FalseLiteral: true},
 				wantErr:     false,
@@ -2437,27 +2403,7 @@ func TestClient_JSONVariationDetails(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 				defaultValue:  map[string]any{defaultNotkey: true},
-				cacheMock: newFlagSource(&flagdef.InternalFlag{
-					Rules: &[]flagdef.Rule{
-						{
-							Name:  new(fixtures.RuleOne),
-							Query: new(fixtures.QueryKeyEqKey),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
-					Variations: &map[string]*any{
-						fixtures.VariationDefault: new(any(map[string]any{fixtures.FlagsetDefault: true})),
-						fixtures.VariationTrue:    new(any(map[string]any{fixtures.TrueLiteral: true})),
-						fixtures.VariationFalse:   new(any(map[string]any{fixtures.FalseLiteral: true})),
-					},
-					DefaultRule: &flagdef.Rule{
-						Name:            new(fixtures.RuleDefault),
-						VariationResult: new(fixtures.VariationDefault),
-					},
-				}, nil),
+				cacheMock:     newFlagSource(mapRolloutFlag(fixtures.QueryKeyEqKey, 0, 100), nil),
 			},
 			want: model.VariationResult[map[string]any]{
 				TrackEvents:   true,
@@ -2481,27 +2427,7 @@ func TestClient_JSONVariationDetails(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(fixtures.UserKeyRandom),
 				defaultValue:  map[string]any{defaultNotkey: true},
-				cacheMock: newFlagSource(&flagdef.InternalFlag{
-					Rules: &[]flagdef.Rule{
-						{
-							Name:  new(fixtures.RuleOne),
-							Query: new(fixtures.QueryKeyEqRandomKey),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
-					Variations: &map[string]*any{
-						fixtures.VariationDefault: new(any(map[string]any{fixtures.FlagsetDefault: true})),
-						fixtures.VariationTrue:    new(any(map[string]any{fixtures.TrueLiteral: true})),
-						fixtures.VariationFalse:   new(any(map[string]any{fixtures.FalseLiteral: true})),
-					},
-					DefaultRule: &flagdef.Rule{
-						Name:            new(fixtures.RuleDefault),
-						VariationResult: new(fixtures.VariationDefault),
-					},
-				}, nil),
+				cacheMock:     newFlagSource(mapRolloutFlag(fixtures.QueryKeyEqRandomKey, 0, 100), nil),
 			},
 			want: model.VariationResult[map[string]any]{
 				TrackEvents:   true,
@@ -2527,27 +2453,7 @@ func TestClient_JSONVariationDetails(t *testing.T) {
 				flagKey:       fixtures.FlagKeyTest,
 				evaluationCtx: anonymousContext(randomKeySsssOne),
 				defaultValue:  map[string]any{defaultNotkey: true},
-				cacheMock: newFlagSource(&flagdef.InternalFlag{
-					Rules: &[]flagdef.Rule{
-						{
-							Name:  new(fixtures.RuleOne),
-							Query: new(fixtures.AnonymousEqTrue),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 90,
-								fixtures.VariationTrue:  10,
-							},
-						},
-					},
-					Variations: &map[string]*any{
-						fixtures.VariationDefault: new(any(map[string]any{fixtures.FlagsetDefault: true})),
-						fixtures.VariationTrue:    new(any(map[string]any{fixtures.TrueLiteral: true})),
-						fixtures.VariationFalse:   new(any(map[string]any{fixtures.FalseLiteral: true})),
-					},
-					DefaultRule: &flagdef.Rule{
-						Name:            new(fixtures.RuleDefault),
-						VariationResult: new(fixtures.VariationDefault),
-					},
-				}, nil),
+				cacheMock:     newFlagSource(mapRolloutFlag(fixtures.AnonymousEqTrue, 90, 10), nil),
 			},
 			want: model.VariationResult[map[string]any]{
 				TrackEvents:   true,

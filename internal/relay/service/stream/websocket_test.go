@@ -780,6 +780,33 @@ func hammerDiff(flagset string, n int) notifier.DiffCache {
 	return notifier.DiffCache{Added: map[string]flagdef.Flag{fmt.Sprintf("%s-%d", flagset, n): &flagdef.InternalFlag{}}}
 }
 
+// readHammerChanges reads the changes of the flag set from the connection, in order, and counts them.
+func readHammerChanges(t *testing.T, conn *websocket.Conn, flagset string, changes int, received *atomic.Int64) {
+	t.Helper()
+
+	for want := range changes {
+		_, data, readErr := conn.ReadMessage()
+		if !assert.NoError(t, readErr, "client of %s, message %d", flagset, want) {
+			return
+		}
+
+		var payload struct {
+			Added map[string]jsontext.Value `json:"added"`
+		}
+
+		if !assert.NoError(t, jsonv2.Unmarshal(data, &payload, jsonkit.Lenient())) {
+			return
+		}
+
+		_, ok := payload.Added[fmt.Sprintf("%s-%d", flagset, want)]
+		if !assert.True(t, ok, "client of %s, message %d came as %s", flagset, want, data) {
+			return
+		}
+
+		received.Add(1)
+	}
+}
+
 // 1,000 real websocket clients over 5 flag sets, 20 changes of each: every client gets every change of its flag set,
 // once and in order, none of another flag set, whatever the share of the pool that one flag set holds; the service
 // ends with no writer.
@@ -833,29 +860,7 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 
 		conns[i] = conn
 
-		readers.Go(func() {
-			for want := range changes {
-				_, data, readErr := conn.ReadMessage()
-				if !assert.NoError(t, readErr, "client of %s, message %d", flagset, want) {
-					return
-				}
-
-				var payload struct {
-					Added map[string]jsontext.Value `json:"added"`
-				}
-
-				if !assert.NoError(t, jsonv2.Unmarshal(data, &payload, jsonkit.Lenient())) {
-					return
-				}
-
-				_, ok := payload.Added[fmt.Sprintf("%s-%d", flagset, want)]
-				if !assert.True(t, ok, "client of %s, message %d came as %s", flagset, want, data) {
-					return
-				}
-
-				received.Add(1)
-			}
-		})
+		readers.Go(func() { readHammerChanges(t, conn, flagset, changes, &received) })
 	}
 
 	t.Cleanup(func() {

@@ -239,19 +239,48 @@ func TestInternalFlag_RequiresBucketing(t *testing.T) {
 	}
 }
 
+// emptyContextCase is a row of the tests of a flag that is evaluated with an empty or a nil context.
+type emptyContextCase struct {
+	flag              flagdef.InternalFlag
+	evaluationCtx     ffcontext.Context
+	expectedValue     any
+	name              string
+	expectedErrorCode string
+	expectedReason    string
+	description       string
+	shouldSucceed     bool
+}
+
+// assertEmptyContextCase evaluates the flag of the case with its context (none when nil) and checks the outcome.
+func assertEmptyContextCase(t *testing.T, tt *emptyContextCase) {
+	t.Helper()
+
+	flagContext := flagdef.Context{Service: flagdef.NewService(), DefaultSdkValue: false}
+
+	var evalCtx ffcontext.Context
+	if tt.evaluationCtx != nil {
+		evalCtx = atFixedNow(tt.evaluationCtx)
+	}
+
+	value, resolutionDetails := tt.flag.Value(fixtures.FlagKeyTest, evalCtx, flagContext)
+
+	if tt.shouldSucceed {
+		assert.Empty(t, resolutionDetails.ErrorCode, tt.description)
+		assert.Equal(t, tt.expectedReason, resolutionDetails.Reason, tt.description)
+
+		if tt.expectedValue != nil {
+			assert.Equal(t, tt.expectedValue, value, tt.description)
+		}
+	} else {
+		assert.Equal(t, tt.expectedErrorCode, resolutionDetails.ErrorCode, tt.description)
+		assert.Equal(t, tt.expectedReason, resolutionDetails.Reason, tt.description)
+	}
+}
+
 func TestInternalFlag_Value_EmptyContext(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		flag              flagdef.InternalFlag
-		evaluationCtx     ffcontext.Context
-		expectedValue     any
-		name              string
-		expectedErrorCode string
-		expectedReason    string
-		description       string
-		shouldSucceed     bool
-	}{
+	tests := []emptyContextCase{
 		{
 			name: "Should succeed with empty context for static flag",
 			flag: flagdef.InternalFlag{
@@ -342,26 +371,7 @@ func TestInternalFlag_Value_EmptyContext(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			flagContext := flagdef.Context{Service: flagdef.NewService(), DefaultSdkValue: false}
-
-			var evalCtx ffcontext.Context
-			if tt.evaluationCtx != nil {
-				evalCtx = atFixedNow(tt.evaluationCtx)
-			}
-
-			value, resolutionDetails := tt.flag.Value(fixtures.FlagKeyTest, evalCtx, flagContext)
-
-			if tt.shouldSucceed {
-				assert.Empty(t, resolutionDetails.ErrorCode, tt.description)
-				assert.Equal(t, tt.expectedReason, resolutionDetails.Reason, tt.description)
-
-				if tt.expectedValue != nil {
-					assert.Equal(t, tt.expectedValue, value, tt.description)
-				}
-			} else {
-				assert.Equal(t, tt.expectedErrorCode, resolutionDetails.ErrorCode, tt.description)
-				assert.Equal(t, tt.expectedReason, resolutionDetails.Reason, tt.description)
-			}
+			assertEmptyContextCase(t, &tt)
 		})
 	}
 }
@@ -369,16 +379,7 @@ func TestInternalFlag_Value_EmptyContext(t *testing.T) {
 func TestInternalFlag_Value_NilContext(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		flag              flagdef.InternalFlag
-		evaluationCtx     ffcontext.Context
-		expectedValue     any
-		name              string
-		expectedErrorCode string
-		expectedReason    string
-		description       string
-		shouldSucceed     bool
-	}{
+	tests := []emptyContextCase{
 		{
 			name: "Should succeed with nil context for static flag",
 			flag: flagdef.InternalFlag{
@@ -445,26 +446,7 @@ func TestInternalFlag_Value_NilContext(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			flagContext := flagdef.Context{Service: flagdef.NewService(), DefaultSdkValue: false}
-
-			var evalCtx ffcontext.Context
-			if tt.evaluationCtx != nil {
-				evalCtx = atFixedNow(tt.evaluationCtx)
-			}
-
-			value, resolutionDetails := tt.flag.Value(fixtures.FlagKeyTest, evalCtx, flagContext)
-
-			if tt.shouldSucceed {
-				assert.Empty(t, resolutionDetails.ErrorCode, tt.description)
-				assert.Equal(t, tt.expectedReason, resolutionDetails.Reason, tt.description)
-
-				if tt.expectedValue != nil {
-					assert.Equal(t, tt.expectedValue, value, tt.description)
-				}
-			} else {
-				assert.Equal(t, tt.expectedErrorCode, resolutionDetails.ErrorCode, tt.description)
-				assert.Equal(t, tt.expectedReason, resolutionDetails.Reason, tt.description)
-			}
+			assertEmptyContextCase(t, &tt)
 		})
 	}
 }
