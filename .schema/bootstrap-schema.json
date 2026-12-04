@@ -475,6 +475,10 @@
                 "retry": {
                     "$ref": "#/$defs/Retry"
                 },
+                "client": {
+                    "type": "object",
+                    "description": "More options of the AWS client of the connection: retryMode (standard or adaptive), useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
+                },
                 "endpoint": {
                     "type": "string"
                 },
@@ -2061,6 +2065,10 @@
                 "retry": {
                     "$ref": "#/$defs/Retry"
                 },
+                "client": {
+                    "type": "object",
+                    "description": "More options of the AWS client of the connection: retryMode (standard or adaptive), useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
+                },
                 "endpoint": {
                     "type": "string"
                 },
@@ -2626,6 +2634,10 @@
                 "retry": {
                     "$ref": "#/$defs/Retry"
                 },
+                "client": {
+                    "type": "object",
+                    "description": "More options of the AWS client of the connection: retryMode (standard or adaptive), useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
+                },
                 "endpoint": {
                     "type": "string"
                 },
@@ -2674,6 +2686,10 @@
                 },
                 "retry": {
                     "$ref": "#/$defs/Retry"
+                },
+                "client": {
+                    "type": "object",
+                    "description": "More options of the AWS client of the connection: retryMode (standard or adaptive), useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
                 },
                 "endpoint": {
                     "type": "string"
@@ -2736,6 +2752,10 @@
                 },
                 "retry": {
                     "$ref": "#/$defs/Retry"
+                },
+                "client": {
+                    "type": "object",
+                    "description": "More options of the AWS client of the connection: retryMode (standard or adaptive), useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
                 },
                 "endpoint": {
                     "type": "string"

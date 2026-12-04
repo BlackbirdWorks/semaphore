@@ -77,8 +77,8 @@ func TestConnectionClientSection(t *testing.T) {
 	}
 }
 
-// The client section of the HTTP kinds is carried as written, for each kind that builds an HTTP client.
-func TestConnectionClientSection_HTTPKinds(t *testing.T) {
+// The client section of the HTTP and AWS kinds is carried as written, for each kind that builds such a client.
+func TestConnectionClientSection_HTTPAndAWSKinds(t *testing.T) {
 	t.Parallel()
 
 	want := map[string]any{"maxIdleConns": 4, "idleConnTimeout": "30s"}
@@ -104,6 +104,22 @@ func TestConnectionClientSection_HTTPKinds(t *testing.T) {
 		{
 			name: "bitbucket", doc: "  v: {type: bitbucket, repositorySlug: a/b" + section,
 			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.Bitbucket.Client },
+		},
+		{
+			name: "s3", doc: "  v: {type: s3, bucket: b, region: us-east-1" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.S3.Client },
+		},
+		{
+			name: "kinesis", doc: "  v: {type: kinesis, stream: s, region: us-east-1" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Kinesis.Client },
+		},
+		{
+			name: "sqs", doc: "  v: {type: sqs, queueUrl: \"https://sqs.us-east-1.amazonaws.com/1/q\", region: us-east-1" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.SQS.Client },
+		},
+		{
+			name: "dynamodb", doc: "  v: {type: dynamodb, region: us-east-1" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.Dynamo.Client },
 		},
 	}
 

@@ -29,7 +29,7 @@ func typedSettings() map[string]string {
 func TestPolicy_SettableKeys(t *testing.T) {
 	t.Parallel()
 
-	got := optyaml.Settable(reflect.TypeFor[http.Transport](), httpsettings.Policy(typedSettings()))
+	got := optyaml.Settable(reflect.TypeFor[http.Transport](), httpsettings.Policy(typedSettings(), "client"))
 
 	assert.Equal(t, []string{
 		"DisableKeepAlives", "ExpectContinueTimeout", "ForceAttemptHTTP2", "IdleConnTimeout", "MaxConnsPerHost",
@@ -89,7 +89,7 @@ func TestApply(t *testing.T) {
 			t.Parallel()
 
 			tr := &http.Transport{MaxIdleConns: 11}
-			err := httpsettings.Apply(tr, tt.raw, typedSettings())
+			err := httpsettings.Apply(tr, tt.raw, typedSettings(), "client")
 
 			if tt.wantErr != "" {
 				require.ErrorIs(t, err, optyaml.ErrSetting)
@@ -109,7 +109,7 @@ func TestApply(t *testing.T) {
 func TestPolicy_ClassifiesEveryCredentialField(t *testing.T) {
 	t.Parallel()
 
-	unclassified, stale := optyaml.Unclassified(reflect.TypeFor[http.Transport](), httpsettings.Policy(typedSettings()))
+	unclassified, stale := optyaml.Unclassified(reflect.TypeFor[http.Transport](), httpsettings.Policy(typedSettings(), "client"))
 
 	assert.Empty(t, unclassified, "classify these fields of http.Transport")
 	assert.Empty(t, stale, "these entries name no field of http.Transport any more")
@@ -120,7 +120,7 @@ func TestPolicy_ClassifiesEveryCredentialField(t *testing.T) {
 func TestPolicy_BoundsAreSafe(t *testing.T) {
 	t.Parallel()
 
-	policy := httpsettings.Policy(typedSettings())
+	policy := httpsettings.Policy(typedSettings(), "client")
 
 	unbounded, stale := optyaml.Unbounded(reflect.TypeFor[http.Transport](), policy)
 	assert.Empty(t, unbounded, "give these numeric fields a range in Policy")
@@ -149,7 +149,7 @@ func TestPolicy_BoundsAreSafe(t *testing.T) {
 				}
 
 				tr := &http.Transport{}
-				require.NoError(t, httpsettings.Apply(tr, map[string]any{path: raw}, typedSettings()))
+				require.NoError(t, httpsettings.Apply(tr, map[string]any{path: raw}, typedSettings(), "client"))
 
 				client := &http.Client{Transport: tr, Timeout: 10 * time.Second}
 				t.Cleanup(tr.CloseIdleConnections)

@@ -21,6 +21,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections` | map of object |  |  | restart | names match `^[a-z][a-z0-9-]{0,62}$` |  |
 | `connections.<name>.bucket` | string | yes |  | restart | matches `\S` | Only for `googleStorage`, `s3`. |
 | `connections.<name>.caBundleFile` | string |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`. |
+| `connections.<name>.client` | map |  |  | restart |  | More options of the AWS client of the connection: retryMode (standard or adaptive), useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here. Only for `bitbucket`, `dynamodb`, `github`, `gitlab`, `http`, `kinesis`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.credentials` | object |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.credentials.accessKeyId` | secret | for `static` |  | restart |  | Only for `static`. |
 | `connections.<name>.credentials.externalId` | secret |  |  | restart |  | Only for `assumeRole`. |
@@ -47,7 +48,6 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.queueUrl` | string |  |  | restart |  | Only for `sqs`. |
 | `connections.<name>.path` | string | yes |  | restart | matches `\S` | Only for `file`. |
 | `connections.<name>.allowCleartext` | boolean |  |  | restart |  | Only for `http`. |
-| `connections.<name>.client` | map |  |  | restart |  | The plain options of the HTTP transport of the connection, by the name Go gives them, written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the size limits are refused. A different behaviour is a second connection. Only for `bitbucket`, `github`, `gitlab`, `http`, `redis`, `valkey`. |
 | `connections.<name>.headers` | map of secret |  |  | restart |  | Only for `http`. |
 | `connections.<name>.maxRedirects` | integer |  |  | restart | at least 0; at most 10 | Only for `http`. |
 | `connections.<name>.timeouts.responseHeader` | duration |  |  | restart |  |  |

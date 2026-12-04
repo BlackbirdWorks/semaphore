@@ -284,6 +284,12 @@ func (f *Factory) S3(ctx context.Context, name string) (*s3.Client, error) {
 			ent.s3 = s3.NewFromConfig(*cfg, func(opts *s3.Options) {
 				opts.UsePathStyle = spec.PathStyle
 
+				// the section was checked when the spec was accepted
+				section, _ := decodeClient(KindS3, spec.Client)
+				opts.UseAccelerate = section.settings.UseAccelerate
+				opts.UseARNRegion = section.settings.UseARNRegion
+				opts.DisableMultiRegionAccessPoints = section.settings.DisableMultiRegionAccessPoints
+
 				if f.sdkTracer != nil {
 					opts.TracerProvider = f.sdkTracer
 				}
@@ -473,9 +479,16 @@ func (f *Factory) build(
 	ctx context.Context, name string, spec Spec, roots *x509.CertPool,
 ) (aws.Config, *http.Client, error) {
 	com := spec.common()
-	choice := f.newHTTPClient(com, roots)
 
-	var err error
+	section, err := decodeClient(spec.Kind(), com.Client)
+	if err != nil {
+		return aws.Config{}, nil, err
+	}
+
+	choice, err := f.newHTTPClient(com, roots, section)
+	if err != nil {
+		return aws.Config{}, nil, err
+	}
 
 	cfg := aws.Config{Region: com.Region, HTTPClient: choice.client}
 
@@ -496,7 +509,8 @@ func (f *Factory) build(
 		cfg.BaseEndpoint = aws.String(com.Endpoint)
 	}
 
-	cfg.Retryer = retryer(com.Retry)
+	cfg.Retryer = retryer(com.Retry, section.settings.RetryMode)
+	applyClientSettings(&cfg, &section.settings)
 	cfg.RequestChecksumCalculation, cfg.ResponseChecksumValidation = checksums(spec)
 
 	assumeRole(&cfg, &com.Credentials, f.sdkTracer)
@@ -543,17 +557,54 @@ func usesChain(creds *Credentials) bool {
 
 // retryer sets the options of the retry policy of the AWS SDK, which owns the loop, its jitter and its token bucket:
 // there is no retry loop of ours, so poller.Backoff does not apply.
-func retryer(retries Retry) func() aws.Retryer {
-	return func() aws.Retryer {
-		return retry.NewStandard(func(opts *retry.StandardOptions) {
-			if retries.MaxAttempts > 0 {
-				opts.MaxAttempts = retries.MaxAttempts
-			}
+func retryer(retries Retry, mode string) func() aws.Retryer {
+	options := func(opts *retry.StandardOptions) {
+		if retries.MaxAttempts > 0 {
+			opts.MaxAttempts = retries.MaxAttempts
+		}
 
-			if retries.MaxBackoff > 0 {
-				opts.MaxBackoff = retries.MaxBackoff
-			}
-		})
+		if retries.MaxBackoff > 0 {
+			opts.MaxBackoff = retries.MaxBackoff
+		}
+	}
+
+	return func() aws.Retryer {
+		if mode == RetryModeAdaptive {
+			return retry.NewAdaptiveMode(func(opts *retry.AdaptiveModeOptions) {
+				opts.StandardOptions = append(opts.StandardOptions, options)
+			})
+		}
+
+		return retry.NewStandard(options)
+	}
+}
+
+// applyClientSettings sets the plain values of the client section on the configuration.
+func applyClientSettings(cfg *aws.Config, settings *ClientSettings) {
+	if settings.RetryMode == RetryModeAdaptive {
+		cfg.RetryMode = aws.RetryModeAdaptive
+	}
+
+	// the service clients read the endpoint variants from the sources of the configuration, as the loader of the
+	// SDK sets them: only the settings that are on are set
+	var endpoints config.LoadOptions
+
+	if settings.UseDualStackEndpoint {
+		endpoints.UseDualStackEndpoint = aws.DualStackEndpointStateEnabled
+	}
+
+	if settings.UseFIPSEndpoint {
+		endpoints.UseFIPSEndpoint = aws.FIPSEndpointStateEnabled
+	}
+
+	if endpoints.UseDualStackEndpoint != aws.DualStackEndpointStateUnset || endpoints.UseFIPSEndpoint != aws.FIPSEndpointStateUnset {
+		cfg.ConfigSources = append(cfg.ConfigSources, endpoints)
+	}
+
+	cfg.DisableRequestCompression = settings.DisableRequestCompression
+
+	if settings.RequestMinCompressSizeBytes > 0 {
+		cfg.RequestMinCompressSizeBytes = settings.RequestMinCompressSizeBytes
 	}
 }
 
@@ -625,15 +676,15 @@ type httpChoice struct {
 // connection pool and a transport bounding the TCP connect (ConnectTimeout), the TLS handshake and the wait
 // for the response headers (RequestTimeout); the reading of the body is bounded by the context of the caller
 // only. It never follows redirects.
-func (f *Factory) newHTTPClient(com *Common, roots *x509.CertPool) httpChoice {
+func (f *Factory) newHTTPClient(com *Common, roots *x509.CertPool, section clientSection) (httpChoice, error) {
 	if f.httpClient != nil {
-		return httpChoice{client: f.httpClient}
+		return httpChoice{client: f.httpClient}, nil
 	}
 
 	if f.roundTripper != nil {
 		client := &http.Client{Transport: f.roundTripper, CheckRedirect: NoRedirect}
 
-		return httpChoice{client: client, owned: client}
+		return httpChoice{client: client, owned: client}, nil
 	}
 
 	connect := defaultConnectTimeout
@@ -651,9 +702,15 @@ func (f *Factory) newHTTPClient(com *Common, roots *x509.CertPool) httpChoice {
 		ExpectContinueTimeout: time.Second,
 		ResponseHeaderTimeout: com.RequestTimeout,
 	}
+
+	err := section.transport(transport)
+	if err != nil {
+		return httpChoice{}, err
+	}
+
 	client := &http.Client{Transport: transport, CheckRedirect: NoRedirect}
 
-	return httpChoice{client: client, owned: client}
+	return httpChoice{client: client, owned: client}, nil
 }
 
 // parseRoots returns the system roots plus the PEM certificates of data.

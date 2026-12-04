@@ -306,7 +306,7 @@ func New(cfg *Config) (*Store, error) {
 		ForceAttemptHTTP2:  true,
 	}
 
-	err = httpsettings.Apply(transport, cfg.Client, ClientTyped())
+	err = httpsettings.Apply(transport, cfg.Client, ClientTyped(), "client")
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
 	}

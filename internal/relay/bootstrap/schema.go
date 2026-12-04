@@ -340,12 +340,28 @@ const httpClientText = "The plain options of the HTTP transport of the connectio
 	"range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the " +
 	"size limits are refused. A different behaviour is a second connection."
 
+// awsClientText is the description of the client section of an AWS connection.
+const awsClientText = "More options of the AWS client of the connection: retryMode (standard or adaptive), " +
+	"useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 " +
+	"connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the " +
+	"HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, " +
+	"tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, " +
+	"writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is " +
+	"strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, " +
+	"the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
+
 // describeValkey sets the values and the default of the pipelining of a valkey connection, and the description of the
 // client section of a valkey and of a redis connection.
 func describeValkey(root *jsonschema.Schema) {
 	for _, def := range []string{defValkey, defRedis} {
 		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
 			prop.Description = clientText
+		}
+	}
+
+	for _, def := range []string{"S3Connection", "KinesisConnection", "SQSConnection", "RedshiftConnection", "DynamoDBConnection"} {
+		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
+			prop.Description = awsClientText
 		}
 	}
 

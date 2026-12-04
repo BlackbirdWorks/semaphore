@@ -114,6 +114,9 @@ type Common struct {
 	// path, not the content.
 	CABundleFile string `json:"caBundleFile"`
 	Retry        Retry  `json:"retry"`
+	// Client is the client section of the connection: more settings of the AWS client, see [ClientSettings], and the
+	// options of the HTTP transport under http. The section is checked when the spec is accepted.
+	Client map[string]any `json:"client"`
 	// ConnectTimeout bounds the TCP connect only; zero means 30s. The TLS handshake is bounded by 10s.
 	// It is ignored when the factory has an HTTP client or round tripper override.
 	ConnectTimeout time.Duration `json:"connectTimeout"`
@@ -168,7 +171,7 @@ func (s *S3Spec) Validate() error {
 		return errNilSpec()
 	}
 
-	err := s.Common.validate()
+	err := s.Common.validate(KindS3)
 	if err != nil {
 		return err
 	}
@@ -196,7 +199,7 @@ func (s *AWSSpec) Validate() error {
 		}
 	}
 
-	return s.Common.validate()
+	return s.Common.validate(s.Type)
 }
 
 // Identity implements [Spec].
@@ -241,7 +244,7 @@ func validateChecksum(field string, mode ChecksumMode) error {
 	return &SpecError{Field: field, Reason: fmt.Sprintf("must be whenSupported or whenRequired, got %q", string(mode))}
 }
 
-func (c *Common) validate() error {
+func (c *Common) validate(kind string) error {
 	if c.Region == "" {
 		return &SpecError{Field: "region", Reason: "is required"}
 	}
@@ -257,6 +260,11 @@ func (c *Common) validate() error {
 
 	if c.Retry.MaxAttempts < 0 || c.Retry.MaxBackoff < 0 {
 		return &SpecError{Field: "retry", Reason: "must not be negative"}
+	}
+
+	_, err = decodeClient(kind, c.Client)
+	if err != nil {
+		return err
 	}
 
 	return c.Credentials.validate()
@@ -324,6 +332,8 @@ func (c *Common) fingerprint(fprint *fingerprint) {
 	fprint.str("requestTimeout", c.RequestTimeout.String())
 	fprint.str("retry.maxAttempts", strconv.Itoa(c.Retry.MaxAttempts))
 	fprint.str("retry.maxBackoff", c.Retry.MaxBackoff.String())
+	// fmt prints the keys of a map in order, so the same section has one text
+	fprint.str("client", fmt.Sprint(c.Client))
 
 	c.Credentials.fingerprint(fprint)
 }

@@ -10,9 +10,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 )
 
-// A bad client section of an HTTP kind stops the start even when no flag source uses the connection. The error names
+// A bad client section of an HTTP or AWS kind stops the start even when no flag source uses the connection. The error names
 // the connection and the key, never a value.
-func TestNew_ClientSectionOfTheHTTPKindsIsCheckedAtStart(t *testing.T) {
+func TestNew_ClientSectionOfTheHTTPAndAWSKindsIsCheckedAtStart(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -39,6 +39,26 @@ func TestNew_ClientSectionOfTheHTTPKindsIsCheckedAtStart(t *testing.T) {
 			name:       "bitbucket, an unknown key",
 			connection: `{type: bitbucket, repositorySlug: a/b, client: {maxIdleConn: 1}}`,
 			wantText:   "unknown key",
+		},
+		{
+			name:       "s3, a typed setting",
+			connection: `{type: s3, bucket: b, region: us-east-1, client: {retryMaxAttempts: 5}}`,
+			wantText:   "refused: use retry.maxAttempts",
+		},
+		{
+			name:       "kinesis, an s3 key",
+			connection: `{type: kinesis, stream: s, region: us-east-1, client: {useAccelerate: true}}`,
+			wantText:   "refused: only an s3 connection has it",
+		},
+		{
+			name:       "sqs, a proxy of the transport",
+			connection: `{type: sqs, queueUrl: "https://sqs.us-east-1.amazonaws.com/1/q", region: us-east-1, client: {http: {proxy: x}}}`,
+			wantText:   "client.http.proxy: invalid client setting: refused",
+		},
+		{
+			name:       "dynamodb, a range",
+			connection: `{type: dynamodb, region: us-east-1, client: {requestMinCompressSizeBytes: 99999999}}`,
+			wantText:   "expected an integer from 0 to 10485760",
 		},
 	}
 

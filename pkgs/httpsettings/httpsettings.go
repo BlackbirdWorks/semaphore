@@ -33,7 +33,8 @@ const (
 // Policy classifies the fields of [http.Transport] for the client section. typed names the settings that the
 // connection has a key of its own for, with the text that tells which key to use: each is refused. A field that the
 // policy leaves out of both lists must be a plain value with a range (the tests of the package walk the struct).
-func Policy(typed map[string]string) optyaml.Policy {
+// root is the path that the messages start with ("client" for a connection, "client.http" for a section inside one).
+func Policy(typed map[string]string, root string) optyaml.Policy {
 	refused := map[string]string{
 		"Proxy":                  reasonWhere,
 		"OnProxyConnectResponse": reasonWhere,
@@ -55,29 +56,35 @@ func Policy(typed map[string]string) optyaml.Policy {
 		refused[name] = hint
 	}
 
-	return optyaml.Policy{
-		Root:    "client",
-		Refused: refused,
-		Bounds: map[string]optyaml.Range{
-			"MaxIdleConns":          {Min: 0, Max: connsMax},
-			"MaxIdleConnsPerHost":   {Min: 0, Max: connsMax},
-			"MaxConnsPerHost":       {Min: 0, Max: connsMax},
-			"IdleConnTimeout":       {Min: 0, Max: int64(idleMax)},
-			"ExpectContinueTimeout": {Min: 0, Max: int64(waitMax)},
-			"WriteBufferSize":       {Min: 0, Max: bufferMax},
-			"ReadBufferSize":        {Min: 0, Max: bufferMax},
-		},
+	bounds := map[string]optyaml.Range{
+		"MaxIdleConns":          {Min: 0, Max: connsMax},
+		"MaxIdleConnsPerHost":   {Min: 0, Max: connsMax},
+		"MaxConnsPerHost":       {Min: 0, Max: connsMax},
+		"IdleConnTimeout":       {Min: 0, Max: int64(idleMax)},
+		"ExpectContinueTimeout": {Min: 0, Max: int64(waitMax)},
+		"WriteBufferSize":       {Min: 0, Max: bufferMax},
+		"ReadBufferSize":        {Min: 0, Max: bufferMax},
 	}
+
+	// the two waits that a connection may have a typed setting for are bounded when it has none
+	for _, name := range []string{"TLSHandshakeTimeout", "ResponseHeaderTimeout"} {
+		if _, isTyped := typed[name]; !isTyped {
+			bounds[name] = optyaml.Range{Min: 0, Max: int64(waitMax)}
+		}
+	}
+
+	return optyaml.Policy{Root: root, Refused: refused, Bounds: bounds}
 }
 
 // Apply sets the fields of the transport that raw names, all or none. typed is the text for the keys that the
-// connection has a setting of its own for ([Policy]); a nil raw changes nothing.
-func Apply(transport *http.Transport, raw map[string]any, typed map[string]string) error {
+// connection has a setting of its own for and root the start of the paths of the messages ([Policy]); a nil raw
+// changes nothing.
+func Apply(transport *http.Transport, raw map[string]any, typed map[string]string, root string) error {
 	if len(raw) == 0 {
 		return nil
 	}
 
-	err := optyaml.Decode(transport, raw, Policy(typed))
+	err := optyaml.Decode(transport, raw, Policy(typed, root))
 	if err != nil {
 		return fmt.Errorf("%w", err)
 	}
