@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/azureexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -326,7 +327,7 @@ func runExportCase(t *testing.T, tt *exportCase) {
 	}
 
 	for _, batch := range batches {
-		err = tt.exporter.Export(context.Background(), slog.Default(), batch)
+		err = tt.exporter.Export(logctx.With(context.Background(), slog.Default()), batch)
 		if err != nil {
 			break
 		}

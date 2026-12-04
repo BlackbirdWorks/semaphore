@@ -172,6 +172,18 @@ func TestUsageErrors(t *testing.T) {
 			wantExit:   1,
 		},
 		{
+			name:       "the removed flag --config on evaluate",
+			args:       []string{cmdEvaluate, "--config", "flags.yaml"},
+			wantStderr: "  ERROR   error executing command: usage: unknown flag --config, did you mean \"--config-map\"?\n",
+			wantExit:   1,
+		},
+		{
+			name:       "the removed flag --github-token on evaluate",
+			args:       []string{cmdEvaluate, "--github-token", "token"},
+			wantStderr: "  ERROR   error executing command: usage: unknown flag --github-token\n",
+			wantExit:   1,
+		},
+		{
 			name:       "unknown flag on lint",
 			args:       []string{cmdLint, unknownFlag},
 			wantStderr: errUnknownFlagStderr,

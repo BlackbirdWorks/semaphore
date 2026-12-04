@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 var (
@@ -55,9 +56,10 @@ type Exporter struct {
 // Export writes the events to Azure Blob Storage.
 func (f *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	featureEvents []exporter.ExportableEvent,
 ) error {
+	logger := logctx.From(ctx)
+
 	if f.AccountName == "" {
 		return fmt.Errorf("%w %v is invalid", errYouShouldSpecifyAn, f.AccountName)
 	}

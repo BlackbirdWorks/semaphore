@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math/rand"
 	"slices"
 	"sync"
@@ -1140,7 +1139,7 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 type failingExporter struct{ calls atomic.Int32 }
 
 func (*failingExporter) IsBulk() bool { return true }
-func (f *failingExporter) Export(context.Context, *slog.Logger, []exporter.ExportableEvent) error {
+func (f *failingExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	f.calls.Add(1)
 
 	return errAlwaysFailing

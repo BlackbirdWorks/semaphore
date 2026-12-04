@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
 )
@@ -86,7 +87,7 @@ func scenarioGoff(t *testing.T, server *realPostgres, reader string) {
 
 	// the retriever of GO Feature Flag gives the same flags for the default flag set
 	old := &postgresqlretriever.Retriever{URI: reader, Table: "goff"}
-	require.NoError(t, old.Init(t.Context(), nilguard.Discard(), nil))
+	require.NoError(t, old.Init(logctx.With(t.Context(), nilguard.Discard()), nil))
 
 	t.Cleanup(func() { _ = old.Shutdown(t.Context()) })
 

@@ -3769,8 +3769,7 @@ flag1:
 	}
 }
 
-// anonymousContext builds the evaluation context with the deprecated constructor, which the tests keep covering.
+// anonymousContext builds an evaluation context that carries the anonymous attribute.
 func anonymousContext(key string) ffcontext.EvaluationContext {
-	//nolint:staticcheck // SA1019: the deprecated constructor is under test
-	return ffcontext.NewAnonymousEvaluationContext(key)
+	return ffcontext.NewEvaluationContextBuilder(key).AddCustom("anonymous", true).Build()
 }

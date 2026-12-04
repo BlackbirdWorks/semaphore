@@ -2,7 +2,6 @@ package events_test
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -26,7 +25,7 @@ type ctxExporter struct {
 
 func (*ctxExporter) IsBulk() bool { return true }
 
-func (c *ctxExporter) Export(ctx context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (c *ctxExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
 	c.once.Do(func() { close(c.entered) })
 
 	<-ctx.Done()

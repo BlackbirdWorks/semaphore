@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/pubsubexporterv2"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -178,7 +179,7 @@ func TestExporter_Export(t *testing.T) {
 
 			t.Cleanup(func() { _ = exp.Close() })
 
-			err := exp.Export(ctx, logger, tt.events)
+			err := exp.Export(logctx.With(ctx, logger), tt.events)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -286,7 +287,7 @@ func TestExporter_Close(t *testing.T) {
 			}
 
 			if tt.events != nil {
-				require.NoError(t, exp.Export(ctx, slog.Default(), tt.events))
+				require.NoError(t, exp.Export(logctx.With(ctx, slog.Default()), tt.events))
 			}
 
 			require.NoError(t, exp.Close())
@@ -294,7 +295,7 @@ func TestExporter_Close(t *testing.T) {
 
 			// the exporter dials again if it is used after Close
 			exp.Options = []option.ClientOption{option.WithGRPCConn(dial(t, server))}
-			require.NoError(t, exp.Export(ctx, slog.Default(), tt.events))
+			require.NoError(t, exp.Export(logctx.With(ctx, slog.Default()), tt.events))
 			assert.Len(t, server.Messages(), 2*len(tt.events))
 			require.NoError(t, exp.Close())
 		})

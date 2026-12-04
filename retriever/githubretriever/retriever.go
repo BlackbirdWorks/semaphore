@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -91,7 +90,7 @@ type installationTokenResponse struct {
 }
 
 // Init validates the authentication configuration.
-func (r *Retriever) Init(_ context.Context, _ *slog.Logger) error {
+func (r *Retriever) Init(_ context.Context, _ *string) error {
 	r.status = retriever.RetrieverNotReady
 
 	err := r.validateAppAuth()

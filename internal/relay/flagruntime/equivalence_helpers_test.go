@@ -2,7 +2,6 @@ package flagruntime_test
 
 import (
 	"context"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -72,7 +71,7 @@ type collector struct {
 
 func (*collector) IsBulk() bool { return true }
 
-func (c *collector) Export(_ context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (c *collector) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 

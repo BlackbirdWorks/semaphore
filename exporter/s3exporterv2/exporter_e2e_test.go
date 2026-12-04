@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/s3exporterv2"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
@@ -206,7 +207,7 @@ func TestE2E_Export(t *testing.T) {
 			}
 
 			for _, batch := range batches {
-				require.NoError(t, exp.Export(context.Background(), slog.New(slog.DiscardHandler), batch))
+				require.NoError(t, exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), batch))
 			}
 
 			keys := srv.ListKeys(t, bucket, "")
@@ -275,7 +276,7 @@ func TestE2E_Export_Errors(t *testing.T) {
 			e := &s3exporterv2.Exporter{Bucket: tt.bucket(t), AwsConfig: &cfg, S3Path: "x"}
 			require.ErrorContains(
 				t,
-				e.Export(context.Background(), slog.New(slog.DiscardHandler), events(1)),
+				e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events(1)),
 				tt.wantErr,
 			)
 		})
@@ -291,7 +292,7 @@ func TestE2E_Export_EachCallCreatesAFile(t *testing.T) {
 	// distinct fixed names keep the keys of this test exact
 	for _, name := range []string{"one.json", "two.json", "three.json"} {
 		e.Filename = name
-		require.NoError(t, e.Export(context.Background(), slog.New(slog.DiscardHandler), events(2)))
+		require.NoError(t, e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events(2)))
 	}
 
 	assert.ElementsMatch(t, []string{"p/one.json", "p/two.json", "p/three.json"}, srv.ListKeys(t, bucket, "p/"))

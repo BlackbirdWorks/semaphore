@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/redshiftexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -426,7 +427,7 @@ func TestExporter_Export(t *testing.T) {
 
 			runs := max(tt.runs, 1)
 			for run := range runs {
-				err := exp.Export(t.Context(), slog.New(slog.DiscardHandler), tt.events)
+				err := exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.events)
 
 				if len(tt.wantErr) == 0 || run > 0 {
 					require.NoError(t, err, "run %d", run)
@@ -499,7 +500,7 @@ func TestExporter_Export_Batches(t *testing.T) {
 			fake := newFakeRedshift(t, &behaviour{})
 			exp := clusterSettings().exporter(fake.url)
 
-			require.NoError(t, exp.Export(t.Context(), slog.New(slog.DiscardHandler), tt.events))
+			require.NoError(t, exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.events))
 
 			var rows int
 
@@ -664,7 +665,7 @@ func TestExporter_Export_Skipped(t *testing.T) {
 			cfg.AutoMigrate = tt.autoCreate
 			logger, logs := textLogger()
 
-			require.NoError(t, cfg.exporter(fake.url).Export(t.Context(), logger, tt.events))
+			require.NoError(t, cfg.exporter(fake.url).Export(logctx.With(t.Context(), logger), tt.events))
 
 			batches := fake.batches()
 			if tt.wantRows == 0 {
@@ -702,8 +703,10 @@ func TestExporter_Export_Concurrent(t *testing.T) {
 
 	for i := range callers {
 		wg.Go(func() {
-			errs[i] = exp.Export(t.Context(), slog.New(slog.DiscardHandler),
-				[]exporter.ExportableEvent{newFeatureEvent(i)})
+			errs[i] = exp.Export(
+				logctx.With(t.Context(), slog.New(slog.DiscardHandler)),
+				[]exporter.ExportableEvent{newFeatureEvent(i)},
+			)
 		})
 	}
 
@@ -917,7 +920,7 @@ func TestExporter_Export_Statement(t *testing.T) {
 
 			fake := newFakeRedshift(t, &script)
 
-			err := tt.cfg.exporter(fake.url).Export(ctx, slog.New(slog.DiscardHandler), tt.events)
+			err := tt.cfg.exporter(fake.url).Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), tt.events)
 
 			if len(tt.wantErr) == 0 {
 				require.NoError(t, err)

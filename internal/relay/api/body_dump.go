@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/blackbirdworks/huma-middleware/middleware/logging"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // bodyDumpSkipper returns the skipper of the body dump middleware.
@@ -49,7 +49,7 @@ func bodyDumpHandler() func(r *http.Request, body []byte) {
 	return func(r *http.Request, reqBody []byte) {
 		ctx := r.Context()
 
-		logger := logging.FromContext(ctx)
+		logger := logctx.From(ctx)
 		if len(reqBody) <= maxBodyLogSize {
 			logger.LogAttrs(
 				ctx,

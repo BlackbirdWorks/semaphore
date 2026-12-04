@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
@@ -75,7 +76,7 @@ func runWebhookExportTests(t *testing.T, tests []webhookExportCase) {
 				Headers:     tt.fields.Headers,
 			}
 
-			err := webhookExp.Export(context.Background(), tt.args.logger, tt.args.featureEvents)
+			err := webhookExp.Export(logctx.With(context.Background(), tt.args.logger), tt.args.featureEvents)
 			if tt.wantErr {
 				require.Error(t, err)
 
@@ -116,7 +117,7 @@ func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	exp := webhookexporter.Exporter{}
-	assert.True(t, exp.IsBulk(), "DeprecatedExporterV1 is a bulk exporter")
+	assert.True(t, exp.IsBulk(), "the exporter is a bulk exporter")
 }
 
 func TestExporter_Export(t *testing.T) {

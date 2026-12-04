@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -155,7 +156,7 @@ type countingExporter struct {
 	panicLogged  atomic.Bool
 }
 
-// IsBulk implements [exporter.CommonExporter].
+// IsBulk implements [exporter.Exporter].
 func (c *countingExporter) IsBulk() bool { return c.inner.IsBulk() }
 
 // String implements [fmt.Stringer]: the wrapper holds an exporter and secrets, it prints neither.
@@ -169,9 +170,9 @@ func (*countingExporter) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(boo
 
 // Export implements [exporter.Exporter]: it exports the batch, retrying a failure (see exportBatch). The byte limit is
 // the engine manager's: it hands the exporter batches that respect it.
-func (c *countingExporter) Export(ctx context.Context, logger *slog.Logger, events []exporter.ExportableEvent) error {
+func (c *countingExporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	ctx, span := c.startFlush(ctx, events)
-	err := c.exportBatch(ctx, logger, events)
+	err := c.exportBatch(ctx, logctx.From(ctx), events)
 
 	span.end(err)
 
@@ -224,7 +225,7 @@ func (c *countingExporter) call(
 		err = fmt.Errorf("%w: %T", ErrExporterPanicked, rec)
 	}()
 
-	return c.inner.Export(ctx, logger, events) //nolint:wrapcheck // transparent: scrub and the manager report it
+	return c.inner.Export(ctx, events) //nolint:wrapcheck // transparent: scrub and the manager report it
 }
 
 // redactedError is an error whose message hides the secrets of the exporter. It still unwraps to the cause, so

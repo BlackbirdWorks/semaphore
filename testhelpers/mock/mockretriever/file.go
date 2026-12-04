@@ -3,7 +3,6 @@ package mockretriever
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"os"
 
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -35,7 +34,7 @@ func (r *FileInitializableRetriever) Retrieve(_ context.Context) ([]byte, error)
 }
 
 // Init initializes the mock retriever.
-func (r *FileInitializableRetriever) Init(_ context.Context, _ *slog.Logger) error {
+func (r *FileInitializableRetriever) Init(_ context.Context, _ *string) error {
 	yamlString := `flag-xxxx-123:
   variations:
     A: true

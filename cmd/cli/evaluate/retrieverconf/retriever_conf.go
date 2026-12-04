@@ -50,12 +50,10 @@ type RetrieverConf struct {
 	Prefix                  string            `mapstructure:"prefix"`
 	Pattern                 string            `mapstructure:"pattern"`
 	GitHubAppPrivateKey     string            `mapstructure:"githubAppPrivateKey"`
-	// Deprecated: Please use AuthToken instead
-	GithubToken string `mapstructure:"githubToken"`
-	Namespace   string `mapstructure:"namespace"`
-	Key         string `mapstructure:"key"`
-	BaseURL     string `mapstructure:"baseUrl"`
-	AuthToken   string `mapstructure:"token"`
+	Namespace               string            `mapstructure:"namespace"`
+	Key                     string            `mapstructure:"key"`
+	BaseURL                 string            `mapstructure:"baseUrl"`
+	AuthToken               string            `mapstructure:"token"`
 	// URI is used by
 	// - the postgresql retriever
 	// - the mongodb retriever
@@ -199,8 +197,7 @@ func (c *RetrieverConf) validateGitRetriever() error {
 // validateGitHubAuth ensures the authentication configuration is consistent.
 // A config may use either a static token OR GitHub App credentials, not both.
 func (c *RetrieverConf) validateGitHubAuth() error {
-	hasToken := c.AuthToken != "" ||
-		c.GithubToken != ""
+	hasToken := c.AuthToken != ""
 	hasAppFields := c.GitHubAppID != 0 || c.GitHubInstallationID != 0 ||
 		c.GitHubAppPrivateKey != "" || c.GitHubAppPrivateKeyFile != ""
 

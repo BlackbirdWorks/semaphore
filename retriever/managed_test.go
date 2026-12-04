@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock/mockretriever"
 )
@@ -38,49 +39,25 @@ func TestAdapt_Lifecycle(t *testing.T) {
 		plain := mockretriever.NewSimpleRetriever("plain")
 		managed := retriever.Adapt(plain)
 
-		require.NoError(t, managed.Init(context.Background(), logger, &flagset))
+		require.NoError(t, managed.Init(logctx.With(context.Background(), logger), &flagset))
 		require.NoError(t, managed.Shutdown(context.Background()))
 		assert.True(t, managed.Ready())
-		assert.False(t, managed.TakesFlagset())
 		assert.Same(t, plain, managed.Source)
 	})
 
-	t.Run("standard retriever gets the logger", func(t *testing.T) {
+	t.Run("initializable retriever gets the logger and the flagset", func(t *testing.T) {
 		t.Parallel()
 
 		mock := mockretriever.NewInitializableRetriever("standard")
 		managed := retriever.Adapt(mock)
 
-		require.NoError(t, managed.Init(context.Background(), logger, &flagset))
+		require.NoError(t, managed.Init(logctx.With(context.Background(), logger), &flagset))
 		require.NoError(t, managed.Shutdown(context.Background()))
 		assert.Same(t, logger, mock.ReceivedLogger)
+		assert.Same(t, &flagset, mock.ReceivedFlagset)
 		assert.True(t, mock.InitCalled)
 		assert.True(t, mock.ShutdownCalled)
 		assert.True(t, managed.Ready())
-		assert.False(t, managed.TakesFlagset())
-	})
-
-	t.Run("flagset retriever gets the logger and the flagset", func(t *testing.T) {
-		t.Parallel()
-
-		mock := mockretriever.NewInitializableRetrieverWithFlagset("flagset")
-		managed := retriever.Adapt(mock)
-
-		require.NoError(t, managed.Init(context.Background(), logger, &flagset))
-		assert.Same(t, logger, mock.ReceivedLogger)
-		assert.Same(t, &flagset, mock.ReceivedFlagset)
-		assert.True(t, managed.TakesFlagset())
-	})
-
-	t.Run("legacy retriever is initialised", func(t *testing.T) {
-		t.Parallel()
-
-		mock := mockretriever.NewInitializableRetrieverLegacy("legacy")
-		managed := retriever.Adapt(mock)
-
-		require.NoError(t, managed.Init(context.Background(), logger, &flagset))
-		assert.True(t, mock.InitCalled)
-		assert.False(t, managed.TakesFlagset())
 	})
 
 	t.Run("failing retriever reports the error and is not ready", func(t *testing.T) {
@@ -90,7 +67,7 @@ func TestAdapt_Lifecycle(t *testing.T) {
 		mock.InitShouldFail = true
 		managed := retriever.Adapt(mock)
 
-		require.Error(t, managed.Init(context.Background(), logger, &flagset))
+		require.Error(t, managed.Init(logctx.With(context.Background(), logger), &flagset))
 		assert.False(t, managed.Ready())
 	})
 }

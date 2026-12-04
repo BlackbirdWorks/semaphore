@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/logsexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -124,7 +125,7 @@ func TestLog_Export(t *testing.T) {
 			logFile, _ := os.CreateTemp(t.TempDir(), "")
 			textHandler := slogutil.PlainHandler{Writer: logFile}
 			logger := slog.New(&textHandler)
-			err := logsExp.Export(context.Background(), logger, tt.args.featureEvents)
+			err := logsExp.Export(logctx.With(context.Background(), logger), tt.args.featureEvents)
 
 			if tt.wantErr {
 				assert.Error(t, err, "It should return an error")
@@ -132,7 +133,7 @@ func TestLog_Export(t *testing.T) {
 				return
 			}
 
-			require.NoError(t, err, "DeprecatedExporterV1 should not throw errors")
+			require.NoError(t, err, "the exporter should not throw errors")
 
 			logContent, _ := os.ReadFile(logFile.Name())
 			assert.Regexp(t, tt.expectedLog, string(logContent))

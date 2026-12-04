@@ -23,7 +23,7 @@ semaphore-cli evaluate \
 | Flag | Description |
 |---|---|
 | `--kind` | Retriever kind used to read the configuration (`file`, `http`, `github`, `gitlab`, `bitbucket`, `s3`, `googleStorage`, `configmap`, `mongodb`, `redis`, `azureBlobStorage`, `postgresql`). Default: `file`. |
-| `--path` | **(mandatory for `file`)** Location of your configuration file (`--config` is a deprecated alias). |
+| `--path` | **(mandatory for `file`)** Location of your configuration file. |
 | `--ctx` | **(mandatory)** Evaluation context in JSON format (e.g., `{"targetingKey":"123"}`). |
 | `--format` | Format of your configuration file (`yaml`, `json`, or `toml`). Default: `yaml`. |
 | `--flag` | Name of the flag to evaluate. If omitted, all flags are evaluated. |

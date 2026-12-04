@@ -72,11 +72,12 @@ func (s *Server) tracingOptions() []tracing.Option {
 }
 
 // requestLogger installs the logger of the request: every request context carries a logger derived from the logger
-// of the service, with the request ID. The logger is built when a handler asks for it, a request that does not log
-// pays for no logger.
+// of the service, with the request ID, and the same logger is stored once with logctx.With, for logctx.From. The logger
+// is built for every request (the context entry needs it); the attributes that come later (the flag set, the error) are
+// added to it through the logging middleware.
 func (s *Server) requestLogger() middleware.Func {
 	return func(next http.Handler) http.Handler {
-		return logging.Handler(next, logging.WithLogger(s.logger))
+		return logging.Handler(requestlog.Handler(next), logging.WithLogger(s.logger))
 	}
 }
 

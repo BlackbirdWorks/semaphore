@@ -3,7 +3,6 @@ package retriever
 import (
 	"context"
 	"fmt"
-	"log/slog"
 )
 
 // Managed is a retriever seen through the one contract that the manager and the command line use: the optional
@@ -12,37 +11,22 @@ import (
 // shut down by doing nothing, and is always ready.
 type Managed struct {
 	// Source is the retriever that was adapted.
-	Source    Retriever
-	init      func(ctx context.Context, logger *slog.Logger, flagset *string) error
-	lifecycle CommonInitializableRetriever
+	Source Retriever
+	// init is the Init of the lifecycle, held as a function so that its error is returned as the retriever made it.
+	init      func(ctx context.Context, flagset *string) error
+	lifecycle InitializableRetriever
 	hinter    FormatHinter
-	flagset   bool
 }
 
-// Adapt looks up what the retriever can do. This is the one place that does so, and it is not a lookup of an optional
-// capability of a port that a wrapper could lose: the retriever contract has three generations of Init (a legacy
-// logger, a structured logger, a structured logger with a flagset) behind the one-method port [Retriever], which user
-// code implements, so the generation is a dispatch on the version of the contract, as the exporter has.
+// Adapt looks up what the retriever can do. This is the one place that does so: the retriever contract is the
+// one-method port [Retriever], which user code implements, with the optional [InitializableRetriever] lifecycle and
+// the optional [FormatHinter].
 func Adapt(r Retriever) Managed {
 	managed := Managed{Source: r}
 
-	switch typed := r.(type) {
-	case InitializableRetrieverLegacy:
-		managed.lifecycle = typed
-		managed.init = func(ctx context.Context, logger *slog.Logger, _ *string) error {
-			return typed.Init(ctx, slog.NewLogLogger(logger.Handler(), slog.LevelError))
-		}
-	case InitializableRetriever:
-		managed.lifecycle = typed
-		managed.init = func(ctx context.Context, logger *slog.Logger, _ *string) error {
-			return typed.Init(ctx, logger)
-		}
-	case InitializableRetrieverWithFlagset:
-		managed.lifecycle = typed
-		managed.flagset = true
-		managed.init = typed.Init
-	case CommonInitializableRetriever:
-		managed.lifecycle = typed
+	if lifecycle, ok := r.(InitializableRetriever); ok {
+		managed.lifecycle = lifecycle
+		managed.init = lifecycle.Init
 	}
 
 	if hinter, ok := r.(FormatHinter); ok {
@@ -52,18 +36,14 @@ func Adapt(r Retriever) Managed {
 	return managed
 }
 
-// Init initialises the retriever with the logger and, for a retriever that takes one, the flagset. It does nothing
-// for a retriever that cannot be initialised.
-func (m Managed) Init(ctx context.Context, logger *slog.Logger, flagset *string) error {
+// Init initialises the retriever with the flagset. It does nothing for a retriever that cannot be initialised.
+func (m Managed) Init(ctx context.Context, flagset *string) error {
 	if m.init == nil {
 		return nil
 	}
 
-	return m.init(ctx, logger, flagset)
+	return m.init(ctx, flagset)
 }
-
-// TakesFlagset reports whether Init passes the flagset to the retriever.
-func (m Managed) TakesFlagset() bool { return m.flagset }
 
 // Shutdown shuts the retriever down; it does nothing for a retriever that has no lifecycle.
 func (m Managed) Shutdown(ctx context.Context) error {

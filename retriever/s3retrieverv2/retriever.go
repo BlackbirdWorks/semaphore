@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
@@ -85,8 +86,9 @@ type Retriever struct {
 // Pattern, Recursive) and the logger are unchanged, otherwise it starts clean.
 // The S3 clients are only built once: AwsConfig and S3ClientOptions changed after a first Init
 // are ignored until Shutdown.
-func (s *Retriever) Init(ctx context.Context, logger *slog.Logger) error {
+func (s *Retriever) Init(ctx context.Context, _ *string) error {
 	ctx = nilguard.ContextOrBackground(ctx)
+	logger := logctx.From(ctx)
 
 	s.status = retriever.RetrieverNotReady
 
@@ -269,3 +271,5 @@ func (s *Retriever) initClients(ctx context.Context, needLister bool) error {
 func (s *Retriever) downloadWithETag(ctx context.Context, key string) ([]byte, string, error) {
 	return downloadObject(ctx, s.downloader, s.Bucket, key)
 }
+
+var _ retriever.InitializableRetriever = (*Retriever)(nil)

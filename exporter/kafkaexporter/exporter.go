@@ -4,7 +4,6 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
-	"log/slog"
 
 	"github.com/IBM/sarama"
 
@@ -38,7 +37,6 @@ type Exporter struct {
 // selected format. Messages are published synchronously and will error immediately on failure.
 func (e *Exporter) Export(
 	_ context.Context,
-	_ *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
 	if e.sender == nil {

@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"sync"
 
@@ -97,7 +96,6 @@ type Exporter struct {
 // Export streams events to the configured BigQuery table.
 func (e *Exporter) Export(
 	ctx context.Context,
-	_ *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
 	rows, schema, err := e.buildRows(events)

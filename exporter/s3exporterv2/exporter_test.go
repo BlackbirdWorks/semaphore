@@ -2,6 +2,7 @@ package s3exporterv2_test
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/s3exporterv2"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -107,7 +109,7 @@ func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	exp := s3exporterv2.Exporter{}
-	assert.True(t, exp.IsBulk(), "DeprecatedExporterV1 is a bulk exporter")
+	assert.True(t, exp.IsBulk(), "the exporter is a bulk exporter")
 }
 
 func TestExporter_Export(t *testing.T) {
@@ -253,7 +255,7 @@ func TestExporter_Export(t *testing.T) {
 
 			for i := range calls {
 				wg.Go(func() {
-					errs[i] = exp.Export(ctx, slog.New(slog.NewTextHandler(&logs[i], nil)), tt.events)
+					errs[i] = exp.Export(withLogger(ctx, &logs[i]), tt.events)
 				})
 			}
 
@@ -291,12 +293,8 @@ func TestExporter_Export(t *testing.T) {
 				assert.Regexp(t, tt.wantName, strings.TrimPrefix(one.path, "/"+tt.bucket+"/"), "invalid file name")
 				assert.Equal(t, keyID, one.keyID)
 				assert.Equal(t, testRegion, one.region)
-				assert.Contains(
-					t,
-					logs[i].String(),
-					"[S3Exporter] file uploaded.",
-					"logged through the logger given to Export",
-				)
+
+				assertUploadLogged(t, tt.nilCtx, logs[i].String())
 			}
 		})
 	}
@@ -361,7 +359,7 @@ func TestExporter_Export_Environment(t *testing.T) {
 			}
 
 			events := []exporter.ExportableEvent{feature()}
-			err := exp.Export(t.Context(), slog.Default(), events)
+			err := exp.Export(logctx.With(t.Context(), slog.Default()), events)
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -375,7 +373,7 @@ func TestExporter_Export_Environment(t *testing.T) {
 					t.Setenv(key, expand(value))
 				}
 
-				require.NoError(t, exp.Export(t.Context(), slog.Default(), events))
+				require.NoError(t, exp.Export(logctx.With(t.Context(), slog.Default()), events))
 			}
 
 			got := fake.all()
@@ -393,4 +391,27 @@ func TestExporter_Export_Environment(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withLogger returns ctx with a logger that writes to out; a nil context stays nil (it cannot carry a logger).
+func withLogger(ctx context.Context, out io.Writer) context.Context {
+	if ctx == nil {
+		return nil
+	}
+
+	return logctx.With(ctx, slog.New(slog.NewTextHandler(out, nil)))
+}
+
+// assertUploadLogged checks that the upload was logged through the logger in the context of Export, which a nil
+// context cannot carry: its line goes to the default logger.
+func assertUploadLogged(t *testing.T, nilCtx bool, logged string) {
+	t.Helper()
+
+	if nilCtx {
+		assert.Empty(t, logged)
+
+		return
+	}
+
+	assert.Contains(t, logged, "[S3Exporter] file uploaded.")
 }

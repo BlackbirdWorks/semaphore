@@ -31,6 +31,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -135,10 +136,9 @@ func TestExporterFlushSpan(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, built, 1)
 
-			exp, ok := built[0].Config.Exporter.(exporter.Exporter)
-			require.True(t, ok)
+			exp := built[0].Config.Exporter
 
-			err = exp.Export(t.Context(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{ev(1)})
+			err = exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
 			} else {
@@ -336,10 +336,9 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 
 			inner[*azureexporter.Exporter](t, &built[0]).ServiceURL = server.URL + "/acct"
 
-			exp, ok := built[0].Config.Exporter.(exporter.Exporter)
-			require.True(t, ok)
+			exp := built[0].Config.Exporter
 
-			err = exp.Export(t.Context(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{ev(1)})
+			err = exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
 			} else {

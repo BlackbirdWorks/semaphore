@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/redshiftexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -95,7 +96,7 @@ func TestExporter_Export_DefaultConfig(t *testing.T) {
 					t.Setenv(key, value)
 				}
 
-				err := exp.Export(t.Context(), nopLogger(), events)
+				err := exp.Export(logctx.With(t.Context(), nopLogger()), events)
 
 				if current.wantErr != "" {
 					require.ErrorContains(t, err, current.wantErr)

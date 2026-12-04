@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/bigqueryexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -396,7 +397,7 @@ func TestExporter_Export(t *testing.T) {
 				ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
 			}
 
-			err := exp.Export(context.Background(), slog.New(slog.DiscardHandler), tt.events)
+			err := exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), tt.events)
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
 			} else {
@@ -444,7 +445,7 @@ func TestExporter_Export_concurrent(t *testing.T) {
 		wg.Go(func() {
 			assert.NoError(
 				t,
-				exp.Export(context.Background(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{
+				exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{
 					&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true},
 				}),
 			)
@@ -485,8 +486,13 @@ func TestExporter_Close(t *testing.T) {
 			}
 
 			if tt.export {
-				require.NoError(t, exp.Export(context.Background(), slog.New(slog.DiscardHandler),
-					[]exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true}}))
+				require.NoError(
+					t,
+					exp.Export(
+						logctx.With(context.Background(), slog.New(slog.DiscardHandler)),
+						[]exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true}},
+					),
+				)
 			}
 
 			errs := make([]error, 0, tt.calls)
