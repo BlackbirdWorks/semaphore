@@ -43,6 +43,8 @@ type GitLabConfig struct {
 	Endpoint string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
+	// Client is the client section of the connection, see [Config.Client].
+	Client map[string]any
 	// ConnectTimeout, HeaderTimeout and RequestTimeout are the timeouts of [Config].
 	ConnectTimeout time.Duration
 	HeaderTimeout  time.Duration
@@ -85,6 +87,7 @@ func (cfg *GitLabConfig) StoreConfig() (*Config, error) {
 		RateLimitHeaders: true,
 		RateLimitPrefix:  glRateLimitPrefix,
 		Now:              cfg.Now,
+		Client:           cfg.Client,
 		CABundlePEM:      cfg.CABundlePEM,
 		ConnectTimeout:   cfg.ConnectTimeout,
 		HeaderTimeout:    cfg.HeaderTimeout,

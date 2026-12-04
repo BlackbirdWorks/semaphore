@@ -41,6 +41,8 @@ type BitbucketConfig struct {
 	Endpoint string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
+	// Client is the client section of the connection, see [Config.Client].
+	Client map[string]any
 	// ConnectTimeout, HeaderTimeout and RequestTimeout are the timeouts of [Config].
 	ConnectTimeout time.Duration
 	HeaderTimeout  time.Duration
@@ -83,6 +85,7 @@ func (cfg *BitbucketConfig) StoreConfig() (*Config, error) {
 		// a file is served with any media type, so a directory is told by the shape of its listing
 		ListingBody:    isBitbucketListing,
 		Now:            cfg.Now,
+		Client:         cfg.Client,
 		CABundlePEM:    cfg.CABundlePEM,
 		ConnectTimeout: cfg.ConnectTimeout,
 		HeaderTimeout:  cfg.HeaderTimeout,

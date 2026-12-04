@@ -332,12 +332,26 @@ const clientText = "Any other option of the client library of the connection (va
 	"every credential, are refused. The keys are not listed here: they are the fields of the options struct of the " +
 	"pinned library version. A different behaviour is a second connection."
 
+// httpClientText is the description of the client section of an http, github, gitlab or bitbucket connection.
+const httpClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, written as " +
+	"in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, " +
+	"idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. " +
+	"Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its " +
+	"range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the " +
+	"size limits are refused. A different behaviour is a second connection."
+
 // describeValkey sets the values and the default of the pipelining of a valkey connection, and the description of the
 // client section of a valkey and of a redis connection.
 func describeValkey(root *jsonschema.Schema) {
 	for _, def := range []string{defValkey, defRedis} {
 		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
 			prop.Description = clientText
+		}
+	}
+
+	for _, def := range []string{"HTTPConnection", "GitHubConnection", "GitLabConnection", "BitbucketConnection"} {
+		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
+			prop.Description = httpClientText
 		}
 	}
 

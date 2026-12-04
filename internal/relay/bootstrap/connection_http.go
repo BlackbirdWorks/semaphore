@@ -38,6 +38,11 @@ type HTTPConnection struct {
 
 	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
+	// Client sets the plain options of the HTTP transport of this connection (maxIdleConns, maxIdleConnsPerHost,
+	// maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize,
+	// writeBufferSize). The decoding is strict and typed; a key that has a setting of its own (timeouts), the proxy,
+	// the dialer, TLS and the size limits are refused. See docs/relay-proxy/connection-client-settings.md.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 	// Headers are sent with every request, for example Authorization. Each value is a secret reference.
 	Headers map[string]Secret `json:"headers,omitempty" yaml:"headers,omitempty"`
 	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.

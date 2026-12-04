@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -148,6 +149,10 @@ type Config struct {
 	RateLimitPrefix string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
+	// Client sets the plain fields of the transport of the store (the pool and the waits, see [httpsettings]). The
+	// keys of a setting that the store has of its own (the connect and header timeouts), the proxy, the dialer, TLS
+	// and the size limits are refused. It is applied before the tracing wrapper, which no key reaches.
+	Client map[string]any `json:"-" yaml:"-"`
 	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means
 	// [storekit.DefaultHTTPConnectTimeout]. The timeouts are at most [storekit.MaxHTTPTimeout] and not negative.
 	ConnectTimeout time.Duration
@@ -171,6 +176,14 @@ type Config struct {
 	// KeyAsSegment sends the whole key as one path segment: every "/" of the key is sent as %2F (and "." as %2E, "+"
 	// as %2B), as the repository files API of GitLab wants it. Otherwise each element of the key is a path segment.
 	KeyAsSegment bool
+}
+
+// ClientTyped names the keys of the client section that a connection of the HTTP kinds has a setting of its own for.
+func ClientTyped() map[string]string {
+	return map[string]string{
+		"TLSHandshakeTimeout":   "use timeouts.connect",
+		"ResponseHeaderTimeout": "use timeouts.responseHeader",
+	}
 }
 
 // Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
@@ -291,6 +304,11 @@ func New(cfg *Config) (*Store, error) {
 		// the checksums of the listed objects cover the bytes as served: nothing is decoded on the way
 		DisableCompression: true,
 		ForceAttemptHTTP2:  true,
+	}
+
+	err = httpsettings.Apply(transport, cfg.Client, ClientTyped())
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
 	}
 
 	return &Store{

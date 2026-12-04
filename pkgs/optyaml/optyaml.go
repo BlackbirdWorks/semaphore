@@ -44,6 +44,9 @@ type Policy struct {
 	// A field of a size that the library allocates up front, or that can make it panic, needs one. A number outside
 	// its range is an error that names the range and never the value.
 	Bounds map[string]Range
+	// Root is the first element of the path in an error message. Empty means "client": a section that sits inside
+	// another one names its own path ("client.http").
+	Root string
 }
 
 // Range is an inclusive range of an integer field, or of a duration field in nanoseconds.
@@ -70,7 +73,12 @@ func Decode(dst any, raw map[string]any, policy Policy) error {
 	scratch.Elem().Set(value.Elem())
 
 	d := decoder{policy: policy}
-	d.structValue(scratch.Elem(), raw, "client", "", 0)
+	root := policy.Root
+	if root == "" {
+		root = "client"
+	}
+
+	d.structValue(scratch.Elem(), raw, root, "", 0)
 
 	if len(d.errs) > 0 {
 		return errors.Join(d.errs...)

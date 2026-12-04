@@ -94,6 +94,10 @@
                 "timeouts": {
                     "$ref": "#/$defs/HTTPTimeouts"
                 },
+                "client": {
+                    "type": "object",
+                    "description": "The plain options of the HTTP transport of the connection, by the name Go gives them, written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the size limits are refused. A different behaviour is a second connection."
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -1532,6 +1536,10 @@
                 "timeouts": {
                     "$ref": "#/$defs/HTTPTimeouts"
                 },
+                "client": {
+                    "type": "object",
+                    "description": "The plain options of the HTTP transport of the connection, by the name Go gives them, written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the size limits are refused. A different behaviour is a second connection."
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -1579,6 +1587,10 @@
                 },
                 "timeouts": {
                     "$ref": "#/$defs/HTTPTimeouts"
+                },
+                "client": {
+                    "type": "object",
+                    "description": "The plain options of the HTTP transport of the connection, by the name Go gives them, written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the size limits are refused. A different behaviour is a second connection."
                 },
                 "type": {
                     "type": "string",
@@ -1653,6 +1665,10 @@
                 },
                 "timeouts": {
                     "$ref": "#/$defs/HTTPTimeouts"
+                },
+                "client": {
+                    "type": "object",
+                    "description": "The plain options of the HTTP transport of the connection, by the name Go gives them, written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the size limits are refused. A different behaviour is a second connection."
                 },
                 "headers": {
                     "additionalProperties": {

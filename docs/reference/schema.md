@@ -47,6 +47,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.queueUrl` | string |  |  | restart |  | Only for `sqs`. |
 | `connections.<name>.path` | string | yes |  | restart | matches `\S` | Only for `file`. |
 | `connections.<name>.allowCleartext` | boolean |  |  | restart |  | Only for `http`. |
+| `connections.<name>.client` | map |  |  | restart |  | The plain options of the HTTP transport of the connection, by the name Go gives them, written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the size limits are refused. A different behaviour is a second connection. Only for `bitbucket`, `github`, `gitlab`, `http`, `redis`, `valkey`. |
 | `connections.<name>.headers` | map of secret |  |  | restart |  | Only for `http`. |
 | `connections.<name>.maxRedirects` | integer |  |  | restart | at least 0; at most 10 | Only for `http`. |
 | `connections.<name>.timeouts.responseHeader` | duration |  |  | restart |  |  |
@@ -72,7 +73,6 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.tokenFile` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
 | `connections.<name>.addresses` | list of string | yes |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
 | `connections.<name>.atomic` | boolean |  |  | restart |  | Only for `redis`, `valkey`. |
-| `connections.<name>.client` | map |  |  | restart |  | Any other option of the client library of the connection (valkey-go ClientOption for valkey, go-redis UniversalOptions for redis), by the name the library gives it, written as in Go (MaxFlushDelay) or in lowerCamel form (maxFlushDelay). Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a field that YAML cannot carry are errors, and the keys of the connection that have a setting of its own, with every credential, are refused. The keys are not listed here: they are the fields of the options struct of the pinned library version. A different behaviour is a second connection. Only for `redis`, `valkey`. |
 | `connections.<name>.cluster` | boolean |  |  | restart |  | Only for `redis`. |
 | `connections.<name>.db` | integer |  |  | restart | at least 0 | Only for `redis`, `valkey`. |
 | `connections.<name>.flagFiles` | list of object |  |  | restart |  | Only for `redis`, `valkey`. |

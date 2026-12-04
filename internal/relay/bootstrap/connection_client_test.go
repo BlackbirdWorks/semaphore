@@ -76,3 +76,44 @@ func TestConnectionClientSection(t *testing.T) {
 		})
 	}
 }
+
+// The client section of the HTTP kinds is carried as written, for each kind that builds an HTTP client.
+func TestConnectionClientSection_HTTPKinds(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]any{"maxIdleConns": 4, "idleConnTimeout": "30s"}
+	section := ", client: {maxIdleConns: 4, idleConnTimeout: 30s}}\n"
+
+	tests := []struct {
+		got  func(conn bootstrap.Connection) map[string]any
+		name string
+		doc  string
+	}{
+		{
+			name: "http", doc: "  v: {type: http, url: \"https://flags.example.com\"" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.HTTP.Client },
+		},
+		{
+			name: "github", doc: "  v: {type: github, repositorySlug: a/b" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.GitHub.Client },
+		},
+		{
+			name: "gitlab", doc: "  v: {type: gitlab, repositorySlug: a/b" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.GitLab.Client },
+		},
+		{
+			name: "bitbucket", doc: "  v: {type: bitbucket, repositorySlug: a/b" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.Bitbucket.Client },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n"+tt.doc), nil, bootstrap.LoadOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, want, tt.got(cfg.Connections["v"]))
+		})
+	}
+}

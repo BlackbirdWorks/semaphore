@@ -46,7 +46,7 @@ func duration(d *bootstrap.Duration) time.Duration {
 // read. The error names the setting, never a value.
 func HTTPConfig(conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions) (*httpstore.Config, error) {
 	cfg := &httpstore.Config{
-		BaseURL: conn.URL, AllowCleartext: conn.AllowCleartext, MaxRedirects: -1,
+		BaseURL: conn.URL, AllowCleartext: conn.AllowCleartext, MaxRedirects: -1, Client: conn.Client,
 		Headers: make(map[string]string, len(conn.Headers)),
 	}
 
@@ -137,6 +137,7 @@ func HTTP(
 // setting.
 type apiSetting struct {
 	caBundle                 []byte
+	client                   map[string]any
 	connect, header, request time.Duration
 	minTLS                   uint16
 }
@@ -144,9 +145,10 @@ type apiSetting struct {
 func apiSettingOf(
 	timeouts *bootstrap.HTTPTimeouts,
 	tlsCfg *bootstrap.HTTPTLS,
+	client map[string]any,
 	opts bootstrap.LoadOptions,
 ) (apiSetting, error) {
-	var set apiSetting
+	set := apiSetting{client: client}
 
 	if timeouts != nil {
 		set.connect, set.header, set.request = duration(timeouts.Connect), duration(timeouts.ResponseHeader),
@@ -203,7 +205,7 @@ func GitHub(
 		return nil, fmt.Errorf("appPrivateKey: %w", err)
 	}
 
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, conn.Client, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +214,7 @@ func GitHub(
 		AppID: conn.AppID, InstallationID: conn.InstallationID, AppPrivateKey: appKey,
 		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
 		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
-		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle, Client: set.client,
 	}).StoreConfig()
 
 	return openAPIStore("github", settings, err)
@@ -228,7 +230,7 @@ func GitLab(
 		return nil, fmt.Errorf("gitlabToken: %w", err)
 	}
 
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, conn.Client, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +238,7 @@ func GitLab(
 	settings, err := (&httpstore.GitLabConfig{
 		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
 		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
-		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle, Client: set.client,
 	}).StoreConfig()
 
 	return openAPIStore("gitlab", settings, err)
@@ -252,7 +254,7 @@ func Bitbucket(
 		return nil, fmt.Errorf("bitbucketToken: %w", err)
 	}
 
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, conn.Client, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +262,7 @@ func Bitbucket(
 	settings, err := (&httpstore.BitbucketConfig{
 		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
 		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
-		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle, Client: set.client,
 	}).StoreConfig()
 
 	return openAPIStore("bitbucket", settings, err)
