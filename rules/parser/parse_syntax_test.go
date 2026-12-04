@@ -666,26 +666,28 @@ func TestEvaluatorSegmentPassesPanic(t *testing.T) {
 	states := []parser.SegmentState{parser.SegmentMember}
 
 	tests := []struct {
-		call func(eval *parser.Evaluator) error
+		call func(t *testing.T, eval *parser.Evaluator)
 		name string
 	}{
 		{
 			name: "first pass",
-			call: func(eval *parser.Evaluator) error {
+			call: func(t *testing.T, eval *parser.Evaluator) {
+				t.Helper()
+
 				match, reached, err := eval.ProcessUntilSegment(items)
 				assert.False(t, match)
 				assert.False(t, reached)
-
-				return err
+				require.EqualError(t, err, waitWhat)
 			},
 		},
 		{
 			name: "second pass",
-			call: func(eval *parser.Evaluator) error {
+			call: func(t *testing.T, eval *parser.Evaluator) {
+				t.Helper()
+
 				match, err := eval.ProcessSegments(items, states)
 				assert.Equal(t, parser.MatchUnknown, match)
-
-				return err
+				require.EqualError(t, err, waitWhat)
 			},
 		},
 	}
@@ -696,7 +698,7 @@ func TestEvaluatorSegmentPassesPanic(t *testing.T) {
 			eval, err := parser.NewEvaluator(`s eq "x" and k in segment("a")`)
 			require.NoError(t, err)
 
-			require.EqualError(t, tt.call(eval), waitWhat)
+			tt.call(t, eval)
 		})
 	}
 }

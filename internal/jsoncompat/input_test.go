@@ -23,7 +23,7 @@ var fixturesFS embed.FS
 
 // target is one decoder family: how a document is decoded and what a valid document of it looks like.
 type target struct {
-	decode func(doc string) (any, error)
+	decode func(doc string) decoded
 	name   string
 	// first is the first member of the valid document, alt a second value for the same name, rest the other members.
 	firstKey string
@@ -34,12 +34,19 @@ type target struct {
 	strKey string
 }
 
-func bind[T any](doc string) (any, error) {
+// decoded is the value and the error of one decode. The fixtures hold the text of the error as the decoder reports
+// it, so the error travels as a value and no helper wraps it.
+type decoded struct {
+	value any
+	err   error
+}
+
+func bind[T any](doc string) decoded {
 	var out T
 
 	err := helper.DecodeJSON([]byte(doc), &out)
 
-	return out, err
+	return decoded{value: out, err: err}
 }
 
 func targets() []target {
@@ -72,20 +79,11 @@ func targets() []target {
 			firstKey: "flags", firstVal: `["a","b"]`, altVal: `["c"]`, rest: `"z":1`, strKey: "",
 		},
 		{
-			name:     "dto_json",
-			decode:   func(doc string) (any, error) { return dto.ConvertToFlagStruct([]byte(doc), "json") },
-			firstKey: "f",
-			firstVal: flagDoc,
-			altVal:   `{"variations":{"z":0}}`,
-			rest:     `"g":` + flagDoc,
-			strKey:   "version",
-		},
-		{
-			name: "flagspec_flags_json",
-			decode: func(doc string) (any, error) {
-				flags, info, err := flagspec.UnmarshalFlags([]byte(doc), "json")
+			name: "dto_json",
+			decode: func(doc string) decoded {
+				flags, err := dto.ConvertToFlagStruct([]byte(doc), "json")
 
-				return []any{flags, info}, err
+				return decoded{value: flags, err: err}
 			},
 			firstKey: "f",
 			firstVal: flagDoc,
@@ -94,10 +92,23 @@ func targets() []target {
 			strKey:   "version",
 		},
 		{
-			name: "flagspec_flagset_json", decode: func(doc string) (any, error) {
+			name: "flagspec_flags_json",
+			decode: func(doc string) decoded {
+				flags, info, err := flagspec.UnmarshalFlags([]byte(doc), "json")
+
+				return decoded{value: []any{flags, info}, err: err}
+			},
+			firstKey: "f",
+			firstVal: flagDoc,
+			altVal:   `{"variations":{"z":0}}`,
+			rest:     `"g":` + flagDoc,
+			strKey:   "version",
+		},
+		{
+			name: "flagspec_flagset_json", decode: func(doc string) decoded {
 				set, info, err := flagspec.UnmarshalFlagSet([]byte(doc))
 
-				return []any{set, info}, err
+				return decoded{value: []any{set, info}, err: err}
 			},
 			firstKey: "apiVersion", firstVal: `"semaphore/v1"`, altVal: `"semaphore/v2"`,
 			rest:   `"kind":"FlagSet","flagSets":[{"name":"s","apiKeys":["k"],"flags":[{"key":"flags/a.yaml"}]}]`,
@@ -207,7 +218,9 @@ func TestDecoders_Inputs(t *testing.T) {
 		errTexts.WriteString("######## " + tg.name + "\n")
 
 		for _, variant := range variants(&tg) {
-			value, err := tg.decode(variant.doc)
+			got := tg.decode(variant.doc)
+
+			value, err := got.value, got.err
 			if err != nil {
 				fmt.Fprintf(&results, "== %s\nERROR\n", variant.name)
 				fmt.Fprintf(&errTexts, "== %s\n%s\n", variant.name, err)

@@ -78,7 +78,7 @@ func snapshotViolation(status *events.ExporterStatus, limit int) string {
 		return fmt.Sprintf("handed != exported + dropped + queued: %+v", *status)
 	case status.Waiting > uint64(status.Queued):
 		return fmt.Sprintf("waiting is above queued: %+v", *status)
-	case uint64(status.Queued)-status.Waiting > uint64(limit):
+	case uint64(status.Queued)-status.Waiting > uint64(max(limit, 0)):
 		return fmt.Sprintf("the queue reads above its limit %d: %+v", limit, *status)
 	}
 
@@ -112,7 +112,7 @@ func TestDispatcher_StatusWaitingExplainsQueuedAboveTheLimit(t *testing.T) {
 			}
 
 			require.Eventually(t, func() bool {
-				return disp.Status().Exporters[0].Handed == uint64(offered)
+				return disp.Status().Exporters[0].Handed == uint64(max(offered, 0))
 			}, wait, time.Millisecond, "the events to be handed")
 
 			status := disp.Status()

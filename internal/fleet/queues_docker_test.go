@@ -394,7 +394,7 @@ func kinesisSink(t *testing.T) *eventSink {
 		describeErr := calls.Do("DescribeStream", func(ctx context.Context) error {
 			out, describe := client.DescribeStream(ctx, &kinesis.DescribeStreamInput{StreamName: aws.String(stream)})
 			if describe != nil {
-				return describe
+				return fmt.Errorf("describe stream: %w", describe)
 			}
 
 			ready = out.StreamDescription.StreamStatus == kinesistypes.StreamStatusActive

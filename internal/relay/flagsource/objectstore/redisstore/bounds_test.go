@@ -2,7 +2,9 @@ package redisstore_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -287,10 +289,18 @@ type countConn struct {
 }
 
 func (c countConn) Read(b []byte) (int, error) {
-	n, err := c.Conn.Read(b)
-	c.count.Add(int64(n))
+	read, err := c.Conn.Read(b)
+	c.count.Add(int64(read))
 
-	return n, err
+	if errors.Is(err, io.EOF) {
+		return read, io.EOF
+	}
+
+	if err != nil {
+		return read, fmt.Errorf("read: %w", err)
+	}
+
+	return read, nil
 }
 
 func (h *swapHook) DialHook(next redis.DialHook) redis.DialHook {

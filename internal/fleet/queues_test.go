@@ -3,6 +3,7 @@ package fleet_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"regexp"
@@ -103,7 +104,12 @@ func (w *lockedWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	return w.buf.Write(p)
+	got, err := w.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 // close ends the proxy and its connections.
@@ -211,7 +217,7 @@ func pubsubSink(t *testing.T) *eventSink {
 
 			return out
 		},
-		release: func() { srv.Close() },
+		release: func() { _ = srv.Close() },
 	}
 }
 

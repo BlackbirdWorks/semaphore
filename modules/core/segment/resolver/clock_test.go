@@ -2,6 +2,7 @@ package resolver_test
 
 import (
 	"context"
+	"fmt"
 	"math/rand/v2"
 	"os"
 	"strconv"
@@ -434,8 +435,11 @@ func TestInitAndExistsGoThroughTheShutdownAdmission(t *testing.T) {
 			name: nameExists,
 			call: func(res *resolver.Resolver) error {
 				_, err := res.Exists(context.Background(), []string{segBeta})
+				if err != nil {
+					return fmt.Errorf("exists: %w", err)
+				}
 
-				return err
+				return nil
 			},
 			wantEvents: []string{evExists},
 		},

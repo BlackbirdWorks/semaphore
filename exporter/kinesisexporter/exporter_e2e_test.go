@@ -57,7 +57,7 @@ func createStream(t *testing.T, client *kinesis.Client, shards int32) string {
 				&kinesis.DescribeStreamInput{StreamName: aws.String(name)},
 			)
 			if describeStreamErr != nil {
-				return describeStreamErr
+				return fmt.Errorf("describe stream: %w", describeStreamErr)
 			}
 
 			active = out.StreamDescription.StreamStatus == types.StreamStatusActive
@@ -116,7 +116,7 @@ func readAll(t *testing.T, client *kinesis.Client, stream string, want int) []*e
 					&kinesis.GetRecordsInput{ShardIterator: it, Limit: aws.Int32(10000)},
 				)
 				if getRecordsErr != nil {
-					return getRecordsErr
+					return fmt.Errorf("get records: %w", getRecordsErr)
 				}
 
 				iterators[id] = out.NextShardIterator
@@ -157,6 +157,9 @@ func events(n int) []exporter.ExportableEvent {
 			Variation:    "enabled",
 			Value:        fmt.Sprintf("value-%d", i),
 			Source:       "SERVER",
+			Default:      false,
+			Version:      "",
+			Metadata:     nil,
 		})
 	}
 

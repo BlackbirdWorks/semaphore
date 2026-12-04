@@ -82,7 +82,10 @@ func TestMetrics_IncAllFlag(t *testing.T) {
 		},
 		{
 			name: "flag names counted when enabled",
-			opts: metric.MetricsOpts{EnableBulkMetricFlagNames: true},
+			opts: metric.MetricsOpts{
+				EnableBulkMetricFlagNames: true,
+				Version:                   "",
+			},
 			calls: [][]string{
 				{fixtures.FlagKeyTest},
 				{fixtures.FlagKeyTest},
@@ -313,7 +316,10 @@ func TestNewMetrics(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			metrics, err := metric.NewMetrics(metric.MetricsOpts{Version: tt.version})
+			metrics, err := metric.NewMetrics(metric.MetricsOpts{
+				Version:                   tt.version,
+				EnableBulkMetricFlagNames: false,
+			})
 			require.NoError(t, err)
 
 			families, err := metrics.Registry.Gather()
@@ -498,11 +504,14 @@ func TestMetrics_RenamedMetricsKeepTheirLegacyNames(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			m, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: true})
+			metrics, err := metric.NewMetrics(metric.MetricsOpts{
+				EnableBulkMetricFlagNames: true,
+				Version:                   "",
+			})
 			require.NoError(t, err)
-			tt.inc(m)
+			tt.inc(metrics)
 
-			families, err := m.Gatherer(true).Gather()
+			families, err := metrics.Gatherer(true).Gather()
 			require.NoError(t, err)
 
 			names := map[string]bool{}

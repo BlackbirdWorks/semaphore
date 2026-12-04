@@ -183,7 +183,8 @@ func TestKeyAuth(t *testing.T) {
 				Validator: func(ctx context.Context, k string) (context.Context, bool) {
 					return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey
 				},
-				Skipper: func() bool { return tt.skip },
+				Skipper:        func() bool { return tt.skip },
+				AllowAnonymous: false,
 			})
 
 			var (
@@ -323,6 +324,7 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 
 					return context.WithValue(ctx, key{}, k), k == good || (k == "" && tt.anonymousOK)
 				},
+				Skipper: nil,
 			})
 
 			var (
@@ -752,7 +754,11 @@ func TestPrometheus(t *testing.T) {
 
 			reg := prometheus.NewRegistry()
 
-			cfg := middleware.PrometheusConfig{Registerer: reg, Subsystem: subsystem}
+			cfg := middleware.PrometheusConfig{
+				Registerer:        reg,
+				Subsystem:         subsystem,
+				HistogramOptsFunc: nil,
+			}
 			if tt.preRegister {
 				_, err := middleware.Prometheus(cfg)
 				require.NoError(t, err)
@@ -823,7 +829,11 @@ func TestPrometheus_RefusedFloodKeepsLabels(t *testing.T) {
 
 	reg := prometheus.NewRegistry()
 
-	prom, err := middleware.Prometheus(middleware.PrometheusConfig{Registerer: reg, Subsystem: subsystem})
+	prom, err := middleware.Prometheus(middleware.PrometheusConfig{
+		Registerer:        reg,
+		Subsystem:         subsystem,
+		HistogramOptsFunc: nil,
+	})
 	require.NoError(t, err)
 
 	handler := prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

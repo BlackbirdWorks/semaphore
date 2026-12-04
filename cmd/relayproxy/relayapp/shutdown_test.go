@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -70,9 +72,17 @@ func (c *readSignalConn) Read(buf []byte) (int, error) {
 		c.reads <- c.Conn.RemoteAddr().String()
 	}
 
-	n, err := c.Conn.Read(buf)
+	read, err := c.Conn.Read(buf)
 
-	return n, err
+	if errors.Is(err, io.EOF) {
+		return read, io.EOF
+	}
+
+	if err != nil {
+		return read, fmt.Errorf("read: %w", err)
+	}
+
+	return read, nil
 }
 
 // slowRequest is an evaluation whose body is sent in two parts.

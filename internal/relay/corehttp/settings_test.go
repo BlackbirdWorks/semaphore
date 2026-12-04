@@ -500,12 +500,12 @@ func sourceOf(t *testing.T, doc string, env map[string]string) (string, error) {
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("parse: %w", err)
 	}
 
 	settings, err := corehttp.SettingsWithSecrets(cfg, "v", opts)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("settings with secrets: %w", err)
 	}
 
 	switch tlsSettings := settings.TLS; {

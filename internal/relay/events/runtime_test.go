@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"sync"
 	"testing"
 
@@ -187,7 +188,15 @@ func TestExporterStatus(t *testing.T) {
 			t.Parallel()
 
 			sink := &nopExporter{err: tt.err}
-			cfg := exporter.Config{FlushInterval: 0, MaxEventInMemory: 1000}
+			cfg := exporter.Config{
+				FlushInterval:    0,
+				MaxEventInMemory: 1000,
+				Exporter:         nil,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			}
 
 			disp := newDispatcher(t, &events.DispatcherConfig{})
 			require.NoError(t, disp.Start(context.Background()))
@@ -211,7 +220,7 @@ func TestExporterStatus(t *testing.T) {
 			assert.Equal(t, tt.wantExport, got.Exported)
 			assert.Equal(t, tt.wantFail, got.FlushFailures)
 			assert.Equal(t, tt.wantDropped, got.Dropped.Drain, "events a failed flush could not deliver")
-			assert.Equal(t, int64(tt.wantDropped), report.Undelivered)
+			assert.Equal(t, int64(min(tt.wantDropped, math.MaxInt64)), report.Undelivered)
 			assert.Equal(t, uint64(3), got.Handed)
 			assert.Equal(t, uint64(1), got.Flushes)
 		})
@@ -286,7 +295,15 @@ func (m *managerSequence) fake(idx int) *fakeManager {
 }
 
 func exporterDefs(identity string) []events.ExporterDef {
-	return []events.ExporterDef{events.NewExporterDef("e", "file", identity, echoExporter{}, nil, exporter.Config{})}
+	return []events.ExporterDef{events.NewExporterDef("e", "file", identity, echoExporter{}, nil, exporter.Config{
+		Exporter:         nil,
+		Now:              nil,
+		FlushInterval:    0,
+		MaxEventInMemory: 0,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
+	})}
 }
 
 func notifierDefs(identity string, notify notifier.Notifier) []events.NotifierDef {

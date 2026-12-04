@@ -1,6 +1,7 @@
 package admintest_test
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -55,20 +56,29 @@ func TestFake_lostReplies(t *testing.T) {
 	}{
 		{name: "a batch", op: "SADD", call: func(store *admintest.Fake) error {
 			_, _, err := store.StageAdd(t.Context(), lock, tmp, token, []string{"a"}, time.Hour, true)
+			if err != nil {
+				return fmt.Errorf("stage add: %w", err)
+			}
 
-			return err
+			return nil
 		}, applied: func(store *admintest.Fake) bool { return len(store.Members(tmp)) == 1 }},
 		{name: "an edit", op: "EDIT", call: func(store *admintest.Fake) error {
 			store.Delete(lock) // no import runs
 
 			_, _, err := store.EditSet(t.Context(), lock, live, []string{"a"}, false)
+			if err != nil {
+				return fmt.Errorf("edit set: %w", err)
+			}
 
-			return err
+			return nil
 		}, applied: func(store *admintest.Fake) bool { return len(store.Members(live)) == 1 }},
 		{name: "the swap", op: "SWAP", call: func(store *admintest.Fake) error {
 			_, _, err := store.Commit(t.Context(), commitEmpty())
+			if err != nil {
+				return fmt.Errorf("commit: %w", err)
+			}
 
-			return err
+			return nil
 		}, applied: func(store *admintest.Fake) bool { return slices.Contains(store.Keys(), committed) }},
 	}
 

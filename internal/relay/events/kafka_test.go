@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"os"
 	"testing"
@@ -90,7 +91,7 @@ func buildKafka(
 
 	built, err := events.Builder{Secrets: opts}.Exporters(context.Background(), events.SpecsFrom(cfg))
 	if err != nil {
-		return nil, events.ExporterDef{}, err
+		return nil, events.ExporterDef{}, fmt.Errorf("exporters: %w", err)
 	}
 
 	return inner[*kafkaexporter.Exporter](tb, &built[0]), built[0], nil

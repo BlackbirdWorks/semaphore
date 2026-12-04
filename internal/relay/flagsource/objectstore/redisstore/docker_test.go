@@ -82,7 +82,12 @@ type namespaced struct {
 func (n namespaced) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	req.Key = n.key(req.Key)
 
-	return n.Store.Get(ctx, req)
+	got, err := n.Store.Get(ctx, req)
+	if err != nil {
+		return got, fmt.Errorf("get: %w", err)
+	}
+
+	return got, nil
 }
 
 func (n namespaced) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
@@ -94,7 +99,7 @@ func (n namespaced) List(ctx context.Context, req objectstore.ListRequest) (obje
 
 	page, err := n.Store.List(ctx, req)
 	if err != nil {
-		return page, err
+		return page, fmt.Errorf("list: %w", err)
 	}
 
 	page.Next = strings.TrimPrefix(page.Next, n.ns)
@@ -110,7 +115,11 @@ func (n namespaced) Head(ctx context.Context, key string) (objectstore.ListEntry
 	entry, err := n.Store.Head(ctx, n.key(key))
 	entry.Key = strings.TrimPrefix(entry.Key, n.ns)
 
-	return entry, err
+	if err != nil {
+		return entry, fmt.Errorf("head: %w", err)
+	}
+
+	return entry, nil
 }
 
 func (n namespaced) key(key string) string {
@@ -341,8 +350,11 @@ func TestDocker_RedisStore_ACL(t *testing.T) {
 		}
 		listErr := func(store *redisstore.Store, prefix string) error {
 			_, failure := store.List(t.Context(), objectstore.ListRequest{Prefix: prefix})
+			if failure != nil {
+				return fmt.Errorf("list: %w", failure)
+			}
 
-			return failure
+			return nil
 		}
 
 		denied := []struct {

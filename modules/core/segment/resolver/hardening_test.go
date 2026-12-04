@@ -1103,7 +1103,7 @@ func (s *routedStore) Contains(ctx context.Context, lookups []segment.Lookup) er
 	select {
 	case <-gate:
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("context: %w", ctx.Err())
 	}
 
 	if name == segBad {

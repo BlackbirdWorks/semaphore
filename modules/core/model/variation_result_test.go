@@ -35,6 +35,7 @@ func TestVariationResultToJSONStr(t *testing.T) {
 				Value:         true,
 				Cacheable:     true,
 				Metadata:      map[string]any{fixtures.MetadataKey: fixtures.MetadataValue},
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"1.0.0","reason":"DEFAULT` +
 				`","errorCode":"GENERAL","errorDetails":"test error","value":true,"cacheable":true,"metadata":{"key":"value"` +
@@ -51,6 +52,9 @@ func TestVariationResultToJSONStr(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeFlagNotFound,
 				Value:         "test-value",
 				Cacheable:     false,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":false,"variationType":"enabled","failed":false,"version":"2.0.0","reason":"TARGETING` +
 				`_MATCH","errorCode":"FLAG_NOT_FOUND","value":"test-value","cacheable":false}`,
@@ -67,6 +71,8 @@ func TestVariationResultToJSONStr(t *testing.T) {
 				ErrorDetails:  "type error",
 				Value:         42,
 				Cacheable:     true,
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":true,"variationType":"disabled","failed":true,"version":"3.0.0","reason":"ERROR","er` +
 				`rorCode":"TYPE_MISMATCH","errorDetails":"type error","value":42,"cacheable":true}`,
@@ -82,6 +88,9 @@ func TestVariationResultToJSONStr(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeParseError,
 				Value:         3.14,
 				Cacheable:     false,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":false,"variationType":"SdkDefault","failed":false,"version":"4.0.0","reason":"SPLIT"` +
 				`,"errorCode":"PARSE_ERROR","value":3.14,"cacheable":false}`,
@@ -98,6 +107,8 @@ func TestVariationResultToJSONStr(t *testing.T) {
 				Value:         map[string]any{"nested": fixtures.MetadataValue, "number": 123},
 				Cacheable:     true,
 				Metadata:      map[string]any{"meta": "data"},
+				ErrorDetails:  "",
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":true,"variationType":"enabled","failed":false,"version":"5.0.0","reason":"TARGETING_` +
 				`MATCH_SPLIT","errorCode":"INVALID_CONTEXT","value":{"nested":"value","number":123},"cacheable":true,"metada` +
@@ -114,6 +125,9 @@ func TestVariationResultToJSONStr(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeTargetingKeyMissing,
 				Value:         []any{"item1", "item2", 123},
 				Cacheable:     true,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":false,"variationType":"disabled","failed":false,"version":"6.0.0","reason":"STATIC",` +
 				`"errorCode":"TARGETING_KEY_MISSING","value":["item1","item2",123],"cacheable":true}`,
@@ -129,6 +143,9 @@ func TestVariationResultToJSONStr(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeProviderNotReady,
 				Value:         "default",
 				Cacheable:     false,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","e` +
 				`rrorCode":"PROVIDER_NOT_READY","value":"default","cacheable":false}`,
@@ -145,6 +162,8 @@ func TestVariationResultToJSONStr(t *testing.T) {
 				Value:         false,
 				Cacheable:     true,
 				Metadata:      map[string]any{},
+				ErrorDetails:  "",
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":true,"variationType":"enabled","failed":false,"version":"1.0.0","reason":"OFFLINE","` +
 				`errorCode":"FLAG_CONFIG","value":false,"cacheable":true}`,
@@ -160,6 +179,9 @@ func TestVariationResultToJSONStr(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeGeneral,
 				Value:         0,
 				Cacheable:     false,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":false,"variationType":"SdkDefault","failed":true,"version":"1.0.0","reason":"UNKNOWN` +
 				`","errorCode":"GENERAL","value":0,"cacheable":false}`,
@@ -215,7 +237,17 @@ func TestVariationResultToJSONStr_MarshalError(t *testing.T) {
 			name: "unmarshalable metadata",
 			toJSON: func() string {
 				return model.VariationResult[bool]{
-					Metadata: map[string]any{"bad": math.NaN()},
+					Metadata:      map[string]any{"bad": math.NaN()},
+					TrackEvents:   false,
+					VariationType: "",
+					Failed:        false,
+					Version:       "",
+					Reason:        "",
+					ErrorCode:     "",
+					ErrorDetails:  "",
+					Value:         false,
+					Cacheable:     false,
+					SegmentStatus: 0,
 				}.ToJSONStr()
 			},
 			wantJSON: "",
@@ -224,7 +256,17 @@ func TestVariationResultToJSONStr_MarshalError(t *testing.T) {
 			name: "unmarshalable float value",
 			toJSON: func() string {
 				return model.VariationResult[float64]{
-					Value: math.Inf(1),
+					Value:         math.Inf(1),
+					TrackEvents:   false,
+					VariationType: "",
+					Failed:        false,
+					Version:       "",
+					Reason:        "",
+					ErrorCode:     "",
+					ErrorDetails:  "",
+					Cacheable:     false,
+					Metadata:      nil,
+					SegmentStatus: 0,
 				}.ToJSONStr()
 			},
 			wantJSON: "",
@@ -261,6 +303,7 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 				Value:         "test-value",
 				Cacheable:     true,
 				Metadata:      map[string]any{fixtures.MetadataKey: fixtures.MetadataValue},
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"1.0.0","reason":"DEFAULT` +
 				`","errorCode":"GENERAL","errorDetails":"test error","value":"test-value","cacheable":true,"metadata":{"key"` +
@@ -277,6 +320,9 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeFlagNotFound,
 				Value:         true,
 				Cacheable:     false,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":false,"variationType":"enabled","failed":false,"version":"2.0.0","reason":"TARGETING` +
 				`_MATCH","errorCode":"FLAG_NOT_FOUND","value":true,"cacheable":false}`,
@@ -293,6 +339,8 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 				ErrorDetails:  "type error",
 				Value:         42,
 				Cacheable:     true,
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":true,"variationType":"disabled","failed":true,"version":"3.0.0","reason":"ERROR","er` +
 				`rorCode":"TYPE_MISMATCH","errorDetails":"type error","value":42,"cacheable":true}`,
@@ -308,6 +356,9 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeParseError,
 				Value:         3.14,
 				Cacheable:     false,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":false,"variationType":"SdkDefault","failed":false,"version":"4.0.0","reason":"SPLIT"` +
 				`,"errorCode":"PARSE_ERROR","value":3.14,"cacheable":false}`,
@@ -324,6 +375,8 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 				Value:         map[string]any{"nested": fixtures.MetadataValue, "number": 123},
 				Cacheable:     true,
 				Metadata:      map[string]any{"meta": "data"},
+				ErrorDetails:  "",
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":true,"variationType":"enabled","failed":false,"version":"5.0.0","reason":"TARGETING_` +
 				`MATCH_SPLIT","errorCode":"INVALID_CONTEXT","value":{"nested":"value","number":123},"cacheable":true,"metada` +
@@ -340,6 +393,9 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeTargetingKeyMissing,
 				Value:         []any{"item1", "item2", 123},
 				Cacheable:     true,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":false,"variationType":"disabled","failed":false,"version":"6.0.0","reason":"STATIC",` +
 				`"errorCode":"TARGETING_KEY_MISSING","value":["item1","item2",123],"cacheable":true}`,
@@ -355,6 +411,9 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeProviderNotReady,
 				Value:         "default",
 				Cacheable:     false,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":true,"variationType":"SdkDefault","failed":false,"version":"","reason":"DISABLED","e` +
 				`rrorCode":"PROVIDER_NOT_READY","value":"default","cacheable":false}`,
@@ -370,6 +429,9 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeGeneral,
 				Value:         nil,
 				Cacheable:     false,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantJSON: `{"trackEvents":false,"variationType":"SdkDefault","failed":true,"version":"1.0.0","reason":"UNKNOWN` +
 				`","errorCode":"GENERAL","value":null,"cacheable":false}`,
@@ -434,6 +496,9 @@ func TestVariationResultJSONDeserialization(t *testing.T) {
 				ErrorCode:     flagdef.ErrorCodeGeneral,
 				Value:         "test",
 				Cacheable:     true,
+				ErrorDetails:  "",
+				Metadata:      nil,
+				SegmentStatus: 0,
 			},
 			wantErr: false,
 		},
@@ -451,6 +516,8 @@ func TestVariationResultJSONDeserialization(t *testing.T) {
 				Value:         fixtures.MetadataValue,
 				Cacheable:     false,
 				Metadata:      map[string]any{fixtures.MetadataKey: fixtures.MetadataValue},
+				ErrorDetails:  "",
+				SegmentStatus: 0,
 			},
 			wantErr: false,
 		},

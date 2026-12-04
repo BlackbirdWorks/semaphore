@@ -43,10 +43,16 @@ func featureEvents() []exporter.ExportableEvent {
 		&exporter.FeatureEvent{
 			Kind: kindFeature, ContextKind: "anonymousUser", UserKey: userABCD, CreationDate: 1617970547,
 			Key: randomKey, Variation: "Default", Value: "YO", Source: "SERVER",
+			Default:  false,
+			Version:  "",
+			Metadata: nil,
 		},
 		&exporter.FeatureEvent{
 			Kind: kindFeature, ContextKind: "anonymousUser", UserKey: "efgh", CreationDate: 1617970701,
 			Key: randomKey, Variation: "Default", Value: "YO2", Source: "SERVER",
+			Default:  false,
+			Version:  "",
+			Metadata: nil,
 		},
 	}
 }
@@ -225,9 +231,21 @@ func TestWriter_Write_Errors(t *testing.T) {
 			events: featureEvents(),
 		},
 		{
-			name:   "parquet feature event without a value",
-			set:    settings{OutputDir: t.TempDir(), Format: formatParquet},
-			events: []exporter.ExportableEvent{&exporter.FeatureEvent{Kind: kindFeature}},
+			name: "parquet feature event without a value",
+			set:  settings{OutputDir: t.TempDir(), Format: formatParquet},
+			events: []exporter.ExportableEvent{&exporter.FeatureEvent{
+				Kind:         kindFeature,
+				ContextKind:  "",
+				UserKey:      "",
+				CreationDate: 0,
+				Key:          "",
+				Variation:    "",
+				Value:        nil,
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			}},
 		},
 		{
 			name:   "parquet tracking file in a missing directory",

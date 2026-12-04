@@ -44,10 +44,15 @@ type obj map[string]any
 func eval(rule string, input obj) (bool, error) {
 	ev, err := parser.NewEvaluator(rule)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("new evaluator: %w", err)
 	}
 
-	return ev.Process(input)
+	got, callErr := ev.Process(input)
+	if callErr != nil {
+		return got, fmt.Errorf("process: %w", callErr)
+	}
+
+	return got, nil
 }
 
 func TestInvalidRule(t *testing.T) {

@@ -2,6 +2,7 @@ package snapshot_test
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"strconv"
 	"sync"
@@ -311,7 +312,12 @@ func (r reportsMissing) Version(ctx context.Context, name string) (string, error
 		return "", segment.ErrSegmentMissing
 	}
 
-	return r.inner.Version(ctx, name)
+	got, err := r.inner.Version(ctx, name)
+	if err != nil {
+		return got, fmt.Errorf("version: %w", err)
+	}
+
+	return got, nil
 }
 
 func (r reportsMissing) Members(ctx context.Context, name string) iter.Seq2[string, error] {

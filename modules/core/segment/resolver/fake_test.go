@@ -3,6 +3,7 @@ package resolver_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"sync"
 	"testing"
@@ -86,7 +87,7 @@ func waitOn(ctx context.Context, gate chan struct{}, deaf bool) error {
 	case <-gate:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("context: %w", ctx.Err())
 	}
 }
 

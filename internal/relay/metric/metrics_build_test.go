@@ -19,7 +19,10 @@ func TestMetrics_BuildInfo(t *testing.T) {
 
 	version := "9.9.9"
 
-	metricSrv, err := metric.NewMetrics(metric.MetricsOpts{Version: version})
+	metricSrv, err := metric.NewMetrics(metric.MetricsOpts{
+		Version:                   version,
+		EnableBulkMetricFlagNames: false,
+	})
 	require.NoError(t, err)
 
 	helpText := "A metric with a constant '1' value labeled by version, revision, branch, goversion " +

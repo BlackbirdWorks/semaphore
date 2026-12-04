@@ -29,7 +29,12 @@ func connect(ctx context.Context, t *testing.T, uri string, mode pgx.QueryExecMo
 
 	cfg.DefaultQueryExecMode = mode
 
-	return pgx.ConnectConfig(ctx, cfg)
+	got, callErr := pgx.ConnectConfig(ctx, cfg)
+	if callErr != nil {
+		return got, fmt.Errorf("connect config: %w", callErr)
+	}
+
+	return got, nil
 }
 
 // names runs the statement and returns the names of the rows, and the error of the statement.

@@ -1005,6 +1005,7 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = io.WriteString(w, hello)
 		}),
+		ReadHeaderTimeout: time.Minute,
 	}
 
 	done := make(chan struct{})

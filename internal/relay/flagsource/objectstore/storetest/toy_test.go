@@ -249,7 +249,7 @@ func (s *toyStore) HangBody(key string) (*storetest.Hang, error) {
 // lookup answers the read from the versions of the key.
 func (s *toyStore) lookup(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if s.defect != defectIgnoresContext && ctx.Err() != nil {
-		return objectstore.Object{}, ctx.Err()
+		return objectstore.Object{}, fmt.Errorf("context: %w", ctx.Err())
 	}
 
 	s.mu.Lock()
@@ -461,7 +461,12 @@ func (s *toyStore) block(ctx context.Context, hang *storetest.Hang) error {
 	}
 
 	if s.defect != defectOneShotDeadline {
-		return hang.Block(ctx)
+		callErr := hang.Block(ctx)
+		if callErr != nil {
+			return fmt.Errorf("block: %w", callErr)
+		}
+
+		return nil
 	}
 
 	deadline, hasDeadline := ctx.Deadline() // read once

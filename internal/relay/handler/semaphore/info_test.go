@@ -34,13 +34,22 @@ func Test_info_Handler(t *testing.T) {
 	}{
 		{
 			name: "valid info default mode",
-			info: model.InfoResponse{LatestCacheRefresh: &refreshed},
+			info: model.InfoResponse{
+				LatestCacheRefresh: &refreshed,
+				Flagsets:           nil,
+				Config:             nil,
+				OpenTelemetry:      nil,
+				Listeners:          nil,
+			},
 		},
 		{
 			name: "valid info flagset mode",
 			info: model.InfoResponse{
 				LatestCacheRefresh: &refreshed,
 				Flagsets:           map[string]time.Time{"teamA": refreshed, "teamB": refreshed},
+				Config:             nil,
+				OpenTelemetry:      nil,
+				Listeners:          nil,
 			},
 			wantFlagsets: []string{"teamA", "teamB"},
 		},
@@ -101,8 +110,14 @@ func Test_info_Handler_Error(t *testing.T) {
 		// Create a mock monitoring service that returns an error
 		mockMonitoring := &mock.MockMonitoringService{
 			HealthResponse: model.HealthResponse{Initialized: true},
-			InfoResponse:   model.InfoResponse{},
-			InfoError:      errFlagsetManagerIsNot,
+			InfoResponse: model.InfoResponse{
+				LatestCacheRefresh: nil,
+				Flagsets:           nil,
+				Config:             nil,
+				OpenTelemetry:      nil,
+				Listeners:          nil,
+			},
+			InfoError: errFlagsetManagerIsNot,
 		}
 
 		infoCtrl := controller.NewInfo(mockMonitoring)
@@ -126,8 +141,14 @@ func Test_info_Handler_Error(t *testing.T) {
 		// Create a mock monitoring service that returns a different error
 		mockMonitoring := &mock.MockMonitoringService{
 			HealthResponse: model.HealthResponse{Initialized: true},
-			InfoResponse:   model.InfoResponse{},
-			InfoError:      errFailedToGetFlagsets,
+			InfoResponse: model.InfoResponse{
+				LatestCacheRefresh: nil,
+				Flagsets:           nil,
+				Config:             nil,
+				OpenTelemetry:      nil,
+				Listeners:          nil,
+			},
+			InfoError: errFailedToGetFlagsets,
 		}
 
 		infoCtrl := controller.NewInfo(mockMonitoring)

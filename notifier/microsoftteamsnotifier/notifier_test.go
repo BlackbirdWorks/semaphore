@@ -2,6 +2,7 @@ package microsoftteamsnotifier_test
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -226,7 +227,7 @@ type mockRoundTripper struct {
 func (rt *mockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read all: %w", err)
 	}
 
 	rt.requestBody = string(body)

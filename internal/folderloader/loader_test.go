@@ -184,6 +184,19 @@ func (f *fakeStore) version(content string) string {
 	return "v:" + content
 }
 
+// options is the loader configuration of a test that reads one prefix: every other setting is its zero value.
+func options(prefix string) folderloader.Options {
+	return folderloader.Options{
+		Logger:      nil,
+		Prefix:      prefix,
+		Pattern:     "",
+		Location:    "",
+		LocationKey: "",
+		Provider:    "",
+		Recursive:   false,
+	}
+}
+
 type step struct {
 	mutate         func(s *fakeStore)
 	check          func(t *testing.T, flags map[string]dto.DTO)
@@ -234,7 +247,7 @@ func folderListingCases() []loadCase {
 				s.put(fixtures.FlagsDirSlash, "")
 				s.put("other/d.yaml", "flagD: {}\n")
 			},
-			opts:  folderloader.Options{Prefix: fixtures.FlagsDirSlash},
+			opts:  options(fixtures.FlagsDirSlash),
 			steps: []step{{wantFlags: []string{fixtures.FlagKeyA, fixtures.FlagKeyB}, wantFormat: protocol.FormatYAML}},
 		},
 		{
@@ -244,7 +257,7 @@ func folderListingCases() []loadCase {
 				s.put(fixtures.FlagsSubCYAML, fixtures.FlagCEmptyYAML)
 				s.put("flags-old/z.yaml", "flagZ: {}\n")
 			},
-			opts:  folderloader.Options{Prefix: "flags"},
+			opts:  options("flags"),
 			steps: []step{{wantFlags: []string{fixtures.FlagKeyA}}},
 		},
 		{
@@ -254,7 +267,7 @@ func folderListingCases() []loadCase {
 				s.put("flags-old/z.yaml", "flagZ: {}\n")
 				s.put(fixtures.AYAML, yamlB)
 			},
-			opts:  folderloader.Options{Prefix: "/flags/"},
+			opts:  options("/flags/"),
 			steps: []step{{wantFlags: []string{fixtures.FlagKeyA}}},
 		},
 		{
@@ -263,7 +276,15 @@ func folderListingCases() []loadCase {
 				s.put(fixtures.AYAML, yamlA)
 				s.put(fixtures.FlagsBYAML, yamlB)
 			},
-			opts:  folderloader.Options{},
+			opts: folderloader.Options{
+				Logger:      nil,
+				Prefix:      "",
+				Pattern:     "",
+				Location:    "",
+				LocationKey: "",
+				Provider:    "",
+				Recursive:   false,
+			},
 			steps: []step{{wantFlags: []string{fixtures.FlagKeyA}}},
 		},
 		{
@@ -273,7 +294,15 @@ func folderListingCases() []loadCase {
 				s.put(fixtures.FlagsBYAML, yamlB)
 				s.put("flags/deep/c.yaml", fixtures.FlagCEmptyYAML)
 			},
-			opts:  folderloader.Options{Prefix: "/", Recursive: true},
+			opts: folderloader.Options{
+				Prefix:      "/",
+				Recursive:   true,
+				Logger:      nil,
+				Pattern:     "",
+				Location:    "",
+				LocationKey: "",
+				Provider:    "",
+			},
 			steps: []step{{wantFlags: []string{fixtures.FlagKeyA, fixtures.FlagKeyB, flagC}}},
 		},
 		{
@@ -284,7 +313,15 @@ func folderListingCases() []loadCase {
 				s.put("flags/sub/deep/", "")
 				s.put("other/d.yaml", "flagD: {}\n")
 			},
-			opts:  folderloader.Options{Prefix: fixtures.FlagsDirSlash, Recursive: true},
+			opts: folderloader.Options{
+				Prefix:      fixtures.FlagsDirSlash,
+				Recursive:   true,
+				Logger:      nil,
+				Pattern:     "",
+				Location:    "",
+				LocationKey: "",
+				Provider:    "",
+			},
 			steps: []step{{wantFlags: []string{fixtures.FlagKeyA, fixtures.FlagKeyB}}},
 		},
 		{
@@ -295,19 +332,27 @@ func folderListingCases() []loadCase {
 				s.put("flags/notes.txt", "not a flag file")
 				s.put(fixtures.FlagsSubCYAML, fixtures.FlagCEmptyYAML)
 			},
-			opts:  folderloader.Options{Prefix: fixtures.FlagsDirSlash, Pattern: fixtures.YAMLGlob, Recursive: true},
+			opts: folderloader.Options{
+				Prefix:      fixtures.FlagsDirSlash,
+				Pattern:     fixtures.YAMLGlob,
+				Recursive:   true,
+				Logger:      nil,
+				Location:    "",
+				LocationKey: "",
+				Provider:    "",
+			},
 			steps: []step{{wantFlags: []string{fixtures.FlagKeyA, flagC}, wantNoLog: "notes.txt"}},
 		},
 		{
 			name:  "json files",
 			setup: func(s *fakeStore) { s.put(fileCJSON, jsonC) },
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantFlags: []string{flagC}, wantFormat: protocol.FormatJSON}},
 		},
 		{
 			name:  "toml files",
 			setup: func(s *fakeStore) { s.put("f/d.toml", tomlD) },
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantFlags: []string{"flagD"}, wantFormat: "toml"}},
 		},
 		{
@@ -315,7 +360,7 @@ func folderListingCases() []loadCase {
 			setup: func(s *fakeStore) {
 				s.put("f/k.yaml", "flagK:\n  variations:\n    true: x\n    1: y\n  defaultRule:\n    variation: x\n")
 			},
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantFlags: []string{"flagK"}}},
 		},
 		{
@@ -324,7 +369,7 @@ func folderListingCases() []loadCase {
 				s.put("f/big.yaml",
 					"flagBig:\n  variations:\n    big: 9007199254740993\n  defaultRule:\n    variation: big\n")
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{{
 				wantFlags: []string{flagBig},
 				check: func(t *testing.T, flags map[string]dto.DTO) {
@@ -339,7 +384,7 @@ func folderListingCases() []loadCase {
 				s.put("f/big.toml",
 					"[flagBig.variations]\nbig = 9007199254740993\n[flagBig.defaultRule]\nvariation = \"big\"\n")
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{{
 				wantFlags: []string{flagBig},
 				check: func(t *testing.T, flags map[string]dto.DTO) {
@@ -354,7 +399,7 @@ func folderListingCases() []loadCase {
 				s.put(fixtures.FileAYAML, yamlA)
 				s.put(fixtures.FileBYAML, yamlB)
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{
 				{wantFlags: []string{fixtures.FlagKeyA, fixtures.FlagKeyB}},
 				{
@@ -369,7 +414,7 @@ func folderListingCases() []loadCase {
 				s.put(fixtures.FileAYAML, yamlA)
 				s.put(fixtures.FileBYAML, yamlB)
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{
 				{wantFlags: []string{fixtures.FlagKeyA, fixtures.FlagKeyB}},
 				{
@@ -388,7 +433,7 @@ func folderListingCases() []loadCase {
 				s.noVersion = true
 				s.put(fixtures.FileAYAML, yamlA)
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{
 				{wantFlags: []string{fixtures.FlagKeyA}},
 				{
@@ -409,7 +454,7 @@ func cacheAndVersionCases() []loadCase {
 				s.getNoVersion = true
 				s.put(fixtures.FileAYAML, yamlA)
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{
 				{wantFlags: []string{fixtures.FlagKeyA}},
 				{wantFlags: []string{fixtures.FlagKeyA}, wantGets: map[string]int{fixtures.FileAYAML: 1}},
@@ -422,7 +467,7 @@ func cacheAndVersionCases() []loadCase {
 				s.listVersion = `"abc"`
 				s.getVersion = "abc"
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{
 				{wantFlags: []string{fixtures.FlagKeyA}},
 				{wantFlags: []string{fixtures.FlagKeyA}, wantGets: map[string]int{fixtures.FileAYAML: 1}},
@@ -454,7 +499,7 @@ func cacheAndVersionCases() []loadCase {
 					}
 				}
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{
 				// listed A, but B is downloaded
 				{wantFlags: []string{fixtures.FlagKeyB}},
@@ -472,7 +517,7 @@ func cacheAndVersionCases() []loadCase {
 				s.put(fixtures.FileAYAML, yamlA)
 				s.put(fixtures.FileBYAML, yamlB)
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{
 				{wantFlags: []string{fixtures.FlagKeyA, fixtures.FlagKeyB}},
 				{
@@ -493,7 +538,7 @@ func cacheAndVersionCases() []loadCase {
 				s.put(fixtures.FileAYAML, yamlA)
 				s.put("f/z.yaml", yamlA)
 			},
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantErr: `duplicate flag "flagA" found in files "f/a.yaml" and "f/z.yaml"`}},
 		},
 		{
@@ -502,7 +547,7 @@ func cacheAndVersionCases() []loadCase {
 				s.put(fixtures.FileAYAML, yamlA)
 				s.put(fileCJSON, jsonC)
 			},
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantErr: `"f/a.yaml" is yaml but "f/c.json" is json`}},
 		},
 		{
@@ -511,13 +556,29 @@ func cacheAndVersionCases() []loadCase {
 				s.put(fixtures.FileAYAML, yamlA)
 				s.put(readmeFile, fixtures.BodyHello)
 			},
-			opts:  folderloader.Options{Prefix: "f/", Location: "my-bucket"},
+			opts: folderloader.Options{
+				Prefix:      "f/",
+				Location:    "my-bucket",
+				Logger:      nil,
+				Pattern:     "",
+				LocationKey: "",
+				Provider:    "",
+				Recursive:   false,
+			},
 			steps: []step{{wantFlags: []string{fixtures.FlagKeyA}, wantLog: `key=f/readme.txt`}},
 		},
 		{
 			name:  "only unsupported extensions gives an empty flag set",
 			setup: func(s *fakeStore) { s.put(readmeFile, fixtures.BodyHello) },
-			opts:  folderloader.Options{Prefix: "f/", Location: "my-bucket"},
+			opts: folderloader.Options{
+				Prefix:      "f/",
+				Location:    "my-bucket",
+				Logger:      nil,
+				Pattern:     "",
+				LocationKey: "",
+				Provider:    "",
+				Recursive:   false,
+			},
 			steps: []step{{
 				wantFlags: []string{}, wantFormat: protocol.FormatJSON, wantContent: "{}",
 				wantLog: "no supported file matches the prefix",
@@ -529,7 +590,7 @@ func cacheAndVersionCases() []loadCase {
 				s.put(fixtures.FileAYAML, yamlA)
 				s.put(readmeFile, fixtures.BodyHello)
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{
 				{wantFlags: []string{fixtures.FlagKeyA}, wantLogCount: 1, wantLogCountOf: keyReadmeFile},
 				{wantFlags: []string{fixtures.FlagKeyA}, wantLogCount: 1, wantLogCountOf: keyReadmeFile},
@@ -553,13 +614,13 @@ func cacheAndVersionCases() []loadCase {
 				s.put(fileCJSON, jsonC)
 				s.put(readmeFile, fixtures.BodyHello)
 			},
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantErr: `"f/a.yaml" is yaml but "f/c.json" is json`}},
 		},
 		{
 			name:  "invalid content",
 			setup: func(s *fakeStore) { s.put("f/a.json", "{not json") },
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantErr: `unable to parse file "f/a.json"`}},
 		},
 		{
@@ -569,7 +630,7 @@ func cacheAndVersionCases() []loadCase {
 				s.put("y/empty.yaml", "  \n")
 				s.put("t/empty.toml", "\n\n")
 			},
-			opts: folderloader.Options{Prefix: "j/"},
+			opts: options("j/"),
 			steps: []step{
 				{wantFlags: []string{}},
 				{
@@ -598,13 +659,13 @@ func errorAndEmptyCases() []loadCase {
 		{
 			name:  "empty result logs a warning",
 			setup: func(s *fakeStore) { s.put("other/a.yaml", yamlA) },
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantFlags: []string{}, wantLog: "no supported file matches the prefix"}},
 		},
 		{
 			name:  "list error",
 			setup: func(s *fakeStore) { s.listErr = errBoom },
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantErr: `unable to list objects with prefix "f/", store: boom`}},
 		},
 		{
@@ -613,7 +674,7 @@ func errorAndEmptyCases() []loadCase {
 				s.put(fixtures.FileAYAML, yamlA)
 				s.getErr = errKaboom
 			},
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantErr: `unable to download item "f/a.yaml", kaboom`}},
 		},
 		{
@@ -623,7 +684,7 @@ func errorAndEmptyCases() []loadCase {
 				s.put(fixtures.FileBYAML, yamlB)
 				s.setGetErrKey(fixtures.FileBYAML, errKaboom)
 			},
-			opts: folderloader.Options{Prefix: "f/"},
+			opts: options("f/"),
 			steps: []step{
 				{wantErr: `unable to download item "f/b.yaml", kaboom`},
 				{
@@ -636,7 +697,7 @@ func errorAndEmptyCases() []loadCase {
 		{
 			name:  "failed load does not corrupt the cache",
 			setup: func(s *fakeStore) { s.put(fixtures.FileAYAML, yamlA) },
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{
 				{wantFlags: []string{fixtures.FlagKeyA}},
 				{
@@ -674,7 +735,7 @@ func roundTripCases(t *testing.T) []loadCase {
 		cases = append(cases, loadCase{
 			name:  "round trip " + fileName,
 			setup: func(s *fakeStore) { s.put("f/"+fileName, string(content)) },
-			opts:  folderloader.Options{Prefix: "f/"},
+			opts:  options("f/"),
 			steps: []step{{wantSameAs: []string{local}}},
 		})
 	}
@@ -805,8 +866,16 @@ func TestLoader_Load_Provider(t *testing.T) {
 		wantNotLogs []string
 	}{
 		{
-			name:        "neutral wording",
-			opts:        folderloader.Options{Prefix: "f/", Location: "loc"},
+			name: "neutral wording",
+			opts: folderloader.Options{
+				Prefix:      "f/",
+				Location:    "loc",
+				Logger:      nil,
+				Pattern:     "",
+				LocationKey: "",
+				Provider:    "",
+				Recursive:   false,
+			},
 			wantList:    `unable to list objects with prefix "f/", store: boom`,
 			wantGet:     `unable to download item "f/a.yaml", kaboom`,
 			wantLogs:    []string{"no supported file", `loader="folder loader"`, "location=loc"},
@@ -816,6 +885,9 @@ func TestLoader_Load_Provider(t *testing.T) {
 			name: "provider wording",
 			opts: folderloader.Options{
 				Prefix: "f/", Location: "loc", Provider: "S3", LocationKey: "bucket",
+				Logger:    nil,
+				Pattern:   "",
+				Recursive: false,
 			},
 			wantList: `unable to list objects from S3 with prefix "f/", store: boom`,
 			wantGet:  `unable to download item from S3 "f/a.yaml", kaboom`,
@@ -871,12 +943,20 @@ func TestLoader_Load_StorePrefix(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &fakeStore{}
-			l := folderloader.New(s, &folderloader.Options{Prefix: tt.prefix, Recursive: tt.recursive})
-			_, err := l.Load(t.Context())
+			store := &fakeStore{}
+			loader := folderloader.New(store, &folderloader.Options{
+				Prefix:      tt.prefix,
+				Recursive:   tt.recursive,
+				Logger:      nil,
+				Pattern:     "",
+				Location:    "",
+				LocationKey: "",
+				Provider:    "",
+			})
+			_, err := loader.Load(t.Context())
 			require.NoError(t, err)
-			assert.Equal(t, []string{tt.wantPrefix}, s.listPrefixes)
-			assert.Equal(t, []bool{tt.wantRecursive}, s.listRecurse)
+			assert.Equal(t, []string{tt.wantPrefix}, store.listPrefixes)
+			assert.Equal(t, []bool{tt.wantRecursive}, store.listRecurse)
 		})
 	}
 }
@@ -906,12 +986,20 @@ func TestLoader_OutputFormat(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			s := &fakeStore{files: tt.files}
-			l := folderloader.New(s, &folderloader.Options{Prefix: "f/", Pattern: tt.pattern})
-			assert.Equal(t, tt.want, l.OutputFormat())
-			_, err := l.Load(t.Context())
+			store := &fakeStore{files: tt.files}
+			loader := folderloader.New(store, &folderloader.Options{
+				Prefix:      "f/",
+				Pattern:     tt.pattern,
+				Logger:      nil,
+				Location:    "",
+				LocationKey: "",
+				Provider:    "",
+				Recursive:   false,
+			})
+			assert.Equal(t, tt.want, loader.OutputFormat())
+			_, err := loader.Load(t.Context())
 			require.NoError(t, err)
-			assert.Equal(t, tt.afterLoad, l.OutputFormat())
+			assert.Equal(t, tt.afterLoad, loader.OutputFormat())
 		})
 	}
 }
@@ -925,7 +1013,15 @@ func TestLoader_Reset(t *testing.T) {
 
 	logs := &bytes.Buffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
-	ldr := folderloader.New(store, &folderloader.Options{Prefix: "f/", Logger: logger})
+	ldr := folderloader.New(store, &folderloader.Options{
+		Prefix:      "f/",
+		Logger:      logger,
+		Pattern:     "",
+		Location:    "",
+		LocationKey: "",
+		Provider:    "",
+		Recursive:   false,
+	})
 
 	for range 2 {
 		_, err := ldr.Load(t.Context())
@@ -947,7 +1043,15 @@ func TestReuse(t *testing.T) {
 	t.Parallel()
 
 	logger := slog.New(slog.DiscardHandler)
-	base := folderloader.Options{Prefix: "f/", Pattern: "a.*", Recursive: true, Logger: logger, Location: "b"}
+	base := folderloader.Options{
+		Prefix:      "f/",
+		Pattern:     "a.*",
+		Recursive:   true,
+		Logger:      logger,
+		Location:    "b",
+		LocationKey: "",
+		Provider:    "",
+	}
 
 	tests := []struct {
 		opts      func(o folderloader.Options) folderloader.Options

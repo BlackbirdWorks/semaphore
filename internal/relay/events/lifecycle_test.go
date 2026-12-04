@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -51,7 +52,15 @@ func TestDispatcher_ReloadKeepsQueuedEventsOfRealManager(t *testing.T) {
 	t.Parallel()
 
 	sink := &nopExporter{}
-	cfg := exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 1000}
+	cfg := exporter.Config{
+		FlushInterval:    time.Hour,
+		MaxEventInMemory: 1000,
+		Exporter:         nil,
+		Now:              nil,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
+	}
 	build := func() []events.ExporterDef {
 		return []events.ExporterDef{events.NewExporterDef("a", "file", "v1", sink, nil, cfg)}
 	}
@@ -230,7 +239,15 @@ func TestDispatcher_CutDrainReconcilesWhenTheExporterFinishesLate(t *testing.T) 
 			require.NoError(t, disp.Start(context.Background()))
 
 			sink := &nopExporter{err: tt.flushErr}
-			old := events.NewExporterDef("a", "file", "v1", sink, nil, exporter.Config{})
+			old := events.NewExporterDef("a", "file", "v1", sink, nil, exporter.Config{
+				Exporter:         nil,
+				Now:              nil,
+				FlushInterval:    0,
+				MaxEventInMemory: 0,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			})
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{old})
 			require.NoError(t, err)
@@ -300,7 +317,15 @@ func TestDispatcher_CutDrainWithTheEngineManager(t *testing.T) {
 			"file",
 			"v1",
 			slow, nil,
-			exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 10},
+			exporter.Config{
+				FlushInterval:    time.Hour,
+				MaxEventInMemory: 10,
+				Exporter:         nil,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			},
 		),
 	})
 	require.NoError(t, err)
@@ -883,7 +908,12 @@ func (s *stopWatcher) Stop(ctx context.Context) error {
 
 	s.result <- s.wait(ended)
 
-	return s.EventManager.Stop(ctx)
+	err := s.EventManager.Stop(ctx)
+	if err != nil {
+		return fmt.Errorf("stop: %w", err)
+	}
+
+	return nil
 }
 
 // TestDispatcher_ShutdownPublishesTheExporterBeforeItsStop calls WaitDrains from the Stop of the exporter that a

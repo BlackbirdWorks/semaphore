@@ -3,6 +3,7 @@ package flagruntime_test
 import (
 	"encoding/base64"
 	"log/slog"
+	"math"
 	"strings"
 	"testing"
 
@@ -188,7 +189,7 @@ func TestEngine_AdminKeyCollision(t *testing.T) {
 					sets = append(sets, fset("b", src("f1"), tt.keysB...))
 				}
 
-				in := objs{"f1": flagsObj(int(gen), "x"), setsName: setsObj(t, sets...)}
+				in := objs{"f1": flagsObj(int(min(gen, math.MaxInt64)), "x"), setsName: setsObj(t, sets...)}
 
 				return rig.feed(content(gen, in))
 			}

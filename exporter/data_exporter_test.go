@@ -3,6 +3,7 @@ package exporter_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -36,7 +37,12 @@ func (s *slowExporter) Export(ctx context.Context, _ []exporter.ExportableEvent)
 	s.exportCall.Add(1)
 	time.Sleep(s.delay)
 
-	return ctx.Err()
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("context: %w", err)
+	}
+
+	return nil
 }
 
 func (*slowExporter) IsBulk() bool {
@@ -49,7 +55,17 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 	evStore := mock.NewEventStore[*exporter.FeatureEvent]()
 	for range 100 {
 		evStore.Add(&exporter.FeatureEvent{
-			Kind: fixtures.KindFeature,
+			Kind:         fixtures.KindFeature,
+			ContextKind:  "",
+			UserKey:      "",
+			CreationDate: 0,
+			Key:          "",
+			Variation:    "",
+			Value:        nil,
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
 		})
 	}
 
@@ -64,6 +80,10 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 		Exporter:         &exporterMock,
 		FlushInterval:    0,
 		MaxEventInMemory: 0,
+		Now:              nil,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
 	}, "error", evStore, logger)
 
 	exp.Flush(context.Background())
@@ -95,7 +115,19 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 
 			evStore := mock.NewEventStore[*exporter.FeatureEvent]()
 			for range 100 {
-				evStore.Add(&exporter.FeatureEvent{Kind: fixtures.KindFeature})
+				evStore.Add(&exporter.FeatureEvent{
+					Kind:         fixtures.KindFeature,
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Key:          "",
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				})
 			}
 
 			logFile, _ := os.CreateTemp(t.TempDir(), "")
@@ -110,6 +142,10 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 					Exporter:         exporterMock,
 					FlushInterval:    0,
 					MaxEventInMemory: 0,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
 				}, "id-consumer", evStore, logger)
 
 			exp.Flush(context.Background())
@@ -131,7 +167,19 @@ func TestDataExporterFlush_ConcurrentFlushNoDuplicate(t *testing.T) {
 	defer evStore.Stop()
 
 	for range 100 {
-		evStore.Add(&exporter.FeatureEvent{Kind: fixtures.KindFeature})
+		evStore.Add(&exporter.FeatureEvent{
+			Kind:         fixtures.KindFeature,
+			ContextKind:  "",
+			UserKey:      "",
+			CreationDate: 0,
+			Key:          "",
+			Variation:    "",
+			Value:        nil,
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
+		})
 	}
 
 	slow := &slowExporter{delay: 200 * time.Millisecond}
@@ -139,6 +187,10 @@ func TestDataExporterFlush_ConcurrentFlushNoDuplicate(t *testing.T) {
 		Exporter:         slow,
 		FlushInterval:    10 * time.Second,
 		MaxEventInMemory: 100000,
+		Now:              nil,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
 	}, slowConsumer, evStore, nil)
 
 	var wg sync.WaitGroup
@@ -280,7 +332,15 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	logger := slog.New(signalHandler{signal: waiting, once: &sync.Once{}, text: "waiting for the periodic flush"})
 
 	consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
-		exporter.Config{Exporter: bulkExporter{}, FlushInterval: time.Millisecond}, "consumer", store, logger,
+		exporter.Config{
+			Exporter:         bulkExporter{},
+			FlushInterval:    time.Millisecond,
+			Now:              nil,
+			MaxEventInMemory: 0,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
+		}, "consumer", store, logger,
 	)
 
 	// the gate opens first so that a held flush ends, then the worker stops, whatever the outcome of the test: a

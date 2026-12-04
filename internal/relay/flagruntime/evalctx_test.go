@@ -2,6 +2,7 @@ package flagruntime_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -69,9 +70,14 @@ func (g *holdStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 
 	select {
 	case <-g.release:
-		return g.inner.Contains(ctx, lookups)
+		err := g.inner.Contains(ctx, lookups)
+		if err != nil {
+			return fmt.Errorf("contains: %w", err)
+		}
+
+		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("context: %w", ctx.Err())
 	}
 }
 

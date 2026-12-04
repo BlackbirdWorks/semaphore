@@ -4,6 +4,8 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -567,7 +569,7 @@ func TestEvaluateCtrl_BulkEvaluate_Concurrent(t *testing.T) {
 			// a new user for the first half: every one is a miss that fills the small memo
 			req := baseRequest().with(withMatch(issued.header.Get("ETag")))
 			if i%2 == 0 {
-				req = baseRequest().with(withBody(`{"context":{"targetingKey":"w` + string(rune('a'+i)) + `"}}`))
+				req = baseRequest().with(withBody(`{"context":{"targetingKey":"w` + letter(i) + `"}}`))
 			}
 
 			got := subject.send(t, req)
@@ -724,7 +726,12 @@ func (b *behindResolver) Refresh(ctx context.Context) (service.RefreshOutcome, e
 		b.Set, b.Err = nil, errKeyRemoved
 	}
 
-	return service.RefreshOutcome{Changed: true, Applied: true}, ctx.Err()
+	err := ctx.Err()
+	if err != nil {
+		return service.RefreshOutcome{Changed: true, Applied: true}, fmt.Errorf("context: %w", err)
+	}
+
+	return service.RefreshOutcome{Changed: true, Applied: true}, nil
 }
 
 func newBehindResolver(t *testing.T) *behindResolver {
@@ -853,9 +860,13 @@ func bulkRequest(t *testing.T, ctrl *ofrep.EvaluateCtrl, query string) (*httptes
 	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 
 	rec := httptest.NewRecorder()
-	err := ctrl.BulkEvaluate(rec, req)
 
-	return rec, err
+	err := ctrl.BulkEvaluate(rec, req)
+	if err != nil {
+		return rec, fmt.Errorf("bulk evaluate: %w", err)
+	}
+
+	return rec, nil
 }
 
 // A client that names a configuration that never comes costs the control plane at most one check per interval, and
@@ -1005,4 +1016,9 @@ func TestBulkEvaluationWriteFailure(t *testing.T) {
 	err := ctrl.BulkEvaluate(failingWriter{httptest.NewRecorder()}, req)
 
 	require.ErrorIs(t, err, errClientGone)
+}
+
+// letter is the lower case letter that follows "a" by i, as part of a name or a body.
+func letter(i int) string {
+	return string(rune(min(max('a'+i, math.MinInt32), math.MaxInt32)))
 }

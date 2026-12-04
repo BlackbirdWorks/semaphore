@@ -22,14 +22,44 @@ func TestValidateFlags(t *testing.T) {
 	t.Parallel()
 
 	panicking := dto.DTO{
-		Variations:  &map[string]*any{"a": new(any(true))},
-		DefaultRule: &flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{}},
+		Variations:      &map[string]*any{"a": new(any(true))},
+		DefaultRule:     &flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{}},
+		TrackEvents:     nil,
+		Disable:         nil,
+		Version:         nil,
+		Converter:       nil,
+		Rules:           nil,
+		BucketingKey:    nil,
+		Scheduled:       nil,
+		Experimentation: nil,
+		Metadata:        nil,
 	}
 	valid := dto.DTO{
-		Variations:  &map[string]*any{"a": new(any(true))},
-		DefaultRule: &flagdef.Rule{VariationResult: new("a")},
+		Variations:      &map[string]*any{"a": new(any(true))},
+		DefaultRule:     &flagdef.Rule{VariationResult: new("a")},
+		TrackEvents:     nil,
+		Disable:         nil,
+		Version:         nil,
+		Converter:       nil,
+		Rules:           nil,
+		BucketingKey:    nil,
+		Scheduled:       nil,
+		Experimentation: nil,
+		Metadata:        nil,
 	}
-	invalid := dto.DTO{Variations: &map[string]*any{"a": new(any(true))}}
+	invalid := dto.DTO{
+		Variations:      &map[string]*any{"a": new(any(true))},
+		TrackEvents:     nil,
+		Disable:         nil,
+		Version:         nil,
+		Converter:       nil,
+		Rules:           nil,
+		BucketingKey:    nil,
+		DefaultRule:     nil,
+		Scheduled:       nil,
+		Experimentation: nil,
+		Metadata:        nil,
+	}
 
 	tests := []struct {
 		name  string
@@ -134,14 +164,30 @@ func TestValidateFlagsReportsASegmentTerm(t *testing.T) {
 			Rules: &[]flagdef.Rule{
 				{Name: new("beta"), Query: new(`targetingKey in segment("beta-users")`), VariationResult: new("a")},
 			},
-			DefaultRule: &flagdef.Rule{VariationResult: new("a")},
+			DefaultRule:     &flagdef.Rule{VariationResult: new("a")},
+			TrackEvents:     nil,
+			Disable:         nil,
+			Version:         nil,
+			Converter:       nil,
+			BucketingKey:    nil,
+			Scheduled:       nil,
+			Experimentation: nil,
+			Metadata:        nil,
 		},
 		"bad": {
 			Variations: &map[string]*any{"a": new(any(true))},
 			Rules: &[]flagdef.Rule{
 				{Name: new("beta"), Query: new(`targetingKey in segment("Bad Name")`), VariationResult: new("a")},
 			},
-			DefaultRule: &flagdef.Rule{VariationResult: new("a")},
+			DefaultRule:     &flagdef.Rule{VariationResult: new("a")},
+			TrackEvents:     nil,
+			Disable:         nil,
+			Version:         nil,
+			Converter:       nil,
+			BucketingKey:    nil,
+			Scheduled:       nil,
+			Experimentation: nil,
+			Metadata:        nil,
 		},
 	}
 

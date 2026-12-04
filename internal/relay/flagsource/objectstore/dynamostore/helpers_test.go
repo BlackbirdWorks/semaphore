@@ -2,6 +2,7 @@ package dynamostore_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -79,7 +80,12 @@ func fakeStore(t *testing.T) (*dynamofake.Server, *dynamostore.Store) {
 
 // read is one Get at the size limit of the tests.
 func read(ctx context.Context, store *dynamostore.Store, key, etag string) (objectstore.Object, error) {
-	return store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+	got, err := store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+	if err != nil {
+		return got, fmt.Errorf("get: %w", err)
+	}
+
+	return got, nil
 }
 
 // tracedFactory is a factory whose clients record spans on the providers.

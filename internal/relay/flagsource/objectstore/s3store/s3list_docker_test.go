@@ -5,6 +5,7 @@ package s3store_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -233,16 +234,33 @@ func (b *stallingBody) Read(buf []byte) (int, error) {
 	if b.passed >= bodyPassed {
 		err := b.hang.Block(b.ctx)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("block: %w", err)
 		}
 
-		return b.ReadCloser.Read(buf)
+		got, callErr := b.ReadCloser.Read(buf)
+		if errors.Is(callErr, io.EOF) {
+			return got, io.EOF
+		}
+
+		if callErr != nil {
+			return got, fmt.Errorf("read: %w", callErr)
+		}
+
+		return got, nil
 	}
 
-	n, err := b.ReadCloser.Read(buf[:min(len(buf), bodyPassed-b.passed)])
-	b.passed += n
+	read, err := b.ReadCloser.Read(buf[:min(len(buf), bodyPassed-b.passed)])
+	b.passed += read
 
-	return n, err
+	if errors.Is(err, io.EOF) {
+		return read, io.EOF
+	}
+
+	if err != nil {
+		return read, fmt.Errorf("read: %w", err)
+	}
+
+	return read, nil
 }
 
 func (f *faultTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -253,7 +271,7 @@ func (f *faultTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if hang != nil {
 		err := hang.Block(req.Context())
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("block: %w", err)
 		}
 	}
 
@@ -269,7 +287,11 @@ func (f *faultTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	resp, err := f.next.RoundTrip(req)
 	if err != nil || bodyHang == nil || resp.StatusCode != http.StatusOK {
-		return resp, err
+		if err != nil {
+			return resp, fmt.Errorf("round trip: %w", err)
+		}
+
+		return resp, nil
 	}
 
 	resp.Body = &stallingBody{ReadCloser: resp.Body, ctx: req.Context(), hang: bodyHang}
@@ -300,8 +322,11 @@ func (b *s3Backend) Put(key string, content []byte) error {
 	_, err := b.client.PutObject(b.ctxTB.Context(), &s3.PutObjectInput{
 		Bucket: aws.String(b.bucket), Key: aws.String(key), Body: bytes.NewReader(content),
 	})
+	if err != nil {
+		return fmt.Errorf("put object: %w", err)
+	}
 
-	return err
+	return nil
 }
 
 func (b *s3Backend) Overwrite(key string, content []byte) error { return b.Put(key, content) }
@@ -310,8 +335,11 @@ func (b *s3Backend) Delete(key string) error {
 	_, err := b.client.DeleteObject(b.ctxTB.Context(), &s3.DeleteObjectInput{
 		Bucket: aws.String(b.bucket), Key: aws.String(key),
 	})
+	if err != nil {
+		return fmt.Errorf("delete object: %w", err)
+	}
 
-	return err
+	return nil
 }
 
 func (b *s3Backend) Fail(key string, fault storetest.Fault) error {
@@ -338,7 +366,7 @@ func (b *s3Backend) PutVersion(key string, content []byte) (string, error) {
 		Bucket: aws.String(b.bucket), Key: aws.String(key), Body: bytes.NewReader(content),
 	})
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("put object: %w", err)
 	}
 
 	return aws.ToString(out.VersionId), nil

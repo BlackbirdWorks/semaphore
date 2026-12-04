@@ -45,6 +45,8 @@ func events(n int) []exporter.ExportableEvent {
 			Value:        fmt.Sprintf("value-%d", i),
 			Default:      false,
 			Source:       "SERVER",
+			Version:      "",
+			Metadata:     nil,
 		})
 	}
 
@@ -63,6 +65,11 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 			event := &exporter.FeatureEvent{
 				Kind: "feature", ContextKind: "user", Key: fixtures.FlagKeyMy, Source: "SERVER",
 				UserKey: fmt.Sprintf("flush%d-user%d", flush, i), CreationDate: 1617970547,
+				Variation: "",
+				Value:     nil,
+				Default:   false,
+				Version:   "",
+				Metadata:  nil,
 			}
 			line, _ := event.FormatInJSON()
 

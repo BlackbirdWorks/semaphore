@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"runtime"
 	"slices"
 	"strings"
@@ -706,7 +707,7 @@ func (p *toy) waitGate(ctx context.Context, gate chan struct{}) error {
 	case <-gate:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("context: %w", ctx.Err())
 	}
 }
 

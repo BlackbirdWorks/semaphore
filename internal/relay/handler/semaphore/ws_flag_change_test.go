@@ -4,6 +4,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -831,7 +832,12 @@ func (c recordingConn) SetWriteDeadline(deadline time.Time) error {
 		deadline = time.Unix(1, 0)
 	}
 
-	return c.Conn.SetWriteDeadline(deadline)
+	err := c.Conn.SetWriteDeadline(deadline)
+	if err != nil {
+		return fmt.Errorf("set write deadline: %w", err)
+	}
+
+	return nil
 }
 
 type recordingListener struct {
@@ -843,7 +849,7 @@ type recordingListener struct {
 func (l recordingListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("accept: %w", err)
 	}
 
 	return recordingConn{Conn: conn, recorder: l.recorder}, nil

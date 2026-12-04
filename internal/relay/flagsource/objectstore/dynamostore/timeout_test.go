@@ -2,6 +2,7 @@ package dynamostore_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,10 +43,15 @@ func (p *pageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if stall {
 		<-req.Context().Done()
 
-		return nil, context.Cause(req.Context())
+		return nil, fmt.Errorf("context: %w", context.Cause(req.Context()))
 	}
 
-	return http.DefaultTransport.RoundTrip(req)
+	got, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		return got, fmt.Errorf("round trip: %w", err)
+	}
+
+	return got, nil
 }
 
 func (p *pageTransport) deadlines() []time.Duration {

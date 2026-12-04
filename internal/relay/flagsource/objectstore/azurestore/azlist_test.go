@@ -2,6 +2,7 @@ package azurestore_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -217,13 +218,19 @@ func TestAzureStore_ListAndHead_Failures(t *testing.T) {
 			for name, call := range map[string]func() error{
 				"list": func() error {
 					_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
+					if err != nil {
+						return fmt.Errorf("list: %w", err)
+					}
 
-					return err
+					return nil
 				},
 				"head": func() error {
 					_, err := store.Head(t.Context(), blobA)
+					if err != nil {
+						return fmt.Errorf("head: %w", err)
+					}
 
-					return err
+					return nil
 				},
 			} {
 				err := call()

@@ -1,6 +1,7 @@
 package httpstore_test
 
 import (
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -55,7 +56,12 @@ func limited(t *testing.T, mod func(*httpstore.GitHubConfig)) (*httpstore.Store,
 func read(t *testing.T, store *httpstore.Store, etag string) (objectstore.Object, error) {
 	t.Helper()
 
-	return store.Get(t.Context(), objectstore.GetRequest{Key: ghFileA, ETag: etag, Limit: httpLimit})
+	got, err := store.Get(t.Context(), objectstore.GetRequest{Key: ghFileA, ETag: etag, Limit: httpLimit})
+	if err != nil {
+		return got, fmt.Errorf("get: %w", err)
+	}
+
+	return got, nil
 }
 
 // assertThrottled checks the error of a read that was refused by the limit: retryable, throttled, naming the time.

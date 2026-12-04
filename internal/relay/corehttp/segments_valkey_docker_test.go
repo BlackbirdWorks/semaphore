@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"math/big"
 	"net"
 	"net/http"
@@ -253,8 +254,11 @@ func tryEval(rig *v2, flag, key string) (evalBody, error) {
 	var got evalBody
 
 	err = jsonv2.Unmarshal(body, &got, jsonkit.Lenient())
+	if err != nil {
+		return got, fmt.Errorf("unmarshal: %w", err)
+	}
 
-	return got, err
+	return got, nil
 }
 
 var errNotOK = errors.New("the status is not 200")
@@ -558,8 +562,10 @@ func TestE2E_ValkeySnapshotReloadUnderLoad(t *testing.T) {
 
 		return err == nil && otherErr == nil && isMember(got)
 	}, func(i int) {
-		rig.flags[dynFlagsObject] = []byte(dynFlagsYAML + "extra-" + string(rune('a'+i)) +
-			":\n  variations: {on: true, off: false}\n  defaultRule: {name: default, variation: on}\n")
+		rig.flags[dynFlagsObject] = []byte(
+			dynFlagsYAML + "extra-" + letter(i) +
+				":\n  variations: {on: true, off: false}\n  defaultRule: {name: default, variation: on}\n",
+		)
 	})
 
 	assert.Positive(t, load.requests.Load(), "the load ran")
@@ -586,8 +592,10 @@ func TestE2E_ValkeySnapshotObjectChangeUnderLoad(t *testing.T) {
 
 		return err == nil && isMember(got)
 	}, func(i int) {
-		rig.segments[segObjectName] = []byte(snapshotSegDoc + "  - name: extra-" + string(rune('a'+i)) +
-			"\n    members: [alice]\n")
+		rig.segments[segObjectName] = []byte(
+			snapshotSegDoc + "  - name: extra-" + letter(i) +
+				"\n    members: [alice]\n",
+		)
 	})
 
 	assert.Positive(t, load.requests.Load(), "the load ran")
@@ -1138,4 +1146,9 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 
 func tlsClientConfig(pool *x509.CertPool, host string) *tls.Config {
 	return &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: host}
+}
+
+// letter is the lower case letter that follows "a" by i, as part of a name or a body.
+func letter(i int) string {
+	return string(rune(min(max('a'+i, math.MinInt32), math.MaxInt32)))
 }

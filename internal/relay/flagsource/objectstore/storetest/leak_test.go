@@ -3,6 +3,7 @@ package storetest_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -236,12 +237,12 @@ func (s *bodyStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, s.server.URL+"/"+req.Key, http.NoBody)
 	if err != nil {
-		return objectstore.Object{}, err
+		return objectstore.Object{}, fmt.Errorf("new request with context: %w", err)
 	}
 
 	resp, err := s.client.Do(httpReq)
 	if err != nil {
-		return objectstore.Object{}, err
+		return objectstore.Object{}, fmt.Errorf("do: %w", err)
 	}
 
 	if s.leak {
@@ -253,7 +254,7 @@ func (s *bodyStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return objectstore.Object{}, err
+		return objectstore.Object{}, fmt.Errorf("read all: %w", err)
 	}
 
 	return objectstore.Object{Bytes: data, ETag: toyETag(data)}, nil

@@ -3,6 +3,7 @@ package parser_test
 import (
 	"fmt"
 	"maps"
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
@@ -703,7 +704,9 @@ func retainedHeapKiB(tb testing.TB, rule string) (float64, *parser.Evaluator) {
 
 	runtime.ReadMemStats(&memAfter)
 
-	return float64(int64(memAfter.HeapAlloc)-int64(memBefore.HeapAlloc)) / 1024, eval
+	grown := int64(min(memAfter.HeapAlloc, math.MaxInt64)) - int64(min(memBefore.HeapAlloc, math.MaxInt64))
+
+	return float64(grown) / 1024, eval
 }
 
 // BenchmarkInSetHeap reports the heap a compiled list keeps after NewEvaluator, one
