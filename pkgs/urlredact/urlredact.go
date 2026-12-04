@@ -134,10 +134,15 @@ func reduceURL(parsed *url.URL, hostOnly bool) *url.URL {
 }
 
 // reduceText replaces every URL that text quotes by its reduced form, in one pass over the text: the starts of the URLs
-// are found once, and each URL ends at the first of the next start, a space, a double quote, "<" or ">". A URL that
-// follows a single quote may hold apostrophes (a URL character): a closing quote is only the last apostrophe of its
-// span, so that what lies before it is dropped with the URL. When the end is ambiguous, more is dropped, never less.
-// The cost is linear in the length of the text, whatever it holds.
+// are found once, and each URL ends at the first of a space, a double quote, "<", ">" or the start of the next URL.
+//
+// The start of another URL ends the one before it only when that one has no query and no fragment yet: after a "?" or a
+// "#" a scheme belongs to the query or the fragment (a redirect target, say), which are dropped as a whole, with
+// whatever URL they hold. So `https://h/a?x=1,https://h2/b?y=2` is one URL whose second half is lost: a loss of
+// fidelity that is accepted, a secret that survives is not. A URL that follows a single quote may hold apostrophes (a
+// URL character): a closing quote is only the last apostrophe of its span, so that what lies before it is dropped
+// with the URL. When the end is ambiguous, more is dropped, never less. The cost is linear in the length of the text,
+// whatever it holds.
 func reduceText(text string, hostOnly bool) string {
 	starts := schemeStart.FindAllStringIndex(text, -1)
 	if len(starts) == 0 {
@@ -147,17 +152,26 @@ func reduceText(text string, hostOnly bool) string {
 	var out strings.Builder
 
 	pos := 0
+	next := 0 // the first start that is not before the byte that is read
 
-	for i, loc := range starts {
+	for _, loc := range starts {
 		start := loc[0]
-
-		limit := len(text)
-		if i+1 < len(starts) {
-			limit = starts[i+1][0]
+		if start < pos {
+			continue // in the query or the fragment of the URL that was just reduced
 		}
 
-		end := loc[1]
-		for end < limit && !isURLEnd(text[end]) {
+		end, inQuery := loc[1], false
+
+		for end < len(text) && !isURLEnd(text[end]) {
+			for next < len(starts) && starts[next][0] < end {
+				next++
+			}
+
+			if !inQuery && next < len(starts) && starts[next][0] == end {
+				break // the next URL starts here
+			}
+
+			inQuery = inQuery || text[end] == '?' || text[end] == '#'
 			end++
 		}
 

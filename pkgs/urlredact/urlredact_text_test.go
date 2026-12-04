@@ -3,10 +3,12 @@ package urlredact_test
 import (
 	"fmt"
 	"math/rand/v2"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
@@ -29,18 +31,18 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		{
 			name: "two single-quoted URLs, the second right after the first",
 			text: `a='https://h/p?q=SECRETA'b='https://h/q?z=SECRETB'`,
-			want: `a='https://h/p'https://h/q'`, wantHostOnly: `a='https://h'https://h'`,
+			want: `a='https://h/p'`, wantHostOnly: `a='https://h'`,
 		},
 		{
 			name: "two single-quoted URLs with a comma",
 			text: `url='https://h/a?x=SECRETA',next='https://h/b?y=SECRETB'`,
-			want: `url='https://h/a'https://h/b'`, wantHostOnly: `url='https://h'https://h'`,
+			want: `url='https://h/a'`, wantHostOnly: `url='https://h'`,
 		},
 		{
 			name:         "three single-quoted URLs, with a comma, a semicolon and nothing",
 			text:         `'https://h/1?s=SECRET1','https://h/2?s=SECRET2';'https://h/3?s=SECRET3''https://h/4?s=SECRET4'`,
-			want:         `'https://h/1,'https://h/2;'https://h/3'https://h/4'`,
-			wantHostOnly: `'https://h,'https://h;'https://h'https://h'`,
+			want:         `'https://h/1'`,
+			wantHostOnly: `'https://h'`,
 		},
 		{
 			name: "an apostrophe in the query of a single-quoted URL",
@@ -55,7 +57,42 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		{
 			name: "a quoted URL and an unquoted one without a space",
 			text: `'https://h/a?x=SECRETA'https://h/b?y=SECRETB`,
-			want: `'https://h/a'https://h/b`, wantHostOnly: `'https://h'https://h`,
+			want: `'https://h/a`, wantHostOnly: `'https://h`,
+		},
+		{
+			name: "a URL in the query of another URL",
+			text: `fetch https://h/p?next=https://o/SECRETMARKER failed`,
+			want: `fetch https://h/p failed`, wantHostOnly: `fetch https://h failed`,
+		},
+		{
+			name: "a URL with a secret host in the query of another URL",
+			text: `fetch https://h/p?next=https://SECRETHOST.example/x failed`,
+			want: `fetch https://h/p failed`, wantHostOnly: `fetch https://h failed`,
+		},
+		{
+			name: "a URL in the fragment of another URL",
+			text: `fetch https://h/p#next=https://o/SECRET2 end`,
+			want: `fetch https://h/p end`, wantHostOnly: `fetch https://h end`,
+		},
+		{
+			name: "a URL in the query of a URL in the query of another URL",
+			text: `fetch https://h/p?a=https://o/x?b=https://p/SECRET3 end`,
+			want: `fetch https://h/p end`, wantHostOnly: `fetch https://h end`,
+		},
+		{
+			name: "a URL in the path of another URL loses its user info and its query",
+			text: `fetch https://proxy/https://u:SECRET4@h/p?x=SECRET5 end`,
+			want: `fetch https://proxy/https://h/p end`, wantHostOnly: `fetch https://proxyhttps://h end`,
+		},
+		{
+			name: "two URLs with a comma and no space, the first without a query",
+			text: `fetch https://h/a,https://h2/b?y=SECRET6 end`,
+			want: `fetch https://h/a,https://h2/b end`, wantHostOnly: `fetch https://h,https://h2 end`,
+		},
+		{
+			name: "two URLs with a comma and no space, the first with a query: the second is part of it",
+			text: `fetch https://h/a?x=1,https://h2/b?y=SECRET7 end`,
+			want: `fetch https://h/a end`, wantHostOnly: `fetch https://h end`,
 		},
 		{
 			name: "double-quoted URLs",
@@ -93,10 +130,16 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 	}
 	// the shapes of one URL, with the secret of the piece in a part that must go: the query, the user info, the
 	// fragment, each with an apostrophe too, a URL as the value of a query and a URL in a path segment
+	// (verbs: [1] the scheme, [2] the secret of the piece)
 	shapes := []string{
-		"%s://h.example/p?q=%s", "%s://u:%s@h.example/p", "%s://h.example/p#%s", "%s://h.example/p?q=a'%s",
-		"%s://u'x:%s@h.example/p", "%s://h.example/p#a'%s", "%s://h.example/p?next=https://o.example/q?k=%s",
-		"%s://h.example/redirect/https://o.example/x?k=%s", "%s://h.example/p?q=%s'", "%s://h.example:443/p?q='%s",
+		"%[1]s://h.example/p?q=%[2]s", "%[1]s://u:%[2]s@h.example/p", "%[1]s://h.example/p#%[2]s",
+		"%[1]s://h.example/p?q=a'%[2]s", "%[1]s://u'x:%[2]s@h.example/p", "%[1]s://h.example/p#a'%[2]s",
+		"%[1]s://h.example/p?next=https://o.example/q?k=%[2]s", "%[1]s://h.example/p?next=https://o.example/%[2]s",
+		"%[1]s://h.example/p?next=https://%[2]s.example/x", "%[1]s://h.example/p#next=https://o.example/%[2]s",
+		"%[1]s://h.example/p?a=https://o.example/x?b=https://%[2]s.example/%[2]s",
+		"%[1]s://h.example/p?next=wss://u:%[2]s@%[2]s.example/%[2]s",
+		"%[1]s://h.example/redirect/https://o.example/x?k=%[2]s", "%[1]s://h.example/p?q=%[2]s'",
+		"%[1]s://h.example:443/p?q='%[2]s",
 	}
 	rng := rand.New(rand.NewPCG(7, 11))
 
@@ -137,6 +180,7 @@ func TestErrorText_LinearCost(t *testing.T) {
 		{name: "only scheme starts", unit: "https://"},
 		{name: "only short scheme starts", unit: "a://"},
 		{name: "quoted URLs one after the other", unit: "'https://h/p?x=1'"},
+		{name: "URLs in the query of URLs", unit: "https://h/p?https://o/x"},
 	}
 
 	for _, tt := range tests {
@@ -155,6 +199,7 @@ func TestErrorText_LinearCost(t *testing.T) {
 func BenchmarkErrorText(b *testing.B) {
 	for name, unit := range map[string]string{
 		"scheme starts": "https://", "short scheme starts": "a://", "quoted URLs": "'https://h/p?x=1'",
+		"URLs in queries": "https://h/p?https://o/x",
 	} {
 		input := message(strings.Repeat(unit, (1<<20)/len(unit)))
 
@@ -162,6 +207,42 @@ func BenchmarkErrorText(b *testing.B) {
 			for range b.N {
 				_ = urlredact.ErrorText(input)
 			}
+		})
+	}
+}
+
+// A URL that sits in the query or the fragment of another one goes with it where a parsed URL is reduced: the query and
+// the fragment are dropped as a whole (the URL of a span, the URL of a status).
+func TestParsedURLs_NestedURLsGoWithTheQuery(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		raw          string
+		want         string
+		wantHostOnly string
+	}{
+		{
+			name: "in the query", raw: "https://h/p?next=https://o/SECRETMARKER",
+			want: "https://h/p", wantHostOnly: "https://h",
+		},
+		{
+			name: "in the fragment", raw: "https://h/p#https://SECRETMARKER.example/x",
+			want: "https://h/p", wantHostOnly: "https://h",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, urlredact.RedactURL(tt.raw))
+			assert.Equal(t, tt.wantHostOnly, urlredact.RedactSecretPathURL(tt.raw))
+
+			parsed, err := url.Parse(tt.raw)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, urlredact.WithoutSecrets(parsed).String(), "the URL of a span")
 		})
 	}
 }
