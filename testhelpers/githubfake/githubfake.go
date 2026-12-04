@@ -5,6 +5,7 @@
 package githubfake
 
 import (
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -187,9 +188,7 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 
 	status, body := issue(jwt)
 
-	for name, values := range header {
-		w.Header()[name] = values
-	}
+	maps.Copy(w.Header(), header)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
