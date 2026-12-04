@@ -1,6 +1,6 @@
 package modeldocs
 
-// AllFlags model info
+// AllFlags model info.
 // @Description AllFlags contains the full list of all the flags available for the user
 type AllFlags struct {
 	// flags is the list of flag for the user.
