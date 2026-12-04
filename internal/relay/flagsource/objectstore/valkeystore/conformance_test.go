@@ -64,7 +64,7 @@ func TestConformance_ValkeyStoreLister(t *testing.T) {
 		t.Helper()
 
 		stub := dialtest.StartStub(t, nil, nil)
-		store := storeOn(t, stub.Address(), withRetry, boundedReads)
+		store := storeOn(t, stub.Address(), withRetry, nil)
 
 		return storetest.ListerFixture{
 			Store:      store,
