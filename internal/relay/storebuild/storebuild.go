@@ -412,7 +412,7 @@ func MongoDB(
 		return nil, err
 	}
 
-	store, err := mongostore.New(ctx, &mongostore.Config{
+	store, err := mongostore.New(&mongostore.Config{
 		Tracing: providers, Logger: logctx.From(ctx), URI: uri, Database: conn.Database, CABundlePEM: caBundle,
 		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
 	})

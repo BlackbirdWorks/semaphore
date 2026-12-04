@@ -211,12 +211,12 @@ func clientRules() []clientRule {
 // clientPackageNames are the packages whose name is not the last element of their import path.
 func clientPackageNames() map[string]string {
 	return map[string]string{
-		pkgValkeyGo:                            "valkey",
-		"github.com/redis/go-redis/v9":         "redis",
+		pkgValkeyGo:                               "valkey",
+		"github.com/redis/go-redis/v9":            "redis",
 		"go.mongodb.org/mongo-driver/v2/mongo":    "mongo",
 		"go.mongodb.org/mongo-driver/v2/v2/mongo": "mongo",
-		"k8s.io/client-go/kubernetes":          "kubernetes",
-		pkgAzblob:                              "azblob",
+		"k8s.io/client-go/kubernetes":             "kubernetes",
+		pkgAzblob:                                 "azblob",
 	}
 }
 

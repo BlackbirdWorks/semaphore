@@ -87,8 +87,8 @@ type Store struct {
 var _ objectstore.ObjectStore = (*Store)(nil)
 
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
-// command is sent before the first Get. ctx is for the start of the client only: the reads take their own.
-func New(ctx context.Context, cfg *Config) (*Store, error) {
+// command is sent before the first Get. The reads take their own context.
+func New(cfg *Config) (*Store, error) {
 	switch {
 	case !storekit.ValidMongoDatabase(cfg.Database):
 		return nil, fmt.Errorf("%w: the database is not a valid MongoDB database name", objectstore.ErrInvalidConfig)

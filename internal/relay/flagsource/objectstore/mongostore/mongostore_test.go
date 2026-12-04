@@ -549,7 +549,6 @@ func TestMongoStore_Close(t *testing.T) {
 	srv.Set(database, collection, goffDocs()...)
 
 	store, err := mongostore.New(
-		t.Context(),
 		&mongostore.Config{URI: storekit.NewSecret(srv.URI()), Database: database},
 	)
 	require.NoError(t, err)

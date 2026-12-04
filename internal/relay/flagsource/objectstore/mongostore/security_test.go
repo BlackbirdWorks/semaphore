@@ -58,7 +58,7 @@ func TestMongoStore_Security(t *testing.T) {
 				URI: storekit.NewSecret(uri), Database: database, Logger: logger,
 			}
 
-			store, err := mongostore.New(t.Context(), cfg)
+			store, err := mongostore.New(cfg)
 			require.NoError(t, err)
 
 			srv.Inject(tcase.fault)
@@ -91,7 +91,7 @@ func TestMongoStore_Security(t *testing.T) {
 	t.Run("a setting that cannot be used", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := mongostore.New(t.Context(), &mongostore.Config{
+		_, err := mongostore.New(&mongostore.Config{
 			URI: storekit.NewSecret(
 				"mongodb://" + plantedUser + ":" + plantedPassword + "@h:1/?maxPoolSize=-1",
 			),
