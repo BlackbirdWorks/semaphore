@@ -467,6 +467,9 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 
 	prior := e.disabledAdminKeys()
 
+	// the flag sets are served from now on: the dates before this are not steps that took effect while they were served
+	candidate.markServed(clock.Now())
+
 	// the one store: a reader sees the old Runtime or the new one, never a mix
 	e.holder.store(ctx, candidate)
 	e.cur = candidate

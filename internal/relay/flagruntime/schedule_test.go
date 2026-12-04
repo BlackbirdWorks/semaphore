@@ -223,3 +223,29 @@ func BenchmarkEngine_ScheduleTick(b *testing.B) {
 		})
 	}
 }
+
+// A date that had passed when the flag set was first served is what it was built with, not a step that took effect: it
+// is not in the stamp, so the id of the events of a flag set with only old dates stays its ETag.
+func TestFlagSet_Stamp_IgnoresDatesBeforeTheFirstServing(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, flagruntime.Hooks{})
+	r.start()
+	r.feed(content(1, objs{
+		"f": obj(flagruntime.KindFlags, []byte(`
+old:
+  variations: {a: 1, b: 2}
+  defaultRule: {variation: a}
+  scheduledRollout:
+    - date: 2001-01-01T12:00:00Z
+      defaultRule: {variation: b}
+`)),
+		setsName: setsObj(t, fset("a", src("f"), keyA)),
+	}))
+	r.nextChange()
+
+	set, ok := r.holder.Load().FlagSetByName("a")
+	require.True(t, ok)
+
+	assert.Empty(t, set.Stamp(at(10, 0)))
+}
