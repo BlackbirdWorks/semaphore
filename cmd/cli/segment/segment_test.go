@@ -143,7 +143,12 @@ func runWith(
 		},
 	}
 
-	return segment.Run(ctx, args, streams, &deps)
+	err := segment.Run(ctx, args, streams, &deps)
+	if err != nil {
+		return fmt.Errorf("run: %w", err)
+	}
+
+	return nil
 }
 
 func files() map[string]string {

@@ -2,6 +2,7 @@ package resolver_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -762,7 +763,7 @@ func TestResolverConforms(t *testing.T) {
 
 				res, err := resolver.New(store, stack.opts)
 				if err != nil {
-					return segmenttest.Fixture{}, err
+					return segmenttest.Fixture{}, fmt.Errorf("new: %w", err)
 				}
 
 				return segmenttest.Fixture{

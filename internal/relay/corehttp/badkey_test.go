@@ -3,6 +3,7 @@ package corehttp_test
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -144,16 +145,29 @@ func (l *countingListener) Accept() (net.Conn, error) {
 }
 
 func (c *countingConn) Read(p []byte) (int, error) {
-	n, err := c.Conn.Read(p)
-	c.owner.read.Add(int64(n))
+	read, err := c.Conn.Read(p)
+	c.owner.read.Add(int64(read))
 
-	return n, err
+	if errors.Is(err, io.EOF) {
+		return read, io.EOF
+	}
+
+	if err != nil {
+		return read, fmt.Errorf("read: %w", err)
+	}
+
+	return read, nil
 }
 
 func (c *countingConn) Close() error {
 	c.once.Do(func() { close(c.owner.closed) })
 
-	return c.Conn.Close()
+	err := c.Conn.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }
 
 // A refused request does not make the server read its body: on HTTP/1 the answer carries "Connection: close" and the

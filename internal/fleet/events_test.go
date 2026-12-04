@@ -95,7 +95,12 @@ func (l *lockedBuffer) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.buf.Write(p)
+	got, err := l.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 // events returns the "event" attribute of the lines that the log exporter wrote.

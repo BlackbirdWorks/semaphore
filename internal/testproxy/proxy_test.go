@@ -3,6 +3,7 @@ package testproxy_test
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"net"
 	"sync/atomic"
 	"testing"
@@ -76,12 +77,15 @@ func dial(t *testing.T, proxy *testproxy.Proxy) net.Conn {
 func roundTrip(conn net.Conn, line string) (string, error) {
 	_, err := conn.Write([]byte(line + "\n"))
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("write: %w", err)
 	}
 
 	got, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		return got, fmt.Errorf("read string: %w", err)
+	}
 
-	return got, err
+	return got, nil
 }
 
 func TestProxy_ForwardsBothWays(t *testing.T) {

@@ -3,6 +3,7 @@ package segmenttest_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"slices"
 	"strconv"
@@ -41,7 +42,12 @@ func (b *brokenSource) Version(ctx context.Context, name string) (string, error)
 	case defVersionConstant:
 		return "1", nil
 	case defIgnoresCtx:
-		return b.inner.Version(context.WithoutCancel(ctx), name)
+		got, err := b.inner.Version(context.WithoutCancel(ctx), name)
+		if err != nil {
+			return got, fmt.Errorf("version: %w", err)
+		}
+
+		return got, nil
 	case defVersionEveryCall:
 		b.mu.Lock()
 		b.calls++
@@ -64,7 +70,12 @@ func (b *brokenSource) Version(ctx context.Context, name string) (string, error)
 		return strconv.Itoa(total), nil
 	}
 
-	return b.inner.Version(ctx, name)
+	got, err := b.inner.Version(ctx, name)
+	if err != nil {
+		return got, fmt.Errorf("version: %w", err)
+	}
+
+	return got, nil
 }
 
 func (b *brokenSource) Members(ctx context.Context, name string) iter.Seq2[string, error] {

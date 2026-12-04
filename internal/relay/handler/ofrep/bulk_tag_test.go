@@ -4,6 +4,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -724,7 +725,12 @@ func (b *behindResolver) Refresh(ctx context.Context) (service.RefreshOutcome, e
 		b.Set, b.Err = nil, errKeyRemoved
 	}
 
-	return service.RefreshOutcome{Changed: true, Applied: true}, ctx.Err()
+	err := ctx.Err()
+	if err != nil {
+		return service.RefreshOutcome{Changed: true, Applied: true}, fmt.Errorf("context: %w", err)
+	}
+
+	return service.RefreshOutcome{Changed: true, Applied: true}, nil
 }
 
 func newBehindResolver(t *testing.T) *behindResolver {
@@ -823,9 +829,13 @@ func bulkRequest(t *testing.T, ctrl *ofrep.EvaluateCtrl, query string) (*httptes
 	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 
 	rec := httptest.NewRecorder()
-	err := ctrl.BulkEvaluate(rec, req)
 
-	return rec, err
+	err := ctrl.BulkEvaluate(rec, req)
+	if err != nil {
+		return rec, fmt.Errorf("bulk evaluate: %w", err)
+	}
+
+	return rec, nil
 }
 
 // A client that names a configuration that never comes costs the control plane at most one check per interval, and

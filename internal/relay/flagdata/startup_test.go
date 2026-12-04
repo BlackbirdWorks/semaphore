@@ -101,7 +101,12 @@ func (l *syncLogs) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.sb.Write(p)
+	got, err := l.sb.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (l *syncLogs) String() string {

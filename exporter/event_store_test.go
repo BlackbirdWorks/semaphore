@@ -548,7 +548,7 @@ func Test_ProcessPendingEvents_SameConsumerConcurrentCallsDoNotDuplicate(t *test
 
 		err := ctx.Err()
 		if err != nil {
-			return err
+			return fmt.Errorf("context: %w", err)
 		}
 
 		return nil
@@ -827,8 +827,11 @@ func TestEventStore_LaggardEvictionSparesTheBatchInFlight(t *testing.T) {
 						return nil
 					},
 				)
+				if err != nil {
+					return got, fmt.Errorf("process pending batches: %w", err)
+				}
 
-				return got, err
+				return got, nil
 			}
 
 			first, err := run(tt.failFirst, bytesEvent("a5"))

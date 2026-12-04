@@ -3,6 +3,7 @@ package semaphore_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -330,7 +331,12 @@ type namedResolver struct {
 func (r *namedResolver) FlagSetName(apiKey string) (string, error) {
 	r.nameLookups.Add(1)
 
-	return r.Resolver.FlagSetName(apiKey)
+	got, err := r.Resolver.FlagSetName(apiKey)
+	if err != nil {
+		return got, fmt.Errorf("flag set name: %w", err)
+	}
+
+	return got, nil
 }
 
 // The span attributes of the evaluation, the value among them, are built only when the span records.

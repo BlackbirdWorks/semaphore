@@ -37,7 +37,12 @@ const (
 
 // read is one Get at the size limit of the tests.
 func read(ctx context.Context, store *mongostore.Store, key, etag string) (objectstore.Object, error) {
-	return store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+	got, err := store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+	if err != nil {
+		return got, fmt.Errorf("get: %w", err)
+	}
+
+	return got, nil
 }
 
 // storeOn builds a store of the database of the tests on the URI; mod adjusts the setting.
@@ -81,7 +86,12 @@ func (l *lockedBuffer) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.buf.Write(p)
+	got, err := l.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (l *lockedBuffer) String() string {

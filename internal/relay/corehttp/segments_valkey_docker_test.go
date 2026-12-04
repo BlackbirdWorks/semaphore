@@ -253,8 +253,11 @@ func tryEval(rig *v2, flag, key string) (evalBody, error) {
 	var got evalBody
 
 	err = jsonv2.Unmarshal(body, &got, jsonkit.Lenient())
+	if err != nil {
+		return got, fmt.Errorf("unmarshal: %w", err)
+	}
 
-	return got, err
+	return got, nil
 }
 
 var errNotOK = errors.New("the status is not 200")

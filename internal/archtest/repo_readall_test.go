@@ -1,6 +1,7 @@
 package archtest_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -120,7 +121,7 @@ func scanReadAll(t *testing.T, root string) map[string]int {
 
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
-			return relErr
+			return fmt.Errorf("rel: %w", relErr)
 		}
 
 		rel = filepath.ToSlash(rel)

@@ -3,6 +3,7 @@ package redissegment_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -1034,7 +1035,7 @@ func TestProviderConformsOnTheFakeStore(t *testing.T) {
 					&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
 				)
 				if err != nil {
-					return segmenttest.Fixture{}, err
+					return segmenttest.Fixture{}, fmt.Errorf("new: %w", err)
 				}
 
 				backend := newFaultBackend(store)
@@ -1085,7 +1086,7 @@ func (b *faultBackend) exec(ctx context.Context) error {
 		select {
 		case <-gate:
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("context: %w", ctx.Err())
 		}
 	}
 

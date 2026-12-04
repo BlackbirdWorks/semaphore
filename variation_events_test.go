@@ -3,6 +3,7 @@ package semaphore_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -56,7 +57,12 @@ func (*finalFlushHookExporter) IsBulk() bool { return true }
 func (e *finalFlushHookExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
 	e.once.Do(e.onFinalFlush)
 
-	return ctx.Err()
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("context: %w", err)
+	}
+
+	return nil
 }
 
 // An evaluation that is still running when the client is closed (a request that obtained a flag
@@ -751,8 +757,11 @@ func TestVariation_ReturnedMetadataBelongsToTheCaller(t *testing.T) {
 			flagKey: "disabled-flag",
 			evaluate: func(client *semaphore.Client) (map[string]any, error) {
 				res, err := client.RawVariation("disabled-flag", user, nil)
+				if err != nil {
+					return res.Metadata, fmt.Errorf("raw variation: %w", err)
+				}
 
-				return res.Metadata, err
+				return res.Metadata, nil
 			},
 			wantMetadata: map[string]any{"owner": "team-a"},
 		},
@@ -761,8 +770,11 @@ func TestVariation_ReturnedMetadataBelongsToTheCaller(t *testing.T) {
 			flagKey: "object-flag",
 			evaluate: func(client *semaphore.Client) (map[string]any, error) {
 				res, err := client.BoolVariationDetails("object-flag", user, false)
+				if err != nil {
+					return res.Metadata, fmt.Errorf("bool variation details: %w", err)
+				}
 
-				return res.Metadata, err
+				return res.Metadata, nil
 			},
 			wantMetadata: map[string]any{"owner": "team-b"},
 			wantErr:      true,
@@ -805,36 +817,48 @@ func TestJSONVariation_MissingFlagReturnsTheDefault(t *testing.T) {
 		{
 			name: "object, nil default",
 			evaluate: func(client *semaphore.Client) (any, error) {
-				v, err := client.JSONVariation("missing", user, nil)
+				value, err := client.JSONVariation("missing", user, nil)
+				if err != nil {
+					return value, fmt.Errorf("jsonvariation: %w", err)
+				}
 
-				return v, err
+				return value, nil
 			},
 			want: map[string]any(nil),
 		},
 		{
 			name: "object, default",
 			evaluate: func(client *semaphore.Client) (any, error) {
-				v, err := client.JSONVariation("missing", user, map[string]any{"a": 1})
+				value, err := client.JSONVariation("missing", user, map[string]any{"a": 1})
+				if err != nil {
+					return value, fmt.Errorf("jsonvariation: %w", err)
+				}
 
-				return v, err
+				return value, nil
 			},
 			want: map[string]any{"a": 1},
 		},
 		{
 			name: "array, nil default",
 			evaluate: func(client *semaphore.Client) (any, error) {
-				v, err := client.JSONArrayVariation("missing", user, nil)
+				value, err := client.JSONArrayVariation("missing", user, nil)
+				if err != nil {
+					return value, fmt.Errorf("jsonarray variation: %w", err)
+				}
 
-				return v, err
+				return value, nil
 			},
 			want: []any(nil),
 		},
 		{
 			name: "array, default",
 			evaluate: func(client *semaphore.Client) (any, error) {
-				v, err := client.JSONArrayVariation("missing", user, []any{"a"})
+				value, err := client.JSONArrayVariation("missing", user, []any{"a"})
+				if err != nil {
+					return value, fmt.Errorf("jsonarray variation: %w", err)
+				}
 
-				return v, err
+				return value, nil
 			},
 			want: []any{"a"},
 		},

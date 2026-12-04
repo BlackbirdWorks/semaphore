@@ -56,7 +56,12 @@ func (c *requestCounter) RoundTrip(req *http.Request) (*http.Response, error) {
 		}
 	}
 
-	return http.DefaultTransport.RoundTrip(req)
+	got, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		return got, fmt.Errorf("round trip: %w", err)
+	}
+
+	return got, nil
 }
 
 // The relay on a gopherstack bucket: it finds the flag set files with one list a round, asks the one flag file they
@@ -116,7 +121,12 @@ func (o *outage) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, errStoreDown
 	}
 
-	return http.DefaultTransport.RoundTrip(req)
+	got, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		return got, fmt.Errorf("round trip: %w", err)
+	}
+
+	return got, nil
 }
 
 // A restart with the bucket unreachable serves the state of the last run, and the generation goes on from it.

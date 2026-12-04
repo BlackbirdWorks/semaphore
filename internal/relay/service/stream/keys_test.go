@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -648,7 +649,12 @@ func (d *deadlineLog) SetWriteDeadline(deadline time.Time) error {
 	d.deadlines = append(d.deadlines, deadline)
 	d.mu.Unlock()
 
-	return http.NewResponseController(d.ResponseWriter).SetWriteDeadline(deadline)
+	err := http.NewResponseController(d.ResponseWriter).SetWriteDeadline(deadline)
+	if err != nil {
+		return fmt.Errorf("set write deadline: %w", err)
+	}
+
+	return nil
 }
 
 func (d *deadlineLog) Unwrap() http.ResponseWriter { return d.ResponseWriter }

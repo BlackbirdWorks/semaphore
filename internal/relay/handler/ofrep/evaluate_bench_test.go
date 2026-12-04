@@ -2,6 +2,8 @@ package ofrep_test
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,8 +41,19 @@ func (w *sinkWriter) WriteHeader(status int) { w.status = status }
 // rewind is a request body that is read again and again.
 type rewind struct{ reader bytes.Reader }
 
-func (r *rewind) Read(p []byte) (int, error) { return r.reader.Read(p) }
-func (*rewind) Close() error                 { return nil }
+func (r *rewind) Read(p []byte) (int, error) {
+	got, err := r.reader.Read(p)
+	if errors.Is(err, io.EOF) {
+		return got, io.EOF
+	}
+
+	if err != nil {
+		return got, fmt.Errorf("read: %w", err)
+	}
+
+	return got, nil
+}
+func (*rewind) Close() error { return nil }
 
 // benchRequest is one request that a benchmark sends over and over: building a request and a recorder per iteration
 // would be most of what the benchmark measures.

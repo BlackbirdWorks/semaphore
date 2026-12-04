@@ -431,18 +431,22 @@ func TestFlagsTree_LibraryErrors(t *testing.T) {
 		X int `yaml:"x"`
 	}
 
+	// outcome carries the error of the reader as a value: the test asserts that the error is the one of the library,
+	// not wrapped by the helper that runs the reader.
+	type outcome struct{ err error }
+
 	tests := []struct {
-		run      func(t *testing.T) error
+		run      func(t *testing.T) outcome
 		libError func() error
 		name     string
 		wantType bool
 	}{
 		{
 			name: "ParseFlagsTree, a syntax error",
-			run: func(*testing.T) error {
+			run: func(*testing.T) outcome {
 				_, err := flagspec.ParseFlagsTree([]byte("a: [\n"))
 
-				return err
+				return outcome{err: err}
 			},
 			libError: func() error {
 				var doc yaml.Node
@@ -452,20 +456,20 @@ func TestFlagsTree_LibraryErrors(t *testing.T) {
 		},
 		{
 			name: "Decode, a value of the wrong type",
-			run: func(t *testing.T) error {
+			run: func(t *testing.T) outcome {
 				t.Helper()
 
 				tree, err := flagspec.ParseFlagsTree([]byte("a: {x: text}\n"))
 				require.NoError(t, err)
 
-				return tree.Decode(&map[string]value{})
+				return outcome{err: tree.Decode(&map[string]value{})}
 			},
 			libError: func() error { return yaml.Unmarshal([]byte("a: {x: text}\n"), &map[string]value{}) },
 			wantType: true,
 		},
 		{
 			name: "DecodeEntries, a value of the wrong type",
-			run: func(t *testing.T) error {
+			run: func(t *testing.T) outcome {
 				t.Helper()
 
 				tree, err := flagspec.ParseFlagsTree([]byte("a: {x: text}\n"))
@@ -474,7 +478,7 @@ func TestFlagsTree_LibraryErrors(t *testing.T) {
 				entries, plain := tree.Entries()
 				require.True(t, plain)
 
-				return tree.DecodeEntries(entries, &map[string]value{})
+				return outcome{err: tree.DecodeEntries(entries, &map[string]value{})}
 			},
 			libError: func() error { return yaml.Unmarshal([]byte("a: {x: text}\n"), &map[string]value{}) },
 			wantType: true,
@@ -485,7 +489,7 @@ func TestFlagsTree_LibraryErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := tt.run(t)
+			got := tt.run(t).err
 			want := tt.libError()
 
 			require.Error(t, got)
@@ -504,12 +508,12 @@ func TestFlagsTree_LibraryErrors(t *testing.T) {
 func readWhole(data string) (flagspec.Flags, error) {
 	flags, _, err := flagspec.UnmarshalFlags([]byte(data), flagspec.FormatYAML)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("unmarshal flags: %w", err)
 	}
 
 	err = flagspec.ValidateFlags(flags)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("validate flags: %w", err)
 	}
 
 	return flags, nil
@@ -532,7 +536,11 @@ func readByEntries(t *testing.T, data string) (int, error) {
 		total += step
 	}
 
-	return total, err
+	if err != nil {
+		return total, fmt.Errorf("read entries: %w", err)
+	}
+
+	return total, nil
 }
 
 // ReadEntries refuses what the read of the whole file refuses, and gives the flags that it gives.

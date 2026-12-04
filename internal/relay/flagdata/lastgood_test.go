@@ -487,7 +487,11 @@ func (s *tearingStore) Get(ctx context.Context, req objectstore.GetRequest) (obj
 		}
 	}
 
-	return obj, err
+	if err != nil {
+		return obj, fmt.Errorf("get: %w", err)
+	}
+
+	return obj, nil
 }
 
 func appendTo(path, text string) error {

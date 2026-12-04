@@ -3,6 +3,7 @@ package relayapp_test
 import (
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -36,7 +37,7 @@ type brokenFS struct {
 func (b *brokenFS) Open(dir string) (statedir.Root, error) {
 	root, err := b.FS.Open(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open: %w", err)
 	}
 
 	b.mu.Lock()

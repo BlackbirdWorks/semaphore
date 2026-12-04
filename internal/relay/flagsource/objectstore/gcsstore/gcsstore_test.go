@@ -595,10 +595,20 @@ func (c *capture) Write(data []byte) (int, error) {
 	defer c.mu.Unlock()
 
 	if c.released {
-		return os.Stderr.Write(data)
+		got, err := os.Stderr.Write(data)
+		if err != nil {
+			return got, fmt.Errorf("write: %w", err)
+		}
+
+		return got, nil
 	}
 
-	return c.buf.Write(data)
+	got, err := c.buf.Write(data)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (c *capture) String() string {

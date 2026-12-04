@@ -1,6 +1,7 @@
 package flagspec_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -426,7 +427,11 @@ func decodeWith(which decoderUnderTest, data string) error {
 		_, _, err = flagspec.UnmarshalFlags([]byte(data), flagspec.FormatYAML)
 	}
 
-	return err
+	if err != nil {
+		return fmt.Errorf("unmarshal flags: %w", err)
+	}
+
+	return nil
 }
 
 // TestErrorsNeverQuoteValues feeds malformed documents whose values are canaries to the decoder each one is aimed

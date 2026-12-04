@@ -2,6 +2,7 @@ package connection_test
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -69,8 +70,11 @@ func headAt(t *testing.T, client *s3.Client, endpoint string) error {
 	_, err := client.HeadObject(t.Context(), headInputFor(), func(opts *s3.Options) {
 		opts.BaseEndpoint = aws.String(endpoint)
 	})
+	if err != nil {
+		return fmt.Errorf("head object: %w", err)
+	}
 
-	return err
+	return nil
 }
 
 func headInputFor() *s3.HeadObjectInput {

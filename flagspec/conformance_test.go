@@ -3,6 +3,7 @@ package flagspec_test
 import (
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -74,7 +75,11 @@ func load(t *testing.T, path string) (*vector, error) {
 		out.manifestFile = "manifest-segments.yaml"
 	}
 
-	return out, err
+	if err != nil {
+		return out, fmt.Errorf("unmarshal flags: %w", err)
+	}
+
+	return out, nil
 }
 
 func (v *vector) validate(t *testing.T) error {
@@ -82,9 +87,19 @@ func (v *vector) validate(t *testing.T) error {
 
 	switch {
 	case v.segments != nil:
-		return flagspec.ValidateSegments(v.segments)
+		callErr := flagspec.ValidateSegments(v.segments)
+		if callErr != nil {
+			return fmt.Errorf("validate segments: %w", callErr)
+		}
+
+		return nil
 	case v.document != nil:
-		return flagspec.Validate(v.document)
+		callErr := flagspec.Validate(v.document)
+		if callErr != nil {
+			return fmt.Errorf("validate: %w", callErr)
+		}
+
+		return nil
 	case v.set != nil:
 		raw, err := os.ReadFile(filepath.Join(vectors, "valid", v.manifestFile))
 		require.NoError(t, err)
@@ -92,19 +107,39 @@ func (v *vector) validate(t *testing.T) error {
 		document, _, err := flagspec.Unmarshal(raw)
 		require.NoError(t, err)
 
-		return flagspec.ValidateFlagSet(v.set, document)
+		callErr := flagspec.ValidateFlagSet(v.set, document)
+		if callErr != nil {
+			return fmt.Errorf("validate flag set: %w", callErr)
+		}
+
+		return nil
 	default:
-		return flagspec.ValidateFlags(v.flags)
+		callErr := flagspec.ValidateFlags(v.flags)
+		if callErr != nil {
+			return fmt.Errorf("validate flags: %w", callErr)
+		}
+
+		return nil
 	}
 }
 
 // marshal writes a document or a flag-set vector back in YAML: the documents that the relay builds itself.
 func (v *vector) marshal() ([]byte, error) {
 	if v.document != nil {
-		return flagspec.Marshal(v.document)
+		got, err := flagspec.Marshal(v.document)
+		if err != nil {
+			return got, fmt.Errorf("marshal: %w", err)
+		}
+
+		return got, nil
 	}
 
-	return flagspec.MarshalFlagSet(v.set)
+	got, err := flagspec.MarshalFlagSet(v.set)
+	if err != nil {
+		return got, fmt.Errorf("marshal flag set: %w", err)
+	}
+
+	return got, nil
 }
 
 // check decodes and validates one vector the way the relay does and returns the unknown fields and the first
@@ -428,7 +463,7 @@ func readDocument(marshal func(*flagspec.Document) ([]byte, error)) func([]byte)
 	return func(data []byte) (any, []byte, []string, error) {
 		doc, info, err := flagspec.Unmarshal(data)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, fmt.Errorf("unmarshal: %w", err)
 		}
 
 		var out []byte
@@ -447,7 +482,7 @@ func readFlagSet(
 	return func(data []byte) (any, []byte, []string, error) {
 		doc, info, err := flagspec.UnmarshalFlagSet(data)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, fmt.Errorf("unmarshal flag set: %w", err)
 		}
 
 		var out []byte
@@ -464,7 +499,7 @@ func readFlags(format string) func([]byte) (any, []byte, []string, error) {
 	return func(data []byte) (any, []byte, []string, error) {
 		flags, info, err := flagspec.UnmarshalFlags(data, format)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, fmt.Errorf("unmarshal flags: %w", err)
 		}
 
 		return flags, nil, info.UnknownFields, nil
@@ -596,7 +631,7 @@ func readSegments() func([]byte) (any, []byte, []string, error) {
 	return func(data []byte) (any, []byte, []string, error) {
 		doc, info, err := flagspec.UnmarshalSegments(data)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, fmt.Errorf("unmarshal segments: %w", err)
 		}
 
 		return doc, nil, info.UnknownFields, nil

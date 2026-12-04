@@ -3,6 +3,7 @@ package exporter_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -36,7 +37,12 @@ func (s *slowExporter) Export(ctx context.Context, _ []exporter.ExportableEvent)
 	s.exportCall.Add(1)
 	time.Sleep(s.delay)
 
-	return ctx.Err()
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("context: %w", err)
+	}
+
+	return nil
 }
 
 func (*slowExporter) IsBulk() bool {

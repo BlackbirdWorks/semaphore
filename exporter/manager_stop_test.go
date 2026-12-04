@@ -2,6 +2,7 @@ package exporter_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -43,7 +44,7 @@ func (h *hungExporter) Export(ctx context.Context, events []exporter.ExportableE
 			case <-ctx.Done():
 				h.cancelled.Store(true)
 
-				return context.Cause(ctx)
+				return fmt.Errorf("context: %w", context.Cause(ctx))
 			case <-h.release:
 			}
 		} else {

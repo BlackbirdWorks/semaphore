@@ -2,6 +2,7 @@ package gcstorageretriever_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -212,5 +213,10 @@ func (d downloadFault) RoundTrip(req *http.Request) (*http.Response, error) {
 		}, nil
 	}
 
-	return d.base.RoundTrip(req)
+	got, err := d.base.RoundTrip(req)
+	if err != nil {
+		return got, fmt.Errorf("round trip: %w", err)
+	}
+
+	return got, nil
 }

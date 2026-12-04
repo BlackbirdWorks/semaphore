@@ -166,7 +166,12 @@ func (r *runner) post(ctx context.Context, path, key string, body, out any) erro
 		return &statusError{Code: resp.StatusCode, Body: raw}
 	}
 
-	return jsonv2.Unmarshal(raw, out, jsonkit.Lenient())
+	callErr := jsonv2.Unmarshal(raw, out, jsonkit.Lenient())
+	if callErr != nil {
+		return fmt.Errorf("unmarshal: %w", callErr)
+	}
+
+	return nil
 }
 
 // verdict says which generations a response may have been served from, given the phase before the request was sent and

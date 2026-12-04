@@ -3,6 +3,7 @@ package poller_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -36,7 +37,12 @@ func (r *recorder) wait(ctx context.Context, d time.Duration, wake <-chan struct
 	if len(r.waits) >= r.after {
 		r.cancel()
 
-		return ctx.Err()
+		err := ctx.Err()
+		if err != nil {
+			return fmt.Errorf("context: %w", err)
+		}
+
+		return nil
 	}
 
 	return nil

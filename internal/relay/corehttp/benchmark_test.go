@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -459,8 +460,19 @@ type rewindBody struct {
 	reader bytes.Reader
 }
 
-func (b *rewindBody) Read(p []byte) (int, error) { return b.reader.Read(p) }
-func (*rewindBody) Close() error                 { return nil }
+func (b *rewindBody) Read(p []byte) (int, error) {
+	got, err := b.reader.Read(p)
+	if errors.Is(err, io.EOF) {
+		return got, io.EOF
+	}
+
+	if err != nil {
+		return got, fmt.Errorf("read: %w", err)
+	}
+
+	return got, nil
+}
+func (*rewindBody) Close() error { return nil }
 
 // leanRequest is one request that is sent over and over through the handler chain of the relay, with the writer that
 // keeps the status only.

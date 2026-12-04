@@ -2,6 +2,7 @@ package exporter_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -306,8 +307,11 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 						return nil
 					},
 				)
+				if err != nil {
+					return got, keys, fmt.Errorf("process pending batches: %w", err)
+				}
 
-				return got, keys, err
+				return got, keys, nil
 			}
 
 			sent := 0
@@ -378,7 +382,12 @@ type formatCounter struct {
 func (f *formatCounter) FormatInJSON() ([]byte, error) {
 	f.formats.Add(1)
 
-	return f.FeatureEvent.FormatInJSON()
+	got, err := f.FeatureEvent.FormatInJSON()
+	if err != nil {
+		return got, fmt.Errorf("format in json: %w", err)
+	}
+
+	return got, nil
 }
 
 // TestNewManager_SizesAnEventOnce: with a byte limit an event is formatted once for its size, when the store takes

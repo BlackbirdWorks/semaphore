@@ -498,7 +498,7 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 					strings.NewReader(contextTargetingKeySomeKeyCompact),
 				)
 				if err != nil {
-					return nil, err
+					return nil, fmt.Errorf("new request with context: %w", err)
 				}
 
 				req.Header.Set("Content-Type", protocol.MIMEApplicationJSON)

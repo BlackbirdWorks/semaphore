@@ -58,7 +58,12 @@ func (c *counter) parse(query string) (*parser.Evaluator, error) {
 
 	c.parses.Add(1)
 
-	return parser.NewEvaluator(query)
+	got, err := parser.NewEvaluator(query)
+	if err != nil {
+		return got, fmt.Errorf("new evaluator: %w", err)
+	}
+
+	return got, nil
 }
 
 // cached is whether the query has an evaluator in the cache.

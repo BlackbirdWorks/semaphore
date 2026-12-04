@@ -1015,7 +1015,7 @@ func (e *snapEnv) seed(name string, ids []string) error {
 
 	err := e.srv.client.Del(ctx, e.setKey(name)).Err()
 	if err != nil {
-		return err
+		return fmt.Errorf("delete set: %w", err)
 	}
 
 	for start := 0; start < len(ids); start += seedChunk {
@@ -1026,13 +1026,18 @@ func (e *snapEnv) seed(name string, ids []string) error {
 
 		err = e.srv.client.SAdd(ctx, e.setKey(name), members...).Err()
 		if err != nil {
-			return err
+			return fmt.Errorf("add members: %w", err)
 		}
 	}
 
 	e.bumps++
 
-	return e.srv.client.Set(ctx, e.prefix+name+":version", "v"+strconv.Itoa(e.bumps), 0).Err()
+	err = e.srv.client.Set(ctx, e.prefix+name+":version", "v"+strconv.Itoa(e.bumps), 0).Err()
+	if err != nil {
+		return fmt.Errorf("set version: %w", err)
+	}
+
+	return nil
 }
 
 //nolint:paralleltest // the suite measures the allocations of the whole process in one case, and the stores are shared

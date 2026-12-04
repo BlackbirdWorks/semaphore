@@ -55,7 +55,12 @@ func storeOn(t *testing.T, address string, mod func(*configmapstore.Config)) *co
 
 // read is one Get at the size limit of the tests.
 func read(ctx context.Context, store *configmapstore.Store, key, etag string) (objectstore.Object, error) {
-	return store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+	got, err := store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+	if err != nil {
+		return got, fmt.Errorf("get: %w", err)
+	}
+
+	return got, nil
 }
 
 // backend arranges the ConfigMap of the fake for the conformance suites.
