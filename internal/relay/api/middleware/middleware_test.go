@@ -901,3 +901,34 @@ func TestRoutePattern(t *testing.T) {
 		})
 	}
 }
+
+func TestNoSniff(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		handler    http.Handler
+		name       string
+		wantStatus int
+	}{
+		{name: "not found", handler: http.NotFoundHandler(), wantStatus: http.StatusNotFound},
+		{name: "a handler that writes nothing", handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+			wantStatus: http.StatusOK},
+		{name: "a handler that writes a body", handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, "{}")
+		}), wantStatus: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rec := httptest.NewRecorder()
+			middleware.NoSniff()(
+				tt.handler,
+			).ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, protocol.NoSniff, rec.Header().Get(protocol.HeaderContentTypeOptions))
+		})
+	}
+}

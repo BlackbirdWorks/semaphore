@@ -33,7 +33,8 @@ import (
 //  3. the access log, with the status that was sent (a recovered panic is a 500 record, at the error level). It is
 //     outside cleanpath: it logs the request as the client sent it, an unclean path included;
 //  4. cleanpath: the path is cleaned (double slash, dot segments) before the mux routes it;
-//  5. the version header, so that every answer carries it, the 500 of a recovered panic included;
+//  5. the version header and X-Content-Type-Options: nosniff, so that every answer carries them, the 500 of a
+//     recovered panic included;
 //  6. the request body dump (debug level) and the HTTP metrics (API listener only);
 //  7. CORS (answers the preflight requests, so these are logged, traced and counted too);
 //  8. the panic recovery, innermost: it logs the panic with the error level and answers 500, which the middleware
@@ -142,6 +143,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		s.accessLog(),
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
+		middleware.NoSniff(),
 		middleware.BodyDump(bodyDumpSkipper(s.logger), bodyDumpHandler()),
 	)
 	if httpMetrics != nil {
@@ -196,6 +198,7 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		s.accessLog(),
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
+		middleware.NoSniff(),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)

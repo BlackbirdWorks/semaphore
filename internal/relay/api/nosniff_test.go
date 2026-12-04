@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -97,4 +98,66 @@ func TestResponses_DoNotEchoMarkupAndForbidSniffing(t *testing.T) {
 		assert.Equal(t, "text/event-stream", resp.Header.Get(protocol.HeaderContentType))
 		assert.Equal(t, protocol.NoSniff, resp.Header.Get(protocol.HeaderContentTypeOptions))
 	})
+}
+
+// TestResponses_AllForbidSniffing checks the header on the answers that no handler of the relay writes JSON for
+// itself: the refusal of a key, the errors of huma, the 404 of the router (it has no 405), the success of a huma
+// operation, a handler that writes its own body, and the ops listener.
+func TestResponses_AllForbidSniffing(t *testing.T) {
+	t.Parallel()
+
+	conf := testConfig(t)
+	conf.keys = mock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
+	baseURL := startFixtureServer(t, conf)
+
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		body       string
+		apiKey     string
+		wantStatus int
+		ops        bool
+	}{
+		{name: "refusal of a missing key", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: `{}`,
+			wantStatus: http.StatusUnauthorized},
+		{name: "huma error of a bad body", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: `{`,
+			apiKey: fixtureEvalKey, wantStatus: http.StatusBadRequest},
+		{name: "router 404", method: http.MethodGet, path: "/no/such/route", wantStatus: http.StatusNotFound},
+		{name: "wrong method (the router answers 404 for it)", method: http.MethodDelete,
+			path: "/ofrep/v1/evaluate/flags", wantStatus: http.StatusNotFound},
+		{name: "success of an operation", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags",
+			body: `{"context":{"targetingKey":"k"}}`, apiKey: fixtureEvalKey, wantStatus: http.StatusOK},
+		{name: "ops listener 404", method: http.MethodGet, path: "/no/such/route", ops: true,
+			wantStatus: http.StatusNotFound},
+		{name: "ops listener health", method: http.MethodGet, path: healthPath, ops: true, wantStatus: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			base := baseURL
+			if tt.ops {
+				base = conf.opsURL
+			}
+
+			req, err := http.NewRequestWithContext(t.Context(), tt.method, base+tt.path, strings.NewReader(tt.body))
+			require.NoError(t, err)
+
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			if tt.apiKey != "" {
+				req.Header.Set("X-API-Key", tt.apiKey)
+			}
+
+			resp, err := testclient.New(t).Do(req)
+			require.NoError(t, err)
+
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+			assert.Equal(t, protocol.NoSniff, resp.Header.Get(protocol.HeaderContentTypeOptions))
+		})
+	}
 }

@@ -5,5 +5,6 @@ Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Vary: Origin
 X-Gofeatureflag-Version: v0.0.0-fixture
 X-Semaphore-Version: v0.0.0-fixture
+X-Content-Type-Options: nosniff
 ---
 "{\"flags\":{\"test-flag\":{\"variations\":{\"Default\":false,\"False\":false,\"True\":true},\"targeting\":[{\"name\":\"rule1\",\"query\":\"key eq \\\"random-key\\\"\",\"percentage\":{\"False\":0,\"True\":100}}],\"defaultRule\":{\"name\":\"defaultRule\",\"variation\":\"Default\"},\"trackEvents\":true,\"metadata\":{\"defaultValue\":false,\"description\":\"this is a simple feature flag\",\"issue-link\":\"https://jira.xxx/GOFF-01\"}},\"test-flag2\":{\"variations\":{\"Default\":false,\"False\":false,\"True\":true},\"targeting\":[{\"name\":\"rule1\",\"query\":\"key eq \\\"not-a-key\\\"\",\"percentage\":{\"False\":0,\"True\":100}}],\"defaultRule\":{\"name\":\"defaultRule\",\"variation\":\"Default\"},\"trackEvents\":true,\"metadata\":{\"defaultValue\":false}}}}\n"

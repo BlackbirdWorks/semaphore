@@ -4,5 +4,6 @@ Etag: "311-35b0df80e7ebf5612cdccfcd9afcea11b95f2e1e"
 Vary: Origin
 X-Gofeatureflag-Version: v0.0.0-fixture
 X-Semaphore-Version: v0.0.0-fixture
+X-Content-Type-Options: nosniff
 ---
 "{\"flags\":[{\"key\":\"test-flag\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"Default\",\"metadata\":{\"defaultValue\":false,\"description\":\"this is a simple feature flag\",\"issue-link\":\"https://jira.xxx/GOFF-01\"}},{\"key\":\"test-flag2\",\"value\":false,\"reason\":\"STATIC\",\"variant\":\"Default\",\"metadata\":{\"defaultValue\":false}}]}\n"
