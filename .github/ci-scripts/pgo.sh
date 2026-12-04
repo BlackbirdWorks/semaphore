@@ -26,7 +26,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 
 # The hot path of AGENTS.md: the packages whose benchmarks must not regress, with the relay handlers.
-bench_pkgs=(. ./rules/parser ./modules/core/flagdef ./internal/cache ./cmd/relayproxy/corehttp ./cmd/relayproxy/handler/ofrep)
+bench_pkgs=(. ./rules/parser ./modules/core/flagdef ./internal/cache ./internal/relay/corehttp ./internal/relay/handler/ofrep)
 
 # The groups of the profile: NAME|TAGS|TEST PATTERN. One go test per group, so each writes its own CPU profile. TAGS is a
 # go build tag list, empty for none. The groups with the docker tag need the emulator image (pulled by the test helpers).

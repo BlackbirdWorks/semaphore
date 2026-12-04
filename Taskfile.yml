@@ -212,7 +212,7 @@ tasks:
           -v "$(pwd):/go/src/github.com/blackbirdworks/semaphore" \
           -p 1031:1031 cosmtrek/air \
           --build.cmd "GOWORK={{.GOWORK_VAL}} go build -o out/bin/semaphore ./cmd/relayproxy/" \
-          --build.full_bin "cd cmd/relayproxy/testdata/dockerhub-example && /go/src/github.com/blackbirdworks/semaphore/out/bin/semaphore --config bootstrap.yaml"
+          --build.full_bin "cd internal/relay/testdata/dockerhub-example && /go/src/github.com/blackbirdworks/semaphore/out/bin/semaphore --config bootstrap.yaml"
 
   test:
     desc: Run every test type (unit, integration, e2e); one coverage/log file per suite
@@ -528,7 +528,7 @@ tasks:
     cmds:
       - |
         which govulncheck > /dev/null 2>&1 || {{.GOCMD}} install golang.org/x/vuln/cmd/govulncheck@latest
-        GOWORK="{{.GOWORK_VAL}}" govulncheck ./cmd/relayproxy/...
+        GOWORK="{{.GOWORK_VAL}}" govulncheck ./cmd/relayproxy/... ./internal/relay/...
 
   docs-schema:
     desc: Regenerate the schemas in .schema/ and the schema reference docs/reference/schema.md (a test fails when they are stale)

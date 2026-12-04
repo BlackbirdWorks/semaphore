@@ -30,7 +30,7 @@ Build the relay proxy and run it on the example file store (requires Go, see `go
 
 ```shell
 task build-relayproxy        # binary: out/bin/semaphore
-cd cmd/relayproxy/testdata/dockerhub-example   # a bootstrap file and a file store with flags
+cd internal/relay/testdata/dockerhub-example   # a bootstrap file and a file store with flags
 ../../../../out/bin/semaphore --config bootstrap.yaml
 ```
 

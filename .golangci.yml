@@ -379,8 +379,8 @@ linters:
         - ^google\.golang\.org/protobuf/.+Options$
         - ^gopkg\.in/yaml\.v3\.Node$
       enforce-patterns:
-        - ^github\.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware\.(KeyAuthConfig|PrometheusConfig)$
-        - ^github\.com/blackbirdworks/semaphore/cmd/relayproxy/metric\.MetricsOpts$
+        - ^github\.com/blackbirdworks/semaphore/internal/relay/api/middleware\.(KeyAuthConfig|PrometheusConfig)$
+        - ^github\.com/blackbirdworks/semaphore/internal/relay/metric\.MetricsOpts$
         - ^github\.com/blackbirdworks/semaphore/exporter\.Config$
         - ^github\.com/blackbirdworks/semaphore/exporter/(kafka|kinesis)exporter\.Settings$
         - ^github\.com/blackbirdworks/semaphore/exporter\.(FeatureEvent|TrackingEvent)$
@@ -390,8 +390,8 @@ linters:
         - ^github\.com/blackbirdworks/semaphore/internal/flagmanifest/model\.(FlagManifest|FlagDefinition)$
         - ^github\.com/blackbirdworks/semaphore/modules/core/dto\.(DTO|DTOv1|ExperimentationDto)$
         - ^github\.com/blackbirdworks/semaphore/modules/core/model\.(VariationResult|RawVarResult)$
-        - ^github\.com/blackbirdworks/semaphore/cmd/relayproxy/model\..*(Response|ResponseError)$
-        - ^github\.com/blackbirdworks/semaphore/cmd/relayproxy/handler/.*\.(.*Response|.*Output)$
+        - ^github\.com/blackbirdworks/semaphore/internal/relay/model\..*(Response|ResponseError)$
+        - ^github\.com/blackbirdworks/semaphore/internal/relay/handler/.*\.(.*Response|.*Output)$
       # Check only types matching enforce-patterns (or //exhaustruct:enforce).
       explicit-mode: true
       # Allows empty structures in return statements.
@@ -658,7 +658,7 @@ linters:
       - common-false-positives
     rules:
       # documentation stubs of the OpenAPI document (long example lines, never executed)
-      - path: 'cmd/relayproxy/modeldocs/'
+      - path: 'internal/relay/modeldocs/'
         linters: [ lll, godot, gochecknoglobals ]
       - path: '_test\.go'
         linters:

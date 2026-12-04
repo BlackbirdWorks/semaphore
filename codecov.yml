@@ -6,8 +6,8 @@ ignore:
   - "rules/parser/jsonquery_visitor.go"
   - "testhelpers/"
   - "modules/core/testhelpers/"
-  - "cmd/relayproxy/testdata/"
-  - "cmd/relayproxy/modeldocs/"
+  - "internal/relay/testdata/"
+  - "internal/relay/modeldocs/"
   - "cmd/jsonschema-generator/"
   - "rules/cmd/"
 
