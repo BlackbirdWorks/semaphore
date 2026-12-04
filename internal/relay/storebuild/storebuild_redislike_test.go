@@ -24,8 +24,10 @@ type redisLike struct {
 	doc         func(address, extra string) string
 	connection  func(cfg *bootstrap.Config) bootstrap.Connection
 	build       func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (objectstore.ObjectStore, error)
-	segmentDial func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error)
-	name        string
+	segmentDial func(
+		ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions,
+	) (segmentstore.Handle, error)
+	name string
 	// oneConnectionExtra is the part of the connection that the one-connection row adds.
 	oneConnectionExtra string
 }
@@ -45,7 +47,9 @@ func redisLikeKinds() []redisLike {
 
 				return store, nil
 			},
-			segmentDial: func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error) {
+			segmentDial: func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (
+				segmentstore.Handle, error,
+			) {
 				return redisdial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(ctx)
 			},
 		},
@@ -62,7 +66,9 @@ func redisLikeKinds() []redisLike {
 
 				return store, nil
 			},
-			segmentDial: func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error) {
+			segmentDial: func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (
+				segmentstore.Handle, error,
+			) {
 				return valkeydial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(ctx)
 			},
 		},
