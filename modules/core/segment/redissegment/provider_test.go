@@ -796,6 +796,7 @@ func TestOptionsValidation(t *testing.T) {
 			opts:   &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
 		},
 		{name: "nil client", wantErr: redissegment.ErrNilClient},
+		{name: "no options is the defaults", client: &fakeStore{}},
 		{
 			name:    "negative timeout",
 			client:  &fakeStore{},

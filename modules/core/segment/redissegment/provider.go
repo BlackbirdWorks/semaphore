@@ -284,17 +284,9 @@ func (pl *plan) group(cfg *segmentConfig, limit int) *group {
 		}
 	}
 
-	if len(pl.groups) < cap(pl.groups) {
-		pl.groups = pl.groups[:len(pl.groups)+1]
-	} else {
-		pl.groups = append(pl.groups, group{})
-	}
+	pl.groups = append(pl.groups, group{cfg: cfg})
 
-	g := &pl.groups[len(pl.groups)-1]
-	g.cfg = cfg
-	g.idx = g.idx[:0]
-
-	return g
+	return &pl.groups[len(pl.groups)-1]
 }
 
 const (
