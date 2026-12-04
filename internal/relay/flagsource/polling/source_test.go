@@ -727,7 +727,7 @@ func TestSource_Poll_Tracing(t *testing.T) {
 			var parent sdktrace.ReadOnlySpan
 
 			for _, span := range ended {
-				if span.Name() == "flagsource.pass" {
+				if span.Name() == spanPoll {
 					parent = span
 				}
 			}

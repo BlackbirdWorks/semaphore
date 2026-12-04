@@ -2,6 +2,7 @@ package eventaccel_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -47,12 +48,12 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 		wantBatch    bool
 	}{
 		{
-			name:         "a batch of messages has a span, the parent of the delete request, and the receive has none",
+			name:         "a turn with messages is a root span, the parent of the receive and of the delete request",
 			steps:        []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}},
 			wantMessages: "1", wantBatch: true,
 		},
-		{name: "a receive that failed has no span of the relay", steps: []step{{err: errQueueDown}}},
-		{name: "an empty long poll has no span of the relay", steps: []step{{}}},
+		{name: "a receive that failed still has its root span", steps: []step{{err: errQueueDown}}},
+		{name: "an empty long poll has its root span, the parent of the receive", steps: []step{{}}},
 	}
 
 	for _, tt := range tests {
@@ -107,10 +108,22 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 			batches := batchSpans(sink)
 
 			if !tt.wantBatch {
-				assert.Empty(t, batches)
+				require.NotEmpty(t, batches, "every turn has a root span, the parent of its receive request")
+
+				for _, turn := range batches {
+					assert.False(t, turn.Parent().IsValid())
+					assert.Zero(t, deleteChildren(sink, turn))
+					assert.Empty(t, attributeOf(turn, "semaphore.eventaccel.messages"))
+					assert.Equal(t, 1, receiveChildren(sink, turn), "the receive request is a child of the turn")
+				}
 
 				return
 			}
+
+			// the turns after the batch (the one that finds the queue empty) have no messages
+			batches = slices.DeleteFunc(batches, func(turn sdktrace.ReadOnlySpan) bool {
+				return attributeOf(turn, "semaphore.eventaccel.messages") == ""
+			})
 
 			require.Len(t, batches, 1)
 			assert.Equal(t, trace.SpanKindInternal, batches[0].SpanKind())
@@ -118,7 +131,9 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 			assert.False(t, batches[0].Parent().IsValid())
 			assert.Equal(t, tt.wantMessages, attributeOf(batches[0], "semaphore.eventaccel.messages"))
 			assert.Equal(t, 1, deleteChildren(sink, batches[0]), "the delete request is a child of the batch")
-			assert.Zero(t, receiveChildren(sink, batches[0]), "the receive is not")
+			assert.Equal(t, 1, receiveChildren(sink, batches[0]), "the receive request is a child of the turn")
+			assert.Equal(t, tracing.WorkBackground, attributeOf(batches[0], tracing.AttrWork))
+			assert.Equal(t, tracing.ComponentEventQueue, attributeOf(batches[0], tracing.AttrComponent))
 		})
 	}
 }
@@ -128,7 +143,7 @@ func batchSpans(sink *tracetest.SpanRecorder) []sdktrace.ReadOnlySpan {
 	var out []sdktrace.ReadOnlySpan
 
 	for _, span := range sink.Ended() {
-		if span.Name() == "eventaccel.messages" {
+		if span.Name() == "eventqueue receive" {
 			out = append(out, span)
 		}
 	}

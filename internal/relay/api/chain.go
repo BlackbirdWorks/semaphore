@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // This file is the one place where the middleware that wrap a whole listener are assembled. They are plain
@@ -53,7 +54,8 @@ import (
 func (s *Server) tracingOptions() []tracing.Option {
 	// the meter provider is the one of the service: the HTTP server metrics of the requests go where the runtime
 	// metrics go. Nothing is process-wide: the provider is given where it is used.
-	var opts []tracing.Option
+	// every server span is marked as the work of a request: the root spans of the background passes carry the other value
+	opts := []tracing.Option{tracing.WithSpanOptions(reltracing.RequestSpanOptions()...)}
 	if meter := s.meterProvider; meter != nil {
 		opts = append(opts, tracing.WithMeterProvider(meter))
 	} else if provider := s.otelService.MeterProvider(); provider != nil {

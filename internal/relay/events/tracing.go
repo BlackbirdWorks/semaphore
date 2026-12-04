@@ -7,17 +7,15 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
-	// tracingScope is the instrumentation scope of the spans of this package.
-	tracingScope = "github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
-	// flushSpanName is the span of one flush of an exporter: the parent of the client spans of its calls.
-	flushSpanName = "exporter.flush"
+	// flushOperation is the operation of the root span of one flush of an exporter ("exporter flush"): the parent of
+	// the client spans of its calls.
+	flushOperation = "flush"
 
 	attrExporterName   = "semaphore.exporter.name"
 	attrExporterKind   = "semaphore.exporter.kind"
@@ -34,7 +32,7 @@ type flushSpan struct {
 func (c *countingExporter) startFlush(
 	ctx context.Context, events []exporter.ExportableEvent,
 ) (context.Context, flushSpan) {
-	ctx, span := c.tracing.Start(ctx, tracingScope, flushSpanName, trace.SpanKindInternal)
+	ctx, span := c.tracing.Background(ctx, tracing.ComponentExporter, flushOperation)
 	if span.IsRecording() {
 		span.SetAttributes(
 			attribute.String(attrExporterName, c.exporterName),

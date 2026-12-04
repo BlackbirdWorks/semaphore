@@ -190,7 +190,7 @@ func (s *Source) Refresh(ctx context.Context) error {
 	for i, one := range targets {
 		need[i] = one.started + 1
 
-		one.wake()
+		one.wakeFor(ctx)
 	}
 
 	ready := s.lanesUp

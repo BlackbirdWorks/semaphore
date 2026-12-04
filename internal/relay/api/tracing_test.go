@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -157,6 +158,13 @@ func Test_Tracing(t *testing.T) {
 			assert.Equal(t, int64(tt.wantStatus), attrs["http.response.status_code"].AsInt64())
 			assert.Equal(t, tt.method, attrs["http.request.method"].AsString())
 			assert.Equal(t, tt.wantRoute, attrs["http.route"].AsString())
+			assert.Equal(
+				t,
+				tracing.WorkRequest,
+				attrs[tracing.AttrWork].AsString(),
+				"a server span is the work of a request",
+			)
+			assert.NotContains(t, attrs, attribute.Key(tracing.AttrComponent), "only background work has a component")
 
 			if tt.wantError {
 				assert.Equal(t, codes.Error, span.Status().Code)

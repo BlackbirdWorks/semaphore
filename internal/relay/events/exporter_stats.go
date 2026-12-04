@@ -172,7 +172,7 @@ func (*countingExporter) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(boo
 // the engine manager's: it hands the exporter batches that respect it.
 func (c *countingExporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	ctx, span := c.startFlush(ctx, events)
-	err := c.exportBatch(ctx, logctx.From(ctx), events)
+	err := c.exportBatch(ctx, tracing.LoggerOf(ctx, logctx.From(ctx)), events)
 
 	span.end(err)
 

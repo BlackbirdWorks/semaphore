@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -21,8 +22,7 @@ import (
 // The span of a pass, and its attributes. The attributes name places that the operator configured and counts: no key of
 // an object, no content.
 const (
-	tracingScope     = "github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	passSpanName     = "flagsource.pass"
+	passOperation    = "poll"
 	attrConnections  = "semaphore.flagsource.connections"
 	attrPrefixes     = "semaphore.flagsource.prefixes"
 	attrListed       = "semaphore.flagsource.listed"
@@ -33,6 +33,9 @@ const (
 	resultIncomplete = "incomplete"
 	resultFailed     = "failed"
 )
+
+// maxCauseLinks is how many requests a pass links to: the first ones that asked for it since the last pass started.
+const maxCauseLinks = 8
 
 // resultsKept is how many finished passes a lane remembers the result of.
 const resultsKept = 64
@@ -48,7 +51,10 @@ type lane struct {
 	errAt        time.Time
 	runningSince time.Time
 	lastErr      error
-	slot         chan struct{} // taken by the pass that runs: one pass at a time
+	// causes are the span contexts of the requests that asked for the next pass (a refresh): the pass links to them, it
+	// is never their child. At most [maxCauseLinks].
+	causes []trace.Link
+	slot   chan struct{} // taken by the pass that runs: one pass at a time
 	// perKeyFolders are the folders (connection and folder) whose wanted keys were not all in the pages of their listing,
 	// with the pass that found it: they are asked for one by one while a flag set file names a key in them, and listed
 	// again after perKeyRetryPasses passes. Nothing is shared.
@@ -86,6 +92,7 @@ type lane struct {
 	// context, not with a read that hangs.
 	delivering uint64
 	backing    atomic.Bool
+	causesMu   sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
@@ -122,6 +129,30 @@ func (s *lane) wake() {
 	case s.nudge <- struct{}{}:
 	default:
 	}
+}
+
+// wakeFor asks for a pass now on behalf of a request: the pass that answers it links to the span of ctx.
+func (s *lane) wakeFor(ctx context.Context) {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		s.causesMu.Lock()
+		if len(s.causes) < maxCauseLinks {
+			s.causes = append(s.causes, trace.Link{SpanContext: sc})
+		}
+		s.causesMu.Unlock()
+	}
+
+	s.wake()
+}
+
+// takeCauses returns the requests that asked for the pass that starts, and forgets them.
+func (s *lane) takeCauses() []trace.Link {
+	s.causesMu.Lock()
+	defer s.causesMu.Unlock()
+
+	links := s.causes
+	s.causes = nil
+
+	return links
 }
 
 // places are every source (for the rank of a flag set file) and the ones this lane looks at.
@@ -199,6 +230,8 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.mu.Lock()
 	s.started++
 	s.runningSince = s.now()
+	// the requests that asked for a pass before this one starts: it answers them, so it links to them
+	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
 	select {
 	case <-s.nudge:
@@ -206,7 +239,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	}
 	s.mu.Unlock()
 
-	err := s.pass(ctx, out)
+	err := s.pass(ctx, out, causes)
 
 	s.mu.Lock()
 	s.ended = s.started
@@ -221,8 +254,9 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	return err
 }
 
-func (s *lane) pass(ctx context.Context, out outlet) error {
-	ctx, span := s.cfg.Tracing.Start(ctx, tracingScope, passSpanName, trace.SpanKindInternal)
+func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error {
+	// a pass is a root span of its own, whatever the context it runs in; a request that asked for it is a link
+	ctx, span := s.cfg.Tracing.Background(ctx, tracing.ComponentFlagSource, passOperation, trace.WithLinks(causes...))
 	defer span.End()
 
 	res, err := s.compute(ctx)
@@ -272,7 +306,7 @@ func (s *lane) pass(ctx context.Context, out outlet) error {
 	s.mu.Unlock()
 
 	if recovered {
-		s.log.LogAttrs(ctx, slog.LevelInfo, "flag source recovered")
+		tracing.LoggerOf(ctx, s.log).LogAttrs(ctx, slog.LevelInfo, "flag source recovered")
 	}
 
 	return nil
@@ -343,17 +377,19 @@ func (s *lane) failed(ctx context.Context, err error, partial bool) {
 	s.lastLogged = msg
 	s.mu.Unlock()
 
+	log := tracing.LoggerOf(ctx, s.log)
+
 	switch {
 	case !first:
 	case partial:
-		s.log.LogAttrs(
+		log.LogAttrs(
 			ctx,
 			slog.LevelWarn,
 			"flag source: part of the pass failed, what could not be read stays as it was",
 			slog.String("error", msg),
 		)
 	default:
-		s.log.LogAttrs(ctx, slog.LevelWarn, "flag source: the pass failed, the previous state stays",
+		log.LogAttrs(ctx, slog.LevelWarn, "flag source: the pass failed, the previous state stays",
 			slog.String("error", msg))
 	}
 }

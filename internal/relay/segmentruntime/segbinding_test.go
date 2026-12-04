@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -308,6 +309,12 @@ type snapshotRig struct {
 func startSnapshotRig(t *testing.T, doc string) *snapshotRig {
 	t.Helper()
 
+	return startTracedSnapshotRig(t, doc, tracing.Providers{})
+}
+
+func startTracedSnapshotRig(t *testing.T, doc string, providers tracing.Providers) *snapshotRig {
+	t.Helper()
+
 	rig := &snapshotRig{
 		source: segmenttest.NewMemorySource(nil), holder: flagruntime.NewHolder(), tick: newTicker(),
 		reports: make(chan string, 64), logs: &logLines{},
@@ -315,7 +322,7 @@ func startSnapshotRig(t *testing.T, doc string) *snapshotRig {
 
 	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	eng := flagruntime.NewEngine(nil, newService(t), rig.holder, flagruntime.WithSegmentStores(stores),
-		flagruntime.WithSegments(&segmentruntime.Env{Binder: &memBinder{source: rig.source}}))
+		flagruntime.WithSegments(&segmentruntime.Env{Binder: &memBinder{source: rig.source}, Tracing: providers}))
 
 	ctx, cancel := context.WithCancel(t.Context())
 

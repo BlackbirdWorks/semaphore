@@ -102,7 +102,7 @@ func (s *spanSink) assertClientSpanCount(t *testing.T, requests int64, secrets .
 
 	for _, span := range s.Ended() {
 		switch {
-		case span.Name() == "flagsource.pass":
+		case span.Name() == "flagsource poll":
 			passes[span.SpanContext().SpanID()] = span
 		case span.SpanKind() == trace.SpanKindClient:
 			clients = append(clients, span)

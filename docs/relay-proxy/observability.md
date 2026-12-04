@@ -61,16 +61,45 @@ See the [OpenTelemetry SDK environment variables docs](https://opentelemetry.io/
 With tracing on, the relay records a span for each call it makes to serve flags, and passes the trace on:
 
 - **A request to the relay** is a server span. Send `traceparent` and `baggage` headers and the span joins your trace. The calls the request causes are its children: for example the lookup in a Redis or Valkey segment store, with one client span for each command.
-- **Background work** has a span of its own, so its calls are never loose spans: each poll of the flag sources (`flagsource.pass`, with the list and read requests to S3 or to an HTTP source under it), the refresh of the segment sets (`segments.snapshot_refresh` and `segments.version_check`), and each batch of messages that the event accelerator reads from SQS (`eventaccel.messages`). A long poll of the queue that brings nothing has no span of the relay; the SQS client still records the request itself.
+- **Background work** has a trace of its own, so its calls are never loose spans: each poll of the flag sources (`flagsource poll`, with the list and read requests to S3 or to an HTTP source under it), the refresh of the segment sets (`segments snapshot refresh` and `segments version check`), and each turn of the event accelerator on its SQS queue (`eventqueue receive`, with the receive and the delete request under it, also when the long poll brings nothing). See "Requests and background work" below.
 - **HTTP sources** are traced with the standard OpenTelemetry HTTP client instrumentation, and the request carries the headers of the propagator that `OTEL_PROPAGATORS` selects: `traceparent` and `baggage` by default.
 - **S3 and SQS** are traced by the AWS SDK itself: one client span for each operation (`S3.GetObject`, `SQS.ReceiveMessage`), with the attempts of a retry and the HTTP call below it. The SDK does not add trace headers to its requests.
 - **Redis and Valkey** use the standard instrumentation of their clients. The commands are traced by name; the arguments (the members of a set, the keys and the values of a flag source) are not recorded. A Redis flag source has one client span for each command (`get`, `scan`), a child of the span of the poll.
-- **Exporters** have one span for each flush (`exporter.flush`, with the name and the kind of the exporter and the number of events, an error status when the flush fails), and the calls of the flush are its children. The SQS, Kinesis and Redshift exporters use the tracing of the AWS SDK (one client span for each operation, like S3). The Google Cloud Storage and Pub/Sub exporters use the tracing that the Google client libraries have built in. The Azure Blob Storage exporter uses the standard HTTP client instrumentation, and its requests carry the `traceparent` header (the Azure SDK has no tracing for its blob client). The BigQuery exporter uses the tracing of the Google client library too. The Kafka exporter, the notifiers and the webhook exporter are not traced, by decision (see below).
+- **Exporters** have one span for each flush (`exporter flush`, with the name and the kind of the exporter and the number of events, an error status when the flush fails), and the calls of the flush are its children. The SQS, Kinesis and Redshift exporters use the tracing of the AWS SDK (one client span for each operation, like S3). The Google Cloud Storage and Pub/Sub exporters use the tracing that the Google client libraries have built in. The Azure Blob Storage exporter uses the standard HTTP client instrumentation, and its requests carry the `traceparent` header (the Azure SDK has no tracing for its blob client). The BigQuery exporter uses the tracing of the Google client library too. The Kafka exporter, the notifiers and the webhook exporter are not traced, by decision (see below).
 - **MongoDB sources** are traced with the stock MongoDB driver instrumentation (`otelmongo`): one span for each command, with the database, the collection and the server, and no filter, document or URI. **PostgreSQL sources** are traced with the stock PostgreSQL driver instrumentation (`otelpgx`): one span for each connection and each statement (`SELECT`), below the span of the poll, with the server address and the database, and no statement, parameter, row, user or URI. **Google Cloud Storage, Azure Blob Storage, HTTP, GitHub, GitLab, Bitbucket and Kubernetes ConfigMap sources** are traced with the standard HTTP client instrumentation, and their requests carry the headers of the propagator that `OTEL_PROPAGATORS` selects: `traceparent` and `baggage` by default.
+
+### Requests and background work
+
+A trace is either a request or one pass of the relay's own work, never both.
+
+- A request is one trace: the server span and what it calls.
+- A background pass (one poll, one flush, one segment refresh, one queue turn) is a trace of its own: a root span, with its calls under it.
+- A request that asks for work (a forced refresh) is not the parent of that work. The poll that answers it has a span link to the span of the request, at most 8 links.
+- A batch of events that was flushed has no link to the requests that made them.
+
+Filter on one attribute, set on the root span of both kinds:
+
+| Attribute | Values |
+|---|---|
+| `semaphore.work` | `request` (the server span), `background` (the root span of a pass) |
+| `semaphore.component` | on background roots: `flagsource`, `exporter`, `segments`, `eventqueue` |
+
+Example filters, in the words of any backend:
+
+- Only real requests: `semaphore.work = "request"`.
+- Only the relay's own work: `semaphore.work = "background"`.
+- The polls of the flag sources: `name = "flagsource poll"` or `semaphore.component = "flagsource"`.
+- Failed flushes: `name = "exporter flush" and status = error`.
+
+The log lines of a pass carry its `trace_id` and `span_id`, as the lines of a request do.
+
+How many background traces: with the defaults, one `flagsource poll` for each source each minute, one `exporter flush` for each flush of an exporter (every minute by default, sooner when a batch is full), and for each segments connection one `segments version check` and one `segments snapshot refresh` for each version interval (5 seconds unless the segment sets another). They follow the sampler like any root span.
+
+To keep them out of a backend, drop `semaphore.work = "background"` in the collector (a filter or tail sampling processor) or keep a share with `parentbased_traceidratio`. The relay has no setting of its own for it.
 
 How many spans, and what happens to them:
 
-- Each S3 request is about 11 spans (the operation, its attempt and the HTTP call below it, and the SDK's internal steps), and the poll pass is one more.
+- Each S3 request is about 11 spans (the operation, its attempt and the HTTP call below it, and the SDK's internal steps), and the poll is one more.
 - A poll pass with nothing changed asks for the flag set folder and, for the flag files, the folder they are in (a listing) or each file alone (a `HEAD`). Measured on the S3 emulator:
 
 | Steady-state pass | Requests | Spans |

@@ -36,7 +36,7 @@ import (
 )
 
 const (
-	spanFlush    = "exporter.flush"
+	spanFlush    = "exporter flush"
 	spanSQSSend  = "SQS.SendMessage"
 	tracedQueue  = "queue"
 	tracedSecret = "wJalrXUtnFEMI-secret-key"
@@ -138,7 +138,13 @@ func TestExporterFlushSpan(t *testing.T) {
 
 			exp := built[0].Config.Exporter
 
-			err = exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
+			// the flush runs in the context of a request that kept it (as a goroutine that captured one would): it is
+			// still a root of its own
+			ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+			err = exp.Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
+
+			request.End()
+
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
 			} else {
@@ -156,6 +162,9 @@ func TestExporterFlushSpan(t *testing.T) {
 			require.NotNil(t, send, "the SQS call has a span")
 
 			assert.Equal(t, trace.SpanKindInternal, flush.SpanKind())
+			assert.False(t, flush.Parent().IsValid(), "a flush is a root, not a child of a request")
+			assert.NotEqual(t, request.SpanContext().TraceID(), flush.SpanContext().TraceID())
+			assert.Empty(t, flush.Links(), "a flush of a batch links to no request")
 			assert.Equal(t, trace.SpanKindClient, send.SpanKind())
 			assert.Equal(t, flush.SpanContext().SpanID(), send.Parent().SpanID(), "the call is a child of the flush")
 			assert.Equal(t, tt.wantStatus, flush.Status().Code)
@@ -169,6 +178,7 @@ func TestExporterFlushSpan(t *testing.T) {
 			assert.Equal(t, map[string]string{
 				"semaphore.exporter.name": exporterTrace, "semaphore.exporter.kind": bootstrap.ExporterSQS,
 				"semaphore.exporter.events": "1",
+				tracing.AttrWork:            tracing.WorkBackground, tracing.AttrComponent: tracing.ComponentExporter,
 			}, attrs)
 			assertNoSecretInSpans(t, sink, tracedSecret, tracedKeyID)
 		})
@@ -338,7 +348,13 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 
 			exp := built[0].Config.Exporter
 
-			err = exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
+			// the flush runs in the context of a request that kept it (as a goroutine that captured one would): it is
+			// still a root of its own
+			ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+			err = exp.Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
+
+			request.End()
+
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
 			} else {

@@ -11,7 +11,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
@@ -79,9 +78,8 @@ const (
 
 // The span of a receive, and its attribute.
 const (
-	tracingScope    = "github.com/blackbirdworks/semaphore/internal/eventaccel"
-	receiveSpanName = "eventaccel.messages"
-	attrMessages    = "semaphore.eventaccel.messages"
+	receiveOperation = "receive"
+	attrMessages     = "semaphore.eventaccel.messages"
 )
 
 // Poller is the change source as the accelerator sees it: the one way to ask for a poll.
@@ -108,9 +106,9 @@ type Queue interface {
 
 // Config configures an [Accelerator].
 type Config struct {
-	// Tracing are the OpenTelemetry providers of the accelerator: with them enabled every batch of messages that a
-	// receive brings has a span of its own ("eventaccel.messages"), the parent of the delete request; an empty long
-	// poll has none. The zero value records nothing.
+	// Tracing are the OpenTelemetry providers of the accelerator: with them enabled every turn of the loop (a receive,
+	// the handling and the delete of what it brought, also an empty long poll) is a root span of its own
+	// ("eventqueue receive"), the parent of the receive and of the delete request. The zero value records nothing.
 	Tracing tracing.Providers
 	// Queue delivers the notifications.
 	Queue Queue
@@ -306,9 +304,12 @@ func (a *Accelerator) backoff() poller.Backoff {
 }
 
 // receiveOnce is one turn of the loop: a receive, then the handling and the delete of what it brought. It tells whether
-// the loop goes on: false when ctx ended during the turn. A long poll that brings nothing has no span of the relay (the
-// SDK records the request itself); a batch of messages has one, the parent of the handling and of the delete request.
+// the loop goes on: false when ctx ended during the turn. The turn is a root span of its own, the parent of the receive
+// request, of the handling and of the delete request, so that none of them is an orphan.
 func (a *Accelerator) receiveOnce(ctx context.Context, state *consumer) bool {
+	ctx, span := a.cfg.Tracing.Background(ctx, tracing.ComponentEventQueue, receiveOperation)
+	defer span.End()
+
 	messages, err := a.cfg.Queue.Receive(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -336,9 +337,6 @@ func (a *Accelerator) receiveOnce(ctx context.Context, state *consumer) bool {
 	if len(messages) == 0 {
 		return true
 	}
-
-	ctx, span := a.cfg.Tracing.Start(ctx, tracingScope, receiveSpanName, trace.SpanKindInternal)
-	defer span.End()
 
 	if span.IsRecording() {
 		span.SetAttributes(attribute.Int(attrMessages, len(messages)))
