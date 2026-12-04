@@ -146,9 +146,10 @@ func (s *Stub) accept() {
 func (s *Stub) serve(conn net.Conn) {
 	defer conn.Close()
 
-	reader := bufio.NewReader(conn)
+	held := &stashConn{Conn: conn}
+	reader := bufio.NewReader(held)
 
-	sess := session{reader: reader}
+	sess := session{held: held}
 
 	for {
 		args, err := readCommand(reader)
