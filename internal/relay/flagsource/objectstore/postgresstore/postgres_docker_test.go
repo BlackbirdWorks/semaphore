@@ -492,15 +492,16 @@ func scenarioSpans(t *testing.T, server *realPostgres, reader string) {
 func scenarioClient(t *testing.T, server *realPostgres, reader string) {
 	t.Helper()
 
-	server.exec(t, goffTable("clientsec"), `INSERT INTO clientsec (flag_name, flagset, config) VALUES ('a', 'default', '{"v":1}')`)
+	server.exec(t, goffTable("clientsec"),
+		`INSERT INTO clientsec (flag_name, flagset, config) VALUES ('a', 'default', '{"v":1}')`)
 	grantSelect(t, server, "clientsec")
 
 	for name, client := range map[string]map[string]any{
-		"smallest": {"maxConns": 1, "minConns": 0, "maxConnLifetime": "1s", "healthCheckPeriod": "1s", "connectTimeout": "1s"},
+		"smallest": {"maxConns": 1, keyMinConns: 0, keyLifetime: "1s", "healthCheckPeriod": "1s", keyConnect: "1s"},
 		"largest": {
-			"maxConns": 64, "minConns": 2, "minIdleConns": 2, "maxConnLifetime": "24h", "maxConnIdleTime": "24h",
-			"healthCheckPeriod": "1h", "connectTimeout": "1m",
-			"runtimeParams": map[string]any{"application_name": "client-section", "statement_timeout": "30s"},
+			"maxConns": 64, keyMinConns: 2, keyMinIdle: 2, keyLifetime: "24h", "maxConnIdleTime": "24h",
+			"healthCheckPeriod": "1h", keyConnect: "1m",
+			keyRuntime: map[string]any{keyAppName: "client-section", "statement_timeout": "30s"},
 		},
 	} {
 		store := storeOn(t, reader, func(cfg *postgresstore.Config) { cfg.Client = client })

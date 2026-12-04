@@ -3,6 +3,7 @@ package storekit_test
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -20,49 +21,68 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 )
 
+const keyProxy = "proxy"
+
 func TestNewCloudTransportWith(t *testing.T) {
 	t.Parallel()
 
+	const secure = "https://x.example.com"
+
 	tests := []struct {
 		client    map[string]any
-		check     func(t *testing.T, tr *http.Transport)
+		check     func(t *testing.T, got *http.Transport)
 		name      string
 		endpoint  string
-		wantProxy bool
 		wantErr   string
+		wantProxy bool
 	}{
 		{
-			name: "https with a section", endpoint: "https://x.example.com", wantProxy: true,
+			name: "https with a section", endpoint: secure, wantProxy: true,
 			client: map[string]any{
 				"maxIdleConns": 3, "tlsHandshakeTimeout": "2s", "responseHeaderTimeout": "4s", "disableKeepAlives": true,
 			},
-			check: func(t *testing.T, tr *http.Transport) {
+			check: func(t *testing.T, got *http.Transport) {
 				t.Helper()
-				assert.Equal(t, 3, tr.MaxIdleConns)
-				assert.Equal(t, 2*time.Second, tr.TLSHandshakeTimeout)
-				assert.Equal(t, 4*time.Second, tr.ResponseHeaderTimeout)
-				assert.True(t, tr.DisableKeepAlives)
+				assert.Equal(t, 3, got.MaxIdleConns)
+				assert.Equal(t, 2*time.Second, got.TLSHandshakeTimeout)
+				assert.Equal(t, 4*time.Second, got.ResponseHeaderTimeout)
+				assert.True(t, got.DisableKeepAlives)
 			},
 		},
 		{name: "loopback http, no proxy", endpoint: "http://127.0.0.1:9", client: map[string]any{"maxConnsPerHost": 2}},
-		{name: "proxy", endpoint: "https://x.example.com", client: map[string]any{"proxy": "x"}, wantErr: "client.proxy: invalid client setting: refused"},
-		{name: "tls", endpoint: "https://x.example.com", client: map[string]any{"tlsClientConfig": map[string]any{}}, wantErr: "refused: use tls"},
-		{name: "dial", endpoint: "https://x.example.com", client: map[string]any{"dialContext": "x"}, wantErr: "refused: the dialer carries"},
-		{name: "header bytes", endpoint: "https://x.example.com", client: map[string]any{"maxResponseHeaderBytes": 1}, wantErr: "a size limit of the relay"},
-		{name: "range", endpoint: "https://x.example.com", client: map[string]any{"responseHeaderTimeout": "1h"}, wantErr: "expected a duration from 0s to 1m0s"},
+		{
+			name: "proxy", endpoint: secure, client: map[string]any{keyProxy: "x"},
+			wantErr: "client.proxy: invalid client setting: refused",
+		},
+		{
+			name: "tls", endpoint: secure, client: map[string]any{"tlsClientConfig": map[string]any{}},
+			wantErr: "refused: use tls",
+		},
+		{
+			name: "dial", endpoint: secure, client: map[string]any{"dialContext": "x"},
+			wantErr: "refused: the dialer carries",
+		},
+		{
+			name: "header bytes", endpoint: secure, client: map[string]any{"maxResponseHeaderBytes": 1},
+			wantErr: "a size limit of the relay",
+		},
+		{
+			name: "range", endpoint: secure, client: map[string]any{"responseHeaderTimeout": "1h"},
+			wantErr: "expected a duration from 0s to 1m0s",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			tr, err := storekit.NewCloudTransportWith(tt.endpoint, tt.client)
+			got, err := storekit.NewCloudTransportWith(tt.endpoint, tt.client)
 
 			if tt.wantErr != "" {
 				require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 				require.ErrorIs(t, err, optyaml.ErrSetting)
 				require.ErrorContains(t, err, tt.wantErr)
-				assert.Nil(t, tr)
+				assert.Nil(t, got)
 
 				return
 			}
@@ -70,13 +90,13 @@ func TestNewCloudTransportWith(t *testing.T) {
 			require.NoError(t, err)
 
 			// the guards of the transport are what they were
-			assert.Equal(t, tt.wantProxy, tr.Proxy != nil, "the proxy rule follows the endpoint only")
-			assert.NotNil(t, tr.DialContext)
-			assert.Equal(t, uint16(tls.VersionTLS12), tr.TLSClientConfig.MinVersion)
-			assert.Equal(t, int64(storekit.MaxHeaderBytes), tr.MaxResponseHeaderBytes)
+			assert.Equal(t, tt.wantProxy, got.Proxy != nil, "the proxy rule follows the endpoint only")
+			assert.NotNil(t, got.DialContext)
+			assert.Equal(t, uint16(tls.VersionTLS12), got.TLSClientConfig.MinVersion)
+			assert.Equal(t, int64(storekit.MaxHeaderBytes), got.MaxResponseHeaderBytes)
 
 			if tt.check != nil {
-				tt.check(t, tr)
+				tt.check(t, got)
 			}
 		})
 	}
@@ -87,7 +107,7 @@ func TestNewCloudTransportWith(t *testing.T) {
 func TestCloudStore_ClientSection(t *testing.T) {
 	t.Parallel()
 
-	builds := map[string]func(t *testing.T, handler http.Handler, client map[string]any) (objectstore.ObjectStore, error){
+	builds := map[string]func(*testing.T, http.Handler, map[string]any) (objectstore.ObjectStore, error){
 		nameGCS: func(t *testing.T, handler http.Handler, client map[string]any) (objectstore.ObjectStore, error) {
 			t.Helper()
 
@@ -97,11 +117,13 @@ func TestCloudStore_ClientSection(t *testing.T) {
 			store, err := gcsstore.New(t.Context(), &gcsstore.Config{
 				Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/", Client: client,
 			})
-			if err == nil {
-				t.Cleanup(func() { _ = store.Close(context.Background()) })
+			if err != nil {
+				return nil, fmt.Errorf("gcs: %w", err)
 			}
 
-			return store, err
+			t.Cleanup(func() { _ = store.Close(context.Background()) })
+
+			return store, nil
 		},
 		nameAzure: func(t *testing.T, handler http.Handler, client map[string]any) (objectstore.ObjectStore, error) {
 			t.Helper()
@@ -113,11 +135,13 @@ func TestCloudStore_ClientSection(t *testing.T) {
 				AccountName: azAccount, Container: azContainer, Endpoint: srv.URL + "/" + azAccount,
 				AccountKey: storekit.NewSecret(azKey()), Client: client,
 			})
-			if err == nil {
-				t.Cleanup(store.CloseIdleConnections)
+			if err != nil {
+				return nil, fmt.Errorf("azure: %w", err)
 			}
 
-			return store, err
+			t.Cleanup(store.CloseIdleConnections)
+
+			return store, nil
 		},
 	}
 
@@ -125,7 +149,7 @@ func TestCloudStore_ClientSection(t *testing.T) {
 		t.Run(name+" refused", func(t *testing.T) {
 			t.Parallel()
 
-			_, err := build(t, http.NotFoundHandler(), map[string]any{"proxy": "http://p.example"})
+			_, err := build(t, http.NotFoundHandler(), map[string]any{keyProxy: "http://p.example"})
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			require.ErrorIs(t, err, optyaml.ErrSetting)

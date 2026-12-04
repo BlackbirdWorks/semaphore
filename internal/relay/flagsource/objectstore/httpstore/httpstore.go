@@ -178,6 +178,29 @@ type Config struct {
 	KeyAsSegment bool
 }
 
+// tlsConfig is the TLS setting of the transport: TLS 1.2 or the version of the setting, and the system roots with the CA
+// bundle of the setting added.
+func tlsConfig(cfg *Config) (*tls.Config, error) {
+	tlsCfg := &tls.Config{MinVersion: max(cfg.MinTLSVersion, tls.VersionTLS12)}
+
+	if len(cfg.CABundlePEM) == 0 {
+		return tlsCfg, nil
+	}
+
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+
+	if !pool.AppendCertsFromPEM(cfg.CABundlePEM) {
+		return nil, fmt.Errorf("%w: the CA bundle holds no certificate", objectstore.ErrInvalidConfig)
+	}
+
+	tlsCfg.RootCAs = pool
+
+	return tlsCfg, nil
+}
+
 // ClientTyped names the keys of the client section that a connection of the HTTP kinds has a setting of its own for.
 func ClientTyped() map[string]string {
 	return map[string]string{
@@ -249,19 +272,9 @@ func New(cfg *Config) (*Store, error) {
 		return nil, err
 	}
 
-	tlsCfg := &tls.Config{MinVersion: max(cfg.MinTLSVersion, tls.VersionTLS12)}
-
-	if len(cfg.CABundlePEM) > 0 {
-		pool, poolErr := x509.SystemCertPool()
-		if poolErr != nil || pool == nil {
-			pool = x509.NewCertPool()
-		}
-
-		if !pool.AppendCertsFromPEM(cfg.CABundlePEM) {
-			return nil, fmt.Errorf("%w: the CA bundle holds no certificate", objectstore.ErrInvalidConfig)
-		}
-
-		tlsCfg.RootCAs = pool
+	tlsCfg, err := tlsConfig(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	err = checkTimeouts(cfg)

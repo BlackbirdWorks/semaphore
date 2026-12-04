@@ -50,7 +50,7 @@ const (
 
 // allowedRuntimeParams are the startup parameters that the section may set, with what each one takes.
 func allowedRuntimeParams() map[string]*regexp.Regexp {
-	timeout := regexp.MustCompile(`^[0-9]{1,9}(ms|s|min|h)?$`)
+	timeout := regexp.MustCompile(`^\d{1,9}(ms|s|min|h)?$`)
 
 	return map[string]*regexp.Regexp{
 		"application_name":                    regexp.MustCompile(`^[\x20-\x7e]{1,` + fmt.Sprint(applicationMax) + `}$`),
@@ -112,9 +112,7 @@ func ApplyClient(poolCfg *pgxpool.Config, raw map[string]any) error {
 		conn.RuntimeParams = map[string]string{}
 	}
 
-	for name, value := range settings.RuntimeParams {
-		conn.RuntimeParams[name] = value
-	}
+	maps.Copy(conn.RuntimeParams, settings.RuntimeParams)
 
 	return nil
 }

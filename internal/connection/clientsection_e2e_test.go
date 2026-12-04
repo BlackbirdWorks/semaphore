@@ -12,6 +12,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
+const (
+	keyExpect    = "expectContinueTimeout"
+	keyRetryMode = "retryMode"
+)
+
 // An S3 connection serves on the emulator with the smallest and the largest value of every range of its client section,
 // and with the options of the HTTP transport, the retry mode and the S3 settings that the emulator accepts.
 func TestE2E_ClientSection(t *testing.T) {
@@ -22,23 +27,23 @@ func TestE2E_ClientSection(t *testing.T) {
 		name   string
 	}{
 		{name: "smallest values", client: map[string]any{
-			"requestMinCompressSizeBytes": 0,
-			"http": map[string]any{
-				"maxIdleConns": 0, "maxIdleConnsPerHost": 0, "maxConnsPerHost": 0, "idleConnTimeout": "0s",
-				"tlsHandshakeTimeout": "0s", "expectContinueTimeout": "0s", "readBufferSize": 0, "writeBufferSize": 0,
+			keyMinCompress: 0,
+			keyHTTP: map[string]any{
+				"maxIdleConns": 0, "maxIdleConnsPerHost": 0, "maxConnsPerHost": 0, keyIdle: "0s",
+				keyHandshake: "0s", keyExpect: "0s", keyReadBuffer: 0, "writeBufferSize": 0,
 			},
 		}},
 		{name: "largest values", client: map[string]any{
-			"requestMinCompressSizeBytes": 10485760, "retryMode": "adaptive",
-			"http": map[string]any{
-				"maxIdleConns": 1024, "maxIdleConnsPerHost": 1024, "maxConnsPerHost": 1024, "idleConnTimeout": "24h",
-				"tlsHandshakeTimeout": "1m", "expectContinueTimeout": "1m", "readBufferSize": 1048576,
+			keyMinCompress: 10485760, keyRetryMode: "adaptive",
+			keyHTTP: map[string]any{
+				"maxIdleConns": 1024, "maxIdleConnsPerHost": 1024, "maxConnsPerHost": 1024, keyIdle: "24h",
+				keyHandshake: "1m", keyExpect: "1m", keyReadBuffer: 1048576,
 				"writeBufferSize": 1048576,
 			},
 		}},
 		{name: "switches", client: map[string]any{
 			"disableRequestCompression": true, "useARNRegion": true, "disableMultiRegionAccessPoints": true,
-			"http": map[string]any{"disableKeepAlives": true, "forceAttemptHTTP2": false},
+			keyHTTP: map[string]any{keyKeepAlive: true, "forceAttemptHTTP2": false},
 		}},
 	}
 

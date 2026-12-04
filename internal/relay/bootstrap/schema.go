@@ -333,7 +333,8 @@ const clientText = "Any other option of the client library of the connection (va
 	"pinned library version. A different behaviour is a second connection."
 
 // httpClientText is the description of the client section of an http, github, gitlab or bitbucket connection.
-const httpClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, written as " +
+const httpClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, " +
+	"written as " +
 	"in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, " +
 	"idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. " +
 	"Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its " +
@@ -376,7 +377,9 @@ func describeValkey(root *jsonschema.Schema) {
 		}
 	}
 
-	for _, def := range []string{"S3Connection", "KinesisConnection", "SQSConnection", "RedshiftConnection", "DynamoDBConnection"} {
+	awsKinds := []string{defS3Connection, "KinesisConnection", "SQSConnection", "RedshiftConnection", defDynamoDB}
+
+	for _, def := range awsKinds {
 		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
 			prop.Description = awsClientText
 		}
@@ -392,7 +395,7 @@ func describeValkey(root *jsonschema.Schema) {
 		prop.Description = postgresClientText
 	}
 
-	for _, def := range []string{"HTTPConnection", "GitHubConnection", "GitLabConnection", "BitbucketConnection"} {
+	for _, def := range []string{defHTTP, defGitHub, defGitLab, defBitbucket} {
 		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
 			prop.Description = httpClientText
 		}

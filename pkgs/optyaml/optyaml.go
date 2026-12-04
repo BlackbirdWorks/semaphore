@@ -60,6 +60,15 @@ var credentialName = regexp.MustCompile(
 		`signature|hmac|session|login`,
 )
 
+// root is the first element of the path of the messages.
+func (p Policy) root() string {
+	if p.Root == "" {
+		return "client"
+	}
+
+	return p.Root
+}
+
 // Decode sets the fields of dst, a pointer to a struct, from raw, the decoded YAML mapping. Fields that raw does not
 // name keep their value. Every problem is reported, in the order of the keys, each with its path ("client.Dialer.X").
 func Decode(dst any, raw map[string]any, policy Policy) error {
@@ -72,16 +81,12 @@ func Decode(dst any, raw map[string]any, policy Policy) error {
 	scratch := reflect.New(value.Elem().Type())
 	scratch.Elem().Set(value.Elem())
 
-	d := decoder{policy: policy}
-	root := policy.Root
-	if root == "" {
-		root = "client"
-	}
+	dec := decoder{policy: policy}
 
-	d.structValue(scratch.Elem(), raw, root, "", 0)
+	dec.structValue(scratch.Elem(), raw, policy.root(), "", 0)
 
-	if len(d.errs) > 0 {
-		return errors.Join(d.errs...)
+	if len(dec.errs) > 0 {
+		return errors.Join(dec.errs...)
 	}
 
 	value.Elem().Set(scratch.Elem())

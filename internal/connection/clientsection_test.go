@@ -20,6 +20,21 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 )
 
+const (
+	keyHTTP        = "http"
+	keyMinCompress = "requestMinCompressSizeBytes"
+	keyAccelerate  = "useAccelerate"
+	keyFIPS        = "useFIPSEndpoint"
+	keyIdle        = "idleConnTimeout"
+	keyKeepAlive   = "disableKeepAlives"
+	keyHandshake   = "tlsHandshakeTimeout"
+	keyReadBuffer  = "readBufferSize"
+	bucketHost     = "bucket.s3.us-east-1.amazonaws.com"
+)
+
+// httpSection is a client section with the options of the HTTP transport.
+func httpSection(options map[string]any) map[string]any { return map[string]any{keyHTTP: options} }
+
 // clientS3 is a valid S3 spec on the AWS endpoint of the region, with the client section given.
 func clientS3(client map[string]any) *connection.S3Spec {
 	spec := testS3()
@@ -61,20 +76,20 @@ func TestFactory_ClientSectionReachesTheClient(t *testing.T) {
 		name     string
 		wantHost string
 	}{
-		{name: "none", wantHost: "bucket.s3.us-east-1.amazonaws.com"},
+		{name: "no section", wantHost: bucketHost},
 		{
 			name: "dual stack", client: map[string]any{"useDualStackEndpoint": true},
 			wantHost: "bucket.s3.dualstack.us-east-1.amazonaws.com",
 		},
 		{name: "fips", client: map[string]any{"UseFIPSEndpoint": true}, wantHost: "bucket.s3-fips.us-east-1.amazonaws.com"},
 		{
-			name: "accelerate", client: map[string]any{"useAccelerate": true},
+			name: "accelerate", client: map[string]any{keyAccelerate: true},
 			wantHost: "bucket.s3-accelerate.amazonaws.com",
 		},
 		{
 			name:     "serving settings",
-			client:   map[string]any{"retryMode": "adaptive", "disableRequestCompression": true, "requestMinCompressSizeBytes": 1},
-			wantHost: "bucket.s3.us-east-1.amazonaws.com",
+			client:   map[string]any{"retryMode": "adaptive", "disableRequestCompression": true, keyMinCompress: 1},
+			wantHost: bucketHost,
 		},
 	}
 
@@ -92,27 +107,73 @@ func TestFactory_Set_ClientSectionRefused(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		spec    connection.Spec
+		client  map[string]any
 		name    string
 		wantErr string
+		sqs     bool
 	}{
-		{name: "typed retry", spec: clientS3(map[string]any{"retryMaxAttempts": 9}), wantErr: "client.retryMaxAttempts: invalid client setting: refused: use retry.maxAttempts"},
-		{name: "typed path style", spec: clientS3(map[string]any{"usePathStyle": true}), wantErr: "refused: use pathStyle"},
-		{name: "endpoint", spec: clientS3(map[string]any{"baseEndpoint": "http://x"}), wantErr: "client.baseEndpoint: invalid client setting: unknown key"},
-		{name: "credentials", spec: clientS3(map[string]any{"credentials": "x"}), wantErr: "unknown key"},
-		{name: "region", spec: clientS3(map[string]any{"region": "x"}), wantErr: "unknown key"},
-		{name: "retry mode", spec: clientS3(map[string]any{"retryMode": "bogus"}), wantErr: "client.retryMode: invalid client setting: expected standard or adaptive"},
-		{name: "compress range", spec: clientS3(map[string]any{"requestMinCompressSizeBytes": 99999999}), wantErr: "expected an integer from 0 to 10485760"},
-		{name: "wrong type", spec: clientS3(map[string]any{"useFIPSEndpoint": "yes"}), wantErr: "client.useFIPSEndpoint: invalid client setting: expected a boolean"},
-		{name: "http not a mapping", spec: clientS3(map[string]any{"http": 3}), wantErr: "client.http: invalid client setting: expected a mapping"},
-		{name: "http twice", spec: clientS3(map[string]any{"http": map[string]any{}, "HTTP": map[string]any{}}), wantErr: "names the same field"},
-		{name: "http proxy", spec: clientS3(map[string]any{"http": map[string]any{"proxy": "x"}}), wantErr: "client.http.proxy: invalid client setting: refused"},
-		{name: "http tls", spec: clientS3(map[string]any{"http": map[string]any{"tlsClientConfig": map[string]any{}}}), wantErr: "refused: use caBundleFile"},
-		{name: "http header timeout", spec: clientS3(map[string]any{"http": map[string]any{"responseHeaderTimeout": "1s"}}), wantErr: "refused: use timeouts.request"},
-		{name: "http range", spec: clientS3(map[string]any{"http": map[string]any{"tlsHandshakeTimeout": "10m"}}), wantErr: "expected a duration from 0s to 1m0s"},
+		{
+			name:    "typed retry",
+			client:  map[string]any{"retryMaxAttempts": 9},
+			wantErr: "client.retryMaxAttempts: invalid client setting: refused: use retry.maxAttempts",
+		},
+		{name: "typed path style", client: map[string]any{"usePathStyle": true}, wantErr: "refused: use pathStyle"},
+		{
+			name:    "endpoint",
+			client:  map[string]any{"baseEndpoint": "http://x"},
+			wantErr: "client.baseEndpoint: invalid client setting: unknown key",
+		},
+		{name: "credentials", client: map[string]any{"credentials": "x"}, wantErr: "unknown key"},
+		{name: "region", client: map[string]any{"region": "x"}, wantErr: "unknown key"},
+		{
+			name:    "retry mode",
+			client:  map[string]any{"retryMode": "bogus"},
+			wantErr: "client.retryMode: invalid client setting: expected standard or adaptive",
+		},
+		{
+			name:    "compress range",
+			client:  map[string]any{keyMinCompress: 99999999},
+			wantErr: "expected an integer from 0 to 10485760",
+		},
+		{
+			name:    "wrong type",
+			client:  map[string]any{keyFIPS: "yes"},
+			wantErr: "client.useFIPSEndpoint: invalid client setting: expected a boolean",
+		},
+		{
+			name:    "http not a mapping",
+			client:  map[string]any{keyHTTP: 3},
+			wantErr: "client.http: invalid client setting: expected a mapping",
+		},
+		{
+			name:    "http twice",
+			client:  map[string]any{keyHTTP: map[string]any{}, "HTTP": map[string]any{}},
+			wantErr: "names the same field",
+		},
+		{
+			name:    "http proxy",
+			client:  httpSection(map[string]any{"proxy": "x"}),
+			wantErr: "client.http.proxy: invalid client setting: refused",
+		},
+		{
+			name:    "http tls",
+			client:  httpSection(map[string]any{"tlsClientConfig": map[string]any{}}),
+			wantErr: "refused: use caBundleFile",
+		},
+		{
+			name:    "http header timeout",
+			client:  httpSection(map[string]any{"responseHeaderTimeout": "1s"}),
+			wantErr: "refused: use timeouts.request",
+		},
+		{
+			name:    "http range",
+			client:  httpSection(map[string]any{keyHandshake: "10m"}),
+			wantErr: "expected a duration from 0s to 1m0s",
+		},
 		{
 			name:    "s3 key on another kind",
-			spec:    &connection.AWSSpec{Common: clientS3(map[string]any{"useAccelerate": true}).Common, Type: connection.KindSQS},
+			client:  map[string]any{keyAccelerate: true},
+			sqs:     true,
 			wantErr: "client.useAccelerate: invalid client setting: refused: only an s3 connection has it",
 		},
 	}
@@ -121,7 +182,12 @@ func TestFactory_Set_ClientSectionRefused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := connection.New().Set("c", tt.spec)
+			var spec connection.Spec = clientS3(tt.client)
+			if tt.sqs {
+				spec = &connection.AWSSpec{Common: clientS3(tt.client).Common, Type: connection.KindSQS}
+			}
+
+			err := connection.New().Set("c", spec)
 
 			require.ErrorIs(t, err, optyaml.ErrSetting)
 			require.ErrorContains(t, err, tt.wantErr)
@@ -136,9 +202,13 @@ func TestS3Spec_Identity_ClientSection(t *testing.T) {
 
 	base := clientS3(nil).Identity()
 
-	assert.NotEqual(t, base, clientS3(map[string]any{"useAccelerate": true}).Identity())
-	assert.NotEqual(t, clientS3(map[string]any{"useAccelerate": true}).Identity(), clientS3(map[string]any{"useAccelerate": false}).Identity())
-	assert.Equal(t, clientS3(map[string]any{"a": 1, "b": 2}).Identity(), clientS3(map[string]any{"b": 2, "a": 1}).Identity())
+	on, off := clientS3(map[string]any{keyAccelerate: true}), clientS3(map[string]any{keyAccelerate: false})
+
+	assert.NotEqual(t, base, on.Identity())
+	assert.NotEqual(t, on.Identity(), off.Identity())
+
+	ab, ba := clientS3(map[string]any{"a": 1, "b": 2}), clientS3(map[string]any{"b": 2, "a": 1})
+	assert.Equal(t, ab.Identity(), ba.Identity())
 	assert.Equal(t, base, clientS3(nil).Identity())
 }
 
@@ -160,10 +230,10 @@ func TestFactory_ClientSectionKeepsTheGuards(t *testing.T) {
 
 	spec := testS3()
 	spec.Endpoint = srv.URL
-	spec.Client = map[string]any{"http": map[string]any{
-		"maxIdleConns": 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, "idleConnTimeout": "1s",
-		"tlsHandshakeTimeout": "1s", "expectContinueTimeout": "1s", "disableKeepAlives": true,
-		"forceAttemptHTTP2": true, "readBufferSize": 4096, "writeBufferSize": 4096,
+	spec.Client = map[string]any{keyHTTP: map[string]any{
+		"maxIdleConns": 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, keyIdle: "1s",
+		keyHandshake: "1s", "expectContinueTimeout": "1s", keyKeepAlive: true,
+		"forceAttemptHTTP2": true, keyReadBuffer: 4096, "writeBufferSize": 4096,
 	}}
 
 	obs := &recorder{}
@@ -192,8 +262,8 @@ func TestFactory_ClientSectionHTTPReachesTheTransport(t *testing.T) {
 		wantConns int64
 	}{
 		{name: "default", wantConns: 1},
-		{name: "keep alives off", client: map[string]any{"http": map[string]any{"disableKeepAlives": true}}, wantConns: 3},
-		{name: "pool", client: map[string]any{"http": map[string]any{"maxIdleConns": 4, "idleConnTimeout": "1m"}}, wantConns: 1},
+		{name: "keep alives off", client: httpSection(map[string]any{keyKeepAlive: true}), wantConns: 3},
+		{name: "pool", client: httpSection(map[string]any{"maxIdleConns": 4, keyIdle: "1m"}), wantConns: 1},
 	}
 
 	for _, tt := range tests {
@@ -252,7 +322,9 @@ func TestClientPolicy_ClassifiesEveryCredentialField(t *testing.T) {
 	t.Parallel()
 
 	for _, kind := range []string{connection.KindS3, connection.KindKinesis} {
-		unclassified, stale := optyaml.Unclassified(reflect.TypeFor[connection.ClientSettings](), connection.ClientPolicy(kind))
+		unclassified, stale := optyaml.Unclassified(
+			reflect.TypeFor[connection.ClientSettings](), connection.ClientPolicy(kind),
+		)
 
 		assert.Empty(t, unclassified, kind)
 		assert.Empty(t, stale, kind)
@@ -276,7 +348,7 @@ func TestClientPolicy_BoundsAreSafe(t *testing.T) {
 				t.Parallel()
 
 				req := getFirst(t, clientS3(map[string]any{path: value}))
-				assert.Equal(t, "bucket.s3.us-east-1.amazonaws.com", req.URL.Host)
+				assert.Equal(t, bucketHost, req.URL.Host)
 			})
 		}
 	}

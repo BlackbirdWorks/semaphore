@@ -137,7 +137,6 @@ func HTTP(
 // setting.
 type apiSetting struct {
 	caBundle                 []byte
-	client                   map[string]any
 	connect, header, request time.Duration
 	minTLS                   uint16
 }
@@ -145,10 +144,9 @@ type apiSetting struct {
 func apiSettingOf(
 	timeouts *bootstrap.HTTPTimeouts,
 	tlsCfg *bootstrap.HTTPTLS,
-	client map[string]any,
 	opts bootstrap.LoadOptions,
 ) (apiSetting, error) {
-	set := apiSetting{client: client}
+	var set apiSetting
 
 	if timeouts != nil {
 		set.connect, set.header, set.request = duration(timeouts.Connect), duration(timeouts.ResponseHeader),
@@ -162,11 +160,16 @@ func apiSettingOf(
 	return set, err
 }
 
-// openAPIStore is the store of the settings of an API kind; kind names it in an error.
-func openAPIStore(kind string, settings *httpstore.Config, err error) (*httpstore.Store, error) {
+// openAPIStore is the store of the settings of an API kind with the client section of its connection; kind names it in
+// an error.
+func openAPIStore(
+	kind string, settings *httpstore.Config, client map[string]any, err error,
+) (*httpstore.Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s store: %w", kind, err)
 	}
+
+	settings.Client = client
 
 	store, err := httpstore.New(settings)
 	if err != nil {
@@ -205,7 +208,7 @@ func GitHub(
 		return nil, fmt.Errorf("appPrivateKey: %w", err)
 	}
 
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, conn.Client, opts)
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -214,10 +217,10 @@ func GitHub(
 		AppID: conn.AppID, InstallationID: conn.InstallationID, AppPrivateKey: appKey,
 		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
 		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
-		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle, Client: set.client,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
 	}).StoreConfig()
 
-	return openAPIStore("github", settings, err)
+	return openAPIStore("github", settings, conn.Client, err)
 }
 
 // GitLab builds the store of a gitlab connection. With the providers enabled its requests are traced. now is the clock
@@ -230,7 +233,7 @@ func GitLab(
 		return nil, fmt.Errorf("gitlabToken: %w", err)
 	}
 
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, conn.Client, opts)
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -238,10 +241,10 @@ func GitLab(
 	settings, err := (&httpstore.GitLabConfig{
 		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
 		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
-		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle, Client: set.client,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
 	}).StoreConfig()
 
-	return openAPIStore("gitlab", settings, err)
+	return openAPIStore("gitlab", settings, conn.Client, err)
 }
 
 // Bitbucket builds the store of a bitbucket connection. With the providers enabled its requests are traced. now is the
@@ -254,7 +257,7 @@ func Bitbucket(
 		return nil, fmt.Errorf("bitbucketToken: %w", err)
 	}
 
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, conn.Client, opts)
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -262,10 +265,10 @@ func Bitbucket(
 	settings, err := (&httpstore.BitbucketConfig{
 		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
 		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
-		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle, Client: set.client,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
 	}).StoreConfig()
 
-	return openAPIStore("bitbucket", settings, err)
+	return openAPIStore("bitbucket", settings, conn.Client, err)
 }
 
 // resolveCredential reads an optional secret. A secret that is set must not resolve to nothing: an empty file would

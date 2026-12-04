@@ -48,8 +48,6 @@ type GitHubConfig struct {
 	RepositorySlug string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
-	// Client is the client section of the connection, see [Config.Client].
-	Client map[string]any
 	// InstallationID and AppID are the numbers of the installation and of the GitHub App.
 	InstallationID int64
 	AppID          int64
@@ -114,7 +112,6 @@ func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 		// a directory is answered with the JSON listing, whatever Accept asked for; a file is served as raw
 		DirectoryMedia: "application/json",
 		Now:            cfg.Now,
-		Client:         cfg.Client,
 		CABundlePEM:    cfg.CABundlePEM,
 		ConnectTimeout: cfg.ConnectTimeout,
 		HeaderTimeout:  cfg.HeaderTimeout,

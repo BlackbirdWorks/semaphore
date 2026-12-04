@@ -7,6 +7,7 @@ package httpsettings
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"time"
 
@@ -52,9 +53,7 @@ func Policy(typed map[string]string, root string) optyaml.Policy {
 		"MaxResponseHeaderBytes": reasonFixed + ": a size limit of the relay",
 	}
 
-	for name, hint := range typed {
-		refused[name] = hint
-	}
+	maps.Copy(refused, typed)
 
 	bounds := map[string]optyaml.Range{
 		"MaxIdleConns":          {Min: 0, Max: connsMax},

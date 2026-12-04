@@ -138,5 +138,10 @@ func decodeClient(kind string, raw map[string]any) (clientSection, error) {
 // transport sets the options of the HTTP section on the transport that the factory built. The section was checked when
 // the spec was accepted.
 func (s clientSection) transport(transport *http.Transport) error {
-	return httpsettings.Apply(transport, s.http, transportTyped(), "client."+httpKey)
+	err := httpsettings.Apply(transport, s.http, transportTyped(), "client."+httpKey)
+	if err != nil {
+		return fmt.Errorf("%w", err)
+	}
+
+	return nil
 }

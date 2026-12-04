@@ -13,15 +13,11 @@ const DefaultGitHubBranch = "main"
 // GitHubConnection is a connection of type github: the flag set files and flag files are files of one branch of a
 // GitHub repository, read through the contents API with the ETag. A key is the path of a file in the repository.
 type GitHubConnection struct {
-	RequestLimit `yaml:",inline"`
+	RequestLimit      `yaml:",inline"`
+	HTTPClientSection `yaml:",inline"`
 
 	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
-	// Client sets the plain options of the HTTP transport of this connection (maxIdleConns, maxIdleConnsPerHost,
-	// maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize,
-	// writeBufferSize). The decoding is strict and typed; a key that has a setting of its own (timeouts), the proxy,
-	// the dialer, TLS and the size limits are refused. See docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=github" yaml:"type"`
 	// RepositorySlug is the repository: owner/repo.

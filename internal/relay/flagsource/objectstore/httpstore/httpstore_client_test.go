@@ -20,6 +20,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const keyMaxIdleConns = "maxIdleConns"
+
 // A client section that the policy refuses stops the store at its construction, with the path of the key and no value.
 func TestNew_ClientSectionRefused(t *testing.T) {
 	t.Parallel()
@@ -29,11 +31,23 @@ func TestNew_ClientSectionRefused(t *testing.T) {
 		name    string
 		wantErr string
 	}{
-		{name: "proxy", client: map[string]any{"proxy": "http://p.example"}, wantErr: "client.proxy: invalid client setting: refused"},
+		{
+			name:    "proxy",
+			client:  map[string]any{"proxy": "http://p.example"},
+			wantErr: "client.proxy: invalid client setting: refused",
+		},
 		{name: "tls", client: map[string]any{"tlsClientConfig": map[string]any{}}, wantErr: "refused: use tls"},
-		{name: "connect timeout", client: map[string]any{"tlsHandshakeTimeout": "1s"}, wantErr: "refused: use timeouts.connect"},
-		{name: "header timeout", client: map[string]any{"responseHeaderTimeout": "1s"}, wantErr: "refused: use timeouts.responseHeader"},
-		{name: "range", client: map[string]any{"maxIdleConns": 99999}, wantErr: "expected an integer from 0 to 1024"},
+		{
+			name:    "connect timeout",
+			client:  map[string]any{"tlsHandshakeTimeout": "1s"},
+			wantErr: "refused: use timeouts.connect",
+		},
+		{
+			name:    "header timeout",
+			client:  map[string]any{"responseHeaderTimeout": "1s"},
+			wantErr: "refused: use timeouts.responseHeader",
+		},
+		{name: "range", client: map[string]any{keyMaxIdleConns: 99999}, wantErr: "expected an integer from 0 to 1024"},
 		{name: "unknown", client: map[string]any{"nope": 1}, wantErr: "client.nope: invalid client setting: unknown key"},
 	}
 
@@ -41,7 +55,9 @@ func TestNew_ClientSectionRefused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := httpstore.New(&httpstore.Config{BaseURL: "https://flags.example.com", MaxRedirects: -1, Client: tt.client})
+			store, err := httpstore.New(&httpstore.Config{
+				BaseURL: "https://flags.example.com", MaxRedirects: -1, Client: tt.client,
+			})
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 			require.ErrorIs(t, err, optyaml.ErrSetting)
@@ -81,7 +97,7 @@ func TestNew_ClientSectionReachesTransport(t *testing.T) {
 	}{
 		{name: "default", wantConns: 1},
 		{name: "keep alives off", client: map[string]any{"disableKeepAlives": true}, wantConns: 3},
-		{name: "pool section", client: map[string]any{"maxIdleConns": 4, "maxConnsPerHost": 2, "idleConnTimeout": "1m"}, wantConns: 1},
+		{name: "pool section", client: map[string]any{keyMaxIdleConns: 4, "maxConnsPerHost": 2, "idleConnTimeout": "1m"}, wantConns: 1},
 	}
 
 	for _, tt := range tests {
@@ -129,7 +145,7 @@ func TestNew_ClientSectionKeepsTheGuards(t *testing.T) {
 	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
 		cfg.Tracing = tracing.New(provider, nil, nil)
 		cfg.Client = map[string]any{
-			"maxIdleConns": 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, "idleConnTimeout": "1s",
+			keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, "idleConnTimeout": "1s",
 			"expectContinueTimeout": "1s", "disableKeepAlives": true, "forceAttemptHTTP2": true,
 			"readBufferSize": 4096, "writeBufferSize": 4096,
 		}

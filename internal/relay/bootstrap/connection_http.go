@@ -31,18 +31,23 @@ type HTTPTimeouts struct {
 	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
-// HTTPConnection is a connection of type http: the flag set objects are files below a base URL, read
-// with GET and conditional requests.
-type HTTPConnection struct {
-	RequestLimit `yaml:",inline"`
-
-	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
-	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
-	// Client sets the plain options of the HTTP transport of this connection (maxIdleConns, maxIdleConnsPerHost,
+// HTTPClientSection is the client section of the connections that talk HTTP (http, github, gitlab, bitbucket).
+type HTTPClientSection struct {
+	// Client sets the plain options of the HTTP transport of the connection (maxIdleConns, maxIdleConnsPerHost,
 	// maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize,
 	// writeBufferSize). The decoding is strict and typed; a key that has a setting of its own (timeouts), the proxy,
 	// the dialer, TLS and the size limits are refused. See docs/relay-proxy/connection-client-settings.md.
 	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+}
+
+// HTTPConnection is a connection of type http: the flag set objects are files below a base URL, read
+// with GET and conditional requests.
+type HTTPConnection struct {
+	RequestLimit      `yaml:",inline"`
+	HTTPClientSection `yaml:",inline"`
+
+	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
+	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	// Headers are sent with every request, for example Authorization. Each value is a secret reference.
 	Headers map[string]Secret `json:"headers,omitempty" yaml:"headers,omitempty"`
 	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.

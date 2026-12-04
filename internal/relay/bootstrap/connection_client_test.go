@@ -110,19 +110,20 @@ func TestConnectionClientSection_HTTPAndAWSKinds(t *testing.T) {
 			got: func(c bootstrap.Connection) map[string]any { return c.S3.Client },
 		},
 		{
-			name: "kinesis", doc: "  v: {type: kinesis, stream: s, region: us-east-1" + section,
+			name: bootstrap.TypeKinesis, doc: "  v: {type: kinesis, stream: s, region: us-east-1" + section,
 			got: func(c bootstrap.Connection) map[string]any { return c.Kinesis.Client },
 		},
 		{
-			name: "sqs", doc: "  v: {type: sqs, queueUrl: \"https://sqs.us-east-1.amazonaws.com/1/q\", region: us-east-1" + section,
-			got: func(c bootstrap.Connection) map[string]any { return c.SQS.Client },
+			name: bootstrap.TypeSQS,
+			doc:  "  v: {type: sqs, queueUrl: \"https://sqs.us-east-1.amazonaws.com/1/q\", region: us-east-1" + section,
+			got:  func(c bootstrap.Connection) map[string]any { return c.SQS.Client },
 		},
 		{
 			name: "postgresql", doc: "  v: {type: postgresql, uri: {fromEnv: PG_URI}" + section,
 			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.PostgreSQL().Client },
 		},
 		{
-			name: "googleStorage", doc: "  v: {type: googleStorage, bucket: b" + section,
+			name: bootstrap.TypeGoogleStorage, doc: "  v: {type: googleStorage, bucket: b" + section,
 			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.GoogleStorage().Client },
 		},
 		{

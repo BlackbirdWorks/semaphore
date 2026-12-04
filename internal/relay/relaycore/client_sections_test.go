@@ -10,8 +10,13 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 )
 
-// A bad client section of an HTTP, AWS or PostgreSQL kind stops the start even when no flag source uses the connection. The error names
-// the connection and the key, never a value.
+const (
+	pgURIEnv = "PG_URI"
+	pgURI    = "postgres://u:p@127.0.0.1:1/db"
+)
+
+// A bad client section of an HTTP, AWS, PostgreSQL or cloud storage kind stops the start even when no flag source uses
+// the connection. The error names the connection and the key, never a value.
 func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *testing.T) {
 	t.Parallel()
 
@@ -51,9 +56,10 @@ func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *test
 			wantText:   "refused: only an s3 connection has it",
 		},
 		{
-			name:       "sqs, a proxy of the transport",
-			connection: `{type: sqs, queueUrl: "https://sqs.us-east-1.amazonaws.com/1/q", region: us-east-1, client: {http: {proxy: x}}}`,
-			wantText:   "client.http.proxy: invalid client setting: refused",
+			name: "sqs, a proxy of the transport",
+			connection: `{type: sqs, queueUrl: "https://sqs.us-east-1.amazonaws.com/1/q", region: us-east-1, ` +
+				`client: {http: {proxy: x}}}`,
+			wantText: "client.http.proxy: invalid client setting: refused",
 		},
 		{
 			name:       "dynamodb, a range",
@@ -66,18 +72,19 @@ func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *test
 			wantText:   "client.proxy: invalid client setting: refused",
 		},
 		{
-			name:       "azureBlobStorage, a range",
-			connection: `{type: azureBlobStorage, accountName: a, container: c, endpoint: "http://127.0.0.1:1/a", client: {maxIdleConns: 5000}}`,
-			wantText:   "expected an integer from 0 to 1024",
+			name: "azureBlobStorage, a range",
+			connection: `{type: azureBlobStorage, accountName: a, container: c, endpoint: "http://127.0.0.1:1/a", ` +
+				`client: {maxIdleConns: 5000}}`,
+			wantText: "expected an integer from 0 to 1024",
 		},
 		{
 			name:       "postgresql, a refused session parameter",
-			connection: `{type: postgresql, uri: {fromEnv: PG_URI}, client: {runtimeParams: {search_path: x}}}`,
+			connection: `{type: postgresql, uri: {fromEnv: ` + pgURIEnv + `}, client: {runtimeParams: {search_path: x}}}`,
 			wantText:   "client.runtimeParams.search_path: invalid client setting: refused",
 		},
 		{
 			name:       "postgresql, a host",
-			connection: `{type: postgresql, uri: {fromEnv: PG_URI}, client: {host: elsewhere}}`,
+			connection: `{type: postgresql, uri: {fromEnv: ` + pgURIEnv + `}, client: {host: elsewhere}}`,
 			wantText:   "client.host: invalid client setting: unknown key",
 		},
 	}
@@ -87,7 +94,7 @@ func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *test
 			t.Parallel()
 
 			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{hookEnv: hookURL, "PG_URI": "postgres://u:p@127.0.0.1:1/db"})
+			opts := secretOptions(map[string]string{hookEnv: hookURL, pgURIEnv: pgURI})
 			deps, _ := newDeps(t, opts)
 
 			doc := "version: 2\nconnections:\n  other: " + tt.connection + "\n  other2: {type: file, path: /tmp}\n" +
