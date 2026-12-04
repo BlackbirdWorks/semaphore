@@ -11,10 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 

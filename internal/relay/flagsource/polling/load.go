@@ -1,0 +1,565 @@
+package polling
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
+)
+
+// problem is why an object cannot be used: a fact about the object, worded for the log, never a value of it.
+type problem struct {
+	msg    string
+	reason flagsource.Reason
+}
+
+func problemf(reason flagsource.Reason, format string, args ...any) *problem {
+	return &problem{reason: reason, msg: fmt.Sprintf(format, args...)}
+}
+
+// entry is one object read: the bytes and the markers that tell when it changed. The listMarker is the marker of the
+// BYTES held (the one the Get that returned them carried, see [objectstore.Object.Marker]), never the marker of a
+// listing that came before the Get: a listing and a Get are two requests, and a write or a stale replica can come
+// between them. The object is read again until a listing says the marker of the bytes held.
+type entry struct {
+	problem *problem
+	// modified is the modification time that the store reported with the content; zero when it did not say.
+	modified   time.Time
+	listMarker string
+	etag       string
+	body       []byte
+	// missing tells that the object does not exist; skipped, that this was known without asking for it.
+	transient bool
+	missing   bool
+	skipped   bool
+}
+
+// marker is the version marker of the object: the marker of its listing, or its ETag when it was not listed.
+func (e *entry) marker() string {
+	if e.listMarker != "" {
+		return e.listMarker
+	}
+
+	return e.etag
+}
+
+// want is one object a pass has to know. size is the size the listing gave, zero when it is not known; limit is the
+// largest size the object may have.
+type want struct {
+	ref flagsource.Ref
+	// scope is the source that listed the flag set file; zero for a file that no source lists.
+	scope  flagsource.Scope
+	kind   string
+	marker string
+	// modified is the modification time that the listing gave.
+	modified time.Time
+	// preset is the content of an object that no store holds: the flag set of the bootstrap file.
+	preset []byte
+	size   int64
+	limit  int64
+	// rank is the precedence of the source of a flag set file.
+	rank int
+	// absent tells that a listing of this pass says the object does not exist; skipMiss, that it was missing in an
+	// earlier pass and is not asked for again yet.
+	absent   bool
+	probed   bool
+	skipMiss bool
+	// named tells that a source names this flag set file by its key, so that a missing object is a gone flag set file.
+	named bool
+}
+
+// known tells that the object is known to be missing without asking for it.
+func (w *want) known() bool { return w.absent || w.skipMiss }
+
+func (w *want) cacheKey() string { return w.kind + "\x00" + w.ref.Connection + "\x00" + w.ref.Key }
+
+// miss is a flag file that was not there: it is not asked for again until pass retryAt, if the flag set file that names
+// it (by its marker) has not changed. The wait doubles each time, up to maxMissSkip passes.
+type miss struct {
+	marker   string
+	retryAt  uint64
+	interval uint64
+}
+
+// budget counts what one source has asked for in a pass, over its reads.
+type budget struct {
+	objects int
+	bytes   int64
+	over    bool
+}
+
+// budgets are the budgets of the sources of a pass, one for each: a source that passes its limits is over its budget
+// for // the rest of the pass, and no other source is told. The flag set of the bootstrap file has a budget of its own.
+type budgets struct {
+	by         map[flagsource.Scope]*budget
+	maxObjects int
+	maxBytes   int64
+	mu         sync.Mutex
+}
+
+func newBudgets(maxObjects int, maxBytes int64) *budgets {
+	return &budgets{by: map[flagsource.Scope]*budget{}, maxObjects: maxObjects, maxBytes: maxBytes}
+}
+
+// take adds one object of size bytes to the budget of the source, and returns whether the source is still within its
+// limits.
+func (b *budgets) take(scope flagsource.Scope, size int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	held := b.by[scope]
+	if held == nil {
+		held = &budget{}
+		b.by[scope] = held
+	}
+
+	held.objects++
+	held.bytes += size
+
+	if held.objects > b.maxObjects || held.bytes > b.maxBytes {
+		held.over = true
+	}
+
+	return !held.over
+}
+
+// isOver tells whether the source passed its limits in this pass.
+func (b *budgets) isOver(scope flagsource.Scope) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	held := b.by[scope]
+
+	return held != nil && held.over
+}
+
+// overScopes are the sources that passed their limits, in the order of their names.
+func (b *budgets) overScopes() []flagsource.Scope {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	var out []flagsource.Scope
+
+	for scope, held := range b.by {
+		if held.over {
+			out = append(out, scope)
+		}
+	}
+
+	slices.SortFunc(out, func(a, c flagsource.Scope) int { return strings.Compare(a.String(), c.String()) })
+
+	return out
+}
+
+// loadRun is the state of one loadAll: what the readers found, and the first failure.
+type loadRun struct {
+	stopped  chan struct{}
+	results  map[string]*entry
+	down     map[string]string
+	failures map[string]int
+	firstErr error
+	mu       sync.Mutex
+	once     sync.Once
+}
+
+// fail records the first failure and tells the feeder to stop.
+func (r *loadRun) fail(err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.firstErr == nil {
+		r.firstErr = err
+	}
+
+	r.once.Do(func() { close(r.stopped) })
+}
+
+// downAfter is the number of reads of one connection that fail in a way that a retry may fix, in one pass, after which
+// the connection is taken as down for the rest of the pass. Fewer failures are problems of their objects: one object
+// that a store cannot give now never stops the reads of the others. The first failure is reported in either case.
+const downAfter = 3
+
+// markDown records that a read of a connection failed in a way that a retry may fix. After [downAfter] failures the
+// other reads of the pass on that connection are not made (see [downDetail]).
+func (r *loadRun) markDown(connection, detail string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.failures[connection]++
+
+	if _, ok := r.down[connection]; !ok {
+		r.down[connection] = detail
+	}
+}
+
+// downDetail says why the connection failed earlier in the pass; empty when it is not taken as down.
+func (r *loadRun) downDetail(connection string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.failures[connection] < downAfter {
+		return ""
+	}
+
+	return r.down[connection]
+}
+
+func (r *loadRun) keep(key string, ent *entry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.results[key] = ent
+}
+
+// readLoop reads the wants of the queue until it is closed.
+func (s *lane) readLoop(ctx context.Context, queue <-chan *want, run *loadRun, bud *budgets) {
+	for w := range queue {
+		ent, err := s.readOne(ctx, w, run, bud)
+		if err != nil {
+			run.fail(fmt.Errorf("%w: read %s: %s", ErrPass, flagsource.Label(w.ref.String()), describe(err)))
+
+			continue
+		}
+
+		// a source over its budget stops reading for itself alone: what it read is dropped with its flag sets
+		bud.take(w.scope, int64(len(ent.body)))
+		run.keep(w.cacheKey(), ent)
+	}
+}
+
+// readOne reads one object. A failure that a retry may fix (the network, a 5xx, a limit of requests) is a problem of
+// the object, so that it never stops the objects of the other connections; the connection is not asked again in this
+// pass. Only a cancelled context fails the pass.
+func (s *lane) readOne(ctx context.Context, w *want, run *loadRun, bud *budgets) (*entry, error) {
+	if detail := run.downDetail(w.ref.Connection); detail != "" && w.preset == nil && !w.known() {
+		return unavailable(detail), nil
+	}
+
+	if bud.isOver(w.scope) && w.preset == nil {
+		return unavailable("the source is over its budget"), nil
+	}
+
+	ent, err := s.read(ctx, w)
+	if err == nil {
+		return ent, nil
+	}
+
+	if ctx.Err() != nil {
+		return nil, err
+	}
+
+	detail := "the store could not be read now (" + describe(err) + ")"
+	run.markDown(w.ref.Connection, detail)
+
+	return unavailable(detail), nil
+}
+
+// unavailable is the entry of an object that could not be read now.
+func unavailable(detail string) *entry {
+	return &entry{problem: problemf(flagsource.ReasonUnavailable, "%s", detail), transient: true}
+}
+
+// pickWants chooses the one want that is read for each object: a read that is due wins over one that waits for a
+// missing object, so a flag set file whose marker changed is not held back by another that names the same object.
+func pickWants(wants []want) map[string]int {
+	pick := map[string]int{}
+
+	for i := range wants {
+		key := wants[i].cacheKey()
+		if prev, ok := pick[key]; !ok || (wants[prev].known() && !wants[i].known()) {
+			pick[key] = i
+		}
+	}
+
+	return pick
+}
+
+// loadAll reads the objects of wants whose marker moved, with several readers, and keeps what it read for the next
+// pass, also when the pass fails: the next pass does not read it again. The result is by cache key; a problem of an
+// object (a failed read of a connection included) is in its entry, and the connections that failed are the second
+// result; a passed limit or a cancelled context is the error.
+func (s *lane) loadAll(
+	ctx context.Context,
+	wants []want,
+	bud *budgets,
+) (map[string]*entry, map[string]string, error) {
+	run := &loadRun{
+		stopped: make(chan struct{}), results: make(map[string]*entry, len(wants)), down: map[string]string{},
+		failures: map[string]int{},
+	}
+	queue := make(chan *want)
+
+	var wg sync.WaitGroup
+
+	for range min(s.cfg.Concurrency, max(len(wants), 1)) {
+		wg.Go(func() { s.readLoop(ctx, queue, run, bud) })
+	}
+
+	pick := pickWants(wants)
+
+feed:
+	for i := range wants {
+		if pick[wants[i].cacheKey()] != i {
+			continue
+		}
+
+		select {
+		case queue <- &wants[i]:
+		case <-run.stopped:
+			break feed
+		case <-ctx.Done():
+			break feed
+		}
+	}
+
+	close(queue)
+	wg.Wait()
+
+	for key, ent := range run.results {
+		if !ent.transient {
+			s.cache[key] = ent
+		}
+	}
+
+	if ctx.Err() != nil {
+		return nil, nil, fmt.Errorf("pass interrupted: %w", ctx.Err())
+	}
+
+	return run.results, run.down, run.firstErr
+}
+
+// read is the entry of a want: the preset content of the flag set of the bootstrap file, or what load reads.
+func (s *lane) read(ctx context.Context, w *want) (*entry, error) {
+	if w.preset != nil {
+		return &entry{listMarker: w.marker, body: w.preset}, nil
+	}
+
+	return s.load(ctx, w, s.cache[w.cacheKey()])
+}
+
+// load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
+// the object (an entry that is not cached); a failure of the store itself is the error.
+func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
+	if w.known() {
+		return &entry{
+			problem:   problemf(flagsource.ReasonNotFound, "the object does not exist"),
+			transient: true, missing: true, skipped: !w.probed,
+		}, nil
+	}
+
+	if old != nil && w.marker != "" && old.listMarker == w.marker {
+		return old, nil
+	}
+
+	if w.size > w.limit {
+		return &entry{
+			problem:   problemf(flagsource.ReasonTooLarge, "the object is over %d bytes", w.limit),
+			transient: true,
+		}, nil
+	}
+
+	backend := s.backends[w.ref.Connection]
+	req := objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit}
+
+	if old != nil {
+		req.ETag = old.etag
+	}
+
+	obj, keep, err := s.fetch(ctx, backend, w, old, req)
+	if keep != nil {
+		return keep, nil
+	}
+
+	switch {
+	case err != nil:
+		return unreadable(err, w.limit)
+	case len(obj.Bytes) == 0:
+		return &entry{problem: problemf(flagsource.ReasonEmpty, "the object is empty"), transient: true}, nil
+	}
+
+	if backend.ReadTwice {
+		stable, unstable, readErr := s.changedWhileRead(ctx, backend, w, obj.Bytes)
+		if !stable {
+			return unstable, readErr
+		}
+	}
+
+	return &entry{listMarker: obj.Marker, etag: obj.ETag, body: obj.Bytes, modified: obj.Modified}, nil
+}
+
+// fetch reads the object, conditionally when a held entry has an ETag. It returns the entry to use instead of the read
+// (keep) when there is one:
+//   - A "not modified" answer says that the bytes held are current. When the marker of those bytes is not known, or no
+//     listing was made, the answer proves nothing more and the held entry stays.
+//   - Otherwise the listing says another marker than the bytes held: the listing came later than the answer, or the
+//     answer came from a replica that is behind. Neither may make the old bytes the newest state under the marker of
+//     the listing, so the object is read whole, and its marker comes with its bytes.
+//   - A read that [staleRead] refuses is a problem of this pass.
+func (s *lane) fetch(
+	ctx context.Context, backend Backend, w *want, old *entry, req objectstore.GetRequest,
+) (objectstore.Object, *entry, error) {
+	disagreed := false
+
+	obj, err := backend.Store.Get(ctx, req)
+	if errors.Is(err, objectstore.ErrNotModified) && old != nil {
+		if old.listMarker == "" || w.marker == "" {
+			return objectstore.Object{}, old, nil
+		}
+
+		// the "not modified" answer contradicts the listing: one disagreement, whatever the whole read brings
+		disagreed = true
+
+		req.ETag = ""
+		obj, err = backend.Store.Get(ctx, req)
+	}
+
+	stale := false
+
+	if err == nil {
+		var other bool
+
+		stale, other = staleRead(w, old, s.floors[w.cacheKey()], &obj)
+		disagreed = disagreed || other
+	}
+
+	if disagreed {
+		s.disagreed.Add(1)
+	}
+
+	if stale {
+		return objectstore.Object{}, unavailable("the store answered with an older version than its listing named"), nil
+	}
+
+	return obj, nil, wrapGet(err)
+}
+
+// staleRead tells that a read is not the object the listing named (the second result) and that it is provably older
+// than what the lane knows (the first), so that it must not be applied: a replica that is behind answers with a
+// version that was already delivered, and delivering it again would make the consumer go back (the newest state wins).
+// A refused read is a problem of this pass only (as when the store fails): the consumer keeps the version it has. The
+// entry that was held is not cached again, since an entry that is a problem is not kept (see [lane.loadAll]), so the
+// next pass reads the object whole and the date of the listing protects again.
+//
+// What the lane knows is the date of the bytes it holds (kept as a floor while reads are refused, since the refused
+// entry leaves the cache) and the date that the listing gave for the object. The rule, in
+// full:
+//   - A read whose marker is the listing's is the object the listing named: it is always applied. A restore of an old
+//     file arrives this way, whatever its date (a file store keeps the old modification time).
+//   - A read with another marker is a disagreement ([flagsource.Stats.Disagreements]). It is refused when its date is
+//     known and is before the date of the bytes held or before the date of the listing.
+//   - A read with another marker and no usable dates is applied: a store that can never make the two markers equal
+//     must not freeze on its old bytes for ever. The stores that give no date on a read are Redis (and a store of a
+//     test); the others (S3, Google, Azure, file) date the bytes of a read. This is the one window left: bounded to
+//     stores without dates, and to a write inside one tick of the date of the store.
+func staleRead(w *want, old *entry, floor time.Time, obj *objectstore.Object) (bool, bool) {
+	if w.marker == "" || obj.Marker == w.marker {
+		return false, false
+	}
+
+	if obj.Modified.IsZero() {
+		return false, true
+	}
+
+	known := w.modified
+	if old != nil && old.modified.After(known) {
+		known = old.modified
+	}
+
+	if floor.After(known) {
+		known = floor
+	}
+
+	return obj.Modified.Before(known), true
+}
+
+// wrapGet adds the step to the error of a read; the sentinels and the typed error stay matchable.
+func wrapGet(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("get: %w", err)
+}
+
+// changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes
+// between the two reads. It tells whether the two agree, and when they do not, the entry or error of the object.
+func (*lane) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
+	again, getErr := backend.Store.Get(ctx, objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit})
+	if getErr != nil {
+		ent, readErr := unreadable(getErr, w.limit)
+
+		return false, ent, readErr
+	}
+
+	if !bytes.Equal(again.Bytes, first) {
+		return false, &entry{
+			problem: problemf(flagsource.ReasonUnstable, "the object changed while it was read"), transient: true,
+		}, nil
+	}
+
+	return true, nil, nil
+}
+
+// unreadable maps the failure of a read. What a read fails for because of the object that one flag set file named (it
+// is missing, too large, or the store refuses the key or the access) is a problem of that file; a failure that a retry
+// can fix (the network, a 5xx, throttling) is returned as an error, and [Source.readOne] makes it a problem of
+// the object that does not stop the others.
+func unreadable(err error, limit int64) (*entry, error) {
+	switch {
+	case errors.Is(err, objectstore.ErrNotFound):
+		return &entry{
+			problem: problemf(flagsource.ReasonNotFound, "the object does not exist"), transient: true, missing: true,
+		}, nil
+	case errors.Is(err, objectstore.ErrTooLarge):
+		return &entry{
+			problem:   problemf(flagsource.ReasonTooLarge, "the object is over %d bytes", limit),
+			transient: true,
+		}, nil
+	}
+
+	if errors.Is(err, ratelimit.ErrRateLimited) {
+		return &entry{problem: problemf(flagsource.ReasonUnavailable, "%s", err.Error()), transient: true}, nil
+	}
+
+	fetch, ok := errors.AsType[*objectstore.FetchError](err)
+	if ok && !fetch.Retryable {
+		return &entry{
+			problem: problemf(
+				flagsource.ReasonRefused,
+				"the store refuses the object (%s)",
+				fetch.Reason,
+			),
+			transient: true,
+		}, nil
+	}
+
+	return nil, fmt.Errorf("read: %w", err)
+}
+
+// describe says what failed without repeating anything the store put in its error: the reason and the cause kind.
+func describe(err error) string {
+	switch {
+	case errors.Is(err, objectstore.ErrNotFound):
+		return "not found"
+	case errors.Is(err, objectstore.ErrTooLarge):
+		return "too large"
+	case errors.Is(err, ErrTooManyKeys):
+		return "too many keys under the prefix"
+	case errors.Is(err, ratelimit.ErrRateLimited):
+		return "request rate limit reached"
+	}
+
+	if fetch, ok := errors.AsType[*objectstore.FetchError](err); ok {
+		return fetch.Reason
+	}
+
+	return "failed"
+}

@@ -1,8 +1,0 @@
-status: 200
-Cache-Control: no-cache
-Content-Type: text/event-stream
-Vary: Origin
-X-Gofeatureflag-Version: v0.0.0-fixture
-X-Semaphore-Version: v0.0.0-fixture
----
-(stream, body not recorded)

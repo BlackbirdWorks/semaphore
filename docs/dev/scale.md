@@ -21,7 +21,7 @@ What to expect on a commodity 4-core machine at that size:
 Run the full size with the `bench` build tag:
 
 ```shell
-go test -race -tags=bench -run TestScale ./cmd/relayproxy/flagruntime
+go test -race -tags=bench -run TestScale ./internal/relay/flagruntime
 ```
 
 During reloads, `BenchmarkScaleReadersDuringSwaps` reports the p99 evaluation latency and fails on any failed

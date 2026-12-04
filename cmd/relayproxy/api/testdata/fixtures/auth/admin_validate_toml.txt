@@ -1,7 +1,0 @@
-status: 200
-Content-Type: application/json
-Vary: Origin
-X-Gofeatureflag-Version: v0.0.0-fixture
-X-Semaphore-Version: v0.0.0-fixture
----
-"{\"version\":\"v0.0.0-fixture\",\"errors\":[],\"valid\":true}\n"

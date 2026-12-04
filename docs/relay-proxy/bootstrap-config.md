@@ -3,7 +3,7 @@
 The bootstrap file is the configuration of the relay proxy: connections to backends, where the
 flag set files are, listeners, observability and admin keys. It is strict: an unknown key is an error.
 
-> **Status.** This is the only format the relay reads (`cmd/relayproxy/bootstrap`). A file in the old configuration format is rejected with
+> **Status.** This is the only format the relay reads (`internal/relay/bootstrap`). A file in the old configuration format is rejected with
 > `version 2 required` and nothing starts. See [Run, reload and stop](#run-reload-and-stop) for what the relay does with it.
 
 ## Run, reload and stop
@@ -869,7 +869,7 @@ metric registry) and the consumer and admin settings are not available.
 
 ## Full example
 
-This file is the fixture test input of the package (`cmd/relayproxy/bootstrap/testdata/bootstrap.yaml`): a test checks that this block is that file, and that it passes `semaphore-cli config validate`.
+This file is the fixture test input of the package (`internal/relay/bootstrap/testdata/bootstrap.yaml`): a test checks that this block is that file, and that it passes `semaphore-cli config validate`.
 
 <!-- full-example -->
 ```yaml

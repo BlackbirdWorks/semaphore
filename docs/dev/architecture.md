@@ -47,7 +47,7 @@ domain; the `support` layer of shared helpers sits between ports and core). Noth
 | `pkgs` | Small shared helpers (context waits, jitter, HTTP clients, URL redaction) that know nothing of the application. |
 | `domain` | The flag model, the evaluation, the rules engine, the segment model and the `flagspec` documents. |
 | `ports` | The interfaces the core owns: `retriever`, `exporter`, `notifier`, the change source `flagsource`, the object store. |
-| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, the segment admin package `segmentadmin`, and `cmd/relayproxy/segmentstore` (the connections of the segment stores and the `Kind` port). |
+| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, the segment admin package `segmentadmin`, and `internal/relay/segmentstore` (the connections of the segment stores and the `Kind` port). |
 | `support` | Helpers that several adapters share and that name no adapter. |
 | `adapters` | One implementation of a port on one client library or protocol, one package each. |
 | `app` | The binaries and the builders that choose an adapter for a connection. |
@@ -82,7 +82,7 @@ search for. Where a rule has an allow-list, it only shrinks: fix the code, do no
    to a `support` package, or to `pkgs/` when it has no application type in its signature.
 3. Add the path to the layer table in `internal/archtest/repo_layers_test.go` as an adapter, and run the conformance
    suite of the port if it has one.
-4. Wire it in the builder of the binary (`cmd/relayproxy/events`, `cmd/relayproxy/bootstrap`, `cmd/cli/segment`). The
+4. Wire it in the builder of the binary (`internal/relay/events`, `internal/relay/bootstrap`, `cmd/cli/segment`). The
    core never names it.
 5. Run `go test ./internal/archtest/`.
 

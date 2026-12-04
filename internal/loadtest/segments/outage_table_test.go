@@ -61,7 +61,7 @@ func outageRows() map[string][]claim {
 		rowBreakerOpen:  {here(testKill)},
 		rowStoreBack:    {here(testKill)},
 		rowDefRejected: {{
-			dir:  "cmd/relayproxy/corehttp",
+			dir:  "internal/relay/corehttp",
 			name: "TestE2E_DynamicDefinitionsAreCheckedAgainstTheConnections",
 		}},
 	}

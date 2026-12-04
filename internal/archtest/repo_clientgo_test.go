@@ -21,7 +21,7 @@ func TestClientGo_OnlyTheConfigMapStore(t *testing.T) {
 	t.Parallel()
 
 	allowed := []string{
-		"cmd/relayproxy/flagsource/objectstore/configmapstore", "retriever/k8sretriever",
+		"internal/relay/flagsource/objectstore/configmapstore", "retriever/k8sretriever",
 		"cmd/cli/evaluate/retrieverconf/init",
 	}
 

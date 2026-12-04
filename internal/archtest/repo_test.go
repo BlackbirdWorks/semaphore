@@ -22,7 +22,7 @@ func keptAssertions() []archtest.Allowed {
 
 	kept := []archtest.Allowed{
 		{
-			File:  "cmd/relayproxy/api/huma.go",
+			File:  "internal/relay/api/huma.go",
 			Func:  "jsonFormat",
 			Type:  "helper.StoredBody",
 			Group: archtest.GroupKept,

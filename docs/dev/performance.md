@@ -91,9 +91,9 @@ pinned to CPUs, as in [the rules of the repository](../../AGENTS.md#performance)
 ```shell
 # the base: a worktree of the revision to compare with (it must have the benchmark); both are built with -pgo=off
 git worktree add /tmp/semaphore-base <revision>
-(cd /tmp/semaphore-base && go test -pgo=off -c -o /tmp/corehttp-base.test ./cmd/relayproxy/corehttp)
-go test -pgo=off -c -o /tmp/corehttp.test ./cmd/relayproxy/corehttp
-cd cmd/relayproxy/corehttp
+(cd /tmp/semaphore-base && go test -pgo=off -c -o /tmp/corehttp-base.test ./internal/relay/corehttp)
+go test -pgo=off -c -o /tmp/corehttp.test ./internal/relay/corehttp
+cd internal/relay/corehttp
 # ten rounds, one measurement of each binary per round, so a change of the machine hits both alike
 : > base.txt; : > new.txt
 for round in $(seq 10); do
@@ -120,7 +120,7 @@ benchstat base.txt new.txt
 
 What the benchmarks of the relay do:
 
-- `BenchmarkHotPaths` (`cmd/relayproxy/corehttp`) sends one request again and again through the whole handler chain
+- `BenchmarkHotPaths` (`internal/relay/corehttp`) sends one request again and again through the whole handler chain
   (authentication, routing, middleware, handler, encoding) with a writer that keeps the status only. Every endpoint of the
   evaluation path has a row for 1, 100 and 1,000 flags, serial and from all the cores; the conditional ones also have a
   `304` row.
@@ -184,8 +184,8 @@ Why taking a flag over is safe:
   released; what was shared stays).
 
 Measured with test binaries built once (`-pgo=off`), pinned to two cores, ten alternating rounds, `benchstat`
-(`BenchmarkReload`, `BenchmarkReloadChanged` in `cmd/relayproxy/corehttp`; `BenchmarkBuildFull` in
-`cmd/relayproxy/flagruntime`, build tag `bench`). The base is the revision before the change with the same benchmark
+(`BenchmarkReload`, `BenchmarkReloadChanged` in `internal/relay/corehttp`; `BenchmarkBuildFull` in
+`internal/relay/flagruntime`, build tag `bench`). The base is the revision before the change with the same benchmark
 files:
 
 | Row | Time, base to now | Bytes per op | Allocations per op |
@@ -210,7 +210,7 @@ What is left in the profile:
 
 ### The validation before the build
 
-Before a flag file reaches the builder, the flag data validates it (`cmd/relayproxy/flagdata`, a flag set file is
+Before a flag file reaches the builder, the flag data validates it (`internal/relay/flagdata`, a flag set file is
 refused as a whole when one of its files fails). Three readers look at a YAML flag file: the strict read of the format
 package (`flagspec.ValidateObject`: the size and shape limits, duplicate and non-string keys, the validation of every
 flag), the flag check of the engine (`flagcheck.Check`: the loader of the relay and the validation of its flags) and
@@ -239,7 +239,7 @@ What the validation does now:
   file is parsed twice per change (the validation and the build), and the rest is taken over per flag.
 
 Measured with test binaries built once (`-pgo=off`), pinned to two cores (`taskset -c 2,3`), ten alternating rounds,
-`benchstat`, the same benchmark files on both sides (`BenchmarkReloadChanged` in `cmd/relayproxy/corehttp`). The base
+`benchstat`, the same benchmark files on both sides (`BenchmarkReloadChanged` in `internal/relay/corehttp`). The base
 is the revision before the change; the reload before the validation of #265 (`8575cf86c`, the pull request #262) is
 in the last column, from the bisect of the performance run of 2026-12-01 (the allocations are exact):
 
@@ -333,7 +333,7 @@ the times are only comparable with each other. 100 flags, the median of ten. The
   are the same, with one difference: two keys of one event that differ only in case and name one field. `main` took one
   of them at random, now the key that is the name of the field wins, otherwise the last in the order of the body, as
   `encoding/json` does.
-- `collect_eval_data_reference_test.go` in `cmd/relayproxy/handler/semaphore` holds a copy of the old reading and compares
+- `collect_eval_data_reference_test.go` in `internal/relay/handler/semaphore` holds a copy of the old reading and compares
   the two for recorded bodies and under fuzzing (a body for which the old reading disagrees with itself is skipped).
 - The chain around every request sets its constant headers from one slice each, takes the recorder of the metrics from a
   pool, builds the label of a route once, and builds the access log record only for a line that is written.

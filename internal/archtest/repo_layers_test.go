@@ -89,12 +89,12 @@ const (
 	pkgValkey    = "modules/core/segment/valkeysegment"
 	pkgRedisAdm  = "modules/core/segment/segmentadmin/redisadmin"
 	pkgValkeyAdm = "modules/core/segment/segmentadmin/valkeyadmin"
-	pkgSegStore  = "cmd/relayproxy/segmentstore"
-	pkgPolling   = "cmd/relayproxy/flagsource/polling"
-	pkgBootstrap = "cmd/relayproxy/bootstrap"
-	pkgMetric    = "cmd/relayproxy/metric"
+	pkgSegStore  = "internal/relay/segmentstore"
+	pkgPolling   = "internal/relay/flagsource/polling"
+	pkgBootstrap = "internal/relay/bootstrap"
+	pkgMetric    = "internal/relay/metric"
 	pkgCache     = "internal/cache"
-	pkgObjStore  = "cmd/relayproxy/flagsource/objectstore"
+	pkgObjStore  = "internal/relay/flagsource/objectstore"
 	pkgValkeyGo  = "github.com/valkey-io/valkey-go"
 )
 
@@ -123,7 +123,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/jsoncompat", Layer: layerTestSupport},
 		{Path: "internal/loadtest/...", Layer: layerTestSupport},
 		{Path: "internal/testproxy", Layer: layerTestSupport},
-		{Path: "cmd/relayproxy/testdata/...", Layer: layerTestSupport},
+		{Path: "internal/relay/testdata/...", Layer: layerTestSupport},
 		{Path: "openfeature/...", Layer: layerTestSupport},
 
 		{Path: "pkgs/...", Layer: layerPkgs},
@@ -144,12 +144,12 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: pkgRetriever, Layer: layerPort},
 		{Path: "exporter", Layer: layerPort},
 		{Path: "notifier", Layer: layerPort},
-		{Path: "cmd/relayproxy/flagsource", Layer: layerPort},
+		{Path: "internal/relay/flagsource", Layer: layerPort},
 		{Path: pkgObjStore, Layer: layerPort},
 
 		{Path: "retriever/shared", Layer: layerSupport},
 		{Path: "exporter/filebatch", Layer: layerSupport},
-		{Path: "cmd/relayproxy/requestlog", Layer: layerSupport},
+		{Path: "internal/relay/requestlog", Layer: layerSupport},
 		{Path: "internal/connection/internal/...", Layer: layerSupport},
 		{Path: pkgObjStore + "/storekit/...", Layer: layerSupport},
 		{Path: pkgObjStore + "/ratelimit", Layer: layerSupport},
@@ -169,10 +169,10 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/statedir", Layer: layerAdapter},
 		{Path: "internal/eventaccel", Layer: layerAdapter},
 		{Path: pkgPolling, Layer: layerAdapter},
-		{Path: "cmd/relayproxy/events/kafka", Layer: layerAdapter},
-		{Path: "cmd/relayproxy/handler/...", Layer: layerAdapter, Unit: unitRelayHTTP},
-		{Path: "cmd/relayproxy/api/...", Layer: layerAdapter, Unit: unitRelayHTTP},
-		{Path: "cmd/relayproxy/tlscert", Layer: layerAdapter, Unit: unitRelayHTTP},
+		{Path: "internal/relay/events/kafka", Layer: layerAdapter},
+		{Path: "internal/relay/handler/...", Layer: layerAdapter, Unit: unitRelayHTTP},
+		{Path: "internal/relay/api/...", Layer: layerAdapter, Unit: unitRelayHTTP},
+		{Path: "internal/relay/tlscert", Layer: layerAdapter, Unit: unitRelayHTTP},
 
 		{Path: ".", Layer: layerCore},
 		{Path: "flagspec/...", Layer: layerCore},
@@ -184,22 +184,23 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/folderloader", Layer: layerCore},
 		{Path: "internal/schemadoc", Layer: layerCore},
 		{Path: "modules/core/segment/...", Layer: layerCore},
-		{Path: "cmd/relayproxy/flagdata", Layer: layerCore},
-		{Path: "cmd/relayproxy/flagruntime/...", Layer: layerCore},
+		{Path: "internal/relay/flagdata", Layer: layerCore},
+		{Path: "internal/relay/flagruntime/...", Layer: layerCore},
 		{Path: pkgBootstrap, Layer: layerCore},
-		{Path: "cmd/relayproxy/service/...", Layer: layerCore},
-		{Path: "cmd/relayproxy/model", Layer: layerCore},
-		{Path: "cmd/relayproxy/helper", Layer: layerCore},
+		{Path: "internal/relay/service/...", Layer: layerCore},
+		{Path: "internal/relay/model", Layer: layerCore},
+		{Path: "internal/relay/helper", Layer: layerCore},
 		{Path: pkgMetric, Layer: layerCore},
-		{Path: "cmd/relayproxy/configsync", Layer: layerCore},
-		{Path: "cmd/relayproxy/modeldocs", Layer: layerCore},
-		{Path: "cmd/relayproxy/segmentobs", Layer: layerCore},
+		{Path: "internal/relay/configsync", Layer: layerCore},
+		{Path: "internal/relay/modeldocs", Layer: layerCore},
+		{Path: "internal/relay/segmentobs", Layer: layerCore},
 		// the connections of the segment stores: a core that knows no client library, one adapter package per kind
 		{Path: pkgSegStore, Layer: layerCore},
 		{Path: pkgSegStore + "/dialkit", Layer: layerCore},
 		{Path: "internal/flagmanifest/...", Layer: layerCore},
 
 		{Path: "cmd/...", Layer: layerApp},
+		{Path: "internal/relay/...", Layer: layerApp},
 	}
 }
 

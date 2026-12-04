@@ -13,7 +13,7 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/invopop/jsonschema"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/schemadoc"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )

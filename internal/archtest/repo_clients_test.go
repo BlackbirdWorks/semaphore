@@ -62,7 +62,7 @@ const (
 	reasonGoogle = "the Google API transport instruments the client by itself (otelhttp, otelgrpc) with the global " +
 		"OpenTelemetry providers that the relay installs"
 	reasonDial = "Dial builds a client for the embedded engine and the CLI; the relay builds its clients in " +
-		"cmd/relayproxy/segmentstore/redisdial and valkeydial, with the tracing hook, and hands them to New"
+		"internal/relay/segmentstore/redisdial and valkeydial, with the tracing hook, and hands them to New"
 	reasonAzureExporter = "the client takes the options of the exporter, which the relay sets with an instrumented " +
 		"transport"
 )
@@ -82,25 +82,25 @@ func clientAllowList() []clientAllowed {
 		{File: "internal/connection/factory.go", Kind: clientAWS, Count: 4, Reason: reasonAWSFactory},
 		{File: "internal/connection/tracing.go", Kind: clientAWS, Count: 2, Reason: reasonAWSDerived},
 		{
-			File:   "cmd/relayproxy/segmentstore/redisdial/redisdial.go",
+			File:   "internal/relay/segmentstore/redisdial/redisdial.go",
 			Kind:   clientRedis,
 			Count:  1,
 			Reason: reasonSegments,
 		},
 		{
-			File:   "cmd/relayproxy/segmentstore/valkeydial/valkeydial.go",
+			File:   "internal/relay/segmentstore/valkeydial/valkeydial.go",
 			Kind:   clientValkey,
 			Count:  2,
 			Reason: reasonSegments,
 		},
 		{
-			File: "cmd/relayproxy/flagsource/objectstore/httpstore/httpstore.go", Kind: clientHTTP, Count: 2,
+			File: "internal/relay/flagsource/objectstore/httpstore/httpstore.go", Kind: clientHTTP, Count: 2,
 			Reason: reasonHTTPStore,
 		},
 
-		reasoned("cmd/relayproxy/flagsource/objectstore/storekit/cloudtransport.go", clientHTTP, 2, reasonCloudStore),
+		reasoned("internal/relay/flagsource/objectstore/storekit/cloudtransport.go", clientHTTP, 2, reasonCloudStore),
 		reasoned(
-			"cmd/relayproxy/events/tracing.go",
+			"internal/relay/events/tracing.go",
 			clientHTTP,
 			1,
 			"the client of the Azure exporter with the instrumented "+
@@ -115,7 +115,7 @@ func clientAllowList() []clientAllowed {
 			"stock otelhttp records the URL, its query included, in url.full, and the URL of this retriever can carry a token; "+
 			reasonRetriever),
 		reasoned("retriever/shared/http.go", clientHTTP, 1, reasonRetriever),
-		reasoned("cmd/relayproxy/flagsource/objectstore/gcsstore/gcsstore.go", clientGCS, 1,
+		reasoned("internal/relay/flagsource/objectstore/gcsstore/gcsstore.go", clientGCS, 1,
 			"the HTTP client of the store, which wraps its transport with its Tracing providers"),
 		reasoned("cmd/cli/evaluate/retrieverconf/init/retriever_init.go", clientAWS, 1, reasonNoOTel),
 		reasoned("cmd/cli/segment/deps.go", clientRedis, 1, reasonNoOTel),
@@ -131,15 +131,15 @@ func clientAllowList() []clientAllowed {
 		reasoned("modules/core/segment/valkeysegment/provider.go", clientValkey, 1, reasonDial),
 		reasoned("retriever/azblobstorageretriever/retriever.go", clientAzure, 2, reasonRetriever),
 		reasoned("retriever/gcstorageretriever/retriever.go", clientGCS, 1, reasonRetriever),
-		reasoned("cmd/relayproxy/flagsource/objectstore/configmapstore/configmapstore.go", clientKubernete, 2,
+		reasoned("internal/relay/flagsource/objectstore/configmapstore/configmapstore.go", clientKubernete, 2,
 			"the store gives the HTTP client the transport it wrapped with its Tracing providers (client-go setting "+
 				"WrapTransport); the REST client is built over that HTTP client"),
 		reasoned("retriever/k8sretriever/retriever.go", clientKubernete, 1, reasonRetriever),
-		reasoned("cmd/relayproxy/flagsource/objectstore/mongostore/mongostore.go", clientMongo, 1,
+		reasoned("internal/relay/flagsource/objectstore/mongostore/mongostore.go", clientMongo, 1,
 			"the store gives the driver the command monitor of the stock otelmongo instrumentation, built from its "+
 				"Tracing providers"),
 		reasoned(
-			"cmd/relayproxy/flagsource/objectstore/postgresstore/postgresstore.go",
+			"internal/relay/flagsource/objectstore/postgresstore/postgresstore.go",
 			clientPostgres,
 			1,
 			"the store gives the pool the tracer of the stock otelpgx instrumentation (wrapped to drop the message of a "+
@@ -223,8 +223,8 @@ func clientPackageNames() map[string]string {
 func clientSkipped() []string {
 	return []string{
 		"testhelpers", "modules/core/testhelpers", "internal/loadtest", "internal/fleet", "internal/testproxy",
-		"internal/archtest", "internal/docstest", "openfeature", "cmd/relayproxy/testdata", "docs", "node_modules",
-		"cmd/relayproxy/flagsource/objectstore/storetest", "modules/core/segment/segmenttest",
+		"internal/archtest", "internal/docstest", "openfeature", "internal/relay/testdata", "docs", "node_modules",
+		"internal/relay/flagsource/objectstore/storetest", "modules/core/segment/segmenttest",
 		"modules/core/segment/segmentadmin/admintest",
 	}
 }
