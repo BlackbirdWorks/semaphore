@@ -199,8 +199,9 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 
 		hostInput := build(slices.Concat(shapes, pathShapes))
 
-		assert.NotContains(
-			t, urlredact.RedactSecretPathError(hostInput).Error(), "SECRET", "host-only, round %d: %s", round, hostInput)
+		hostOnly := urlredact.RedactSecretPathError(hostInput).Error()
+
+		assert.NotContains(t, hostOnly, "SECRET", "host-only, round %d: %s", round, hostInput)
 	}
 }
 
