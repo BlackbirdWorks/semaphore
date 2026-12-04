@@ -139,7 +139,10 @@ type queryContext struct {
 	// requestContext is the context of the calls of segments, see Context.RequestContext.
 	requestContext context.Context //nolint:containedctx // lives for one evaluation, like the Context it is copied from
 	// svc owns the caches that evaluating the queries uses.
-	svc                *Service
+	svc *Service
+	// prepared is the context of the request when the caller prepared one for all its flags: its map is the one of
+	// parsedEvalCtxAsMap, shared and read only.
+	prepared           *PreparedContext
 	parsedEvalCtxAsMap map[string]any
 	// typed holds the decoded JSON form of the typed objects of the context that the evaluation read, see
 	// typedAttribute.
@@ -151,6 +154,12 @@ type queryContext struct {
 
 func (q *queryContext) mapOnce() map[string]any {
 	if q.parsedEvalCtxAsMap == nil {
+		if q.prepared != nil {
+			q.parsedEvalCtxAsMap = q.prepared.attributes()
+
+			return q.parsedEvalCtxAsMap
+		}
+
 		q.parsedEvalCtxAsMap = evalcore.ContextToMap(q.ctx)
 	}
 
