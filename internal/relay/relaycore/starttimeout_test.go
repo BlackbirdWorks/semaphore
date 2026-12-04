@@ -153,7 +153,12 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	}
 
 	require.NotNil(t, slowProblem, "the hung source is a problem")
-	assert.Equal(t, string(flagsource.ReasonUnavailable), slowProblem.Reason, "the cut request is an unavailable source")
+	assert.Equal(
+		t,
+		string(flagsource.ReasonUnavailable),
+		slowProblem.Reason,
+		"the cut request is an unavailable source",
+	)
 	assert.NotContains(t, slowProblem.Detail, httpToken)
 	assert.True(t, statusOf().StartTimedOut, "the start deadline passed")
 
