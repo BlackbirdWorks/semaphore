@@ -75,79 +75,98 @@ func runFileExportTests(t *testing.T, tests []fileExportCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			outputDir := tt.fields.OutputDir
-			if tt.fields.OutputDir == "" {
-				outputDir = t.TempDir()
-			}
-
-			if tt.setup != nil {
-				tt.setup(t, tt.fields)
-			}
-
-			if tt.teardown != nil {
-				defer tt.teardown(t, tt.fields)
-			}
-
-			fileExp := &fileexporter.Exporter{
-				Format:                  tt.fields.Format,
-				OutputDir:               outputDir,
-				Filename:                tt.fields.Filename,
-				CsvTemplate:             tt.fields.CsvTemplate,
-				ParquetCompressionCodec: tt.fields.ParquetCompressionCodec,
-			}
-
-			batches := tt.args.flushes
-			if len(batches) == 0 {
-				batches = [][]exporter.ExportableEvent{tt.args.events}
-			}
-
-			var err error
-
-			for _, events := range batches {
-				err = fileExp.Export(logctx.With(context.Background(), tt.args.logger), events)
-				if err != nil {
-					break
-				}
-			}
-
-			if tt.wantErr {
-				assert.Error(t, err, "export method should error")
-
-				return
-			}
-
-			require.NoError(t, err)
-
-			// Check if the directory was created
-			_, err = os.Stat(outputDir)
-			require.NoError(t, err, "Output directory should exist")
-
-			files, _ := os.ReadDir(outputDir)
-			assert.Len(t, files, max(tt.wantFiles, 1), "Wrong number of files in %s", outputDir)
-
-			for _, file := range files {
-				assert.Regexp(t, tt.expected.fileNameRegex, file.Name(), "Invalid file name")
-			}
-
-			if len(tt.args.flushes) > 0 {
-				assertFlushedEvents(t, tt.fields.Format, outputDir, files, &tt.expected)
-
-				return
-			}
-
-			require.NotEmpty(t, files)
-
-			assertExportOutput(
-				t,
-				tt.fields.Format,
-				tt.fields.EventType,
-				outputDir+"/"+files[0].Name(),
-				tt.expected.content,
-				tt.expected.featureEvents,
-				tt.expected.trackingEvents,
-			)
+			runFileExportCase(t, tt)
 		})
 	}
+}
+
+// runFileExportCase exports the batches of the row to its directory and checks the result.
+func runFileExportCase(t *testing.T, tt *fileExportCase) {
+	t.Helper()
+
+	outputDir := tt.fields.OutputDir
+	if tt.fields.OutputDir == "" {
+		outputDir = t.TempDir()
+	}
+
+	if tt.setup != nil {
+		tt.setup(t, tt.fields)
+	}
+
+	if tt.teardown != nil {
+		defer tt.teardown(t, tt.fields)
+	}
+
+	fileExp := &fileexporter.Exporter{
+		Format:                  tt.fields.Format,
+		OutputDir:               outputDir,
+		Filename:                tt.fields.Filename,
+		CsvTemplate:             tt.fields.CsvTemplate,
+		ParquetCompressionCodec: tt.fields.ParquetCompressionCodec,
+	}
+
+	err := exportBatches(fileExp, tt)
+	if tt.wantErr {
+		assert.Error(t, err, "export method should error")
+
+		return
+	}
+
+	require.NoError(t, err)
+
+	assertExportedFiles(t, tt, outputDir)
+}
+
+// exportBatches exports the flushes of the row one after the other, or its events in one call, and returns the
+// first error.
+func exportBatches(fileExp *fileexporter.Exporter, tt *fileExportCase) error {
+	batches := tt.args.flushes
+	if len(batches) == 0 {
+		batches = [][]exporter.ExportableEvent{tt.args.events}
+	}
+
+	for _, events := range batches {
+		err := fileExp.Export(logctx.With(context.Background(), tt.args.logger), events)
+		if err != nil {
+			return fmt.Errorf("export: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// assertExportedFiles checks the directory, the file names and the content of what was exported.
+func assertExportedFiles(t *testing.T, tt *fileExportCase, outputDir string) {
+	t.Helper()
+
+	// Check if the directory was created
+	_, err := os.Stat(outputDir)
+	require.NoError(t, err, "Output directory should exist")
+
+	files, _ := os.ReadDir(outputDir)
+	assert.Len(t, files, max(tt.wantFiles, 1), "Wrong number of files in %s", outputDir)
+
+	for _, file := range files {
+		assert.Regexp(t, tt.expected.fileNameRegex, file.Name(), "Invalid file name")
+	}
+
+	if len(tt.args.flushes) > 0 {
+		assertFlushedEvents(t, tt.fields.Format, outputDir, files, &tt.expected)
+
+		return
+	}
+
+	require.NotEmpty(t, files)
+
+	assertExportOutput(
+		t,
+		tt.fields.Format,
+		tt.fields.EventType,
+		outputDir+"/"+files[0].Name(),
+		tt.expected.content,
+		tt.expected.featureEvents,
+		tt.expected.trackingEvents,
+	)
 }
 
 // flushed is the input and the expected output of several flushes: the batches, their JSON and CSV lines and

@@ -147,26 +147,19 @@ func TestProviders_Transport(t *testing.T) {
 			assert.Contains(t, tt.base.requests[0].Header.Get("Traceparent"), parent.SpanContext().TraceID().String())
 			assert.Equal(t, bagKey+"="+bagVal, tt.base.requests[0].Header.Get("Baggage"))
 
-			var span sdktrace.ReadOnlySpan
+			ended := sink.Ended()
+			clientIdx := clientSpanIndex(ended)
 
-			for _, ended := range sink.Ended() {
-				if ended.Name() != "parent" {
-					span = ended
-				}
-			}
+			require.GreaterOrEqual(t, clientIdx, 0)
 
-			require.NotNil(t, span)
+			span := ended[clientIdx]
 			assert.Equal(t, "HTTP GET", span.Name())
 			assert.Equal(t, trace.SpanKindClient, span.SpanKind())
 			assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
 			assert.Equal(t, tt.wantStatus, span.Status().Code)
 			assert.Contains(t, tt.base.requests[0].Header.Get("Traceparent"), span.SpanContext().SpanID().String())
 
-			seen := map[string]string{}
-
-			for _, kv := range span.Attributes() {
-				seen[string(kv.Key)] = kv.Value.String()
-			}
+			seen := attributesOf(span)
 
 			assert.Equal(t, tt.wantURL, seen["url.full"])
 			assert.Equal(t, tt.wantRespCode, seen["http.response.status_code"])
@@ -177,6 +170,30 @@ func TestProviders_Transport(t *testing.T) {
 			}
 		})
 	}
+}
+
+// clientSpanIndex returns the index of the last ended span that is not the parent span, or -1.
+func clientSpanIndex(ended []sdktrace.ReadOnlySpan) int {
+	idx := -1
+
+	for i, span := range ended {
+		if span.Name() != "parent" {
+			idx = i
+		}
+	}
+
+	return idx
+}
+
+// attributesOf returns the attributes of the span as text.
+func attributesOf(span sdktrace.ReadOnlySpan) map[string]string {
+	seen := map[string]string{}
+
+	for _, kv := range span.Attributes() {
+		seen[string(kv.Key)] = kv.Value.String()
+	}
+
+	return seen
 }
 
 func allText(span sdktrace.ReadOnlySpan) []string {
