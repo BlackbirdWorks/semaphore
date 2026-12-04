@@ -624,6 +624,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "restoredUnconfirmed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "startClaimMoves": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "startTimedOut": {
             "type": "boolean"
           },

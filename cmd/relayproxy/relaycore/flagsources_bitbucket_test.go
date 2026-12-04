@@ -57,7 +57,7 @@ func TestE2E_FlagSourcesBitbucket(t *testing.T) {
 
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)
-	harness.awaitGeneration(t, 1)
+	first := harness.awaitFirstPull(t)
 
 	got, route := harness.value("key-one")
 	assert.Equal(t, flagruntime.RouteFlagSet, route)
@@ -79,7 +79,7 @@ func TestE2E_FlagSourcesBitbucket(t *testing.T) {
 	// a changed flag file
 	fake.Put("flags/a.yaml", flagsYAML(10))
 	harness.poll(t)
-	harness.awaitGeneration(t, 2)
+	harness.awaitGeneration(t, first+1)
 
 	got, _ = harness.value("key-one")
 	assert.EqualValues(t, 10, got)
@@ -87,7 +87,7 @@ func TestE2E_FlagSourcesBitbucket(t *testing.T) {
 	// a flag set file that was a 404 appears
 	fake.Put("flagsets/two.yaml", []byte(setTwo))
 	harness.poll(t)
-	harness.awaitGeneration(t, 3)
+	harness.awaitGeneration(t, first+2)
 
 	got, route = harness.value("key-two")
 	assert.Equal(t, flagruntime.RouteFlagSet, route)

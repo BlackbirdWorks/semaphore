@@ -1023,7 +1023,7 @@ Only what the code does today.
   location.
 - **Start with an unreachable store.**
   - The old relay stopped unless `startWithRetrieverError` was `true`.
-  - Semaphore always starts. `/readyz` answers `503` with `waiting-for-flag-sets` until the first look at the sources succeeds.
+  - Semaphore always starts. `/readyz` answers `503` with `waiting-for-flag-sets` until every source has reported once (loaded or failed) or `flagSets.startTimeout` (one minute) passes; each flag set is served as soon as its own source has loaded.
   - With `cacheDir`, a restart serves the last good generation at once.
   - See [probes](../relay-proxy/probes.md).
 - **Reload.** The old relay watched its file and the retrievers. Semaphore looks at the sources every

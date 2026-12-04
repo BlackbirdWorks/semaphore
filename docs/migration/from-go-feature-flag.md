@@ -216,8 +216,9 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
 - **Changing flags.** A change in the bucket reaches the relay at its next poll (default `60s`), with no restart. The
   relay does not watch a file on disk, and `SIGHUP` applies `auth.adminKeys` and `flagSets` only.
 - **Start.** The relay stays up when the store is unreachable at the first start and retries with backoff. `/readyz`
-  answers `503` with `waiting-for-flag-sets` until the first look at the flag set files has ended (or a copy in the cache
-  directory is loaded). There is no `startWithRetrieverError`.
+  answers `503` with `waiting-for-flag-sets` until every source has reported once, loaded or failed, or until
+  `flagSets.startTimeout` (one minute) passes (a copy in the cache directory is served at once, but does not make the relay ready). Each flag set is served as
+  soon as its own source has loaded. There is no `startWithRetrieverError`.
 - **Removed.** The `studio` key, the AWS Lambda mode, the Swagger UI (the OpenAPI document is in the repository, see [endpoints](../relay-proxy/endpoints.md#openapi-documentation)),
   the `user` request field (see [removal of `ffuser`](remove-ffuser.md)) and the option to turn off the
   version header (it is always sent).

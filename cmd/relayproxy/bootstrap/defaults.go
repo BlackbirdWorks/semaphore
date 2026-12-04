@@ -10,6 +10,8 @@ const (
 	DefaultLogLevel       = "info"
 	DefaultLogFormat      = "json"
 	DefaultPollInterval   = 60 * time.Second
+	// DefaultStartTimeout bounds the wait of a start for the first pull of every source.
+	DefaultStartTimeout   = time.Minute
 	DefaultJitter         = 0.1
 	DefaultConnectTimeout = 10 * time.Second
 	DefaultRequestTimeout = 30 * time.Second
@@ -85,6 +87,7 @@ func (c *Config) applyDefaults() {
 	if c.FlagSets != nil {
 		sets := c.FlagSets
 		sets.PollInterval = orDefault(sets.PollInterval, Duration(DefaultPollInterval))
+		sets.StartTimeout = orDefault(sets.StartTimeout, Duration(DefaultStartTimeout))
 		sets.Jitter = orDefault(sets.Jitter, DefaultJitter)
 		sets.MaxObjects = orDefault(sets.MaxObjects, DefaultMaxObjects)
 

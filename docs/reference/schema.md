@@ -229,7 +229,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `flagSets.sources[].connection` | string | yes |  | live |  |  |
 | `flagSets.sources[].key` | string |  |  | live |  |  |
 | `flagSets.sources[].prefix` | string |  |  | live |  |  |
-| `flagSets.startTimeout` | duration |  |  | restart |  |  |
+| `flagSets.startTimeout` | duration |  | `60s` | restart |  |  |
 | `flags` | object |  |  | live |  |  |
 | `flags.apiKeys` | list of string |  |  | live |  |  |
 | `flags.segments` | list of object |  |  | live |  |  |

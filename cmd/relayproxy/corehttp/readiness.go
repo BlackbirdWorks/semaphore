@@ -13,8 +13,9 @@ import (
 const (
 	// ReasonStarting: the bootstrap snapshot is not applied yet.
 	ReasonStarting = "starting"
-	// ReasonWaitingForFlagSets: the bootstrap snapshot is applied and the first pass over the flag set files has not
-	// ended yet (nor a verified copy in the cache directory).
+	// ReasonWaitingForFlagSets: the bootstrap snapshot is applied and the first pull is not complete: a source has not
+	// reported once yet (loaded or failed), and the start bound has not passed (nor is there a verified copy in the
+	// cache directory). The flag sets that are loaded are served meanwhile.
 	ReasonWaitingForFlagSets = "waiting-for-flag-sets"
 	// ReasonWaitingForSegmentStores: a generation is applied, and a segment store that it needs has no outcome of its
 	// first dial yet (connected or failed). The wait ends at the latest at the dial bound of the connection.
@@ -29,7 +30,8 @@ const (
 	ReadyEmpty = "empty"
 	// ReadyServing: every flag set and every object is fine.
 	ReadyServing = "serving"
-	// ReadyDegraded: a flag set or an object is not fine; the relay still serves.
+	// ReadyDegraded: a flag set, an object or a source is not fine (a source that failed or has not answered); the relay
+	// still serves.
 	ReadyDegraded = "degraded"
 )
 
@@ -56,9 +58,10 @@ type NoWork struct{}
 func (NoWork) WorkStats() relaycore.WorkStats { return relaycore.WorkStats{} }
 
 // Readiness is the readiness state machine of a core. It follows the uptime rules: the relay is not ready until
-// the bootstrap snapshot and a first manifest (or the verified copy of the cache directory) are applied and every
-// segment store that the served generation needs has had the outcome of its first dial (connected or failed, so a
-// store that is down does not keep the relay out of rotation); from then on it stays ready whatever the
+// the bootstrap snapshot is applied, the first pull is complete (every source reported once, loaded or failed, or the
+// start bound passed, or the verified copy of the cache directory was restored), the generation of the first pull is
+// applied, and every segment store that the served generation needs has had the outcome of its first dial (connected
+// or failed, so a store that is down does not keep the relay out of rotation); from then on it stays ready whatever the
 // control plane does, until [Readiness.BeginShutdown] or [relaycore.Core.Shutdown].
 // Degraded and stale content never makes it unready. It owns no goroutine and reads the status on demand.
 type Readiness struct {
@@ -106,7 +109,7 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 		r.started.Store(true)
 	}
 
-	if current != nil && current.Generation > 0 && !r.everReady.Load() {
+	if pulled(&status) && !r.everReady.Load() {
 		if !r.noStoreWait && awaitingFirstDial(status.Segments.Stores) {
 			return http.StatusServiceUnavailable, notReady(ReasonWaitingForSegmentStores)
 		}
@@ -138,11 +141,25 @@ func (r *Readiness) Started() (int, model.ReadyResponse) {
 	return http.StatusServiceUnavailable, notReady(ReasonStarting)
 }
 
+// pulled reports whether the first pull is complete and the engine has decided everything that it produced (applied, or
+// rejected: a generation that the engine refuses does not keep the relay out of rotation, the one before it is served).
+// Serving is separate: a flag set that is loaded is served before this is true.
+func pulled(status *relaycore.Status) bool {
+	current, data := status.Source.Runtime, &status.FlagSources.Data
+	if !data.Ready || current == nil || current.Generation == 0 {
+		return false
+	}
+
+	return max(current.Generation, status.Source.Round.Generation) >= data.Generation
+}
+
 func (r *Readiness) state(status *relaycore.Status) string {
 	current := status.Source.Runtime
 	sum := r.sums.of(current)
 
 	switch {
+	case len(status.FlagSources.Data.Incomplete) > 0:
+		return ReadyDegraded
 	case current == nil || len(current.FlagSets) == 0:
 		return ReadyEmpty
 	case len(sum.badSets) > 0 || len(sum.badObject) > 0:

@@ -21,32 +21,33 @@ curl -s http://localhost:1031/readyz
 
 ## Readiness rules
 
-- The relay is not ready until the first round of the engine has ended (`starting`) and the first look at the flag
-  set files has ended (reason `waiting-for-flag-sets`): a look in which **every source was listed**, even one that found
-  no file, or the copy in the cache directory. Without either, the relay retries with backoff and stays up. A source
-  that is down at the start keeps it waiting, so a team whose bucket is down never gets `401` from a new replica.
-  A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting: one bad file blocks no
-  other flag set and never delays readiness.
-- The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
-  unauthenticated caller learns no name. To see the sources still waited for (a connection and a prefix, at most ten),
-  read `waitingFor` in `/info` on the `ops` listener. A
-  source that never completes (a deleted bucket, a wrong region, a permission that is not granted) has two outcomes,
-  and `flagSets.startTimeout` chooses:
-  - **Not set (default), the relay waits for ever:** no wrong answer.
-  - **Not set:** a rollout can stall until the bucket is back.
-  - **Set (for example `2m`), the relay is ready when the time is over,** with the sources that were listed: the rollout
-    proceeds.
-  - **Set:** the clients of the bucket that is down get `401` from the new replicas until it is back. A `WARN` log names
-    the sources once, and `/info` shows `startTimedOut` and `incompleteSources`.
+- The relay is not ready until the first round of the engine has ended (`starting`) and the first pull of the flag set
+  files is complete (reason `waiting-for-flag-sets`): every source has reported once, listed or failed (a source with
+  no file counts), or `flagSets.startTimeout` has passed. A copy in the cache directory is served at once but does not
+  make the relay ready: it may be partial. The relay retries with backoff and stays up.
+  - **Serving and readiness are separate.** Each flag set is served as soon as its own source has loaded, also while
+    `/readyz` says `503`: a client with its API key gets an answer.
+  - A source that fails its first look has reported: it is a problem in `/info`, and it does not keep the relay waiting.
+  - A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting.
+- A source that does not answer is bounded by `flagSets.startTimeout` (a duration, `1m` by default, positive). When it
+  passes, the relay is ready, the sources that have not answered show as problems, and their flag sets appear when they
+  load, with no restart.
+  - The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
+    unauthenticated caller learns no name. To see the sources that have not answered (a connection and a prefix, at
+    most ten), read `waitingFor` and `incompleteSources` in `/info` on the `ops` listener.
+  - Until the source answers, the clients of its flag sets get `401` from this replica, as for an unknown key, unless the
+    cache directory restored the flag set: it is served as it was saved.
+  - A `WARN` log names the sources once, and `/info` shows `startTimedOut` until they have reported.
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
   `segments.waitForStores: false` in the [bootstrap file](bootstrap-config.md#segments) to skip the wait.
 - Once ready the relay stays ready through any later bucket outage and serves the last known good content.
   Staleness shows in `/info` and the metrics, never in `/readyz`.
-- A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, or a degraded or pending
-  flag set makes the state `degraded`, never unready.
-- With a cache directory a restart during an outage is ready at once.
+- A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, a degraded or pending
+  flag set, or a source that failed or has not answered makes the state `degraded`, never unready.
+- With a cache directory a restart serves the saved flag sets at once. A store that is down fails its first look, which
+  is a report, so the relay is ready as soon as that look ends.
 - `shutting-down` is answered first on shutdown and stays until the process exits. The relay keeps serving during the
   drain delay, see [Shutdown in Kubernetes](#shutdown-in-kubernetes).
 
@@ -167,6 +168,14 @@ readinessProbe:
   httpGet: {path: /readyz, port: 1031}
   periodSeconds: 5
 ```
+
+What each probe is for:
+
+- `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied. It does not wait for the sources, so a
+  source that hangs never makes the kubelet restart the pod.
+- `readinessProbe` on `/readyz` keeps a pod out of the Service until the first pull is complete, or until
+  `flagSets.startTimeout` (`1m`) has passed. The wait for the sources is bounded by that time; the first dial of a segment store and the engine can add to it.
+- `livenessProbe` on `/livez` never depends on a source.
 
 To keep the probes off the client port, define an `ops` listener and use its port (1032 here) in the same places.
 
