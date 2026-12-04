@@ -1,4 +1,4 @@
-"""Tests for release-plan.sh (stdlib unittest; run: make test-ci-scripts)."""
+"""Tests for release-plan.sh (stdlib unittest; run: task test-ci-scripts)."""
 import os
 import subprocess
 import tempfile

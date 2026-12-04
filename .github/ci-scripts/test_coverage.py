@@ -1,4 +1,4 @@
-"""Regression tests for coverage.py (stdlib unittest; run: make test-ci-scripts)."""
+"""Regression tests for coverage.py (stdlib unittest; run: task test-ci-scripts)."""
 import contextlib
 import io
 import os

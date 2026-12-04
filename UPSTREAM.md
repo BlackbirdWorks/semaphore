@@ -89,7 +89,7 @@ without its Semaphore counterpart.
 | `github.com/nikunjy/rules` (`replace`d to `rules/` upstream) | `github.com/blackbirdworks/semaphore/rules` (package directory of the root module) |
 | `github.com/thomaspoignant/koanf-http-provider` | removed with the v1 relay configuration (it was `internal/koanfhttpprovider`) |
 | `cmd/relayproxy/handler/goff/` | `internal/relay/handler/semaphore/` |
-| `cmd/relayproxy/api/routes_goff.go` | `internal/relay/api/routes_semaphore.go` |
+| `cmd/relayproxy/api/routes_goff.go` | `internal/relay/api/routes.go` |
 | `cmd/relayproxy/testdata/goff/` | `internal/relay/testdata/semaphore/` |
 | `goff-proxy.yaml`, `/goff/`, `/etc/opt/goff/` | removed: the relay reads one bootstrap file (`--config`) |
 | `gofeatureflag` evaluation context key, `gofeatureflag_cacheable`, `X-GOFEATUREFLAG-VERSION`, `gofeatureflag_` metrics | `semaphore` / `semaphore_cacheable` / `X-SEMAPHORE-VERSION` / `semaphore_`, the old names stay as aliases |

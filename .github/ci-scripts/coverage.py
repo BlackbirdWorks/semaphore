@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Merge Go coverage profiles, apply the coverage exclusions, report line coverage.
 
-Used by CI (job `coverage`) and `make coverage`, so both print the same number.
+Used by CI (job `coverage`) and `task coverage`, so both print the same number.
 Standard library only; no third-party converter to pin.
 
   coverage.py [options] PROFILE [PROFILE ...]

@@ -8,7 +8,7 @@
 #   INPUT_RELEASE_TAG  existing tag to re-publish, or empty (workflow_dispatch)
 # It reads the tags of the git repository in the current directory and appends
 # dry-run=, tag= and create-tag= to $GITHUB_OUTPUT. Exit 1 with an ::error:: on a refused plan.
-# Tested by test_release_plan.py (make test-ci-scripts).
+# Tested by test_release_plan.py (task test-ci-scripts).
 set -euo pipefail
 
 out="${GITHUB_OUTPUT:-/dev/null}"

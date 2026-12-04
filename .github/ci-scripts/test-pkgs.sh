@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Print the import paths of the root-module packages that belong to a test group.
-# CI and `make test-*` both use it, so a package can never fall between jobs.
+# CI and `task test-*` both use it, so a package can never fall between jobs.
 #
 #   unit-cmd        cmd/... internal/relay/...
 #   unit-plugins    exporter/... retriever/... notifier/...
