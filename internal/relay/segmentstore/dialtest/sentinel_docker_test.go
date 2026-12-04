@@ -133,6 +133,7 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 			assert.NotContains(t, err.Error(), sentinelPassword)
 
 			dep.AwaitNewMaster(t, oldMaster)
+			t.Logf("%s: the sentinels promoted a replica after %s", tt.name, time.Since(stopped))
 			require.Eventually(t, func() bool {
 				return admin.SAdd(context.Background(), segmentKey, "bob").Err() == nil &&
 					admin.Set(context.Background(), segmentVersion, "8", 0).Err() == nil
