@@ -3,7 +3,6 @@
 package configmapstore_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"io"
@@ -24,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // k3sImage is the real API server of the rows: k3s runs in a privileged container.
@@ -32,11 +32,7 @@ const k3sImage = "docker.io/rancher/k3s:v1.36.6-k3s1"
 // waitBound bounds a wait for a state that the real API server brings; it is a failure bound, never a pause.
 const waitBound = 60 * time.Second
 
-const (
-	k3sNamespace = nsName
-	k3sConfigMap = cmName
-	k3sKubeFile  = "/etc/rancher/k3s/k3s.yaml"
-)
+const k3sKubeFile = "/etc/rancher/k3s/k3s.yaml"
 
 var authorityLine = regexp.MustCompile(`certificate-authority-data:\s*(\S+)`)
 
@@ -48,7 +44,8 @@ type cluster struct {
 	authority  []byte
 }
 
-// startCluster starts k3s, makes the namespace and the ConfigMap, and writes a kubeconfig that reaches it from the test.
+// startCluster starts k3s and makes the namespace of the rows; it writes a kubeconfig that reaches the cluster from the
+// test, as its admin.
 func startCluster(t *testing.T) *cluster {
 	t.Helper()
 
@@ -93,18 +90,17 @@ func startCluster(t *testing.T) *cluster {
 	path := filepath.Join(t.TempDir(), "kubeconfig")
 	require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
 
-	c := &cluster{box: box, kubeconfig: path, server: server, authority: authority}
-	c.kubectl(t, "create", "namespace", k3sNamespace)
-	c.kubectl(t, "-n", k3sNamespace, "create", "configmap", k3sConfigMap, "--from-literal="+keyFlags+"=first\n")
+	kube := &cluster{box: box, kubeconfig: path, server: server, authority: authority}
+	kube.kubectl(t, "create", "namespace", nsName)
 
-	return c
+	return kube
 }
 
 // kubectl runs a command of kubectl in the container, as the admin of the cluster, and returns what it printed.
-func (c *cluster) kubectl(t *testing.T, args ...string) string {
+func (kube *cluster) kubectl(t *testing.T, args ...string) string {
 	t.Helper()
 
-	code, out, err := c.box.Exec(t.Context(), append([]string{"kubectl"}, args...), tcexec.Multiplexed())
+	code, out, err := kube.box.Exec(t.Context(), append([]string{"kubectl"}, args...), tcexec.Multiplexed())
 	require.NoError(t, err)
 
 	text, err := io.ReadAll(out)
@@ -114,27 +110,54 @@ func (c *cluster) kubectl(t *testing.T, args ...string) string {
 	return string(text)
 }
 
-// grant makes a service account that may do the verbs on the one ConfigMap, and returns a token file of it.
-func (c *cluster) grant(t *testing.T, name string, verbs string) string {
+// configMap makes a ConfigMap of the namespace of the rows, with the key of the rows set to value.
+func (kube *cluster) configMap(t *testing.T, name, value string) {
 	t.Helper()
 
-	c.kubectl(t, "-n", k3sNamespace, "create", "serviceaccount", name)
-	c.kubectl(t, "-n", k3sNamespace, "create", "role", name, "--verb="+verbs, "--resource=configmaps",
-		"--resource-name="+k3sConfigMap)
-	c.kubectl(t, "-n", k3sNamespace, "create", "rolebinding", name, "--role="+name,
-		"--serviceaccount="+k3sNamespace+":"+name)
+	kube.kubectl(t, "-n", nsName, "create", "configmap", name, "--from-literal="+keyFlags+"="+value)
+}
 
-	token := strings.TrimSpace(c.kubectl(t, "-n", k3sNamespace, "create", "token", name))
+// patch merges the data into the ConfigMap.
+func (kube *cluster) patch(t *testing.T, name, data string) {
+	t.Helper()
+
+	kube.kubectl(t, "-n", nsName, "patch", "configmap", name, "--type=merge", "-p", `{"data":`+data+`}`)
+}
+
+// grant makes a service account that may do the verbs on the one ConfigMap, and returns a token file of it.
+func (kube *cluster) grant(t *testing.T, name, configMap, verbs string) string {
+	t.Helper()
+
+	kube.kubectl(t, "-n", nsName, "create", "serviceaccount", name)
+	kube.kubectl(t, "-n", nsName, "create", "role", name, "--verb="+verbs, "--resource=configmaps",
+		"--resource-name="+configMap)
+	kube.kubectl(t, "-n", nsName, "create", "rolebinding", name, "--role="+name, "--serviceaccount="+nsName+":"+name)
+
+	token := strings.TrimSpace(kube.kubectl(t, "-n", nsName, "create", "token", name))
 
 	return writeFile(t, t.TempDir(), "token", token)
 }
 
-// watching runs the watch of the store; it returns the events and the logs, and stops with the test.
-func watching(t *testing.T, store *configmapstore.Store) (chan struct{}, *logRecorder) {
+// storeOf is a store of the ConfigMap on the cluster, with the token of a token file.
+func (kube *cluster) storeOf(t *testing.T, configMap, tokenFile string, mod func(*configmapstore.Config)) *configmapstore.Store {
 	t.Helper()
 
-	events, logs := make(chan struct{}, 64), &logRecorder{}
-	ctx, stop := context.WithCancel(logctx.With(t.Context(), slog.New(logs)))
+	return storeOn(t, kube.server, func(cfg *configmapstore.Config) {
+		cfg.ConfigMap, cfg.TokenFile, cfg.CABundlePEM = configMap, tokenFile, kube.authority
+
+		if mod != nil {
+			mod(cfg)
+		}
+	})
+}
+
+// watching runs the watch of the store; it returns the events and the logs, and stops with the test.
+func watching(t *testing.T, store *configmapstore.Store) (chan struct{}, *slogutil.ObservedLogs) {
+	t.Helper()
+
+	events := make(chan struct{}, 64)
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	ctx, stop := context.WithCancel(logctx.With(t.Context(), logger))
 	done := make(chan struct{})
 
 	go func() {
@@ -166,15 +189,23 @@ func awaitEvent(t *testing.T, events <-chan struct{}) {
 	}
 }
 
-// TestConfigMapStore_RealCluster runs the store against a real API server (k3s): the kubeconfig access, a change told by
-// the watch (the test waits for the event, never for a time), a deleted key and a deleted ConfigMap gone at once, and
-// the RBAC of the docs: a role with get and watch (and no list) watches, one with get only is refused the watch with
-// one warning and still reads.
+// TestConfigMapStore_RealCluster runs the store against a real API server (k3s), one ConfigMap for each row: the
+// kubeconfig access, a change told by the watch (the test waits for the event, never for a time), a deleted key and a
+// deleted ConfigMap gone at once, and the RBAC of the docs: a role with get and watch (and no list) watches, one with
+// get only is refused the watch with one warning and still reads.
 func TestConfigMapStore_RealCluster(t *testing.T) {
-	c := startCluster(t)
+	t.Parallel()
+
+	kube := startCluster(t)
 
 	t.Run("kubeconfig access and the watch", func(t *testing.T) {
-		store, err := onKubeconfig(t, c.kubeconfig, "", nil)
+		t.Parallel()
+
+		const name = "by-kubeconfig"
+
+		kube.configMap(t, name, "first\n")
+
+		store, err := onKubeconfig(t, kube.kubeconfig, "", func(cfg *configmapstore.Config) { cfg.ConfigMap = name })
 		require.NoError(t, err)
 
 		events, _ := watching(t, store)
@@ -184,28 +215,27 @@ func TestConfigMapStore_RealCluster(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "first\n", string(got.Bytes))
 
-		c.kubectl(t, "-n", k3sNamespace, "patch", "configmap", k3sConfigMap, "--type=merge",
-			"-p", `{"data":{"`+keyFlags+`":"second\n","other.yaml":"x\n"}}`)
+		kube.patch(t, name, `{"`+keyFlags+`":"second\n","other.yaml":"x\n"}`)
 		awaitEvent(t, events)
 
 		got, err = read(t.Context(), store, keyFlags, "")
 		require.NoError(t, err)
 		assert.Equal(t, "second\n", string(got.Bytes), "the change is read after its event")
 
-		c.kubectl(t, "-n", k3sNamespace, "patch", "configmap", k3sConfigMap, "--type=json",
+		kube.kubectl(t, "-n", nsName, "patch", "configmap", name, "--type=json",
 			"-p", `[{"op":"remove","path":"/data/`+keyFlags+`"}]`)
 		awaitEvent(t, events)
 
 		_, err = read(t.Context(), store, keyFlags, "")
 		require.ErrorIs(t, err, objectstore.ErrNotFound, "a deleted key is gone at once")
 
-		c.kubectl(t, "-n", k3sNamespace, "delete", "configmap", k3sConfigMap)
+		kube.kubectl(t, "-n", nsName, "delete", "configmap", name)
 		awaitEvent(t, events)
 
 		_, err = read(t.Context(), store, "other.yaml", "")
 		require.ErrorIs(t, err, objectstore.ErrNotFound, "a deleted ConfigMap is gone at once")
 
-		c.kubectl(t, "-n", k3sNamespace, "create", "configmap", k3sConfigMap, "--from-literal="+keyFlags+"=again\n")
+		kube.configMap(t, name, "again\n")
 		awaitEvent(t, events)
 
 		got, err = read(t.Context(), store, keyFlags, "")
@@ -215,29 +245,35 @@ func TestConfigMapStore_RealCluster(t *testing.T) {
 	})
 
 	t.Run("get and watch, no list", func(t *testing.T) {
-		tokenFile := c.grant(t, "watcher", "get,watch")
-		store := storeOn(t, c.server, func(cfg *configmapstore.Config) {
-			cfg.TokenFile, cfg.CABundlePEM = tokenFile, c.authority
-		})
+		t.Parallel()
 
+		const name = "with-watch"
+
+		kube.configMap(t, name, "first\n")
+
+		store := kube.storeOf(t, name, kube.grant(t, "watcher", name, "get,watch"), nil)
 		events, logs := watching(t, store)
 		awaitEvent(t, events)
 
-		c.kubectl(t, "-n", k3sNamespace, "patch", "configmap", k3sConfigMap, "--type=merge",
-			"-p", `{"data":{"`+keyFlags+`":"watched\n"}}`)
+		kube.patch(t, name, `{"`+keyFlags+`":"watched\n"}`)
 		awaitEvent(t, events)
 
 		got, err := read(t.Context(), store, keyFlags, "")
 		require.NoError(t, err)
 		assert.Equal(t, "watched\n", string(got.Bytes))
 		assert.Equal(t, configmapstore.WatchWatching, store.WatchStatus().State)
-		assert.Empty(t, logs.withLevel(slog.LevelWarn))
+		assert.Empty(t, warnings(logs))
 	})
 
 	t.Run("get only: the watch is refused, the reads go on", func(t *testing.T) {
-		tokenFile := c.grant(t, "reader", "get")
-		store := storeOn(t, c.server, func(cfg *configmapstore.Config) {
-			cfg.TokenFile, cfg.CABundlePEM = tokenFile, c.authority
+		t.Parallel()
+
+		const name = "without-watch"
+
+		kube.configMap(t, name, "kept\n")
+
+		tokenFile := kube.grant(t, "reader", name, "get")
+		store := kube.storeOf(t, name, tokenFile, func(cfg *configmapstore.Config) {
 			cfg.Wait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
 				<-ctx.Done() // the retry of a refused watch is for the end of the test
 
@@ -249,14 +285,20 @@ func TestConfigMapStore_RealCluster(t *testing.T) {
 
 		got, err := read(t.Context(), store, keyFlags, "")
 		require.NoError(t, err, "get is enough for the reads")
-		assert.Equal(t, "watched\n", string(got.Bytes))
+		assert.Equal(t, "kept\n", string(got.Bytes))
 
 		require.Eventually(t, func() bool {
 			return store.WatchStatus().State == configmapstore.WatchPollingOnly
 		}, waitBound, time.Millisecond)
 
 		assert.Equal(t, configmapstore.WatchReasonForbidden, store.WatchStatus().Reason)
-		assert.Len(t, logs.withLevel(slog.LevelWarn), 1)
-		assert.False(t, bytes.Contains([]byte(strings.Join(logs.all(), "\n")), []byte("eyJ")), "no token in the logs")
+		assert.Len(t, warnings(logs), 1)
+
+		token, err := os.ReadFile(tokenFile)
+		require.NoError(t, err)
+
+		for _, line := range texts(logs) {
+			assert.NotContains(t, line, string(token), "no token in the logs")
+		}
 	})
 }

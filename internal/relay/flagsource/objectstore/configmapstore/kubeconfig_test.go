@@ -21,10 +21,18 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 )
 
 // clusterOf is the cluster entry of a kubeconfig for a test server; authority is its CA, base64, when it has TLS.
+// The names and values of the kubeconfig files of the tests.
+const (
+	valueOne = "one\n"
+	valueTwo = "two\n"
+	kubeCtx  = "ctx"
+)
+
 func clusterOf(name, server, authority string) string {
 	entry := fmt.Sprintf("- name: %s\n  cluster:\n    server: %s\n", name, server)
 	if authority != "" {
@@ -44,7 +52,7 @@ func userOf(name, token string) string {
 
 // kubeconfigOf writes a kubeconfig of the given entries and returns its path; contexts are pairs of context name and
 // the cluster and user it joins.
-func kubeconfigOf(t *testing.T, current string, clusters, users string, contexts ...[3]string) string {
+func kubeconfigOf(t *testing.T, current, clusters, users string, contexts ...[3]string) string {
 	t.Helper()
 
 	var text bytes.Buffer
@@ -83,10 +91,10 @@ func TestNewConfigMapStore_Kubeconfig_Contexts(t *testing.T) {
 
 	// the credentials of a kubeconfig are used for a TLS server only: client-go drops them for a plain http one
 	one, srvOne, caOne := startTLS(t)
-	one.Create(nsName, cmName, map[string]string{keyFlags: "one\n"})
+	one.Create(nsName, cmName, map[string]string{keyFlags: valueOne})
 
 	two, srvTwo, caTwo := startTLS(t)
-	two.Create(nsName, cmName, map[string]string{keyFlags: "two\n"})
+	two.Create(nsName, cmName, map[string]string{keyFlags: valueTwo})
 
 	path := kubeconfigOf(t, "first",
 		clusterOf("c1", srvOne.URL, encode(caOne))+clusterOf("c2", srvTwo.URL, encode(caTwo)),
@@ -99,9 +107,9 @@ func TestNewConfigMapStore_Kubeconfig_Contexts(t *testing.T) {
 		want        string
 		wantToken   string
 	}{
-		{name: "the current context", want: "one\n", wantToken: "Bearer token-one"},
-		{name: "the named context", kubeContext: "second", want: "two\n", wantToken: "Bearer token-two"},
-		{name: "the named context that is the current one", kubeContext: "first", want: "one\n", wantToken: "Bearer token-one"},
+		{name: "the current context", want: valueOne, wantToken: "Bearer token-one"},
+		{name: "the named context", kubeContext: "second", want: valueTwo, wantToken: "Bearer token-two"},
+		{name: "the named context that is the current one", kubeContext: "first", want: valueOne, wantToken: "Bearer token-one"},
 	}
 
 	for _, tt := range tests {
@@ -115,7 +123,7 @@ func TestNewConfigMapStore_Kubeconfig_Contexts(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, string(got.Bytes))
 
-			servers := map[string]*kubefake.Server{"one\n": one, "two\n": two}
+			servers := map[string]*kubefake.Server{valueOne: one, valueTwo: two}
 			seen := servers[tt.want].Requests()
 			require.NotEmpty(t, seen)
 			assert.Equal(t, tt.wantToken, seen[len(seen)-1].Authorization)
@@ -129,10 +137,10 @@ func TestNewConfigMapStore_Kubeconfig_Errors(t *testing.T) {
 	const secret = "secret-token-of-the-kubeconfig"
 
 	_, srv := startAPI(t)
-	good := kubeconfigOf(t, "ctx", clusterOf("c", srv.URL, ""), userOf("u", secret), [3]string{"ctx", "c", "u"})
-	noCurrent := kubeconfigOf(t, "", clusterOf("c", srv.URL, ""), userOf("u", secret), [3]string{"ctx", "c", "u"})
-	remote := kubeconfigOf(t, "ctx", clusterOf("c", "http://203.0.113.9:6443", ""), userOf("u", secret),
-		[3]string{"ctx", "c", "u"})
+	good := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, ""), userOf("u", secret), [3]string{kubeCtx, "c", "u"})
+	noCurrent := kubeconfigOf(t, "", clusterOf("c", srv.URL, ""), userOf("u", secret), [3]string{kubeCtx, "c", "u"})
+	remote := kubeconfigOf(t, kubeCtx, clusterOf("c", "http://203.0.113.9:6443", ""), userOf("u", secret),
+		[3]string{kubeCtx, "c", "u"})
 	broken := writeFile(t, t.TempDir(), "kubeconfig", "clusters: [not, a, kubeconfig\nuser: "+secret+"\n")
 	empty := writeFile(t, t.TempDir(), "kubeconfig", "")
 	locked := writeFile(t, t.TempDir(), "kubeconfig", "apiVersion: v1\n")
@@ -197,7 +205,7 @@ func TestNewConfigMapStore_Kubeconfig_ExplicitOnly(t *testing.T) {
 	api, srv := startAPI(t)
 	api.Create(nsName, cmName, map[string]string{keyFlags: "env\n"})
 
-	decoy := kubeconfigOf(t, "ctx", clusterOf("c", srv.URL, ""), userOf("u", "decoy"), [3]string{"ctx", "c", "u"})
+	decoy := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, ""), userOf("u", "decoy"), [3]string{kubeCtx, "c", "u"})
 
 	home := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(home, ".kube"), 0o700))
@@ -217,7 +225,7 @@ func TestNewConfigMapStore_Kubeconfig_ExplicitOnly(t *testing.T) {
 
 	// the file that the operator names is the one used, whatever the variable says
 	_, other := startAPI(t)
-	named := kubeconfigOf(t, "ctx", clusterOf("c", other.URL, ""), userOf("u", "named"), [3]string{"ctx", "c", "u"})
+	named := kubeconfigOf(t, kubeCtx, clusterOf("c", other.URL, ""), userOf("u", "named"), [3]string{kubeCtx, "c", "u"})
 
 	store, err := onKubeconfig(t, named, "", nil)
 	require.NoError(t, err)
@@ -234,8 +242,8 @@ func TestConfigMapStore_Kubeconfig_TLS(t *testing.T) {
 	api.Create(nsName, cmName, map[string]string{keyFlags: "tls\n"})
 
 	encoded := encode(authority)
-	path := kubeconfigOf(t, "ctx", clusterOf("c", srv.URL, encoded), userOf("u", "t"), [3]string{"ctx", "c", "u"})
-	withoutCA := kubeconfigOf(t, "ctx", clusterOf("c", srv.URL, ""), userOf("u", "t"), [3]string{"ctx", "c", "u"})
+	path := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, encoded), userOf("u", "t"), [3]string{kubeCtx, "c", "u"})
+	withoutCA := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, ""), userOf("u", "t"), [3]string{kubeCtx, "c", "u"})
 
 	store, err := onKubeconfig(t, path, "", nil)
 	require.NoError(t, err)
@@ -295,17 +303,17 @@ func TestConfigMapStore_Kubeconfig_Traced(t *testing.T) {
 	api, srv, authority := startTLS(t)
 	api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
 
-	path := kubeconfigOf(t, "ctx", clusterOf("c", srv.URL, encode(authority)), userOf("u", planted),
-		[3]string{"ctx", "c", "u"})
+	path := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, encode(authority)), userOf("u", planted),
+		[3]string{kubeCtx, "c", "u"})
 	providers := tracing.New(provider, nil, nil)
 
 	r := &rig{events: make(chan struct{}, 8)}
-	logs := &logRecorder{}
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
 
 	store, err := onKubeconfig(t, path, "", func(c *configmapstore.Config) { c.Tracing = providers })
 	require.NoError(t, err)
 
-	watchCtx, stop := context.WithCancel(logctx.With(t.Context(), slog.New(logs)))
+	watchCtx, stop := context.WithCancel(logctx.With(t.Context(), logger))
 	done := make(chan struct{})
 
 	go func() {
@@ -366,7 +374,7 @@ func TestConfigMapStore_Kubeconfig_Traced(t *testing.T) {
 	assert.Equal(t, root.SpanContext().SpanID(), watches[0].Parent().SpanID())
 	assert.Equal(t, "background", attrOf(root, tracing.AttrWork))
 
-	for _, line := range logs.all() {
+	for _, line := range texts(logs) {
 		assert.NotContains(t, line, planted)
 	}
 

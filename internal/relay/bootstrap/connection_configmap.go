@@ -7,6 +7,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
+// The names of two settings, in the paths of the errors.
+const (
+	cmFieldEndpoint = ".endpoint"
+	cmFieldContext  = ".context"
+)
+
 // KubernetesConfigMapConnection is a connection of type kubernetesConfigMap: the flag set files and flag files are the
 // data keys of one Kubernetes ConfigMap, read with one request for the ConfigMap. A key is the name of a data key, such
 // as flags.yaml. The relay reaches the API server in one of three ways: a kubeconfig file (kubeconfig), an address with
@@ -17,6 +23,9 @@ type KubernetesConfigMapConnection struct {
 
 	TLS      *HTTPTLS       `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *CloudTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
+	// Watch turns the watch on the ConfigMap on (the default) or off. With it a change of the ConfigMap is read at
+	// once; the polling of the flag sources stays the safety net either way. It needs the get and watch verbs.
+	Watch *bool `json:"watch,omitempty" jsonschema:"default=true" yaml:"watch,omitempty"`
 
 	Type string `json:"type" jsonschema:"enum=kubernetesConfigMap" yaml:"type"`
 	// Namespace is the namespace of the ConfigMap.
@@ -35,9 +44,6 @@ type KubernetesConfigMapConnection struct {
 	Kubeconfig string `json:"kubeconfig,omitempty" yaml:"kubeconfig,omitempty"`
 	// Context is the context of the kubeconfig file to use; empty means its current-context. Only with kubeconfig.
 	Context string `json:"context,omitempty" yaml:"context,omitempty"`
-	// Watch turns the watch on the ConfigMap on (the default) or off. With it a change of the ConfigMap is read at
-	// once; the polling of the flag sources stays the safety net either way. It needs the get and watch verbs.
-	Watch *bool `json:"watch,omitempty" jsonschema:"default=true" yaml:"watch,omitempty"`
 }
 
 // WatchEnabled tells whether the watch on the ConfigMap runs: on unless watch is set to false.
@@ -71,21 +77,7 @@ func (k *KubernetesConfigMapConnection) validate(val *validator, path string) {
 		val.failf(path+".configMap", ErrInvalidValue, "expected a Kubernetes ConfigMap name")
 	}
 
-	switch {
-	case k.Kubeconfig != "":
-		k.withKubeconfig(val, path)
-	case k.Context != "":
-		val.failf(path+".context", ErrNotAllowed, "a context belongs to a kubeconfig file: set kubeconfig")
-	case k.Endpoint != "":
-		err := storekit.ValidCloudEndpoint(k.Endpoint)
-		if err != nil {
-			// the message names the rule, never the URL
-			val.failf(path+".endpoint", ErrInvalidValue, "%s",
-				strings.TrimPrefix(err.Error(), objectstore.ErrInvalidConfig.Error()+": "))
-		}
-	default:
-		k.withoutEndpoint(val, path)
-	}
+	k.validateAccess(val, path)
 
 	if k.TLS != nil {
 		val.oneOf(path+".tls.minVersion", k.TLS.MinVersion, TLSVersion12, TLSVersion13)
@@ -94,6 +86,26 @@ func (k *KubernetesConfigMapConnection) validate(val *validator, path string) {
 	if k.Timeouts != nil && k.Timeouts.Request != nil &&
 		*k.Timeouts.Request > Duration(storekit.MaxCloudRequestTimeout) {
 		val.failf(path+".timeouts.request", ErrInvalidValue, "expected at most %s", storekit.MaxCloudRequestTimeout)
+	}
+}
+
+// validateAccess checks the settings of the way to reach the cluster: a kubeconfig file, an endpoint, or the service
+// account of the pod.
+func (k *KubernetesConfigMapConnection) validateAccess(val *validator, path string) {
+	switch {
+	case k.Kubeconfig != "":
+		k.withKubeconfig(val, path)
+	case k.Context != "":
+		val.failf(path+cmFieldContext, ErrNotAllowed, "a context belongs to a kubeconfig file: set kubeconfig")
+	case k.Endpoint != "":
+		err := storekit.ValidCloudEndpoint(k.Endpoint)
+		if err != nil {
+			// the message names the rule, never the URL
+			val.failf(path+cmFieldEndpoint, ErrInvalidValue, "%s",
+				strings.TrimPrefix(err.Error(), objectstore.ErrInvalidConfig.Error()+": "))
+		}
+	default:
+		k.withoutEndpoint(val, path)
 	}
 }
 
@@ -122,7 +134,7 @@ func (k *KubernetesConfigMapConnection) withoutEndpoint(val *validator, path str
 func (k *KubernetesConfigMapConnection) withKubeconfig(val *validator, path string) {
 	switch {
 	case k.Endpoint != "":
-		val.failf(path+".endpoint", ErrNotAllowed, "the kubeconfig file names the API server: set endpoint or kubeconfig")
+		val.failf(path+cmFieldEndpoint, ErrNotAllowed, "the kubeconfig file names the API server: set endpoint or kubeconfig")
 	case k.TokenFile != "":
 		val.failf(path+".tokenFile", ErrNotAllowed, "the kubeconfig file brings its own credentials")
 	}

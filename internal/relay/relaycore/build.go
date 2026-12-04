@@ -47,6 +47,14 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 	return nil
 }
 
+// builtStores are the stores of the connections of a file: the object store and the lister of each kind that can list,
+// and the ConfigMap stores whose watch is on, all by connection name.
+type builtStores struct {
+	stores  map[string]objectstore.ObjectStore
+	listers map[string]objectstore.Lister
+	watched map[string]*configmapstore.Store
+}
+
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
 // bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, redis, valkey, mongodb, postgresql and dynamodb
 // connections: a flag set file may name any of them, so each has a store (the redis client sends no command before the
@@ -54,14 +62,13 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 	providers tracing.Providers, now func() time.Time,
-) (map[string]objectstore.ObjectStore, map[string]objectstore.Lister, map[string]*configmapstore.Store, error) {
-	stores := make(map[string]objectstore.ObjectStore)
-	listers := make(map[string]objectstore.Lister)
-	watched := make(map[string]*configmapstore.Store)
-	set := &storeSetting{
-		opts: opts, factory: factory, providers: providers, now: now, stores: stores,
-		listers: listers, watched: watched,
+) (*builtStores, error) {
+	built := &builtStores{
+		stores:  make(map[string]objectstore.ObjectStore),
+		listers: make(map[string]objectstore.Lister),
+		watched: make(map[string]*configmapstore.Store),
 	}
+	set := &storeSetting{opts: opts, factory: factory, providers: providers, now: now, built: built}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
 		conn := cfg.Connections[name]
@@ -69,44 +76,44 @@ func objectStores(
 		switch {
 		case conn.S3 != nil:
 			store := s3store.New(factory, name, conn.S3.Bucket)
-			stores[name], listers[name] = store, store
+			built.stores[name], built.listers[name] = store, store
 		case conn.File != nil:
 			store, err := filestore.New(conn.File.Path)
 			if err != nil {
-				return nil, nil, nil, &BuildError{Path: "connections." + name + ".path", Err: err}
+				return nil, &BuildError{Path: "connections." + name + ".path", Err: err}
 			}
 
-			stores[name], listers[name] = store, store
+			built.stores[name], built.listers[name] = store, store
 		case conn.HTTP != nil:
 			store, err := storebuild.HTTP(conn.HTTP, opts, providers)
 			if err != nil {
-				return nil, nil, nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
-			stores[name] = store
+			built.stores[name] = store
 		case conn.Redis != nil:
 			store, err := storebuild.Redis(conn.Redis, opts, providers)
 			if err != nil {
-				return nil, nil, nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
-			stores[name], listers[name] = store, store
+			built.stores[name], built.listers[name] = store, store
 		case conn.Valkey != nil:
 			store, err := storebuild.Valkey(conn.Valkey, opts, providers)
 			if err != nil {
-				return nil, nil, nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
-			stores[name], listers[name] = store, store
+			built.stores[name], built.listers[name] = store, store
 		case conn.Cloud != nil:
 			err := addCloudStore(ctx, name, conn.Cloud, set)
 			if err != nil {
-				return nil, nil, nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 		}
 	}
 
-	return stores, listers, watched, nil
+	return built, nil
 }
 
 // storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
@@ -114,11 +121,8 @@ type storeSetting struct {
 	factory   *connection.Factory
 	providers tracing.Providers
 	now       func() time.Time
-	stores    map[string]objectstore.ObjectStore
-	listers   map[string]objectstore.Lister
-	// watched are the ConfigMap stores whose watch is on, by connection name.
-	watched map[string]*configmapstore.Store
-	opts    bootstrap.LoadOptions
+	built     *builtStores
+	opts      bootstrap.LoadOptions
 }
 
 // addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,
@@ -136,31 +140,31 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 			return fmt.Errorf("%w", err)
 		}
 
-		set.stores[name] = store
+		set.built.stores[name] = store
 	case conn.GoogleStorage() != nil:
 		store, err := storebuild.GCS(ctx, conn.Google, set.opts, set.providers)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
-		set.stores[name], set.listers[name] = store, store
+		set.built.stores[name], set.built.listers[name] = store, store
 	case conn.AzureBlobStorage() != nil:
 		store, err := storebuild.Azure(conn.Azure, set.opts, set.providers)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
-		set.stores[name], set.listers[name] = store, store
+		set.built.stores[name], set.built.listers[name] = store, store
 	default:
 		store, err := storebuild.ConfigMap(conn.ConfigMap, set.opts, set.providers)
 		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
 
-		set.stores[name] = store
+		set.built.stores[name] = store
 
 		if conn.ConfigMap.WatchEnabled() {
-			set.watched[name] = store
+			set.built.watched[name] = store
 		}
 	}
 
@@ -230,16 +234,16 @@ func addDatabaseStore(
 			return true, fmt.Errorf("%w", err)
 		}
 
-		set.stores[name] = store
+		set.built.stores[name] = store
 	case conn.DynamoDB() != nil:
-		set.stores[name] = storebuild.DynamoDB(set.factory, name, conn.Dynamo, logctx.From(ctx))
+		set.built.stores[name] = storebuild.DynamoDB(set.factory, name, conn.Dynamo, logctx.From(ctx))
 	case conn.MongoDB() != nil:
 		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers)
 		if err != nil {
 			return true, fmt.Errorf("%w", err)
 		}
 
-		set.stores[name] = store
+		set.built.stores[name] = store
 	default:
 		return false, nil
 	}

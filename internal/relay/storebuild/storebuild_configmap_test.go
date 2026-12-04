@@ -20,6 +20,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 )
 
+// setsKey is the data key that the rows read.
+const setsKey = "sets.yaml"
+
 const cmDocHead = "version: 2\nconnections:\n  cm:\n    type: kubernetesConfigMap\n    namespace: flags\n" +
 	"    configMap: flag-sets\n"
 
@@ -29,7 +32,7 @@ func TestConfigMap_Store(t *testing.T) {
 	t.Parallel()
 
 	api := kubefake.New()
-	api.Create("flags", "flag-sets", map[string]string{"sets.yaml": "name: a\n"})
+	api.Create("flags", "flag-sets", map[string]string{setsKey: "name: a\n"})
 	api.RequireToken(canaryToken)
 
 	srv := httptest.NewTLSServer(api)
@@ -50,7 +53,7 @@ func TestConfigMap_Store(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets.yaml", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: setsKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 }
@@ -98,7 +101,7 @@ func TestConfigMap_StoreKubeconfig(t *testing.T) {
 	t.Parallel()
 
 	api := kubefake.New()
-	api.Create("flags", "flag-sets", map[string]string{"sets.yaml": "name: kube\n"})
+	api.Create("flags", "flag-sets", map[string]string{setsKey: "name: kube\n"})
 	api.RequireToken(canaryToken)
 
 	srv := httptest.NewTLSServer(api)
@@ -121,7 +124,7 @@ func TestConfigMap_StoreKubeconfig(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets.yaml", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: setsKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: kube\n", string(obj.Bytes))
 }

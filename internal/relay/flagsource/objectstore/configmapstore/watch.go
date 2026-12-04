@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -84,12 +85,12 @@ type WatchStatus struct {
 
 // watchState is the shared status of the watch of a store, and the resourceVersion of its last read.
 type watchState struct {
-	status WatchStatus
 	read   string
+	status WatchStatus
 	mu     sync.Mutex
 }
 
-func (w *watchState) set(state, reason string) (changed bool) {
+func (w *watchState) set(state, reason string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -172,8 +173,8 @@ func (s *Store) WatchStatus() WatchStatus { return s.state.snapshot() }
 // owner, which waits for it), and never before.
 //
 // The watch is a hint and carries no state: the pass reads the whole ConfigMap, always the newest, so an event that
-// arrives late, twice or out of order cannot put an older state in place, and the poll stays the safety net. It uses one
-// stream on the field selector metadata.name=<ConfigMap>, which needs the watch verb on that one ConfigMap (and no
+// arrives late, twice or out of order cannot put an older state in place, and the poll stays the safety net. It uses
+// one stream on the field selector metadata.name=<ConfigMap>, which needs the watch verb on that one ConfigMap (and no
 // list). The stream resumes from the resourceVersion of the last event or bookmark, so no change is missed across a
 // reconnect; an expired version (410 Gone) starts again from the current state, which is told as one event. A failure
 // is retried after a pause that grows with the failures, with jitter, and is never an error of the store: the polling
@@ -249,18 +250,18 @@ type outcome struct {
 
 // stream opens one stream and reads it until it ends.
 func (w *watcher) stream(ctx context.Context) outcome {
-	s := w.store
+	store := w.store
 
-	ctx, span := s.tracing.Background(ctx, tracing.ComponentFlagSource, "kubernetes watch")
+	ctx, span := store.tracing.Background(ctx, tracing.ComponentFlagSource, "kubernetes watch")
 	defer span.End()
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	query := s.client.Get().Namespace(s.namespace).Resource("configmaps").
-		Param("watch", "true").Param("fieldSelector", "metadata.name="+s.name).
+	query := store.client.Get().Namespace(store.namespace).Resource("configmaps").
+		Param("watch", "true").Param("fieldSelector", "metadata.name="+store.name).
 		Param("allowWatchBookmarks", "true").
-		Param("timeoutSeconds", strconv.Itoa(watchSpan+int(s.rand()*watchSpread))).
+		Param("timeoutSeconds", strconv.Itoa(watchSpan+int(store.rand()*watchSpread))).
 		SetHeader("Accept", "application/json").MaxRetries(0)
 	if w.version != "" {
 		query = query.Param("resourceVersion", w.version)
@@ -273,10 +274,10 @@ func (w *watcher) stream(ctx context.Context) outcome {
 
 	defer func() { _ = body.Close() }()
 
-	s.state.opened()
+	store.state.opened()
 
-	if s.state.set(WatchWatching, "") {
-		w.log.LogAttrs(ctx, slog.LevelInfo, "the ConfigMap watch is open", s.where()...)
+	if store.state.set(WatchWatching, "") {
+		w.log.LogAttrs(ctx, slog.LevelInfo, "the ConfigMap watch is open", store.where()...)
 	}
 
 	return w.read(ctx, jsontext.NewDecoder(body))
@@ -318,9 +319,9 @@ func (w *watcher) read(ctx context.Context, dec *jsontext.Decoder) outcome {
 	var out outcome
 
 	for ctx.Err() == nil {
-		var ev event
+		var change event
 
-		err := jsonv2.UnmarshalDecode(dec, &ev, jsonkit.Lenient())
+		err := jsonv2.UnmarshalDecode(dec, &change, jsonkit.Lenient())
 		if errors.Is(err, io.EOF) {
 			return out // the server ended the stream: the usual end
 		}
@@ -333,13 +334,13 @@ func (w *watcher) read(ctx context.Context, dec *jsontext.Decoder) outcome {
 
 		out.progress = true
 
-		switch ev.Type {
+		switch change.Type {
 		case "ADDED", "MODIFIED", "DELETED":
-			w.take(ev.Object.Metadata.ResourceVersion)
+			w.take(change.Object.Metadata.ResourceVersion)
 		case "BOOKMARK":
-			w.advance(ev.Object.Metadata.ResourceVersion)
+			w.advance(change.Object.Metadata.ResourceVersion)
 		case "ERROR":
-			return w.failed(&out, ev.Object.Code)
+			return w.failed(&out, change.Object.Code)
 		}
 	}
 
@@ -385,34 +386,36 @@ var errWatchEvent = errors.New("kubernetes watch: the server sent an error event
 
 // pause is the time to wait before the next stream, and records the state the outcome leads to.
 func (w *watcher) pause(ctx context.Context, out outcome) time.Duration {
-	s := w.store
+	store := w.store
 
 	if out.denied != "" {
-		if s.state.set(WatchPollingOnly, out.denied) {
+		if store.state.set(WatchPollingOnly, out.denied) {
 			w.log.LogAttrs(ctx, slog.LevelWarn,
 				"the ConfigMap watch is refused: changes are found by the polling alone; "+
 					"the role needs get and watch on the ConfigMap",
-				append(s.where(), slog.String("reason", out.denied))...)
+				append(store.where(), slog.String("reason", out.denied))...)
 		}
 
 		w.failures = 0
 
-		return poller.Backoff{Base: watchDeniedPause, Max: watchDeniedPause, Floor: watchFloor, Rand: s.rand}.Wait(1)
+		denied := poller.Backoff{Base: watchDeniedPause, Max: watchDeniedPause, Floor: watchFloor, Rand: store.rand}
+
+		return denied.Wait(1)
 	}
 
 	if out.err != nil && !out.progress {
 		w.failures++
 
-		if s.state.set(WatchRetrying, WatchReasonUnavailable) {
+		if store.state.set(WatchRetrying, WatchReasonUnavailable) {
 			w.log.LogAttrs(ctx, slog.LevelWarn,
 				"the ConfigMap watch is not available: changes are found by the polling until it is back",
-				s.where()...)
+				store.where()...)
 		}
 	} else {
 		w.failures = 0
 	}
 
-	backoff := poller.Backoff{Base: watchBase, Max: watchMaxPause, Floor: watchFloor, Rand: s.rand}
+	backoff := poller.Backoff{Base: watchBase, Max: watchMaxPause, Floor: watchFloor, Rand: store.rand}
 
 	return backoff.Wait(max(w.failures, 1))
 }
@@ -428,7 +431,12 @@ func (s *Store) wait(ctx context.Context, d time.Duration, wake <-chan struct{})
 		return s.pause(ctx, d, wake)
 	}
 
-	return poller.Wait(ctx, d, wake)
+	err := poller.Wait(ctx, d, wake)
+	if err != nil {
+		return fmt.Errorf("watch pause: %w", err)
+	}
+
+	return nil
 }
 
 // rand is the jitter source of the watch.

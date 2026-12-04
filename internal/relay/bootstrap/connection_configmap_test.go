@@ -20,6 +20,7 @@ const (
 	cmPathNS   = "connections.cm.namespace"
 	cmPathName = "connections.cm.configMap"
 	cmPathTok  = "connections.cm.tokenFile"
+	cmPathEndpoint = "connections.cm.endpoint"
 	cmPathCA   = "connections.cm.tls.caBundleFile"
 )
 
@@ -61,7 +62,7 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 			name:     "a kubeconfig file with an endpoint",
 			doc:      cmDocHead + cmNames + "    kubeconfig: /k\n    endpoint: https://kube.example.com\n",
 			wantErr:  bootstrap.ErrNotAllowed,
-			wantPath: "connections.cm.endpoint",
+			wantPath: cmPathEndpoint,
 		},
 		{
 			name:     "a kubeconfig file with a token file",
@@ -107,12 +108,12 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 		{
 			name:    "kubernetesConfigMap: an endpoint in cleartext",
 			doc:     cmDocHead + cmNames + "    endpoint: http://kube.example.com\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.cm.endpoint",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: cmPathEndpoint,
 		},
 		{
 			name:    "kubernetesConfigMap: an endpoint with a token in its user-info",
 			doc:     cmDocHead + cmNames + "    endpoint: https://u:CANARY@kube.example.com\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.cm.endpoint",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: cmPathEndpoint,
 		},
 		{
 			name:    "a token file without an endpoint",
@@ -191,7 +192,7 @@ func TestKubernetesConfigMapConnection_Defaults(t *testing.T) {
 func TestKubernetesConfigMapConnection_WatchEnabled(t *testing.T) {
 	t.Parallel()
 
-	off, on := false, true
+	off, enabled := false, true
 
 	tests := []struct {
 		conn *bootstrap.KubernetesConfigMapConnection
@@ -199,7 +200,7 @@ func TestKubernetesConfigMapConnection_WatchEnabled(t *testing.T) {
 		want bool
 	}{
 		{name: "not set", conn: &bootstrap.KubernetesConfigMapConnection{}, want: true},
-		{name: "true", conn: &bootstrap.KubernetesConfigMapConnection{Watch: &on}, want: true},
+		{name: "true", conn: &bootstrap.KubernetesConfigMapConnection{Watch: &enabled}, want: true},
 		{name: "false", conn: &bootstrap.KubernetesConfigMapConnection{Watch: &off}},
 	}
 

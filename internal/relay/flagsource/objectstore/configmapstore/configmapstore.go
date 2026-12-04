@@ -39,6 +39,11 @@ type Config struct {
 	// LookupEnv reads the service address of the cluster (KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT) for the
 	// in-cluster access. Nil means [os.LookupEnv].
 	LookupEnv func(string) (string, bool)
+	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
+	Wait poller.Waiter
+	// Jitter returns a value in [0, 1) that spreads the pauses and the length of the streams; nil is the random source
+	// of the system.
+	Jitter func() float64
 	// Namespace is the namespace of the ConfigMap.
 	Namespace string
 	// ConfigMap is the name of the ConfigMap: its data keys are the keys of the store.
@@ -66,11 +71,6 @@ type Config struct {
 	Kubeconfig string
 	// KubeContext is the context of the kubeconfig file; empty means its current-context. Only with Kubeconfig.
 	KubeContext string
-	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
-	Wait poller.Waiter
-	// Jitter returns a value in [0, 1) that spreads the pauses and the length of the streams; nil is the random source
-	// of the system.
-	Jitter func() float64
 }
 
 // Store is an [objectstore.ObjectStore] on the data of one Kubernetes ConfigMap. Every Get is one GET of the ConfigMap
@@ -85,6 +85,7 @@ type Config struct {
 // [Store.Watch] follows the ConfigMap with one stream, to tell the owner of a change at once; it is a hint on top of the
 // reads and carries no state.
 type Store struct {
+	tracing   tracing.Providers
 	client    rest.Interface
 	closeIdle func()
 	watches   map[int]context.CancelFunc
@@ -94,7 +95,6 @@ type Store struct {
 	namespace string
 	name      string
 	timeout   time.Duration
-	tracing   tracing.Providers
 	nextWatch int
 	mu        sync.Mutex
 	closed    bool
@@ -120,7 +120,7 @@ func New(cfg *Config) (*Store, error) {
 
 	closeIdle := func() {}
 
-	var kubeBase *http.RoundTripper
+	var kubeBase func() http.RoundTripper
 
 	if cfg.Kubeconfig != "" {
 		kubeBase = cfg.wrapKubeconfig(restCfg)
@@ -143,7 +143,7 @@ func New(cfg *Config) (*Store, error) {
 
 	if kubeBase != nil {
 		// the transport is client-go's own: it is the one whose idle connections are closed
-		closeIdle = func() { utilnet.CloseIdleConnectionsFor(*kubeBase) }
+		closeIdle = func() { utilnet.CloseIdleConnectionsFor(kubeBase()) }
 	}
 
 	// a redirect to another host is refused: the credentials are sent to the host that was configured only

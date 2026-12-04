@@ -64,6 +64,9 @@ type configMapDoc struct {
 	Metadata   metadata          `json:"metadata"`
 }
 
+// statusFailure is the status of the document of a failed answer.
+const statusFailure = "Failure"
+
 // statusDoc is the document of a failed answer.
 type statusDoc struct {
 	Kind       string `json:"kind"`
@@ -309,7 +312,7 @@ func status(w http.ResponseWriter, code int, reason, echo string) {
 	w.WriteHeader(code)
 
 	body, err := jsonv2.Marshal(statusDoc{
-		Kind: "Status", APIVersion: "v1", Status: "Failure", Message: reason + " " + echo, Reason: reason, Code: code,
+		Kind: "Status", APIVersion: "v1", Status: statusFailure, Message: reason + " " + echo, Reason: reason, Code: code,
 	}, jsonkit.Wire())
 	if err == nil { // the document holds strings and an integer only: it always encodes
 		_, _ = w.Write(body)

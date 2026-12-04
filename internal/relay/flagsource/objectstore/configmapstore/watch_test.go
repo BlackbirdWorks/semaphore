@@ -1,11 +1,10 @@
 package configmapstore_test
 
 import (
-	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -15,54 +14,32 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 )
 
 // halfJitter makes the pauses 3/4 of their base: delay times (0.5 + 0.5 * 0.5). The length of a stream is then fixed too.
 const halfJitter = 0.5
 
-// logRecorder keeps the lines that the watch logs.
-type logRecorder struct {
-	lines []string
-	mu    sync.Mutex
+// warnings returns the warnings that the watch logged.
+func warnings(logs *slogutil.ObservedLogs) []slogutil.Entry {
+	var out []slogutil.Entry
+
+	for _, entry := range logs.All() {
+		if entry.Level == slog.LevelWarn {
+			out = append(out, entry)
+		}
+	}
+
+	return out
 }
 
-func (l *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
-
-func (l *logRecorder) Handle(_ context.Context, rec slog.Record) error {
-	var attrs bytes.Buffer
-
-	rec.Attrs(func(a slog.Attr) bool {
-		attrs.WriteString(" " + a.Key + "=" + a.Value.String())
-
-		return true
-	})
-
-	l.mu.Lock()
-	l.lines = append(l.lines, rec.Level.String()+" "+rec.Message+attrs.String())
-	l.mu.Unlock()
-
-	return nil
-}
-
-func (l *logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
-func (l *logRecorder) WithGroup(string) slog.Handler      { return l }
-
-func (l *logRecorder) all() []string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	return append([]string(nil), l.lines...)
-}
-
-// withLevel returns the lines that start with the level name.
-func (l *logRecorder) withLevel(level slog.Level) []string {
+// texts returns every line that the watch logged, with its attributes, as text.
+func texts(logs *slogutil.ObservedLogs) []string {
 	var out []string
 
-	for _, line := range l.all() {
-		if strings.HasPrefix(line, level.String()+" ") {
-			out = append(out, line)
-		}
+	for _, entry := range logs.All() {
+		out = append(out, entry.Message+" "+fmt.Sprint(entry.ContextMap()))
 	}
 
 	return out
@@ -72,7 +49,7 @@ func (l *logRecorder) withLevel(level slog.Level) []string {
 type rig struct {
 	api     *kubefake.Server
 	store   *configmapstore.Store
-	logs    *logRecorder
+	logs    *slogutil.ObservedLogs
 	events  chan struct{}
 	waits   chan time.Duration
 	proceed chan struct{}
@@ -92,14 +69,16 @@ func startWatch(t *testing.T, mod func(*configmapstore.Config), prep ...func(*ku
 		arrange(api)
 	}
 
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+
 	r := &rig{
-		api: api, logs: &logRecorder{}, events: make(chan struct{}, 64), waits: make(chan time.Duration),
+		api: api, logs: logs, events: make(chan struct{}, 64), waits: make(chan time.Duration),
 		proceed: make(chan struct{}), done: make(chan struct{}),
 	}
 
-	r.store = storeOn(t, srv.URL, func(c *configmapstore.Config) {
-		c.Jitter = func() float64 { return halfJitter }
-		c.Wait = func(ctx context.Context, d time.Duration, _ <-chan struct{}) error {
+	r.store = storeOn(t, srv.URL, func(cfg *configmapstore.Config) {
+		cfg.Jitter = func() float64 { return halfJitter }
+		cfg.Wait = func(ctx context.Context, d time.Duration, _ <-chan struct{}) error {
 			select {
 			case r.waits <- d:
 			case <-ctx.Done():
@@ -115,11 +94,11 @@ func startWatch(t *testing.T, mod func(*configmapstore.Config), prep ...func(*ku
 		}
 
 		if mod != nil {
-			mod(c)
+			mod(cfg)
 		}
 	})
 
-	ctx, stop := context.WithCancel(logctx.With(t.Context(), slog.New(r.logs)))
+	ctx, stop := context.WithCancel(logctx.With(t.Context(), logger))
 	r.stop = stop
 
 	go func() {
@@ -204,7 +183,7 @@ func requestsOf(api *kubefake.Server) []string {
 func TestConfigMapStore_Watch_Wire(t *testing.T) {
 	t.Parallel()
 
-	r := startWatch(t, func(c *configmapstore.Config) { c.TokenFile = writeFile(t, t.TempDir(), "token", planted) })
+	r := startWatch(t, func(cfg *configmapstore.Config) { cfg.TokenFile = writeFile(t, t.TempDir(), "token", planted) })
 	r.opened(t)
 	r.event(t) // the current state, the first event of a stream that has no version
 
@@ -327,9 +306,9 @@ func TestConfigMapStore_Watch_Reconnect(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
 		// cut ends the stream the way the row says; it returns the resourceVersion the next stream must ask for.
 		cut        func(*kubefake.Server) string
+		name       string
 		wantResume bool
 		wantExpiry bool
 	}{
@@ -415,7 +394,7 @@ func TestConfigMapStore_Watch_Reconnect(t *testing.T) {
 			got, err := read(t.Context(), r.store, keyFlags, "")
 			require.NoError(t, err)
 			assert.Equal(t, "flags: [while-down]\n", string(got.Bytes))
-			assert.Empty(t, r.logs.withLevel(slog.LevelWarn), "a stream that ends is the normal life of a watch")
+			assert.Empty(t, warnings(r.logs), "a stream that ends is the normal life of a watch")
 		})
 	}
 }
@@ -425,8 +404,8 @@ func TestConfigMapStore_Watch_Denied(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		status     int
 		wantReason string
+		status     int
 	}{
 		{name: "forbidden", status: 403, wantReason: configmapstore.WatchReasonForbidden},
 		{name: "unauthorized", status: 401, wantReason: configmapstore.WatchReasonUnauthorized},
@@ -436,8 +415,8 @@ func TestConfigMapStore_Watch_Denied(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			r := startWatch(t, func(c *configmapstore.Config) {
-				c.TokenFile = writeFile(t, t.TempDir(), "token", planted)
+			r := startWatch(t, func(cfg *configmapstore.Config) {
+				cfg.TokenFile = writeFile(t, t.TempDir(), "token", planted)
 			}, func(api *kubefake.Server) { api.FailWatch(tt.status) })
 
 			// three refused attempts: one warning, each pause the long one, the reads going on
@@ -457,12 +436,12 @@ func TestConfigMapStore_Watch_Denied(t *testing.T) {
 				}
 			}
 
-			warnings := r.logs.withLevel(slog.LevelWarn)
-			require.Len(t, warnings, 1)
-			assert.Contains(t, warnings[0], "the role needs get and watch")
-			assert.Contains(t, warnings[0], "reason="+tt.wantReason)
+			warned := warnings(r.logs)
+			require.Len(t, warned, 1)
+			assert.Contains(t, warned[0].Message, "the role needs get and watch")
+			assert.Equal(t, tt.wantReason, warned[0].ContextMap()["reason"])
 
-			for _, line := range r.logs.all() {
+			for _, line := range texts(r.logs) {
 				assert.NotContains(t, line, planted)
 			}
 
@@ -483,7 +462,7 @@ func TestConfigMapStore_Watch_Denied(t *testing.T) {
 func TestConfigMapStore_Watch_Unavailable(t *testing.T) {
 	t.Parallel()
 
-	r := startWatch(t, func(c *configmapstore.Config) { c.Jitter = func() float64 { return 1 } },
+	r := startWatch(t, func(cfg *configmapstore.Config) { cfg.Jitter = func() float64 { return 1 } },
 		func(api *kubefake.Server) { api.FailWatch(503) })
 
 	// the pauses grow: 1 s, 2 s, 4 s; one warning
@@ -499,7 +478,7 @@ func TestConfigMapStore_Watch_Unavailable(t *testing.T) {
 		}
 	}
 
-	assert.Len(t, r.logs.withLevel(slog.LevelWarn), 1, "one line for the outage, not one for each attempt")
+	assert.Len(t, warnings(r.logs), 1, "one line for the outage, not one for each attempt")
 
 	// the API server is back: the watch is open again and the pauses start from the base
 	r.api.FailWatch(0)

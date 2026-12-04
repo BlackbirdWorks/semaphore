@@ -127,7 +127,7 @@ func (s *Server) Emit(namespace, name, kind, resourceVersion string, data map[st
 // EmitError sends an ERROR event with a Status of that code to every open stream of the ConfigMap, and ends them.
 func (s *Server) EmitError(namespace, name string, code int) {
 	doc, err := jsonv2.Marshal(statusDoc{
-		Kind: "Status", APIVersion: "v1", Status: "Failure", Reason: http.StatusText(code), Code: code,
+		Kind: "Status", APIVersion: "v1", Status: statusFailure, Reason: http.StatusText(code), Code: code,
 		Message: "a watch error",
 	}, jsonkit.Wire())
 	if err != nil {
@@ -162,7 +162,7 @@ func (s *Server) sendState(kind, namespace, name string, doc []byte) {
 
 // watchTarget reads the ConfigMap that a watch request names: the namespace of the path and the name of the field
 // selector; ok is false for another request.
-func watchTarget(r *http.Request) (namespace, name string, ok bool) {
+func watchTarget(r *http.Request) (string, string, bool) {
 	if r.Method != http.MethodGet || r.URL.Query().Get("watch") != "true" {
 		return "", "", false
 	}
@@ -189,7 +189,7 @@ func (s *Server) serveWatch(w http.ResponseWriter, r *http.Request, namespace, n
 	s.expire = s.expire && !expire
 
 	if expire {
-		stream.queue = append(stream.queue, s.goneLine())
+		stream.queue = append(stream.queue, goneLine())
 		stream.closed = true
 	} else {
 		s.initial(stream, r.URL.Query())
@@ -275,9 +275,9 @@ func (s *Server) initial(stream *watchStream, query url.Values) {
 }
 
 // goneLine is the ERROR event of an expired resourceVersion.
-func (s *Server) goneLine() []byte {
+func goneLine() []byte {
 	doc, err := jsonv2.Marshal(statusDoc{
-		Kind: "Status", APIVersion: "v1", Status: "Failure", Reason: "Expired", Code: http.StatusGone,
+		Kind: "Status", APIVersion: "v1", Status: statusFailure, Reason: "Expired", Code: http.StatusGone,
 		Message: "too old resource version",
 	}, jsonkit.Wire())
 	if err != nil {

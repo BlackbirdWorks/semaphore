@@ -2081,6 +2081,10 @@
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
+                "watch": {
+                    "type": "boolean",
+                    "default": true
+                },
                 "type": {
                     "type": "string",
                     "enum": [
@@ -2106,10 +2110,6 @@
                 },
                 "context": {
                     "type": "string"
-                },
-                "watch": {
-                    "type": "boolean",
-                    "default": true
                 }
             },
             "additionalProperties": false,

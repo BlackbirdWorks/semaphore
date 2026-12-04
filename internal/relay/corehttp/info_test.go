@@ -336,7 +336,7 @@ func TestInfo_KubernetesWatches(t *testing.T) {
 		watches []relaycore.KubernetesWatchStatus
 		want    []model.KubernetesWatchInfo
 	}{
-		{name: "none"},
+		{name: "no watch"},
 		{
 			name: "one that watches and one that is refused",
 			watches: []relaycore.KubernetesWatchStatus{
