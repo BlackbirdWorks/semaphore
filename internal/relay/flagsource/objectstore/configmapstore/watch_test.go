@@ -832,9 +832,9 @@ func TestConfigMapStore_Kubeconfig_InsecureTLS(t *testing.T) {
 	assert.Equal(t, "insecure\n", string(got.Bytes))
 }
 
-// TestConfigMapStore_Get_StaleOverlap: a read that was slow, and answers an older version of the ConfigMap after a newer
-// read has ended, is a stale read as well: the state served stays the newest, however many laggards there are, and
-// laggards never add up to a go-back.
+// TestConfigMapStore_Get_StaleOverlap: a read that was slow, and answers an older version of the ConfigMap after a
+// newer read has ended, is a stale read as well: the state served stays the newest, however many laggards there are,
+// and laggards never add up to a go-back.
 func TestConfigMapStore_Get_StaleOverlap(t *testing.T) {
 	t.Parallel()
 
@@ -868,6 +868,7 @@ func TestConfigMapStore_Get_StaleOverlap(t *testing.T) {
 			api.SetVersion(nsName, cmName, 11)
 
 			entered, release := make(chan struct{}, tt.laggards), make(chan struct{})
+
 			api.Stall(func(ctx context.Context) error {
 				entered <- struct{}{}
 
@@ -883,6 +884,7 @@ func TestConfigMapStore_Get_StaleOverlap(t *testing.T) {
 			contents := make(chan string, tt.laggards)
 
 			for range tt.laggards {
+				// the lanes of the change source read at the same time
 				go func() {
 					obj, readErr := read(ctx, store, keyFlags, "")
 					contents <- string(obj.Bytes)
