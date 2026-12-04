@@ -15,8 +15,8 @@ const (
 )
 
 // A valkey connection is a flag source: the sources and the flags section take it, with its request limit and flag
-// files, and the settings of the valkey-go client of the segments that a flag source cannot honour are refused where a
-// source names the connection (a segment-only connection keeps them).
+// files. The settings of its client (pipelining, blocking pipeline, retry) are the client's, and a flag source takes
+// the client as the connection configures it.
 func TestValkeyConnection_FlagSource(t *testing.T) {
 	t.Parallel()
 
@@ -44,20 +44,9 @@ func TestValkeyConnection_FlagSource(t *testing.T) {
 				valkeySets + "    - {connection: v, prefix: flagsets/}\n",
 		},
 		{
-			name:    "pipelining auto with a source",
-			doc:     valkeyDocHead + "    pipelining: auto\n" + valkeySets + "    - {connection: v, prefix: flagsets/}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantPath: "flagSets.sources[0].connection",
-		},
-		{
-			name:    "blockingPipeline with a source",
-			doc:     valkeyDocHead + "    blockingPipeline: 8\n" + valkeySets + "    - {connection: v, prefix: flagsets/}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantPath: "flagSets.sources[0].connection",
-		},
-		{
-			name: "pipelining auto with a default flag source",
-			doc: valkeyDocHead + "    pipelining: auto\n" + valkeySets + "    - {connection: v, prefix: s/}\n" +
-				"flags:\n  sources:\n    - {connection: v, key: a.yaml}\n",
-			wantErr: bootstrap.ErrNotAllowed, wantPath: "flags.sources[0].connection",
+			name: "client settings with a flag source",
+			doc: valkeyDocHead + "    pipelining: auto\n    blockingPipeline: 4\n    retry: true\n" +
+				valkeySets + "    - {connection: v, prefix: flagsets/}\n",
 		},
 		{
 			name:    "a key and a prefix",

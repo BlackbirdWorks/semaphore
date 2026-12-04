@@ -1,7 +1,7 @@
 // Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
 // the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
-// type googleStorage, azureBlobStorage, kubernetesConfigMap, redis, valkey, mongodb, postgresql, http, github, gitlab and
-// bitbucket (flag sources); the bootstrap package holds the setting and its rules and names no store.
+// type googleStorage, azureBlobStorage, kubernetesConfigMap, redis, valkey, mongodb, postgresql, http, github, gitlab
+// and bitbucket (flag sources); the bootstrap package holds the setting and its rules and names no store.
 package storebuild
 
 import (
@@ -26,7 +26,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -346,41 +348,31 @@ func Redis(
 	return store, nil
 }
 
-// Valkey builds the store of a valkey connection. Valkey speaks the protocol of Redis, so the flags are read through
-// the same go-redis store as a redis connection, with the settings of the valkey connection translated: addresses,
-// username, password, TLS and flag files as they are, timeouts.connect as the dial timeout, timeouts.io as the read and
-// write timeout, and retry off (the valkey default) as maxRetries -1. A single address is a single node and several are
-// a cluster. The settings of the valkey-go client of the segments (pipelining auto, blockingPipeline) have no go-redis
-// equivalent: the bootstrap refuses a flag source that names a connection with them. The settings of the segments
-// (atomic, keyPrefix, lookupTimeout) have no meaning for a flag source.
+// Valkey builds the store of a valkey connection: the valkey-go client of the connection behind the object store. The
+// client is made by [valkeydial.NewClient], the one code path that the segment store of the connection dials with, so
+// every setting of the connection (the addresses, the credentials, TLS, the timeouts, the pipelining, the retries)
+// reaches the flag source as it reaches the segments, and the store sets no mode of its own. The settings are checked
+// here (the secrets are resolved, the CA bundle is read), and nothing is sent: the client is made at the first read, so
+// a store that is down at the start does not stop it. With the providers enabled its commands are traced.
 func Valkey(
 	conn *bootstrap.ValkeyConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
-) (*redisstore.Store, error) {
-	store, err := Redis(RedisOf(conn), opts, providers)
+) (*valkeystore.Store, error) {
+	_, _, err := valkeydial.ClientOption(conn, opts)
 	if err != nil {
-		return nil, fmt.Errorf("valkey: %w", err)
+		return nil, fmt.Errorf("valkey store: %w", err)
+	}
+
+	files := make([]valkeystore.FlagFile, 0, len(conn.FlagFiles))
+	for _, file := range conn.FlagFiles {
+		files = append(files, valkeystore.FlagFile{Key: file.Key, Prefix: file.Prefix})
+	}
+
+	store, err := valkeystore.New(&valkeystore.Config{Dial: valkeydial.Dialer(conn, opts, providers), FlagFiles: files})
+	if err != nil {
+		return nil, fmt.Errorf("valkey store: %w", err)
 	}
 
 	return store, nil
-}
-
-// RedisOf is the setting of a redis connection that reads what a valkey connection reads: the same server settings
-// in the terms of go-redis.
-func RedisOf(conn *bootstrap.ValkeyConnection) *bootstrap.RedisConnection {
-	out := &bootstrap.RedisConnection{
-		Type: bootstrap.TypeRedis, Addresses: conn.Addresses, Username: conn.Username, Password: conn.Password,
-		TLS: conn.TLS, FlagFiles: conn.FlagFiles, RequestLimit: conn.RequestLimit,
-	}
-
-	if !conn.Retry {
-		out.MaxRetries = new(-1)
-	}
-
-	if t := conn.Timeouts; t != nil {
-		out.Timeouts = &bootstrap.RedisTimeouts{Connect: t.Connect, Read: t.IO, Write: t.IO}
-	}
-
-	return out
 }
 
 // ConfigMap builds the store of a kubernetesConfigMap connection. With the providers enabled its requests are traced.

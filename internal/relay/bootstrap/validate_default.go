@@ -109,7 +109,6 @@ func (v *validator) flagEntries(path string, entries []FlagEntry, toml bool) {
 func (v *validator) redisPlaceOf(base string, entry *FlagEntry, conn Connection) {
 	if conn.Redis != nil || conn.Valkey != nil {
 		v.redisPlace(base, entry.Key, entry.Prefix)
-		v.valkeyFlagSource(base+".connection", entry.Connection, conn.Valkey)
 	}
 }
 

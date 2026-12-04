@@ -2,8 +2,8 @@ package storebuild_test
 
 import (
 	"context"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,7 +48,7 @@ func TestValkey_Store(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 
-	obj, err = store.Get(t.Context(), objectstore.GetRequest{Key: "goff.json", Limit: 1 << 20})
+	obj, err = store.Get(t.Context(), objectstore.GetRequest{Key: goffFile, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"alpha":{"variations":{"v":1}}}`, string(obj.Bytes))
 }
@@ -90,77 +90,6 @@ func TestValkey_StoreFailures(t *testing.T) {
 			assert.Nil(t, store)
 			assert.Contains(t, err.Error(), tt.wantContain)
 			assert.NotContains(t, err.Error(), redisPassword)
-		})
-	}
-}
-
-// Each setting of a valkey connection is translated to the setting of the redis connection that reads the same server,
-// or is left to the segments.
-func TestRedisOf(t *testing.T) {
-	t.Parallel()
-
-	const head = "version: 2\nconnections:\n  v:\n    type: valkey\n    addresses: [\"a:1\", \"b:2\"]\n"
-
-	second := bootstrap.Duration(2 * time.Second)
-	third := bootstrap.Duration(3 * time.Second)
-
-	tests := []struct {
-		name  string
-		extra string
-		want  func(t *testing.T, got *bootstrap.RedisConnection)
-	}{
-		{
-			name: "defaults: no retry, no timeouts",
-			want: func(t *testing.T, got *bootstrap.RedisConnection) {
-				t.Helper()
-				assert.Equal(t, []string{"a:1", "b:2"}, got.Addresses)
-				require.NotNil(t, got.MaxRetries)
-				assert.Equal(t, -1, *got.MaxRetries)
-				assert.Nil(t, got.Timeouts)
-				assert.False(t, got.Cluster)
-			},
-		},
-		{
-			name: "retry keeps the retries of go-redis", extra: "    retry: true\n",
-			want: func(t *testing.T, got *bootstrap.RedisConnection) {
-				t.Helper()
-				assert.Nil(t, got.MaxRetries)
-			},
-		},
-		{
-			name: "connect and io timeouts", extra: "    timeouts: {connect: 2s, io: 3s}\n",
-			want: func(t *testing.T, got *bootstrap.RedisConnection) {
-				t.Helper()
-				require.NotNil(t, got.Timeouts)
-				assert.Equal(t, &second, got.Timeouts.Connect)
-				assert.Equal(t, &third, got.Timeouts.Read)
-				assert.Equal(t, &third, got.Timeouts.Write)
-			},
-		},
-		{
-			name: "login, tls, flag files and request limit",
-			extra: "    username: u\n    tls: {enable: true, serverName: s.example}\n    maxRequestsPerSecond: 9\n" +
-				"    flagFiles: [{key: g.json, prefix: \"p:\"}]\n",
-			want: func(t *testing.T, got *bootstrap.RedisConnection) {
-				t.Helper()
-				assert.Equal(t, "u", got.Username)
-				require.NotNil(t, got.TLS)
-				assert.Equal(t, "s.example", got.TLS.ServerName)
-				require.NotNil(t, got.MaxRequestsPerSecond)
-				assert.Equal(t, 9, *got.MaxRequestsPerSecond)
-				assert.Equal(t, []bootstrap.RedisFlagFile{{Key: "g.json", Prefix: "p:"}}, got.FlagFiles)
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			cfg, err := bootstrap.Parse([]byte(head+tt.extra), nil, bootstrap.LoadOptions{})
-			require.NoError(t, err)
-
-			tt.want(t, storebuild.RedisOf(cfg.Connections["v"].Valkey))
 		})
 	}
 }
@@ -222,4 +151,50 @@ func TestValkey_OneConnectionForSegmentsAndFlags(t *testing.T) {
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
+}
+
+// The flag store builds no client of its own and makes none at the start: nothing reaches the server before the first
+// read, and every read after it goes through the one client that the connection's settings made.
+func TestValkey_ClientIsTheConnectionsOne(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put(redisSetKey, "name: a\n")
+
+	opts := options(envMap{redisEnv: redisPassword}, nil)
+
+	cfg, err := bootstrap.Parse(
+		[]byte(valkeyDoc(stub.Address(), "    pipelining: auto\n    forceSingleClient: true\n")), nil, opts)
+	require.NoError(t, err)
+
+	store, err := storebuild.Valkey(cfg.Connections["v"].Valkey, opts, tracing.Providers{})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+
+	hellos := func() int {
+		count := 0
+
+		for _, args := range stub.Commands() {
+			if strings.EqualFold(args[0], "HELLO") {
+				count++
+			}
+		}
+
+		return count
+	}
+
+	assert.Zero(t, hellos(), "no connection before the first read")
+
+	for range 3 {
+		_, err = store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
+		require.NoError(t, err)
+	}
+
+	assert.Positive(t, hellos())
+
+	dialed := hellos()
+
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, dialed, hellos(), "a later read makes no new connection")
 }

@@ -155,9 +155,7 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
 
 ## Valkey
 
-A `type: valkey` connection serves flags and segments, so one connection holds both. The segments are read through
-valkey-go, the flags through the same go-redis store as above (the wire protocol is the same), with the settings of the
-connection translated:
+A `type: valkey` connection serves flags and segments, so one connection holds both:
 
 ```yaml
 version: 2
@@ -173,18 +171,28 @@ flagSets:
     - {connection: valkey, prefix: flagsets/}
 ```
 
-| Setting of the `valkey` connection | For the flags |
-|---|---|
-| `addresses`, `username`, `password`, `tls`, `flagFiles`, `maxRequestsPerSecond` | As for `redis` (one address is a single node, several are a cluster) |
-| `timeouts.connect` | The dial timeout |
-| `timeouts.io` | The read and write timeout |
-| `retry: false` (default) | No retry of a command inside one read: `maxRetries: -1` |
-| `pipelining: auto`, `blockingPipeline` | Refused at the start when a flag source names the connection: they tune the valkey-go client of the segments |
-| `keyPrefix`, `atomic`, `lookupTimeout` | Settings of the segments: a flag source does not use them |
-| `forceSingleClient` | A single address is read as a single node (valkey-go finds out about a cluster, go-redis does not): to read a cluster, give several addresses |
+- **The client is the connection's.** The flag source reads through the valkey-go client that the connection's own
+  settings make, by the same code that makes the client of its segments: `addresses`, `username`, `password`, `tls`,
+  `timeouts`, `pipelining`, `blockingPipeline`, `forceSingleClient` and `retry` apply to the flags as they do to the
+  segments, and the flag source sets no mode of its own. Whether commands are pipelined follows the connection's
+  settings: `pipelining: always` (the default) or `auto`. A read of several keys is handed to the client as one batch.
+  The relay opens one client for the flag source and one for the segments of a connection, as it does for `redis`.
+- **The layout is the one of the `redis` connection.** A server that is filled for `type: redis` reads the same through
+  `type: valkey` (and the other way round): a flag set file or a flag file is a string key, a listing is `SCAN` on the
+  prefix, the change is found by the SHA-256 of the value, and `flagFiles` lays out the keys of GO Feature Flag. The
+  commands, the limits, the answers and the table above are the same. The valkey connection takes `flagFiles` and
+  `maxRequestsPerSecond` like the redis one.
+- **A cluster** (valkey-go finds out whether the addresses are one) is scanned on every primary, and the reads go to
+  the node of each key.
+- `keyPrefix`, `atomic` and `lookupTimeout` are settings of the segments: a flag source does not use them.
+- With the default `retry: false`, a read that was cancelled while it waited can leave a connection that the next read
+  finds cut: that read fails once and the poll that follows reads again. `retry: true` lets valkey-go send it again, and
+  also makes it keep trying while the server is loading, until the deadline of the read.
+- A `valkey` connection has no `db` (the database is 0), `cluster`, `maxRetries` or `poolSize`.
 
-The `valkey` connection has no `db`, `cluster`, `maxRetries` or `poolSize`. Verified against a real Valkey 8 with the
-`docker` tests, through the bootstrap file.
+Verified against a real Valkey 8 and a real Redis 7 (the `docker` tests: the conformance suites, the layout of GO
+Feature Flag, an ACL user, one valkey connection serving flags and segments through the bootstrap file) and a real Valkey
+cluster of three primaries; TLS, a login that is refused and timeouts against a stand-in server only.
 
 ## What the relay does with an answer
 
