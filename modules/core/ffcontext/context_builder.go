@@ -12,9 +12,15 @@ type EvaluationContextBuilder struct {
 // For authenticated users, the targetingKey may be a username or e-mail address. For anonymous users,
 // this could be an IP address or session ID.
 func NewEvaluationContextBuilder(key string) *EvaluationContextBuilder {
+	return NewSizedEvaluationContextBuilder(key, 0)
+}
+
+// NewSizedEvaluationContextBuilder is [NewEvaluationContextBuilder] for a caller that knows how many custom
+// attributes it will add: the map is made with that room, so it does not grow while it is filled.
+func NewSizedEvaluationContextBuilder(key string, size int) *EvaluationContextBuilder {
 	return &EvaluationContextBuilder{
 		key:    key,
-		custom: map[string]any{},
+		custom: make(map[string]any, max(size, 0)),
 	}
 }
 

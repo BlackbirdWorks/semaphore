@@ -2,13 +2,9 @@ package redisstore
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
-	"unicode"
 
 	"github.com/redis/go-redis/v9"
 
@@ -18,14 +14,7 @@ import (
 
 // FlagFile is a virtual flag file: the keys under Prefix are the flags of one flag file named Key, one flag for each
 // key, as GO Feature Flag lays them out in Redis (see [Store]).
-type FlagFile struct {
-	// Key is the name a source reads the flag file by: a clean relative key that ends in .json. It stands in front of
-	// a real key of the same name.
-	Key string
-	// Prefix is the prefix of the keys that hold one flag each. The flag is named by the key without the prefix. Empty
-	// takes every key of the database.
-	Prefix string
-}
+type FlagFile = storekit.KeyFlagFile
 
 // Config is the setting of a [Store].
 type Config struct {
@@ -76,22 +65,9 @@ func New(cfg *Config) (*Store, error) {
 		return nil, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
 	}
 
-	virtual := make(map[string]string, len(cfg.FlagFiles))
-
-	for _, file := range cfg.FlagFiles {
-		_, dup := virtual[file.Key]
-
-		switch {
-		case !storekit.ValidCloudKey(file.Key) || !strings.HasSuffix(strings.ToLower(file.Key), ".json"):
-			return nil, fmt.Errorf("%w: a flag file key is a clean relative key that ends in .json",
-				objectstore.ErrInvalidConfig)
-		case dup:
-			return nil, fmt.Errorf("%w: two flag files have the same key", objectstore.ErrInvalidConfig)
-		case !validPrefix(file.Prefix):
-			return nil, fmt.Errorf("%w: a flag file prefix is not usable", objectstore.ErrInvalidConfig)
-		}
-
-		virtual[file.Key] = file.Prefix
+	virtual, err := storekit.KeyFlagFiles(cfg.FlagFiles)
+	if err != nil {
+		return nil, fmt.Errorf("redis store: %w", err)
 	}
 
 	timeout := cfg.RequestTimeout
@@ -100,11 +76,6 @@ func New(cfg *Config) (*Store, error) {
 	}
 
 	return &Store{client: cfg.Client, cluster: cfg.Cluster, virtual: virtual, timeout: timeout}, nil
-}
-
-// validPrefix reports whether a prefix of keys can be asked for: no control character, and short enough to name a key.
-func validPrefix(prefix string) bool {
-	return len(prefix) <= storekit.MaxCloudKeyBytes && !strings.ContainsFunc(prefix, unicode.IsControl)
 }
 
 // Format implements [fmt.Formatter]: every verb prints the kind of the store and nothing of the setting.
@@ -124,11 +95,7 @@ func (s *Store) Close(context.Context) error {
 func (*Store) CloseIdleConnections() {}
 
 // hashOf is the ETag and the marker of a value.
-func hashOf(value []byte) string {
-	sum := sha256.Sum256(value)
-
-	return hex.EncodeToString(sum[:])
-}
+func hashOf(value []byte) string { return storekit.ValueHash(value) }
 
 // Get implements [objectstore.ObjectStore]. See [Store] for the rules.
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {

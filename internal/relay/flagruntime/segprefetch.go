@@ -4,8 +4,6 @@ import (
 	"context"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
-	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
-	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
@@ -61,12 +59,11 @@ func (*prefetched) Capabilities() segment.Capabilities {
 
 // batch collects the memberships that the flags of an evaluation need.
 type batch struct {
-	view    *segmentruntime.View
-	attrs   map[string]any
-	evalCtx ffcontext.Context
-	enrich  map[string]any
-	seen    map[lookupKey]struct{}
-	lookups []segment.Lookup
+	view *segmentruntime.View
+	// prepared is the context of the request, shared with the evaluations of its flags: read only.
+	prepared *flagdef.PreparedContext
+	seen     map[lookupKey]struct{}
+	lookups  []segment.Lookup
 }
 
 func (b *batch) add(terms []segment.Term) {
@@ -75,17 +72,8 @@ func (b *batch) add(terms []segment.Term) {
 			continue
 		}
 
-		if b.attrs == nil {
-			// the enrichment of the flag set is merged over the request, as the rules see them
-			evalCtx := b.evalCtx
-			if len(b.enrich) > 0 {
-				evalCtx = flagdef.NewEnrichedContext(evalCtx, b.enrich)
-			}
-
-			b.attrs = evalcore.ContextToMap(evalCtx)
-		}
-
-		id, ok := attributeID(b.attrs, terms[i].Path)
+		// the attributes are the ones the rules read, as prepared once for the request
+		id, ok := attributeID(b.prepared, terms[i].Path)
 		if !ok {
 			continue
 		}
@@ -106,16 +94,10 @@ func (b *batch) add(terms []segment.Term) {
 
 // attributeID reads the identifier at the path of the attributes of the context; a typed object on the way is left to
 // the lookup of the rule.
-func attributeID(attrs map[string]any, path []string) (string, bool) {
-	var current any = attrs
-
-	for _, name := range path {
-		parent, ok := current.(map[string]any)
-		if !ok {
-			return "", false
-		}
-
-		current = parent[name]
+func attributeID(prepared *flagdef.PreparedContext, path []string) (string, bool) {
+	current, ok := prepared.Attribute(path)
+	if !ok {
+		return "", false
 	}
 
 	return flagdef.SegmentID(current)
@@ -142,8 +124,7 @@ func (b *batch) provider(ctx context.Context) *prefetched {
 // prefetchFlag returns the provider of the evaluation of one flag; nil for a flag that uses no served dynamic segment.
 func (f *FlagSet) prefetchFlag(
 	ctx context.Context,
-	evalCtx ffcontext.Context,
-	enrich map[string]any,
+	prepared *flagdef.PreparedContext,
 	key string,
 ) *prefetched {
 	if f == nil || f.Segments == nil || f.Segments.View == nil {
@@ -155,7 +136,7 @@ func (f *FlagSet) prefetchFlag(
 		return nil
 	}
 
-	b := batch{view: f.Segments.View, evalCtx: evalCtx, enrich: enrich}
+	b := batch{view: f.Segments.View, prepared: prepared}
 	b.add(terms)
 
 	return b.provider(ctx)
@@ -165,15 +146,14 @@ func (f *FlagSet) prefetchFlag(
 // every flag of the set.
 func (f *FlagSet) prefetchFlags(
 	ctx context.Context,
-	evalCtx ffcontext.Context,
-	enrich map[string]any,
+	prepared *flagdef.PreparedContext,
 	keys []string,
 ) *prefetched {
 	if f == nil || f.Segments == nil || f.Segments.View == nil || len(f.dynTerms) == 0 {
 		return nil
 	}
 
-	b := batch{view: f.Segments.View, evalCtx: evalCtx, enrich: enrich}
+	b := batch{view: f.Segments.View, prepared: prepared}
 
 	if len(keys) == 0 {
 		for _, terms := range f.dynTerms {

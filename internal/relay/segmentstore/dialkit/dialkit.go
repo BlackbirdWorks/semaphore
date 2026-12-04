@@ -25,6 +25,9 @@ var (
 	// ErrCertificate is the class of a dial that failed because the certificate of the store was not verified (a CA that
 	// did not sign it, a name that does not match, an expired certificate).
 	ErrCertificate = errors.New("tls: the certificate of the store was not verified")
+	// ErrCredentials is the class of a dial that failed because the store refused the login (NOAUTH, WRONGPASS,
+	// NOPERM): a retry does not fix it without a change of the setting or of the ACL of the user.
+	ErrCredentials = errors.New("the store refused the credentials")
 
 	// ErrNoCertificate is returned for a CA bundle file that holds no certificate.
 	ErrNoCertificate = errors.New("no certificate in the file")

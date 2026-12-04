@@ -23,6 +23,7 @@ const (
 	redisUser     = "planted-reader-9930"
 	redisContent  = "PLANTED-FLAG-CONTENT-4417"
 	redisEnv      = "REDIS_PASSWORD"
+	goffFile      = "goff.json"
 )
 
 func redisDoc(address, extra string) string {
@@ -55,7 +56,7 @@ func TestRedis_Store(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 
-	obj, err = store.Get(t.Context(), objectstore.GetRequest{Key: "goff.json", Limit: 1 << 20})
+	obj, err = store.Get(t.Context(), objectstore.GetRequest{Key: goffFile, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"alpha":{"variations":{"v":1}}}`, string(obj.Bytes))
 }
@@ -146,7 +147,7 @@ func TestRedis_Tracing(t *testing.T) {
 	_, err = store.Get(ctx, objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)
 
-	_, err = store.Get(ctx, objectstore.GetRequest{Key: "goff.json", Limit: 1 << 20})
+	_, err = store.Get(ctx, objectstore.GetRequest{Key: goffFile, Limit: 1 << 20})
 	require.NoError(t, err)
 
 	_, err = store.List(ctx, objectstore.ListRequest{Prefix: "sets/"})
