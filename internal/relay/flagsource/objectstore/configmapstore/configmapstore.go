@@ -173,9 +173,17 @@ func New(cfg *Config) (*Store, error) {
 	}
 
 	return &Store{
-		client: restClient, closeIdle: closeIdle, namespace: cfg.Namespace, name: cfg.ConfigMap, timeout: timeout,
-		watches: map[int]context.CancelFunc{}, state: &watchState{}, pause: cfg.Wait, jitter: cfg.Jitter, insecure: insecure,
-		tracing: cfg.Tracing,
+		client:    restClient,
+		closeIdle: closeIdle,
+		namespace: cfg.Namespace,
+		name:      cfg.ConfigMap,
+		timeout:   timeout,
+		watches:   map[int]context.CancelFunc{},
+		state:     &watchState{},
+		pause:     cfg.Wait,
+		jitter:    cfg.Jitter,
+		insecure:  insecure,
+		tracing:   cfg.Tracing,
 	}, nil
 }
 

@@ -740,7 +740,11 @@ func TestConfigMapStore_Get_StaleRead(t *testing.T) {
 		wantWarn  bool
 		recreate  bool
 	}{
-		{name: "an older version once, then a newer", versions: []int{12, 11, 13}, wantStale: []bool{false, true, false}},
+		{
+			name:      "an older version once, then a newer",
+			versions:  []int{12, 11, 13},
+			wantStale: []bool{false, true, false},
+		},
 		{
 			name: "the same older version three times: the cluster went back", versions: []int{12, 11, 11, 11},
 			wantStale: []bool{false, true, true, false}, wantWarn: true,
@@ -807,8 +811,13 @@ func TestConfigMapStore_Kubeconfig_InsecureTLS(t *testing.T) {
 	api.Create(nsName, cmName, map[string]string{keyFlags: "insecure\n"})
 
 	secure := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, ""), userOf("u", "t"), [3]string{kubeCtx, "c", "u"})
-	skipped := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, "")+"    insecure-skip-tls-verify: true\n", userOf("u", "t"),
-		[3]string{kubeCtx, "c", "u"})
+	skipped := kubeconfigOf(
+		t,
+		kubeCtx,
+		clusterOf("c", srv.URL, "")+"    insecure-skip-tls-verify: true\n",
+		userOf("u", "t"),
+		[3]string{kubeCtx, "c", "u"},
+	)
 
 	store, err := onKubeconfig(t, secure, "", nil)
 	require.NoError(t, err)
