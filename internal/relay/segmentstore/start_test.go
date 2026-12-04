@@ -2,6 +2,7 @@ package segmentstore_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -11,35 +12,51 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/pkgs/startbound"
 )
 
-// The first dial of a segment store ends at the start timeout when that comes before the connect timeout of the
-// connection (5 seconds when unset): the dialer gets the one start deadline, and the store is reported as an error,
-// retried like any store that is down.
-func TestConnections_StartTimeoutBoundsTheFirstDial(t *testing.T) {
+// dialLog records the deadline of each dial call and makes every call wait for the end of its context.
+type dialLog struct {
+	deadlines []time.Time
+	mu        sync.Mutex
+}
+
+func (d *dialLog) dial(ctx context.Context) (segmentstore.Handle, error) {
+	deadline, _ := ctx.Deadline()
+
+	d.mu.Lock()
+	d.deadlines = append(d.deadlines, deadline)
+	d.mu.Unlock()
+
+	<-ctx.Done()
+
+	return nil, ctx.Err()
+}
+
+func (d *dialLog) seen() []time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return append([]time.Time(nil), d.deadlines...)
+}
+
+// The FIRST dial of a segment store is cut at the start deadline when that comes before the connect timeout of the
+// connection (5 seconds when unset) and the store is reported as an error; the redials after it are bound by the
+// connect timeout alone, never by the start deadline.
+func TestConnections_StartDeadlineBoundsTheFirstDialOnly(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		const startTimeout = time.Second
+		const (
+			startTimeout = time.Second
+			retry        = 10 * time.Second
+		)
 
 		begin := time.Now()
-		win := startbound.New(context.Background(), startTimeout)
-
-		defer win.Release()
-
-		var deadline time.Time
+		log := &dialLog{}
 
 		conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
-			Kinds: testKinds(t), RetryInterval: time.Hour, Start: win,
-			Dialers: map[string]segmentstore.Dialer{
-				connCache: func(ctx context.Context) (segmentstore.Handle, error) {
-					deadline, _ = ctx.Deadline()
-					<-ctx.Done()
-
-					return nil, ctx.Err()
-				},
-			},
+			Kinds: testKinds(t), RetryInterval: retry, StartDeadline: begin.Add(startTimeout),
+			Dialers: map[string]segmentstore.Dialer{connCache: log.dial},
 		})
 
 		_, err := conns.Bind(connCache, segment.MissingNotMember, nil)
@@ -62,8 +79,18 @@ func TestConnections_StartTimeoutBoundsTheFirstDial(t *testing.T) {
 		synctest.Wait()
 
 		assert.Equal(t, stateError, stateOf(conns, connCache), "cut at the start timeout, not at the connect timeout")
-		assert.Equal(t, begin.Add(startTimeout), deadline)
 		assert.False(t, conns.States()[0].FirstDialPending, "a failed first dial is an outcome")
+		require.Len(t, log.seen(), 1)
+		assert.Equal(t, begin.Add(startTimeout), log.seen()[0])
+
+		// the redial is bound by the connect timeout only: the context has a deadline, and it is not the start one
+		time.Sleep(retry)
+		synctest.Wait()
+
+		seen := log.seen()
+		require.Len(t, seen, 2)
+		assert.NotEqual(t, begin.Add(startTimeout), seen[1])
+		assert.True(t, seen[1].After(begin.Add(retry)), "the connect bound of the redial")
 
 		cancel()
 		<-done

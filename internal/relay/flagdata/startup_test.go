@@ -20,9 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/startstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/pkgs/startbound"
 )
 
 // startBound is the start bound of the tests below.
@@ -36,6 +34,9 @@ type heldStore struct {
 	*chainStore
 
 	holds map[string]chan struct{}
+	// seen are the deadlines of the contexts of the requests, in order; delay is how long each request takes
+	seen  []time.Time
+	delay atomic.Int64
 	down  atomic.Bool
 	mu    sync.Mutex
 }
@@ -44,7 +45,51 @@ func newHeldStore(files map[string]string) *heldStore {
 	return &heldStore{chainStore: newChainStore(files), holds: map[string]chan struct{}{}}
 }
 
+// observe notes the deadline of the context of a request (the zero time for none) and takes the delay of the store; a
+// request whose context ends first fails like a store that is down.
+func (h *heldStore) observe(ctx context.Context) error {
+	deadline, _ := ctx.Deadline()
+
+	h.mu.Lock()
+	h.seen = append(h.seen, deadline)
+	h.mu.Unlock()
+
+	wait := time.Duration(h.delay.Load())
+	if wait <= 0 {
+		return nil
+	}
+
+	select {
+	case <-time.After(wait):
+		return nil
+	case <-ctx.Done():
+		return &objectstore.FetchError{Err: ctx.Err(), Reason: textDown, Retryable: true}
+	}
+}
+
+// deadlines are the deadlines that the requests so far carried.
+func (h *heldStore) deadlines() []time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return slices.Clone(h.seen)
+}
+
+func (h *heldStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	err := h.observe(ctx)
+	if err != nil {
+		return objectstore.Object{}, err
+	}
+
+	return h.chainStore.Get(ctx, req)
+}
+
 func (h *heldStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	err := h.observe(ctx)
+	if err != nil {
+		return objectstore.ListPage{}, err
+	}
+
 	h.mu.Lock()
 	gate := h.holds[req.Prefix]
 	h.mu.Unlock()
@@ -132,18 +177,21 @@ func startUp(
 ) *startRig {
 	t.Helper()
 
-	// the one start deadline of the relay: the requests of the first pull and the consumer share it
-	win := startbound.New(context.Background(), startBound)
+	// the one start deadline of the relay: the consumer and the first pass of every source share it
+	deadline := time.Now().Add(startBound)
 
 	backends := map[string]polling.Backend{}
-
 	for name, store := range stores {
-		bounded, boundedLister := startstore.Wrap(name, win, store, store)
-		backends[name] = polling.Backend{Store: bounded, Lister: boundedLister}
+		backends[name] = polling.Backend{Store: store, Lister: store}
 	}
 
 	src, err := polling.New(&polling.Config{
-		Backends: backends, Sources: specs, Concurrency: 2, DisableJitter: true, PollInterval: 24 * time.Hour,
+		Backends:      backends,
+		Sources:       specs,
+		Concurrency:   2,
+		DisableJitter: true,
+		PollInterval:  24 * time.Hour,
+		StartDeadline: deadline,
 	})
 	require.NoError(t, err)
 
@@ -156,7 +204,7 @@ func startUp(
 	rec := &recorder{}
 	rig := &startRig{}
 	cons := flagdata.New(&flagdata.Config{
-		Applier: rec, Expected: expected, Start: win, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+		Applier: rec, Expected: expected, StartDeadline: deadline, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
 		OnGeneration: func(gen *flagdata.Generation) {
 			rig.wmu.Lock()
 			defer rig.wmu.Unlock()
@@ -234,7 +282,7 @@ func TestStartup_OneSourceHangs(t *testing.T) {
 
 		status = rig.cons.Status()
 		assert.True(t, status.Ready)
-		assert.False(t, status.StartTimedOut, "the request that the bound cut is an error now: the source has reported")
+		assert.True(t, status.StartTimedOut, "the start deadline passed")
 		assert.Equal(t, 1, status.FlagSets)
 		assert.Equal(t, uint64(1), status.Generation, "the bound makes no generation")
 		require.Len(t, status.Incomplete, 1)
@@ -255,7 +303,7 @@ func TestStartup_OneSourceHangs(t *testing.T) {
 
 		status = rig.cons.Status()
 		assert.True(t, status.Ready)
-		assert.False(t, status.StartTimedOut)
+		assert.True(t, status.StartTimedOut, "sticky: the start deadline passed in this process")
 		assert.Empty(t, status.Incomplete)
 		assert.Empty(t, status.Waiting)
 		assert.Equal(t, 2, status.FlagSets)
@@ -741,23 +789,22 @@ func TestStartup_SilentSourceKeepsItsCachedPart(t *testing.T) {
 	})
 }
 
-// A window that is released while the consumer waits for the start (the core is released) ends the run at once, and is
-// no start timeout: the relay is not made ready by it.
-func TestStartup_ReleasedWindowEndsTheRun(t *testing.T) {
+// A stop during the start wait ends the run at once and is no start timeout: the relay is not made ready by it, and the
+// status does not say that the start deadline passed.
+func TestStartup_StopDuringTheWaitIsNoStartTimeout(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		win := startbound.New(context.Background(), startBound)
 		cons := flagdata.New(&flagdata.Config{
-			Applier: &recorder{}, Expected: []flagsource.Scope{downScope()}, Start: win,
+			Applier: &recorder{}, Expected: []flagsource.Scope{downScope()}, StartDeadline: time.Now().Add(startBound),
 		})
-
+		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)
 
-		go func() { done <- cons.Run(context.Background(), make(chan flagsource.Event)) }()
+		go func() { done <- cons.Run(ctx, make(chan flagsource.Event)) }()
 
 		synctest.Wait()
-		win.Release()
+		cancel()
 		synctest.Wait()
 
 		require.NoError(t, <-done)

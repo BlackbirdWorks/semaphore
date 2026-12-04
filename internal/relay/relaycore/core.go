@@ -32,7 +32,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	"github.com/blackbirdworks/semaphore/pkgs/startbound"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -155,10 +154,11 @@ type Core struct {
 	// segObs counts what the resolvers of the dynamic segments do, for each connection.
 	segObs *segmentobs.Observers
 	holder *flagruntime.Holder
-	// start is the one deadline of the start, shared by every flag source and segment store; nil for none.
-	start  *startbound.Window
-	engine *flagruntime.Engine
-	eval   *flagruntime.Evaluator
+	// startDeadline is the one deadline of the start, shared by every flag source and segment store: each applies it to
+	// its first request, and nothing holds it after the start. Zero is none.
+	startDeadline time.Time
+	engine        *flagruntime.Engine
+	eval          *flagruntime.Evaluator
 	// released is closed when the cleanup ran, exactly once, after the loops ended.
 	released chan struct{}
 	poll     *polling.Source

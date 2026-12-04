@@ -230,8 +230,6 @@ func (c *Core) release(ctx context.Context) {
 }
 
 func (c *Core) releaseAll(ctx context.Context) {
-	c.start.Release()
-
 	if c.collector != nil && c.registry != nil {
 		c.registry.Unregister(c.collector)
 	}

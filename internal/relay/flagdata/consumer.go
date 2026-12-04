@@ -19,7 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-	"github.com/blackbirdworks/semaphore/pkgs/startbound"
 )
 
 // Limits of the consumer.
@@ -54,10 +53,11 @@ type Config struct {
 	Logger       *slog.Logger
 	Now          func() time.Time
 	OnGeneration func(*Generation)
-	// Start is the start bound of the relay (bootstrap key startTimeout), shared with every other component that must come
-	// up: the consumer waits for every source to report once (listed, or failed) until its deadline, and ends the
-	// window of the requests when the first pull is complete. Nil is no bound.
-	Start *startbound.Window
+	// StartDeadline is the start deadline of the relay (bootstrap key startTimeout): the consumer waits for every source to
+	// report once (listed, or failed) until then. It is the deadline of a context that [Consumer.Run] makes for the wait and
+	// cancels when the first pull is complete. Zero is no bound (the relay never sets it: the bootstrap file has a default
+	// and refuses zero).
+	StartDeadline time.Time
 	// Expected are the places that a first look has to list: what a relay that has not finished its first pull is waiting
 	// for before the first look has ended.
 	Expected []flagsource.Scope
@@ -206,7 +206,17 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 
 	defer c.running.Store(false)
 
+	// the start wait is a context of this run only: it is cancelled with the first pull, and nothing holds it after that
+	start, endStart := c.startContext(ctx)
+	defer func() { endStart() }()
+
 	for {
+		var expired <-chan struct{}
+
+		if start != nil {
+			expired = start.Done()
+		}
+
 		select {
 		case <-ctx.Done():
 			return nil
@@ -216,14 +226,22 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 			}
 
 			c.onEvent(ctx, &event)
-		case <-c.startDone():
-			if ctx.Err() != nil || !c.cfg.Start.Expired() {
-				// the run ends, or the window was released: that is no start bound
+
+			if c.pulled && start != nil {
+				endStart()
+
+				start = nil
+			}
+		case <-expired:
+			if ctx.Err() != nil {
+				// the run ends: that is a stop, not a start timeout
 				return nil
 			}
 
 			c.expire(ctx)
-			c.cfg.Start.End()
+			endStart()
+
+			start = nil
 		}
 	}
 }
@@ -252,27 +270,24 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 	}
 }
 
-// startDone is the channel that the end of the start bound closes; nil (never) once the first pull is complete.
-func (c *Consumer) startDone() <-chan struct{} {
-	if c.pulled {
-		return nil
+// startContext returns the context whose deadline is the start deadline, and the function that releases it. A consumer
+// with no deadline, or one that has pulled already, has none: the context is nil.
+func (c *Consumer) startContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if c.cfg.StartDeadline.IsZero() || c.pulled {
+		return nil, func() {}
 	}
 
-	return c.cfg.Start.Done()
+	return context.WithDeadline(ctx, c.cfg.StartDeadline)
 }
 
-// onEvent handles one event of the run. An event that comes at or after the deadline finds the start over: the bound
-// is told first, so that the order of the two wake-ups does not change what the status says.
+// onEvent handles one event of the run. An event that comes at or after the deadline finds the start over: it is told
+// first, so that the order of the two wake-ups does not change what the status says.
 func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
-	if !c.pulled && c.cfg.Start.Expired() {
+	if !c.pulled && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline) {
 		c.expire(ctx)
 	}
 
 	c.process(ctx, event)
-
-	if c.pulled {
-		c.cfg.Start.End()
-	}
 }
 
 // expire ends the wait of the first pull when its bound is over: the relay is ready, and the sources that have not
@@ -299,7 +314,7 @@ func (c *Consumer) expire(ctx context.Context) {
 
 	c.mu.Lock()
 	c.stats.Ready = true
-	c.stats.StartTimedOut = len(c.waiting) > 0
+	c.stats.StartTimedOut = true
 	c.mu.Unlock()
 
 	if c.unsaved && c.lastRes != nil {
@@ -702,7 +717,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Invalid:         invalid,
 		Incomplete:      c.incomplete,
 		Waiting:         waitingOf(incompleteOf(scopesAsIncomplete(c.waiting))),
-		StartTimedOut:   c.timedOut && len(c.waiting) > 0,
+		StartTimedOut:   c.timedOut,
 		Unconfirmed:     len(c.restored),
 		ClaimMoves:      c.claimMoves,
 		Ready:           c.pulled,

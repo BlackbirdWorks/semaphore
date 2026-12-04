@@ -406,6 +406,9 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 func (s *lane) fetch(
 	ctx context.Context, backend Backend, w *want, old *entry, req objectstore.GetRequest,
 ) (objectstore.Object, *entry, error) {
+	ctx, endRequest := s.request(ctx)
+	defer endRequest()
+
 	disagreed := false
 
 	obj, err := backend.Store.Get(ctx, req)
@@ -491,7 +494,10 @@ func wrapGet(err error) error {
 
 // changedWhileRead reads the object a second time and compares: a writer that is still writing changes the bytes
 // between the two reads. It tells whether the two agree, and when they do not, the entry or error of the object.
-func (*lane) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
+func (s *lane) changedWhileRead(ctx context.Context, backend Backend, w *want, first []byte) (bool, *entry, error) {
+	ctx, endRequest := s.request(ctx)
+	defer endRequest()
+
 	again, getErr := backend.Store.Get(ctx, objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit})
 	if getErr != nil {
 		ent, readErr := unreadable(getErr, w.limit)

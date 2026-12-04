@@ -109,11 +109,13 @@ What a source (polling or push) must do for the consumer to be right:
     consumer reports it as `Status.Ready`, and `/readyz` is ready when it is true and the engine decided the generation
     that the consumer made (applied or rejected). Ready never goes back.
   - **Start bound.** `startTimeout` (default one minute, a top-level key) is ONE deadline for everything that must
-    come up (`pkgs/startbound`, a `context.WithTimeout` made when the core is built). The consumer waits on it; each
-    store request of the first pull gets it as a context deadline (`objectstore/startstore`, wrapped around the backends in
-    `relaycore`), and the first dial of a segment store takes it too. A request still running at the deadline is cancelled
-    and fails as a timeout (`FetchError`), so the source reports an error and polls again at its next interval. The consumer
-    ends the window of the requests when the first pull is complete, and a cancelled run leaves no goroutine.
+    come up: `relaycore.New` computes it once (a time value) and hands it to the polling source (`Config.StartDeadline`),
+    the consumer (`Config.StartDeadline`) and the segment stores (`Options.StartDeadline`). The polling lane puts it on
+    the requests of the FIRST pass of each source only (`lane.request`, a context deadline below the pass context, so a
+    stop is still a stop); a request still running at the deadline fails, and that source ends its pass with an
+    incomplete result while the sources that answered are applied. The first dial of a segment store takes it too, a
+    redial never. The consumer waits on a context of its own run for the deadline and cancels it when the first pull is
+    complete. Nothing holds the deadline after the start: no timer, no wrapper in the path of a later poll.
   - **A place that has not reported** is in `Pass.Waiting` and in `Pass.Incomplete`: the status names it (`waitingFor`,
     `incompleteSources`) and `/readyz` says `degraded`. A lane whose first pass fails sends the end of a pass too, so
     a failure counts as a report.

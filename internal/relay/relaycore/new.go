@@ -29,7 +29,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-	"github.com/blackbirdworks/semaphore/pkgs/startbound"
 )
 
 // New builds the core of a validated bootstrap file. The context bounds the build (the exporters and notifiers); it
@@ -77,12 +76,12 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		factory:   connection.New(append(connOpts, deps.Connection...)...),
 		s3Metrics: s3Metrics,
 		holder:    flagruntime.NewHolder(),
-		// the start bound runs from here, once, for every component that must come up
-		start:    startbound.New(ctx, startTimeoutOf(cfg)),
-		registry: deps.Registerer,
-		runDone:  make(chan struct{}),
-		finished: make(chan struct{}),
-		released: make(chan struct{}),
+		// the start deadline runs from here, once, for every component that must come up
+		startDeadline: time.Now().Add(startTimeoutOf(cfg)),
+		registry:      deps.Registerer,
+		runDone:       make(chan struct{}),
+		finished:      make(chan struct{}),
+		released:      make(chan struct{}),
 		// the reader and the poll of the segments draw from one source, from two goroutines: it is serialized once
 		jitter: SerializeJitter(deps.Jitter),
 	}
@@ -196,11 +195,11 @@ func (c *Core) newEngine(
 	c.segs = segmentstore.NewConnections(
 		cfg,
 		&segmentstore.Options{
-			Logger:  c.log,
-			Secrets: deps.Secrets,
-			Tracing: &deps.Tracing,
-			Kinds:   kinds,
-			Start:   c.start,
+			Logger:        c.log,
+			Secrets:       deps.Secrets,
+			Tracing:       &deps.Tracing,
+			Kinds:         kinds,
+			StartDeadline: c.startDeadline,
 		},
 	)
 

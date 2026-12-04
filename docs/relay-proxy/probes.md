@@ -37,7 +37,7 @@ curl -s http://localhost:1031/readyz
     most ten), read `waitingFor` and `incompleteSources` in `/info` on the `ops` listener.
   - Until the source answers, the clients of its flag sets get `401` from this replica, as for an unknown key, unless the
     cache directory restored the flag set: it is served as it was saved.
-  - A `WARN` log names the sources once, and `/info` shows `startTimedOut` until they have reported.
+  - A `WARN` log names the sources once, and `/info` shows `startTimedOut: true` from the moment the start deadline cut or ended the wait, for the rest of the life of the process (it does not clear when the sources come up; `incompleteSources` does).
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set

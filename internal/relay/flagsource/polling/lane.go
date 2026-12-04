@@ -95,7 +95,9 @@ type lane struct {
 	// context, not with a read that hangs.
 	delivering uint64
 	backing    atomic.Bool
-	causesMu   sync.Mutex
+	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
+	starting atomic.Bool
+	causesMu sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
@@ -233,6 +235,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.mu.Lock()
 	s.started++
 	s.runningSince = s.now()
+	s.starting.Store(s.started == 1 && time.Now().Before(s.cfg.StartDeadline))
 	// the requests that asked for a pass before this one starts: it answers them, so it links to them
 	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
@@ -243,6 +246,8 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.mu.Unlock()
 
 	err := s.pass(ctx, out, causes)
+
+	s.starting.Store(false)
 
 	s.mu.Lock()
 	s.ended = s.started
@@ -407,4 +412,15 @@ func (s *lane) failed(ctx context.Context, err error, partial bool) {
 		s.log.LogAttrs(ctx, slog.LevelWarn, "flag source: the pass failed, the previous state stays",
 			slog.String("error", msg))
 	}
+}
+
+// request returns the context of one store request: during the first pass of the lane it carries the start deadline, and
+// it never does after. The pass context is the parent, so a stop still ends the request as a stop; the deadline ends
+// only the request, which fails as a timeout of its source. The caller calls the returned function when it is done.
+func (s *lane) request(ctx context.Context) (context.Context, context.CancelFunc) {
+	if !s.starting.Load() {
+		return ctx, func() {}
+	}
+
+	return context.WithDeadline(ctx, s.cfg.StartDeadline)
 }

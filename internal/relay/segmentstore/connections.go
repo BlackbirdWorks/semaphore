@@ -18,7 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
-	"github.com/blackbirdworks/semaphore/pkgs/startbound"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -59,9 +58,9 @@ type Options struct {
 	Dialers map[string]Dialer
 	Timer   func(time.Duration) <-chan time.Time
 	Kinds   Kinds
-	// Start is the start bound of the relay: a dial that is still running when it passes is cancelled, and its first
-	// outcome is a failure (the store is then retried like any store that is down). Nil is no bound.
-	Start         *startbound.Window
+	// StartDeadline is the start deadline of the relay: the FIRST dial of a connection is cut at it, and its outcome is a
+	// failure (the store is then retried like any store that is down, bound only by its connect timeout). Zero is none.
+	StartDeadline time.Time
 	Secrets       bootstrap.LoadOptions
 	RetryInterval time.Duration
 }
@@ -93,9 +92,9 @@ type Connections struct {
 	// not left to wait for the next tick, which would answer STORE_ERROR to the first requests of a healthy store.
 	wake chan struct{}
 	// stopped is closed when Run ends: a lookup that waits for a first dial stops waiting then.
-	stopped chan struct{}
-	timer   func(time.Duration) <-chan time.Time
-	start   *startbound.Window
+	stopped       chan struct{}
+	timer         func(time.Duration) <-chan time.Time
+	startDeadline time.Time
 	// dialers are the goroutines of the dialer calls, which may ignore their context (see dialUntil): a call that
 	// outlives its dial is closed by its own goroutine, and Shutdown waits for them within its context.
 	dialers  ctxwait.Group
@@ -146,14 +145,14 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 	}
 
 	out := &Connections{
-		StoreTable: New(cfg, opts.Kinds),
-		conns:      map[string]*connection{},
-		log:        opts.Logger,
-		retry:      opts.RetryInterval,
-		wake:       make(chan struct{}, 1),
-		stopped:    make(chan struct{}),
-		timer:      opts.Timer,
-		start:      opts.Start,
+		StoreTable:    New(cfg, opts.Kinds),
+		conns:         map[string]*connection{},
+		log:           opts.Logger,
+		retry:         opts.RetryInterval,
+		wake:          make(chan struct{}, 1),
+		stopped:       make(chan struct{}),
+		timer:         opts.Timer,
+		startDeadline: opts.StartDeadline,
 	}
 
 	out.log = nilguard.LoggerOrDiscard(out.log)
@@ -440,9 +439,17 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	dialCtx, cancel := context.WithTimeout(ctx, conn.dialBound)
 	defer cancel()
 
-	// the one start deadline of the relay bounds the dial too, whichever ends first
-	dialCtx, endStart := c.start.Within(dialCtx)
-	defer endStart()
+	// the first dial also carries the start deadline of the relay, whichever ends first; a redial never does
+	select {
+	case <-conn.first:
+	default:
+		if time.Now().Before(c.startDeadline) {
+			var endStart context.CancelFunc
+
+			dialCtx, endStart = context.WithDeadline(dialCtx, c.startDeadline)
+			defer endStart()
+		}
+	}
 
 	res := dialUntil(dialCtx, conn)
 	if errors.Is(res.err, errDialRunning) {

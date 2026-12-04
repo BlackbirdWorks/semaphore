@@ -25,7 +25,7 @@ type FlagSourceInfo struct {
 	WaitingFor []string `json:"waitingFor,omitempty"`
 	// StartTimedOut says that the startTimeout ended the wait of the start: the relay is ready without the
 	// sources of waitingFor, which are in incompleteSources, and the API keys of their flag sets answer as unknown keys
-	// until they have loaded.
+	// until they have loaded. It stays true for the rest of the process, also when they have.
 	StartTimedOut bool `json:"startTimedOut,omitzero"`
 	// RestoredUnconfirmed counts the flag sets restored from the cache directory that no source has confirmed yet.
 	RestoredUnconfirmed int `json:"restoredUnconfirmed,omitzero"`

@@ -3,20 +3,21 @@ package relaycore_test
 import (
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/startstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
 
-// The first pull of a flag source of every connection kind goes through the start bound: the store the change source
-// reads is the one that carries the start deadline, and so is its lister when the kind has one.
-func TestNew_EveryFlagSourceKindCarriesTheStartBound(t *testing.T) {
+// The start deadline reaches the polling source for a flag source of every connection kind: the source applies it to the
+// first request of each of its sources (see the tests of the polling source and of the flag data), whatever the store
+// behind the connection is.
+func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -81,24 +82,22 @@ func TestNew_EveryFlagSourceKindCarriesTheStartBound(t *testing.T) {
 
 			opts := secretOptions(map[string]string{"TOKEN": "t", "STORE_URI": tcase.uri})
 
-			var backends map[string]polling.Backend
+			var tuned polling.Config
 
 			deps, _ := newDeps(t, opts)
-			deps.TunePolling = func(cfg *polling.Config) { backends = cfg.Backends }
+			deps.TunePolling = func(cfg *polling.Config) { tuned = *cfg }
 
 			doc := "version: 2\nconnections:\n  src: " + tcase.connection + "\n" + tcase.sources
 
+			begin := time.Now()
 			core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, core.Shutdown(t.Context())) })
 
-			backend, ok := backends["src"]
+			_, ok := tuned.Backends["src"]
 			require.True(t, ok)
-			assert.IsType(t, &startstore.Store{}, backend.Store)
-
-			if backend.Lister != nil {
-				assert.IsType(t, &startstore.Lister{}, backend.Lister)
-			}
+			assert.WithinDuration(t, begin.Add(time.Minute), tuned.StartDeadline, 30*time.Second,
+				"the default of one minute, from the build")
 		})
 	}
 }
@@ -106,7 +105,8 @@ func TestNew_EveryFlagSourceKindCarriesTheStartBound(t *testing.T) {
 // A server that never answers does not hold the relay past the start timeout: when it passes, the request of the hung
 // source is cancelled and the source reports an error (a problem in the status, no secret in it), the relay is ready,
 // the flag set of the source that answered was served before that, and the hung source comes up by its next poll once
-// the server answers. The timeout is short on purpose: the expiry is certain, and nothing is waited for by sleep.
+// the server answers. The timeout is generous (5 s): the source that answers is served in milliseconds, long before it,
+// and the test then waits for the cut by the event of the relay becoming ready, never by a sleep.
 func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	t.Parallel()
 
@@ -127,7 +127,7 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
 	deps, harness := newDeps(t, opts)
 
-	doc := "version: 2\nstartTimeout: 300ms\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" +
+	doc := "version: 2\nstartTimeout: 5s\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" +
 		httpConn(
 			slowSrv.URL,
 			"",
@@ -160,4 +160,5 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	assert.Equal(t, flagruntime.RouteFlagSet, route)
 	assert.EqualValues(t, 2, got)
 	assert.Empty(t, harness.core.Status().FlagSources.Data.Incomplete)
+	assert.True(t, harness.core.Status().FlagSources.Data.StartTimedOut, "sticky: the start deadline passed")
 }
