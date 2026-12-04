@@ -72,7 +72,7 @@ func NewManager(
 		managed:          adaptAll(retrievers),
 		onErrorRetriever: make([]retriever.Retriever, 0),
 		// the child belongs to this process: its lines and the calls of its retrievers carry the type
-		logger:       nilguard.LoggerOrDiscard(logger).With(slog.String("component", "retriever")),
+		logger:       logctx.Component(nilguard.LoggerOrDiscard(logger), "retriever"),
 		cacheManager: cacheManager,
 		config:       config,
 	}

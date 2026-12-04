@@ -13,12 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
-const (
-	// componentKey is the attribute that names the kind of background process that logs.
-	componentKey = "component"
-	// componentExporter is the value of componentKey for the exporter.
-	componentExporter = "exporter"
-)
+// componentExporter is the component of the lines the exporter manager logs, see [logctx.Component].
+const componentExporter = "exporter"
 
 const (
 	defaultFlushInterval    = 60 * time.Second
@@ -91,7 +87,7 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 	return &DataExporter[T]{
 		consumerID: consumerID,
 		eventStore: eventStore,
-		logger:     nilguard.LoggerOrDiscard(logger).With(slog.String(componentKey, componentExporter)),
+		logger:     logctx.Component(nilguard.LoggerOrDiscard(logger), componentExporter),
 		exporter:   exporter,
 		daemonChan: make(chan struct{}),
 		ticker:     time.NewTicker(exporter.FlushInterval),
