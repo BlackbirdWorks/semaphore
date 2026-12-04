@@ -213,8 +213,8 @@ An evaluation that looked no segment up has no status.
 
 ```go
 catalog, err := segment.NewCatalog(
-    segment.Definition{Name: "beta-users", Type: segment.TypeFile},
-    segment.Definition{Name: "churned", Type: segment.TypeFile, OnError: segment.OnErrorNotMember},
+    segment.Definition{Name: "beta-users"},
+    segment.Definition{Name: "churned", OnError: segment.OnErrorNotMember},
 )
 // ...
 client, err := semaphore.New(&semaphore.Config{

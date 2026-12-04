@@ -47,4 +47,5 @@ Nothing exposed by the relay proxy HTTP API, configuration keys, metrics, or CLI
 | `config.DefaultExporter` (variable), `kafka.SHA256/SHA512` (variables), `kinesisexporter.DefaultPartitionKey` (variable) | Functions with the same names |
 | `metric.MetricsOpts` + `promversion.Version = ...` | `MetricsOpts.Version` |
 | `OtelService.Init(ctx, logger, config)` setting global providers and `OTEL_EXPORTER_OTLP_ENDPOINT` | `opentelemetry.ExportEnvironment(config)` and `api.WithGlobalTelemetry()`, both used by `main` only |
+| `evalcore.ContextToMapInto`, `evalcore.ContextToMapWithKey` | Removed: `evalcore.ContextToMap(ctx)` returns the attribute map, and `flagdef.PrepareContext` builds it once for all the flags of a request |
 | `time.Now()` in the engine | `clock.Now()` (`modules/core/clock`), the only package-level variable of the module |

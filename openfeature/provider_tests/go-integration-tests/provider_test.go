@@ -32,6 +32,37 @@ const (
 	flagBooleanSemverTargetingMatch = "boolean_semver_targeting_match"
 )
 
+// newRemoteClient is a client of its own, named by the test, on a provider that evaluates on the relay proxy at the
+// endpoint with the API key.
+func newRemoteClient(t *testing.T, endpoint, apiKey string) *of.Client {
+	t.Helper()
+
+	provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
+		Endpoint:       endpoint,
+		APIKey:         apiKey,
+		EvaluationType: gofeatureflag.EvaluationTypeRemote,
+	})
+	require.NoError(t, err)
+	require.NoError(t, of.SetNamedProviderAndWait(t.Name(), provider))
+
+	return of.NewClient(t.Name())
+}
+
+// assertEvaluationError checks the error of an evaluation: none when the case wants no error code, else the one that
+// the provider builds from the code and the message.
+func assertEvaluationError(t *testing.T, err error, code of.ErrorCode, message string) {
+	t.Helper()
+
+	if code == "" {
+		require.NoError(t, err)
+
+		return
+	}
+
+	require.Error(t, err)
+	assert.Equal(t, fmt.Sprintf("error code: %s: %s", code, message), err.Error())
+}
+
 func defaultEvaluationCtx() of.EvaluationContext {
 	return of.NewEvaluationContext(
 		"d45e303a-38c2-11ed-a261-0242ac120002",
@@ -179,15 +210,7 @@ func TestProvider_module_BooleanEvaluation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
-				Endpoint:       relayProxyURL,
-				APIKey:         relayProxyAPIKey,
-				EvaluationType: gofeatureflag.EvaluationTypeRemote,
-			})
-			require.NoError(t, err)
-			err = of.SetNamedProviderAndWait(t.Name(), provider)
-			require.NoError(t, err)
-			client := of.NewClient(t.Name())
+			client := newRemoteClient(t, relayProxyURL, relayProxyAPIKey)
 			value, err := client.BooleanValueDetails(
 				context.TODO(),
 				tt.args.flag,
@@ -195,14 +218,7 @@ func TestProvider_module_BooleanEvaluation(t *testing.T) {
 				tt.args.evalCtx,
 			)
 
-			if tt.want.ErrorCode != "" {
-				require.Error(t, err)
-
-				want := fmt.Sprintf("error code: %s: %s", tt.want.ErrorCode, tt.want.ErrorMessage)
-				assert.Equal(t, want, err.Error())
-			} else {
-				require.NoError(t, err)
-			}
+			assertEvaluationError(t, err, tt.want.ErrorCode, tt.want.ErrorMessage)
 
 			assert.Equal(t, tt.want, value)
 		})
@@ -346,167 +362,109 @@ func TestProvider_module_StringEvaluation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
-				Endpoint:       relayProxyURL,
-				APIKey:         relayProxyAPIKey,
-				EvaluationType: gofeatureflag.EvaluationTypeRemote,
-			})
-			require.NoError(t, err)
-			err = of.SetNamedProviderAndWait(t.Name(), provider)
-			require.NoError(t, err)
-			client := of.NewClient(t.Name())
+			client := newRemoteClient(t, relayProxyURL, relayProxyAPIKey)
 			value, err := client.StringValueDetails(context.TODO(), tt.args.flag, tt.args.defaultValue, tt.args.evalCtx)
 
-			if tt.want.ErrorCode != "" {
-				require.Error(t, err)
-
-				want := fmt.Sprintf("error code: %s: %s", tt.want.ErrorCode, tt.want.ErrorMessage)
-				assert.Equal(t, want, err.Error())
-			} else {
-				require.NoError(t, err)
-			}
+			assertEvaluationError(t, err, tt.want.ErrorCode, tt.want.ErrorMessage)
 
 			assert.Equal(t, tt.want, value)
 		})
 	}
 }
 
-func TestProvider_module_FloatEvaluation(t *testing.T) {
-	t.Parallel()
+// numberKind is what differs between the float and the integer evaluation: the flags, the values and the words of the
+// type mismatch.
+type numberKind[T float64 | int64] struct {
+	defaultValue T
+	flagValue    T
+	flag         string
+	disabledFlag string
+	typeWord     string
+	// nameWord is the word that the names of the cases use (the integer cases are named after the float ones).
+	nameWord string
+	flagType of.Type
+}
 
-	type args struct {
-		evalCtx      of.EvaluationContext
-		flag         string
-		defaultValue float64
+// numberCase is one case of the evaluation of a number: the flag, the default, and what the provider returns.
+type numberCase[T float64 | int64] struct {
+	wantValue    T
+	defaultValue T
+	want         of.EvaluationDetails
+	name         string
+	flag         string
+}
+
+// numberCases are the four cases that the float and the integer evaluation share: a flag that matches its targeting, a
+// disabled flag, a flag of another type, and a flag that does not exist.
+func numberCases[T float64 | int64](kind numberKind[T]) []numberCase[T] {
+	metadata := func() map[string]any {
+		return map[string]any{
+			descriptionKey:       metadataDescriptionText,
+			cacheableMetadataKey: true,
+			pullRequestLinkKey:   issueLinkPull916,
+		}
+	}
+	details := func(flag string, resolution of.ResolutionDetail) of.EvaluationDetails {
+		return of.EvaluationDetails{FlagKey: flag, FlagType: kind.flagType, ResolutionDetail: resolution}
 	}
 
-	tests := []struct {
-		want of.FloatEvaluationDetails
-		name string
-		args args
-	}{
+	return []numberCase[T]{
 		{
-			name: "should resolve a valid float flag with TARGETING_MATCH reason",
-			args: args{
-				flag:         "double_key",
-				defaultValue: 123.45,
-				evalCtx:      defaultEvaluationCtx(),
-			},
-			want: of.FloatEvaluationDetails{
-				Value: 100.25,
-				EvaluationDetails: of.EvaluationDetails{
-					FlagKey:  "double_key",
-					FlagType: of.Float,
-					ResolutionDetail: of.ResolutionDetail{
-						Variant:      variationTrue,
-						Reason:       of.TargetingMatchReason,
-						ErrorCode:    "",
-						ErrorMessage: "",
-						FlagMetadata: map[string]any{
-							descriptionKey:       metadataDescriptionText,
-							cacheableMetadataKey: true,
-							pullRequestLinkKey:   issueLinkPull916,
-						},
-					},
-				},
-			},
+			name: "should resolve a valid " + kind.nameWord + " flag with TARGETING_MATCH reason",
+			flag: kind.flag, defaultValue: kind.defaultValue, wantValue: kind.flagValue,
+			want: details(kind.flag, of.ResolutionDetail{
+				Variant: variationTrue, Reason: of.TargetingMatchReason, FlagMetadata: metadata(),
+			}),
 		},
 		{
-			name: "should use float default value if the flag is disabled",
-			args: args{
-				flag:         "disabled_float",
-				defaultValue: 123.45,
-				evalCtx:      defaultEvaluationCtx(),
-			},
-			want: of.FloatEvaluationDetails{
-				Value: 123.45,
-				EvaluationDetails: of.EvaluationDetails{
-					FlagKey:  "disabled_float",
-					FlagType: of.Float,
-					ResolutionDetail: of.ResolutionDetail{
-						Variant:      variationSdkDefault,
-						Reason:       of.DisabledReason,
-						ErrorCode:    "",
-						ErrorMessage: "",
-						FlagMetadata: map[string]any{
-							descriptionKey:       metadataDescriptionText,
-							cacheableMetadataKey: true,
-							pullRequestLinkKey:   issueLinkPull916,
-						},
-					},
-				},
-			},
+			name: "should use " + kind.nameWord + " default value if the flag is disabled",
+			flag: kind.disabledFlag, defaultValue: kind.defaultValue, wantValue: kind.defaultValue,
+			want: details(kind.disabledFlag, of.ResolutionDetail{
+				Variant: variationSdkDefault, Reason: of.DisabledReason, FlagMetadata: metadata(),
+			}),
 		},
 		{
 			name: testNameStringTypeMismatch,
-			args: args{
-				flag:         flagBoolTargetingMatch,
-				defaultValue: 123.45,
-				evalCtx:      defaultEvaluationCtx(),
-			},
-			want: of.FloatEvaluationDetails{
-				Value: 123.45,
-				EvaluationDetails: of.EvaluationDetails{
-					FlagKey:  flagBoolTargetingMatch,
-					FlagType: of.Float,
-					ResolutionDetail: of.ResolutionDetail{
-						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.TypeMismatchCode,
-						ErrorMessage: "resolved value true is not of float type",
-						FlagMetadata: map[string]any{},
-					},
-				},
-			},
+			flag: flagBoolTargetingMatch, defaultValue: kind.defaultValue, wantValue: kind.defaultValue,
+			want: details(flagBoolTargetingMatch, of.ResolutionDetail{
+				Reason:       of.ErrorReason,
+				ErrorCode:    of.TypeMismatchCode,
+				ErrorMessage: "resolved value true is not of " + kind.typeWord + " type",
+				FlagMetadata: map[string]any{},
+			}),
 		},
 		{
 			name: testNameFlagNotExists,
-			args: args{
-				flag:         flagNotExists,
-				defaultValue: 123.45,
-				evalCtx:      defaultEvaluationCtx(),
-			},
-			want: of.FloatEvaluationDetails{
-				Value: 123.45,
-				EvaluationDetails: of.EvaluationDetails{
-					FlagKey:  flagNotExists,
-					FlagType: of.Float,
-					ResolutionDetail: of.ResolutionDetail{
-						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.FlagNotFoundCode,
-						ErrorMessage: errFlagNotExists,
-						FlagMetadata: map[string]any{},
-					},
-				},
-			},
+			flag: flagNotExists, defaultValue: kind.defaultValue, wantValue: kind.defaultValue,
+			want: details(flagNotExists, of.ResolutionDetail{
+				Reason:       of.ErrorReason,
+				ErrorCode:    of.FlagNotFoundCode,
+				ErrorMessage: errFlagNotExists,
+				FlagMetadata: map[string]any{},
+			}),
 		},
 	}
-	for _, tt := range tests {
+}
+
+func TestProvider_module_FloatEvaluation(t *testing.T) {
+	t.Parallel()
+
+	kind := numberKind[float64]{
+		flag: "double_key", disabledFlag: "disabled_float", typeWord: ofrepFloat, nameWord: ofrepFloat,
+		flagType:     of.Float,
+		defaultValue: 123.45, flagValue: 100.25,
+	}
+
+	for _, tt := range numberCases(kind) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
-				Endpoint:       relayProxyURL,
-				APIKey:         relayProxyAPIKey,
-				EvaluationType: gofeatureflag.EvaluationTypeRemote,
-			})
-			require.NoError(t, err)
-			err = of.SetNamedProviderAndWait(t.Name(), provider)
-			require.NoError(t, err)
-			client := of.NewClient(t.Name())
-			value, err := client.FloatValueDetails(context.TODO(), tt.args.flag, tt.args.defaultValue, tt.args.evalCtx)
+			client := newRemoteClient(t, relayProxyURL, relayProxyAPIKey)
+			value, err := client.FloatValueDetails(context.TODO(), tt.flag, tt.defaultValue, defaultEvaluationCtx())
 
-			if tt.want.ErrorCode != "" {
-				require.Error(t, err)
+			assertEvaluationError(t, err, tt.want.ErrorCode, tt.want.ErrorMessage)
 
-				want := fmt.Sprintf("error code: %s: %s", tt.want.ErrorCode, tt.want.ErrorMessage)
-				assert.Equal(t, want, err.Error())
-			} else {
-				require.NoError(t, err)
-			}
-
-			assert.Equal(t, tt.want, value)
+			assert.Equal(t, of.FloatEvaluationDetails{Value: tt.wantValue, EvaluationDetails: tt.want}, value)
 		})
 	}
 }
@@ -514,139 +472,21 @@ func TestProvider_module_FloatEvaluation(t *testing.T) {
 func TestProvider_module_IntEvaluation(t *testing.T) {
 	t.Parallel()
 
-	type args struct {
-		evalCtx      of.EvaluationContext
-		flag         string
-		defaultValue int64
+	kind := numberKind[int64]{
+		flag: "integer_key", disabledFlag: "disabled_int", typeWord: "integer", nameWord: ofrepFloat, flagType: of.Int,
+		defaultValue: 123, flagValue: 100,
 	}
 
-	tests := []struct {
-		want of.IntEvaluationDetails
-		name string
-		args args
-	}{
-		{
-			name: "should resolve a valid float flag with TARGETING_MATCH reason",
-			args: args{
-				flag:         "integer_key",
-				defaultValue: 123,
-				evalCtx:      defaultEvaluationCtx(),
-			},
-			want: of.IntEvaluationDetails{
-				Value: 100,
-				EvaluationDetails: of.EvaluationDetails{
-					FlagKey:  "integer_key",
-					FlagType: of.Int,
-					ResolutionDetail: of.ResolutionDetail{
-						Variant:      variationTrue,
-						Reason:       of.TargetingMatchReason,
-						ErrorCode:    "",
-						ErrorMessage: "",
-						FlagMetadata: map[string]any{
-							descriptionKey:       metadataDescriptionText,
-							cacheableMetadataKey: true,
-							pullRequestLinkKey:   issueLinkPull916,
-						},
-					},
-				},
-			},
-		},
-		{
-			name: "should use float default value if the flag is disabled",
-			args: args{
-				flag:         "disabled_int",
-				defaultValue: 123,
-				evalCtx:      defaultEvaluationCtx(),
-			},
-			want: of.IntEvaluationDetails{
-				Value: 123,
-				EvaluationDetails: of.EvaluationDetails{
-					FlagKey:  "disabled_int",
-					FlagType: of.Int,
-					ResolutionDetail: of.ResolutionDetail{
-						Variant:      variationSdkDefault,
-						Reason:       of.DisabledReason,
-						ErrorCode:    "",
-						ErrorMessage: "",
-						FlagMetadata: map[string]any{
-							descriptionKey:       metadataDescriptionText,
-							cacheableMetadataKey: true,
-							pullRequestLinkKey:   issueLinkPull916,
-						},
-					},
-				},
-			},
-		},
-		{
-			name: testNameStringTypeMismatch,
-			args: args{
-				flag:         flagBoolTargetingMatch,
-				defaultValue: 123,
-				evalCtx:      defaultEvaluationCtx(),
-			},
-			want: of.IntEvaluationDetails{
-				Value: 123,
-				EvaluationDetails: of.EvaluationDetails{
-					FlagKey:  flagBoolTargetingMatch,
-					FlagType: of.Int,
-					ResolutionDetail: of.ResolutionDetail{
-						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.TypeMismatchCode,
-						ErrorMessage: "resolved value true is not of integer type",
-						FlagMetadata: map[string]any{},
-					},
-				},
-			},
-		},
-		{
-			name: testNameFlagNotExists,
-			args: args{
-				flag:         flagNotExists,
-				defaultValue: 123,
-				evalCtx:      defaultEvaluationCtx(),
-			},
-			want: of.IntEvaluationDetails{
-				Value: 123,
-				EvaluationDetails: of.EvaluationDetails{
-					FlagKey:  flagNotExists,
-					FlagType: of.Int,
-					ResolutionDetail: of.ResolutionDetail{
-						Variant:      "",
-						Reason:       of.ErrorReason,
-						ErrorCode:    of.FlagNotFoundCode,
-						ErrorMessage: errFlagNotExists,
-						FlagMetadata: map[string]any{},
-					},
-				},
-			},
-		},
-	}
-	for _, tt := range tests {
+	for _, tt := range numberCases(kind) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
-				Endpoint:       relayProxyURL,
-				APIKey:         relayProxyAPIKey,
-				EvaluationType: gofeatureflag.EvaluationTypeRemote,
-			})
-			require.NoError(t, err)
-			err = of.SetNamedProviderAndWait(t.Name(), provider)
-			require.NoError(t, err)
-			client := of.NewClient(t.Name())
-			value, err := client.IntValueDetails(context.TODO(), tt.args.flag, tt.args.defaultValue, tt.args.evalCtx)
+			client := newRemoteClient(t, relayProxyURL, relayProxyAPIKey)
+			value, err := client.IntValueDetails(context.TODO(), tt.flag, tt.defaultValue, defaultEvaluationCtx())
 
-			if tt.want.ErrorCode != "" {
-				require.Error(t, err)
+			assertEvaluationError(t, err, tt.want.ErrorCode, tt.want.ErrorMessage)
 
-				want := fmt.Sprintf("error code: %s: %s", tt.want.ErrorCode, tt.want.ErrorMessage)
-				assert.Equal(t, want, err.Error())
-			} else {
-				require.NoError(t, err)
-			}
-
-			assert.Equal(t, tt.want, value)
+			assert.Equal(t, of.IntEvaluationDetails{Value: tt.wantValue, EvaluationDetails: tt.want}, value)
 		})
 	}
 }
@@ -749,25 +589,10 @@ func TestProvider_module_ObjectEvaluation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
-				Endpoint:       relayProxyURL,
-				APIKey:         relayProxyAPIKey,
-				EvaluationType: gofeatureflag.EvaluationTypeRemote,
-			})
-			require.NoError(t, err)
-			err = of.SetNamedProviderAndWait(t.Name(), provider)
-			require.NoError(t, err)
-			client := of.NewClient(t.Name())
+			client := newRemoteClient(t, relayProxyURL, relayProxyAPIKey)
 			value, err := client.ObjectValueDetails(context.TODO(), tt.args.flag, tt.args.defaultValue, tt.args.evalCtx)
 
-			if tt.want.ErrorCode != "" {
-				require.Error(t, err)
-
-				want := fmt.Sprintf("error code: %s: %s", tt.want.ErrorCode, tt.want.ErrorMessage)
-				assert.Equal(t, want, err.Error())
-			} else {
-				require.NoError(t, err)
-			}
+			assertEvaluationError(t, err, tt.want.ErrorCode, tt.want.ErrorMessage)
 
 			assert.Equal(t, tt.want, value)
 		})
@@ -853,15 +678,7 @@ func TestProvider_apikey_relay_proxy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
-				Endpoint:       "http://localhost:1032/",
-				APIKey:         tt.args.apiKey,
-				EvaluationType: gofeatureflag.EvaluationTypeRemote,
-			})
-			require.NoError(t, err)
-			err = of.SetNamedProviderAndWait(t.Name(), provider)
-			require.NoError(t, err)
-			client := of.NewClient(t.Name())
+			client := newRemoteClient(t, "http://localhost:1032/", tt.args.apiKey)
 			value, err := client.BooleanValueDetails(
 				context.TODO(),
 				flagBoolTargetingMatch,
@@ -869,14 +686,7 @@ func TestProvider_apikey_relay_proxy(t *testing.T) {
 				defaultEvaluationCtx(),
 			)
 
-			if tt.want.ErrorCode != "" {
-				require.Error(t, err)
-
-				want := fmt.Sprintf("error code: %s: %s", tt.want.ErrorCode, tt.want.ErrorMessage)
-				assert.Equal(t, want, err.Error())
-			} else {
-				require.NoError(t, err)
-			}
+			assertEvaluationError(t, err, tt.want.ErrorCode, tt.want.ErrorMessage)
 
 			assert.Equal(t, tt.want, value)
 		})
@@ -954,15 +764,7 @@ func TestProvider_rules_semverEvaluation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
-				Endpoint:       relayProxyURL,
-				APIKey:         relayProxyAPIKey,
-				EvaluationType: gofeatureflag.EvaluationTypeRemote,
-			})
-			require.NoError(t, err)
-			err = of.SetNamedProviderAndWait(t.Name(), provider)
-			require.NoError(t, err)
-			client := of.NewClient(t.Name())
+			client := newRemoteClient(t, relayProxyURL, relayProxyAPIKey)
 			value, err := client.BooleanValueDetails(
 				context.TODO(),
 				tt.args.flag,
@@ -970,14 +772,7 @@ func TestProvider_rules_semverEvaluation(t *testing.T) {
 				tt.args.evalCtx,
 			)
 
-			if tt.want.ErrorCode != "" {
-				require.Error(t, err)
-
-				want := fmt.Sprintf("error code: %s: %s", tt.want.ErrorCode, tt.want.ErrorMessage)
-				assert.Equal(t, want, err.Error())
-			} else {
-				require.NoError(t, err)
-			}
+			assertEvaluationError(t, err, tt.want.ErrorCode, tt.want.ErrorMessage)
 
 			assert.Equal(t, tt.want, value)
 		})

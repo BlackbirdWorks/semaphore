@@ -148,7 +148,7 @@ func (s *Stub) serve(conn net.Conn) {
 
 	reader := bufio.NewReader(conn)
 
-	var sess session
+	sess := session{reader: reader}
 
 	for {
 		args, err := readCommand(reader)

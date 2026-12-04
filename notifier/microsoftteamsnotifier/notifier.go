@@ -13,6 +13,7 @@ import (
 	"github.com/atc0005/go-teams-notify/v2/adaptivecard"
 
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 var errNoWebhookURL = errors.New("error: (Microsoft Teams Notifier) invalid notifier configuration, no " +
@@ -54,7 +55,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	err = c.teamsClient.SendWithContext(sendCtx, c.MicrosoftTeamsWebhookURL, msg)
 	if err != nil {
-		return fmt.Errorf("error: (Microsoft Teams Notifier) send webhook: %w", err)
+		return fmt.Errorf("error: (Microsoft Teams Notifier) send webhook: %w", urlredact.RedactSecretPathError(err))
 	}
 
 	return nil

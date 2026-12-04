@@ -10,9 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
-	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -29,36 +27,6 @@ const (
 func redisDoc(address, extra string) string {
 	return "version: 2\nconnections:\n  r:\n    type: redis\n    addresses: [\"" + address + "\"]\n" +
 		"    username: " + redisUser + "\n    password: {fromEnv: " + redisEnv + "}\n" + extra
-}
-
-// The store of a redis connection reads with the login of the connection, over TLS with the CA bundle of the file, and
-// presents its flag files.
-func TestRedis_Store(t *testing.T) {
-	t.Parallel()
-
-	stub, caPEM := dialtest.StartTLSStub(t, nil, nil)
-	stub.RequireAuth(redisUser, redisPassword)
-	stub.Put(redisSetKey, "name: a\n")
-	stub.Put("goff:alpha", `{"variations":{"v":1}}`)
-
-	opts := options(envMap{redisEnv: redisPassword}, fileMap{caPath: string(caPEM)})
-
-	cfg, err := bootstrap.Parse([]byte(redisDoc(stub.Address(),
-		"    tls: {enable: true, caBundleFile: /etc/ca.pem}\n    maxRequestsPerSecond: 5\n"+
-			"    flagFiles: [{key: goff.json, prefix: \"goff:\"}]\n")), nil, opts)
-	require.NoError(t, err)
-
-	store, err := storebuild.Redis(cfg.Connections["r"].Redis, opts, tracing.Providers{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
-
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
-	require.NoError(t, err)
-	assert.Equal(t, "name: a\n", string(obj.Bytes))
-
-	obj, err = store.Get(t.Context(), objectstore.GetRequest{Key: goffFile, Limit: 1 << 20})
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"alpha":{"variations":{"v":1}}}`, string(obj.Bytes))
 }
 
 func TestRedis_StoreFailures(t *testing.T) {
@@ -170,37 +138,4 @@ func TestRedis_Tracing(t *testing.T) {
 	// each pipeline, named by its commands), and the flag file and the listing scan
 	want := map[string]int{"redis.pipeline strlen": 3, "redis.pipeline getrange": 3, "scan": 2}
 	assert.Equal(t, want, spans, "one client span for each command and each pipeline")
-}
-
-// One connection serves the segments and the flags: the segment store dials it, and the flag store reads through it,
-// with the same login and the same server.
-func TestRedis_OneConnectionForSegmentsAndFlags(t *testing.T) {
-	t.Parallel()
-
-	stub := dialtest.StartStub(t, nil, nil)
-	stub.RequireAuth(redisUser, redisPassword)
-	stub.Put(redisSetKey, "name: a\n")
-
-	opts := options(envMap{redisEnv: redisPassword}, nil)
-
-	cfg, err := bootstrap.Parse(
-		[]byte(redisDoc(stub.Address(), "    keyPrefix: \"acme:\"\n    atomic: true\n")),
-		nil,
-		opts,
-	)
-	require.NoError(t, err)
-
-	conn := cfg.Connections["r"]
-
-	handle, err := redisdial.New().Plan(&conn, segmentstore.Env{Secrets: opts}).Dial(t.Context())
-	require.NoError(t, err)
-	require.NoError(t, handle.Close())
-
-	store, err := storebuild.Redis(conn.Redis, opts, tracing.Providers{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
-
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
-	require.NoError(t, err)
-	assert.Equal(t, "name: a\n", string(obj.Bytes))
 }

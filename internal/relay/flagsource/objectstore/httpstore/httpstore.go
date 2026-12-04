@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // Causes carried by the [*objectstore.FetchError] of an [Store], and by the errors of [New]. They are for
@@ -557,7 +558,7 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 
 	resp, err := s.client.Do(httpReq)
 	if err != nil {
-		return objectstore.Object{}, fmt.Errorf("%w", storekit.TransportFailure(err))
+		return objectstore.Object{}, fmt.Errorf("%w", storekit.TransportFailure(urlredact.RedactURLError(err)))
 	}
 
 	defer func() { _ = resp.Body.Close() }()

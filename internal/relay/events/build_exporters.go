@@ -344,9 +344,12 @@ func (b Builder) webhookExporter(id *identity, exp *bootstrap.Exporter) (builtEx
 		return builtExporter{}, err
 	}
 
-	return builtExporter{
-		Exporter: &webhookexporter.Exporter{EndpointURL: endpoint, Secret: secret, Meta: exp.Meta, Headers: headers},
-	}, nil
+	hook := &webhookexporter.Exporter{EndpointURL: endpoint, Secret: secret, Meta: exp.Meta, Headers: headers}
+	if client := b.webhookClient(); client != nil {
+		hook.HTTPClient = client
+	}
+
+	return builtExporter{Exporter: hook}, nil
 }
 
 // remoteExporter builds the exporters of the other clouds and of kafka. Their credentials are settings of the

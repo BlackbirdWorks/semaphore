@@ -23,12 +23,12 @@ func (g *Client) GetFlagStates(
 		return flagstate.NewAllFlags()
 	}
 
-	// prepare evaluation context enrichment
+	// the enrichment is merged into the context once for every flag, not once per flag
+	prepared := flagdef.PrepareContext(evaluationCtx, g.evaluationEnrichment())
 	flagCtx := flagdef.Context{
-		EvaluationContextEnrichment: g.evaluationEnrichment(),
-		DefaultSdkValue:             nil,
-		Service:                     g.evaluationService,
-		Segments:                    g.config.SegmentProvider,
+		DefaultSdkValue: nil,
+		Service:         g.evaluationService,
+		Segments:        g.config.SegmentProvider,
 	}
 
 	// Evaluate only the flags in flagsToEvaluate
@@ -42,7 +42,7 @@ func (g *Client) GetFlagStates(
 				continue
 			}
 
-			state := flagstate.FromFlagEvaluation(key, evaluationCtx, flagCtx, currentFlag)
+			state := flagstate.FromFlagEvaluation(key, prepared, flagCtx, currentFlag)
 			flagStates.AddFlag(key, &state)
 		}
 
@@ -59,7 +59,7 @@ func (g *Client) GetFlagStates(
 	allFlags := flagstate.NewAllFlagsSized(len(flags))
 
 	for key, currentFlag := range flags {
-		state := flagstate.FromFlagEvaluation(key, evaluationCtx, flagCtx, currentFlag)
+		state := flagstate.FromFlagEvaluation(key, prepared, flagCtx, currentFlag)
 
 		allFlags.AddFlag(key, &state)
 	}

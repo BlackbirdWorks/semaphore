@@ -25,8 +25,8 @@ const (
 )
 
 // githubConn is the body of a github connection named by the tests, on a GitHub Enterprise Server address.
-func githubConn(url, more string) string {
-	return "    type: github\n    repositorySlug: acme/flags\n    endpoint: " + url + "/api/v3\n" +
+func githubConn(address, more string) string {
+	return "    type: github\n    repositorySlug: acme/flags\n    endpoint: " + address + "/api/v3\n" +
 		"    githubToken: {fromEnv: " + githubTokenEnv + "}\n" + more
 }
 
@@ -125,15 +125,15 @@ func assertGitHubURLs(t *testing.T, sink *spanSink, origin string) {
 
 	seen := 0
 
-	for _, span := range sink.Ended() {
+	for _, span := range sink.sourceClientSpans() {
 		for _, attr := range span.Attributes() {
 			if string(attr.Key) != string(semconv.URLFullKey) {
 				continue
 			}
 
+			full := attr.Value.AsString()
 			seen++
 
-			full := attr.Value.AsString()
 			assert.True(t, strings.HasPrefix(full, origin+"/api/v3/repos/acme/flags/contents/"), full)
 			assert.True(t, strings.HasSuffix(full, ".yaml"), full)
 			assert.NotContains(t, full, "?")

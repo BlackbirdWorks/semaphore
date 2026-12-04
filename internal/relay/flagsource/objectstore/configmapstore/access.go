@@ -135,7 +135,7 @@ func (c *Config) withTransport(cfg *rest.Config, tokenFile string) (*http.Transp
 		cfg.Transport = fileToken{next: cfg.Transport, path: tokenFile}
 	}
 
-	cfg.WrapTransport = c.Tracing.Transport
+	cfg.WrapTransport = func(base http.RoundTripper) http.RoundTripper { return c.Tracing.Transport(base) }
 	cfg.UserAgent = userAgent
 	// no limiter of client-go: the connection limit of the relay (maxRequestsPerSecond) is the only one
 	cfg.QPS = -1

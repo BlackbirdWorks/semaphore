@@ -398,7 +398,7 @@ func BenchmarkStaticSegmentRule(b *testing.B) {
 
 	catalog, err := segment.NewCatalogWithSets(
 		map[string]*segment.MemberSet{segBeta: segment.NewMemberSet(list)},
-		segment.Definition{Name: segBeta, Type: segment.TypeFile},
+		segment.Definition{Name: segBeta},
 	)
 	require.NoError(b, err)
 
