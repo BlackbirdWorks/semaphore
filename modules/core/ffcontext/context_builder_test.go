@@ -74,6 +74,30 @@ func TestNewEvaluationContextBuilder(t *testing.T) {
 			},
 		},
 		{
+			name: "sized builder",
+			build: func() ffcontext.EvaluationContext {
+				return ffcontext.NewSizedEvaluationContextBuilder(randomTargetingKey, 2).
+					AddCustom(fixtures.PlaceholderTest, attributesKey).
+					AddCustom(anonymousAttribute, true).
+					Build()
+			},
+			want: contextWant{
+				wantKey:       randomTargetingKey,
+				wantAnonymous: true,
+				wantCustom: map[string]any{
+					fixtures.PlaceholderTest: attributesKey,
+					anonymousAttribute:       true,
+				},
+			},
+		},
+		{
+			name: "sized builder with a negative size",
+			build: func() ffcontext.EvaluationContext {
+				return ffcontext.NewSizedEvaluationContextBuilder(randomTargetingKey, -1).Build()
+			},
+			want: contextWant{wantKey: randomTargetingKey, wantCustom: map[string]any{}},
+		},
+		{
 			name: "empty key with custom attributes and anonymous attribute",
 			build: func() ffcontext.EvaluationContext {
 				return ffcontext.NewEvaluationContextBuilder("").
