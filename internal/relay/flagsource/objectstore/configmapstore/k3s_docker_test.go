@@ -32,8 +32,8 @@ const k3sImage = "docker.io/rancher/k3s:v1.36.6-k3s1"
 const waitBound = 60 * time.Second
 
 const (
-	k3sNamespace = "flags"
-	k3sConfigMap = "flag-sets"
+	k3sNamespace = nsName
+	k3sConfigMap = cmName
 	k3sKubeFile  = "/etc/rancher/k3s/k3s.yaml"
 )
 
