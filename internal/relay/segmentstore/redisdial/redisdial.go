@@ -111,13 +111,33 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 	return opts, nil
 }
 
+// The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
+// connections, and the spans of time.
+const (
+	protocolMin      = 2
+	protocolMax      = 3
+	dialerRetriesMax = 10
+	bufferMin        = 1 << 10
+	bufferMax        = 4 << 20
+	smallPoolMax     = 256
+	idleMax          = 64
+	connsMax         = 1024
+	redirectsMax     = 100
+	failingMax       = 3600
+	milli            = int64(time.Millisecond)
+	second           = int64(time.Second)
+	minute           = int64(time.Minute)
+	hour             = int64(time.Hour)
+	day              = 24 * hour
+)
+
 // The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
 // the connection goes, how it logs in, the topology mode, or which node answers a read.
 const (
 	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
 	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
 	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
-	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest state"
+	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest one"
 	reasonSizes    = "its sizes are not bounded for the relay: use the typed settings and the other keys of the section"
 )
 
@@ -178,28 +198,28 @@ func ClientPolicy() optyaml.Policy {
 			"SentinelAuthEmptyPassword": "a flag that sends AUTH with an empty password: holds no secret",
 		},
 		Bounds: map[string]optyaml.Range{
-			"Protocol":                    {Min: 2, Max: 3},
-			"MinRetryBackoff":             {Min: ms, Max: minute},
-			"MaxRetryBackoff":             {Min: ms, Max: minute},
-			"DialerRetries":               {Min: 0, Max: 10},
-			"DialerRetryTimeout":          {Min: ms, Max: minute},
-			"ReadBufferSize":              {Min: kb, Max: 4 * mb},
-			"WriteBufferSize":             {Min: kb, Max: 4 * mb},
-			"PipelineReadBufferSize":      {Min: kb, Max: 4 * mb},
-			"PipelineWriteBufferSize":     {Min: kb, Max: 4 * mb},
-			"PipelinePoolSize":            {Min: 1, Max: 256},
-			"PipelineMinIdleConns":        {Min: 0, Max: 64},
-			"MaxConcurrentDials":          {Min: 1, Max: 256},
-			"PoolTimeout":                 {Min: ms, Max: minute},
-			"MinIdleConns":                {Min: 0, Max: 64},
-			"MaxIdleConns":                {Min: 0, Max: 1024},
-			"MaxActiveConns":              {Min: 0, Max: 1024},
-			"ConnMaxIdleTime":             {Min: sec, Max: 24 * hr},
-			"ConnMaxLifetime":             {Min: sec, Max: 24 * hr},
-			"ConnMaxLifetimeJitter":       {Min: 0, Max: hr},
-			"ConnMaxLifetimeReapInterval": {Min: sec, Max: hr},
-			"MaxRedirects":                {Min: 0, Max: 100},
-			"FailingTimeoutSeconds":       {Min: 1, Max: 3600},
+			"Protocol":                    {Min: protocolMin, Max: protocolMax},
+			"MinRetryBackoff":             {Min: milli, Max: minute},
+			"MaxRetryBackoff":             {Min: milli, Max: minute},
+			"DialerRetries":               {Min: 0, Max: dialerRetriesMax},
+			"DialerRetryTimeout":          {Min: milli, Max: minute},
+			"ReadBufferSize":              {Min: bufferMin, Max: bufferMax},
+			"WriteBufferSize":             {Min: bufferMin, Max: bufferMax},
+			"PipelineReadBufferSize":      {Min: bufferMin, Max: bufferMax},
+			"PipelineWriteBufferSize":     {Min: bufferMin, Max: bufferMax},
+			"PipelinePoolSize":            {Min: 1, Max: smallPoolMax},
+			"PipelineMinIdleConns":        {Min: 0, Max: idleMax},
+			"MaxConcurrentDials":          {Min: 1, Max: smallPoolMax},
+			"PoolTimeout":                 {Min: milli, Max: minute},
+			"MinIdleConns":                {Min: 0, Max: idleMax},
+			"MaxIdleConns":                {Min: 0, Max: connsMax},
+			"MaxActiveConns":              {Min: 0, Max: connsMax},
+			"ConnMaxIdleTime":             {Min: second, Max: day},
+			"ConnMaxLifetime":             {Min: second, Max: day},
+			"ConnMaxLifetimeJitter":       {Min: 0, Max: hour},
+			"ConnMaxLifetimeReapInterval": {Min: second, Max: hour},
+			"MaxRedirects":                {Min: 0, Max: redirectsMax},
+			"FailingTimeoutSeconds":       {Min: 1, Max: failingMax},
 		},
 	}
 }

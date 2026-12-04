@@ -14,13 +14,17 @@ import (
 )
 
 const (
-	keyPassword = "Password"
-	keyDelay    = "delay"
-	keyNested   = "nested"
-	keyPlain    = "plain"
-	keySize     = "size"
-	keyNames    = "names"
-	keyLimits   = "limits"
+	msgNonNegative = "expected a non-negative integer"
+	keyCount       = "count"
+	goCount        = "Count"
+	goDelay        = "Delay"
+	keyPassword    = "Password"
+	keyDelay       = "delay"
+	keyNested      = "nested"
+	keyPlain       = "plain"
+	keySize        = "size"
+	keyNames       = "names"
+	keyLimits      = "limits"
 )
 
 type inner struct {
@@ -63,7 +67,7 @@ func TestDecode(t *testing.T) {
 		{name: "empty", raw: nil},
 		{
 			name: "both spellings",
-			raw:  map[string]any{"Count": 3, "enabled": true, "db": 2, "selectDB": 5, "Name": "n", "ratio": 1},
+			raw:  map[string]any{goCount: 3, "enabled": true, "db": 2, "selectDB": 5, "Name": "n", "ratio": 1},
 			want: options{Count: 3, Enabled: true, DB: 2, SelectDB: 5, Name: "n", Ratio: 1},
 		},
 		{
@@ -123,14 +127,14 @@ func TestDecode(t *testing.T) {
 		},
 		{
 			name:    "overflow",
-			raw:     map[string]any{"count": 300},
+			raw:     map[string]any{keyCount: 300},
 			wantErr: "client.count: invalid client setting: expected an integer",
 		},
-		{name: "negative unsigned", raw: map[string]any{keySize: -1}, wantErr: "expected a non-negative integer"},
+		{name: "negative unsigned", raw: map[string]any{keySize: -1}, wantErr: msgNonNegative},
 		{
 			name:    "huge unsigned",
 			raw:     map[string]any{keySize: uint64(1 << 40)},
-			wantErr: "expected a non-negative integer",
+			wantErr: msgNonNegative,
 		},
 		{name: "float for int", raw: map[string]any{"db": 1.5}, wantErr: "expected an integer"},
 		{name: "string for float", raw: map[string]any{"ratio": "1"}, wantErr: "expected a number"},
@@ -256,7 +260,7 @@ func TestSettable(t *testing.T) {
 	t.Parallel()
 
 	want := []string{
-		"Count", "DB", "Delay", "Enabled", "Flag", "Limits", "Name", "Names", "Nested", "Nested.Depth", "Nested.Label",
+		goCount, "DB", goDelay, "Enabled", "Flag", "Limits", "Name", "Names", "Nested", "Nested.Depth", "Nested.Label",
 		"Nested.Timeout", keyPassword, "Plain", "Plain.Depth", "Plain.Label", "Plain.Timeout", "Port", "Ratio",
 		"SelectDB", "Size",
 	}
@@ -303,7 +307,12 @@ func TestDecode_Bounds(t *testing.T) {
 	t.Parallel()
 
 	policy := optyaml.Policy{Bounds: map[string]optyaml.Range{
-		"Count": {Min: 1, Max: 10}, "Size": {Min: 2, Max: 4}, "Delay": {Min: int64(time.Second), Max: int64(time.Minute)},
+		goCount: {
+			Min: 1,
+			Max: 10,
+		},
+		"Size":  {Min: 2, Max: 4},
+		goDelay: {Min: int64(time.Second), Max: int64(time.Minute)},
 	}}
 
 	tests := []struct {
@@ -312,16 +321,28 @@ func TestDecode_Bounds(t *testing.T) {
 		wantErr string
 		want    options
 	}{
-		{name: "minimum", raw: map[string]any{"count": 1, "size": 2, "delay": "1s"},
+		{name: "minimum", raw: map[string]any{keyCount: 1, "size": 2, keyDelay: "1s"},
 			want: options{Count: 1, Size: 2, Delay: time.Second}},
-		{name: "maximum", raw: map[string]any{"count": 10, "size": 4, "delay": "1m"},
+		{name: "maximum", raw: map[string]any{keyCount: 10, "size": 4, keyDelay: "1m"},
 			want: options{Count: 10, Size: 4, Delay: time.Minute}},
-		{name: "integer below", raw: map[string]any{"count": 0}, wantErr: "client.count: invalid client setting: expected an integer from 1 to 10"},
-		{name: "integer above", raw: map[string]any{"count": 11}, wantErr: "expected an integer from 1 to 10"},
-		{name: "unsigned below", raw: map[string]any{"size": 1}, wantErr: "client.size: invalid client setting: expected an integer from 2 to 4"},
-		{name: "unsigned huge", raw: map[string]any{"size": uint64(1) << 63}, wantErr: "expected a non-negative integer"},
-		{name: "duration below", raw: map[string]any{"delay": "1ms"}, wantErr: "client.delay: invalid client setting: expected a duration from 1s to 1m0s"},
-		{name: "duration above", raw: map[string]any{"delay": "2m"}, wantErr: "expected a duration from 1s to 1m0s"},
+		{
+			name:    "integer below",
+			raw:     map[string]any{keyCount: 0},
+			wantErr: "client.count: invalid client setting: expected an integer from 1 to 10",
+		},
+		{name: "integer above", raw: map[string]any{keyCount: 11}, wantErr: "expected an integer from 1 to 10"},
+		{
+			name:    "unsigned below",
+			raw:     map[string]any{"size": 1},
+			wantErr: "client.size: invalid client setting: expected an integer from 2 to 4",
+		},
+		{name: "unsigned huge", raw: map[string]any{"size": uint64(1) << 63}, wantErr: msgNonNegative},
+		{
+			name:    "duration below",
+			raw:     map[string]any{keyDelay: "1ms"},
+			wantErr: "client.delay: invalid client setting: expected a duration from 1s to 1m0s",
+		},
+		{name: "duration above", raw: map[string]any{keyDelay: "2m"}, wantErr: "expected a duration from 1s to 1m0s"},
 		{name: "unbounded keys are free", raw: map[string]any{"db": 1 << 40}, want: options{DB: 1 << 40}},
 	}
 
@@ -352,7 +373,7 @@ func TestDecode_DuplicateField(t *testing.T) {
 
 	var got options
 
-	err := optyaml.Decode(&got, map[string]any{"delay": "1s", "Delay": "2s"}, optyaml.Policy{})
+	err := optyaml.Decode(&got, map[string]any{keyDelay: "1s", goDelay: "2s"}, optyaml.Policy{})
 	require.ErrorIs(t, err, optyaml.ErrSetting)
 	require.ErrorContains(t, err, `client.delay: invalid client setting: names the same field as "Delay"`)
 	assert.Zero(t, got.Delay)
@@ -364,7 +385,7 @@ func TestDecode_AllOrNothingAndSuggestions(t *testing.T) {
 
 	got := options{Name: "kept"}
 
-	err := optyaml.Decode(&got, map[string]any{"name": "new", "count": 300}, optyaml.Policy{})
+	err := optyaml.Decode(&got, map[string]any{"name": "new", keyCount: 300}, optyaml.Policy{})
 	require.Error(t, err)
 	assert.Equal(t, options{Name: "kept"}, got, "an error leaves the target as it was")
 
@@ -372,14 +393,18 @@ func TestDecode_AllOrNothingAndSuggestions(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "hook", "a func cannot be set, so it is not offered")
 
-	err = optyaml.Decode(&got, map[string]any{"passwor": 1}, optyaml.Policy{Refused: map[string]string{keyPassword: "x"}})
+	err = optyaml.Decode(
+		&got,
+		map[string]any{"passwor": 1},
+		optyaml.Policy{Refused: map[string]string{keyPassword: "x"}},
+	)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "password", "a refused field is not offered")
 }
 
 type listed struct {
-	Items   []inner
 	ByName  map[string]*inner
+	Items   []inner
 	Counter int
 }
 
@@ -401,6 +426,9 @@ func TestUnbounded_AndSliceDescent(t *testing.T) {
 	assert.Equal(t, []string{"ByName.Depth", "ByName.Timeout", "Items.Timeout"}, unbounded)
 	assert.Equal(t, []string{"Nope"}, stale)
 
-	unclassified, _ := optyaml.Unclassified(reflect.TypeFor[struct{ BearerToken, Principal, X string }](), optyaml.Policy{})
+	unclassified, _ := optyaml.Unclassified(
+		reflect.TypeFor[struct{ BearerToken, Principal, X string }](),
+		optyaml.Policy{},
+	)
 	assert.Equal(t, []string{"BearerToken", "Principal"}, unclassified)
 }

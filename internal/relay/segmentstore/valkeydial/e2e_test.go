@@ -106,14 +106,24 @@ func TestRingScaleEachConn_RealServer(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, scale := range []string{"64", "40", "7"} {
-		conn := valkeyConn(t, `addresses: ["`+address+`"], forceSingleClient: true, client: {ringScaleEachConn: `+scale+`}`)
+		conn := valkeyConn(
+			t,
+			`addresses: ["`+address+`"], forceSingleClient: true, client: {ringScaleEachConn: `+scale+`}`,
+		)
 
 		_, err = valkeydial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
 		require.ErrorIs(t, err, optyaml.ErrSetting, scale)
-		require.ErrorContains(t, err, "client.ringScaleEachConn: invalid client setting: expected an integer from 8 to 14")
+		require.ErrorContains(
+			t,
+			err,
+			"client.ringScaleEachConn: invalid client setting: expected an integer from 8 to 14",
+		)
 	}
 
-	conn := valkeyConn(t, `addresses: ["`+address+`"], forceSingleClient: true, client: {ringScaleEachConn: 14, pipelineMultiplex: 4}`)
+	conn := valkeyConn(
+		t,
+		`addresses: ["`+address+`"], forceSingleClient: true, client: {ringScaleEachConn: 14, pipelineMultiplex: 4}`,
+	)
 
 	handle, err := valkeydial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
 	require.NoError(t, err)

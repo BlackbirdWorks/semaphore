@@ -52,7 +52,10 @@ type Range struct {
 }
 
 // credentialName matches the names of the fields that may carry a credential.
-var credentialName = regexp.MustCompile(`(?i)pass|secret|token|credential|username|auth|key|cert|bearer|iam|sasl|jwt|oauth|principal|cookie|signature|hmac|session|login`)
+var credentialName = regexp.MustCompile(
+	`(?i)pass|secret|token|credential|username|auth|key|cert|bearer|iam|sasl|jwt|oauth|principal|cookie|` +
+		`signature|hmac|session|login`,
+)
 
 // Decode sets the fields of dst, a pointer to a struct, from raw, the decoded YAML mapping. Fields that raw does not
 // name keep their value. Every problem is reported, in the order of the keys, each with its path ("client.Dialer.X").

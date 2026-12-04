@@ -68,6 +68,22 @@ type valkeyHandle struct {
 	timeout time.Duration
 }
 
+// The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
+// connections, and the spans of time.
+const (
+	ringScaleMin   = 8
+	ringScaleMax   = 14
+	multiplexMax   = 4
+	bufferMin      = 1 << 10
+	bufferMax      = 4 << 20
+	cacheMax       = 1 << 30
+	poolMax        = 4096
+	redirectsMax   = 100
+	second, minute = int64(time.Second), int64(time.Minute)
+	hour           = int64(time.Hour)
+	day            = 24 * hour
+)
+
 // The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
 // the connection goes, how it logs in, the topology mode, or which node answers a read.
 const (
@@ -82,12 +98,6 @@ const (
 // walks the struct and fails when a field with a credential-like name is in neither list, or a numeric field has no
 // range.
 func ClientPolicy() optyaml.Policy {
-	const (
-		kb = 1 << 10
-		mb = 1 << 20
-		hr = int64(time.Hour)
-	)
-
 	return optyaml.Policy{
 		Refused: map[string]string{
 			"InitAddress":       "use addresses",
@@ -114,23 +124,25 @@ func ClientPolicy() optyaml.Policy {
 		// of a ring of 2^N nodes per connection: from 40 up it runs out of memory, from 64 up it panics inside the
 		// library), and keep the connection count and the buffers per connection at a size that a relay can hold.
 		Bounds: map[string]optyaml.Range{
-			"RingScaleEachConn":                   {Min: 8, Max: 14}, // the library default is 10; below 8 it advises against
-			"PipelineMultiplex":                   {Min: 0, Max: 4},  // 2^N connections; the library allows 8 (256)
-			"ReadBufferEachConn":                  {Min: kb, Max: 4 * mb},
-			"WriteBufferEachConn":                 {Min: kb, Max: 4 * mb},
-			"CacheSizeEachConn":                   {Min: kb, Max: 1 << 30},
-			"BlockingPoolSize":                    {Min: 1, Max: 4096},
-			"BlockingPoolMinSize":                 {Min: 0, Max: 4096},
-			"BlockingPoolCleanup":                 {Min: int64(time.Second), Max: 24 * hr},
-			"ConnLifetime":                        {Min: int64(time.Second), Max: 24 * hr},
-			"MaxFlushDelay":                       {Min: 0, Max: int64(time.Second)},
-			"ClusterOption.ShardsRefreshInterval": {Min: int64(time.Second), Max: 24 * hr},
-			"ClusterOption.MaxMovedRedirections":  {Min: 0, Max: 100},
-			"Dialer.FallbackDelay":                {Min: 0, Max: int64(time.Minute)},
-			"Dialer.KeepAlive":                    {Min: int64(time.Second), Max: hr},
-			"Dialer.KeepAliveConfig.Idle":         {Min: int64(time.Second), Max: hr},
-			"Dialer.KeepAliveConfig.Interval":     {Min: int64(time.Second), Max: hr},
-			"Dialer.KeepAliveConfig.Count":        {Min: 1, Max: 100},
+			// the library default is 10; below 8 it advises against
+			"RingScaleEachConn": {Min: ringScaleMin, Max: ringScaleMax},
+			// 2^N connections; the library allows 8 (256)
+			"PipelineMultiplex":                   {Min: 0, Max: multiplexMax},
+			"ReadBufferEachConn":                  {Min: bufferMin, Max: bufferMax},
+			"WriteBufferEachConn":                 {Min: bufferMin, Max: bufferMax},
+			"CacheSizeEachConn":                   {Min: bufferMin, Max: cacheMax},
+			"BlockingPoolSize":                    {Min: 1, Max: poolMax},
+			"BlockingPoolMinSize":                 {Min: 0, Max: poolMax},
+			"BlockingPoolCleanup":                 {Min: second, Max: day},
+			"ConnLifetime":                        {Min: second, Max: day},
+			"MaxFlushDelay":                       {Min: 0, Max: second},
+			"ClusterOption.ShardsRefreshInterval": {Min: second, Max: day},
+			"ClusterOption.MaxMovedRedirections":  {Min: 0, Max: redirectsMax},
+			"Dialer.FallbackDelay":                {Min: 0, Max: minute},
+			"Dialer.KeepAlive":                    {Min: second, Max: hour},
+			"Dialer.KeepAliveConfig.Idle":         {Min: second, Max: hour},
+			"Dialer.KeepAliveConfig.Interval":     {Min: second, Max: hour},
+			"Dialer.KeepAliveConfig.Count":        {Min: 1, Max: redirectsMax},
 		},
 	}
 }
@@ -157,7 +169,11 @@ func ClientOption(
 	}
 
 	opt := valkey.ClientOption{
-		InitAddress: conn.Addresses, SelectDB: conn.DB, Username: conn.Username, Password: password.Reveal(), TLSConfig: tlsCfg,
+		InitAddress:       conn.Addresses,
+		SelectDB:          conn.DB,
+		Username:          conn.Username,
+		Password:          password.Reveal(),
+		TLSConfig:         tlsCfg,
 		ForceSingleClient: conn.ForceSingleClient,
 		// the lookups go through DoMulti, which is never cached: the resolver caches
 		DisableCache:     true,
