@@ -353,6 +353,58 @@ func seq(from, to uint64) []uint64 {
 	return out
 }
 
+// ownObjects is the snapshot written and the status of the runtime for its objects. When the runtime holds earlier
+// content of the objects (held), it is found in a waiting snapshot only.
+func ownObjects(own int, held bool) (map[string]cachestate.ObjectState, map[string]*flagruntime.ObjectStatus) {
+	objects := make(map[string]cachestate.ObjectState, own)
+	status := make(map[string]*flagruntime.ObjectStatus, own)
+
+	for i := range own {
+		name := fmt.Sprintf("obj-%d", i)
+		objects[name] = *objectOf(flagspec.KindFlags, fmt.Sprintf("listed-%d", i))
+		status[name] = &flagruntime.ObjectStatus{
+			Name: name, Kind: flagspec.KindFlags, State: flagruntime.ObjectOK,
+			Checksum: fmt.Sprintf("listed-%d", i),
+		}
+
+		if held {
+			status[name].State, status[name].Checksum = flagruntime.ObjectStale, fmt.Sprintf("held-%d", i)
+		}
+	}
+
+	return objects, status
+}
+
+// waitingSnapshot is a snapshot that waits, of a revision higher than the one written. The first one holds the
+// content of the runtime for the objects that have one.
+func waitingSnapshot(index, size, own int) *cachestate.Snapshot {
+	other := make(map[string]cachestate.ObjectState, size)
+
+	for i := range size {
+		sum := fmt.Sprintf("filler-%d-%d", index, i)
+		if index == 0 && i < own {
+			sum = fmt.Sprintf("held-%d", i)
+		}
+
+		other[fmt.Sprintf("o-%d-%d", index, i)] = *objectOf(flagspec.KindFlags, sum)
+	}
+
+	return &cachestate.Snapshot{Revision: uint64(index + 10), Objects: other}
+}
+
+// staleWithBytes counts the stale objects that carry their content.
+func staleWithBytes(objects map[string]cachestate.ObjectState) int {
+	stale := 0
+
+	for name := range objects {
+		if objects[name].State == cachestate.StateStale && len(objects[name].Bytes) > 0 {
+			stale++
+		}
+	}
+
+	return stale
+}
+
 // The work of a write grows with the objects of the snapshot, not with their square: every object is a lookup in an
 // index made once. The checksums that the runtime holds can be in the snapshots that wait: they are indexed once per
 // write (one pass over each waiting snapshot, on the first miss), however many objects look into them, and only when
@@ -391,41 +443,11 @@ func TestWriter_Stats(t *testing.T) {
 			var saved []cachestate.Persist
 
 			writer := statewriter.New(func(p cachestate.Persist) { saved = append(saved, p) }, never)
-			objects := make(map[string]cachestate.ObjectState, tt.own)
-			status := make(map[string]*flagruntime.ObjectStatus, tt.own)
-
-			for i := range tt.own {
-				name := fmt.Sprintf("obj-%d", i)
-				objects[name] = *objectOf(flagspec.KindFlags, fmt.Sprintf("listed-%d", i))
-				status[name] = &flagruntime.ObjectStatus{
-					Name: name, Kind: flagspec.KindFlags, State: flagruntime.ObjectOK,
-					Checksum: fmt.Sprintf("listed-%d", i),
-				}
-
-				if len(tt.waiting) > 0 {
-					// the runtime holds earlier content of the object, found in a waiting snapshot only
-					status[name].State, status[name].Checksum = flagruntime.ObjectStale, fmt.Sprintf("held-%d", i)
-				}
-			}
+			objects, status := ownObjects(tt.own, len(tt.waiting) > 0)
 
 			// the waiting snapshots have a higher revision than the one written: the decision keeps them
 			for index, size := range tt.waiting {
-				other := make(map[string]cachestate.ObjectState, size)
-
-				for i := range size {
-					// the first snapshot holds the content of the runtime for the objects that have one
-					sum := fmt.Sprintf("filler-%d-%d", index, i)
-					if index == 0 && i < tt.own {
-						sum = fmt.Sprintf("held-%d", i)
-					}
-
-					other[fmt.Sprintf("o-%d-%d", index, i)] = *objectOf(flagspec.KindFlags, sum)
-				}
-
-				revision := uint64(index + 10)
-				writer.Offer(
-					cachestate.Persist{State: &cachestate.Snapshot{Revision: revision, Objects: other}},
-				)
+				writer.Offer(cachestate.Persist{State: waitingSnapshot(index, size, tt.own)})
 			}
 
 			writer.Offer(cachestate.Persist{State: &cachestate.Snapshot{Revision: 1, Objects: objects}})
@@ -433,13 +455,7 @@ func TestWriter_Stats(t *testing.T) {
 
 			require.Len(t, saved, 1)
 
-			stale := 0
-
-			for _, state := range saved[0].State.Objects {
-				if state.State == cachestate.StateStale && len(state.Bytes) > 0 {
-					stale++
-				}
-			}
+			stale := staleWithBytes(saved[0].State.Objects)
 
 			assert.Equal(t, statewriter.Stats{Waiting: tt.wantWaiting, Indexed: tt.wantIndexed}, writer.Stats())
 			assert.Equal(t, tt.wantStaleBytes, stale, "the held content is found in the waiting snapshot")

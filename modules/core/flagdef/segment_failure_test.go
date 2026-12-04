@@ -127,15 +127,7 @@ func TestSegmentFailureMatrix(t *testing.T) {
 					t.Run(name, func(t *testing.T) {
 						t.Parallel()
 
-						catalog := mustCatalog(
-							t,
-							segment.Definition{Name: segBeta, Type: segment.TypeValkey, OnError: policy},
-						)
-						svc := flagdef.NewService(flagdef.WithSegments(catalog))
-						rule := queryRule("r", query)
-						rule.OnError = onError
-						flag := onOffFlag(rule)
-						require.NoError(t, flag.IsValid(svc))
+						svc, flag := matrixFlag(t, policy, query, onError)
 
 						var provider segment.Provider
 						if tt.provider != nil {
@@ -145,14 +137,7 @@ func TestSegmentFailureMatrix(t *testing.T) {
 						_, details := flag.Value("f", ffcontext.NewEvaluationContext(keyAlice),
 							flagdef.Context{Service: svc, Segments: provider, RequestContext: tt.reqCtx})
 
-						// the segment policy resolves the unknown lookup first; if it stays unknown the rule decides
-						ruleMatches := onError != nil && *onError == ruleOnErrorMatch
-						wantOn := policy == segment.OnErrorMember || policy == segment.OnErrorUnknown && ruleMatches
-
-						wantVariant, wantReason := variantOff, flagdef.ReasonDefault
-						if wantOn {
-							wantVariant, wantReason = variantOn, flagdef.ReasonTargetingMatch
-						}
+						wantVariant, wantReason := matrixWantOutcome(policy, onError)
 
 						assert.Equal(t, wantVariant, details.Variant)
 						assert.Equal(t, wantReason, details.Reason)
@@ -167,6 +152,33 @@ func TestSegmentFailureMatrix(t *testing.T) {
 			}
 		}
 	}
+}
+
+// matrixFlag builds the flag of the matrix: the rule with its own on-error mode over the segment with the policy.
+func matrixFlag(
+	t *testing.T, policy segment.OnError, query string, onError *string,
+) (*flagdef.Service, *flagdef.InternalFlag) {
+	t.Helper()
+
+	catalog := mustCatalog(t, segment.Definition{Name: segBeta, Type: segment.TypeValkey, OnError: policy})
+	svc := flagdef.NewService(flagdef.WithSegments(catalog))
+	rule := queryRule("r", query)
+	rule.OnError = onError
+	flag := onOffFlag(rule)
+	require.NoError(t, flag.IsValid(svc))
+
+	return svc, flag
+}
+
+// matrixWantOutcome is the variant and the reason of a lookup that failed: the segment policy resolves the unknown
+// lookup first; if it stays unknown the rule decides.
+func matrixWantOutcome(policy segment.OnError, onError *string) (string, string) {
+	ruleMatches := onError != nil && *onError == ruleOnErrorMatch
+	if policy == segment.OnErrorMember || policy == segment.OnErrorUnknown && ruleMatches {
+		return variantOn, flagdef.ReasonTargetingMatch
+	}
+
+	return variantOff, flagdef.ReasonDefault
 }
 
 func TestSegmentProviderPanicIsLoggedByTypeOnly(t *testing.T) {

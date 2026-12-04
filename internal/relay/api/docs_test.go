@@ -117,96 +117,118 @@ func Test_Swagger(t *testing.T) {
 			}
 
 			if tt.concurrent > 0 {
-				// the document of every URL, with the exact OpenAPI version it has: the native one is 3.1, the
-				// downgrades are 3.0
-				documents := []struct{ path, wantVersion string }{
-					{swaggerOpenapiJSON, openAPIVersion},
-					{"/swagger/openapi-3.0.json", "3.0.3"},
-					{"/swagger/openapi.yaml", openAPIVersion},
-					{"/swagger/openapi-3.0.yaml", "3.0.3"},
-				}
-
-				paths := make([]string, 0, len(documents))
-				for _, d := range documents {
-					paths = append(paths, d.path)
-				}
-
-				var (
-					wg     sync.WaitGroup
-					mu     sync.Mutex
-					bodies = map[string][]string{}
-				)
-
-				for _, path := range paths {
-					for range tt.concurrent {
-						wg.Go(func() {
-							rec := httptest.NewRecorder()
-							handler.ServeHTTP(
-								rec,
-								httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil),
-							)
-							assert.Equal(t, http.StatusOK, rec.Code)
-							mu.Lock()
-
-							bodies[path] = append(bodies[path], rec.Body.String())
-							mu.Unlock()
-						})
-					}
-				}
-
-				wg.Wait()
-
-				for _, document := range documents {
-					path := document.path
-					require.Len(t, bodies[path], tt.concurrent)
-					// the document is complete: it parses, it is OpenAPI 3 with the version of the relay proxy and it
-					// has the operations
-					var doc swaggerDocument
-					if strings.HasSuffix(path, ".json") {
-						require.NoError(t, jsonv2.Unmarshal([]byte(bodies[path][0]), &doc, jsonkit.Lenient()), path)
-					} else {
-						require.NoError(t, yaml.Unmarshal([]byte(bodies[path][0]), &doc), path)
-					}
-
-					assert.Equal(t, versionNineNineNine, doc.Info.Version, path)
-					assert.Equal(t, document.wantVersion, doc.OpenAPI, path)
-
-					for _, p := range tt.wantPaths {
-						assert.Contains(t, doc.Paths, p, path)
-					}
-
-					for _, body := range bodies[path] {
-						assert.Equal(t, bodies[path][0], body, path)
-					}
-				}
+				assertConcurrentDocuments(t, handler, tt.concurrent, tt.wantPaths)
 
 				return
 			}
 
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(
-				rec,
-				httptest.NewRequestWithContext(t.Context(), http.MethodGet, swaggerOpenapiJSON, nil),
-			)
-			require.Equal(t, http.StatusOK, rec.Code)
-
-			var doc swaggerDocument
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
-			assert.Equal(t, versionNineNineNine, doc.Info.Version)
-			assert.Equal(t, openAPIVersion, doc.OpenAPI)
-			assert.Empty(t, doc.Servers)
-
-			for _, path := range tt.wantPaths {
-				assert.Contains(t, doc.Paths, path)
-			}
-
-			assert.Contains(t, doc.Components.Schemas, "HealthResponse")
-			assert.Contains(t, doc.Components.Schemas, "AllFlagRequest")
-			// the schemas of the error model of huma are not used by any operation
-			assert.NotContains(t, doc.Components.Schemas, "ErrorModel")
-			assert.NotContains(t, doc.Components.Schemas, "ErrorDetail")
+			assertSwaggerDocument(t, handler, tt.wantPaths)
 		})
 	}
+}
+
+// swaggerDocumentURLs are the document of every URL, with the exact OpenAPI version it has: the native one is 3.1,
+// the downgrades are 3.0.
+func swaggerDocumentURLs() []struct{ path, wantVersion string } {
+	return []struct{ path, wantVersion string }{
+		{swaggerOpenapiJSON, openAPIVersion},
+		{"/swagger/openapi-3.0.json", "3.0.3"},
+		{"/swagger/openapi.yaml", openAPIVersion},
+		{"/swagger/openapi-3.0.yaml", "3.0.3"},
+	}
+}
+
+// fetchSwaggerBodies requests every document concurrent times at once and returns the bodies by path.
+func fetchSwaggerBodies(t *testing.T, handler http.Handler, paths []string, concurrent int) map[string][]string {
+	t.Helper()
+
+	var (
+		wg     sync.WaitGroup
+		mu     sync.Mutex
+		bodies = map[string][]string{}
+	)
+
+	for _, path := range paths {
+		for range concurrent {
+			wg.Go(func() {
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+				assert.Equal(t, http.StatusOK, rec.Code)
+				mu.Lock()
+
+				bodies[path] = append(bodies[path], rec.Body.String())
+				mu.Unlock()
+			})
+		}
+	}
+
+	wg.Wait()
+
+	return bodies
+}
+
+// assertConcurrentDocuments checks that the first requests of every document, sent at once, all get the same
+// complete bytes.
+func assertConcurrentDocuments(t *testing.T, handler http.Handler, concurrent int, wantPaths []string) {
+	t.Helper()
+
+	documents := swaggerDocumentURLs()
+	paths := make([]string, 0, len(documents))
+
+	for _, d := range documents {
+		paths = append(paths, d.path)
+	}
+
+	bodies := fetchSwaggerBodies(t, handler, paths, concurrent)
+
+	for _, document := range documents {
+		path := document.path
+		require.Len(t, bodies[path], concurrent)
+		// the document is complete: it parses, it is OpenAPI 3 with the version of the relay proxy and it
+		// has the operations
+		var doc swaggerDocument
+		if strings.HasSuffix(path, ".json") {
+			require.NoError(t, jsonv2.Unmarshal([]byte(bodies[path][0]), &doc, jsonkit.Lenient()), path)
+		} else {
+			require.NoError(t, yaml.Unmarshal([]byte(bodies[path][0]), &doc), path)
+		}
+
+		assert.Equal(t, versionNineNineNine, doc.Info.Version, path)
+		assert.Equal(t, document.wantVersion, doc.OpenAPI, path)
+
+		for _, p := range wantPaths {
+			assert.Contains(t, doc.Paths, p, path)
+		}
+
+		for _, body := range bodies[path] {
+			assert.Equal(t, bodies[path][0], body, path)
+		}
+	}
+}
+
+// assertSwaggerDocument checks the native JSON document: version, no server, the operations and the schemas.
+func assertSwaggerDocument(t *testing.T, handler http.Handler, wantPaths []string) {
+	t.Helper()
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, swaggerOpenapiJSON, nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var doc swaggerDocument
+	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
+	assert.Equal(t, versionNineNineNine, doc.Info.Version)
+	assert.Equal(t, openAPIVersion, doc.OpenAPI)
+	assert.Empty(t, doc.Servers)
+
+	for _, path := range wantPaths {
+		assert.Contains(t, doc.Paths, path)
+	}
+
+	assert.Contains(t, doc.Components.Schemas, "HealthResponse")
+	assert.Contains(t, doc.Components.Schemas, "AllFlagRequest")
+	// the schemas of the error model of huma are not used by any operation
+	assert.NotContains(t, doc.Components.Schemas, "ErrorModel")
+	assert.NotContains(t, doc.Components.Schemas, "ErrorDetail")
 }
 
 // watchedListener hands out connections and keeps the first read deadline the server sets on the first of them:
@@ -677,42 +699,21 @@ func TestOpenAPIOptionalKey(t *testing.T) {
 	got := map[string][][]string{}
 	noted := map[string]bool{}
 
-	for _, item := range api.OpenAPI().Paths {
-		for _, operation := range []*huma.Operation{item.Get, item.Post, item.Put, item.Delete} {
-			if operation == nil || len(operation.Security) == 0 {
-				continue
-			}
-
-			requirements := make([][]string, 0, len(operation.Security))
-
-			for _, requirement := range operation.Security {
-				names := make([]string, 0, len(requirement))
-				for name := range requirement {
-					names = append(names, name)
-				}
-
-				slices.Sort(names)
-
-				requirements = append(requirements, names)
-			}
-
-			got[operation.OperationID] = requirements
-			noted[operation.OperationID] = strings.Contains(operation.Description, "a flag set file has no API keys")
+	for _, operation := range openAPIOperations() {
+		if len(operation.Security) == 0 {
+			continue
 		}
+
+		got[operation.OperationID] = securityNames(operation)
+		noted[operation.OperationID] = strings.Contains(operation.Description, "a flag set file has no API keys")
 	}
 
 	assert.Equal(t, want, got, "the security of every operation that has one")
 
-	for _, item := range api.OpenAPI().Paths {
-		for _, operation := range []*huma.Operation{item.Get, item.Post, item.Put, item.Delete} {
-			if operation == nil {
-				continue
-			}
-
-			for _, param := range operation.Parameters {
-				assert.False(t, param.In == "query" && param.Name == "apiKey",
-					"%s declares the key as a parameter and as a security scheme", operation.OperationID)
-			}
+	for _, operation := range openAPIOperations() {
+		for _, param := range operation.Parameters {
+			assert.False(t, param.In == "query" && param.Name == "apiKey",
+				"%s declares the key as a parameter and as a security scheme", operation.OperationID)
 		}
 	}
 
@@ -721,4 +722,37 @@ func TestOpenAPIOptionalKey(t *testing.T) {
 
 		assert.Equal(t, hasEmpty, noted[operationID], "the note of "+operationID+" says what its security says")
 	}
+}
+
+// openAPIOperations lists every operation of the document.
+func openAPIOperations() []*huma.Operation {
+	var operations []*huma.Operation
+
+	for _, item := range api.OpenAPI().Paths {
+		for _, operation := range []*huma.Operation{item.Get, item.Post, item.Put, item.Delete} {
+			if operation != nil {
+				operations = append(operations, operation)
+			}
+		}
+	}
+
+	return operations
+}
+
+// securityNames returns the sorted scheme names of every security requirement of the operation.
+func securityNames(operation *huma.Operation) [][]string {
+	requirements := make([][]string, 0, len(operation.Security))
+
+	for _, requirement := range operation.Security {
+		names := make([]string, 0, len(requirement))
+		for name := range requirement {
+			names = append(names, name)
+		}
+
+		slices.Sort(names)
+
+		requirements = append(requirements, names)
+	}
+
+	return requirements
 }

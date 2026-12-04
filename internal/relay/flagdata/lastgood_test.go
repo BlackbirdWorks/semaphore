@@ -289,24 +289,13 @@ func TestConsumer_RandomHistoriesAgreeOnOwners(t *testing.T) {
 				{key: "sets/f0.yaml", name: "f0", rank: 1}, {key: "sets/f1.yaml", name: "f1", rank: 1},
 				{key: "sets/f2.yaml", name: "f2", rank: 2}, {key: "sets/f3.yaml", name: "f3", rank: 2},
 			}
-			present := func() []string {
-				var out []string
-
-				for _, spec := range specs {
-					if spec.state != stateGone {
-						out = append(out, spec.key)
-					}
-				}
-
-				return out
-			}
 
 			long := newRig(t)
 
 			for step := range 25 {
 				spec := specs[rnd.next(len(specs))]
 				randomState(&rnd, spec)
-				long.feed(spec.event(step), pass(present()...))
+				long.feed(spec.event(step), pass(presentKeys(specs)...))
 			}
 
 			// the final state: the same events on both replicas
@@ -321,34 +310,53 @@ func TestConsumer_RandomHistoriesAgreeOnOwners(t *testing.T) {
 				fresh.feed(spec.event(100))
 			}
 
-			long.feed(pass(present()...))
-			fresh.feed(pass(present()...))
+			long.feed(pass(presentKeys(specs)...))
+			fresh.feed(pass(presentKeys(specs)...))
 
-			longOwners, freshOwners := keyOwners(t, long.rec), keyOwners(t, fresh.rec)
-			byName := map[string]*fileSpec{}
-
-			for _, spec := range specs {
-				byName[spec.name] = spec
-			}
-
-			for key, owner := range freshOwners {
-				assert.Equal(t, owner, longOwners[key], "the owner of %s", key)
-			}
-
-			for key, owner := range longOwners {
-				if _, ok := freshOwners[key]; !ok {
-					state := byName[owner].state
-					assert.Contains(
-						t,
-						[]fileState{stateStub, stateTypo},
-						state,
-						"%s is served by %s only here",
-						key,
-						owner,
-					)
-				}
-			}
+			assertOwnersAgree(t, specs, keyOwners(t, long.rec), keyOwners(t, fresh.rec))
 		})
+	}
+}
+
+// presentKeys returns the keys of the files that are not gone.
+func presentKeys(specs []*fileSpec) []string {
+	var out []string
+
+	for _, spec := range specs {
+		if spec.state != stateGone {
+			out = append(out, spec.key)
+		}
+	}
+
+	return out
+}
+
+// assertOwnersAgree checks that the fresh replica's owners are the long-running one's, and that the long-running
+// replica serves a key alone only for a flag set whose file is a stub or has a typo.
+func assertOwnersAgree(t *testing.T, specs []*fileSpec, longOwners, freshOwners map[string]string) {
+	t.Helper()
+
+	byName := map[string]*fileSpec{}
+
+	for _, spec := range specs {
+		byName[spec.name] = spec
+	}
+
+	for key, owner := range freshOwners {
+		assert.Equal(t, owner, longOwners[key], "the owner of %s", key)
+	}
+
+	for key, owner := range longOwners {
+		if _, ok := freshOwners[key]; !ok {
+			assert.Contains(
+				t,
+				[]fileState{stateStub, stateTypo},
+				byName[owner].state,
+				"%s is served by %s only here",
+				key,
+				owner,
+			)
+		}
 	}
 }
 

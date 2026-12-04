@@ -419,13 +419,7 @@ func BenchmarkIn(b *testing.B) {
 	for _, kind := range []string{str, fixtures.IntType} {
 		for _, size := range inBenchSizes() {
 			list := inBenchList(kind, size)
-
-			var hit, miss any
-			if kind == str {
-				hit, miss = "user-"+strconv.Itoa(size-1), "nobody"
-			} else {
-				hit, miss = size-1, -1
-			}
+			hit, miss := inBenchProbes(kind, size)
 
 			for _, operator := range []string{"in", "not in"} {
 				rule := "x " + operator + " " + list
@@ -439,10 +433,6 @@ func BenchmarkIn(b *testing.B) {
 					val  any
 					name string
 				}{{name: "hit", val: hit}, {name: "miss", val: miss}} {
-					input := map[string]any{"x": probe.val}
-					_, err := eval.Process(input) // compile
-					require.NoError(b, err)
-
 					name := fmt.Sprintf(
 						"%s/%s/%s/n=%d",
 						kind,
@@ -450,20 +440,39 @@ func BenchmarkIn(b *testing.B) {
 						probe.name,
 						size,
 					)
-					b.Run(name, func(b *testing.B) {
-						b.ReportAllocs()
-
-						for range b.N {
-							_, procErr := eval.Process(input)
-							if procErr != nil {
-								require.NoError(b, procErr)
-							}
-						}
-					})
+					benchProcess(b, name, eval, map[string]any{"x": probe.val})
 				}
 			}
 		}
 	}
+}
+
+// inBenchProbes returns the value of the list that is looked up last (the hit) and one that is not in it.
+func inBenchProbes(kind string, size int) (any, any) {
+	if kind == str {
+		return "user-" + strconv.Itoa(size-1), "nobody"
+	}
+
+	return size - 1, -1
+}
+
+// benchProcess compiles the evaluator with one call, then benchmarks Process on the input.
+func benchProcess(b *testing.B, name string, eval *parser.Evaluator, input map[string]any) {
+	b.Helper()
+
+	_, err := eval.Process(input) // compile
+	require.NoError(b, err)
+
+	b.Run(name, func(b *testing.B) {
+		b.ReportAllocs()
+
+		for range b.N {
+			_, procErr := eval.Process(input)
+			if procErr != nil {
+				require.NoError(b, procErr)
+			}
+		}
+	})
 }
 
 // BenchmarkInCompile measures NewEvaluator plus the first Process call, which

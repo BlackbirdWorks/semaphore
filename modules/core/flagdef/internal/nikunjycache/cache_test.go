@@ -305,6 +305,17 @@ func TestCache_Validate(t *testing.T) {
 	}
 }
 
+// cachedAs reports whether every query of want is cached exactly as want says.
+func cachedAs(count *counter, cache *nikunjycache.Cache, want map[string]bool) bool {
+	for query, cached := range want {
+		if count.cached(cache, query) != cached {
+			return false
+		}
+	}
+
+	return true
+}
+
 // A reload evicts the queries that no rule list uses any more, and keeps the ones another list still uses.
 func TestRetain_ReleasesWithItsRules(t *testing.T) {
 	t.Parallel()
@@ -345,39 +356,20 @@ func TestRetain_ReleasesWithItsRules(t *testing.T) {
 			oldRules := load(t, cache, tt.oldQueries...)
 			newRules := load(t, cache, tt.newQueries...)
 
-			queries := make([]string, 0, len(tt.wantCached))
-			for query := range tt.wantCached {
-				queries = append(queries, query)
-			}
-
 			assert.True(t, count.cached(cache, tt.newQueries[0]), "both lists are validated")
 			runtime.KeepAlive(oldRules)
 
 			oldRules = nil
 
-			eventually(t, func() bool {
-				for query, want := range tt.wantCached {
-					if count.cached(cache, query) != want {
-						return false
-					}
-				}
-
-				return true
-			}, "the old rules must release their queries once collected")
+			eventually(t, func() bool { return cachedAs(&count, cache, tt.wantCached) },
+				"the old rules must release their queries once collected")
 
 			runtime.KeepAlive(newRules)
 
 			newRules = nil
 
-			eventually(t, func() bool {
-				for _, query := range queries {
-					if count.cached(cache, query) != tt.wantCachedAtEnd[query] {
-						return false
-					}
-				}
-
-				return true
-			}, "the last rules that use a query must evict it once collected")
+			eventually(t, func() bool { return cachedAs(&count, cache, tt.wantCachedAtEnd) },
+				"the last rules that use a query must evict it once collected")
 
 			runtime.KeepAlive(oldRules)
 			runtime.KeepAlive(newRules)
@@ -645,37 +637,7 @@ func TestIndex_ForcedCollisions(t *testing.T) {
 			first := load(t, cache, append(slices(texts), marker)...)
 			second := load(t, cache, reversed...)
 
-			keys := map[uint64]string{}
-			evaluators := map[*parser.Evaluator]string{}
-
-			for _, rules := range []*[]testRule{first, second} {
-				for i := range *rules {
-					text := *(*rules)[i].query
-					evaluator := lookup(cache, rules, i)
-					require.NotNil(t, evaluator)
-
-					if other, ok := keys[(*rules)[i].hash]; ok {
-						require.Equal(t, other, text, "a key must belong to one text")
-					}
-
-					keys[(*rules)[i].hash] = text
-
-					if other, ok := evaluators[evaluator]; ok {
-						require.Equal(t, other, text, "an evaluator must belong to one text")
-					}
-
-					evaluators[evaluator] = text
-
-					for j := range queries {
-						want := fmt.Sprintf("collide-%d", j)
-						assert.Equal(t, text == fmt.Sprintf("key eq %q", want), applies(t, evaluator, want))
-					}
-				}
-			}
-
-			assert.Len(t, keys, queries+1)
-			assert.Len(t, evaluators, queries+1)
-			assert.NotContains(t, keys, uint64(0))
+			assertCollisionFree(t, cache, queries, first, second)
 
 			markerHash := (*first)[queries].hash
 			first = nil
@@ -691,6 +653,44 @@ func TestIndex_ForcedCollisions(t *testing.T) {
 			runtime.KeepAlive(first)
 		})
 	}
+}
+
+// assertCollisionFree checks that, over the lists, no key and no evaluator belongs to two texts, that every
+// evaluator answers for its own text only, and that there are queries+1 keys and evaluators.
+func assertCollisionFree(t *testing.T, cache *nikunjycache.Cache, queries int, lists ...*[]testRule) {
+	t.Helper()
+
+	keys := map[uint64]string{}
+	evaluators := map[*parser.Evaluator]string{}
+
+	for _, rules := range lists {
+		for i := range *rules {
+			text := *(*rules)[i].query
+			evaluator := lookup(cache, rules, i)
+			require.NotNil(t, evaluator)
+
+			if other, ok := keys[(*rules)[i].hash]; ok {
+				require.Equal(t, other, text, "a key must belong to one text")
+			}
+
+			keys[(*rules)[i].hash] = text
+
+			if other, ok := evaluators[evaluator]; ok {
+				require.Equal(t, other, text, "an evaluator must belong to one text")
+			}
+
+			evaluators[evaluator] = text
+
+			for j := range queries {
+				want := fmt.Sprintf("collide-%d", j)
+				assert.Equal(t, text == fmt.Sprintf("key eq %q", want), applies(t, evaluator, want))
+			}
+		}
+	}
+
+	assert.Len(t, keys, queries+1)
+	assert.Len(t, evaluators, queries+1)
+	assert.NotContains(t, keys, uint64(0))
 }
 
 func slices(texts []string) []string { return append([]string(nil), texts...) }
