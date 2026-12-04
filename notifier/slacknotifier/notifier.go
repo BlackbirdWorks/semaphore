@@ -65,7 +65,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	slackURL, err := url.Parse(c.SlackWebhookURL)
 	if err != nil {
 		// the webhook URL is the secret of a Slack webhook, it must not be part of the error.
-		return fmt.Errorf("error: (Slack Notifier) invalid SlackWebhookURL: %w", urlredact.RedactURLError(err))
+		return fmt.Errorf("error: (Slack Notifier) invalid SlackWebhookURL: %w", urlredact.RedactSecretPathError(err))
 	}
 
 	reqBody := convertToSlackMessage(diff)
@@ -77,14 +77,14 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, slackURL.String(), bytes.NewReader(payload))
 	if err != nil {
-		return fmt.Errorf("error: (Slack Notifier) create request: %w", urlredact.RedactURLError(err))
+		return fmt.Errorf("error: (Slack Notifier) create request: %w", urlredact.RedactSecretPathError(err))
 	}
 
 	request.Header.Set("Content-Type", "application/json")
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("error: (Slack Notifier) error: while calling webhook: %w", urlredact.RedactURLError(err))
+		return fmt.Errorf("error: (Slack Notifier) error: while calling webhook: %w", urlredact.RedactSecretPathError(err))
 	}
 
 	defer func() { _ = response.Body.Close() }()

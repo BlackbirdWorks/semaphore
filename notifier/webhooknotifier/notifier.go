@@ -108,7 +108,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	endpointURL, err := url.Parse(c.EndpointURL)
 	if err != nil {
 		// the endpoint URL may embed credentials, it must not be part of the error.
-		return fmt.Errorf("error: (Webhook Notifier) invalid EnpointURL: %w", urlredact.RedactURLError(err))
+		return fmt.Errorf("error: (Webhook Notifier) invalid EnpointURL: %w", urlredact.RedactSecretPathError(err))
 	}
 
 	// Create request body
@@ -124,7 +124,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL.String(), bytes.NewReader(payload))
 	if err != nil {
-		return fmt.Errorf("error: (Webhook Notifier) create request: %w", urlredact.RedactURLError(err))
+		return fmt.Errorf("error: (Webhook Notifier) create request: %w", urlredact.RedactSecretPathError(err))
 	}
 
 	request.Header = c.requestHeaders(payload)
@@ -132,7 +132,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	response, err := c.httpClient.Do(request)
 	// Log if something went wrong while calling the webhook.
 	if err != nil {
-		return fmt.Errorf("error: while calling webhook: %w", urlredact.RedactURLError(err))
+		return fmt.Errorf("error: while calling webhook: %w", urlredact.RedactSecretPathError(err))
 	}
 
 	defer func() { _ = response.Body.Close() }()

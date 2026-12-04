@@ -29,39 +29,33 @@ func TestDefinitionValidate(t *testing.T) {
 		def     segment.Definition
 		wantErr string
 	}{
-		{name: "file", def: segment.Definition{Name: "a", Type: segment.TypeFile}},
+		{name: "file", def: segment.Definition{Name: "a"}},
 		{
 			name: "valkey with a policy",
-			def:  segment.Definition{Name: "a-b_1", Type: segment.TypeValkey, OnError: segment.OnErrorMember},
+			def:  segment.Definition{Name: "a-b_1", Dynamic: true, OnError: segment.OnErrorMember},
 		},
 		{
 			name: "redis with a policy",
-			def:  segment.Definition{Name: "a-b_1", Type: segment.TypeRedis, OnError: segment.OnErrorMember},
+			def:  segment.Definition{Name: "a-b_1", Dynamic: true, OnError: segment.OnErrorMember},
 		},
 		{
 			name: "each policy: notMember",
-			def:  segment.Definition{Name: "a", Type: segment.TypeFile, OnError: segment.OnErrorNotMember},
+			def:  segment.Definition{Name: "a", OnError: segment.OnErrorNotMember},
 		},
 		{
 			name: "each policy: unknown",
-			def:  segment.Definition{Name: "a", Type: segment.TypeFile, OnError: segment.OnErrorUnknown},
+			def:  segment.Definition{Name: "a", OnError: segment.OnErrorUnknown},
 		},
-		{name: "bad name", def: segment.Definition{Name: "A", Type: segment.TypeFile}, wantErr: errName},
-		{name: "empty name", def: segment.Definition{Type: segment.TypeFile}, wantErr: errName},
+		{name: "bad name", def: segment.Definition{Name: "A"}, wantErr: errName},
+		{name: "empty name", def: segment.Definition{}, wantErr: errName},
 		{
 			name:    "long name",
-			def:     segment.Definition{Name: strings.Repeat("a", 65), Type: segment.TypeFile},
+			def:     segment.Definition{Name: strings.Repeat("a", 65)},
 			wantErr: errName,
 		},
 		{
-			name:    "bad type",
-			def:     segment.Definition{Name: "a", Type: "s3"},
-			wantErr: `invalid type: want file, redis or valkey, got "s3"`,
-		},
-		{name: "empty type", def: segment.Definition{Name: "a"}, wantErr: "invalid type"},
-		{
 			name:    "bad policy",
-			def:     segment.Definition{Name: "a", Type: segment.TypeFile, OnError: "match"},
+			def:     segment.Definition{Name: "a", OnError: "match"},
 			wantErr: "invalid onError",
 		},
 	}
@@ -114,7 +108,7 @@ func TestDefinitionResolve(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			def := segment.Definition{Name: "a", Type: segment.TypeFile, OnError: tt.onError}
+			def := segment.Definition{Name: "a", OnError: tt.onError}
 			assert.Equal(t, tt.want, def.Resolve(tt.state))
 		})
 	}
@@ -124,8 +118,8 @@ func TestCatalog(t *testing.T) {
 	t.Parallel()
 
 	catalog, err := segment.NewCatalog(
-		segment.Definition{Name: "b", Type: segment.TypeFile},
-		segment.Definition{Name: "a", Type: segment.TypeValkey, OnError: segment.OnErrorMember},
+		segment.Definition{Name: "b"},
+		segment.Definition{Name: "a", Dynamic: true, OnError: segment.OnErrorMember},
 	)
 	require.NoError(t, err)
 
@@ -149,13 +143,13 @@ func TestNewCatalogRejects(t *testing.T) {
 	t.Parallel()
 
 	_, err := segment.NewCatalog(
-		segment.Definition{Name: "a", Type: segment.TypeFile},
-		segment.Definition{Name: "a", Type: segment.TypeValkey},
+		segment.Definition{Name: "a"},
+		segment.Definition{Name: "a", Dynamic: true},
 	)
 	require.ErrorIs(t, err, segment.ErrInvalidDefinition)
 	assert.Contains(t, err.Error(), "duplicated")
 
-	_, err = segment.NewCatalog(segment.Definition{Name: "A", Type: segment.TypeFile})
+	_, err = segment.NewCatalog(segment.Definition{Name: "A"})
 	require.ErrorIs(t, err, segment.ErrInvalidDefinition)
 }
 
@@ -457,10 +451,10 @@ func TestSegmentDoesNotPullTheParser(t *testing.T) {
 func TestResolveLeavesAnInvalidStateAlone(t *testing.T) {
 	t.Parallel()
 
-	def := segment.Definition{Name: "a", Type: segment.TypeFile, OnError: segment.OnErrorMember}
+	def := segment.Definition{Name: "a", OnError: segment.OnErrorMember}
 	assert.Equal(t, segment.State(9), def.Resolve(segment.State(9)), "only Unknown is resolved")
 
-	unknownPolicy := segment.Definition{Name: "a", Type: segment.TypeFile, OnError: segment.OnError("other")}
+	unknownPolicy := segment.Definition{Name: "a", OnError: segment.OnError("other")}
 	assert.Equal(t, segment.Unknown, unknownPolicy.Resolve(segment.Unknown), "an unrecognised policy keeps it unknown")
 }
 
@@ -469,7 +463,7 @@ func TestCatalogOwnsAndReturnsCopiesOfTheVersionSpec(t *testing.T) {
 
 	spec := &segment.VersionSpec{Value: "v1"}
 
-	catalog, err := segment.NewCatalog(segment.Definition{Name: "alpha", Type: segment.TypeRedis, Version: spec})
+	catalog, err := segment.NewCatalog(segment.Definition{Name: "alpha", Dynamic: true, Version: spec})
 	require.NoError(t, err)
 
 	spec.Value = "changed after the call" // the caller's spec is the caller's

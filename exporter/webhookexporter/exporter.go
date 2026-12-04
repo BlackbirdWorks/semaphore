@@ -110,7 +110,7 @@ func (f *Exporter) Export(
 	request, err := http.NewRequestWithContext(
 		ctx, http.MethodPost, f.EndpointURL, io.NopCloser(bytes.NewReader(payload)))
 	if err != nil {
-		return fmt.Errorf("building the webhook request: %w", urlredact.RedactURLError(err))
+		return fmt.Errorf("building the webhook request: %w", urlredact.RedactSecretPathError(err))
 	}
 
 	request.Header = f.Headers
@@ -118,7 +118,7 @@ func (f *Exporter) Export(
 	// Log if something went wrong while calling the webhook.
 	if err != nil {
 		// the endpoint URL may carry a secret and net/http errors embed it.
-		return fmt.Errorf("calling the webhook: %w", urlredact.RedactURLError(err))
+		return fmt.Errorf("calling the webhook: %w", urlredact.RedactSecretPathError(err))
 	}
 
 	defer func() { _ = response.Body.Close() }()

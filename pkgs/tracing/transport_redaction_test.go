@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -245,4 +246,33 @@ func metricText(t *testing.T, reader metric.Reader) []string {
 	}
 
 	return texts
+}
+
+// closingTransport counts the calls of CloseIdleConnections.
+type closingTransport struct {
+	http.RoundTripper
+
+	closed *atomic.Int32
+}
+
+func (c closingTransport) CloseIdleConnections() { c.closed.Add(1) }
+
+func TestProviders_Transport_CloseIdleConnections(t *testing.T) {
+	t.Parallel()
+
+	providers, _, _ := newProviders(t)
+
+	var closed atomic.Int32
+
+	client := &http.Client{Transport: providers.Transport(closingTransport{
+		RoundTripper: refusingTransport(), closed: &closed,
+	})}
+
+	client.CloseIdleConnections()
+
+	assert.Equal(t, int32(1), closed.Load())
+
+	// a base without the method is fine
+	plain := &http.Client{Transport: providers.Transport(urlErrorTransport{})}
+	assert.NotPanics(t, plain.CloseIdleConnections)
 }

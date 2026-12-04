@@ -1919,7 +1919,7 @@
     },
     "/livez": {
       "get": {
-        "description": "200 `{\"live\": true}` while the process serves. It never depends on the control plane or any flag set. Served by the relay runtime. No API key.",
+        "description": "200 `{\"live\": true}` while the process serves. It never depends on the flag sources or any flag set. Served by the relay runtime. No API key.",
         "operationId": "livez",
         "responses": {
           "200": {

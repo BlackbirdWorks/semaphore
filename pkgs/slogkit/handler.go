@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"math"
+	"net/url"
 	"runtime"
 	"strconv"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // Output keys.
@@ -400,15 +402,25 @@ func appendFloat(buf []byte, isJSON bool, num float64) []byte {
 	}
 }
 
-// appendAny encodes the values that are not of a basic kind. An error is its message, and a slice of strings
-// a list (comma separated in logfmt). Everything else goes through encoding/json (the encoded value is quoted in
+// appendAny encodes the values that are not of a basic kind. An error is its message with the URLs in it reduced to
+// scheme, host and path ([urlredact.RedactURLError]), a URL value is the same ([urlredact.WithoutSecrets]), so a call
+// site that forgets cannot leak a secret of a URL; only attributes that hold an error or a URL value are looked at, no
+// string is rewritten. A slice of strings is a list (comma separated in logfmt). Everything else goes through encoding/json (the encoded value is quoted in
 // logfmt), which allocates: keep these values out of the hot paths.
 func appendAny(buf []byte, isJSON bool, val any) []byte {
 	switch typed := val.(type) {
 	case nil:
 		return append(buf, "null"...)
 	case error:
-		return appendString(buf, isJSON, typed.Error())
+		return appendString(buf, isJSON, urlredact.RedactURLError(typed).Error())
+	case *url.URL:
+		if typed == nil {
+			return append(buf, "null"...)
+		}
+
+		return appendString(buf, isJSON, urlredact.WithoutSecrets(typed).String())
+	case url.URL:
+		return appendString(buf, isJSON, urlredact.WithoutSecrets(&typed).String())
 	case []byte:
 		return appendString(buf, isJSON, string(typed))
 	case []string:

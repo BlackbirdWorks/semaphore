@@ -3,6 +3,7 @@ package slacknotifier_test
 import (
 	jsonv2 "encoding/json/v2"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -310,8 +311,9 @@ func checkNotify(t *testing.T, tt *notifyCase) {
 			assert.NotContains(t, err.Error(), tt.expected.errHasNot)
 		}
 
-		if target != "" {
-			assert.NotContains(t, err.Error(), target)
+		// the path of a webhook URL is its secret: only the scheme and the host are shown
+		if parsed, parseErr := url.Parse(target); parseErr == nil && len(parsed.Path) > 1 {
+			assert.NotContains(t, err.Error(), parsed.Path)
 		}
 
 		return

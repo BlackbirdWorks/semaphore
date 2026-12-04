@@ -46,7 +46,7 @@ func (p Providers) Transport(base http.RoundTripper) http.RoundTripper {
 		opts = append(opts, otelhttp.WithMeterProvider(p.MeterProvider))
 	}
 
-	return &redactedTransport{traced: otelhttp.NewTransport(&realTransport{base: base}, opts...)}
+	return &redactedTransport{traced: otelhttp.NewTransport(&realTransport{base: base}, opts...), base: base}
 }
 
 // callKey is the context key of the realCall of one round trip.
@@ -63,6 +63,8 @@ type realCall struct {
 // redactedTransport is the outer transport: it hands the instrumentation a request with a URL free of secrets.
 type redactedTransport struct {
 	traced http.RoundTripper
+	// base is the transport the caller gave, kept to forward CloseIdleConnections to it.
+	base http.RoundTripper
 }
 
 func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -81,6 +83,14 @@ func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	}
 
 	return resp, nil
+}
+
+// CloseIdleConnections closes the idle connections of the wrapped transport: [http.Client.CloseIdleConnections] looks
+// for this method on its transport, and the wrapper must not hide it.
+func (t *redactedTransport) CloseIdleConnections() {
+	if closer, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
 }
 
 // realTransport is the inner transport, below the instrumentation: it sends the real request and gives the

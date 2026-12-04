@@ -2,6 +2,7 @@ package microsoftteamsnotifier_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -241,3 +242,29 @@ type otherFlag struct{ flagdef.Flag }
 
 // Internal says that the flag has no internal flag inside.
 func (otherFlag) Internal() *flagdef.InternalFlag { return nil }
+
+// failingRoundTripper fails every request.
+type failingRoundTripper struct{}
+
+var errTeamsDown = errors.New("teams is down")
+
+func (failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) { return nil, errTeamsDown }
+
+func TestNotifier_Notify_NoSecretPathInErrors(t *testing.T) {
+	t.Parallel()
+
+	const hook = "https://user:SECRETMARKER-pw@hooks.webhook.office.com/workflows/SECRETMARKER-id/invoke?sig=SECRETMARKER-q#f"
+
+	n := &microsoftteamsnotifier.Notifier{
+		MicrosoftTeamsWebhookURL: hook,
+		HTTPClient:               &http.Client{Transport: failingRoundTripper{}},
+	}
+
+	err := n.Notify(t.Context(), notifier.DiffCache{})
+	require.ErrorIs(t, err, errTeamsDown)
+
+	shown := fmt.Sprintf("%v|%+v|%#v", err, err, err)
+	assert.NotContains(t, shown, "SECRETMARKER")
+	assert.Contains(t, err.Error(), "https://hooks.webhook.office.com")
+	assert.NotContains(t, err.Error(), "/workflows")
+}

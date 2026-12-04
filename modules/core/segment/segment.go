@@ -96,18 +96,6 @@ type Provider interface {
 	Capabilities() Capabilities
 }
 
-// Type is the kind of store of the members of a segment.
-type Type string
-
-const (
-	// TypeFile is a segment whose members are loaded in memory from a file (one value per line).
-	TypeFile Type = "file"
-	// TypeRedis is a segment looked up in Redis or Valkey for each request, through go-redis (package redissegment).
-	TypeRedis Type = "redis"
-	// TypeValkey is a segment looked up in Valkey for each request, through valkey-go (package valkeysegment).
-	TypeValkey Type = "valkey"
-)
-
 // OnError is what a lookup of a segment that is Unknown becomes, see Definition.OnError.
 type OnError string
 
@@ -125,7 +113,6 @@ var (
 	// ErrInvalidDefinition is wrapped by the errors of the definitions that are not valid.
 	ErrInvalidDefinition = errors.New("invalid segment definition")
 	errInvalidName       = errors.New("invalid name: use 1 to 64 characters of a-z, 0-9, _ and -")
-	errInvalidType       = errors.New("invalid type: want file, redis or valkey")
 	errInvalidOnError    = errors.New("invalid onError: want unknown, notMember or member")
 	errDuplicate         = errors.New("duplicated name")
 )
@@ -138,8 +125,9 @@ type Definition struct {
 	Version *VersionSpec
 	// Name is the name that the rules use: segment("name").
 	Name string
-	// Type is the kind of store of the members.
-	Type Type
+	// Dynamic is true for a segment whose members live in a store and are looked up there (see Mode), false for a
+	// segment whose members are loaded in memory from a file.
+	Dynamic bool
 	// OnError is what a lookup that the provider could not answer becomes. Empty means OnErrorNotMember.
 	OnError OnError
 	// Mode is how a segment that lives in a store is served. Empty means ModeSnapshot.
@@ -154,10 +142,6 @@ type Definition struct {
 func (d *Definition) Validate() error {
 	if !ValidName(d.Name) {
 		return fmt.Errorf("%w: %q: %w", ErrInvalidDefinition, d.Name, errInvalidName)
-	}
-
-	if d.Type != TypeFile && d.Type != TypeRedis && d.Type != TypeValkey {
-		return fmt.Errorf("%w: %q: %w, got %q", ErrInvalidDefinition, d.Name, errInvalidType, d.Type)
 	}
 
 	switch d.OnError {

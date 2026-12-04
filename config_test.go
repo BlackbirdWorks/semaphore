@@ -431,7 +431,7 @@ func TestNew_Logger(t *testing.T) {
 			t.Parallel()
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
-			catalog, err := segment.NewCatalog(segment.Definition{Name: "gamma", Type: segment.TypeFile})
+			catalog, err := segment.NewCatalog(segment.Definition{Name: "gamma"})
 			require.NoError(t, err)
 
 			cfg := &semaphore.Config{
