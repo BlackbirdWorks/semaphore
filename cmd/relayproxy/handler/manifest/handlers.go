@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"go.opentelemetry.io/otel"
 
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
@@ -17,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -63,7 +63,7 @@ func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
 		return nil, fmt.Errorf("getting the flag set of the manifest: %w", httpErr)
 	}
 
-	logger := logging.FromContext(ctx)
+	logger := logctx.From(ctx)
 
 	flags, err := flagset.GetFlagsFromCacheWithContext(ctx)
 	if err != nil {

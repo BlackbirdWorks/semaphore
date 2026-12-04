@@ -27,6 +27,7 @@ import (
 	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/requestlog"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -51,7 +52,7 @@ func requestContext(t *testing.T, logger *slog.Logger, requestID string) context
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
 	req.Header.Set("X-Request-ID", requestID)
-	logging.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r }),
+	logging.Handler(requestlog.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r })),
 		logging.WithLogger(logger)).ServeHTTP(httptest.NewRecorder(), req)
 
 	return served.Context()

@@ -116,8 +116,6 @@ func (m *Manager) Init(ctx context.Context) error {
 
 // StartPolling is the daemon that refreshes the cache every X seconds.
 func (m *Manager) StartPolling(ctx context.Context) {
-	ctx = logctx.With(ctx, m.logger)
-
 	if m.bgUpdater.ticks == nil {
 		// polling is disabled (PollingInterval <= 0), there is nothing to poll.
 		return

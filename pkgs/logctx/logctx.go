@@ -5,8 +5,8 @@
 //	ctx = logctx.With(ctx, logger)
 //	logctx.From(ctx).InfoContext(ctx, "started")
 //
-// A context made fresh (for example [context.Background]) loses the logger unless it is carried over with [With];
-// [context.WithoutCancel] keeps it.
+// As in the standard library, a nil context panics in both functions. A context made fresh (for example
+// [context.Background]) loses the logger unless it is carried over with [With]; [context.WithoutCancel] keeps it.
 package logctx
 
 import (
