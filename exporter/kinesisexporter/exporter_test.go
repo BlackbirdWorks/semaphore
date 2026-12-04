@@ -652,36 +652,43 @@ func TestExporter_Export_Environment(t *testing.T) {
 				t.Setenv(key, strings.ReplaceAll(value, "{url}", fake.url))
 			}
 
-			exp := &kinesisexporter.Exporter{
-				Settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
-			}
-			if !tt.noConfig {
-				exp.AwsConfig = connection(fake)
-			}
-
-			err := exp.Export(logctx.With(t.Context(), slog.Default()), newEvents(1))
-
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				assert.Empty(t, fake.all(), "nothing is sent when the chain cannot be loaded")
-			} else {
-				require.NoError(t, err)
-			}
-
-			if tt.thenEnv != nil {
-				for key, value := range tt.thenEnv {
-					t.Setenv(key, value)
-				}
-
-				require.NoError(t, exp.Export(logctx.With(t.Context(), slog.Default()), newEvents(1)))
-			}
-
-			keyIDs := make([]string, 0, len(tt.wantKeyIDs))
-			for _, got := range fake.all() {
-				keyIDs = append(keyIDs, got.keyID)
-			}
-
-			assert.Equal(t, tt.wantKeyIDs, keyIDs)
+			runEnvironmentCase(t, &tt, fake)
 		})
 	}
+}
+
+// runEnvironmentCase exports once, or twice when the row asks for it, and checks the keys that reached the fake.
+func runEnvironmentCase(t *testing.T, tt *environment, fake *fakeKinesis) {
+	t.Helper()
+
+	exp := &kinesisexporter.Exporter{
+		Settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
+	}
+	if !tt.noConfig {
+		exp.AwsConfig = connection(fake)
+	}
+
+	err := exp.Export(logctx.With(t.Context(), slog.Default()), newEvents(1))
+
+	if tt.wantErr != "" {
+		require.ErrorContains(t, err, tt.wantErr)
+		assert.Empty(t, fake.all(), "nothing is sent when the chain cannot be loaded")
+	} else {
+		require.NoError(t, err)
+	}
+
+	if tt.thenEnv != nil {
+		for key, value := range tt.thenEnv {
+			t.Setenv(key, value)
+		}
+
+		require.NoError(t, exp.Export(logctx.With(t.Context(), slog.Default()), newEvents(1)))
+	}
+
+	keyIDs := make([]string, 0, len(tt.wantKeyIDs))
+	for _, got := range fake.all() {
+		keyIDs = append(keyIDs, got.keyID)
+	}
+
+	assert.Equal(t, tt.wantKeyIDs, keyIDs)
 }

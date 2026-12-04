@@ -75,52 +75,17 @@ func receiveAll(t *testing.T, client *sqs.Client, queueURL string, want int) []r
 	)
 
 	rep := gopherstack.Poll(ctx, callTimeout, 50*time.Millisecond, func(calls *gopherstack.Calls) bool {
-		var out *sqs.ReceiveMessageOutput
-
-		err := calls.Do("ReceiveMessage", func(ctx context.Context) error {
-			var receiveErr error
-
-			out, receiveErr = client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
-				QueueUrl: aws.String(queueURL), MaxNumberOfMessages: 10, WaitTimeSeconds: 1,
-				MessageAttributeNames: []string{"All"},
-			})
-			if receiveErr != nil {
-				return fmt.Errorf("receive message: %w", receiveErr)
-			}
-
-			return nil
-		})
+		out, err := receiveOnce(calls, client, queueURL)
 		if err != nil {
 			return false
 		}
 
 		for _, msg := range out.Messages {
-			var e *exporter.FeatureEvent
-			require.NoError(t, jsonv2.Unmarshal([]byte(aws.ToString(msg.Body)), &e, jsonkit.Lenient()))
-
-			r := received{event: e}
-			if a, ok := msg.MessageAttributes["emitter"]; ok {
-				r.emitter = aws.ToString(a.StringValue)
-			}
+			r := parseReceived(t, &msg)
 
 			// A failed delete fails the test: the polling stops after this step and the test reports the delete
 			// error, whatever the receives would have done afterwards.
-			deleteErr = calls.Do("DeleteMessage", func(ctx context.Context) error {
-				_, delErr := client.DeleteMessage(
-					ctx,
-					&sqs.DeleteMessageInput{QueueUrl: aws.String(queueURL), ReceiptHandle: msg.ReceiptHandle},
-				)
-				if delErr == nil {
-					return nil
-				}
-
-				code := "no API code"
-				if apiErr, ok := errors.AsType[smithy.APIError](delErr); ok {
-					code = apiErr.ErrorCode()
-				}
-
-				return fmt.Errorf("%w (%s)", errDelete, code)
-			})
+			deleteErr = deleteOne(calls, client, queueURL, &msg)
 			if deleteErr != nil {
 				calls.Stop()
 
@@ -139,6 +104,70 @@ func receiveAll(t *testing.T, client *sqs.Client, queueURL string, want int) []r
 	require.Len(t, got, want, "%s", rep)
 
 	return got
+}
+
+// receiveOnce does one ReceiveMessage call of the poll.
+func receiveOnce(calls *gopherstack.Calls, client *sqs.Client, queueURL string) (*sqs.ReceiveMessageOutput, error) {
+	var out *sqs.ReceiveMessageOutput
+
+	err := calls.Do("ReceiveMessage", func(ctx context.Context) error {
+		var receiveErr error
+
+		out, receiveErr = client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
+			QueueUrl: aws.String(queueURL), MaxNumberOfMessages: 10, WaitTimeSeconds: 1,
+			MessageAttributeNames: []string{"All"},
+		})
+		if receiveErr != nil {
+			return fmt.Errorf("receive message: %w", receiveErr)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("receive once: %w", err)
+	}
+
+	return out, nil
+}
+
+// parseReceived decodes the event and the emitter attribute of a message.
+func parseReceived(t *testing.T, msg *sqstypes.Message) received {
+	t.Helper()
+
+	var e *exporter.FeatureEvent
+	require.NoError(t, jsonv2.Unmarshal([]byte(aws.ToString(msg.Body)), &e, jsonkit.Lenient()))
+
+	r := received{event: e}
+	if a, ok := msg.MessageAttributes["emitter"]; ok {
+		r.emitter = aws.ToString(a.StringValue)
+	}
+
+	return r
+}
+
+// deleteOne deletes a message. An error carries the code of the API error and not its text.
+func deleteOne(calls *gopherstack.Calls, client *sqs.Client, queueURL string, msg *sqstypes.Message) error {
+	err := calls.Do("DeleteMessage", func(ctx context.Context) error {
+		_, delErr := client.DeleteMessage(
+			ctx,
+			&sqs.DeleteMessageInput{QueueUrl: aws.String(queueURL), ReceiptHandle: msg.ReceiptHandle},
+		)
+		if delErr == nil {
+			return nil
+		}
+
+		code := "no API code"
+		if apiErr, ok := errors.AsType[smithy.APIError](delErr); ok {
+			code = apiErr.ErrorCode()
+		}
+
+		return fmt.Errorf("%w (%s)", errDelete, code)
+	})
+	if err != nil {
+		return fmt.Errorf("delete message: %w", err)
+	}
+
+	return nil
 }
 
 func events(n int) []exporter.ExportableEvent {

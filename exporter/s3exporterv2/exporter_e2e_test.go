@@ -83,6 +83,23 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 	return batches, lines
 }
 
+// e2eExportCase is a row of TestE2E_Export.
+type e2eExportCase struct {
+	check        func(t *testing.T, content []byte, nbEvents int)
+	name         string
+	format       string
+	s3Path       string
+	filename     string
+	csvTemplate  string
+	wantKeyRegex string
+	// batches, when set, replaces nbEvents: one Export call per batch, all inside the frozen clock of the package.
+	batches [][]exporter.ExportableEvent
+	// wantLines are all the lines of all the objects of a row with batches (in any order).
+	wantLines []string
+	nbEvents  int
+	wantKeys  int
+}
+
 func TestE2E_Export(t *testing.T) {
 	t.Parallel()
 	srv := gopherstack.Connect(t)
@@ -90,21 +107,7 @@ func TestE2E_Export(t *testing.T) {
 
 	flushes, flushLines := flushedEvents(6, 3)
 
-	tests := []struct {
-		check        func(t *testing.T, content []byte, nbEvents int)
-		name         string
-		format       string
-		s3Path       string
-		filename     string
-		csvTemplate  string
-		wantKeyRegex string
-		// batches, when set, replaces nbEvents: one Export call per batch, all inside the frozen clock of the package.
-		batches [][]exporter.ExportableEvent
-		// wantLines are all the lines of all the objects of a row with batches (in any order).
-		wantLines []string
-		nbEvents  int
-		wantKeys  int
-	}{
+	tests := []e2eExportCase{
 		{
 			name: "6 flushes in one second with the default name give 6 objects", format: formatJSON,
 			s3Path:  "flushes/default",
@@ -201,44 +204,52 @@ func TestE2E_Export(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			bucket := srv.CreateBucket(t, "exp")
-			cfg := srv.MustAwsConfig(t)
-			exp := &s3exporterv2.Exporter{
-				Bucket: bucket, AwsConfig: &cfg, Format: tt.format, S3Path: tt.s3Path,
-				Filename: tt.filename, CsvTemplate: tt.csvTemplate,
-			}
 
-			batches := tt.batches
-			if len(batches) == 0 {
-				batches = [][]exporter.ExportableEvent{events(tt.nbEvents)}
-			}
-
-			for _, batch := range batches {
-				require.NoError(t, exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), batch))
-			}
-
-			keys := srv.ListKeys(t, bucket, "")
-			require.Len(t, keys, tt.wantKeys, "keys: %v", keys)
-
-			for _, key := range keys {
-				assert.Regexp(t, tt.wantKeyRegex, key)
-			}
-
-			if len(tt.batches) > 0 {
-				got := make([]string, 0, len(tt.wantLines))
-
-				for _, key := range keys {
-					got = append(got, strings.Split(strings.TrimSpace(string(srv.GetObject(t, bucket, key))), "\n")...)
-				}
-
-				assert.ElementsMatch(t, tt.wantLines, got, "events lost or duplicated")
-
-				return
-			}
-
-			tt.check(t, srv.GetObject(t, bucket, keys[0]), tt.nbEvents)
+			runE2EExport(t, srv, &tt)
 		})
 	}
+}
+
+// runE2EExport exports the events of the row to a new bucket and checks the keys and the objects.
+func runE2EExport(t *testing.T, srv *gopherstack.Server, tt *e2eExportCase) {
+	t.Helper()
+
+	bucket := srv.CreateBucket(t, "exp")
+	cfg := srv.MustAwsConfig(t)
+	exp := &s3exporterv2.Exporter{
+		Bucket: bucket, AwsConfig: &cfg, Format: tt.format, S3Path: tt.s3Path,
+		Filename: tt.filename, CsvTemplate: tt.csvTemplate,
+	}
+
+	batches := tt.batches
+	if len(batches) == 0 {
+		batches = [][]exporter.ExportableEvent{events(tt.nbEvents)}
+	}
+
+	for _, batch := range batches {
+		require.NoError(t, exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), batch))
+	}
+
+	keys := srv.ListKeys(t, bucket, "")
+	require.Len(t, keys, tt.wantKeys, "keys: %v", keys)
+
+	for _, key := range keys {
+		assert.Regexp(t, tt.wantKeyRegex, key)
+	}
+
+	if len(tt.batches) > 0 {
+		got := make([]string, 0, len(tt.wantLines))
+
+		for _, key := range keys {
+			got = append(got, strings.Split(strings.TrimSpace(string(srv.GetObject(t, bucket, key))), "\n")...)
+		}
+
+		assert.ElementsMatch(t, tt.wantLines, got, "events lost or duplicated")
+
+		return
+	}
+
+	tt.check(t, srv.GetObject(t, bucket, keys[0]), tt.nbEvents)
 }
 
 func checkJSON(t *testing.T, content []byte, n int) {

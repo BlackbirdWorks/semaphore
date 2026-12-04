@@ -755,6 +755,37 @@ func TestEventStore_ProcessPendingBatchesLimitDuringExport(t *testing.T) {
 	}
 }
 
+// processLaggingBatch lets the consumer "lagging" export its batch: the events it got are returned. The event
+// during, when set, is added to the store while the batch is in flight; with fail the batch fails.
+func processLaggingBatch(
+	batches batchProcessor, store exporter.EventStore[*exporter.FeatureEvent], fail bool, during *exporter.FeatureEvent,
+) ([]string, error) {
+	var got []string
+
+	err := batches.ProcessPendingBatches(
+		"lagging", 1<<20, func(_ context.Context, batch []*exporter.FeatureEvent) error {
+			for _, event := range batch {
+				got = append(got, event.Key)
+			}
+
+			if during != nil {
+				store.Add(during)
+			}
+
+			if fail {
+				return assert.AnError
+			}
+
+			return nil
+		},
+	)
+	if err != nil {
+		return got, fmt.Errorf("process pending batches: %w", err)
+	}
+
+	return got, nil
+}
+
 // TestEventStore_LaggardEvictionSparesTheBatchInFlight: a full store does not make the consumer that is furthest behind
 // give up an event of the batch it is exporting. The new event is dropped (counted once) instead, and when the batch
 // fails its events are still in the store and go out on the next flush.
@@ -788,11 +819,7 @@ func TestEventStore_LaggardEvictionSparesTheBatchInFlight(t *testing.T) {
 			store := exporter.NewEventStoreWithLimit[*exporter.FeatureEvent](time.Hour, 4, nil)
 			t.Cleanup(store.Stop)
 
-			batches, ok := store.(interface {
-				ProcessPendingBatches(
-					consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
-				) error
-			})
+			batches, ok := store.(batchProcessor)
 			require.True(t, ok)
 
 			store.AddConsumer("lagging")
@@ -808,30 +835,7 @@ func TestEventStore_LaggardEvictionSparesTheBatchInFlight(t *testing.T) {
 			require.NoError(t, store.ProcessPendingEvents("healthy", consumeAll))
 
 			run := func(fail bool, during *exporter.FeatureEvent) ([]string, error) {
-				var got []string
-
-				err := batches.ProcessPendingBatches(
-					"lagging", 1<<20, func(_ context.Context, batch []*exporter.FeatureEvent) error {
-						for _, event := range batch {
-							got = append(got, event.Key)
-						}
-
-						if during != nil {
-							store.Add(during)
-						}
-
-						if fail {
-							return assert.AnError
-						}
-
-						return nil
-					},
-				)
-				if err != nil {
-					return got, fmt.Errorf("process pending batches: %w", err)
-				}
-
-				return got, nil
+				return processLaggingBatch(batches, store, fail, during)
 			}
 
 			first, err := run(tt.failFirst, bytesEvent("a5"))
@@ -930,23 +934,49 @@ var (
 
 type droppedCounter interface{ DroppedEvents() int64 }
 
+// consumeAndKeys consumes everything for the consumer "c" with the given process error, checks the error
+// against wantErr and returns the keys that were exported, in order.
+func consumeAndKeys(
+	t *testing.T, store exporter.EventStore[testhelpers.ExportableMockEvent], consumeErr error, wantErr string,
+) []string {
+	t.Helper()
+
+	var out []testhelpers.ExportableMockEvent
+
+	err := store.ProcessPendingEvents("c", process(&out, consumeErr))
+	if wantErr != "" {
+		require.EqualError(t, err, wantErr)
+	} else {
+		require.NoError(t, err)
+	}
+
+	return slices.Collect(func(yield func(string) bool) {
+		for _, e := range out {
+			if !yield(e.GetKey()) {
+				return
+			}
+		}
+	})
+}
+
+// process returns a consumer function that appends what it is given to out, or fails with err.
+func process(
+	out *[]testhelpers.ExportableMockEvent,
+	err error,
+) func(context.Context, []testhelpers.ExportableMockEvent) error {
+	return func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
+		if err != nil {
+			return err
+		}
+
+		*out = append(*out, events...)
+
+		return nil
+	}
+}
+
 func Test_EventStoreWithLimit(t *testing.T) {
 	t.Parallel()
-
-	process := func(
-		out *[]testhelpers.ExportableMockEvent,
-		err error,
-	) func(context.Context, []testhelpers.ExportableMockEvent) error {
-		return func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
-			if err != nil {
-				return err
-			}
-
-			*out = append(*out, events...)
-
-			return nil
-		}
-	}
 
 	tests := []struct {
 		consumeErr     error
@@ -994,23 +1024,11 @@ func Test_EventStoreWithLimit(t *testing.T) {
 				store.Add(testhelpers.NewExportableMockEvent(fmt.Sprintf("e%d", i)))
 			}
 
-			var out []testhelpers.ExportableMockEvent
+			var gotOut []string
 			if tt.consume {
-				err := store.ProcessPendingEvents("c", process(&out, tt.consumeErr))
-				if tt.wantConsumeErr != "" {
-					require.EqualError(t, err, tt.wantConsumeErr)
-				} else {
-					require.NoError(t, err)
-				}
+				gotOut = consumeAndKeys(t, store, tt.consumeErr, tt.wantConsumeErr)
 			}
 
-			gotOut := slices.Collect(func(yield func(string) bool) {
-				for _, e := range out {
-					if !yield(e.GetKey()) {
-						return
-					}
-				}
-			})
 			assert.Equal(t, tt.wantOut, gotOut)
 
 			for i := range tt.addsAfter {
