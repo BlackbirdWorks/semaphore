@@ -310,3 +310,28 @@ func TestRedactURLError_KeepsTheChain(t *testing.T) {
 	require.ErrorIs(t, got, errBoom)
 	assert.Equal(t, "calling https://h.example/p: boom", got.Error())
 }
+
+func TestErrorText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		err  error
+		name string
+		want string
+	}{
+		{name: "nil", err: nil, want: ""},
+		{name: "no URL", err: errBoom, want: "boom"},
+		{
+			name: "a URL in the text", want: "the store failed: https://h.example/x: boom",
+			err: fmt.Errorf("the store failed: https://u:p@h.example/x?sig=SECRETMARKER#f: %w", errBoom),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, urlredact.ErrorText(tt.err))
+		})
+	}
+}

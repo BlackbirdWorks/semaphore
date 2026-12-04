@@ -21,7 +21,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
-	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -588,10 +587,6 @@ func TestLogger_URLs(t *testing.T) {
 			want: `"error":"Get \"` + clean + `\": boom"`,
 		},
 		{name: "an error with no URL", attr: slogkit.Err(errBoom), want: `"error":"boom"`},
-		{
-			name: "a secret path value",
-			attr: slog.Any("hook", urlredact.ParseSecretPath(raw)), want: `"hook":"https://host.example"`,
-		},
 	}
 
 	for _, tt := range tests {

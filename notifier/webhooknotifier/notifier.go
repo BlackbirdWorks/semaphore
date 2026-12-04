@@ -85,7 +85,9 @@ type webhookReqBody struct {
 //	  }
 //	}
 type Notifier struct {
-	httpClient httpclient.HTTPClient
+	// HTTPClient sends the requests; nil is the default client. The relay gives one with client spans that record the
+	// scheme and the host of the URL only (its path is the secret).
+	HTTPClient httpclient.HTTPClient
 	// Meta (optional) information that you want to send to your webhook
 	Meta map[string]string
 	// Headers (optional) the list of Headers to send to the endpoint
@@ -129,7 +131,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	request.Header = c.requestHeaders(payload)
 
-	response, err := c.httpClient.Do(request)
+	response, err := c.HTTPClient.Do(request)
 	// Log if something went wrong while calling the webhook.
 	if err != nil {
 		return fmt.Errorf("error: while calling webhook: %w", urlredact.RedactSecretPathError(err))
@@ -146,8 +148,8 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 // setup prepares the notifier for its first notification: the HTTP client and the meta data of the request.
 func (c *Notifier) setup() {
-	if c.httpClient == nil {
-		c.httpClient = httpclient.DefaultHTTPClient()
+	if c.HTTPClient == nil {
+		c.HTTPClient = httpclient.DefaultHTTPClient()
 	}
 
 	if c.Meta == nil {

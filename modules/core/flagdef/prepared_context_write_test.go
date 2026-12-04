@@ -207,13 +207,43 @@ func TestPreparedContext_ConcurrentWrites(t *testing.T) {
 		assert.NotContains(t, shared.GetCustom(), addedAttr)
 	})
 
-	// writers and readers of ONE value
-	runParallel(200, func(i int) {
-		shared.AddCustomAttribute("n", i)
+	// half of the goroutines write the key n of ONE value, the other half evaluate flags whose rules read it
+	reads := []*flagdef.InternalFlag{
+		queryFlag(t, svc, `n ge 0 or plan eq "pro"`),
+		queryFlag(t, svc, `{"or": [{">=": [{"var": "n"}, 0]}, {"==": [{"var": "plan"}, "pro"]}]}`),
+	}
 
-		value, _ := flags[0].Value("f", shared, flagdef.Context{Service: svc})
-		assert.Equal(t, true, value)
-		assert.Contains(t, shared.GetCustom(), "n")
+	runParallel(200, func(i int) {
+		if i%2 == 0 {
+			shared.AddCustomAttribute("n", i)
+
+			return
+		}
+
+		for _, flag := range reads {
+			value, _ := flag.Value("f", shared, flagdef.Context{Service: svc})
+			assert.Equal(t, true, value, "the plan is pro whatever n is")
+		}
+	})
+
+	// the same on forks: a fork writes n, and the rule that reads it sees the write of its own fork only
+	onlyN := []*flagdef.InternalFlag{
+		queryFlag(t, svc, `n ge 0`),
+		queryFlag(t, svc, `{">=": [{"var": "n"}, 0]}`),
+	}
+
+	forkBase := shared.Fork()
+
+	runParallel(200, func(i int) {
+		forked := forkBase.Fork()
+		if i%2 == 0 {
+			forked.AddCustomAttribute("n", i)
+		}
+
+		for _, flag := range onlyN {
+			value, _ := flag.Value("f", forked, flagdef.Context{Service: svc})
+			assert.Equal(t, true, value, "n was written before the fork (the shared value has it) or by this fork")
+		}
 	})
 }
 

@@ -28,7 +28,11 @@ import (
 // The request that base receives keeps its real URL, with the trace headers the instrumentation injected, and the
 // caller gets the response of base (its Request is the real request) and the error of base (its type and its chain),
 // unchanged.
-func (p Providers) Transport(base http.RoundTripper) http.RoundTripper {
+//
+// A client whose URL path is a secret (a Slack, Discord, Microsoft Teams or webhook URL) passes [WithSecretPath]: the
+// span then records the scheme and the host only, and the error that reaches it has the same reduction
+// ([urlredact.RedactSecretPathError]).
+func (p Providers) Transport(base http.RoundTripper, opts ...TransportOption) http.RoundTripper {
 	if p.TracerProvider == nil {
 		return base
 	}
@@ -37,16 +41,37 @@ func (p Providers) Transport(base http.RoundTripper) http.RoundTripper {
 		base = http.DefaultTransport
 	}
 
-	opts := []otelhttp.Option{
+	var cfg transportConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+
+	otelOpts := []otelhttp.Option{
 		otelhttp.WithTracerProvider(p.TracerProvider),
 		otelhttp.WithPropagators(p.Propagator),
 	}
 
 	if p.MeterProvider != nil {
-		opts = append(opts, otelhttp.WithMeterProvider(p.MeterProvider))
+		otelOpts = append(otelOpts, otelhttp.WithMeterProvider(p.MeterProvider))
 	}
 
-	return &redactedTransport{traced: otelhttp.NewTransport(&realTransport{base: base}, opts...), base: base}
+	return &redactedTransport{
+		traced: otelhttp.NewTransport(&realTransport{base: base, secretPath: cfg.secretPath}, otelOpts...),
+		base:   base, secretPath: cfg.secretPath,
+	}
+}
+
+// TransportOption changes the instrumented transport of [Providers.Transport].
+type TransportOption func(*transportConfig)
+
+type transportConfig struct {
+	secretPath bool
+}
+
+// WithSecretPath is for a client whose URL path is a secret: the span records the scheme and the host of the URL, not
+// its path, and the status of a failed call is reduced the same way.
+func WithSecretPath() TransportOption {
+	return func(c *transportConfig) { c.secretPath = true }
 }
 
 // callKey is the context key of the realCall of one round trip.
@@ -65,6 +90,8 @@ type redactedTransport struct {
 	traced http.RoundTripper
 	// base is the transport the caller gave, kept to forward CloseIdleConnections to it.
 	base http.RoundTripper
+	// secretPath records scheme and host only, see [WithSecretPath].
+	secretPath bool
 }
 
 func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -72,6 +99,10 @@ func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 
 	shown := req.Clone(context.WithValue(req.Context(), callKey{}, call))
 	shown.URL = urlredact.WithoutSecrets(req.URL)
+
+	if t.secretPath {
+		shown.URL.Path, shown.URL.RawPath, shown.URL.Opaque = "", "", ""
+	}
 
 	resp, err := t.traced.RoundTrip(shown)
 	if call.err != nil {
@@ -97,7 +128,8 @@ func (t *redactedTransport) CloseIdleConnections() {
 // realTransport is the inner transport, below the instrumentation: it sends the real request and gives the
 // instrumentation the error without the URL.
 type realTransport struct {
-	base http.RoundTripper
+	base       http.RoundTripper
+	secretPath bool
 }
 
 func (t *realTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -111,7 +143,11 @@ func (t *realTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.base.RoundTrip(&sent)
 	if err != nil {
 		call.err = err
-		call.shown = urlredact.RedactURLError(err)
+		if t.secretPath {
+			call.shown = urlredact.RedactSecretPathError(err)
+		} else {
+			call.shown = urlredact.RedactURLError(err)
+		}
 
 		return resp, call.shown
 	}
@@ -123,6 +159,6 @@ func (t *realTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // transport of [Providers.Transport]: with tracing off it is the client of the seam as it is, with the transport
 // unchanged. It lives here and not in the package of the seam, which stays free of the instrumentation packages (the
 // WebAssembly build of the engine imports it).
-func (p Providers) HTTPClient(timeout time.Duration, base http.RoundTripper) *http.Client {
-	return httpclient.NewHTTPClient(timeout, p.Transport(base))
+func (p Providers) HTTPClient(timeout time.Duration, base http.RoundTripper, opts ...TransportOption) *http.Client {
+	return httpclient.NewHTTPClient(timeout, p.Transport(base, opts...))
 }

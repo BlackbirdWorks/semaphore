@@ -9,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -72,4 +73,26 @@ func (b Builder) azureOptions() *azblob.ClientOptions {
 	}
 
 	return &azblob.ClientOptions{Transport: &http.Client{Transport: providers.Transport(nil)}}
+}
+
+// webhookClient is the HTTP client of the kinds whose URL path is a secret (the chat notifiers, the webhook notifier and
+// the webhook exporter): with tracing on, every request has a client span that records the scheme and the host of the
+// URL only, and with tracing off it is nil, the default client of the kind.
+func (b Builder) webhookClient() *http.Client {
+	providers := b.tracing()
+	if !providers.Enabled() {
+		return nil
+	}
+
+	return providers.HTTPClient(0, nil, tracing.WithSecretPath())
+}
+
+// webhookDoer is [Builder.webhookClient] for a field that is an interface: a nil client is a nil interface, not an
+// interface that holds a nil pointer.
+func (b Builder) webhookDoer() httpclient.HTTPClient {
+	if client := b.webhookClient(); client != nil {
+		return client
+	}
+
+	return nil
 }

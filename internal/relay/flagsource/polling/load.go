@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // problem is why an object cannot be used: a fact about the object, worded for the log, never a value of it.
@@ -526,7 +527,7 @@ func unreadable(err error, limit int64) (*entry, error) {
 	}
 
 	if errors.Is(err, ratelimit.ErrRateLimited) {
-		return &entry{problem: problemf(flagsource.ReasonUnavailable, "%s", err.Error()), transient: true}, nil
+		return &entry{problem: problemf(flagsource.ReasonUnavailable, "%s", urlredact.ErrorText(err)), transient: true}, nil
 	}
 
 	fetch, ok := errors.AsType[*objectstore.FetchError](err)

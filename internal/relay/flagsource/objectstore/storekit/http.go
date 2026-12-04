@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // Causes of the HTTP side of the stores (the HTTP store and the two cloud stores, which send their requests the same
@@ -271,12 +272,15 @@ func RetryAfterAt(value string, bound time.Duration, now time.Time) time.Duratio
 // TransportFailure maps an error of the client: a refused redirect is final, the rest (network, timeout, TLS,
 // cancellation) is retryable. The address is dropped from the cause: the error then holds no part of the request.
 func TransportFailure(err error) error {
-	cause := err
-	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+	// what is kept holds no URL with a secret: the URLs in the text of the cause (a redirect target) are reduced
+	reduced := urlredact.RedactURLError(err)
+
+	cause := reduced
+	if urlErr, ok := errors.AsType[*url.Error](reduced); ok {
 		cause = urlErr.Err
 	}
 
-	if errors.Is(err, ErrHTTPRedirectRefused) || errors.Is(err, ErrHTTPCleartextRefused) {
+	if errors.Is(reduced, ErrHTTPRedirectRefused) || errors.Is(reduced, ErrHTTPCleartextRefused) {
 		return &objectstore.FetchError{Err: cause, Reason: objectstore.ReasonDenied}
 	}
 

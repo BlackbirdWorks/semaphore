@@ -20,11 +20,6 @@ const trailingPunctuation = ".,;:!)]}>"
 
 var embeddedURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"']*`)
 
-// The rule of this package: a URL in a log, an error or a status shows its scheme, host and path, never the user info,
-// the query or the fragment ([WithoutSecrets], [RedactURL], [RedactURLError]). A kind whose PATH is the secret (a
-// Slack, Discord or Microsoft Teams webhook, a generic webhook) shows scheme and host only ([SecretPath],
-// [RedactSecretPathError]). A secret in the path of any other kind is shown: do not put one there.
-
 // RedactURLError reduces every URL in the text of err by the rule of the package (scheme, host and path stay): the URL
 // of a [*url.Error] and the URLs that a plain text error quotes (a wrapped chain, a cause that quotes a redirect
 // target). The operation and the root cause are kept so the error stays actionable, and the chain stays: [errors.Is]
@@ -35,6 +30,16 @@ var embeddedURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"']*`)
 // error stays reachable through [errors.Unwrap]: do not print what it unwraps to.
 func RedactURLError(err error) error {
 	return redactError(err, false)
+}
+
+// ErrorText is the text of err with the URLs in it reduced by the rule of the package: the text to put in a status, a
+// problem or an event that an operator reads. A nil error is the empty text.
+func ErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	return RedactURLError(err).Error()
 }
 
 // RedactSecretPathError is [RedactURLError] for a kind whose URL path is the secret: only the scheme and the host of
@@ -151,7 +156,7 @@ func (e *textError) Unwrap() error { return e.err }
 
 // WithoutSecrets returns a copy of u that is safe to record: the user info, the query string and the fragment are
 // dropped, the scheme, the host and the path are kept (the rule of the package, and of the client spans). The path of a
-// client that carries a token in it must not use it: see [SecretPath].
+// client that carries a token in it must not use it: see [RedactSecretPathError].
 func WithoutSecrets(u *url.URL) *url.URL {
 	if u == nil {
 		return nil

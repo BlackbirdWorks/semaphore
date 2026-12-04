@@ -44,7 +44,9 @@ func escapeSlack(s string) string {
 
 // Notifier is the component in charge of sending flag changes to Slack.
 type Notifier struct {
-	httpClient      httpclient.HTTPClient
+	// HTTPClient sends the requests; nil is the default client. The relay gives one with client spans that record the
+	// scheme and the host of the URL only (its path is the secret).
+	HTTPClient      httpclient.HTTPClient
 	SlackWebhookURL string
 	init            sync.Once
 }
@@ -57,8 +59,8 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	// init the notifier
 	c.init.Do(func() {
-		if c.httpClient == nil {
-			c.httpClient = httpclient.DefaultHTTPClient()
+		if c.HTTPClient == nil {
+			c.HTTPClient = httpclient.DefaultHTTPClient()
 		}
 	})
 
@@ -82,7 +84,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	request.Header.Set("Content-Type", "application/json")
 
-	response, err := c.httpClient.Do(request)
+	response, err := c.HTTPClient.Do(request)
 	if err != nil {
 		return fmt.Errorf(
 			"error: (Slack Notifier) error: while calling webhook: %w",

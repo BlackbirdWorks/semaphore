@@ -14,6 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -281,4 +283,82 @@ func TestProviders_Transport_CloseIdleConnections(t *testing.T) {
 	// a base that is not an http.Transport is fine
 	plain := &http.Client{Transport: providers.Transport(urlErrorTransport{})}
 	assert.NotPanics(t, plain.CloseIdleConnections)
+}
+
+// A client whose URL path is a secret (WithSecretPath): the span has the scheme and the host and nothing else of the
+// URL, no header content, and the status of a failed call is reduced the same way. The request that is sent is intact.
+func TestProviders_Transport_SecretPath(t *testing.T) {
+	t.Parallel()
+
+	const hookPath = "/services/" + secret + "/token"
+
+	t.Run("a call that works", func(t *testing.T) {
+		t.Parallel()
+
+		providers, sink, _ := newProviders(t)
+		rec := &recorder{}
+		server := httptest.NewServer(rec)
+		t.Cleanup(server.Close)
+
+		client := &http.Client{Transport: providers.Transport(server.Client().Transport, tracing.WithSecretPath())}
+
+		req, err := http.NewRequestWithContext(
+			t.Context(), http.MethodPost, server.URL+hookPath+"?key="+secret, http.NoBody)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer "+secret)
+
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+
+		rec.mu.Lock()
+		require.Len(t, rec.seen, 1)
+		assert.Equal(t, hookPath+"?key="+secret, rec.seen[0].requestURI, "the server gets the real URL")
+		assert.NotEmpty(t, rec.seen[0].traceparent)
+		rec.mu.Unlock()
+
+		ended := sink.Ended()
+		require.Len(t, ended, 1, "the call has a span")
+
+		var full string
+
+		for _, kv := range ended[0].Attributes() {
+			if string(kv.Key) == "url.full" {
+				full = kv.Value.AsString()
+			}
+		}
+
+		assert.Equal(t, server.URL, full)
+
+		for _, text := range allText(ended[0]) {
+			assert.NotContains(t, text, secret)
+		}
+	})
+
+	t.Run("a call that fails", func(t *testing.T) {
+		t.Parallel()
+
+		providers, sink, _ := newProviders(t)
+		client := &http.Client{Transport: providers.Transport(urlErrorTransport{}, tracing.WithSecretPath())}
+
+		req, err := http.NewRequestWithContext(
+			t.Context(), http.MethodPost, "https://hooks.example.test"+hookPath+"?key="+secret, http.NoBody)
+		require.NoError(t, err)
+
+		resp, err := client.Do(req)
+		require.ErrorIs(t, err, errBoom)
+
+		if resp != nil {
+			require.NoError(t, resp.Body.Close())
+		}
+
+		ended := sink.Ended()
+		require.Len(t, ended, 1)
+		assert.Equal(t, "Error", ended[0].Status().Code.String())
+		assert.Contains(t, ended[0].Status().Description, "https://hooks.example.test")
+
+		for _, text := range allText(ended[0]) {
+			assert.NotContains(t, text, secret)
+		}
+	})
 }

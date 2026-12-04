@@ -345,7 +345,9 @@ func (b Builder) webhookExporter(id *identity, exp *bootstrap.Exporter) (builtEx
 	}
 
 	return builtExporter{
-		Exporter: &webhookexporter.Exporter{EndpointURL: endpoint, Secret: secret, Meta: exp.Meta, Headers: headers},
+		Exporter: &webhookexporter.Exporter{
+			EndpointURL: endpoint, Secret: secret, Meta: exp.Meta, Headers: headers, HTTPClient: b.webhookDoer(),
+		},
 	}, nil
 }
 

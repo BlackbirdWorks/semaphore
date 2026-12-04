@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // DefaultChangeBuffer is the default size of the change channel.
@@ -602,7 +603,7 @@ func (e *Engine) logRejection(ctx context.Context, rejection *SegmentRejection, 
 }
 
 func (e *Engine) reject(generation uint64, code string, err error) contentPlan {
-	res := Reload{Outcome: OutcomeRejected, Code: code, Generation: generation, Detail: err.Error()}
+	res := Reload{Outcome: OutcomeRejected, Code: code, Generation: generation, Detail: urlredact.ErrorText(err)}
 	e.noteRejected(res)
 
 	return contentPlan{res: res}
@@ -612,7 +613,7 @@ func (e *Engine) planBootstrap(cfg *bootstrap.Config) bootPlan {
 	admin, err := ResolveAdminKeys(cfg, e.secrets)
 	if err != nil {
 		res := Reload{
-			Outcome: OutcomeRejected, Code: CodeInvalidBootstrap, Generation: e.cur.Generation, Detail: err.Error(),
+			Outcome: OutcomeRejected, Code: CodeInvalidBootstrap, Generation: e.cur.Generation, Detail: urlredact.ErrorText(err),
 		}
 		e.noteRejected(res)
 

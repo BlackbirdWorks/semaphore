@@ -95,11 +95,11 @@ func (b Builder) chatNotifier(id *identity, spec *bootstrap.Notifier) (builtNoti
 
 	switch spec.Kind {
 	case bootstrap.NotifierSlack:
-		return builtNotifier{Notifier: &slacknotifier.Notifier{SlackWebhookURL: url}}, nil
+		return builtNotifier{Notifier: &slacknotifier.Notifier{SlackWebhookURL: url, HTTPClient: b.webhookDoer()}}, nil
 	case bootstrap.NotifierMicrosoftTeams:
-		return builtNotifier{Notifier: &microsoftteamsnotifier.Notifier{MicrosoftTeamsWebhookURL: url}}, nil
+		return builtNotifier{Notifier: &microsoftteamsnotifier.Notifier{MicrosoftTeamsWebhookURL: url, HTTPClient: b.webhookClient()}}, nil
 	default: // bootstrap.NotifierDiscord
-		return builtNotifier{Notifier: &discordnotifier.Notifier{DiscordWebhookURL: url}}, nil
+		return builtNotifier{Notifier: &discordnotifier.Notifier{DiscordWebhookURL: url, HTTPClient: b.webhookDoer()}}, nil
 	}
 }
 
@@ -124,7 +124,7 @@ func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier) (builtN
 	}
 
 	return builtNotifier{Notifier: &webhooknotifier.Notifier{
-		EndpointURL: endpoint, Secret: secret, Meta: spec.Meta, Headers: headers,
+		EndpointURL: endpoint, Secret: secret, Meta: spec.Meta, Headers: headers, HTTPClient: b.webhookDoer(),
 	}}, nil
 }
 
