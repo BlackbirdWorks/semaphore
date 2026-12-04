@@ -135,7 +135,7 @@ func startPostgreSQLAndAddData(t *testing.T, files []string) string {
 	t.Helper()
 
 	ctx := context.TODO()
-	postgreSQLContainer, err := testcontainerpostgres.Run(ctx, "postgres:15-alpine")
+	postgreSQLContainer, err := testcontainerpostgres.Run(ctx, "postgres:19-alpine")
 	require.NoError(t, err)
 
 	connectionString, err := postgreSQLContainer.ConnectionString(ctx, "sslmode=disable")

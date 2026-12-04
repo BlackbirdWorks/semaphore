@@ -69,7 +69,7 @@ word is the same:
 | flag source check that a request asks for | `configsync` | `configsync` |
 | retriever manager | `retriever` | none (no span) |
 | flag runtime engine | `engine` | none |
-| object stores (Dynamo, Mongo, Postgres) | `dynamostore`, `mongostore`, `postgresstore` | none (client spans only, under the span of the pass) |
+| object stores (Dynamo, Mongo, Postgres) | `dynamostore`, `mongostore`, `postgresstore` | none (client spans only, under the span of the pass; none for Mongo for now) |
 | cache directory | `statedir` | none |
 | segment sync (`segmentadmin.SyncRound`) | `segmentsync` | none |
 

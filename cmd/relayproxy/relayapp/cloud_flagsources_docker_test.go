@@ -17,7 +17,7 @@ import (
 func TestE2E_RelayAzureSource(t *testing.T) {
 	t.Parallel()
 
-	emulator, err := azurite.Run(t.Context(), "mcr.microsoft.com/azure-storage/azurite:3.35.0", testcontainers.WithCmd(
+	emulator, err := azurite.Run(t.Context(), "mcr.microsoft.com/azure-storage/azurite:3.38.0", testcontainers.WithCmd(
 		"azurite", "--blobHost", "0.0.0.0", "--queueHost", "0.0.0.0", "--tableHost", "0.0.0.0", "--skipApiVersionCheck",
 	))
 	require.NoError(t, err)

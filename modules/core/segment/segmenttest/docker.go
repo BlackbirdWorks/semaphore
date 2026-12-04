@@ -23,8 +23,8 @@ import (
 
 // Images of the servers that the docker tests start.
 const (
-	ValkeyImage = "docker.io/valkey/valkey:8-alpine"
-	RedisImage  = "docker.io/redis:7-alpine"
+	ValkeyImage = "docker.io/valkey/valkey:9-alpine"
+	RedisImage  = "docker.io/redis:8-alpine"
 
 	clusterNodes    = 3
 	clusterBasePort = 7000
