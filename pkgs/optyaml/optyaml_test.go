@@ -323,7 +323,7 @@ func TestDecode_Bounds(t *testing.T) {
 	}{
 		{name: "minimum", raw: map[string]any{keyCount: 1, keySize: 2, keyDelay: "1s"},
 			want: options{Count: 1, Size: 2, Delay: time.Second}},
-		{name: "maximum", raw: map[string]any{keyCount: 10, "size": 4, keyDelay: "1m"},
+		{name: "maximum", raw: map[string]any{keyCount: 10, keySize: 4, keyDelay: "1m"},
 			want: options{Count: 10, Size: 4, Delay: time.Minute}},
 		{
 			name:    "integer below",
@@ -333,10 +333,10 @@ func TestDecode_Bounds(t *testing.T) {
 		{name: "integer above", raw: map[string]any{keyCount: 11}, wantErr: "expected an integer from 1 to 10"},
 		{
 			name:    "unsigned below",
-			raw:     map[string]any{"size": 1},
+			raw:     map[string]any{keySize: 1},
 			wantErr: "client.size: invalid client setting: expected an integer from 2 to 4",
 		},
-		{name: "unsigned huge", raw: map[string]any{"size": uint64(1) << 63}, wantErr: msgNonNegative},
+		{name: "unsigned huge", raw: map[string]any{keySize: uint64(1) << 63}, wantErr: msgNonNegative},
 		{
 			name:    "duration below",
 			raw:     map[string]any{keyDelay: "1ms"},
