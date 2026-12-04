@@ -531,12 +531,9 @@ func TestS3Store_Head_AgreesWithList(t *testing.T) {
 	require.ErrorIs(t, err, objectstore.ErrNotFound)
 }
 
-// TestS3Store_Operations_UnknownConnection: no connection of that name is a configuration problem for every
-// operation, and nothing goes on the wire.
-func TestS3Store_Operations_UnknownConnection(t *testing.T) {
-	t.Parallel()
-
-	ops := map[string]func(context.Context, *s3store.Store) error{
+// storeOperations are the three operations of the store, each with the key "k", by name.
+func storeOperations() map[string]func(context.Context, *s3store.Store) error {
+	return map[string]func(context.Context, *s3store.Store) error{
 		"get": func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 10})
 			if err != nil {
@@ -562,6 +559,14 @@ func TestS3Store_Operations_UnknownConnection(t *testing.T) {
 			return nil
 		},
 	}
+}
+
+// TestS3Store_Operations_UnknownConnection: no connection of that name is a configuration problem for every
+// operation, and nothing goes on the wire.
+func TestS3Store_Operations_UnknownConnection(t *testing.T) {
+	t.Parallel()
+
+	ops := storeOperations()
 
 	for name, call := range ops {
 		t.Run(name, func(t *testing.T) {
@@ -597,32 +602,7 @@ func TestS3Store_Operations_ContextEnds(t *testing.T) {
 		return context.WithDeadline(context.Background(), time.Unix(1, 0))
 	}
 
-	ops := map[string]func(context.Context, *s3store.Store) error{
-		"get": func(ctx context.Context, s *s3store.Store) error {
-			_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 10})
-			if err != nil {
-				return fmt.Errorf("get: %w", err)
-			}
-
-			return nil
-		},
-		opList: func(ctx context.Context, s *s3store.Store) error {
-			_, err := s.List(ctx, objectstore.ListRequest{})
-			if err != nil {
-				return fmt.Errorf("list: %w", err)
-			}
-
-			return nil
-		},
-		opHead: func(ctx context.Context, s *s3store.Store) error {
-			_, err := s.Head(ctx, "k")
-			if err != nil {
-				return fmt.Errorf("head: %w", err)
-			}
-
-			return nil
-		},
-	}
+	ops := storeOperations()
 
 	causes := []struct {
 		ctx  func() (context.Context, context.CancelFunc)

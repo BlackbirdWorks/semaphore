@@ -60,6 +60,21 @@ func options(env envMap, files fileMap) bootstrap.LoadOptions {
 
 // TestHTTPConnection_StoreConfig: the secrets are read where the file says, the CA bundle through the injected file
 // reader, and every setting reaches the store.
+// assertStoreRefused checks that the build of a store was refused: no store, an error that says wantContain and holds
+// no secret (the canary), and the error wantErr when there is one.
+func assertStoreRefused(t *testing.T, store any, err error, wantContain string, wantErr error) {
+	t.Helper()
+
+	require.Error(t, err)
+	assert.Nil(t, store)
+	assert.Contains(t, err.Error(), wantContain)
+	assert.NotContains(t, err.Error(), "CANARY")
+
+	if wantErr != nil {
+		require.ErrorIs(t, err, wantErr)
+	}
+}
+
 func TestHTTPConnection_StoreConfig(t *testing.T) {
 	t.Parallel()
 

@@ -104,14 +104,7 @@ func TestGitHub_StoreFailures(t *testing.T) {
 
 			store, err := storebuild.GitHub(conn, tt.opts, tracing.Providers{}, nil)
 
-			require.Error(t, err)
-			assert.Nil(t, store)
-			assert.Contains(t, err.Error(), tt.wantContain)
-			assert.NotContains(t, err.Error(), "CANARY")
-
-			if tt.wantErr != nil {
-				require.ErrorIs(t, err, tt.wantErr)
-			}
+			assertStoreRefused(t, store, err, tt.wantContain, tt.wantErr)
 		})
 	}
 }

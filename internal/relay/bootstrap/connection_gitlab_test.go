@@ -1,17 +1,14 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -136,18 +133,13 @@ func TestGitLabConnection_DumpsShowReferencesOnly(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
-	require.NoError(t, err)
-
-	asYAML, err := yaml.Marshal(cfg)
-	require.NoError(t, err)
-
+	forms := encodedForms(t, cfg, "gl", "gitlab")
 	conn := cfg.Connections["gl"]
 
-	for name, out := range map[string]string{
-		"gitlab as json": string(asJSON), "gitlab as yaml": string(asYAML), fmtPlus: fmt.Sprintf(fmtPlus, conn),
-		fmtGo: fmt.Sprintf(fmtGo, conn.Cloud.GitLab.GitlabToken), "%v": fmt.Sprintf("%v", conn.Cloud.GitLab),
-	} {
+	forms[fmtGo] = fmt.Sprintf(fmtGo, conn.Cloud.GitLab.GitlabToken)
+	forms["%v"] = fmt.Sprintf("%v", conn.Cloud.GitLab)
+
+	for name, out := range forms {
 		assert.NotContains(t, out, "CANARY", name)
 	}
 }
@@ -161,18 +153,10 @@ func TestFlagSources_GitLabConnections(t *testing.T) {
 		head = "version: 2\nconnections:\n"
 	)
 
-	for name, doc := range map[string]string{
+	runRequestLimitDocs(t, map[string]string{
 		"gitlab flag set files": head + repo + "flagSets:\n  sources:\n    - {connection: gl, key: sets/a.yaml}\n",
 		"gitlab flag files":     head + repo + "flags:\n  sources:\n    - {connection: gl, key: flags/a.toml}\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
-			require.NoError(t, err)
-			assert.InDelta(t, 3, cfg.Connections["gl"].MaxRequestsPerSecond(), 0)
-		})
-	}
+	}, "gl")
 
 	runParseErrors(t, []parseErrorCase{
 		{

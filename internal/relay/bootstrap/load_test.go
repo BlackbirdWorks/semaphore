@@ -1,14 +1,50 @@
 package bootstrap_test
 
 import (
+	jsonv2 "encoding/json/v2"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+// runRequestLimitDocs parses every document and checks that the connection takes the request limit of 3.
+func runRequestLimitDocs(t *testing.T, docs map[string]string, connName string) {
+	t.Helper()
+
+	for name, doc := range docs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
+			require.NoError(t, err)
+			assert.InDelta(t, 3, cfg.Connections[connName].MaxRequestsPerSecond(), 0)
+		})
+	}
+}
+
+// encodedForms are the JSON, the YAML and the verbose print of the connection of the file, by name, to look for
+// a secret in.
+func encodedForms(t *testing.T, cfg *bootstrap.Config, connName, kind string) map[string]string {
+	t.Helper()
+
+	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	require.NoError(t, err)
+
+	asYAML, err := yaml.Marshal(cfg)
+	require.NoError(t, err)
+
+	return map[string]string{
+		kind + " as json": string(asJSON), kind + " as yaml": string(asYAML),
+		fmtPlus: fmt.Sprintf(fmtPlus, cfg.Connections[connName]),
+	}
+}
 
 // oneConn is a file with one connection, a, that a source can name.
 const pathFlagSetsJitter = "flagSets.jitter"

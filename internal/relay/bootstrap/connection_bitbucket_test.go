@@ -1,17 +1,14 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -141,18 +138,13 @@ func TestBitbucketConnection_DumpsShowReferencesOnly(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
-	require.NoError(t, err)
-
-	asYAML, err := yaml.Marshal(cfg)
-	require.NoError(t, err)
-
+	forms := encodedForms(t, cfg, "bb", "bitbucket")
 	conn := cfg.Connections["bb"]
 
-	for name, out := range map[string]string{
-		"bitbucket as json": string(asJSON), "bitbucket as yaml": string(asYAML), fmtPlus: fmt.Sprintf(fmtPlus, conn),
-		fmtGo: fmt.Sprintf(fmtGo, conn.Cloud.Bitbucket.BitbucketToken), "%v": fmt.Sprintf("%v", conn.Cloud.Bitbucket),
-	} {
+	forms[fmtGo] = fmt.Sprintf(fmtGo, conn.Cloud.Bitbucket.BitbucketToken)
+	forms["%v"] = fmt.Sprintf("%v", conn.Cloud.Bitbucket)
+
+	for name, out := range forms {
 		assert.NotContains(t, out, "CANARY", name)
 	}
 }
@@ -166,18 +158,10 @@ func TestFlagSources_BitbucketConnections(t *testing.T) {
 		head = "version: 2\nconnections:\n"
 	)
 
-	for name, doc := range map[string]string{
+	runRequestLimitDocs(t, map[string]string{
 		"bitbucket flag set files": head + repo + "flagSets:\n  sources:\n    - {connection: bb, key: sets/a.yaml}\n",
 		"bitbucket flag files":     head + repo + "flags:\n  sources:\n    - {connection: bb, key: flags/a.toml}\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
-			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
-			require.NoError(t, err)
-			assert.InDelta(t, 3, cfg.Connections["bb"].MaxRequestsPerSecond(), 0)
-		})
-	}
+	}, "bb")
 
 	runParseErrors(t, []parseErrorCase{
 		{
