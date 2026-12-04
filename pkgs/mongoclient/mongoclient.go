@@ -1,0 +1,66 @@
+// Package mongoclient is the one setting of the MongoDB driver that the relay uses for every connection of type
+// mongodb: the flag source and the segment store build their clients from the same options, so one connection is
+// dialled the same way by both.
+package mongoclient
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+const appName = "semaphore"
+
+var (
+	// ErrURI is the cause of a URI that the driver cannot parse. The cause of the driver is dropped: it may quote a
+	// part of the URI.
+	ErrURI = errors.New("the URI cannot be parsed")
+	// ErrTLS is the cause of a TLS setting that cannot be used (a CA bundle that holds no certificate).
+	ErrTLS = errors.New("the TLS setting cannot be used")
+)
+
+// TLS is the TLS setting of a connection.
+type TLS struct {
+	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on.
+	CABundlePEM []byte
+	// MinVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
+	MinVersion uint16
+}
+
+// Options is the setting of the driver for the URI. The retries of the driver are off: the reader owns the retries
+// and their budget, so one read is one command. timeout is the selection timeout of a server.
+func Options(uri string, setting TLS, timeout time.Duration) (*options.ClientOptions, error) {
+	opts := options.Client().ApplyURI(uri)
+
+	err := opts.Validate()
+	if err != nil {
+		return nil, ErrURI
+	}
+
+	opts.SetAppName(appName).SetRetryReads(false).SetRetryWrites(false).SetServerSelectionTimeout(timeout)
+
+	if opts.TLSConfig != nil || len(setting.CABundlePEM) > 0 {
+		cfg := opts.TLSConfig
+		if cfg == nil {
+			cfg = &tls.Config{MinVersion: tls.VersionTLS12}
+		}
+
+		cfg.MinVersion = max(setting.MinVersion, cfg.MinVersion, tls.VersionTLS12)
+
+		if len(setting.CABundlePEM) > 0 {
+			roots := x509.NewCertPool()
+			if !roots.AppendCertsFromPEM(setting.CABundlePEM) {
+				return nil, ErrTLS
+			}
+
+			cfg.RootCAs = roots
+		}
+
+		opts.SetTLSConfig(cfg)
+	}
+
+	return opts, nil
+}

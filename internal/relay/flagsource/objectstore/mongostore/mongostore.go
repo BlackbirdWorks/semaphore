@@ -3,13 +3,12 @@ package mongostore
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -19,7 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -27,7 +28,6 @@ const (
 	// KeySuffix ends the key of a flag set: the collection is the key without it.
 	KeySuffix = ".json"
 
-	appName      = "semaphore"
 	closeTimeout = 10 * time.Second
 
 	// componentMongoDB is the value of the component attribute of the lines of the store.
@@ -68,6 +68,10 @@ type Config struct {
 	CABundlePEM []byte
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
+	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
+	Wait poller.Waiter
+	// Jitter returns a value in [0, 1) that spreads the pauses of the watch; nil is the random source of the system.
+	Jitter func() float64
 	// RequestTimeout bounds one Get from the request to the last document. Zero means
 	// [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
@@ -82,6 +86,16 @@ type Store struct {
 	database *mongo.Database
 	name     string
 	timeout  time.Duration
+	tracing  tracing.Providers
+	pause    poller.Waiter
+	jitter   func() float64
+	// watches are the cancel functions of the running watches, served the collections the store has read.
+	watches   map[int]context.CancelFunc
+	served    map[string]struct{}
+	state     *watchState
+	nextWatch int
+	mu        sync.Mutex
+	closed    bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -115,40 +129,23 @@ func New(cfg *Config) (*Store, error) {
 
 	return &Store{
 		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
+		tracing: cfg.Tracing, pause: cfg.Wait, jitter: cfg.Jitter, watches: map[int]context.CancelFunc{},
+		served: map[string]struct{}{}, state: &watchState{},
 		logger: logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
 	}, nil
 }
 
-// clientOptions is the setting of the driver. The retries of the driver are off: the reader owns the retries and their
-// budget, so one Get is one find.
+// clientOptions is the setting of the driver, see [mongoclient.Options]. Its causes are the ones of this package.
 func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, error) {
-	opts := options.Client().ApplyURI(c.URI.Reveal())
+	setting := mongoclient.TLS{CABundlePEM: c.CABundlePEM, MinVersion: c.MinTLSVersion}
 
-	err := opts.Validate()
-	if err != nil {
+	opts, err := mongoclient.Options(c.URI.Reveal(), setting, timeout)
+
+	switch {
+	case errors.Is(err, mongoclient.ErrURI):
 		return nil, ErrURI
-	}
-
-	opts.SetAppName(appName).SetRetryReads(false).SetRetryWrites(false).SetServerSelectionTimeout(timeout)
-
-	if opts.TLSConfig != nil || len(c.CABundlePEM) > 0 {
-		cfg := opts.TLSConfig
-		if cfg == nil {
-			cfg = &tls.Config{MinVersion: tls.VersionTLS12}
-		}
-
-		cfg.MinVersion = max(c.MinTLSVersion, cfg.MinVersion, tls.VersionTLS12)
-
-		if len(c.CABundlePEM) > 0 {
-			roots := x509.NewCertPool()
-			if !roots.AppendCertsFromPEM(c.CABundlePEM) {
-				return nil, ErrTLS
-			}
-
-			cfg.RootCAs = roots
-		}
-
-		opts.SetTLSConfig(cfg)
+	case err != nil:
+		return nil, ErrTLS
 	}
 
 	// Seam of the command spans: when the stock OpenTelemetry instrumentation of driver v2 is released, attach its
@@ -166,6 +163,15 @@ func (s *Store) Format(f fmt.State, _ rune) {
 
 // Close disconnects from the servers.
 func (s *Store) Close(ctx context.Context) error {
+	s.mu.Lock()
+	s.closed = true
+
+	for _, cancel := range s.watches {
+		cancel()
+	}
+
+	s.mu.Unlock()
+
 	ctx, cancel := context.WithTimeout(ctx, closeTimeout)
 	defer cancel()
 
@@ -210,6 +216,8 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	limit := max(req.Limit, 0)
+
+	s.serve(collection)
 
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()

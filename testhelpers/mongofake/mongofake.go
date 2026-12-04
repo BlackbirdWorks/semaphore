@@ -42,6 +42,7 @@ const (
 	maxBatchWrite      = 100_000
 	maxWireVersion     = 17
 	sessionMinutes     = 30
+	codeInternal       = 1
 	codeBadValue       = 2
 	codeUnauthorized   = 13
 	codeAuthFailed     = 18
@@ -75,6 +76,9 @@ const (
 	FaultUnauthorized
 	// FaultShutdown answers with the error "InterruptedAtShutdown" (code 11600): a failure that may pass.
 	FaultShutdown
+	// FaultError answers with the error "InternalError" (code 1): a failure of the command that the driver does not take
+	// for a server that is down (the server stays selectable).
+	FaultError
 	// FaultDrop closes the connection without an answer.
 	FaultDrop
 )
@@ -86,6 +90,7 @@ type Server struct {
 	hold     func(context.Context) error
 	data     map[string][]bson.D
 	cursors  map[int64]*cursor
+	changes  changeLog
 	faults   map[string]Fault
 	password string
 	user     string
@@ -176,6 +181,8 @@ func (s *Server) Set(database, collection string, docs ...bson.D) {
 	if docs == nil {
 		s.data[database+"."+collection] = []bson.D{}
 	}
+
+	s.emitLocked(database, collection, operationUpdate)
 }
 
 // Drop removes the collection.
@@ -184,6 +191,7 @@ func (s *Server) Drop(database, collection string) {
 	defer s.mu.Unlock()
 
 	delete(s.data, database+"."+collection)
+	s.emitLocked(database, collection, operationDrop)
 }
 
 // Inject makes the data commands fail the way the fault says until it is called again with [FaultNone].
@@ -447,7 +455,7 @@ func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.
 		sess.loggedIn = accepted
 
 		return reply, true
-	case commandFind, commandGet, commandList:
+	case commandFind, commandGet, commandList, commandAggregate:
 		return s.answerData(ctx, sess, name, msg.command)
 	}
 
@@ -511,15 +519,26 @@ func (s *Server) answerData(ctx context.Context, sess *session, name string, com
 		), true
 	case FaultShutdown:
 		return failure(codeShutdown, "InterruptedAtShutdown", "interrupted at shutdown"), true
+	case FaultError:
+		return failure(codeInternal, "InternalError", "internal error"), true
 	case FaultDrop:
 		return nil, false
 	case FaultNone:
+	}
+
+	if name == commandGet {
+		reply, isStream := s.streamMore(ctx, command)
+		if isStream {
+			return reply, true
+		}
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	switch name {
+	case commandAggregate:
+		return s.aggregate(database, command), true
 	case commandFind:
 		return s.find(database, collection, command), true
 	case commandGet:

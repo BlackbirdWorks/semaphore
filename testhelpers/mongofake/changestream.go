@@ -1,0 +1,319 @@
+package mongofake
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"go.mongodb.org/mongo-driver/v2/bson"
+)
+
+const (
+	commandAggregate = "aggregate"
+
+	codeChangeStreamUnsupported = 40573
+	codeHistoryLost             = 286
+
+	// defaultAwait is how long a getMore of a stream waits for an event when the command names no time.
+	defaultAwait = 200 * time.Millisecond
+	maxAwait     = 2 * time.Second
+
+	openingsBuffer = 64
+
+	operationInvalidate = "invalidate"
+	operationUpdate     = "update"
+	operationDrop       = "drop"
+)
+
+// streamEvent is one entry of the change log. Its sequence number is the whole resume token.
+type streamEvent struct {
+	operation  string
+	database   string
+	collection string
+	seq        int
+}
+
+// stream is one open change stream: where its next event is in the log, and the database it watches.
+type stream struct {
+	database string
+	next     int
+}
+
+// changeLog is what the fake keeps for the change streams. A server that is not a replica set refuses them, as a
+// standalone mongod does (code 40573).
+type changeLog struct {
+	streams map[int64]*stream
+	wake    chan struct{}
+	events  []streamEvent
+	// floor is the sequence number of the oldest event that a resume token can still name: a token below it is a
+	// history that the server no longer has.
+	floor int
+	// next is the sequence number of the next event.
+	next    int
+	opened  int
+	enabled bool
+	// openings has a value for each stream that was opened (the sends never block: a test that does not read it loses
+	// the oldest signals).
+	openings chan struct{}
+}
+
+// EnableChangeStreams makes the server a replica set for the change streams: aggregate with $changeStream opens a
+// stream on the database. A server without it answers the error of a standalone server (code 40573).
+func (s *Server) EnableChangeStreams() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.changes.enabled = true
+}
+
+// Emit puts a change event on the streams of the database: operation is the operationType of the event ("insert",
+// "update", "drop", ...). An "invalidate" event ends the streams after it, as the server does. Set and Drop emit one
+// themselves while the change streams are enabled.
+func (s *Server) Emit(database, collection, operation string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.emitLocked(database, collection, operation)
+}
+
+func (s *Server) emitLocked(database, collection, operation string) {
+	if !s.changes.enabled {
+		return
+	}
+
+	s.changes.events = append(s.changes.events, streamEvent{
+		seq: s.changes.next, operation: operation, database: database, collection: collection,
+	})
+	s.changes.next++
+
+	if s.changes.wake != nil {
+		close(s.changes.wake)
+		s.changes.wake = nil
+	}
+}
+
+// KillStreams ends the cursors of every open stream, as killCursors from another client would: the next getMore of a
+// stream is CursorNotFound.
+func (s *Server) KillStreams() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	clear(s.changes.streams)
+	s.wakeLocked()
+}
+
+// ForgetEvents drops the history of the change log: a stream that resumes at the token of an event that was emitted
+// before this call is refused with ChangeStreamHistoryLost (code 286).
+func (s *Server) ForgetEvents() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.changes.floor = s.changes.next
+	s.changes.events = nil
+}
+
+// StreamOpened is the channel that gets a value each time a change stream is opened (resumes included).
+func (s *Server) StreamOpened() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.changes.openings == nil {
+		s.changes.openings = make(chan struct{}, openingsBuffer)
+	}
+
+	return s.changes.openings
+}
+
+// OpenStreams is the number of change streams that are open.
+func (s *Server) OpenStreams() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return len(s.changes.streams)
+}
+
+// StreamsOpened is the number of change streams that were opened so far, resumes included.
+func (s *Server) StreamsOpened() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.changes.opened
+}
+
+func (s *Server) wakeLocked() {
+	if s.changes.wake != nil {
+		close(s.changes.wake)
+		s.changes.wake = nil
+	}
+}
+
+func token(seq int) bson.D {
+	return bson.D{{Key: "_data", Value: strconv.Itoa(seq)}}
+}
+
+// aggregate answers the opening of a change stream (the only aggregation the fake knows).
+func (s *Server) aggregate(database string, command bson.Raw) bson.D {
+	if !s.changes.enabled {
+		return failure(codeChangeStreamUnsupported, "Location40573", "The $changeStream stage is only supported on replica sets")
+	}
+
+	start := s.changes.next
+
+	resume, hasResume := resumeToken(command)
+	if hasResume {
+		seq, err := strconv.Atoi(resume)
+		if err != nil || (seq >= 0 && seq < s.changes.floor) {
+			return failure(codeHistoryLost, "ChangeStreamHistoryLost", "Resume of change stream was not possible, as the resume point may no longer be in the oplog.")
+		}
+
+		start = seq + 1
+	}
+
+	id := s.nextID
+	s.nextID++
+
+	if s.changes.streams == nil {
+		s.changes.streams = map[int64]*stream{}
+	}
+
+	s.changes.streams[id] = &stream{database: database, next: start}
+	s.changes.opened++
+
+	if s.changes.openings == nil {
+		s.changes.openings = make(chan struct{}, openingsBuffer)
+	}
+
+	select {
+	case s.changes.openings <- struct{}{}:
+	default:
+	}
+
+	return ok(bson.E{Key: "cursor", Value: bson.D{
+		{Key: "firstBatch", Value: bson.A{}}, {Key: "id", Value: id}, {Key: "ns", Value: database + ".$cmd.aggregate"},
+		{Key: "postBatchResumeToken", Value: token(start - 1)},
+	}})
+}
+
+// resumeToken is the resumeAfter token of the first stage of the pipeline.
+func resumeToken(command bson.Raw) (string, bool) {
+	stages, isArray := command.Lookup("pipeline").ArrayOK()
+	if !isArray {
+		return "", false
+	}
+
+	values, err := stages.Values()
+	if err != nil || len(values) == 0 {
+		return "", false
+	}
+
+	stage, isDoc := values[0].DocumentOK()
+	if !isDoc {
+		return "", false
+	}
+
+	return stage.Lookup("$changeStream", "resumeAfter", "_data").StringValueOK()
+}
+
+// streamMore answers a getMore of a change stream: it waits for an event, up to the time the command names, and
+// answers with the events there are. handled is false for a cursor that is no stream.
+func (s *Server) streamMore(ctx context.Context, command bson.Raw) (bson.D, bool) {
+	id, _ := command.Lookup("getMore").Int64OK()
+
+	wait := defaultAwait
+	if ms, isInt := intValue(command.Lookup("maxTimeMS")); isInt && ms > 0 {
+		wait = min(time.Duration(ms)*time.Millisecond, maxAwait)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+
+	for {
+		s.mu.Lock()
+
+		str, isStream := s.changes.streams[id]
+		if !isStream {
+			s.mu.Unlock()
+
+			return nil, false
+		}
+
+		batch, ended := s.pendingLocked(str)
+		if len(batch) > 0 || ended {
+			if ended {
+				delete(s.changes.streams, id)
+			}
+
+			reply := s.streamReplyLocked(id, str, batch, ended)
+			s.mu.Unlock()
+
+			return reply, true
+		}
+
+		if s.changes.wake == nil {
+			s.changes.wake = make(chan struct{})
+		}
+
+		wake := s.changes.wake
+		s.mu.Unlock()
+
+		select {
+		case <-wake:
+		case <-ctx.Done():
+			s.mu.Lock()
+			defer s.mu.Unlock()
+
+			if _, still := s.changes.streams[id]; !still {
+				return failure(codeCursorMissing, "CursorNotFound", "cursor id not found"), true
+			}
+
+			return s.streamReplyLocked(id, str, nil, false), true
+		}
+	}
+}
+
+// pendingLocked are the events of the stream's database from its position on, and whether the stream ends after
+// them (an invalidate event). It moves the position.
+func (s *Server) pendingLocked(str *stream) ([]any, bool) {
+	var batch []any
+
+	for _, event := range s.changes.events {
+		if event.seq < str.next {
+			continue
+		}
+
+		str.next = event.seq + 1
+
+		if event.database != str.database && event.operation != operationInvalidate {
+			continue
+		}
+
+		doc := bson.D{
+			{Key: fieldID, Value: token(event.seq)}, {Key: "operationType", Value: event.operation},
+			{Key: "ns", Value: bson.D{{Key: "db", Value: event.database}, {Key: "coll", Value: event.collection}}},
+		}
+		batch = append(batch, doc)
+
+		if event.operation == operationInvalidate {
+			return batch, true
+		}
+	}
+
+	return batch, false
+}
+
+func (s *Server) streamReplyLocked(id int64, str *stream, batch []any, ended bool) bson.D {
+	if batch == nil {
+		batch = []any{}
+	}
+
+	cursorID := id
+	if ended {
+		cursorID = 0
+	}
+
+	return ok(bson.E{Key: "cursor", Value: bson.D{
+		{Key: "nextBatch", Value: bson.A(batch)}, {Key: "id", Value: cursorID},
+		{Key: "ns", Value: str.database + ".$cmd.aggregate"},
+		{Key: "postBatchResumeToken", Value: token(str.next - 1)},
+	}})
+}
