@@ -105,8 +105,8 @@ func (f *FlagSet) dueIn(from, to time.Time) bool {
 // the same step news again when it moves forward. Changes of several ticks that were not handed over yet merge like the
 // changes of several swaps, and a flag set that a swap replaced before its change was taken is computed again on the
 // new one. The work is a read of the current runtime; the queue is the engine's, which takes the changes in its own
-// loop. A flag set with no date in the window costs one search. It returns the number of flag sets with a change. Call it from
-// one goroutine, with the time of the clock of the relay.
+// loop. A flag set with no date in the window costs one search. It returns the number of flag sets with a change.
+// Call it from one goroutine, with the time of the clock of the relay.
 func (e *Engine) ScheduleTick(now time.Time) int {
 	e.sched.mu.Lock()
 	from := e.sched.last

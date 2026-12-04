@@ -40,6 +40,9 @@ p:
   defaultRule: {variation: a}
 `
 
+// extraFlag is a flag that the swap of the test adds.
+const extraFlag = "extra:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"
+
 func at(hour, minute int) time.Time {
 	return time.Date(2030, time.January, 1, hour, minute, 0, 0, time.UTC)
 }
@@ -135,7 +138,7 @@ func TestEngine_ScheduleTick_SwapInTheWindow(t *testing.T) {
 
 	armed.Store(true)
 	r.feed(content(2, objects.with(objs{
-		"f": obj(flagruntime.KindFlags, []byte(scheduleFlags+"extra:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n")),
+		"f": obj(flagruntime.KindFlags, []byte(scheduleFlags+extraFlag)),
 	})))
 
 	change := r.nextChange()
