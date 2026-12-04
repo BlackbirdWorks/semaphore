@@ -25,6 +25,12 @@ For people who work on the `flagspec` package, write another implementation of t
 - Upgrade relays before publishers write new fields that change behaviour. Additive fields are safe in any order.
 - A test pins every exported field and its `json` and `yaml` tags, so a change of the wire format fails the build.
 
+## The `Document` in the cache directory
+
+No program publishes a `Document` for the relay any more. The relay builds one for each generation, and the cache
+directory (`cacheDir`, optional) keeps it in `snapshot.json` with the objects it names in `objects/`. The layout, the
+version file and what happens with a directory of another version are in `internal/statedir/doc.go`.
+
 ## Conformance vectors
 
 `flagspec/testdata/v1/` holds documents any implementation can run against, see its `README.md`.

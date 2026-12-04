@@ -49,16 +49,12 @@ tasks:
     deps: [build-modules, build-relayproxy, build-jsonschema-generator, build-cli]
 
   build-modules:
-    desc: Run build command to build all modules in the workspace
+    desc: Build every package of the root module and of the integration-test module
     env:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
-      - |
-        echo "Building all modules in the workspace..."
-        for module in {{.ALL_GO_MOD_DIRS}}; do
-          echo "→ Building $module"
-          (cd "$module" && CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...)
-        done
+      - CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
+      - cd openfeature/provider_tests/go-integration-tests && CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
 
   build-relayproxy:
     desc: Build the relay proxy in out/bin/
@@ -134,9 +130,6 @@ tasks:
     desc: Run go mod tidy for all modules in the workspace
     cmds:
       - |
-        if [ -z "$CI" ]; then
-          GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} work sync
-        fi
         for module in {{.ALL_GO_MOD_DIRS}}; do
           echo "→ Tidying $module"
           (cd "$module" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} mod tidy)
@@ -192,27 +185,6 @@ tasks:
           echo "→ Verifying $module"
           (cd "$module" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} mod verify)
         done
-
-  workspace-init:
-    desc: Initialize a local go.work workspace
-    cmds:
-      - |
-        {{.GOCMD}} work init
-        for module in {{.ALL_GO_MOD_DIRS}}; do
-          {{.GOCMD}} work use "$module"
-        done
-        {{.GOCMD}} work edit -replace cloud.google.com/go/compute=cloud.google.com/go/compute@v1.12.0
-        {{.GOCMD}} work sync
-
-  watch-relayproxy:
-    desc: Launch the relay proxy in watch mode
-    cmds:
-      - |
-        docker run -it --rm -w /go/src/github.com/blackbirdworks/semaphore/ \
-          -v "$(pwd):/go/src/github.com/blackbirdworks/semaphore" \
-          -p 1031:1031 cosmtrek/air \
-          --build.cmd "GOWORK={{.GOWORK_VAL}} go build -o out/bin/semaphore ./cmd/relayproxy/" \
-          --build.full_bin "cd cmd/relayproxy/testdata/dockerhub-example && /go/src/github.com/blackbirdworks/semaphore/out/bin/semaphore --config bootstrap.yaml"
 
   test:
     desc: Run every test type (unit, integration, e2e); one coverage/log file per suite
