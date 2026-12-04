@@ -1,0 +1,95 @@
+package flagruntime_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+)
+
+// A bulk request prepares the context once (enrichment merged, attribute map built) and shares it by all its flags:
+// every flag must answer as it does when it is evaluated alone, with rules, enrichment and dynamic segments.
+func TestEvaluator_BulkEqualsEachFlagAlone(t *testing.T) {
+	t.Parallel()
+
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	builder := viewBuilder(t, &memBinder{source: source})
+	built, err := builder.Build(t.Context(), viewContent(t, lookupDoc))
+	require.NoError(t, err)
+
+	builder.Commit(built)
+
+	set := built.Runtime.FlagSets["a"]
+
+	tests := []struct {
+		enrichment map[string]any
+		ctx        ffcontext.Context
+		name       string
+		// wantOn names a flag that must be "on" for the row: the row shows what the shared context carries
+		wantOn string
+	}{
+		{name: "member by the targeting key", ctx: ffcontext.NewEvaluationContext(memberAlice), wantOn: audienceFlag},
+		{name: "not a member", ctx: ffcontext.NewEvaluationContext("bob"), wantOn: "plain-flag"},
+		{name: "nil context", ctx: nil, wantOn: "plain-flag"},
+		{
+			name:       "member by an attribute of the enrichment",
+			ctx:        ffcontext.NewEvaluationContext("bob"),
+			enrichment: map[string]any{"user": map[string]any{"id": memberAlice}},
+			wantOn:     "typed-flag",
+		},
+		{
+			name: "enrichment wins over the request",
+			ctx: ffcontext.NewEvaluationContextBuilder("bob").
+				AddCustom("user", map[string]any{"id": "bob"}).Build(),
+			enrichment: map[string]any{"user": map[string]any{"id": memberAlice}},
+			wantOn:     "typed-flag",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+				EvaluationContextEnrichment: tt.enrichment,
+			})
+
+			all := eval.AllFlagsState(t.Context(), set, tt.ctx)
+			require.True(t, all.IsValid())
+
+			each := &stateCollector{}
+			eval.EachFlagState(t.Context(), set, tt.ctx, nil, each)
+
+			flags := all.GetFlags()
+			require.NotEmpty(t, flags)
+			assert.Len(t, each.states, len(flags))
+
+			for key, got := range flags {
+				want, wantErr := eval.RawVariation(t.Context(), set, key, tt.ctx, nil)
+				require.NoError(t, wantErr, key)
+
+				assert.Equal(t, want.Value, got.Value, key)
+				assert.Equal(t, want.VariationType, got.VariationType, key)
+				assert.Equal(t, want.Reason, got.Reason, key)
+				assert.Equal(t, want.ErrorCode, got.ErrorCode, key)
+				assertSameState(t, key, got, each.states[key])
+			}
+
+			assert.Equal(t, true, flags[tt.wantOn].Value, tt.wantOn)
+		})
+	}
+}
+
+func assertSameState(t *testing.T, key string, want, got flagstate.FlagState) {
+	t.Helper()
+
+	assert.Equal(t, want.Value, got.Value, key)
+	assert.Equal(t, want.VariationType, got.VariationType, key)
+	assert.Equal(t, want.Reason, got.Reason, key)
+	assert.Equal(t, want.Metadata, got.Metadata, key)
+}
