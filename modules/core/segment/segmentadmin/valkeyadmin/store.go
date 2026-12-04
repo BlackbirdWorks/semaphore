@@ -2,8 +2,10 @@ package valkeyadmin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/valkey-io/valkey-go"
@@ -203,6 +205,20 @@ func (s *Store) Commit(
 	return result, fell, nil
 }
 
+// isUnknownCommand tells whether a server error says that the command does not exist (an old server without
+// UNLINK). The valkey-go error type ([valkey.ValkeyError]) carries the reply text and has no test for this reply,
+// so the text after the "ERR " prefix is the only signal; errors.As also finds it inside a wrapped error.
+func isUnknownCommand(err error) bool {
+	var reply *valkey.ValkeyError
+	if !errors.As(err, &reply) || reply.IsNil() {
+		return false
+	}
+
+	text := strings.TrimPrefix(reply.Error(), "ERR ")
+
+	return strings.HasPrefix(text, "unknown command")
+}
+
 // Unlink implements [segmentadmin.Store].
 func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
 	var (
@@ -212,7 +228,7 @@ func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error)
 
 	for _, key := range keys {
 		count, err := s.client.Do(ctx, s.client.B().Unlink().Key(key).Build()).AsInt64()
-		if segmentadmin.IsUnknownCommand(err) {
+		if isUnknownCommand(err) {
 			fell = true
 			count, err = s.client.Do(ctx, s.client.B().Del().Key(key).Build()).AsInt64()
 		}

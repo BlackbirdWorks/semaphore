@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strings"
 
 	"github.com/alecthomas/kong"
 
@@ -116,7 +115,7 @@ func handleParseError(err error, opts *runOptions) (int, error) {
 	group := jsonErrorGroup(parseErr.Context)
 	if group == configCmdKey {
 		sel := parseErr.Context.Selected()
-		if sel != nil && sel.Name == configCmdKey && strings.HasPrefix(parseErr.Error(), "expected one of ") {
+		if sel != nil && sel.Name == configCmdKey && helper.IsMissingSubcommand(parseErr) {
 			printErr := parseErr.Context.PrintUsage(false)
 			if printErr != nil {
 				return helper.ExitFailure, fmt.Errorf("print config help: %w", printErr)
