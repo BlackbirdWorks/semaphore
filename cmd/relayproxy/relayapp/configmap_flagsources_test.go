@@ -1,6 +1,7 @@
 package relayapp_test
 
 import (
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -36,7 +39,9 @@ type configMapRemote struct {
 	mu   sync.Mutex
 }
 
-func newConfigMapRemote(t *testing.T) *configMapRemote {
+// newConfigMapRemote makes the fake API server and the remote on it. The watch is off unless watch is set: the rows
+// that count the passes of the reader (a tick for each) must not have the watch start passes of its own.
+func newConfigMapRemote(t *testing.T, watch bool) *configMapRemote {
 	t.Helper()
 
 	api := kubefake.New()
@@ -49,10 +54,15 @@ func newConfigMapRemote(t *testing.T) *configMapRemote {
 	tokenFile := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(tokenFile, []byte(kubeToken+"\n"), kubeFilePerm))
 
+	watchLine := "    watch: false\n"
+	if watch {
+		watchLine = ""
+	}
+
 	remote := &configMapRemote{api: api, srv: srv, kept: map[string]string{}}
 	remote.remoteStore = &remoteStore{
 		connection: "    type: kubernetesConfigMap\n    namespace: " + kubeNamespace + "\n    configMap: " + kubeConfigMap +
-			"\n    endpoint: " + srv.URL + "\n    tokenFile: " + tokenFile + "\n",
+			"\n    endpoint: " + srv.URL + "\n    tokenFile: " + tokenFile + "\n" + watchLine,
 		sources: "    - {connection: " + connName + ", key: flagsets/" + tenantSet + ".yaml}\n" +
 			"    - {connection: " + connName + ", key: flagsets/second.yaml}\n",
 		keepsMissing: true,
@@ -89,14 +99,14 @@ func (r *configMapRemote) recreate() {
 func TestE2E_RelayConfigMapSource(t *testing.T) {
 	t.Parallel()
 
-	runCloudRelay(t, newConfigMapRemote(t).remoteStore, nil)
+	runCloudRelay(t, newConfigMapRemote(t, false).remoteStore, nil)
 }
 
 // The token and nothing of it shows in what the relay prints or serves, also while the API server fails.
 func TestE2E_RelayConfigMapSourceNeverShowsTheToken(t *testing.T) {
 	t.Parallel()
 
-	remote := newConfigMapRemote(t)
+	remote := newConfigMapRemote(t, false)
 
 	runCredentialScan(t, remote.remoteStore, nil, func() { remote.api.Fail(http.StatusInternalServerError) },
 		[]string{kubeToken, "PLANTED-KUBE-TOKEN"})
@@ -131,7 +141,7 @@ func TestE2E_RelayConfigMapSourceKeepsFlagsWhileTheConfigMapIsAway(t *testing.T)
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			remote := newConfigMapRemote(t)
+			remote := newConfigMapRemote(t, false)
 
 			runKeptWhileAway(t, remote.remoteStore, nil, func() { tt.away(remote) }, func() { tt.back(remote) })
 		})
@@ -143,7 +153,7 @@ func TestE2E_RelayConfigMapSourceKeepsFlagsWhileTheConfigMapIsAway(t *testing.T)
 func TestE2E_RelayConfigMapSourceIgnoresAnotherKey(t *testing.T) {
 	t.Parallel()
 
-	remote := newConfigMapRemote(t)
+	remote := newConfigMapRemote(t, false)
 	rig := startRelay(t, &rigOptions{remote: remote.remoteStore, extra: kubeExtra})
 	rig.awaitGeneration(1)
 
@@ -178,4 +188,38 @@ func TestE2E_RelayConfigMapSourceIgnoresAnotherKey(t *testing.T) {
 	status, value := rig.evaluate(tenantKey)
 	assert.Equal(t, http.StatusOK, status)
 	assert.InDelta(t, 2, value, 0)
+}
+
+// With the watch on (the default) a change of the ConfigMap is served without a tick of the reader, and /info shows
+// the watch.
+func TestE2E_RelayConfigMapSourceWatch(t *testing.T) {
+	t.Parallel()
+
+	remote := newConfigMapRemote(t, true)
+	rig := startRelay(t, &rigOptions{remote: remote.remoteStore, extra: kubeExtra})
+	rig.awaitGeneration(1)
+
+	require.True(t, recv(rig.sched.entered), "the reader did not end its first round")
+
+	<-remote.api.WatchOpened()
+
+	rig.store.put("flags/"+flagsObject+".yaml", []byte(flagYAML(2)))
+	rig.store.gen++
+	rig.awaitGeneration(2) // no tick of the reader: the watch asked for the pass
+
+	status, value := rig.evaluate(tenantKey)
+	assert.Equal(t, http.StatusOK, status)
+	assert.InDelta(t, 2, value, 0)
+
+	code, body := get(t, rig.opsURL+"/info", nil)
+	require.Equal(t, http.StatusOK, code)
+
+	var info model.InfoResponse
+
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NotNil(t, info.Config)
+	require.Len(t, info.Config.KubernetesWatches, 1)
+	assert.Equal(t, connName, info.Config.KubernetesWatches[0].Connection)
+	assert.Equal(t, "watching", info.Config.KubernetesWatches[0].State)
+	assert.NotContains(t, body, kubeToken)
 }
