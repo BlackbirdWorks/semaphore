@@ -62,14 +62,14 @@ func TestBindBody_ReadFailure(t *testing.T) {
 // countingReader serves an endless stream of spaces and counts what it served.
 type countingReader struct{ served int64 }
 
-func (c *countingReader) Read(p []byte) (int, error) {
-	for i := range p {
-		p[i] = ' '
+func (c *countingReader) Read(buf []byte) (int, error) {
+	for i := range buf {
+		buf[i] = ' '
 	}
 
-	c.served += int64(len(p))
+	c.served += int64(len(buf))
 
-	return len(p), nil
+	return len(buf), nil
 }
 
 // A body of more than MaxBodyBytes is a 413, announced or not; one at the limit is read; a stream with no end is cut
