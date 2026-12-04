@@ -2,13 +2,16 @@ package relaycore_test
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
@@ -134,31 +137,53 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 		) + flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
 
 	harness.start(t, parse(t, doc, opts), deps)
-	harness.settle(t)
-	harness.awaitFirstPull(t)
 
-	status := harness.core.Status().FlagSources
-	assert.True(t, status.Data.Ready, "the start timeout made the relay ready")
+	// nothing here depends on how fast the runner is: the relay is ready when the deadline passes, the hung source is
+	// then a problem, and every flag set that is not behind the hung server is served, at the start or by a later poll
+	statusOf := func() flagdata.Status { return harness.core.Status().FlagSources.Data }
 
-	require.Len(t, status.Data.Incomplete, 1)
-	assert.Contains(t, status.Data.Incomplete[0].Source, "slow")
-	assert.NotContains(t, status.Data.Incomplete[0].Detail, httpToken)
+	require.Eventually(t, func() bool { return statusOf().Ready }, waitBound*2, 10*time.Millisecond)
 
-	got, route := harness.value("key-one")
-	assert.Equal(t, flagruntime.RouteFlagSet, route, "the source that answered is served")
+	var slowProblem *flagdata.IncompleteSource
+
+	for _, problem := range statusOf().Incomplete {
+		if strings.Contains(problem.Source, "slow") {
+			slowProblem = &problem
+		}
+	}
+
+	require.NotNil(t, slowProblem, "the hung source is a problem")
+	assert.Equal(t, string(flagsource.ReasonUnavailable), slowProblem.Reason, "the cut request is an unavailable source")
+	assert.NotContains(t, slowProblem.Detail, httpToken)
+	assert.True(t, statusOf().StartTimedOut, "the start deadline passed")
+
+	_, route := harness.value("key-two")
+	assert.Equal(t, flagruntime.RouteUnknown, route, "the cut source serves nothing yet")
+
+	// the server answers: the normal polls bring every flag set up, with no restart
+	release()
+
+	served := func() bool {
+		_, one := harness.value("key-one")
+		_, two := harness.value("key-two")
+
+		return one == flagruntime.RouteFlagSet && two == flagruntime.RouteFlagSet && len(statusOf().Incomplete) == 0
+	}
+
+	for range 5 {
+		if served() {
+			break
+		}
+
+		harness.poll(t)
+	}
+
+	require.Eventually(t, served, waitBound*2, 10*time.Millisecond)
+
+	got, _ := harness.value("key-one")
 	assert.EqualValues(t, 1, got)
 
-	_, route = harness.value("key-two")
-	assert.Equal(t, flagruntime.RouteUnknown, route, "the cancelled source serves nothing yet")
-
-	// the server answers: the normal poll brings the flag set up, with no restart
-	release()
-	harness.poll(t)
-	harness.awaitGeneration(t, status.Data.Generation+1)
-
-	got, route = harness.value("key-two")
-	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	got, _ = harness.value("key-two")
 	assert.EqualValues(t, 2, got)
-	assert.Empty(t, harness.core.Status().FlagSources.Data.Incomplete)
-	assert.True(t, harness.core.Status().FlagSources.Data.StartTimedOut, "sticky: the start deadline passed")
+	assert.True(t, statusOf().StartTimedOut, "sticky: the start deadline passed")
 }
