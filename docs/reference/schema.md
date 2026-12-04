@@ -54,8 +54,11 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.tls.caBundleFile` | string |  |  | restart |  |  |
 | `connections.<name>.tls.minVersion` | string |  | `1.2` | restart | one of `1.2`, `1.3` |  |
 | `connections.<name>.url` | string | yes |  | restart | matches `\S` | Only for `http`. |
+| `connections.<name>.appId` | integer |  |  | restart |  | Only for `github`. |
+| `connections.<name>.appPrivateKey` | secret |  |  | restart |  | Only for `github`. |
 | `connections.<name>.branch` | string |  | `main` | restart |  | Only for `bitbucket`, `github`, `gitlab`. |
 | `connections.<name>.githubToken` | secret |  |  | restart |  | Only for `github`. |
+| `connections.<name>.installationId` | integer |  |  | restart |  | Only for `github`. |
 | `connections.<name>.repositorySlug` | string | yes |  | restart | matches `\S` | Only for `bitbucket`, `github`, `gitlab`. |
 | `connections.<name>.gitlabToken` | secret |  |  | restart |  | Only for `gitlab`. |
 | `connections.<name>.bitbucketToken` | secret |  |  | restart |  | Only for `bitbucket`. |

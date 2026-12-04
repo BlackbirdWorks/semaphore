@@ -111,6 +111,12 @@ type Config struct {
 	// Headers are sent with every request, for example Authorization. The values are secrets: the store never
 	// prints them, and never sends them to another host.
 	Headers HTTPHeaders
+	// Authorize returns the Authorization header value of one request, for a credential that is made and renewed at
+	// run time (a GitHub App installation token). It is called by every Get with the context of the call and the
+	// client of the store, so that a request it makes is traced, bounded and secured like the others. It must return
+	// an [objectstore.FetchError] for a failure that tells the reader how to treat it; any other error counts as a
+	// retryable one. The value is a secret: it must never be in an error text. Nil means no such header.
+	Authorize func(ctx context.Context, client *http.Client) (string, error) `json:"-" yaml:"-"`
 	// Now is the clock of the wait after a throttling answer (see [Store]); nil means [clock.Now].
 	Now func() time.Time `json:"-" yaml:"-"`
 	// BaseURL is the address the keys are resolved below: https://host/prefix. No credentials, query or fragment.
@@ -197,6 +203,7 @@ type Store struct {
 	listing     func(body []byte) bool
 	transport   *http.Transport
 	headers     map[string]string
+	authorize   func(ctx context.Context, client *http.Client) (string, error)
 	now         func() time.Time
 	client      *http.Client
 	origin      string
@@ -294,6 +301,7 @@ func New(cfg *Config) (*Store, error) {
 			CheckRedirect: storekit.HTTPRedirectPolicy(redirects),
 		},
 		headers:   headers,
+		authorize: cfg.Authorize,
 		base:      strings.TrimRight(base.EscapedPath(), "/"),
 		origin:    base.Scheme + "://" + base.Host,
 		maxRetry:  positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
@@ -439,6 +447,15 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		httpReq.Header.Set(name, value)
 	}
 
+	if s.authorize != nil {
+		auth, authErr := s.authorize(ctx, s.client)
+		if authErr != nil {
+			return objectstore.Object{}, asFetchError(authErr)
+		}
+
+		httpReq.Header.Set("Authorization", auth)
+	}
+
 	httpReq.Header.Set("Accept", positiveString(s.accept, "*/*"))
 	httpReq.Header.Set("Accept-Encoding", encodingNone)
 	httpReq.Header.Set("User-Agent", storekit.UserAgent)
@@ -456,6 +473,16 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	return obj, err
+}
+
+// asFetchError keeps a fetch error and makes a retryable one of any other error.
+func asFetchError(err error) error {
+	_, ok := errors.AsType[*objectstore.FetchError](err)
+	if ok {
+		return err
+	}
+
+	return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
 }
 
 // current is the time of the store.
@@ -702,11 +729,16 @@ func (s *Store) limitReached(resp *http.Response) bool {
 // noneLeft reports an answer that says no request remains: <prefix>Remaining is 0, or one of [Config.RemainingHeaders]
 // is zero or less.
 func (s *Store) noneLeft(resp *http.Response) bool {
-	if strings.TrimSpace(resp.Header.Get(s.remaining)) == "0" {
+	return limitHeadersSayNone(resp, s.remaining, s.extra)
+}
+
+// limitHeadersSayNone reports that the header remaining is 0, or that one of the extra headers is zero or less.
+func limitHeadersSayNone(resp *http.Response, remaining string, extra []string) bool {
+	if strings.TrimSpace(resp.Header.Get(remaining)) == "0" {
 		return true
 	}
 
-	for _, name := range s.extra {
+	for _, name := range extra {
 		left, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get(name)))
 		if err == nil && left <= 0 {
 			return true

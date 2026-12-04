@@ -17,6 +17,8 @@ import (
 const (
 	ghDocHead    = "version: 2\nconnections:\n  gh:\n    type: github\n"
 	ghSlug       = "    repositorySlug: acme/flags\n"
+	ghApp        = "    appId: 1\n    installationId: 2\n    appPrivateKey: {fromEnv: KEY}\n"
+	ghPathConn   = "connections.gh"
 	ghPathSlug   = "connections.gh.repositorySlug"
 	ghPathPrefix = "flagSets.sources[0].prefix"
 )
@@ -37,6 +39,42 @@ func TestGitHubConnection_Validation(t *testing.T) {
 				"    endpoint: https://github.example.com/api/v3\n    maxRequestsPerSecond: 2\n" +
 				"    tls: {caBundleFile: /etc/ca.pem, minVersion: \"1.3\"}\n" +
 				"    timeouts: {connect: 2s, responseHeader: 5s, request: 9s}\n",
+		},
+		{
+			name: "the App settings",
+			doc:  ghDocHead + ghSlug + ghApp,
+		},
+		{
+			name:     "an inline App key",
+			doc:      ghDocHead + ghSlug + "    appId: 1\n    installationId: 2\n    appPrivateKey: CANARY\n",
+			wantErr:  bootstrap.ErrInlineSecret,
+			wantPath: "connections.gh.appPrivateKey",
+		},
+		{
+			name:     "a token and the App settings",
+			doc:      ghDocHead + ghSlug + ghApp + "    githubToken: {fromEnv: TOKEN}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: ghPathConn,
+		},
+		{
+			name: "an App without a key", doc: ghDocHead + ghSlug + "    appId: 1\n    installationId: 2\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathConn,
+		},
+		{
+			name:     "an App without an installation",
+			doc:      ghDocHead + ghSlug + "    appId: 1\n    appPrivateKey: {fromEnv: KEY}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: ghPathConn,
+		},
+		{
+			name: "only a key", doc: ghDocHead + ghSlug + "    appPrivateKey: {fromFile: /run/key.pem}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: ghPathConn,
+		},
+		{
+			name:     "a negative id",
+			doc:      ghDocHead + ghSlug + "    appId: -1\n    installationId: 2\n    appPrivateKey: {fromEnv: KEY}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: ghPathConn,
 		},
 		{name: "a loopback endpoint in cleartext", doc: ghDocHead + ghSlug + "    endpoint: http://127.0.0.1:8080\n"},
 		{name: "no slug", doc: ghDocHead, wantErr: bootstrap.ErrMissingValue, wantPath: ghPathSlug},
