@@ -103,29 +103,29 @@ type Consumer struct {
 	ready          chan struct{}
 	claimed        map[string]claimHolder
 	lastGood       map[string]*variant
-	lastIncomplete string
-	sum            string
-	dates          string
+	lastRes        *result
 	lastIgnore     string
+	dates          string
+	sum            string
 	lastLogged     string
+	lastIncomplete string
 	incomplete     []IncompleteSource
 	waiting        []flagsource.Scope
 	moves          []claimMove
 	downScopes     []flagsource.Scope
 	cfg            Config
 	stats          Status
-	claimMoves     uint64
 	revision       uint64
 	gen            uint64
+	claimMoves     uint64
 	readyOnce      sync.Once
 	mu             sync.Mutex
 	running        atomic.Bool
 	firstPullOpen  bool
-	// unsaved tells that a generation was held back from the cache directory.
-	unsaved       bool
-	timedOut      bool
-	timeoutLogged bool
-	pulled        bool
+	unsaved        bool
+	timedOut       bool
+	timeoutLogged  bool
+	pulled         bool
 }
 
 // New returns a consumer. It starts nothing.
@@ -301,6 +301,10 @@ func (c *Consumer) expire(ctx context.Context) {
 	c.stats.Ready = true
 	c.stats.StartTimedOut = len(c.waiting) > 0
 	c.mu.Unlock()
+
+	if c.unsaved && c.lastRes != nil {
+		c.persist(c.lastRes)
+	}
 
 	c.readyOnce.Do(func() { close(c.ready) })
 	c.noteTimeout(ctx)
@@ -702,8 +706,10 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		c.submit(res)
 	}
 
-	if !changed && c.unsaved && len(c.waiting) == 0 {
-		// the last waiting source reported and changed nothing: the state that was served is complete now
+	c.lastRes = res
+
+	if !changed && c.unsaved && c.pulled {
+		// the first pull completed and changed nothing: the state that was served is the one to save
 		c.persist(res)
 	}
 
@@ -790,15 +796,16 @@ func (c *Consumer) publish(res *result) {
 	c.persist(res)
 }
 
-// persist hands the content to the cache directory, when every source has reported: a partial generation would be
-// restored as if it were whole (it is served all the same). What was held back goes when the last source reports, also
-// when that changes nothing.
+// persist hands the content to the cache directory once the first pull is complete (every source reported, or the bound
+// passed): a first generation that a source has not reported would be a partial state. What was held back goes when the
+// first pull completes, also when that changes nothing. After it every generation goes, with the restored flag sets
+// that no source has confirmed, so a source that stays silent does not lose its cached part.
 func (c *Consumer) persist(res *result) {
 	if c.cfg.OnGeneration == nil {
 		return
 	}
 
-	if len(c.waiting) > 0 {
+	if !c.pulled {
 		c.unsaved = true
 
 		return

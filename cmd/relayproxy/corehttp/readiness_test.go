@@ -768,9 +768,11 @@ func TestInfo_Degraded(t *testing.T) {
 	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
-	// the dates come from the clocks of the stores: the fixture pins the rest
+	// the dates come from the clocks of the stores: the fixture pins the rest, except the two counters of polling rounds
+	// (see roundCounters)
 	info.LatestCacheRefresh, info.Flagsets = nil, nil
 	info.Config.Staleness = model.StalenessInfo{}
+	roundCounters(t, info.Config.FlagSources)
 
 	got, err := jsonv2.Marshal(info, jsonkit.Indented("  "))
 	require.NoError(t, err)
@@ -973,4 +975,18 @@ func TestInfo_LostClaimIsListed(t *testing.T) {
 	raw, err := jsonv2.Marshal(info, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), tenantKey, "an API key is never in /info")
+}
+
+// roundCounters takes the two counters of polling rounds, passes and passesSeen, out of the comparison of an /info
+// fixture, and asserts what holds whatever the scheduling: the flag data handled the end of every pass (equal) and a
+// pass ended (not zero). Their values depend on how many rounds the reader ran when the test asked. No other field is
+// touched: the state, the sources, the counts of flag sets and flags and the generation stay exact.
+func roundCounters(t *testing.T, sources *model.FlagSourceInfo) {
+	t.Helper()
+
+	require.NotNil(t, sources)
+	assert.Equal(t, sources.Passes, sources.PassesSeen, "the end of every pass was handled")
+	assert.Positive(t, sources.Passes)
+
+	sources.Passes, sources.PassesSeen = 0, 0
 }

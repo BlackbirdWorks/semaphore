@@ -332,6 +332,8 @@ func (rig *v2) poll(tb testing.TB) {
 	if rig.gen > rig.awaited {
 		rig.awaitGeneration(tb, rig.gen)
 	}
+
+	rig.awaitPassesHandled(tb)
 }
 
 // settle waits until the reader ended a round and waits for its next tick.
@@ -356,6 +358,7 @@ func (rig *v2) awaitGeneration(tb testing.TB, gen uint64) {
 		case res := <-rig.rounds:
 			if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen {
 				rig.awaited = max(rig.awaited, gen)
+				rig.awaitPassesHandled(tb)
 
 				return
 			}
@@ -788,4 +791,17 @@ func (h *heldLister) List(ctx context.Context, req objectstore.ListRequest) (obj
 	}
 
 	return h.Lister.List(ctx, req)
+}
+
+// awaitPassesHandled waits until the flag data has handled the end of every pass that it applied: the generation is
+// applied before the pass is counted as seen (/info shows both, passes and passesSeen), so a test that reads /info
+// right after the generation would read one pass behind.
+func (rig *v2) awaitPassesHandled(tb testing.TB) {
+	tb.Helper()
+
+	require.Eventually(tb, func() bool {
+		data := rig.core.Status().FlagSources.Data
+
+		return data.PassesSeen >= data.Passes
+	}, waitBound, time.Millisecond, "the flag data did not handle the end of the pass")
 }

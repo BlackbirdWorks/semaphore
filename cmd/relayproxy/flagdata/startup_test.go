@@ -120,7 +120,9 @@ func scopeOfPlace(spec polling.SourceSpec) flagsource.Scope {
 }
 
 // startUp runs the source and the consumer. The places are listed in the order of the bootstrap file.
-func startUp(t *testing.T, stores map[string]*heldStore, specs []polling.SourceSpec) *startRig {
+func startUp(
+	t *testing.T, stores map[string]*heldStore, specs []polling.SourceSpec, restored ...*flagdata.Restored,
+) *startRig {
 	t.Helper()
 
 	backends := map[string]polling.Backend{}
@@ -150,6 +152,10 @@ func startUp(t *testing.T, stores map[string]*heldStore, specs []polling.SourceS
 			rig.written = append(rig.written, gen)
 		},
 	})
+
+	for _, state := range restored {
+		cons.Seed(state)
+	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	rig.src, rig.cons, rig.rec, rig.logs, rig.cancel = src, cons, rec, logs, cancel
@@ -544,8 +550,8 @@ func (r *startRig) writtenCount() int {
 	return len(r.written)
 }
 
-// While a source has not reported, no generation goes to the cache directory (it would be restored as a whole state);
-// the first generation after the first pull does, and holds every flag set.
+// While the first pull is open, no generation goes to the cache directory (it would be restored as a whole state); at
+// the end of the first pull the state does, whether every source reported or the bound passed.
 func TestStartup_NoPartialGenerationGoesToTheCacheDirectory(t *testing.T) {
 	t.Parallel()
 
@@ -560,17 +566,22 @@ func TestStartup_NoPartialGenerationGoesToTheCacheDirectory(t *testing.T) {
 		assert.Equal(t, 1, rig.cons.Status().FlagSets, "the loaded flag set is served")
 		assert.Equal(t, 0, rig.writtenCount(), "and is not offered to the cache directory")
 
-		time.Sleep(startBound)
+		time.Sleep(startBound - time.Second)
+		synctest.Wait()
+		assert.Equal(t, 0, rig.writtenCount(), "no write while the first pull is open")
+
+		time.Sleep(time.Second)
 		synctest.Wait()
 
 		assert.True(t, rig.cons.Status().Ready)
-		assert.Equal(t, 0, rig.writtenCount(), "the bound makes the relay ready, and the state is still partial")
+		assert.Equal(t, 1, rig.writtenCount(), "the first pull is complete by the bound: the state is saved")
+		assert.Len(t, rig.written[0].Objects, 2, "the flag set of the source that answered")
 
 		releaseB()
 		synctest.Wait()
 
-		require.Equal(t, 1, rig.writtenCount())
-		assert.Len(t, rig.written[0].Objects, 4, "two flag sets, each with a flag file and its document")
+		require.Equal(t, 2, rig.writtenCount())
+		assert.Len(t, rig.written[1].Objects, 4, "two flag sets, each with a flag file and its document")
 
 		rig.stop()
 	})
@@ -636,5 +647,80 @@ func TestStartup_CacheGetsTheStateWhenTheLastSourceReportsNothingNew(t *testing.
 		assert.Equal(t, uint64(1), rig.cons.Status().Generation)
 
 		rig.stop()
+	})
+}
+
+// A source that stays silent does not stop the cache from following the others, and does not lose its cached part: the
+// restored flag sets that it has not confirmed are in every generation that is written, so a restart with every store
+// down serves both.
+func TestStartup_SilentSourceKeepsItsCachedPart(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		specs := []polling.SourceSpec{placeOf(connA, dirSets), placeOf(connB, dirSets)}
+
+		// an earlier run saved both
+		first := startUp(t, map[string]*heldStore{
+			connA: newHeldStore(
+				teamIn(nameTeam, "key-a", "a", 1),
+			),
+			connB: newHeldStore(teamIn(nameTeamB, "key-b", "b", 2)),
+		}, specs)
+		require.Equal(t, 1, first.writtenCount())
+		saved := restoredOf(first.written[0])
+		first.stop()
+
+		// the restart: B is silent for ever, A changes after the bound
+		storeA := newHeldStore(teamIn(nameTeam, "key-a", "a", 1))
+		storeB := newHeldStore(teamIn(nameTeamB, "key-b", "b", 2))
+		storeB.hold(dirSets)
+
+		second := startUp(t, map[string]*heldStore{connA: storeA, connB: storeB}, specs, saved)
+		assert.Equal(t, 2, second.cons.Status().FlagSets)
+		assert.Equal(t, 1, second.cons.Status().Unconfirmed, "B's flag set is restored and not confirmed")
+
+		time.Sleep(startBound)
+		synctest.Wait()
+		assert.True(t, second.cons.Status().Ready)
+
+		storeA.put("flags/a.yaml", flagFile(10))
+		time.Sleep(24 * time.Hour)
+		synctest.Wait()
+
+		require.GreaterOrEqual(t, second.writtenCount(), 1)
+
+		last := second.written[second.writtenCount()-1]
+
+		var all strings.Builder
+
+		for _, obj := range last.Objects {
+			all.Write(obj.Bytes)
+		}
+
+		joined := all.String()
+
+		assert.Contains(t, joined, flagFile(10), "the cache holds A's new state")
+		assert.Contains(t, joined, flagFile(2), "and B's restored flag set")
+		assert.NotContains(t, joined, flagFile(1))
+
+		saved = restoredOf(last)
+
+		second.stop()
+
+		// a second restart with both stores down serves both
+		down := func(files map[string]string) *heldStore {
+			store := newHeldStore(files)
+			store.down.Store(true)
+
+			return store
+		}
+		third := startUp(t, map[string]*heldStore{connA: down(nil), connB: down(nil)}, specs, saved)
+
+		status := third.cons.Status()
+		assert.Equal(t, 2, status.FlagSets)
+		assert.True(t, status.Ready, "a store that fails its first look has reported")
+		assert.ElementsMatch(t, []string{nameTeam, nameTeamB}, third.served(t))
+
+		third.stop()
 	})
 }
