@@ -1155,3 +1155,49 @@ func TestConsumer_Run_CancelledContextIsNoStartBound(t *testing.T) {
 		})
 	}
 }
+
+// A flag set built from several flag files is one unit, as the retrievers of GO Feature Flag are: when one of its files
+// is broken, none of the new content of the others is applied either, the flag set keeps its last good version and
+// the problem is shown in the status; when the file is repaired, the whole new content is applied at once. (GO Feature
+// Flag fails the whole update when one retriever fails, `retriever/manager.go` `retrieve`.)
+func TestConsumer_Handle_OneBrokenFileOfSeveral(t *testing.T) {
+	t.Parallel()
+
+	const twoFiles = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"
+
+	rig := newRig(t)
+
+	rig.feed(
+		setEvent(setOne, twoFiles, map[string]string{fileA: flagFile(1), fileB: flagFile(1)}), pass(setOne),
+	)
+	require.Equal(t, uint64(1), rig.cons.Status().Generation)
+
+	// the healthy file changes while the other one is broken: nothing is applied
+	rig.feed(
+		setEvent(setOne, twoFiles, map[string]string{fileA: "not: [valid", fileB: flagFile(2)}), pass(setOne),
+	)
+
+	status := rig.cons.Status()
+	assert.Equal(t, uint64(1), status.Generation, "no part of the new content is applied")
+	assert.Equal(t, 1, status.FlagSets)
+
+	prob := invalid(t, &status, setOne)
+	assert.True(t, prob.KeptPrevious)
+	assert.Contains(t, prob.Reason, "not a valid document")
+
+	// the same state again is the same problem: still one entry
+	rig.feed(
+		setEvent(setOne, twoFiles, map[string]string{fileA: "not: [valid", fileB: flagFile(2)}), pass(setOne),
+	)
+	assert.Len(t, rig.cons.Status().Invalid, 1)
+	assert.Equal(t, uint64(1), rig.cons.Status().Generation)
+
+	// the file is repaired: the new content of both is applied together
+	rig.feed(
+		setEvent(setOne, twoFiles, map[string]string{fileA: flagFile(3), fileB: flagFile(2)}), pass(setOne),
+	)
+
+	status = rig.cons.Status()
+	assert.Equal(t, uint64(2), status.Generation)
+	assert.Empty(t, status.Invalid)
+}
