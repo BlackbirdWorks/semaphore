@@ -17,9 +17,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // FlagConfigurationAPICtrl serves the flag configuration API of the relay proxy.
@@ -223,7 +223,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 ) (*FlagConfigurationOutput, error) {
 	h.metrics.IncFlagConfigurationCall()
 
-	ctx, span := otel.GetTracerProvider().Tracer(flagfile.OtelTracerName).Start(ctx, "flagConfiguration")
+	ctx, span := otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, "flagConfiguration")
 	defer span.End()
 
 	reqBody := new(FlagConfigurationRequest)

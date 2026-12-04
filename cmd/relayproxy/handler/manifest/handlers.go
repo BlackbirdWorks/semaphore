@@ -16,9 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -55,7 +55,7 @@ type Output struct {
 // GetManifest returns the flags configured in Semaphore as an OpenFeature flag manifest: the active flags,
 // the archived flags are excluded.
 func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
-	ctx, span := otel.GetTracerProvider().Tracer(flagfile.OtelTracerName).Start(ctx, "getManifest")
+	ctx, span := otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, "getManifest")
 	defer span.End()
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, m.flagsetManager, in.APIKey())

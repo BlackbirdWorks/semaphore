@@ -8,11 +8,11 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // lookupKey identifies one membership question.
@@ -210,9 +210,9 @@ func (b *batch) tracedLookups(ctx context.Context) {
 	var span trace.Span
 
 	if b.view.tracing.Enabled() {
-		ctx, span = b.view.tracing.TracerProvider.Tracer(flagfile.OtelTracerName).Start(ctx, spanName)
+		ctx, span = b.view.tracing.TracerProvider.Tracer(tracing.ScopeName).Start(ctx, spanName)
 	} else {
-		ctx, span = otel.GetTracerProvider().Tracer(flagfile.OtelTracerName).Start(ctx, spanName)
+		ctx, span = otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, spanName)
 	}
 
 	defer span.End()

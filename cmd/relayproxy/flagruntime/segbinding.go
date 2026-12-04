@@ -18,7 +18,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
-	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
@@ -487,7 +486,7 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	if b.versioned && b.res != nil && now.UnixNano() >= b.lookupNext.Load() {
 		env.alive()
 
-		spanCtx, span := b.tracing.Start(ctx, flagfile.OtelTracerName, versionSpanName, trace.SpanKindInternal)
+		spanCtx, span := b.tracing.Start(ctx, tracing.ScopeName, versionSpanName, trace.SpanKindInternal)
 		call, cancel := context.WithTimeout(spanCtx, b.lookupInterval)
 		err := b.res.RefreshVersions(call, b.versioner)
 
@@ -502,7 +501,7 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	}
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
-		spanCtx, span := b.tracing.Start(ctx, flagfile.OtelTracerName, snapshotSpanName, trace.SpanKindInternal)
+		spanCtx, span := b.tracing.Start(ctx, tracing.ScopeName, snapshotSpanName, trace.SpanKindInternal)
 		failures := b.refreshHolders(spanCtx, env)
 
 		b.endSpan(span, errors.Join(failures...))

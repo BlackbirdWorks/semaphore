@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -124,7 +125,7 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 		)
 	}
 
-	tracer := otel.GetTracerProvider().Tracer(flagfile.OtelTracerName)
+	tracer := otel.GetTracerProvider().Tracer(tracing.ScopeName)
 
 	_, span := tracer.Start(r.Context(), "validateFlags")
 	defer span.End()

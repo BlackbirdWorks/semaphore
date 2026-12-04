@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // ForceFlagsRefresh is the controller of the endpoint that forces the refresh of the flags in the cache.
@@ -72,7 +72,7 @@ func (h *ForceFlagsRefresh) Handle(ctx context.Context, input *RetrieverRefreshI
 		return nil, fmt.Errorf("getting the flag set of the refresh: %w", httpErr)
 	}
 
-	_, span := otel.GetTracerProvider().Tracer(flagfile.OtelTracerName).Start(ctx, "retrieverRefresh")
+	_, span := otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, "retrieverRefresh")
 	defer span.End()
 
 	forceRefreshStatus := flagset.ForceRefresh()
