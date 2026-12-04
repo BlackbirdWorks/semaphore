@@ -56,7 +56,7 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 
 			require.NoError(t, admin.Set(ctx, "flags/a.yaml", flagsYAML(1), 0).Err())
 			require.NoError(t, admin.Set(ctx, "flagsets/one.yaml", setFileOne, 0).Err())
-			require.NoError(t, admin.Do(ctx, "WAIT", 1, 5000).Err(), "the replica has the data")
+			dep.AwaitReplicated(t, admin)
 
 			sentinel := "    sentinel:\n      masterName: " + dep.MasterName + "\n      addresses: [\"" + dep.Addrs[0] +
 				"\", \"" + dep.Addrs[1] + "\", \"" + dep.Addrs[2] + "\"]\n"

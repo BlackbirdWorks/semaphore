@@ -231,6 +231,17 @@ func (s *Sentinel) Admin(tb testing.TB) *redis.Client {
 	return client
 }
 
+// AwaitReplicated waits until the replica has what the master holds, through the admin client of the deployment.
+func (s *Sentinel) AwaitReplicated(tb testing.TB, admin *redis.Client) {
+	tb.Helper()
+
+	require.Eventually(tb, func() bool {
+		acked, err := admin.Do(context.Background(), "WAIT", 1, 200).Int()
+
+		return err == nil && acked >= 1
+	}, sentinelReadyWithin, sentinelPoll, "the replica did not get the writes")
+}
+
 // StopMaster shuts the master down without saving: its port stops answering at once, as a crashed node's does.
 func (s *Sentinel) StopMaster(tb testing.TB) {
 	tb.Helper()

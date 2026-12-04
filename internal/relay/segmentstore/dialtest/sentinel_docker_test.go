@@ -85,7 +85,7 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 
 			require.NoError(t, admin.SAdd(ctx, segmentKey, "alice").Err())
 			require.NoError(t, admin.Set(ctx, segmentVersion, "7", 0).Err())
-			require.NoError(t, admin.Do(ctx, "WAIT", 1, 5000).Err())
+			dep.AwaitReplicated(t, admin)
 
 			plan := sentinelPlan(t, tt, dep, dep.MasterName, sentinelPassword)
 

@@ -251,7 +251,7 @@ func dial(
 		}
 
 		err = client.Ping(ctx).Err()
-		if err != nil && !serverReplied(err) {
+		if err != nil && (!serverReplied(err) || conn.Sentinel.IsSet() && joinedFailure(err)) {
 			_ = client.Close()
 
 			return nil, fmt.Errorf("probe the redis store: %w", dialkit.DialClass(err, redissegment.ErrUnavailable))
@@ -322,6 +322,15 @@ func serverReplied(err error) bool {
 	var reply redis.Error
 
 	return errors.As(err, &reply)
+}
+
+// joinedFailure reports whether err gathers the failures of several attempts. go-redis joins the answers of every
+// sentinel into one error when it cannot find the master (a wrong sentinel login or master name among them, which are
+// replies of a server), so such an error is a store that cannot be reached, never the reply of a data node.
+func joinedFailure(err error) bool {
+	var joined interface{ Unwrap() []error }
+
+	return errors.As(err, &joined)
 }
 
 // Bind implements [segmentstore.Handle].
