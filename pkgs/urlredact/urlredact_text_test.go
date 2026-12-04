@@ -123,7 +123,8 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 }
 
 // The cost is linear in the length of the text: a hostile text of a megabyte (nothing but scheme starts, or quoted
-// URLs one after the other) is reduced in a fraction of a second. A quadratic reduction would not finish within the test timeout.
+// URLs one after the other) is reduced in a fraction of a second. A quadratic reduction would not finish within the
+// test timeout.
 func TestErrorText_LinearCost(t *testing.T) {
 	t.Parallel()
 
