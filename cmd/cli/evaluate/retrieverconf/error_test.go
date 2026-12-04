@@ -1,4 +1,4 @@
-package err_test
+package retrieverconf_test
 
 import (
 	"testing"
@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	cmderr "github.com/blackbirdworks/semaphore/cmdhelpers/err"
+	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -17,7 +17,7 @@ const (
 	invalidRetrieverNoBucketName = `invalid retriever: no "bucket-name" property found for kind "s3"`
 )
 
-func TestRetrieverConfError_Error(t *testing.T) {
+func TestError_Error(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -56,14 +56,14 @@ func TestRetrieverConfError_Error(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := cmderr.NewRetrieverConfError(tt.property, tt.kind)
+			err := retrieverconf.NewError(tt.property, tt.kind)
 			got := err.Error()
 			assert.Equal(t, tt.expected, got, "Error() message should match expected format")
 		})
 	}
 }
 
-func TestRetrieverConfError_CliErrorMessage(t *testing.T) {
+func TestError_CliErrorMessage(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -138,17 +138,17 @@ func TestRetrieverConfError_CliErrorMessage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := cmderr.NewRetrieverConfError(tt.property, tt.kind)
+			err := retrieverconf.NewError(tt.property, tt.kind)
 			got := err.CliErrorMessage()
 			assert.Equal(t, tt.expected, got, "CliErrorMessage() should convert camelCase to kebab-case")
 		})
 	}
 }
 
-func TestRetrieverConfError_ImplementsError(t *testing.T) {
+func TestError_ImplementsError(t *testing.T) {
 	t.Parallel()
 
-	var got error = cmderr.NewRetrieverConfError(fixtures.PlaceholderTest, fixtures.PlaceholderTest)
+	var got error = retrieverconf.NewError(fixtures.PlaceholderTest, fixtures.PlaceholderTest)
 
 	require.Error(t, got)
 	assert.EqualError(t, got, `invalid retriever: no "test" property found for kind "test"`)
