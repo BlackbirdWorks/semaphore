@@ -39,7 +39,7 @@ curl -s http://localhost:1031/readyz
     cache directory restored the flag set: it is served as it was saved.
   - A `WARN` log names the sources once, and `/info` shows `startTimedOut: true` from the moment the start deadline cut or ended the wait, for the rest of the life of the process (it does not clear when the sources come up; `incompleteSources` does).
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
-  at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
+  at most `timeouts.connect` of the connection (5 seconds when unset), and never beyond `startTimeout`. A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
   `segments.waitForStores: false` in the [bootstrap file](bootstrap-config.md#segments) to skip the wait.
 - Once ready the relay stays ready through any later bucket outage and serves the last known good content.
@@ -174,7 +174,9 @@ What each probe is for:
 - `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied. It does not wait for the sources, so a
   source that hangs never makes the kubelet restart the pod.
 - `readinessProbe` on `/readyz` keeps a pod out of the Service until the first pull is complete, or until
-  `startTimeout` (`1m`) has passed. The wait for the sources is bounded by that time; the first dial of a segment store and the engine can add to it.
+  `startTimeout` (`1m`) has passed, counted from the moment the relay is built (after the bootstrap file is loaded, so the
+  time to load it is not in it). The first dial of a segment store is bound by the same deadline; one that starts after
+  it does not hold `/readyz`. The engine's first round can add a little.
 - `livenessProbe` on `/livez` never depends on a source.
 
 To keep the probes off the client port, define an `ops` listener and use its port (1032 here) in the same places.

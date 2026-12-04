@@ -564,22 +564,33 @@ flagSets:
 
 ### `startTimeout`
 
-One top-level duration, `60s` by default, positive (zero and negative are refused). It is the time that **everything that
-must come up before the relay serves** has to come up: every flag source of every kind, and the first dial of a segment
-store. It is one deadline from the start of the process, handed to each of them as the deadline of its set-up request;
-it is not a time for each: a plain value that each of them applies to its first request, kept by nothing after the
-start. A key `flagSets.startTimeout` is refused with an error that names `startTimeout`.
+One top-level duration, `60s` by default, positive (zero and negative are refused). It bounds the time that **the relay
+waits to become ready** (`/readyz`): every flag source of every kind has to report once, and the first dial of a segment
+store has to end. It is one deadline, not a time for each: a plain value that each of them applies to its first request,
+kept by nothing after the start.
+
+- **When it starts.** It is computed when the relay is built (`relaycore.New`), after the bootstrap file was read and
+  validated, and just before the sources are started. The time that the process spent before that (loading the file,
+  reading secrets) is not counted: set startup probes against `startTimeout` plus that time.
+- **Serving and readiness are separate.** A flag set is served as soon as its own source has loaded, while another source
+  is still loading. The deadline decides only when `/readyz` stops waiting.
+
+A key `flagSets.startTimeout` is refused with an error that names `startTimeout`.
 
 - Every flag set is served as soon as its own source has loaded, before the deadline.
 - When the deadline passes, a request of a source that has not finished is cancelled and the source reports an error
   (a problem in `incompleteSources` of `/info`, with the connection name and no secret). The relay is ready (`/readyz`
   `200`, state `degraded`), the process does not exit, and the source looks again at its next poll: its flag sets appear
   when it answers, with no restart. See [A source that never completes](flag-sources.md#a-source-that-never-completes).
-- The deadline binds the first pull of each source only. A later poll, of a slow source or any other, keeps its own
+- The deadline binds the first request of each source and the first dial of each segment store. A first request or dial
+  that starts after the deadline (a source added by a reload later, a segment store first needed by a generation that was
+  built late) is not cut by it: it has only its own request or `timeouts.connect` timeout, and `/readyz` does not wait for
+  it. A later poll, of a slow source or any other, keeps its own
   timeouts and is never cut by it, and a restored copy in the cache directory keeps serving during an outage. `/info`
   shows `startTimedOut: true` for the rest of the process once the deadline cut or ended the wait.
 - A segment store whose first dial is not finished at the deadline is a store that is down: its segments answer by their
-  failure policy, and it is dialled again, bound only by its `timeouts.connect`.
+  failure policy, and it is dialled again, bound only by its `timeouts.connect`. `/readyz` does not wait for a first dial
+  past the deadline: the dial goes on in the background and the store shows its state in `/info`.
 - Needs a restart.
 
 ```yaml

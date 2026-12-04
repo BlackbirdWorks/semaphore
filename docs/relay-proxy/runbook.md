@@ -25,7 +25,7 @@ What to do:
   saved generation. Without one it has no flag sets from that store, and its clients get `401` until the store is back.
 - A store that fails its first look has reported: `/readyz` is ready as soon as that look ends, with the store as a
   problem in `/info`. A store that does not answer keeps `/readyz` at `waiting-for-flag-sets` until
-  `startTimeout` (one minute by default) passes.
+  `startTimeout` (one minute by default, counted from the moment the relay is built) passes.
 
 ## A flag set file is invalid
 

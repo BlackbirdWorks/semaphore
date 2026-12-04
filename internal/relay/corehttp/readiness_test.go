@@ -479,6 +479,38 @@ func TestReadiness_SegmentStores(t *testing.T) {
 	}
 }
 
+// The start deadline ends the wait for the segment stores: a store whose first dial is still pending (it began after the
+// deadline, because the generation that needs it was built late) does not keep /readyz at 503 once the start timed out,
+// and it does before.
+func TestReadiness_StartTimeoutEndsTheWaitForStores(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		startTimedOut bool
+		wantCode      int
+	}{
+		{name: "before the deadline: the first dial is waited for", wantCode: http.StatusServiceUnavailable},
+		{name: "after the deadline: it is not", startTimedOut: true, wantCode: http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			status := withData(runtimeStatus(1, 1, serving(), nil),
+				&flagdata.Status{Ready: true, Generation: 1, StartTimedOut: tt.startTimedOut})
+			status.Segments.Stores = []segmentstore.ConnectionState{{Name: "cache", FirstDialPending: true}}
+
+			src := &fakeStatus{}
+			src.set(status)
+
+			code, _ := corehttp.NewReadiness(src).Ready()
+			assert.Equal(t, tt.wantCode, code)
+		})
+	}
+}
+
 // TestReadiness_SegmentStoresLatch: once ready, a reload that adds a connection whose first dial blocks does not make
 // the relay unready.
 func TestReadiness_SegmentStoresLatch(t *testing.T) {

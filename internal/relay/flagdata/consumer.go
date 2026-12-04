@@ -279,7 +279,8 @@ func (c *Consumer) startWait(ctx context.Context) (<-chan struct{}, context.Canc
 // onEvent handles one event of the run. An event that comes at or after the deadline finds the start over: it is told
 // first, so that the order of the two wake-ups does not change what the status says.
 func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
-	if !c.pulled && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline) {
+	// a stopped run is never a start timeout: when an event and the stop are both ready the select may take the event
+	if ctx.Err() == nil && !c.pulled && !c.cfg.StartDeadline.IsZero() && !time.Now().Before(c.cfg.StartDeadline) {
 		c.expire(ctx)
 	}
 

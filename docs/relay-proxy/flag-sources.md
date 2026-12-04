@@ -260,7 +260,7 @@ its own flag sets: the other sources are served as they load.
   finished is cancelled, and the source reports an error: it is in `incompleteSources`, and
   the log names its connection once (no URL, no secret).
 - A source that comes back later is served with no restart: its flag sets appear, and the problem clears.
-- `startTimeout` is a top-level key (not under `flagSets`): a duration, one minute by default, positive. It is one deadline for every source and segment store to come up, see [`startTimeout`](bootstrap-config.md#starttimeout). A request of a source that has not finished when it passes is cancelled and the source reports an error; it is looked at again at its next poll. It needs a restart.
+- `startTimeout` is a top-level key (not under `flagSets`): a duration, one minute by default, positive. It is one deadline for `/readyz` to stop waiting for every source and segment store, counted from the moment the relay is built (after the bootstrap file is loaded), see [`startTimeout`](bootstrap-config.md#starttimeout). A flag set is served as soon as its own source has loaded, whatever the deadline says. A first request of a source that has not finished when it passes is cancelled and the source reports an error; it is looked at again at its next poll. A first request that starts after the deadline has only its own timeout. It needs a restart.
 
 ```yaml
 startTimeout: 30s

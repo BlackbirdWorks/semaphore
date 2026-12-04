@@ -1,6 +1,7 @@
 package flagdata_test
 
 import (
+	"context"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -8,6 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
@@ -167,5 +170,34 @@ func TestStartup_StopWhileASourceHangsIsNoStartTimeout(t *testing.T) {
 		assert.False(t, status.Ready)
 		assert.False(t, status.StartTimedOut)
 		assert.Empty(t, status.Incomplete)
+	})
+}
+
+// A run that was stopped never records a start timeout, even when the deadline has passed and an event is waiting at the
+// same instant as the stop: the select of the run picks among the ready cases at random, so it is tried many times.
+func TestStartup_StopWithAPendingEventAfterTheDeadlineIsNoStartTimeout(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		for range 200 {
+			cons := flagdata.New(&flagdata.Config{
+				Applier:       &recorder{},
+				Expected:      []flagsource.Scope{downScope()},
+				StartDeadline: time.Now().Add(startBound),
+			})
+			events := make(chan flagsource.Event, 1)
+			events <- flagsource.Event{Kind: flagsource.KindPass, Waiting: []flagsource.Scope{downScope()}}
+
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			time.Sleep(startBound) // the deadline has passed
+
+			require.NoError(t, cons.Run(ctx, events))
+
+			status := cons.Status()
+			require.False(t, status.StartTimedOut, "a stop is never a start timeout")
+			require.False(t, status.Ready)
+		}
 	})
 }

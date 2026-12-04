@@ -110,7 +110,9 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 	}
 
 	if pulled(&status) && !r.everReady.Load() {
-		if !r.noStoreWait && awaitingFirstDial(status.Segments.Stores) {
+		// the start deadline ends the wait for the stores too: a store whose first dial began after it (its generation was
+		// built late) goes on dialling in the background under its connect timeout, and its problem is in /info
+		if !r.noStoreWait && !status.FlagSources.Data.StartTimedOut && awaitingFirstDial(status.Segments.Stores) {
 			return http.StatusServiceUnavailable, notReady(ReasonWaitingForSegmentStores)
 		}
 
