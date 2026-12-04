@@ -30,6 +30,7 @@ func (v *validator) storeConnection(path string, conn Connection) {
 		addresses, tlsCfg, password, prefix = k.Addresses, k.TLS, k.Password, k.KeyPrefix
 
 		v.valkeySettings(path, k)
+		v.redisFlagFiles(path, k.FlagFiles)
 	}
 
 	if len(addresses) == 0 {
@@ -139,6 +140,25 @@ func (v *validator) valkeySettings(path string, conn *ValkeyConnection) {
 
 	if conn.ForceSingleClient && len(conn.Addresses) > 1 {
 		v.failf(path+".forceSingleClient", ErrNotAllowed, "one address only")
+	}
+}
+
+// valkeyFlagSource refuses the settings of a valkey connection that tune the valkey-go client of the segments: a flag
+// source reads through go-redis, which has no such setting, so the connection cannot keep them there silently. A nil
+// connection (a redis one) is fine.
+func (v *validator) valkeyFlagSource(path, name string, conn *ValkeyConnection) {
+	if conn == nil {
+		return
+	}
+
+	if conn.Pipelining == PipeliningAuto {
+		v.failf(path, ErrNotAllowed,
+			"connection %q sets pipelining auto, a valkey-go setting of the segments that a flag source cannot honour", name)
+	}
+
+	if conn.BlockingPipeline != 0 {
+		v.failf(path, ErrNotAllowed,
+			"connection %q sets blockingPipeline, a valkey-go setting of the segments that a flag source cannot honour", name)
 	}
 }
 

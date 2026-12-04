@@ -69,8 +69,12 @@ const (
 	PipeliningAuto   = "auto"
 )
 
-// ValkeyConnection is a connection of type valkey: a store of dynamic segments, reached through valkey-go.
+// ValkeyConnection is a connection of type valkey: a store of dynamic segments and of flag set files and flag files.
+// The segments are read through valkey-go, the flags through go-redis (the wire protocol is the same). One connection
+// serves the segments and the flags.
 type ValkeyConnection struct {
+	RequestLimit `yaml:",inline"`
+
 	TLS      *StoreTLS       `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *ValkeyTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
@@ -85,13 +89,17 @@ type ValkeyConnection struct {
 	// KeyPrefix is the default prefix of the keys of the segments. Unset means semaphore:segment:.
 	KeyPrefix string `json:"keyPrefix,omitempty" yaml:"keyPrefix,omitempty"`
 	Password  Secret `json:"password,omitzero"   yaml:"password,omitempty"`
-	// Addresses are host:port. valkey-go finds out whether they are a cluster.
+	// FlagFiles are the flag files of the layout of GO Feature Flag: one flag for each key under a prefix. They are for
+	// flag sources only.
+	FlagFiles []RedisFlagFile `json:"flagFiles,omitempty" yaml:"flagFiles,omitempty"`
+	// Addresses are host:port. For the segments valkey-go finds out whether they are a cluster; a flag source takes one
+	// address as a single node and several as a cluster.
 	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
 	// BlockingPipeline is the number of commands of one call from which valkey-go uses a dedicated connection.
 	// Zero (default) means never.
 	BlockingPipeline int `json:"blockingPipeline,omitzero" jsonschema:"minimum=0" yaml:"blockingPipeline,omitempty"`
 	// ForceSingleClient keeps valkey-go from probing for a cluster when one address is given.
 	ForceSingleClient bool `json:"forceSingleClient,omitzero" yaml:"forceSingleClient,omitempty"`
-	// Retry lets valkey-go send a read again after a network error. Default false.
+	// Retry lets valkey-go (and the flag source) send a read again after a network error. Default false.
 	Retry bool `json:"retry,omitzero" yaml:"retry,omitempty"`
 }
