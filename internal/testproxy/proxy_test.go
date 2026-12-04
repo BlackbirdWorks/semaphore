@@ -131,6 +131,27 @@ func TestProxy_DelayIsLatencyNotARate(t *testing.T) {
 	assert.Less(t, time.Since(start), delay*5/2, "the second request is held for its own delay in each direction")
 }
 
+// Close does not wait for the chunks that are held: they are dropped, and the client sees the connection end.
+func TestProxy_CloseDropsHeldChunks(t *testing.T) {
+	t.Parallel()
+
+	proxy, err := testproxy.Start(echoServer(t))
+	require.NoError(t, err)
+
+	proxy.SetDelay(time.Hour)
+
+	conn := dial(t, proxy)
+
+	_, err = conn.Write([]byte("held\n"))
+	require.NoError(t, err)
+
+	proxy.Close()
+
+	got, err := bufio.NewReader(conn).ReadString('\n')
+	require.Error(t, err, "the connection ended")
+	assert.Empty(t, got, "nothing that was held is delivered")
+}
+
 func TestProxy_DelayHoldsEveryDirection(t *testing.T) {
 	t.Parallel()
 
