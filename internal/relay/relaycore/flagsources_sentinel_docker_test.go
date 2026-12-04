@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
@@ -81,14 +80,17 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			oldMaster, err := dep.MasterAddr(ctx)
 			require.NoError(t, err)
 
+			failuresBefore := harness.core.Status().FlagSources.Data.Failures
 			stopped := time.Now()
 
 			dep.StopMaster(t)
 			harness.poll(t)
 
 			status := harness.core.Status().FlagSources.Data
-			require.NotEmpty(t, status.Incomplete, "the read of the stopped master fails")
-			assert.Equal(t, string(flagsource.ReasonUnavailable), status.Incomplete[0].Reason)
+			assert.Greater(t, status.Failures, failuresBefore, "the read of the stopped master fails")
+			assert.NotEmpty(t, status.LastError)
+			assert.NotContains(t, status.LastError, "data-pw")
+			assert.NotContains(t, status.LastError, "sentinel-pw")
 
 			got, route = harness.value("key-one")
 			assert.Equal(t, flagruntime.RouteFlagSet, route, "failure removes nothing")
@@ -125,7 +127,10 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			assert.Equal(t, 10, seen[len(seen)-1], "the newer state is served after the failover")
 			assert.IsIncreasing(t, append([]int{0}, dedupe(seen)...), "an older state is never served")
 
-			assert.Empty(t, harness.core.Status().FlagSources.Data.Incomplete)
+			recovered := harness.core.Status().FlagSources.Data.Failures
+
+			harness.poll(t)
+			assert.Equal(t, recovered, harness.core.Status().FlagSources.Data.Failures, "the reads succeed again")
 		})
 	}
 }
