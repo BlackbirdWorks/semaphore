@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -17,6 +16,8 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // The bounds of the waits of a sentinel deployment. They are limits of a deadline, never a pause: every wait ends the
@@ -32,6 +33,7 @@ const (
 	sentinelDownAfterMs    = 1000
 	sentinelFailoverMs     = 3000
 	nameBytes              = 4
+	maxOutput              = 1 << 20
 )
 
 // SentinelOptions sets what a [Sentinel] deployment runs. A zero value is a Valkey deployment with no password.
@@ -92,7 +94,7 @@ func StartSentinel(tb testing.TB, opts *SentinelOptions) *Sentinel {
 		if tb.Failed() {
 			logs, logErr := node.Logs(context.Background())
 			if logErr == nil {
-				body, _ := io.ReadAll(logs)
+				body, _ := boundedio.Read(logs, maxOutput)
 				tb.Logf("the logs of the deployment:\n%s", body)
 			}
 		}
@@ -200,7 +202,7 @@ func (s *Sentinel) StopMaster(tb testing.TB) {
 	code, out, err := s.container.Exec(context.Background(), append(cmd, "shutdown", "nosave"))
 	require.NoError(tb, err)
 
-	body, _ := io.ReadAll(out)
+	body, _ := boundedio.Read(out, maxOutput)
 	tb.Logf("shutdown of the master: exit %d %s", code, strings.TrimSpace(string(body)))
 }
 
