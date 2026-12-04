@@ -280,6 +280,8 @@ func (s *Store) fetch(ctx context.Context) (*configMap, error) {
 	ctx, cancel := context.WithTimeout(storekit.WithOneRequest(ctx), s.timeout)
 	defer cancel()
 
+	began := s.state.began()
+
 	body, err := s.client.Get().Namespace(s.namespace).Resource("configmaps").Name(s.name).
 		SetHeader("Accept", "application/json").MaxRetries(0).Do(ctx).Raw()
 	if err != nil {
@@ -293,7 +295,7 @@ func (s *Store) fetch(ctx context.Context) (*configMap, error) {
 		return nil, &objectstore.FetchError{Err: ErrNotConfigMap, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
-	taken, back := s.state.admit(doc.Metadata.UID, doc.Metadata.ResourceVersion)
+	taken, back := s.state.admit(doc.Metadata.UID, doc.Metadata.ResourceVersion, began)
 	if back {
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 			"the ConfigMap is at an older version than before, in several reads in a row: the cluster went back (a restored "+

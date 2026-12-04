@@ -97,7 +97,9 @@ type watchState struct {
 	status WatchStatus
 	// lower counts the reads in a row that were older than the last one applied.
 	lower int
-	mu    sync.Mutex
+	// ended counts the reads that ended; applied is its value when the read that set read ended.
+	ended, applied int
+	mu             sync.Mutex
 }
 
 func (w *watchState) set(state, reason string) bool {
@@ -133,18 +135,35 @@ const staleLimit = 3
 // resourceVersion) than the last one applied: the last good state is kept and the read is tried again.
 var ErrStaleRead = errors.New("objectstore: the ConfigMap read is older than the last one applied")
 
-// admit decides whether a read is the newest state or goes back, and remembers it when it is taken. A ConfigMap with
-// another uid is a new object (deleted and made again): always taken. A version that is no number, or not lower, is
-// taken. A lower number of the same object is refused, until staleLimit reads in a row say it: the cluster went back,
-// so the read is taken. It returns whether the read is taken, and whether the cluster went back (the caller warns
-// once).
-func (w *watchState) admit(uid, version string) (bool, bool) {
+// began is called when a read starts: it returns the number of reads that have ended, to tell later whether another read
+// ended before this one began.
+func (w *watchState) began() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	if uid != w.uid || w.read == "" || newer(version, w.read) || version == w.read {
-		w.uid, w.read, w.lower = uid, version, 0
+	return w.ended
+}
 
+// admit decides whether a read is the newest state or goes back, and remembers it when it is taken. A ConfigMap with
+// another uid is a new object (deleted and made again): always taken. A version that is no number, or not lower, is
+// taken. A lower number of the same object, in a read that began after the newer read had ended, is refused, until
+// staleLimit reads in a row say it: the cluster went back, so the read is taken. A lower number in a read that
+// overlapped the newer one is just a slow answer of an earlier request (the reads of the lanes run at the same time):
+// it is taken and remembers nothing. It returns whether the read is taken, and whether the cluster went back (the
+// caller warns once).
+func (w *watchState) admit(uid, version string, began int) (bool, bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.ended++
+
+	if uid != w.uid || w.read == "" || newer(version, w.read) || version == w.read {
+		w.uid, w.read, w.lower, w.applied = uid, version, 0, w.ended
+
+		return true, false
+	}
+
+	if began < w.applied {
 		return true, false
 	}
 
@@ -156,7 +175,7 @@ func (w *watchState) admit(uid, version string) (bool, bool) {
 		return false, false
 	}
 
-	w.read, w.lower = version, 0
+	w.read, w.lower, w.applied = version, 0, w.ended
 
 	return true, true
 }
