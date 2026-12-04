@@ -11,7 +11,6 @@ import (
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -166,14 +165,7 @@ func Log(ctx context.Context, r *Record) {
 		return
 	}
 
-	// a record function replaces the record of the library, which adds the IDs of the span: do it here, once the level
-	// is known to be enabled (formatting the IDs allocates).
-	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
-		logger = logger.With(
-			slog.String("trace_id", sc.TraceID().String()),
-			slog.String("span_id", sc.SpanID().String()),
-		)
-	}
+	// the trace and span IDs of the request are added by the handler of the logger, from the context
 
 	attrs := []slog.Attr{
 		slogkit.Err(r.Err),

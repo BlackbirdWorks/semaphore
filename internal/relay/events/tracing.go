@@ -7,17 +7,15 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
-	// tracingScope is the instrumentation scope of the spans of this package.
-	tracingScope = "github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
-	// flushSpanName is the span of one flush of an exporter: the parent of the client spans of its calls.
-	flushSpanName = "exporter.flush"
+	// flushOperation is the operation of the root span of one flush of an exporter ("exporter flush"): the parent of
+	// the client spans of its calls.
+	flushOperation = "flush"
 
 	attrExporterName   = "semaphore.exporter.name"
 	attrExporterKind   = "semaphore.exporter.kind"
@@ -34,7 +32,7 @@ type flushSpan struct {
 func (c *countingExporter) startFlush(
 	ctx context.Context, events []exporter.ExportableEvent,
 ) (context.Context, flushSpan) {
-	ctx, span := c.tracing.Start(ctx, tracingScope, flushSpanName, trace.SpanKindInternal)
+	ctx, span := c.tracing.Background(ctx, tracing.ComponentExporter, flushOperation)
 	if span.IsRecording() {
 		span.SetAttributes(
 			attribute.String(attrExporterName, c.exporterName),
@@ -46,8 +44,9 @@ func (c *countingExporter) startFlush(
 }
 
 // end ends the span; a failed flush is an error status without the message (it can carry a secret).
-func (s flushSpan) end(err error) {
-	if err != nil {
+func (s flushSpan) end(ctx context.Context, err error) {
+	// a flush cut because the relay stops (the end of the shutdown window) is not an error
+	if err != nil && ctx.Err() == nil {
 		s.span.SetStatus(codes.Error, "flush failed")
 	}
 

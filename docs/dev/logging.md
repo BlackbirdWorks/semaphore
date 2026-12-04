@@ -36,6 +36,10 @@ The `component` attribute names the kind of background process that wrote the li
 | Value | Component | Where the child is put in the context |
 | --- | --- | --- |
 | `exporter` | the exporter manager (`exporter`) | every `Export` call |
+| `flagsource` | the polling lane of the flag sources | the lane (the logger of the source) |
+| `segments` | the segment version loop (`segmentruntime.RunVersions`) | the loop |
+| `eventqueue` | the event accelerator | the loop |
+| `configsync` | the control plane check that a request asks for (`configsync.Gate`) | the check |
 | `retriever` | the retriever manager | every `Retrieve` call |
 | `engine` | the flag runtime engine (`internal/relay/flagruntime`) | the reconcile loop (`Run`) |
 | `dynamostore`, `mongostore`, `postgresstore` | the object stores | the read of a table, a collection or a table |
@@ -43,6 +47,31 @@ The `component` attribute names the kind of background process that wrote the li
 | `segmentsync` | the sync of a segment (`segmentadmin.Sync`) | the line of each round |
 
 A request line carries the attributes of the request instead and no `component`.
+
+### Trace and span IDs
+
+Every line logged with a context that carries a span has `trace_id` and `span_id`; the handler of the service logger
+(`pkgs/slogkit`) adds them from the context, so a log call passes the context (`InfoContext`, `LogAttrs(ctx, ...)`).
+A line that already has them (the logger of a request) gets them once. A call with no context (`Info`) has none: use
+the context form in background passes.
+
+### The same words in the traces
+
+The span of a background pass has `semaphore.component` (see [telemetry](telemetry.md)). Where a component has both, the
+word is the same:
+
+| Component | Log `component` | Span `semaphore.component` |
+| --- | --- | --- |
+| flag source polling lane | `flagsource` | `flagsource` |
+| exporter flush | `exporter` | `exporter` |
+| segment version check and snapshot refresh | `segments` | `segments` |
+| event accelerator (SQS queue) | `eventqueue` | `eventqueue` |
+| control plane check that a request asks for | `configsync` | `configsync` |
+| retriever manager | `retriever` | none (no span) |
+| flag runtime engine | `engine` | none |
+| object stores (Dynamo, Mongo, Postgres) | `dynamostore`, `mongostore`, `postgresstore` | none (client spans only, under the span of the pass) |
+| cache directory | `statedir` | none |
+| segment sync (`segmentadmin.Sync`) | `segmentsync` | none |
 
 ## Pools
 

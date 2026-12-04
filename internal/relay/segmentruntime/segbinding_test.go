@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -308,16 +309,40 @@ type snapshotRig struct {
 func startSnapshotRig(t *testing.T, doc string) *snapshotRig {
 	t.Helper()
 
+	return startTracedSnapshotRig(t.Context(), t, doc, tracing.Providers{})
+}
+
+// startTracedSnapshotRig starts the loop in a context derived from base (a test gives one that carries a span).
+func startTracedSnapshotRig(
+	base context.Context, t *testing.T, doc string, providers tracing.Providers,
+) *snapshotRig {
+	t.Helper()
+
+	return startRigWith(base, t, doc, providers, nil)
+}
+
+// startRigWith is [startTracedSnapshotRig] with a binder of its own (nil: the in-memory one of the rig).
+func startRigWith(
+	base context.Context, t *testing.T, doc string, providers tracing.Providers,
+	bind func(*segmenttest.MemorySource) segmentruntime.Binder,
+) *snapshotRig {
+	t.Helper()
+
 	rig := &snapshotRig{
 		source: segmenttest.NewMemorySource(nil), holder: flagruntime.NewHolder(), tick: newTicker(),
 		reports: make(chan string, 64), logs: &logLines{},
 	}
 
+	var binder segmentruntime.Binder = &memBinder{source: rig.source}
+	if bind != nil {
+		binder = bind(rig.source)
+	}
+
 	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	eng := flagruntime.NewEngine(nil, newService(t), rig.holder, flagruntime.WithSegmentStores(stores),
-		flagruntime.WithSegments(&segmentruntime.Env{Binder: &memBinder{source: rig.source}}))
+		flagruntime.WithSegments(&segmentruntime.Env{Binder: binder, Tracing: providers}))
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(base)
 
 	var loops sync.WaitGroup
 

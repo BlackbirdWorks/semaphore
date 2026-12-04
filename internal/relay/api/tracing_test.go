@@ -1,7 +1,9 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -24,7 +26,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -110,7 +115,12 @@ func Test_Tracing(t *testing.T) {
 				conf.flags = newDefaultFlags(t, nil)
 			}
 
-			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			var logged bytes.Buffer
+
+			slogger, err := slogkit.New("json", "debug", slogkit.WithWriter(&logged))
+			require.NoError(t, err)
+
+			logger := slogger.Slog
 			// without a flag set manager the endpoints that need one answer 500: the span of a failure is checked.
 			srv := newTestServer(t, conf, &service.Services{}, logger,
 				api.WithTracing(provider, propagation.TraceContext{}))
@@ -137,14 +147,20 @@ func Test_Tracing(t *testing.T) {
 			)
 
 			// the access record carries the trace and span IDs of the span, like the other lines of the request.
-			entries := logs.All()
+			// (the handler of the logger adds them from the context; each line has them exactly once)
+			lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
+			records := make([]string, 0, len(lines))
 
-			records := make([]string, 0, len(entries))
-			for _, entry := range entries {
-				fields := entry.ContextMap()
-				assert.Equal(t, span.SpanContext().TraceID().String(), fields["trace_id"], entry.Message)
-				assert.Equal(t, span.SpanContext().SpanID().String(), fields["span_id"], entry.Message)
-				records = append(records, entry.Message)
+			for _, line := range lines {
+				var fields map[string]any
+
+				require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+				assert.Equal(t, span.SpanContext().TraceID().String(), fields["trace_id"], line)
+				assert.Equal(t, span.SpanContext().SpanID().String(), fields["span_id"], line)
+				assert.Equal(t, 1, strings.Count(line, `"trace_id"`), line)
+
+				msg, _ := fields["msg"].(string)
+				records = append(records, msg)
 			}
 
 			assert.Contains(t, records, tt.wantRecord)
@@ -157,6 +173,13 @@ func Test_Tracing(t *testing.T) {
 			assert.Equal(t, int64(tt.wantStatus), attrs["http.response.status_code"].AsInt64())
 			assert.Equal(t, tt.method, attrs["http.request.method"].AsString())
 			assert.Equal(t, tt.wantRoute, attrs["http.route"].AsString())
+			assert.Equal(
+				t,
+				tracing.WorkRequest,
+				attrs[tracing.AttrWork].AsString(),
+				"a server span is the work of a request",
+			)
+			assert.NotContains(t, attrs, attribute.Key(tracing.AttrComponent), "only background work has a component")
 
 			if tt.wantError {
 				assert.Equal(t, codes.Error, span.Status().Code)

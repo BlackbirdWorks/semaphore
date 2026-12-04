@@ -14,6 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
+	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/manifest"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
@@ -227,6 +228,7 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 		s.services.Metrics,
 		s.settings.OfrepEventStream,
 		ofrep.WithLegacyMetadataOnly(s.settings.DisableSemaphoreMetadata),
+		ofrep.WithConfigGate(configsync.NewGate().WithTelemetry(s.logger, s.tracingProviders())),
 	)
 	cEvalDataCollector := controller.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents))

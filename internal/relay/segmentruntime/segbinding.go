@@ -15,7 +15,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -486,12 +485,12 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	if b.versioned && b.res != nil && now.UnixNano() >= b.lookupNext.Load() {
 		env.alive()
 
-		spanCtx, span := b.tracing.Start(ctx, tracing.ScopeName, versionSpanName, trace.SpanKindInternal)
+		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, versionOperation)
 		call, cancel := context.WithTimeout(spanCtx, b.lookupInterval)
 		err := b.res.RefreshVersions(call, b.versioner)
 
 		cancel()
-		b.endSpan(span, err)
+		b.endSpan(ctx, span, err)
 
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
 
@@ -501,10 +500,10 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	}
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
-		spanCtx, span := b.tracing.Start(ctx, tracing.ScopeName, snapshotSpanName, trace.SpanKindInternal)
+		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
 		failures := b.refreshHolders(spanCtx, env)
 
-		b.endSpan(span, errors.Join(failures...))
+		b.endSpan(ctx, span, errors.Join(failures...))
 
 		errs = append(errs, failures...)
 
@@ -533,17 +532,18 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 // The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets.
 // The requests to the store that they make are their children, so none is an orphan.
 const (
-	versionSpanName  = "segments.version_check"
-	snapshotSpanName = "segments.snapshot_refresh"
+	versionOperation  = "version check"
+	snapshotOperation = "snapshot refresh"
 )
 
 // endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets
 // the error status with a description that is no text of the error.
-func (b *segBinding) endSpan(span tracing.Span, err error) {
+func (b *segBinding) endSpan(ctx context.Context, span tracing.Span, err error) {
 	if span.IsRecording() {
 		span.SetAttributes(attribute.String("semaphore.segment.connection", b.connection))
 
-		if err != nil {
+		// a refresh cut because the relay stops is not an error
+		if err != nil && ctx.Err() == nil {
 			span.SetStatus(codes.Error, "segment store refresh failed")
 		}
 	}

@@ -120,7 +120,7 @@ func (timerScheduler) Wait(ctx context.Context, d time.Duration, wake <-chan str
 // Config configures a [Source].
 type Config struct {
 	// Tracing are the OpenTelemetry providers of the source: with them enabled every pass has a span of its own
-	// ("flagsource.pass"), the parent of the requests that the pass makes. The zero value records nothing and costs
+	// ("flagsource poll"), the parent of the requests that the pass makes. The zero value records nothing and costs
 	// nothing.
 	Tracing tracing.Providers
 	// Scheduler waits between passes; nil is a timer.

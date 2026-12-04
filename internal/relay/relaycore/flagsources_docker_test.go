@@ -748,7 +748,7 @@ func TestE2E_FlagSourcesS3Traces(t *testing.T) {
 
 			for _, span := range sink.Ended() {
 				switch {
-				case span.Name() == "flagsource.pass":
+				case span.Name() == "flagsource poll":
 					passes = append(passes, span)
 				case strings.HasPrefix(span.Name(), "S3."):
 					calls = append(calls, span)

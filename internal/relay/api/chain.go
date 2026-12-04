@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // This file is the one place where the middleware that wrap a whole listener are assembled. They are plain
@@ -51,10 +52,25 @@ import (
 // The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced)
 // and without the body dump. The authentication and the ETag are per route: they are middleware of the operations.
 
+// tracingProviders are the providers of the work that the server starts for itself (the checks that requests ask for):
+// the ones the server was given, else the ones of the OpenTelemetry service.
+func (s *Server) tracingProviders() reltracing.Providers {
+	if s.tracerProvider != nil {
+		return reltracing.New(s.tracerProvider, s.meterProvider, s.propagator)
+	}
+
+	if s.otelService == nil {
+		return reltracing.Providers{}
+	}
+
+	return s.otelService.Providers()
+}
+
 func (s *Server) tracingOptions() []tracing.Option {
 	// the meter provider is the one of the service: the HTTP server metrics of the requests go where the runtime
 	// metrics go. Nothing is process-wide: the provider is given where it is used.
-	var opts []tracing.Option
+	// every server span is marked as the work of a request: the root spans of the background passes carry the other value
+	opts := []tracing.Option{tracing.WithSpanOptions(reltracing.RequestSpanOptions()...)}
 	if meter := s.meterProvider; meter != nil {
 		opts = append(opts, tracing.WithMeterProvider(meter))
 	} else if provider := s.otelService.MeterProvider(); provider != nil {
