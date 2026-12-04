@@ -303,7 +303,8 @@ func TestLevels(t *testing.T) {
 			require.NoError(t, err)
 
 			ctx := context.Background()
-			for _, l := range []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError, slogkit.LevelFatal} {
+			levels := []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError, slogkit.LevelFatal}
+			for _, l := range levels {
 				logger.Slog.LogAttrs(ctx, l, "m")
 			}
 
