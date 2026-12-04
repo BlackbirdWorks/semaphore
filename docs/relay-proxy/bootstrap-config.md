@@ -624,6 +624,8 @@ Extra keys per type:
 | `github` | `repositorySlug` | string | required | `owner/repo`, see [GitHub](flag-sources-github.md) |
 | `github` | `branch` | string | `main` | the branch, tag or commit that is read |
 | `github` | `githubToken` | secret | none (public repositories only) | `fromEnv` or `fromFile`; a fine-grained token with read access to Contents is enough |
+| `github` | `appId`, `installationId` | integer | none | GitHub App authentication, instead of `githubToken`: all three App settings or none, see [GitHub App authentication](flag-sources-github.md#github-app-authentication) |
+| `github` | `appPrivateKey` | secret | none | the PEM private key of the App, `fromEnv` or `fromFile`; the relay exchanges a signed JWT for an installation token and renews it in memory |
 | `github` | `endpoint` | string | `https://api.github.com` | the API address of GitHub Enterprise Server, `https://host/api/v3`; `https`, or `http` for a loopback host; no credentials, query or fragment |
 | `github` | `tls.caBundleFile`, `tls.minVersion` | string | system roots, `1.2` | as for `http` |
 | `github` | `timeouts.connect`, `timeouts.responseHeader`, `timeouts.request` | duration | `10s`, `20s`, `30s` | as for `http` |

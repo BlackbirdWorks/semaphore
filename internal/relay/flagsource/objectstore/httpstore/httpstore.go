@@ -728,11 +728,16 @@ func (s *Store) limitReached(resp *http.Response) bool {
 // noneLeft reports an answer that says no request remains: <prefix>Remaining is 0, or one of [Config.RemainingHeaders]
 // is zero or less.
 func (s *Store) noneLeft(resp *http.Response) bool {
-	if strings.TrimSpace(resp.Header.Get(s.remaining)) == "0" {
+	return limitHeadersSayNone(resp, s.remaining, s.extra)
+}
+
+// limitHeadersSayNone reports that the header remaining is 0, or that one of the extra headers is zero or less.
+func limitHeadersSayNone(resp *http.Response, remaining string, extra []string) bool {
+	if strings.TrimSpace(resp.Header.Get(remaining)) == "0" {
 		return true
 	}
 
-	for _, name := range s.extra {
+	for _, name := range extra {
 		left, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get(name)))
 		if err == nil && left <= 0 {
 			return true

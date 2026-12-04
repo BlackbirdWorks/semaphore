@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -31,10 +32,14 @@ const (
 	appJWTLife = 9 * time.Minute
 	// appRefreshMargin is how long before the expiry of an installation token the next one is asked for.
 	appRefreshMargin = 5 * time.Minute
-	// appRetryDelay is how long after a failed exchange no new exchange is tried: the failure is answered at once.
+	// appRetryDelay is how long after an exchange, failed or not, no new exchange is tried: a failure is answered at
+	// once, and a token that lives only a short time is not renewed at every read.
 	appRetryDelay = 10 * time.Second
 	// appMarginDivisor keeps the margin below half of the lifetime of a token that lives only a short time.
 	appMarginDivisor = 2
+	// appMaxLife caps the life of a token: GitHub documents one hour; an answer with a later expiry is renewed at
+	// this age, so that a far-future value does not keep a revoked token for ever.
+	appMaxLife = 70 * time.Minute
 	// appMaxBody bounds the body of an answer of the exchange.
 	appMaxBody = 64 << 10
 )
@@ -52,20 +57,50 @@ var (
 )
 
 // installationTokens signs the JWT of a GitHub App, exchanges it for an installation token and renews the token in
-// memory shortly before it expires. Nothing is written to disk. It is safe for concurrent use: the exchange is made
-// under the lock, so concurrent callers that find no usable token wait for one exchange.
+// memory shortly before it expires. Nothing is written to disk. It is safe for concurrent use.
+//
+// One exchange runs at a time (see [installationTokens.authorize]); no two exchanges start less than [appRetryDelay]
+// apart, whether the first one succeeded or not.
 type installationTokens struct {
-	key      *rsa.PrivateKey
-	now      func() time.Time
-	lastErr  error
+	key     *rsa.PrivateKey
+	now     func() time.Time
+	lastErr error
+	flight  *tokenFlight
+	// expires, refresh and next are the end of the token, the time its renewal starts and the earliest time of the
+	// next exchange.
 	expires  time.Time
 	refresh  time.Time
-	retryAt  time.Time
-	token    string
+	next     time.Time
+	token    storekit.Secret
 	endpoint string
 	appID    int64
 	install  int64
 	mu       sync.Mutex
+}
+
+// tokenFlight is the exchange that is in progress. done is closed when it ended; err is its result.
+type tokenFlight struct {
+	err  error
+	done chan struct{}
+}
+
+// grant is the answer of a successful exchange.
+type grant struct {
+	expires time.Time
+	token   storekit.Secret
+}
+
+// Format implements [fmt.Formatter]: no verb prints the token or the key.
+func (*installationTokens) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("githubAppTokens{[redacted]}"))
+}
+
+// String implements [fmt.Stringer].
+func (*installationTokens) String() string { return "githubAppTokens{[redacted]}" }
+
+// LogValue implements [slog.LogValuer].
+func (*installationTokens) LogValue() slog.Value {
+	return slog.StringValue("githubAppTokens{[redacted]}")
 }
 
 // parseAppKey reads a PEM encoded RSA private key, PKCS#1 ("RSA PRIVATE KEY", as GitHub issues it) or PKCS#8.
@@ -94,61 +129,113 @@ func parseAppKey(pemText string) (*rsa.PrivateKey, error) {
 }
 
 // authorize is [Config.Authorize]: the Authorization header value with the current installation token.
+//
+// The exchange of a token runs once for all callers: the first caller that needs it starts it, the others wait for
+// it. It runs in its own goroutine on a context without the cancellation of the first caller (its values, such as the
+// logger and the span, stay), so a caller that leaves does not fail the others. Every caller, the first included,
+// waits on the exchange and on its own context, and returns at once when its context ends. The goroutine ends at the
+// latest when the timeout of the client of the store ends the request: nothing outlives the store without a bound.
 func (t *installationTokens) authorize(ctx context.Context, client *http.Client) (string, error) {
+	for {
+		t.mu.Lock()
+		now := t.now()
+
+		if t.token.IsSet() && now.Before(t.refresh) {
+			auth := "Bearer " + t.token.Reveal()
+
+			t.mu.Unlock()
+
+			return auth, nil
+		}
+
+		flight := t.flight
+
+		if flight == nil {
+			if now.Before(t.next) {
+				auth, err := t.withoutExchange(now)
+
+				t.mu.Unlock()
+
+				return auth, err
+			}
+
+			flight = &tokenFlight{done: make(chan struct{})}
+			t.flight = flight
+
+			go t.run(context.WithoutCancel(ctx), client, flight, now, t.token.IsSet())
+		}
+
+		t.mu.Unlock()
+
+		select {
+		case <-flight.done:
+		case <-ctx.Done():
+			return "", fmt.Errorf("%w", storekit.Interrupted(ctx.Err()))
+		}
+	}
+}
+
+// withoutExchange answers while no new exchange may start: the token that is still valid, else the error of the last
+// exchange, else the error of a token that ended. The caller holds the lock.
+func (t *installationTokens) withoutExchange(now time.Time) (string, error) {
+	switch {
+	case t.token.IsSet() && now.Before(t.expires):
+		return "Bearer " + t.token.Reveal(), nil
+	case t.lastErr != nil:
+		return "", t.lastErr
+	default:
+		return "", &objectstore.FetchError{
+			Err:    fmt.Errorf("%w: the token ended and the next exchange is not due yet", ErrGitHubAppExchange),
+			Reason: objectstore.ReasonError, Retryable: true,
+		}
+	}
+}
+
+// run is the exchange of a flight. It holds the result, then lets the waiters go.
+func (t *installationTokens) run(
+	ctx context.Context, client *http.Client, flight *tokenFlight, now time.Time, hadToken bool,
+) {
+	got, err := t.exchange(ctx, client, now, hadToken)
+
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	now := t.now()
-	if t.token != "" && now.Before(t.refresh) {
-		return "Bearer " + t.token, nil
+	t.next = now.Add(appRetryDelay)
+
+	if err != nil {
+		t.lastErr = err
+	} else {
+		life := min(got.expires.Sub(now), appMaxLife)
+		t.token, t.expires = got.token, now.Add(life)
+		t.refresh = t.expires.Add(-min(appRefreshMargin, life/appMarginDivisor))
+		t.lastErr = nil
 	}
 
-	usable := t.token != "" && now.Before(t.expires)
+	flight.err = err
+	t.flight = nil
 
-	if now.Before(t.retryAt) {
-		if usable {
-			return "Bearer " + t.token, nil
-		}
-
-		return "", t.lastErr
-	}
-
-	err := t.exchange(ctx, client, now)
-	if err == nil {
-		return "Bearer " + t.token, nil
-	}
-
-	if ctx.Err() != nil {
-		return "", fmt.Errorf("%w", storekit.Interrupted(ctx.Err()))
-	}
-
-	t.retryAt, t.lastErr = now.Add(appRetryDelay), err
-
-	// a failed renewal keeps the token that is still valid; an expired one cannot be sent
-	if usable {
-		return "Bearer " + t.token, nil
-	}
-
-	return "", err
+	close(flight.done)
 }
 
-// exchange signs a JWT and asks for an installation token. On success it sets the token and the times; on failure
-// the held token stays as it was.
-func (t *installationTokens) exchange(ctx context.Context, client *http.Client, now time.Time) error {
-	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
-		Issuer:    strconv.FormatInt(t.appID, 10),
-		IssuedAt:  jwt.NewNumericDate(now.Add(-appJWTBackdate)),
-		ExpiresAt: jwt.NewNumericDate(now.Add(appJWTLife)),
+// exchange signs a JWT and asks for an installation token. It holds no lock and changes no state.
+func (t *installationTokens) exchange(
+	ctx context.Context, client *http.Client, now time.Time, hadToken bool,
+) (grant, error) {
+	// iss is a number, as GO Feature Flag sends it
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss": t.appID,
+		"iat": now.Add(-appJWTBackdate).Unix(),
+		"exp": now.Add(appJWTLife).Unix(),
 	}).SignedString(t.key)
 	if err != nil {
-		return &objectstore.FetchError{Err: ErrGitHubAppKey, Reason: objectstore.ReasonDenied}
+		return grant{}, &objectstore.FetchError{Err: ErrGitHubAppKey, Reason: objectstore.ReasonDenied}
 	}
 
 	addr := t.endpoint + "/app/installations/" + strconv.FormatInt(t.install, 10) + "/access_tokens"
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, addr, http.NoBody)
 	if err != nil {
-		return &objectstore.FetchError{Err: ErrGitHubAppExchange, Reason: objectstore.ReasonDenied}
+		return grant{}, &objectstore.FetchError{Err: ErrGitHubAppExchange, Reason: objectstore.ReasonDenied}
 	}
 
 	req.Header.Set("Authorization", "Bearer "+signed)
@@ -158,29 +245,37 @@ func (t *installationTokens) exchange(ctx context.Context, client *http.Client, 
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w", storekit.TransportFailure(err))
+		return grant{}, fmt.Errorf("%w", storekit.TransportFailure(err))
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		return exchangeStatus(resp.StatusCode, t.token != "")
+		return grant{}, exchangeStatus(resp, hadToken, now)
 	}
 
-	return t.accept(resp.Body, now)
+	return accept(resp.Body, now)
 }
 
-// exchangeStatus maps a refused exchange. A refusal of a first exchange is a denial (wrong key, app or
-// installation); once a token was held, any failure is a retryable one, as the flag sets keep what they served.
-func exchangeStatus(status int, hadToken bool) error {
+// exchangeStatus maps a refused exchange. A rate limit answer (429, or 403 that says no request remains or asks for a
+// wait, as the store reads the answers of GitHub) is throttling and retryable. A refusal of a first exchange is
+// a denial (wrong key, app or installation); once a token was held, any failure is a retryable one, as the flag sets
+// keep what they served.
+func exchangeStatus(resp *http.Response, hadToken bool, now time.Time) error {
+	status := resp.StatusCode
 	err := fmt.Errorf("%w: status %d", ErrGitHubAppExchange, status)
+	retryAfter := resp.Header.Get("Retry-After")
 
 	switch {
+	case status == http.StatusTooManyRequests ||
+		status == http.StatusForbidden && (retryAfter != "" || limitHeadersSayNone(resp, "X-RateLimit-Remaining", nil)):
+		return &objectstore.FetchError{
+			Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true,
+			RetryAfter: storekit.RetryAfterAt(retryAfter, storekit.MaxHTTPRetryAfter, now),
+		}
 	case !hadToken && (status == http.StatusUnauthorized || status == http.StatusForbidden ||
 		status == http.StatusNotFound || status == http.StatusUnprocessableEntity):
 		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonDenied}
-	case status == http.StatusTooManyRequests:
-		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true, Throttled: true}
 	default:
 		return &objectstore.FetchError{Err: err, Reason: objectstore.ReasonError, Retryable: true}
 	}
@@ -194,13 +289,14 @@ func notAToken() error {
 	}
 }
 
-// accept reads the answer of the exchange and holds the token. The error text never holds the body.
-func (t *installationTokens) accept(body io.Reader, now time.Time) error {
+// accept reads the answer of the exchange. The error text never holds the body. An answer without an expiry is
+// refused: GitHub always sends one.
+func accept(body io.Reader, now time.Time) (grant, error) {
 	var answer map[string]any
 
 	raw, err := boundedio.Read(body, appMaxBody)
 	if err != nil || jsonkit.Unmarshal(raw, &answer) != nil {
-		return notAToken()
+		return grant{}, notAToken()
 	}
 
 	// the keys are the ones of the GitHub answer
@@ -210,15 +306,10 @@ func (t *installationTokens) accept(body io.Reader, now time.Time) error {
 	expires, err := time.Parse(time.RFC3339, expiresText)
 	if err != nil || token == "" || !expires.After(now) || storekit.CheckHTTPHeaderValue(token) != nil ||
 		strings.TrimSpace(token) != token {
-		return notAToken()
+		return grant{}, notAToken()
 	}
 
-	life := expires.Sub(now)
-	t.token, t.expires = token, expires
-	t.refresh = expires.Add(-min(appRefreshMargin, life/appMarginDivisor))
-	t.retryAt, t.lastErr = time.Time{}, nil
-
-	return nil
+	return grant{token: storekit.NewSecret(token), expires: expires}, nil
 }
 
 // newInstallationTokens checks the App settings and returns the source of installation tokens for the API address.

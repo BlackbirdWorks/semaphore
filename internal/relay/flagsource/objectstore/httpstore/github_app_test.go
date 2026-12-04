@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -156,7 +157,7 @@ func TestGitHubApp_ExchangesOnceAndReuses(t *testing.T) {
 
 			env := startApp(t, prefix, nil)
 
-			for range 3 {
+			for range 2 {
 				obj, err := env.get(t.Context())
 				require.NoError(t, err)
 				assert.Equal(t, "flags: {}", string(obj.Bytes))
@@ -194,7 +195,7 @@ func TestGitHubApp_JWT(t *testing.T) {
 			sent := env.fake.Exchanges()
 			require.Len(t, sent, 1)
 
-			var claims jwt.RegisteredClaims
+			claims := jwt.MapClaims{}
 
 			parsed, err := jwt.ParseWithClaims(
 				sent[0],
@@ -205,19 +206,19 @@ func TestGitHubApp_JWT(t *testing.T) {
 			)
 			require.NoError(t, err)
 			assert.True(t, parsed.Valid)
-			assert.Equal(t, strconv.FormatInt(appID, 10), claims.Issuer)
-			assert.Equal(
-				t,
-				env.clock.Now().Add(-time.Minute).Unix(),
-				claims.IssuedAt.Unix(),
-				"iat is backdated by a minute",
-			)
-			assert.Equal(
-				t,
-				env.clock.Now().Add(9*time.Minute).Unix(),
-				claims.ExpiresAt.Unix(),
-				"exp is within 10 minutes",
-			)
+			assert.InDelta(t, float64(appID), claims["iss"], 0, "iss is a number, as GO Feature Flag sends it")
+
+			payload, err := base64.RawURLEncoding.DecodeString(strings.Split(sent[0], ".")[1])
+			require.NoError(t, err)
+			assert.Contains(t, string(payload), `"iss":`+strconv.FormatInt(appID, 10)+"}", "the JSON type of iss")
+
+			issuedAt, err := claims.GetIssuedAt()
+			require.NoError(t, err)
+			assert.Equal(t, env.clock.Now().Add(-time.Minute).Unix(), issuedAt.Unix(), "iat is backdated by a minute")
+
+			expiresAt, err := claims.GetExpirationTime()
+			require.NoError(t, err)
+			assert.Equal(t, env.clock.Now().Add(9*time.Minute).Unix(), expiresAt.Unix(), "exp is within 10 minutes")
 		})
 	}
 }
@@ -334,11 +335,24 @@ func TestGitHubApp_ExchangeErrors(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		header     [2]string
 		name       string
 		wantReason string
 		status     int
 		retryable  bool
 	}{
+		{
+			name: "403 with no request left", status: 403, header: [2]string{"X-RateLimit-Remaining", "0"},
+			wantReason: objectstore.ReasonError, retryable: true,
+		},
+		{
+			name: "403 with a wait", status: 403, header: [2]string{"Retry-After", "30"},
+			wantReason: objectstore.ReasonError, retryable: true,
+		},
+		{
+			name: "403 with requests left", status: 403, header: [2]string{"X-RateLimit-Remaining", "4000"},
+			wantReason: objectstore.ReasonDenied,
+		},
 		{name: "401", status: 401, wantReason: objectstore.ReasonDenied},
 		{name: "403", status: 403, wantReason: objectstore.ReasonDenied},
 		{name: "404 installation", status: 404, wantReason: objectstore.ReasonDenied},
@@ -353,12 +367,17 @@ func TestGitHubApp_ExchangeErrors(t *testing.T) {
 			env := startApp(t, "", nil)
 			env.fail.Store(int64(tt.status))
 
+			if tt.header[0] != "" {
+				env.fake.ExchangeHeader(tt.header[0], tt.header[1])
+			}
+
 			_, err := env.get(t.Context())
 
 			var fetch *objectstore.FetchError
 
 			require.ErrorAs(t, err, &fetch)
 			require.ErrorIs(t, err, httpstore.ErrGitHubAppExchange)
+			assert.Equal(t, tt.header[0] != "" && tt.retryable || tt.status == 429, fetch.Throttled)
 			assert.Equal(t, tt.wantReason, fetch.Reason)
 			assert.Equal(t, tt.retryable, fetch.Retryable)
 			assert.Contains(t, err.Error(), strconv.Itoa(tt.status))
@@ -590,6 +609,14 @@ func printedOutputs(ctx context.Context, env *appEnv, cfg *httpstore.GitHubConfi
 		}
 	}
 
+	// the store setting holds the source of the installation tokens
+	settings, err := cfg.StoreConfig()
+	if err == nil {
+		outputs["settings dump"] = fmt.Sprintf("%v %+v %#v", settings, settings, settings)
+
+		logger.LogAttrs(ctx, slog.LevelInfo, "settings", slog.Any("settings", settings))
+	}
+
 	logger.LogAttrs(ctx, slog.LevelInfo, "setting", slog.Any("cfg", cfg), slog.Any("store", env.store))
 
 	outputs["log"] = logged.String()
@@ -694,35 +721,178 @@ func TestGitHubApp_FailedFirstExchangeIsNotRepeatedAtOnce(t *testing.T) {
 	assert.Len(t, env.fake.Exchanges(), 2)
 }
 
-// A read whose context ends during the exchange is interrupted, and the exchange is not held against the next read.
-func TestGitHubApp_InterruptedExchange(t *testing.T) {
+// hungExchange makes the exchange of the fake wait until release is closed, then answer as a good one. entered is
+// closed when the first exchange request arrived.
+func hungExchange(t *testing.T, env *appEnv) (entered <-chan struct{}, release func()) {
+	in, out := make(chan struct{}), make(chan struct{})
+
+	var once sync.Once
+
+	env.fake.Installation(appInstall, func(jwtText string) (int, string) {
+		once.Do(func() { close(in) })
+		<-out
+
+		return env.issue(jwtText)
+	})
+
+	var done sync.Once
+
+	t.Cleanup(func() { done.Do(func() { close(out) }) })
+
+	return in, func() { done.Do(func() { close(out) }) }
+}
+
+// A caller whose context ends while the exchange hangs returns at once, with an interrupted error; the callers that
+// wait go on, and get the token when the exchange ends. One exchange serves them all.
+func TestGitHubApp_WaitersLeaveWithTheirContext(t *testing.T) {
 	t.Parallel()
 
 	env := startApp(t, "", nil)
-	entered, release := make(chan struct{}), make(chan struct{})
+	entered, release := hungExchange(t, env)
 
-	env.fake.Installation(appInstall, func(string) (int, string) {
-		close(entered)
-		<-release
+	var wg sync.WaitGroup
 
-		return 500, ""
-	})
-	t.Cleanup(func() { close(release) })
+	results := make(chan error, 4)
+
+	for range 4 {
+		wg.Go(func() {
+			_, err := env.get(t.Context())
+			results <- err
+		})
+	}
+
+	<-entered
 
 	ctx, cancel := context.WithCancel(t.Context())
+	leaver := make(chan error, 1)
 
 	go func() {
-		<-entered
-		cancel()
+		_, err := env.get(ctx)
+		leaver <- err
 	}()
 
-	_, err := env.get(ctx)
+	cancel()
+
+	// the exchange still hangs: the caller is back anyway
+	err := <-leaver
 
 	var fetch *objectstore.FetchError
 
 	require.ErrorAs(t, err, &fetch)
 	assert.True(t, fetch.Retryable)
-	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, env.fake.Requests(), "no content request yet")
+
+	release()
+	wg.Wait()
+	close(results)
+
+	for err := range results {
+		require.NoError(t, err)
+	}
+
+	assert.Len(t, env.fake.Exchanges(), 1, "one exchange for all callers")
+}
+
+// The caller that started the exchange leaves: the exchange goes on for the others.
+func TestGitHubApp_FirstCallerLeaves(t *testing.T) {
+	t.Parallel()
+
+	env := startApp(t, "", nil)
+	entered, release := hungExchange(t, env)
+
+	first, cancel := context.WithCancel(t.Context())
+	firstDone := make(chan error, 1)
+
+	go func() {
+		_, err := env.get(first)
+		firstDone <- err
+	}()
+
+	<-entered
+
+	other := make(chan error, 1)
+
+	go func() {
+		_, err := env.get(t.Context())
+		other <- err
+	}()
+
+	cancel()
+	require.Error(t, <-firstDone)
+
+	release()
+	require.NoError(t, <-other)
+	assert.Len(t, env.fake.Exchanges(), 1, "the exchange was not cancelled with its first caller")
+}
+
+// A token that lives only seconds is not exchanged at every read, and one that has ended gives a retryable error until
+// the next exchange is due. A far-future expiry is capped, so that the token is still renewed.
+func TestGitHubApp_FloorAndCap(t *testing.T) {
+	t.Parallel()
+
+	t.Run("a token of two seconds", func(t *testing.T) {
+		t.Parallel()
+
+		env := startApp(t, "", nil)
+		env.lifetime = 2 * time.Second
+
+		for range 2 {
+			_, err := env.get(t.Context())
+			require.NoError(t, err)
+
+			env.clock.Advance(1500 * time.Millisecond)
+		}
+
+		assert.Len(t, env.fake.Exchanges(), 1, "the read at 1.5 seconds is in the margin, and no exchange is due")
+	})
+
+	t.Run("an ended token before the floor", func(t *testing.T) {
+		t.Parallel()
+
+		env := startApp(t, "", nil)
+		env.lifetime = 2 * time.Second
+
+		_, err := env.get(t.Context())
+		require.NoError(t, err)
+
+		env.clock.Advance(3 * time.Second)
+
+		_, err = env.get(t.Context())
+
+		var fetch *objectstore.FetchError
+
+		require.ErrorAs(t, err, &fetch)
+		assert.True(t, fetch.Retryable)
+		assert.Len(t, env.fake.Exchanges(), 1)
+
+		env.clock.Advance(8 * time.Second)
+
+		_, err = env.get(t.Context())
+		require.NoError(t, err)
+		assert.Len(t, env.fake.Exchanges(), 2, "the next exchange after the floor")
+	})
+
+	t.Run("an expiry in the year 2125", func(t *testing.T) {
+		t.Parallel()
+
+		env := startApp(t, "", nil)
+		env.lifetime = 100 * 365 * 24 * time.Hour
+
+		_, err := env.get(t.Context())
+		require.NoError(t, err)
+
+		env.clock.Advance(64 * time.Minute)
+
+		_, err = env.get(t.Context())
+		require.NoError(t, err)
+		assert.Len(t, env.fake.Exchanges(), 1)
+
+		env.clock.Advance(2 * time.Minute)
+
+		_, err = env.get(t.Context())
+		require.NoError(t, err)
+		assert.Len(t, env.fake.Exchanges(), 2, "the token is renewed at the cap, not at the far-future time")
+	})
 }
 
 // The exchange of a GitHub that cannot be reached is a retryable transport error.

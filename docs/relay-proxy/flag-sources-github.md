@@ -79,15 +79,22 @@ flagSets:
 - The key is a PEM file, as GitHub issues it (PKCS#1) or PKCS#8.
 - The JWT lives 9 minutes and is dated one minute back, for a clock that runs ahead of GitHub.
 - The installation token is asked for with the first read, kept in memory only and renewed 5 minutes before its
-  `expires_at`. Reads that come while it is renewed wait for one exchange.
+  `expires_at`. Reads that come while it is renewed wait for one exchange, and a read whose context ends (a
+  shutdown, for example) stops waiting at once. GitHub issues tokens of one hour: a later expiry is taken as 70
+  minutes, and the relay never starts two exchanges less than 10 seconds apart.
 - When a renewal fails, the relay keeps using the token that is still valid and tries again after 10 seconds. When the
   token has expired and the exchange still fails, the read fails like any other store outage: the flag sets keep the
   flags they served and the relay tries again at the next poll.
+- A first exchange that GitHub answers with `403` and a rate limit (no request left, or a `Retry-After`) is a retryable
+  error, not a refusal.
 - A first exchange that GitHub refuses (`401`, `403`, `404` or `422`: a wrong key, App ID or installation ID) is
   reported as a refused store, like a wrong token.
 - With `endpoint` set, the exchange goes to your GitHub Enterprise Server too.
 - The key, the JWT and the installation token are never written to disk, a log, an error, `/info`, `/readyz`,
   `/metrics` or a trace. The exchange is a traced request like the others.
+- If the App loses access to the repository (or the installation is removed from it), GitHub answers `404` to a file
+  request, and the relay cannot tell that from a deleted file. The served flag sets keep their last flags and the
+  status shows the problem, as for any `404`. Check the installation when `404` appears for every file at once.
 - This was tested against a fake of the GitHub API only, never against a real GitHub App.
 
 ## GitHub Enterprise Server

@@ -33,6 +33,7 @@ type Server struct {
 	files   *httpfake.Server
 	dirs    map[string]bool
 	issue   func(jwt string) (int, string)
+	header  http.Header
 	root    string
 	apiURL  string
 	appBase string
@@ -103,6 +104,18 @@ func (s *Server) Installation(id int64, issue func(jwt string) (status int, body
 	s.issue = issue
 }
 
+// ExchangeHeader sets a header of every answer of the exchange, for example Retry-After or X-RateLimit-Remaining.
+func (s *Server) ExchangeHeader(name, value string) {
+	s.appMu.Lock()
+	defer s.appMu.Unlock()
+
+	if s.header == nil {
+		s.header = http.Header{}
+	}
+
+	s.header.Set(name, value)
+}
+
 // Exchanges returns the JWT of each exchange request, in order.
 func (s *Server) Exchanges() []string {
 	s.appMu.Lock()
@@ -169,9 +182,14 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 	s.appMu.Lock()
 	s.jwts = append(s.jwts, jwt)
 	issue := s.issue
+	header := s.header.Clone()
 	s.appMu.Unlock()
 
 	status, body := issue(jwt)
+
+	for name, values := range header {
+		w.Header()[name] = values
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
