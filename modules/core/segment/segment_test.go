@@ -26,8 +26,8 @@ func TestDefinitionValidate(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		def     segment.Definition
 		wantErr string
+		def     segment.Definition
 	}{
 		{name: "file", def: segment.Definition{Name: "a"}},
 		{

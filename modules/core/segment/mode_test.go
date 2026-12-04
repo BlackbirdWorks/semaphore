@@ -243,8 +243,8 @@ func TestDefinitionMissingKeyAndLayout(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		def     segment.Definition
 		wantErr string
+		def     segment.Definition
 	}{
 		{name: "defaults", def: segment.Definition{Name: segAlpha, Dynamic: true}},
 		{

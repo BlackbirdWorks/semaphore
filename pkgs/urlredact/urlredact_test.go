@@ -60,8 +60,9 @@ func TestRedactURLError(t *testing.T) {
 	}{
 		{name: "http client error", err: doErr, wantMessage: `Get "` + closedURL + `/path": dial tcp`},
 		{
-			name: "url.Error from a custom client", wantMessage: `Post "https://hooks.example.com/services/token": boom`,
-			err: &url.Error{Op: post, URL: secretURL, Err: errBoom},
+			name:        "url.Error from a custom client",
+			wantMessage: `Post "https://hooks.example.com/services/token": boom`,
+			err:         &url.Error{Op: post, URL: secretURL, Err: errBoom},
 		},
 		{
 			name: "wrapped url.Error", wantMessage: `wrapped: Get "https://hooks.example.com/services/token": EOF`,
