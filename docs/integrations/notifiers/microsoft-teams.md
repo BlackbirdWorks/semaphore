@@ -39,10 +39,10 @@ notifiers:
 
 ## Configure the Go module
 
-Add `&microsoftteamsnotifier.Notifier` to `ffclient.Config.Notifiers`:
+Add `&microsoftteamsnotifier.Notifier` to `semaphore.Config.Notifiers`:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     // ...
     Notifiers: []notifier.Notifier{
         &microsoftteamsnotifier.Notifier{

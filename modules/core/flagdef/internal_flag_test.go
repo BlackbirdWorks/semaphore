@@ -1140,7 +1140,7 @@ func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
-					AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.GoffContextSpecifics{
+					AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.ContextSpecifics{
 						CurrentDateTime: new(
 							time.Date(2022, 1, 1, 12, 12, 12, 12, time.UTC),
 						),
@@ -1268,7 +1268,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 				flagName: fixtures.FlagKeyMy,
 				user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
 					AddCustom("EnvironmentUUID", "0ffcc8da-1f70-4229-8ef7-b5a3130cdd52").
-					AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.GoffContextSpecifics{
+					AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.ContextSpecifics{
 						CurrentDateTime: new(
 							time.Date(2026, 6, 11, 9, 51, 0, 0, time.UTC),
 						),
@@ -1334,7 +1334,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 			args: internalFlagValueArgs{
 				flagName: fixtures.FlagKeyMy,
 				user: ffcontext.NewEvaluationContextBuilder("user-a").
-					AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.GoffContextSpecifics{
+					AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.ContextSpecifics{
 						CurrentDateTime: new(
 							time.Date(2026, 6, 11, 9, 51, 0, 0, time.UTC),
 						),

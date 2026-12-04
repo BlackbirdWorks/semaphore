@@ -10,12 +10,12 @@ Load flag configurations from a local file on the filesystem.
 
 ## Configure the Go module
 
-Add the retriever to `ffclient.Config{}`:
+Add the retriever to `semaphore.Config{}`:
 
 ```go
 import "github.com/blackbirdworks/semaphore/retriever/fileretriever"
 // ...
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &fileretriever.Retriever{
         Path: "/semaphore/my-flags.yaml",

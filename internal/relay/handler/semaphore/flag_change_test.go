@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -58,7 +58,7 @@ func newFlagChangeFixture(t *testing.T, named bool, path string) (*mock.FlagSets
 }
 
 // clientOf is the engine client of the flag set of the fixture.
-func clientOf(t *testing.T, sets *mock.FlagSets, named bool) *ffclient.GoFeatureFlag {
+func clientOf(t *testing.T, sets *mock.FlagSets, named bool) *semaphore.Client {
 	t.Helper()
 
 	name := stringsx.DefaultFlagSetName

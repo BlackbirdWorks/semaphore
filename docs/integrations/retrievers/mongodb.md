@@ -36,10 +36,10 @@ The retriever reads all documents from the collection at once.
 
 ## Configure the Go module
 
-Add the retriever to `ffclient.Config{}`:
+Add the retriever to `semaphore.Config{}`:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &mongodbretriever.Retriever{
         Collection: "featureFlags",

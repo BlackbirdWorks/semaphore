@@ -1,4 +1,4 @@
-package ffclient
+package semaphore
 
 import (
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -8,7 +8,7 @@ import (
 
 // Track is used to track an event.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) Track(
+func (g *Client) Track(
 	trackingEventName string,
 	ctx ffcontext.EvaluationContext,
 	trackingEventDetails exporter.TrackingEventDetails,

@@ -25,7 +25,7 @@ import (
 	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
@@ -565,7 +565,7 @@ func TestE2EEngine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "flags.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(e2eFlags), 0o600))
 
-	client, err := ffclient.New(&ffclient.Config{
+	client, err := semaphore.New(&semaphore.Config{
 		PollingInterval: time.Hour,
 		Retriever:       &fileretriever.Retriever{Path: path},
 		Segments:        catalog,

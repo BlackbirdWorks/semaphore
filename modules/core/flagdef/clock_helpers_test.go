@@ -17,7 +17,7 @@ func fixedNow() time.Time {
 // atFixedNow returns a copy of ctx whose evaluation date is fixedNow, unless ctx already
 // carries one. The given context is left untouched (test cases run in parallel).
 func atFixedNow(ctx ffcontext.Context) ffcontext.EvaluationContext {
-	specifics := ctx.ExtractGOFFProtectedFields()
+	specifics := ctx.ExtractProtectedFields()
 	if specifics.CurrentDateTime == nil {
 		now := fixedNow()
 		specifics.CurrentDateTime = &now
@@ -40,7 +40,7 @@ func atFixedNow(ctx ffcontext.Context) ffcontext.EvaluationContext {
 // atDate returns a copy of ctx whose evaluation date is date, replacing the one it carries. The
 // given context is left untouched (test cases run in parallel).
 func atDate(ctx ffcontext.Context, date time.Time) ffcontext.EvaluationContext {
-	specifics := ctx.ExtractGOFFProtectedFields()
+	specifics := ctx.ExtractProtectedFields()
 	specifics.CurrentDateTime = &date
 
 	out := ffcontext.NewEvaluationContext(ctx.GetKey())

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
@@ -117,7 +117,7 @@ func TestStreamAPIKey(t *testing.T) {
 func TestFlagSet(t *testing.T) {
 	t.Parallel()
 
-	flagset := mock.Engine{GoFeatureFlag: &ffclient.GoFeatureFlag{}}
+	flagset := mock.Engine{Client: &semaphore.Client{}}
 
 	tests := []struct {
 		manager     *mock.Resolver

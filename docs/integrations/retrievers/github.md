@@ -15,10 +15,10 @@ Fetch flag configurations from a file stored in a GitHub repository via the GitH
 
 ## Configure the Go module
 
-Add the retriever to `ffclient.Config{}`:
+Add the retriever to `semaphore.Config{}`:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &githubretriever.Retriever{
         RepositorySlug: "your-org/your-repo",
@@ -59,7 +59,7 @@ The retriever signs in with the app's private key and renews its access token by
 ### Go module configuration
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &githubretriever.Retriever{
         RepositorySlug: "myorg/my-flags-repo",
@@ -82,7 +82,7 @@ Set `baseUrl` (YAML) or `BaseURL` (Go) to point to your GitHub Enterprise or sel
 ### Go module configuration
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &githubretriever.Retriever{
         RepositorySlug: "myorg/myrepo",

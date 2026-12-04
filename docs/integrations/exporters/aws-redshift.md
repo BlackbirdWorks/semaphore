@@ -37,16 +37,16 @@ The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `ev
 
 ## Configure the Go module
 
-Add the following configuration to your `ffclient.Config{}` object:
+Add the following configuration to your `semaphore.Config{}` object:
 
 ```go
 awsConfig, _ := config.LoadDefaultConfig(context.Background())
 
-ffConfig := ffclient.Config{
+ffConfig := semaphore.Config{
     // ...
-    DataExporters: []ffclient.DataExporter{
+    DataExporters: []semaphore.DataExporter{
         {
-            ExporterEventType: ffclient.FeatureEventExporter,
+            ExporterEventType: semaphore.FeatureEventExporter,
             Exporter: &redshiftexporter.Exporter{
                 ClusterIdentifier: "my-cluster",
                 Database:          "analytics",
@@ -57,7 +57,7 @@ ffConfig := ffclient.Config{
             },
         },
         {
-            ExporterEventType: ffclient.TrackingEventExporter,
+            ExporterEventType: semaphore.TrackingEventExporter,
             Exporter: &redshiftexporter.Exporter{
                 ClusterIdentifier: "my-cluster",
                 Database:          "analytics",
@@ -70,7 +70,7 @@ ffConfig := ffclient.Config{
     },
     // ...
 }
-client, err := ffclient.New(ffConfig)
+client, err := semaphore.New(ffConfig)
 defer client.Close()
 ```
 
@@ -85,7 +85,7 @@ defer client.Close()
 | `AwsConfig`         | No        | **none**                                                           | AWS SDK configuration. If empty, the default AWS configuration is loaded.                                                  |
 | `AutoMigrate`       | No        | `false`                                                            | When `true`, creates the target table if it does not exist.                                                                |
 
-`FlushInterval` and `MaxEventInMemory` are fields on `ffclient.DataExporter` (alongside `Exporter`), not on `redshiftexporter.Exporter`:
+`FlushInterval` and `MaxEventInMemory` are fields on `semaphore.DataExporter` (alongside `Exporter`), not on `redshiftexporter.Exporter`:
 
 | Field              | Mandatory | Default    | Description                                                                                                     |
 |--------------------|:---------:|------------|-----------------------------------------------------------------------------------------------------------------|

@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock/mockretriever"
@@ -19,7 +19,7 @@ func TestMixTypesOfRetrievers(t *testing.T) {
 	simple := mockretriever.NewSimpleRetriever(simpleName)
 	initRetriever := mockretriever.NewInitializableRetriever(standardName)
 	intRetrieverFlagset := mockretriever.NewInitializableRetriever(fixtures.FlagsetBare)
-	goff, err := ffclient.New(&ffclient.Config{
+	goff, err := semaphore.New(&semaphore.Config{
 		PollingInterval: 10 * time.Second,
 		Retrievers: []retriever.Retriever{
 			simple,

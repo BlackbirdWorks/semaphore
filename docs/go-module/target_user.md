@@ -62,7 +62,7 @@ result, _ := client.BoolVariation("your.feature.key", user, false)
 // result is true or false depending on the flag evaluation
 ```
 
-Variation methods take the **flag key**, **user**, and **default value**. The default value is returned if an error occurs (`ffclient` not initialized, wrong variation type, missing flag, etc.). In the example above, if `your.feature.key` does not exist, `result` is `false`—so you always get a usable value.
+Variation methods take the **flag key**, **user**, and **default value**. The default value is returned if an error occurs (`semaphore` not initialized, wrong variation type, missing flag, etc.). In the example above, if `your.feature.key` does not exist, `result` is `false`—so you always get a usable value.
 
 `JSONVariation` and `JSONArrayVariation` return a copy of the object or array: you can change it freely.
 

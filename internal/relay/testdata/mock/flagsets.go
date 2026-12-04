@@ -15,7 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
 	"github.com/blackbirdworks/semaphore/exporter/logsexporter"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
@@ -44,8 +44,8 @@ var (
 const pollingInterval = time.Hour
 
 // FileConfig is the engine configuration of a flag file: the file retriever and no logs.
-func FileConfig(path string) ffclient.Config {
-	return ffclient.Config{
+func FileConfig(path string) semaphore.Config {
+	return semaphore.Config{
 		PollingInterval: pollingInterval,
 		Retriever:       &fileretriever.Retriever{Path: path},
 		LeveledLogger:   nilguard.Discard(),
@@ -53,10 +53,10 @@ func FileConfig(path string) ffclient.Config {
 }
 
 // NewClient starts the engine client of the configuration, the test closes it.
-func NewClient(tb testing.TB, cfg *ffclient.Config) *ffclient.GoFeatureFlag {
+func NewClient(tb testing.TB, cfg *semaphore.Config) *semaphore.Client {
 	tb.Helper()
 
-	client, err := ffclient.New(cfg)
+	client, err := semaphore.New(cfg)
 	require.NoError(tb, err)
 	tb.Cleanup(client.Close)
 
@@ -65,7 +65,7 @@ func NewClient(tb testing.TB, cfg *ffclient.Config) *ffclient.GoFeatureFlag {
 
 // Engine serves an engine client as a [service.FlagSet]: the client has no evaluation that takes the context of the
 // request, so the context is not used.
-type Engine struct{ *ffclient.GoFeatureFlag }
+type Engine struct{ *semaphore.Client }
 
 var (
 	_ service.FlagSet          = Engine{}
@@ -84,7 +84,7 @@ func (e Engine) Capabilities() service.FlagSetCapabilities {
 func (e Engine) RawVariation(
 	_ context.Context, flagKey string, evalCtx ffcontext.Context, defaultValue any,
 ) (cmodel.RawVarResult, error) {
-	res, err := e.GoFeatureFlag.RawVariation(flagKey, evalCtx, defaultValue)
+	res, err := e.Client.RawVariation(flagKey, evalCtx, defaultValue)
 	if err != nil {
 		return res, fmt.Errorf("raw variation: %w", err)
 	}
@@ -94,18 +94,18 @@ func (e Engine) RawVariation(
 
 // GetFlagStates evaluates the listed flags.
 func (e Engine) GetFlagStates(_ context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
-	return e.GoFeatureFlag.GetFlagStates(evalCtx, flags)
+	return e.Client.GetFlagStates(evalCtx, flags)
 }
 
 // AllFlagsState evaluates every flag.
 func (e Engine) AllFlagsState(_ context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
-	return e.GoFeatureFlag.AllFlagsState(evalCtx)
+	return e.Client.AllFlagsState(evalCtx)
 }
 
 // FlagChange hashes the JSON encoding of every flag and of the whole table, as the version 1 endpoint did: the test
 // double stands for the flag change memo of the flag set of the runtime.
 func (e Engine) FlagChange() (map[string]uint32, uint32, error) {
-	flags, err := e.GoFeatureFlag.GetFlagsFromCache()
+	flags, err := e.Client.GetFlagsFromCache()
 	if err != nil {
 		return nil, 0, fmt.Errorf("reading the flags: %w", err)
 	}
@@ -150,7 +150,7 @@ func (e Engine) FlagChangeTag() (string, error) {
 // ConfigTag is a tag of the encoding of the listed flags: the test double stands for the hash that the flag set of the
 // runtime makes of what the configuration answer holds.
 func (e Engine) ConfigTag(flagsToList []string) (string, bool) {
-	flags, err := e.GoFeatureFlag.GetFlagsFromCache()
+	flags, err := e.Client.GetFlagsFromCache()
 	if err != nil {
 		return "", false
 	}
@@ -182,7 +182,7 @@ type Named struct {
 	// APIKeys are the keys that evaluate against the flag set.
 	APIKeys []string
 	// Config is the engine configuration of the flag set.
-	Config ffclient.Config
+	Config semaphore.Config
 }
 
 // FlagSets finds the flag set of an API key in engine clients. It is a [service.FlagSetResolver] for the tests of the
@@ -194,15 +194,15 @@ type FlagSets struct {
 	byKey   map[string]string
 	admin   map[string]struct{}
 	wrap    func(Engine) service.FlagSet
-	sets    map[string]*ffclient.GoFeatureFlag
-	def     *ffclient.GoFeatureFlag
+	sets    map[string]*semaphore.Client
+	def     *semaphore.Client
 	defName string
 }
 
 var _ service.FlagSetResolver = (*FlagSets)(nil)
 
 // NewDefault serves every key from one flag set.
-func NewDefault(tb testing.TB, cfg *ffclient.Config) *FlagSets {
+func NewDefault(tb testing.TB, cfg *semaphore.Config) *FlagSets {
 	tb.Helper()
 
 	client := NewClient(tb, cfg)
@@ -210,7 +210,7 @@ func NewDefault(tb testing.TB, cfg *ffclient.Config) *FlagSets {
 	return &FlagSets{
 		def:     client,
 		defName: stringsx.DefaultFlagSetName,
-		sets:    map[string]*ffclient.GoFeatureFlag{stringsx.DefaultFlagSetName: client},
+		sets:    map[string]*semaphore.Client{stringsx.DefaultFlagSetName: client},
 	}
 }
 
@@ -218,7 +218,7 @@ func NewDefault(tb testing.TB, cfg *ffclient.Config) *FlagSets {
 func NewNamed(tb testing.TB, sets ...Named) *FlagSets {
 	tb.Helper()
 
-	fs := &FlagSets{byKey: map[string]string{}, sets: map[string]*ffclient.GoFeatureFlag{}}
+	fs := &FlagSets{byKey: map[string]string{}, sets: map[string]*semaphore.Client{}}
 
 	for i := range sets {
 		fs.sets[sets[i].Name] = NewClient(tb, &sets[i].Config)
@@ -303,7 +303,7 @@ func (f *FlagSets) FlagSetName(apiKey string) (string, error) {
 func (f *FlagSets) IsDefaultFlagSet() bool { return f.def != nil }
 
 // Client returns the engine client of a flag set, nil when there is none of the name.
-func (f *FlagSets) Client(name string) *ffclient.GoFeatureFlag { return f.sets[name] }
+func (f *FlagSets) Client(name string) *semaphore.Client { return f.sets[name] }
 
 // Names returns the names of the flag sets, sorted.
 func (f *FlagSets) Names() []string {
@@ -332,8 +332,8 @@ func (k Keys) KeyExists(apiKey string) bool {
 func (k Keys) AdminKeyExists(apiKey string) bool { return slices.Contains(k.Admin, apiKey) }
 
 // LogExporter adds an exporter that logs the events to the configuration.
-func LogExporter(cfg ffclient.Config) ffclient.Config {
-	cfg.DataExporters = append(cfg.DataExporters, ffclient.DataExporter{
+func LogExporter(cfg semaphore.Config) semaphore.Config {
+	cfg.DataExporters = append(cfg.DataExporters, semaphore.DataExporter{
 		FlushInterval:    time.Minute,
 		MaxEventInMemory: 1000,
 		Exporter:         &logsexporter.Exporter{},
@@ -352,8 +352,8 @@ func (f *FlagSets) Close() {
 
 // FileExporter is a data exporter that writes the events as JSON to the file when the client closes. An empty
 // eventType exports the feature events.
-func FileExporter(filename, eventType string) ffclient.DataExporter {
-	return ffclient.DataExporter{
+func FileExporter(filename, eventType string) semaphore.DataExporter {
+	return semaphore.DataExporter{
 		FlushInterval:     time.Hour,
 		MaxEventInMemory:  10000,
 		ExporterEventType: eventType,

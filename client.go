@@ -1,4 +1,4 @@
-package ffclient
+package semaphore
 
 import (
 	"context"
@@ -16,9 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
-// GoFeatureFlag is the main object of the library
+// Client is the main object of the library:
 // it contains the cache, the config, the updater and the exporter.
-type GoFeatureFlag struct {
+type Client struct {
 	trackingEventDataExporter exporter.Manager[*exporter.TrackingEvent]
 	featureEventDataExporter  exporter.Manager[*exporter.FeatureEvent]
 	retrieverManager          *retrievermanager.Manager
@@ -37,7 +37,7 @@ type GoFeatureFlag struct {
 	// dropSignal asks reportDrops to write the warning about the dropped events.
 	dropSignal chan struct{}
 	config     Config
-	// evalExporterWg waits for the event worker to finish before closing GOFF
+	// evalExporterWg waits for the event worker to finish before closing the client
 	evalExporterWg sync.WaitGroup
 	// droppedEvents counts the evaluation events dropped because eventQueue was full.
 	droppedEvents  atomic.Int64
@@ -54,20 +54,20 @@ const DefaultEventQueueSize = 65536
 
 // New creates a new semaphore instances that retrieve the config from a YAML file
 // and return everything you need to manage your flags.
-func New(config *Config) (*GoFeatureFlag, error) {
+func New(config *Config) (*Client, error) {
 	return NewWithContext(context.Background(), config)
 }
 
 // NewWithContext creates a new semaphore instance using ctx to initialize the configured retrievers.
 //
 // The configuration is copied: defaults are set on the copy, the given Config is left as it is.
-func NewWithContext(ctx context.Context, given *Config) (*GoFeatureFlag, error) {
+func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 	ctx = nilguard.ContextOrBackground(ctx)
 
 	config := *given
 	config.Initialize()
 
-	goFF := &GoFeatureFlag{
+	client := &Client{
 		config:         config,
 		evalExporterWg: sync.WaitGroup{},
 		evaluationService: flagdef.NewService(
@@ -78,23 +78,23 @@ func NewWithContext(ctx context.Context, given *Config) (*GoFeatureFlag, error) 
 
 	if config.Offline {
 		// in case we are in offline mode, we don't need to initialize the cache since we will not use it.
-		goFF.config.internalLogger.InfoContext(ctx, "Semaphore is in offline mode")
+		client.config.internalLogger.InfoContext(ctx, "Semaphore is in offline mode")
 
-		return goFF, nil
+		return client, nil
 	}
 
-	retrieverManager, err := initializeRetrieverManager(ctx, &config, goFF.evaluationService)
-	if err != nil && (goFF.retrieverManager == nil || !config.StartWithRetrieverError) {
+	retrieverManager, err := initializeRetrieverManager(ctx, &config, client.evaluationService)
+	if err != nil && (client.retrieverManager == nil || !config.StartWithRetrieverError) {
 		return nil, err
 	}
 
-	goFF.retrieverManager = retrieverManager
-	goFF.featureEventDataExporter, goFF.trackingEventDataExporter = initializeDataExporters(
-		&config, goFF.config.internalLogger)
-	goFF.startEventWorker(ctx)
+	client.retrieverManager = retrieverManager
+	client.featureEventDataExporter, client.trackingEventDataExporter = initializeDataExporters(
+		&config, client.config.internalLogger)
+	client.startEventWorker(ctx)
 	config.internalLogger.DebugContext(ctx, "Semaphore is initialized")
 
-	return goFF, nil
+	return client, nil
 }
 
 // initializeNotificationService is a function that will initialize the notification service with the notifiers.
@@ -195,14 +195,14 @@ func initializeDataExporters(config *Config, logger *slog.Logger) (
 // Close wait until thread are done.
 // The events of the evaluations that finish while Close runs are exported by its final flush; an
 // evaluation that finishes after Close has returned has nowhere to send its event.
-func (g *GoFeatureFlag) Close() {
+func (g *Client) Close() {
 	g.CloseWithContext(context.Background())
 }
 
 // CloseWithContext waits until background workers are done, passing ctx to retriever shutdown.
 // The events of the evaluations that finish while CloseWithContext runs are exported by its final flush;
 // an evaluation that finishes after CloseWithContext has returned has nowhere to send its event.
-func (g *GoFeatureFlag) CloseWithContext(ctx context.Context) {
+func (g *Client) CloseWithContext(ctx context.Context) {
 	if g == nil {
 		return
 	}
@@ -237,7 +237,7 @@ func (g *GoFeatureFlag) CloseWithContext(ctx context.Context) {
 }
 
 // GetCacheRefreshDate gives the last refresh date of the cache.
-func (g *GoFeatureFlag) GetCacheRefreshDate() time.Time {
+func (g *Client) GetCacheRefreshDate() time.Time {
 	if g.IsOffline() {
 		return time.Time{}
 	}
@@ -248,26 +248,26 @@ func (g *GoFeatureFlag) GetCacheRefreshDate() time.Time {
 // EvaluationService returns the evaluation service of the client: the owner of the caches that
 // evaluating (and validating) its flags uses. Pass it in flag.Context.Service when you evaluate the
 // flags that GetFlagsFromCache returns. It is never nil.
-func (g *GoFeatureFlag) EvaluationService() *flagdef.Service {
+func (g *Client) EvaluationService() *flagdef.Service {
 	return g.evaluationService
 }
 
 // GetEvaluationContextEnrichment returns the evaluation context enrichment.
-func (g *GoFeatureFlag) GetEvaluationContextEnrichment() map[string]any {
+func (g *Client) GetEvaluationContextEnrichment() map[string]any {
 	return g.config.EvaluationContextEnrichment
 }
 
 // ForceRefresh is a function that forces to call the retrievers and refresh the configuration of flags.
 // This function can be called explicitly to refresh the flags if you know that a change has been made in
 // the configuration.
-func (g *GoFeatureFlag) ForceRefresh() bool {
+func (g *Client) ForceRefresh() bool {
 	return g.ForceRefreshWithContext(context.Background())
 }
 
 // ForceRefreshWithContext is a function that forces to call the retrievers and refresh the configuration of flags.
 // This function can be called explicitly to refresh the flags if you know that a change has been made in
 // the configuration.
-func (g *GoFeatureFlag) ForceRefreshWithContext(ctx context.Context) bool {
+func (g *Client) ForceRefreshWithContext(ctx context.Context) bool {
 	if g.IsOffline() {
 		return false
 	}
@@ -276,7 +276,7 @@ func (g *GoFeatureFlag) ForceRefreshWithContext(ctx context.Context) bool {
 }
 
 // SetOffline updates the config Offline parameter.
-func (g *GoFeatureFlag) SetOffline(control bool) {
+func (g *Client) SetOffline(control bool) {
 	g.config.SetOffline(control)
 }
 
@@ -287,7 +287,7 @@ func (g *GoFeatureFlag) SetOffline(control bool) {
 // closes the background updater channel for good, so the StartPolling call below returns
 // immediately. Fixing this requires recreating the background updater, which is tracked
 // separately.
-func (g *GoFeatureFlag) SetOfflineWithContext(ctx context.Context, control bool) {
+func (g *Client) SetOfflineWithContext(ctx context.Context, control bool) {
 	if !g.IsOffline() && control {
 		g.retrieverManager.StopPolling()
 	}
@@ -300,17 +300,17 @@ func (g *GoFeatureFlag) SetOfflineWithContext(ctx context.Context, control bool)
 }
 
 // IsOffline allows knowing if the feature flag is in offline mode.
-func (g *GoFeatureFlag) IsOffline() bool {
+func (g *Client) IsOffline() bool {
 	return g.config.IsOffline()
 }
 
 // GetPollingInterval is the polling interval between two refreshes of the cache.
-func (g *GoFeatureFlag) GetPollingInterval() int64 {
+func (g *Client) GetPollingInterval() int64 {
 	return g.config.PollingInterval.Milliseconds()
 }
 
 // stopExporter stops the manager of an exporter within ctx; what it could not flush is logged with its count.
-func (g *GoFeatureFlag) stopExporter(ctx context.Context, manager interface{ Stop(context.Context) error }) {
+func (g *Client) stopExporter(ctx context.Context, manager interface{ Stop(context.Context) error }) {
 	err := manager.Stop(ctx)
 	if err != nil {
 		g.config.internalLogger.LogAttrs(ctx, slog.LevelError, "the exporter did not flush all its events",
