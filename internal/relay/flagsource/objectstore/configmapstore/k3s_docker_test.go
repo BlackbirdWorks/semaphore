@@ -233,7 +233,7 @@ func TestConfigMapStore_RealCluster(t *testing.T) {
 		awaitEvent(t, events)
 
 		_, err = read(t.Context(), store, "other.yaml", "")
-		require.ErrorIs(t, err, configmapstore.ErrConfigMapMissing, "a deleted ConfigMap is a missing container, a failure")
+		require.ErrorIs(t, err, configmapstore.ErrConfigMapMissing, "a deleted ConfigMap is a missing container")
 
 		kube.configMap(t, name, "again\n")
 		awaitEvent(t, events)
