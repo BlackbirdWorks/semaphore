@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"time"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
@@ -78,7 +78,7 @@ func handlerWaits() bool {
 	buf := make([]byte, 1<<20)
 	dump := string(buf[:runtime.Stack(buf, true)])
 
-	for _, stack := range strings.Split(dump, "\n\n") {
+	for stack := range strings.SplitSeq(dump, "\n\n") {
 		if strings.Contains(stack, "(*WSFlagChange).Handler") && strings.Contains(stack, "(*WaitGroup).Wait") {
 			return true
 		}
@@ -97,8 +97,14 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 		end  func(client *websocket.Conn, endRequest context.CancelFunc)
 		name string
 	}{
-		{name: "the client disconnects", end: func(client *websocket.Conn, _ context.CancelFunc) { _ = client.Close() }},
-		{name: "the server ends the request", end: func(_ *websocket.Conn, endRequest context.CancelFunc) { endRequest() }},
+		{
+			name: "the client disconnects",
+			end:  func(client *websocket.Conn, _ context.CancelFunc) { _ = client.Close() },
+		},
+		{
+			name: "the server ends the request",
+			end:  func(_ *websocket.Conn, endRequest context.CancelFunc) { endRequest() },
+		},
 	}
 
 	for _, tt := range tests {

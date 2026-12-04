@@ -2,8 +2,8 @@ package discordnotifier
 
 import (
 	"bytes"
-	"context"
 	"cmp"
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"

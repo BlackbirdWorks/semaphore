@@ -61,7 +61,8 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 
 				err := notif.Notify(sendCtx, diff)
 				if err != nil {
-					logctx.From(sendCtx).ErrorContext(sendCtx, "error while calling the notifier", slog.Any("error", err))
+					logctx.From(sendCtx).
+						ErrorContext(sendCtx, "error while calling the notifier", slog.Any("error", err))
 				}
 			}()
 		}

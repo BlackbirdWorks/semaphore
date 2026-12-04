@@ -87,13 +87,13 @@ func newNotifierRun(
 
 	run := &notifierRun{
 		cancelCalls: cancelCalls,
-		def:      def,
-		name:     name,
-		prev:     prev,
-		queue:    make(chan flagruntime.Change, cfg.QueueSize),
-		finished: make(chan struct{}),
-		abandon:  make(chan struct{}),
-		logger:   cfg.Logger.With(slog.String("notifier", def.Name), slog.String("kind", def.Kind)),
+		def:         def,
+		name:        name,
+		prev:        prev,
+		queue:       make(chan flagruntime.Change, cfg.QueueSize),
+		finished:    make(chan struct{}),
+		abandon:     make(chan struct{}),
+		logger:      cfg.Logger.With(slog.String("notifier", def.Name), slog.String("kind", def.Kind)),
 	}
 
 	go run.loop(logctx.With(callCtx, run.logger))

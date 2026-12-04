@@ -80,7 +80,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		return fmt.Errorf("error: (Slack Notifier) create request: %w", urlredact.RedactURLError(err))
 	}
 
-	request.Header.Set("Content-type", "application/json")
+	request.Header.Set("Content-Type", "application/json")
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {

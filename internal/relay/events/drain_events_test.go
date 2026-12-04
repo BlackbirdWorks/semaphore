@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,7 +38,7 @@ func (n *ctxNotifier) Notify(ctx context.Context, _ notifier.DiffCache) error {
 	case <-ctx.Done():
 		n.ended <- ctx.Err()
 
-		return ctx.Err()
+		return fmt.Errorf("notify: %w", ctx.Err())
 	}
 }
 
@@ -47,11 +48,11 @@ func TestRuntime_DrainEvents(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name          string
-		releaseFirst  bool
 		wantEnded     error
+		name          string
 		wantDelivered uint64
 		wantErrors    uint64
+		releaseFirst  bool
 	}{
 		{name: "a pending notification is delivered inside the window", releaseFirst: true, wantDelivered: 1},
 		{name: "a hung notification is cancelled at the end of the window", wantEnded: context.Canceled, wantErrors: 1},
@@ -139,8 +140,8 @@ func TestRuntime_DrainEvents_SideBySide(t *testing.T) {
 	require.NoError(t, await(t, hook.ended, "the notification to be delivered while the exporter drains"))
 
 	select {
-	case <-drained:
-		require.FailNow(t, "the drain returned while the exporter was still closing")
+	case drainErr := <-drained:
+		require.FailNow(t, "the drain returned while the exporter was still closing", "%v", drainErr)
 	default:
 	}
 
