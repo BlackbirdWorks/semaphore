@@ -370,6 +370,43 @@ func countOf(calls []string, want string) int {
 	return total
 }
 
+// runSyncRounds runs the rounds in sequence and returns their outcomes. The second round is preceded by between.
+func runSyncRounds(
+	ctx context.Context, t *testing.T, store *admintest.Fake, objs *admintest.Objects, opts *segmentadmin.SyncOptions,
+	rounds int, between func(*admintest.Fake, *admintest.Objects),
+) []segmentadmin.Outcome {
+	t.Helper()
+
+	got := make([]segmentadmin.Outcome, 0, rounds)
+
+	for i := range rounds {
+		if i == 1 && between != nil {
+			between(store, objs)
+		}
+
+		before := len(store.Calls())
+		round := segmentadmin.SyncRound(ctx, store, vipTarget(), syncSource(objs), opts)
+		got = append(got, round.Outcome)
+
+		assert.Equal(
+			t,
+			round.Outcome == segmentadmin.OutcomeFailed || round.Outcome == segmentadmin.OutcomeStopped,
+			round.Err != nil,
+		)
+
+		if round.Outcome == segmentadmin.OutcomeUnchanged {
+			assert.Equal(
+				t,
+				[]string{"GET " + sourceKey},
+				store.Calls()[before:],
+				"an unchanged round writes nothing",
+			)
+		}
+	}
+
+	return got
+}
+
 // TestSyncRound runs rounds of a sync in sequence: each row is a scenario and the outcomes of its rounds.
 func TestSyncRound(t *testing.T) {
 	t.Parallel()
@@ -514,32 +551,7 @@ func TestSyncRound(t *testing.T) {
 
 			opts := &segmentadmin.SyncOptions{Log: slog.New(slog.NewTextHandler(&logs, nil))}
 
-			var got []segmentadmin.Outcome
-
-			for i := range tt.wantOutcomes {
-				if i == 1 && tt.between != nil {
-					tt.between(store, objs)
-				}
-
-				before := len(store.Calls())
-				round := segmentadmin.SyncRound(ctx, store, vipTarget(), syncSource(objs), opts)
-				got = append(got, round.Outcome)
-
-				assert.Equal(
-					t,
-					round.Outcome == segmentadmin.OutcomeFailed || round.Outcome == segmentadmin.OutcomeStopped,
-					round.Err != nil,
-				)
-
-				if round.Outcome == segmentadmin.OutcomeUnchanged {
-					assert.Equal(
-						t,
-						[]string{"GET " + sourceKey},
-						store.Calls()[before:],
-						"an unchanged round writes nothing",
-					)
-				}
-			}
+			got := runSyncRounds(ctx, t, store, objs, opts, len(tt.wantOutcomes), tt.between)
 
 			assert.Equal(t, tt.wantOutcomes, got)
 			assert.Equal(t, tt.wantLive, store.Members(liveKey))

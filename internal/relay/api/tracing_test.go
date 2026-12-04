@@ -422,28 +422,37 @@ func Test_OTelMetrics(t *testing.T) {
 			var data metricdata.ResourceMetrics
 			require.NoError(t, reader.Collect(t.Context(), &data))
 
-			var routes []string
-
-			for _, scope := range data.ScopeMetrics {
-				for _, m := range scope.Metrics {
-					if m.Name != "http.server.request.duration" {
-						continue
-					}
-
-					histogram, ok := m.Data.(metricdata.Histogram[float64])
-					require.True(t, ok)
-
-					for _, point := range histogram.DataPoints {
-						if route, found := point.Attributes.Value("http.route"); found {
-							routes = append(routes, route.AsString())
-						}
-					}
-				}
-			}
+			routes := durationRoutes(t, &data)
 
 			assert.Equal(t, []string{tt.wantRoute}, routes)
 		})
 	}
+}
+
+// durationRoutes returns the http.route of every data point of the server request duration.
+func durationRoutes(t *testing.T, data *metricdata.ResourceMetrics) []string {
+	t.Helper()
+
+	var routes []string
+
+	for _, scope := range data.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != "http.server.request.duration" {
+				continue
+			}
+
+			histogram, ok := m.Data.(metricdata.Histogram[float64])
+			require.True(t, ok)
+
+			for _, point := range histogram.DataPoints {
+				if route, found := point.Attributes.Value("http.route"); found {
+					routes = append(routes, route.AsString())
+				}
+			}
+		}
+	}
+
+	return routes
 }
 
 // WithGlobalTelemetry makes the server install its tracer provider (a no-op one when OpenTelemetry is off) as the

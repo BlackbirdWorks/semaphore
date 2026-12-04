@@ -848,6 +848,34 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 // flagSetKey is the key of the flag set of the tests.
 const flagSetKey = "flagset-key"
 
+// sendWithKey sends the request with the key in the header, or in the target when the endpoint reads it from the
+// query, and returns the status and the body.
+func sendWithKey(t *testing.T, method, target, body, key string, keyInQuery bool) (int, string) {
+	t.Helper()
+
+	if keyInQuery {
+		target += apiKeyQuery + url.QueryEscape(key)
+	}
+
+	req, requestWithContextErr := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
+	require.NoError(t, requestWithContextErr)
+	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+	if !keyInQuery {
+		req.Header.Set(helper.XAPIKeyHeader, key)
+	}
+
+	resp, requestWithContextErr := testclient.New(t).Do(req)
+	require.NoError(t, requestWithContextErr)
+
+	defer func() { _ = resp.Body.Close() }()
+
+	raw, requestWithContextErr := io.ReadAll(resp.Body)
+	require.NoError(t, requestWithContextErr)
+
+	return resp.StatusCode, string(raw)
+}
+
 // TestFlagsetMode_EvaluationKeysOutsideFlagsets checks that, in flag set mode, a key that is not
 // linked to a flag set is rejected by the authentication of every evaluation endpoint, instead of
 // being accepted and failing later on the flag set lookup.
@@ -950,38 +978,21 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 					t.Skip("a stream stays open when the key is accepted")
 				}
 
-				target := baseURL + endpoint.path
+				origin := baseURL
 				if endpoint.ops {
-					target = opsURL + endpoint.path
+					origin = opsURL
 				}
 
-				if endpoint.keyInQuery {
-					target += apiKeyQuery + url.QueryEscape(keyCase.key)
-				}
-
-				req, requestWithContextErr := http.NewRequestWithContext(
-					t.Context(), endpoint.method, target, strings.NewReader(endpoint.body))
-				require.NoError(t, requestWithContextErr)
-				req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-
-				if !endpoint.keyInQuery {
-					req.Header.Set(helper.XAPIKeyHeader, keyCase.key)
-				}
-
-				resp, requestWithContextErr := testclient.New(t).Do(req)
-				require.NoError(t, requestWithContextErr)
-
-				defer func() { _ = resp.Body.Close() }()
-
-				body, requestWithContextErr := io.ReadAll(resp.Body)
-				require.NoError(t, requestWithContextErr)
+				status, body := sendWithKey(
+					t, endpoint.method, origin+endpoint.path, endpoint.body, keyCase.key, endpoint.keyInQuery,
+				)
 
 				want := keyCase.want
 				if keyCase.key == adminKey && endpoint.wantAdmin != 0 {
 					want = endpoint.wantAdmin
 				}
 
-				assert.Equal(t, want, resp.StatusCode, string(body))
+				assert.Equal(t, want, status, body)
 			})
 		}
 	}

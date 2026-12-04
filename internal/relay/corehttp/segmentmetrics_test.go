@@ -161,23 +161,13 @@ func (f fixedStatus) Status() relaycore.Status { return *f.status }
 
 var segmentFamily = regexp.MustCompile("`(semaphore_segment_[a-z_]+)`")
 
-// Every segment series of the code is in the table of the probes page with its labels, and the page lists none that the
-// code does not export.
-func TestDocs_SegmentMetricsMatchTheCode(t *testing.T) {
-	t.Parallel()
-
-	raw, err := os.ReadFile("../../../docs/relay-proxy/probes.md")
-	require.NoError(t, err)
-
-	page := string(raw)
-
-	reg := prom.NewPedanticRegistry()
-	require.NoError(t, reg.Register(corehttp.NewSegmentCollector(fixedStatus{status: &relaycore.Status{}})))
-	require.NoError(t, reg.Register(segmentobs.New(segmentobs.Options{PerSegment: true})))
+// declaredFamilies describes the collectors: the names of the families, and the labels each family declares, to
+// compare with the cell of its own row.
+func declaredFamilies(t *testing.T) ([]string, map[string][]string) {
+	t.Helper()
 
 	var want []string
 
-	// the labels each family declares, to compare with the cell of its own row.
 	declared := map[string][]string{}
 
 	descs := make(chan *prom.Desc, 64)
@@ -203,17 +193,12 @@ func TestDocs_SegmentMetricsMatchTheCode(t *testing.T) {
 		}
 	}
 
-	var got []string
+	return want, declared
+}
 
-	for _, m := range segmentFamily.FindAllStringSubmatch(page, -1) {
-		if !slices.Contains(got, m[1]) {
-			got = append(got, m[1])
-		}
-	}
-
-	slices.Sort(want)
-	slices.Sort(got)
-	assert.Equal(t, want, got)
+// assertRowsDocumentLabels checks that the row of each family of the page documents every label that it declares.
+func assertRowsDocumentLabels(t *testing.T, page string, declared map[string][]string) {
+	t.Helper()
 
 	for line := range strings.SplitSeq(page, "\n") {
 		cells := strings.Split(line, "|")
@@ -227,6 +212,37 @@ func TestDocs_SegmentMetricsMatchTheCode(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Every segment series of the code is in the table of the probes page with its labels, and the page lists none that the
+// code does not export.
+func TestDocs_SegmentMetricsMatchTheCode(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("../../../docs/relay-proxy/probes.md")
+	require.NoError(t, err)
+
+	page := string(raw)
+
+	reg := prom.NewPedanticRegistry()
+	require.NoError(t, reg.Register(corehttp.NewSegmentCollector(fixedStatus{status: &relaycore.Status{}})))
+	require.NoError(t, reg.Register(segmentobs.New(segmentobs.Options{PerSegment: true})))
+
+	want, declared := declaredFamilies(t)
+
+	var got []string
+
+	for _, m := range segmentFamily.FindAllStringSubmatch(page, -1) {
+		if !slices.Contains(got, m[1]) {
+			got = append(got, m[1])
+		}
+	}
+
+	slices.Sort(want)
+	slices.Sort(got)
+	assert.Equal(t, want, got)
+
+	assertRowsDocumentLabels(t, page, declared)
 
 	assert.NotEmpty(t, declared["semaphore_segment_breaker_transitions_total"], "the declared labels are read")
 }

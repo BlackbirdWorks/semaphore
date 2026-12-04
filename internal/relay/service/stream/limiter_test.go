@@ -19,6 +19,43 @@ var errWaitEnded = errors.New("the wait ended")
 // fixed is a jitter source that gives the same value every time.
 func fixed(value float64) func() float64 { return func() float64 { return value } }
 
+// acquireTogether sends count goroutines that acquire a slot at the same moment. It returns how many were granted and
+// refused, and the reason of a refusal.
+func acquireTogether(
+	t *testing.T, limiter *stream.Limiter, transport stream.Transport, count int,
+) (int64, int64, uint32) {
+	t.Helper()
+
+	var (
+		granted, refused atomic.Int64
+		reason           atomic.Uint32
+		start            = make(chan struct{})
+		group            sync.WaitGroup
+	)
+
+	for range count {
+		group.Go(func() {
+			<-start
+
+			slot, why, ok := limiter.Acquire(t.Context(), transport)
+			if ok {
+				granted.Add(1)
+				t.Cleanup(slot.Release)
+
+				return
+			}
+
+			refused.Add(1)
+			reason.Store(uint32(why))
+		})
+	}
+
+	close(start)
+	group.Wait()
+
+	return granted.Load(), refused.Load(), reason.Load()
+}
+
 func TestLimiter_Acquire(t *testing.T) {
 	t.Parallel()
 
@@ -93,38 +130,13 @@ func TestLimiter_Acquire(t *testing.T) {
 				require.NoError(t, limiter.Drain(t.Context(), 0, nil))
 			}
 
-			var (
-				granted, refused atomic.Int64
-				reason           atomic.Uint32
-				start            = make(chan struct{})
-				group            sync.WaitGroup
-			)
+			granted, refused, reason := acquireTogether(t, limiter, tt.transport, tt.simultaneous)
 
-			for range tt.simultaneous {
-				group.Go(func() {
-					<-start
-
-					slot, why, ok := limiter.Acquire(t.Context(), tt.transport)
-					if ok {
-						granted.Add(1)
-						t.Cleanup(slot.Release)
-
-						return
-					}
-
-					refused.Add(1)
-					reason.Store(uint32(why))
-				})
-			}
-
-			close(start)
-			group.Wait()
-
-			assert.Equal(t, int64(tt.wantOK), granted.Load())
-			assert.Equal(t, int64(tt.wantRefused), refused.Load())
+			assert.Equal(t, int64(tt.wantOK), granted)
+			assert.Equal(t, int64(tt.wantRefused), refused)
 
 			if tt.wantRefused > 0 {
-				assert.Equal(t, uint32(tt.wantReason), reason.Load())
+				assert.Equal(t, uint32(tt.wantReason), reason)
 			}
 
 			assert.Equal(t, tt.wantOpen, limiter.Open())
@@ -337,14 +349,7 @@ func TestLimiter_Drain(t *testing.T) {
 				return
 			}
 
-			for i := range tt.streams {
-				slot, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
-				require.True(t, ok)
-
-				slots = append(slots, slot)
-
-				slot.Bind(func() { closed.Store(i, true) })
-			}
+			slots = openBoundSlots(t, limiter, tt.streams, &closed)
 
 			wait = func(_ context.Context, delay time.Duration) error {
 				waits = append(waits, delay)
@@ -378,6 +383,24 @@ func TestLimiter_Drain(t *testing.T) {
 			assert.Equal(t, stream.ReasonDraining, reason)
 		})
 	}
+}
+
+// openBoundSlots opens n streams that record their number in closed when the limiter closes them.
+func openBoundSlots(t *testing.T, limiter *stream.Limiter, n int, closed *sync.Map) []*stream.Slot {
+	t.Helper()
+
+	slots := make([]*stream.Slot, 0, n)
+
+	for i := range n {
+		slot, _, ok := limiter.Acquire(t.Context(), stream.TransportSSE)
+		require.True(t, ok)
+
+		slots = append(slots, slot)
+
+		slot.Bind(func() { closed.Store(i, true) })
+	}
+
+	return slots
 }
 
 // assertConcurrentDrain asks for streams from many goroutines while the drain runs, and checks the invariant exactly:

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -207,11 +208,9 @@ func TestEngine_AdminKeyCollision(t *testing.T) {
 			status := current.Status.FlagSets["a"]
 			require.NotNil(t, status)
 
-			problem := false
-
-			for _, p := range status.Problems {
-				problem = problem || p.Code == flagruntime.CodeAdminKeyCollision
-			}
+			problem := slices.ContainsFunc(status.Problems, func(p flagruntime.Problem) bool {
+				return p.Code == flagruntime.CodeAdminKeyCollision
+			})
 
 			_, secretSet := routedSet(current, secret)
 			_, otherSet := routedSet(current, keyA)

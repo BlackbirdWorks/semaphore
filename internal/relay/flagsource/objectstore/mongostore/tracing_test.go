@@ -83,13 +83,7 @@ func TestMongoStore_Tracing(t *testing.T) {
 
 			parent.End()
 
-			var found []*tracetest.SpanStub
-
-			for _, span := range spansOf(exporter) {
-				if span.Name == "flags.find" {
-					found = append(found, span)
-				}
-			}
+			found := spansNamed(exporter, "flags.find")
 
 			require.Len(t, found, 1, "one client span for the find")
 
@@ -111,13 +105,7 @@ func TestMongoStore_Tracing(t *testing.T) {
 				assert.NotContains(t, attrs, key, "the command is not recorded")
 			}
 
-			for _, span := range spansOf(exporter) {
-				text := everyText(span)
-
-				for _, forbidden := range []string{secretMarker, password, "not authorized", "filter", "mongodb://", "reader"} {
-					assert.NotContains(t, text, forbidden, "span %q", span.Name)
-				}
-			}
+			assertNoSpanText(t, exporter, secretMarker, password, "not authorized", "filter", "mongodb://", "reader")
 		})
 	}
 }
@@ -132,6 +120,32 @@ func TestMongoStore_Tracing_Off(t *testing.T) {
 	_, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
 	assert.Empty(t, exporter.GetSpans(), "a store without providers records nothing")
+}
+
+// spansNamed are the spans of the exporter with the name.
+func spansNamed(exporter *tracetest.InMemoryExporter, name string) []*tracetest.SpanStub {
+	var found []*tracetest.SpanStub
+
+	for _, span := range spansOf(exporter) {
+		if span.Name == name {
+			found = append(found, span)
+		}
+	}
+
+	return found
+}
+
+// assertNoSpanText checks that no span of the exporter holds any of the forbidden texts.
+func assertNoSpanText(t *testing.T, exporter *tracetest.InMemoryExporter, forbidden ...string) {
+	t.Helper()
+
+	for _, span := range spansOf(exporter) {
+		text := everyText(span)
+
+		for _, f := range forbidden {
+			assert.NotContains(t, text, f, "span %q", span.Name)
+		}
+	}
 }
 
 // spansOf are the spans the exporter has seen, as pointers: a span stub is large.

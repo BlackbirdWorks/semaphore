@@ -1007,56 +1007,61 @@ func TestProviderConformsOnTheFakeStore(t *testing.T) {
 			t.Parallel()
 
 			segmenttest.Run(t, func(data segmenttest.Data) (segmenttest.Fixture, error) {
-				store := &fakeStore{sets: map[string]map[string]bool{}, keys: map[string]bool{}}
-				segs := map[string]redissegment.SegmentOptions{}
-
-				for name, ids := range data {
-					if tt.layout == redissegment.LayoutSet {
-						segs[name] = redissegment.SegmentOptions{Key: "seg:{" + name + "}"}
-						store.sets["seg:{"+name+"}"] = map[string]bool{}
-
-						for _, id := range ids {
-							store.sets["seg:{"+name+"}"][id] = true
-						}
-
-						continue
-					}
-
-					segs[name] = redissegment.SegmentOptions{
-						Layout: redissegment.LayoutKeys,
-						Key:    "seg:" + name + ":",
-					}
-
-					for _, id := range ids {
-						store.keys["seg:"+name+":"+id] = true
-					}
-				}
-
-				prov, err := redissegment.New(
-					store,
-					&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
-				)
-				if err != nil {
-					return segmenttest.Fixture{}, fmt.Errorf("new: %w", err)
-				}
-
-				backend := newFaultBackend(store)
-
-				fixture := segmenttest.Fixture{
-					Provider: prov,
-					Missing:  segment.MissingUnknown,
-					Backend:  backend,
-					Close:    backend.Release,
-				}
-
-				if tt.layout == redissegment.LayoutSet {
-					fixture.Racer = setRacer{store: store}
-				}
-
-				return fixture, nil
+				return fakeStoreFixture(tt.layout, data)
 			}, nil)
 		})
 	}
+}
+
+// fakeStoreFixture serves the data from a fake store in the layout.
+func fakeStoreFixture(layout redissegment.Layout, data segmenttest.Data) (segmenttest.Fixture, error) {
+	store := &fakeStore{sets: map[string]map[string]bool{}, keys: map[string]bool{}}
+	segs := map[string]redissegment.SegmentOptions{}
+
+	for name, ids := range data {
+		if layout == redissegment.LayoutSet {
+			segs[name] = redissegment.SegmentOptions{Key: "seg:{" + name + "}"}
+			store.sets["seg:{"+name+"}"] = map[string]bool{}
+
+			for _, id := range ids {
+				store.sets["seg:{"+name+"}"][id] = true
+			}
+
+			continue
+		}
+
+		segs[name] = redissegment.SegmentOptions{
+			Layout: redissegment.LayoutKeys,
+			Key:    "seg:" + name + ":",
+		}
+
+		for _, id := range ids {
+			store.keys["seg:"+name+":"+id] = true
+		}
+	}
+
+	prov, err := redissegment.New(
+		store,
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
+	)
+	if err != nil {
+		return segmenttest.Fixture{}, fmt.Errorf("new: %w", err)
+	}
+
+	backend := newFaultBackend(store)
+
+	fixture := segmenttest.Fixture{
+		Provider: prov,
+		Missing:  segment.MissingUnknown,
+		Backend:  backend,
+		Close:    backend.Release,
+	}
+
+	if layout == redissegment.LayoutSet {
+		fixture.Racer = setRacer{store: store}
+	}
+
+	return fixture, nil
 }
 
 // keyOf is the key a command works on: the second argument, the fourth for a script.

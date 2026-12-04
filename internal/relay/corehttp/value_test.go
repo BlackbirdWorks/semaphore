@@ -418,6 +418,25 @@ func genFlagsYAML(gen int) string {
 	return builder.String()
 }
 
+// assertOneGeneration checks that the answer has the value of each of the 20 flags, all of one generation. It
+// reports whether the checks passed.
+func assertOneGeneration(t *testing.T, genMark *regexp.Regexp, body string) bool {
+	t.Helper()
+
+	marks := genMark.FindAllStringSubmatch(body, -1)
+	if !assert.Len(t, marks, 20, "the value of each of the 20 flags") {
+		return false
+	}
+
+	for _, mark := range marks {
+		if !assert.Equal(t, marks[0][1], mark[1], "every flag of a request is of one generation") {
+			return false
+		}
+	}
+
+	return true
+}
+
 // A request holds one generation for its whole life, and the encodings of a retired generation are never changed: the
 // requests that run while the flags are swapped over and over answer every flag from the same generation, and the
 // encoding that a retired flag set holds is still what it was. Run with -race, it also fails on a data race.
@@ -467,15 +486,8 @@ func TestValueEncoding_ReloadWhileEvaluating(t *testing.T) {
 				rec := httptest.NewRecorder()
 				endpoints.bulk.ServeHTTP(rec, postBody(t, pathOFREPBulk, `{"context":{"targetingKey":"u"}}`))
 
-				marks := genMark.FindAllStringSubmatch(rec.Body.String(), -1)
-				if !assert.Len(t, marks, 20, "the value of each of the 20 flags") {
+				if !assertOneGeneration(t, genMark, rec.Body.String()) {
 					return
-				}
-
-				for _, mark := range marks {
-					if !assert.Equal(t, marks[0][1], mark[1], "every flag of a request is of one generation") {
-						return
-					}
 				}
 			}
 		})

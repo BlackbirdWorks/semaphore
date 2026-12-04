@@ -197,6 +197,22 @@ func TestSource_Stats_LastErrorIsClearedByItsOwnPlace(t *testing.T) {
 	})
 }
 
+// cancelOnArmedPass receives the events of the source, and cancels when the end of a pass arrives while armed.
+func cancelOnArmedPass(
+	out <-chan flagsource.Event, finished <-chan struct{}, armed *atomic.Bool, cancel context.CancelFunc,
+) {
+	for {
+		select {
+		case event := <-out:
+			if event.Kind == flagsource.KindPass && armed.Load() {
+				cancel()
+			}
+		case <-finished:
+			return
+		}
+	}
+}
+
 // A Refresh whose pass completed and delivered returns that pass's result, also when Run stops at the same moment: the
 // consumer stops Run when it receives the end of the pass that answers the call, so the end of the pass and the stop
 // meet. It is a race by nature (which of the two a waiting Refresh sees first is up to the scheduler), so the test
@@ -223,18 +239,7 @@ func TestSource_Refresh_AnswersWithTheCompletedPassWhenRunStopsAtOnce(t *testing
 
 			go func() { done <- src.Run(ctx, out) }()
 
-			go func() {
-				for {
-					select {
-					case event := <-out:
-						if event.Kind == flagsource.KindPass && armed.Load() {
-							cancel()
-						}
-					case <-finished:
-						return
-					}
-				}
-			}()
+			go cancelOnArmedPass(out, finished, &armed, cancel)
 
 			// the first pass has ended and been received
 			synctest.Wait()

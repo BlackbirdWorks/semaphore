@@ -377,6 +377,31 @@ func trackingEvent(user string) map[string]any {
 	}
 }
 
+// evalFlag evaluates one flag once. The gated evaluation waits for the gate first.
+func (d *eventDriver) evalFlag(ctx context.Context, apiKey, flagKey string, body any, gated bool) error {
+	if gated {
+		select {
+		case <-d.gate:
+		case <-ctx.Done():
+		}
+	}
+
+	if ctx.Err() != nil {
+		return fmt.Errorf("cancelled: %w", ctx.Err())
+	}
+
+	d.pace(ctx)
+
+	_, err := d.post(ctx, "/v1/feature/"+flagKey+"/eval", apiKey, body)
+	if err != nil {
+		return fmt.Errorf("eval %s: %w", flagKey, err)
+	}
+
+	d.tick()
+
+	return nil
+}
+
 // pass evaluates every flag of the sets for the contexts, once, with a user key that names the pass so that every
 // event is unique, and sends one tracking event for each context. It returns the events that it must have produced and
 // the number of tracking events.
@@ -393,27 +418,14 @@ func (d *eventDriver) pass(ctx context.Context, sets []*fleet.Set, contexts, pas
 			user := fmt.Sprintf("%s-p%d", evc.Key, pass)
 
 			for _, flag := range set.Flags {
-				if pass == evalPasses && i == lastContext && flag == set.Flags[len(set.Flags)-1] {
-					select {
-					case <-d.gate:
-					case <-ctx.Done():
-					}
-				}
+				gated := pass == evalPasses && i == lastContext && flag == set.Flags[len(set.Flags)-1]
 
-				if ctx.Err() != nil {
-					return want, tracked, fmt.Errorf("cancelled: %w", ctx.Err())
-				}
-
-				d.pace(ctx)
-
-				_, err := d.post(ctx, "/v1/feature/"+flag.Key+"/eval", set.APIKey, v1Body(v1Context(user, evc)))
+				err := d.evalFlag(ctx, set.APIKey, flag.Key, v1Body(v1Context(user, evc)), gated)
 				if err != nil {
-					return want, tracked, fmt.Errorf("eval %s: %w", flag.Key, err)
+					return want, tracked, err
 				}
 
 				want = append(want, flag.Key+"|"+user)
-
-				d.tick()
 			}
 
 			err := d.collect(ctx, set.APIKey, []map[string]any{trackingEvent(user)})

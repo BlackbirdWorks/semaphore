@@ -179,48 +179,14 @@ func TestKeyAuth(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
-				Validator: func(ctx context.Context, k string) (context.Context, bool) {
-					return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey
-				},
-				Skipper:        func() bool { return tt.skip },
-				AllowAnonymous: false,
-			})
+			var gotKey string
 
-			var (
-				gotKey  string
-				handler http.Handler
-			)
-			if tt.entry == humaName {
-				handler = humaHandler(func(ctx context.Context, in *struct{}) (*document, error) {
-					gotKey, _ = ctx.Value(key{}).(string)
-
-					return okDocument(ctx, in)
-				}, auth.Huma())
-			} else {
-				handler = auth.HTTP()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					gotKey, _ = r.Context().Value(key{}).(string)
-					newOK().ServeHTTP(w, r)
-				}))
-			}
-
-			method, reqBody := http.MethodGet, io.Reader(nil)
+			handler := keyAuthHandler(tt.entry == humaName, tt.skip, &gotKey)
 			if tt.body != "" {
-				method, reqBody = http.MethodPost, strings.NewReader(tt.body)
-			}
-
-			if method == http.MethodPost {
 				handler = withGetRoute(handler)
 			}
 
-			req := httptest.NewRequestWithContext(t.Context(), method, doc, reqBody)
-			for k, v := range tt.headers {
-				req.Header.Set(k, v)
-			}
-
-			if tt.body != "" {
-				req.Header.Set("Content-Length", strconv.Itoa(len(tt.body)))
-			}
+			req := keyAuthRequest(t, tt.headers, tt.body)
 
 			rec := serve(handler, req)
 			assert.Equal(t, tt.wantStatus, rec.Code)
@@ -241,6 +207,52 @@ func TestKeyAuth(t *testing.T) {
 }
 
 const badKey = "bad"
+
+// keyAuthHandler is the handler behind the key authentication, as a huma operation or a plain handler. It writes the
+// key that reached it to gotKey.
+func keyAuthHandler(viaHuma, skip bool, gotKey *string) http.Handler {
+	auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+		Validator: func(ctx context.Context, k string) (context.Context, bool) {
+			return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey
+		},
+		Skipper:        func() bool { return skip },
+		AllowAnonymous: false,
+	})
+
+	if viaHuma {
+		return humaHandler(func(ctx context.Context, in *struct{}) (*document, error) {
+			*gotKey, _ = ctx.Value(key{}).(string)
+
+			return okDocument(ctx, in)
+		}, auth.Huma())
+	}
+
+	return auth.HTTP()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*gotKey, _ = r.Context().Value(key{}).(string)
+		newOK().ServeHTTP(w, r)
+	}))
+}
+
+// keyAuthRequest is a GET request with the headers, or a POST request when there is a body.
+func keyAuthRequest(t *testing.T, headers map[string]string, body string) *http.Request {
+	t.Helper()
+
+	method, reqBody := http.MethodGet, io.Reader(nil)
+	if body != "" {
+		method, reqBody = http.MethodPost, strings.NewReader(body)
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), method, doc, reqBody)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+
+	if body != "" {
+		req.Header.Set("Content-Length", strconv.Itoa(len(body)))
+	}
+
+	return req
+}
 
 // withGetRoute makes a POST request reach the GET route of the huma handler: the method is what the test varies, the
 // route is the same.
@@ -780,38 +792,9 @@ func TestPrometheus(t *testing.T) {
 				_, _ = w.Write([]byte(tea))
 			})), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/items/42", nil))
 
-			unrouted := prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				r.Pattern = "/"
+			floodUnrouted(t, prom, tt.flood, tt.floodStatus)
 
-				w.WriteHeader(tt.floodStatus)
-			}))
-
-			for i := range tt.flood {
-				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nowhere/"+strconv.Itoa(i), nil)
-				req.Host = "host-" + strconv.Itoa(i) + ".example"
-				serve(unrouted, req)
-			}
-
-			families, err := reg.Gather()
-			require.NoError(t, err)
-
-			got := map[string][]string{}
-			requests := 0
-
-			for _, family := range families {
-				if family.GetName() == subRequests {
-					requests = len(family.GetMetric())
-				}
-
-				for _, m := range family.GetMetric() {
-					labels := make([]string, 0, len(m.GetLabel()))
-					for _, l := range m.GetLabel() {
-						labels = append(labels, l.GetName()+"="+l.GetValue())
-					}
-
-					got[family.GetName()] = labels
-				}
-			}
+			got, requests := gatherSeries(t, reg)
 
 			if tt.wantSeries != nil {
 				assert.Equal(t, tt.wantSeries, got)
@@ -820,6 +803,52 @@ func TestPrometheus(t *testing.T) {
 			assert.Equal(t, tt.wantRequests, requests)
 		})
 	}
+}
+
+// floodUnrouted sends flood requests of other hosts and paths that no route serves, and that the handler answers
+// with the status.
+func floodUnrouted(t *testing.T, prom func(http.Handler) http.Handler, flood, status int) {
+	t.Helper()
+
+	unrouted := prom(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Pattern = "/"
+
+		w.WriteHeader(status)
+	}))
+
+	for i := range flood {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/nowhere/"+strconv.Itoa(i), nil)
+		req.Host = "host-" + strconv.Itoa(i) + ".example"
+		serve(unrouted, req)
+	}
+}
+
+// gatherSeries returns the labels of the series of every family, and the number of series of the requests family.
+func gatherSeries(t *testing.T, reg *prometheus.Registry) (map[string][]string, int) {
+	t.Helper()
+
+	families, err := reg.Gather()
+	require.NoError(t, err)
+
+	got := map[string][]string{}
+	requests := 0
+
+	for _, family := range families {
+		if family.GetName() == subRequests {
+			requests = len(family.GetMetric())
+		}
+
+		for _, m := range family.GetMetric() {
+			labels := make([]string, 0, len(m.GetLabel()))
+			for _, l := range m.GetLabel() {
+				labels = append(labels, l.GetName()+"="+l.GetValue())
+			}
+
+			got[family.GetName()] = labels
+		}
+	}
+
+	return got, requests
 }
 
 // A flood of refused requests (a wrong key, a path no route serves) can not fill the slots of the host label: the host
