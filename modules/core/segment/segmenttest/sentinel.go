@@ -42,9 +42,9 @@ type SentinelOptions struct {
 	SentinelUser, SentinelPassword string
 }
 
-// Sentinel is one master, one replica and three sentinels that run in one container (`reme-...`) on the loopback
-// addresses of the host: every port is published on the same number outside, so that the addresses the sentinels hand
-// out (127.0.0.1:port) are the ones a client on the host dials.
+// Sentinel is one master, one replica and three sentinels that run in one container (`reme-...`) in the network of
+// the host, on its loopback address: the addresses the sentinels hand out (127.0.0.1:port) are the ones a client on the
+// host dials.
 type Sentinel struct {
 	container testcontainers.Container
 	opts      SentinelOptions
@@ -68,11 +68,6 @@ func StartSentinel(tb testing.TB, opts SentinelOptions) *Sentinel {
 		opts: opts, MasterName: "mymaster", MasterPort: ports[0], ReplicaPort: ports[1],
 	}
 
-	exposed := make([]string, 0, len(ports))
-	for _, port := range ports {
-		exposed = append(exposed, port+":"+port+"/tcp")
-	}
-
 	for _, port := range ports[2:] {
 		dep.Addrs = append(dep.Addrs, net.JoinHostPort("127.0.0.1", port))
 	}
@@ -84,7 +79,7 @@ func StartSentinel(tb testing.TB, opts SentinelOptions) *Sentinel {
 	node, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		ContainerRequest: testcontainers.ContainerRequest{
 			Image: opts.Image, Name: "reme-sentinel-" + hex.EncodeToString(suffix),
-			Entrypoint: []string{"sh", "-c"}, Cmd: []string{dep.script(ports)}, ExposedPorts: exposed,
+			Entrypoint: []string{"sh", "-c"}, Cmd: []string{dep.script(ports)}, NetworkMode: "host",
 		},
 		Started: true,
 	})
@@ -144,8 +139,8 @@ func (s *Sentinel) script(ports []string) string {
 	return out.String()
 }
 
-// freePorts returns n ports that nothing listens on now. The ports are published on the same number, so they must be
-// known before the container starts; the window between the pick and the start is the only one of this helper.
+// freePorts returns n ports that nothing listens on now. The container takes the ports as they are, so they must be
+// known before the container starts (it shares the network of the host); the window between the pick and the start is the only one of this helper.
 func freePorts(tb testing.TB, count int) []string {
 	tb.Helper()
 
