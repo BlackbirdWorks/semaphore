@@ -103,7 +103,7 @@ func TestManager_ForceRefresh_ErrorDoesNotLeakGoroutines(t *testing.T) {
 			}
 
 			logger := slog.New(slog.DiscardHandler)
-			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 			manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{}, retrievers, cacheManager, logger)
 
 			var gotRefresh bool

@@ -53,7 +53,7 @@ func BenchmarkGetFlag(b *testing.B) {
 		flags := benchFlags(b, numFlags)
 		b.Run(fmt.Sprintf("flags=%d/serial", numFlags), func(b *testing.B) {
 			cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			_ = cacheMgr.UpdateCache(flags, nil, false)
+			cacheMgr.UpdateCache(flags, nil, false)
 
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -67,7 +67,7 @@ func BenchmarkGetFlag(b *testing.B) {
 		})
 		b.Run(fmt.Sprintf("flags=%d/parallel", numFlags), func(b *testing.B) {
 			cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			_ = cacheMgr.UpdateCache(flags, nil, false)
+			cacheMgr.UpdateCache(flags, nil, false)
 
 			b.ReportAllocs()
 			b.ResetTimer()
@@ -84,7 +84,7 @@ func BenchmarkGetFlag(b *testing.B) {
 		})
 		b.Run(fmt.Sprintf("flags=%d/parallel-with-updates", numFlags), func(b *testing.B) {
 			cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			_ = cacheMgr.UpdateCache(flags, nil, false)
+			cacheMgr.UpdateCache(flags, nil, false)
 
 			var (
 				stop atomic.Bool
@@ -92,7 +92,7 @@ func BenchmarkGetFlag(b *testing.B) {
 			)
 			wg.Go(func() {
 				for !stop.Load() {
-					_ = cacheMgr.UpdateCache(flags, nil, false)
+					cacheMgr.UpdateCache(flags, nil, false)
 				}
 			})
 			b.ReportAllocs()

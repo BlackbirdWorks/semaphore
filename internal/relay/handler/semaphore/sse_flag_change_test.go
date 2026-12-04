@@ -135,7 +135,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
-			sseService := stream.NewSSEService()
+			sseService := stream.NewSSEBroker()
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			subscribed := make(chan struct{}, 1)
@@ -216,7 +216,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
-			sseService := stream.NewSSEService()
+			sseService := stream.NewSSEBroker()
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			subscribed := make(chan struct{}, 1)
@@ -342,7 +342,7 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			sseService := stream.NewSSEService()
+			sseService := stream.NewSSEBroker()
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			ctrl := controller.NewSSEFlagChange(sseService, tt.flagsetMgr)
@@ -481,7 +481,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			name := cmp.Or(tt.stream, resumeSet)
 
 			limiter := stream.NewLimiter()
-			sseService := stream.NewSSEService(stream.WithLimiter(limiter))
+			sseService := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
 			t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
@@ -559,7 +559,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		t.Parallel()
 
 		limiter := stream.NewLimiter()
-		sseService := stream.NewSSEService(stream.WithLimiter(limiter))
+		sseService := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
 		t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
@@ -603,7 +603,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 	t.Run("websocket", func(t *testing.T) {
 		t.Parallel()
 
-		websocketService := stream.NewWebsocketService()
+		websocketService := stream.NewWebsocketBroker()
 
 		t.Cleanup(func() { _ = websocketService.Close(context.Background()) })
 

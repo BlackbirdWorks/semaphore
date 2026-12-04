@@ -38,7 +38,7 @@ func TestSSEServiceEndsTheStreamOfAClientThatDoesNotTakeAWrite(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		svc := stream.NewSSEService()
+		svc := stream.NewSSEBroker()
 
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -67,7 +67,7 @@ func TestSSEServiceTakesNoClientOnceClosed(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		svc := stream.NewSSEService()
+		svc := stream.NewSSEBroker()
 		_ = svc.Close(context.Background())
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
@@ -115,7 +115,7 @@ func TestSSEServiceRevocationDuringTheDeadlineOfAWrite(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				svc := stream.NewSSEService()
+				svc := stream.NewSSEBroker()
 
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -155,7 +155,7 @@ func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		svc := stream.NewSSEService()
+		svc := stream.NewSSEBroker()
 
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -191,7 +191,7 @@ func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		svc := stream.NewSSEService()
+		svc := stream.NewSSEBroker()
 
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -234,7 +234,7 @@ func TestSSEServiceAClientLeavingDuringPublicationsDoesNotBlockThem(t *testing.T
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		svc := stream.NewSSEService()
+		svc := stream.NewSSEBroker()
 
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

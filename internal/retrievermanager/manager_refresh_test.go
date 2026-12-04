@@ -202,7 +202,7 @@ func TestManager_ForceRefresh(t *testing.T) {
 			ctx := context.Background()
 			logger := slog.New(slog.DiscardHandler)
 			recorder := &deletionRecorder{}
-			cacheManager := cache.New(notification.NewService([]notifier.Notifier{recorder}), "", logger)
+			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{recorder}), "", logger)
 
 			contents := []string{tt.first}
 			for _, s := range tt.steps {
@@ -263,7 +263,7 @@ func TestManager_ForceRefresh_SeveralRetrievers(t *testing.T) {
 
 			ctx := context.Background()
 			logger := slog.New(slog.DiscardHandler)
-			cacheManager := cache.New(notification.NewService(nil), "", logger)
+			cacheManager := cache.New(notification.NewDispatcher(nil), "", logger)
 			manager := retrievermanager.NewManager(
 				retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON},
 				[]retriever.Retriever{

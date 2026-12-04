@@ -78,7 +78,7 @@ func revocations() []revocation {
 }
 
 // registerActive registers a connection with a key and activates it, as the handler does after its second check.
-func registerActive(tb testing.TB, svc *stream.WebsocketServiceImpl, conn stream.WebsocketConnector, set, key string) {
+func registerActive(tb testing.TB, svc *stream.WebsocketBroker, conn stream.WebsocketConnector, set, key string) {
 	tb.Helper()
 
 	svc.RegisterKeyed(conn, set, key)
@@ -105,7 +105,7 @@ func TestWebsocketDisconnectRevoked(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketService()
+			svc := stream.NewWebsocketBroker()
 			conns := map[string]*closableConn{
 				connOne: {}, connTwo: {}, connThree: {}, "anonymous": {}, "unkeyed": {},
 			}
@@ -166,7 +166,7 @@ func boolInt(value bool) int {
 func TestWebsocketDisconnectRevokedWithoutKeyedConnections(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketService()
+	svc := stream.NewWebsocketBroker()
 	svc.Register(&closableConn{}, setOne)
 
 	read := false
@@ -191,7 +191,7 @@ func TestSSEDisconnectRevoked(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewSSEService()
+			svc := stream.NewSSEBroker()
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -310,7 +310,7 @@ func connectSSE(t *testing.T, base, key, set string) *sseClient {
 func TestSSEServeKeyedRefusesAKeyRevokedWhileItRegisters(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewSSEService()
+	svc := stream.NewSSEBroker()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -353,7 +353,7 @@ func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketService()
+			svc := stream.NewWebsocketBroker()
 			conn := &closableConn{}
 			svc.RegisterKeyed(conn, setOne, keyOne)
 
@@ -449,7 +449,7 @@ var errBlockedWrite = errors.New("the write deadline passed")
 func TestSSEBlockedWriteEndsAtRevocation(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewSSEService()
+	svc := stream.NewSSEBroker()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -543,7 +543,7 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 
 	tests := []struct {
 		wantDeadline time.Time
-		teardown     func(*stream.SSEServiceImpl)
+		teardown     func(*stream.SSEBroker)
 		name         string
 		streamID     string
 		keyed        bool
@@ -551,16 +551,16 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 	}{
 		{
 			name: "public flags withdrawn", streamID: stream.AnonymousStreamPrefix + setOne,
-			teardown: func(svc *stream.SSEServiceImpl) { svc.DisconnectAnonymous("") }, wantDeadline: now.Add(timeout),
+			teardown: func(svc *stream.SSEBroker) { svc.DisconnectAnonymous("") }, wantDeadline: now.Add(timeout),
 		},
 		{
 			name: "key revoked", streamID: setOne, keyed: true,
-			teardown:     func(svc *stream.SSEServiceImpl) { svc.DisconnectRevoked(routesOf(nil)) },
+			teardown:     func(svc *stream.SSEBroker) { svc.DisconnectRevoked(routesOf(nil)) },
 			wantDeadline: revoked,
 		},
 		{
 			name: "client left", streamID: setOne, keyed: true, wantDeadline: now.Add(timeout),
-			teardown: func(*stream.SSEServiceImpl) {},
+			teardown: func(*stream.SSEBroker) {},
 		},
 		{
 			// the revocation is stored, and the handler returns before it reaches the response: the teardown is the
@@ -574,7 +574,7 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewSSEService(
+			svc := stream.NewSSEBroker(
 				stream.WithSSEHeartbeatInterval(0), stream.WithWriteTimeout(timeout),
 				stream.WithClock(func() time.Time { return now }),
 			)
@@ -680,7 +680,7 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewSSEService(stream.WithWriteTimeout(time.Minute), stream.WithSSEHeartbeatInterval(0))
+			svc := stream.NewSSEBroker(stream.WithWriteTimeout(time.Minute), stream.WithSSEHeartbeatInterval(0))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

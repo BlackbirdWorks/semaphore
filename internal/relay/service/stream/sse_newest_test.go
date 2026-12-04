@@ -113,7 +113,7 @@ func (w *bubbleWriter) ids() []string {
 
 // bubbleClient connects a client to a stream of the service and waits until it is subscribed and told of the state.
 func bubbleClient(
-	t *testing.T, svc *stream.SSEServiceImpl, streamID string, state stream.State, lastID string,
+	t *testing.T, svc *stream.SSEBroker, streamID string, state stream.State, lastID string,
 ) *bubbleWriter {
 	t.Helper()
 
@@ -185,7 +185,7 @@ func TestSSEServiceNeverAnnouncesAStateOlderThanTheOneTheClientConnectedAt(t *te
 
 			synctest.Test(t, func(t *testing.T) {
 				limiter := stream.NewLimiter()
-				svc := stream.NewSSEService(stream.WithLimiter(limiter))
+				svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -216,7 +216,7 @@ func TestSSEServiceKeyedAndPublicStreamsKeepTheirOwnFloor(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		limiter := stream.NewLimiter()
-		svc := stream.NewSSEService(stream.WithLimiter(limiter))
+		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -265,7 +265,7 @@ func TestSSEServiceALateClientEndsOnTheNewestState(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				limiter := stream.NewLimiter()
-				svc := stream.NewSSEService(stream.WithLimiter(limiter))
+				svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -302,7 +302,7 @@ func TestSSEServiceAStalledClientDelaysNoOtherFlagSet(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		svc := stream.NewSSEService()
+		svc := stream.NewSSEBroker()
 
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -331,7 +331,7 @@ func TestSSEServiceAStalledClientDelaysNoOtherFlagSet(t *testing.T) {
 func TestSSEServiceIsReadableByAThirdPartyClient(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewSSEService()
+	svc := stream.NewSSEBroker()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

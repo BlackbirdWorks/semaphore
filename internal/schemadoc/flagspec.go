@@ -24,6 +24,10 @@ const (
 	SegmentsSchemaFile    = "segments-schema.json"
 )
 
+// schemaBase starts the stable $id of a schema: the published file, not the Go package path the generator would derive
+// (that one changes when a package moves).
+const schemaBase = "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/"
+
 // FlagspecSchemas returns the JSON Schemas of the files that a user writes besides the bootstrap file (the flag set
 // file and the segments file), by file name. They are generated from the Go types of the flagsource and flagspec
 // packages and the comments of their fields. root is the relative path from the working directory to the root of the
@@ -55,6 +59,7 @@ func FlagspecSchemas(root string) (map[string][]byte, error) {
 	} {
 		schema := reflector.Reflect(spec.value)
 		schema.Title = spec.title
+		schema.ID = jsonschema.ID(schemaBase + file)
 
 		indented, marshalErr := jsonv2.Marshal(schema, jsonkit.Indented("    "))
 		if marshalErr != nil {

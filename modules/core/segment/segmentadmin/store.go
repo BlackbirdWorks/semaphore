@@ -195,16 +195,6 @@ type Store interface {
 	Close()
 }
 
-// IsUnknownCommand tells whether a server error says that the command does not exist.
-func IsUnknownCommand(err error) bool {
-	return err != nil && strings.Contains(strings.ToLower(err.Error()), "unknown command")
-}
-
-// IsNoSuchKey tells whether a server error is the one of RENAME of a missing key.
-func IsNoSuchKey(err error) bool {
-	return err != nil && strings.Contains(strings.ToLower(err.Error()), "no such key")
-}
-
 // globEscape escapes the characters of a SCAN MATCH pattern.
 func globEscape(prefix string) string {
 	var out strings.Builder

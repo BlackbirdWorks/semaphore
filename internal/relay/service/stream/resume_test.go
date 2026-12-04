@@ -119,7 +119,7 @@ func readWire(body *bufio.Scanner, out chan<- wireEvent) {
 
 // openResume serves the stream of resumeStream whose state is reported by state, and connects with lastID.
 func openResume(
-	t *testing.T, svc *stream.SSEServiceImpl, state stream.State, lastID string,
+	t *testing.T, svc *stream.SSEBroker, state stream.State, lastID string,
 ) <-chan wireEvent {
 	t.Helper()
 
@@ -211,15 +211,15 @@ func TestSSEService_Resume(t *testing.T) {
 
 	// during runs inside the comparison, after the client is subscribed: a change that lands in the gap.
 	type seam struct {
-		during func(svc *stream.SSEServiceImpl)
+		during func(svc *stream.SSEBroker)
 		// seen is what the comparison reads
 		seen string
 	}
 
-	moved := func(svc *stream.SSEServiceImpl) {
+	moved := func(svc *stream.SSEBroker) {
 		assert.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: etagMoved}))
 	}
-	current := func(svc *stream.SSEServiceImpl) {
+	current := func(svc *stream.SSEBroker) {
 		assert.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: etagCurrent}))
 	}
 
@@ -279,7 +279,7 @@ func TestSSEService_Resume(t *testing.T) {
 			var logs syncBuffer
 
 			limiter := stream.NewLimiter()
-			svc := stream.NewSSEService(
+			svc := stream.NewSSEBroker(
 				stream.WithLimiter(limiter), stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
 			)
 
@@ -348,7 +348,7 @@ func TestSSEService_ResumeStateErrorLogIsPaced(t *testing.T) {
 	start := time.Now()
 	now := func() time.Time { return start.Add(time.Duration(tick.Load())) }
 	limiter := stream.NewLimiter()
-	svc := stream.NewSSEService(
+	svc := stream.NewSSEBroker(
 		stream.WithLimiter(limiter), stream.WithClock(now),
 		stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
 	)
@@ -427,7 +427,7 @@ func TestSSEService_EventIDs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewSSEService(stream.WithSSEHeartbeatInterval(time.Millisecond))
+			svc := stream.NewSSEBroker(stream.WithSSEHeartbeatInterval(time.Millisecond))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -515,7 +515,7 @@ func TestSSEService_ResumeConfigurationThatGoesBack(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				svc := stream.NewSSEService()
+				svc := stream.NewSSEBroker()
 
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -554,7 +554,7 @@ const (
 func serveOnce(t *testing.T, current string, header http.Header, query string) *httptest.ResponseRecorder {
 	t.Helper()
 
-	svc := stream.NewSSEService()
+	svc := stream.NewSSEBroker()
 	defer func() { _ = svc.Close(context.Background()) }()
 
 	ctx, cancel := context.WithCancel(t.Context())

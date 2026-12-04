@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -1481,17 +1480,6 @@ func (p *Provider) scriptCommand(bySHA bool) string {
 	return "eval"
 }
 
-// isNoScript tells whether a reply error is the answer of a store that does not have the script in its cache.
-func isNoScript(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	_, isRedis := errors.AsType[redis.Error](err)
-
-	return isRedis && strings.HasPrefix(err.Error(), "NOSCRIPT")
-}
-
 // loadScripts sends again, with the text of the script, the commands that the store refused with NOSCRIPT, in one
 // more pipeline. The store caches the script when it runs it, so this happens once for a store that was restarted
 // or flushed. It returns true when it sent the pipeline, and the error of that pipeline.
@@ -1500,7 +1488,7 @@ func (p *Provider) loadScripts(ctx context.Context, lookups []segment.Lookup, sc
 
 	for i := range scr.groups {
 		grp := &scr.groups[i]
-		if !grp.scripted || !isNoScript(grp.members.Err()) {
+		if !grp.scripted || !redis.HasErrorPrefix(grp.members.Err(), "NOSCRIPT") {
 			continue
 		}
 

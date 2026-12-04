@@ -323,7 +323,9 @@ func (*Exporter) IsBulk() bool {
 	return false
 }
 
-// backoff returns an exponential delay with full jitter for the given attempt (1-based).
+// backoff returns an exponential delay with full jitter for the given attempt (1-based). The schedule is
+// [poller.Backoff.Delay]; the jitter stays here because [poller.Backoff.Wait] spreads over [0, d) from a float, while
+// this one draws an integer in [1, d] (never a zero pause), and the wire behaviour must not change.
 func (e *Exporter) backoff(attempt int) time.Duration {
 	base, ceiling := e.BaseBackoff, e.MaxBackoff
 	if base <= 0 {

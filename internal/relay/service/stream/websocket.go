@@ -176,7 +176,7 @@ type wsEntry struct {
 	snapshot uint64
 }
 
-// WebsocketServiceImpl is the implementation of the interface.
+// WebsocketBroker is the implementation of the interface.
 //
 // A broadcast encodes the message once and prepares it once (a [websocket.PreparedMessage], whose frame the library
 // builds on the first write for a connection setting and shares with every connection of that setting), puts it in the
@@ -184,7 +184,7 @@ type wsEntry struct {
 // clients that have messages, one message at a time, each write under the write timeout. A client whose write fails or
 // times out, or that has [WebsocketQueueDepth] messages waiting, is closed and removed: it reconnects, which is the
 // recovery of the protocol.
-type WebsocketServiceImpl struct {
+type WebsocketBroker struct {
 	sets               map[string]*flagsetRun
 	anonymous          map[WebsocketConnector]struct{}
 	keyed              map[WebsocketConnector]uint64
@@ -221,11 +221,11 @@ type WebsocketServiceImpl struct {
 	includeFlagDetails bool
 }
 
-// NewWebsocketService is a constructor to create a new WebsocketServiceImpl.
-func NewWebsocketService(opts ...Option) *WebsocketServiceImpl {
+// NewWebsocketBroker is a constructor to create a new WebsocketBroker.
+func NewWebsocketBroker(opts ...Option) *WebsocketBroker {
 	streamOpts := newOptions(opts...)
 
-	svc := &WebsocketServiceImpl{
+	svc := &WebsocketBroker{
 		clients:            map[WebsocketConnector]*wsClient{},
 		sets:               map[string]*flagsetRun{},
 		anonymous:          map[WebsocketConnector]struct{}{},
@@ -253,14 +253,14 @@ func NewWebsocketService(opts ...Option) *WebsocketServiceImpl {
 // Call it from one goroutine for the service (the relay's single websocket lane does): the messages of one client
 // always keep the order of the calls that returned before, but concurrent callers get no order between clients: two
 // clients may see two concurrent broadcasts in different orders.
-func (w *WebsocketServiceImpl) BroadcastFlagChanges(flagsetName string, diff notifier.DiffCache) {
+func (w *WebsocketBroker) BroadcastFlagChanges(flagsetName string, diff notifier.DiffCache) {
 	w.BroadcastChange(flagsetName, 0, diff)
 }
 
-// BroadcastChange is [WebsocketServiceImpl.BroadcastFlagChanges] for the change of a swap: a client that was queued a
-// message of a newer swap, or was given the state of a newer one (see [WebsocketServiceImpl.Baseline]), does not get
+// BroadcastChange is [WebsocketBroker.BroadcastFlagChanges] for the change of a swap: a client that was queued a
+// message of a newer swap, or was given the state of a newer one (see [WebsocketBroker.Baseline]), does not get
 // this one. The diff of the swap of the baseline is sent: the client may not have it.
-func (w *WebsocketServiceImpl) BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache) {
+func (w *WebsocketBroker) BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache) {
 	if !w.hasClient(flagsetName) {
 		return
 	}
@@ -317,7 +317,7 @@ func isTimeout(err error) bool {
 
 // WaitIdle waits until no message is queued or being written, or ctx ends. Streams.Close uses it to let the last
 // changes reach the clients before the connections close.
-func (w *WebsocketServiceImpl) WaitIdle(ctx context.Context) error {
+func (w *WebsocketBroker) WaitIdle(ctx context.Context) error {
 	w.idleMu.Lock()
 
 	if w.pending.Load() == 0 {
@@ -344,7 +344,7 @@ func (w *WebsocketServiceImpl) WaitIdle(ctx context.Context) error {
 }
 
 // Stats returns the counters of the broadcast.
-func (w *WebsocketServiceImpl) Stats() WebsocketStats {
+func (w *WebsocketBroker) Stats() WebsocketStats {
 	return WebsocketStats{
 		Writes:        w.writes.Load(),
 		WriteTimeouts: w.timeouts.Load(),
@@ -360,7 +360,7 @@ func (w *WebsocketServiceImpl) Stats() WebsocketStats {
 // Baseline fixes the snapshot of the state a connection was given: the messages of older swaps are dropped, those that
 // wait for the connection too. It also releases a connection of RegisterAnonymous or RegisterKeyed: until then no
 // message was written to it, so none that is older than what the connection is given reaches it.
-func (w *WebsocketServiceImpl) Baseline(conn WebsocketConnector, snapshot uint64) {
+func (w *WebsocketBroker) Baseline(conn WebsocketConnector, snapshot uint64) {
 	w.mutex.RLock()
 	client := w.clients[conn]
 	w.mutex.RUnlock()
@@ -420,7 +420,7 @@ func (c *wsClient) dropOlderLocked() int {
 }
 
 // Register is adding the connection to the list of open connection of the flagset.
-func (w *WebsocketServiceImpl) Register(conn WebsocketConnector, flagsetName string) {
+func (w *WebsocketBroker) Register(conn WebsocketConnector, flagsetName string) {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
 
@@ -432,7 +432,7 @@ func (w *WebsocketServiceImpl) Register(conn WebsocketConnector, flagsetName str
 }
 
 // RegisterAnonymous is Register for a connection that has no API key.
-func (w *WebsocketServiceImpl) RegisterAnonymous(conn WebsocketConnector, flagsetName string) {
+func (w *WebsocketBroker) RegisterAnonymous(conn WebsocketConnector, flagsetName string) {
 	w.mutex.Lock()
 	defer w.mutex.Unlock()
 
@@ -445,7 +445,7 @@ func (w *WebsocketServiceImpl) RegisterAnonymous(conn WebsocketConnector, flagse
 }
 
 // RegisterKeyed is Register for a connection that has an API key.
-func (w *WebsocketServiceImpl) RegisterKeyed(conn WebsocketConnector, flagsetName, apiKey string) {
+func (w *WebsocketBroker) RegisterKeyed(conn WebsocketConnector, flagsetName, apiKey string) {
 	id := w.hasher.id(apiKey)
 
 	w.mutex.Lock()
@@ -462,9 +462,9 @@ func (w *WebsocketServiceImpl) RegisterKeyed(conn WebsocketConnector, flagsetNam
 }
 
 // Activate tells whether a connection of RegisterKeyed is still registered: it is not when its key was revoked or it
-// left meanwhile. The connection was in the list since RegisterKeyed (held, see [WebsocketServiceImpl.Baseline]), so
+// left meanwhile. The connection was in the list since RegisterKeyed (held, see [WebsocketBroker.Baseline]), so
 // no change fell between the registration and now.
-func (w *WebsocketServiceImpl) Activate(conn WebsocketConnector) bool {
+func (w *WebsocketBroker) Activate(conn WebsocketConnector) bool {
 	w.mutex.RLock()
 	defer w.mutex.RUnlock()
 
@@ -476,7 +476,7 @@ func (w *WebsocketServiceImpl) Activate(conn WebsocketConnector) bool {
 // DisconnectRevoked takes the connections of the keys that do not route to their flag set anymore out of the list, and
 // returns the closes. Nothing is written to a socket under the lock, and a service with no keyed connection does not
 // read the routes.
-func (w *WebsocketServiceImpl) DisconnectRevoked(routes KeyRoutes) []func() {
+func (w *WebsocketBroker) DisconnectRevoked(routes KeyRoutes) []func() {
 	w.mutex.RLock()
 	keyed := len(w.keyed) > 0
 	w.mutex.RUnlock()
@@ -525,7 +525,7 @@ func closeConn(conn WebsocketConnector) {
 
 // DisconnectAnonymous closes the connections without a key whose flag set is not keep. They are out of the list
 // before it returns, so no change reaches them anymore.
-func (w *WebsocketServiceImpl) DisconnectAnonymous(keep string) {
+func (w *WebsocketBroker) DisconnectAnonymous(keep string) {
 	w.mutex.Lock()
 
 	var revoked []*wsClient
@@ -550,7 +550,7 @@ func (w *WebsocketServiceImpl) DisconnectAnonymous(keep string) {
 }
 
 // Deregister is removing the connection from the list of open connection.
-func (w *WebsocketServiceImpl) Deregister(conn WebsocketConnector) {
+func (w *WebsocketBroker) Deregister(conn WebsocketConnector) {
 	w.mutex.Lock()
 
 	client := w.clients[conn]
@@ -567,7 +567,7 @@ func (w *WebsocketServiceImpl) Deregister(conn WebsocketConnector) {
 }
 
 // Connections is the number of open connections.
-func (w *WebsocketServiceImpl) Connections() int {
+func (w *WebsocketBroker) Connections() int {
 	w.mutex.RLock()
 	defer w.mutex.RUnlock()
 
@@ -577,7 +577,7 @@ func (w *WebsocketServiceImpl) Connections() int {
 // Close removes all open connections, stops the writers and closes the connections: a connection that a writer is
 // writing to is closed at once (it ends the write), the others by the writers, so that the close of many connections
 // is not serial. The messages that wait are dropped. It returns when the writers ended.
-func (w *WebsocketServiceImpl) Close(ctx context.Context) error {
+func (w *WebsocketBroker) Close(ctx context.Context) error {
 	w.closeOnce.Do(w.shutdown)
 
 	err := w.writers.Wait(ctx)
@@ -595,7 +595,7 @@ func (w *WebsocketServiceImpl) Close(ctx context.Context) error {
 }
 
 // WaitForCleanup waits for all connections to be properly closed.
-func (w *WebsocketServiceImpl) WaitForCleanup(ctx context.Context) error {
+func (w *WebsocketBroker) WaitForCleanup(ctx context.Context) error {
 	select {
 	case <-w.closed:
 		return nil
@@ -604,7 +604,7 @@ func (w *WebsocketServiceImpl) WaitForCleanup(ctx context.Context) error {
 	}
 }
 
-func (w *WebsocketServiceImpl) hasClient(flagsetName string) bool {
+func (w *WebsocketBroker) hasClient(flagsetName string) bool {
 	w.mutex.RLock()
 	defer w.mutex.RUnlock()
 
@@ -619,7 +619,7 @@ func (w *WebsocketServiceImpl) hasClient(flagsetName string) bool {
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It
 // never blocks on the connection. The message is counted as pending before a writer can see it.
-func (w *WebsocketServiceImpl) enqueue(client *wsClient, entry *wsEntry) bool {
+func (w *WebsocketBroker) enqueue(client *wsClient, entry *wsEntry) bool {
 	snapshot := entry.snapshot
 
 	client.mu.Lock()
@@ -668,7 +668,7 @@ func (w *WebsocketServiceImpl) enqueue(client *wsClient, entry *wsEntry) bool {
 
 // scheduleOrClose schedules the client when the caller set its scheduled flag. When the service stopped between the
 // check and the schedule nobody serves the client, so it is closed here.
-func (w *WebsocketServiceImpl) scheduleOrClose(client *wsClient, schedule bool) {
+func (w *WebsocketBroker) scheduleOrClose(client *wsClient, schedule bool) {
 	if schedule && !w.schedule(client) {
 		_ = client.conn.Close()
 	}
@@ -676,7 +676,7 @@ func (w *WebsocketServiceImpl) scheduleOrClose(client *wsClient, schedule bool) 
 
 // schedule puts the client in the run queue of its flag set and wakes a writer, or starts one while the pool is not
 // full. It reports false when the service stopped: the client is not queued.
-func (w *WebsocketServiceImpl) schedule(client *wsClient) bool {
+func (w *WebsocketBroker) schedule(client *wsClient) bool {
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
 
@@ -691,7 +691,7 @@ func (w *WebsocketServiceImpl) schedule(client *wsClient) bool {
 
 // enqueueRunLocked queues the client behind the others of its flag set. A flag set that holds its cap of writers
 // does not enter the rotation: it does when one of its writers is released. The caller holds runMu.
-func (w *WebsocketServiceImpl) enqueueRunLocked(client *wsClient) {
+func (w *WebsocketBroker) enqueueRunLocked(client *wsClient) {
 	set := w.sets[client.flagset]
 	if set == nil {
 		set = &flagsetRun{}
@@ -720,7 +720,7 @@ func (w *WebsocketServiceImpl) enqueueRunLocked(client *wsClient) {
 // every waiting client, and starts a new one while the pool has room, so that a stalled writer never leaves clients
 // waiting behind it while a slot is free. runnable is the number of clients that wait and that no running writer
 // takes next. The caller holds runMu.
-func (w *WebsocketServiceImpl) wakeLocked(runnable int) {
+func (w *WebsocketBroker) wakeLocked(runnable int) {
 	switch {
 	case runnable > w.idle && w.started < w.maxWriters:
 		w.started++
@@ -737,7 +737,7 @@ func (w *WebsocketServiceImpl) wakeLocked(runnable int) {
 // next returns the next client to serve, waiting for one; nil when the service stopped and nothing is left to do. The
 // flag sets take the writers in turn, a client of each at a time, so a flag set with many clients does not make the
 // others wait for all of them; a flag set that reaches its cap leaves the rotation until a writer of it ends.
-func (w *WebsocketServiceImpl) next() *wsClient {
+func (w *WebsocketBroker) next() *wsClient {
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
 
@@ -775,7 +775,7 @@ func (w *WebsocketServiceImpl) next() *wsClient {
 
 // release ends the service of a client by a writer: the flag set may use the writer again. The writer takes the next
 // client itself, so it counts as one of the clients that wait.
-func (w *WebsocketServiceImpl) release(flagsetName string) {
+func (w *WebsocketBroker) release(flagsetName string) {
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
 
@@ -799,7 +799,7 @@ func (w *WebsocketServiceImpl) release(flagsetName string) {
 }
 
 // writer is one goroutine of the pool.
-func (w *WebsocketServiceImpl) writer() {
+func (w *WebsocketBroker) writer() {
 	defer w.writerEnded()
 
 	for {
@@ -819,7 +819,7 @@ func (w *WebsocketServiceImpl) writer() {
 	}
 }
 
-func (w *WebsocketServiceImpl) writerEnded() {
+func (w *WebsocketBroker) writerEnded() {
 	w.runMu.Lock()
 	w.started--
 	w.runMu.Unlock()
@@ -827,7 +827,7 @@ func (w *WebsocketServiceImpl) writerEnded() {
 
 // serve writes one message of the client, and reports whether more wait: the writer puts the client back in the run
 // queue then, so the clients take turns.
-func (w *WebsocketServiceImpl) serve(client *wsClient) bool {
+func (w *WebsocketBroker) serve(client *wsClient) bool {
 	client.mu.Lock()
 
 	if client.closeRequested {
@@ -895,7 +895,7 @@ func (w *WebsocketServiceImpl) serve(client *wsClient) bool {
 
 // settle counts the end of a write and closes the client when the write failed; it reports whether the client was
 // closed or is gone.
-func (w *WebsocketServiceImpl) settle(client *wsClient, err error, gone bool) bool {
+func (w *WebsocketBroker) settle(client *wsClient, err error, gone bool) bool {
 	switch {
 	case err == nil:
 		w.writes.Add(1)
@@ -916,7 +916,7 @@ func (w *WebsocketServiceImpl) settle(client *wsClient, err error, gone bool) bo
 // done takes n messages out of the pending count and tells the waiters when none is left. The waiters are released
 // only if the service is idle when it holds idleMu: a message queued meanwhile keeps the ones that wait for the new
 // busy period.
-func (w *WebsocketServiceImpl) done(n int64) {
+func (w *WebsocketBroker) done(n int64) {
 	if n == 0 || w.pending.Add(-n) != 0 {
 		return
 	}
@@ -938,7 +938,7 @@ func (w *WebsocketServiceImpl) done(n int64) {
 // dropClient removes a slow client, closes its connection and counts the close in reason. Only the caller that retires
 // the client does these: a second broadcast or a write that fails at the same time finds it gone. It is for a writer,
 // whose job is network I/O.
-func (w *WebsocketServiceImpl) dropClient(client *wsClient, reason *atomic.Uint64) {
+func (w *WebsocketBroker) dropClient(client *wsClient, reason *atomic.Uint64) {
 	if !w.remove(client) {
 		return
 	}
@@ -951,7 +951,7 @@ func (w *WebsocketServiceImpl) dropClient(client *wsClient, reason *atomic.Uint6
 // dropClientAsync is dropClient for the broadcaster: the client leaves the registry and is counted at once, and a
 // writer closes the connection, so that the broadcast never waits for the network (a close frame to a client that
 // does not read takes its deadline).
-func (w *WebsocketServiceImpl) dropClientAsync(client *wsClient, reason *atomic.Uint64) {
+func (w *WebsocketBroker) dropClientAsync(client *wsClient, reason *atomic.Uint64) {
 	if !w.remove(client) {
 		return
 	}
@@ -991,7 +991,7 @@ func (w *WebsocketServiceImpl) dropClientAsync(client *wsClient, reason *atomic.
 }
 
 // remove takes the client out of the registry and retires it; it reports whether this call retired it.
-func (w *WebsocketServiceImpl) remove(client *wsClient) bool {
+func (w *WebsocketBroker) remove(client *wsClient) bool {
 	w.mutex.Lock()
 
 	if w.clients[client.conn] == client {
@@ -1007,7 +1007,7 @@ func (w *WebsocketServiceImpl) remove(client *wsClient) bool {
 
 // retire marks a client that left: the messages that wait for it are dropped. It reports whether this call did it, the
 // first one wins.
-func (w *WebsocketServiceImpl) retire(client *wsClient) bool {
+func (w *WebsocketBroker) retire(client *wsClient) bool {
 	client.mu.Lock()
 
 	if client.dead {
@@ -1027,14 +1027,14 @@ func (w *WebsocketServiceImpl) retire(client *wsClient) bool {
 	return true
 }
 
-func (w *WebsocketServiceImpl) liveWriters() int {
+func (w *WebsocketBroker) liveWriters() int {
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
 
 	return w.started
 }
 
-func (w *WebsocketServiceImpl) shutdown() {
+func (w *WebsocketBroker) shutdown() {
 	w.mutex.Lock()
 
 	w.stopping = true
@@ -1082,7 +1082,7 @@ func (w *WebsocketServiceImpl) shutdown() {
 
 // pushClose puts a client whose connection must be closed in the run queue, and starts a writer for it when the pool
 // has room. It reports false when the writers ended: the caller closes the connection.
-func (w *WebsocketServiceImpl) pushClose(client *wsClient) bool {
+func (w *WebsocketBroker) pushClose(client *wsClient) bool {
 	w.runMu.Lock()
 	defer w.runMu.Unlock()
 
@@ -1098,7 +1098,7 @@ func (w *WebsocketServiceImpl) pushClose(client *wsClient) bool {
 // refuseLocked closes a connection that registers after the service closed: nobody would write to it or close it
 // later. The caller holds the mutex, so the close runs apart (a connection that races with the shutdown, not a
 // broadcast).
-func (w *WebsocketServiceImpl) refuseLocked(conn WebsocketConnector) bool {
+func (w *WebsocketBroker) refuseLocked(conn WebsocketConnector) bool {
 	if !w.stopping {
 		return false
 	}
@@ -1109,7 +1109,7 @@ func (w *WebsocketServiceImpl) refuseLocked(conn WebsocketConnector) bool {
 }
 
 // countStale counts messages that a client did not get because it had a newer state.
-func (w *WebsocketServiceImpl) countStale(count uint64) {
+func (w *WebsocketBroker) countStale(count uint64) {
 	w.stale.Add(count)
 	w.limiter.addStale(TransportWebsocket, count)
 }

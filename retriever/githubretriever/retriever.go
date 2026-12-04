@@ -179,7 +179,8 @@ func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
 }
 
 // fetchWithRetry fetches the URL. On a 401 with App auth, the cached token may have just expired: it is
-// invalidated and the request is retried once with a fresh token.
+// invalidated and the request is retried once with a fresh token. It is not a backoff (the second try is immediate,
+// after a token refresh), so poller.Backoff, a schedule of waits, does not apply.
 func (r *Retriever) fetchWithRetry(ctx context.Context, requestURL, token string) (*http.Response, error) {
 	resp, err := r.fetch(ctx, requestURL, token)
 	if err != nil {

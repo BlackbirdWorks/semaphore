@@ -16,7 +16,7 @@ import (
 )
 
 // The kinds of outgoing client that every client of the relay is built through a seam for: the seam gives the client
-// its OpenTelemetry providers (see "Instrumented clients" in docs/dev/architecture.md).
+// its OpenTelemetry providers (rule 6, "Instrumented clients", in "The rules" of docs/dev/architecture.md).
 const (
 	clientHTTP      = "net/http client or transport"
 	clientAWS       = "AWS SDK client or configuration"

@@ -4,5 +4,6 @@ Vary: Origin
 X-Gofeatureflag-Version: v0.0.0-fixture
 X-Manifest-Capabilities: read
 X-Semaphore-Version: v0.0.0-fixture
+X-Content-Type-Options: nosniff
 ---
 "{\"flags\":[{\"key\":\"test-flag\",\"type\":\"boolean\",\"defaultValue\":false,\"description\":\"this is a simple feature flag\"},{\"key\":\"test-flag2\",\"type\":\"boolean\",\"defaultValue\":false,\"description\":\"\"}]}\n"

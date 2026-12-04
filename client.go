@@ -98,11 +98,11 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 }
 
 // initializeNotificationService is a function that will initialize the notification service with the notifiers.
-func initializeNotificationService(config *Config) *notification.ServiceImpl {
+func initializeNotificationService(config *Config) *notification.Dispatcher {
 	notifiers := config.Notifiers
 	notifiers = append(notifiers, &notification.LogNotifier{Logger: config.internalLogger})
 
-	return notification.NewService(notifiers)
+	return notification.NewDispatcher(notifiers)
 }
 
 // errInitRetrieversFormat is the format of the error of the initialization of the retrievers.

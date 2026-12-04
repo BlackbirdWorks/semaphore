@@ -285,7 +285,7 @@ func evaluateRule(compiled *compiledQuery, queryCtx *queryContext) (success bool
 				context.Background(),
 				"error while marshalling the context for the jsonlogic query",
 				slog.Any("mapCtx", mapCtx),
-				slog.Any(errorLiteral, err.Error()),
+				slog.Any(errorLiteral, err),
 			)
 
 			return false
@@ -294,7 +294,7 @@ func evaluateRule(compiled *compiledQuery, queryCtx *queryContext) (success bool
 		result, err := jsonlogic.ApplyInterface(compiled.jsonLogic, data)
 		if err != nil {
 			queryCtx.svc.logger.ErrorContext(context.Background(), "error while evaluating the jsonlogic query",
-				slog.String(queryName, query), slog.Any(errorLiteral, err.Error()))
+				slog.String(queryName, query), slog.Any(errorLiteral, err))
 
 			return false
 		}

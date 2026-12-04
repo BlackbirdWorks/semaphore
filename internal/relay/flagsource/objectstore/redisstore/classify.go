@@ -39,9 +39,7 @@ func refused(text string) bool {
 
 // isWrongType reports whether the server answered that the key holds no string.
 func isWrongType(err error) bool {
-	reply, ok := errors.AsType[redis.Error](err)
-
-	return ok && strings.HasPrefix(reply.Error(), "WRONGTYPE")
+	return redis.HasErrorPrefix(err, "WRONGTYPE")
 }
 
 // classify maps the error of a command to the results of [objectstore.ObjectStore]. No result holds an address, a user
