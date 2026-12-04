@@ -422,5 +422,5 @@ func TestGitHubStore_NeverShowsTheToken(t *testing.T) {
 		assert.NotContains(t, kv.Value.String(), ghPlanted, string(kv.Key))
 	}
 
-	assert.Equal(t, base+"/repos/acme/flags/contents/a.yaml?ref=main", attrs["url.full"])
+	assert.Equal(t, base+"/repos/acme/flags/contents/a.yaml", attrs["url.full"])
 }

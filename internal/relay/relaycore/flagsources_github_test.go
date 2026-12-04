@@ -119,7 +119,7 @@ func TestE2E_FlagSourcesGitHub(t *testing.T) {
 }
 
 // assertGitHubURLs checks the url.full of every client span: the endpoint, the contents path of the repository, no user
-// info, and a query that is the ref and nothing else.
+// info and no query (the ref is not recorded).
 func assertGitHubURLs(t *testing.T, sink *spanSink, origin string) {
 	t.Helper()
 
@@ -135,7 +135,8 @@ func assertGitHubURLs(t *testing.T, sink *spanSink, origin string) {
 
 			full := attr.Value.AsString()
 			assert.True(t, strings.HasPrefix(full, origin+"/api/v3/repos/acme/flags/contents/"), full)
-			assert.True(t, strings.HasSuffix(full, "?ref=main"), full)
+			assert.True(t, strings.HasSuffix(full, ".yaml"), full)
+			assert.NotContains(t, full, "?")
 			assert.NotContains(t, full, "@")
 			assert.NotContains(t, full, githubToken)
 		}
