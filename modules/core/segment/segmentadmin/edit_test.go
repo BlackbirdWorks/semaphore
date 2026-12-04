@@ -731,3 +731,29 @@ func TestStat_showsTheImportLock(t *testing.T) {
 		})
 	}
 }
+
+// TestEdit_bumpPauses checks the pauses between the tries of the version bump: 100 ms, then 200 ms, and no pause after
+// the last try.
+func TestEdit_bumpPauses(t *testing.T) {
+	t.Parallel()
+
+	store := admintest.New()
+	store.FailFrom("SET", 1)
+
+	var delays []time.Duration
+
+	wait := func(_ context.Context, delay time.Duration) error {
+		delays = append(delays, delay)
+
+		return nil
+	}
+
+	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
+	require.NoError(t, err)
+
+	_, err = segmentadmin.Edit(t.Context(), store, vipTarget(), reader, false, segmentadmin.EditOptions{Wait: wait})
+	require.ErrorIs(t, err, segmentadmin.ErrNotBumped)
+
+	require.GreaterOrEqual(t, len(delays), 2)
+	assert.Equal(t, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}, delays[len(delays)-2:])
+}
