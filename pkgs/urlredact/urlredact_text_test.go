@@ -88,7 +88,9 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 		"'", `"`, "(", ")", "[", "]", "<", ">", ",", ";", " ", "", "`", "|", "\t", "\n", "=", "{", "}", "&", "#", "'",
 	}
 	words := []string{"fetch", "failed", "a=", "url:", "of", "x", "next", "redirect/"}
-	schemes := []string{"https", "http", "wss", "s3", "gs", "redis", "rediss", "valkey", "mongodb+srv", "postgres", "amqp", "HTTPS"}
+	schemes := []string{
+		"https", "http", "wss", "s3", "gs", "redis", "rediss", "valkey", "mongodb+srv", "postgres", "amqp", "HTTPS",
+	}
 	// the shapes of one URL, with the secret of the piece in a part that must go: the query, the user info, the
 	// fragment, each with an apostrophe too, a URL as the value of a query and a URL in a path segment
 	shapes := []string{
@@ -109,7 +111,7 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 			secret := fmt.Sprintf("SECRET%d", piece)
 			scheme := schemes[rng.IntN(len(schemes))]
 
-			text.WriteString(fmt.Sprintf(shapes[rng.IntN(len(shapes))], scheme, secret))
+			fmt.Fprintf(&text, shapes[rng.IntN(len(shapes))], scheme, secret)
 			text.WriteString(delimiters[rng.IntN(len(delimiters))])
 		}
 
@@ -120,8 +122,8 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 	}
 }
 
-// The cost is linear in the length of the text: an hostile text of a megabyte (nothing but scheme starts, or quoted URLs
-// one after the other) is reduced in milliseconds. A quadratic reduction would not finish within the test timeout.
+// The cost is linear in the length of the text: a hostile text of a megabyte (nothing but scheme starts, or quoted
+// URLs one after the other) is reduced in a fraction of a second. A quadratic reduction would not finish within the test timeout.
 func TestErrorText_LinearCost(t *testing.T) {
 	t.Parallel()
 
