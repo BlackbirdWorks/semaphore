@@ -53,11 +53,14 @@ type Dialer func(ctx context.Context) (Handle, error)
 
 // Options configure [Connections].
 type Options struct {
-	Tracing       *tracing.Providers
-	Logger        *slog.Logger
-	Dialers       map[string]Dialer
-	Timer         func(time.Duration) <-chan time.Time
-	Kinds         Kinds
+	Tracing *tracing.Providers
+	Logger  *slog.Logger
+	Dialers map[string]Dialer
+	Timer   func(time.Duration) <-chan time.Time
+	Kinds   Kinds
+	// StartDeadline is the start deadline of the relay: the FIRST dial of a connection is cut at it, and its outcome is a
+	// failure (the store is then retried like any store that is down, bound only by its connect timeout). Zero is none.
+	StartDeadline time.Time
 	Secrets       bootstrap.LoadOptions
 	RetryInterval time.Duration
 }
@@ -89,8 +92,9 @@ type Connections struct {
 	// not left to wait for the next tick, which would answer STORE_ERROR to the first requests of a healthy store.
 	wake chan struct{}
 	// stopped is closed when Run ends: a lookup that waits for a first dial stops waiting then.
-	stopped chan struct{}
-	timer   func(time.Duration) <-chan time.Time
+	stopped       chan struct{}
+	timer         func(time.Duration) <-chan time.Time
+	startDeadline time.Time
 	// dialers are the goroutines of the dialer calls, which may ignore their context (see dialUntil): a call that
 	// outlives its dial is closed by its own goroutine, and Shutdown waits for them within its context.
 	dialers  ctxwait.Group
@@ -141,13 +145,14 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 	}
 
 	out := &Connections{
-		StoreTable: New(cfg, opts.Kinds),
-		conns:      map[string]*connection{},
-		log:        opts.Logger,
-		retry:      opts.RetryInterval,
-		wake:       make(chan struct{}, 1),
-		stopped:    make(chan struct{}),
-		timer:      opts.Timer,
+		StoreTable:    New(cfg, opts.Kinds),
+		conns:         map[string]*connection{},
+		log:           opts.Logger,
+		retry:         opts.RetryInterval,
+		wake:          make(chan struct{}, 1),
+		stopped:       make(chan struct{}),
+		timer:         opts.Timer,
+		startDeadline: opts.StartDeadline,
 	}
 
 	out.log = nilguard.LoggerOrDiscard(out.log)
@@ -429,9 +434,32 @@ func (c *Connections) connect(ctx context.Context, dials *sync.WaitGroup) {
 	}
 }
 
+// dialContext is the context of one dial: bound by the connect timeout of the connection, and the FIRST dial of the
+// connection also by the start deadline of the relay (whichever ends first); a redial never carries it.
+func (c *Connections) dialContext(ctx context.Context, conn *connection) (context.Context, context.CancelFunc) {
+	dialCtx, cancel := context.WithTimeout(ctx, conn.dialBound)
+
+	select {
+	case <-conn.first:
+		return dialCtx, cancel
+	default:
+	}
+
+	if !time.Now().Before(c.startDeadline) {
+		return dialCtx, cancel
+	}
+
+	dialCtx, endStart := context.WithDeadline(dialCtx, c.startDeadline)
+
+	return dialCtx, func() {
+		endStart()
+		cancel()
+	}
+}
+
 // dial connects one connection and keeps the client.
 func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
-	dialCtx, cancel := context.WithTimeout(ctx, conn.dialBound)
+	dialCtx, cancel := c.dialContext(ctx, conn)
 	defer cancel()
 
 	res := dialUntil(dialCtx, conn)
@@ -451,7 +479,7 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 
 	if res.err != nil && ctx.Err() == nil && dialCtx.Err() != nil {
 		// the bound ended the dial: the store did not answer in time, like a store that cannot be reached
-		res.err = fmt.Errorf("%w: the dial did not end within %s", ErrUnavailable, conn.dialBound)
+		res.err = fmt.Errorf("%w: the dial did not end within %s or the start timeout", ErrUnavailable, conn.dialBound)
 	}
 
 	// the first outcome, whichever it is, ends the wait of the lookups; a retry later waits for nobody
