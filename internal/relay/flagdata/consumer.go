@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/startbound"
 )
 
 // Limits of the consumer.
@@ -59,10 +60,10 @@ type Config struct {
 	// MaxObjects and MaxTotalBytes are the ceiling of one generation, all the sources together.
 	MaxObjects    int
 	MaxTotalBytes int64
-	// StartTimeout bounds the first pull: how long the consumer waits for every source to report once (listed, or failed).
-	// The bound is a deadline of the context of [Consumer.Run]. Zero is no bound (the relay never sets it: the bootstrap
-	// file has a default and refuses zero).
-	StartTimeout time.Duration
+	// Start is the start bound of the relay (bootstrap key startTimeout), shared with every other component that must come
+	// up: the consumer waits for every source to report once (listed, or failed) until its deadline, and ends the
+	// window of the requests when the first pull is complete. Nil is no bound.
+	Start *startbound.Window
 }
 
 // unit is one flag set file as the consumer knows it.
@@ -205,15 +206,16 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 
 	defer c.running.Store(false)
 
-	// the start bound is a deadline of the context of the run: it ends with the run, and with the first pull
-	start, endStart := c.startContext(ctx)
-	defer endStart()
+	// a restored state has pulled already: the requests are not bound by the start then
+	if c.pulled {
+		c.cfg.Start.End()
+	}
 
 	for {
 		var expired <-chan struct{}
 
-		if !c.pulled && start != nil {
-			expired = start.Done()
+		if !c.pulled {
+			expired = c.cfg.Start.Done()
 		}
 
 		select {
@@ -224,19 +226,25 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 				return nil
 			}
 
+			// an event that comes at or after the deadline finds the start over: the bound is told first, so that the
+			// order of the two wake-ups does not change what the status says
+			if !c.pulled && c.cfg.Start.Expired() {
+				c.expire(ctx)
+			}
+
 			c.process(ctx, &event)
 
 			if c.pulled {
-				endStart()
+				c.cfg.Start.End()
 			}
 		case <-expired:
-			if ctx.Err() != nil {
-				// the run ends: that is no start bound
+			if ctx.Err() != nil || !c.cfg.Start.Expired() {
+				// the run ends, or the window was released: that is no start bound
 				return nil
 			}
 
 			c.expire(ctx)
-			endStart()
+			c.cfg.Start.End()
 		}
 	}
 }
@@ -263,16 +271,6 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 			return fmt.Errorf("flagdata: await: %w", context.Cause(ctx))
 		}
 	}
-}
-
-// startContext returns the context whose deadline is the end of the start bound, and the function that releases it. A
-// consumer with no bound, or one that has pulled already (a restored state), has none: the context is nil.
-func (c *Consumer) startContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if c.cfg.StartTimeout <= 0 || c.pulled {
-		return nil, func() {}
-	}
-
-	return context.WithTimeout(ctx, c.cfg.StartTimeout)
 }
 
 // expire ends the wait of the first pull when its bound is over: the relay is ready, and the sources that have not
@@ -583,7 +581,6 @@ func (c *Consumer) noteTimeout(ctx context.Context) {
 		"flag data: the start timeout is over: the relay is ready without the sources that have not answered; their flag "+
 			"sets are served when they do",
 		slog.Any("sources", waitingOf(incompleteOf(scopesAsIncomplete(c.waiting)))),
-		slog.Duration("startTimeout", c.cfg.StartTimeout),
 	)
 }
 

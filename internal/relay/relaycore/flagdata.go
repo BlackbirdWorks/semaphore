@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/startstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 )
@@ -102,11 +103,15 @@ func (c *Core) assembleFlagData(
 	backends := make(map[string]polling.Backend, len(stores))
 
 	for name, store := range stores {
-		backends[name] = polling.Backend{
-			Store:     store,
-			Lister:    listers[name],
-			ReadTwice: cfg.Connections[name].File != nil,
+		// the first pull of every source runs under the one start deadline
+		bounded, boundedLister := startstore.Wrap(name, c.start, store, listers[name])
+		backend := polling.Backend{Store: bounded, ReadTwice: cfg.Connections[name].File != nil}
+
+		if boundedLister != nil {
+			backend.Lister = boundedLister
 		}
+
+		backends[name] = backend
 	}
 
 	pcfg := pollingConfig(cfg, deps, backends)
@@ -136,15 +141,11 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 	sources := (len(sets.Sources) + 1) * generationFactor
 
 	dcfg := &flagdata.Config{
+		Start:         c.start,
 		Applier:       c.engine,
 		Logger:        c.log,
 		MaxObjects:    cmp.Or(pollingMaxObjects(sets), flagspec.DefaultMaxObjects) * sources,
 		MaxTotalBytes: flagspec.DefaultMaxTotalBytes * int64(sources),
-	}
-
-	dcfg.StartTimeout = bootstrap.DefaultStartTimeout
-	if sets.StartTimeout != nil {
-		dcfg.StartTimeout = time.Duration(*sets.StartTimeout)
 	}
 
 	for _, spec := range sourcesOf(cfg) {

@@ -231,6 +231,7 @@ notifiers:
     webhookUrl:
       fromEnv: SLACK_WEBHOOK_URL
 cacheDir: /var/lib/semaphore
+startTimeout: 60s
 flags:
   sources:
     - connection: control
@@ -239,7 +240,6 @@ flagSets:
   pollInterval: 60s
   jitter: 0.1
   maxObjects: 20000
-  startTimeout: 60s
   sources:
     - connection: control
       prefix: flagsets/prod-us-east-1/

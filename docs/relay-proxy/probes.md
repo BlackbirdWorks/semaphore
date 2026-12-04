@@ -23,13 +23,13 @@ curl -s http://localhost:1031/readyz
 
 - The relay is not ready until the first round of the engine has ended (`starting`) and the first pull of the flag set
   files is complete (reason `waiting-for-flag-sets`): every source has reported once, listed or failed (a source with
-  no file counts), or `flagSets.startTimeout` has passed. A copy in the cache directory is served at once but does not
+  no file counts), or `startTimeout` has passed. A copy in the cache directory is served at once but does not
   make the relay ready: it may be partial. The relay retries with backoff and stays up.
   - **Serving and readiness are separate.** Each flag set is served as soon as its own source has loaded, also while
     `/readyz` says `503`: a client with its API key gets an answer.
   - A source that fails its first look has reported: it is a problem in `/info`, and it does not keep the relay waiting.
   - A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting.
-- A source that does not answer is bounded by `flagSets.startTimeout` (a duration, `1m` by default, positive). When it
+- A source that does not answer is bounded by `startTimeout` (a duration, `1m` by default, positive). When it
   passes, the relay is ready, the sources that have not answered show as problems, and their flag sets appear when they
   load, with no restart.
   - The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
@@ -174,7 +174,7 @@ What each probe is for:
 - `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied. It does not wait for the sources, so a
   source that hangs never makes the kubelet restart the pod.
 - `readinessProbe` on `/readyz` keeps a pod out of the Service until the first pull is complete, or until
-  `flagSets.startTimeout` (`1m`) has passed. The wait for the sources is bounded by that time; the first dial of a segment store and the engine can add to it.
+  `startTimeout` (`1m`) has passed. The wait for the sources is bounded by that time; the first dial of a segment store and the engine can add to it.
 - `livenessProbe` on `/livez` never depends on a source.
 
 To keep the probes off the client port, define an `ops` listener and use its port (1032 here) in the same places.

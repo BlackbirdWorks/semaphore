@@ -20,7 +20,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/startstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/pkgs/startbound"
 )
 
 // startBound is the start bound of the tests below.
@@ -130,9 +132,14 @@ func startUp(
 ) *startRig {
 	t.Helper()
 
+	// the one start deadline of the relay: the requests of the first pull and the consumer share it
+	win := startbound.New(context.Background(), startBound)
+
 	backends := map[string]polling.Backend{}
+
 	for name, store := range stores {
-		backends[name] = polling.Backend{Store: store, Lister: store}
+		bounded, boundedLister := startstore.Wrap(name, win, store, store)
+		backends[name] = polling.Backend{Store: bounded, Lister: boundedLister}
 	}
 
 	src, err := polling.New(&polling.Config{
@@ -149,7 +156,7 @@ func startUp(
 	rec := &recorder{}
 	rig := &startRig{}
 	cons := flagdata.New(&flagdata.Config{
-		Applier: rec, Expected: expected, StartTimeout: startBound, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+		Applier: rec, Expected: expected, Start: win, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
 		OnGeneration: func(gen *flagdata.Generation) {
 			rig.wmu.Lock()
 			defer rig.wmu.Unlock()
@@ -227,7 +234,7 @@ func TestStartup_OneSourceHangs(t *testing.T) {
 
 		status = rig.cons.Status()
 		assert.True(t, status.Ready)
-		assert.True(t, status.StartTimedOut)
+		assert.False(t, status.StartTimedOut, "the request that the bound cut is an error now: the source has reported")
 		assert.Equal(t, 1, status.FlagSets)
 		assert.Equal(t, uint64(1), status.Generation, "the bound makes no generation")
 		require.Len(t, status.Incomplete, 1)
@@ -240,8 +247,10 @@ func TestStartup_OneSourceHangs(t *testing.T) {
 			assert.Fail(t, "the ready channel is not closed")
 		}
 
-		// the source answers: its flag set appears, and the problem is gone
+		// the request that the start bound cut is an error; the source answers at its next poll: its flag set appears, and
+		// the problem is gone
 		releaseB()
+		time.Sleep(24 * time.Hour)
 		synctest.Wait()
 
 		status = rig.cons.Status()
@@ -463,6 +472,7 @@ func TestStartup_FileOfAnEarlierSourceIsNotServedByALaterOne(t *testing.T) {
 		assert.Equal(t, 0, status.FlagSets, "the file is still the earlier source's: nobody else serves it")
 
 		releaseEarlier()
+		time.Sleep(24 * time.Hour) // the cut request is looked at again at the next poll
 		synctest.Wait()
 
 		status = rig.cons.Status()
@@ -583,6 +593,7 @@ func TestStartup_NoPartialGenerationGoesToTheCacheDirectory(t *testing.T) {
 		assert.Len(t, rig.written[0].Objects, 2, "the flag set of the source that answered")
 
 		releaseB()
+		time.Sleep(24 * time.Hour) // the cut request is looked at again at the next poll
 		synctest.Wait()
 
 		require.Equal(t, 2, rig.writtenCount())

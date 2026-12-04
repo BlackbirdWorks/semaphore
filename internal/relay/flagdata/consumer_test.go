@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/startbound"
 )
 
 const (
@@ -918,11 +919,11 @@ func newBoundRig(t *testing.T, timeout time.Duration) (*rig, *bytes.Buffer) {
 
 	return &rig{
 		cons: flagdata.New(&flagdata.Config{
-			Applier:      rec,
-			Now:          clk.Now,
-			StartTimeout: timeout,
-			Expected:     []flagsource.Scope{downScope()},
-			Logger:       slog.New(slog.NewJSONHandler(logs, nil)),
+			Applier:  rec,
+			Now:      clk.Now,
+			Start:    startbound.New(context.Background(), timeout),
+			Expected: []flagsource.Scope{downScope()},
+			Logger:   slog.New(slog.NewJSONHandler(logs, nil)),
 		}),
 		rec: rec, clk: clk,
 	}, logs

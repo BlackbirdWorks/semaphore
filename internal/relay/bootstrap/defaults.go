@@ -10,7 +10,7 @@ const (
 	DefaultLogLevel       = "info"
 	DefaultLogFormat      = "json"
 	DefaultPollInterval   = 60 * time.Second
-	// DefaultStartTimeout bounds the wait of a start for the first pull of every source.
+	// DefaultStartTimeout is the start timeout: the one deadline for everything that must come up before the relay is ready.
 	DefaultStartTimeout   = time.Minute
 	DefaultJitter         = 0.1
 	DefaultConnectTimeout = 10 * time.Second
@@ -61,6 +61,7 @@ func orDefault[T comparable](v *T, def T) *T {
 }
 
 func (c *Config) applyDefaults() {
+	c.StartTimeout = orDefault(c.StartTimeout, Duration(DefaultStartTimeout))
 	c.Server.applyDefaults()
 	c.Observability.applyDefaults()
 
@@ -87,7 +88,6 @@ func (c *Config) applyDefaults() {
 	if c.FlagSets != nil {
 		sets := c.FlagSets
 		sets.PollInterval = orDefault(sets.PollInterval, Duration(DefaultPollInterval))
-		sets.StartTimeout = orDefault(sets.StartTimeout, Duration(DefaultStartTimeout))
 		sets.Jitter = orDefault(sets.Jitter, DefaultJitter)
 		sets.MaxObjects = orDefault(sets.MaxObjects, DefaultMaxObjects)
 

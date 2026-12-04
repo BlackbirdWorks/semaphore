@@ -190,6 +190,10 @@
                 "cacheDir": {
                     "type": "string"
                 },
+                "startTimeout": {
+                    "$ref": "#/$defs/Duration",
+                    "default": "60s"
+                },
                 "flags": {
                     "$ref": "#/$defs/DefaultFlagSet"
                 },
@@ -1500,10 +1504,6 @@
                     "type": "integer",
                     "minimum": 1,
                     "default": 20000
-                },
-                "startTimeout": {
-                    "$ref": "#/$defs/Duration",
-                    "default": "60s"
                 },
                 "eventAccelerator": {
                     "$ref": "#/$defs/EventAccelerator"

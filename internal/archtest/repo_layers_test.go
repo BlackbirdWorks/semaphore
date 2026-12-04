@@ -153,6 +153,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/connection/internal/...", Layer: layerSupport},
 		{Path: pkgObjStore + "/storekit/...", Layer: layerSupport},
 		{Path: pkgObjStore + "/ratelimit", Layer: layerSupport},
+		{Path: pkgObjStore + "/startstore", Layer: layerSupport},
 		{Path: "modules/core/segment/redisproto", Layer: layerSupport},
 
 		{Path: "retriever/...", Layer: layerAdapter, PerChild: true},

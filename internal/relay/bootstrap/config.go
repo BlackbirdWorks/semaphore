@@ -7,18 +7,24 @@ const Version = 2
 //
 //nolint:govet // the field order is the order of the effective print
 type Config struct {
-	Connections   map[string]Connection `json:"connections,omitempty"  yaml:"connections,omitempty"`
-	Exporters     map[string]Exporter   `json:"exporters,omitempty"    yaml:"exporters,omitempty"`
-	Notifiers     map[string]Notifier   `json:"notifiers,omitempty"    yaml:"notifiers,omitempty"`
-	CacheDir      string                `json:"cacheDir,omitempty"     yaml:"cacheDir,omitempty"`
-	Flags         *DefaultFlagSet       `json:"flags,omitzero"         yaml:"flags,omitempty"`
-	FlagSets      *FlagSets             `json:"flagSets,omitzero"      yaml:"flagSets,omitempty"`
-	Segments      *Segments             `json:"segments,omitzero"      yaml:"segments,omitempty"`
-	Server        Server                `json:"server,omitzero"        yaml:"server"`
-	Observability Observability         `json:"observability,omitzero" yaml:"observability"`
-	Evaluation    Evaluation            `json:"evaluation,omitzero"    yaml:"evaluation"`
-	Auth          Auth                  `json:"auth,omitzero"          yaml:"auth"`
-	Version       int                   `json:"version"                jsonschema:"enum=2"          yaml:"version"`
+	Connections map[string]Connection `json:"connections,omitempty"  yaml:"connections,omitempty"`
+	Exporters   map[string]Exporter   `json:"exporters,omitempty"    yaml:"exporters,omitempty"`
+	Notifiers   map[string]Notifier   `json:"notifiers,omitempty"    yaml:"notifiers,omitempty"`
+	CacheDir    string                `json:"cacheDir,omitempty"     yaml:"cacheDir,omitempty"`
+	// StartTimeout bounds the start of everything that must come up before the relay is ready: every flag source, and
+	// the segment stores. It is one deadline from the start of the process, handed to each component as the deadline
+	// of its set-up call, not a time for each. Every flag set is served as soon as its own source has loaded; when the
+	// time is over a set-up that is not finished is cancelled and reported as an error, the relay is ready, and the
+	// source keeps trying by its normal polling. It must be positive; the default is one minute.
+	StartTimeout  *Duration       `json:"startTimeout,omitempty" yaml:"startTimeout,omitempty"`
+	Flags         *DefaultFlagSet `json:"flags,omitzero"         yaml:"flags,omitempty"`
+	FlagSets      *FlagSets       `json:"flagSets,omitzero"      yaml:"flagSets,omitempty"`
+	Segments      *Segments       `json:"segments,omitzero"      yaml:"segments,omitempty"`
+	Server        Server          `json:"server,omitzero"        yaml:"server"`
+	Observability Observability   `json:"observability,omitzero" yaml:"observability"`
+	Evaluation    Evaluation      `json:"evaluation,omitzero"    yaml:"evaluation"`
+	Auth          Auth            `json:"auth,omitzero"          yaml:"auth"`
+	Version       int             `json:"version"                jsonschema:"enum=2"          yaml:"version"`
 	// badEnv holds the shutdown variables that did not parse, by setting path, for the validation.
 	badEnv map[string]string
 }

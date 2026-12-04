@@ -54,10 +54,10 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `connections` | restart | `connections` |
 | `cacheDir` | restart | `cacheDir` |
+| `startTimeout` | restart | `startTimeout` |
 | `flagSets.pollInterval` | restart | `flagSets.pollInterval` |
 | `flagSets.jitter` | restart | `flagSets.jitter` |
 | `flagSets.maxObjects` | restart | `flagSets.maxObjects` |
-| `flagSets.startTimeout` | restart | `flagSets.startTimeout` |
 | `flagSets.eventAccelerator` | restart | `flagSets.eventAccelerator` |
 | `exporters` | restart | `exporters` |
 | `notifiers` | restart | `notifiers` |
@@ -182,6 +182,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `flags` | object | none | see below |
 | `flagSets` | object | none | see below |
 | `cacheDir` | string | none | a directory path, see below |
+| `startTimeout` | duration | `60s` | a positive duration (zero is refused), see below |
 | `segments` | object | none (no segment) | see below |
 
 ### `server`
@@ -525,7 +526,7 @@ flags:
 - A flag set file may not be named `default`, and a flag set file that claims an API key of this flag set is the invalid
   one. `/info` shows the flag set, and names the bootstrap file as its source.
 - `flags` reloads live (`SIGHUP`); a new connection needs a restart. The settings of the look (`pollInterval`, `jitter`,
-  `maxObjects`, `startTimeout`, `eventAccelerator`) are the ones of [`flagSets`](#flagsets).
+  `maxObjects`, `eventAccelerator`) are the ones of [`flagSets`](#flagsets).
 
 ### `flagSets`
 
@@ -548,7 +549,6 @@ flagSets:
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `maxObjects` | integer | `20000` | 1 or more; the budget of **each source** in a look (flag set files, flag files and segments files, with 1 GiB of bytes). A source over it is left as it is and the other sources go on |
-| `startTimeout` | duration | `60s` | A positive duration (zero is refused); how long a starting relay waits for every source to report once before `/readyz` says ready. After it, the relay is ready, and the sources that have not answered are problems in `/info`, see [Sources that never complete](flag-sources.md#a-source-that-never-completes) |
 | `eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`; see [Event accelerator](event-accelerator.md) |
 | `eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
 
@@ -561,6 +561,28 @@ flagSets:
   [Two files claim the same name or key](flag-sources.md#two-files-claim-the-same-name-or-key).
 - A file found under two sources that overlap belongs to the source listed first.
 - The other keys of `flagSets` need a restart.
+
+### `startTimeout`
+
+One top-level duration, `60s` by default, positive (zero and negative are refused). It is the time that **everything that
+must come up before the relay serves** has to come up: every flag source of every kind, and the first dial of a segment
+store. It is one deadline from the start of the process, handed to each of them as the deadline of its set-up request;
+it is not a time for each. A key `flagSets.startTimeout` is refused with an error that names `startTimeout`.
+
+- Every flag set is served as soon as its own source has loaded, before the deadline.
+- When the deadline passes, a request of a source that has not finished is cancelled and the source reports an error
+  (a problem in `incompleteSources` of `/info`, with the connection name and no secret). The relay is ready (`/readyz`
+  `200`, state `degraded`), the process does not exit, and the source looks again at its next poll: its flag sets appear
+  when it answers, with no restart. See [A source that never completes](flag-sources.md#a-source-that-never-completes).
+- The deadline binds the first pull only. A later poll keeps its own timeouts, and a restored copy in the cache directory
+  keeps serving during an outage.
+- A segment store whose first dial is not finished at the deadline is a store that is down: its segments answer by their
+  failure policy, and it is dialled again.
+- Needs a restart.
+
+```yaml
+startTimeout: 30s
+```
 
 ### `cacheDir`
 

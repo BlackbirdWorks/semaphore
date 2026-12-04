@@ -96,7 +96,6 @@ acme-team-a/
 | `flagSets.pollInterval` | `60s` | Time between two looks at the buckets, at least `1s` |
 | `flagSets.jitter` | `0.1` | Random spread of the interval, from 0 up to, not including, 1 |
 | `flagSets.maxObjects` | `20000` | The budget of **each source** in a look: the most objects (flag set files and flag files) it may read; more leaves that source as it is, see [Limits](#limits) |
-| `flagSets.startTimeout` | `60s` | How long a starting relay waits for every source to report once before `/readyz` says ready, see [A source that never completes](#a-source-that-never-completes) |
 | `flagSets.eventAccelerator` | off | Look at once when S3 says something changed, see [event accelerator](event-accelerator.md) |
 | `connections.<name>.maxRequestsPerSecond` | none | Optional cap on the requests through one connection, see [Request limit](#request-limit) |
 | `cacheDir` | none | Optional, see [Cache directory](#cache-directory) |
@@ -164,7 +163,7 @@ At the start, with no restored state:
   flag sets.
 - The relay is ready (`/readyz`) when every source has reported once: its first look ended, listed or failed. A source
   that fails reports at once.
-- A source that has not reported when `flagSets.startTimeout` (one minute by default) passes does not keep the relay
+- A source that has not reported when `startTimeout` (one minute by default) passes does not keep the relay
   from being ready. See [A source that never completes](#a-source-that-never-completes).
 
 ## How the relay finds files
@@ -176,7 +175,7 @@ At the start, with no restored state:
   fails. Use two prefixes: `flagsets/` for the sources and `flags/` for the flag files.
 - A file removed from the bucket removes its flag set, and its keys, at the next look. On an HTTP server, a GitHub repository, a GitLab project, a Bitbucket repository or a Kubernetes ConfigMap, a file that stops being served keeps its flags: see [HTTP server](flag-sources-http.md), [GitHub](flag-sources-github.md), [GitLab](flag-sources-gitlab.md), [Bitbucket](flag-sources-bitbucket.md) and [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md).
 - **The relay keeps no state on disk.** After a restart it reads everything again from the buckets, serves each flag set
-  as soon as its source has loaded, and is ready when every source has reported once, or when `flagSets.startTimeout`
+  as soon as its source has loaded, and is ready when every source has reported once, or when `startTimeout`
   passes. With a bucket unreachable at the start, the flag sets of that bucket are served when it is reachable.
 - A `prefix` entry lists one directory of at most 1000 keys, and a flag set file may have at most 16 `prefix` entries.
   A file that goes over either, or names a prefix the store refuses to list, is invalid on its own: the others go on.
@@ -239,7 +238,7 @@ The relay keeps serving the last good state, and never serves half of a change.
   characters and free of control characters.
 - With no flag set file the relay is ready and serves no flag set: every key is `401`.
 - At a start the relay serves each flag set as soon as its own source has loaded, and is ready when **every source has
-  reported once** (listed, or failed), or when `flagSets.startTimeout` passes. Until then `/readyz` answers
+  reported once** (listed, or failed), or when `startTimeout` passes. Until then `/readyz` answers
   `503` with the reason `waiting-for-flag-sets`, and the flag sets that are loaded are served: serving and readiness are
   separate. A flag set file whose flag file is missing or invalid never delays either.
 - A flag set that never had a good version (its flag file is missing or invalid since the relay started) is not served:
@@ -247,7 +246,7 @@ The relay keeps serving the last good state, and never serves half of a change.
   - The file is listed in `config.flagSources.invalid` of `/info` with the reason (`keptPrevious` is `false`).
   - The log has one `WARN` line, `flag data: a flag set file is not usable`, with the file and the reason. It is not
     repeated while the problem stays the same.
-- A source that stays down does not keep a new relay from becoming ready for longer than `flagSets.startTimeout`, see below.
+- A source that stays down does not keep a new relay from becoming ready for longer than `startTimeout`, see below.
 
 ## A source that never completes
 
@@ -255,16 +254,17 @@ A bucket that was deleted, a wrong region or a permission that is never granted 
 its own flag sets: the other sources are served as they load.
 
 - `/readyz` answers `503` with the reason `waiting-for-flag-sets` until every source has reported once, or until
-  `flagSets.startTimeout` passes. Then it answers `200`, and its state is `degraded` while a source is a problem.
+  `startTimeout` passes. Then it answers `200`, and its state is `degraded` while a source is a problem.
 - `/info` on the `ops` listener names the sources that have not reported (a connection and a prefix, at most ten) in
-  `waitingFor`, and every source that is a problem in `incompleteSources`. After the bound `startTimedOut` is true until
-  they report.
+  `waitingFor`, and every source that is a problem in `incompleteSources`. When the bound passes, the request of a source that has not
+  finished is cancelled, and the source reports an error: it is in `incompleteSources`, and
+  the log names its connection once (no URL, no secret).
 - A source that comes back later is served with no restart: its flag sets appear, and the problem clears.
-- `flagSets.startTimeout` is a duration, one minute by default, and must be positive. It needs a restart.
+- `startTimeout` is a top-level key (not under `flagSets`): a duration, one minute by default, positive. It is one deadline for every source and segment store to come up, see [`startTimeout`](bootstrap-config.md#starttimeout). A request of a source that has not finished when it passes is cancelled and the source reports an error; it is looked at again at its next poll. It needs a restart.
 
 ```yaml
+startTimeout: 30s
 flagSets:
-  startTimeout: 30s
   sources:
     - {connection: team-a, prefix: flagsets/}
     - {connection: team-b, prefix: flagsets/}
