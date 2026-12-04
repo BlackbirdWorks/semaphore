@@ -24,8 +24,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 

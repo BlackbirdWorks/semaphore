@@ -3,7 +3,7 @@ package flagdef_test
 import (
 	"time"
 
-	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
 
 // fixedNow is the instant the wall-clock fixtures of these tests are built on. The
