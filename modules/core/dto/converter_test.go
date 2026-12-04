@@ -29,6 +29,7 @@ func TestConvertV1DtoToInternalFlag(t *testing.T) {
 		{
 			name: "all fields set",
 			input: dto.DTO{
+				Converter:    nil,
 				BucketingKey: new(bucketKey),
 				Variations: &map[string]*any{
 					fixtures.VarOne: new(any(fixtures.VarOne)),
@@ -142,8 +143,20 @@ func TestConvertV1DtoToInternalFlag(t *testing.T) {
 			},
 		},
 		{
-			name:     "nil input",
-			input:    dto.DTO{},
+			name: "nil input",
+			input: dto.DTO{
+				TrackEvents:     nil,
+				Disable:         nil,
+				Version:         nil,
+				Converter:       nil,
+				Variations:      nil,
+				Rules:           nil,
+				BucketingKey:    nil,
+				DefaultRule:     nil,
+				Scheduled:       nil,
+				Experimentation: nil,
+				Metadata:        nil,
+			},
 			expected: flagdef.InternalFlag{},
 		},
 	}
@@ -222,6 +235,7 @@ func TestConvertInternalFlagToDto(t *testing.T) {
 				Version:     new("v1"),
 			},
 			expected: dto.DTO{
+				Converter:    nil,
 				BucketingKey: new(bucketKey),
 				Variations: &map[string]*any{
 					fixtures.VarOne: new(any(fixtures.VarOne)),
@@ -283,13 +297,35 @@ func TestConvertInternalFlagToDto(t *testing.T) {
 				Version:         new("v1"),
 			},
 			expected: dto.DTO{
-				Version: new("v1"),
+				Version:         new("v1"),
+				TrackEvents:     nil,
+				Disable:         nil,
+				Converter:       nil,
+				Variations:      nil,
+				Rules:           nil,
+				BucketingKey:    nil,
+				DefaultRule:     nil,
+				Scheduled:       nil,
+				Experimentation: nil,
+				Metadata:        nil,
 			},
 		},
 		{
-			name:     "empty input",
-			input:    flagdef.InternalFlag{},
-			expected: dto.DTO{},
+			name:  "empty input",
+			input: flagdef.InternalFlag{},
+			expected: dto.DTO{
+				TrackEvents:     nil,
+				Disable:         nil,
+				Version:         nil,
+				Converter:       nil,
+				Variations:      nil,
+				Rules:           nil,
+				BucketingKey:    nil,
+				DefaultRule:     nil,
+				Scheduled:       nil,
+				Experimentation: nil,
+				Metadata:        nil,
+			},
 		},
 	}
 	for _, tt := range tests {

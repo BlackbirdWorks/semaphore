@@ -61,6 +61,10 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 					FlushInterval:    10 * time.Millisecond,
 					MaxEventInMemory: 1000,
 					Exporter:         tt.mockExporter,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
 				},
 			}
 
@@ -128,6 +132,10 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 					FlushInterval:    time.Hour, // only the number of events triggers the flush, never the ticker
 					MaxEventInMemory: 100,
 					Exporter:         tt.mockExporter,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
 				},
 			}
 
@@ -193,6 +201,10 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 					FlushInterval:    0,
 					MaxEventInMemory: 0,
 					Exporter:         tt.mockExporter,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
 				},
 			}
 
@@ -240,6 +252,10 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 			FlushInterval:    10 * time.Minute,
 			MaxEventInMemory: 100,
 			Exporter:         &mockExporter,
+			Now:              nil,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
 		},
 	}
 
@@ -288,6 +304,10 @@ func TestDataExporterManager_nonBulkExporter(t *testing.T) {
 			FlushInterval:    0,
 			MaxEventInMemory: 0,
 			Exporter:         &mockExporter,
+			Now:              nil,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
 		},
 	}
 
@@ -401,11 +421,19 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 			FlushInterval:    0,
 			MaxEventInMemory: 0,
 			Exporter:         &mockExporter1,
+			Now:              nil,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
 		},
 		{
 			FlushInterval:    time.Hour, // only the number of events triggers the flush, never the ticker
 			MaxEventInMemory: bulkSize,
 			Exporter:         &mockExporter2,
+			Now:              nil,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
 		},
 	}
 
@@ -497,8 +525,24 @@ func TestDataExporterManagerMultipleExportersWithDifferentFlushInterval(t *testi
 	counted := &batchRecorder{}
 	mgr := exporter.NewManager[*exporter.FeatureEvent](
 		[]exporter.Config{
-			{FlushInterval: 50 * time.Millisecond, MaxEventInMemory: 0, Exporter: timed},
-			{FlushInterval: 0, MaxEventInMemory: 100, Exporter: counted},
+			{
+				FlushInterval:    50 * time.Millisecond,
+				MaxEventInMemory: 0,
+				Exporter:         timed,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			},
+			{
+				FlushInterval:    0,
+				MaxEventInMemory: 100,
+				Exporter:         counted,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			},
 		}, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
@@ -646,6 +690,10 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 								FlushInterval:    10 * time.Millisecond,
 								MaxEventInMemory: 100,
 								Exporter:         &mock.Exporter{Bulk: true},
+								Now:              nil,
+								MaxQueuedEvents:  0,
+								MaxBytes:         0,
+								MaxFlushBackoff:  0,
 							},
 						},
 						10*time.Millisecond,
@@ -804,7 +852,9 @@ func Test_Manager_QueueEvents(t *testing.T) {
 			clk := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: tt.exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQueued,
-				Now: clk.now,
+				Now:             clk.now,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
 			}}, time.Hour, nil)
 			asyncMgr := mgr
 
@@ -901,6 +951,8 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 			exp := &firstFailsExporter{clock: clk, release: make(chan struct{}), started: make(chan struct{})}
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 10, MaxQueuedEvents: 1000, Now: clk.now,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
 			}}, time.Hour, nil)
 			asyncMgr := mgr
 
@@ -956,7 +1008,7 @@ func TestAddEach(t *testing.T) {
 		events []*exporter.FeatureEvent
 	}{
 		{name: "none"},
-		{name: "in order", events: []*exporter.FeatureEvent{{Key: "a"}, {Key: "b"}, {Key: "c"}}},
+		{name: "in order", events: []*exporter.FeatureEvent{keyedEvent("a"), keyedEvent("b"), keyedEvent("c")}},
 	}
 
 	for _, tt := range tests {
@@ -996,6 +1048,9 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 			// the exporter is down: the store fills up and the events are dropped.
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: &outageExporter{}, FlushInterval: time.Hour, MaxEventInMemory: 5, MaxQueuedEvents: 5,
+				Now:             nil,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
 			}}, time.Hour, logger)
 
 			done := make(chan struct{})
@@ -1006,7 +1061,19 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 					if tt.async {
 						mgr.QueueEvents(make([]*exporter.FeatureEvent, 2))
 					} else {
-						mgr.AddEvent(&exporter.FeatureEvent{})
+						mgr.AddEvent(&exporter.FeatureEvent{
+							Kind:         "",
+							ContextKind:  "",
+							UserKey:      "",
+							CreationDate: 0,
+							Key:          "",
+							Variation:    "",
+							Value:        nil,
+							Default:      false,
+							Version:      "",
+							Source:       "",
+							Metadata:     nil,
+						})
 					}
 				}
 			}()
@@ -1098,12 +1165,26 @@ func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: sink, FlushInterval: time.Hour, MaxEventInMemory: 1,
 				MaxFlushBackoff: tt.maxBackoff, Now: clk.now,
+				MaxQueuedEvents: 0,
+				MaxBytes:        0,
 			}}, time.Hour, nil)
 
 			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
 
 			for range 60 {
-				mgr.AddEvent(&exporter.FeatureEvent{})
+				mgr.AddEvent(&exporter.FeatureEvent{
+					Kind:         "",
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Key:          "",
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				})
 				clk.advance(time.Second)
 			}
 
@@ -1112,7 +1193,19 @@ func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
 			// the exporter recovers: the next flush that is due succeeds and the pause is back to one second
 			sink.recovered.Store(true)
 			clk.advance(time.Minute)
-			mgr.AddEvent(&exporter.FeatureEvent{})
+			mgr.AddEvent(&exporter.FeatureEvent{
+				Kind:         "",
+				ContextKind:  "",
+				UserKey:      "",
+				CreationDate: 0,
+				Key:          "",
+				Variation:    "",
+				Value:        nil,
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			})
 			assert.Equal(t, tt.wantAfterRecovery, sink.calls.Load())
 		})
 	}
@@ -1147,6 +1240,9 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				cfgs[i] = exporter.Config{
 					Exporter: exps[i], FlushInterval: time.Hour,
 					MaxEventInMemory: tt.threshold, MaxQueuedEvents: tt.limit,
+					Now:             nil,
+					MaxBytes:        0,
+					MaxFlushBackoff: 0,
 				}
 			}
 
@@ -1173,5 +1269,22 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				assert.Equal(t, int64(total), e.events.Load())
 			}
 		})
+	}
+}
+
+// keyedEvent is a feature event that carries only a key: every other field is its zero value.
+func keyedEvent(key string) *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Kind:         "",
+		ContextKind:  "",
+		UserKey:      "",
+		CreationDate: 0,
+		Key:          key,
+		Variation:    "",
+		Value:        nil,
+		Default:      false,
+		Version:      "",
+		Source:       "",
+		Metadata:     nil,
 	}
 }

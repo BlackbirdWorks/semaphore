@@ -21,6 +21,53 @@ const (
 	varB          = "var_b"
 )
 
+// goffFlags are the flags of the goff test files in every format.
+func goffFlags() map[string]dto.DTO {
+	return map[string]dto.DTO{
+		fixtures.FlagKeyTest: {
+			Variations: &map[string]*any{
+				varA: new(any(true)),
+				varB: new(any(false)),
+			},
+			DefaultRule: &flagdef.Rule{
+				VariationResult: new(varA),
+			},
+			Metadata: &map[string]any{
+				fixtures.DescriptionField: fixtures.SimpleFeatureFlagDescription,
+				fixtures.DefaultValue:     false,
+			},
+			TrackEvents:     nil,
+			Disable:         nil,
+			Version:         nil,
+			Converter:       nil,
+			Rules:           nil,
+			BucketingKey:    nil,
+			Scheduled:       nil,
+			Experimentation: nil,
+		},
+		fixtures.FlagKeyTestSecond: {
+			Variations: &map[string]*any{
+				varA: new(any(1)),
+				varB: new(any(2)),
+			},
+			DefaultRule: &flagdef.Rule{
+				VariationResult: new(varB),
+			},
+			Metadata: &map[string]any{
+				fixtures.DefaultValue: 123,
+			},
+			TrackEvents:     nil,
+			Disable:         nil,
+			Version:         nil,
+			Converter:       nil,
+			Rules:           nil,
+			BucketingKey:    nil,
+			Scheduled:       nil,
+			Experimentation: nil,
+		},
+	}
+}
+
 func TestLoadConfigFile(t *testing.T) {
 	t.Parallel()
 
@@ -37,66 +84,14 @@ func TestLoadConfigFile(t *testing.T) {
 			name:          "should load the flag file as yaml",
 			inputFilePath: fixtures.FlagGoffYAMLPath,
 			configFormat:  protocol.FormatYAML,
-			expected: map[string]dto.DTO{
-				fixtures.FlagKeyTest: {
-					Variations: &map[string]*any{
-						varA: new(any(true)),
-						varB: new(any(false)),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varA),
-					},
-					Metadata: &map[string]any{
-						fixtures.DescriptionField: fixtures.SimpleFeatureFlagDescription,
-						fixtures.DefaultValue:     false,
-					},
-				},
-				fixtures.FlagKeyTestSecond: {
-					Variations: &map[string]*any{
-						varA: new(any(1)),
-						varB: new(any(2)),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varB),
-					},
-					Metadata: &map[string]any{
-						fixtures.DefaultValue: 123,
-					},
-				},
-			},
-			expectErr: false,
+			expected:      goffFlags(),
+			expectErr:     false,
 		},
 		{
 			name:          "should load the flag file and use yaml as default parser",
 			inputFilePath: fixtures.FlagGoffYAMLPath,
-			expected: map[string]dto.DTO{
-				fixtures.FlagKeyTest: {
-					Variations: &map[string]*any{
-						varA: new(any(true)),
-						varB: new(any(false)),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varA),
-					},
-					Metadata: &map[string]any{
-						fixtures.DescriptionField: fixtures.SimpleFeatureFlagDescription,
-						fixtures.DefaultValue:     false,
-					},
-				},
-				fixtures.FlagKeyTestSecond: {
-					Variations: &map[string]*any{
-						varA: new(any(1)),
-						varB: new(any(2)),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varB),
-					},
-					Metadata: &map[string]any{
-						fixtures.DefaultValue: 123,
-					},
-				},
-			},
-			expectErr: false,
+			expected:      goffFlags(),
+			expectErr:     false,
 		},
 		{
 			name:          "should load the flag file as json",
@@ -115,6 +110,14 @@ func TestLoadConfigFile(t *testing.T) {
 						fixtures.DescriptionField: fixtures.SimpleFeatureFlagDescription,
 						fixtures.DefaultValue:     false,
 					},
+					TrackEvents:     nil,
+					Disable:         nil,
+					Version:         nil,
+					Converter:       nil,
+					Rules:           nil,
+					BucketingKey:    nil,
+					Scheduled:       nil,
+					Experimentation: nil,
 				},
 				fixtures.FlagKeyTestSecond: {
 					Variations: &map[string]*any{
@@ -127,6 +130,14 @@ func TestLoadConfigFile(t *testing.T) {
 					Metadata: &map[string]any{
 						fixtures.DefaultValue: 123.0,
 					},
+					TrackEvents:     nil,
+					Disable:         nil,
+					Version:         nil,
+					Converter:       nil,
+					Rules:           nil,
+					BucketingKey:    nil,
+					Scheduled:       nil,
+					Experimentation: nil,
 				},
 			},
 			expectErr: false,
@@ -148,6 +159,14 @@ func TestLoadConfigFile(t *testing.T) {
 						fixtures.DescriptionField: fixtures.SimpleFeatureFlagDescription,
 						fixtures.DefaultValue:     false,
 					},
+					TrackEvents:     nil,
+					Disable:         nil,
+					Version:         nil,
+					Converter:       nil,
+					Rules:           nil,
+					BucketingKey:    nil,
+					Scheduled:       nil,
+					Experimentation: nil,
 				},
 				fixtures.FlagKeyTestSecond: {
 					Variations: &map[string]*any{
@@ -160,6 +179,14 @@ func TestLoadConfigFile(t *testing.T) {
 					Metadata: &map[string]any{
 						fixtures.DefaultValue: int64(123),
 					},
+					TrackEvents:     nil,
+					Disable:         nil,
+					Version:         nil,
+					Converter:       nil,
+					Rules:           nil,
+					BucketingKey:    nil,
+					Scheduled:       nil,
+					Experimentation: nil,
 				},
 			},
 			expectErr: false,
@@ -169,34 +196,8 @@ func TestLoadConfigFile(t *testing.T) {
 			useDefaultLocation: true,
 			inputFilePath:      fixtures.FlagGoffYAMLPath,
 			configFormat:       protocol.FormatYAML,
-			expected: map[string]dto.DTO{
-				fixtures.FlagKeyTest: {
-					Variations: &map[string]*any{
-						varA: new(any(true)),
-						varB: new(any(false)),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varA),
-					},
-					Metadata: &map[string]any{
-						fixtures.DescriptionField: fixtures.SimpleFeatureFlagDescription,
-						fixtures.DefaultValue:     false,
-					},
-				},
-				fixtures.FlagKeyTestSecond: {
-					Variations: &map[string]*any{
-						varA: new(any(1)),
-						varB: new(any(2)),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varB),
-					},
-					Metadata: &map[string]any{
-						fixtures.DefaultValue: 123,
-					},
-				},
-			},
-			expectErr: false,
+			expected:           goffFlags(),
+			expectErr:          false,
 		},
 		{
 			name:          "should error if file does not exist",

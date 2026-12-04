@@ -318,7 +318,19 @@ type valueFlagSet struct {
 func (s *valueFlagSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
 ) (coremodel.RawVarResult, error) {
-	return coremodel.RawVarResult{Value: s.value, VariationType: "v1", Reason: "STATIC"}, nil
+	return coremodel.RawVarResult{
+		Value:         s.value,
+		VariationType: "v1",
+		Reason:        "STATIC",
+		TrackEvents:   false,
+		Failed:        false,
+		Version:       "",
+		ErrorCode:     "",
+		ErrorDetails:  "",
+		Cacheable:     false,
+		Metadata:      nil,
+		SegmentStatus: 0,
+	}, nil
 }
 
 // namedResolver counts the lookups of the flag set name.

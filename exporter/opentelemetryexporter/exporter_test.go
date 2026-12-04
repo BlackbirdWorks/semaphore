@@ -40,7 +40,9 @@ func event(modify func(*exporter.FeatureEvent)) *exporter.FeatureEvent {
 	evt := &exporter.FeatureEvent{
 		Kind: fixtures.KindFeature, ContextKind: fixtures.ContextKindUser, UserKey: userKey,
 		CreationDate: 1617970547, Key: flagKey, Variation: "on", Value: true, Version: "v1",
-		Source: fixtures.SourceServer,
+		Source:   fixtures.SourceServer,
+		Default:  false,
+		Metadata: nil,
 	}
 	if modify != nil {
 		modify(evt)

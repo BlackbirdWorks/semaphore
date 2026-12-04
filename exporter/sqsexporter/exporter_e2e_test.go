@@ -153,6 +153,9 @@ func events(n int) []exporter.ExportableEvent {
 			Variation:    "enabled",
 			Value:        fmt.Sprintf("value-%d", i),
 			Source:       "SERVER",
+			Default:      false,
+			Version:      "",
+			Metadata:     nil,
 		})
 	}
 

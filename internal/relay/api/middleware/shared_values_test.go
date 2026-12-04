@@ -172,7 +172,11 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 
 	reg := prometheus.NewRegistry()
 
-	prom, err := middleware.Prometheus(middleware.PrometheusConfig{Registerer: reg, Subsystem: subsystem})
+	prom, err := middleware.Prometheus(middleware.PrometheusConfig{
+		Registerer:        reg,
+		Subsystem:         subsystem,
+		HistogramOptsFunc: nil,
+	})
 	require.NoError(t, err)
 
 	const chunks = 3

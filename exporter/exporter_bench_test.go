@@ -138,7 +138,15 @@ func BenchmarkManagerAddEvent(b *testing.B) {
 				exp := loadtest.NewExporter(mode)
 				exp.Delay = time.Millisecond
 				mgr := exporter.NewManager[*exporter.FeatureEvent](
-					[]exporter.Config{{Exporter: exp, FlushInterval: 50 * time.Millisecond, MaxEventInMemory: 1000}},
+					[]exporter.Config{{
+						Exporter:         exp,
+						FlushInterval:    50 * time.Millisecond,
+						MaxEventInMemory: 1000,
+						Now:              nil,
+						MaxQueuedEvents:  0,
+						MaxBytes:         0,
+						MaxFlushBackoff:  0,
+					}},
 					time.Millisecond, nil)
 				mgr.Start()
 

@@ -471,6 +471,11 @@ func TestInvalidConfAndRetrieverError(t *testing.T) {
 		Reason:        flagdef.ReasonError,
 		ErrorCode:     flagdef.ErrorCodeFlagNotFound,
 		Value:         false,
+		Version:       "",
+		ErrorDetails:  "",
+		Cacheable:     false,
+		Metadata:      nil,
+		SegmentStatus: 0,
 	}, got)
 }
 
@@ -930,6 +935,10 @@ func TestUseCustomBucketingKey(t *testing.T) {
 			Reason:        flagdef.ReasonError,
 			ErrorCode:     flagdef.ErrorCodeTargetingKeyMissing,
 			ErrorDetails:  "impossible to find bucketingKey in context: nested key not found: teamId",
+			Version:       "",
+			Cacheable:     false,
+			Metadata:      nil,
+			SegmentStatus: 0,
 		}
 		assert.Equal(t, want, got)
 	})
@@ -953,6 +962,11 @@ func TestUseCustomBucketingKey(t *testing.T) {
 			Failed:        false,
 			Reason:        flagdef.ReasonStatic,
 			Cacheable:     true,
+			Version:       "",
+			ErrorCode:     "",
+			ErrorDetails:  "",
+			Metadata:      nil,
+			SegmentStatus: 0,
 		}
 		assert.Equal(t, want, got)
 	})

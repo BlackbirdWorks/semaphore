@@ -1123,13 +1123,27 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQ,
-				Now: clk.now,
+				Now:             clk.now,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
 			}}, time.Hour, nil)
 			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			const totalEvents = 100000
 			for range totalEvents {
-				mgr.AddEvent(&exporter.FeatureEvent{Key: "k"})
+				mgr.AddEvent(&exporter.FeatureEvent{
+					Key:          "k",
+					Kind:         "",
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				})
 			}
 
 			assert.Equal(t, int64(totalEvents)-tt.wantCap, mgr.DroppedEvents())
