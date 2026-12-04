@@ -23,7 +23,7 @@ func TestGetPool_MultipleURIsAndReuse(t *testing.T) {
 
 	// Setup Container
 	req := testcontainers.ContainerRequest{
-		Image:        "postgres:15-alpine",
+		Image:        "postgres:19-alpine",
 		ExposedPorts: []string{"5432/tcp"},
 		Env:          map[string]string{"POSTGRES_PASSWORD": "password"},
 		// The postgres entrypoint starts a temporary server to run init scripts, then restarts,

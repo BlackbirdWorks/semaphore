@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	postgresImage = "postgres:16-alpine"
+	postgresImage = "postgres:19-alpine"
 	rootUser      = "root"
 	rootPassword  = "root-" + "planted-secret-1"
 	databaseName  = "flags"

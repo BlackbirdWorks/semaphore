@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
@@ -55,10 +55,8 @@ var (
 
 // Config is the setting of a [Store].
 type Config struct {
-	// Tracing are the OpenTelemetry providers of the store: with them enabled every command has a client span, from the
-	// stock instrumentation of the driver (otelmongo). The span carries the database, the collection, the command name
-	// and the address of the server; never the command, a filter or a document, and never the URI. The zero value
-	// instruments nothing.
+	// Tracing are the OpenTelemetry providers of the store. The driver v2 has no released stock instrumentation yet
+	// (opentelemetry-go-contrib#10497), so the commands have no client span for now; the field keeps the wiring in place.
 	Tracing tracing.Providers
 	// Logger receives the one line about documents that are not flags. Nil discards it.
 	Logger *slog.Logger
@@ -89,8 +87,8 @@ type Store struct {
 var _ objectstore.ObjectStore = (*Store)(nil)
 
 // New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
-// command is sent before the first Get. ctx is for the start of the client only: the reads take their own.
-func New(ctx context.Context, cfg *Config) (*Store, error) {
+// command is sent before the first Get. The reads take their own context.
+func New(cfg *Config) (*Store, error) {
 	switch {
 	case !storekit.ValidMongoDatabase(cfg.Database):
 		return nil, fmt.Errorf("%w: the database is not a valid MongoDB database name", objectstore.ErrInvalidConfig)
@@ -110,7 +108,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		return nil, err
 	}
 
-	client, err := mongo.Connect(ctx, opts)
+	client, err := mongo.Connect(opts)
 	if err != nil {
 		return nil, ErrClient
 	}
@@ -153,9 +151,10 @@ func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, e
 		opts.SetTLSConfig(cfg)
 	}
 
-	if c.Tracing.Enabled() {
-		opts.SetMonitor(commandMonitor(c.Tracing))
-	}
+	// Seam of the command spans: when the stock OpenTelemetry instrumentation of driver v2 is released, attach its
+	// monitor here with opts.SetMonitor, built from c.Tracing, with the command attribute off and the message of a
+	// failed command replaced (the server quotes the command in it). Until then MongoDB commands have no client span.
+	// Upstream: https://github.com/open-telemetry/opentelemetry-go-contrib/issues/10497
 
 	return opts, nil
 }

@@ -14,7 +14,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/azure/azurite"
 )
 
-const azuriteImage = "mcr.microsoft.com/azure-storage/azurite:3.35.0"
+const azuriteImage = "mcr.microsoft.com/azure-storage/azurite:3.38.0"
 
 // The flag sources on Azure Blob Storage (Azurite), without and with a prefix on the connection: a new flag set file,
 // a changed flag file and a removed flag set file are live after one poll, and a poll over files that did not change
