@@ -138,8 +138,8 @@ func reduceURL(parsed *url.URL, hostOnly bool) *url.URL {
 //
 // The start of another URL ends the one before it only when that one has no query and no fragment yet: after a "?" or a
 // "#" a scheme belongs to the query or the fragment (a redirect target, say), which are dropped as a whole, with
-// whatever URL they hold. In host-only mode the path is dropped as well, so a scheme in it never ends the URL. So `https://h/a?x=1,https://h2/b?y=2` is one URL whose second half is lost: a loss of
-// fidelity that is accepted, a secret that survives is not. A URL that follows a single quote may hold apostrophes (a
+// whatever URL they hold. In host-only mode the path is dropped as well, so a scheme in it never ends the URL.
+// So `https://h/a?x=1,https://h2/b?y=2` is one URL whose second half is lost: a loss of fidelity that is accepted, a secret that survives is not. A URL that follows a single quote may hold apostrophes (a
 // URL character): a closing quote is only the last apostrophe of its span, so that what lies before it is dropped
 // with the URL. When the end is ambiguous, more is dropped, never less. The cost is linear in the length of the text,
 // whatever it holds.

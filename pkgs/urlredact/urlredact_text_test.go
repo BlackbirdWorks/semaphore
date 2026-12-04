@@ -20,8 +20,10 @@ type message string
 func (m message) Error() string { return string(m) }
 
 const (
-	quotedHost   = `'https://h'`
-	fetchHostEnd = `fetch https://h end`
+	quotedHost      = `'https://h'`
+	fetchHostEnd    = `fetch https://h end`
+	fetchProxyEnd   = `fetch https://proxy end`
+	fetchNestedPath = `fetch https://proxy/hooks/ABC/https://o/DEF end`
 )
 
 // Several URLs in one text are all reduced, also when one ends at a closing quote and the next one follows at once.
@@ -88,7 +90,7 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		{
 			name: "a URL in the path of another URL loses its user info and its query",
 			text: `fetch https://proxy/https://u:SECRET4@h/p?x=SECRET5 end`,
-			want: `fetch https://proxy/https://h/p end`, wantHostOnly: `fetch https://proxy end`,
+			want: `fetch https://proxy/https://h/p end`, wantHostOnly: fetchProxyEnd,
 		},
 		{
 			name: "two URLs with a comma and no space, the first without a query",
@@ -102,8 +104,8 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		},
 		{
 			name: "a URL in the path, host-only: the path is the secret, the nested URL goes with it",
-			text: `fetch https://proxy/hooks/ABC/https://o/DEF end`,
-			want: `fetch https://proxy/hooks/ABC/https://o/DEF end`, wantHostOnly: `fetch https://proxy end`,
+			text: fetchNestedPath,
+			want: fetchNestedPath, wantHostOnly: fetchProxyEnd,
 		},
 		{
 			name: "the same in single quotes",
@@ -113,7 +115,7 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		{
 			name: "a URL with user info in the path, host-only",
 			text: `fetch https://proxy/hooks/ABC/https://u:SECRET8@o/DEF?k=SECRET9 end`,
-			want: `fetch https://proxy/hooks/ABC/https://o/DEF end`, wantHostOnly: `fetch https://proxy end`,
+			want: fetchNestedPath, wantHostOnly: fetchProxyEnd,
 		},
 		{
 			name: "double-quoted URLs",
@@ -197,7 +199,8 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 
 		hostInput := build(slices.Concat(shapes, pathShapes))
 
-		assert.NotContains(t, urlredact.RedactSecretPathError(hostInput).Error(), "SECRET", "host-only, round %d: %s", round, hostInput)
+		assert.NotContains(
+			t, urlredact.RedactSecretPathError(hostInput).Error(), "SECRET", "host-only, round %d: %s", round, hostInput)
 	}
 }
 
