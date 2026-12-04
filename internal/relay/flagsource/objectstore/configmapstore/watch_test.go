@@ -1,0 +1,573 @@
+package configmapstore_test
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
+)
+
+// halfJitter makes the pauses 3/4 of their base: delay times (0.5 + 0.5 * 0.5). The length of a stream is then fixed too.
+const halfJitter = 0.5
+
+// logRecorder keeps the lines that the watch logs.
+type logRecorder struct {
+	lines []string
+	mu    sync.Mutex
+}
+
+func (l *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
+
+func (l *logRecorder) Handle(_ context.Context, rec slog.Record) error {
+	var attrs bytes.Buffer
+
+	rec.Attrs(func(a slog.Attr) bool {
+		attrs.WriteString(" " + a.Key + "=" + a.Value.String())
+
+		return true
+	})
+
+	l.mu.Lock()
+	l.lines = append(l.lines, rec.Level.String()+" "+rec.Message+attrs.String())
+	l.mu.Unlock()
+
+	return nil
+}
+
+func (l *logRecorder) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l *logRecorder) WithGroup(string) slog.Handler      { return l }
+
+func (l *logRecorder) all() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return append([]string(nil), l.lines...)
+}
+
+// withLevel returns the lines that start with the level name.
+func (l *logRecorder) withLevel(level slog.Level) []string {
+	var out []string
+
+	for _, line := range l.all() {
+		if strings.HasPrefix(line, level.String()+" ") {
+			out = append(out, line)
+		}
+	}
+
+	return out
+}
+
+// rig is a watch that the test steps: the pause between two streams waits for the test, and the events are a channel.
+type rig struct {
+	api     *kubefake.Server
+	store   *configmapstore.Store
+	logs    *logRecorder
+	events  chan struct{}
+	waits   chan time.Duration
+	proceed chan struct{}
+	done    chan struct{}
+	stop    context.CancelFunc
+}
+
+// startWatch runs the watch of a store on a fake that holds the ConfigMap. A pause waits for the test twice: it reports
+// its length on waits and goes on when the test sends on proceed, so that the test arranges the server in between.
+func startWatch(t *testing.T, mod func(*configmapstore.Config), prep ...func(*kubefake.Server)) *rig {
+	t.Helper()
+
+	api, srv := startAPI(t)
+	api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
+
+	for _, arrange := range prep {
+		arrange(api)
+	}
+
+	r := &rig{
+		api: api, logs: &logRecorder{}, events: make(chan struct{}, 64), waits: make(chan time.Duration),
+		proceed: make(chan struct{}), done: make(chan struct{}),
+	}
+
+	r.store = storeOn(t, srv.URL, func(c *configmapstore.Config) {
+		c.Jitter = func() float64 { return halfJitter }
+		c.Wait = func(ctx context.Context, d time.Duration, _ <-chan struct{}) error {
+			select {
+			case r.waits <- d:
+			case <-ctx.Done():
+				return context.Cause(ctx)
+			}
+
+			select {
+			case <-r.proceed:
+				return nil
+			case <-ctx.Done():
+				return context.Cause(ctx)
+			}
+		}
+
+		if mod != nil {
+			mod(c)
+		}
+	})
+
+	ctx, stop := context.WithCancel(logctx.With(t.Context(), slog.New(r.logs)))
+	r.stop = stop
+
+	go func() {
+		defer close(r.done)
+
+		r.store.Watch(ctx, func() {
+			select {
+			case r.events <- struct{}{}:
+			default:
+			}
+		})
+	}()
+
+	t.Cleanup(func() {
+		stop()
+		<-r.done
+	})
+
+	return r
+}
+
+// opened waits for the next stream to be open at the server.
+func (r *rig) opened(t *testing.T) {
+	t.Helper()
+
+	select {
+	case <-r.api.WatchOpened():
+	case <-t.Context().Done():
+		require.FailNow(t, "the test ended before a stream opened")
+	}
+}
+
+// event waits for the next change that the watch tells.
+func (r *rig) event(t *testing.T) {
+	t.Helper()
+
+	select {
+	case <-r.events:
+	case <-t.Context().Done():
+		require.FailNow(t, "the test ended before an event")
+	}
+}
+
+// pause waits for the watch to pause, and returns the length of the pause: the watch is stopped at that point.
+func (r *rig) pause(t *testing.T) time.Duration {
+	t.Helper()
+
+	select {
+	case d := <-r.waits:
+		return d
+	case <-t.Context().Done():
+		require.FailNow(t, "the test ended before a pause")
+
+		return 0
+	}
+}
+
+// resume ends the pause the watch is in.
+func (r *rig) resume(t *testing.T) {
+	t.Helper()
+
+	select {
+	case r.proceed <- struct{}{}:
+	case <-t.Context().Done():
+		require.FailNow(t, "the test ended before the watch could go on")
+	}
+}
+
+// requestsOf returns the URIs of the watch requests the server saw.
+func requestsOf(api *kubefake.Server) []string {
+	var out []string
+
+	for _, req := range api.Requests() {
+		if strings.Contains(req.URI, "watch=true") {
+			out = append(out, req.URI)
+		}
+	}
+
+	return out
+}
+
+func TestConfigMapStore_Watch_Wire(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, func(c *configmapstore.Config) { c.TokenFile = writeFile(t, t.TempDir(), "token", planted) })
+	r.opened(t)
+	r.event(t) // the current state, the first event of a stream that has no version
+
+	watches := requestsOf(r.api)
+	require.Len(t, watches, 1)
+
+	uri := watches[0]
+	assert.Contains(t, uri, "/api/v1/namespaces/"+nsName+"/configmaps?")
+	assert.Contains(t, uri, "watch=true")
+	assert.Contains(t, uri, "fieldSelector=metadata.name%3D"+cmName, "one name: the role needs no list")
+	assert.Contains(t, uri, "allowWatchBookmarks=true")
+	assert.Contains(t, uri, "timeoutSeconds=450", "the stream is bounded, with the jitter of the config")
+	assert.NotContains(t, uri, "resourceVersion", "the first stream starts at the current state")
+
+	seen := r.api.Requests()
+	assert.Equal(t, "Bearer "+planted, seen[0].Authorization)
+	assert.Equal(t, "application/json", seen[0].Accept)
+
+	status := r.store.WatchStatus()
+	assert.Equal(t, configmapstore.WatchWatching, status.State)
+	assert.Equal(t, uint64(1), status.Streams)
+	assert.Equal(t, uint64(1), status.Events)
+}
+
+func TestConfigMapStore_Watch_Changes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		change      func(*kubefake.Server)
+		name        string
+		wantValue   string
+		wantMissing bool
+	}{
+		{
+			name: "a key is changed",
+			change: func(api *kubefake.Server) {
+				api.SetKey(nsName, cmName, keyFlags, []byte("flags: [a]\n"))
+			},
+			wantValue: "flags: [a]\n",
+		},
+		{
+			name:        "a key is deleted",
+			change:      func(api *kubefake.Server) { api.RemoveKey(nsName, cmName, keyFlags) },
+			wantMissing: true,
+		},
+		{
+			name:        "the ConfigMap is deleted",
+			change:      func(api *kubefake.Server) { api.DeleteConfigMap(nsName, cmName) },
+			wantMissing: true,
+		},
+		{
+			name: "the ConfigMap is replaced",
+			change: func(api *kubefake.Server) {
+				api.Create(nsName, cmName, map[string]string{keyFlags: "flags: [b]\n"})
+			},
+			wantValue: "flags: [b]\n",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := startWatch(t, nil)
+			r.opened(t)
+			r.event(t)
+
+			// the owner answers the first event with a pass: a read
+			_, err := read(t.Context(), r.store, keyFlags, "")
+			require.NoError(t, err)
+
+			tt.change(r.api)
+			r.event(t)
+
+			// the pass that the event asks for sees the change at once: a deletion is gone, a write is the new value
+			got, err := read(t.Context(), r.store, keyFlags, "")
+
+			if tt.wantMissing {
+				require.ErrorIs(t, err, objectstore.ErrNotFound)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantValue, string(got.Bytes))
+			assert.Equal(t, uint64(2), r.store.WatchStatus().Events)
+		})
+	}
+}
+
+// TestConfigMapStore_Watch_NewestWins: an event of a version that the last read holds or passed is no news, and the
+// state is always the newest: the watch carries none.
+func TestConfigMapStore_Watch_NewestWins(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, nil)
+	r.opened(t)
+	r.event(t)
+
+	r.api.SetKey(nsName, cmName, keyFlags, []byte("flags: [new]\n"))
+	r.event(t)
+
+	_, err := read(t.Context(), r.store, keyFlags, "")
+	require.NoError(t, err)
+
+	// events that arrive late, in the order of the stream, with the data of an older state
+	r.api.Emit(nsName, cmName, "MODIFIED", "1", map[string]string{keyFlags: "flags: [old]\n"})
+	r.api.Emit(nsName, cmName, "ADDED", r.api.ResourceVersion(nsName, cmName), map[string]string{keyFlags: "flags: [same]\n"})
+	r.api.SetKey(nsName, cmName, keyFlags, []byte("flags: [newest]\n"))
+	r.event(t) // the stream is in order: the two late events were read before this one
+
+	got, err := read(t.Context(), r.store, keyFlags, "")
+	require.NoError(t, err)
+
+	assert.Equal(t, "flags: [newest]\n", string(got.Bytes))
+	assert.Equal(t, uint64(3), r.store.WatchStatus().Events, "the first state, the write and the newest: no late event counts")
+}
+
+func TestConfigMapStore_Watch_Reconnect(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// cut ends the stream the way the row says; it returns the resourceVersion the next stream must ask for.
+		cut        func(*kubefake.Server) string
+		wantResume bool
+		wantExpiry bool
+	}{
+		{
+			name: "the server ends the stream",
+			cut: func(api *kubefake.Server) string {
+				api.CloseWatches()
+
+				return api.ResourceVersion(nsName, cmName)
+			},
+			wantResume: true,
+		},
+		{
+			name: "a bookmark moves the point to resume from",
+			cut: func(api *kubefake.Server) string {
+				api.SkipVersions(1000)
+				api.Emit(nsName, cmName, "BOOKMARK", "900", nil)
+				api.CloseWatches()
+
+				return "900"
+			},
+			wantResume: true,
+		},
+		{
+			name: "the version is too old",
+			cut: func(api *kubefake.Server) string {
+				api.ExpireNext()
+				api.CloseWatches()
+
+				return api.ResourceVersion(nsName, cmName)
+			},
+			wantResume: true, // it asks, and is told that the version is gone
+			wantExpiry: true,
+		},
+		{
+			name: "an error event",
+			cut: func(api *kubefake.Server) string {
+				api.EmitError(nsName, cmName, 500)
+
+				return api.ResourceVersion(nsName, cmName)
+			},
+			wantResume: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := startWatch(t, nil)
+			r.opened(t)
+			r.event(t)
+
+			wantVersion := tt.cut(r.api)
+
+			// the watch has seen the end of the stream and waits: a change now is not lost, the next stream asks from
+			// the version of the last event
+			assert.Equal(t, 750*time.Millisecond, r.pause(t), "the first pause is the base of 1 s, with the jitter")
+			r.api.SetKey(nsName, cmName, keyFlags, []byte("flags: [while-down]\n"))
+			r.resume(t)
+			r.opened(t)
+
+			watches := requestsOf(r.api)
+			require.Len(t, watches, 2)
+
+			if tt.wantResume {
+				assert.Contains(t, watches[1], "resourceVersion="+wantVersion)
+			}
+
+			if tt.wantExpiry {
+				// the 410 event ended that stream; the one after it starts at the current state
+				r.pause(t)
+				r.resume(t)
+				r.opened(t)
+
+				watches = requestsOf(r.api)
+				require.Len(t, watches, 3)
+				assert.NotContains(t, watches[2], "resourceVersion", "an expired version: start at the current state")
+			}
+
+			r.event(t) // the change of the down time is told by the new stream
+
+			got, err := read(t.Context(), r.store, keyFlags, "")
+			require.NoError(t, err)
+			assert.Equal(t, "flags: [while-down]\n", string(got.Bytes))
+			assert.Empty(t, r.logs.withLevel(slog.LevelWarn), "a stream that ends is the normal life of a watch")
+		})
+	}
+}
+
+func TestConfigMapStore_Watch_Denied(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		status     int
+		wantReason string
+	}{
+		{name: "forbidden", status: 403, wantReason: configmapstore.WatchReasonForbidden},
+		{name: "unauthorized", status: 401, wantReason: configmapstore.WatchReasonUnauthorized},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := startWatch(t, func(c *configmapstore.Config) {
+				c.TokenFile = writeFile(t, t.TempDir(), "token", planted)
+			}, func(api *kubefake.Server) { api.FailWatch(tt.status) })
+
+			// three refused attempts: one warning, each pause the long one, the reads going on
+			for attempt := range 3 {
+				assert.Equal(t, 225*time.Second, r.pause(t), "5 minutes, with the jitter: not a loop")
+
+				status := r.store.WatchStatus()
+				assert.Equal(t, configmapstore.WatchPollingOnly, status.State)
+				assert.Equal(t, tt.wantReason, status.Reason)
+
+				got, err := read(t.Context(), r.store, keyFlags, "")
+				require.NoError(t, err, "the polling is not touched")
+				assert.Equal(t, bodyFlags, string(got.Bytes))
+
+				if attempt < 2 {
+					r.resume(t) // the third pause is where the test fixes the role
+				}
+			}
+
+			warnings := r.logs.withLevel(slog.LevelWarn)
+			require.Len(t, warnings, 1)
+			assert.Contains(t, warnings[0], "the role needs get and watch")
+			assert.Contains(t, warnings[0], "reason="+tt.wantReason)
+
+			for _, line := range r.logs.all() {
+				assert.NotContains(t, line, planted)
+			}
+
+			// the role is fixed: the next attempt watches, and says so
+			r.api.FailWatch(0)
+			r.resume(t)
+			r.opened(t)
+			r.api.SetKey(nsName, cmName, keyFlags, []byte("flags: [fixed]\n"))
+			r.event(t) // the stream is open, and tells
+
+			status := r.store.WatchStatus()
+			assert.Equal(t, configmapstore.WatchWatching, status.State)
+			assert.Empty(t, status.Reason)
+		})
+	}
+}
+
+func TestConfigMapStore_Watch_Unavailable(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, func(c *configmapstore.Config) { c.Jitter = func() float64 { return 1 } },
+		func(api *kubefake.Server) { api.FailWatch(503) })
+
+	// the pauses grow: 1 s, 2 s, 4 s; one warning
+	for i, want := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second} {
+		assert.Equal(t, want, r.pause(t))
+
+		status := r.store.WatchStatus()
+		assert.Equal(t, configmapstore.WatchRetrying, status.State)
+		assert.Equal(t, configmapstore.WatchReasonUnavailable, status.Reason)
+
+		if i < 2 {
+			r.resume(t) // the third pause is where the test brings the API server back
+		}
+	}
+
+	assert.Len(t, r.logs.withLevel(slog.LevelWarn), 1, "one line for the outage, not one for each attempt")
+
+	// the API server is back: the watch is open again and the pauses start from the base
+	r.api.FailWatch(0)
+	r.resume(t)
+	r.opened(t)
+	r.api.SetKey(nsName, cmName, keyFlags, []byte("flags: [back]\n"))
+	r.event(t)
+	assert.Equal(t, configmapstore.WatchWatching, r.store.WatchStatus().State)
+
+	r.api.CloseWatches()
+	assert.Equal(t, time.Second, r.pause(t), "the failures were forgotten")
+}
+
+func TestConfigMapStore_Watch_Shutdown(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		end  func(*rig)
+		name string
+	}{
+		{name: "the context ends", end: func(r *rig) { r.stop() }},
+		{name: "the store is closed", end: func(r *rig) { require.NoError(t, r.store.Close(context.Background())) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := startWatch(t, nil)
+			r.opened(t)
+			r.event(t)
+			assert.Equal(t, 1, r.api.Watches())
+
+			tt.end(r)
+
+			<-r.done // the stream is aborted and Watch returns
+
+			assert.Equal(t, configmapstore.WatchStopped, r.store.WatchStatus().State)
+		})
+	}
+}
+
+func TestConfigMapStore_Watch_AfterClose(t *testing.T) {
+	t.Parallel()
+
+	_, srv := startAPI(t)
+	store := storeOn(t, srv.URL, nil)
+
+	require.NoError(t, store.Close(t.Context()))
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		store.Watch(t.Context(), func() {})
+	}()
+
+	<-done // a closed store watches nothing
+
+	assert.Equal(t, configmapstore.WatchStarting, store.WatchStatus().State)
+}
+
+func TestConfigMapStore_WatchStatus_Starting(t *testing.T) {
+	t.Parallel()
+
+	_, srv := startAPI(t)
+	store := storeOn(t, srv.URL, nil)
+
+	assert.Equal(t, configmapstore.WatchStatus{State: configmapstore.WatchStarting}, store.WatchStatus())
+}

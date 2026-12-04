@@ -1,0 +1,441 @@
+package configmapstore
+
+import (
+	"context"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+// The states of a watch ([WatchStatus.State]). The set is closed.
+const (
+	// WatchStarting is the state before the first stream is open.
+	WatchStarting = "starting"
+	// WatchWatching is the state of an open stream: a change of the ConfigMap is told at once.
+	WatchWatching = "watching"
+	// WatchRetrying is the state after a stream that failed or could not be opened (the API server is down, or a
+	// network fault): the watch opens it again after a pause that grows, and the polling goes on meanwhile.
+	WatchRetrying = "retrying"
+	// WatchPollingOnly is the state of a watch that the API server refuses (403 or 401: the role has no watch verb):
+	// the polling alone finds the changes. The watch tries again at long intervals, in case the role is fixed.
+	WatchPollingOnly = "polling-only"
+	// WatchStopped is the state of a watch that ended with its context or with the store.
+	WatchStopped = "stopped"
+)
+
+// The reasons of a state ([WatchStatus.Reason]). The set is closed; none holds an address or a message of the server.
+const (
+	// WatchReasonForbidden is the answer 403 to the watch.
+	WatchReasonForbidden = "forbidden"
+	// WatchReasonUnauthorized is the answer 401 to the watch.
+	WatchReasonUnauthorized = "unauthorized"
+	// WatchReasonUnavailable is every other failure: the API server or the network.
+	WatchReasonUnavailable = "unavailable"
+)
+
+// Timing of the watch.
+const (
+	// watchBase is the pause between two streams (grown after failures); the resume of a stream is never faster, so a
+	// server that closes every stream at once is not asked in a loop.
+	watchBase = time.Second
+	// watchMaxPause caps the pause after failures.
+	watchMaxPause = time.Minute
+	// watchDeniedPause is the pause between two attempts that the API server refuses: a role is rarely fixed while the
+	// relay runs, so one request in this time is the whole cost.
+	watchDeniedPause = 5 * time.Minute
+	// watchFloor is the share of a pause that the jitter never takes.
+	watchFloor = 0.5
+	// watchSpan and watchSpread: the server closes a stream after watchSpan plus up to watchSpread seconds, so that
+	// the streams of many relays do not end together.
+	watchSpan   = 300
+	watchSpread = 300
+)
+
+// WatchStatus is what the watch of a store says about itself, for /info. It holds no address, no credential and no
+// content of the ConfigMap.
+type WatchStatus struct {
+	// Since is the time of the last change of State.
+	Since time.Time `json:"since,omitzero"`
+	// State is one of the Watch constants.
+	State string `json:"state"`
+	// Reason says why the watch does not watch: one of the WatchReason constants; empty while it watches.
+	Reason string `json:"reason,omitempty"`
+	// Events counts the changes that asked for a pass of the polling (an event that the last read already holds does
+	// not count).
+	Events uint64 `json:"events"`
+	// Streams counts the streams that were opened, the first one included.
+	Streams uint64 `json:"streams"`
+}
+
+// watchState is the shared status of the watch of a store, and the resourceVersion of its last read.
+type watchState struct {
+	status WatchStatus
+	read   string
+	mu     sync.Mutex
+}
+
+func (w *watchState) set(state, reason string) (changed bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.status.State == state && w.status.Reason == reason {
+		return false
+	}
+
+	w.status.State, w.status.Reason, w.status.Since = state, reason, clock.Now()
+
+	return true
+}
+
+func (w *watchState) snapshot() WatchStatus {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if w.status.State == "" {
+		return WatchStatus{State: WatchStarting}
+	}
+
+	return w.status
+}
+
+// noteRead keeps the resourceVersion of the ConfigMap that a read returned: an event that is not newer says nothing
+// that the read does not hold.
+func (w *watchState) noteRead(version string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if version != "" && newer(version, w.read) {
+		w.read = version
+	}
+}
+
+// news tells whether an event of that resourceVersion is newer than the last read, and counts it when it is.
+func (w *watchState) news(version string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if !newer(version, w.read) {
+		return false
+	}
+
+	w.status.Events++
+
+	return true
+}
+
+func (w *watchState) opened() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.status.Streams++
+}
+
+// newer tells whether the resourceVersion next is later than prev. The version is opaque to a client, but the API
+// server of every distribution counts it: when both are numbers the greater one is later, and otherwise any other
+// value is taken as later (a pass reads the whole ConfigMap again, so a wrong guess costs one read).
+func newer(next, prev string) bool {
+	if prev == "" {
+		return true
+	}
+
+	later, errNext := strconv.ParseUint(next, 10, 64)
+	earlier, errPrev := strconv.ParseUint(prev, 10, 64)
+
+	if errNext != nil || errPrev != nil {
+		return next != prev
+	}
+
+	return later > earlier
+}
+
+// WatchStatus returns the state of the watch; [WatchStarting] before [Store.Watch] ran.
+func (s *Store) WatchStatus() WatchStatus { return s.state.snapshot() }
+
+// Watch follows the ConfigMap and calls changed, without waiting for it, each time that the ConfigMap has a state that
+// the last read of the store does not hold: the owner answers with a pass of its polling, so a change counts at once
+// instead of at the next poll. It returns when ctx ends or the store is closed (so it is run in a goroutine of the
+// owner, which waits for it), and never before.
+//
+// The watch is a hint and carries no state: the pass reads the whole ConfigMap, always the newest, so an event that
+// arrives late, twice or out of order cannot put an older state in place, and the poll stays the safety net. It uses one
+// stream on the field selector metadata.name=<ConfigMap>, which needs the watch verb on that one ConfigMap (and no
+// list). The stream resumes from the resourceVersion of the last event or bookmark, so no change is missed across a
+// reconnect; an expired version (410 Gone) starts again from the current state, which is told as one event. A failure
+// is retried after a pause that grows with the failures, with jitter, and is never an error of the store: the polling
+// goes on. A refused watch (403) is one warning, a state in [WatchStatus], and a retry every few minutes.
+//
+// The context carries the logger ([logctx.From]). Every stream is the work of a background span of its own.
+func (s *Store) Watch(ctx context.Context, changed func()) {
+	ctx, stop := s.beginWatch(ctx)
+	if ctx == nil {
+		return
+	}
+
+	defer stop()
+
+	w := &watcher{store: s, changed: changed, log: logctx.From(ctx)}
+
+	for ctx.Err() == nil {
+		out := w.stream(ctx)
+		if ctx.Err() != nil {
+			break
+		}
+
+		if s.wait(ctx, w.pause(ctx, out), nil) != nil {
+			break
+		}
+	}
+
+	s.state.set(WatchStopped, "")
+}
+
+// beginWatch registers the watch with the store, so that Close ends it. It returns a nil context for a store that is
+// closed already.
+func (s *Store) beginWatch(ctx context.Context) (context.Context, func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.closed {
+		return nil, nil
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	id := s.nextWatch
+	s.nextWatch++
+	s.watches[id] = cancel
+
+	return ctx, func() {
+		cancel()
+		s.mu.Lock()
+		delete(s.watches, id)
+		s.mu.Unlock()
+	}
+}
+
+// watcher is one run of [Store.Watch].
+type watcher struct {
+	store   *Store
+	changed func()
+	log     *slog.Logger
+	// version is the resourceVersion of the last event of the stream, where the next one resumes; empty starts at the
+	// current state.
+	version  string
+	failures int
+}
+
+// outcome is how one stream ended.
+type outcome struct {
+	err error
+	// denied is the reason of an answer that refused the watch, empty otherwise.
+	denied string
+	// progress tells that the stream gave at least one event: it worked.
+	progress bool
+}
+
+// stream opens one stream and reads it until it ends.
+func (w *watcher) stream(ctx context.Context) outcome {
+	s := w.store
+
+	ctx, span := s.tracing.Background(ctx, tracing.ComponentFlagSource, "kubernetes watch")
+	defer span.End()
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	query := s.client.Get().Namespace(s.namespace).Resource("configmaps").
+		Param("watch", "true").Param("fieldSelector", "metadata.name="+s.name).
+		Param("allowWatchBookmarks", "true").
+		Param("timeoutSeconds", strconv.Itoa(watchSpan+int(s.rand()*watchSpread))).
+		SetHeader("Accept", "application/json").MaxRetries(0)
+	if w.version != "" {
+		query = query.Param("resourceVersion", w.version)
+	}
+
+	body, err := query.Stream(ctx)
+	if err != nil {
+		return w.opened(err)
+	}
+
+	defer func() { _ = body.Close() }()
+
+	s.state.opened()
+
+	if s.state.set(WatchWatching, "") {
+		w.log.LogAttrs(ctx, slog.LevelInfo, "the ConfigMap watch is open", s.where()...)
+	}
+
+	return w.read(ctx, jsontext.NewDecoder(body))
+}
+
+// opened classifies the failure to open a stream.
+func (w *watcher) opened(err error) outcome {
+	status, isStatus := errors.AsType[*apierrors.StatusError](err)
+	if !isStatus {
+		return outcome{err: err}
+	}
+
+	switch int(status.Status().Code) {
+	case http.StatusForbidden:
+		return outcome{err: err, denied: WatchReasonForbidden}
+	case http.StatusUnauthorized:
+		return outcome{err: err, denied: WatchReasonUnauthorized}
+	case http.StatusGone:
+		w.version = "" // a version the server does not keep: start at the current state, which is told as one event
+	}
+
+	return outcome{err: err}
+}
+
+// event is the part of a watch event that the store reads: the type, and of the object the version (or, for an error,
+// the status). A ConfigMap's data is skipped, never held.
+type event struct {
+	Type   string `json:"type"`
+	Object struct {
+		Metadata struct {
+			ResourceVersion string `json:"resourceVersion"`
+		} `json:"metadata"`
+		Code int `json:"code"`
+	} `json:"object"`
+}
+
+// read follows the events of a stream until it ends.
+func (w *watcher) read(ctx context.Context, dec *jsontext.Decoder) outcome {
+	var out outcome
+
+	for ctx.Err() == nil {
+		var ev event
+
+		err := jsonv2.UnmarshalDecode(dec, &ev, jsonkit.Lenient())
+		if errors.Is(err, io.EOF) {
+			return out // the server ended the stream: the usual end
+		}
+
+		if err != nil {
+			out.err = err
+
+			return out
+		}
+
+		out.progress = true
+
+		switch ev.Type {
+		case "ADDED", "MODIFIED", "DELETED":
+			w.take(ev.Object.Metadata.ResourceVersion)
+		case "BOOKMARK":
+			w.advance(ev.Object.Metadata.ResourceVersion)
+		case "ERROR":
+			return w.failed(&out, ev.Object.Code)
+		}
+	}
+
+	return out
+}
+
+// take applies an event of a change: the stream resumes after it, and the owner is told when it holds news.
+func (w *watcher) take(version string) {
+	w.advance(version)
+
+	if w.store.state.news(version) {
+		w.changed()
+	}
+}
+
+// advance moves the point to resume from forward, never back: a late event of an older version does not.
+func (w *watcher) advance(version string) {
+	if version != "" && newer(version, w.version) {
+		w.version = version
+	}
+}
+
+// failed is the end of a stream by an error event, which carries a Status.
+func (w *watcher) failed(out *outcome, code int) outcome {
+	switch code {
+	case http.StatusGone:
+		w.version = "" // the version is too old: start at the current state, which is told as one event
+	case http.StatusForbidden:
+		out.denied = WatchReasonForbidden
+	case http.StatusUnauthorized:
+		out.denied = WatchReasonUnauthorized
+	}
+
+	if code != http.StatusGone {
+		out.err = errWatchEvent
+	}
+
+	return *out
+}
+
+// errWatchEvent is the cause of a stream that the server ended with an error event.
+var errWatchEvent = errors.New("kubernetes watch: the server sent an error event")
+
+// pause is the time to wait before the next stream, and records the state the outcome leads to.
+func (w *watcher) pause(ctx context.Context, out outcome) time.Duration {
+	s := w.store
+
+	if out.denied != "" {
+		if s.state.set(WatchPollingOnly, out.denied) {
+			w.log.LogAttrs(ctx, slog.LevelWarn,
+				"the ConfigMap watch is refused: changes are found by the polling alone; "+
+					"the role needs get and watch on the ConfigMap",
+				append(s.where(), slog.String("reason", out.denied))...)
+		}
+
+		w.failures = 0
+
+		return poller.Backoff{Base: watchDeniedPause, Max: watchDeniedPause, Floor: watchFloor, Rand: s.rand}.Wait(1)
+	}
+
+	if out.err != nil && !out.progress {
+		w.failures++
+
+		if s.state.set(WatchRetrying, WatchReasonUnavailable) {
+			w.log.LogAttrs(ctx, slog.LevelWarn,
+				"the ConfigMap watch is not available: changes are found by the polling until it is back",
+				s.where()...)
+		}
+	} else {
+		w.failures = 0
+	}
+
+	backoff := poller.Backoff{Base: watchBase, Max: watchMaxPause, Floor: watchFloor, Rand: s.rand}
+
+	return backoff.Wait(max(w.failures, 1))
+}
+
+// where names the ConfigMap in a log line.
+func (s *Store) where() []slog.Attr {
+	return []slog.Attr{slog.String("namespace", s.namespace), slog.String("configMap", s.name)}
+}
+
+// wait is the pause between streams: the Wait of the config, a timer by default.
+func (s *Store) wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
+	if s.pause != nil {
+		return s.pause(ctx, d, wake)
+	}
+
+	return poller.Wait(ctx, d, wake)
+}
+
+// rand is the jitter source of the watch.
+func (s *Store) rand() float64 {
+	if s.jitter != nil {
+		return s.jitter()
+	}
+
+	return jitter.Fraction()
+}

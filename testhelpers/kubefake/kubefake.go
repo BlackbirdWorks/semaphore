@@ -22,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
 
+// openedBuffer is the number of stream openings that [Server.WatchOpened] holds.
+const openedBuffer = 64
+
 // Request is what one request carried.
 type Request struct {
 	// Method is the HTTP method.
@@ -78,6 +81,8 @@ type Server struct {
 
 	maps    map[string]*state
 	docs    map[string][]byte
+	opened  chan struct{}
+	streams []*watchStream
 	hold    func(context.Context) error
 	stall   func(context.Context) error
 	seen    apifake.Journal[Request]
@@ -85,11 +90,18 @@ type Server struct {
 	mu      sync.Mutex
 	version int
 	failing int
+	// watchFailing is the status of the watch requests only, zero for none.
+	watchFailing int
+	// expire makes the next watch request that carries a resourceVersion get a 410 event.
+	expire bool
 }
 
 // New returns a server with no ConfigMap.
 func New() *Server {
-	return &Server{Server: httpfake.New(httpfake.None), maps: map[string]*state{}, docs: map[string][]byte{}}
+	return &Server{
+		Server: httpfake.New(httpfake.None), maps: map[string]*state{}, docs: map[string][]byte{},
+		opened: make(chan struct{}, openedBuffer),
+	}
 }
 
 func path(namespace, name string) string {
@@ -104,8 +116,14 @@ func (s *Server) Create(namespace, name string, data map[string]string) {
 	entry := &state{data: map[string]string{}, binaryData: map[string][]byte{}, created: clock.Now()}
 	maps.Copy(entry.data, data)
 
+	kind := "ADDED"
+	if s.maps[path(namespace, name)] != nil {
+		kind = "MODIFIED"
+	}
+
 	s.maps[path(namespace, name)] = entry
 	s.publish(namespace, name, entry)
+	s.sendState(kind, namespace, name, s.docs[path(namespace, name)])
 }
 
 // SetKey writes one key of a ConfigMap: text goes to data when it is valid UTF-8, as the API requires, and to
@@ -134,6 +152,7 @@ func (s *Server) SetKey(namespace, name, key string, value []byte) {
 	}
 
 	s.publish(namespace, name, entry)
+	s.sendState("MODIFIED", namespace, name, s.docs[path(namespace, name)])
 }
 
 // RemoveKey deletes one key of a ConfigMap.
@@ -149,12 +168,20 @@ func (s *Server) RemoveKey(namespace, name, key string) {
 	delete(entry.data, key)
 	delete(entry.binaryData, key)
 	s.publish(namespace, name, entry)
+	s.sendState("MODIFIED", namespace, name, s.docs[path(namespace, name)])
 }
 
 // DeleteConfigMap deletes the ConfigMap: it is answered 404.
 func (s *Server) DeleteConfigMap(namespace, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	entry := s.maps[path(namespace, name)]
+	if entry != nil {
+		// the deletion has a version of its own, later than every write
+		s.publish(namespace, name, entry)
+		s.sendState("DELETED", namespace, name, s.docs[path(namespace, name)])
+	}
 
 	delete(s.maps, path(namespace, name))
 	delete(s.docs, path(namespace, name))
@@ -171,6 +198,15 @@ func (s *Server) ResourceVersion(namespace, name string) string {
 	}
 
 	return ""
+}
+
+// SkipVersions makes the next write get a resourceVersion that is n later than the last one: the cluster holds other
+// objects, so the versions of one ConfigMap jump. A test uses it to make a bookmark that is far ahead.
+func (s *Server) SkipVersions(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.version += n
 }
 
 // Fail makes the server answer every request with the status (401, 403, 500, ...) until it is called with zero.
@@ -220,8 +256,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 
 	s.mu.Lock()
-	failing := s.failing
+	failing, watchFailing := s.failing, s.watchFailing
 	key := strings.TrimPrefix(r.URL.Path, "/")
+	namespace, name, watching := watchTarget(r)
 	known := s.maps[key] != nil
 	hold, stall, doc := s.hold, s.stall, s.docs[key]
 	s.mu.Unlock()
@@ -232,6 +269,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status(w, http.StatusUnauthorized, "Unauthorized", token)
 	case failing != 0:
 		status(w, failing, http.StatusText(failing), token)
+	case watching && watchFailing != 0:
+		status(w, watchFailing, http.StatusText(watchFailing), token)
+	case watching:
+		s.serveWatch(w, r, namespace, name)
 	case r.Method != http.MethodGet:
 		status(w, http.StatusMethodNotAllowed, "MethodNotAllowed", token)
 	case !known:

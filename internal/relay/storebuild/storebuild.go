@@ -381,7 +381,8 @@ func Valkey(
 	return store, nil
 }
 
-// ConfigMap builds the store of a kubernetesConfigMap connection. With the providers enabled its requests are traced.
+// ConfigMap builds the store of a kubernetesConfigMap connection: by a kubeconfig file, an endpoint or the service
+// account of the pod. With the providers enabled its requests, and its watch streams, are traced.
 func ConfigMap(
 	conn *bootstrap.KubernetesConfigMapConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
 ) (*configmapstore.Store, error) {
@@ -393,7 +394,7 @@ func ConfigMap(
 	store, err := configmapstore.New(&configmapstore.Config{
 		Tracing: providers, Namespace: conn.Namespace, ConfigMap: conn.ConfigMap, Endpoint: conn.Endpoint,
 		TokenFile: conn.TokenFile, CABundlePEM: caBundle, MinTLSVersion: minTLS,
-		RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Kubeconfig: conn.Kubeconfig, KubeContext: conn.Context,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("kubernetesConfigMap store: %w", err)

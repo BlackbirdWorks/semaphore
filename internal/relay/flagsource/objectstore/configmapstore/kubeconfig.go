@@ -1,0 +1,123 @@
+package configmapstore
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+)
+
+// The causes of a refused kubeconfig setting. None of them holds more than the path of the file and the name of the
+// context, which the operator wrote: the cause of client-go is dropped, because the parser of a file that holds
+// credentials can quote them.
+var (
+	// ErrKubeconfigMode is the cause of a kubeconfig file together with an endpoint, a token file or a CA bundle: the
+	// file names the server and brings the credentials.
+	ErrKubeconfigMode = fmt.Errorf(
+		"%w: kubeconfig goes without endpoint, tokenFile and the CA bundle", objectstore.ErrInvalidConfig)
+	// ErrKubeContextAlone is the cause of a context without a kubeconfig file.
+	ErrKubeContextAlone = fmt.Errorf("%w: a context belongs to a kubeconfig file", objectstore.ErrInvalidConfig)
+	// ErrKubeconfigMissing is the cause of a kubeconfig path that does not exist.
+	ErrKubeconfigMissing = fmt.Errorf("%w: the kubeconfig file does not exist", objectstore.ErrInvalidConfig)
+	// ErrKubeconfigUnreadable is the cause of a kubeconfig file that cannot be read (no permission, a directory).
+	ErrKubeconfigUnreadable = fmt.Errorf("%w: the kubeconfig file cannot be read", objectstore.ErrInvalidConfig)
+	// ErrKubeconfigInvalid is the cause of a file that is no kubeconfig, or one with no usable cluster and user.
+	ErrKubeconfigInvalid = fmt.Errorf("%w: the kubeconfig file is not usable", objectstore.ErrInvalidConfig)
+	// ErrKubeconfigContext is the cause of a context name that the file does not define (or, without a context
+	// setting, a file with no current-context).
+	ErrKubeconfigContext = fmt.Errorf("%w: the kubeconfig context is not defined", objectstore.ErrInvalidConfig)
+)
+
+// fromKubeconfig is the access by a kubeconfig file. Only the file that the operator named is read: the loading rules
+// have an explicit path and no precedence list, so the KUBECONFIG variable and ~/.kube/config are never consulted, and
+// a file with no usable context is an error, never the in-cluster fallback of the deferred loader.
+func (c *Config) fromKubeconfig() (*rest.Config, string, error) {
+	if c.Endpoint != "" || c.TokenFile != "" || len(c.CABundlePEM) > 0 {
+		return nil, "", ErrKubeconfigMode
+	}
+
+	// the loader of client-go flattens the cause of a read into text: the file is opened here, to tell the three
+	// reasons that an operator can fix apart
+	file, err := os.Open(c.Kubeconfig)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, "", fmt.Errorf("%w: %s", ErrKubeconfigMissing, c.Kubeconfig)
+	case err != nil:
+		return nil, "", fmt.Errorf("%w: %s", ErrKubeconfigUnreadable, c.Kubeconfig)
+	}
+
+	_ = file.Close()
+
+	rules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: c.Kubeconfig}
+
+	raw, err := rules.Load()
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %s", ErrKubeconfigInvalid, c.Kubeconfig)
+	}
+
+	name := c.KubeContext
+	if name == "" {
+		name = raw.CurrentContext
+	}
+
+	if raw.Contexts[name] == nil {
+		return nil, "", fmt.Errorf("%w: %q in %s", ErrKubeconfigContext, name, c.Kubeconfig)
+	}
+
+	cfg, err := clientcmd.NewNonInteractiveClientConfig(*raw, name, &clientcmd.ConfigOverrides{}, rules).ClientConfig()
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %s", ErrKubeconfigInvalid, c.Kubeconfig)
+	}
+
+	err = storekit.ValidCloudEndpoint(withScheme(cfg.Host))
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %s: the server of the context is not an https URL (or http on loopback)",
+			ErrKubeconfigInvalid, c.Kubeconfig)
+	}
+
+	return cfg, "", nil
+}
+
+// withScheme is the server address as client-go reads it: a bare host and port is https.
+func withScheme(host string) string {
+	if strings.Contains(host, "://") {
+		return host
+	}
+
+	return "https://" + host
+}
+
+// wrapKubeconfig sets what a client that client-go builds itself needs: client-go keeps the TLS, the proxy and the
+// credentials of the file (an exec plugin's token and certificate included), and the relay adds the dial rule, the
+// bounds of the answers and the traced and redacted transport. It returns where the transport of client-go is kept once
+// the client is built.
+func (c *Config) wrapKubeconfig(cfg *rest.Config) *http.RoundTripper {
+	base := new(http.RoundTripper)
+
+	dialer := &net.Dialer{Timeout: storekit.DefaultHTTPConnectTimeout}
+	if strings.HasPrefix(strings.ToLower(cfg.Host), "http://") {
+		dialer.Control = storekit.LoopbackOnly
+	}
+
+	cfg.Dial = dialer.DialContext
+	cfg.UserAgent = userAgent
+	cfg.QPS = -1
+
+	cfg.Wrap(func(next http.RoundTripper) http.RoundTripper {
+		*base = next // the transport that client-go made: its idle connections are the ones to close
+
+		return c.Tracing.Transport(answerCap{next: storekit.WholeObjectsOnly(next)})
+	})
+
+	return base
+}
