@@ -173,7 +173,7 @@ func TestStartup_StopWhileASourceHangsIsNoStartTimeout(t *testing.T) {
 	})
 }
 
-// A run that was stopped never records a start timeout, even when the deadline has passed and an event is waiting at the
+// A run that was stopped never records a start timeout, even when the deadline has passed and an event waits at the
 // same instant as the stop: the select of the run picks among the ready cases at random, so it is tried many times.
 func TestStartup_StopWithAPendingEventAfterTheDeadlineIsNoStartTimeout(t *testing.T) {
 	t.Parallel()
@@ -186,6 +186,7 @@ func TestStartup_StopWithAPendingEventAfterTheDeadlineIsNoStartTimeout(t *testin
 				StartDeadline: time.Now().Add(startBound),
 			})
 			events := make(chan flagsource.Event, 1)
+
 			events <- flagsource.Event{Kind: flagsource.KindPass, Waiting: []flagsource.Scope{downScope()}}
 
 			ctx, cancel := context.WithCancel(context.Background())

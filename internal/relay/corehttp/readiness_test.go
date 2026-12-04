@@ -479,7 +479,7 @@ func TestReadiness_SegmentStores(t *testing.T) {
 	}
 }
 
-// The start deadline ends the wait for the segment stores: a store whose first dial is still pending (it began after the
+// The start deadline ends the wait for the segment stores: a store whose first dial is pending (it began after the
 // deadline, because the generation that needs it was built late) does not keep /readyz at 503 once the start timed out,
 // and it does before.
 func TestReadiness_StartTimeoutEndsTheWaitForStores(t *testing.T) {
