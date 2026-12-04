@@ -1,22 +1,22 @@
 # Migration: removal of the package-level singleton client
 
-The Go module no longer keeps a process-wide client. State (the cache, exporters, and evaluation caches) is owned by the `GoFeatureFlag` instance returned by `ffclient.New` and passed to callers that need it. The relay proxy and CLI never used the singleton, so the HTTP API, configuration keys, and CLI output are unchanged.
+The Go module no longer keeps a process-wide client. State (the cache, exporters, and evaluation caches) is owned by the `Client` instance returned by `semaphore.New` and passed to callers that need it. The relay proxy and CLI never used the singleton, so the HTTP API, configuration keys, and CLI output are unchanged.
 
 ## Removed
 
 | Removed package function | Use instead |
 |---|---|
-| `ffclient.Init(cfg)` | `client, err := ffclient.New(cfg)` |
-| `ffclient.Close()` | `client.Close()` |
-| `ffclient.BoolVariation`, `IntVariation`, `Float64Variation`, `StringVariation`, `JSONVariation`, `JSONArrayVariation` and their `...Details` forms | The methods with the same name on the client |
-| `ffclient.AllFlagsState`, `ffclient.GetFlagsFromCache`, `ffclient.GetFlagsFromCacheWithContext` | The methods with the same name on the client |
-| `ffclient.Track` | `client.Track` |
-| `ffclient.SetOffline`, `ffclient.SetOfflineWithContext` | `client.SetOfflineWithContext(ctx, offline)`, which (like the package function) stops background polling when going offline. Going back online does not restart polling (a known limitation of the package function too: the background updater is closed for good; create a new client instead). `client.SetOffline(offline)` only switches the offline setting and leaves polling running |
-| `ffclient.IsOffline` | `client.IsOffline` |
-| `ffclient.GetCacheRefreshDate`, `ffclient.ForceRefresh` | The methods on the client (`ForceRefresh` returns `false` while offline) |
+| `semaphore.Init(cfg)` | `client, err := semaphore.New(cfg)` |
+| `semaphore.Close()` | `client.Close()` |
+| `semaphore.BoolVariation`, `IntVariation`, `Float64Variation`, `StringVariation`, `JSONVariation`, `JSONArrayVariation` and their `...Details` forms | The methods with the same name on the client |
+| `semaphore.AllFlagsState`, `semaphore.GetFlagsFromCache`, `semaphore.GetFlagsFromCacheWithContext` | The methods with the same name on the client |
+| `semaphore.Track` | `client.Track` |
+| `semaphore.SetOffline`, `semaphore.SetOfflineWithContext` | `client.SetOfflineWithContext(ctx, offline)`, which (like the package function) stops background polling when going offline. Going back online does not restart polling (a known limitation of the package function too: the background updater is closed for good; create a new client instead). `client.SetOffline(offline)` only switches the offline setting and leaves polling running |
+| `semaphore.IsOffline` | `client.IsOffline` |
+| `semaphore.GetCacheRefreshDate`, `semaphore.ForceRefresh` | The methods on the client (`ForceRefresh` returns `false` while offline) |
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever:       &fileretriever.Retriever{Path: "flag-config.yaml"},
 })
@@ -34,7 +34,7 @@ Nothing exposed by the relay proxy HTTP API, configuration keys, metrics, or CLI
 
 | Before | After |
 |---|---|
-| Process-wide caches of rule evaluation (parsed queries, scheduled rollouts, compiled JsonLogic, pools) | Owned by a `flag.Service`, created by each client (`GoFeatureFlag.EvaluationService()`), passed to evaluations in `flag.Context.Service` |
+| Process-wide caches of rule evaluation (parsed queries, scheduled rollouts, compiled JsonLogic, pools) | Owned by a `flag.Service`, created by each client (`Client.EvaluationService()`), passed to evaluations in `flag.Context.Service` |
 | `InternalFlag.IsValid()`, `Rule.IsValid(defaultRule, variations)`, `Rule.Evaluate(key, ctx, name, isDefault)` | Same signatures with `*flag.Service` as the first argument |
 | `cache.New(notifications, file, logger)`, `cache.NewInMemoryCache(logger)` | `cache.New(..., cache.WithService(svc))` (own `Service` by default), `cache.NewInMemoryCache(svc, logger)` |
 | `legacy.Default`, `Warner.SetLogFunc` | `legacy.Warner` owned by the relay config loader, CLI command, or `flag.Service`; `legacy.NewWarner(nil)` drops warnings |
