@@ -984,6 +984,7 @@ connections:
     atomic: true
     keyPrefix: "acme:segment:"
     lookupTimeout: 150ms
+    client: {maxFlushDelay: 20us, blockingPoolSize: 32}
   segments-redis:
     type: redis
     addresses: ["redis:6379"]
@@ -993,6 +994,7 @@ connections:
     maxRetries: 2
     poolSize: 20
     atomic: true
+    client: {minIdleConns: 2, routeByLatency: true}
 exporters:
   evals-kinesis:
     kind: kinesis
