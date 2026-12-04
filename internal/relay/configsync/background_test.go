@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -173,9 +174,9 @@ func (r *blockedRefresher) Refresh(ctx context.Context) (service.RefreshOutcome,
 
 	<-ctx.Done()
 
-	r.ended <- ctx.Err()
+	r.ended <- context.Cause(ctx)
 
-	return service.RefreshOutcome{}, ctx.Err()
+	return service.RefreshOutcome{}, fmt.Errorf("the check was cut: %w", context.Cause(ctx))
 }
 
 // The end of the run ends the check in flight, and Run returns when it has: no goroutine of the gate is left. A request

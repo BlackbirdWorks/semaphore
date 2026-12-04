@@ -1,6 +1,7 @@
 package archtest_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -72,7 +73,7 @@ func repositoryUses(t *testing.T, skipDir, importPath string, names ...string) [
 
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
-			return relErr
+			return fmt.Errorf("rel: %w", relErr)
 		}
 
 		rel = filepath.ToSlash(rel)
