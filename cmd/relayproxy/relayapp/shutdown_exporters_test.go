@@ -305,3 +305,71 @@ func TestShutdownSecondSignalEndsTheExporterWindow(t *testing.T) {
 	awaitClosed(t, backend.abandoned, "the request to the backend was not cancelled", rig)
 	assertNoLeft(t, rig)
 }
+
+// The window of the exporters takes nothing from the timeout: the timeout ran out while a healthy exporter used its
+// window (the test ends the context of the servers then), and the loops, the notifiers and the stores still stop
+// within what was left when the servers stopped. The exit status is 0 and nothing is logged as cut.
+func TestShutdownTheExporterWindowDoesNotEatTheTimeoutOfTheRest(t *testing.T) {
+	t.Parallel()
+
+	gate := make(chan struct{})
+	backend := newExportBackend(t, false, gate)
+	rig := exporterRig(t, backend, "", &rigOptions{})
+
+	t.Cleanup(func() {
+		select {
+		case <-gate:
+		default:
+			close(gate)
+		}
+	})
+
+	status, _ := rig.evaluate(tenantKey)
+	require.Equal(t, http.StatusOK, status)
+
+	rig.cancel()
+	rig.awaitTimeout()
+	rig.awaitWindow()
+	awaitClosed(t, backend.arrived, "the exporter did not reach its backend", rig)
+
+	// the exporter is using its window: the clock of the timeout would have run out by now
+	(<-rig.timeoutEnd)()
+
+	close(gate)
+
+	assert.Equal(t, 0, rig.awaitCode(), "the rest of the shutdown had its time")
+	assert.Equal(t, int64(1), backend.events.Load())
+
+	log := rig.stderr.String()
+	assert.NotContains(t, log, "stopped hard")
+	assert.NotContains(t, log, "did not stop")
+	assert.Contains(t, log, "shutdown: core stopped")
+}
+
+// The second signal during the last stage ends it at once: a loop that does not stop does not hold the exit.
+func TestShutdownSecondSignalEndsTheLastStage(t *testing.T) {
+	t.Parallel()
+
+	hold := make(chan struct{})
+	entered := make(chan struct{}, 1)
+	rig := startRelay(t, &rigOptions{onCoreStop: func() {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+
+		<-hold
+	}})
+	rig.awaitGeneration(1)
+
+	// registered after the rig: it runs first, so that the held loop returns and the rig can join it
+	t.Cleanup(func() { close(hold) })
+
+	rig.cancel()
+	rig.awaitTimeout()
+	awaitClosed(t, entered, "the core did not start to stop", rig)
+
+	(<-rig.hardStop)()
+
+	assert.Equal(t, 1, rig.awaitCode())
+}

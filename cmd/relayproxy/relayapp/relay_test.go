@@ -406,7 +406,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		cfgPath:  filepath.Join(t.TempDir(), "bootstrap.yaml"),
 		draining: make(chan struct{}),
 		// the shutdown timeout never ends by itself: the test ends it through the cancel function it receives
-		timeoutEnd: make(chan context.CancelFunc, 1), timeoutFor: make(chan time.Duration, 1),
+		timeoutEnd: make(chan context.CancelFunc, 2), timeoutFor: make(chan time.Duration, 2),
 		hardStop: make(chan context.CancelFunc, 1), label: t.Name(),
 		windowFor: make(chan time.Duration, 1), windowEnd: make(chan context.CancelFunc, 1),
 	}

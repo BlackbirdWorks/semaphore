@@ -415,6 +415,10 @@ in every stage below. The shutdown has three stages, in this order:
    the cache directory is written, the connections and the clients of the stores are released, and OpenTelemetry stops
    last, so that the spans of the steps above are exported: it flushes within its own 3 seconds.
 
+The timeout covers stages 1 and 3 together: the clock of the timeout does not run during stage 2, so stage 3 has what
+was left of the timeout when the servers stopped (nothing, if stage 1 used all of it). The exporter windows are on top of
+the timeout.
+
 The longest a shutdown takes is therefore `drainDelay + timeout + the longest exporter drainTimeout + 3 seconds`; with
 `SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults it is 10 + 15 + 10 + 3 = 38 seconds. A clean shutdown exits with 0;
 one that cut a request or an exporter, or stopped a part that did not answer, logs `shutdown: stopped hard` with what was

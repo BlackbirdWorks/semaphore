@@ -373,6 +373,8 @@ func TestShutdownIsBoundedWhileTheStartIsHeld(t *testing.T) {
 	rig.cancel()
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
 	(<-rig.timeoutEnd)()
+	// the rest of the shutdown has its own context, from what was left when the servers stopped: ended too
+	(<-rig.timeoutEnd)()
 
 	assert.Equal(t, 1, rig.awaitCode())
 

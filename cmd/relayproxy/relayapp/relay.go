@@ -403,7 +403,8 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 //  5. the exporters drain what they hold, in a window of their own (the longest drain deadline of the exporters, not
 //     what is left of the timeout): a healthy exporter is never cut while its window is open, and a second signal
 //     ends it at once;
-//  6. the core stops: the loops end, the notifiers drain, the state is written, the stores are released;
+//  6. the core stops: the loops end, the notifiers drain, the state is written, the stores are released, within what
+//     was left of the timeout when the servers stopped (the window of the exporters does not use any of it);
 //  7. OpenTelemetry stops last, so that the spans of the steps above are exported, with a bound of its own (3 s, not
 //     taken from the timeout); a second signal ends it at once.
 //
@@ -442,11 +443,23 @@ func (r *relay) Shutdown(ctx context.Context) error {
 	}
 
 	// the servers are stopped: the events of the last requests are in, and the exporters drain in a window of their own
-	errs = append(errs, r.drainExporters(ctx), r.stopCore(stopCtx))
+	// what is left of the timeout now: the clock of the timeout does not run during the window of the exporters
+	remaining := r.timeout
+	if deadline, bounded := stopCtx.Deadline(); bounded {
+		remaining = max(time.Until(deadline), 0)
+	}
+
+	errs = append(errs, r.drainExporters(ctx))
+
+	// stage 3 gets that, from now: a fresh context of the shutdown, so that the exporters took nothing from it
+	restCtx, endRest := withTimeout(ctx, remaining)
+	defer endRest()
+
+	errs = append(errs, r.stopCore(restCtx))
 
 	r.runCancel()
 
-	errs = append(errs, r.joinLoops(stopCtx))
+	errs = append(errs, r.joinLoops(restCtx))
 
 	// last, with a fresh bound: a collector that does not answer takes nothing from the steps above
 	stopTelemetry(ctx, r.otel, r.log)
