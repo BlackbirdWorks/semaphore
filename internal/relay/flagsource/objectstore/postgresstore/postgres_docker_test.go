@@ -497,11 +497,11 @@ func scenarioClient(t *testing.T, server *realPostgres, reader string) {
 	grantSelect(t, server, "clientsec")
 
 	for name, client := range map[string]map[string]any{
-		"smallest": {"maxConns": 1, keyMinConns: 0, keyLifetime: "1s", "healthCheckPeriod": "1s", keyConnect: "1s"},
+		"smallest": {keyMaxConns: 1, keyMinConns: 0, keyLifetime: "1s", keyHealth: "1s", keyConnect: "1s"},
 		"largest": {
-			"maxConns": 64, keyMinConns: 2, keyMinIdle: 2, keyLifetime: "24h", "maxConnIdleTime": "24h",
-			"healthCheckPeriod": "1h", keyConnect: "1m",
-			keyRuntime: map[string]any{keyAppName: "client-section", "statement_timeout": "30s"},
+			keyMaxConns: 64, keyMinConns: 2, keyMinIdle: 2, keyLifetime: "24h", "maxConnIdleTime": "24h",
+			keyHealth: "1h", keyConnect: "1m",
+			keyRuntime: map[string]any{keyAppName: "client-section", keyStmtTimeout: "30s"},
 		},
 	} {
 		store := storeOn(t, reader, func(cfg *postgresstore.Config) { cfg.Client = client })

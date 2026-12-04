@@ -39,7 +39,10 @@ func TestNewCloudTransportWith(t *testing.T) {
 		{
 			name: "https with a section", endpoint: secure, wantProxy: true,
 			client: map[string]any{
-				"maxIdleConns": 3, "tlsHandshakeTimeout": "2s", "responseHeaderTimeout": "4s", "disableKeepAlives": true,
+				"maxIdleConns":          3,
+				"tlsHandshakeTimeout":   "2s",
+				"responseHeaderTimeout": "4s",
+				"disableKeepAlives":     true,
 			},
 			check: func(t *testing.T, got *http.Transport) {
 				t.Helper()

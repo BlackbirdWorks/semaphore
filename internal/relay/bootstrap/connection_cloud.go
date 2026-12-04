@@ -197,7 +197,8 @@ type GoogleStorageConnection struct {
 	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
 	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
 	// docs/relay-proxy/connection-client-settings.md.
-	Client   map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+
 	Timeouts *CloudTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	Type     string         `json:"type"              jsonschema:"enum=googleStorage" yaml:"type"`
 	Bucket   string         `json:"bucket,omitempty"  yaml:"bucket,omitempty"`
@@ -220,7 +221,8 @@ type AzureBlobStorageConnection struct {
 	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
 	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
 	// docs/relay-proxy/connection-client-settings.md.
-	Client      map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+
 	Timeouts    *CloudTimeouts `json:"timeouts,omitzero"     yaml:"timeouts,omitempty"`
 	Type        string         `json:"type"                  jsonschema:"enum=azureBlobStorage" yaml:"type"`
 	AccountName string         `json:"accountName,omitempty" yaml:"accountName,omitempty"`

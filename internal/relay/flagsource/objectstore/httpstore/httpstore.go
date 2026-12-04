@@ -120,6 +120,15 @@ type Config struct {
 	Authorize func(ctx context.Context, client *http.Client) (string, error) `json:"-" yaml:"-"`
 	// Now is the clock of the wait after a throttling answer (see [Store]); nil means [clock.Now].
 	Now func() time.Time `json:"-" yaml:"-"`
+	// ListingBody recognises, by the shape of the body of a 200 answer, the listing that a server sends for a key that
+	// is a directory (see [ErrHTTPDirectory]). It is for a server that serves a file with any media type, so that
+	// DirectoryMedia cannot tell the two apart. It must be false for every body that a valid file can have. Nil means
+	// no body is tested.
+	ListingBody func(body []byte) bool `json:"-" yaml:"-"`
+	// Client sets the plain fields of the transport of the store (the pool and the waits, see [httpsettings]). The
+	// keys of a setting that the store has of its own (the connect and header timeouts), the proxy, the dialer, TLS
+	// and the size limits are refused. It is applied before the tracing wrapper, which no key reaches.
+	Client map[string]any `json:"-" yaml:"-"`
 	// BaseURL is the address the keys are resolved below: https://host/prefix. No credentials, query or fragment.
 	BaseURL string
 	// Accept is the Accept header of every request. Empty means "*/*".
@@ -132,11 +141,6 @@ type Config struct {
 	// answers a key that is a directory with a listing of that type, and the store refuses it with [ErrHTTPDirectory].
 	// Empty means every 200 is the object.
 	DirectoryMedia string
-	// ListingBody recognises, by the shape of the body of a 200 answer, the listing that a server sends for a key that
-	// is a directory (see [ErrHTTPDirectory]). It is for a server that serves a file with any media type, so that
-	// DirectoryMedia cannot tell the two apart. It must be false for every body that a valid file can have. Nil means
-	// no body is tested.
-	ListingBody func(body []byte) bool `json:"-" yaml:"-"`
 	// RemainingHeaders are more headers that carry the number of requests that remain, next to <prefix>Remaining. A
 	// count of zero or less closes the store until the reset time on any answer, not only on a 403 or 429 (the
 	// retriever of GO Feature Flag for Bitbucket reads X-RateLimit-Limit so). Empty means none. It only counts with
@@ -149,10 +153,6 @@ type Config struct {
 	RateLimitPrefix string
 	// CABundlePEM holds certificate authorities trusted in addition to the system roots.
 	CABundlePEM []byte
-	// Client sets the plain fields of the transport of the store (the pool and the waits, see [httpsettings]). The
-	// keys of a setting that the store has of its own (the connect and header timeouts), the proxy, the dialer, TLS
-	// and the size limits are refused. It is applied before the tracing wrapper, which no key reaches.
-	Client map[string]any `json:"-" yaml:"-"`
 	// ConnectTimeout bounds the dial, and the TLS handshake on its own. Zero means
 	// [storekit.DefaultHTTPConnectTimeout]. The timeouts are at most [storekit.MaxHTTPTimeout] and not negative.
 	ConnectTimeout time.Duration

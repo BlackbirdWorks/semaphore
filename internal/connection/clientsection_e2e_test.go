@@ -29,16 +29,16 @@ func TestE2E_ClientSection(t *testing.T) {
 		{name: "smallest values", client: map[string]any{
 			keyMinCompress: 0,
 			keyHTTP: map[string]any{
-				"maxIdleConns": 0, "maxIdleConnsPerHost": 0, "maxConnsPerHost": 0, keyIdle: "0s",
-				keyHandshake: "0s", keyExpect: "0s", keyReadBuffer: 0, "writeBufferSize": 0,
+				"maxIdleConns": 0, "maxIdleConnsPerHost": 0, keyMaxConns: 0, keyIdle: "0s",
+				keyHandshake: "0s", keyExpect: "0s", keyReadBuffer: 0, keyWriteBuffer: 0,
 			},
 		}},
 		{name: "largest values", client: map[string]any{
 			keyMinCompress: 10485760, keyRetryMode: "adaptive",
 			keyHTTP: map[string]any{
-				"maxIdleConns": 1024, "maxIdleConnsPerHost": 1024, "maxConnsPerHost": 1024, keyIdle: "24h",
+				"maxIdleConns": 1024, "maxIdleConnsPerHost": 1024, keyMaxConns: 1024, keyIdle: "24h",
 				keyHandshake: "1m", keyExpect: "1m", keyReadBuffer: 1048576,
-				"writeBufferSize": 1048576,
+				keyWriteBuffer: 1048576,
 			},
 		}},
 		{name: "switches", client: map[string]any{

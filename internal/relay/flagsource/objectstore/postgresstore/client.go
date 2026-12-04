@@ -53,7 +53,9 @@ func allowedRuntimeParams() map[string]*regexp.Regexp {
 	timeout := regexp.MustCompile(`^\d{1,9}(ms|s|min|h)?$`)
 
 	return map[string]*regexp.Regexp{
-		"application_name":                    regexp.MustCompile(`^[\x20-\x7e]{1,` + fmt.Sprint(applicationMax) + `}$`),
+		"application_name": regexp.MustCompile(
+			`^[\x20-\x7e]{1,` + fmt.Sprint(applicationMax) + `}$`,
+		),
 		"statement_timeout":                   timeout,
 		"lock_timeout":                        timeout,
 		"idle_in_transaction_session_timeout": timeout,
@@ -137,7 +139,11 @@ func checkClient(settings *ClientSettings) error {
 		}
 
 		if !pattern.MatchString(settings.RuntimeParams[name]) {
-			return fmt.Errorf("client.runtimeParams.%s: %w: the value is not valid for this parameter", name, optyaml.ErrSetting)
+			return fmt.Errorf(
+				"client.runtimeParams.%s: %w: the value is not valid for this parameter",
+				name,
+				optyaml.ErrSetting,
+			)
 		}
 	}
 

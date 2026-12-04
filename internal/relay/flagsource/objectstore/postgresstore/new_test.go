@@ -33,10 +33,10 @@ func TestPostgresStore_New(t *testing.T) {
 	secret := storekit.NewSecret(uri)
 
 	tests := []struct {
+		cfg     postgresstore.Config
 		wantErr error
 		name    string
 		wantMsg string
-		cfg     postgresstore.Config
 	}{
 		{name: "a valid setting", cfg: postgresstore.Config{URI: secret}},
 		{

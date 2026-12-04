@@ -597,7 +597,8 @@ func applyClientSettings(cfg *aws.Config, settings *ClientSettings) {
 		endpoints.UseFIPSEndpoint = aws.FIPSEndpointStateEnabled
 	}
 
-	if endpoints.UseDualStackEndpoint != aws.DualStackEndpointStateUnset || endpoints.UseFIPSEndpoint != aws.FIPSEndpointStateUnset {
+	if endpoints.UseDualStackEndpoint != aws.DualStackEndpointStateUnset ||
+		endpoints.UseFIPSEndpoint != aws.FIPSEndpointStateUnset {
 		cfg.ConfigSources = append(cfg.ConfigSources, endpoints)
 	}
 

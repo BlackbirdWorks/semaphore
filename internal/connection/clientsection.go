@@ -104,7 +104,12 @@ func decodeClient(kind string, raw map[string]any) (clientSection, error) {
 		}
 
 		if section.http != nil {
-			return clientSection{}, fmt.Errorf("client.%s: %w: names the same field as %q", key, optyaml.ErrSetting, httpKey)
+			return clientSection{}, fmt.Errorf(
+				"client.%s: %w: names the same field as %q",
+				key,
+				optyaml.ErrSetting,
+				httpKey,
+			)
 		}
 
 		mapping, ok := value.(map[string]any)

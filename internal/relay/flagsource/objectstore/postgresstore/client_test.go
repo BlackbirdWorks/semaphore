@@ -18,13 +18,16 @@ import (
 )
 
 const (
-	keyRuntime  = "runtimeParams"
-	keyAppName  = "application_name"
-	keyConnect  = "connectTimeout"
-	keyLifetime = "maxConnLifetime"
-	keyMinConns = "minConns"
-	keyMinIdle  = "minIdleConns"
-	wantUnknown = "unknown key"
+	keyRuntime     = "runtimeParams"
+	keyAppName     = "application_name"
+	keyConnect     = "connectTimeout"
+	keyLifetime    = "maxConnLifetime"
+	keyMinConns    = "minConns"
+	keyMinIdle     = "minIdleConns"
+	wantUnknown    = "unknown key"
+	keyMaxConns    = "maxConns"
+	keyHealth      = "healthCheckPeriod"
+	keyStmtTimeout = "statement_timeout"
 )
 
 func parsed(t *testing.T) *pgxpool.Config {
@@ -48,10 +51,10 @@ func TestApplyClient(t *testing.T) {
 		{
 			name: "pool and session",
 			raw: map[string]any{
-				"maxConns": 9, "MinConns": 2, keyMinIdle: 1, keyLifetime: "30m", "maxConnLifetimeJitter": "1m",
-				"maxConnIdleTime": "5m", "healthCheckPeriod": "10s", keyConnect: "3s",
+				keyMaxConns: 9, "MinConns": 2, keyMinIdle: 1, keyLifetime: "30m", "maxConnLifetimeJitter": "1m",
+				"maxConnIdleTime": "5m", keyHealth: "10s", keyConnect: "3s",
 				keyRuntime: map[string]any{
-					keyAppName: "relay one", "statement_timeout": "5s", "lock_timeout": "100ms",
+					keyAppName: "relay one", keyStmtTimeout: "5s", "lock_timeout": "100ms",
 					"idle_in_transaction_session_timeout": "30000",
 				},
 			},
@@ -66,7 +69,7 @@ func TestApplyClient(t *testing.T) {
 				assert.Equal(t, 10*time.Second, cfg.HealthCheckPeriod)
 				assert.Equal(t, 3*time.Second, cfg.ConnConfig.ConnectTimeout)
 				assert.Equal(t, "relay one", cfg.ConnConfig.RuntimeParams[keyAppName])
-				assert.Equal(t, "5s", cfg.ConnConfig.RuntimeParams["statement_timeout"])
+				assert.Equal(t, "5s", cfg.ConnConfig.RuntimeParams[keyStmtTimeout])
 				assert.Equal(t, "127.0.0.1", cfg.ConnConfig.Host, "the typed settings stay")
 			},
 		},
@@ -74,7 +77,11 @@ func TestApplyClient(t *testing.T) {
 			t.Helper()
 			assert.Equal(t, 7*time.Second, cfg.ConnConfig.ConnectTimeout, "the URI stays")
 		}},
-		{name: "host", raw: map[string]any{"host": "evil"}, wantErr: "client.host: invalid client setting: unknown key"},
+		{
+			name:    "host",
+			raw:     map[string]any{"host": "evil"},
+			wantErr: "client.host: invalid client setting: unknown key",
+		},
 		{name: "user", raw: map[string]any{"user": "x"}, wantErr: wantUnknown},
 		{name: "password", raw: map[string]any{"password": "hunter2"}, wantErr: wantUnknown},
 		{name: "tls", raw: map[string]any{"tlsConfig": map[string]any{}}, wantErr: wantUnknown},
@@ -93,7 +100,7 @@ func TestApplyClient(t *testing.T) {
 		},
 		{
 			name:    "bad timeout value",
-			raw:     map[string]any{keyRuntime: map[string]any{"statement_timeout": "5s; drop table x"}},
+			raw:     map[string]any{keyRuntime: map[string]any{keyStmtTimeout: "5s; drop table x"}},
 			wantErr: "client.runtimeParams.statement_timeout: invalid client setting: the value is not valid",
 		},
 		{
@@ -101,16 +108,16 @@ func TestApplyClient(t *testing.T) {
 			raw:     map[string]any{keyRuntime: map[string]any{keyAppName: "line\nbreak"}},
 			wantErr: "client.runtimeParams.application_name: invalid client setting: the value is not valid",
 		},
-		{name: "too many", raw: map[string]any{"maxConns": 1000}, wantErr: "expected an integer from 1 to 64"},
-		{name: "zero conns", raw: map[string]any{"maxConns": 0}, wantErr: "expected an integer from 1 to 64"},
+		{name: "too many", raw: map[string]any{keyMaxConns: 1000}, wantErr: "expected an integer from 1 to 64"},
+		{name: "zero conns", raw: map[string]any{keyMaxConns: 0}, wantErr: "expected an integer from 1 to 64"},
 		{
 			name:    "min above max",
-			raw:     map[string]any{"maxConns": 2, keyMinConns: 3},
+			raw:     map[string]any{keyMaxConns: 2, keyMinConns: 3},
 			wantErr: "client.minConns: invalid client setting: expected at most maxConns",
 		},
 		{
 			name:    "idle above max",
-			raw:     map[string]any{"maxConns": 2, keyMinIdle: 3},
+			raw:     map[string]any{keyMaxConns: 2, keyMinIdle: 3},
 			wantErr: "client.minIdleConns: invalid client setting: expected at most maxConns",
 		},
 		{
@@ -120,7 +127,7 @@ func TestApplyClient(t *testing.T) {
 		},
 		{
 			name:    "wrong type",
-			raw:     map[string]any{"maxConns": "4"},
+			raw:     map[string]any{keyMaxConns: "4"},
 			wantErr: "client.maxConns: invalid client setting: expected an integer",
 		},
 	}
@@ -188,7 +195,7 @@ func TestClientPolicy_BoundsAreSafe(t *testing.T) {
 
 				raw := map[string]any{path: given}
 				if path == "MinConns" || path == "MinIdleConns" {
-					raw["maxConns"] = poolMaxForTest
+					raw[keyMaxConns] = poolMaxForTest
 				}
 
 				srv, store := fakeStore(t, func(cfg *postgresstore.Config) { cfg.Client = raw })
@@ -210,7 +217,7 @@ func TestPostgresStore_ClientSectionReachesTheServer(t *testing.T) {
 
 	srv, store := fakeStore(t, func(cfg *postgresstore.Config) {
 		cfg.Client = map[string]any{keyRuntime: map[string]any{
-			keyAppName: "from-client", "statement_timeout": "7s",
+			keyAppName: "from-client", keyStmtTimeout: "7s",
 		}}
 	})
 	srv.Set("", table, goffRows()...)
@@ -221,7 +228,7 @@ func TestPostgresStore_ClientSectionReachesTheServer(t *testing.T) {
 	starts := srv.StartupParams()
 	require.Len(t, starts, 1)
 	assert.Equal(t, "from-client", starts[0][keyAppName])
-	assert.Equal(t, "7s", starts[0]["statement_timeout"])
+	assert.Equal(t, "7s", starts[0][keyStmtTimeout])
 	assert.Equal(t, reader, starts[0]["user"], "the login stays the one of the URI")
 }
 
@@ -231,7 +238,7 @@ func TestPostgresStore_New_ClientSection(t *testing.T) {
 
 	store, err := postgresstore.New(t.Context(), &postgresstore.Config{
 		URI:    storekit.NewSecret("postgres://u:hunter2@127.0.0.1:5432/flags"),
-		Client: map[string]any{"maxConns": 100},
+		Client: map[string]any{keyMaxConns: 100},
 	})
 
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)

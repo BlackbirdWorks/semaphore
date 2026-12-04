@@ -102,7 +102,10 @@ type Retry struct {
 
 // Common holds the settings shared by every AWS backed connection.
 type Common struct {
-	Credentials Credentials `json:"credentials"`
+	// Client is the client section of the connection: more settings of the AWS client, see [ClientSettings], and the
+	// options of the HTTP transport under http. The section is checked when the spec is accepted.
+	Client      map[string]any `json:"client"`
+	Credentials Credentials    `json:"credentials"`
 	// Endpoint is the service endpoint (emulators, S3 compatible stores); empty means the AWS endpoint of
 	// the region. Environment endpoint variables (AWS_ENDPOINT_URL, AWS_ENDPOINT_URL_S3, ...) are ignored.
 	Endpoint string `json:"endpoint"`
@@ -114,9 +117,6 @@ type Common struct {
 	// path, not the content.
 	CABundleFile string `json:"caBundleFile"`
 	Retry        Retry  `json:"retry"`
-	// Client is the client section of the connection: more settings of the AWS client, see [ClientSettings], and the
-	// options of the HTTP transport under http. The section is checked when the spec is accepted.
-	Client map[string]any `json:"client"`
 	// ConnectTimeout bounds the TCP connect only; zero means 30s. The TLS handshake is bounded by 10s.
 	// It is ignored when the factory has an HTTP client or round tripper override.
 	ConnectTimeout time.Duration `json:"connectTimeout"`

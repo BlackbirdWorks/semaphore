@@ -160,6 +160,25 @@ func apiSettingOf(
 	return set, err
 }
 
+// apiLogin resolves the token of an API connection (name is the key of the setting, for the error) and reads its
+// timeouts and TLS setting.
+func apiLogin(
+	name string,
+	token bootstrap.Secret,
+	timeouts *bootstrap.HTTPTimeouts,
+	tlsCfg *bootstrap.HTTPTLS,
+	opts bootstrap.LoadOptions,
+) (storekit.Secret, apiSetting, error) {
+	secret, err := resolveCredential(token, opts)
+	if err != nil {
+		return storekit.Secret{}, apiSetting{}, fmt.Errorf("%s: %w", name, err)
+	}
+
+	set, err := apiSettingOf(timeouts, tlsCfg, opts)
+
+	return secret, set, err
+}
+
 // openAPIStore is the store of the settings of an API kind with the client section of its connection; kind names it in
 // an error.
 func openAPIStore(
@@ -228,12 +247,7 @@ func GitHub(
 func GitLab(
 	conn *bootstrap.GitLabConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
 ) (*httpstore.Store, error) {
-	token, err := resolveCredential(conn.GitlabToken, opts)
-	if err != nil {
-		return nil, fmt.Errorf("gitlabToken: %w", err)
-	}
-
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	token, set, err := apiLogin("gitlabToken", conn.GitlabToken, conn.Timeouts, conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -252,12 +266,7 @@ func GitLab(
 func Bitbucket(
 	conn *bootstrap.BitbucketConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
 ) (*httpstore.Store, error) {
-	token, err := resolveCredential(conn.BitbucketToken, opts)
-	if err != nil {
-		return nil, fmt.Errorf("bitbucketToken: %w", err)
-	}
-
-	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	token, set, err := apiLogin("bitbucketToken", conn.BitbucketToken, conn.Timeouts, conn.TLS, opts)
 	if err != nil {
 		return nil, err
 	}

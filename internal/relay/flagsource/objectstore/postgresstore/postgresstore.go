@@ -93,6 +93,9 @@ type Config struct {
 	Tracing tracing.Providers
 	// Logger receives the one line about rows that are not flags. Nil discards it.
 	Logger *slog.Logger
+	// Client is the client section of the connection, see [ClientSettings]. It is applied after the URI, the TLS
+	// setting and the pool size of the store, and before the tracer, which no key reaches.
+	Client map[string]any
 	// URI is the connection string. It holds the user and the password, and is never printed.
 	URI storekit.Secret
 	// Columns are the column names of the tables.
@@ -104,9 +107,6 @@ type Config struct {
 	MinTLSVersion uint16
 	// RequestTimeout bounds one Get from the request to the last row. Zero means [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
-	// Client is the client section of the connection, see [ClientSettings]. It is applied after the URI, the TLS
-	// setting and the pool size of the store, and before the tracer, which no key reaches.
-	Client map[string]any
 }
 
 // Store is an [objectstore.ObjectStore] on the tables of one PostgreSQL database. A key is the name of a table and

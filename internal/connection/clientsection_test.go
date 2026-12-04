@@ -29,6 +29,8 @@ const (
 	keyKeepAlive   = "disableKeepAlives"
 	keyHandshake   = "tlsHandshakeTimeout"
 	keyReadBuffer  = "readBufferSize"
+	keyMaxConns    = "maxConnsPerHost"
+	keyWriteBuffer = "writeBufferSize"
 	bucketHost     = "bucket.s3.us-east-1.amazonaws.com"
 )
 
@@ -81,7 +83,11 @@ func TestFactory_ClientSectionReachesTheClient(t *testing.T) {
 			name: "dual stack", client: map[string]any{"useDualStackEndpoint": true},
 			wantHost: "bucket.s3.dualstack.us-east-1.amazonaws.com",
 		},
-		{name: "fips", client: map[string]any{"UseFIPSEndpoint": true}, wantHost: "bucket.s3-fips.us-east-1.amazonaws.com"},
+		{
+			name:     "fips",
+			client:   map[string]any{keyFIPS: true},
+			wantHost: "bucket.s3-fips.us-east-1.amazonaws.com",
+		},
 		{
 			name: "accelerate", client: map[string]any{keyAccelerate: true},
 			wantHost: "bucket.s3-accelerate.amazonaws.com",
@@ -119,7 +125,7 @@ func TestFactory_Set_ClientSectionRefused(t *testing.T) {
 		},
 		{name: "typed path style", client: map[string]any{"usePathStyle": true}, wantErr: "refused: use pathStyle"},
 		{
-			name:    "endpoint",
+			name:    "base endpoint",
 			client:  map[string]any{"baseEndpoint": "http://x"},
 			wantErr: "client.baseEndpoint: invalid client setting: unknown key",
 		},
@@ -231,9 +237,9 @@ func TestFactory_ClientSectionKeepsTheGuards(t *testing.T) {
 	spec := testS3()
 	spec.Endpoint = srv.URL
 	spec.Client = map[string]any{keyHTTP: map[string]any{
-		"maxIdleConns": 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, keyIdle: "1s",
+		"maxIdleConns": 1, "maxIdleConnsPerHost": 1, keyMaxConns: 1, keyIdle: "1s",
 		keyHandshake: "1s", "expectContinueTimeout": "1s", keyKeepAlive: true,
-		"forceAttemptHTTP2": true, keyReadBuffer: 4096, "writeBufferSize": 4096,
+		"forceAttemptHTTP2": true, keyReadBuffer: 4096, keyWriteBuffer: 4096,
 	}}
 
 	obs := &recorder{}
@@ -292,7 +298,10 @@ func TestFactory_ClientSectionHTTPReachesTheTransport(t *testing.T) {
 			require.NoError(t, err)
 
 			for range 3 {
-				out, getErr := client.GetObject(t.Context(), &s3.GetObjectInput{Bucket: aws.String("bucket"), Key: aws.String("k")})
+				out, getErr := client.GetObject(
+					t.Context(),
+					&s3.GetObjectInput{Bucket: aws.String("bucket"), Key: aws.String("k")},
+				)
 				require.NoError(t, getErr)
 				_, _ = io.Copy(io.Discard, out.Body)
 				require.NoError(t, out.Body.Close())
@@ -313,7 +322,11 @@ func TestClientPolicy_SettableKeys(t *testing.T) {
 		"UseARNRegion", "UseAccelerate", "UseDualStackEndpoint", "UseFIPSEndpoint",
 	}, slices.Sorted(slices.Values(optyaml.Settable(typ, connection.ClientPolicy(connection.KindS3)))))
 	assert.Equal(t, []string{
-		"DisableRequestCompression", "RequestMinCompressSizeBytes", "RetryMode", "UseDualStackEndpoint", "UseFIPSEndpoint",
+		"DisableRequestCompression",
+		"RequestMinCompressSizeBytes",
+		"RetryMode",
+		"UseDualStackEndpoint",
+		"UseFIPSEndpoint",
 	}, slices.Sorted(slices.Values(optyaml.Settable(typ, connection.ClientPolicy(connection.KindSQS)))))
 }
 

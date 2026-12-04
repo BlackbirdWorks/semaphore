@@ -20,6 +20,7 @@ import (
 
 const (
 	keyMaxIdle  = "maxIdleConns"
+	keyProxy    = "proxy"
 	refusedText = "refused: "
 	root        = "client"
 	wantRefused = "client.proxy: invalid client setting: refused: the client section never changes where"
@@ -78,27 +79,43 @@ func TestApply(t *testing.T) {
 			t.Helper()
 			assert.Equal(t, 11, got.MaxIdleConns, "untouched")
 		}},
-		{name: "proxy", raw: map[string]any{"proxy": "x"}, wantErr: wantRefused},
+		{name: "proxy", raw: map[string]any{keyProxy: "x"}, wantErr: wantRefused},
 		{
 			name:    "proxy header",
 			raw:     map[string]any{"proxyConnectHeader": map[string]any{"A": []any{"b"}}},
 			wantErr: "refused: the client section never changes where",
 		},
 		{name: "tls", raw: map[string]any{"tlsClientConfig": map[string]any{}}, wantErr: "refused: use tls"},
-		{name: "dial", raw: map[string]any{"dialContext": "x"}, wantErr: "refused: the dialer carries the address checks"},
+		{
+			name:    "dial",
+			raw:     map[string]any{"dialContext": "x"},
+			wantErr: "refused: the dialer carries the address checks",
+		},
 		{name: "next proto", raw: map[string]any{"tlsNextProto": map[string]any{}}, wantErr: "refused: use tls"},
 		{name: "protocols", raw: map[string]any{"protocols": map[string]any{}}, wantErr: "refused: fixed by the relay"},
 		{name: "http2", raw: map[string]any{"http2": map[string]any{}}, wantErr: "refused: its sizes are not bounded"},
-		{name: "compression", raw: map[string]any{"disableCompression": false}, wantErr: "the checksums of the objects"},
+		{
+			name:    "compression",
+			raw:     map[string]any{"disableCompression": false},
+			wantErr: "the checksums of the objects",
+		},
 		{name: "header bytes", raw: map[string]any{"maxResponseHeaderBytes": 5}, wantErr: "a size limit of the relay"},
 		{name: "typed handshake", raw: map[string]any{"tlsHandshakeTimeout": "1s"}, wantErr: "use timeouts.connect"},
-		{name: "typed header", raw: map[string]any{"responseHeaderTimeout": "1s"}, wantErr: "use timeouts.responseHeader"},
+		{
+			name:    "typed header",
+			raw:     map[string]any{"responseHeaderTimeout": "1s"},
+			wantErr: "use timeouts.responseHeader",
+		},
 		{
 			name:    "unknown",
 			raw:     map[string]any{"maxIdleConn": 1},
 			wantErr: "unknown key; the nearest names are maxIdleConns",
 		},
-		{name: "too many", raw: map[string]any{"maxConnsPerHost": 100000}, wantErr: "expected an integer from 0 to 1024"},
+		{
+			name:    "too many",
+			raw:     map[string]any{"maxConnsPerHost": 100000},
+			wantErr: "expected an integer from 0 to 1024",
+		},
 		{name: "negative", raw: map[string]any{keyMaxIdle: -1}, wantErr: "expected an integer from 0 to 1024"},
 		{
 			name:    "idle too long",
@@ -137,7 +154,7 @@ func TestApply(t *testing.T) {
 func TestApply_Root(t *testing.T) {
 	t.Parallel()
 
-	err := httpsettings.Apply(&http.Transport{}, map[string]any{"proxy": "x"}, nil, "client.http")
+	err := httpsettings.Apply(&http.Transport{}, map[string]any{keyProxy: "x"}, nil, "client.http")
 
 	require.ErrorIs(t, err, optyaml.ErrSetting)
 	assert.Contains(t, err.Error(), "client.http.proxy: invalid client setting: "+refusedText)

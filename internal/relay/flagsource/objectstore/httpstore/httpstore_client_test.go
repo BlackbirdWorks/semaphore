@@ -48,7 +48,11 @@ func TestNew_ClientSectionRefused(t *testing.T) {
 			wantErr: "refused: use timeouts.responseHeader",
 		},
 		{name: "range", client: map[string]any{keyMaxIdleConns: 99999}, wantErr: "expected an integer from 0 to 1024"},
-		{name: "unknown", client: map[string]any{"nope": 1}, wantErr: "client.nope: invalid client setting: unknown key"},
+		{
+			name:    "unknown",
+			client:  map[string]any{"nope": 1},
+			wantErr: "client.nope: invalid client setting: unknown key",
+		},
 	}
 
 	for _, tt := range tests {
@@ -97,7 +101,11 @@ func TestNew_ClientSectionReachesTransport(t *testing.T) {
 	}{
 		{name: "default", wantConns: 1},
 		{name: "keep alives off", client: map[string]any{"disableKeepAlives": true}, wantConns: 3},
-		{name: "pool section", client: map[string]any{keyMaxIdleConns: 4, "maxConnsPerHost": 2, "idleConnTimeout": "1m"}, wantConns: 1},
+		{
+			name:      "pool section",
+			client:    map[string]any{keyMaxIdleConns: 4, "maxConnsPerHost": 2, "idleConnTimeout": "1m"},
+			wantConns: 1,
+		},
 	}
 
 	for _, tt := range tests {
@@ -129,7 +137,9 @@ func TestNew_ClientSectionKeepsTheGuards(t *testing.T) {
 
 	var elsewhereAsked atomic.Int64
 
-	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhereAsked.Add(1) }))
+	elsewhere := httptest.NewServer(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhereAsked.Add(1) }),
+	)
 	t.Cleanup(elsewhere.Close)
 
 	srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
