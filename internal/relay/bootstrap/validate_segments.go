@@ -17,30 +17,74 @@ func (v *validator) storeConnection(path string, conn Connection) {
 		tlsCfg    *StoreTLS
 		password  Secret
 		prefix    string
+		sentinel  StoreSentinel
 	)
 
 	switch {
 	case conn.Redis != nil:
 		r := conn.Redis
-		addresses, tlsCfg, password, prefix = r.Addresses, r.TLS, r.Password, r.KeyPrefix
+		addresses, tlsCfg, password, prefix, sentinel = r.Addresses, r.TLS, r.Password, r.KeyPrefix, r.Sentinel
 
 		v.redisSettings(path, r)
+
+		if sentinel.IsSet() && r.Cluster {
+			v.failf(path+".cluster", ErrNotAllowed, "not with sentinel: sentinel mode is not a cluster")
+		}
 	case conn.Valkey != nil:
 		k := conn.Valkey
-		addresses, tlsCfg, password, prefix = k.Addresses, k.TLS, k.Password, k.KeyPrefix
+		addresses, tlsCfg, password, prefix, sentinel = k.Addresses, k.TLS, k.Password, k.KeyPrefix, k.Sentinel
 
 		v.valkeySettings(path, k)
 		v.redisFlagFiles(path, k.FlagFiles)
+
+		if sentinel.IsSet() && k.ForceSingleClient {
+			v.failf(path+".forceSingleClient", ErrNotAllowed, "not with sentinel: the sentinels find the master")
+		}
 	}
 
-	if len(addresses) == 0 {
+	switch {
+	case sentinel.IsSet() && len(addresses) > 0:
+		v.failf(path+".addresses", ErrNotAllowed,
+			"not with sentinel: the sentinels are sentinel.addresses and the master is found through them")
+	case sentinel.IsSet():
+		v.sentinel(path+".sentinel", &sentinel)
+	case len(addresses) == 0:
 		v.fail(path+".addresses", ErrMissingValue)
 	}
 
+	v.hostPorts(path+".addresses", addresses)
+	v.secret(path+".password", password)
+	v.storeTLS(path+".tls", tlsCfg)
+
+	if strings.ContainsAny(prefix, " \t\r\n") {
+		v.failf(path+".keyPrefix", ErrInvalidValue, "expected no white space")
+	}
+}
+
+// sentinel checks the Sentinel setting of a connection: a master name, at least one sentinel address, and no inline
+// secret.
+func (v *validator) sentinel(path string, s *StoreSentinel) {
+	switch {
+	case s.MasterName == "":
+		v.fail(path+".masterName", ErrMissingValue)
+	case strings.ContainsFunc(s.MasterName, unicode.IsSpace) || strings.ContainsFunc(s.MasterName, unicode.IsControl):
+		v.failf(path+".masterName", ErrInvalidValue, "expected a name without white space")
+	}
+
+	if len(s.Addresses) == 0 {
+		v.fail(path+".addresses", ErrMissingValue)
+	}
+
+	v.hostPorts(path+".addresses", s.Addresses)
+	v.secret(path+".password", s.Password)
+}
+
+// hostPorts checks a list of host:port addresses: each is well formed and none repeats.
+func (v *validator) hostPorts(path string, addresses []string) {
 	seen := map[string]int{}
 
 	for i, address := range addresses {
-		base := path + ".addresses[" + strconv.Itoa(i) + "]"
+		base := path + "[" + strconv.Itoa(i) + "]"
 
 		if strings.ContainsFunc(address, unicode.IsSpace) {
 			v.failf(base, ErrInvalidValue, "expected host:port without white space")
@@ -53,13 +97,6 @@ func (v *validator) storeConnection(path string, conn Connection) {
 		}
 
 		seen[address] = i
-	}
-
-	v.secret(path+".password", password)
-	v.storeTLS(path+".tls", tlsCfg)
-
-	if strings.ContainsAny(prefix, " \t\r\n") {
-		v.failf(path+".keyPrefix", ErrInvalidValue, "expected no white space")
 	}
 }
 

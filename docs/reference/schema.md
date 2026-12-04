@@ -70,7 +70,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.configMap` | string | yes |  | restart | matches `\S` | Only for `kubernetesConfigMap`. |
 | `connections.<name>.namespace` | string | yes |  | restart | matches `\S` | Only for `kubernetesConfigMap`. |
 | `connections.<name>.tokenFile` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
-| `connections.<name>.addresses` | list of string | yes |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
+| `connections.<name>.addresses` | list of string |  |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
 | `connections.<name>.atomic` | boolean |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.client` | map |  |  | restart |  | Any other option of the client library of the connection (valkey-go ClientOption for valkey, go-redis UniversalOptions for redis), by the name the library gives it, written as in Go (MaxFlushDelay) or in lowerCamel form (maxFlushDelay). Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a field that YAML cannot carry are errors, and the keys of the connection that have a setting of its own, with every credential, are refused. The keys are not listed here: they are the fields of the options struct of the pinned library version. A different behaviour is a second connection. Only for `redis`, `valkey`. |
 | `connections.<name>.cluster` | boolean |  |  | restart |  | Only for `redis`. |
@@ -84,6 +84,11 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.password` | secret |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.poolSize` | integer |  |  | restart | at least 1 | Only for `redis`. |
 | `connections.<name>.script` | boolean |  |  | restart |  | Only for `redis`. |
+| `connections.<name>.sentinel` | object |  |  | restart |  | Only for `redis`, `valkey`. |
+| `connections.<name>.sentinel.addresses` | list of string | yes |  | restart | at least items: 1 |  |
+| `connections.<name>.sentinel.masterName` | string | yes |  | restart | matches `^\S+$` |  |
+| `connections.<name>.sentinel.password` | secret |  |  | restart |  |  |
+| `connections.<name>.sentinel.username` | string |  |  | restart |  |  |
 | `connections.<name>.timeouts.read` | duration |  |  | restart |  |  |
 | `connections.<name>.timeouts.write` | duration |  |  | restart |  |  |
 | `connections.<name>.tls.enable` | boolean |  |  | restart |  |  |

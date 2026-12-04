@@ -204,6 +204,7 @@ const (
 	kafkaProducerDef = "KafkaProducer"
 	defValkey        = "ValkeyConnection"
 	defRedis         = "RedisConnection"
+	defStoreSentinel = "StoreSentinel"
 	// minClusterAddresses is the number of addresses from which a store connection is a cluster.
 	minClusterAddresses = 2
 )
@@ -280,14 +281,28 @@ func requireNonBlank(root *jsonschema.Schema) {
 // are conditions on the discriminating keys. What the schema cannot say (the port range of an address) is in the
 // loader only.
 func storeRules(root *jsonschema.Schema) {
+	hostPort := &jsonschema.Schema{Type: "string", Pattern: `^(\[[^\s@\]]+\]|[^\s@:\[\]]+):(0|[1-9][0-9]*)$`}
+
 	for _, name := range []string{defRedis, defValkey} {
 		def := root.Definitions[name]
-		def.Required = append(def.Required, "addresses")
 
 		addresses, _ := def.Properties.Get("addresses")
 		addresses.MinItems = new(uint64(1))
-		addresses.Items = &jsonschema.Schema{Type: "string", Pattern: `^(\[[^\s@\]]+\]|[^\s@:\[\]]+):(0|[1-9][0-9]*)$`}
+		addresses.Items = hostPort
+
+		// the master is found through the addresses or through the sentinel setting: one of the two, never both
+		def.AllOf = append(def.AllOf,
+			&jsonschema.Schema{AnyOf: []*jsonschema.Schema{{Required: []string{"addresses"}}, {Required: []string{"sentinel"}}}},
+			&jsonschema.Schema{Not: &jsonschema.Schema{Required: []string{"addresses", "sentinel"}}},
+		)
 	}
+
+	sentinelAddresses, _ := root.Definitions[defStoreSentinel].Properties.Get("addresses")
+	sentinelAddresses.MinItems = new(uint64(1))
+	sentinelAddresses.Items = hostPort
+
+	masterName, _ := root.Definitions[defStoreSentinel].Properties.Get("masterName")
+	masterName.Pattern = `^\S+$`
 
 	two := uint64(minClusterAddresses)
 	cluster := withProp("cluster", &jsonschema.Schema{Const: true}, "cluster")
@@ -296,6 +311,8 @@ func storeRules(root *jsonschema.Schema) {
 
 	redis := root.Definitions[defRedis]
 	redis.AllOf = append(redis.AllOf,
+		&jsonschema.Schema{If: withProp("sentinel", &jsonschema.Schema{}, "sentinel"), Then: withProp("cluster",
+			&jsonschema.Schema{Const: false})},
 		&jsonschema.Schema{If: cluster, Then: zeroDB},
 		&jsonschema.Schema{If: multiple, Then: zeroDB},
 	)

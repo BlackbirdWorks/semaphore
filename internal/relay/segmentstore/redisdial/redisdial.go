@@ -89,6 +89,19 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 		Addrs: conn.Addresses, DB: conn.DB, Username: conn.Username, Password: password.Reveal(),
 		TLSConfig: tlsCfg, IsClusterMode: conn.Cluster, ContextTimeoutEnabled: true,
 	}
+	if sentinel := &conn.Sentinel; sentinel.IsSet() {
+		// go-redis makes a failover client of these: it asks the sentinels for the master, follows a failover and
+		// reads and writes the master only (the replica and routing options stay off, and the client section cannot
+		// turn them on). The sentinels and the master share the TLS setting.
+		sentinelPassword, sentinelErr := sentinel.Password.Resolve(secrets)
+		if sentinelErr != nil && sentinel.Password.IsSet() {
+			return nil, fmt.Errorf("sentinel.password: %w", sentinelErr)
+		}
+
+		opts.Addrs, opts.MasterName = sentinel.Addresses, sentinel.MasterName
+		opts.SentinelUsername, opts.SentinelPassword = sentinel.Username, sentinelPassword.Reveal()
+	}
+
 	if conn.MaxRetries != nil {
 		opts.MaxRetries = *conn.MaxRetries
 	}
@@ -138,6 +151,7 @@ const (
 	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
 	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
 	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
+	reasonSentinel = "the master and the sentinels change where the connection goes and carry credentials: use sentinel"
 	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest"
 	reasonSizes    = "its sizes are not bounded for the relay: use the typed settings and the other keys of the section"
 )
@@ -165,9 +179,9 @@ func ClientPolicy() optyaml.Policy {
 		"CredentialsProvider":          reasonSecret,
 		"CredentialsProviderContext":   reasonSecret,
 		"StreamingCredentialsProvider": reasonSecret,
-		"SentinelUsername":             reasonTopology,
-		"SentinelPassword":             reasonTopology,
-		"MasterName":                   reasonTopology,
+		"SentinelUsername":             reasonSentinel,
+		"SentinelPassword":             reasonSentinel,
+		"MasterName":                   reasonSentinel,
 		"MaintNotificationsConfig":     "the server could hand the client another endpoint: " + reasonTopology,
 		"TLSConfig":                    "use tls",
 		"MaxRetries":                   "use maxRetries",

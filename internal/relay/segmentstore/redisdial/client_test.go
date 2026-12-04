@@ -60,11 +60,12 @@ func TestOptions_ClientSectionRefused(t *testing.T) {
 			`password: hunter2`,
 			"client.password: invalid client setting: refused: a secret is never written inline",
 		},
-		{"sentinel password", `sentinelPassword: hunter2`, "refused: the client section never changes where"},
+		{"sentinel password", `sentinelPassword: hunter2`, "refused: the master and the sentinels change where"},
+		{"sentinel user", `sentinelUsername: u`, "refused: the master and the sentinels change where"},
 		{
 			"master name",
 			`masterName: m`,
-			"client.masterName: invalid client setting: refused: the client section never changes",
+			"client.masterName: invalid client setting: refused: the master and the sentinels change where",
 		},
 		{
 			"maintenance notifications",

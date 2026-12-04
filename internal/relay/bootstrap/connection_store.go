@@ -29,6 +29,29 @@ type ValkeyTimeouts struct {
 	IO *Duration `json:"io,omitempty" yaml:"io,omitempty"`
 }
 
+// StoreSentinel is the Sentinel setting of a redis or valkey connection: the master is found through the sentinels
+// that watch it, and the connection follows it when a failover moves it. The connection reads and writes the master
+// only, never a replica. The sentinels and the master share the tls setting of the connection; the password of the
+// connection is the one of the master, and the sentinel has its own below.
+type StoreSentinel struct {
+	// Password is the secret reference of the password of the sentinels (never inline). Unset means the sentinels need
+	// none.
+	Password Secret `json:"password,omitzero" yaml:"password,omitempty"`
+	// Addresses are the host:port of the sentinels, at least one. Three or more keep a failover possible when one is
+	// down.
+	Addresses []string `json:"addresses" yaml:"addresses"`
+	// MasterName is the name of the master that the sentinels monitor (the first word of the sentinel monitor line).
+	MasterName string `json:"masterName" yaml:"masterName"`
+	// Username is the ACL user of the sentinels. Unset means the default user.
+	Username string `json:"username,omitempty" yaml:"username,omitempty"`
+}
+
+// IsSet reports whether the connection says anything about sentinels: a connection with a sentinel setting finds its
+// master through them. The setting is a value, not a pointer, so that no formatting verb can print the secret inside.
+func (s *StoreSentinel) IsSet() bool {
+	return s.MasterName != "" || len(s.Addresses) > 0 || s.Username != "" || s.Password.IsSet()
+}
+
 // RedisConnection is a connection of type redis: a store of dynamic segments and of flag set files and flag files,
 // reached through go-redis. One connection serves the segments and the flags.
 type RedisConnection struct {
@@ -38,7 +61,7 @@ type RedisConnection struct {
 	Timeouts *RedisTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	// Client sets any other option of the go-redis client (`UniversalOptions`) of this connection, by the name go-redis
 	// gives it (MinIdleConns or minIdleConns). The decoding is strict and typed. A key that has a setting of its own
-	// above (addresses, db, cluster, username, password, tls, poolSize, maxRetries, timeouts) is refused, and so is
+	// above (addresses, sentinel, db, cluster, username, password, tls, poolSize, maxRetries, timeouts) is refused, and so is
 	// every credential. A different client behaviour is a second connection.
 	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
@@ -58,6 +81,9 @@ type RedisConnection struct {
 	// FlagFiles are the flag files of the layout of GO Feature Flag: one flag for each key under a prefix. They are for
 	// flag sources only.
 	FlagFiles []RedisFlagFile `json:"flagFiles,omitempty" yaml:"flagFiles,omitempty"`
+	// Sentinel finds the master through Redis Sentinel instead of addresses: the two exclude each other, and so does
+	// cluster. Reads and writes go to the master.
+	Sentinel StoreSentinel `json:"sentinel,omitzero" yaml:"sentinel,omitempty"`
 	// Addresses are host:port. One address is a single node; several are a cluster.
 	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
 	// DB is the database number. It does not apply to a cluster.
@@ -84,7 +110,7 @@ type ValkeyConnection struct {
 	Timeouts *ValkeyTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 	// Client sets any other option of the valkey-go client (`ClientOption`) of this connection, by the name valkey-go
 	// gives it (MaxFlushDelay or maxFlushDelay). The decoding is strict and typed. A key that has a setting of its own
-	// above (addresses, username, password, tls, pipelining, blockingPipeline, retry, forceSingleClient, timeouts)
+	// above (addresses, sentinel, username, password, tls, pipelining, blockingPipeline, retry, forceSingleClient, timeouts)
 	// is refused, and so is every credential. A different client behaviour is a second connection.
 	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
@@ -104,6 +130,9 @@ type ValkeyConnection struct {
 	// FlagFiles are the flag files of the layout of GO Feature Flag: one flag for each key under a prefix. They are for
 	// flag sources only.
 	FlagFiles []RedisFlagFile `json:"flagFiles,omitempty" yaml:"flagFiles,omitempty"`
+	// Sentinel finds the master through Redis Sentinel instead of addresses: the two exclude each other. Reads and
+	// writes go to the master.
+	Sentinel StoreSentinel `json:"sentinel,omitzero" yaml:"sentinel,omitempty"`
 	// Addresses are host:port. valkey-go finds out whether they are a cluster.
 	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
 	// DB is the database number. It does not apply to a cluster.
