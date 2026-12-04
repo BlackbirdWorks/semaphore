@@ -64,22 +64,12 @@ func (f *FlagSet) boundDates() []time.Time {
 // stampBase is the base of the text of a [FlagSet.Stamp].
 const stampBase = 36
 
-// servedSince records the time the flag set is first served, once: the dates before it are what the flag set was built
-// with, not steps that took effect while it was served, so the stamp does not name them and the id of its events stays
-// the ETag until a date passes.
-func (f *FlagSet) servedSince(at time.Time) time.Time {
-	f.sinceOnce.Do(func() { f.since = at.UnixNano() })
-
-	return time.Unix(0, f.since)
-}
-
-// Stamp names the scheduled steps of the flag set that have taken effect since it was first served, at the time: empty
-// when none has, else the latest date (a step, the start or the end of an experimentation window) after the first
-// serving of the flag set that is not after the time. Every replica that serves the flag set from before the date gives
-// the same text. The change streams put it in the id of their events (see [stream.ConfigIdentity.ID]). Two searches in
-// the sorted dates.
+// Stamp names the scheduled steps of the flag set that have taken effect at the time: empty when no date of the flag
+// set has passed, else the latest date (a step, the start or the end of an experimentation window) that is not after the
+// time, whenever it passed. It is a function of the content of the flag set and of the time alone, so every replica,
+// and a relay after a restart, gives the same text for the same content at the same time. The change streams put it in
+// the id of their events (see [stream.ConfigIdentity.ID]). One search in the sorted dates.
 func (f *FlagSet) Stamp(at time.Time) string {
-	since := f.servedSince(at)
 	bounds := f.boundDates()
 
 	idx, _ := slices.BinarySearchFunc(bounds, at, func(date, target time.Time) int {
@@ -89,7 +79,7 @@ func (f *FlagSet) Stamp(at time.Time) string {
 
 		return -1
 	})
-	if idx == 0 || !bounds[idx-1].After(since) {
+	if idx == 0 {
 		return ""
 	}
 
@@ -271,16 +261,4 @@ func (t timedFlag) MarshalJSON() ([]byte, error) {
 	}
 
 	return data, nil
-}
-
-// markServed records the time the flag sets of the runtime start to be served (see [FlagSet.Stamp]). A flag set that
-// was served before keeps its time.
-func (r *Runtime) markServed(now time.Time) {
-	for _, set := range r.FlagSets {
-		set.servedSince(now)
-	}
-
-	if r.Public != nil {
-		r.Public.servedSince(now)
-	}
 }

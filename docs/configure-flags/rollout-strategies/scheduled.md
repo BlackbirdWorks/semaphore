@@ -77,10 +77,11 @@ Nothing is edited and nothing is reloaded.
   - GO Feature Flag sends no such event: its streams and its notifiers move only when a flag file changes.
   - The notifiers of Semaphore (webhook, Slack and the others) receive the same change, for each flag that a step or a
     window changes, with the flag as it was served before and after.
-  - The `id` of an event is the ETag of the flag set. Once a date of the flag set has passed while it was served, it is the
-    ETag, `~`, and a text that names the latest such date, so the event of a step is not the event of the configuration
-    it belongs to. A client that reconnects with the `Last-Event-ID` of an older event is told of the step at once; one that already
-    holds the id of the step is not told of it again. Treat the id as opaque.
+  - The `id` of an event changes when a scheduled date of the flag set passes. Treat it as opaque: a client that
+    reconnects with the `Last-Event-ID` of an older event is told of the step at once, and one that already holds the id of
+    the step is not told of it again. Every replica gives the same id for the same flag set at the same time.
+  - If the system clock of the relay steps back, the values it serves follow the clock at once, and no schedule event is
+    sent until the clock passes the last announced date again; clients refresh at their next change or reconnect.
   - A progressive rollout moves continuously and is not announced.
   - The date is the clock of the relay, not the `currentDateTime` that a client sends.
 - **In-process SDKs** can evaluate the schedule themselves: `POST /v1/flag/configuration` serves `scheduledRollout`,

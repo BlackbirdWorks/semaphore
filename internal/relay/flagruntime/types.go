@@ -100,11 +100,8 @@ type FlagSet struct {
 	dated []string
 	// bounds is the sorted dates at which a flag of the set may be served differently (steps, experimentation windows),
 	// each once, made by the first call of boundDates.
-	bounds []time.Time
-	Hash   uint64
-	// since is the time the flag set was first served, in nanoseconds since the epoch (see Stamp): the dates before it are
-	// not news.
-	since      int64
+	bounds     []time.Time
+	Hash       uint64
 	APIKeys    int
 	Rejected   int
 	changeOnce sync.Once
@@ -113,7 +110,6 @@ type FlagSet struct {
 	sortedOnce sync.Once
 	datedOnce  sync.Once
 	boundsOnce sync.Once
-	sinceOnce  sync.Once
 }
 
 // ConfigETag is the identity of the configuration the flag set serves: the hash of its flags (and of the segments

@@ -224,28 +224,82 @@ func BenchmarkEngine_ScheduleTick(b *testing.B) {
 	}
 }
 
-// A date that had passed when the flag set was first served is what it was built with, not a step that took effect: it
-// is not in the stamp, so the id of the events of a flag set with only old dates stays its ETag.
-func TestFlagSet_Stamp_IgnoresDatesBeforeTheFirstServing(t *testing.T) {
+// The stamp is a function of the content of the flag set and of the time alone: a date that passed before the flag set
+// was built, before a restart or before a swap back to earlier content is in it as well as one that passed while it was
+// served, and every engine gives the same text for the same content at the same time.
+func TestFlagSet_Stamp_IsAFunctionOfContentAndClock(t *testing.T) {
 	t.Parallel()
 
-	r := newRig(t, flagruntime.Hooks{})
-	r.start()
-	r.feed(content(1, objs{
-		"f": obj(flagruntime.KindFlags, []byte(`
-old:
-  variations: {a: 1, b: 2}
+	const (
+		twoSteps = `
+f:
+  variations: {a: 1, b: 2, c: 3}
   defaultRule: {variation: a}
   scheduledRollout:
-    - date: 2001-01-01T12:00:00Z
+    - date: 2030-01-01T12:00:00Z
       defaultRule: {variation: b}
-`)),
-		setsName: setsObj(t, fset("a", src("f"), keyA)),
-	}))
-	r.nextChange()
+    - date: 2030-01-01T14:00:00Z
+      defaultRule: {variation: c}
+`
+		noDates = "g:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"
+	)
 
-	set, ok := r.holder.Load().FlagSetByName("a")
-	require.True(t, ok)
+	stampOf := func(t *testing.T, r *rig, now time.Time) string {
+		t.Helper()
 
-	assert.Empty(t, set.Stamp(at(10, 0)))
+		set, ok := r.holder.Load().FlagSetByName("a")
+		require.True(t, ok)
+
+		return set.Stamp(now)
+	}
+
+	feed := func(r *rig, gen uint64, body string) {
+		r.feed(content(gen, objs{
+			"f":      obj(flagruntime.KindFlags, []byte(body)),
+			setsName: setsObj(t, fset("a", src("f"), keyA)),
+		}))
+		r.nextChange()
+	}
+
+	tests := []struct {
+		name string
+		now  time.Time
+		body string
+		// want is the date of the latest boundary that is not after now, "" for none
+		want time.Time
+	}{
+		{name: "no date has passed", now: at(11, 0), body: twoSteps},
+		{name: "one step has passed", now: at(13, 0), body: twoSteps, want: at(12, 0)},
+		{name: "two steps passed while a client was away: the latest", now: at(15, 0), body: twoSteps, want: at(14, 0)},
+		{name: "a flag set with no date", now: at(15, 0), body: noDates},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			want := ""
+			if !tt.want.IsZero() {
+				want = strconv.FormatInt(tt.want.UnixNano(), 36)
+			}
+
+			// two engines built at different times, and one that is swapped to the content and back: the same text
+			rigs := make([]*rig, 3)
+			for i := range rigs {
+				rigs[i] = newRig(t, flagruntime.Hooks{})
+				rigs[i].start()
+			}
+
+			first, second, swapped := rigs[0], rigs[1], rigs[2]
+
+			feed(first, 1, tt.body)
+			feed(second, 1, tt.body)
+			feed(swapped, 1, "other:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n")
+			feed(swapped, 2, tt.body)
+
+			assert.Equal(t, want, stampOf(t, first, tt.now))
+			assert.Equal(t, want, stampOf(t, second, tt.now), "an engine built later")
+			assert.Equal(t, want, stampOf(t, swapped, tt.now), "a swap to the content after its dates passed")
+		})
+	}
 }

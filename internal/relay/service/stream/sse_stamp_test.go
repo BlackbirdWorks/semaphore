@@ -57,6 +57,11 @@ func TestSSEService_ScheduleEventHasItsOwnID(t *testing.T) {
 			lastID: etagB, state: stamped("s1"), catchUp: []string{stepOne}, live: []string{"s1"},
 		},
 		{
+			// the state names the latest date that passed: one catch-up, whatever the number of steps it missed
+			name: "a client that missed two steps is told once, with the latest id", lastID: etagB,
+			state: stamped("s2"), catchUp: []string{stepTwo}, live: []string{"s2"},
+		},
+		{
 			name: "a client with no id is told of the step", state: stamped(""), live: []string{"s1"},
 			want: []string{stepOne},
 		},
