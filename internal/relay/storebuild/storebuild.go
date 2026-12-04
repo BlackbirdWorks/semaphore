@@ -349,7 +349,7 @@ func Redis(
 }
 
 // Valkey builds the store of a valkey connection: the valkey-go client of the connection behind the object store. The
-// client is made by [valkeydial.NewClient], the one code path that the segment store of the connection dials with, so
+// client is made by [valkeydial.Dialer], the one code path that the segment store of the connection dials with, so
 // every setting of the connection (the addresses, the credentials, TLS, the timeouts, the pipelining, the retries)
 // reaches the flag source as it reaches the segments, and the store sets no mode of its own. The settings are checked
 // here (the secrets are resolved, the CA bundle is read), and nothing is sent: the client is made at the first read, so

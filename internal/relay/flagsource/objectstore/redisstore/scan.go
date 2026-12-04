@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/redis/go-redis/v9"
 
@@ -42,9 +43,18 @@ func (s *Store) scan(ctx context.Context, prefix string) ([]string, error) {
 	var err error
 
 	if s.cluster != nil {
+		var masters atomic.Int64
+
 		err = s.cluster.ForEachMaster(ctx, func(ctx context.Context, node *redis.Client) error {
+			masters.Add(1)
+
 			return scanNode(ctx, node, match, add)
 		})
+
+		// a cluster with no master has no complete listing: an empty one would read as every object deleted
+		if err == nil && masters.Load() == 0 {
+			err = fmt.Errorf("scan: %w", storekit.NoPrimaryScanned())
+		}
 	} else {
 		err = scanNode(ctx, s.client, match, add)
 	}

@@ -171,19 +171,30 @@ flagSets:
     - {connection: valkey, prefix: flagsets/}
 ```
 
-- **The client is the connection's.** The flag source reads through the valkey-go client that the connection's own
-  settings make, by the same code that makes the client of its segments: `addresses`, `username`, `password`, `tls`,
+- **The client is the connection's.** A connection is defined once, with its settings, and the flag sources and the
+  segments each point at a connection. The flag source reads through the valkey-go client that the settings of the
+  connection make, by the same code that makes the client of its segments: `addresses`, `username`, `password`, `tls`,
   `timeouts`, `pipelining`, `blockingPipeline`, `forceSingleClient` and `retry` apply to the flags as they do to the
-  segments, and the flag source sets no mode of its own. Whether commands are pipelined follows the connection's
-  settings: `pipelining: always` (the default) or `auto`. A read of several keys is handed to the client as one batch.
-  The relay opens one client for the flag source and one for the segments of a connection, as it does for `redis`.
+  segments. The flag source has no setting of its own: whether commands are pipelined is the connection's `pipelining`
+  (`always`, the default, or `auto`). A read of several keys is handed to the client as one batch. To read flags with
+  another client behaviour than the segments, define a second connection entry with those settings and point the flag
+  source at it. The relay opens one client for the flag source and one for the segments of a connection, as it does for
+  `redis`.
+- **Visible on upgrade:** every `valkey` connection now resolves its secrets and reads its CA bundle when the relay
+  starts, because a flag set file may name any connection. A `valkey` connection that only serves segments, with a
+  `password` that is not set or a `tls.caBundleFile` that cannot be read, now stops the start with
+  `connections.<name>` where it used to start and show an error state. The `redis`, `http`, `googleStorage` and
+  `azureBlobStorage` connections already do this. A login that the server refuses is now
+  logged with the cause `valkey: the store refused the credentials` for a valkey segment store, where it was logged as a
+  store that cannot be reached; `/info` shows the same `error` state, and the store is dialled again, as before.
 - **The layout is the one of the `redis` connection.** A server that is filled for `type: redis` reads the same through
   `type: valkey` (and the other way round): a flag set file or a flag file is a string key, a listing is `SCAN` on the
   prefix, the change is found by the SHA-256 of the value, and `flagFiles` lays out the keys of GO Feature Flag. The
   commands, the limits, the answers and the table above are the same. The valkey connection takes `flagFiles` and
   `maxRequestsPerSecond` like the redis one.
 - **A cluster** (valkey-go finds out whether the addresses are one) is scanned on every primary, and the reads go to
-  the node of each key.
+  the node of each key. A listing that reaches no primary (a cluster in a failover) fails and is tried again at the next
+  poll: the flag sets keep what they served, they are never taken as deleted.
 - `keyPrefix`, `atomic` and `lookupTimeout` are settings of the segments: a flag source does not use them.
 - With the default `retry: false`, a read that was cancelled while it waited can leave a connection that the next read
   finds cut: that read fails once and the poll that follows reads again. `retry: true` lets valkey-go send it again, and

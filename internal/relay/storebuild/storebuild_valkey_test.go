@@ -153,10 +153,10 @@ func TestValkey_OneConnectionForSegmentsAndFlags(t *testing.T) {
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 }
 
-// The flag store builds no client at the start: nothing reaches the server before the first read, which makes the one
-// client of the connection's settings (valkey-go opens more connections by itself as it needs them, so the number of
-// them is not asserted).
-func TestValkey_ClientIsTheConnectionsOne(t *testing.T) {
+// The flag store connects at its first read, not at the start: nothing reaches the server before it. That it makes one
+// client in all is the row of the store (TestValkeyStore_OneClientForEveryRead); valkey-go opens more connections by
+// itself as it needs them, so the number of them is not asserted here.
+func TestValkey_ConnectsAtTheFirstRead(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)

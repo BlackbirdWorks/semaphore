@@ -22,6 +22,16 @@ import (
 // ErrFlagNotJSON is the cause of a value of a flag file that is not JSON. A store wraps it in a result of its own.
 var ErrFlagNotJSON = errors.New("objectstore: a value of a flag file is not JSON")
 
+// ErrNoPrimary is the cause of a scan of a cluster that reached no primary: the listing is not complete, and an empty
+// listing would read as every object deleted.
+var ErrNoPrimary = errors.New("objectstore: the scan of the cluster reached no primary")
+
+// NoPrimaryScanned is the failure of a cluster scan that reached no primary: retryable, so that the last good state of
+// the flag sets is kept.
+func NoPrimaryScanned() error {
+	return &objectstore.FetchError{Err: ErrNoPrimary, Reason: objectstore.ReasonError, Retryable: true}
+}
+
 // KeyFlagFile is a virtual flag file: the keys under Prefix are the flags of one flag file named Key, one flag for each
 // key, as GO Feature Flag lays them out in Redis.
 type KeyFlagFile struct {

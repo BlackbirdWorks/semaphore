@@ -14,9 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// NewClient is the one way the relay makes the client of a valkey connection: it connects when it is made, closes with
+// Dialer is the one way the relay makes the client of a valkey connection: it connects when it is made, closes with
 // its owner, and a failure is the class of the failure, never an address or a secret.
-func TestNewClient(t *testing.T) {
+func TestDialer_Client(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -46,7 +46,7 @@ func TestNewClient(t *testing.T) {
 			conn := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+tt.body)
 			secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv}
 
-			client, err := valkeydial.NewClient(conn.Valkey, secrets, tracing.Providers{})
+			client, err := valkeydial.Dialer(conn.Valkey, secrets, tracing.Providers{})()
 
 			switch {
 			case tt.wantErr != nil:
@@ -66,7 +66,7 @@ func TestNewClient(t *testing.T) {
 
 		conn := valkeyConn(t, "addresses: [\"127.0.0.1:1\"], "+suiteSettings+", timeouts: {connect: 1s}")
 
-		_, err := valkeydial.NewClient(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})
+		_, err := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
 		require.ErrorIs(t, err, valkeysegment.ErrUnavailable)
 	})
 }

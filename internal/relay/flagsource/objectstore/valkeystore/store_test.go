@@ -13,15 +13,17 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 )
 
 const (
-	keyOversize = "big.yaml"
-	keyMissing  = "missing.yaml"
-	cmdGetRange = "getrange"
-	cmdStrlen   = "strlen"
+	keyOversize  = "big.yaml"
+	keyMissing   = "missing.yaml"
+	replyReplica = "*1\r\n$5\r\nslave\r\n"
+	cmdGetRange  = "getrange"
+	cmdStrlen    = "strlen"
 )
 
 // dataCommands are the commands of the store as the server saw them: only the handshake of the client is left out, so
@@ -358,4 +360,107 @@ func TestValkeyStore_CloseIdleConnections(t *testing.T) {
 	t.Parallel()
 
 	storeOn(t, "127.0.0.1:1", nil, nil).CloseIdleConnections()
+}
+
+// A cluster that has no primary (every node answers ROLE as a replica, as in a failover) has no complete listing: it is
+// a retryable failure, never an empty page, which would read as every object deleted. A failed read keeps the last
+// good state of the flag sets that the consumer holds; the next listing, with a primary back, is whole again.
+func TestValkeyStore_Cluster_NoPrimary(t *testing.T) {
+	t.Parallel()
+
+	cluster := dialtest.StartCluster(t, 3)
+
+	for i := range 6 {
+		cluster.Put(prefixSets+pad(i)+".yaml", "n: 1\n")
+	}
+
+	store := storeWith(t, cluster.Addresses(), func(o *valkey.ClientOption) { o.ForceSingleClient = false }, nil)
+
+	for _, node := range cluster.Nodes() {
+		node.FailCommand("ROLE", replyReplica)
+	}
+
+	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
+
+	fetch, ok := errorAs(err)
+	require.True(t, ok)
+	require.ErrorIs(t, fetch, storekit.ErrNoPrimary)
+	assert.True(t, fetch.Retryable, "the last good state is kept and the next poll lists again")
+	assert.Equal(t, objectstore.ReasonError, fetch.Reason)
+
+	for _, node := range cluster.Nodes() {
+		node.FailCommand("ROLE", "")
+	}
+
+	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
+	require.NoError(t, err)
+	assert.Len(t, page.Entries, 6)
+}
+
+// countingClient counts the closes of the client that it wraps.
+type countingClient struct {
+	valkey.Client
+
+	closes *int
+}
+
+func (c countingClient) Close() {
+	*c.closes++
+
+	c.Client.Close()
+}
+
+// The store makes exactly one client for all its reads and listings, one more only after a client that could not be
+// made, and closes the one it holds once: it builds no client of its own beyond what the dialer of the connection
+// gives.
+func TestValkeyStore_OneClientForEveryRead(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put(keyFlagsA, "a: 1\n")
+	stub.Put(keyFlagsB, "b: 2\n")
+
+	opt := optionOn(stub.Address(), nil)
+	dials, closes := 0, 0
+
+	store, err := valkeystore.New(&valkeystore.Config{
+		Dial: func() (valkey.Client, error) {
+			dials++
+
+			if dials == 1 {
+				return nil, errNotDialled
+			}
+
+			client, dialErr := valkey.NewClient(opt)
+			if dialErr != nil {
+				return nil, fmt.Errorf("dial: %w", dialErr)
+			}
+
+			return countingClient{Client: client, closes: &closes}, nil
+		},
+		FlagFiles: []valkeystore.FlagFile{{Key: keyGJSON, Prefix: "g:"}},
+	})
+	require.NoError(t, err)
+
+	_, err = read(t.Context(), store, keyFlagsA, "")
+	require.Error(t, err, "the first dial fails")
+	assert.Equal(t, 1, dials)
+
+	for range 5 {
+		_, err = read(t.Context(), store, keyFlagsA, "")
+		require.NoError(t, err)
+
+		_, err = read(t.Context(), store, keyGJSON, "")
+		require.NoError(t, err)
+
+		_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: "flags/"})
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 2, dials, "one dial after the failed one, however many reads and listings")
+	assert.Zero(t, closes)
+
+	require.NoError(t, store.Close(t.Context()))
+	require.NoError(t, store.Close(t.Context()))
+	assert.Equal(t, 1, closes, "the client is closed once")
 }

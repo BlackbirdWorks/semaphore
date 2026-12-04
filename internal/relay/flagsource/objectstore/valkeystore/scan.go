@@ -67,8 +67,10 @@ func (s *Store) scan(ctx context.Context, prefix string) ([]string, error) {
 }
 
 // scanPrimaries scans each primary of a cluster, one after the other: a replica holds the keys of its primary, so it is
-// skipped.
+// skipped. A scan that reached no primary is a failure, never an empty listing.
 func scanPrimaries(ctx context.Context, client valkey.Client, match string, add func([]string)) error {
+	scanned := 0
+
 	for _, node := range client.Nodes() {
 		role, err := node.Do(ctx, node.B().Role().Build()).ToArray()
 		if err != nil {
@@ -88,6 +90,14 @@ func scanPrimaries(ctx context.Context, client valkey.Client, match string, add 
 		if err != nil {
 			return err
 		}
+
+		scanned++
+	}
+
+	// a cluster in a failover, or a topology with no primary, has no complete listing: an empty one would read as every
+	// object deleted
+	if scanned == 0 {
+		return fmt.Errorf("scan: %w", storekit.NoPrimaryScanned())
 	}
 
 	return nil
