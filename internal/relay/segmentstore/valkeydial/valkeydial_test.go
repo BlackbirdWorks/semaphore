@@ -113,8 +113,8 @@ func TestClientOption(t *testing.T) {
 		wantTLS             bool
 	}{
 		{
-			name: "defaults", body: `addresses: ["a:1"]`, wantTimeout: bootstrap.DefaultLookupTimeout,
-			wantWrite: defaultWrite, wantBlocking: math.MaxInt, wantRetryDisabled: true, wantAlwaysPipelined: true,
+			name: "defaults (pipelining auto)", body: `addresses: ["a:1"]`, wantTimeout: bootstrap.DefaultLookupTimeout,
+			wantWrite: defaultWrite, wantBlocking: math.MaxInt, wantRetryDisabled: true,
 		},
 		{
 			name: "credentials and settings",
@@ -140,12 +140,12 @@ func TestClientOption(t *testing.T) {
 		{
 			name: "connect only", body: `addresses: ["a:1"], timeouts: {connect: 1s}`,
 			wantTimeout: bootstrap.DefaultLookupTimeout, wantWrite: defaultWrite, wantDial: time.Second,
-			wantBlocking: math.MaxInt, wantRetryDisabled: true, wantAlwaysPipelined: true,
+			wantBlocking: math.MaxInt, wantRetryDisabled: true,
 		},
 		{
 			name: "TLS", body: `addresses: ["a:1"], tls: {enable: true, serverName: x, caBundleFile: /ca.pem}`,
 			wantTimeout: bootstrap.DefaultLookupTimeout, wantWrite: defaultWrite, wantBlocking: math.MaxInt,
-			wantRetryDisabled: true, wantAlwaysPipelined: true, wantTLS: true,
+			wantRetryDisabled: true, wantTLS: true,
 		},
 		{name: "unset password", body: `addresses: ["a:1"], password: {fromEnv: MISSING}`, wantErr: true},
 		{

@@ -726,9 +726,10 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | `redis` | `timeouts.read`, `timeouts.write` | duration | go-redis defaults (`5s`, and the write timeout follows the read timeout) | `1s` or more; the read and write timeout of a socket operation. They bound the handshake that opens a connection (`HELLO` and the commands after it), not only the lookups, which is why they are never below `1s`: a value that is too small fails the handshake on a link with ordinary latency; a file with a smaller value that was accepted before is refused now: raise it to `1s` or remove it |
 | `redis` | `maxRetries` | integer | go-redis default | -1 or more (-1 turns the retries off) |
 | `redis` | `poolSize` | integer | go-redis default | 1 or more |
+| both | `client` | map | none | any other option of the client library, by its Go field name or in lowerCamel form (`maxFlushDelay`); strict and typed; a key that has a setting of its own above and every credential are refused (see [client settings](flag-sources-redis.md#client-settings-of-a-connection)) |
 | `redis` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands in one pipeline (see [Redis](../configure-flags/segments-redis.md#atomic-existence-check)) |
 | `redis` | `script` | boolean | `false` | makes the atomic check one Lua script for each set segment instead of `MULTI`/`EXEC`; no effect with `atomic: false` or with `missingKey: notMember`; before the `MULTI`/`EXEC` check, `atomic: true` meant this script |
-| `valkey` | `pipelining` | string | `always` | `always`, `auto` |
+| `valkey` | `pipelining` | string | `auto` | `always`, `auto`; `auto` is the valkey-go default (a call that is alone on a connection is sent and read directly, the background pipeline starts under concurrent load); `always` reads in the background even for a lone call |
 | `valkey` | `blockingPipeline` | integer | `0` (never) | 0 or more |
 | `valkey` | `retry` | boolean | `false` | |
 | `valkey` | `flagFiles[].key`, `flagFiles[].prefix`, `maxRequestsPerSecond` | | none | as for `redis`; for [flag sources](flag-sources-redis.md#valkey) only. A flag source reads through the client that the other settings of the connection make |

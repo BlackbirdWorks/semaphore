@@ -91,6 +91,9 @@ connections:
     addresses:
       - redis:6379
     db: 2
+    client:
+      minIdleConns: 2
+      routeByLatency: true
   segments-valkey:
     tls:
       serverName: valkey.internal
@@ -111,6 +114,9 @@ connections:
       - valkey-1:6379
       - valkey-2:6379
     blockingPipeline: 64
+    client:
+      blockingPoolSize: 32
+      maxFlushDelay: 20us
   warehouse:
     credentials:
       type: chain

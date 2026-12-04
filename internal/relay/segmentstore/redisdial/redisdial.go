@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -66,7 +67,8 @@ type redisHandle struct {
 	script  bool
 }
 
-// Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts. The relay
+// Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts, then the keys
+// of its client section (strict, typed, see [optyaml.Decode]). The relay
 // and the segment tool of the CLI dial with it.
 func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*redis.UniversalOptions, error) {
 	password, err := conn.Password.Resolve(secrets)
@@ -100,7 +102,49 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 			dialkit.Duration(t.Write)
 	}
 
+	// the keys of the client section are the options that no setting above covers; those are refused
+	err = optyaml.Decode(opts, conn.Client, ClientPolicy())
+	if err != nil {
+		return nil, fmt.Errorf("redis client: %w", err)
+	}
+
 	return opts, nil
+}
+
+// ClientPolicy classifies the fields of [redis.UniversalOptions] for the client section of a connection: the ones the
+// connection has a setting of its own for, and every credential, are refused. A test walks the struct and fails when
+// a field with a credential-like name is in neither list.
+func ClientPolicy() optyaml.Policy {
+	const (
+		secret   = "a secret is never written inline: use "
+		sentinel = "sentinel credentials are not supported"
+	)
+
+	return optyaml.Policy{
+		Refused: map[string]string{
+			"Addrs":                        "use addresses",
+			"DB":                           "use db",
+			"IsClusterMode":                "use cluster",
+			"Username":                     "use username",
+			"Password":                     secret + "password (a secret reference)",
+			"CredentialsProvider":          secret + "password (a secret reference)",
+			"CredentialsProviderContext":   secret + "password (a secret reference)",
+			"StreamingCredentialsProvider": secret + "password (a secret reference)",
+			"SentinelUsername":             sentinel,
+			"SentinelPassword":             sentinel,
+			"TLSConfig":                    "use tls",
+			"MaxRetries":                   "use maxRetries",
+			"PoolSize":                     "use poolSize",
+			"DialTimeout":                  "use timeouts.connect",
+			"ReadTimeout":                  "use timeouts.read",
+			"WriteTimeout":                 "use timeouts.write",
+			"ContextTimeoutEnabled":        "fixed by the relay: a lookup ends at its timeout",
+		},
+		ReviewedSafe: map[string]string{
+			"AuthEmptyPassword":         "a flag that sends AUTH with an empty password: holds no secret",
+			"SentinelAuthEmptyPassword": "a flag that sends AUTH with an empty password: holds no secret",
+		},
+	}
 }
 
 func dial(

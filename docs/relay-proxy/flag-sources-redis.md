@@ -176,7 +176,7 @@ flagSets:
   connection make, by the same code that makes the client of its segments: `addresses`, `username`, `password`, `tls`,
   `timeouts`, `pipelining`, `blockingPipeline`, `forceSingleClient` and `retry` apply to the flags as they do to the
   segments. The flag source has no setting of its own: whether commands are pipelined is the connection's `pipelining`
-  (`always`, the default, or `auto`). A read of several keys is handed to the client as one batch. To read flags with
+  (`auto`, the default, or `always`). A read of several keys is handed to the client as one batch. To read flags with
   another client behaviour than the segments, define a second connection entry with those settings and point the flag
   source at it. The relay opens one client for the flag source and one for the segments of a connection, as it does for
   `redis`.
@@ -216,6 +216,53 @@ cluster of three primaries; TLS, a login that is refused and timeouts against a 
 | `NOAUTH`, `WRONGPASS`, `NOPERM` | Refused (`denied`): a flag set file that was served keeps its flags |
 | A certificate that is not trusted | Refused (`denied`) |
 | A timeout, a lost connection, `LOADING`, `READONLY`, `CLUSTERDOWN` | The flag sets keep what they served and the relay tries again at the next poll |
+
+## Client settings of a connection
+
+A `valkey` or `redis` connection takes any other option of its client library in a `client` section. The keys are the
+field names of the options struct of the library, written as the library spells them (`MaxFlushDelay`) or in lowerCamel
+form (`maxFlushDelay`; a leading run of capitals is lowered, so `SelectDB` is `selectDB` and `DB` is `db`).
+
+```yaml
+connections:
+  flags-valkey:
+    type: valkey
+    addresses: ["valkey.internal:6379"]
+    password: {fromEnv: VALKEY_PASSWORD}
+    pipelining: auto
+    client:
+      maxFlushDelay: 20us
+      blockingPoolSize: 32
+  flags-valkey-direct:
+    type: valkey
+    addresses: ["valkey.internal:6379"]
+    password: {fromEnv: VALKEY_PASSWORD}
+    client:
+      disableAutoPipelining: true
+      clientName: semaphore-direct
+```
+
+The second entry is how a different behaviour is made: a second connection, never a setting of one store. Point a flag
+source or a segment at the entry by name.
+
+- **One way to say each thing.** A key that duplicates a setting of the connection is refused with the key to use:
+  `Addrs` and `InitAddress` (`addresses`), `Username`, `Password`, `TLSConfig` (`username`, `password`, `tls`),
+  `AlwaysPipelining`, `BlockingPipeline`, `DisableRetry`, `ForceSingleClient`, `ConnWriteTimeout` and `Dialer.Timeout`
+  for `valkey`; `DB`, `IsClusterMode`, `MaxRetries`, `PoolSize`, `DialTimeout`, `ReadTimeout` and `WriteTimeout` for
+  `redis`.
+- **No secret in the section.** Every credential is refused, so an inline secret in the bootstrap file stays
+  impossible: use `password`, a secret reference. Sentinel credentials are not supported.
+- **Strict and typed.** An unknown key is an error that names the nearest valid keys. A wrong type is an error with
+  its path (`client.MaxFlushDelay`); the message never shows the value. A duration is a string such as `5s`. A nested
+  struct is a nested mapping. A field that YAML cannot carry (a function, an interface, a channel, TLS material, a
+  point in time) is refused.
+- **Checked at start**, with the other settings of the connection; a changed `client` section needs a restart, like
+  every connection setting.
+- **The valid keys** are the fields of the pinned library version: [valkey-go v1.0.80 `ClientOption`](https://pkg.go.dev/github.com/valkey-io/valkey-go@v1.0.80#ClientOption)
+  and [go-redis v9.24.1 `UniversalOptions`](https://pkg.go.dev/github.com/redis/go-redis/v9@v9.24.1#UniversalOptions).
+  The relay checks the keys when it starts and the schema describes the section as an open mapping.
+- **Verified** against the options that the relay hands to the client and against a real Valkey and Redis in the
+  integration tests.
 
 ## Connection settings
 

@@ -72,6 +72,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.tokenFile` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
 | `connections.<name>.addresses` | list of string | yes |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
 | `connections.<name>.atomic` | boolean |  |  | restart |  | Only for `redis`, `valkey`. |
+| `connections.<name>.client` | map |  |  | restart |  | Any other option of the client library of the connection (valkey-go ClientOption for valkey, go-redis UniversalOptions for redis), by the name the library gives it, written as in Go (MaxFlushDelay) or in lowerCamel form (maxFlushDelay). Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a field that YAML cannot carry are errors, and the keys of the connection that have a setting of its own, with every credential, are refused. The keys are not listed here: they are the fields of the options struct of the pinned library version. A different behaviour is a second connection. Only for `redis`, `valkey`. |
 | `connections.<name>.cluster` | boolean |  |  | restart |  | Only for `redis`. |
 | `connections.<name>.db` | integer |  |  | restart | at least 0 | Only for `redis`. |
 | `connections.<name>.flagFiles` | list of object |  |  | restart |  | Only for `redis`, `valkey`. |
@@ -90,7 +91,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.username` | string |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.blockingPipeline` | integer |  |  | restart | at least 0 | Only for `valkey`. |
 | `connections.<name>.forceSingleClient` | boolean |  |  | restart |  | Only for `valkey`. |
-| `connections.<name>.pipelining` | string |  | `always` | restart | one of `always`, `auto` | Only for `valkey`. |
+| `connections.<name>.pipelining` | string |  | `auto` | restart | one of `always`, `auto` | Only for `valkey`. |
 | `connections.<name>.timeouts.io` | duration |  |  | restart |  |  |
 | `connections.<name>.database` | string | yes |  | restart | matches `\S` | Only for `mongodb`. |
 | `connections.<name>.uri` | secret | yes |  | restart |  | Only for `mongodb`, `postgresql`. |

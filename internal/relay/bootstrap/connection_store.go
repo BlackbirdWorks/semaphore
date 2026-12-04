@@ -61,6 +61,11 @@ type RedisConnection struct {
 	Cluster bool `json:"cluster,omitzero" yaml:"cluster,omitempty"`
 	// Script makes the atomic check one Lua script instead of MULTI/EXEC. It has no effect with atomic false.
 	Script bool `json:"script,omitzero" yaml:"script,omitempty"`
+	// Client sets any other option of the go-redis client (`UniversalOptions`) of this connection, by the name go-redis
+	// gives it (MinIdleConns or minIdleConns). The decoding is strict and typed. A key that has a setting of its own
+	// above (addresses, db, cluster, username, password, tls, poolSize, maxRetries, timeouts) is refused, and so is
+	// every credential. A different client behaviour is a second connection.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 }
 
 // Pipelining modes of a valkey connection.
@@ -84,8 +89,10 @@ type ValkeyConnection struct {
 	LookupTimeout *Duration `json:"lookupTimeout,omitempty" yaml:"lookupTimeout,omitempty"`
 	Type          string    `json:"type"                    jsonschema:"enum=valkey"       yaml:"type"`
 	Username      string    `json:"username,omitempty"      yaml:"username,omitempty"`
-	// Pipelining is always (default) or auto, as in the valkey segment provider.
-	Pipelining string `json:"pipelining,omitempty" jsonschema:"enum=always,enum=auto,default=always" yaml:"pipelining,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// Pipelining is auto (default) or always. auto is the valkey-go default: a call that is alone on a connection is
+	// sent and read directly, and the background pipeline starts under concurrent load. always reads in the background
+	// even for a lone call.
+	Pipelining string `json:"pipelining,omitempty" yaml:"pipelining,omitempty"`
 	// KeyPrefix is the default prefix of the keys of the segments. Unset means semaphore:segment:.
 	KeyPrefix string `json:"keyPrefix,omitempty" yaml:"keyPrefix,omitempty"`
 	Password  Secret `json:"password,omitzero"   yaml:"password,omitempty"`
@@ -102,4 +109,9 @@ type ValkeyConnection struct {
 	// Retry lets valkey-go send a read again after a network error (and keep trying while a server is loading, until the
 	// deadline of the read). Default false.
 	Retry bool `json:"retry,omitzero" yaml:"retry,omitempty"`
+	// Client sets any other option of the valkey-go client (`ClientOption`) of this connection, by the name valkey-go
+	// gives it (MaxFlushDelay or maxFlushDelay). The decoding is strict and typed. A key that has a setting of its own
+	// above (addresses, username, password, tls, pipelining, blockingPipeline, retry, forceSingleClient, timeouts)
+	// is refused, and so is every credential. A different client behaviour is a second connection.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 }

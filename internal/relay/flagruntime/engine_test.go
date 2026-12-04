@@ -387,6 +387,7 @@ server:
     - {name: api, address: ":8080"}
 connections:
   main: {type: s3, bucket: b}
+  cache: {type: valkey, addresses: ["h:1"], client: {maxFlushDelay: 20us}}
 flagSets:
   sources: [{connection: main}]
   pollInterval: 30s
@@ -456,6 +457,12 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			edits:       [][2]string{{"bucket: b", "bucket: other"}, {"pollInterval: 30s", "pollInterval: 45s"}},
 			wantAdmin:   []string{adminOne},
 			wantPending: []string{flagruntime.SettingConnections, flagruntime.SettingFlagSetsPolling},
+		},
+		{
+			name:        "a changed client section of a connection is reported",
+			edits:       [][2]string{{"maxFlushDelay: 20us", "maxFlushDelay: 40us"}},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingConnections},
 		},
 		{
 			name: "a connection that became an http one is reported",

@@ -242,7 +242,7 @@ func TestSegmentDefaults(t *testing.T) {
 	assert.Equal(t, bootstrap.DefaultSegmentBreakerFailures, *res.Default.BreakerFailures)
 	assert.False(t, *res.Default.NoCache)
 	assert.False(t, *res.Default.NoBreaker)
-	assert.Equal(t, bootstrap.PipeliningAlways, cfg.Connections["v"].Valkey.Pipelining)
+	assert.Equal(t, bootstrap.PipeliningAuto, cfg.Connections["v"].Valkey.Pipelining)
 }
 
 const ioPath = "connections.v.timeouts.io"

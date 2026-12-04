@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -67,7 +68,36 @@ type valkeyHandle struct {
 	timeout time.Duration
 }
 
-// ClientOption is the valkey-go option of a connection: the address, the credentials, TLS and the timeouts.
+// ClientPolicy classifies the fields of [valkey.ClientOption] for the client section of a connection: the ones the
+// connection has a setting of its own for, and every credential, are refused. A test walks the struct and fails when
+// a field with a credential-like name is in neither list.
+func ClientPolicy() optyaml.Policy {
+	const secret = "a secret is never written inline: use "
+
+	return optyaml.Policy{
+		Refused: map[string]string{
+			"InitAddress":             "use addresses",
+			"Username":                "use username",
+			"Password":                secret + "password (a secret reference)",
+			"AuthCredentialsFn":       secret + "password (a secret reference)",
+			"TLSConfig":               "use tls",
+			"ForceSingleClient":       "use forceSingleClient",
+			"DisableRetry":            "use retry",
+			"AlwaysPipelining":        "use pipelining",
+			"BlockingPipeline":        "use blockingPipeline",
+			"ConnWriteTimeout":        "use timeouts.io",
+			"Dialer.Timeout":          "use timeouts.connect",
+			"Sentinel.Username":       "sentinel credentials are not supported",
+			"Sentinel.Password":       "sentinel credentials are not supported",
+			"Sentinel.TLSConfig":      "sentinel TLS is not supported",
+			"Sentinel.Dialer.Timeout": "use timeouts.connect",
+		},
+		ReviewedSafe: map[string]string{},
+	}
+}
+
+// ClientOption is the valkey-go option of a connection: the address, the credentials, TLS and the timeouts, then the
+// keys of its client section (strict, typed, see [optyaml.Decode]).
 // The relay and the segment tool of the CLI dial with it. The second result is the lookup timeout of the connection.
 func ClientOption(
 	conn *bootstrap.ValkeyConnection,
@@ -93,7 +123,7 @@ func ClientOption(
 		// the lookups go through DoMulti, which is never cached: the resolver caches
 		DisableCache:     true,
 		DisableRetry:     !conn.Retry,
-		AlwaysPipelining: conn.Pipelining == "" || conn.Pipelining == bootstrap.PipeliningAlways,
+		AlwaysPipelining: conn.Pipelining == bootstrap.PipeliningAlways,
 		BlockingPipeline: conn.BlockingPipeline,
 	}
 	if opt.BlockingPipeline == 0 {
@@ -109,6 +139,12 @@ func ClientOption(
 		if io := dialkit.Duration(t.IO); io > 0 {
 			opt.ConnWriteTimeout = io
 		}
+	}
+
+	// the keys of the client section are the options that no setting above covers; those are refused
+	err = optyaml.Decode(&opt, conn.Client, ClientPolicy())
+	if err != nil {
+		return valkey.ClientOption{}, 0, fmt.Errorf("valkey client: %w", err)
 	}
 
 	return opt, timeout, nil
