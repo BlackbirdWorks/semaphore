@@ -781,7 +781,7 @@ func TestStore_Authorize(t *testing.T) {
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "a", Limit: httpLimit})
 	require.NoError(t, err)
-	assert.Equal(t, "Bearer planned", log.all()[0].header.Get("Authorization"))
+	assert.Equal(t, "Bearer planned", log.all()[0].header.Get(headerAuth))
 
 	fail.Store(true)
 
@@ -803,7 +803,7 @@ func TestHTTPHeaders_LogValue(t *testing.T) {
 
 	slog.New(slog.NewJSONHandler(&logged, nil)).LogAttrs(
 		t.Context(),
-		slog.LevelInfo, "setting", slog.Any("headers", httpstore.HTTPHeaders{"Authorization": "Bearer " + appTokenMarker}),
+		slog.LevelInfo, "setting", slog.Any("headers", httpstore.HTTPHeaders{headerAuth: "Bearer " + appTokenMarker}),
 	)
 
 	assert.NotContains(t, logged.String(), appTokenMarker)
