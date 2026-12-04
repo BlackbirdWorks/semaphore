@@ -10,7 +10,7 @@ const (
 	DefaultLogLevel       = "info"
 	DefaultLogFormat      = "json"
 	DefaultPollInterval   = 60 * time.Second
-	// DefaultStartTimeout is the start timeout: the one deadline for everything that must come up before the relay is ready.
+	// DefaultStartTimeout is the start timeout: one deadline for everything that must come up before ready.
 	DefaultStartTimeout   = time.Minute
 	DefaultJitter         = 0.1
 	DefaultConnectTimeout = 10 * time.Second

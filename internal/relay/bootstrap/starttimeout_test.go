@@ -34,8 +34,11 @@ func TestConfig_StartTimeout(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidDuration, wantPath: "startTimeout",
 		},
 		{
-			name: "the old key under flagSets", doc: boundsFile + boundsSets("  startTimeout: 30s\n"),
-			wantErr: bootstrap.ErrUnknownKey, wantPath: "flagSets.startTimeout", wantMessage: `top-level key "startTimeout"`,
+			name:        "the old key under flagSets",
+			doc:         boundsFile + boundsSets("  startTimeout: 30s\n"),
+			wantErr:     bootstrap.ErrUnknownKey,
+			wantPath:    "flagSets.startTimeout",
+			wantMessage: `top-level key "startTimeout"`,
 		},
 	}
 

@@ -20,6 +20,7 @@ func TestNew_EveryFlagSourceKindCarriesTheStartBound(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
+
 	const (
 		byPrefix = "flagSets:\n  sources:\n    - {connection: src, prefix: sets/}\n"
 		byKey    = "flagSets:\n  sources:\n    - {connection: src, key: sets.yaml}\n"
@@ -30,6 +31,7 @@ func TestNew_EveryFlagSourceKindCarriesTheStartBound(t *testing.T) {
 		name       string
 		connection string
 		sources    string
+		uri        string
 	}{
 		{name: "file", sources: byPrefix, connection: "{type: file, path: " + dir + "}"},
 		{name: "s3", sources: byPrefix, connection: "{type: s3, region: us-east-1, bucket: flags}"},
@@ -50,8 +52,18 @@ func TestNew_EveryFlagSourceKindCarriesTheStartBound(t *testing.T) {
 			connection: "{type: bitbucket, repositorySlug: acme/flags, bitbucketToken: {fromEnv: TOKEN}, endpoint: \"http://127.0.0.1:1\"}",
 		},
 		{name: "redis", sources: byPrefix, connection: "{type: redis, addresses: [\"127.0.0.1:1\"]}"},
-		{name: "mongodb", sources: inFlags, connection: "{type: mongodb, database: flags, uri: {fromEnv: MONGO_URI}}"},
-		{name: "postgresql", sources: inFlags, connection: "{type: postgresql, uri: {fromEnv: PG_URI}}"},
+		{
+			name:       "mongodb",
+			uri:        "mongodb://127.0.0.1:1",
+			sources:    inFlags,
+			connection: "{type: mongodb, database: flags, uri: {fromEnv: STORE_URI}}",
+		},
+		{
+			name:       "postgresql",
+			uri:        "postgres://u:p@127.0.0.1:1/db",
+			sources:    inFlags,
+			connection: "{type: postgresql, uri: {fromEnv: STORE_URI}}",
+		},
 		{
 			name:    "dynamodb",
 			sources: inFlags,
@@ -64,9 +76,7 @@ func TestNew_EveryFlagSourceKindCarriesTheStartBound(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			opts := secretOptions(map[string]string{
-				"TOKEN": "t", "MONGO_URI": "mongodb://127.0.0.1:1", "PG_URI": "postgres://u:p@127.0.0.1:1/db",
-			})
+			opts := secretOptions(map[string]string{"TOKEN": "t", "STORE_URI": tcase.uri})
 
 			var backends map[string]polling.Backend
 
@@ -115,7 +125,10 @@ func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	deps, harness := newDeps(t, opts)
 
 	doc := "version: 2\nstartTimeout: 300ms\nconnections:\n  fast:\n" + httpConn(fastSrv.URL, "") + "  slow:\n" +
-		httpConn(slowSrv.URL, "") + flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
+		httpConn(
+			slowSrv.URL,
+			"",
+		) + flagTail(httpSources("fast", "sets/one.yaml")+httpSources("slow", "sets/two.yaml"), "")
 
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)

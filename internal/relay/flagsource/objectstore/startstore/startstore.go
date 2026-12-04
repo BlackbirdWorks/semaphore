@@ -40,44 +40,54 @@ type Lister struct {
 func Wrap(
 	connection string, win *startbound.Window, store objectstore.ObjectStore, lister objectstore.Lister,
 ) (*Store, *Lister) {
-	g := &guard{win: win, connection: connection}
+	shared := &guard{win: win, connection: connection}
 
 	var wrapped *Lister
 	if lister != nil {
-		wrapped = &Lister{inner: lister, g: g}
+		wrapped = &Lister{inner: lister, g: shared}
 	}
 
-	return &Store{inner: store, g: g}, wrapped
+	return &Store{inner: store, g: shared}, wrapped
 }
 
-// call runs one request under the window. A request that the end of the start cut fails as a timeout.
-func call[T any](ctx context.Context, g *guard, run func(context.Context) (T, error)) (T, error) {
-	bounded, release := g.win.Bound(ctx)
+// run runs one request under the window. A request that the end of the start cut fails as a timeout.
+func (bound *guard) run(ctx context.Context, request func(context.Context) error) error {
+	bounded, release := bound.win.Bound(ctx)
 	defer release()
 
-	out, err := run(bounded)
+	err := request(bounded)
 	if err == nil || ctx.Err() != nil || !errors.Is(bounded.Err(), context.DeadlineExceeded) {
-		return out, err
+		return err
 	}
 
-	g.once.Do(func() {
+	bound.once.Do(func() {
 		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 			"the start timeout ended a request of a flag source: it is an error now, and the polling looks again",
-			slog.String("connection", g.connection))
+			slog.String("connection", bound.connection))
 	})
 
 	if _, isFetch := errors.AsType[*objectstore.FetchError](err); isFetch {
-		return out, err
+		return err
 	}
 
-	return out, &objectstore.FetchError{
+	return &objectstore.FetchError{
 		Err: fmt.Errorf("the start timeout passed: %w", err), Reason: objectstore.ReasonTimeout, Retryable: true,
 	}
 }
 
 // Get implements [objectstore.ObjectStore].
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
-	return call(ctx, s.g, func(c context.Context) (objectstore.Object, error) { return s.inner.Get(c, req) })
+	var obj objectstore.Object
+
+	err := s.g.run(ctx, func(c context.Context) error {
+		var getErr error
+
+		obj, getErr = s.inner.Get(c, req)
+
+		return getErr
+	})
+
+	return obj, err
 }
 
 // Close implements [objectstore.ObjectStore].
@@ -95,7 +105,17 @@ func (s *Store) CloseIdleConnections() { s.inner.CloseIdleConnections() }
 
 // List implements [objectstore.Lister].
 func (l *Lister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
-	return call(ctx, l.g, func(c context.Context) (objectstore.ListPage, error) { return l.inner.List(c, req) })
+	var page objectstore.ListPage
+
+	err := l.g.run(ctx, func(c context.Context) error {
+		var listErr error
+
+		page, listErr = l.inner.List(c, req)
+
+		return listErr
+	})
+
+	return page, err
 }
 
 // CanHead implements [objectstore.Lister].
@@ -103,5 +123,15 @@ func (l *Lister) CanHead() bool { return l.inner.CanHead() }
 
 // Head implements [objectstore.Lister].
 func (l *Lister) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
-	return call(ctx, l.g, func(c context.Context) (objectstore.ListEntry, error) { return l.inner.Head(c, key) })
+	var entry objectstore.ListEntry
+
+	err := l.g.run(ctx, func(c context.Context) error {
+		var headErr error
+
+		entry, headErr = l.inner.Head(c, key)
+
+		return headErr
+	})
+
+	return entry, err
 }

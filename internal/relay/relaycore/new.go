@@ -195,7 +195,13 @@ func (c *Core) newEngine(
 
 	c.segs = segmentstore.NewConnections(
 		cfg,
-		&segmentstore.Options{Logger: c.log, Secrets: deps.Secrets, Tracing: &deps.Tracing, Kinds: kinds, Start: c.start},
+		&segmentstore.Options{
+			Logger:  c.log,
+			Secrets: deps.Secrets,
+			Tracing: &deps.Tracing,
+			Kinds:   kinds,
+			Start:   c.start,
+		},
 	)
 
 	// the series of every connection that can serve segments exist from the start, at zero

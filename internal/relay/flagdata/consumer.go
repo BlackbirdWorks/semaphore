@@ -54,16 +54,16 @@ type Config struct {
 	Logger       *slog.Logger
 	Now          func() time.Time
 	OnGeneration func(*Generation)
+	// Start is the start bound of the relay (bootstrap key startTimeout), shared with every other component that must come
+	// up: the consumer waits for every source to report once (listed, or failed) until its deadline, and ends the
+	// window of the requests when the first pull is complete. Nil is no bound.
+	Start *startbound.Window
 	// Expected are the places that a first look has to list: what a relay that has not finished its first pull is waiting
 	// for before the first look has ended.
 	Expected []flagsource.Scope
 	// MaxObjects and MaxTotalBytes are the ceiling of one generation, all the sources together.
 	MaxObjects    int
 	MaxTotalBytes int64
-	// Start is the start bound of the relay (bootstrap key startTimeout), shared with every other component that must come
-	// up: the consumer waits for every source to report once (listed, or failed) until its deadline, and ends the
-	// window of the requests when the first pull is complete. Nil is no bound.
-	Start *startbound.Window
 }
 
 // unit is one flag set file as the consumer knows it.
@@ -212,12 +212,6 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 	}
 
 	for {
-		var expired <-chan struct{}
-
-		if !c.pulled {
-			expired = c.cfg.Start.Done()
-		}
-
 		select {
 		case <-ctx.Done():
 			return nil
@@ -226,18 +220,8 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 				return nil
 			}
 
-			// an event that comes at or after the deadline finds the start over: the bound is told first, so that the
-			// order of the two wake-ups does not change what the status says
-			if !c.pulled && c.cfg.Start.Expired() {
-				c.expire(ctx)
-			}
-
-			c.process(ctx, &event)
-
-			if c.pulled {
-				c.cfg.Start.End()
-			}
-		case <-expired:
+			c.onEvent(ctx, &event)
+		case <-c.startDone():
 			if ctx.Err() != nil || !c.cfg.Start.Expired() {
 				// the run ends, or the window was released: that is no start bound
 				return nil
@@ -246,6 +230,29 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 			c.expire(ctx)
 			c.cfg.Start.End()
 		}
+	}
+}
+
+// startDone is the channel that the end of the start bound closes; nil (never) once the first pull is complete.
+func (c *Consumer) startDone() <-chan struct{} {
+	if c.pulled {
+		return nil
+	}
+
+	return c.cfg.Start.Done()
+}
+
+// onEvent handles one event of the run. An event that comes at or after the deadline finds the start over: the bound
+// is told first, so that the order of the two wake-ups does not change what the status says.
+func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
+	if !c.pulled && c.cfg.Start.Expired() {
+		c.expire(ctx)
+	}
+
+	c.process(ctx, event)
+
+	if c.pulled {
+		c.cfg.Start.End()
 	}
 }
 

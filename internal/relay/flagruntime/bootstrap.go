@@ -117,7 +117,11 @@ func rules() []rule {
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.Jitter })),
 		restartRule("flagSets.maxObjects", SettingFlagSetsMaxObjects,
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.MaxObjects })),
-		restartRule("startTimeout", SettingStartTimeout, differs(func(c *bootstrap.Config) any { return c.StartTimeout })),
+		restartRule(
+			"startTimeout",
+			SettingStartTimeout,
+			differs(func(c *bootstrap.Config) any { return c.StartTimeout }),
+		),
 		restartRule("flagSets.eventAccelerator", SettingFlagSetsAccel,
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.EventAccelerator })),
 		restartRule("exporters", SettingExporters, differs(func(c *bootstrap.Config) any { return c.Exporters })),

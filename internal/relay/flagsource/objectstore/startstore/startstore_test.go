@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"testing"
@@ -23,51 +24,27 @@ const bound = time.Minute
 
 // stub is a store and a lister that records the deadline of each call and blocks until its context ends.
 type stub struct {
-	mu        sync.Mutex
 	deadlines []time.Time
 	hasLimit  []bool
 	closed    int
 	idle      int
+	mu        sync.Mutex
 	block     bool
 }
 
-func (s *stub) note(ctx context.Context) {
-	deadline, ok := ctx.Deadline()
-
-	s.mu.Lock()
-	s.deadlines, s.hasLimit = append(s.deadlines, deadline), append(s.hasLimit, ok)
-	s.mu.Unlock()
-}
-
-func (s *stub) wait(ctx context.Context) error {
-	if !s.block {
-		return nil
-	}
-
-	<-ctx.Done()
-
-	return ctx.Err()
-}
-
 func (s *stub) Get(ctx context.Context, _ objectstore.GetRequest) (objectstore.Object, error) {
-	s.note(ctx)
-
-	return objectstore.Object{}, s.wait(ctx)
+	return objectstore.Object{}, s.serve(ctx)
 }
 
 func (s *stub) List(ctx context.Context, _ objectstore.ListRequest) (objectstore.ListPage, error) {
-	s.note(ctx)
-
-	return objectstore.ListPage{}, s.wait(ctx)
+	return objectstore.ListPage{}, s.serve(ctx)
 }
 
 func (s *stub) Head(ctx context.Context, _ string) (objectstore.ListEntry, error) {
-	s.note(ctx)
-
-	return objectstore.ListEntry{}, s.wait(ctx)
+	return objectstore.ListEntry{}, s.serve(ctx)
 }
 
-func (s *stub) CanHead() bool { return true }
+func (*stub) CanHead() bool { return true }
 
 func (s *stub) Close(context.Context) error {
 	s.closed++
@@ -77,23 +54,41 @@ func (s *stub) Close(context.Context) error {
 
 func (s *stub) CloseIdleConnections() { s.idle++ }
 
-// each call of the three: every request of a connection carries the one deadline of the start.
-var calls = map[string]func(ctx context.Context, store *startstore.Store, lister *startstore.Lister) error{
-	"get": func(ctx context.Context, store *startstore.Store, _ *startstore.Lister) error {
-		_, err := store.Get(ctx, objectstore.GetRequest{Key: "k"})
+// serve notes the deadline of the call, and with block set waits for the end of its context.
+func (s *stub) serve(ctx context.Context) error {
+	deadline, ok := ctx.Deadline()
 
-		return err
-	},
-	"list": func(ctx context.Context, _ *startstore.Store, lister *startstore.Lister) error {
-		_, err := lister.List(ctx, objectstore.ListRequest{})
+	s.mu.Lock()
+	s.deadlines, s.hasLimit = append(s.deadlines, deadline), append(s.hasLimit, ok)
+	s.mu.Unlock()
 
-		return err
-	},
-	"head": func(ctx context.Context, _ *startstore.Store, lister *startstore.Lister) error {
-		_, err := lister.Head(ctx, "k")
+	if !s.block {
+		return nil
+	}
 
-		return err
-	},
+	<-ctx.Done()
+
+	return fmt.Errorf("stub: %w", ctx.Err())
+}
+
+// call makes one request of a kind on the store or its lister, and returns its error.
+func call(ctx context.Context, kind string, store *startstore.Store, lister *startstore.Lister) error {
+	var err error
+
+	switch kind {
+	case "get":
+		_, err = store.Get(ctx, objectstore.GetRequest{Key: "k"})
+	case "list":
+		_, err = lister.List(ctx, objectstore.ListRequest{})
+	case "head":
+		_, err = lister.Head(ctx, "k")
+	}
+
+	if err != nil {
+		return fmt.Errorf("%s: %w", kind, err)
+	}
+
+	return nil
 }
 
 // A request that never ends is cancelled at exactly the start timeout and fails as a timeout the source can report; the
@@ -120,7 +115,7 @@ func TestStore_StartDeadline(t *testing.T) {
 
 				done := make(chan error, 1)
 
-				go func() { done <- calls[kind](ctx, store, lister) }()
+				go func() { done <- call(ctx, kind, store, lister) }()
 
 				synctest.Wait()
 				time.Sleep(bound - time.Nanosecond)
@@ -144,7 +139,7 @@ func TestStore_StartDeadline(t *testing.T) {
 				// after the deadline a request is not bound any more
 				inner.block = false
 
-				require.NoError(t, calls[kind](ctx, store, lister))
+				require.NoError(t, call(ctx, kind, store, lister))
 				assert.False(t, inner.hasLimit[1])
 			})
 		})
