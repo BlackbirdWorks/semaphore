@@ -1,0 +1,38 @@
+package storetest
+
+import "github.com/stretchr/testify/require"
+
+// allCases are the cases of the contract: the core ones, then the ones that probe what a reader may send.
+func allCases() []contractCase {
+	return append(coreCases(), []contractCase{
+		{name: "etag-never-issued-returns-the-object", run: caseForeignETag},
+	}...)
+}
+
+// caseForeignETag: a reader that sends an ETag which the store never issued (a token of another store, a weak form, a
+// quoted one, a very long one) gets the object whole. The tag is not an error of the request and it is not a match:
+// "not modified" is for the ETag of the bytes at the key and for no other.
+func caseForeignETag(t TB, fixture Fixture) {
+	t.Helper()
+
+	content := []byte(`{"flag":true}`)
+
+	mustPut(t, fixture, keyMain, content)
+
+	issued := mustGet(t, fixture, keyMain, "", bigLimit).ETag
+
+	foreign := []string{
+		"never-issued",
+		`"never-issued"`,
+		`W/"never-issued"`,
+		"0",
+		"*",
+	}
+
+	for _, etag := range foreign {
+		obj, err := get(t.Context(), t, fixture, keyMain, etag, bigLimit)
+		require.NoError(t, err, "[foreign-etag-is-no-error] %q", etag)
+		sameBytes(t, content, obj.Bytes, etag)
+		require.Equal(t, issued, obj.ETag, "the ETag of the object is the one it had, whatever the reader sent: %q", etag)
+	}
+}
