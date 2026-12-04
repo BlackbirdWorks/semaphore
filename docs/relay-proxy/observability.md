@@ -136,7 +136,7 @@ What is not traced, and why. These are decisions, not work still to do:
 
 | Client | Reason |
 |---|---|
-| Webhook exporter, webhook, Slack, Discord and Microsoft Teams notifiers | Traced with the scheme and the host only: the URL path of these kinds is the secret (Slack and Discord put the token in it), so `url.full` has no path and no query, and their errors are reduced the same way, see [URLs in logs, errors and traces](security.md#urls-in-logs-errors-and-traces). |
+| Webhook exporter, webhook, Slack, Discord and Microsoft Teams notifiers | Traced with the scheme and the host only: the URL path of these kinds is the secret (Slack and Discord put the token in it), so `url.full` has no path and no query, and their errors are reduced the same way. The span stays in the relay: no trace context or baggage header (`traceparent`, `tracestate`, `baggage`) is sent to the receiver. See [URLs in logs, errors and traces](security.md#urls-in-logs-errors-and-traces). |
 | HTTP retriever | Left untraced on purpose: the retriever URL can carry a token in its query, and a retriever is built by the program that embeds it, which passes its own client. |
 | Kafka exporter | Left untraced on purpose: the client library (`sarama`) has no standard OpenTelemetry instrumentation, and the relay adds no third-party wrapper. |
 | Google Cloud Storage, Pub/Sub and BigQuery exporters | Left as they are: the Google client libraries instrument their own calls through the global providers that the relay installs, so they are traced when OpenTelemetry is on. The relay adds nothing and has no test for them (a test needs process-wide state). |

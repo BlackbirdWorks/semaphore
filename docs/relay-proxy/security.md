@@ -74,6 +74,7 @@ A URL in a log line, an error, a status or a trace span is shown with its scheme
 - The webhook kinds show the scheme and the host only: the Slack, Discord and Microsoft Teams notifiers, the webhook
   notifier and the webhook exporter. Their path is the secret.
 - A URL that cannot be parsed shows as `[REDACTED]`.
+- Inside free text (an error message) only a URL that has a scheme (`https://...`) is recognised; `host:443/path?sig=x` written without one is not.
 - Warning: for every other kind (an HTTP flag source, an object store endpoint) the path is shown. Do not put a secret
   in the path of such a URL: send it as a header (the `headers` setting of an HTTP connection).
 - Text that is not a URL (a token that sits in a plain string) is not recognised. A secret in a log message you write

@@ -100,7 +100,8 @@ func TestErrorTextArgs(t *testing.T) {
 }
 
 // TestLogCalls_NoErrorText fails when non-test code passes the text of an error to a log call: pass the error value
-// (slogkit.Err), so that the handler reduces the URLs in it. There is no allow-list.
+// (slogkit.Err), so that the handler reduces the URLs in it. There is no allow-list. Blind spots: `msg := err.Error()`
+// first and the variable passed later, and `fmt.Sprintf("%v", err)`.
 func TestLogCalls_NoErrorText(t *testing.T) {
 	t.Parallel()
 

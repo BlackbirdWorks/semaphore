@@ -12,8 +12,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/baggage"
+	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -314,7 +319,7 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 		rec.mu.Lock()
 		require.Len(t, rec.seen, 1)
 		assert.Equal(t, hookPath+"?key="+secret, rec.seen[0].requestURI, "the server gets the real URL")
-		assert.NotEmpty(t, rec.seen[0].traceparent)
+		assert.Empty(t, rec.seen[0].traceparent, "a third party gets no trace context")
 		rec.mu.Unlock()
 
 		ended := sink.Ended()
@@ -361,4 +366,76 @@ func TestProviders_Transport_SecretPath(t *testing.T) {
 			assert.NotContains(t, text, secret)
 		}
 	})
+}
+
+// The normal transport sends the trace context and the baggage of the request context; the secret-path transport (a
+// third party receives the request) sends none of them, and still records its span.
+func TestProviders_Transport_PropagationHeaders(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		opts        []tracing.TransportOption
+		wantHeaders bool
+	}{
+		{name: "the normal transport", wantHeaders: true},
+		{name: "the secret-path transport", opts: []tracing.TransportOption{tracing.WithSecretPath()}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := tracetest.NewSpanRecorder()
+			tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+			t.Cleanup(func() { assert.NoError(t, tracer.Shutdown(context.WithoutCancel(t.Context()))) })
+
+			providers := tracing.New(tracer, nil, propagation.NewCompositeTextMapPropagator(
+				propagation.TraceContext{}, propagation.Baggage{}))
+
+			headers := make(chan http.Header, 1)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				headers <- r.Header.Clone()
+
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(server.Close)
+
+			member, err := baggage.NewMember("tenant", "acme")
+			require.NoError(t, err)
+
+			bag, err := baggage.New(member)
+			require.NoError(t, err)
+
+			ctx, span := providers.Start(baggage.ContextWithBaggage(t.Context(), bag), "test", "request", trace.SpanKindServer)
+			defer span.End()
+
+			client := &http.Client{Transport: providers.Transport(server.Client().Transport, tt.opts...)}
+
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, server.URL+"/hook", http.NoBody)
+			require.NoError(t, err)
+
+			resp, err := client.Do(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			got := <-headers
+
+			for _, name := range []string{"Traceparent", "Baggage"} {
+				assert.Equal(t, tt.wantHeaders, got.Get(name) != "", name)
+			}
+
+			var clients int
+
+			for _, ended := range sink.Ended() {
+				if ended.SpanKind() == trace.SpanKindClient {
+					clients++
+				}
+			}
+
+			assert.Equal(t, 1, clients, "the client span is recorded in both modes")
+			assert.Empty(t, got.Values("Tracestate"))
+		})
+	}
 }

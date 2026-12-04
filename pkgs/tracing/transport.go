@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -46,9 +47,15 @@ func (p Providers) Transport(base http.RoundTripper, opts ...TransportOption) ht
 		opt(&cfg)
 	}
 
+	propagator := p.Propagator
+	if cfg.secretPath {
+		// a third party gets no trace context and no baggage: the span is recorded here only
+		propagator = propagation.NewCompositeTextMapPropagator()
+	}
+
 	otelOpts := []otelhttp.Option{
 		otelhttp.WithTracerProvider(p.TracerProvider),
-		otelhttp.WithPropagators(p.Propagator),
+		otelhttp.WithPropagators(propagator),
 	}
 
 	if p.MeterProvider != nil {
@@ -68,8 +75,9 @@ type transportConfig struct {
 	secretPath bool
 }
 
-// WithSecretPath is for a client whose URL path is a secret: the span records the scheme and the host of the URL, not
-// its path, and the status of a failed call is reduced the same way.
+// WithSecretPath is for a client whose URL path is a secret (a webhook, a third party): the span records the scheme and
+// the host of the URL, not its path, and the status of a failed call is reduced the same way. The request carries no
+// trace context and no baggage header ('traceparent', 'tracestate', 'baggage'): the span stays on this side.
 func WithSecretPath() TransportOption {
 	return func(c *transportConfig) { c.secretPath = true }
 }
