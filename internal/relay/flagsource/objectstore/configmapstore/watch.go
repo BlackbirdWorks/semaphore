@@ -135,8 +135,8 @@ const staleLimit = 3
 // resourceVersion) than the last one applied: the last good state is kept and the read is tried again.
 var ErrStaleRead = errors.New("objectstore: the ConfigMap read is older than the last one applied")
 
-// began is called when a read starts: it returns the number of reads that have ended, to tell later whether another read
-// ended before this one began.
+// began is called when a read starts: it returns the number of reads that have ended, to tell later whether another
+// read ended before this one began.
 func (w *watchState) began() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
