@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -108,6 +109,7 @@ type Store struct {
 	pool    *pgxpool.Pool
 	logger  *slog.Logger
 	columns Columns
+	closing ctxwait.Group
 	timeout time.Duration
 }
 
@@ -237,20 +239,15 @@ func (*Store) Format(f fmt.State, _ rune) {
 // connections that are in use to come back, which the end of their requests does; when ctx ends first Close stops
 // waiting and the pool finishes closing by itself, in the goroutine that Close started for it.
 func (s *Store) Close(ctx context.Context) error {
-	closed := make(chan struct{})
+	// the goroutine that closes the pool belongs to the store: a later Close, or the same one again, waits for it
+	s.closing.Go(s.pool.Close)
 
-	go func() {
-		defer close(closed)
-
-		s.pool.Close()
-	}()
-
-	select {
-	case <-closed:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("close the postgres pool: %w", context.Cause(ctx))
+	err := s.closing.Wait(ctx)
+	if err != nil {
+		return fmt.Errorf("close the postgres pool: %w", err)
 	}
+
+	return nil
 }
 
 // CloseIdleConnections does nothing: the pool owns its connections and closes the idle ones by itself.

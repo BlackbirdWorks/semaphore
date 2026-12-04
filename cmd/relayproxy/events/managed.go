@@ -462,7 +462,7 @@ func (m *managed) stopManager(drain context.Context) {
 	}
 
 	m.logger.LogAttrs(context.WithoutCancel(drain), slog.LevelWarn,
-		"the exporter did not flush all its events before the drain deadline: they are not delivered",
+		"the exporter was abandoned at the end of its drain window: its pending events are not confirmed delivered",
 		slog.String("exporter", m.def.Name), slog.Int64("pending", pending),
 		// the message of the error is not logged: an exporter error can carry the URL of its destination
 		slog.Bool("deadlinePassed", drain.Err() != nil))

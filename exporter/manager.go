@@ -46,7 +46,10 @@ type Manager[T ExportableEvent] interface {
 	// Stop stops taking flushes, waits for the flushes in progress and flushes what is queued one last time, all
 	// within ctx, then releases everything the manager started. When ctx ends first it cancels the flushes in
 	// progress (the context of their Export call), abandons the events it could not send and returns a
-	// [*StopError] that says how many. Stop may be called several times, and before Start.
+	// [*StopError] that says how many. Stop may be called several times, and before Start. After a cut a later Stop
+	// flushes nothing, whatever its context: the flushes were aborted for good. An exporter that ignores its context
+	// keeps its call, and its goroutine, until the call returns; the owner of the manager (a reload of the relay)
+	// stays closing until then.
 	Stop(ctx context.Context) error
 }
 

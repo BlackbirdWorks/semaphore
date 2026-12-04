@@ -2,7 +2,6 @@ package ctxwait_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"testing/synctest"
 
@@ -11,8 +10,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
-
-var errStopped = errors.New("stopped on purpose")
 
 func TestGroup_Wait(t *testing.T) {
 	t.Parallel()
@@ -35,8 +32,13 @@ func TestGroup_Wait(t *testing.T) {
 			wantIs: context.Canceled, wantError: "2 goroutine(s) still running: context canceled", wantRunning: 2,
 		},
 		{
-			name: "the cause is in the error", goroutines: 1, endContext: true, cause: errStopped,
-			wantIs: errStopped, wantError: "1 goroutine(s) still running: stopped on purpose", wantRunning: 1,
+			name:        "the cause is in the error",
+			goroutines:  1,
+			endContext:  true,
+			cause:       assert.AnError,
+			wantIs:      assert.AnError,
+			wantError:   "1 goroutine(s) still running: " + assert.AnError.Error(),
+			wantRunning: 1,
 		},
 	}
 
@@ -84,6 +86,20 @@ func TestGroup_Wait(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A Done with no Add before it is a bug of the caller, which [sync.WaitGroup] panics on too: a count below zero would
+// make Wait spin on a channel that is already closed.
+func TestGroup_Done_PanicsBelowZero(t *testing.T) {
+	t.Parallel()
+
+	var group ctxwait.Group
+
+	assert.Panics(t, group.Done)
+
+	group.Add()
+	group.Done()
+	assert.Panics(t, group.Done)
 }
 
 func TestGroup_AddDone(t *testing.T) {

@@ -84,7 +84,9 @@ type dataExporterImpl[T ExportableEvent] struct {
 	flights flights
 	// worker joins the goroutine that runs Start, so that Stop does not return while a periodic flush is
 	// in flight. stopped (under mu) keeps a Start that runs after Stop from beginning a flush.
-	worker   ctxwait.Group
+	worker ctxwait.Group
+	// last joins the goroutine of the last flush of Stop.
+	last     ctxwait.Group
 	exporter Config
 	// stopOnce guarantees that we stop the daemon only once: Close() can be called several times
 	// on a Semaphore client, and closing an already closed channel panics.
@@ -199,7 +201,18 @@ func (d *dataExporterImpl[T]) flushLast(ctx context.Context) error {
 		return d.abandon(ctx, fmt.Errorf("the last flush did not run: %w", context.Cause(ctx)))
 	}
 
-	err := d.FlushQueue(ctx)
+	// the flush waits for the consumer of the store, which a flush that hangs in the exporter holds (an evaluation
+	// that flushed itself, see AddEvent): it runs apart, so that Stop gives up at the end of ctx. The goroutine is
+	// the group's, it ends when the consumer is free and the flush, now aborted, returns.
+	var err error
+
+	d.last.Go(func() { err = d.FlushQueue(ctx) })
+
+	waitErr := d.last.Wait(ctx)
+	if waitErr != nil {
+		return d.abandon(ctx, fmt.Errorf("the last flush did not end: %w", waitErr))
+	}
+
 	if err != nil {
 		return d.abandon(ctx, err)
 	}

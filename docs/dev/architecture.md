@@ -396,10 +396,12 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
 ### Shutdown
 
 The signal context runs the relay; `Shutdown` runs on a new context that the signal does not cancel (the second
-signal does, and that is the hard stop). The order is: readiness off, the drain delay, then under the timeout the
-streams, the HTTP servers, the core (loops, then exporters, notifiers, stores), and last OpenTelemetry with its own
-bound. Every stop method that can wait takes `ctx` as its first parameter (`Stop(ctx)`, `Shutdown(ctx)`, `Close(ctx)`)
-and returns an error that wraps the cause of ctx and says what it abandoned. A component that starts goroutines
+signal does, and that is the hard stop). The order is the one of the owner: readiness off and the drain delay (new
+traffic drains), the streams and the HTTP servers under the timeout; then the exporters drain, each in a window of its
+own (`drainTimeout`, from the end of the servers, not taken from the timeout), and are stopped only when it has passed;
+then the rest (loops, notifiers, stores) and last OpenTelemetry with its own bound. Every stop method that can wait
+takes `ctx` as its first parameter (`Stop(ctx)`, `Shutdown(ctx)`, `Close(ctx)`) and returns an error that wraps the
+cause of ctx and says what it abandoned. A component that starts goroutines
 keeps them in a `ctxwait.Group` and joins them with `Wait(ctx)`: the join never waits for ever, and a wait that gives
 up starts no goroutine of its own. `exporter.Manager.Stop(ctx)` cancels the `Export` call in progress at the
 deadline and returns a `*exporter.StopError` with the number of events it did not send.

@@ -177,20 +177,24 @@ relay.
 
 On `SIGTERM` the relay fails `/readyz` (503 `shutting-down`) and keeps serving for `server.shutdown.drainDelay`, so load
 balancers stop sending traffic before the listeners close. `/livez` keeps answering 200 all along, so the kubelet does
-not restart a pod that is shutting down. Then it stops within `server.shutdown.timeout` (default
-`15s`), see the [bootstrap file page](bootstrap-config.md#shutdown).
+not restart a pod that is shutting down. Then the requests in flight finish (within `server.shutdown.timeout`, default
+`15s`), then the exporters send what they hold (each within its own `drainTimeout`, default `10s`), then everything
+else stops. See the [bootstrap file page](bootstrap-config.md#shutdown).
 
-- Set `terminationGracePeriodSeconds` to at least `drainDelay + timeout + 3 seconds` (the last OpenTelemetry flush, when a
-  collector does not answer) plus a margin (for example 10 seconds), or the kubelet sends `SIGKILL` first. With
-  `drainDelay: 10s` and the default timeout: `terminationGracePeriodSeconds: 38`.
+- Set `terminationGracePeriodSeconds` to at least
+  `drainDelay + timeout + longest exporter drainTimeout + 3 seconds` (the last OpenTelemetry flush, when a collector
+  does not answer) plus a margin (for example 10 seconds), or the kubelet sends `SIGKILL` first. With
+  `SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults: 10 + 15 + 10 + 3 = 38, plus 10 seconds of margin:
+  `terminationGracePeriodSeconds: 48`.
 - A `preStop` hook is not needed: the drain delay does what a `sleep` in `preStop` does.
-- The flush of the exporters is inside `timeout`: the time it takes comes out of it, and what a destination that does
-  not answer cannot take at the deadline is counted as `drain` drops, see [Shutdown](bootstrap-config.md#shutdown).
+- The window of the exporters does not come out of `timeout`: a request that uses the whole timeout leaves the
+  exporters their `drainTimeout`. What a destination that does not answer cannot take by then is counted as `drain`
+  drops, see [Shutdown](bootstrap-config.md#shutdown).
 - A shutdown that ends in the hard stop exits with status 1.
 
 ```yaml
 spec:
-  terminationGracePeriodSeconds: 38
+  terminationGracePeriodSeconds: 48
   containers:
     - name: semaphore
       env:

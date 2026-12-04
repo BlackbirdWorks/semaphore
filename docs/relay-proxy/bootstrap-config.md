@@ -394,34 +394,32 @@ server:
 
 ## Shutdown
 
-`SIGTERM` or `SIGINT` starts the shutdown. A second `SIGTERM` or `SIGINT` while it runs stops the relay hard at once.
-The steps run in this order:
+`SIGTERM` or `SIGINT` starts the shutdown. A second `SIGTERM` or `SIGINT` while it runs stops the relay hard at once,
+in every stage below. The shutdown has three stages, in this order:
 
-1. `/readyz` (on the `api` listener and on the `ops` listener) answers 503 `shutting-down`; the listeners stay open, and
-   `/livez` keeps answering 200 until the process exits.
-2. The drain delay (`server.shutdown.drainDelay`, or `SEMAPHORE_SHUTDOWN_DRAIN_DELAY`): the relay keeps serving every
-   request, so that load balancers and Kubernetes stop sending traffic. `0s` (the default) means no delay.
-3. The change streams close, so that their clients reconnect elsewhere and the server can drain.
-4. The HTTP servers stop gracefully: the requests in flight finish.
-5. The core stops: its loops end, the exporters flush what they hold with the time that is left, the cache directory is
-   written, and the connections and the clients of the stores are released.
-6. OpenTelemetry stops last, so that the spans of the steps above are exported: it flushes the spans and the metrics
-   within its own 3 seconds, which do not come out of the timeout.
+1. **New traffic drains.** `/readyz` (on the `api` listener and on the `ops` listener) answers 503 `shutting-down` and
+   `/livez` keeps answering 200 until the process exits. The relay keeps serving for the drain delay
+   (`server.shutdown.drainDelay`, or `SEMAPHORE_SHUTDOWN_DRAIN_DELAY`, `0s` by default), so that load balancers and
+   Kubernetes stop sending traffic. Then the change streams close, so that their clients reconnect elsewhere, and the
+   HTTP servers stop gracefully: the requests in flight finish. The timeout (`server.shutdown.timeout`, or
+   `SEMAPHORE_SHUTDOWN_TIMEOUT`, default `15s`) bounds the streams and the servers; a request still in flight when it ends
+   is cut and the process exits with status 1.
+2. **The exporters drain.** Once the servers stopped, the events of the last requests are in, and each exporter sends
+   what it holds. Every exporter has a window of its own, `exporters.<name>.drainTimeout` (default `10s`), that starts
+   when the servers stopped: it does not come out of the timeout, and a stage 1 that used the whole timeout leaves it
+   whole. An exporter is stopped only when its window has passed: the call to its destination is cancelled, the
+   events it did not confirm are counted as `drain` drops in the exporter status, there is one `warn` line with their
+   number (never the events or the error of the destination), and the exit status is 1. The window of the stage is the
+   longest `drainTimeout`.
+3. **Everything else stops.** The loops end, the notifiers drain what is queued within what is left of the timeout (the rest is dropped and counted),
+   the cache directory is written, the connections and the clients of the stores are released, and OpenTelemetry stops
+   last, so that the spans of the steps above are exported: it flushes within its own 3 seconds.
 
-The timeout (`server.shutdown.timeout`, or `SEMAPHORE_SHUTDOWN_TIMEOUT`, default `15s`) starts after the drain delay and
-bounds steps 3 to 5. Neither the drain delay nor step 6 is part of it, so the longest a shutdown takes is the drain delay
-plus the timeout, plus up to 3 seconds for the last OpenTelemetry flush when a collector does not answer (one `warn`
-line, and the spans not yet sent are lost). When the timeout ends first the relay stops hard: the servers close, the requests still in flight are cut, the
-log lists what was cut (`shutdown: stopped hard`), and the process exits with status 1. A clean shutdown exits with 0.
-Every wait of steps 3 to 5 ends with the timeout, so the shutdown never waits for a part that does not answer:
-
-- An exporter flushes within its own `drainTimeout` (see [exporters](#exporters-name)) and never past the timeout. A call to
-  a destination that does not answer is cancelled at that deadline. The events that were not sent are counted as `drain`
-  drops in the exporter status, and the log has one `warn` line with their number (never the events or the error of the
-  destination).
-- A call to a store that ignores its context cannot be cancelled: the relay stops waiting for it at the deadline, logs
-  that the loops did not stop, and exits with status 1. The process exit ends the call.
-- A notifier call in progress cannot be cancelled either: what is still queued for the notifier is dropped and counted.
+The longest a shutdown takes is therefore `drainDelay + timeout + the longest exporter drainTimeout + 3 seconds`; with
+`SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults it is 10 + 15 + 10 + 3 = 38 seconds. A clean shutdown exits with 0;
+one that cut a request or an exporter, or stopped a part that did not answer, logs `shutdown: stopped hard` with what was
+cut and exits with 1. Nothing waits for ever: a call to a store that ignores its context, or a notifier call in progress,
+cannot be cancelled, so the relay stops waiting for it at its deadline and the process exit ends it.
 
 Both settings are read at the start (a reload does not change them), are durations of at most `10m` (the timeout is positive, the drain delay may be `0s`), and the variable wins over the file, and a value that does not parse
 stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for Kubernetes.

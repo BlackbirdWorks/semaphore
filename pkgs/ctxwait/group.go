@@ -81,6 +81,12 @@ func (g *Group) dec() {
 
 	g.running--
 
+	if g.running < 0 {
+		g.running = 0
+
+		panic("ctxwait: Done of a Group that has no goroutine, like sync.WaitGroup")
+	}
+
 	if g.running == 0 {
 		close(g.idle)
 	}

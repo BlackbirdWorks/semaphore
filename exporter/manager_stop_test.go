@@ -219,3 +219,65 @@ func TestStopError(t *testing.T) {
 	require.EqualError(t, err, "exporter stop abandoned 7 pending event(s): "+assert.AnError.Error())
 	require.ErrorIs(t, err, assert.AnError)
 }
+
+// A flush that an evaluation started itself (AddEvent) and that hangs in the exporter does not hold Stop past its
+// deadline, whether the exporter honours its context or not: Stop gives up waiting for the consumer, aborts the
+// flush, and a later Stop with room joins what the first left once the exporter lets go. The wait for the consumer is
+// a mutex, which a synctest bubble does not count as idle, so the deadline here is a real one; nothing asserts how
+// long it took.
+func TestManager_Stop_WithAHungSynchronousFlush(t *testing.T) {
+	t.Parallel()
+
+	const deadline = 50 * time.Millisecond
+
+	tests := []struct {
+		name   string
+		honour bool
+	}{
+		{name: "an exporter that honours its context", honour: true},
+		{name: "an exporter that ignores its context"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			exp := newHungExporter(tt.honour, true)
+			mgr := exporter.NewManager[*exporter.FeatureEvent](
+				[]exporter.Config{{Exporter: exp, MaxEventInMemory: 5, FlushInterval: time.Hour}}, time.Hour, nil)
+
+			var evaluations sync.WaitGroup
+
+			// the fifth event reaches the threshold: the evaluation flushes by itself, and hangs
+			evaluations.Go(func() {
+				for range 5 {
+					mgr.AddEvent(&exporter.FeatureEvent{Key: "k"})
+				}
+			})
+
+			<-exp.started
+
+			ctx, cancel := context.WithTimeout(t.Context(), deadline)
+			defer cancel()
+
+			err := mgr.Stop(ctx)
+
+			var stopErr *exporter.StopError
+
+			require.ErrorAs(t, err, &stopErr)
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+
+			if !tt.honour {
+				close(exp.release)
+			}
+
+			evaluations.Wait()
+
+			assert.Equal(t, tt.honour, exp.cancelled.Load(), "the hung call was cancelled when the exporter honours it")
+
+			// everything the first Stop left has ended: a Stop with room returns (it flushes nothing, the flushes were
+			// aborted for good, so it says so) instead of waiting for a goroutine that is still running
+			require.Error(t, mgr.Stop(t.Context()))
+		})
+	}
+}

@@ -2,7 +2,6 @@ package stream_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -17,8 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
-
-var errReleased = errors.New("released by the test")
 
 // deafConn is a client that never reads and whose connection ignores its close: the write returns only when the test
 // releases it, and a close can be made to block too.
@@ -39,7 +36,7 @@ func (c *deafConn) WritePrepared(*websocket.PreparedMessage, time.Duration) erro
 
 	<-c.release
 
-	return errReleased
+	return assert.AnError
 }
 
 func (c *deafConn) Close() error {
