@@ -30,7 +30,25 @@ type watchStream struct {
 
 func (w *watchStream) push(line []byte) {
 	w.mu.Lock()
-	w.queue = append(w.queue, line)
+	if !w.closed { // nothing follows the last frame of a stream
+		w.queue = append(w.queue, line)
+	}
+	w.mu.Unlock()
+
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
+// finish queues the last frame of the stream and closes it in one step: no frame can come between the two.
+func (w *watchStream) finish(line []byte) {
+	w.mu.Lock()
+	if !w.closed {
+		w.queue = append(w.queue, line)
+	}
+
+	w.closed = true
 	w.mu.Unlock()
 
 	select {
@@ -123,14 +141,14 @@ func (s *Server) Emit(namespace, name, kind, resourceVersion string, data map[st
 
 // EmitError sends an ERROR event with a Status of that code to every open stream of the ConfigMap, and ends them.
 func (s *Server) EmitError(namespace, name string, code int) {
-	s.mu.Lock()
-	streams := append([]*watchStream(nil), s.streams...)
-	s.broadcast(namespace, name, errorLine(code, "a watch error"))
-	s.mu.Unlock()
+	line := errorLine(code, "a watch error")
 
-	for _, stream := range streams {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, stream := range s.streams {
 		if stream.namespace == namespace && stream.name == name {
-			stream.end()
+			stream.finish(line)
 		}
 	}
 }
@@ -157,7 +175,7 @@ func watchTarget(r *http.Request) (string, string, bool) {
 	}
 
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if len(parts) != 5 || parts[0] != "api" || parts[2] != "namespaces" || parts[4] != "configmaps" {
+	if len(parts) != 5 || parts[0] != "api" || parts[1] != "v1" || parts[2] != "namespaces" || parts[4] != "configmaps" {
 		return "", "", false
 	}
 
@@ -187,13 +205,14 @@ func (s *Server) serveWatch(w http.ResponseWriter, r *http.Request, namespace, n
 	s.mu.Lock()
 
 	expire := s.expire && r.URL.Query().Get("resourceVersion") != ""
-	s.expire = s.expire && !expire
 
 	switch {
 	case s.streamError != 0:
 		stream.queue = append(stream.queue, errorLine(s.streamError, "a watch error"))
 		stream.closed = true
 	case expire:
+		s.expire = false // consumed here only: another error frame that wins leaves it for the next resume
+
 		stream.queue = append(stream.queue, errorLine(http.StatusGone, "too old resource version"))
 		stream.closed = true
 	default:

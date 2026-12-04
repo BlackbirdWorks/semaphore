@@ -115,56 +115,66 @@ func startWatch(t *testing.T, mod func(*configmapstore.Config), prep ...func(*ku
 
 	t.Cleanup(func() {
 		stop()
-		<-r.done
+		receive(t, r.done, "the watch ends")
 	})
 
 	return r
+}
+
+// waitBound bounds every wait of the tests for a signal; it is a failure bound, never a pause.
+const waitBound = time.Minute
+
+// receive waits for a value on the channel for at most waitBound, and fails at the missing signal.
+func receive[T any](t *testing.T, signal <-chan T, what string) T {
+	t.Helper()
+
+	timer := time.NewTimer(waitBound)
+	defer timer.Stop()
+
+	select {
+	case value := <-signal:
+		return value
+	case <-timer.C:
+		require.FailNow(t, "overdue", what)
+	}
+
+	var none T
+
+	return none
 }
 
 // opened waits for the next stream to be open at the server.
 func (r *rig) opened(t *testing.T) {
 	t.Helper()
 
-	select {
-	case <-r.api.WatchOpened():
-	case <-t.Context().Done():
-		require.FailNow(t, "the test ended before a stream opened")
-	}
+	receive(t, r.api.WatchOpened(), "a stream is open")
 }
 
 // event waits for the next change that the watch tells.
 func (r *rig) event(t *testing.T) {
 	t.Helper()
 
-	select {
-	case <-r.events:
-	case <-t.Context().Done():
-		require.FailNow(t, "the test ended before an event")
-	}
+	receive(t, r.events, "an event")
 }
 
 // pause waits for the watch to pause, and returns the length of the pause: the watch is stopped at that point.
 func (r *rig) pause(t *testing.T) time.Duration {
 	t.Helper()
 
-	select {
-	case d := <-r.waits:
-		return d
-	case <-t.Context().Done():
-		require.FailNow(t, "the test ended before a pause")
-
-		return 0
-	}
+	return receive(t, r.waits, "a pause")
 }
 
 // resume ends the pause the watch is in.
 func (r *rig) resume(t *testing.T) {
 	t.Helper()
 
+	timer := time.NewTimer(waitBound)
+	defer timer.Stop()
+
 	select {
 	case r.proceed <- struct{}{}:
-	case <-t.Context().Done():
-		require.FailNow(t, "the test ended before the watch could go on")
+	case <-timer.C:
+		require.FailNow(t, "overdue", "the watch could go on")
 	}
 }
 
@@ -213,10 +223,10 @@ func TestConfigMapStore_Watch_Changes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		change      func(*kubefake.Server)
-		name        string
-		wantValue   string
-		wantMissing bool
+		change    func(*kubefake.Server)
+		wantErr   error
+		name      string
+		wantValue string
 	}{
 		{
 			name: "a key is changed",
@@ -226,14 +236,14 @@ func TestConfigMapStore_Watch_Changes(t *testing.T) {
 			wantValue: "flags: [a]\n",
 		},
 		{
-			name:        "a key is deleted",
-			change:      func(api *kubefake.Server) { api.RemoveKey(nsName, cmName, keyFlags) },
-			wantMissing: true,
+			name:    "a key is deleted",
+			change:  func(api *kubefake.Server) { api.RemoveKey(nsName, cmName, keyFlags) },
+			wantErr: objectstore.ErrNotFound,
 		},
 		{
-			name:        "the ConfigMap is deleted",
-			change:      func(api *kubefake.Server) { api.DeleteConfigMap(nsName, cmName) },
-			wantMissing: true,
+			name:    "the ConfigMap is deleted",
+			change:  func(api *kubefake.Server) { api.DeleteConfigMap(nsName, cmName) },
+			wantErr: configmapstore.ErrConfigMapMissing,
 		},
 		{
 			name: "the ConfigMap is replaced",
@@ -262,8 +272,8 @@ func TestConfigMapStore_Watch_Changes(t *testing.T) {
 			// the pass that the event asks for sees the change at once: a deletion is gone, a write is the new value
 			got, err := read(t.Context(), r.store, keyFlags, "")
 
-			if tt.wantMissing {
-				require.ErrorIs(t, err, objectstore.ErrNotFound)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
 
 				return
 			}
@@ -465,6 +475,7 @@ func TestConfigMapStore_Watch_Denied(t *testing.T) {
 			r.event(t) // the stream is open, and tells
 
 			status := r.store.WatchStatus()
+			assert.Equal(t, uint64(1), status.Events, "the state at the start was read already: the one event is the update")
 			assert.Equal(t, configmapstore.WatchWatching, status.State)
 			assert.Empty(t, status.Reason)
 		})
@@ -526,7 +537,7 @@ func TestConfigMapStore_Watch_Shutdown(t *testing.T) {
 
 			tt.end(r)
 
-			<-r.done // the stream is aborted and Watch returns
+			receive(t, r.done, "the stream is aborted and Watch returns")
 
 			assert.Equal(t, configmapstore.WatchStopped, r.store.WatchStatus().State)
 		})
@@ -662,14 +673,52 @@ func TestConfigMapStore_Watch_Timer(t *testing.T) {
 	assert.Equal(t, configmapstore.WatchStopped, store.WatchStatus().State)
 }
 
-func TestNewConfigMapStore_Kubeconfig_BareServer(t *testing.T) {
+// TestNewConfigMapStore_Kubeconfig_ServerScheme: client-go reads a server with no scheme as plain http and leaves out the
+// credentials: it is refused, for any host, with the context in the message and none of the credentials.
+func TestNewConfigMapStore_Kubeconfig_ServerScheme(t *testing.T) {
 	t.Parallel()
 
-	path := kubeconfigOf(t, kubeCtx, clusterOf("c", "kube.example.test:6443", ""), userOf("u", "t"),
+	tests := []struct {
+		name   string
+		server string
+	}{
+		{name: "a host and a port", server: "kube.example.test:6443"},
+		{name: "a loopback host and a port", server: "localhost:6443"},
+		{name: "an address with no port", server: "10.1.2.3"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := kubeconfigOf(t, kubeCtx, clusterOf("c", tt.server, ""), userOf("u", planted), [3]string{kubeCtx, "c", "u"})
+
+			_, err := onKubeconfig(t, path, "", nil)
+			require.ErrorIs(t, err, configmapstore.ErrKubeconfigInvalid)
+			require.ErrorIs(t, err, configmapstore.ErrServerScheme)
+			assert.Contains(t, err.Error(), `context "`+kubeCtx+`"`)
+			assert.NotContains(t, err.Error(), planted)
+		})
+	}
+}
+
+// TestConfigMapStore_Kubeconfig_ProxyKeepsLoopbackRule: a proxy-url in the file cannot take a plain http request to
+// another host: the dial of the relay refuses every address that is not loopback, the proxy included.
+func TestConfigMapStore_Kubeconfig_ProxyKeepsLoopbackRule(t *testing.T) {
+	t.Parallel()
+
+	api, srv := startAPI(t)
+	api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
+
+	path := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, "")+"    proxy-url: http://203.0.113.9:3128\n", userOf("u", "t"),
 		[3]string{kubeCtx, "c", "u"})
 
-	_, err := onKubeconfig(t, path, "", nil)
-	require.NoError(t, err, "a server without a scheme is https, as for client-go")
+	store, err := onKubeconfig(t, path, "", nil)
+	require.NoError(t, err)
+
+	_, err = read(t.Context(), store, keyFlags, "")
+	require.Error(t, err, "the proxy is not loopback: the dial is refused")
+	assert.Empty(t, api.Requests(), "nothing reached the API server")
 }
 
 // TestConfigMapStore_Watch_ErrorFrames: a server that answers every stream with an error frame is not asked once a
@@ -929,4 +978,63 @@ func TestConfigMapStore_Get_StaleOverlap(t *testing.T) {
 			assert.Equal(t, "thirteen\n", string(got.Bytes), "the newest state is still the one served")
 		})
 	}
+}
+
+// TestConfigMapStore_Get_StaleOverlapRecreated: a read of the old ConfigMap that was held while it was deleted and made
+// again answers after the new one was applied: another uid does not make it new, it began before the new one was read.
+func TestConfigMapStore_Get_StaleOverlapRecreated(t *testing.T) {
+	t.Parallel()
+
+	api, srv := startAPI(t)
+	api.Create(nsName, cmName, map[string]string{keyFlags: "first object\n"})
+
+	store := storeOn(t, srv.URL, nil)
+
+	_, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+
+	api.Stall(func(ctx context.Context) error {
+		entered <- struct{}{}
+
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
+	})
+
+	answer := make(chan error, 1)
+	content := make(chan string, 1)
+
+	go func() {
+		obj, readErr := read(t.Context(), store, keyFlags, "")
+
+		content <- string(obj.Bytes)
+
+		answer <- readErr
+	}()
+
+	<-entered
+	api.Stall(nil)
+
+	// deleted and made again, and the new object is read and applied meanwhile
+	api.DeleteConfigMap(nsName, cmName)
+	api.Create(nsName, cmName, map[string]string{keyFlags: "second object\n"})
+
+	got, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.Equal(t, "second object\n", string(got.Bytes))
+
+	close(release)
+
+	require.ErrorIs(t, <-answer, configmapstore.ErrStaleRead)
+	assert.Empty(t, <-content, "no content of the deleted object")
+	assert.Equal(t, uint64(1), store.WatchStatus().StaleReads)
+
+	got, err = read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+	assert.Equal(t, "second object\n", string(got.Bytes), "the served state stays the new object")
 }

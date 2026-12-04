@@ -112,7 +112,7 @@ func TestE2E_RelayConfigMapSourceNeverShowsTheToken(t *testing.T) {
 		[]string{kubeToken, "PLANTED-KUBE-TOKEN"})
 }
 
-// A ConfigMap that the API server stops serving (a 404, a refused token) keeps the flags, the status shows the
+// A ConfigMap that the API server stops serving (deleted, a refused token) keeps the flags, the status shows the
 // problem once, and the flag sets follow when it is back.
 func TestE2E_RelayConfigMapSourceKeepsFlagsWhileTheConfigMapIsAway(t *testing.T) {
 	t.Parallel()
@@ -121,11 +121,15 @@ func TestE2E_RelayConfigMapSourceKeepsFlagsWhileTheConfigMapIsAway(t *testing.T)
 		away func(r *configMapRemote)
 		back func(r *configMapRemote)
 		name string
+		// wantReason are the words of the problem when they are not "the last version is kept"
+		wantReason []string
 	}{
 		{
 			name: "deleted and made again",
 			away: func(r *configMapRemote) { r.api.DeleteConfigMap(kubeNamespace, kubeConfigMap) },
 			back: func(r *configMapRemote) { r.recreate() },
+			// the ConfigMap is the container of every key: it missing is a failure of the source
+			wantReason: []string{"could not be read now"},
 		},
 		{
 			name: "a 403", away: func(r *configMapRemote) { r.api.Fail(http.StatusForbidden) },
@@ -143,7 +147,7 @@ func TestE2E_RelayConfigMapSourceKeepsFlagsWhileTheConfigMapIsAway(t *testing.T)
 
 			remote := newConfigMapRemote(t, false)
 
-			runKeptWhileAway(t, remote.remoteStore, nil, func() { tt.away(remote) }, func() { tt.back(remote) })
+			runKeptWhileAway(t, remote.remoteStore, nil, func() { tt.away(remote) }, func() { tt.back(remote) }, tt.wantReason...)
 		})
 	}
 }

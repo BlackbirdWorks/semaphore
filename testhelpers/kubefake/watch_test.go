@@ -3,6 +3,8 @@ package kubefake_test
 import (
 	"bufio"
 	jsonv2 "encoding/json/v2"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -61,9 +63,11 @@ func (s *stream) next(t *testing.T) (event, bool) {
 	t.Helper()
 
 	line, err := s.lines.ReadString('\n')
-	if err != nil {
-		return event{}, false
+	if errors.Is(err, io.EOF) && line == "" {
+		return event{}, false // the server ended the stream between two frames
 	}
+
+	require.NoError(t, err, "a stream that breaks inside a frame is no clean end")
 
 	var got event
 
@@ -246,4 +250,49 @@ func TestKubeServer_VersionsAndFailures(t *testing.T) {
 
 	served := openWatch(t, api, srv, watchPath)
 	assert.Equal(t, http.StatusOK, served.resp.StatusCode, "a watch without a version is served")
+}
+
+func TestKubeServer_WatchErrorEndsTheStream(t *testing.T) {
+	t.Parallel()
+
+	api := kubefake.New()
+	srv := httptest.NewServer(api)
+
+	t.Cleanup(srv.Close)
+
+	api.Create(nsName, cmName, nil)
+
+	watch := openWatch(t, api, srv, watchPath)
+
+	_, ok := watch.next(t)
+	require.True(t, ok)
+
+	// the error is the last frame: a write that follows it is not sent
+	api.EmitError(nsName, cmName, http.StatusInternalServerError)
+	api.SetKey(nsName, cmName, keyText, []byte("late\n"))
+
+	got, ok := watch.next(t)
+	require.True(t, ok)
+	assert.Equal(t, "ERROR", got.Type)
+
+	_, ok = watch.next(t)
+	assert.False(t, ok)
+
+	// the wrong API version is no watch
+	wrong := openWatch(t, api, srv, "/api/v2/namespaces/flags/configmaps?watch=true&fieldSelector=metadata.name%3Dsets")
+	assert.Equal(t, http.StatusNotFound, wrong.resp.StatusCode)
+
+	// an error frame that wins does not use up the expiry
+	api.ExpireNext()
+	api.ErrorFrames(http.StatusInternalServerError)
+
+	first := openWatch(t, api, srv, watchPath+"&resourceVersion=1")
+	got, _ = first.next(t)
+	assert.Equal(t, http.StatusInternalServerError, got.Object.Code)
+
+	api.ErrorFrames(0)
+
+	second := openWatch(t, api, srv, watchPath+"&resourceVersion=1")
+	got, _ = second.next(t)
+	assert.Equal(t, http.StatusGone, got.Object.Code, "the expiry waited for a stream that could have it")
 }

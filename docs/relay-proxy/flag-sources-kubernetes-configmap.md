@@ -116,8 +116,10 @@ A watch on the ConfigMap tells the relay of a change at once. It is a hint, neve
   the relay starts again from the current state. Streams are closed by the server after five to ten minutes and opened
   again at once.
 - Turn it off with `watch: false` on the connection. It is on by default.
-- A deleted ConfigMap, or a deleted data key, is gone at once: the flag set is removed in the pass that the event
-  starts. A failed watch, a `403` and an API server that is down remove nothing: the last good flags are kept.
+- A deleted ConfigMap, or a deleted data key, never takes the flags with it: they stay served from memory, as for every
+  flag set file that a `key` names. The event starts a pass at once, and the pass shows the problem; the watch changes
+  nothing about what a missing object does (see [What the relay does with an answer](#what-the-relay-does-with-an-answer)).
+  A failed watch, a `403` and an API server that is down remove nothing either.
 - The watch does not count against `maxRequestsPerSecond`: it is one long request.
 - A change asks the change source for a pass of every flag source, not only of this ConfigMap's (the change source has
   no per-connection nudge yet). A source whose last pass failed is not asked: a notification never makes the relay
@@ -141,8 +143,8 @@ A watch on the ConfigMap tells the relay of a change at once. It is a hint, neve
 | Any other error event (`500`, `504`, `404`), or a stream that cannot be opened | A failure: the pause grows (1 s, 2 s, 4 s, up to a minute), one warning, state `retrying`. After three failed streams in a row the next one starts at the current state, so a version that the server never reaches (a restored etcd, a `504` "too large resource version") is given up |
 | `403` or `401` for the watch | One warning in the log, state `polling-only` in `/info`, a new try every five minutes (in case the role is fixed), the polls go on. No error loop |
 | The API server is down, a network error, `5xx` | One warning, state `retrying` in `/info`, a new try after 1 s, 2 s, 4 s, up to a minute, with jitter; the polls go on |
-| The ConfigMap is deleted | The change is read at once: the flag set is gone, as for a poll |
-| A data key is deleted | Same: the flag set of that key is gone |
+| The ConfigMap is deleted | The change is read at once. The ConfigMap is the container of every key, so this is a failure of the source: the flags stay served, `the pass failed` is logged once, `/info` shows the problem, and it ends when the ConfigMap is back |
+| A data key is deleted | The change is read at once. The ConfigMap is there, so the flag set file of that key is a problem of its own (`the object does not exist; the last version is kept`): the flags stay served, shown in `/info`, until the `key` line is removed or the key is back |
 | The relay stops | The stream is closed with the run; nothing is left running |
 
 `/info` shows each `kubernetesConfigMap` connection under `kubernetesWatches`: the connection, its `state` (`off` for
@@ -187,6 +189,10 @@ flagSets:
     - {connection: cm, key: flagset-checkout.yaml}
 ```
 
+- The `server` of the cluster entry of the context must be an `https://` URL (or `http://` on a loopback address). A
+  server with no scheme (`host:6443`) stops the start with an error that names the context: client-go reads it as plain
+  `http` and then leaves out the TLS settings and the credentials of the file, so the request would go in the clear to
+  any host. A `proxy-url` cannot change that: the relay dials loopback addresses only for a plain `http` server.
 - Only the file that you name is read. The `KUBECONFIG` variable and `~/.kube/config` are never read, also when the
   file is missing: the relay stops at the start with an error that names the path, and never falls back to them or to the
   service account of a pod. (GO Feature Flag has no file: its Go retriever takes a `rest.Config` from the code.)
@@ -257,7 +263,7 @@ flagSets:
 |---|---|
 | `200` with the data key | The value is read. An unchanged value is not loaded again |
 | `200` without the data key | A flag set file that was served keeps its flags; one that was never there is not served yet |
-| `404` | The ConfigMap is not there (it was deleted): same as a missing key. With the Role of this page a wrong name is a `403` instead |
+| `404` | The ConfigMap is not there (it was deleted). This is a failure of the source, not a missing key: the flag sets keep what they served, the pass is logged as failed once and `/info` shows `the store could not be read now (error)`; the source recovers by itself when the ConfigMap is back. With the Role of this page a wrong name is a `403` instead |
 | `401`, `403` | Refused: the token is wrong, expired or has no access. A flag set file that was served keeps its flags |
 | `429`, `5xx`, a timeout, a network error | The flag sets keep what they served and the relay tries again at the next poll. The relay never waits for a `Retry-After` inside a poll |
 
@@ -306,8 +312,10 @@ Read the log of the relay, in this order:
    or set `watch: false`. The flags are served and the poll finds the changes meanwhile.
 7. `the ConfigMap watch is not available` and `retrying` in `/info`: the API server or the network. Nothing is lost:
    the poll goes on, and the watch opens again by itself.
-8. `the object does not exist; the last version is kept`: a flag set that was served is gone. The ConfigMap was
-   deleted (under the right name: this is a `404`) or the data key was removed.
+8. `the object does not exist; the last version is kept`: the ConfigMap is there and the data key of a flag set that
+   was served is not. The flags are still served. Put the key back, or remove its `key` line and send `SIGHUP`.
+   `the store could not be read now (error)` at every poll with `the pass failed` in the log, and a ConfigMap that
+   `kubectl get` does not find: the ConfigMap was deleted (a `404`); the flags are still served until it is back.
 9. Nothing is logged and the flag set never appears: its data key is not in the ConfigMap at the start, so the relay
    waits for it. Check the `key` of the source (the name of the data key, with its extension) with
    `kubectl get configmap <name> -n <namespace> -o yaml`.

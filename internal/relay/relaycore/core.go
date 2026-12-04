@@ -309,13 +309,13 @@ func (c *Core) kubernetesWatches() []KubernetesWatchStatus {
 	out := make([]KubernetesWatchStatus, 0, len(c.configMaps))
 
 	for _, name := range slices.Sorted(maps.Keys(c.configMaps)) {
+		// the store counts the reads it refused whether its watch runs or not
 		one := KubernetesWatchStatus{
-			Connection: name, Watch: configmapstore.WatchStatus{State: configmapstore.WatchOff},
-			InsecureTLS: c.configMaps[name].InsecureTLS(),
+			Connection: name, Watch: c.configMaps[name].WatchStatus(), InsecureTLS: c.configMaps[name].InsecureTLS(),
 		}
 
-		if watched, ok := c.watched[name]; ok {
-			one.Watch = watched.WatchStatus()
+		if _, watched := c.watched[name]; !watched {
+			one.Watch.State, one.Watch.Reason = configmapstore.WatchOff, ""
 		}
 
 		out = append(out, one)

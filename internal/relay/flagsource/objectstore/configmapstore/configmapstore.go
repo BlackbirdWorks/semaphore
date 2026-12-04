@@ -309,6 +309,11 @@ func (s *Store) fetch(ctx context.Context) (*configMap, error) {
 	return &doc, nil
 }
 
+// ErrConfigMapMissing is the cause of a read whose ConfigMap does not exist (the API server answers 404): the container
+// of every key is gone, as a bucket or a table can be. It is a retryable failure, never [objectstore.ErrNotFound]: that
+// is for a data key that a ConfigMap which is there does not have.
+var ErrConfigMapMissing = errors.New("objectstore: the ConfigMap does not exist")
+
 // ErrNotConfigMap is the cause of an answer that is no ConfigMap: something other than the API server answered.
 var ErrNotConfigMap = errors.New("objectstore: the answer is not a ConfigMap")
 
@@ -328,6 +333,12 @@ func classify(ctx context.Context, err error) error {
 	status, isStatus := errors.AsType[*apierrors.StatusError](err)
 	if !isStatus {
 		return fmt.Errorf("%w", storekit.TransportFailure(err))
+	}
+
+	if status.Status().Code == http.StatusNotFound {
+		// the container is missing, not an object of it: a failure of the source that the reader keeps the flags
+		// through, logs once and shows in the status, and that ends when the ConfigMap is back
+		return &objectstore.FetchError{Err: ErrConfigMapMissing, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	var wait time.Duration

@@ -144,42 +144,52 @@ func (w *watchState) began() int {
 	return w.ended
 }
 
-// admit decides whether a read is the newest state or goes back, and remembers it when it is taken. A ConfigMap with
-// another uid is a new object (deleted and made again): always taken. A version that is no number, or not lower, is
-// taken. A lower number of the same object is refused. When the read began after the newer read had ended, staleLimit
-// such reads in a row say that the cluster went back: the read is taken. A lower number in a read that overlapped the
-// newer one is the slow answer of an earlier request (the lanes read at the same time): it is refused too, and counts
-// for nothing, so that concurrent laggards never force a go-back. It returns whether the read is taken, and whether
-// the cluster went back (the caller warns once).
+// admit decides whether a read is the newest state or goes back, and remembers it when it is taken.
+//
+// A read that began before the read that is remembered had ended overlapped it. If it answers another object (another
+// uid) or a lower version of the same one, it is the slow answer of an earlier request, for example of a ConfigMap
+// that has been deleted and made again since: it is refused as stale and remembers nothing, and it never counts toward
+// staleLimit, so that concurrent laggards cannot force a go-back.
+//
+// A read that began after the remembered one had ended: another uid is a new object (deleted and made again), always
+// taken. A version that is no number, or not lower, is taken. A lower number of the same object is refused, until
+// staleLimit such reads in a row say it: the cluster went back, so the read is taken.
+//
+// It returns whether the read is taken, and whether the cluster went back (the caller warns once).
 func (w *watchState) admit(uid, version string, began int) (bool, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
 	w.ended++
 
-	if uid != w.uid || w.read == "" || newer(version, w.read) || version == w.read {
-		w.uid, w.read, w.lower, w.applied = uid, version, 0, w.ended
+	first := w.read == ""
+	overlapped := began < w.applied
+	sameObject := uid == w.uid
 
-		return true, false
-	}
-
-	if began < w.applied {
+	switch {
+	case first:
+	case overlapped && (!sameObject || !(newer(version, w.read) || version == w.read)):
 		w.status.StaleReads++
 
 		return false, false
+	case !sameObject, newer(version, w.read), version == w.read:
+	default:
+		w.lower++
+
+		if w.lower < staleLimit {
+			w.status.StaleReads++
+
+			return false, false
+		}
+
+		w.read, w.lower, w.applied = version, 0, w.ended
+
+		return true, true
 	}
 
-	w.lower++
+	w.uid, w.read, w.lower, w.applied = uid, version, 0, w.ended
 
-	if w.lower < staleLimit {
-		w.status.StaleReads++
-
-		return false, false
-	}
-
-	w.read, w.lower, w.applied = version, 0, w.ended
-
-	return true, true
+	return true, false
 }
 
 // news tells whether an event of that resourceVersion is newer than the last read, and counts it when it is.

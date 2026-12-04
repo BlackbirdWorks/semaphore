@@ -11,6 +11,7 @@ import (
 
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
@@ -74,27 +75,40 @@ func (c *Config) fromKubeconfig() (*rest.Config, string, error) {
 		return nil, "", fmt.Errorf("%w: %q in %s", ErrKubeconfigContext, name, c.Kubeconfig)
 	}
 
+	// client-go reads a server with no scheme (host:port) as plain http and then leaves out the TLS and the credentials of
+	// the file: a request in the clear, to any host. It is refused here, before the client is built, whatever the host is
+	// (normalising it to https would be a guess about what the operator meant)
+	err = checkServer(raw, name)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: %s: context %q: %w", ErrKubeconfigInvalid, c.Kubeconfig, name, err)
+	}
+
 	cfg, err := clientcmd.NewNonInteractiveClientConfig(*raw, name, &clientcmd.ConfigOverrides{}, rules).ClientConfig()
 	if err != nil {
 		return nil, "", fmt.Errorf("%w: %s", ErrKubeconfigInvalid, c.Kubeconfig)
 	}
 
-	err = storekit.ValidCloudEndpoint(withScheme(cfg.Host))
+	// what the client will use: https, or http on a loopback address (the dialer then refuses any other address, a
+	// proxy included)
+	err = storekit.ValidCloudEndpoint(cfg.Host)
 	if err != nil {
-		return nil, "", fmt.Errorf("%w: %s: the server of the context is not an https URL (or http on loopback)",
-			ErrKubeconfigInvalid, c.Kubeconfig)
+		return nil, "", fmt.Errorf("%w: %s: context %q: %w", ErrKubeconfigInvalid, c.Kubeconfig, name, ErrServerScheme)
 	}
 
 	return cfg, "", nil
 }
 
-// withScheme is the server address as client-go reads it: a bare host and port is https.
-func withScheme(host string) string {
-	if strings.Contains(host, "://") {
-		return host
+// ErrServerScheme is the cause of a kubeconfig server that is not an https URL, or an http URL of a loopback host.
+var ErrServerScheme = errors.New("the server must be an https URL (http only on a loopback address)")
+
+// checkServer refuses the server of the cluster of the context when it has no scheme.
+func checkServer(raw *clientcmdapi.Config, name string) error {
+	cluster := raw.Clusters[raw.Contexts[name].Cluster]
+	if cluster == nil || !strings.Contains(cluster.Server, "://") {
+		return ErrServerScheme
 	}
 
-	return "https://" + host
+	return nil
 }
 
 // wrapKubeconfig sets what a client that client-go builds itself needs: client-go keeps the TLS, the proxy and the

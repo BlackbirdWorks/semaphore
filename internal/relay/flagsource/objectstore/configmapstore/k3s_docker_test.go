@@ -29,9 +29,6 @@ import (
 // k3sImage is the real API server of the rows: k3s runs in a privileged container.
 const k3sImage = "docker.io/rancher/k3s:v1.36.6-k3s1"
 
-// waitBound bounds a wait for a state that the real API server brings; it is a failure bound, never a pause.
-const waitBound = 60 * time.Second
-
 const k3sKubeFile = "/etc/rancher/k3s/k3s.yaml"
 
 var authorityLine = regexp.MustCompile(`certificate-authority-data:\s*(\S+)`)
@@ -76,6 +73,8 @@ func startCluster(t *testing.T) *cluster {
 
 	reader, err := box.CopyFileFromContainer(t.Context(), k3sKubeFile)
 	require.NoError(t, err)
+
+	defer func() { _ = reader.Close() }()
 
 	raw, err := io.ReadAll(reader)
 	require.NoError(t, err)
@@ -187,11 +186,7 @@ func watching(t *testing.T, store *configmapstore.Store) (chan struct{}, *slogut
 func awaitEvent(t *testing.T, events <-chan struct{}) {
 	t.Helper()
 
-	select {
-	case <-events:
-	case <-t.Context().Done():
-		require.FailNow(t, "the test ended before the event")
-	}
+	receive(t, events, "an event of the real cluster")
 }
 
 // TestConfigMapStore_RealCluster runs the store against a real API server (k3s), one ConfigMap for each row: the
@@ -278,8 +273,11 @@ func TestConfigMapStore_RealCluster(t *testing.T) {
 		kube.configMap(t, name, "kept\n")
 
 		tokenFile := kube.grant(t, "reader", name, "get")
+		paused := make(chan struct{}, 1)
 		store := kube.storeOf(t, name, tokenFile, func(cfg *configmapstore.Config) {
 			cfg.Wait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
+				paused <- struct{}{} // the warning is written before the pause
+
 				<-ctx.Done() // the retry of a refused watch is for the end of the test
 
 				return context.Cause(ctx)
@@ -292,9 +290,7 @@ func TestConfigMapStore_RealCluster(t *testing.T) {
 		require.NoError(t, err, "get is enough for the reads")
 		assert.Equal(t, "kept\n", string(got.Bytes))
 
-		require.Eventually(t, func() bool {
-			return store.WatchStatus().State == configmapstore.WatchPollingOnly
-		}, waitBound, time.Millisecond)
+		receive(t, paused, "the watch pauses after the refusal")
 
 		assert.Equal(t, configmapstore.WatchReasonForbidden, store.WatchStatus().Reason)
 		assert.Len(t, warnings(logs), 1)

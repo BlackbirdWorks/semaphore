@@ -119,7 +119,10 @@ func TestE2E_RelayHTTPSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 
 // runKeptWhileAway is the check of a flag set file that a source names by its key and that the store stops serving
 // for a while: away makes the store refuse or lose the file, back repairs it.
-func runKeptWhileAway(t *testing.T, remote *remoteStore, env map[string]string, away, back func()) {
+//
+// The problem names the cause with the words "the last version is kept" unless wantReason gives the words of another
+// failure (a store that is not there is a failure of the source, not a missing object).
+func runKeptWhileAway(t *testing.T, remote *remoteStore, env map[string]string, away, back func(), wantReason ...string) {
 	t.Helper()
 
 	rig := startRelay(t, &rigOptions{
@@ -156,7 +159,7 @@ func runKeptWhileAway(t *testing.T, remote *remoteStore, env map[string]string, 
 		return found
 	})[file]
 	assert.True(t, problem.KeptPrevious)
-	assert.Contains(t, problem.Reason, "the last version is kept")
+	assert.Contains(t, problem.Reason, append(wantReason, "the last version is kept")[0])
 
 	// the consumer publishes the status first and writes its log line after it (flagdata apply, then noteInvalid),
 	// and the rig has no signal for the end of that pass: wait for the line itself, woken by each write

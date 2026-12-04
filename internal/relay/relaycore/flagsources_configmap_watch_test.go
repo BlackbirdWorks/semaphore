@@ -1,11 +1,13 @@
 package relaycore_test
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -221,4 +223,143 @@ func TestE2E_FlagSourcesConfigMapInsecureKubeconfig(t *testing.T) {
 	watches := harness.core.Status().KubernetesWatches
 	require.Len(t, watches, 1)
 	assert.True(t, watches[0].InsecureTLS)
+}
+
+// A served ConfigMap that goes away, or a data key that goes from it, never takes the flags with it: they stay served from
+// memory. The ConfigMap itself being missing is a failure of the source (the container: logged, shown in the status,
+// recovered when it is back); the data key missing from a ConfigMap that is there is a problem of that flag set file
+// (kept previous, as for every flag set file named by its key).
+func TestE2E_FlagSourcesConfigMapDeletion(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		remove        func(*kubefake.Server)
+		restore       func(*kubefake.Server)
+		wantContainer bool
+	}{
+		{
+			name:    "the data key is removed",
+			remove:  func(api *kubefake.Server) { api.RemoveKey("flags", "sets", setKey) },
+			restore: func(api *kubefake.Server) { api.SetKey("flags", "sets", setKey, []byte(setFileOne)) },
+		},
+		{
+			name:   "the ConfigMap is deleted",
+			remove: func(api *kubefake.Server) { api.DeleteConfigMap("flags", "sets") },
+			restore: func(api *kubefake.Server) {
+				api.Create("flags", "sets", map[string]string{flagKey: string(flagsYAML(1)), setKey: setFileOne})
+			},
+			wantContainer: true,
+		},
+	}
+
+	for _, tt := range tests {
+		for _, watch := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, watch %t", tt.name, watch), func(t *testing.T) {
+				t.Parallel()
+
+				api := kubefake.New()
+				api.Create("flags", "sets", map[string]string{flagKey: string(flagsYAML(1)), setKey: setFileOne})
+
+				srv := httptest.NewServer(api)
+				t.Cleanup(srv.Close)
+
+				hookURL, _ := hookServer(t)
+				opts := secretOptions(map[string]string{hookEnv: hookURL})
+				deps, harness := newDeps(t, opts)
+
+				doc := "version: 2\nconnections:\n  kube:\n    type: kubernetesConfigMap\n    namespace: flags\n" +
+					"    configMap: sets\n    endpoint: " + srv.URL + "\n    watch: " + strconv.FormatBool(watch) + "\n" +
+					flagTail(httpSources("kube", setKey), "")
+
+				harness.start(t, parse(t, doc, opts), deps)
+				harness.settle(t)
+				harness.awaitFirstPull(t)
+
+				if watch {
+					<-api.WatchOpened()
+				}
+
+				tt.remove(api)
+
+				if watch {
+					require.Eventually(t, func() bool { return problemOf(harness, tt.wantContainer) }, waitBound, time.Millisecond)
+				} else {
+					harness.poll(t)
+				}
+
+				got, route := harness.value("key-one")
+				assert.Equal(t, flagruntime.RouteFlagSet, route, "the flags stay served")
+				assert.EqualValues(t, 1, got)
+
+				status := harness.core.Status().FlagSources
+
+				if tt.wantContainer {
+					assert.NotEmpty(t, status.Source.LastError, "a missing ConfigMap is a failure of the source, shown in the status")
+					require.Len(t, status.Data.Invalid, 1)
+					assert.True(t, status.Data.Invalid[0].KeptPrevious)
+					assert.Contains(t, status.Data.Invalid[0].Reason, "could not be read now", "a failure, not a missing object")
+				} else {
+					require.Len(t, status.Data.Invalid, 1)
+					assert.True(t, status.Data.Invalid[0].KeptPrevious)
+					assert.Contains(t, status.Data.Invalid[0].Reason, "the object does not exist")
+				}
+
+				// it is back: the source recovers by itself at its next pass
+				tt.restore(api)
+				harness.poll(t)
+
+				require.Eventually(t, func() bool {
+					recovered := harness.core.Status().FlagSources
+
+					return recovered.Source.LastError == "" && len(recovered.Data.Invalid) == 0
+				}, waitBound, time.Millisecond)
+			})
+		}
+	}
+}
+
+// problemOf tells that the status shows what the row removed.
+func problemOf(harness *rig, container bool) bool {
+	status := harness.core.Status().FlagSources
+
+	// the source says it first, the flag data a moment later: both must show it
+	return len(status.Data.Invalid) > 0 && (!container || status.Source.LastError != "")
+}
+
+// The reads that the store refuses as older than the last one are counted in /info also when the watch is off.
+func TestE2E_FlagSourcesConfigMapStaleReadsWithoutWatch(t *testing.T) {
+	t.Parallel()
+
+	api := kubefake.New()
+	api.Create("flags", "sets", map[string]string{flagKey: string(flagsYAML(1)), setKey: setFileOne})
+	api.SetVersion("flags", "sets", 50)
+
+	srv := httptest.NewServer(api)
+	t.Cleanup(srv.Close)
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL})
+	deps, harness := newDeps(t, opts)
+
+	doc := "version: 2\nconnections:\n  kube:\n    type: kubernetesConfigMap\n    namespace: flags\n" +
+		"    configMap: sets\n    endpoint: " + srv.URL + "\n    watch: false\n" +
+		flagTail(httpSources("kube", setKey), "")
+
+	harness.start(t, parse(t, doc, opts), deps)
+	harness.settle(t)
+	harness.awaitFirstPull(t)
+
+	// the API server answers an older version of the same ConfigMap
+	api.SetVersion("flags", "sets", 40)
+	harness.poll(t)
+
+	watches := harness.core.Status().KubernetesWatches
+	require.Len(t, watches, 1)
+	assert.Equal(t, configmapstore.WatchOff, watches[0].Watch.State)
+	assert.Positive(t, watches[0].Watch.StaleReads, "the refused reads are counted")
+
+	got, route := harness.value("key-one")
+	assert.Equal(t, flagruntime.RouteFlagSet, route)
+	assert.EqualValues(t, 1, got)
 }
