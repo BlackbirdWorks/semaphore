@@ -5,19 +5,14 @@ import (
 	"errors"
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
-// maxPooledBody is the largest request buffer that goes back to the pool: a bigger one would pin its memory.
-const maxPooledBody = 64 << 10
-
-//nolint:gochecknoglobals // a buffer pool is stateless
-var bodyBuffers = sync.Pool{
-	New: func() any { return new(bytes.Buffer) },
-}
+// maxPresizedBody is the largest announced Content-Length that the buffer of a request body is sized for up front: a
+// larger or unknown length grows the buffer while the body is read, within the bound of the body reader.
+const maxPresizedBody = 64 << 10
 
 // IsJSON reports whether the content type is application/json, whatever its parameters.
 func IsJSON(contentType string) bool {
@@ -37,14 +32,12 @@ func BindBody(r *http.Request, target any) error {
 		return NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType))
 	}
 
-	buf, _ := bodyBuffers.Get().(*bytes.Buffer)
+	// the body is user content: it is read into memory of this request only, never into a buffer that is reused
+	var buf bytes.Buffer
 
-	buf.Reset()
-	defer func() {
-		if buf.Cap() <= maxPooledBody {
-			bodyBuffers.Put(buf)
-		}
-	}()
+	if n := r.ContentLength; n > 0 && n <= maxPresizedBody {
+		buf.Grow(int(n))
+	}
 
 	_, err := buf.ReadFrom(r.Body)
 	if err != nil {

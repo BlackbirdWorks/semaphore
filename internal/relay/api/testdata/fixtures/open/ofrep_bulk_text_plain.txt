@@ -3,5 +3,6 @@ Content-Type: application/json
 Vary: Origin
 X-Gofeatureflag-Version: v0.0.0-fixture
 X-Semaphore-Version: v0.0.0-fixture
+X-Content-Type-Options: nosniff
 ---
 "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=415, message=Unsupported Media Type\",\"reason\":\"ERROR\"}\n"

@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
 // SSEService is the service interface that handles SSE connections.
@@ -458,6 +459,7 @@ func (s *SSEServiceImpl) serve(w http.ResponseWriter, r *http.Request, revoked *
 func (s *SSEServiceImpl) stream(w frameSink, r *http.Request, streamID string, start *resume, lastID string) {
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream")
+	header.Set(protocol.HeaderContentTypeOptions, protocol.NoSniff)
 	header.Set("Cache-Control", "no-cache")
 	header.Set("Connection", "keep-alive")
 

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -135,18 +136,31 @@ func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 	return code, body
 }
 
+// maxPooledResponse is the largest response buffer that goes back to the pool: a bigger one would pin its memory.
+const maxPooledResponse = 64 << 10
+
+// responseBuffers holds the buffers in which WriteJSON builds a response. Only WriteJSON takes from it and puts back
+// to it, inside one call, and nothing reads a request into it.
+//
+//nolint:gochecknoglobals // a buffer pool is stateless
+var responseBuffers = sync.Pool{
+	New: func() any { return new(bytes.Buffer) },
+}
+
 // WriteJSON sends v as the JSON body of the response, with the status code.
 func WriteJSON(w http.ResponseWriter, code int, body any) error {
-	w.Header().Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	h := w.Header()
+	h.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	h.Set(protocol.HeaderContentTypeOptions, protocol.NoSniff)
 	w.WriteHeader(code)
 
 	// the body is complete before the first byte is sent, in a buffer that goes back to the pool: no copy of it is kept
-	buf, _ := bodyBuffers.Get().(*bytes.Buffer)
+	buf, _ := responseBuffers.Get().(*bytes.Buffer)
 
 	buf.Reset()
 	defer func() {
-		if buf.Cap() <= maxPooledBody {
-			bodyBuffers.Put(buf)
+		if buf.Cap() <= maxPooledResponse {
+			responseBuffers.Put(buf)
 		}
 	}()
 
@@ -228,6 +242,7 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 	}
 
 	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	header.Set(protocol.HeaderContentTypeOptions, protocol.NoSniff)
 	w.WriteHeader(code)
 	_, _ = io.WriteString(w, body)
 }
