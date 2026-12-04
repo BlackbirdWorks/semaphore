@@ -116,6 +116,14 @@ func (s *spanSink) assertClientSpanCount(t *testing.T, requests int64, secrets .
 	}
 }
 
+// sourceClientSpans are the client spans of the requests of a pass of the flag sources: the ones below a pass span. The
+// client spans of the other components (the webhook kinds, which run in their own background spans) are not among them.
+func (s *spanSink) sourceClientSpans() []sdktrace.ReadOnlySpan {
+	clients, _ := s.splitClientSpans(s.passSpans())
+
+	return clients
+}
+
 // passSpans are the spans of the passes of the flag sources by span ID.
 func (s *spanSink) passSpans() map[trace.SpanID]sdktrace.ReadOnlySpan {
 	passes := map[trace.SpanID]sdktrace.ReadOnlySpan{}
@@ -159,11 +167,4 @@ func assertNoSecret(t *testing.T, span sdktrace.ReadOnlySpan, secrets []string) 
 			assert.NotContains(t, attr.Value.String(), secret)
 		}
 	}
-}
-
-// hostOnlyURL tells if the URL has no path: the client span of a webhook kind, whose path is a secret.
-func hostOnlyURL(full string) bool {
-	parsed, err := url.Parse(full)
-
-	return err == nil && parsed.Path == ""
 }

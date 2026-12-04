@@ -18,7 +18,9 @@ const RedactedURL = "[REDACTED]"
 // trailingPunctuation ends a URL that sits in a sentence: it is not part of the URL.
 const trailingPunctuation = ".,;:!)]}>"
 
-var embeddedURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"']*`)
+// embeddedURL finds a URL in a text: from its scheme to the next space or double quote. A single quote is a character of
+// a URL (RFC 3986), so it ends the match only when the URL was opened by one, see reduceText.
+var embeddedURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"]*`)
 
 // RedactURLError reduces every URL in the text of err by the rule of the package (scheme, host and path stay): the URL
 // of a [*url.Error] and the URLs that a plain text error quotes (a wrapped chain, a cause that quotes a redirect
@@ -134,11 +136,33 @@ func reduceURL(parsed *url.URL, hostOnly bool) *url.URL {
 
 // reduceText replaces every URL that text quotes by its reduced form.
 func reduceText(text string, hostOnly bool) string {
-	return embeddedURL.ReplaceAllStringFunc(text, func(found string) string {
+	var out strings.Builder
+
+	last := 0
+
+	for _, loc := range embeddedURL.FindAllStringIndex(text, -1) {
+		start, end := loc[0], loc[1]
+
+		if start > 0 && text[start-1] == '\'' {
+			// a URL in single quotes ends at the closing quote
+			if quote := strings.IndexByte(text[start:end], '\''); quote >= 0 {
+				end = start + quote
+			}
+		}
+
+		found := text[start:end]
 		trimmed := strings.TrimRight(found, trailingPunctuation)
 
-		return reduceRaw(trimmed, hostOnly) + found[len(trimmed):]
-	})
+		out.WriteString(text[last:start])
+		out.WriteString(reduceRaw(trimmed, hostOnly))
+		out.WriteString(found[len(trimmed):])
+
+		last = end
+	}
+
+	out.WriteString(text[last:])
+
+	return out.String()
 }
 
 // textError is an error with the text of the error it wraps reduced. It prints the reduced text with every verb and

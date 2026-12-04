@@ -124,18 +124,13 @@ func assertGitLabURLs(t *testing.T, sink *spanSink, origin string) {
 
 	seen := 0
 
-	for _, span := range sink.Ended() {
+	for _, span := range sink.sourceClientSpans() {
 		for _, attr := range span.Attributes() {
 			if string(attr.Key) != string(semconv.URLFullKey) {
 				continue
 			}
 
 			full := attr.Value.AsString()
-			if hostOnlyURL(full) {
-				// the client span of a webhook kind of the harness: scheme and host only, its path is a secret
-				continue
-			}
-
 			seen++
 
 			assert.True(

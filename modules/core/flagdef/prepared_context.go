@@ -191,7 +191,8 @@ func (p *PreparedContext) Fork() *PreparedContext {
 			base: current.base, custom: current.custom, anonymous: current.anonymous, protected: current.protected,
 		})
 	} else {
-		forked.attrs = p.attributes()
+		// the map of the base, not of the value: a write that lands after the read above is not part of this fork
+		forked.attrs = p.baseAttributes()
 		forked.once.Do(func() {})
 	}
 
@@ -232,6 +233,11 @@ func (p *PreparedContext) attributes() map[string]any {
 		return over.attributes()
 	}
 
+	return p.baseAttributes()
+}
+
+// baseAttributes is the attribute map of the prepared data, with no write of this value in it.
+func (p *PreparedContext) baseAttributes() map[string]any {
 	p.once.Do(func() {
 		p.attrs = evalcore.ContextToMap(p.base)
 	})

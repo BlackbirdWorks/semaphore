@@ -2,6 +2,7 @@ package slogkit
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"io"
 	"log/slog"
@@ -427,7 +428,7 @@ func appendAny(buf []byte, isJSON bool, val any) []byte {
 		return appendStrings(buf, isJSON, typed)
 	}
 
-	encoded, err := jsonv2.Marshal(val, jsonkit.Wire())
+	encoded, err := jsonv2.Marshal(val, jsonkit.Wire(), nestedURLs())
 	if err != nil {
 		return appendString(buf, isJSON, "unsupported value type")
 	}
@@ -538,4 +539,21 @@ func appendEscaped(buf []byte, str string) []byte {
 	}
 
 	return buf
+}
+
+// nestedURLs makes a URL value inside a struct, a slice or a map that is logged show scheme, host and path only, as a
+// URL attribute does: the default encoding of a url.URL writes its query and its fragment.
+func nestedURLs() jsonv2.Options {
+	return jsonv2.WithMarshalers(jsonv2.JoinMarshalers(
+		jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, value *url.URL) error {
+			if value == nil {
+				return enc.WriteToken(jsontext.Null)
+			}
+
+			return enc.WriteToken(jsontext.String(urlredact.WithoutSecrets(value).String()))
+		}),
+		jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, value url.URL) error {
+			return enc.WriteToken(jsontext.String(urlredact.WithoutSecrets(&value).String()))
+		}),
+	))
 }

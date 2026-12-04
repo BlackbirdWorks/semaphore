@@ -28,6 +28,8 @@ var (
 	errFailedToParseLocation = errors.New("failed to parse Location header")
 	errBadHTTPSUSECRETMARKER = errors.New("bad https://u:SECRETMARKER-p@h/p?t=SECRETMARKER-q here")
 	errRandomError           = errors.New("random error")
+	errApostrophe            = errors.New("fetch https://h.example/p?sig='SECRETMARKER-x failed")
+	errQuoted                = errors.New("fetch 'https://u:SECRETMARKER@h.example/p?q=1' failed")
 	errBadURL                = errors.New("bad")
 )
 
@@ -97,6 +99,16 @@ func TestRedactURLError(t *testing.T) {
 			name:        "a URL at the end of a sentence keeps its punctuation",
 			wantMessage: "bad url https://h.example/p.",
 			err:         fmt.Errorf("%w url https://h.example/p?sig=SECRETMARKER%s", errBadURL, "."),
+		},
+		{
+			name:        "an apostrophe inside the URL does not end it",
+			wantMessage: "fetch https://h.example/p failed",
+			err:         errApostrophe,
+		},
+		{
+			name:        "a URL in single quotes ends at the closing quote",
+			wantMessage: "fetch 'https://h.example/p' failed",
+			err:         errQuoted,
 		},
 		{
 			name:        "plain error is untouched",

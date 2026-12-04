@@ -35,6 +35,13 @@ func TestTransportFailure_NoURLSecrets(t *testing.T) {
 			wantText: "redirect to https://h.example/x: connection reset",
 		},
 		{
+			name: "a wrapped url.Error whose cause quotes a URL",
+			err: fmt.Errorf("do: %w", &url.Error{
+				Op: "Get", URL: quoted, Err: fmt.Errorf("redirect to %s: %w", quoted, errTransportDown),
+			}),
+			wantText: "redirect to https://h.example/x: connection reset",
+		},
+		{
 			name:     "a plain error that quotes a URL",
 			err:      fmt.Errorf("calling %s: %w", quoted, errTransportDown),
 			wantText: "calling https://h.example/x: connection reset",

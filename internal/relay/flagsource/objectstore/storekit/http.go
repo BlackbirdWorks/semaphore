@@ -276,7 +276,9 @@ func TransportFailure(err error) error {
 	reduced := urlredact.RedactURLError(err)
 
 	cause := reduced
-	if urlErr, ok := errors.AsType[*url.Error](reduced); ok {
+	if urlErr, ok := errors.AsType[*url.Error](reduced); ok && urlErr.Error() == reduced.Error() {
+		// the error is itself the *url.Error (already reduced): its cause is kept without the request. An error that
+		// only wraps one is kept whole, with its reduced text: its chain would lead to the original, unreduced cause.
 		cause = urlErr.Err
 	}
 

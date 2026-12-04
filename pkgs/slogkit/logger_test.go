@@ -587,6 +587,15 @@ func TestLogger_URLs(t *testing.T) {
 			want: `"error":"Get \"` + clean + `\": boom"`,
 		},
 		{name: "an error with no URL", attr: slogkit.Err(errBoom), want: `"error":"boom"`},
+		{
+			name: "a URL in a struct", attr: slog.Any("detail", struct{ Target *url.URL }{Target: parsed}),
+			want: `"detail":{"Target":"` + clean + `"}`,
+		},
+		{
+			name: "URLs in a map and a slice",
+			attr: slog.Any("detail", map[string][]url.URL{"all": {*parsed}}),
+			want: `"detail":{"all":["` + clean + `"]}`,
+		},
 	}
 
 	for _, tt := range tests {

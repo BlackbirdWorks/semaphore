@@ -297,3 +297,26 @@ func TestContext_AddCustomAttribute_EveryImplementation(t *testing.T) {
 		})
 	}
 }
+
+// A fork made while another goroutine writes to the source sees one state: what its attributes hold is what its query
+// map holds (run with -race).
+func TestPreparedContext_Fork_WhileWriting(t *testing.T) {
+	t.Parallel()
+
+	_, shared := newRequest()
+
+	runParallel(200, func(i int) {
+		if i%2 == 0 {
+			shared.AddCustomAttribute("x", i)
+
+			return
+		}
+
+		forked := shared.Fork()
+		_, inCustom := forked.GetCustom()["x"]
+		got, inQuery := forked.Attribute([]string{"x"})
+
+		assert.Equal(t, inCustom, got != nil, "the two views of the fork agree")
+		assert.True(t, inQuery)
+	})
+}
