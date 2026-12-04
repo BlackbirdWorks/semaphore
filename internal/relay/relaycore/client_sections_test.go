@@ -10,9 +10,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 )
 
-// A bad client section of an HTTP or AWS kind stops the start even when no flag source uses the connection. The error names
+// A bad client section of an HTTP, AWS or PostgreSQL kind stops the start even when no flag source uses the connection. The error names
 // the connection and the key, never a value.
-func TestNew_ClientSectionOfTheHTTPAndAWSKindsIsCheckedAtStart(t *testing.T) {
+func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -60,6 +60,16 @@ func TestNew_ClientSectionOfTheHTTPAndAWSKindsIsCheckedAtStart(t *testing.T) {
 			connection: `{type: dynamodb, region: us-east-1, client: {requestMinCompressSizeBytes: 99999999}}`,
 			wantText:   "expected an integer from 0 to 10485760",
 		},
+		{
+			name:       "postgresql, a refused session parameter",
+			connection: `{type: postgresql, uri: {fromEnv: PG_URI}, client: {runtimeParams: {search_path: x}}}`,
+			wantText:   "client.runtimeParams.search_path: invalid client setting: refused",
+		},
+		{
+			name:       "postgresql, a host",
+			connection: `{type: postgresql, uri: {fromEnv: PG_URI}, client: {host: elsewhere}}`,
+			wantText:   "client.host: invalid client setting: unknown key",
+		},
 	}
 
 	for _, tt := range tests {
@@ -67,7 +77,7 @@ func TestNew_ClientSectionOfTheHTTPAndAWSKindsIsCheckedAtStart(t *testing.T) {
 			t.Parallel()
 
 			hookURL, _ := hookServer(t)
-			opts := secretOptions(map[string]string{hookEnv: hookURL})
+			opts := secretOptions(map[string]string{hookEnv: hookURL, "PG_URI": "postgres://u:p@127.0.0.1:1/db"})
 			deps, _ := newDeps(t, opts)
 
 			doc := "version: 2\nconnections:\n  other: " + tt.connection + "\n  other2: {type: file, path: /tmp}\n" +

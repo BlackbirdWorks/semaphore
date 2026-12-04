@@ -350,6 +350,15 @@ const awsClientText = "More options of the AWS client of the connection: retryMo
 	"strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, " +
 	"the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
 
+// postgresClientText is the description of the client section of a postgresql connection.
+const postgresClientText = "More options of the connection pool and of the session of the connection: maxConns, " +
+	"minConns, minIdleConns, maxConnLifetime, maxConnLifetimeJitter, maxConnIdleTime, healthCheckPeriod, " +
+	"connectTimeout, and runtimeParams with application_name, statement_timeout, lock_timeout and " +
+	"idle_in_transaction_session_timeout. Written as in Go or in lowerCamel form; durations are strings such as 5s. " +
+	"The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The host, the " +
+	"port, the database, the user, the password, TLS and every other session parameter are not settable here: they " +
+	"belong to the uri and the tls section."
+
 // describeValkey sets the values and the default of the pipelining of a valkey connection, and the description of the
 // client section of a valkey and of a redis connection.
 func describeValkey(root *jsonschema.Schema) {
@@ -363,6 +372,10 @@ func describeValkey(root *jsonschema.Schema) {
 		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
 			prop.Description = awsClientText
 		}
+	}
+
+	if prop, ok := root.Definitions["PostgreSQLConnection"].Properties.Get("client"); ok {
+		prop.Description = postgresClientText
 	}
 
 	for _, def := range []string{"HTTPConnection", "GitHubConnection", "GitLabConnection", "BitbucketConnection"} {

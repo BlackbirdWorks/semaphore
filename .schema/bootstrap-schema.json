@@ -2446,6 +2446,10 @@
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
+                "client": {
+                    "type": "object",
+                    "description": "More options of the connection pool and of the session of the connection: maxConns, minConns, minIdleConns, maxConnLifetime, maxConnLifetimeJitter, maxConnIdleTime, healthCheckPeriod, connectTimeout, and runtimeParams with application_name, statement_timeout, lock_timeout and idle_in_transaction_session_timeout. Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The host, the port, the database, the user, the password, TLS and every other session parameter are not settable here: they belong to the uri and the tls section."
+                },
                 "columns": {
                     "$ref": "#/$defs/PostgreSQLColumns"
                 },

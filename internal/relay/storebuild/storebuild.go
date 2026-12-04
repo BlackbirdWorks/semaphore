@@ -456,7 +456,7 @@ func PostgreSQL(
 
 	store, err := postgresstore.New(ctx, &postgresstore.Config{
 		Tracing: providers, Logger: logctx.From(ctx), URI: uri, Columns: columns, CABundlePEM: caBundle,
-		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Client: conn.Client,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("postgresql store: %w", err)

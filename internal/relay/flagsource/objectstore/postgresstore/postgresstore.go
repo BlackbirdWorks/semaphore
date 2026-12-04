@@ -104,6 +104,9 @@ type Config struct {
 	MinTLSVersion uint16
 	// RequestTimeout bounds one Get from the request to the last row. Zero means [storekit.DefaultCloudRequestTimeout].
 	RequestTimeout time.Duration
+	// Client is the client section of the connection, see [ClientSettings]. It is applied after the URI, the TLS
+	// setting and the pool size of the store, and before the tracer, which no key reaches.
+	Client map[string]any
 }
 
 // Store is an [objectstore.ObjectStore] on the tables of one PostgreSQL database. A key is the name of a table and
@@ -181,6 +184,11 @@ func (c *Config) poolConfig() (*pgxpool.Config, error) {
 	err = c.applyTLS(conn)
 	if err != nil {
 		return nil, err
+	}
+
+	err = ApplyClient(poolCfg, c.Client)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
 	}
 
 	if c.Tracing.Enabled() {

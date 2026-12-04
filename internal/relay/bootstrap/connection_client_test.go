@@ -118,6 +118,10 @@ func TestConnectionClientSection_HTTPAndAWSKinds(t *testing.T) {
 			got: func(c bootstrap.Connection) map[string]any { return c.SQS.Client },
 		},
 		{
+			name: "postgresql", doc: "  v: {type: postgresql, uri: {fromEnv: PG_URI}" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.PostgreSQL().Client },
+		},
+		{
 			name: "dynamodb", doc: "  v: {type: dynamodb, region: us-east-1" + section,
 			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.Dynamo.Client },
 		},
