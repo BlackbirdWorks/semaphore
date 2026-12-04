@@ -39,6 +39,16 @@ func TestStore_unlinkFallback(t *testing.T) {
 	})
 }
 
+func TestStore_unlinkRefused(t *testing.T) {
+	t.Parallel()
+
+	t.Run("redis", func(t *testing.T) {
+		t.Parallel()
+
+		admintest.RunUnlinkRefused(t, maker())
+	})
+}
+
 func TestStore_serverDown(t *testing.T) {
 	t.Parallel()
 

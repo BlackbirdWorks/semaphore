@@ -318,7 +318,9 @@ func (b Builder) localExporter(id *identity, exp *bootstrap.Exporter) (builtExpo
 			Exporter: &logsexporter.Exporter{LogFormat: cmp.Or(exp.LogFormat, defaultLogFormatFor(exp.EventType))},
 		}, nil
 	default: // bootstrap.ExporterOTel
-		return builtExporter{Exporter: &opentelemetryexporter.Exporter{TracerName: exp.TracerName}}, nil
+		return builtExporter{Exporter: &opentelemetryexporter.Exporter{
+			TracerName: exp.TracerName, TracerProvider: b.tracing().TracerProvider,
+		}}, nil
 	}
 }
 

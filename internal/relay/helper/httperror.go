@@ -138,7 +138,6 @@ func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 func WriteJSON(w http.ResponseWriter, code int, body any) error {
 	h := w.Header()
 	h.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-	h.Set(protocol.HeaderContentTypeOptions, protocol.NoSniff)
 	w.WriteHeader(code)
 
 	// the body is complete before the first byte is sent, in memory of this request
@@ -218,7 +217,6 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 	}
 
 	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-	header.Set(protocol.HeaderContentTypeOptions, protocol.NoSniff)
 	w.WriteHeader(code)
 	_, _ = io.WriteString(w, body)
 }

@@ -8,7 +8,29 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
+
+// Option customizes a controller of this package.
+type Option func(*tracing.Providers)
+
+// WithTracing gives a controller the providers its spans are started from (the ones the server was given). Without it
+// the controller starts spans that record nothing: it never reads the global provider of OpenTelemetry.
+func WithTracing(providers tracing.Providers) Option {
+	return func(p *tracing.Providers) { *p = providers }
+}
+
+// TracingOf applies the options and returns the providers they chose, the zero value (tracing off) by default. A
+// controller of another package that takes these options reads them with it.
+func TracingOf(opts []Option) tracing.Providers {
+	var providers tracing.Providers
+
+	for _, opt := range opts {
+		opt(&providers)
+	}
+
+	return providers
+}
 
 // RawHandler is the handler of an endpoint that is served without huma: it reads the request and writes the
 // response itself, and returns the error to send when it did not write the response.

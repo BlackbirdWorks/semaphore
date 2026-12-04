@@ -39,11 +39,35 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	// The server owns no signal handler: the process does, so that it can fail the readiness probe before the
 	// listeners close. Stop ends s.stopCtx, which cancels ctx and gracefully shuts down the servers below.
 	// The watcher is installed before anything slow runs, so that a stop reaches the initialisation too.
+	runCtx := ctx
+
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	stopWatching := context.AfterFunc(s.stopCtx, cancel) //nolint:contextcheck // the stop request is the server's own
 	defer stopWatching()
+
+	// The control plane checks that requests ask for run on the run context of the caller, not on one of a request and
+	// not on the one that Stop ends: a bulk evaluation that is still in flight while the servers drain gets its check.
+	// They end when the servers have stopped (this function returns) or when the caller ends its run context, which
+	// the relay does after the servers and the exporters; the start waits for them.
+	gateCtx, endGate := context.WithCancel(runCtx)
+	gateDone := make(chan struct{})
+
+	go func() {
+		defer close(gateDone)
+
+		err := s.configGate.Run(gateCtx)
+		if err != nil {
+			s.logger.LogAttrs(
+				gateCtx, slog.LevelWarn, "the control plane check gate does not run again", slogkit.Err(err))
+		}
+	}()
+
+	defer func() {
+		endGate()
+		<-gateDone
+	}()
 
 	// start the OpenTelemetry tracing service, unless its owner did
 	if !s.otelHandedIn {

@@ -54,6 +54,11 @@ func TestStub(t *testing.T) {
 
 				admintest.RunUnlinkFallback(t, tt.newStore)
 			})
+			t.Run("unlink refused", func(t *testing.T) {
+				t.Parallel()
+
+				admintest.RunUnlinkRefused(t, tt.newStore)
+			})
 			t.Run("server down", func(t *testing.T) {
 				t.Parallel()
 

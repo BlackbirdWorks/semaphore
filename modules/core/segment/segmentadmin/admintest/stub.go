@@ -34,19 +34,20 @@ const (
 // Stub is a loopback server that speaks the RESP of the commands that the write side sends, over a small
 // keyspace. Its listener is open from the start. It lets the two client implementations run without a container.
 type Stub struct {
-	ln          net.Listener
-	writeCounts map[string]int
-	sets        map[string]map[string]bool
-	strs        map[string]string
-	ttl         map[string]string
-	conns       map[net.Conn]struct{}
-	accepting   sync.WaitGroup
-	wg          sync.WaitGroup
-	dropAt      int
-	evals       int
-	mu          sync.Mutex
-	dropped     bool
-	noUnlink    bool
+	ln           net.Listener
+	writeCounts  map[string]int
+	sets         map[string]map[string]bool
+	strs         map[string]string
+	ttl          map[string]string
+	conns        map[net.Conn]struct{}
+	accepting    sync.WaitGroup
+	wg           sync.WaitGroup
+	dropAt       int
+	evals        int
+	mu           sync.Mutex
+	dropped      bool
+	noUnlink     bool
+	refuseUnlink bool
 }
 
 // StartStub starts a stub server on a loopback port, closed when the test ends. With noUnlink it answers UNLINK as an
@@ -81,6 +82,15 @@ func StartStub(t *testing.T, noUnlink bool) *Stub {
 	})
 
 	return srv
+}
+
+// RefuseUnlink makes the server answer UNLINK with an error of its own (it is out of memory), not the one of a server
+// that has no such command.
+func (s *Stub) RefuseUnlink() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.refuseUnlink = true
 }
 
 // Addr is the address that a client connects to.
@@ -288,6 +298,8 @@ func (s *Stub) runKey(name string, args []string) string {
 
 func (s *Stub) runDelete(name string, args []string) string {
 	switch {
+	case name == opUnlink && s.refuseUnlink:
+		return "-OOM command not allowed when used memory > 'maxmemory'\r\n"
 	case name == opUnlink && s.noUnlink:
 		return "-ERR unknown command 'UNLINK'\r\n"
 	case name == opUnlink, name == "DEL":

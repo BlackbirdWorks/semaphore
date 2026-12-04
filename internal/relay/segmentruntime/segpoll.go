@@ -266,7 +266,9 @@ func (r *passRunner) start(
 func (r *passRunner) reportErrors(ctx context.Context, all []*segBinding, errs []error) {
 	down := connectionDown(all)
 
-	for _, err := range errs {
+	for _, reported := range errs {
+		err := withoutPass(reported)
+
 		if r.poll.Logger != nil {
 			level := slog.LevelWarn
 			attrs := []slog.Attr{slog.Any("error", err)}
@@ -281,7 +283,7 @@ func (r *passRunner) reportErrors(ctx context.Context, all []*segBinding, errs [
 				level = slog.LevelDebug
 			}
 
-			r.poll.Logger.LogAttrs(ctx, level, "a segment could not be refreshed", attrs...)
+			r.poll.Logger.LogAttrs(logContext(ctx, reported), level, "a segment could not be refreshed", attrs...)
 		}
 
 		if r.poll.OnError != nil {

@@ -15,7 +15,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -29,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -353,8 +353,7 @@ func (r *namedResolver) FlagSetName(apiKey string) (string, error) {
 
 // The span attributes of the evaluation, the value among them, are built only when the span records.
 func TestFlagEval_SpanAttributes(t *testing.T) {
-	// the tracer provider is global: this test cannot run in parallel with the others that set it
-	t.Setenv("SEMAPHORE_TEST_SERIAL", "tracer-provider")
+	t.Parallel()
 
 	tests := []struct {
 		sampler       sdktrace.Sampler
@@ -379,16 +378,13 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 
 		exporter := tracetest.NewInMemoryExporter()
 		provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(tt.sampler))
-		previous := otel.GetTracerProvider()
-
-		otel.SetTracerProvider(provider)
-		t.Cleanup(func() { otel.SetTracerProvider(previous) })
+		providers := tracing.New(provider, nil, nil)
 
 		value := &formattedValue{}
 		resolver := &namedResolver{
 			Resolver: &mock.Resolver{Set: &valueFlagSet{value: value}, Name: "default", Default: true},
 		}
-		ctrl := controller.NewFlagEval(resolver, &metric.Metrics{})
+		ctrl := controller.NewFlagEval(resolver, &metric.Metrics{}, controller.WithTracing(providers))
 
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/test-flag/eval",
 			strings.NewReader(`{"evaluationContext":{"targetingKey":"user-1"},"defaultValue":false}`))

@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"github.com/dustin/go-humanize"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
@@ -57,6 +56,7 @@ func (l ValidateFlagsLimits) WithDefaults() ValidateFlagsLimits {
 
 // ValidateFlags is the controller for the /admin/v1/flags/validate endpoint.
 type ValidateFlags struct {
+	tracing tracing.Providers
 	metrics *metric.Metrics
 	version string
 	limits  ValidateFlagsLimits
@@ -78,9 +78,11 @@ type FlagValidationResponse struct {
 // NewValidateFlags initializes the controller for the /admin/v1/flags/validate endpoint.
 // The unset (zero) limits are replaced by their default.
 func NewValidateFlags(
-	version string, metrics *metric.Metrics, limits ValidateFlagsLimits,
+	version string, metrics *metric.Metrics, limits ValidateFlagsLimits, opts ...Option,
 ) *ValidateFlags {
-	return &ValidateFlags{version: version, metrics: metrics, limits: limits.WithDefaults()}
+	return &ValidateFlags{
+		version: version, metrics: metrics, limits: limits.WithDefaults(), tracing: TracingOf(opts),
+	}
 }
 
 // Handler validates a flag file without loading it in the relay proxy.
@@ -125,9 +127,7 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 		)
 	}
 
-	tracer := otel.GetTracerProvider().Tracer(tracing.ScopeName)
-
-	_, span := tracer.Start(r.Context(), "validateFlags")
+	_, span := h.tracing.StartSpan(r.Context(), "validateFlags")
 	defer span.End()
 
 	flags, err := flagfile.ParseConfig(data, format)

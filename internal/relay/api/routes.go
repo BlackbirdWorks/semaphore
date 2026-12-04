@@ -221,19 +221,23 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	debug := s.settings.Debug
 
 	// the controllers
-	cAllFlags := controller.NewAllFlags(s.flagSets(), s.services.Metrics)
-	cFlagEval := controller.NewFlagEval(s.flagSets(), s.services.Metrics)
+	providers := s.tracingProviders()
+	traced := controller.WithTracing(providers)
+	cAllFlags := controller.NewAllFlags(s.flagSets(), s.services.Metrics, traced)
+	cFlagEval := controller.NewFlagEval(s.flagSets(), s.services.Metrics, traced)
+	s.configGate = configsync.NewGate().WithTelemetry(s.logger, providers)
 	cFlagEvalOFREP := ofrep.NewOFREPEvaluate(
 		s.flagSets(),
 		s.services.Metrics,
 		s.settings.OfrepEventStream,
 		ofrep.WithLegacyMetadataOnly(s.settings.DisableSemaphoreMetadata),
-		ofrep.WithConfigGate(configsync.NewGate().WithTelemetry(s.logger, s.tracingProviders())),
+		ofrep.WithConfigGate(s.configGate),
+		ofrep.WithTracing(providers),
 	)
 	cEvalDataCollector := controller.NewCollectEvalData(
-		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents))
+		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced)
 	cFlagChangeAPI := controller.NewAPIFlagChange(s.flagSets(), s.services.Metrics)
-	cFlagConfiguration := controller.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics)
+	cFlagConfiguration := controller.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
 	cWsFlagChange := controller.NewWsFlagChange(s.services.WebsocketService, s.flagSets())
 	cSSEFlagChange := controller.NewSSEFlagChange(s.services.SSEService, s.flagSets())
 
@@ -307,9 +311,11 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 	adminAuth := s.adminKeyAuth()
 	debug := s.settings.Debug
 
-	cRetrieverRefresh := controller.NewForceFlagsRefresh(s.flagSets(), s.services.Metrics)
-	cValidateFlags := controller.NewValidateFlags(s.settings.Version, s.services.Metrics, s.settings.ValidateFlags)
-	cManifest := manifest.NewManifest(s.flagSets(), s.services.Metrics)
+	traced := controller.WithTracing(s.tracingProviders())
+	cRetrieverRefresh := controller.NewForceFlagsRefresh(s.flagSets(), s.services.Metrics, traced)
+	cValidateFlags := controller.NewValidateFlags(
+		s.settings.Version, s.services.Metrics, s.settings.ValidateFlags, traced)
+	cManifest := manifest.NewManifest(s.flagSets(), s.services.Metrics, traced)
 
 	// /admin/v1
 	register(routes, operationRefresh(), cRetrieverRefresh.Handle, adminAuth.Huma())

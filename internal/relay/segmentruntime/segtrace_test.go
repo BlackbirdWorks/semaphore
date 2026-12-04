@@ -2,7 +2,12 @@ package segmentruntime_test
 
 import (
 	"context"
+	jsonv2 "encoding/json/v2"
+	"io"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,6 +21,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -84,6 +91,86 @@ func TestRunVersions_BackgroundSpans(t *testing.T) {
 
 	assert.Positive(t, snapshots)
 	assert.Positive(t, failed, "a failed refresh has the error status")
+}
+
+// The line of a failed pass has the component of the loop and the IDs of the span of the pass that failed, once each;
+// it is not the line of the request that the loop was started under.
+func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
+	t.Parallel()
+
+	sink := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	providers := tracing.New(provider, nil, nil)
+
+	loopCtx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	rig := startLoggedRig(loopCtx, t, audienceDoc(), providers, nil, func(w io.Writer) *slog.Logger {
+		service, err := slogkit.New("json", "debug", slogkit.WithWriter(w))
+		require.NoError(t, err)
+
+		return service.Slog
+	})
+
+	rig.source.Set(audienceSegmentName, []string{memberAlice})
+	rig.tick.tick(t, 12)
+	rig.source.Fail(segmenttest.OpVersion, errStoreDown)
+	rig.tick.tick(t, 12)
+	request.End()
+
+	failed := map[string]string{} // trace id to span id of the passes that failed
+
+	for _, span := range sink.Ended() {
+		if span.Status().Code == codes.Error {
+			failed[span.SpanContext().TraceID().String()] = span.SpanContext().SpanID().String()
+		}
+	}
+
+	require.NotEmpty(t, failed)
+
+	rig.logs.mu.Lock()
+	text := rig.logs.buf.String()
+	rig.logs.mu.Unlock()
+
+	var refreshLines int
+
+	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
+		var fields map[string]any
+
+		require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+
+		if fields["msg"] != "a segment could not be refreshed" {
+			continue
+		}
+
+		refreshLines++
+
+		traceID, _ := fields["trace_id"].(string)
+		assert.Equal(t, "segments", fields["component"], line)
+		assert.Equal(t, failed[traceID], fields["span_id"], "the line has the span of a pass that failed: %s", line)
+		assert.Equal(t, 1, strings.Count(line, `"trace_id"`), line)
+		assert.NotContains(t, line, request.SpanContext().TraceID().String(), "the line is not the request's")
+	}
+
+	assert.Positive(t, refreshLines)
+}
+
+// The failure that RefreshVersions returns reads as the failure of the store: the span of the pass, which the loop logs
+// with, is not in its text.
+func TestView_RefreshVersions_Failure(t *testing.T) {
+	t.Parallel()
+
+	rig := startSnapshotRig(t, audienceDoc())
+	rig.source.Fail(segmenttest.OpVersion, errStoreDown)
+
+	views := viewsOf(rig.holder)()
+	require.NotEmpty(t, views)
+
+	err := views[0].RefreshVersions(t.Context(), time.Now().Add(time.Hour))
+
+	require.ErrorIs(t, err, errStoreDown)
+	assert.Equal(t, "memory source version: "+errStoreDown.Error(), err.Error())
 }
 
 func attributeString(key, value string) attribute.KeyValue { return attribute.String(key, value) }

@@ -314,6 +314,34 @@ func TestProviders_Start(t *testing.T) {
 	})
 }
 
+func TestProviders_StartSpan(t *testing.T) {
+	t.Parallel()
+
+	t.Run("off starts spans that record nothing", func(t *testing.T) {
+		t.Parallel()
+
+		_, span := tracing.Providers{}.StartSpan(t.Context(), "name")
+		defer span.End()
+
+		assert.False(t, span.IsRecording())
+	})
+
+	t.Run("on starts spans in the provider, in the scope of the relay", func(t *testing.T) {
+		t.Parallel()
+
+		providers, sink, _ := newProviders(t)
+
+		_, span := providers.StartSpan(t.Context(), "name")
+		span.End()
+
+		ended := sink.Ended()
+		require.Len(t, ended, 1)
+		assert.Equal(t, "name", ended[0].Name())
+		assert.Equal(t, trace.SpanKindInternal, ended[0].SpanKind())
+		assert.Equal(t, tracing.ScopeName, ended[0].InstrumentationScope().Name)
+	})
+}
+
 func TestProviders_Accessors(t *testing.T) {
 	t.Parallel()
 
@@ -391,6 +419,7 @@ func TestSpan_Methods(t *testing.T) {
 
 		span.SetAttributes(attribute.String("k", "v"))
 		span.SetStatus(codes.Error, "failed")
+		span.RecordError(context.Canceled)
 		span.End()
 
 		assert.False(t, span.IsRecording())
@@ -409,10 +438,13 @@ func TestSpan_Methods(t *testing.T) {
 
 		span.SetAttributes(attribute.String("k", "v"))
 		span.SetStatus(codes.Error, "failed")
+		span.RecordError(context.Canceled)
 		span.End()
 
 		ended := sink.Ended()
 		require.Len(t, ended, 1)
+		require.Len(t, ended[0].Events(), 1)
+		assert.Equal(t, "exception", ended[0].Events()[0].Name)
 		assert.Equal(t, codes.Error, ended[0].Status().Code)
 		assert.Equal(t, "failed", ended[0].Status().Description)
 		assert.Equal(t, []attribute.KeyValue{attribute.String("k", "v")}, ended[0].Attributes())

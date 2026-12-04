@@ -8,7 +8,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -23,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -780,8 +780,7 @@ func TestARejectedDefinitionOverridesItsDocument(t *testing.T) {
 // The lookups of an evaluation are one span when the relay exports traces: the connections, the number of lookups, the
 // number unanswered and the result, and never a segment, an identifier or the text of an error.
 func TestDynamicSegmentsLookupSpan(t *testing.T) {
-	// the tracer provider is global: this test cannot run in parallel with the others that set it
-	t.Setenv("SEMAPHORE_TEST_SERIAL", "tracer-provider")
+	t.Parallel()
 
 	tests := []spanCase{
 		{name: "answered", traced: true, wantSpans: 1, wantResult: "answered", wantStatus: codes.Unset},
@@ -812,15 +811,13 @@ func checkSpan(t *testing.T, tt *spanCase) {
 
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
-	previous := otel.GetTracerProvider()
-
-	otel.SetTracerProvider(provider)
-	t.Cleanup(func() { otel.SetTracerProvider(previous) })
 
 	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	source.Fail(segmenttest.OpContains, tt.fail)
 
-	builder := viewBuilderWith(t, &segmentruntime.Env{Binder: &memBinder{source: source}, Traced: tt.traced})
+	builder := viewBuilderWith(t, &segmentruntime.Env{
+		Binder: &memBinder{source: source}, Traced: tt.traced, Tracing: tracing.New(provider, nil, nil),
+	})
 	built, err := builder.Build(t.Context(), viewContent(t, lookupDoc))
 	require.NoError(t, err, tt.name)
 

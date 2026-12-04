@@ -1,6 +1,7 @@
 package manifest_test
 
 import (
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"net/http"
@@ -15,7 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -171,6 +174,59 @@ func TestManifestCtrl_GetManifest_NilFlagsetManager(t *testing.T) {
 	assert.True(t, ok, "handler error should be an helper.HTTPError")
 	assert.Equal(t, http.StatusInternalServerError, he.Code)
 	assert.Equal(t, "flagset manager is not initialized", he.Message)
+}
+
+// cacheFlagSet is a flag set whose cache answers what the test gives.
+type cacheFlagSet struct {
+	service.FlagSet
+
+	err   error
+	flags map[string]flagdef.Flag
+}
+
+func (s *cacheFlagSet) GetFlagsFromCacheWithContext(context.Context) (map[string]flagdef.Flag, error) {
+	return s.flags, s.err
+}
+
+// A cache that cannot be read, and flags that no type can be found for, are 500 with a message that holds nothing of
+// the cause.
+func TestManifestCtrl_GetManifest_Failures(t *testing.T) {
+	t.Parallel()
+
+	yes, text := any(true), any("text")
+
+	tests := []struct {
+		set     *cacheFlagSet
+		name    string
+		wantMsg string
+	}{
+		{
+			name:    "the cache cannot be read",
+			set:     &cacheFlagSet{err: context.DeadlineExceeded},
+			wantMsg: "error while getting flags from cache",
+		},
+		{
+			name: "no type fits the variations",
+			set: &cacheFlagSet{flags: map[string]flagdef.Flag{
+				"mixed": &flagdef.InternalFlag{Variations: &map[string]*any{"a": &yes, "b": &text}},
+			}},
+			wantMsg: "error while generating manifest",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctrl := manifest.NewManifest(&mock.Resolver{Set: tt.set, Default: true}, &metric.Metrics{})
+			_, err := ctrl.GetManifest(t.Context(), &manifest.Input{})
+
+			httpErr, ok := errors.AsType[*helper.HTTPError](err)
+			require.True(t, ok, "the error is an HTTP error: %v", err)
+			assert.Equal(t, http.StatusInternalServerError, httpErr.Code)
+			assert.Equal(t, tt.wantMsg, httpErr.Message)
+		})
+	}
 }
 
 // assertManifestEqual deserializes the actual body and the expected file into
