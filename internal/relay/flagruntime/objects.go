@@ -1,5 +1,13 @@
 package flagruntime
 
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+)
+
 // flagObject computes the state of one flags object; it returns prev itself when nothing changed.
 func (st *stage) flagObject(name string, obj *Object, prev *objState) *objState {
 	state := obj.state()
@@ -173,8 +181,26 @@ func flagsStatus(held *objState) *ObjectStatus {
 	return &ObjectStatus{
 		Name: held.name, Kind: KindFlags, State: held.state, Checksum: held.checksum, Reason: held.reason,
 		Rejected: held.rejected, UnknownFields: held.unknownCount, UnknownFieldPaths: held.unknownFields,
-		Flags: len(held.flags), EncodedBytes: held.enc.bytes(),
+		Flags: len(held.flags), EncodedBytes: held.enc.bytes(), Warnings: flagWarnings(held.flags),
 	}
+}
+
+// flagWarnings lists the warnings of the flags, in the order of the flag keys (only the warnings are sorted, not
+// the flags).
+func flagWarnings(flags map[string]*flagdef.InternalFlag) []FlagWarning {
+	var out []FlagWarning
+
+	for name, flag := range flags {
+		for _, reason := range flag.Warnings() {
+			out = append(out, FlagWarning{Flag: name, Reason: reason})
+		}
+	}
+
+	slices.SortFunc(out, func(a, b FlagWarning) int {
+		return cmp.Or(strings.Compare(a.Flag, b.Flag), strings.Compare(a.Reason, b.Reason))
+	})
+
+	return out
 }
 
 // docObject computes the state of one flag-set document object.

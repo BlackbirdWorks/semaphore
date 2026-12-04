@@ -1,8 +1,10 @@
 package flagruntime_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
 // buildAndCommit builds a content and commits it, as the engine does after the store.
@@ -894,4 +897,65 @@ func buildAndCommitStatus(t *testing.T, builder *flagruntime.Builder, in objs) m
 	t.Helper()
 
 	return buildAndCommit(t, builder, content(1, in)).Runtime.Status.Objects
+}
+
+// TestBuilder_FlagWarnings checks what a flag with a time setting that cannot work does to its flags object: the flag
+// is served as GO Feature Flag serves it (see TestInternalFlag_Value_ExperimentationBoundary in the flag definitions),
+// the status of the object lists one warning for it, and nothing is logged, at the first load or at a reload of the
+// same content.
+func TestBuilder_FlagWarnings(t *testing.T) {
+	t.Parallel()
+
+	const (
+		early = "2030-01-01T00:00:00Z"
+		late  = "2030-02-01T00:00:00Z"
+		head  = "f:\n  variations: {on: true, off: false}\n  defaultRule: {variation: on}\n"
+	)
+
+	tests := []struct {
+		name         string
+		experiment   string
+		wantWarnings []flagruntime.FlagWarning
+	}{
+		{
+			name: "end before start", experiment: "start: " + late + ", end: " + early,
+			wantWarnings: []flagruntime.FlagWarning{{
+				Flag: "f",
+				Reason: "experimentation: the experimentation ends (" + early + ") before it starts (" + late +
+					"): no instant is inside the window",
+			}},
+		},
+		{name: "start equal to end", experiment: "start: " + early + ", end: " + early},
+		{name: "only a start", experiment: "start: " + early},
+		{name: "only an end", experiment: "end: " + early},
+		{name: "a valid window", experiment: "start: " + early + ", end: " + late},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var logs bytes.Buffer
+
+			svc := flagdef.NewService(flagdef.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+			builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
+			files := objs{
+				"f1":     obj(flagruntime.KindFlags, []byte(head+"  experimentation: {"+tt.experiment+"}\n")),
+				setsName: setsObj(t, fset("a", src("f1"), keyA)),
+			}
+
+			built := buildAndCommit(t, builder, content(1, files))
+			status := built.Runtime.Status.Objects["f1"]
+
+			assert.Equal(t, flagruntime.ObjectOK, status.State)
+			assert.Equal(t, tt.wantWarnings, status.Warnings)
+			assert.Empty(t, status.Rejected, "the flag is accepted")
+
+			// a reload of other content (a second object changes) does not report or log the flag again
+			other := objs{"f2": obj(flagruntime.KindFlags, []byte(head))}
+			again := buildAndCommit(t, builder, content(2, files.with(other)))
+			assert.Equal(t, tt.wantWarnings, again.Runtime.Status.Objects["f1"].Warnings)
+			assert.Empty(t, logs.String(), "the warning is in the status, never in the log")
+		})
+	}
 }
