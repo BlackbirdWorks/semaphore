@@ -67,17 +67,19 @@ func TestCore_ScheduledStepIsBroadcast(t *testing.T) {
 		}
 	}
 
-	at := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
+	hourAt := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
 
 	// the first tick records its time; the next one waits for it to end
-	times <- at(11)
-	times <- at(11)
+	times <- hourAt(11)
+
+	times <- hourAt(11)
 
 	assert.Empty(t, changes, "no step is due before the date")
 
 	// the tick that crosses the date; the next wait comes after it ended
-	times <- at(12)
-	times <- at(12)
+	times <- hourAt(12)
+
+	times <- hourAt(12)
 
 	select {
 	case change := <-changes:
@@ -89,8 +91,9 @@ func TestCore_ScheduledStepIsBroadcast(t *testing.T) {
 		require.FailNow(t, "the scheduled step was not broadcast")
 	}
 
-	times <- at(13)
-	times <- at(13)
+	times <- hourAt(13)
+
+	times <- hourAt(13)
 
 	assert.Empty(t, changes, "a step is announced once")
 }

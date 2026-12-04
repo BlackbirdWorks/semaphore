@@ -27,6 +27,8 @@ const (
 	setNew  = "flagsets/renamed.yaml"
 	fileA   = "flags/a.yaml"
 	fileB   = "flags/b.yaml"
+	// invalidFlagFile is a flag file that does not decode.
+	invalidFlagFile = "not: [valid"
 )
 
 func TestConsumer_Handle(t *testing.T) {
@@ -187,7 +189,7 @@ func TestConsumer_Handle_Unreadable(t *testing.T) {
 			name: "a good file that becomes invalid keeps its last good version",
 			events: []flagsource.Event{
 				setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}), pass(setOne),
-				setEvent(setOne, setNoName, map[string]string{fileA: "not: [valid"}), pass(setOne),
+				setEvent(setOne, setNoName, map[string]string{fileA: invalidFlagFile}), pass(setOne),
 			},
 			wantKept: true, wantFlagSets: 1, wantReasonPart: "not a valid document", wantGeneration: 1,
 		},
@@ -1174,7 +1176,7 @@ func TestConsumer_Handle_OneBrokenFileOfSeveral(t *testing.T) {
 
 	// the healthy file changes while the other one is broken: nothing is applied
 	rig.feed(
-		setEvent(setOne, twoFiles, map[string]string{fileA: "not: [valid", fileB: flagFile(2)}), pass(setOne),
+		setEvent(setOne, twoFiles, map[string]string{fileA: invalidFlagFile, fileB: flagFile(2)}), pass(setOne),
 	)
 
 	status := rig.cons.Status()
@@ -1187,7 +1189,7 @@ func TestConsumer_Handle_OneBrokenFileOfSeveral(t *testing.T) {
 
 	// the same state again is the same problem: still one entry
 	rig.feed(
-		setEvent(setOne, twoFiles, map[string]string{fileA: "not: [valid", fileB: flagFile(2)}), pass(setOne),
+		setEvent(setOne, twoFiles, map[string]string{fileA: invalidFlagFile, fileB: flagFile(2)}), pass(setOne),
 	)
 	assert.Len(t, rig.cons.Status().Invalid, 1)
 	assert.Equal(t, uint64(1), rig.cons.Status().Generation)

@@ -95,7 +95,9 @@ type FlagSet struct {
 	Name    string
 	State   SetState
 	// sorted is the sorted keys of the flags, made by the first call of sortedKeys.
-	sorted     []string
+	sorted []string
+	// dated is the sorted keys of the flags that depend on the date, made by the first call of datedKeys.
+	dated      []string
 	Hash       uint64
 	APIKeys    int
 	Rejected   int
@@ -103,9 +105,7 @@ type FlagSet struct {
 	configOnce sync.Once
 	preTagOnce sync.Once
 	sortedOnce sync.Once
-	// dated is the sorted keys of the flags that depend on the date, made by the first call of datedKeys.
-	dated     []string
-	datedOnce sync.Once
+	datedOnce  sync.Once
 }
 
 // ConfigETag is the identity of the configuration the flag set serves: the hash of its flags (and of the segments

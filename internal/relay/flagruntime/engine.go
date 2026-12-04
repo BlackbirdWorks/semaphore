@@ -120,6 +120,8 @@ type Engine struct {
 	content    chan *Content
 	boot       chan *bootstrap.Config
 	changes    chan Change
+	// sched holds the changes of the schedule ticks that the loop of the engine has not taken yet.
+	sched      *schedule
 	queue      *pendingQueue
 	roundDone  atomic.Pointer[chan struct{}]
 	logger     *slog.Logger
@@ -129,6 +131,8 @@ type Engine struct {
 	rejected   *Reload
 	baseline   *bootstrap.Config
 	holder     *Holder
+	// svc builds the flags as they are served at a date, for the schedule ticks.
+	svc *flagdef.Service
 	decided    atomic.Pointer[decision]
 	secrets    bootstrap.LoadOptions
 	roundStart time.Time
@@ -146,10 +150,6 @@ type Engine struct {
 	withdrawnCap  int
 	changeBuf     int
 	roundStats    reloadStats
-	// svc builds the flags as they are served at a date, for the schedule ticks.
-	svc *flagdef.Service
-	// sched holds the changes of the schedule ticks that the loop of the engine has not taken yet.
-	sched         schedule
 	snapshot      uint64
 	roundRevision uint64
 	bootstrapped  atomic.Bool
@@ -179,7 +179,7 @@ func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts .
 	}
 
 	eng.changes = make(chan Change, eng.changeBuf)
-	eng.sched.wake = make(chan struct{}, 1)
+	eng.sched = &schedule{wake: make(chan struct{}, 1)}
 	eng.builder = NewBuilder(svc, BuilderOptions{
 		OnParse: eng.hooks.OnParse, WithdrawnCap: eng.withdrawnCap, SegmentStores: eng.stores, Segments: eng.segEnv,
 	})

@@ -179,4 +179,3 @@ func (t timedFlag) MarshalJSON() ([]byte, error) {
 
 	return data, nil
 }
-

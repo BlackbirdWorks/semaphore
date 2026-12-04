@@ -18,16 +18,14 @@ func TestInternalFlag_ChangedBetween(t *testing.T) {
 	noon := time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)
 	before, after := noon.Add(-time.Hour), noon.Add(time.Hour)
 	step := func(variation string) flagdef.ScheduledStep {
-		step := flagdef.ScheduledStep{Date: &noon}
-		step.DefaultRule = &flagdef.Rule{VariationResult: &variation}
-
-		return step
+		return flagdef.ScheduledStep{Date: &noon, DefaultRule: &flagdef.Rule{VariationResult: &variation}}
 	}
 
 	tests := []struct {
 		build        func(flg *flagdef.InternalFlag)
+		from         time.Time
+		to           time.Time
 		name         string
-		from, to     time.Time
 		wantDated    bool
 		wantCrossing bool
 		wantChanged  bool

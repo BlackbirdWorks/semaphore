@@ -36,8 +36,8 @@ p:
   defaultRule: {variation: a}
 `
 
-func at(hour, minute, second int) time.Time {
-	return time.Date(2030, time.January, 1, hour, minute, second, 0, time.UTC)
+func at(hour, minute int) time.Time {
+	return time.Date(2030, time.January, 1, hour, minute, 0, 0, time.UTC)
 }
 
 // A step that takes effect, or an experimentation window that opens or closes, between two ticks is one change of the
@@ -50,7 +50,7 @@ func TestEngine_ScheduleTick(t *testing.T) {
 	r.start()
 
 	r.feed(content(1, objs{
-		"f": obj(flagruntime.KindFlags, []byte(scheduleFlags)),
+		"f":      obj(flagruntime.KindFlags, []byte(scheduleFlags)),
 		setsName: setsObj(t, fset("a", src("f"), keyA)),
 	}))
 	require.Equal(t, "a", r.nextChange().FlagSet)
@@ -61,13 +61,13 @@ func TestEngine_ScheduleTick(t *testing.T) {
 		wantUpdated []string
 		wantSets    int
 	}{
-		{name: "the first tick only records its time", now: at(10, 0, 0)},
-		{name: "the window opens", now: at(11, 30, 0), wantSets: 1, wantUpdated: []string{"e"}},
-		{name: "nothing is due between the ticks", now: at(11, 45, 0)},
-		{name: "the step takes effect", now: at(12, 0, 0), wantSets: 1, wantUpdated: []string{"s"}},
-		{name: "a tick that moves back is no change", now: at(11, 0, 0)},
-		{name: "the window closes", now: at(13, 30, 0), wantSets: 1, wantUpdated: []string{"e", "s"}},
-		{name: "the same instant again", now: at(13, 30, 0)},
+		{name: "the first tick only records its time", now: at(10, 0)},
+		{name: "the window opens", now: at(11, 30), wantSets: 1, wantUpdated: []string{"e"}},
+		{name: "nothing is due between the ticks", now: at(11, 45)},
+		{name: "the step takes effect", now: at(12, 0), wantSets: 1, wantUpdated: []string{"s"}},
+		{name: "a tick that moves back is no change", now: at(11, 0)},
+		{name: "the window closes", now: at(13, 30), wantSets: 1, wantUpdated: []string{"e", "s"}},
+		{name: "the same instant again", now: at(13, 30)},
 	}
 
 	for _, step := range steps {
