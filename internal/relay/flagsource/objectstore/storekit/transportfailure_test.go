@@ -40,8 +40,10 @@ func TestTransportFailure_NoURLSecrets(t *testing.T) {
 			wantText: "calling https://h.example/x: connection reset",
 		},
 		{
-			name:       "a refused redirect",
-			err:        &url.Error{Op: "Get", URL: quoted, Err: fmt.Errorf("%w: %s", storekit.ErrHTTPRedirectRefused, quoted)},
+			name: "a refused redirect",
+			err: &url.Error{
+				Op: "Get", URL: quoted, Err: fmt.Errorf("%w: %s", storekit.ErrHTTPRedirectRefused, quoted),
+			},
 			wantText:   "https://h.example/x",
 			wantDenied: true,
 		},
