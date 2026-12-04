@@ -37,7 +37,7 @@ type repositoryFake interface {
 type repositoryKind struct {
 	newFake func(branch string) repositoryFake
 	// conn is the body of a connection of this kind named by the tests, on an address with a path prefix.
-	conn func(url string) string
+	conn func(address string) string
 	name string
 	// tokenEnv and token are the variable that holds the token and the planted token.
 	tokenEnv string
@@ -60,8 +60,8 @@ func repositoryKinds() []repositoryKind {
 			newFake: func(branch string) repositoryFake {
 				return bitbucketfake.New("/bb", "acme/flags", branch, httpfake.ETag)
 			},
-			conn: func(url string) string {
-				return "    type: bitbucket\n    repositorySlug: acme/flags\n    endpoint: " + url + "/bb\n" +
+			conn: func(address string) string {
+				return "    type: bitbucket\n    repositorySlug: acme/flags\n    endpoint: " + address + "/bb\n" +
 					"    bitbucketToken: {fromEnv: BB_TOKEN}\n"
 			},
 			tokenSetting: "bitbucketToken",
@@ -76,8 +76,8 @@ func repositoryKinds() []repositoryKind {
 			newFake: func(branch string) repositoryFake {
 				return gitlabfake.New("/gitlab", "acme/team/flags", branch, httpfake.ETag)
 			},
-			conn: func(url string) string {
-				return "    type: gitlab\n    repositorySlug: acme/team/flags\n    endpoint: " + url + "/gitlab\n" +
+			conn: func(address string) string {
+				return "    type: gitlab\n    repositorySlug: acme/team/flags\n    endpoint: " + address + "/gitlab\n" +
 					"    gitlabToken: {fromEnv: GL_TOKEN}\n"
 			},
 			tokenSetting: "gitlabToken",
@@ -190,15 +190,15 @@ func assertRepositoryURLs(t *testing.T, sink *spanSink, origin string, kind *rep
 
 	seen := 0
 
-	for _, span := range sink.Ended() {
+	for _, span := range sink.sourceClientSpans() {
 		for _, attr := range span.Attributes() {
 			if string(attr.Key) != string(semconv.URLFullKey) {
 				continue
 			}
 
+			full := attr.Value.AsString()
 			seen++
 
-			full := attr.Value.AsString()
 			assert.True(t, strings.HasPrefix(full, origin+kind.urlPrefix), full)
 			assert.True(t, strings.HasSuffix(full, kind.urlSuffix), full)
 			assert.NotContains(t, full, "?")

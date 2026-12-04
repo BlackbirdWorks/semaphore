@@ -203,14 +203,17 @@ func TestGlobalTracer_Repository(t *testing.T) {
 
 const otelhttpPath = "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
-// TestOtelhttp_Repository fails when non-test code outside pkgs/tracing builds an otelhttp transport or handler. The
+// TestOtelhttp_Repository fails when non-test code outside pkgs/tracing builds an otelhttp transport, handler or
+// middleware. The
 // client instrumentation records the URL of the request, query included, and the text of its errors in a span: only
 // tracing.Providers.Transport hides the secrets of the URL (a signed query, the user info), so every client goes
 // through it. There is no allow-list.
 func TestOtelhttp_Repository(t *testing.T) {
 	t.Parallel()
 
-	for _, problem := range repositoryUses(t, tracingDir, otelhttpPath, "NewTransport", "Transport", "NewHandler") {
+	constructors := []string{"NewTransport", "Transport", "NewHandler", "NewMiddleware"}
+
+	for _, problem := range repositoryUses(t, tracingDir, otelhttpPath, constructors...) {
 		assert.Fail(t, problem+": build client spans through tracing.Providers.Transport, which hides the secrets of "+
 			"the URL (docs/dev/telemetry.md)")
 	}

@@ -1,7 +1,9 @@
 package flagdef
 
 import (
+	"maps"
 	"sync"
+	"sync/atomic"
 
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -14,25 +16,81 @@ import (
 // It is an [ffcontext.Context] that the caller gives to the evaluation of each flag in place of the context of the
 // request, with no enrichment in the [Context] (it is merged already). The evaluation recognises it and reads its map.
 //
-// It is IMMUTABLE after [PrepareContext]: it has no exported map and no method that writes. The map of the queries is
-// built once under a [sync.Once] and is only read afterwards (the query engines read it, they never write, which
-// TestPreparedContext_FlagsDoNotWriteTheSharedMap pins), so the flags of a request may be evaluated one after the
-// other or at the same time. Nothing here is pooled or reused by another request: the value is garbage when the
-// request ends. What a flag needs for itself (the bucketing key, the evaluation date, the typed objects it decoded)
-// lives in its own query context, never in this value.
+// The prepared data is IMMUTABLE: the context of the caller, the enrichment and the map of the queries are only read
+// (the query engines never write, which TestPreparedContext_FlagsDoNotWriteTheSharedMap pins), so the flags of a
+// request may be evaluated one after the other or at the same time. Nothing here is pooled or reused by another
+// request: the value is garbage when the request ends. What a flag needs for itself (the bucketing key, the
+// evaluation date, the typed objects it decoded) lives in its own query context, never in this value.
 //
-// The context of the caller is BORROWED, not copied, for the lifetime of the prepared value: the caller must not
-// change it (nor the enrichment map) until the last flag of the request is evaluated. The relay builds one context per
-// request and does not touch it afterwards. A change made anyway is not seen by the queries (they read the map built
-// at the first use) but is by [PreparedContext.GetCustom].
+// [PreparedContext.AddCustomAttribute] works, as it does on every [ffcontext.Context]: the attribute is added in a
+// private copy of the attributes that belongs to this value (copy-on-write: the first write copies, each write makes a
+// new snapshot, the prepared data and the context of the caller are never changed). Every later read through the same
+// value sees it (GetCustom, Attribute, the evaluation of a flag given this value), as a write on the context of
+// `GO Feature Flag` is seen by every evaluation that uses that context. The writes of one value are safe against its
+// concurrent readers. To keep a write private to one flag of a request, evaluate that flag with [PreparedContext.Fork].
+//
+// BORROW RULE: the context of the caller is BORROWED, not copied, for the lifetime of the prepared value. Whoever
+// prepares it may keep it (and hand it to the flags of the request, from any goroutine) until the last flag of the
+// request is evaluated, and must not change the context of the caller or the enrichment map in that time. After the
+// request nobody may keep it: the value is not reused. The relay builds one context per request and does not touch it
+// afterwards. A change made anyway to the context of the caller is not seen by the queries (they read the map built at
+// the first use) but is by [PreparedContext.GetCustom].
 type PreparedContext struct {
 	// base is the context of the caller, or the view of it with the enrichment merged in.
 	base  ffcontext.Context
 	attrs map[string]any
-	once  sync.Once
+	// over is the private copy of the attributes made by the writes, nil until the first write.
+	over atomic.Pointer[overlayContext]
+	// writing serialises the writers.
+	writing sync.Mutex
+	once    sync.Once
 }
 
 var _ ffcontext.Context = (*PreparedContext)(nil)
+
+// overlayContext is one snapshot of the attributes of a prepared context after a write. It is immutable once stored.
+type overlayContext struct {
+	base      ffcontext.Context
+	custom    map[string]any
+	attrs     map[string]any
+	once      sync.Once
+	anonymous bool
+	protected bool
+}
+
+func (o *overlayContext) GetKey() string { return o.base.GetKey() }
+
+func (o *overlayContext) IsAnonymous() bool {
+	if !o.anonymous {
+		return o.base.IsAnonymous()
+	}
+
+	flag, _ := o.custom[anonymous].(bool)
+
+	return flag
+}
+
+func (o *overlayContext) GetCustom() map[string]any { return o.custom }
+
+// AddCustomAttribute does nothing: a snapshot never changes.
+func (*overlayContext) AddCustomAttribute(string, any) {}
+
+func (o *overlayContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
+	if !o.protected {
+		return o.base.ExtractProtectedFields()
+	}
+
+	view := ffcontext.NewEvaluationContext(o.base.GetKey())
+	maps.Copy(view.GetCustom(), o.custom)
+
+	return view.ExtractProtectedFields()
+}
+
+func (o *overlayContext) attributes() map[string]any {
+	o.once.Do(func() { o.attrs = evalcore.ContextToMap(o) })
+
+	return o.attrs
+}
 
 // PrepareContext prepares the context of a request for the evaluation of many flags: the enrichment is merged in now,
 // once, and the attribute map of the queries is built at the first use, once. The flags are then evaluated with the
@@ -65,17 +123,88 @@ func preparedOf(ctx ffcontext.Context) *PreparedContext {
 func (p *PreparedContext) GetKey() string { return p.base.GetKey() }
 
 // IsAnonymous tells if the context is about an anonymous user.
-func (p *PreparedContext) IsAnonymous() bool { return p.base.IsAnonymous() }
+func (p *PreparedContext) IsAnonymous() bool {
+	if over := p.over.Load(); over != nil {
+		return over.IsAnonymous()
+	}
 
-// GetCustom returns the attributes of the context with the enrichment merged in. The map is the one of the context
-// that was prepared: it is not modified here and must not be modified by the caller either.
-func (p *PreparedContext) GetCustom() map[string]any { return p.base.GetCustom() }
+	return p.base.IsAnonymous()
+}
 
-// AddCustomAttribute does nothing: a prepared context is shared by the flags of a request and never changes.
-func (*PreparedContext) AddCustomAttribute(string, any) {}
+// GetCustom returns the attributes of the context with the enrichment merged in, and with what was added through this
+// value. The map is the one of the context that was prepared, or a snapshot of this value: it is not modified here and
+// must not be modified by the caller either.
+func (p *PreparedContext) GetCustom() map[string]any {
+	if over := p.over.Load(); over != nil {
+		return over.custom
+	}
+
+	return p.base.GetCustom()
+}
+
+// AddCustomAttribute adds the attribute in the private copy of this value, as [ffcontext.EvaluationContext] does (an
+// empty name is ignored): the prepared data and the context of the caller do not change, and the attribute is seen by
+// every later read through this value. A value that other flags of the request use shows it to them too: see
+// [PreparedContext.Fork] for a write that stays private.
+func (p *PreparedContext) AddCustomAttribute(name string, value any) {
+	if name == "" {
+		return
+	}
+
+	p.writing.Lock()
+	defer p.writing.Unlock()
+
+	var (
+		custom                 map[string]any
+		anonymousSet, reserved bool
+	)
+
+	if current := p.over.Load(); current != nil {
+		custom = make(map[string]any, len(current.custom)+1)
+		maps.Copy(custom, current.custom)
+		anonymousSet, reserved = current.anonymous, current.protected
+	} else {
+		baseCustom := p.base.GetCustom()
+		custom = make(map[string]any, len(baseCustom)+1)
+		maps.Copy(custom, baseCustom)
+	}
+
+	custom[name] = value
+
+	p.over.Store(&overlayContext{
+		base:      p.base,
+		custom:    custom,
+		anonymous: anonymousSet || name == anonymous,
+		protected: reserved || name == ffcontext.ReservedKey || name == ffcontext.LegacyReservedKey,
+	})
+}
+
+// Fork returns a prepared context that shares the prepared data of p and starts with what p holds now, with a private
+// copy of the attributes of its own: a write on the fork is seen by nothing that is evaluated with p or with another
+// fork. It is cheap (no attribute is copied before the first write). Use it for a flag of a request that needs its own
+// attributes.
+func (p *PreparedContext) Fork() *PreparedContext {
+	forked := &PreparedContext{base: p.base}
+
+	if current := p.over.Load(); current != nil {
+		forked.over.Store(&overlayContext{
+			base: current.base, custom: current.custom, anonymous: current.anonymous, protected: current.protected,
+		})
+	} else {
+		// the map of the base, not of the value: a write that lands after the read above is not part of this fork
+		forked.attrs = p.baseAttributes()
+		forked.once.Do(func() {})
+	}
+
+	return forked
+}
 
 // ExtractProtectedFields reads the protected fields of the context, enrichment included.
 func (p *PreparedContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
+	if over := p.over.Load(); over != nil {
+		return over.ExtractProtectedFields()
+	}
+
 	return p.base.ExtractProtectedFields()
 }
 
@@ -97,9 +226,18 @@ func (p *PreparedContext) Attribute(path []string) (any, bool) {
 	return current, true
 }
 
-// attributes returns the attribute map of the queries, built on the first call. The map is READ-ONLY and shared by
-// every flag of the request.
+// attributes returns the attribute map of the queries, built on the first call (or of the last write). The map is
+// READ-ONLY and shared by every flag that is evaluated with this value.
 func (p *PreparedContext) attributes() map[string]any {
+	if over := p.over.Load(); over != nil {
+		return over.attributes()
+	}
+
+	return p.baseAttributes()
+}
+
+// baseAttributes is the attribute map of the prepared data, with no write of this value in it.
+func (p *PreparedContext) baseAttributes() map[string]any {
 	p.once.Do(func() {
 		p.attrs = evalcore.ContextToMap(p.base)
 	})

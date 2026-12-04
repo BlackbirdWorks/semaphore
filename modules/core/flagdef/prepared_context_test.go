@@ -180,9 +180,6 @@ func TestPreparedContext_Methods(t *testing.T) {
 	assert.Contains(t, prepared.GetCustom(), nestedAttr)
 	assert.Nil(t, prepared.ExtractProtectedFields().CurrentDateTime)
 
-	prepared.AddCustomAttribute("added", "late")
-	assert.NotContains(t, prepared.GetCustom(), "added", "a prepared context never changes")
-
 	tests := []struct {
 		want   any
 		name   string

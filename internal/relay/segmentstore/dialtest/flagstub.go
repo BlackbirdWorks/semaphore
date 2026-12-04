@@ -1,7 +1,9 @@
 package dialtest
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"net"
@@ -45,7 +47,11 @@ type extras struct {
 }
 
 // session is the state of one connection.
-type session struct{ authed bool }
+type session struct {
+	// reader is the buffer that the commands of the connection are read through.
+	reader *bufio.Reader
+	authed bool
+}
 
 // Put sets the string value of a key, as SET does.
 func (s *Stub) Put(key, value string) {
@@ -155,7 +161,9 @@ func (s *Stub) StallKey(key string, stall func(ctx context.Context)) {
 }
 
 // stalledReply answers a GET in two parts, with the hold between them, so that a read that is released gets the value.
-func stalledReply(conn net.Conn, read stalledRead, stall func(context.Context)) (string, bool) {
+func stalledReply(
+	conn net.Conn, reader *bufio.Reader, read stalledRead, stall func(context.Context),
+) (string, bool) {
 	value := read.value
 
 	if !read.found {
@@ -167,7 +175,7 @@ func stalledReply(conn net.Conn, read stalledRead, stall func(context.Context)) 
 	// a client that has gone fails the write, and the hold ends at once with the context of the connection
 	_, _ = io.WriteString(conn, "$"+strconv.Itoa(len(value))+"\r\n"+value[:half])
 
-	waitHeld(conn, stall)
+	waitHeld(conn, reader, stall)
 
 	return value[half:] + "\r\n", true
 }
@@ -192,9 +200,11 @@ func (s *Stub) readOf(name string, args []string) stalledRead {
 }
 
 // waitHeld calls the hold of the key of a GET, while a watcher ends its context when the client closes the connection.
-// The client sends nothing while it waits for the answer, so the watcher is the only reader of the connection, and the
-// deadline in the past ends it before the next command is read.
-func waitHeld(conn net.Conn, hold func(context.Context)) {
+// A client that pipelines sends more commands, or a ping, while it waits for an answer: the watcher peeks at the
+// reader of the connection, so that such a command stays where the next read finds it, and only a failed read (the
+// client has gone) ends the context. The deadline in the past ends the watcher before the next command is read. A
+// client that has more than the buffer of the reader waiting cannot be watched: the hold goes on until it returns.
+func waitHeld(conn net.Conn, reader *bufio.Reader, hold func(context.Context)) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -203,11 +213,18 @@ func waitHeld(conn net.Conn, hold func(context.Context)) {
 	go func() {
 		defer close(watched)
 
-		var one [1]byte
+		for {
+			_, err := reader.Peek(reader.Buffered() + 1)
+			if err == nil {
+				continue
+			}
 
-		_, _ = conn.Read(one[:])
+			if !errors.Is(err, bufio.ErrBufferFull) {
+				cancel()
+			}
 
-		cancel()
+			return
+		}
 	}()
 
 	hold(ctx)
@@ -297,11 +314,11 @@ func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bo
 	}
 
 	if plan.hold != nil {
-		waitHeld(conn, plan.hold)
+		waitHeld(conn, sess.reader, plan.hold)
 	}
 
 	if plan.stall != nil {
-		return stalledReply(conn, s.readOf(name, args), plan.stall)
+		return stalledReply(conn, sess.reader, s.readOf(name, args), plan.stall)
 	}
 
 	return s.serveCommand(name, args)

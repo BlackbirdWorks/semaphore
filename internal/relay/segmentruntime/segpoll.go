@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -139,7 +140,7 @@ func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 	// logged, with a logger or without one.
 	if err != nil && (ctx.Err() == nil || poller.Refused(err)) {
 		nilguard.LoggerOrDiscard(poll.Logger).LogAttrs(context.WithoutCancel(ctx), slog.LevelError,
-			"the segment poll did not start", slog.String("error", err.Error()))
+			"the segment poll did not start", slogkit.Err(err))
 	}
 }
 

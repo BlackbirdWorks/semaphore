@@ -3,6 +3,7 @@ package slacknotifier_test
 import (
 	jsonv2 "encoding/json/v2"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -304,14 +305,16 @@ func checkNotify(t *testing.T, tt *notifyCase) {
 	err := c.Notify(t.Context(), tt.args.diff)
 	if tt.expected.err {
 		require.Error(t, err)
-		assert.ErrorContains(t, err, tt.expected.errMsg)
+		require.ErrorContains(t, err, tt.expected.errMsg)
 
 		if tt.expected.errHasNot != "" {
 			assert.NotContains(t, err.Error(), tt.expected.errHasNot)
 		}
 
-		if target != "" {
-			assert.NotContains(t, err.Error(), target)
+		// the path of a webhook URL is its secret: only the scheme and the host are shown
+		parsed, parseErr := url.Parse(target)
+		if parseErr == nil && len(parsed.Path) > 1 {
+			assert.NotContains(t, err.Error(), parsed.Path)
 		}
 
 		return

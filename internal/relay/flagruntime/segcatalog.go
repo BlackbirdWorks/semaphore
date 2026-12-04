@@ -208,18 +208,18 @@ func sortedNames(defs map[string]*flagspec.SegmentDefinition) []string {
 	return names
 }
 
-// definitionOf is the definition of the catalog for a document definition. A dynamic segment is a redis segment
-// until the connection of the bootstrap file tells its kind; no provider serves it yet. A rejected definition (its
-// connection is missing or cannot serve it) always answers not a member, whatever its failure policy says: it is a
-// configuration error of this relay, not an outage that the publisher chose a policy for, and it never grants
-// membership (a rule that says onError: match does not match either, because the answer is not unknown).
+// definitionOf is the definition of the catalog for a document definition. A dynamic segment is only marked
+// dynamic: the connection of the bootstrap file tells its store kind, and no provider serves it yet. A rejected
+// definition (its connection is missing or cannot serve it) always answers not a member, whatever its failure policy
+// says: it is a configuration error of this relay, not an outage that the publisher chose a policy for, and it never
+// grants membership (a rule that says onError: match does not match either, because the answer is not unknown).
 func definitionOf(def *flagspec.SegmentDefinition, rejected bool) segment.Definition {
 	out := segment.Definition{
-		Name: def.Name, Type: segment.TypeFile, OnError: segment.OnError(def.OnError),
+		Name: def.Name, OnError: segment.OnError(def.OnError),
 	}
 
 	if def.Connection != "" {
-		out.Type = segment.TypeRedis
+		out.Dynamic = true
 		out.Mode = segment.Mode(def.Mode)
 		out.MissingKey = segment.MissingKey(def.MissingKey)
 		out.Layout = segment.Layout(def.Layout)
@@ -322,7 +322,7 @@ func flagUses(refs map[string][]string, segments *SetSegments) map[string]segUse
 			case !ok:
 				use.unresolved = true
 				use.missing = append(use.missing, name)
-			case def.Type != segment.TypeFile:
+			case def.Dynamic:
 				use.dynamic = true
 			}
 		}

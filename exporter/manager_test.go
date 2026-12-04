@@ -288,9 +288,16 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 	// check that the first 100 events are exported
 	assert.Equal(t, want[:100], mockExporter.GetExportedEvents()[:100])
 	handler.AssertPrecise(slogassert.LogMessageMatch{
-		Message:       "error while exporting the pending events",
-		Level:         slog.LevelError,
-		Attrs:         map[string]any{"component": "exporter", "error": "error while exporting data: random err"},
+		Message: "error while exporting the pending events",
+		Level:   slog.LevelError,
+		Attrs: map[string]any{
+			"component": "exporter",
+			"error": func(value any) bool {
+				err, ok := value.(error)
+
+				return ok && errors.Is(err, errRandom)
+			},
+		},
 		AllAttrsMatch: true,
 	})
 }

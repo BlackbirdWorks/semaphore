@@ -3,6 +3,7 @@ package webhookexporter_test
 import (
 	"context"
 	"log/slog"
+	"net/url"
 	"os"
 	"testing"
 
@@ -123,7 +124,10 @@ func assertWebhookError(t *testing.T, tt *webhookExportCase, err error, endpoint
 	}
 
 	if tt.fields.unreachable {
-		assert.NotContains(t, err.Error(), endpoint)
+		parsed, parseErr := url.Parse(endpoint)
+		require.NoError(t, parseErr)
+		// the path of a webhook URL can be its secret: the error shows the scheme and the host only
+		assert.Contains(t, err.Error(), `Post "`+parsed.Scheme+"://"+parsed.Host+`":`)
 	}
 }
 

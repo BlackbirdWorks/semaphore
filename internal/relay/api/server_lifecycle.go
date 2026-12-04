@@ -60,7 +60,7 @@ func (s *Server) StartWithContext(ctx context.Context) {
 		err := s.configGate.Run(gateCtx)
 		if err != nil {
 			s.logger.LogAttrs(
-				gateCtx, slog.LevelWarn, "the control plane check gate does not run again", slogkit.Err(err))
+				gateCtx, slog.LevelWarn, "the flag sources check gate does not run again", slogkit.Err(err))
 		}
 	}()
 
