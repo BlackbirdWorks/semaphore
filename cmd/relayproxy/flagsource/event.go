@@ -132,6 +132,10 @@ type Event struct {
 	// flag set files of such a place exactly as they are: they are not gone, no claim of them is released and their last
 	// good version stays.
 	Incomplete []Incomplete
+	// Waiting lists the places of the pass whose first look has not ended: they have reported nothing yet, neither a
+	// listing nor a failure ([KindPass]). A place that is in Waiting is in Incomplete too. A place that failed its first
+	// look is in Incomplete only: it has reported.
+	Waiting []Scope
 	// Ignored lists some keys of the pass that are not flag set files, at most [MaxIgnored] ([KindPass]).
 	Ignored []string
 	// IgnoredCount is the number of keys that were ignored ([KindPass]).

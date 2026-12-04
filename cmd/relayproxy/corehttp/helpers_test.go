@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/events"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
@@ -331,6 +332,8 @@ func (rig *v2) poll(tb testing.TB) {
 	if rig.gen > rig.awaited {
 		rig.awaitGeneration(tb, rig.gen)
 	}
+
+	rig.awaitPassesHandled(tb)
 }
 
 // settle waits until the reader ended a round and waits for its next tick.
@@ -355,6 +358,7 @@ func (rig *v2) awaitGeneration(tb testing.TB, gen uint64) {
 		case res := <-rig.rounds:
 			if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen {
 				rig.awaited = max(rig.awaited, gen)
+				rig.awaitPassesHandled(tb)
 
 				return
 			}
@@ -504,6 +508,13 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	rig.metrics = metrics
 
+	// The engine takes the latest content only: a first look that ends while the round of the bootstrap file is still
+	// to run would be taken in the same round, and the rounds of the test would be counted one short. The first look
+	// waits for that round, so that every round of the rig is one of its own.
+	var bootRound sync.Once
+
+	firstLook := make(chan struct{})
+
 	deps := &relaycore.Deps{
 		Registerer: metrics.Registry,
 		Secrets:    opts.secrets,
@@ -512,10 +523,22 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		Broadcast:  rig.streams.Broadcast,
 		NewManager: newManager,
 		Hooks: flagruntime.Hooks{
-			AfterRound: func(res flagruntime.RoundResult) { rig.rounds <- res },
+			AfterRound: func(res flagruntime.RoundResult) {
+				rig.rounds <- res
+
+				// the first round is the one of the bootstrap file: the first look at the store waits for it
+				bootRound.Do(func() { close(firstLook) })
+			},
 			BeforeSwap: opts.beforeSwap,
 		},
-		TunePolling: func(pc *polling.Config) { pc.Concurrency = 1 },
+		TunePolling: func(pc *polling.Config) {
+			pc.Concurrency = 1
+
+			for name, backend := range pc.Backends {
+				backend.Lister = &heldLister{Lister: backend.Lister, open: firstLook}
+				pc.Backends[name] = backend
+			}
+		},
 	}
 
 	var serverOpts []api.Option
@@ -750,4 +773,35 @@ func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Conf
 	require.Equal(tb, flagruntime.OutcomeApplied, reload.Outcome, "the engine applies the raw generation")
 
 	return rawSource{Core: rig.core, holder: holder, eval: eval}
+}
+
+// heldLister is a lister whose listings wait until open is closed (or the request ends).
+type heldLister struct {
+	objectstore.Lister
+
+	open <-chan struct{}
+}
+
+// List waits for the gate, then lists.
+func (h *heldLister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	select {
+	case <-h.open:
+	case <-ctx.Done():
+		return objectstore.ListPage{}, fmt.Errorf("held listing: %w", ctx.Err())
+	}
+
+	return h.Lister.List(ctx, req)
+}
+
+// awaitPassesHandled waits until the flag data has handled the end of every pass that it applied: the generation is
+// applied before the pass is counted as seen (/info shows both, passes and passesSeen), so a test that reads /info
+// right after the generation would read one pass behind.
+func (rig *v2) awaitPassesHandled(tb testing.TB) {
+	tb.Helper()
+
+	require.Eventually(tb, func() bool {
+		data := rig.core.Status().FlagSources.Data
+
+		return data.PassesSeen >= data.Passes
+	}, waitBound, time.Millisecond, "the flag data did not handle the end of the pass")
 }

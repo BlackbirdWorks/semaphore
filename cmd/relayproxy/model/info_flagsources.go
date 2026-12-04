@@ -20,11 +20,18 @@ type FlagSourceInfo struct {
 	// IncompleteSources lists the places (a connection and a prefix) that the last pass could not list: their flag sets
 	// stay exactly as they were.
 	IncompleteSources []FlagSourceIncompleteInfo `json:"incompleteSources,omitempty"`
-	// WaitingFor names the sources that a relay that is not ready yet still waits for (a connection and a prefix).
+	// WaitingFor names the sources whose first look has not ended (a connection and a prefix), at most ten: the relay
+	// is not ready while it waits for them, and serves the flag sets of the other sources.
 	WaitingFor []string `json:"waitingFor,omitempty"`
 	// StartTimedOut says that flagSets.startTimeout ended the wait of the start: the relay is ready without the
-	// sources of incompleteSources, and the API keys of their flag sets answer as unknown keys until they are listed.
+	// sources of waitingFor, which are in incompleteSources, and the API keys of their flag sets answer as unknown keys
+	// until they have loaded.
 	StartTimedOut bool `json:"startTimedOut,omitzero"`
+	// RestoredUnconfirmed counts the flag sets restored from the cache directory that no source has confirmed yet.
+	RestoredUnconfirmed int `json:"restoredUnconfirmed,omitzero"`
+	// StartClaimMoves counts the names, API keys and public flag keys that moved from the file of a later source to the
+	// file of an earlier one while the first pull was open.
+	StartClaimMoves uint64 `json:"startClaimMoves,omitzero"`
 	// Generation is the computed generation of this relay, not comparable between relays.
 	Generation uint64 `json:"generation"`
 	// Passes and Failures count the passes and the failed ones.

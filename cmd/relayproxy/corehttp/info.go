@@ -404,6 +404,7 @@ func flagSourceInfo(status *relaycore.FlagSourcesStatus) *model.FlagSourceInfo {
 	}
 
 	out.WaitingFor, out.StartTimedOut = data.Waiting, data.StartTimedOut
+	out.RestoredUnconfirmed, out.StartClaimMoves = data.Unconfirmed, data.ClaimMoves
 
 	for _, inc := range data.Incomplete {
 		out.IncompleteSources = append(out.IncompleteSources, model.FlagSourceIncompleteInfo(inc))

@@ -91,7 +91,7 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 
 			harness.start(t, parse(t, doc, opts), deps)
 			harness.settle(t)
-			harness.awaitGeneration(t, 1)
+			first := harness.awaitFirstPull(t)
 
 			got, route := harness.value("key-one")
 			assert.Equal(t, flagruntime.RouteFlagSet, route)
@@ -120,7 +120,7 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 			// a changed flag file
 			fake.Put("flags/a.yaml", flagsYAML(10))
 			harness.poll(t)
-			harness.awaitGeneration(t, 2)
+			harness.awaitGeneration(t, first+1)
 
 			got, _ = harness.value("key-one")
 			assert.EqualValues(t, 10, got)
@@ -128,7 +128,7 @@ func TestE2E_FlagSourcesHTTP(t *testing.T) {
 			// a flag set file that was a 404 appears
 			fake.Put("flagsets/two.yaml", []byte(setTwo))
 			harness.poll(t)
-			harness.awaitGeneration(t, 3)
+			harness.awaitGeneration(t, first+2)
 
 			got, route = harness.value("key-two")
 			assert.Equal(t, flagruntime.RouteFlagSet, route)
@@ -218,7 +218,7 @@ func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)
-	harness.awaitGeneration(t, 1)
+	first := harness.awaitFirstPull(t)
 
 	got, _ := harness.value("key-two")
 	assert.EqualValues(t, 2, got)
@@ -230,7 +230,7 @@ func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 	slow.Put("flags/b.yaml", flagsYAML(6))
 	harness.tick(t, 2)
 
-	for gen, value := uint64(2), 5; value <= 7; gen, value = gen+1, value+1 {
+	for gen, value := first+1, 5; value <= 7; gen, value = gen+1, value+1 {
 		fast.Put("flags/a.yaml", flagsYAML(value))
 		harness.tick(t, 1)
 		harness.awaitGenerationWithin(t, gen, hungBound)
@@ -258,7 +258,7 @@ func TestE2E_FlagSourcesHTTPHungServerHoldsOnlyItsOwnFlagSets(t *testing.T) {
 
 	// the request that waited is answered, and its pass ends with what the server holds now
 	release()
-	harness.awaitGeneration(t, 5)
+	harness.awaitGeneration(t, first+4)
 
 	got, _ = harness.value("key-two")
 	assert.EqualValues(t, 6, got)

@@ -170,20 +170,18 @@ func (m *merged) send(ctx context.Context, from *lane, res *passResult) error {
 	return deliver(ctx, m.out, &view)
 }
 
-// failed marks the place of the lane as incomplete. A lane that had ended a pass says it at once by sending the end of
-// a pass: the consumer knows its flag sets and keeps them, and shows the place as incomplete. A lane that fails again
-// and again sends one view; it sends another when its next pass ends. A lane that never ended a pass sends nothing, as
-// always: the consumer knows nothing of its flag sets yet (it may hold a restored state that no pass has confirmed),
-// and the start waits for a first listing.
+// failed marks the place of the lane as incomplete and says it at once by sending the end of a pass: the consumer
+// knows the flag sets of the lane and keeps them, and shows the place as incomplete. A lane that fails again and again
+// sends one view; it sends another when its next pass ends. A lane that never ended a pass reports too: its first look
+// has ended, with a failure, so the start does not wait for it any more (it is incomplete, and has no flag sets yet).
 func (m *merged) failed(ctx context.Context, from *lane) {
 	m.src.emitMu.Lock()
 	defer m.src.emitMu.Unlock()
 
 	view := m.src.views[from.key]
 	if view == nil {
-		m.src.views[from.key] = &laneView{failed: true}
-
-		return
+		view = &laneView{}
+		m.src.views[from.key] = view
 	}
 
 	if view.failed {
@@ -407,6 +405,7 @@ func (s *Source) view() flagsource.Event {
 		switch {
 		case !known:
 			if one.scope != (flagsource.Scope{}) {
+				event.Waiting = append(event.Waiting, one.scope)
 				event.Incomplete = append(event.Incomplete, flagsource.Incomplete{
 					Scope: one.scope, Reason: flagsource.ReasonUnavailable,
 					Detail: "the first look at the place has not ended",

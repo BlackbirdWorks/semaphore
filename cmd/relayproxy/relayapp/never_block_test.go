@@ -124,7 +124,7 @@ func awaitApplied(t *testing.T, rig *relayRig, gen uint64) {
 	for {
 		select {
 		case res := <-rig.rounds:
-			if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen-rig.baseGen {
+			if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen-rig.baseGen+rig.extraGen {
 				return
 			}
 		case <-timeout:

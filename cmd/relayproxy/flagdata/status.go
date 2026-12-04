@@ -26,6 +26,12 @@ type Status struct {
 	PassesSeen      uint64             `json:"passesSeen"`
 	Ready           bool               `json:"ready"`
 	StartTimedOut   bool               `json:"startTimedOut,omitzero"`
+	// Unconfirmed counts the flag sets of a restored state that no source has confirmed yet: they are served as they
+	// were saved, and go when their place is listed without them.
+	Unconfirmed int `json:"restoredUnconfirmed,omitzero"`
+	// ClaimMoves counts the names, API keys and public flag keys that moved from the file of a later source to the file
+	// of an earlier one while the first pull was open.
+	ClaimMoves uint64 `json:"startClaimMoves,omitzero"`
 }
 
 // Problem is a flag set file that cannot be served as it is now.
@@ -46,7 +52,8 @@ func (c *Consumer) Status() Status {
 	return c.stats
 }
 
-// Ready returns a channel that is closed when the first full pass was applied.
+// Ready returns a channel that is closed when the first pull is complete: every source reported once (listed, or
+// failed), the start bound passed, or a restored state was seeded.
 func (c *Consumer) Ready() <-chan struct{} { return c.ready }
 
 // IncompleteSource is a place that the last pass could not list: its flag sets stay exactly as they were.
