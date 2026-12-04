@@ -100,7 +100,9 @@ func TestErrorText_NoSecretWhateverTheDelimiters(t *testing.T) {
 			text.WriteString(delimiters[rng.IntN(len(delimiters))])
 		}
 
-		assert.NotContains(t, urlredact.ErrorText(message(text.String())), "SECRET", "round %d: %s", round, text.String())
-		assert.NotContains(t, urlredact.RedactSecretPathError(message(text.String())).Error(), "SECRET", "round %d", round)
+		input := message(text.String())
+
+		assert.NotContains(t, urlredact.ErrorText(input), "SECRET", "round %d: %s", round, input)
+		assert.NotContains(t, urlredact.RedactSecretPathError(input).Error(), "SECRET", "round %d", round)
 	}
 }
