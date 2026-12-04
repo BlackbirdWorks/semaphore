@@ -63,7 +63,7 @@ const (
 	CaseSnapMemoryGuard     = "the-memory-guard-refuses-and-keeps-the-last-known-good"
 	CaseSnapGone            = "a-segment-gone-from-the-store-is-unknown-not-last-known-good"
 	CaseSnapNeverLoaded     = "a-holder-that-never-loaded-answers-unknown"
-	CaseSnapLargeStreamed   = "a-large-set-is-pulled-whole"
+	CaseSnapLargePulled   = "a-large-set-is-pulled-whole"
 )
 
 var (
@@ -243,7 +243,7 @@ func snapshotCases() []snapshotCase {
 		{snapMemoryGuard, CaseSnapMemoryGuard},
 		{snapGone, CaseSnapGone},
 		{snapNeverLoaded, CaseSnapNeverLoaded},
-		{snapLargeStreamed, CaseSnapLargeStreamed},
+		{snapLargePulled, CaseSnapLargePulled},
 	}
 }
 
@@ -526,9 +526,9 @@ func wantMissing(fix SnapshotFixture) segment.State {
 	return segment.NotMember
 }
 
-// snapLargeStreamed pulls a large set: every member is installed and answers. Whether the pull holds a second copy
+// snapLargePulled pulls a large set: every member is installed and answers. Whether the pull holds a second copy
 // is not asserted: it was an allocation measurement of the whole process, which any other goroutine can raise.
-func snapLargeStreamed(t caseT, fix SnapshotFixture) {
+func snapLargePulled(t caseT, fix SnapshotFixture) {
 	t.Helper()
 
 	ids := idsOf("member-", snapLarge)
