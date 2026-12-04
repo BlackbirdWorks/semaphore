@@ -101,7 +101,7 @@ type FlagSet struct {
 	// bounds is the sorted dates at which a flag of the set may be served differently (steps, experimentation windows),
 	// each once, made by the first call of boundDates.
 	bounds []time.Time
-	Hash       uint64
+	Hash   uint64
 	// since is the time the flag set was first served, in nanoseconds since the epoch (see Stamp): the dates before it are
 	// not news.
 	since      int64

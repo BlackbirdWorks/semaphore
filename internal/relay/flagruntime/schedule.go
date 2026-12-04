@@ -275,12 +275,12 @@ func (t timedFlag) MarshalJSON() ([]byte, error) {
 
 // markServed records the time the flag sets of the runtime start to be served (see [FlagSet.Stamp]). A flag set that
 // was served before keeps its time.
-func (r *Runtime) markServed(at time.Time) {
+func (r *Runtime) markServed(now time.Time) {
 	for _, set := range r.FlagSets {
-		set.servedSince(at)
+		set.servedSince(now)
 	}
 
 	if r.Public != nil {
-		r.Public.servedSince(at)
+		r.Public.servedSince(now)
 	}
 }
