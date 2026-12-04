@@ -85,14 +85,14 @@ func TestProviders_Transport(t *testing.T) {
 		wantStatus   codes.Code
 	}{
 		{
-			name:         "a presigned URL: the stock instrumentation records the query",
+			name:         "a presigned URL: the query is not recorded",
 			rawURL:       "https://bucket.s3.amazonaws.com/flags/a.yaml?X-Amz-Signature=" + secretSig,
 			base:         &recordingTransport{status: 200},
-			wantURL:      "https://bucket.s3.amazonaws.com/flags/a.yaml?X-Amz-Signature=" + secretSig,
+			wantURL:      "https://bucket.s3.amazonaws.com/flags/a.yaml",
 			wantRespCode: "200",
 		},
 		{
-			name:   "the user info is dropped by the stock instrumentation",
+			name:   "the user info is not recorded",
 			rawURL: "https://user:" + secretPassword + "@example.test/hook/token",
 			base: &recordingTransport{
 				status: 500,
@@ -164,9 +164,10 @@ func TestProviders_Transport(t *testing.T) {
 			assert.Equal(t, tt.wantURL, seen["url.full"])
 			assert.Equal(t, tt.wantRespCode, seen["http.response.status_code"])
 
-			// the credentials of the user info are never recorded; the query of the URL is (see the first case)
+			// neither the credentials of the user info nor the query of the URL are ever recorded
 			for _, text := range allText(span) {
 				assert.NotContains(t, text, secretPassword)
+				assert.NotContains(t, text, secretSig)
 			}
 		})
 	}
