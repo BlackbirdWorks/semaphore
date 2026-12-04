@@ -122,6 +122,14 @@ func TestConnectionClientSection_HTTPAndAWSKinds(t *testing.T) {
 			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.PostgreSQL().Client },
 		},
 		{
+			name: "googleStorage", doc: "  v: {type: googleStorage, bucket: b" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.GoogleStorage().Client },
+		},
+		{
+			name: "azureBlobStorage", doc: "  v: {type: azureBlobStorage, accountName: a, container: c" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.AzureBlobStorage().Client },
+		},
+		{
 			name: "dynamodb", doc: "  v: {type: dynamodb, region: us-east-1" + section,
 			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.Dynamo.Client },
 		},

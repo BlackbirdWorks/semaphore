@@ -301,7 +301,7 @@ func GCS(
 
 	store, err := gcsstore.New(ctx, &gcsstore.Config{
 		Bucket: conn.Bucket, Prefix: conn.Prefix, Endpoint: conn.Endpoint, CredentialsJSON: creds,
-		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers,
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers, Client: conn.Client,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("googleStorage store: %w", err)
@@ -321,7 +321,7 @@ func Azure(
 
 	store, err := azurestore.New(&azurestore.Config{
 		AccountName: conn.AccountName, Container: conn.Container, Prefix: conn.Prefix, Endpoint: conn.Endpoint,
-		AccountKey: key, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers,
+		AccountKey: key, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers, Client: conn.Client,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("azureBlobStorage store: %w", err)

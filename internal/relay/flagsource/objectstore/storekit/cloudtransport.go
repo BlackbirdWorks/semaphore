@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
 )
 
 // ErrCloudRangeRefused is the cause of a request that a cloud client was about to send to resume a read that broke: one
@@ -52,6 +53,21 @@ func NewCloudTransport(endpoint string) *http.Transport {
 		MaxResponseHeaderBytes: MaxHeaderBytes,
 		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
 	}
+}
+
+// NewCloudTransportWith is [NewCloudTransport] with the client section of the connection applied (the plain fields of
+// the transport, see [httpsettings]). The proxy, the dialer, TLS and the size limit of the headers are not settable;
+// the stores put the wrappers (tracing, whole objects only, the redirect policy) around the transport afterwards, so no
+// key reaches them. The error is an [objectstore.ErrInvalidConfig] that names the key and never a value.
+func NewCloudTransportWith(endpoint string, client map[string]any) (*http.Transport, error) {
+	transport := NewCloudTransport(endpoint)
+
+	err := httpsettings.Apply(transport, client, nil, "client")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
+	}
+
+	return transport, nil
 }
 
 // NewCloudClient returns the client of the stores: it follows a redirect to the same host only (the policy of the http

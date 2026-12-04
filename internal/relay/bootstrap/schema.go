@@ -350,6 +350,14 @@ const awsClientText = "More options of the AWS client of the connection: retryMo
 	"strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, " +
 	"the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
 
+// cloudClientText is the description of the client section of a googleStorage or azureBlobStorage connection.
+const cloudClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, " +
+	"written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, " +
+	"maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout, " +
+	"disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The " +
+	"decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the proxy, the " +
+	"dialer, TLS and the size limits are refused. The retries stay with the relay and are not settable."
+
 // postgresClientText is the description of the client section of a postgresql connection.
 const postgresClientText = "More options of the connection pool and of the session of the connection: maxConns, " +
 	"minConns, minIdleConns, maxConnLifetime, maxConnLifetimeJitter, maxConnIdleTime, healthCheckPeriod, " +
@@ -371,6 +379,12 @@ func describeValkey(root *jsonschema.Schema) {
 	for _, def := range []string{"S3Connection", "KinesisConnection", "SQSConnection", "RedshiftConnection", "DynamoDBConnection"} {
 		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
 			prop.Description = awsClientText
+		}
+	}
+
+	for _, def := range []string{"GoogleStorageConnection", "AzureBlobStorageConnection"} {
+		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
+			prop.Description = cloudClientText
 		}
 	}
 

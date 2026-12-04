@@ -48,6 +48,10 @@
                 "maxRequestsPerSecond": {
                     "type": "integer"
                 },
+                "client": {
+                    "type": "object",
+                    "description": "The plain options of the HTTP transport of the connection, by the name Go gives them, written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay and are not settable."
+                },
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"
                 },
@@ -1628,6 +1632,10 @@
             "properties": {
                 "maxRequestsPerSecond": {
                     "type": "integer"
+                },
+                "client": {
+                    "type": "object",
+                    "description": "The plain options of the HTTP transport of the connection, by the name Go gives them, written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay and are not settable."
                 },
                 "timeouts": {
                     "$ref": "#/$defs/CloudTimeouts"

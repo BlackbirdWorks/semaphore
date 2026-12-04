@@ -61,6 +61,16 @@ func TestNew_ClientSectionOfTheHTTPAWSAndPostgreSQLKindsIsCheckedAtStart(t *test
 			wantText:   "expected an integer from 0 to 10485760",
 		},
 		{
+			name:       "googleStorage, a proxy",
+			connection: `{type: googleStorage, bucket: b, endpoint: "http://127.0.0.1:1/storage/v1/", client: {proxy: x}}`,
+			wantText:   "client.proxy: invalid client setting: refused",
+		},
+		{
+			name:       "azureBlobStorage, a range",
+			connection: `{type: azureBlobStorage, accountName: a, container: c, endpoint: "http://127.0.0.1:1/a", client: {maxIdleConns: 5000}}`,
+			wantText:   "expected an integer from 0 to 1024",
+		},
+		{
 			name:       "postgresql, a refused session parameter",
 			connection: `{type: postgresql, uri: {fromEnv: PG_URI}, client: {runtimeParams: {search_path: x}}}`,
 			wantText:   "client.runtimeParams.search_path: invalid client setting: refused",
