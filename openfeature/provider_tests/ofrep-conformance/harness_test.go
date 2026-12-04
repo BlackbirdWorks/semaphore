@@ -19,7 +19,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
-
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
