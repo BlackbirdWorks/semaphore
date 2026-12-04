@@ -18,8 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// flagKey is the data key of the flag file of the rows.
-const flagKey = "flags/a.yaml"
+// flagKey and setKey are the data keys of the flag file and the flag set file of the rows.
+const (
+	flagKey = "flags/a.yaml"
+	setKey  = "flagsets/one.yaml"
+)
 
 // The watch of a kubernetesConfigMap connection asks the change source for a pass at once: a change of the ConfigMap is
 // served without a tick of the reader. With the watch off, or refused by the API server, the change waits for the poll
@@ -49,7 +52,7 @@ func TestE2E_FlagSourcesConfigMapWatch(t *testing.T) {
 
 			api := kubefake.New()
 			api.Create("flags", "sets", map[string]string{
-				flagKey: string(flagsYAML(1)), "flagsets/one.yaml": setFileOne,
+				flagKey: string(flagsYAML(1)), setKey: setFileOne,
 			})
 
 			if tt.arrange != nil {
@@ -65,7 +68,7 @@ func TestE2E_FlagSourcesConfigMapWatch(t *testing.T) {
 
 			doc := "version: 2\nconnections:\n  kube:\n    type: kubernetesConfigMap\n    namespace: flags\n" +
 				"    configMap: sets\n    endpoint: " + srv.URL + "\n" + tt.conn +
-				flagTail(httpSources("kube", "flagsets/one.yaml"), "")
+				flagTail(httpSources("kube", setKey), "")
 
 			harness.start(t, parse(t, doc, opts), deps)
 			harness.settle(t)
@@ -117,7 +120,7 @@ func TestE2E_FlagSourcesConfigMapWatchOutage(t *testing.T) {
 	t.Parallel()
 
 	api := kubefake.New()
-	api.Create("flags", "sets", map[string]string{flagKey: string(flagsYAML(1)), "flagsets/one.yaml": setFileOne})
+	api.Create("flags", "sets", map[string]string{flagKey: string(flagsYAML(1)), setKey: setFileOne})
 
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
@@ -129,7 +132,7 @@ func TestE2E_FlagSourcesConfigMapWatchOutage(t *testing.T) {
 	deps.Logger = logger
 
 	doc := "version: 2\nconnections:\n  kube:\n    type: kubernetesConfigMap\n    namespace: flags\n" +
-		"    configMap: sets\n    endpoint: " + srv.URL + "\n" + flagTail(httpSources("kube", "flagsets/one.yaml"), "")
+		"    configMap: sets\n    endpoint: " + srv.URL + "\n" + flagTail(httpSources("kube", setKey), "")
 
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)
@@ -186,7 +189,7 @@ func TestE2E_FlagSourcesConfigMapInsecureKubeconfig(t *testing.T) {
 	t.Parallel()
 
 	api := kubefake.New()
-	api.Create("flags", "sets", map[string]string{flagKey: string(flagsYAML(1)), "flagsets/one.yaml": setFileOne})
+	api.Create("flags", "sets", map[string]string{flagKey: string(flagsYAML(1)), setKey: setFileOne})
 
 	srv := httptest.NewTLSServer(api)
 	t.Cleanup(srv.Close)
@@ -205,7 +208,7 @@ func TestE2E_FlagSourcesConfigMapInsecureKubeconfig(t *testing.T) {
 
 	doc := "version: 2\nconnections:\n  kube:\n    type: kubernetesConfigMap\n    namespace: flags\n" +
 		"    configMap: sets\n    kubeconfig: " + kubeconfig + "\n    watch: false\n" +
-		flagTail(httpSources("kube", "flagsets/one.yaml"), "")
+		flagTail(httpSources("kube", setKey), "")
 
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)
