@@ -613,3 +613,25 @@ func TestHandler_KeepsWhatTheRouterSetsOnTheRequest(t *testing.T) {
 
 	assert.Equal(t, getSomethingRoute, seen)
 }
+
+// A line of a level that the logger does not write is not built: the success of a request is a debug line.
+func TestLog_LevelDisabled(t *testing.T) {
+	t.Parallel()
+
+	var out bytes.Buffer
+
+	service, err := slogkit.New("json", "info", slogkit.WithWriter(&out))
+	require.NoError(t, err)
+
+	requestlog.Log(
+		logctx.With(t.Context(), service.Slog),
+		&requestlog.Record{Status: http.StatusOK, Method: http.MethodGet, URI: "/"},
+	)
+	assert.Empty(t, out.String())
+
+	requestlog.Log(
+		logctx.With(t.Context(), service.Slog),
+		&requestlog.Record{Status: http.StatusBadGateway, Method: http.MethodGet, URI: "/"},
+	)
+	assert.Contains(t, out.String(), "Server error")
+}
