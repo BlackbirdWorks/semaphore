@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/azureexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -36,6 +37,11 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 			event := &exporter.FeatureEvent{
 				Kind: "feature", ContextKind: "user", Key: fixtures.FlagKeyMy, Source: "SERVER",
 				UserKey: fmt.Sprintf("flush%d-user%d", flush, i), CreationDate: 1617970547,
+				Variation: "",
+				Value:     nil,
+				Default:   false,
+				Version:   "",
+				Metadata:  nil,
 			}
 			line, _ := event.FormatInJSON()
 
@@ -100,6 +106,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr:      assert.NoError,
@@ -123,6 +132,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr:      assert.NoError,
@@ -146,6 +158,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr:      assert.NoError,
@@ -169,6 +184,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr:      assert.NoError,
@@ -192,6 +210,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: assert.Error,
@@ -215,6 +236,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: assert.Error,
@@ -236,6 +260,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: assert.Error,
@@ -253,6 +280,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: assert.Error,
@@ -272,6 +302,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: assert.Error,
@@ -293,6 +326,9 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: assert.Error,
@@ -326,7 +362,7 @@ func runExportCase(t *testing.T, tt *exportCase) {
 	}
 
 	for _, batch := range batches {
-		err = tt.exporter.Export(context.Background(), slog.Default(), batch)
+		err = tt.exporter.Export(logctx.With(context.Background(), slog.Default()), batch)
 		if err != nil {
 			break
 		}

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // State is the state of one object name in a [Snapshot]. The set is closed.
@@ -30,7 +30,7 @@ type ObjectState struct {
 	Kind   string
 	Format string
 	// Checksum is the checksum of Bytes. For a missing or pending object it is the listed checksum.
-	Checksum controlplane.Checksum
+	Checksum flagspec.Checksum
 	// State and Reason: Reason is empty for an ok object, and for the others the closed code of the failure
 	// (the Reason* constants).
 	State  State

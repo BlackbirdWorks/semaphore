@@ -2,6 +2,7 @@ package cache_test
 
 import (
 	"log/slog"
+	"math"
 	"os"
 	"testing"
 
@@ -29,7 +30,7 @@ func FuzzConvertToFlagStruct(f *testing.F) {
 	} {
 		content, err := os.ReadFile(file)
 		require.NoError(f, err)
-		f.Add(content, uint8([]int{0, 1, 2, 0, 0, 1}[i]))
+		f.Add(content, uint8(min(max([]int{0, 1, 2, 0, 0, 1}[i], 0), math.MaxUint8)))
 	}
 
 	f.Add([]byte(`my-flag:

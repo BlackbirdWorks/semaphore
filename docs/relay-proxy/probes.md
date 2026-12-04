@@ -21,32 +21,33 @@ curl -s http://localhost:1031/readyz
 
 ## Readiness rules
 
-- The relay is not ready until the first round of the engine has ended (`starting`) and the first look at the flag
-  set files has ended (reason `waiting-for-flag-sets`): a look in which **every source was listed**, even one that found
-  no file, or the copy in the cache directory. Without either, the relay retries with backoff and stays up. A source
-  that is down at the start keeps it waiting, so a team whose bucket is down never gets `401` from a new replica.
-  A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting: one bad file blocks no
-  other flag set and never delays readiness.
-- The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
-  unauthenticated caller learns no name. To see the sources still waited for (a connection and a prefix, at most ten),
-  read `waitingFor` in `/info` on the `ops` listener. A
-  source that never completes (a deleted bucket, a wrong region, a permission that is not granted) has two outcomes,
-  and `flagSets.startTimeout` chooses:
-  - **Not set (default), the relay waits for ever:** no wrong answer.
-  - **Not set:** a rollout can stall until the bucket is back.
-  - **Set (for example `2m`), the relay is ready when the time is over,** with the sources that were listed: the rollout
-    proceeds.
-  - **Set:** the clients of the bucket that is down get `401` from the new replicas until it is back. A `WARN` log names
-    the sources once, and `/info` shows `startTimedOut` and `incompleteSources`.
+- The relay is not ready until the first round of the engine has ended (`starting`) and the first pull of the flag set
+  files is complete (reason `waiting-for-flag-sets`): every source has reported once, listed or failed (a source with
+  no file counts), or `flagSets.startTimeout` has passed. A copy in the cache directory is served at once but does not
+  make the relay ready: it may be partial. The relay retries with backoff and stays up.
+  - **Serving and readiness are separate.** Each flag set is served as soon as its own source has loaded, also while
+    `/readyz` says `503`: a client with its API key gets an answer.
+  - A source that fails its first look has reported: it is a problem in `/info`, and it does not keep the relay waiting.
+  - A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting.
+- A source that does not answer is bounded by `flagSets.startTimeout` (a duration, `1m` by default, positive). When it
+  passes, the relay is ready, the sources that have not answered show as problems, and their flag sets appear when they
+  load, with no restart.
+  - The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
+    unauthenticated caller learns no name. To see the sources that have not answered (a connection and a prefix, at
+    most ten), read `waitingFor` and `incompleteSources` in `/info` on the `ops` listener.
+  - Until the source answers, the clients of its flag sets get `401` from this replica, as for an unknown key, unless the
+    cache directory restored the flag set: it is served as it was saved.
+  - A `WARN` log names the sources once, and `/info` shows `startTimedOut` until they have reported.
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
   `segments.waitForStores: false` in the [bootstrap file](bootstrap-config.md#segments) to skip the wait.
 - Once ready the relay stays ready through any later bucket outage and serves the last known good content.
   Staleness shows in `/info` and the metrics, never in `/readyz`.
-- A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, or a degraded or pending
-  flag set makes the state `degraded`, never unready.
-- With a cache directory a restart during an outage is ready at once.
+- A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, a degraded or pending
+  flag set, or a source that failed or has not answered makes the state `degraded`, never unready.
+- With a cache directory a restart serves the saved flag sets at once. A store that is down fails its first look, which
+  is a report, so the relay is ready as soon as that look ends.
 - `shutting-down` is answered first on shutdown and stays until the process exits. The relay keeps serving during the
   drain delay, see [Shutdown in Kubernetes](#shutdown-in-kubernetes).
 
@@ -63,7 +64,7 @@ curl -s http://localhost:1031/readyz
 | `flagSets` | Per flag set: state `ready`, `degraded` or `pending`, problems, flags, API key count, rejected flags, and `segments` (static and dynamic counts, `dynamicStates`) |
 | `segmentStores` | Each connection that serves segments: `name`, `kind`, `state` (`idle`, `connecting`, `connected`, `error`, `closed`) |
 | `segmentBindings` | `live` bindings, and per connection the `snapshot` sets by state with their `members` |
-| `objects` | State, reason, checksums, rejected flags and `kept` (rejected flags still served from an earlier version) |
+| `objects` | State, reason, checksums, rejected flags and `kept` (rejected flags still served from an earlier version), and `warnings` (flags that are accepted with a setting that cannot work, such as an experimentation window that ends before it starts: it serves the default value, as in GO Feature Flag) |
 | `unknownFields` | When non-zero: `kind`, `count` and bounded `fields` paths |
 | `state` | The cache directory: `enabled`, `lastSaveError`, `saves`, `saveErrors`, `keptFlags` |
 | `withdrawn`, `pendingRestart`, `disabledAdminKeys` | Removed flag sets, settings that wait for a restart, disabled admin keys |
@@ -168,6 +169,14 @@ readinessProbe:
   periodSeconds: 5
 ```
 
+What each probe is for:
+
+- `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied. It does not wait for the sources, so a
+  source that hangs never makes the kubelet restart the pod.
+- `readinessProbe` on `/readyz` keeps a pod out of the Service until the first pull is complete, or until
+  `flagSets.startTimeout` (`1m`) has passed. The wait for the sources is bounded by that time; the first dial of a segment store and the engine can add to it.
+- `livenessProbe` on `/livez` never depends on a source.
+
 To keep the probes off the client port, define an `ops` listener and use its port (1032 here) in the same places.
 
 Use `/livez` for liveness: it never fails because the bucket is down, so a storage outage does not restart the
@@ -176,18 +185,25 @@ relay.
 ## Shutdown in Kubernetes
 
 On `SIGTERM` the relay fails `/readyz` (503 `shutting-down`) and keeps serving for `server.shutdown.drainDelay`, so load
-balancers stop sending traffic before the listeners close. Then it stops within `server.shutdown.timeout` (default
-`15s`), see the [bootstrap file page](bootstrap-config.md#shutdown).
+balancers stop sending traffic before the listeners close. `/livez` keeps answering 200 all along, so the kubelet does
+not restart a pod that is shutting down. Then the requests in flight finish (within `server.shutdown.timeout`, default
+`15s`), then the exporters send what they hold (each within its own `drainTimeout`, default `10s`), then everything
+else stops. See the [bootstrap file page](bootstrap-config.md#shutdown).
 
-- Set `terminationGracePeriodSeconds` to at least `drainDelay + timeout + 3 seconds` (the last OpenTelemetry flush, when a
-  collector does not answer) plus a margin (for example 10 seconds), or the kubelet sends `SIGKILL` first. With
-  `drainDelay: 10s` and the default timeout: `terminationGracePeriodSeconds: 38`.
+- Set `terminationGracePeriodSeconds` to at least
+  `drainDelay + timeout + longest exporter drainTimeout + 3 seconds` (the last OpenTelemetry flush, when a collector
+  does not answer) plus a margin (for example 10 seconds), or the kubelet sends `SIGKILL` first. With
+  `SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults: 10 + 15 + 10 + 3 = 38, plus 10 seconds of margin:
+  `terminationGracePeriodSeconds: 48`.
 - A `preStop` hook is not needed: the drain delay does what a `sleep` in `preStop` does.
-- A shutdown that ends in the hard stop exits with status 1.
+- The window of the exporters and notifiers does not come out of `timeout`: a request that uses the whole timeout leaves the
+  exporters their `drainTimeout`. What a destination that does not answer cannot take by then is counted as `drain`
+  drops, see [Shutdown](bootstrap-config.md#shutdown).
+- A shutdown that ends in the hard stop exits with status 1. A notifier call cut alone exits with 0 and logs a warning.
 
 ```yaml
 spec:
-  terminationGracePeriodSeconds: 38
+  terminationGracePeriodSeconds: 48
   containers:
     - name: semaphore
       env:

@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
 // markerFragment marks a block that shows part of a document: the test skips it.
@@ -36,7 +36,7 @@ type document struct {
 	body string
 }
 
-// kindOf returns the control-plane kind that a block declares, or "".
+// kindOf returns the flagspec kind that a block declares, or "".
 func kindOf(body string) string {
 	match := documentKind.FindStringSubmatch(body)
 	if match == nil {
@@ -46,8 +46,8 @@ func kindOf(body string) string {
 	return match[1] + match[2]
 }
 
-// documents returns every control-plane document that the pages show whole: a yaml or json block, or a here-document
-// of a shell block, with a `kind` of the control plane. A block marked `<!-- docs-test: fragment -->` is skipped.
+// documents returns every flagspec document that the pages show whole: a yaml or json block, or a here-document
+// of a shell block, with a flagspec `kind`. A block marked `<!-- docs-test: fragment -->` is skipped.
 func documents(t *testing.T) []document {
 	t.Helper()
 
@@ -81,8 +81,8 @@ func documents(t *testing.T) []document {
 
 // Every segments document of the pages (and a manifest or flag-set document, when one is shown) decodes strictly
 // (no unknown field) and passes the
-// validation of the control-plane package.
-func TestDocumentedControlPlaneDocumentsAreValid(t *testing.T) {
+// validation of the flagspec package.
+func TestDocumentedFlagspecDocumentsAreValid(t *testing.T) {
 	t.Parallel()
 
 	found := map[string]int{}
@@ -95,25 +95,25 @@ func TestDocumentedControlPlaneDocumentsAreValid(t *testing.T) {
 
 			data := []byte(doc.body)
 
-			var info controlplane.DecodeInfo
+			var info flagspec.DecodeInfo
 
 			switch doc.kind {
 			case kindManifest:
-				parsed, decoded, err := controlplane.UnmarshalManifest(data)
+				parsed, decoded, err := flagspec.Unmarshal(data)
 				require.NoError(t, err)
-				require.NoError(t, controlplane.ValidateManifest(parsed))
+				require.NoError(t, flagspec.Validate(parsed))
 
 				info = decoded
 			case kindFlagSet:
-				parsed, decoded, err := controlplane.UnmarshalFlagSet(data)
+				parsed, decoded, err := flagspec.UnmarshalFlagSet(data)
 				require.NoError(t, err)
-				require.NoError(t, controlplane.ValidateFlagSet(parsed, nil))
+				require.NoError(t, flagspec.ValidateFlagSet(parsed, nil))
 
 				info = decoded
 			default:
-				parsed, decoded, err := controlplane.UnmarshalSegments(data)
+				parsed, decoded, err := flagspec.UnmarshalSegments(data)
 				require.NoError(t, err)
-				require.NoError(t, controlplane.ValidateSegments(parsed))
+				require.NoError(t, flagspec.ValidateSegments(parsed))
 
 				info = decoded
 			}
@@ -201,9 +201,9 @@ func TestMigrationPageDocuments(t *testing.T) {
 		case block.marker == "flags":
 			flagFiles++
 
-			flags, _, err := controlplane.UnmarshalFlags([]byte(block.body), controlplane.FormatYAML)
+			flags, _, err := flagspec.UnmarshalFlags([]byte(block.body), flagspec.FormatYAML)
 			require.NoError(t, err)
-			require.NoError(t, controlplane.ValidateFlags(flags))
+			require.NoError(t, flagspec.ValidateFlags(flags))
 
 		case block.lang == langYAML && strings.HasPrefix(block.body, "apiKeys:"):
 			flagSets++

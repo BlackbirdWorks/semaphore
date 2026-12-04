@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/pubsubexporterv2"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -60,6 +61,9 @@ func TestExporter_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 		},
@@ -78,6 +82,9 @@ func TestExporter_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 				&exporter.FeatureEvent{
 					Kind:         "feature2",
@@ -88,6 +95,9 @@ func TestExporter_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      true,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 		},
@@ -107,6 +117,9 @@ func TestExporter_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 		},
@@ -126,6 +139,9 @@ func TestExporter_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 		},
@@ -152,6 +168,9 @@ func TestExporter_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: true,
@@ -178,7 +197,7 @@ func TestExporter_Export(t *testing.T) {
 
 			t.Cleanup(func() { _ = exp.Close() })
 
-			err := exp.Export(ctx, logger, tt.events)
+			err := exp.Export(logctx.With(ctx, logger), tt.events)
 
 			if tt.wantErr {
 				assert.Error(t, err)
@@ -230,7 +249,7 @@ func newTestServer(ctx context.Context, t *testing.T, projectID, topic string) *
 
 	server := pstest.NewServer()
 
-	t.Cleanup(func() { server.Close() })
+	t.Cleanup(func() { _ = server.Close() })
 
 	conn := dial(t, server)
 
@@ -267,8 +286,20 @@ func TestExporter_Close(t *testing.T) {
 		events []exporter.ExportableEvent
 	}{
 		{
-			name:   "an exporter that exported releases its publisher and client",
-			events: []exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Key: "k"}},
+			name: "an exporter that exported releases its publisher and client",
+			events: []exporter.ExportableEvent{&exporter.FeatureEvent{
+				Kind:         fixtures.KindFeature,
+				Key:          "k",
+				ContextKind:  "",
+				UserKey:      "",
+				CreationDate: 0,
+				Variation:    "",
+				Value:        nil,
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			}},
 		},
 		{name: "an exporter that never exported has nothing to release", events: nil},
 	}
@@ -286,7 +317,7 @@ func TestExporter_Close(t *testing.T) {
 			}
 
 			if tt.events != nil {
-				require.NoError(t, exp.Export(ctx, slog.Default(), tt.events))
+				require.NoError(t, exp.Export(logctx.With(ctx, slog.Default()), tt.events))
 			}
 
 			require.NoError(t, exp.Close())
@@ -294,7 +325,7 @@ func TestExporter_Close(t *testing.T) {
 
 			// the exporter dials again if it is used after Close
 			exp.Options = []option.ClientOption{option.WithGRPCConn(dial(t, server))}
-			require.NoError(t, exp.Export(ctx, slog.Default(), tt.events))
+			require.NoError(t, exp.Export(logctx.With(ctx, slog.Default()), tt.events))
 			assert.Len(t, server.Messages(), 2*len(tt.events))
 			require.NoError(t, exp.Close())
 		})

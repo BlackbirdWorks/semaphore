@@ -180,6 +180,6 @@ func (c *customContext) AddCustomAttribute(n string, v any) {
 	}
 }
 
-func (*customContext) ExtractGOFFProtectedFields() ffcontext.GoffContextSpecifics {
-	return ffcontext.GoffContextSpecifics{}
+func (*customContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
+	return ffcontext.ContextSpecifics{}
 }

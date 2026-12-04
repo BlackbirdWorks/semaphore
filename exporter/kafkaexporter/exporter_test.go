@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -99,7 +100,7 @@ func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	exp := kafkaexporter.Exporter{}
-	assert.False(t, exp.IsBulk(), "DeprecatedExporterV1 is not a bulk exporter")
+	assert.False(t, exp.IsBulk(), "the exporter is not a bulk exporter")
 }
 
 func TestExporter_Export(t *testing.T) {
@@ -109,10 +110,18 @@ func TestExporter_Export(t *testing.T) {
 		&exporter.FeatureEvent{
 			Kind: fixtures.KindFeature, ContextKind: fixtures.UserKeyAnonymous, UserKey: fixtures.UserKeyABCD,
 			CreationDate: 1617970547, Key: fixtures.UserKeyRandom, Variation: fixtures.VariationDefault, Value: "YO",
+			Default:  false,
+			Version:  "",
+			Source:   "",
+			Metadata: nil,
 		},
 		&exporter.FeatureEvent{
 			Kind: fixtures.KindFeature, ContextKind: fixtures.UserKeyAnonymous, UserKey: abcdef,
 			CreationDate: 1617970547, Key: fixtures.UserKeyRandom, Variation: fixtures.VariationDefault, Value: "YO",
+			Default:  false,
+			Version:  "",
+			Source:   "",
+			Metadata: nil,
 		},
 	}
 
@@ -175,7 +184,7 @@ func TestExporter_Export(t *testing.T) {
 
 			t.Cleanup(func() { _ = exp.Close() })
 
-			err := exp.Export(context.Background(), slog.Default(), tt.events)
+			err := exp.Export(logctx.With(context.Background(), slog.Default()), tt.events)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				assert.ErrorContains(t, err, tt.wantErr)
@@ -204,12 +213,33 @@ func TestExporter_Export_defaultConfig(t *testing.T) {
 	t.Parallel()
 
 	mock := broker(t, sarama.ErrNoError)
-	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{Topic: mockTopic, Addresses: []string{mock.Addr()}}}
+	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
+		Topic:     mockTopic,
+		Addresses: []string{mock.Addr()},
+		Config:    nil,
+	}}
 
 	t.Cleanup(func() { _ = exp.Close() })
 
-	require.NoError(t, exp.Export(context.Background(), slog.Default(),
-		[]exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, UserKey: abcdef}}))
+	require.NoError(
+		t,
+		exp.Export(
+			logctx.With(context.Background(), slog.Default()),
+			[]exporter.ExportableEvent{&exporter.FeatureEvent{
+				Kind:         fixtures.KindFeature,
+				UserKey:      abcdef,
+				ContextKind:  "",
+				CreationDate: 0,
+				Key:          "",
+				Variation:    "",
+				Value:        nil,
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			}},
+		),
+	)
 
 	produced := 0
 
@@ -242,10 +272,22 @@ func TestExporter_Close(t *testing.T) {
 				Topic: mockTopic, Addresses: []string{broker(t, sarama.ErrNoError).Addr()}, Config: producerConfig(rec),
 			}}
 
-			events := []exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, UserKey: abcdef}}
+			events := []exporter.ExportableEvent{&exporter.FeatureEvent{
+				Kind:         fixtures.KindFeature,
+				UserKey:      abcdef,
+				ContextKind:  "",
+				CreationDate: 0,
+				Key:          "",
+				Variation:    "",
+				Value:        nil,
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			}}
 
 			if tt.export {
-				require.NoError(t, exp.Export(context.Background(), slog.Default(), events))
+				require.NoError(t, exp.Export(logctx.With(context.Background(), slog.Default()), events))
 			}
 
 			errs := make([]error, 0, tt.calls)
@@ -257,7 +299,7 @@ func TestExporter_Close(t *testing.T) {
 
 			if tt.export {
 				// the producer was dropped: the next Export dials again
-				require.NoError(t, exp.Export(context.Background(), slog.Default(), events))
+				require.NoError(t, exp.Export(logctx.With(context.Background(), slog.Default()), events))
 				assert.Len(t, rec.sent(), 2)
 				require.NoError(t, exp.Close())
 			}

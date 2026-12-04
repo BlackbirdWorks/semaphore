@@ -1,5 +1,0 @@
-status: 404
-Content-Type: application/json
-Vary: Origin
----
-"{\"message\":\"Not Found\"}\n"

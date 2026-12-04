@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/cmdline"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 )
 
 const (
@@ -159,7 +159,7 @@ func TestUsage(t *testing.T) {
 		{name: "the header", want: "Usage: semaphore [flags]"},
 		{
 			name: "the cache dir",
-			want: "--cache-dir=DIR  controlPlane.cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
+			want: "--cache-dir=DIR  cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
 		},
 		{
 			name: "the config file",

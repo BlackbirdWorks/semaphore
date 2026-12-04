@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/redshiftexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -290,7 +291,15 @@ func migrationRows() []exportCase {
 				Cluster: fixtures.MyCluster, Database: fixtures.DatabaseAnalytics, AutoMigrate: true,
 			},
 			events: []exporter.ExportableEvent{
-				&exporter.TrackingEvent{Kind: fixtures.KindTracking, Key: fixtures.TrackingEventKey},
+				&exporter.TrackingEvent{
+					Kind:              fixtures.KindTracking,
+					Key:               fixtures.TrackingEventKey,
+					ContextKind:       "",
+					UserKey:           "",
+					CreationDate:      0,
+					EvaluationContext: nil,
+					TrackingDetails:   nil,
+				},
 			},
 			runs: 2,
 			wantBatches: []wantBatch{
@@ -372,7 +381,15 @@ func failureRows() []exportCase {
 			cfg:  clusterSettings(),
 			events: []exporter.ExportableEvent{
 				newFeatureEvent(0),
-				&exporter.TrackingEvent{Key: fixtures.TrackingEventKey},
+				&exporter.TrackingEvent{
+					Key:               fixtures.TrackingEventKey,
+					Kind:              "",
+					ContextKind:       "",
+					UserKey:           "",
+					CreationDate:      0,
+					EvaluationContext: nil,
+					TrackingDetails:   nil,
+				},
 			},
 			wantErr: []string{"redshift exporter received mixed event types"},
 		},
@@ -415,55 +432,70 @@ func TestExporter_Export(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			fake := newFakeRedshift(t, &tt.script)
-			cfg := tt.cfg
-
-			if cfg == nil {
-				cfg = &settings{}
-			}
-
-			exp := cfg.exporter(fake.url)
-
-			runs := max(tt.runs, 1)
-			for run := range runs {
-				err := exp.Export(t.Context(), slog.New(slog.DiscardHandler), tt.events)
-
-				if len(tt.wantErr) == 0 || run > 0 {
-					require.NoError(t, err, "run %d", run)
-
-					continue
-				}
-
-				require.Error(t, err)
-
-				for _, want := range tt.wantErr {
-					require.ErrorContains(t, err, want)
-				}
-
-				for _, notWant := range tt.wantNotErr {
-					assert.NotContains(t, err.Error(), notWant)
-				}
-			}
-
-			if len(tt.wantTargets) == 0 {
-				assert.Empty(t, fake.targets())
-			} else {
-				assert.Equal(t, tt.wantTargets, fake.targets())
-			}
-
-			got := make([]wantBatch, 0, len(tt.wantBatches))
-			for _, b := range fake.batches() {
-				got = append(got, b.summary())
-			}
-
-			if len(tt.wantBatches) == 0 {
-				assert.Empty(t, got)
-			} else {
-				assert.Equal(t, tt.wantBatches, got)
-			}
-
-			assertTransactions(t, fake, cfg.Region, cfg.KeyID)
+			runExportCase(t, &tt)
 		})
+	}
+}
+
+// runExportCase exports the events of the row (more than once when it asks for it) and checks the errors, the
+// targets, the batches and the transactions.
+func runExportCase(t *testing.T, tt *exportCase) {
+	t.Helper()
+
+	fake := newFakeRedshift(t, &tt.script)
+	cfg := tt.cfg
+
+	if cfg == nil {
+		cfg = &settings{}
+	}
+
+	exp := cfg.exporter(fake.url)
+
+	runs := max(tt.runs, 1)
+	for run := range runs {
+		err := exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.events)
+
+		if len(tt.wantErr) == 0 || run > 0 {
+			require.NoError(t, err, "run %d", run)
+
+			continue
+		}
+
+		require.Error(t, err)
+
+		assertErrorTexts(t, err, tt.wantErr, tt.wantNotErr)
+	}
+
+	if len(tt.wantTargets) == 0 {
+		assert.Empty(t, fake.targets())
+	} else {
+		assert.Equal(t, tt.wantTargets, fake.targets())
+	}
+
+	got := make([]wantBatch, 0, len(tt.wantBatches))
+	for _, b := range fake.batches() {
+		got = append(got, b.summary())
+	}
+
+	if len(tt.wantBatches) == 0 {
+		assert.Empty(t, got)
+	} else {
+		assert.Equal(t, tt.wantBatches, got)
+	}
+
+	assertTransactions(t, fake, cfg.Region, cfg.KeyID)
+}
+
+// assertErrorTexts checks that the error holds every text of want and none of notWant.
+func assertErrorTexts(t *testing.T, err error, want, notWant []string) {
+	t.Helper()
+
+	for _, text := range want {
+		require.ErrorContains(t, err, text)
+	}
+
+	for _, text := range notWant {
+		assert.NotContains(t, err.Error(), text)
 	}
 }
 
@@ -499,7 +531,7 @@ func TestExporter_Export_Batches(t *testing.T) {
 			fake := newFakeRedshift(t, &behaviour{})
 			exp := clusterSettings().exporter(fake.url)
 
-			require.NoError(t, exp.Export(t.Context(), slog.New(slog.DiscardHandler), tt.events))
+			require.NoError(t, exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.events))
 
 			var rows int
 
@@ -564,18 +596,54 @@ func TestExporter_Export_Skipped(t *testing.T) {
 		return []exporter.ExportableEvent{newFeatureEvent(0), event, newFeatureEvent(2)}
 	}
 	bad := func(modify func(*exporter.FeatureEvent)) []exporter.ExportableEvent {
-		event := &exporter.FeatureEvent{Key: fixtures.FlagKeyBad, UserKey: secretUser}
+		event := &exporter.FeatureEvent{
+			Key:          fixtures.FlagKeyBad,
+			UserKey:      secretUser,
+			Kind:         "",
+			ContextKind:  "",
+			CreationDate: 0,
+			Variation:    "",
+			Value:        nil,
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
+		}
 		modify(event)
 
 		return []exporter.ExportableEvent{newFeatureEvent(0), event, newFeatureEvent(2)}
 	}
 	badTracking := func(modify func(*exporter.TrackingEvent)) []exporter.ExportableEvent {
-		event := &exporter.TrackingEvent{Key: fixtures.FlagKeyBad, UserKey: secretUser}
+		event := &exporter.TrackingEvent{
+			Key:               fixtures.FlagKeyBad,
+			UserKey:           secretUser,
+			Kind:              "",
+			ContextKind:       "",
+			CreationDate:      0,
+			EvaluationContext: nil,
+			TrackingDetails:   nil,
+		}
 		modify(event)
 
 		return []exporter.ExportableEvent{
-			&exporter.TrackingEvent{Key: fixtures.TrackingEventKey}, event,
-			&exporter.TrackingEvent{Key: fixtures.TrackingEventKey},
+			&exporter.TrackingEvent{
+				Key:               fixtures.TrackingEventKey,
+				Kind:              "",
+				ContextKind:       "",
+				UserKey:           "",
+				CreationDate:      0,
+				EvaluationContext: nil,
+				TrackingDetails:   nil,
+			}, event,
+			&exporter.TrackingEvent{
+				Key:               fixtures.TrackingEventKey,
+				Kind:              "",
+				ContextKind:       "",
+				UserKey:           "",
+				CreationDate:      0,
+				EvaluationContext: nil,
+				TrackingDetails:   nil,
+			},
 		}
 	}
 
@@ -651,7 +719,19 @@ func TestExporter_Export_Skipped(t *testing.T) {
 		},
 		{
 			name: "only an event that is not JSON", autoCreate: true,
-			events:   []exporter.ExportableEvent{&exporter.FeatureEvent{Key: "flag", Value: math.NaN()}},
+			events: []exporter.ExportableEvent{&exporter.FeatureEvent{
+				Key:          "flag",
+				Value:        math.NaN(),
+				Kind:         "",
+				ContextKind:  "",
+				UserKey:      "",
+				CreationDate: 0,
+				Variation:    "",
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			}},
 			wantLogs: []string{notJSON},
 		},
 	}
@@ -664,7 +744,7 @@ func TestExporter_Export_Skipped(t *testing.T) {
 			cfg.AutoMigrate = tt.autoCreate
 			logger, logs := textLogger()
 
-			require.NoError(t, cfg.exporter(fake.url).Export(t.Context(), logger, tt.events))
+			require.NoError(t, cfg.exporter(fake.url).Export(logctx.With(t.Context(), logger), tt.events))
 
 			batches := fake.batches()
 			if tt.wantRows == 0 {
@@ -702,8 +782,10 @@ func TestExporter_Export_Concurrent(t *testing.T) {
 
 	for i := range callers {
 		wg.Go(func() {
-			errs[i] = exp.Export(t.Context(), slog.New(slog.DiscardHandler),
-				[]exporter.ExportableEvent{newFeatureEvent(i)})
+			errs[i] = exp.Export(
+				logctx.With(t.Context(), slog.New(slog.DiscardHandler)),
+				[]exporter.ExportableEvent{newFeatureEvent(i)},
+			)
 		})
 	}
 
@@ -907,51 +989,67 @@ func TestExporter_Export_Statement(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-
-			script := tt.script
-			if tt.cancelContext {
-				script.onDescribe = cancel
-			}
-
-			fake := newFakeRedshift(t, &script)
-
-			err := tt.cfg.exporter(fake.url).Export(ctx, slog.New(slog.DiscardHandler), tt.events)
-
-			if len(tt.wantErr) == 0 {
-				require.NoError(t, err)
-			}
-
-			for _, want := range tt.wantErr {
-				require.ErrorContains(t, err, want)
-			}
-
-			for _, notWant := range tt.wantNotErr {
-				assert.NotContains(t, err.Error(), notWant)
-			}
-
-			if tt.wantErrIs != nil {
-				require.ErrorIs(t, err, tt.wantErrIs)
-			}
-
-			assert.Len(t, fake.batches(), tt.wantBatches)
-			assert.Equal(t, tt.wantCancelled, fake.idsOf(targetCancel))
-
-			if tt.wantDescribes > 0 {
-				assert.Len(t, fake.idsOf(targetDescribe), tt.wantDescribes)
-			}
-
-			if tt.wantWaitSecond > 0 {
-				for _, c := range fake.calls() {
-					if c.Target == targetDescribe {
-						require.NotNil(t, c.WaitSeconds)
-						assert.Equal(t, tt.wantWaitSecond, *c.WaitSeconds)
-
-						break
-					}
-				}
-			}
+			runStatementCase(t, &tt)
 		})
+	}
+}
+
+// runStatementCase exports the events of the row with a script for the statement and checks the outcome.
+func runStatementCase(t *testing.T, tt *statementCase) {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	script := tt.script
+	if tt.cancelContext {
+		script.onDescribe = cancel
+	}
+
+	fake := newFakeRedshift(t, &script)
+
+	err := tt.cfg.exporter(fake.url).Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), tt.events)
+
+	if len(tt.wantErr) == 0 {
+		require.NoError(t, err)
+	}
+
+	for _, want := range tt.wantErr {
+		require.ErrorContains(t, err, want)
+	}
+
+	for _, notWant := range tt.wantNotErr {
+		assert.NotContains(t, err.Error(), notWant)
+	}
+
+	if tt.wantErrIs != nil {
+		require.ErrorIs(t, err, tt.wantErrIs)
+	}
+
+	assert.Len(t, fake.batches(), tt.wantBatches)
+	assert.Equal(t, tt.wantCancelled, fake.idsOf(targetCancel))
+
+	if tt.wantDescribes > 0 {
+		assert.Len(t, fake.idsOf(targetDescribe), tt.wantDescribes)
+	}
+
+	assertDescribeWait(t, fake, tt.wantWaitSecond)
+}
+
+// assertDescribeWait checks the wait seconds of the first Describe call, when a wait is wanted.
+func assertDescribeWait(t *testing.T, fake *fakeRedshift, wantWaitSecond int) {
+	t.Helper()
+
+	if wantWaitSecond <= 0 {
+		return
+	}
+
+	for _, c := range fake.calls() {
+		if c.Target == targetDescribe {
+			require.NotNil(t, c.WaitSeconds)
+			assert.Equal(t, wantWaitSecond, *c.WaitSeconds)
+
+			break
+		}
 	}
 }

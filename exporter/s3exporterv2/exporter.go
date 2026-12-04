@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -71,7 +72,6 @@ type Exporter struct {
 // Export is saving a collection of events in a file.
 func (f *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
 	ctx = nilguard.ContextOrBackground(ctx)
@@ -115,7 +115,7 @@ func (f *Exporter) Export(
 	}
 
 	for _, file := range files {
-		uploadFileErr := f.uploadFile(ctx, logger, outputDir+"/"+file.Name(), file.Name())
+		uploadFileErr := f.uploadFile(ctx, outputDir+"/"+file.Name(), file.Name())
 		if uploadFileErr != nil {
 			return uploadFileErr
 		}
@@ -165,7 +165,6 @@ func (f *Exporter) initializeUploader(ctx context.Context) error {
 // A file that cannot be opened fails the export, so the events are not dropped.
 func (f *Exporter) uploadFile(
 	ctx context.Context,
-	logger *slog.Logger,
 	path string,
 	fileName string,
 ) error {
@@ -190,7 +189,7 @@ func (f *Exporter) uploadFile(
 		location = *result.Location
 	}
 
-	logger.InfoContext(ctx, "[S3Exporter] file uploaded.", slog.String("location", location))
+	logctx.From(ctx).InfoContext(ctx, "[S3Exporter] file uploaded.", slog.String("location", location))
 
 	return nil
 }

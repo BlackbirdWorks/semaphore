@@ -116,11 +116,6 @@ func Retriever(
 func createGitHubRetriever(
 	conf *retrieverconf.RetrieverConf, timeout time.Duration,
 ) (*githubretriever.Retriever, error) {
-	token := conf.AuthToken
-	if token == "" && conf.GithubToken != "" { //nolint:staticcheck // SA1019: the deprecated setting is still supported
-		token = conf.GithubToken //nolint:staticcheck // SA1019: the deprecated setting is still supported
-	}
-
 	return &githubretriever.Retriever{
 		RepositorySlug: conf.RepositorySlug,
 		Branch: func() string {
@@ -131,7 +126,7 @@ func createGitHubRetriever(
 			return conf.Branch
 		}(),
 		FilePath:       conf.Path,
-		GithubToken:    token,
+		GithubToken:    conf.AuthToken,
 		BaseURL:        conf.BaseURL,
 		Timeout:        timeout,
 		AppID:          conf.GitHubAppID,

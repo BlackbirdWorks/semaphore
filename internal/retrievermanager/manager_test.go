@@ -45,23 +45,19 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 			name: "All retriever interface types - successful initialization",
 			retrievers: []retriever.Retriever{
 				mockretriever.NewSimpleRetriever(simpleName),
-				mockretriever.NewInitializableRetrieverLegacy(fixtures.Legacy),
 				mockretriever.NewInitializableRetriever(standardName),
-				mockretriever.NewInitializableRetrieverWithFlagset(fixtures.FlagsetBare),
+				mockretriever.NewInitializableRetriever(fixtures.FlagsetBare),
 			},
 			expectError: false,
 			expectedInitCalls: map[string]bool{
-				fixtures.Legacy:      true,
 				standardName:         true,
 				fixtures.FlagsetBare: true,
 			},
 			expectedStatusCalls: map[string]bool{
-				fixtures.Legacy:      true,
 				standardName:         true,
 				fixtures.FlagsetBare: true,
 			},
 			expectedShutdownCalls: map[string]bool{
-				fixtures.Legacy:      true,
 				standardName:         true,
 				fixtures.FlagsetBare: true,
 			},
@@ -70,13 +66,11 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 			name: "Mixed retriever types with one initialization failure",
 			retrievers: []retriever.Retriever{
 				mockretriever.NewSimpleRetriever(simpleName),
-				mockretriever.NewInitializableRetrieverLegacy(fixtures.Legacy),
 				mockretriever.NewInitializableRetriever(standardName),
-				mockretriever.NewInitializableRetrieverWithFlagset(fixtures.FlagsetBare),
+				mockretriever.NewInitializableRetriever(fixtures.FlagsetBare),
 			},
 			expectError: false,
 			expectedInitCalls: map[string]bool{
-				fixtures.Legacy:      true,
 				standardName:         true,
 				fixtures.FlagsetBare: true,
 			},
@@ -90,8 +84,8 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 
 					return r
 				}(),
-				func() *mockretriever.InitializableRetrieverWithFlagset {
-					r := mockretriever.NewInitializableRetrieverWithFlagset(fixtures.FlagsetBare)
+				func() *mockretriever.InitializableRetriever {
+					r := mockretriever.NewInitializableRetriever(fixtures.FlagsetBare)
 					r.InitShouldFail = true
 
 					return r
@@ -130,7 +124,7 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 
 					return r
 				}(),
-				mockretriever.NewInitializableRetrieverWithFlagset(fixtures.FlagsetBare),
+				mockretriever.NewInitializableRetriever(fixtures.FlagsetBare),
 			},
 			startWithRetrieverError: true,
 			// Still errors during initialization phase, StartWithRetrieverError only applies to retrieval phase
@@ -148,7 +142,7 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 
 			ctx := context.Background()
 			logger := slog.New(slog.DiscardHandler)
-			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 
 			config := retrievermanager.ManagerConfig{
 				FileFormat:              protocol.FormatYAML,
@@ -195,11 +189,7 @@ func findRetrieverIndexByName(retrievers []retriever.Retriever, name string) int
 // The second return value is false when r is not an initializable mock type.
 func initCalled(r retriever.Retriever) (bool, bool) {
 	switch typed := r.(type) {
-	case *mockretriever.InitializableRetrieverLegacy:
-		return typed.InitCalled, true
 	case *mockretriever.InitializableRetriever:
-		return typed.InitCalled, true
-	case *mockretriever.InitializableRetrieverWithFlagset:
 		return typed.InitCalled, true
 	default:
 		return false, false
@@ -209,11 +199,7 @@ func initCalled(r retriever.Retriever) (bool, bool) {
 // statusCalled reports whether Status was recorded as called on a mock retriever.
 func statusCalled(r retriever.Retriever) (bool, bool) {
 	switch typed := r.(type) {
-	case *mockretriever.InitializableRetrieverLegacy:
-		return typed.StatusCalled, true
 	case *mockretriever.InitializableRetriever:
-		return typed.StatusCalled, true
-	case *mockretriever.InitializableRetrieverWithFlagset:
 		return typed.StatusCalled, true
 	default:
 		return false, false
@@ -223,11 +209,7 @@ func statusCalled(r retriever.Retriever) (bool, bool) {
 // shutdownCalled reports whether Shutdown was recorded as called on a mock retriever.
 func shutdownCalled(r retriever.Retriever) (bool, bool) {
 	switch typed := r.(type) {
-	case *mockretriever.InitializableRetrieverLegacy:
-		return typed.ShutdownCalled, true
 	case *mockretriever.InitializableRetriever:
-		return typed.ShutdownCalled, true
-	case *mockretriever.InitializableRetrieverWithFlagset:
 		return typed.ShutdownCalled, true
 	default:
 		return false, false
@@ -335,7 +317,7 @@ variation = "A"
 
 			ctx := context.Background()
 			logger := slog.New(slog.DiscardHandler)
-			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 
 			r := &formatHintingRetriever{format: tt.hintFormat, content: tomlContent}
 			config := retrievermanager.ManagerConfig{
@@ -462,8 +444,8 @@ func newPollingManager(
 	t.Helper()
 
 	logger := slog.New(slog.DiscardHandler)
-	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
-	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in ffclient.Config.
+	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
+	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in semaphore.Config.
 	return retrievermanager.NewManager(retrievermanager.ManagerConfig{
 		FileFormat:          protocol.FormatJSON,
 		PollingInterval:     pollingInterval,
@@ -604,7 +586,7 @@ func TestManagerStopPollingWithPollingDisabled(t *testing.T) {
 
 	ctx := context.Background()
 	logger := slog.New(slog.DiscardHandler)
-	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{
 		FileFormat:      protocol.FormatJSON,
 		PollingInterval: -1 * time.Second,

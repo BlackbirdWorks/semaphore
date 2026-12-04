@@ -11,6 +11,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"math"
 	"math/big"
 	"net"
 	"testing"
@@ -324,7 +325,7 @@ func TestMongoFakeServer_BadMessages(t *testing.T) {
 		body := binary.LittleEndian.AppendUint32(nil, 0)
 		body = append(body, sections...)
 
-		return append(header(uint32(16+len(body)), 2013), body...)
+		return append(header(uint32(min(max(16+len(body), 0), math.MaxUint32)), 2013), body...)
 	}
 
 	tests := []struct {

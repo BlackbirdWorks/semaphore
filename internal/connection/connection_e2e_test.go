@@ -4,6 +4,7 @@ package connection_test
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -65,7 +66,12 @@ func (ct *countingTransport) RoundTrip(req *http.Request) (*http.Response, error
 	ct.keyIDs = append(ct.keyIDs, credentialKeyID(req.Header.Get("Authorization")))
 	ct.mu.Unlock()
 
-	return ct.next.RoundTrip(req)
+	got, err := ct.next.RoundTrip(req)
+	if err != nil {
+		return got, fmt.Errorf("round trip: %w", err)
+	}
+
+	return got, nil
 }
 
 func (ct *countingTransport) count() int {

@@ -38,13 +38,13 @@ task test-e2e         # docker-only tests with E2E in the name (gopherstack and 
 # says. The packages of both jobs come from those files and test function names, not from file names; `task test-shards-check` fails when a test would run in no job
 task lint             # golangci-lint on all modules
 task tidy-check       # go.mod / go.sum must be tidy
-task apidiff          # exported API of ./controlplane/... against the last release tag (BASE=<ref> for another); local only, not in CI
-UPDATE_FIXTURES=1 go test ./cmd/relayproxy/api   # refresh the fixtures (OpenAPI document, HTTP behaviour) after a deliberate change
+task apidiff          # exported API of ./flagspec/... against the last release tag (BASE=<ref> for another); local only, not in CI
+UPDATE_FIXTURES=1 go test ./internal/relay/api   # refresh the fixtures (OpenAPI document, HTTP behaviour) after a deliberate change
 ```
 
-If you created a `go.work` with `task workspace-init` before `modules/core` and `rules` were folded into the root module,
-run `go work edit -dropuse=./modules/core -dropuse=./rules` once from the repository root (or delete `go.work` and run
-`task workspace-init` again); otherwise Go fails reading the removed go.mod files.
+If you still have a `go.work` from before `modules/core` and `rules` were folded into the root module, delete it or run
+`go work edit -dropuse=./modules/core -dropuse=./rules` once from the repository root; otherwise Go fails reading the
+removed go.mod files.
 
 Optional: `pre-commit install` runs `gofumpt` and the import-order linter before each commit.
 

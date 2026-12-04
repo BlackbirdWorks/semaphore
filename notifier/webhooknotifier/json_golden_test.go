@@ -62,7 +62,7 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 		Meta:        map[string]string{"hostname": "h<1>", "a": "b"},
 	}
 
-	require.NoError(t, hook.Notify(diff))
+	require.NoError(t, hook.Notify(t.Context(), diff))
 
 	reqs := sink.Requests()
 	require.Len(t, reqs, 1)

@@ -31,7 +31,7 @@ func Wire() interface{ jsonv2.Options } {
 }
 
 // Lenient is the option set of input that GO Feature Flag accepts through encoding/json (v1), and so must be accepted
-// here with the same meaning: SDK requests, flag set and flag files, admin requests, documents of the control plane.
+// here with the same meaning: SDK requests, flag set and flag files, admin requests, flagspec documents.
 //
 //   - MatchCaseInsensitiveNames: "Key" and "KEY" fill the field "key" (v2 matches the exact case only).
 //   - AllowDuplicateNames: a repeated member is read, the last value wins (v2 fails).

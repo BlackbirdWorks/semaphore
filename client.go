@@ -1,0 +1,319 @@
+package semaphore
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/internal/notification"
+	"github.com/blackbirdworks/semaphore/internal/retrievermanager"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+)
+
+// Client is the main object of the library:
+// it contains the cache, the config, the updater and the exporter.
+type Client struct {
+	trackingEventDataExporter exporter.Manager[*exporter.TrackingEvent]
+	featureEventDataExporter  exporter.Manager[*exporter.FeatureEvent]
+	retrieverManager          *retrievermanager.Manager
+	// eventWorkerStop is closed by Close to ask the worker to drain the queue and exit.
+	eventWorkerStop chan struct{}
+	// evaluationService owns the caches of the flag evaluation (parsed queries, scheduled rollouts, ...).
+	// It is created with the client, shared by the cache that validates the flags and by the
+	// evaluations, and released by Close.
+	evaluationService *flagdef.Service
+	// eventQueue is the bounded queue between the evaluations and the goroutine that adds the
+	// events in the exporter, so that an evaluation never blocks on (nor spawns a goroutine for)
+	// the exporter. It is nil when there is no exporter for the evaluation events.
+	eventQueue chan *exporter.FeatureEvent
+	// enrichment is the evaluation context enrichment (with the env), built once by evaluationEnrichment.
+	enrichment map[string]any
+	// dropSignal asks reportDrops to write the warning about the dropped events.
+	dropSignal chan struct{}
+	config     Config
+	// evalExporterWg waits for the event worker to finish before closing the client
+	evalExporterWg sync.WaitGroup
+	// droppedEvents counts the evaluation events dropped because eventQueue was full.
+	droppedEvents  atomic.Int64
+	eventAdmission sync.RWMutex
+	closeOnce      sync.Once
+	enrichmentOnce sync.Once
+	// closing is set by Close, under eventAdmission, before the event workers are asked to stop: an
+	// event is only put in eventQueue while it is false, so that nothing is queued after the final drain.
+	closing bool
+}
+
+// DefaultEventQueueSize is the default value of Config.EventQueueSize.
+const DefaultEventQueueSize = 65536
+
+// New creates a new semaphore instances that retrieve the config from a YAML file
+// and return everything you need to manage your flags.
+func New(config *Config) (*Client, error) {
+	return NewWithContext(context.Background(), config)
+}
+
+// NewWithContext creates a new semaphore instance using ctx to initialize the configured retrievers.
+//
+// The configuration is copied: defaults are set on the copy, the given Config is left as it is.
+func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
+	ctx = nilguard.ContextOrBackground(ctx)
+
+	config := *given
+	config.Initialize()
+
+	client := &Client{
+		config:         config,
+		evalExporterWg: sync.WaitGroup{},
+		evaluationService: flagdef.NewService(
+			flagdef.WithLogger(config.serviceLogger()),
+			flagdef.WithSegments(config.Segments),
+		),
+	}
+
+	if config.Offline {
+		// in case we are in offline mode, we don't need to initialize the cache since we will not use it.
+		client.config.internalLogger.InfoContext(ctx, "Semaphore is in offline mode")
+
+		return client, nil
+	}
+
+	retrieverManager, err := initializeRetrieverManager(ctx, &config, client.evaluationService)
+	if err != nil && (client.retrieverManager == nil || !config.StartWithRetrieverError) {
+		return nil, err
+	}
+
+	client.retrieverManager = retrieverManager
+	client.featureEventDataExporter, client.trackingEventDataExporter = initializeDataExporters(
+		&config, client.config.internalLogger)
+	client.startEventWorker(ctx)
+	config.internalLogger.DebugContext(ctx, "Semaphore is initialized")
+
+	return client, nil
+}
+
+// initializeNotificationService is a function that will initialize the notification service with the notifiers.
+func initializeNotificationService(config *Config) *notification.Dispatcher {
+	notifiers := config.Notifiers
+	notifiers = append(notifiers, &notification.LogNotifier{})
+
+	return notification.NewDispatcher(notifiers)
+}
+
+// errInitRetrieversFormat is the format of the error of the initialization of the retrievers.
+const errInitRetrieversFormat = "impossible to initialize the retrievers, please check your configuration: %w"
+
+// initializeRetrieverManager is a function that will initialize the retriever manager with the retrievers.
+func initializeRetrieverManager(
+	ctx context.Context, config *Config, evaluationService *flagdef.Service,
+) (*retrievermanager.Manager, error) {
+	retrievers, err := config.GetRetrievers()
+	if err != nil {
+		return nil, fmt.Errorf(errInitRetrieversFormat, err)
+	}
+
+	mngrConfig := retrievermanager.ManagerConfig{
+		FileFormat:                      config.FileFormat,
+		DisableNotifierOnInit:           config.DisableNotifierOnInit,
+		PersistentFlagConfigurationFile: config.PersistentFlagConfigurationFile,
+		StartWithRetrieverError:         config.StartWithRetrieverError,
+		EnablePollingJitter:             config.EnablePollingJitter,
+		PollingInterval:                 config.PollingInterval,
+		Name:                            config.Name,
+		Ticker:                          nil, // the real ticker of the polling interval
+	}
+
+	notificationService := initializeNotificationService(config)
+	// init internal cache
+	cacheMngr := cache.New(
+		notificationService,
+		config.PersistentFlagConfigurationFile,
+		config.internalLogger,
+		cache.WithService(evaluationService),
+	)
+
+	manager := retrievermanager.NewManager(mngrConfig, retrievers, cacheMngr, config.internalLogger)
+
+	err = manager.Init(ctx)
+	if err != nil {
+		return manager, fmt.Errorf(errInitRetrieversFormat, err)
+	}
+
+	return manager, nil
+}
+
+func initializeDataExporters(config *Config, logger *slog.Logger) (
+	exporter.Manager[*exporter.FeatureEvent], exporter.Manager[*exporter.TrackingEvent],
+) {
+	exporters := config.GetDataExporters()
+	featureEventExporterConfigs := make([]exporter.Config, 0)
+	trackingEventExporterConfigs := make([]exporter.Config, 0)
+
+	if len(exporters) > 0 {
+		for _, exp := range exporters {
+			expCfg := exporter.Config{
+				Exporter:         exp.Exporter,
+				FlushInterval:    exp.FlushInterval,
+				MaxEventInMemory: exp.MaxEventInMemory,
+				MaxQueuedEvents:  exp.MaxQueuedEvents,
+				MaxBytes:         0, // the root client has no byte limit
+				MaxFlushBackoff:  0, // the fixed pause of one second
+				Now:              nil,
+			}
+			if exp.ExporterEventType == TrackingEventExporter {
+				trackingEventExporterConfigs = append(trackingEventExporterConfigs, expCfg)
+
+				continue
+			}
+
+			featureEventExporterConfigs = append(featureEventExporterConfigs, expCfg)
+		}
+	}
+
+	var trackingEventManager exporter.Manager[*exporter.TrackingEvent]
+	if len(trackingEventExporterConfigs) > 0 {
+		trackingEventManager = exporter.NewManager[*exporter.TrackingEvent](
+			trackingEventExporterConfigs, config.ExporterCleanQueueInterval, logger)
+		trackingEventManager.Start()
+	}
+
+	var featureEventManager exporter.Manager[*exporter.FeatureEvent]
+	if len(featureEventExporterConfigs) > 0 {
+		featureEventManager = exporter.NewManager[*exporter.FeatureEvent](
+			featureEventExporterConfigs, config.ExporterCleanQueueInterval, logger)
+		featureEventManager.Start()
+	}
+
+	return featureEventManager, trackingEventManager
+}
+
+// Close wait until thread are done.
+// The events of the evaluations that finish while Close runs are exported by its final flush; an
+// evaluation that finishes after Close has returned has nowhere to send its event.
+func (g *Client) Close() {
+	g.CloseWithContext(context.Background())
+}
+
+// CloseWithContext waits until background workers are done, passing ctx to retriever shutdown.
+// The events of the evaluations that finish while CloseWithContext runs are exported by its final flush;
+// an evaluation that finishes after CloseWithContext has returned has nowhere to send its event.
+func (g *Client) CloseWithContext(ctx context.Context) {
+	if g == nil {
+		return
+	}
+
+	ctx = nilguard.ContextOrBackground(ctx)
+
+	if g.retrieverManager != nil {
+		_ = g.retrieverManager.Shutdown(ctx)
+	}
+	// we have to wait for the event worker (it drains the queue) before stopping the exporter
+	g.closeOnce.Do(func() {
+		// wait for the evaluations that are putting their event in the queue, and refuse the next ones
+		g.eventAdmission.Lock()
+		g.closing = true
+		g.eventAdmission.Unlock()
+
+		if g.eventWorkerStop != nil {
+			close(g.eventWorkerStop)
+		}
+	})
+	g.evalExporterWg.Wait()
+
+	if g.featureEventDataExporter != nil {
+		g.stopExporter(ctx, g.featureEventDataExporter)
+	}
+
+	if g.trackingEventDataExporter != nil {
+		g.stopExporter(ctx, g.trackingEventDataExporter)
+	}
+
+	g.evaluationService.Close()
+}
+
+// GetCacheRefreshDate gives the last refresh date of the cache.
+func (g *Client) GetCacheRefreshDate() time.Time {
+	if g.IsOffline() {
+		return time.Time{}
+	}
+
+	return g.retrieverManager.GetCacheRefreshDate()
+}
+
+// EvaluationService returns the evaluation service of the client: the owner of the caches that
+// evaluating (and validating) its flags uses. Pass it in flag.Context.Service when you evaluate the
+// flags that GetFlagsFromCache returns. It is never nil.
+func (g *Client) EvaluationService() *flagdef.Service {
+	return g.evaluationService
+}
+
+// GetEvaluationContextEnrichment returns the evaluation context enrichment.
+func (g *Client) GetEvaluationContextEnrichment() map[string]any {
+	return g.config.EvaluationContextEnrichment
+}
+
+// ForceRefresh is a function that forces to call the retrievers and refresh the configuration of flags.
+// This function can be called explicitly to refresh the flags if you know that a change has been made in
+// the configuration.
+func (g *Client) ForceRefresh() bool {
+	return g.ForceRefreshWithContext(context.Background())
+}
+
+// ForceRefreshWithContext is a function that forces to call the retrievers and refresh the configuration of flags.
+// This function can be called explicitly to refresh the flags if you know that a change has been made in
+// the configuration.
+func (g *Client) ForceRefreshWithContext(ctx context.Context) bool {
+	if g.IsOffline() {
+		return false
+	}
+
+	return g.retrieverManager.ForceRefresh(ctx)
+}
+
+// SetOffline updates the config Offline parameter.
+func (g *Client) SetOffline(control bool) {
+	g.config.SetOffline(control)
+}
+
+// SetOfflineWithContext updates the config Offline parameter, and stops (going offline) or restarts
+// (going back online) the background polling of the retrievers.
+//
+// Known limitation: going back online does not restart the background polling. StopPolling
+// closes the background updater channel for good, so the StartPolling call below returns
+// immediately. Fixing this requires recreating the background updater, which is tracked
+// separately.
+func (g *Client) SetOfflineWithContext(ctx context.Context, control bool) {
+	if !g.IsOffline() && control {
+		g.retrieverManager.StopPolling()
+	}
+
+	if g.IsOffline() && !control {
+		g.retrieverManager.StartPolling(ctx)
+	}
+
+	g.SetOffline(control)
+}
+
+// IsOffline allows knowing if the feature flag is in offline mode.
+func (g *Client) IsOffline() bool {
+	return g.config.IsOffline()
+}
+
+// GetPollingInterval is the polling interval between two refreshes of the cache.
+func (g *Client) GetPollingInterval() int64 {
+	return g.config.PollingInterval.Milliseconds()
+}
+
+// stopExporter stops the manager of an exporter within ctx; what it could not flush is logged with its count.
+func (g *Client) stopExporter(ctx context.Context, manager interface{ Stop(context.Context) error }) {
+	err := manager.Stop(ctx)
+	if err != nil {
+		g.config.internalLogger.LogAttrs(ctx, slog.LevelError, "the exporter did not flush all its events",
+			slog.Any("error", err))
+	}
+}

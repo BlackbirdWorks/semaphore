@@ -25,17 +25,17 @@ import (
     "time"
 
     "github.com/blackbirdworks/semaphore/exporter/pubsubexporterv2"
-    "github.com/blackbirdworks/semaphore/ffclient"
+    "github.com/blackbirdworks/semaphore"
     "github.com/blackbirdworks/semaphore/retriever/httpretriever"
 )
 
 func main() {
-    config := ffclient.Config{
+    config := semaphore.Config{
         PollingInterval: 3 * time.Second,
         Retriever: &httpretriever.Retriever{
             URL: "https://example.com/flags.yaml",
         },
-        DataExporter: ffclient.DataExporter{
+        DataExporter: semaphore.DataExporter{
             FlushInterval:    10 * time.Second,
             MaxEventInMemory: 1000,
             Exporter: &pubsubexporterv2.Exporter{
@@ -45,7 +45,7 @@ func main() {
         },
     }
 
-    client, err := ffclient.New(config)
+    client, err := semaphore.New(config)
     if err != nil {
         log.Fatal(err)
     }
@@ -64,9 +64,9 @@ import (
     "google.golang.org/api/option"
 )
 
-config := ffclient.Config{
+config := semaphore.Config{
     // ... other config
-    DataExporter: ffclient.DataExporter{
+    DataExporter: semaphore.DataExporter{
         Exporter: &pubsubexporterv2.Exporter{
             ProjectID: "my-gcp-project-id",
             Topic:     "feature-flag-events",
@@ -135,101 +135,9 @@ The exporter supports multiple authentication methods:
    }
    ```
 
-## Migration path for users using pubsubexporter
+## Need Help?
 
-If you're currently using the legacy `pubsubexporter` (v1), migrating to `pubsubexporterv2` is straightforward:
-
-### Step 1: Update Import
-
-```go
-// Before (v1 - deprecated)
-import "github.com/blackbirdworks/semaphore/exporter/pubsubexporter"
-
-// After (v2 - recommended)
-import "github.com/blackbirdworks/semaphore/exporter/pubsubexporterv2"
-```
-
-### Step 2: Update Struct Reference
-
-```go
-// Before (v1)
-exporter := &pubsubexporter.Exporter{
-    ProjectID: "my-project",
-    Topic:     "my-topic",
-    // ... other fields
-}
-
-// After (v2)
-exporter := &pubsubexporterv2.Exporter{
-    ProjectID: "my-project", 
-    Topic:     "my-topic",
-    // ... same fields, same configuration
-}
-```
-
-### Step 3: Update Dependencies (if needed)
-
-The v2 exporter uses `cloud.google.com/go/pubsub/v2`, but this is automatically handled by the Go module system. No manual dependency updates are required.
-
-### Complete Migration Example
-
-```go
-// Before (v1 - deprecated)
-package main
-
-import (
-    "github.com/blackbirdworks/semaphore/ffclient"
-    "github.com/blackbirdworks/semaphore/exporter/pubsubexporter"
-)
-
-func main() {
-    config := ffclient.Config{
-        DataExporter: ffclient.DataExporter{
-            Exporter: &pubsubexporter.Exporter{
-                ProjectID: "my-project",
-                Topic:     "feature-events",
-            },
-        },
-    }
-    // ...
-}
-
-// After (v2 - recommended)
-package main
-
-import (
-    "github.com/blackbirdworks/semaphore/ffclient"
-    "github.com/blackbirdworks/semaphore/exporter/pubsubexporterv2"
-)
-
-func main() {
-    config := ffclient.Config{
-        DataExporter: ffclient.DataExporter{
-            Exporter: &pubsubexporterv2.Exporter{
-                ProjectID: "my-project",
-                Topic:     "feature-events",
-            },
-        },
-    }
-    // ...
-}
-```
-
-### Why Migrate?
-
-- **Performance**: v2 provides significantly better performance and lower latency
-- **Features**: Access to newer Pub/Sub features like compression and improved batching
-- **Support**: v1 is deprecated and will be removed in a future version
-- **Stability**: v2 is built on the latest Google Cloud client architecture
-- **Compatibility**: Drop-in replacement with the same configuration options
-
-### Backward Compatibility
-
-The legacy `pubsubexporter` will continue to work but is marked as deprecated. We recommend migrating to `pubsubexporterv2` at your earliest convenience to take advantage of the improvements and ensure future compatibility.
-
-### Need Help?
-
-If you encounter any issues during migration, please:
+If you encounter any issues, please:
 
 1. Check that your topic exists and you have proper permissions
 2. Verify your authentication configuration

@@ -1,6 +1,6 @@
 # Document format and engine statistics: internals
 
-For people who work on the `controlplane` package, write another implementation of the document format, or watch the engine caches.
+For people who work on the `flagspec` package, write another implementation of the document format, or watch the engine caches.
 
 ## Wire rules
 
@@ -14,10 +14,10 @@ For people who work on the `controlplane` package, write another implementation 
 
 ## Package test and versions
 
-- Manifest and flag-set documents start with `apiVersion: semaphore/v1` and a `kind`. Flag objects have no header; their
-  version and format are in the manifest entry.
+- The `Document` (kind `Manifest`) and flag-set documents start with `apiVersion: semaphore/v1` and a `kind`. Flag objects have no header; their
+  version and format are in their entry in the `Document`.
 - A document of another `kind` or an unsupported `apiVersion` is rejected whole. Handing a flag-set document to
-  `UnmarshalManifest` fails on the first decode.
+  `Unmarshal` fails on the first decode.
 - Within a version only additive optional fields are allowed. Removing, renaming or re-typing a field, or changing the
   meaning of a value, is a breaking change and gets a new version (`semaphore/v2`) with new types side by side.
 - Readers ignore unknown fields: `Unmarshal...` returns them in `DecodeInfo.UnknownFields` (for example
@@ -25,13 +25,19 @@ For people who work on the `controlplane` package, write another implementation 
 - Upgrade relays before publishers write new fields that change behaviour. Additive fields are safe in any order.
 - A test pins every exported field and its `json` and `yaml` tags, so a change of the wire format fails the build.
 
+## The `Document` in the cache directory
+
+No program publishes a `Document` for the relay any more. The relay builds one for each generation, and the cache
+directory (`cacheDir`, optional) keeps it in `snapshot.json` with the objects it names in `objects/`. The layout, the
+version file and what happens with a directory of another version are in `internal/statedir/doc.go`.
+
 ## Conformance vectors
 
-`controlplane/testdata/v1/` holds documents any implementation can run against, see its `README.md`.
+`flagspec/testdata/v1/` holds documents any implementation can run against, see its `README.md`.
 
 ## Vectors
 
-`controlplane/testdata/v1/forward-compatible/` holds forward-compatible documents: extra fields that this version
+`flagspec/testdata/v1/forward-compatible/` holds forward-compatible documents: extra fields that this version
 does not know (each with a `<file>.unknown` sidecar listing expected unknown paths) or an object entry with a newer
 content `version` (with a `<file>.degraded` sidecar listing `<kind> <name> <code> <path>`):
 
@@ -41,9 +47,9 @@ content `version` (with a `<file>.degraded` sidecar listing `<kind> <name> <code
 - `flags-extra-fields.yaml`
 - `segments-extra-fields.yaml`
 
-`controlplane/testdata/v1/invalid/` holds the documents that every reader must reject, with the expected error class in a
+`flagspec/testdata/v1/invalid/` holds the documents that every reader must reject, with the expected error class in a
 sidecar `<file>.error`. Any other implementation of the format can run both sets, see the
-[package page](../go-module/controlplane.md).
+[package page](../go-module/flagspec.md).
 
 A test pins every exported field of the structs with its `json` and `yaml` tags, so a change of the wire format fails
 the build.

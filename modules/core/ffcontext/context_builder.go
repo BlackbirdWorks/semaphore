@@ -12,21 +12,16 @@ type EvaluationContextBuilder struct {
 // For authenticated users, the targetingKey may be a username or e-mail address. For anonymous users,
 // this could be an IP address or session ID.
 func NewEvaluationContextBuilder(key string) *EvaluationContextBuilder {
-	return &EvaluationContextBuilder{
-		key:    key,
-		custom: map[string]any{},
-	}
+	return NewSizedEvaluationContextBuilder(key, 0)
 }
 
-// Anonymous marks the evaluation context as anonymous and returns the builder.
-//
-// Deprecated: Anonymous is to flag the context for an anonymous context or not.
-// This function is here for compatibility reason, please consider using AddCustom("anonymous", true)
-// instead of using this function.
-func (u *EvaluationContextBuilder) Anonymous(anonymous bool) *EvaluationContextBuilder {
-	u.custom[anonymousAttribute] = anonymous
-
-	return u
+// NewSizedEvaluationContextBuilder is [NewEvaluationContextBuilder] for a caller that knows how many custom
+// attributes it will add: the map is made with that room, so it does not grow while it is filled.
+func NewSizedEvaluationContextBuilder(key string, size int) *EvaluationContextBuilder {
+	return &EvaluationContextBuilder{
+		key:    key,
+		custom: make(map[string]any, max(size, 0)),
+	}
 }
 
 // AddCustom allows you to add an attributes attribute to the EvaluationContext.

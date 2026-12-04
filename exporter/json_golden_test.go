@@ -22,7 +22,11 @@ func TestEvents_FormatInJSON_Golden(t *testing.T) {
 	feature := func(value any, meta map[string]any) *exporter.FeatureEvent {
 		return &exporter.FeatureEvent{
 			Kind: kindFeature, UserKey: "u<1>&", CreationDate: 1617970547, Key: "k ", Variation: "v", Value: value,
-			Metadata: meta,
+			Metadata:    meta,
+			ContextKind: "",
+			Default:     false,
+			Version:     "",
+			Source:      "",
 		}
 	}
 
@@ -48,6 +52,9 @@ func TestEvents_FormatInJSON_Golden(t *testing.T) {
 			name: "tracking_nil_maps",
 			format: (&exporter.TrackingEvent{
 				Kind: "tracking", UserKey: "u", CreationDate: 2, Key: "k",
+				ContextKind:       "",
+				EvaluationContext: nil,
+				TrackingDetails:   nil,
 			}).FormatInJSON,
 		},
 		{

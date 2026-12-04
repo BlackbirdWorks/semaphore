@@ -10,10 +10,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
-	controller "github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 )
 
 // invoke runs the handler once the way the router would, without any network.

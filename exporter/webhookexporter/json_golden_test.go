@@ -28,18 +28,44 @@ func TestExporter_Export_Golden(t *testing.T) {
 	}
 
 	events := []exporter.ExportableEvent{
-		&exporter.FeatureEvent{Kind: "feature", UserKey: "u<1>", CreationDate: 1, Key: "k", Variation: "v", Value: 1.5},
 		&exporter.FeatureEvent{
-			Kind:     "feature",
-			UserKey:  "u",
-			Key:      "k",
-			Value:    map[string]any{"z": nil, "a": []any{}},
-			Metadata: map[string]any{},
+			Kind:         "feature",
+			UserKey:      "u<1>",
+			CreationDate: 1,
+			Key:          "k",
+			Variation:    "v",
+			Value:        1.5,
+			ContextKind:  "",
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
 		},
-		&exporter.TrackingEvent{Kind: "tracking", UserKey: "u", Key: "k"},
+		&exporter.FeatureEvent{
+			Kind:         "feature",
+			UserKey:      "u",
+			Key:          "k",
+			Value:        map[string]any{"z": nil, "a": []any{}},
+			Metadata:     map[string]any{},
+			ContextKind:  "",
+			CreationDate: 0,
+			Variation:    "",
+			Default:      false,
+			Version:      "",
+			Source:       "",
+		},
+		&exporter.TrackingEvent{
+			Kind:              "tracking",
+			UserKey:           "u",
+			Key:               "k",
+			ContextKind:       "",
+			CreationDate:      0,
+			EvaluationContext: nil,
+			TrackingDetails:   nil,
+		},
 	}
 
-	require.NoError(t, exp.Export(context.Background(), nil, events))
+	require.NoError(t, exp.Export(context.Background(), events))
 
 	reqs := sink.Requests()
 	require.Len(t, reqs, 1)

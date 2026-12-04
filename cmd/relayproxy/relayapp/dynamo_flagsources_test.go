@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -277,6 +277,7 @@ func TestE2E_RelayDynamoSourceNeverShowsTheKeys(t *testing.T) {
 
 	remote.srv.RequireAccessKey("AKIAOTHERKEY0000001")
 	rig.tickRound()
+	rig.awaitPassesHandled(adminKey)
 
 	outputs := make([]string, 0, 5)
 	outputs = append(outputs, rig.stderr.String(), rig.stdout.String())

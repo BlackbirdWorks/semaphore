@@ -6,12 +6,11 @@ import (
 	"io"
 	"os"
 	"reflect"
-	"strings"
 
 	"github.com/alecthomas/kong"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -156,7 +155,7 @@ func handleParseError(err error, args []string, streams *helper.Streams) error {
 		return fmt.Errorf("%w: %w", helper.ErrUsage, err)
 	}
 
-	if parseErr.Context.Selected() == nil && strings.HasPrefix(parseErr.Error(), "expected one of ") {
+	if parseErr.Context.Selected() == nil && helper.IsMissingSubcommand(parseErr) {
 		return parseErr.Context.PrintUsage(false) //nolint:wrapcheck // PrintUsage writes directly to stdout
 	}
 

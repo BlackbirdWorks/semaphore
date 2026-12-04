@@ -278,7 +278,6 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return err
 	}
 
-	svc.warnExperimentationWindows(f)
 	svc.retainQueries(f.Rules)
 
 	if f.Scheduled != nil {
@@ -457,9 +456,8 @@ func (f *InternalFlag) selectVariation(
 	// Shared by all the rules below: the context is converted to a map at most once.
 	queryCtx := &queryContext{
 		svc: svc, ctx: ctx, segments: flagCtx.Segments, requestContext: flagCtx.RequestContext,
-		catalog: catalogOf(svc, flagCtx),
+		catalog: catalogOf(svc, flagCtx), prepared: preparedOf(ctx),
 	}
-	defer queryCtx.release()
 	// Check all targeting in order, the first to match will be the one used.
 	if hasRule {
 		for ruleIndex, target := range f.GetRules() {
@@ -712,11 +710,11 @@ func (*InternalFlag) requiresBucketingCheck(requiresBucketing bool, key string) 
 
 // DateFromContextOrDefault returns the current date of ctx, or defaultDate when ctx has none.
 func DateFromContextOrDefault(ctx ffcontext.Context, defaultDate time.Time) time.Time {
-	if ctx == nil || ctx.ExtractGOFFProtectedFields().CurrentDateTime == nil {
+	if ctx == nil || ctx.ExtractProtectedFields().CurrentDateTime == nil {
 		return defaultDate
 	}
 
-	return *ctx.ExtractGOFFProtectedFields().CurrentDateTime
+	return *ctx.ExtractProtectedFields().CurrentDateTime
 }
 
 // detachedMetadata returns a copy of the metadata of the flag: the flag is the cached one (or a memoized flag

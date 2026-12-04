@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -74,49 +75,17 @@ func receiveAll(t *testing.T, client *sqs.Client, queueURL string, want int) []r
 	)
 
 	rep := gopherstack.Poll(ctx, callTimeout, 50*time.Millisecond, func(calls *gopherstack.Calls) bool {
-		var out *sqs.ReceiveMessageOutput
-
-		err := calls.Do("ReceiveMessage", func(ctx context.Context) error {
-			var receiveErr error
-
-			out, receiveErr = client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
-				QueueUrl: aws.String(queueURL), MaxNumberOfMessages: 10, WaitTimeSeconds: 1,
-				MessageAttributeNames: []string{"All"},
-			})
-
-			return receiveErr
-		})
+		out, err := receiveOnce(calls, client, queueURL)
 		if err != nil {
 			return false
 		}
 
 		for _, msg := range out.Messages {
-			var e *exporter.FeatureEvent
-			require.NoError(t, jsonv2.Unmarshal([]byte(aws.ToString(msg.Body)), &e, jsonkit.Lenient()))
-
-			r := received{event: e}
-			if a, ok := msg.MessageAttributes["emitter"]; ok {
-				r.emitter = aws.ToString(a.StringValue)
-			}
+			r := parseReceived(t, &msg)
 
 			// A failed delete fails the test: the polling stops after this step and the test reports the delete
 			// error, whatever the receives would have done afterwards.
-			deleteErr = calls.Do("DeleteMessage", func(ctx context.Context) error {
-				_, delErr := client.DeleteMessage(
-					ctx,
-					&sqs.DeleteMessageInput{QueueUrl: aws.String(queueURL), ReceiptHandle: msg.ReceiptHandle},
-				)
-				if delErr == nil {
-					return nil
-				}
-
-				code := "no API code"
-				if apiErr, ok := errors.AsType[smithy.APIError](delErr); ok {
-					code = apiErr.ErrorCode()
-				}
-
-				return fmt.Errorf("%w (%s)", errDelete, code)
-			})
+			deleteErr = deleteOne(calls, client, queueURL, &msg)
 			if deleteErr != nil {
 				calls.Stop()
 
@@ -137,6 +106,70 @@ func receiveAll(t *testing.T, client *sqs.Client, queueURL string, want int) []r
 	return got
 }
 
+// receiveOnce does one ReceiveMessage call of the poll.
+func receiveOnce(calls *gopherstack.Calls, client *sqs.Client, queueURL string) (*sqs.ReceiveMessageOutput, error) {
+	var out *sqs.ReceiveMessageOutput
+
+	err := calls.Do("ReceiveMessage", func(ctx context.Context) error {
+		var receiveErr error
+
+		out, receiveErr = client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
+			QueueUrl: aws.String(queueURL), MaxNumberOfMessages: 10, WaitTimeSeconds: 1,
+			MessageAttributeNames: []string{"All"},
+		})
+		if receiveErr != nil {
+			return fmt.Errorf("receive message: %w", receiveErr)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("receive once: %w", err)
+	}
+
+	return out, nil
+}
+
+// parseReceived decodes the event and the emitter attribute of a message.
+func parseReceived(t *testing.T, msg *sqstypes.Message) received {
+	t.Helper()
+
+	var e *exporter.FeatureEvent
+	require.NoError(t, jsonv2.Unmarshal([]byte(aws.ToString(msg.Body)), &e, jsonkit.Lenient()))
+
+	r := received{event: e}
+	if a, ok := msg.MessageAttributes["emitter"]; ok {
+		r.emitter = aws.ToString(a.StringValue)
+	}
+
+	return r
+}
+
+// deleteOne deletes a message. An error carries the code of the API error and not its text.
+func deleteOne(calls *gopherstack.Calls, client *sqs.Client, queueURL string, msg *sqstypes.Message) error {
+	err := calls.Do("DeleteMessage", func(ctx context.Context) error {
+		_, delErr := client.DeleteMessage(
+			ctx,
+			&sqs.DeleteMessageInput{QueueUrl: aws.String(queueURL), ReceiptHandle: msg.ReceiptHandle},
+		)
+		if delErr == nil {
+			return nil
+		}
+
+		code := "no API code"
+		if apiErr, ok := errors.AsType[smithy.APIError](delErr); ok {
+			code = apiErr.ErrorCode()
+		}
+
+		return fmt.Errorf("%w (%s)", errDelete, code)
+	})
+	if err != nil {
+		return fmt.Errorf("delete message: %w", err)
+	}
+
+	return nil
+}
+
 func events(n int) []exporter.ExportableEvent {
 	res := make([]exporter.ExportableEvent, 0, n)
 	for i := range n {
@@ -149,6 +182,9 @@ func events(n int) []exporter.ExportableEvent {
 			Variation:    "enabled",
 			Value:        fmt.Sprintf("value-%d", i),
 			Source:       "SERVER",
+			Default:      false,
+			Version:      "",
+			Metadata:     nil,
 		})
 	}
 
@@ -183,7 +219,10 @@ func TestE2E_Export(t *testing.T) {
 			for i := 0; i < len(all); i += per {
 				require.NoError(
 					t,
-					exp.Export(context.Background(), slog.New(slog.DiscardHandler), all[i:min(i+per, len(all))]),
+					exp.Export(
+						logctx.With(context.Background(), slog.New(slog.DiscardHandler)),
+						all[i:min(i+per, len(all))],
+					),
 				)
 			}
 
@@ -233,7 +272,7 @@ func TestE2E_Export_Errors(t *testing.T) {
 			e := &sqsexporter.Exporter{QueueURL: tt.queueURL(t), AwsConfig: &cfg}
 			require.ErrorContains(
 				t,
-				e.Export(context.Background(), slog.New(slog.DiscardHandler), events(1)),
+				e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events(1)),
 				tt.wantErr,
 			)
 		})
@@ -253,6 +292,6 @@ func TestE2E_Export_FifoQueue(t *testing.T) {
 	// The exporter sets neither MessageGroupId nor deduplication id: AWS rejects such messages on a
 	// FIFO queue (MissingParameter), so FIFO queues are not supported by this exporter.
 	e := &sqsexporter.Exporter{QueueURL: aws.ToString(out.QueueUrl), AwsConfig: &cfg}
-	require.ErrorContains(t, e.Export(context.Background(), slog.New(slog.DiscardHandler), events(1)),
+	require.ErrorContains(t, e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events(1)),
 		"InvalidParameterValue: The request must contain the parameter MessageGroupId.")
 }

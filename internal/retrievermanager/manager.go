@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -50,7 +51,7 @@ type ManagerConfig struct {
 // Manager is a struct that managed the retrievers.
 type Manager struct {
 	bgUpdater        backgroundUpdater
-	cacheManager     cache.Manager
+	cacheManager     *cache.Manager
 	logger           *slog.Logger
 	retrievers       []retriever.Retriever
 	managed          []retriever.Managed
@@ -65,14 +66,15 @@ type Manager struct {
 
 // NewManager create a new Manager.
 func NewManager(
-	config ManagerConfig, retrievers []retriever.Retriever, cacheManager cache.Manager, logger *slog.Logger) *Manager {
+	config ManagerConfig, retrievers []retriever.Retriever, cacheManager *cache.Manager, logger *slog.Logger) *Manager {
 	return &Manager{
 		retrievers:       retrievers,
 		managed:          adaptAll(retrievers),
 		onErrorRetriever: make([]retriever.Retriever, 0),
-		logger:           nilguard.LoggerOrDiscard(logger),
-		cacheManager:     cacheManager,
-		config:           config,
+		// the child belongs to this process: its lines and the calls of its retrievers carry the type
+		logger:       logctx.Component(nilguard.LoggerOrDiscard(logger), "retriever"),
+		cacheManager: cacheManager,
+		config:       config,
 	}
 }
 
@@ -89,6 +91,8 @@ func adaptAll(retrievers []retriever.Retriever) []retriever.Managed {
 // Init the retrievers.
 // This function will call the Init function of the retrievers that implements the InitializableRetriever interface.
 func (m *Manager) Init(ctx context.Context) error {
+	ctx = logctx.With(ctx, m.logger)
+
 	err := m.initRetrievers(ctx, m.managed)
 	if err != nil {
 		return err
@@ -117,6 +121,10 @@ func (m *Manager) StartPolling(ctx context.Context) {
 		return
 	}
 
+	// the caller (a client that goes back online) gives a context with no logger: the retrievers get the child of this
+	// manager, as in Init
+	ctx = logctx.With(ctx, m.logger)
+
 	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
 	loopCtx, release := m.bgUpdater.loopContext(ctx)
 	defer release()
@@ -129,14 +137,14 @@ func (m *Manager) StartPolling(ctx context.Context) {
 			m.logger.ErrorContext(
 				ctx,
 				"Error while updating the cache.",
-				slog.Any(errorLiteral, err.Error()),
+				slog.Any(errorLiteral, err),
 			)
 		}
 
 		return err
 	})
 	if err != nil && (loopCtx.Err() == nil || poller.Refused(err)) {
-		m.logger.ErrorContext(ctx, "The polling loop did not run.", slog.Any(errorLiteral, err.Error()))
+		m.logger.ErrorContext(ctx, "The polling loop did not run.", slog.Any(errorLiteral, err))
 	}
 }
 
@@ -155,6 +163,8 @@ func (m *Manager) StopPolling() {
 // Shutdown the retrievers.
 // This function will call the Shutdown function of the retrievers that implements the InitializableRetriever interface.
 func (m *Manager) Shutdown(ctx context.Context) error {
+	ctx = logctx.With(ctx, m.logger)
+
 	// Stop the background updater before shutting the retrievers down, otherwise the polling
 	// goroutine could use a retriever that is already shut down, and could keep writing the
 	// persistent flag configuration file after Close() returned.
@@ -226,12 +236,14 @@ func (m *Manager) GetFlagsFromCacheReadOnly(_ context.Context) (map[string]flagd
 
 // ForceRefresh refreshes the flag configurations now and reports whether the refresh succeeded.
 func (m *Manager) ForceRefresh(ctx context.Context) bool {
+	ctx = logctx.With(ctx, m.logger)
+
 	err := m.retrieveFlagsAndUpdateCache(ctx, false)
 	if err != nil {
 		m.logger.ErrorContext(
 			ctx,
 			"Error while force updating the cache.",
-			slog.Any(errorLiteral, err.Error()),
+			slog.Any(errorLiteral, err),
 		)
 
 		return false
@@ -245,7 +257,7 @@ func (m *Manager) ForceRefresh(ctx context.Context) bool {
 func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []retriever.Managed) error {
 	m.onErrorRetriever = make([]retriever.Retriever, 0)
 	for _, managed := range retrieversToInit {
-		if managed.Init(ctx, m.logger, m.config.Name) != nil {
+		if managed.Init(ctx, m.config.Name) != nil {
 			m.onErrorRetriever = append(m.onErrorRetriever, managed.Source)
 		}
 	}
@@ -273,25 +285,18 @@ func (m *Manager) retrieveFlagsAndUpdateCache(ctx context.Context, isInit bool) 
 		return err
 	}
 
-	return m.updateCacheWithRetriever(ctx, newFlags, isInit)
+	m.updateCacheWithRetriever(newFlags, isInit)
+
+	return nil
 }
 
 // updateCacheWithRetriever is a function that will update the cache with the new flags received from the retriever.
-func (m *Manager) updateCacheWithRetriever(
-	ctx context.Context, newFlags map[string]dto.DTO, isInit bool,
-) error {
-	err := m.cacheManager.UpdateCache(
+func (m *Manager) updateCacheWithRetriever(newFlags map[string]dto.DTO, isInit bool) {
+	m.cacheManager.UpdateCache(
 		newFlags,
 		m.logger,
 		!isInit || !m.config.DisableNotifierOnInit,
 	)
-	if err != nil {
-		m.logger.ErrorContext(ctx, "error: impossible to update the cache of the flags", slog.Any("error", err))
-
-		return fmt.Errorf("updating the cache of the flags: %w", err)
-	}
-
-	return nil
 }
 
 // handleFirstRetrieverError is a function that will handle the first error when trying to retrieve
@@ -312,7 +317,7 @@ func (m *Manager) handleFirstRetrieverError(ctx context.Context, err error) erro
 	default:
 		// We accept to start with a retriever error, we will serve only default value
 		m.logger.ErrorContext(ctx, "Impossible to retrieve the flags, starting with the "+
-			"retriever error", slog.Any(errorLiteral, err.Error()))
+			"retriever error", slog.Any(errorLiteral, err))
 	}
 
 	return nil
@@ -340,7 +345,9 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 				return retrieveErr
 			}
 
-			return m.updateCacheWithRetriever(ctx, newFlags, true)
+			m.updateCacheWithRetriever(newFlags, true)
+
+			return nil
 		}
 
 		m.logger.WarnContext(ctx, "No persistent flag configuration found",

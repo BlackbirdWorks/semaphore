@@ -44,13 +44,13 @@ func (failingRetriever) Retrieve(context.Context) ([]byte, error) {
 // shutdownFailingRetriever retrieves flags but cannot be shut down.
 type shutdownFailingRetriever struct{ countingRetriever }
 
-func (*shutdownFailingRetriever) Init(context.Context, *slog.Logger) error { return nil }
-func (*shutdownFailingRetriever) Shutdown(context.Context) error           { return errCannotClose }
-func (*shutdownFailingRetriever) Status() retriever.Status                 { return retriever.RetrieverReady }
+func (*shutdownFailingRetriever) Init(context.Context, *string) error { return nil }
+func (*shutdownFailingRetriever) Shutdown(context.Context) error      { return errCannotClose }
+func (*shutdownFailingRetriever) Status() retriever.Status            { return retriever.RetrieverReady }
 
 func newErrorManager(r retriever.Retriever, conf retrievermanager.ManagerConfig) *retrievermanager.Manager {
 	logger := slog.New(slog.DiscardHandler)
-	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 
 	return retrievermanager.NewManager(conf, []retriever.Retriever{r}, cacheManager, logger)
 }
@@ -183,6 +183,6 @@ func TestManagerInitFailsWhenARetrieverCannotInitialise(t *testing.T) {
 
 type initFailingRetriever struct{ countingRetriever }
 
-func (*initFailingRetriever) Init(context.Context, *slog.Logger) error { return errNo }
-func (*initFailingRetriever) Shutdown(context.Context) error           { return nil }
-func (*initFailingRetriever) Status() retriever.Status                 { return retriever.RetrieverNotReady }
+func (*initFailingRetriever) Init(context.Context, *string) error { return errNo }
+func (*initFailingRetriever) Shutdown(context.Context) error      { return nil }
+func (*initFailingRetriever) Status() retriever.Status            { return retriever.RetrieverNotReady }

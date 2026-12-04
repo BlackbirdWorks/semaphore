@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -89,7 +90,7 @@ func (q *scriptedQueue) Receive(ctx context.Context) ([]eventaccel.Message, erro
 		q.mu.Unlock()
 		<-ctx.Done()
 
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("context: %w", ctx.Err())
 	}
 
 	current := q.steps[q.next]
@@ -365,6 +366,41 @@ func runCases() []runCase {
 	}
 }
 
+// newScriptedQueue is the queue that plays the script of the case.
+func newScriptedQueue(tt *runCase) *scriptedQueue {
+	queue := &scriptedQueue{
+		steps:       tt.steps,
+		deleteErr:   tt.deleteErr,
+		deleteFails: tt.deleteFails,
+		drained:     make(chan struct{}),
+		begun:       make(chan struct{}),
+	}
+	if len(tt.steps) == 0 {
+		close(queue.drained)
+	}
+
+	return queue
+}
+
+// windowWait is the wait of the accelerator: the burst window of 10 seconds ends when the test says so, any other
+// wait is a backoff, counted, that ends at once.
+func windowWait(window <-chan struct{}, backoffs *atomic.Int64) func(context.Context, time.Duration) error {
+	return func(ctx context.Context, d time.Duration) error {
+		if d != 10*time.Second {
+			backoffs.Add(1)
+
+			return nil
+		}
+
+		select {
+		case <-window:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 func TestAccelerator_Run(t *testing.T) {
 	t.Parallel()
 
@@ -372,36 +408,13 @@ func TestAccelerator_Run(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			queue := &scriptedQueue{
-				steps:       tt.steps,
-				deleteErr:   tt.deleteErr,
-				deleteFails: tt.deleteFails,
-				drained:     make(chan struct{}),
-				begun:       make(chan struct{}),
-			}
-			if len(tt.steps) == 0 {
-				close(queue.drained)
-			}
-
+			queue := newScriptedQueue(&tt)
 			poller := &recordingPoller{answer: tt.pollerAnswer, panics: tt.pollerPanics, got: make(chan string, 16)}
 			window := make(chan struct{})
 
 			var backoffs atomic.Int64
 
-			wait := func(ctx context.Context, d time.Duration) error {
-				if d != 10*time.Second {
-					backoffs.Add(1)
-
-					return nil
-				}
-
-				select {
-				case <-window:
-					return nil
-				case <-ctx.Done():
-					return ctx.Err()
-				}
-			}
+			wait := windowWait(window, &backoffs)
 
 			var logs lockedBuffer
 
@@ -574,7 +587,12 @@ func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return b.buf.Write(p)
+	got, err := b.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (b *lockedBuffer) String() string {

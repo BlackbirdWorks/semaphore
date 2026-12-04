@@ -1,6 +1,7 @@
 package notification_test
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"sync/atomic"
@@ -44,7 +45,7 @@ func TestNotificationServiceNotify(t *testing.T) {
 			t.Parallel()
 			handler := slogassert.New(t, slog.LevelDebug, nil)
 			mockNotifier := &notifierMock{err: tt.notifierErr}
-			c := notification.NewService([]notifier.Notifier{mockNotifier})
+			c := notification.NewDispatcher([]notifier.Notifier{mockNotifier})
 
 			c.Notify(tt.oldCache, tt.newCache, slog.New(handler))
 			c.Close() // waits for the notifier goroutines
@@ -65,7 +66,7 @@ type notifierMock struct {
 	calls atomic.Int32
 }
 
-func (n *notifierMock) Notify(notifier.DiffCache) error {
+func (n *notifierMock) Notify(context.Context, notifier.DiffCache) error {
 	n.calls.Add(1)
 
 	return n.err

@@ -217,7 +217,7 @@ catalog, err := segment.NewCatalog(
     segment.Definition{Name: "churned", Type: segment.TypeFile, OnError: segment.OnErrorNotMember},
 )
 // ...
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     Retriever: &fileretriever.Retriever{Path: "flags.yaml"},
     Segments:  catalog,
     SegmentProvider: segment.NewMemoryProvider(map[string][]string{

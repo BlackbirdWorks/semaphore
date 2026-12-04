@@ -1,0 +1,6 @@
+status: 200
+Content-Type: application/json
+Vary: Origin
+X-Content-Type-Options: nosniff
+---
+"{\"initialized\":true}\n"

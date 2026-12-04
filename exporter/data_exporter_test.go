@@ -3,6 +3,7 @@ package exporter_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -16,15 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
-	deprecatedExporter = "deprecated exporter"
-	slowConsumer       = "slow-consumer"
+	slowConsumer = "slow-consumer"
 )
 
 var errError = errors.New("error")
@@ -34,11 +33,16 @@ type slowExporter struct {
 	exportCall atomic.Int32
 }
 
-func (s *slowExporter) Export(ctx context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (s *slowExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
 	s.exportCall.Add(1)
 	time.Sleep(s.delay)
 
-	return ctx.Err()
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("context: %w", err)
+	}
+
+	return nil
 }
 
 func (*slowExporter) IsBulk() bool {
@@ -51,7 +55,17 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 	evStore := mock.NewEventStore[*exporter.FeatureEvent]()
 	for range 100 {
 		evStore.Add(&exporter.FeatureEvent{
-			Kind: fixtures.KindFeature,
+			Kind:         fixtures.KindFeature,
+			ContextKind:  "",
+			UserKey:      "",
+			CreationDate: 0,
+			Key:          "",
+			Variation:    "",
+			Value:        nil,
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
 		})
 	}
 
@@ -66,67 +80,18 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 		Exporter:         &exporterMock,
 		FlushInterval:    0,
 		MaxEventInMemory: 0,
+		Now:              nil,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
 	}, "error", evStore, logger)
 
-	exp.Flush()
+	exp.Flush(context.Background())
 	// flush should error and not return any event
 	assert.Empty(t, exporterMock.GetExportedEvents())
 
 	logContent, _ := os.ReadFile(logFile.Name())
 	assert.Equal(t, "error while exporting the pending events error=error\n", string(logContent))
-}
-
-func TestDataExporterFlush_TriggerErrorIfNotKnowType(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		exporter    mock.ExporterMock
-		expectedLog string
-	}{
-		{
-			name:     deprecatedExporter,
-			exporter: &mock.ExporterDeprecated{},
-			expectedLog: "error while exporting the pending events error=trying to send unknown object to the exporter " +
-				"(deprecated)\n",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			evStore := mock.NewEventStore[testhelpers.ExportableMockEvent]()
-			for range 100 {
-				evStore.Add(testhelpers.NewExportableMockEvent(fixtures.KindFeature))
-			}
-
-			logFile, _ := os.CreateTemp(t.TempDir(), "")
-			textHandler := slogutil.PlainHandler{Writer: logFile}
-			logger := slog.New(&textHandler)
-
-			defer func() { _ = os.Remove(logFile.Name()) }()
-
-			exporterMock := tt.exporter
-			exp := exporter.NewDataExporter[testhelpers.ExportableMockEvent](
-				exporter.Config{
-					Exporter:         exporterMock,
-					FlushInterval:    0,
-					MaxEventInMemory: 0,
-				},
-				"id-consumer",
-				evStore,
-				logger,
-			)
-
-			exp.Flush()
-			// flush should error and not return any event
-			assert.Empty(t, exporterMock.GetExportedEvents())
-
-			logContent, _ := os.ReadFile(logFile.Name())
-			assert.Equal(t, tt.expectedLog, string(logContent))
-		})
-	}
 }
 
 func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
@@ -142,13 +107,6 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 			exporter:    &mock.Exporter{Err: errError, ExpectedNumberErr: 1},
 			expectedLog: "error while exporting the pending events error=error while exporting data: error\n",
 		},
-		{
-			name:     deprecatedExporter,
-			exporter: &mock.ExporterDeprecated{Err: errError, ExpectedNumberErr: 1},
-			expectedLog: "You are using an exporter with the old logger.Please update your custom exporter to comply to th" +
-				"e new Exporter interface.\nerror while exporting the pending events " +
-				"error=error while exporting data (deprecated): error\n",
-		},
 	}
 
 	for _, tt := range tests {
@@ -157,7 +115,19 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 
 			evStore := mock.NewEventStore[*exporter.FeatureEvent]()
 			for range 100 {
-				evStore.Add(&exporter.FeatureEvent{Kind: fixtures.KindFeature})
+				evStore.Add(&exporter.FeatureEvent{
+					Kind:         fixtures.KindFeature,
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Key:          "",
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				})
 			}
 
 			logFile, _ := os.CreateTemp(t.TempDir(), "")
@@ -172,9 +142,13 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 					Exporter:         exporterMock,
 					FlushInterval:    0,
 					MaxEventInMemory: 0,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
 				}, "id-consumer", evStore, logger)
 
-			exp.Flush()
+			exp.Flush(context.Background())
 			// flush should error and not return any event
 			assert.Len(t, exporterMock.GetExportedEvents(), 100)
 
@@ -193,7 +167,19 @@ func TestDataExporterFlush_ConcurrentFlushNoDuplicate(t *testing.T) {
 	defer evStore.Stop()
 
 	for range 100 {
-		evStore.Add(&exporter.FeatureEvent{Kind: fixtures.KindFeature})
+		evStore.Add(&exporter.FeatureEvent{
+			Kind:         fixtures.KindFeature,
+			ContextKind:  "",
+			UserKey:      "",
+			CreationDate: 0,
+			Key:          "",
+			Variation:    "",
+			Value:        nil,
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
+		})
 	}
 
 	slow := &slowExporter{delay: 200 * time.Millisecond}
@@ -201,18 +187,22 @@ func TestDataExporterFlush_ConcurrentFlushNoDuplicate(t *testing.T) {
 		Exporter:         slow,
 		FlushInterval:    10 * time.Second,
 		MaxEventInMemory: 100000,
+		Now:              nil,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
 	}, slowConsumer, evStore, nil)
 
 	var wg sync.WaitGroup
 
 	wg.Go(func() {
-		exp.Flush()
+		exp.Flush(context.Background())
 	})
 
 	time.Sleep(10 * time.Millisecond)
 
 	wg.Go(func() {
-		exp.Flush()
+		exp.Flush(context.Background())
 	})
 
 	wg.Wait()
@@ -289,7 +279,7 @@ type bulkExporter struct{}
 
 func (bulkExporter) IsBulk() bool { return true }
 
-func (bulkExporter) Export(context.Context, *slog.Logger, []exporter.ExportableEvent) error {
+func (bulkExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	return nil
 }
 
@@ -342,14 +332,23 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	logger := slog.New(signalHandler{signal: waiting, once: &sync.Once{}, text: "waiting for the periodic flush"})
 
 	consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
-		exporter.Config{Exporter: bulkExporter{}, FlushInterval: time.Millisecond}, "consumer", store, logger,
+		exporter.Config{
+			Exporter:         bulkExporter{},
+			FlushInterval:    time.Millisecond,
+			Now:              nil,
+			MaxEventInMemory: 0,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
+		}, "consumer", store, logger,
 	)
 
 	// the gate opens first so that a held flush ends, then the worker stops, whatever the outcome of the test: a
 	// failed wait cannot leave the ticker and the worker running; Stop is safe to call again
 	t.Cleanup(func() {
 		openGate()
-		consumer.Stop()
+
+		_ = consumer.Stop(context.Background())
 	})
 
 	workerDone := make(chan struct{})
@@ -372,7 +371,7 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	go func() {
 		defer close(stopped)
 
-		consumer.Stop()
+		_ = consumer.Stop(context.Background())
 	}()
 
 	// Stop says it waits for the worker, and it has not returned: the worker is still held

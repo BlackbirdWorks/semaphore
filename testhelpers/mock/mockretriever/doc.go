@@ -3,9 +3,8 @@
 //
 // This package contains mock retrievers that implement different retriever interfaces:
 //   - SimpleRetriever: Basic Retriever interface only (only retrieve)
-//   - InitializableRetriever: Standard interface with [*slog.Logger] (init and shutdown)
-//   - InitializableRetrieverWithFlagset: Flagset interface with flagset parameter (init and shutdown)
-//   - FileInitializableRetriever: File-based mock for compatibility (init and shutdown)
+//   - InitializableRetriever: the lifecycle interface, with [*slog.Logger] and the flagset (init and shutdown)
+//   - FileInitializableRetriever: File-based mock (init and shutdown)
 //   - ContextAwareRetriever: Respects context cancellation
 //   - StatusChangingRetriever: Allows testing status changes
 //   - RecoverableRetriever: Can fail initially but succeed on retry

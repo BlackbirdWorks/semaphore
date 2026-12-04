@@ -1,8 +1,0 @@
-status: 200
-Content-Type: application/json
-Etag: "77-acddbd6524b942c89c572237829efa3fef4c15de"
-Vary: Origin
-X-Gofeatureflag-Version: v0.0.0-fixture
-X-Semaphore-Version: v0.0.0-fixture
----
-"{\"flags\":{\"test-flag\":1012343640,\"test-flag2\":4000570807},\"hash\":2288668776}\n"

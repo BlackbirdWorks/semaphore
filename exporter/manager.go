@@ -1,6 +1,9 @@
 package exporter
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -32,15 +36,40 @@ const dropLogInterval = 10 * time.Second
 // Manager collects evaluation events and sends them to the exporters.
 type Manager[T ExportableEvent] interface {
 	AddEvent(event T)
-	// QueueEvents adds the events without waiting for the exporters (see managerImpl.QueueEvents). A manager that has
+	// QueueEvents adds the events without waiting for the exporters (see exportManager.QueueEvents). A manager that has
 	// no such way adds them one by one: see [AddEach].
 	QueueEvents(events []T)
 	// DroppedEvents is the number of events the manager had to drop because its queue was full (see
 	// Config.MaxQueuedEvents). A manager that drops none embeds [NoDrops].
 	DroppedEvents() int64
 	Start()
-	Stop()
+	// Stop stops taking flushes, waits for the flushes in progress and flushes what is queued one last time, all
+	// within ctx, then releases everything the manager started. When ctx ends first it cancels the flushes in
+	// progress (the context of their Export call), abandons the events it could not send and returns a
+	// [*StopError] that says how many. Stop may be called several times, and before Start. After a cut a later Stop
+	// flushes nothing, whatever its context: the flushes were aborted for good. An exporter that ignores its context
+	// keeps its call, and its goroutine, until the call returns; the owner of the manager (a reload of the relay)
+	// stays closing until then.
+	Stop(ctx context.Context) error
 }
+
+// StopError is the error of [Manager.Stop] when it could not flush everything: the context ended first, or the
+// last flush failed.
+type StopError struct {
+	// Err is why: the context error when the deadline passed, the error of the exporter otherwise.
+	Err error
+	// Pending is the number of events that stay unsent: for each exporter of the manager, the events it has not
+	// taken yet when Stop gave up.
+	Pending int64
+}
+
+// Error says what was abandoned, with the count and never the events.
+func (e *StopError) Error() string {
+	return fmt.Sprintf("exporter stop abandoned %d pending event(s): %v", e.Pending, e.Err)
+}
+
+// Unwrap returns the cause.
+func (e *StopError) Unwrap() error { return e.Err }
 
 // AddEach adds the events to the manager one by one: the QueueEvents of a manager that has no faster way.
 func AddEach[T ExportableEvent](m interface{ AddEvent(event T) }, events []T) {
@@ -55,9 +84,9 @@ type NoDrops struct{}
 // DroppedEvents returns 0.
 func (NoDrops) DroppedEvents() int64 { return 0 }
 
-var _ Manager[ExportableEvent] = (*managerImpl[ExportableEvent])(nil)
+var _ Manager[ExportableEvent] = (*exportManager[ExportableEvent])(nil)
 
-type managerImpl[T ExportableEvent] struct {
+type exportManager[T ExportableEvent] struct {
 	// dropSignal wakes up reportDrops, which writes the warning outside of the callers.
 	dropSignal chan struct{}
 	stopCh     chan struct{}
@@ -66,6 +95,10 @@ type managerImpl[T ExportableEvent] struct {
 	logger     *slog.Logger
 	// background flushes (QueueEvent), one goroutine at most per consumer
 	flushRunning []atomic.Bool
+	// flushes joins the goroutines of the background flushes, and workers the others (the loops of the consumers
+	// and the drop reporter): Stop waits for both within its context.
+	flushes ctxwait.Group
+	workers ctxwait.Group
 	// flushThresholds is, per consumer, the number of pending events that triggers a flush: its
 	// MaxEventInMemory, capped by its queue limit (a threshold above the limit could never be reached).
 	flushThresholds []int64
@@ -87,8 +120,7 @@ type managerImpl[T ExportableEvent] struct {
 	// which Go measures with the monotonic clock when the reading has one, so a step of the wall clock does not
 	// shorten or stretch the pause.
 	clockBases []time.Time
-	consumers  []DataExporter[T]
-	flushWg    sync.WaitGroup
+	consumers  []*DataExporter[T]
 	stopMu     sync.RWMutex
 	// flushEnded is closed (and replaced) each time a background flush round ends, see waitForRoom.
 	flushEndedMu sync.Mutex
@@ -132,7 +164,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 		exporterCleanQueueInterval = DefaultExporterCleanQueueInterval
 	}
 
-	mgr := &managerImpl[T]{
+	mgr := &exportManager[T]{
 		logger:     nilguard.LoggerOrDiscard(logger),
 		flushEnded: make(chan struct{}),
 		stopCh:     make(chan struct{}),
@@ -159,7 +191,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 
 	evStore := NewEventStoreWithLimit[T](exporterCleanQueueInterval, maxQueued, mgr.onDrop)
 
-	consumers := make([]DataExporter[T], len(exporters))
+	consumers := make([]*DataExporter[T], len(exporters))
 	for index, exporter := range exporters {
 		consumerID := uuid.New().String()
 		exp := NewDataExporter(exporter, consumerID, evStore, logger)
@@ -194,13 +226,13 @@ func NewManager[T ExportableEvent](exporters []Config,
 	mgr.flushAgain = make([]atomic.Bool, len(consumers))
 
 	mgr.flushStalled = make([]atomic.Bool, len(consumers))
-	go mgr.reportDrops()
+	mgr.workers.Go(mgr.reportDrops)
 
 	return mgr
 }
 
 // initSettings sets up the options of the manager and the pause after a failed flush of each consumer.
-func (m *managerImpl[T]) initSettings(exporters []Config, opts []ManagerOption) {
+func (m *exportManager[T]) initSettings(exporters []Config, opts []ManagerOption) {
 	settings := managerSettings{flushWaitBudget: flushWaitBudget}
 	for _, opt := range opts {
 		opt(&settings)
@@ -228,7 +260,7 @@ func (m *managerImpl[T]) initSettings(exporters []Config, opts []ManagerOption) 
 
 // onDrop is called by the store, in the goroutine that adds the events (an evaluation for
 // AddEvent): it only wakes up reportDrops, it never logs nor waits.
-func (m *managerImpl[T]) onDrop(_ int64) {
+func (m *exportManager[T]) onDrop(_ int64) {
 	select {
 	case m.dropSignal <- struct{}{}:
 	default: // a warning is already pending
@@ -237,7 +269,7 @@ func (m *managerImpl[T]) onDrop(_ int64) {
 
 // reportDrops logs (at most once every dropLogInterval) that events are being dropped. It runs in
 // its own goroutine so that a slow or blocked log sink never delays the callers.
-func (m *managerImpl[T]) reportDrops() {
+func (m *exportManager[T]) reportDrops() {
 	for {
 		select {
 		case <-m.dropSignal:
@@ -260,7 +292,7 @@ func (m *managerImpl[T]) reportDrops() {
 }
 
 // DroppedEvents returns the number of events dropped because the queue was full.
-func (m *managerImpl[T]) DroppedEvents() int64 {
+func (m *exportManager[T]) DroppedEvents() int64 {
 	return (*m.eventStore).DroppedEvents()
 }
 
@@ -270,7 +302,7 @@ func (m *managerImpl[T]) DroppedEvents() int64 {
 // runs) instead of by the caller. Events are still added to the store synchronously (with one
 // lock acquisition for all of them), so they are bounded by Config.MaxQueuedEvents like with
 // AddEvent.
-func (m *managerImpl[T]) QueueEvents(events []T) {
+func (m *exportManager[T]) QueueEvents(events []T) {
 	if len(events) == 0 {
 		return
 	}
@@ -278,11 +310,11 @@ func (m *managerImpl[T]) QueueEvents(events []T) {
 	m.addEvents(events, true)
 }
 
-func (m *managerImpl[T]) AddEvent(event T) {
+func (m *exportManager[T]) AddEvent(event T) {
 	m.addEvents([]T{event}, false)
 }
 
-func (m *managerImpl[T]) addEvents(events []T, async bool) {
+func (m *exportManager[T]) addEvents(events []T, async bool) {
 	store := *m.eventStore
 	if async {
 		m.addEventsWaiting(store, events)
@@ -294,7 +326,7 @@ func (m *managerImpl[T]) addEvents(events []T, async bool) {
 	m.triggerFlushes(store, async)
 }
 
-func (*managerImpl[T]) addAll(store EventStore[T], events []T) {
+func (*exportManager[T]) addAll(store EventStore[T], events []T) {
 	store.AddAll(events)
 }
 
@@ -303,7 +335,7 @@ func (*managerImpl[T]) addAll(store EventStore[T], events []T) {
 // the handoff waits (at most the flush wait budget, and never for a consumer that is known to be
 // stuck) for the room it will make, instead of dropping events an idle exporter could have taken.
 // Only what still does not fit is added with the drop policy of the store.
-func (m *managerImpl[T]) addEventsWaiting(
+func (m *exportManager[T]) addEventsWaiting(
 	store EventStore[T], events []T,
 ) {
 	// The wait budget and the flush back-off below measure real elapsed time (they pace goroutines
@@ -342,7 +374,7 @@ func (m *managerImpl[T]) addEventsWaiting(
 // waitForRoom waits for the end of the running flush of the consumer with the most pending events.
 // It returns false when there is nothing worth waiting for (no flush running, the consumer is
 // backing off or stalled, the manager is stopping) or when the deadline is reached.
-func (m *managerImpl[T]) waitForRoom(store EventStore[T], deadline time.Time) bool {
+func (m *exportManager[T]) waitForRoom(store EventStore[T], deadline time.Time) bool {
 	m.flushEndedMu.Lock()
 	ended := m.flushEnded
 	m.flushEndedMu.Unlock()
@@ -382,7 +414,7 @@ func (m *managerImpl[T]) waitForRoom(store EventStore[T], deadline time.Time) bo
 
 // consumersToWaitFor returns the indexes of the consumers that hold the most pending events and are flushing
 // without being stalled or backing off: the room is made by them.
-func (m *managerImpl[T]) consumersToWaitFor(store EventStore[T]) []int {
+func (m *exportManager[T]) consumersToWaitFor(store EventStore[T]) []int {
 	counts := make([]int64, len(m.consumers))
 	most := int64(-1)
 
@@ -409,7 +441,7 @@ func (m *managerImpl[T]) consumersToWaitFor(store EventStore[T]) []int {
 }
 
 // signalFlushEnded wakes up the handoffs waiting in waitForRoom.
-func (m *managerImpl[T]) signalFlushEnded(i int) {
+func (m *exportManager[T]) signalFlushEnded(i int) {
 	m.flushStalled[i].Store(false)
 	m.flushEndedMu.Lock()
 	close(m.flushEnded)
@@ -418,7 +450,7 @@ func (m *managerImpl[T]) signalFlushEnded(i int) {
 }
 
 // triggerFlushes flushes the consumers that have reached their flush condition.
-func (m *managerImpl[T]) triggerFlushes(store EventStore[T], async bool) {
+func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
 	for i, consumer := range m.consumers {
 		if !consumer.IsBulk() {
 			m.flush(i, async, false)
@@ -444,7 +476,7 @@ func (m *managerImpl[T]) triggerFlushes(store EventStore[T], async bool) {
 }
 
 // bytesReached says whether the events pending for the consumer reached its byte limit.
-func (m *managerImpl[T]) bytesReached(store EventStore[T], i int, consumerID string) bool {
+func (m *exportManager[T]) bytesReached(store EventStore[T], i int, consumerID string) bool {
 	if m.maxBytes[i] <= 0 {
 		return false
 	}
@@ -453,7 +485,7 @@ func (m *managerImpl[T]) bytesReached(store EventStore[T], i int, consumerID str
 }
 
 // flush flushes the consumer, now or (async) in the background goroutine of the consumer.
-func (m *managerImpl[T]) flush(i int, async, checkProgress bool) {
+func (m *exportManager[T]) flush(i int, async, checkProgress bool) {
 	if !async {
 		m.flushNow(i, checkProgress)
 
@@ -473,7 +505,7 @@ func (m *managerImpl[T]) flush(i int, async, checkProgress bool) {
 		return // the running goroutine will see flushAgain
 	}
 
-	m.flushWg.Go(func() {
+	m.flushes.Go(func() {
 		for {
 			for m.flushAgain[i].Swap(false) {
 				// a flush requested while the previous one was running was requested before that
@@ -499,10 +531,11 @@ func (m *managerImpl[T]) flush(i int, async, checkProgress bool) {
 // flushNow flushes the consumer in the calling goroutine. When checkProgress is true (flush
 // triggered by the event count) and the flush fails, the next flush triggered by the event count is
 // delayed by flushRetryBackoff; a successful flush lifts the delay.
-func (m *managerImpl[T]) flushNow(i int, checkProgress bool) {
+func (m *exportManager[T]) flushNow(i int, checkProgress bool) {
 	consumer := m.consumers[i]
 
-	err := consumer.FlushQueue()
+	// no caller waits for the flush (the hook of an evaluation, a background goroutine): the abort of Stop ends it
+	err := consumer.FlushQueue(context.Background())
 	if err != nil {
 		if checkProgress {
 			m.nextFlushAfter[i].Store(m.pauseUntil(i))
@@ -516,20 +549,20 @@ func (m *managerImpl[T]) flushNow(i int, checkProgress bool) {
 }
 
 // paused says whether the pause after a failed flush of the consumer is still running.
-func (m *managerImpl[T]) paused(i int) bool {
+func (m *exportManager[T]) paused(i int) bool {
 	until := m.nextFlushAfter[i].Load()
 
 	return until != 0 && m.sinceBase(i) < until
 }
 
 // sinceBase is the time (nanoseconds) the clock of the consumer has run since its first reading.
-func (m *managerImpl[T]) sinceBase(i int) int64 {
+func (m *exportManager[T]) sinceBase(i int) int64 {
 	return int64(m.clocks[i]().Sub(m.clockBases[i]))
 }
 
 // pauseUntil is the time (nanoseconds since the first reading of the clock) the event-count trigger stays paused
 // until after a failed flush: it saturates instead of overflowing with a huge pause.
-func (m *managerImpl[T]) pauseUntil(i int) int64 {
+func (m *exportManager[T]) pauseUntil(i int) int64 {
 	pause := m.flushPause(i)
 	nowNano := m.sinceBase(i)
 
@@ -542,7 +575,7 @@ func (m *managerImpl[T]) pauseUntil(i int) int64 {
 
 // flushPause is the pause after a failed flush of the consumer: one second, doubled with each failed flush in a row
 // up to the MaxFlushBackoff of the consumer.
-func (m *managerImpl[T]) flushPause(i int) time.Duration {
+func (m *exportManager[T]) flushPause(i int) time.Duration {
 	failures := m.flushFailures[i].Add(1)
 	limit := m.maxFlushBackoff[i]
 
@@ -561,13 +594,15 @@ func (m *managerImpl[T]) flushPause(i int) time.Duration {
 	return pause
 }
 
-func (m *managerImpl[T]) Start() {
+func (m *exportManager[T]) Start() {
 	for _, consumer := range m.consumers {
-		go consumer.Start()
+		m.workers.Go(consumer.Start)
 	}
 }
 
-func (m *managerImpl[T]) Stop() {
+// Stop refuses new background flushes, waits for the ones in progress, flushes the consumers one last time and
+// stops everything the manager started, within ctx (see [Manager.Stop]).
+func (m *exportManager[T]) Stop(ctx context.Context) error {
 	// wait for the background flushes (and refuse new ones) before the final flush of the consumers
 	m.stopMu.Lock()
 	already := m.stopped
@@ -578,13 +613,47 @@ func (m *managerImpl[T]) Stop() {
 		close(m.stopCh)
 	}
 
-	m.flushWg.Wait()
+	var errs []error
 
+	err := m.flushes.Wait(ctx)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("the background flushes did not end: %w", err))
+	}
+
+	// a consumer whose stop runs with a context that ended cancels its flushes: the ones above too
 	for _, consumer := range m.consumers {
-		consumer.Stop()
+		err = consumer.Stop(ctx)
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
 	// The consumers have flushed everything they had, nobody will read from the store anymore,
 	// so we stop its periodic cleaning goroutine to avoid leaking it (and the events it retains)
 	// for the lifetime of the process.
 	(*m.eventStore).Stop()
+
+	err = m.workers.Wait(ctx)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("the goroutines of the manager did not end: %w", err))
+	}
+
+	if len(errs) == 0 {
+		return nil
+	}
+
+	return &StopError{Pending: m.pending(), Err: errors.Join(errs...)}
+}
+
+// pending is the number of events the consumers have not taken.
+func (m *exportManager[T]) pending() int64 {
+	var total int64
+
+	for _, consumer := range m.consumers {
+		count, err := (*m.eventStore).GetPendingEventCount(consumer.GetConsumerID())
+		if err == nil {
+			total += count
+		}
+	}
+
+	return total
 }

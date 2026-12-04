@@ -1,0 +1,410 @@
+package polling
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+// The span of a pass, and its attributes. The attributes name places that the operator configured (a connection of
+// the bootstrap file, the prefix or the key of a flag set file, which is configuration) and counts: no content, no key
+// of an object that the pass found, and never a query string.
+const (
+	passOperation    = "poll"
+	attrConnections  = "semaphore.flagsource.connections"
+	attrPrefixes     = "semaphore.flagsource.prefixes"
+	attrListed       = "semaphore.flagsource.listed"
+	attrChanged      = "semaphore.flagsource.changed"
+	attrIncomplete   = "semaphore.flagsource.incomplete"
+	attrResult       = "semaphore.flagsource.result"
+	resultOK         = "ok"
+	resultIncomplete = "incomplete"
+	resultFailed     = "failed"
+	// resultCancelled is a pass that ended because its context did (the relay stops): it is not an error.
+	resultCancelled = "cancelled"
+)
+
+// maxCauseLinks is how many requests a pass links to: the first ones that asked for it since the last pass started.
+const maxCauseLinks = 8
+
+// resultsKept is how many finished passes a lane remembers the result of.
+const resultsKept = 64
+
+// lane is the passes of one place to look at: a source of the sources, the flag set of the bootstrap file, or (for
+// [Source.Poll]) all of them together. A lane runs one pass at a time, so a read that hangs is one attempt, never a
+// pile
+// of them, and it holds nothing but its own place: the state of a pass (what was read, what was sent, what was missing)
+// belongs to the lane.
+type lane struct {
+	*Source
+
+	errAt        time.Time
+	runningSince time.Time
+	lastErr      error
+	// causes are the span contexts of the requests that asked for the next pass (a refresh): the pass links to them, it
+	// is never their child. At most [maxCauseLinks].
+	causes []trace.Link
+	slot   chan struct{} // taken by the pass that runs: one pass at a time
+	// perKeyFolders are the folders (connection and folder) whose wanted keys were not all in the pages of their listing,
+	// with the pass that found it: they are asked for one by one while a flag set file names a key in them, and listed
+	// again after perKeyRetryPasses passes. Nothing is shared.
+	perKeyFolders map[string]uint64
+	partial       map[string]*partialList
+	// nudge asks for a pass now; endCh is closed when a pass ends; retired is closed when the lane is stopped for good
+	// (its place is not looked at any more).
+	nudge   chan struct{}
+	endCh   chan struct{}
+	retired chan struct{}
+	// halted is closed when the [Source.Run] that made the lane stops: no pass starts after it.
+	halted chan struct{}
+	// results are the errors of the last passes by number: the answer of a [Source.Refresh] is the result of the pass
+	// that answers it, not of a later one.
+	results map[uint64]error
+	// misses are the flag files that were missing, and when they are asked for again.
+	misses map[string]miss
+	cache  map[string]*entry
+	// floors are the dates of the newest bytes that the lane applied for each object, kept while a read of the object is
+	// refused as older (see [staleRead]): an entry that is a problem leaves the cache, the date does not.
+	floors     map[string]time.Time
+	scope      flagsource.Scope
+	lastLogged string
+	key        string
+	errMsg     string
+	// named are the flag set files that a source of this lane names and that another source owns. Only the pass of the
+	// lane reads and writes them.
+	named []flagsource.Ref
+	specs []SourceSpec
+	// roundNo numbers the passes for the backoff of missing files.
+	roundNo uint64
+	started uint64
+	ended   uint64
+	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
+	// context, not with a read that hangs.
+	delivering uint64
+	backing    atomic.Bool
+	causesMu   sync.Mutex
+	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
+	// of the bootstrap file only.
+	whole       bool
+	withDefault bool
+}
+
+func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec) *lane {
+	return &lane{
+		Source: src, key: key, scope: scope, specs: specs,
+		cache: map[string]*entry{}, misses: map[string]miss{}, partial: map[string]*partialList{},
+		perKeyFolders: map[string]uint64{},
+		nudge: make(
+			chan struct{},
+			1,
+		), endCh: make(chan struct{}), retired: make(chan struct{}), halted: make(chan struct{}),
+		slot: make(chan struct{}, 1), results: map[uint64]error{},
+	}
+}
+
+// label is how the status names the place of the lane.
+func (s *lane) label() string {
+	switch {
+	case s.withDefault:
+		return flagsource.BootstrapRef().String()
+	case s.scope == (flagsource.Scope{}):
+		return "no source"
+	}
+
+	return s.scope.String()
+}
+
+func (s *lane) wake() {
+	select {
+	case s.nudge <- struct{}{}:
+	default:
+	}
+}
+
+// wakeFor asks for a pass now on behalf of a request: the pass that answers it links to the span of ctx.
+func (s *lane) wakeFor(ctx context.Context) {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		s.causesMu.Lock()
+		if len(s.causes) < maxCauseLinks {
+			s.causes = append(s.causes, trace.Link{SpanContext: sc})
+		}
+		s.causesMu.Unlock()
+	}
+
+	s.wake()
+}
+
+// takeCauses returns the requests that asked for the pass that starts, and forgets them.
+func (s *lane) takeCauses() []trace.Link {
+	s.causesMu.Lock()
+	defer s.causesMu.Unlock()
+
+	links := s.causes
+	s.causes = nil
+
+	return links
+}
+
+// places are every source (for the rank of a flag set file) and the ones this lane looks at.
+func (s *lane) places() ([]SourceSpec, []SourceSpec) {
+	s.mu.Lock()
+	all := slices.Clone(s.sources)
+	s.mu.Unlock()
+
+	if s.whole {
+		return all, all
+	}
+
+	return all, s.specs
+}
+
+// usesDefault tells that the lane sends the flag set of the bootstrap file.
+func (s *lane) usesDefault() bool { return s.whole || s.withDefault }
+
+// loop runs the passes of the lane until ctx is done: a failed pass waits longer and longer, a pass that works
+// resets that.
+func (s *lane) loop(ctx context.Context, out outlet) error {
+	err := poller.Run(ctx, s.loopConfig(), func(ctx context.Context) error {
+		err := s.runPass(ctx, out)
+
+		s.backing.Store(err != nil)
+
+		return err
+	})
+	if err != nil && (ctx.Err() == nil || poller.Refused(err)) {
+		return fmt.Errorf("polling: the poll loop did not run: %w", err)
+	}
+
+	return nil
+}
+
+// loopConfig is the schedule of the passes: the interval spread by the jitter, a backoff after a failed pass, the start
+// phase that spreads the replicas, and the nudge.
+func (s *lane) loopConfig() *poller.Config {
+	cfg := &poller.Config{
+		Interval:  s.cfg.PollInterval,
+		MinWait:   MinPollInterval,
+		Immediate: true,
+		Wake:      s.nudge,
+		Wait:      s.cfg.Scheduler.Wait,
+		Rand:      s.jitterValue,
+		Backoff: poller.Backoff{
+			// a cap below the doubled interval is the first wait of a failed pass
+			Base:   backoffBase(s.cfg.PollInterval, s.cfg.BackoffMax),
+			Factor: backoffFactor,
+			Max:    s.cfg.BackoffMax,
+			Floor:  backoffFloor,
+			// the jitter takes up to half of the wait: the share that stays is 1 minus half of the jitter value
+			Rand: func() float64 { return 1 - s.jitterValue() },
+		},
+	}
+
+	if s.cfg.JitterFraction > 0 && !s.cfg.DisableJitter {
+		cfg.Spread = s.cfg.JitterFraction
+		cfg.StartSpread = min(s.cfg.PollInterval, maxStartPhase)
+	}
+
+	return cfg
+}
+
+// runPass runs one pass of the lane and counts it. The pass that starts after a request for one answers it.
+func (s *lane) runPass(ctx context.Context, out outlet) error {
+	select {
+	case s.slot <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("polling: the pass did not start: %w", ctx.Err())
+	}
+
+	defer func() { <-s.slot }()
+
+	s.mu.Lock()
+	s.started++
+	s.runningSince = s.now()
+	// the requests that asked for a pass before this one starts: it answers them, so it links to them
+	causes := s.takeCauses()
+	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
+	select {
+	case <-s.nudge:
+	default:
+	}
+	s.mu.Unlock()
+
+	err := s.pass(ctx, out, causes)
+
+	s.mu.Lock()
+	s.ended = s.started
+	s.lastErr = err
+	s.results[s.ended] = err
+	delete(s.results, s.ended-resultsKept)
+	s.runningSince = time.Time{}
+	close(s.endCh)
+	s.endCh = make(chan struct{})
+	s.mu.Unlock()
+
+	return err
+}
+
+func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error {
+	// a pass is a root span of its own, whatever the context it runs in; a request that asked for it is a link
+	ctx, span := s.cfg.Tracing.Background(ctx, tracing.ComponentFlagSource, passOperation, trace.WithLinks(causes...))
+	defer span.End()
+
+	res, err := s.compute(ctx)
+	if err != nil {
+		s.failed(ctx, err, false)
+		s.endPass(ctx, span, nil, err)
+
+		if ctx.Err() == nil {
+			out.failed(ctx, s)
+		}
+
+		return err
+	}
+
+	s.mu.Lock()
+	s.delivering = s.started
+	s.mu.Unlock()
+
+	err = out.send(ctx, s, res)
+	if err != nil {
+		err = fmt.Errorf("polling: %w", err)
+		s.endPass(ctx, span, res, err)
+
+		return err
+	}
+
+	s.mu.Lock()
+	s.stats.Passes++
+	s.stats.LastPass = s.now()
+	s.mu.Unlock()
+
+	if len(res.trouble) > 0 {
+		// the pass delivered what it could: the places that failed stay as they were, and the failure is recorded
+		err = fmt.Errorf("%w: %s", ErrPass, strings.Join(res.trouble, "; "))
+		s.failed(ctx, err, true)
+		s.endPass(ctx, span, res, err)
+
+		return err
+	}
+
+	s.endPass(ctx, span, res, nil)
+
+	s.mu.Lock()
+	s.errMsg, s.errAt = "", time.Time{}
+	recovered := s.lastLogged != ""
+	s.lastLogged = ""
+	s.mu.Unlock()
+
+	if recovered {
+		s.log.LogAttrs(ctx, slog.LevelInfo, "flag source recovered")
+	}
+
+	return nil
+}
+
+// place is the configured place of a source for a span: its prefix or its key, with no query string or fragment (a key
+// that is a path of a URL could carry a signed query).
+func place(src SourceSpec) string {
+	text := src.Prefix + src.Key
+	if cut := strings.IndexAny(text, "?#"); cut >= 0 {
+		text = text[:cut]
+	}
+
+	return text
+}
+
+// endPass puts the outcome of a pass on its span: where it looked, what it listed, what changed, and the result. A
+// pass that failed, or that delivered only in part, has the error status; the description is the class of the failure,
+// never its text. It builds nothing when the span records nothing.
+func (s *lane) endPass(ctx context.Context, span tracing.Span, res *passResult, err error) {
+	if !span.IsRecording() {
+		return
+	}
+
+	_, sources := s.places()
+
+	connections := make([]string, 0, len(sources))
+	prefixes := make([]string, 0, len(sources))
+
+	for _, src := range sources {
+		if !slices.Contains(connections, src.Connection) {
+			connections = append(connections, src.Connection)
+		}
+
+		prefixes = append(prefixes, place(src))
+	}
+
+	attrs := []attribute.KeyValue{
+		attribute.StringSlice(attrConnections, connections),
+		attribute.StringSlice(attrPrefixes, prefixes),
+		attribute.String(attrResult, resultOK),
+	}
+
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		// the relay is stopping: the pass was cut, which is not an error
+		attrs[2] = attribute.String(attrResult, resultCancelled)
+	case res == nil:
+		attrs[2] = attribute.String(attrResult, resultFailed)
+
+		span.SetStatus(codes.Error, resultFailed)
+	default:
+		attrs[2] = attribute.String(attrResult, resultIncomplete)
+
+		span.SetStatus(codes.Error, resultIncomplete)
+	}
+
+	if res != nil {
+		// the last event of a pass is its end: the others are what changed
+		attrs = append(attrs,
+			attribute.Int(attrListed, res.listed),
+			attribute.Int(attrChanged, res.changed),
+			attribute.Int(attrIncomplete, len(res.trouble)))
+	}
+
+	span.SetAttributes(attrs...)
+}
+
+// failed records a failed pass, or a pass that failed in part, and logs a failure once until it changes.
+func (s *lane) failed(ctx context.Context, err error, partial bool) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	msg := err.Error()
+
+	s.mu.Lock()
+	s.stats.Failures++
+	s.errMsg, s.errAt = msg, s.now()
+	first := msg != s.lastLogged
+	s.lastLogged = msg
+	s.mu.Unlock()
+
+	switch {
+	case !first:
+	case partial:
+		s.log.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"flag source: part of the pass failed, what could not be read stays as it was",
+			slog.String("error", msg),
+		)
+	default:
+		s.log.LogAttrs(ctx, slog.LevelWarn, "flag source: the pass failed, the previous state stays",
+			slog.String("error", msg))
+	}
+}

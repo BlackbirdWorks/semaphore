@@ -25,13 +25,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -154,7 +155,12 @@ func (b *syncBuffer) Write(data []byte) (int, error) {
 		b.wrote = nil
 	}
 
-	return b.buf.Write(data)
+	got, err := b.buf.Write(data)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (b *syncBuffer) String() string {
@@ -257,7 +263,7 @@ func (s *store) remove(key string) {
 func (s *store) publish(value int) {
 	s.t.Helper()
 
-	s.publishDocs([]controlplane.FlagSet{
+	s.publishDocs([]flagspec.FlagSet{
 		{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}},
 	}, map[string]string{flagsObject: flagYAML(value)})
 }
@@ -272,7 +278,7 @@ func flagYAMLOf(key string, value int) string {
 
 // publishDocs writes the flag set files and the flag files (by name) over what the store held: a flag set or flag
 // file that is not in the call is removed. The relay finds the change on its next pass.
-func (s *store) publishDocs(sets []controlplane.FlagSet, flags map[string]string) {
+func (s *store) publishDocs(sets []flagspec.FlagSet, flags map[string]string) {
 	s.t.Helper()
 
 	s.gen++
@@ -329,18 +335,25 @@ type relayRig struct {
 	stdout     *bytes.Buffer
 	stderr     *syncBuffer
 	timeoutFor chan time.Duration
-	label      string
-	url        string
+	// windowFor and windowEnd are the window of the exporter drain when the rig takes it over (exporterWindow).
+	windowFor chan time.Duration
+	windowEnd chan context.CancelFunc
+	label     string
+	url       string
 	// opsURL is the base URL of the ops listener: probes, info, metrics and the admin API.
 	opsURL    string
 	cfgPath   string
 	drainBody string
 	plain     string
 	// baseGen is the number of generations of the store that this relay did not see: it started after them.
-	baseGen     uint64
+	baseGen uint64
+	// extraGen is the number of generations that the first pull took beyond the one that the tests count.
+	extraGen    uint64
 	drainStatus int
 	snapshot    uint64
 	storeDown   bool
+	// pulled tells that awaitFirstPull ran.
+	pulled bool
 }
 
 type rigOptions struct {
@@ -378,6 +391,8 @@ type rigOptions struct {
 	// noOps starts the relay without an ops listener (the rig opens one otherwise).
 	noOps      bool
 	watchDrain bool
+	// exporterWindow makes the window of the exporter drain a context that the test ends (rig.windowEnd).
+	exporterWindow bool
 }
 
 func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
@@ -401,8 +416,9 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		cfgPath:  filepath.Join(t.TempDir(), "bootstrap.yaml"),
 		draining: make(chan struct{}),
 		// the shutdown timeout never ends by itself: the test ends it through the cancel function it receives
-		timeoutEnd: make(chan context.CancelFunc, 1), timeoutFor: make(chan time.Duration, 1),
+		timeoutEnd: make(chan context.CancelFunc, 2), timeoutFor: make(chan time.Duration, 2),
 		hardStop: make(chan context.CancelFunc, 1), label: t.Name(),
+		windowFor: make(chan time.Duration, 1), windowEnd: make(chan context.CancelFunc, 1),
 	}
 
 	rig.store.remote = ropts.remote
@@ -491,6 +507,18 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		},
 		OnDraining: ropts.onDraining,
 	}
+	if ropts.exporterWindow {
+		seams.WithExporterWindow = func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+			bounded, endWindow := context.WithCancel(parent)
+
+			rig.windowFor <- d
+
+			rig.windowEnd <- endWindow
+
+			return bounded, endWindow
+		}
+	}
+
 	if ropts.watchDrain {
 		seams.OnDraining = rig.onDraining
 	}
@@ -612,11 +640,43 @@ func (r *relayRig) awaitRound(ok func(flagruntime.RoundResult) bool) {
 	}
 }
 
-// awaitGeneration waits for the engine to apply the generation.
+// awaitGeneration waits for the engine to apply the generation. The first one waits for the first pull of every source:
+// the sources are independent, so a first pull that a test counts as one generation may have taken more, and the
+// generations after it are counted from the one that it ended with.
 func (r *relayRig) awaitGeneration(gen uint64) {
 	r.store.t.Helper()
+
+	if gen-r.baseGen == 1 && !r.pulled && r.opsURL != "" {
+		r.awaitFirstPull()
+	}
+
 	// the generation is the count of changes this relay saw: a relay that joins a store later has fewer
-	r.awaitRound(func(res flagruntime.RoundResult) bool { return res.Generation == gen-r.baseGen })
+	r.awaitRound(func(res flagruntime.RoundResult) bool { return res.Generation == gen-r.baseGen+r.extraGen })
+}
+
+// awaitFirstPull waits until /readyz says that every source reported once, reads the generation that is served then,
+// and remembers how many generations the first pull took beyond the one that a test counts.
+func (r *relayRig) awaitFirstPull() {
+	t := r.store.t
+	t.Helper()
+
+	require.Eventually(
+		t,
+		func() bool { return ready(t, strings.TrimPrefix(r.opsURL, "http://")) },
+		waitBound,
+		time.Millisecond,
+		r.stderr.String(),
+	)
+
+	status, body := get(t, r.opsURL+"/info", nil)
+	require.Equal(t, http.StatusOK, status)
+
+	var info model.InfoResponse
+
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NotNil(t, info.Config)
+
+	r.pulled, r.extraGen = true, info.Config.Generation-1
 }
 
 // poll lets the reader poll once and waits for the generation that was last published to be live.
@@ -1093,7 +1153,7 @@ type heldFS struct {
 func (h *heldFS) Open(dir string) (statedir.Root, error) {
 	root, err := h.FS.Open(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open: %w", err)
 	}
 
 	return &heldRoot{Root: root, held: h}, nil
@@ -1110,14 +1170,23 @@ func (r *heldRoot) Close() error {
 
 	r.held.closeOnce.Do(func() { close(r.held.closed) })
 
-	return err
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }
 
 func (r *heldRoot) Rename(oldname, newname string) error {
 	r.held.once.Do(func() { close(r.held.entered) })
 	<-r.held.release
 
-	return r.Root.Rename(oldname, newname)
+	err := r.Root.Rename(oldname, newname)
+	if err != nil {
+		return fmt.Errorf("rename: %w", err)
+	}
+
+	return nil
 }
 
 // A state write that does not finish must not keep the process from exiting: the shutdown is bounded, says so, and
@@ -1159,6 +1228,8 @@ func TestRunExitsWhenAStateWriteHoldsTheShutdown(t *testing.T) {
 
 	// the timeout of the shutdown is the one of the file, and it ends when the test says so
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+	(<-rig.timeoutEnd)()
+	// the rest of the shutdown has a context of its own, made when the servers stopped: ended too
 	(<-rig.timeoutEnd)()
 
 	select {

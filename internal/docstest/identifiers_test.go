@@ -1,6 +1,7 @@
 package docstest_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,10 +13,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/adaptermetric"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentobs"
+	"github.com/blackbirdworks/semaphore/internal/relay/adaptermetric"
+	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
 )
 
 const repoRoot = "../.."
@@ -69,7 +70,7 @@ func loadSources(t *testing.T) *sourceIndex {
 
 		raw, readErr := os.ReadFile(path)
 		if readErr != nil {
-			return readErr
+			return fmt.Errorf("read file: %w", readErr)
 		}
 
 		text.Write(raw)
@@ -118,7 +119,7 @@ func (n *namesOnly) MustRegister(cs ...prom.Collector) {
 
 func (*namesOnly) Unregister(prom.Collector) bool { return false }
 
-// metricNames returns the names of the metrics that the relay registers for the control plane: the reader, the S3
+// metricNames returns the names of the metrics that the relay registers for the flag sources: the reader, the S3
 // requests and the status of the configuration.
 func metricNames(t *testing.T) map[string]bool {
 	t.Helper()

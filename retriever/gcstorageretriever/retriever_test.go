@@ -2,6 +2,7 @@ package gcstorageretriever_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -19,8 +20,6 @@ import (
 
 func TestRetriever_Retrieve(t *testing.T) {
 	t.Parallel()
-
-	ctx := context.Background()
 
 	bucketFiles := map[string]string{
 		fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile,
@@ -153,33 +152,7 @@ func TestRetriever_Retrieve(t *testing.T) {
 			}
 
 			assertRetrieve := func(want string) {
-				gotContent, err := retriever.Retrieve(ctx)
-				assert.Equal(
-					t,
-					tt.wantErr,
-					err != nil,
-					"retrieve() error = %v, wantErr %v",
-					err,
-					tt.wantErr,
-				)
-
-				if tt.wantErrContains != "" {
-					require.ErrorContains(t, err, tt.wantErrContains)
-				}
-
-				if err == nil {
-					wantContent, readFileErr := os.ReadFile(want)
-					require.NoError(t, readFileErr)
-
-					assert.Equal(
-						t,
-						wantContent,
-						gotContent,
-						"retrieve() got = %v, want %v",
-						gotContent,
-						wantContent,
-					)
-				}
+				assertRetrieved(t, retriever, tt.wantErr, tt.wantErrContains, want)
 			}
 
 			assertRetrieve(tt.want)
@@ -193,6 +166,30 @@ func TestRetriever_Retrieve(t *testing.T) {
 				assertRetrieve(tt.wantWhenUpdated)
 			}
 		})
+	}
+}
+
+// assertRetrieved retrieves from the retriever and checks the error, and the content against the file want.
+func assertRetrieved(
+	t *testing.T,
+	retriever *gcstorageretriever.Retriever,
+	wantErr bool,
+	wantErrContains, want string,
+) {
+	t.Helper()
+
+	gotContent, err := retriever.Retrieve(context.Background())
+	assert.Equal(t, wantErr, err != nil, "retrieve() error = %v, wantErr %v", err, wantErr)
+
+	if wantErrContains != "" {
+		require.ErrorContains(t, err, wantErrContains)
+	}
+
+	if err == nil {
+		wantContent, readFileErr := os.ReadFile(want)
+		require.NoError(t, readFileErr)
+
+		assert.Equal(t, wantContent, gotContent, "retrieve() got = %v, want %v", gotContent, wantContent)
 	}
 }
 
@@ -212,5 +209,10 @@ func (d downloadFault) RoundTrip(req *http.Request) (*http.Response, error) {
 		}, nil
 	}
 
-	return d.base.RoundTrip(req)
+	got, err := d.base.RoundTrip(req)
+	if err != nil {
+		return got, fmt.Errorf("round trip: %w", err)
+	}
+
+	return got, nil
 }

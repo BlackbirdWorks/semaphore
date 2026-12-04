@@ -19,7 +19,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
-	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -74,79 +75,98 @@ func runFileExportTests(t *testing.T, tests []fileExportCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			outputDir := tt.fields.OutputDir
-			if tt.fields.OutputDir == "" {
-				outputDir = t.TempDir()
-			}
-
-			if tt.setup != nil {
-				tt.setup(t, tt.fields)
-			}
-
-			if tt.teardown != nil {
-				defer tt.teardown(t, tt.fields)
-			}
-
-			fileExp := &fileexporter.Exporter{
-				Format:                  tt.fields.Format,
-				OutputDir:               outputDir,
-				Filename:                tt.fields.Filename,
-				CsvTemplate:             tt.fields.CsvTemplate,
-				ParquetCompressionCodec: tt.fields.ParquetCompressionCodec,
-			}
-
-			batches := tt.args.flushes
-			if len(batches) == 0 {
-				batches = [][]exporter.ExportableEvent{tt.args.events}
-			}
-
-			var err error
-
-			for _, events := range batches {
-				err = fileExp.Export(context.Background(), tt.args.logger, events)
-				if err != nil {
-					break
-				}
-			}
-
-			if tt.wantErr {
-				assert.Error(t, err, "export method should error")
-
-				return
-			}
-
-			require.NoError(t, err)
-
-			// Check if the directory was created
-			_, err = os.Stat(outputDir)
-			require.NoError(t, err, "Output directory should exist")
-
-			files, _ := os.ReadDir(outputDir)
-			assert.Len(t, files, max(tt.wantFiles, 1), "Wrong number of files in %s", outputDir)
-
-			for _, file := range files {
-				assert.Regexp(t, tt.expected.fileNameRegex, file.Name(), "Invalid file name")
-			}
-
-			if len(tt.args.flushes) > 0 {
-				assertFlushedEvents(t, tt.fields.Format, outputDir, files, &tt.expected)
-
-				return
-			}
-
-			require.NotEmpty(t, files)
-
-			assertExportOutput(
-				t,
-				tt.fields.Format,
-				tt.fields.EventType,
-				outputDir+"/"+files[0].Name(),
-				tt.expected.content,
-				tt.expected.featureEvents,
-				tt.expected.trackingEvents,
-			)
+			runFileExportCase(t, tt)
 		})
 	}
+}
+
+// runFileExportCase exports the batches of the row to its directory and checks the result.
+func runFileExportCase(t *testing.T, tt *fileExportCase) {
+	t.Helper()
+
+	outputDir := tt.fields.OutputDir
+	if tt.fields.OutputDir == "" {
+		outputDir = t.TempDir()
+	}
+
+	if tt.setup != nil {
+		tt.setup(t, tt.fields)
+	}
+
+	if tt.teardown != nil {
+		defer tt.teardown(t, tt.fields)
+	}
+
+	fileExp := &fileexporter.Exporter{
+		Format:                  tt.fields.Format,
+		OutputDir:               outputDir,
+		Filename:                tt.fields.Filename,
+		CsvTemplate:             tt.fields.CsvTemplate,
+		ParquetCompressionCodec: tt.fields.ParquetCompressionCodec,
+	}
+
+	err := exportBatches(fileExp, tt)
+	if tt.wantErr {
+		assert.Error(t, err, "export method should error")
+
+		return
+	}
+
+	require.NoError(t, err)
+
+	assertExportedFiles(t, tt, outputDir)
+}
+
+// exportBatches exports the flushes of the row one after the other, or its events in one call, and returns the
+// first error.
+func exportBatches(fileExp *fileexporter.Exporter, tt *fileExportCase) error {
+	batches := tt.args.flushes
+	if len(batches) == 0 {
+		batches = [][]exporter.ExportableEvent{tt.args.events}
+	}
+
+	for _, events := range batches {
+		err := fileExp.Export(logctx.With(context.Background(), tt.args.logger), events)
+		if err != nil {
+			return fmt.Errorf("export: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// assertExportedFiles checks the directory, the file names and the content of what was exported.
+func assertExportedFiles(t *testing.T, tt *fileExportCase, outputDir string) {
+	t.Helper()
+
+	// Check if the directory was created
+	_, err := os.Stat(outputDir)
+	require.NoError(t, err, "Output directory should exist")
+
+	files, _ := os.ReadDir(outputDir)
+	assert.Len(t, files, max(tt.wantFiles, 1), "Wrong number of files in %s", outputDir)
+
+	for _, file := range files {
+		assert.Regexp(t, tt.expected.fileNameRegex, file.Name(), "Invalid file name")
+	}
+
+	if len(tt.args.flushes) > 0 {
+		assertFlushedEvents(t, tt.fields.Format, outputDir, files, &tt.expected)
+
+		return
+	}
+
+	require.NotEmpty(t, files)
+
+	assertExportOutput(
+		t,
+		tt.fields.Format,
+		tt.fields.EventType,
+		outputDir+"/"+files[0].Name(),
+		tt.expected.content,
+		tt.expected.featureEvents,
+		tt.expected.trackingEvents,
+	)
 }
 
 // flushed is the input and the expected output of several flushes: the batches, their JSON and CSV lines and
@@ -181,6 +201,9 @@ func flushedEvents(count, perFlush int) flushed {
 				Variation:    "enabled",
 				Value:        "v",
 				Source:       fixtures.SourceServer,
+				Default:      false,
+				Version:      "",
+				Metadata:     nil,
 			}
 
 			jsonLine, _ := event.FormatInJSON()
@@ -199,6 +222,8 @@ func flushedEvents(count, perFlush int) flushed {
 				Value:        `"v"`,
 				Source:       event.Source,
 				Metadata:     map[string]any{},
+				Default:      false,
+				Version:      "",
 			})
 		}
 
@@ -324,6 +349,8 @@ func TestFile_Export(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -336,6 +363,7 @@ func TestFile_Export(t *testing.T) {
 						Default:      false,
 						Version:      fixtures.VersionMajor127,
 						Source:       fixtures.SourceServer,
+						Metadata:     nil,
 					},
 				},
 			},
@@ -362,6 +390,8 @@ func TestFile_Export(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -373,6 +403,8 @@ func TestFile_Export(t *testing.T) {
 						Value:        fixtures.ValueYO2,
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 				},
 			},
@@ -401,6 +433,7 @@ func TestFile_Export(t *testing.T) {
 						Default:      false,
 						Source:       fixtures.SourceServer,
 						Metadata:     map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest},
+						Version:      "",
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -413,6 +446,7 @@ func TestFile_Export(t *testing.T) {
 						Default:      false,
 						Version:      fixtures.VersionMajor127,
 						Source:       fixtures.SourceServer,
+						Metadata:     nil,
 					},
 				},
 			},
@@ -430,6 +464,7 @@ func TestFile_Export(t *testing.T) {
 						Default:      false,
 						Source:       fixtures.SourceServer,
 						Metadata:     map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest},
+						Version:      "",
 					},
 					{
 						Kind:         fixtures.KindFeature,
@@ -512,6 +547,8 @@ func TestFile_Export_FormatsAndEvents(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -523,6 +560,8 @@ func TestFile_Export_FormatsAndEvents(t *testing.T) {
 						Value:        fixtures.ValueYO2,
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 				},
 			},
@@ -556,6 +595,7 @@ func TestFile_Export_FormatsAndEvents(t *testing.T) {
 						Default:  false,
 						Source:   fixtures.SourceServer,
 						Metadata: map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest},
+						Version:  "",
 					},
 				},
 			},
@@ -573,6 +613,7 @@ func TestFile_Export_FormatsAndEvents(t *testing.T) {
 						Default:      false,
 						Source:       fixtures.SourceServer,
 						Metadata:     map[string]any{fixtures.PlaceholderTest: fixtures.PlaceholderTest},
+						Version:      "",
 					},
 				},
 			},
@@ -596,6 +637,8 @@ func TestFile_Export_FormatsAndEvents(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -607,6 +650,8 @@ func TestFile_Export_FormatsAndEvents(t *testing.T) {
 						Value:        fixtures.ValueYO2,
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 				},
 			},
@@ -641,6 +686,8 @@ func TestFile_Export_InvalidFormatAndTemplates(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -653,6 +700,7 @@ func TestFile_Export_InvalidFormatAndTemplates(t *testing.T) {
 						Default:      false,
 						Version:      fixtures.VersionMajor127,
 						Source:       fixtures.SourceServer,
+						Metadata:     nil,
 					},
 				},
 			},
@@ -679,6 +727,8 @@ func TestFile_Export_InvalidFormatAndTemplates(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -690,6 +740,8 @@ func TestFile_Export_InvalidFormatAndTemplates(t *testing.T) {
 						Value:        fixtures.ValueYO2,
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 				},
 			},
@@ -713,6 +765,8 @@ func TestFile_Export_InvalidFormatAndTemplates(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -724,6 +778,8 @@ func TestFile_Export_InvalidFormatAndTemplates(t *testing.T) {
 						Value:        fixtures.ValueYO2,
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 				},
 			},
@@ -755,6 +811,8 @@ func TestFile_Export_OutputDir(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -767,6 +825,7 @@ func TestFile_Export_OutputDir(t *testing.T) {
 						Default:      false,
 						Version:      fixtures.VersionMajor127,
 						Source:       fixtures.SourceServer,
+						Metadata:     nil,
 					},
 				},
 			},
@@ -794,6 +853,8 @@ func TestFile_Export_OutputDir(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 				},
 			},
@@ -805,7 +866,7 @@ func TestFile_Export_OutputDir(t *testing.T) {
 					t.Skip("directory permissions are not enforced the same way on Windows")
 				}
 
-				err := os.MkdirAll(fields.OutputDir, 0o755)
+				err := os.MkdirAll(fields.OutputDir, 0o750)
 				require.NoError(t, err)
 				err = os.Chmod(fields.OutputDir, 0o000) // Remove all permissions
 				assert.NoError(t, err)
@@ -836,6 +897,8 @@ func TestFile_Export_OutputDir(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 				},
 			},
@@ -849,7 +912,7 @@ func TestFile_Export_OutputDir(t *testing.T) {
 				// Only the dedicated parent of this case loses its permissions, the other
 				// cases of this table run in parallel in sibling directories of tempDir.
 				parent := filepath.Dir(fields.OutputDir)
-				err := os.MkdirAll(parent, 0o755)
+				err := os.MkdirAll(parent, 0o750)
 				require.NoError(t, err)
 				err = os.Chmod(parent, 0o000) // Remove all permissions
 				assert.NoError(t, err)
@@ -880,6 +943,8 @@ func TestFile_Export_OutputDir(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -892,6 +957,7 @@ func TestFile_Export_OutputDir(t *testing.T) {
 						Default:      false,
 						Version:      fixtures.VersionMajor127,
 						Source:       fixtures.SourceServer,
+						Metadata:     nil,
 					},
 				},
 			},
@@ -985,7 +1051,7 @@ func TestFile_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	e := fileexporter.Exporter{}
-	assert.True(t, e.IsBulk(), "DeprecatedExporterV1 is a bulk exporter")
+	assert.True(t, e.IsBulk(), "the exporter is a bulk exporter")
 }
 
 func TestExportWithoutOutputDir(t *testing.T) {
@@ -1002,6 +1068,8 @@ func TestExportWithoutOutputDir(t *testing.T) {
 			Value:        "YO",
 			Default:      false,
 			Source:       fixtures.SourceServer,
+			Version:      "",
+			Metadata:     nil,
 		},
 	}
 
@@ -1010,7 +1078,7 @@ func TestExportWithoutOutputDir(t *testing.T) {
 		Format:   protocol.FormatJSON,
 		Filename: filePrefix + "{{ .Timestamp}}.{{ .Format}}",
 	}
-	err := e.Export(context.Background(), slog.New(slog.DiscardHandler), featureEvents)
+	err := e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), featureEvents)
 	require.NoError(t, err)
 
 	// check that a file exist

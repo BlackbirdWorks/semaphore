@@ -15,18 +15,19 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/cmdline"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
+	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // Build is what the linker stamps into the binary (-X main.version=...).
@@ -39,7 +40,7 @@ const logFormatText = "text"
 const exitUsage = 2
 
 // stopSteps is the number of steps of the shutdown that can fail.
-const stopSteps = 4
+const stopSteps = 5
 
 // errLoopsNotStopped is wrapped by the error of a shutdown whose loops outlived its deadline.
 var errLoopsNotStopped = errors.New("the loops of the relay did not stop")
@@ -66,6 +67,10 @@ type Options struct {
 	// WithTimeout bounds the stop that follows the drain delay, like [context.WithTimeout]; a test replaces it
 	// with a context that it ends itself.
 	WithTimeout func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
+	// WithExporterWindow bounds the drain of the exporters, like [context.WithTimeout]: its timeout is the longest
+	// drain deadline of the exporters, and its parent is not the stop context of the servers. A test replaces it
+	// with a context that it ends itself.
+	WithExporterWindow func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
 	// Reload asks for a reload of the bootstrap file (SIGHUP).
 	Reload <-chan struct{}
 	// Load reads the file and the environment.
@@ -204,7 +209,10 @@ func forwardSignals(ctx context.Context, in <-chan os.Signal, out chan<- struct{
 // is the request to stop (SIGTERM): the readiness fails first, then the streams and the listeners close, then the
 // core drains. A file that is not valid, or is not version 2, starts nothing.
 func run(ctx context.Context, opts *Options) int {
-	logger := cmdlog.NewDefault(cmdlog.WithWriter(opts.Stderr))
+	logger := slogkit.NewDefault(slogkit.WithWriter(opts.Stderr))
+
+	// the service logger goes into the context once: start-up, the run and the shutdown pull it from there
+	ctx = logctx.With(ctx, logger.Slog)
 
 	// one strict parse decides: --version does not excuse an unknown flag, and --help wins over --version
 	line, err := cmdline.Parse(opts.Args)
@@ -230,14 +238,14 @@ func run(ctx context.Context, opts *Options) int {
 
 	cfg, err := bootstrap.Load(overrides, opts.Load)
 	if err != nil {
-		logFatal(ctx, logger.Slog, "configuration error", cmdlog.Err(err))
+		logFatal(ctx, "configuration error", slogkit.Err(err))
 
 		return 1
 	}
 
 	err = logger.Update(logFormat(cfg.Observability.Logging.Format), cfg.Observability.Logging.Level)
 	if err != nil {
-		logFatal(ctx, logger.Slog, "configuration error", cmdlog.Err(err))
+		logFatal(ctx, "configuration error", slogkit.Err(err))
 
 		return 1
 	}
@@ -248,9 +256,9 @@ func run(ctx context.Context, opts *Options) int {
 
 	logger.Slog.LogAttrs(ctx, slog.LevelInfo, "crypto mode", slog.Bool("fips140", fips140.Enabled()))
 
-	rel, err := start(ctx, cfg, logger.Slog, opts)
+	rel, err := start(ctx, cfg, opts)
 	if err != nil {
-		logFatal(ctx, logger.Slog, "impossible to start Semaphore", cmdlog.Err(err))
+		logFatal(ctx, "impossible to start Semaphore", slogkit.Err(err))
 
 		return 1
 	}
@@ -273,8 +281,8 @@ func logFormat(format string) string {
 }
 
 // logFatal logs the message at the fatal level.
-func logFatal(ctx context.Context, logger *slog.Logger, msg string, attrs ...slog.Attr) {
-	logger.LogAttrs(ctx, cmdlog.LevelFatal, "fatal error in relay proxy",
+func logFatal(ctx context.Context, msg string, attrs ...slog.Attr) {
+	logctx.From(ctx).LogAttrs(ctx, slogkit.LevelFatal, "fatal error in relay proxy",
 		append([]slog.Attr{slog.String("reason", msg)}, attrs...)...)
 }
 
@@ -288,20 +296,22 @@ type relay struct {
 	server    *api.Server
 	otel      *opentelemetry.OtelService
 	runCancel context.CancelFunc
-	loopsDone chan struct{}
 	// failedCtx ends when the core or a listener failed after the start; fail ends it.
 	failedCtx   context.Context //nolint:containedctx // the failure of the relay, read by wait
 	fail        context.CancelFunc
 	onDraining  func(ctx context.Context)
 	withTimeout func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
-	loops       sync.WaitGroup
+	withWindow  func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
+	loops       ctxwait.Group
 	timeout     time.Duration
 	drainDelay  time.Duration
 }
 
 // start builds the core, the streams and the server from the file and starts them. The core and the server run until
 // [relay.wait] stops them. It owns nothing when it returns an error.
-func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts *Options) (*relay, error) {
+func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, error) {
+	logger := logctx.From(ctx)
+
 	settings, err := corehttp.SettingsWithSecrets(cfg, opts.Build.Version, opts.Load)
 	if err != nil {
 		return nil, fmt.Errorf("server settings: %w", err)
@@ -312,13 +322,13 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		return nil, err
 	}
 
-	streams, err := newStreams(ctx, cfg, logger, metrics)
+	streams, err := newStreams(ctx, cfg, metrics)
 	if err != nil {
 		return nil, err
 	}
 
 	// OpenTelemetry starts before the core: the clients of the core are built with its providers
-	otelService := startTelemetry(ctx, &settings.Telemetry, logger)
+	otelService := startTelemetry(ctx, &settings.Telemetry)
 
 	deps := coreDeps(opts, logger, streams, metrics)
 	deps.Tracing = otelService.Providers()
@@ -330,7 +340,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 	if err != nil {
 		cancel()
 
-		stopTelemetry(ctx, otelService, logger)
+		stopTelemetry(ctx, otelService)
 
 		_ = streams.Close(runCtx)
 
@@ -350,6 +360,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		runCancel:   cancel,
 		drainWait:   opts.DrainWait,
 		withTimeout: opts.WithTimeout,
+		withWindow:  opts.WithExporterWindow,
 		onDraining:  opts.OnDraining,
 		// the loader fills both with their defaults
 		drainDelay: time.Duration(*cfg.Server.Shutdown.DrainDelay),
@@ -379,18 +390,11 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 	rel.loops.Go(func() {
 		runErr := core.Run(runCtx)
 		if runErr != nil {
-			logger.LogAttrs(runCtx, slog.LevelError, "the core stopped", cmdlog.Err(runErr))
+			logger.LogAttrs(runCtx, slog.LevelError, "the core stopped", slogkit.Err(runErr))
 			rel.fail()
 		}
 	})
 	rel.loops.Go(func() { server.StartWithContext(runCtx) })
-
-	rel.loopsDone = make(chan struct{})
-
-	go func() {
-		rel.loops.Wait()
-		close(rel.loopsDone)
-	}()
 
 	return rel, nil
 }
@@ -400,12 +404,18 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 //
 //  1. the readiness answers 503 shutting-down while the listeners stay open;
 //  2. the drain delay: the relay keeps serving, so that the load balancers stop sending traffic;
-//  3. from here the timeout bounds the rest: the change streams close, so that their clients let the server drain;
-//  4. the HTTP servers stop gracefully, the requests in flight finish;
-//  5. the core stops: the event queues are flushed and the state is written;
-//  6. OpenTelemetry stops last, so that the spans of the steps above are exported, with a bound of its own (3 s, not
-//     taken from the timeout): the shutdown takes up to that long more when a collector does not answer.
+//  3. from here the timeout bounds the traffic: the change streams close, so that their clients let the server drain;
+//  4. the HTTP servers stop gracefully, the requests in flight finish (the timeout bounds this step);
+//  5. the exporters and the notifiers drain what they hold, side by side in a window of their own (the longest drain
+//     deadline of the exporters, or the drain timeout of the notifiers when that is longer, not what is left of the
+//     timeout): a healthy exporter is never cut while its window is open, a notification call that is still running
+//     when the window ends is cancelled, and a second signal ends it at once;
+//  6. the core stops: the loops end, the state is written, the stores are released, within what was left of the
+//     timeout when the servers stopped (the window of the exporters and notifiers does not use any of it);
+//  7. OpenTelemetry stops last, so that the spans of the steps above are exported, with a bound of its own (3 s, not
+//     taken from the timeout); a second signal ends it at once.
 //
+// The longest shutdown is the drain delay, plus the timeout, plus the drain window, plus 3 s.
 // When the timeout ends first the servers close, the requests still in flight are cut and the error says so.
 func (r *relay) Shutdown(ctx context.Context) error {
 	r.ready.BeginShutdown()
@@ -439,14 +449,27 @@ func (r *relay) Shutdown(ctx context.Context) error {
 		)
 	}
 
-	errs = append(errs, r.stopCore(stopCtx))
+	// the servers are stopped: the events of the last requests are in, and the exporters drain in a window of their own
+	// what is left of the timeout now: the clock of the timeout does not run during the window of the exporters
+	remaining := r.timeout
+	if deadline, bounded := stopCtx.Deadline(); bounded {
+		remaining = max(time.Until(deadline), 0)
+	}
+
+	errs = append(errs, r.drainEvents(ctx))
+
+	// stage 3 gets that, from now: a fresh context of the shutdown, so that the exporters took nothing from it
+	restCtx, endRest := withTimeout(ctx, remaining)
+	defer endRest()
+
+	errs = append(errs, r.stopCore(restCtx))
 
 	r.runCancel()
 
-	errs = append(errs, r.joinLoops(stopCtx))
+	errs = append(errs, r.joinLoops(restCtx))
 
 	// last, with a fresh bound: a collector that does not answer takes nothing from the steps above
-	stopTelemetry(ctx, r.otel, r.log)
+	stopTelemetry(ctx, r.otel)
 
 	err := errors.Join(errs...)
 	if err != nil {
@@ -454,7 +477,7 @@ func (r *relay) Shutdown(ctx context.Context) error {
 			context.WithoutCancel(ctx),
 			slog.LevelError,
 			"shutdown: stopped hard, what was cut is listed above",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 	}
 
@@ -479,10 +502,10 @@ func newMetrics(cfg *bootstrap.Config, version string) (*metric.Metrics, error) 
 
 // newStreams builds the change streams of the file, with their series when there are metrics.
 func newStreams(
-	ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, metrics *metric.Metrics,
+	ctx context.Context, cfg *bootstrap.Config, metrics *metric.Metrics,
 ) (*corehttp.Streams, error) {
 	// the workers outlive the start: only their profiler labels come from ctx
-	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logger)...)
+	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logctx.From(ctx))...)
 
 	if metrics.Enabled() {
 		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats)
@@ -575,7 +598,7 @@ func (r *relay) reload(ctx context.Context, load func() (*bootstrap.Config, erro
 			ctx,
 			slog.LevelError,
 			"the reload of the bootstrap file was refused, the relay keeps its settings",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 
 		return
@@ -609,7 +632,7 @@ func (r *relay) drain(ctx context.Context) {
 			context.WithoutCancel(ctx),
 			slog.LevelWarn,
 			"shutdown: the drain delay was cut short",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 	}
 }
@@ -623,6 +646,49 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	return nil
 }
 
+// errExportersNotDrained is wrapped by the error of a shutdown whose exporter drain passed its window.
+var errExportersNotDrained = errors.New("an exporter did not drain within its window")
+
+// drainEvents is the step that flushes the exporters and the notifiers, side by side. Its window is the longest drain
+// deadline of the exporters (or the drain timeout of the notifiers, when longer), from the end of the servers,
+// whatever is left of the timeout; ctx is the shutdown context, so the second signal ends it. An exporter that is cut
+// is named with the number of its events that were not confirmed delivered.
+func (r *relay) drainEvents(ctx context.Context) error {
+	withWindow := r.withWindow
+	if withWindow == nil {
+		withWindow = context.WithTimeout
+	}
+
+	window, cancel := withWindow(ctx, r.core.DrainWindow())
+	defer cancel()
+
+	report, err := r.core.DrainEvents(window)
+	if err != nil {
+		return fmt.Errorf("exporters: %w", err)
+	}
+
+	cut := 0
+
+	for _, drained := range report.Drained {
+		if drained.Cut {
+			cut++
+		}
+	}
+
+	if cut > 0 {
+		r.log.LogAttrs(
+			context.WithoutCancel(ctx), slog.LevelError, "shutdown: exporters were cut at the end of their window",
+			slog.Int("exporters", cut), slog.Int64("notConfirmedDelivered", report.Undelivered))
+
+		return fmt.Errorf("%w: %d exporter(s), %d event(s) not confirmed delivered", errExportersNotDrained, cut,
+			report.Undelivered)
+	}
+
+	r.log.LogAttrs(ctx, slog.LevelInfo, "shutdown: exporters drained")
+
+	return nil
+}
+
 // closeStreams is the step that closes the change streams.
 func (r *relay) closeStreams(ctx context.Context) error {
 	err := r.streams.Close(ctx)
@@ -631,7 +697,7 @@ func (r *relay) closeStreams(ctx context.Context) error {
 			context.WithoutCancel(ctx),
 			slog.LevelError,
 			"shutdown: change streams did not close",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 
 		return fmt.Errorf("streams: %w", err)
@@ -647,7 +713,7 @@ func (r *relay) stopServer(ctx context.Context) error {
 	err := r.server.Shutdown(ctx)
 	if err != nil {
 		r.log.LogAttrs(context.WithoutCancel(ctx), slog.LevelError, "shutdown: API server did not stop gracefully",
-			cmdlog.Err(err))
+			slogkit.Err(err))
 
 		return fmt.Errorf("api server: %w", err)
 	}
@@ -665,7 +731,7 @@ func (r *relay) stopCore(ctx context.Context) error {
 			context.WithoutCancel(ctx),
 			slog.LevelError,
 			"shutdown: core did not stop cleanly",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 
 		return fmt.Errorf("core: %w", err)
@@ -680,19 +746,15 @@ func (r *relay) stopCore(ctx context.Context) error {
 // writer, and a write that the disk does not finish must not keep the process from exiting. What did not stop ends
 // with the process.
 func (r *relay) joinLoops(ctx context.Context) error {
-	if r.loopsDone == nil {
-		return nil // nothing was started
+	err := r.loops.Wait(ctx)
+	if err == nil {
+		return nil // nothing was started, or every loop returned
 	}
 
-	select {
-	case <-r.loopsDone:
-		return nil
-	case <-ctx.Done():
-		r.log.LogAttrs(context.WithoutCancel(ctx), slog.LevelError,
-			"the loops of the relay did not stop within the shutdown deadline, the process exits without them")
+	r.log.LogAttrs(context.WithoutCancel(ctx), slog.LevelError,
+		"the loops of the relay did not stop within the shutdown deadline, the process exits without them")
 
-		return fmt.Errorf("%w: %w", errLoopsNotStopped, ctx.Err())
-	}
+	return fmt.Errorf("%w: %w", errLoopsNotStopped, err)
 }
 
 // wireStreams makes the core feed the streams: it broadcasts the changes, and after every swap it closes the streams of
@@ -735,9 +797,9 @@ func coreDeps(opts *Options, logger *slog.Logger, streams *corehttp.Streams, met
 // startTelemetry starts OpenTelemetry from the settings of the bootstrap file and the OTEL_* variables, and makes its
 // providers the process-wide ones: the startup wiring is the only place that does. A failure is logged and the relay
 // goes on without that signal, as OpenTelemetry is not mandatory.
-func startTelemetry(
-	ctx context.Context, settings *opentelemetry.Settings, logger *slog.Logger,
-) *opentelemetry.OtelService {
+func startTelemetry(ctx context.Context, settings *opentelemetry.Settings) *opentelemetry.OtelService {
+	logger := logctx.From(ctx)
+
 	// the endpoint and the sampler of the bootstrap file go to the environment that the SDK reads, once, before Init
 	opentelemetry.ExportEnvironment(settings)
 
@@ -748,18 +810,18 @@ func startTelemetry(
 	err := service.InitMetrics(ctx, settings)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError,
-			"error while initializing OTel metrics, continuing without OTel metrics", cmdlog.Err(err))
+			"error while initializing OTel metrics, continuing without OTel metrics", slogkit.Err(err))
 	}
 
 	err = service.Init(ctx, settings)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError,
-			"error while initializing OTel, continuing without tracing enabled", cmdlog.Err(err))
+			"error while initializing OTel, continuing without tracing enabled", slogkit.Err(err))
 
 		return &service
 	}
 
-	service.Install(ctx, logger)
+	service.Install(ctx)
 
 	return &service
 }
@@ -770,9 +832,12 @@ const stopTelemetryBound = 3 * time.Second
 
 // stopTelemetry flushes and stops OpenTelemetry within its own bound. A stop that gives up is one warning (spans may
 // be lost), never a failure of the shutdown.
-func stopTelemetry(ctx context.Context, service *opentelemetry.OtelService, logger *slog.Logger) {
-	// a context that ended (the budget of the shutdown is spent) must not skip the flush
-	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTelemetryBound)
+func stopTelemetry(ctx context.Context, service *opentelemetry.OtelService) {
+	logger := logctx.From(ctx)
+
+	// derived from the shutdown context: the timeout of the servers does not end it, so a spent budget does not skip the
+	// flush, but the second signal does
+	bounded, cancel := context.WithTimeout(ctx, stopTelemetryBound)
 	defer cancel()
 
 	err := service.Stop(bounded)
@@ -783,10 +848,10 @@ func stopTelemetry(ctx context.Context, service *opentelemetry.OtelService, logg
 	if bounded.Err() != nil {
 		logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelWarn,
 			"OpenTelemetry did not stop in time: the spans and metrics that were not exported are lost",
-			slog.Duration("bound", stopTelemetryBound), cmdlog.Err(err))
+			slog.Duration("bound", stopTelemetryBound), slogkit.Err(err))
 
 		return
 	}
 
-	logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelError, "impossible to stop OpenTelemetry", cmdlog.Err(err))
+	logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelError, "impossible to stop OpenTelemetry", slogkit.Err(err))
 }

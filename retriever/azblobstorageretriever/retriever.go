@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -46,7 +45,7 @@ type Retriever struct {
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
-func (r *Retriever) Init(_ context.Context, _ *slog.Logger) error {
+func (r *Retriever) Init(_ context.Context, _ *string) error {
 	if r.AccountName == "" {
 		return errUnableToConnectTo
 	}

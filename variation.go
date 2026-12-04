@@ -1,4 +1,4 @@
-package ffclient
+package semaphore
 
 import (
 	"context"
@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/evaluation"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -37,7 +37,7 @@ var errNotPresentOrDisabled = errors.New("is not present or disabled")
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) BoolVariation(
+func (g *Client) BoolVariation(
 	flagKey string,
 	ctx ffcontext.Context,
 	defaultValue bool,
@@ -51,7 +51,7 @@ func (g *GoFeatureFlag) BoolVariation(
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) BoolVariationDetails(
+func (g *Client) BoolVariationDetails(
 	flagKey string,
 	ctx ffcontext.Context,
 	defaultValue bool,
@@ -66,7 +66,7 @@ func (g *GoFeatureFlag) BoolVariationDetails(
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) IntVariation(
+func (g *Client) IntVariation(
 	flagKey string,
 	ctx ffcontext.Context,
 	defaultValue int,
@@ -80,7 +80,7 @@ func (g *GoFeatureFlag) IntVariation(
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) IntVariationDetails(flagKey string, ctx ffcontext.Context, defaultValue int,
+func (g *Client) IntVariationDetails(flagKey string, ctx ffcontext.Context, defaultValue int,
 ) (model.VariationResult[int], error) {
 	res, err := getVariation(g, flagKey, ctx, defaultValue, "int")
 	notifyVariation(g, flagKey, ctx, res)
@@ -92,7 +92,7 @@ func (g *GoFeatureFlag) IntVariationDetails(flagKey string, ctx ffcontext.Contex
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) Float64Variation(
+func (g *Client) Float64Variation(
 	flagKey string,
 	ctx ffcontext.Context,
 	defaultValue float64,
@@ -106,7 +106,7 @@ func (g *GoFeatureFlag) Float64Variation(
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) Float64VariationDetails(
+func (g *Client) Float64VariationDetails(
 	flagKey string,
 	ctx ffcontext.Context,
 	defaultValue float64,
@@ -121,7 +121,7 @@ func (g *GoFeatureFlag) Float64VariationDetails(
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) StringVariation(
+func (g *Client) StringVariation(
 	flagKey string,
 	ctx ffcontext.Context,
 	defaultValue string,
@@ -135,7 +135,7 @@ func (g *GoFeatureFlag) StringVariation(
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) StringVariationDetails(
+func (g *Client) StringVariationDetails(
 	flagKey string,
 	ctx ffcontext.Context,
 	defaultValue string,
@@ -146,11 +146,11 @@ func (g *GoFeatureFlag) StringVariationDetails(
 	return res, err
 }
 
-// JSONArrayVariation return the value of the flag in []interface{}.
+// JSONArrayVariation return the value of the flag in []any.
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) JSONArrayVariation(
+func (g *Client) JSONArrayVariation(
 	flagKey string, ctx ffcontext.Context, defaultValue []any,
 ) ([]any, error) {
 	res, err := g.JSONArrayVariationDetails(flagKey, ctx, defaultValue)
@@ -158,11 +158,11 @@ func (g *GoFeatureFlag) JSONArrayVariation(
 	return res.Value, err
 }
 
-// JSONArrayVariationDetails return the details of the evaluation for []interface{} flag.
+// JSONArrayVariationDetails return the details of the evaluation for []any flag.
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) JSONArrayVariationDetails(
+func (g *Client) JSONArrayVariationDetails(
 	flagKey string,
 	ctx ffcontext.Context,
 	defaultValue []any,
@@ -176,11 +176,11 @@ func (g *GoFeatureFlag) JSONArrayVariationDetails(
 	return res, err
 }
 
-// JSONVariation return the value of the flag in map[string]interface{}.
+// JSONVariation return the value of the flag in map[string]any.
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) JSONVariation(
+func (g *Client) JSONVariation(
 	flagKey string, ctx ffcontext.Context, defaultValue map[string]any,
 ) (map[string]any, error) {
 	res, err := g.JSONVariationDetails(flagKey, ctx, defaultValue)
@@ -188,11 +188,11 @@ func (g *GoFeatureFlag) JSONVariation(
 	return res.Value, err
 }
 
-// JSONVariationDetails return the details of the evaluation for []interface{} flag.
+// JSONVariationDetails return the details of the evaluation for []any flag.
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) JSONVariationDetails(
+func (g *Client) JSONVariationDetails(
 	flagKey string,
 	ctx ffcontext.Context,
 	defaultValue map[string]any,
@@ -214,7 +214,7 @@ func (g *GoFeatureFlag) JSONVariationDetails(
 // only serialises it, the copy would cost an allocation per evaluation): never modify it. The typed
 // JSONVariation and JSONArrayVariation methods return a copy. The metadata always belongs to the caller.
 // Note: Use this function only if you are using multiple semaphore instances.
-func (g *GoFeatureFlag) RawVariation(
+func (g *Client) RawVariation(
 	flagKey string,
 	ctx ffcontext.Context,
 	sdkDefaultValue any,
@@ -251,7 +251,7 @@ func ownedArray(val []any) []any {
 
 // getFlagFromCache try to get the flag from the cache.
 // It returns an error if the cache is not init or if the flag is not present or disabled.
-func (g *GoFeatureFlag) getFlagFromCache(flagKey string) (*flagdef.InternalFlag, error) {
+func (g *Client) getFlagFromCache(flagKey string) (*flagdef.InternalFlag, error) {
 	f, err := g.retrieverManager.GetFlag(flagKey)
 	if err != nil {
 		return f, fmt.Errorf("flag %v %w", flagKey, errNotPresentOrDisabled)
@@ -261,7 +261,7 @@ func (g *GoFeatureFlag) getFlagFromCache(flagKey string) (*flagdef.InternalFlag,
 }
 
 // CollectEventData is collecting events and sending them to the data exporter to be stored.
-func (g *GoFeatureFlag) CollectEventData(event *exporter.FeatureEvent) {
+func (g *Client) CollectEventData(event *exporter.FeatureEvent) {
 	if g != nil && g.featureEventDataExporter != nil {
 		// Add event in the exporter
 		g.featureEventDataExporter.AddEvent(event)
@@ -269,7 +269,7 @@ func (g *GoFeatureFlag) CollectEventData(event *exporter.FeatureEvent) {
 }
 
 // queueEvents adds the events in the exporter without waiting for a flush (see exporter.Manager.QueueEvents).
-func (g *GoFeatureFlag) queueEvents(events []*exporter.FeatureEvent) {
+func (g *Client) queueEvents(events []*exporter.FeatureEvent) {
 	if g.featureEventDataExporter == nil {
 		return
 	}
@@ -278,7 +278,7 @@ func (g *GoFeatureFlag) queueEvents(events []*exporter.FeatureEvent) {
 }
 
 // CollectTrackingEventData is collecting tracking events and sending them to the data exporter to be stored.
-func (g *GoFeatureFlag) CollectTrackingEventData(event *exporter.TrackingEvent) {
+func (g *Client) CollectTrackingEventData(event *exporter.TrackingEvent) {
 	if g != nil && g.trackingEventDataExporter != nil {
 		// Add event in the exporter
 		g.trackingEventDataExporter.AddEvent(event)
@@ -288,7 +288,7 @@ func (g *GoFeatureFlag) CollectTrackingEventData(event *exporter.TrackingEvent) 
 // notifyVariation is logging the evaluation result for a flag
 // if no logger is provided in the configuration we are not logging anything.
 func notifyVariation[T model.JSONType](
-	client *GoFeatureFlag,
+	client *Client,
 	flagKey string,
 	ctx ffcontext.Context,
 	result model.VariationResult[T],
@@ -308,7 +308,7 @@ func notifyVariation[T model.JSONType](
 			result.Failed,
 			result.Version,
 			"SERVER",
-			ctx.ExtractGOFFProtectedFields().ExporterMetadata,
+			ctx.ExtractProtectedFields().ExporterMetadata,
 		)
 		client.enqueueEvent(event)
 	}
@@ -317,7 +317,7 @@ func notifyVariation[T model.JSONType](
 // getVariation is the internal generic func that handle the logic of a variation the result will always
 // contain a valid model.VariationResult.
 func getVariation[T model.JSONType](
-	client *GoFeatureFlag,
+	client *Client,
 	flagKey string,
 	evaluationCtx ffcontext.Context,
 	sdkDefaultValue T,
@@ -391,7 +391,7 @@ func getVariation[T model.JSONType](
 
 // startEventWorker starts the goroutines that move the evaluation events from the queue to the
 // exporters. It does nothing when there is no exporter for the evaluation events.
-func (g *GoFeatureFlag) startEventWorker(ctx context.Context) {
+func (g *Client) startEventWorker(ctx context.Context) {
 	if g.featureEventDataExporter == nil {
 		return
 	}
@@ -421,7 +421,7 @@ const eventBatchSize = 256
 // runEventWorker moves the events of the queue to the exporters until the client is closed,
 // then drains what is left in the queue. The events that are already waiting are handed over
 // together, which takes the lock of the exporter's store once per batch instead of once per event.
-func (g *GoFeatureFlag) runEventWorker() {
+func (g *Client) runEventWorker() {
 	defer g.evalExporterWg.Done()
 
 	batch := make([]*exporter.FeatureEvent, 0, eventBatchSize)
@@ -462,7 +462,7 @@ func (g *GoFeatureFlag) runEventWorker() {
 // enqueueEvent hands the event to the worker without ever blocking the evaluation. The caller checked that the
 // client has an exporter, so startEventWorker made the queue.
 // If the queue is full the event is dropped and counted.
-func (g *GoFeatureFlag) enqueueEvent(event *exporter.FeatureEvent) {
+func (g *Client) enqueueEvent(event *exporter.FeatureEvent) {
 	g.eventAdmission.RLock()
 
 	if g.closing {
@@ -495,7 +495,7 @@ const dropLogInterval = 10 * time.Second
 // reportDrops writes (at most once every dropLogInterval) the warning about the events dropped
 // because the queue was full. It runs in its own goroutine, which is not waited by Close, so that
 // a slow or blocked log sink never delays an evaluation, a worker or the shutdown.
-func (g *GoFeatureFlag) reportDrops(ctx context.Context) {
+func (g *Client) reportDrops(ctx context.Context) {
 	// the warnings outlive the initialization, so they keep the values of ctx but not its cancellation.
 	logCtx := context.WithoutCancel(ctx)
 
@@ -524,7 +524,7 @@ func (g *GoFeatureFlag) reportDrops(ctx context.Context) {
 // DroppedEvents returns the number of events that have been dropped since the start because the
 // exporters were not able to keep up (queue between the evaluations and the exporters full, or
 // exporter queue at its MaxQueuedEvents limit). It is 0 in a healthy setup.
-func (g *GoFeatureFlag) DroppedEvents() int64 {
+func (g *Client) DroppedEvents() int64 {
 	if g == nil {
 		return 0
 	}
@@ -544,7 +544,7 @@ func (g *GoFeatureFlag) DroppedEvents() int64 {
 // evaluationEnrichment returns the evaluation context enrichment of the configuration with the
 // environment ("env") merged in. It is built once and must be treated as read-only: the
 // evaluations are concurrent.
-func (g *GoFeatureFlag) evaluationEnrichment() map[string]any {
+func (g *Client) evaluationEnrichment() map[string]any {
 	g.enrichmentOnce.Do(func() {
 		enrichment := maps.Clone(g.config.EvaluationContextEnrichment)
 		if g.config.Environment != "" {

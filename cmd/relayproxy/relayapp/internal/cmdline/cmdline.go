@@ -11,8 +11,8 @@ import (
 
 	"github.com/alecthomas/kong"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 )
 
 // ErrUsage is wrapped by the error of command line flags that do not parse.
@@ -104,7 +104,7 @@ func printHelp(_ kong.HelpOptions, ctx *kong.Context) error {
 // helpVars are the help texts of the flags: each names the setting and its environment variable.
 func helpVars() kong.Vars {
 	return kong.Vars{
-		"helpCacheDir":  "controlPlane.cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
+		"helpCacheDir":  "cacheDir, empty for no cache directory (or " + bootstrap.EnvCacheDir + ")",
 		"helpConfig":    "Location of the bootstrap file (or " + bootstrap.EnvConfig + ")",
 		"helpLogLevel":  "observability.logging.level (or " + bootstrap.EnvLogLevel + ")",
 		"helpLogFormat": "observability.logging.format (or " + bootstrap.EnvLogFormat + ")",

@@ -65,7 +65,7 @@ func TestCmdExist(t *testing.T) {
 		{
 			name: "evaluate command should exist",
 			args: []string{
-				cmdEvaluate, flagConfig, "../evaluate/testdata/flag.goff.yaml",
+				cmdEvaluate, "--path", "../evaluate/testdata/flag.goff.yaml",
 				"--ctx", `{"targetingKey": "user-123"}`, flagFormat, formatYAML,
 			},
 			wantOut: `{

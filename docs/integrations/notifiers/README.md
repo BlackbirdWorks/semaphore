@@ -42,14 +42,20 @@ Semaphore does not verify this value, so update it on every change or notificati
 
 ## Custom notifier
 
-To build a custom notifier, implement the `notifier.Notifier` interface. `Notify` receives a `notifier.DiffCache` describing the added, updated, and deleted flags:
+To build a custom notifier, implement the `notifier.Notifier` interface. `Notify` receives a context and a `notifier.DiffCache` describing the added, updated, and deleted flags. Use the context
+for your outgoing request (`http.NewRequestWithContext`): it ends when the relay shuts down, and the logger of the
+relay is in it (`logctx.From(ctx)`):
 
 ```go
-import "github.com/blackbirdworks/semaphore/notifier"
+import (
+    "context"
+
+    "github.com/blackbirdworks/semaphore/notifier"
+)
 
 type Notifier struct{}
 
-func (c *Notifier) Notify(diff notifier.DiffCache) error {
+func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
     // ...
     return nil
 }

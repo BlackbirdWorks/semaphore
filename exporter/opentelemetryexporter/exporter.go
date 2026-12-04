@@ -8,14 +8,14 @@ import (
 	"sync"
 	"time"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const (
@@ -32,7 +32,8 @@ const (
 
 // Exporter sends evaluation events as OpenTelemetry logs.
 type Exporter struct {
-	// TracerProvider is where the tracer comes from. Default: the global OpenTelemetry provider.
+	// TracerProvider is where the tracer comes from: the relay gives it the one of its OpenTelemetry service. Without
+	// one the exporter records nothing; it never reads the global provider.
 	TracerProvider trace.TracerProvider
 	tracer         trace.Tracer
 	// TracerName allows overriding the OpenTelemetry tracer name.
@@ -44,11 +45,8 @@ type Exporter struct {
 // Export sends the events as OpenTelemetry logs.
 func (e *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
-	logger = nilguard.LoggerOrDiscard(logger)
-
 	e.init()
 
 	for _, evt := range events {
@@ -57,7 +55,7 @@ func (e *Exporter) Export(
 			continue
 		}
 
-		e.createSpan(ctx, featureEvent, logger)
+		e.createSpan(ctx, featureEvent)
 	}
 
 	return nil
@@ -81,11 +79,12 @@ func (e *Exporter) init() {
 			return
 		}
 
-		e.tracer = otel.Tracer(e.TracerName)
+		e.tracer = noop.NewTracerProvider().Tracer(e.TracerName)
 	})
 }
 
-func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent, logger *slog.Logger) {
+func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent) {
+	logger := logctx.From(ctx)
 	startTime := time.Unix(event.CreationDate, 0)
 
 	_, span := e.tracer.Start(
@@ -113,13 +112,11 @@ func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent,
 	if event.Value != nil {
 		b, err := jsonv2.Marshal(event.Value, jsonkit.Wire())
 		if err != nil {
-			if logger != nil {
-				logger.DebugContext(
-					ctx,
-					"failed to marshal feature flag value for otel attribute",
-					slog.Any("error", err),
-				)
-			}
+			logger.DebugContext(
+				ctx,
+				"failed to marshal feature flag value for otel attribute",
+				slog.Any("error", err),
+			)
 		} else {
 			attributes = append(attributes, attribute.String("feature_flag.value", string(b)))
 		}

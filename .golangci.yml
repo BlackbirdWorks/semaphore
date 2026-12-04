@@ -1,5 +1,5 @@
 # Mirrors BlackbirdWorks/gopherstack .golangci.yml (golangci-lint v2.15.0, the
-# version pinned in the Makefile as GOLANGCI_LINT_VERSION): same linters, same settings, same
+# version pinned in Taskfile.yml as GOLANGCI_LINT_VERSION): same linters, same settings, same
 # thresholds, same formatters (goimports + golines, 120 columns).
 #
 # Deliberate differences from gopherstack:
@@ -275,9 +275,9 @@ linters:
             - "$all"
           deny:
             - pkg: go.uber.org/zap
-              desc: Use log/slog, the logger is built by cmdhelpers/cmdlog (zap was removed, see issue #36)
+              desc: Use log/slog, the logger is built by pkgs/slogkit (zap was removed, see issue #36)
             - pkg: github.com/jsternberg/zap-logfmt
-              desc: Use log/slog, cmdhelpers/cmdlog writes the logfmt format itself
+              desc: Use log/slog, pkgs/slogkit writes the logfmt format itself
             - pkg: github.com/samber/slog-zap
               desc: Use log/slog, there is no zap logger to bridge to
         "no echo, gin, swaggo":
@@ -296,13 +296,13 @@ linters:
           deny:
             - pkg: math/rand$
               desc: Use math/rand/v2 instead, see https://go.dev/blog/randv2
-        "controlplane is dependency-light":
+        "flagspec is dependency-light":
           # The public document format package: its production files import only the standard library and
           # gopkg.in/yaml.v3, so an external control plane can import it cheaply (see issue #11). Only the files
           # of the root package: the optional subpackages (flagcheck, s3publish) may import the engine and the
           # AWS SDK.
           files:
-            - "${base-path}/controlplane/*.go"
+            - "${base-path}/flagspec/*.go"
             - "!$test"
           allow:
             - $gostd
@@ -379,19 +379,19 @@ linters:
         - ^google\.golang\.org/protobuf/.+Options$
         - ^gopkg\.in/yaml\.v3\.Node$
       enforce-patterns:
-        - ^github\.com/blackbirdworks/semaphore/cmd/relayproxy/api/middleware\.(KeyAuthConfig|PrometheusConfig)$
-        - ^github\.com/blackbirdworks/semaphore/cmd/relayproxy/metric\.MetricsOpts$
+        - ^github\.com/blackbirdworks/semaphore/internal/relay/api/middleware\.(KeyAuthConfig|PrometheusConfig)$
+        - ^github\.com/blackbirdworks/semaphore/internal/relay/metric\.MetricsOpts$
         - ^github\.com/blackbirdworks/semaphore/exporter\.Config$
         - ^github\.com/blackbirdworks/semaphore/exporter/(kafka|kinesis)exporter\.Settings$
         - ^github\.com/blackbirdworks/semaphore/exporter\.(FeatureEvent|TrackingEvent)$
         - ^github\.com/blackbirdworks/semaphore/internal/folderloader\.Options$
         - ^github\.com/blackbirdworks/semaphore/internal/flagstate\.(AllFlags|FlagState)$
         - ^github\.com/blackbirdworks/semaphore/retriever\.ManagerConfig$
-        - ^github\.com/blackbirdworks/semaphore/cmdhelpers/manifest/model\.(FlagManifest|FlagDefinition)$
+        - ^github\.com/blackbirdworks/semaphore/internal/flagmanifest/model\.(FlagManifest|FlagDefinition)$
         - ^github\.com/blackbirdworks/semaphore/modules/core/dto\.(DTO|DTOv1|ExperimentationDto)$
         - ^github\.com/blackbirdworks/semaphore/modules/core/model\.(VariationResult|RawVarResult)$
-        - ^github\.com/blackbirdworks/semaphore/cmd/relayproxy/model\..*(Response|ResponseError)$
-        - ^github\.com/blackbirdworks/semaphore/cmd/relayproxy/handler/.*\.(.*Response|.*Output)$
+        - ^github\.com/blackbirdworks/semaphore/internal/relay/model\..*(Response|ResponseError)$
+        - ^github\.com/blackbirdworks/semaphore/internal/relay/handler/.*\.(.*Response|.*Output)$
       # Check only types matching enforce-patterns (or //exhaustruct:enforce).
       explicit-mode: true
       # Allows empty structures in return statements.
@@ -657,15 +657,11 @@ linters:
       - std-error-handling
       - common-false-positives
     rules:
-      # documentation stubs of the OpenAPI document (long example lines, never executed)
-      - path: 'cmd/relayproxy/modeldocs/'
-        linters: [ lll, godot, gochecknoglobals ]
       - path: '_test\.go'
+        # Owner's decision of 2026-12-05. gosec: findings in tests have no honest fix (test credentials, weak random
+        # for fixtures). funlen: table tests are long by nature. dupl: tests of the same behaviour over two kinds
+        # read better duplicated. gocognit is enforced in tests.
         linters:
-          - exhaustruct_v5
-          - cyclop
           - dupl
           - funlen
-          - gocognit
           - gosec
-          - wrapcheck

@@ -76,7 +76,7 @@ func TestRetriever_SharesTheRegistryOfTheCaller(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := tt.r.Init(t.Context(), nil, nil)
+			err := tt.r.Init(t.Context(), nil)
 
 			require.EqualError(t, err, tt.wantErr)
 			require.NotNil(t, tt.r.Pools, "the retriever always has a registry after Init")

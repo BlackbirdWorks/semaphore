@@ -51,71 +51,88 @@ func benchFlagsMap(tb testing.TB, n int) map[string]dto.DTO {
 func BenchmarkGetFlag(b *testing.B) {
 	for _, numFlags := range []int{10, 1000} {
 		flags := benchFlags(b, numFlags)
-		b.Run(fmt.Sprintf("flags=%d/serial", numFlags), func(b *testing.B) {
-			cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			_ = cacheMgr.UpdateCache(flags, nil, false)
-
-			b.ReportAllocs()
-			b.ResetTimer()
-
-			for range b.N {
-				_, err := cacheMgr.GetFlag(flagFive)
-				if err != nil {
-					require.NoError(b, err)
-				}
-			}
-		})
-		b.Run(fmt.Sprintf("flags=%d/parallel", numFlags), func(b *testing.B) {
-			cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			_ = cacheMgr.UpdateCache(flags, nil, false)
-
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.RunParallel(func(pb *testing.PB) {
-				for pb.Next() {
-					_, err := cacheMgr.GetFlag(flagFive)
-					if err != nil {
-						assert.NoError(b, err)
-
-						return
-					}
-				}
-			})
-		})
+		b.Run(fmt.Sprintf("flags=%d/serial", numFlags), func(b *testing.B) { benchGetFlagSerial(b, flags) })
+		b.Run(fmt.Sprintf("flags=%d/parallel", numFlags), func(b *testing.B) { benchGetFlagParallel(b, flags) })
 		b.Run(fmt.Sprintf("flags=%d/parallel-with-updates", numFlags), func(b *testing.B) {
-			cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-			_ = cacheMgr.UpdateCache(flags, nil, false)
-
-			var (
-				stop atomic.Bool
-				wg   sync.WaitGroup
-			)
-			wg.Go(func() {
-				for !stop.Load() {
-					_ = cacheMgr.UpdateCache(flags, nil, false)
-				}
-			})
-			b.ReportAllocs()
-			b.ResetTimer()
-			b.RunParallel(func(pb *testing.PB) {
-				var cachedFlag flagdef.Flag
-
-				for pb.Next() {
-					var err error
-
-					cachedFlag, err = cacheMgr.GetFlag(flagFive)
-					if err != nil {
-						assert.NoError(b, err)
-
-						return
-					}
-				}
-
-				_ = cachedFlag
-			})
-			b.StopTimer()
-			stop.Store(true)
-			wg.Wait()
+			benchGetFlagParallelWithUpdates(b, flags)
 		})
 	}
+}
+
+// benchGetFlagSerial looks the flag up again and again on one goroutine.
+func benchGetFlagSerial(b *testing.B, flags map[string]dto.DTO) {
+	b.Helper()
+
+	cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
+	cacheMgr.UpdateCache(flags, nil, false)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	for range b.N {
+		_, err := cacheMgr.GetFlag(flagFive)
+		if err != nil {
+			require.NoError(b, err)
+		}
+	}
+}
+
+// benchGetFlagParallel looks the flag up from all the cores.
+func benchGetFlagParallel(b *testing.B, flags map[string]dto.DTO) {
+	b.Helper()
+
+	cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
+	cacheMgr.UpdateCache(flags, nil, false)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			_, err := cacheMgr.GetFlag(flagFive)
+			if err != nil {
+				assert.NoError(b, err)
+
+				return
+			}
+		}
+	})
+}
+
+// benchGetFlagParallelWithUpdates looks the flag up from all the cores while another goroutine replaces the cache.
+func benchGetFlagParallelWithUpdates(b *testing.B, flags map[string]dto.DTO) {
+	b.Helper()
+
+	cacheMgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
+	cacheMgr.UpdateCache(flags, nil, false)
+
+	var (
+		stop atomic.Bool
+		wg   sync.WaitGroup
+	)
+	wg.Go(func() {
+		for !stop.Load() {
+			cacheMgr.UpdateCache(flags, nil, false)
+		}
+	})
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		var cachedFlag flagdef.Flag
+
+		for pb.Next() {
+			var err error
+
+			cachedFlag, err = cacheMgr.GetFlag(flagFive)
+			if err != nil {
+				assert.NoError(b, err)
+
+				return
+			}
+		}
+
+		_ = cachedFlag
+	})
+	b.StopTimer()
+	stop.Store(true)
+	wg.Wait()
 }

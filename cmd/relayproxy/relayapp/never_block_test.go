@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -124,7 +124,7 @@ func awaitApplied(t *testing.T, rig *relayRig, gen uint64) {
 	for {
 		select {
 		case res := <-rig.rounds:
-			if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen-rig.baseGen {
+			if res.Outcome == flagruntime.OutcomeApplied && res.Generation == gen-rig.baseGen+rig.extraGen {
 				return
 			}
 		case <-timeout:

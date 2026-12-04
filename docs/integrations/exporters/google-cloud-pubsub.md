@@ -27,15 +27,12 @@ The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `ev
 
 ## Configure the Go module
 
-Add the following configuration to your `ffclient.Config{}` object:
-
-> [!NOTE]
-> **Migration from v1**: If you are migrating from the legacy `pubsubexporter` (v1), change the import and struct name from `pubsubexporter.Exporter` to `pubsubexporterv2.Exporter`. The v2 exporter uses `cloud.google.com/go/pubsub/v2` for improved performance and additional features.
+Add the following configuration to your `semaphore.Config{}` object:
 
 ```go
-ffConfig := ffclient.Config{
+ffConfig := semaphore.Config{
     // ...
-    DataExporter: ffclient.DataExporter{
+    DataExporter: semaphore.DataExporter{
         // ...
         Exporter: &pubsubexporterv2.Exporter{
             ProjectID:             "project-id", // required
@@ -47,7 +44,7 @@ ffConfig := ffclient.Config{
     },
     // ...
 }
-client, err := ffclient.New(ffConfig)
+client, err := semaphore.New(ffConfig)
 defer client.Close()
 ```
 

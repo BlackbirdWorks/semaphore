@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Print the import paths of the root-module packages that belong to a test group.
-# CI and `make test-*` both use it, so a package can never fall between jobs.
+# CI and `task test-*` both use it, so a package can never fall between jobs.
 #
-#   unit-cmd        cmd/...
+#   unit-cmd        cmd/... internal/relay/...
 #   unit-plugins    exporter/... retriever/... notifier/...
 #   unit-rest       every other package
 #   unit-all        every package (the three groups above together)
@@ -26,9 +26,9 @@ cd "$root"
 mod=$(go list -f '{{.Module.Path}}' .)
 all_pkgs() { go list ./...; }
 
-unit_cmd()     { all_pkgs | grep -E "^${mod}/cmd(/|$)" || true; }
+unit_cmd()     { all_pkgs | grep -E "^${mod}/(cmd|internal/relay)(/|$)" || true; }
 unit_plugins() { all_pkgs | grep -E "^${mod}/(exporter|retriever|notifier)(/|$)" || true; }
-unit_rest()    { all_pkgs | grep -vE "^${mod}/(cmd|exporter|retriever|notifier)(/|$)" || true; }
+unit_rest()    { all_pkgs | grep -vE "^${mod}/(cmd|internal/relay|exporter|retriever|notifier)(/|$)" || true; }
 
 # One line per Test function of the root module, as "<import path> <only|any> <file> <E2E|PLAIN>":
 #   only   the file is compiled with -tags=docker and not without it, whatever its build line looks like

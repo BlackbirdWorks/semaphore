@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -31,7 +32,7 @@ func call(t *testing.T, srv *dynamofake.Server, target, auth, body string) (int,
 	req.Header.Set("X-Amz-Target", target)
 	req.Header.Set("Authorization", auth)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = resp.Body.Close() }()
@@ -175,6 +176,37 @@ func TestServer_Requests(t *testing.T) {
 	}, srv.Requests())
 }
 
+func TestServer_Reached(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	srv.SetTable("t", `{"a":{"S":"1"}}`)
+
+	second := srv.Reached(2)
+	alreadyMet := srv.Reached(0)
+
+	assert.True(t, closed(alreadyMet), "no request is needed for zero")
+	assert.False(t, closed(second), "no request was seen")
+
+	call(t, srv, scanTarget, signed, `{"TableName":"t"}`)
+	assert.False(t, closed(second), "one request was seen")
+
+	call(t, srv, scanTarget, signed, `{"TableName":"t"}`)
+	assert.True(t, closed(second), "two requests were seen")
+	assert.True(t, closed(srv.Reached(2)), "a request count that is met is closed at once")
+	assert.False(t, closed(srv.Reached(3)), "a third request was not seen")
+}
+
+// closed tells whether ch is closed, without waiting.
+func closed(ch <-chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
 func TestServer_EndlessAndStall(t *testing.T) {
 	t.Parallel()
 
@@ -196,7 +228,7 @@ func TestServer_EndlessAndStall(t *testing.T) {
 
 	req.Header.Set("X-Amz-Target", scanTarget)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err, "the headers come at once")
 
 	defer func() { _ = resp.Body.Close() }()

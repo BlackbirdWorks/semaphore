@@ -541,6 +541,8 @@ func usesChain(creds *Credentials) bool {
 	return false
 }
 
+// retryer sets the options of the retry policy of the AWS SDK, which owns the loop, its jitter and its token bucket:
+// there is no retry loop of ours, so poller.Backoff does not apply.
 func retryer(retries Retry) func() aws.Retryer {
 	return func() aws.Retryer {
 		return retry.NewStandard(func(opts *retry.StandardOptions) {

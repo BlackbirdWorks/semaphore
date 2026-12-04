@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -20,9 +22,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
+	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -70,9 +72,17 @@ func (c *readSignalConn) Read(buf []byte) (int, error) {
 		c.reads <- c.Conn.RemoteAddr().String()
 	}
 
-	n, err := c.Conn.Read(buf)
+	read, err := c.Conn.Read(buf)
 
-	return n, err
+	if errors.Is(err, io.EOF) {
+		return read, io.EOF
+	}
+
+	if err != nil {
+		return read, fmt.Errorf("read: %w", err)
+	}
+
+	return read, nil
 }
 
 // slowRequest is an evaluation whose body is sent in two parts.
@@ -270,12 +280,64 @@ func TestShutdownKeepsServingDuringTheDrainDelay(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the API answers during the drain delay")
 	assert.NotNil(t, value)
 
+	status, body = doRequest(t, http.MethodGet, rig.opsURL+"/livez", "", nil)
+	assert.Equal(t, http.StatusOK, status, "the liveness stays alive while the relay shuts down")
+	assert.JSONEq(t, `{"live":true}`, body)
+
 	assert.Empty(t, rig.timeoutFor, "the timeout of the stop has not started during the drain delay")
 
 	close(release)
 
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
 	assert.Equal(t, 0, rig.awaitCode())
+}
+
+// A request that is in flight when the shutdown starts finishes after the drain delay, not before: the drain delay does
+// not cut it, and the timeout of the stop only starts when the delay is over.
+func TestShutdownLetsARequestInFlightFinishAcrossTheDrainDelay(t *testing.T) {
+	t.Parallel()
+
+	delays := make(chan time.Duration, 1)
+	release := make(chan struct{})
+	reads := make(chan string, 64)
+	rig := startRelay(t, &rigOptions{
+		extra: drainExtra,
+		reads: reads,
+		drainWait: func(ctx context.Context, delay time.Duration) error {
+			delays <- delay
+
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return fmt.Errorf("test gate: %w", ctx.Err())
+			}
+		},
+	})
+	rig.awaitGeneration(1)
+
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+
+	slow := startSlowRequest(t, rig, reads)
+
+	rig.cancel()
+	assert.Equal(t, 20*time.Second, <-delays)
+
+	// the drain delay is running: the request is still in flight, and it is served
+	assert.Empty(t, rig.timeoutFor, "the timeout of the stop has not started during the drain delay")
+	assert.Equal(t, http.StatusOK, slow.finish(t), "the request in flight was served during the drain delay")
+
+	close(release)
+
+	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+	assert.Equal(t, 0, rig.awaitCode())
+	assert.NotContains(t, rig.stderr.String(), "stopped hard")
 }
 
 // A start that failed (the port is in use) skips the drain delay: nothing serves, so there is nothing to drain.
@@ -320,6 +382,8 @@ func TestShutdownIsBoundedWhileTheStartIsHeld(t *testing.T) {
 
 	rig.cancel()
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+	(<-rig.timeoutEnd)()
+	// the rest of the shutdown has its own context, from what was left when the servers stopped: ended too
 	(<-rig.timeoutEnd)()
 
 	assert.Equal(t, 1, rig.awaitCode())
@@ -585,7 +649,10 @@ func labelled(label string) string {
 	var out strings.Builder
 
 	for block := range strings.SplitSeq(dump.String(), "\n\n") {
-		if strings.Contains(block, fmt.Sprintf("%q:%q", rigLabel, label)) {
+		// the loop of os/signal is the runtime's, started by the first Notify of the process: it takes the labels of
+		// the goroutine that called it, whichever test that was, and it never ends
+		if strings.Contains(block, fmt.Sprintf("%q:%q", rigLabel, label)) &&
+			!strings.Contains(block, "os/signal.loop") {
 			out.WriteString(block + "\n\n")
 		}
 	}
@@ -636,16 +703,42 @@ func TestRun_ShutdownSettingsOfTheFile(t *testing.T) {
 //
 //nolint:paralleltest // a real signal reaches every watching context of the process: the rows must not overlap
 func TestRealSignals(t *testing.T) {
-	tests := []struct {
-		name      string
-		extra     string
-		wantNoLog string
-		wantLog   []string
-		signals   []syscall.Signal
-		wantCode  int
-		failStart bool
-		reload    bool
-	}{
+	for _, tt := range realSignalCases() {
+		t.Run(tt.name, func(t *testing.T) {
+			run := startSignalRelay(t, &tt)
+			run.awaitRunning(t, &tt)
+
+			if tt.reload {
+				requestReload(t, run.opsAddress, run.stderr)
+			}
+
+			run.deliver(t, &tt)
+
+			awaitExit(t, run.done, tt.wantCode, run.stderr)
+
+			assertSteps(t, run.stderr.String(), tt.wantLog)
+
+			if tt.wantNoLog != "" {
+				assert.NotContains(t, run.stderr.String(), tt.wantNoLog)
+			}
+		})
+	}
+}
+
+// realSignalCase is one row of TestRealSignals.
+type realSignalCase struct {
+	name      string
+	extra     string
+	wantNoLog string
+	wantLog   []string
+	signals   []syscall.Signal
+	wantCode  int
+	failStart bool
+	reload    bool
+}
+
+func realSignalCases() []realSignalCase {
+	return []realSignalCase{
 		{
 			// SIGHUP asks for a reload of the file: it is queued and the relay keeps serving until the stop request
 			name: "SIGHUP reloads and the relay keeps serving", reload: true,
@@ -674,113 +767,126 @@ func TestRealSignals(t *testing.T) {
 			wantNoLog: "stopped hard",
 		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			(&store{t: t, dir: dir}).publish(1)
+}
 
-			cfg := filepath.Join(t.TempDir(), "bootstrap.yaml")
-			require.NoError(t, os.WriteFile(cfg, []byte(bootstrapDoc(dir, tt.extra)), 0o600))
+// signalRun is a relay started by startSignalRelay.
+type signalRun struct {
+	ctxDone    <-chan struct{} // closed when the run context of the relay ended
+	stderr     *syncBuffer
+	draining   chan struct{}
+	release    chan struct{}
+	done       chan int
+	opsAddress string
+}
 
-			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-			require.NoError(t, err)
+// startSignalRelay runs the relay of the row in a goroutine, on listeners that are open from the start.
+func startSignalRelay(t *testing.T, tt *realSignalCase) *signalRun {
+	t.Helper()
 
-			t.Cleanup(func() { _ = listener.Close() }) // already closed by the relay when the test passes
+	dir := t.TempDir()
+	(&store{t: t, dir: dir}).publish(1)
 
-			// the probes are served by the ops listener, which a failed start does not reach
-			opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-			require.NoError(t, err)
+	cfg := filepath.Join(t.TempDir(), "bootstrap.yaml")
+	require.NoError(t, os.WriteFile(cfg, []byte(bootstrapDoc(dir, tt.extra)), 0o600))
 
-			t.Cleanup(func() { _ = opsListener.Close() })
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
 
-			opsAddress := opsListener.Addr().String()
-			args := []string{"--config", cfg}
+	t.Cleanup(func() { _ = listener.Close() }) // already closed by the relay when the test passes
 
-			if !tt.failStart {
-				args = append(args, "--ops-listen="+opsAddress)
-			}
+	// the probes are served by the ops listener, which a failed start does not reach
+	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
 
-			ctx, stop := signal.NotifyContext(t.Context(), syscall.SIGTERM)
-			defer stop()
+	t.Cleanup(func() { _ = opsListener.Close() })
 
-			var stderr syncBuffer
+	opsAddress := opsListener.Addr().String()
+	args := []string{"--config", cfg}
 
-			draining := make(chan struct{})
-			release := make(chan struct{})
-			done := make(chan int, 1)
+	if !tt.failStart {
+		args = append(args, "--ops-listen="+opsAddress)
+	}
 
-			go func() {
-				done <- relayapp.Main(ctx, args, &syncBuffer{}, &stderr, noEnv,
-					relayapp.Build{Version: testVersion},
-					func(opts *relayapp.Options) {
-						opts.ServerOptions = []api.Option{api.WithListener(listener), api.WithMonitoringListener(opsListener)}
-						if tt.failStart {
-							opts.ServerOptions = []api.Option{
-								api.WithListenFunc(func(context.Context, string, string) (net.Listener, error) {
-									return nil, errPortInUse
-								}),
-							}
-						}
+	ctx, stop := signal.NotifyContext(t.Context(), syscall.SIGTERM)
+	t.Cleanup(stop)
 
-						// the drain delay of the real timer is long: only the second signal ends it
-						opts.OnDraining = func(context.Context) {
-							close(draining)
+	run := &signalRun{
+		ctxDone: ctx.Done(), stderr: &syncBuffer{}, opsAddress: opsAddress,
+		draining: make(chan struct{}), release: make(chan struct{}), done: make(chan int, 1),
+	}
 
-							if tt.failStart {
-								<-release // the cleanup after the failure is held until the signal arrived
-							}
-						}
-					})
-			}()
-
-			if tt.failStart {
-				// registered before the wait: the held hook is released whatever happens next
-				t.Cleanup(func() {
-					select {
-					case <-release:
-					default:
-						close(release)
+	go func() {
+		run.done <- relayapp.Main(ctx, args, &syncBuffer{}, run.stderr, noEnv,
+			relayapp.Build{Version: testVersion},
+			func(opts *relayapp.Options) {
+				opts.ServerOptions = []api.Option{api.WithListener(listener), api.WithMonitoringListener(opsListener)}
+				if tt.failStart {
+					opts.ServerOptions = []api.Option{
+						api.WithListenFunc(func(context.Context, string, string) (net.Listener, error) {
+							return nil, errPortInUse
+						}),
 					}
-				})
-
-				awaitSignal(t, draining, "the cleanup after the failure did not start", &stderr)
-			} else {
-				require.Eventually(t, func() bool { return ready(t, opsAddress) }, waitBound,
-					20*time.Millisecond, "the relay never became ready")
-			}
-
-			if tt.reload {
-				requestReload(t, opsAddress, &stderr)
-			}
-
-			require.NoError(t, syscall.Kill(os.Getpid(), tt.signals[0]))
-
-			if tt.failStart {
-				// the run context ended: the signal was seen by the first watcher only
-				select {
-				case <-ctx.Done():
-				case <-time.After(waitBound):
-					require.FailNow(t, "the run context did not end on the signal", stderr.String())
 				}
 
-				close(release)
-			}
+				// the drain delay of the real timer is long: only the second signal ends it
+				opts.OnDraining = func(context.Context) {
+					close(run.draining)
 
-			if len(tt.signals) > 1 {
-				// the shutdown context watches signals before the hook runs
-				awaitSignal(t, draining, "the shutdown did not start", &stderr)
+					if tt.failStart {
+						<-run.release // the cleanup after the failure is held until the signal arrived
+					}
+				}
+			})
+	}()
 
-				require.NoError(t, syscall.Kill(os.Getpid(), tt.signals[1]))
-			}
+	return run
+}
 
-			awaitExit(t, done, tt.wantCode, &stderr)
+// awaitRunning waits until the relay serves, or, for a failed start, until the held cleanup began.
+func (r *signalRun) awaitRunning(t *testing.T, tt *realSignalCase) {
+	t.Helper()
 
-			assertSteps(t, stderr.String(), tt.wantLog)
+	if !tt.failStart {
+		require.Eventually(t, func() bool { return ready(t, r.opsAddress) }, waitBound,
+			20*time.Millisecond, "the relay never became ready")
 
-			if tt.wantNoLog != "" {
-				assert.NotContains(t, stderr.String(), tt.wantNoLog)
-			}
-		})
+		return
+	}
+
+	// registered before the wait: the held hook is released whatever happens next
+	t.Cleanup(func() {
+		select {
+		case <-r.release:
+		default:
+			close(r.release)
+		}
+	})
+
+	awaitSignal(t, r.draining, "the cleanup after the failure did not start", r.stderr)
+}
+
+// deliver sends the signals of the row, the second one when the shutdown has begun.
+func (r *signalRun) deliver(t *testing.T, tt *realSignalCase) {
+	t.Helper()
+
+	deliverSignal(t, tt.signals[0])
+
+	if tt.failStart {
+		// the run context ended: the signal was seen by the first watcher only
+		select {
+		case <-r.ctxDone:
+		case <-time.After(waitBound):
+			require.FailNow(t, "the run context did not end on the signal", r.stderr.String())
+		}
+
+		close(r.release)
+	}
+
+	if len(tt.signals) > 1 {
+		// the shutdown context watches signals before the hook runs
+		awaitSignal(t, r.draining, "the shutdown did not start", r.stderr)
+
+		deliverSignal(t, tt.signals[1])
 	}
 }
 
@@ -833,7 +939,7 @@ func assertSteps(t *testing.T, log string, steps []string) {
 func requestReload(t *testing.T, address string, stderr *syncBuffer) {
 	t.Helper()
 
-	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
+	deliverSignal(t, syscall.SIGHUP)
 	require.Eventually(t, func() bool { return strings.Contains(stderr.String(), "reload queued") },
 		waitBound, time.Millisecond, "the reload was not queued")
 	assert.True(t, ready(t, address), "the relay keeps serving after the reload")

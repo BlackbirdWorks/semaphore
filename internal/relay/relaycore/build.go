@@ -1,0 +1,233 @@
+package relaycore
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/connection"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/filestore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/s3store"
+	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+// registerConnections loads the AWS backed connections into the factory, in name order. A file connection is no
+// client and is skipped.
+func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions) error {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
+		path := "connections." + name
+
+		spec, err := storebuild.ConnectionSpec(cfg.Connections[name], opts)
+		if err != nil {
+			return &BuildError{Path: path, Err: err}
+		}
+
+		if spec == nil {
+			continue
+		}
+
+		err = factory.Set(name, spec)
+		if err != nil {
+			return &BuildError{Path: path, Err: err}
+		}
+	}
+
+	return nil
+}
+
+// objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
+// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, redis, mongodb, postgresql and dynamodb
+// connections: a flag set file may name any of them, so each has a store (the redis client sends no command before the
+// first read). now is the clock of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
+func objectStores(
+	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
+	providers tracing.Providers, now func() time.Time,
+) (map[string]objectstore.ObjectStore, map[string]objectstore.Lister, error) {
+	stores := make(map[string]objectstore.ObjectStore)
+	listers := make(map[string]objectstore.Lister)
+	set := &storeSetting{
+		opts: opts, factory: factory, providers: providers, now: now, stores: stores,
+		listers: listers,
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
+		conn := cfg.Connections[name]
+
+		switch {
+		case conn.S3 != nil:
+			store := s3store.New(factory, name, conn.S3.Bucket)
+			stores[name], listers[name] = store, store
+		case conn.File != nil:
+			store, err := filestore.New(conn.File.Path)
+			if err != nil {
+				return nil, nil, &BuildError{Path: "connections." + name + ".path", Err: err}
+			}
+
+			stores[name], listers[name] = store, store
+		case conn.HTTP != nil:
+			store, err := storebuild.HTTP(conn.HTTP, opts, providers)
+			if err != nil {
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+			}
+
+			stores[name] = store
+		case conn.Redis != nil:
+			store, err := storebuild.Redis(conn.Redis, opts, providers)
+			if err != nil {
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+			}
+
+			stores[name], listers[name] = store, store
+		case conn.Cloud != nil:
+			err := addCloudStore(ctx, name, conn.Cloud, set)
+			if err != nil {
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+			}
+		}
+	}
+
+	return stores, listers, nil
+}
+
+// storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
+type storeSetting struct {
+	factory   *connection.Factory
+	providers tracing.Providers
+	now       func() time.Time
+	stores    map[string]objectstore.ObjectStore
+	listers   map[string]objectstore.Lister
+	opts      bootstrap.LoadOptions
+}
+
+// addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,
+// mongodb, postgresql or dynamodb connection and adds it to the stores, and to the listers when the kind can list.
+func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnection, set *storeSetting) error {
+	handled, dbErr := addDatabaseStore(ctx, name, conn, set)
+	if handled || dbErr != nil {
+		return dbErr
+	}
+
+	switch {
+	case conn.Repository():
+		store, err := storebuild.Repository(conn, set.opts, set.providers, set.now)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		set.stores[name] = store
+	case conn.GoogleStorage() != nil:
+		store, err := storebuild.GCS(ctx, conn.Google, set.opts, set.providers)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		set.stores[name], set.listers[name] = store, store
+	case conn.AzureBlobStorage() != nil:
+		store, err := storebuild.Azure(conn.Azure, set.opts, set.providers)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		set.stores[name], set.listers[name] = store, store
+	default:
+		store, err := storebuild.ConfigMap(conn.ConfigMap, set.opts, set.providers)
+		if err != nil {
+			return fmt.Errorf("%w", err)
+		}
+
+		set.stores[name] = store
+	}
+
+	return nil
+}
+
+// limitRequests puts the store and lister of every connection that has maxRequestsPerSecond behind one limit: what the
+// listings and the reads of the change source ask of the connection count against it together. It returns the
+// limited stores by connection name, to read what they refused. now is the clock of the limits.
+func limitRequests(
+	cfg *bootstrap.Config, stores map[string]objectstore.ObjectStore, listers map[string]objectstore.Lister,
+	now func() time.Time,
+) map[string]*ratelimit.Store {
+	limits := map[string]*ratelimit.Store{}
+
+	for name, store := range stores {
+		limit := cfg.Connections[name].MaxRequestsPerSecond()
+		if limit <= 0 {
+			continue
+		}
+
+		limited, limitedLister := ratelimit.Wrap(name, limit, store, listers[name], now)
+		stores[name], limits[name] = limited, limited
+
+		if limitedLister != nil {
+			listers[name] = limitedLister
+		}
+	}
+
+	return limits
+}
+
+// openCacheDir opens the cache directory. An unusable directory never stops the relay: the
+// hooks then only report why there is none, and the reason is returned.
+func openCacheDir(
+	cfg *bootstrap.Config, deps *Deps, logger *slog.Logger,
+) (*statedir.Store, cachestate.Hooks, string) {
+	if cfg.CacheDir == "" {
+		return nil, cachestate.Hooks{}, ""
+	}
+
+	maxObjects := flagspec.DefaultMaxObjects
+	if cfg.FlagSets != nil && cfg.FlagSets.MaxObjects != nil {
+		maxObjects = *cfg.FlagSets.MaxObjects
+	}
+
+	return statedir.OpenOrDisable(statedir.Config{
+		FS:               deps.StateFS,
+		Logger:           logger,
+		Dir:              cfg.CacheDir,
+		MaxObjects:       maxObjects,
+		MaxSnapshotBytes: cachestate.DefaultMaxSnapshotBytes,
+		MaxObjectBytes:   cachestate.DefaultMaxObjectBytes,
+		MaxBytes:         cachestate.DefaultMaxTotalBytes,
+	})
+}
+
+// addDatabaseStore builds the store of a postgresql, dynamodb or mongodb connection, and reports whether the connection
+// is one of them.
+func addDatabaseStore(
+	ctx context.Context, name string, conn *bootstrap.CloudConnection, set *storeSetting,
+) (bool, error) {
+	switch {
+	case conn.PostgreSQL() != nil:
+		store, err := storebuild.PostgreSQL(ctx, conn.Postgres, set.opts, set.providers)
+		if err != nil {
+			return true, fmt.Errorf("%w", err)
+		}
+
+		set.stores[name] = store
+	case conn.DynamoDB() != nil:
+		set.stores[name] = storebuild.DynamoDB(set.factory, name, conn.Dynamo, logctx.From(ctx))
+	case conn.MongoDB() != nil:
+		store, err := storebuild.MongoDB(ctx, conn.Mongo, set.opts, set.providers)
+		if err != nil {
+			return true, fmt.Errorf("%w", err)
+		}
+
+		set.stores[name] = store
+	default:
+		return false, nil
+	}
+
+	return true, nil
+}

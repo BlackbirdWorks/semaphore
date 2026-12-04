@@ -13,9 +13,9 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/invopop/jsonschema"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/schemadoc"
-	"github.com/blackbirdworks/semaphore/model/dto"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )
 
 // helpWidth is the width of the help text, so that it does not depend on the terminal.
@@ -30,13 +30,13 @@ type Config struct {
 	SchemaLocation string `help:"Location where the schema will be saved." name:"schema-location" required:"true"`
 	// BootstrapSchemaLocation is where the bootstrap file schema is written, when given.
 	BootstrapSchemaLocation string `help:"Where the bootstrap schema is saved, if given." name:"bootstrap-schema-location"`
-	// ControlPlaneSchemaDir is the directory of the schemas of the flag set and segments files, when given. It needs
+	// FlagspecSchemaDir is the directory of the schemas of the flag set and segments files, when given. It needs
 	// BootstrapSchemaLocation.
-	ControlPlaneSchemaDir string `help:"Directory of the user file schemas." name:"control-plane-schema-dir"`
-	// ReferenceLocation is where the Markdown schema reference is written, when given. It needs ControlPlaneSchemaDir.
+	FlagspecSchemaDir string `help:"Directory of the user file schemas." name:"flagspec-schema-dir"`
+	// ReferenceLocation is where the Markdown schema reference is written, when given. It needs FlagspecSchemaDir.
 	ReferenceLocation string `help:"Location of the schema reference page." name:"reference-location"`
 	// Root is the path from the working directory to the root of the repository, where the Go sources are read for
-	// the comments of the control plane schemas. The command line leaves it at ".".
+	// the comments of the flagspec schemas. The command line leaves it at ".".
 	Root string `kong:"-"`
 }
 
@@ -122,11 +122,11 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 		return fmt.Errorf("impossible to write jsonschema file to %s: %w", cfg.BootstrapSchemaLocation, err)
 	}
 
-	if cfg.ControlPlaneSchemaDir == "" {
+	if cfg.FlagspecSchemaDir == "" {
 		return nil
 	}
 
-	return writeControlPlane(logger, cfg, bootstrapSchema)
+	return writeFlagspec(logger, cfg, bootstrapSchema)
 }
 
 // prettyString indents the JSON.
@@ -146,16 +146,16 @@ func prettyString(raw []byte) ([]byte, error) {
 	return pretty, nil
 }
 
-// writeControlPlane writes the schemas of the flag set file and the segments file into the directory of cfg and, when
+// writeFlagspec writes the schemas of the flag set file and the segments file into the directory of cfg and, when
 // the reference location is given, the Markdown schema reference.
-func writeControlPlane(logger *slog.Logger, cfg *Config, bootstrapSchema []byte) error {
-	controlPlane, err := schemadoc.ControlPlaneSchemas(cfg.Root)
+func writeFlagspec(logger *slog.Logger, cfg *Config, bootstrapSchema []byte) error {
+	userSchemas, err := schemadoc.FlagspecSchemas(cfg.Root)
 	if err != nil {
 		return fmt.Errorf("generate the jsonschema of a file of the users: %w", err)
 	}
 
-	for name, schema := range controlPlane {
-		path := filepath.Join(cfg.ControlPlaneSchemaDir, name)
+	for name, schema := range userSchemas {
+		path := filepath.Join(cfg.FlagspecSchemaDir, name)
 		logger.Info("Writing jsonschema of a file of the user", slog.String("path", path))
 
 		err = os.WriteFile(path, schema, 0o600)
@@ -168,7 +168,7 @@ func writeControlPlane(logger *slog.Logger, cfg *Config, bootstrapSchema []byte)
 		return nil
 	}
 
-	reference, err := schemadoc.Render(schemadoc.Documents(bootstrapSchema, controlPlane))
+	reference, err := schemadoc.Render(schemadoc.Documents(bootstrapSchema, userSchemas))
 	if err != nil {
 		return fmt.Errorf("render the schema reference: %w", err)
 	}

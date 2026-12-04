@@ -21,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -228,8 +229,11 @@ func (r *sequenceRun) request(t *testing.T, idx int, stp *step) {
 	call := r.call(t, stp)
 
 	if stp.Eventually {
+		poller := testclient.New(t)
+		poller.Timeout = httpClientTimeout
+
 		require.EventuallyWithT(t, func(coll *assert.CollectT) {
-			polled, err := rawSend(t.Context(), call)
+			polled, err := rawSend(t.Context(), poller, call)
 			if !assert.NoError(coll, err) {
 				return
 			}
@@ -439,13 +443,13 @@ func streamFailures(parsed map[string]any, want *expectation) []string {
 }
 
 // rawSend sends the request and returns what came back, without asserting: for the polls of a wait.
-func rawSend(ctx context.Context, call *request) (*response, error) {
+func rawSend(ctx context.Context, client *http.Client, call *request) (*response, error) {
 	req, err := newHTTPRequest(ctx, call)
 	if err != nil {
 		return nil, err
 	}
 
-	resp, err := (&http.Client{Timeout: httpClientTimeout}).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("sending the request: %w", err)
 	}
@@ -505,7 +509,7 @@ func (r *sequenceRun) connect(t *testing.T, stp *step) {
 	require.NoError(t, err)
 
 	// the response comes back once the client is subscribed: a change published after this is delivered to it
-	resp, err := (&http.Client{}).Do(req)
+	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = resp.Body.Close() })

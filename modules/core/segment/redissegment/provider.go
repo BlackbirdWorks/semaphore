@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,7 +32,6 @@ type segmentConfig struct {
 
 // Provider is a [segment.Provider] over Redis or Valkey through go-redis. It is safe for concurrent use.
 type Provider struct {
-	plans     sync.Pool
 	tx        txClient        // the client's transactions, set when the existence check runs in MULTI/EXEC
 	stopCtx   context.Context //nolint:containedctx // ends the calls in flight when Shutdown runs out of time
 	client    Client
@@ -185,7 +183,6 @@ func New(client Client, opts *Options) (*Provider, error) {
 
 	_, prov.cluster = client.(clusterOptions)
 
-	prov.plans.New = func() any { return &plan{} }
 	prov.stopCtx, prov.stopStore = context.WithCancel(context.Background())
 
 	for name, so := range opts.Segments {
@@ -270,23 +267,12 @@ type keyStep struct {
 	idx int
 }
 
-// plan is the scratch of one call. It is pooled, and it holds no string after the call.
+// plan is the scratch of one call. It holds the ids of the lookups, so it is made for each call and left to the
+// garbage collector.
 type plan struct {
 	groups []group
 	keys   []keyStep
 	args   []any
-}
-
-func (pl *plan) reset() {
-	for i := range pl.groups {
-		pl.groups[i] = group{idx: pl.groups[i].idx[:0]}
-	}
-
-	pl.groups = pl.groups[:0]
-	clear(pl.keys)
-	pl.keys = pl.keys[:0]
-	clear(pl.args)
-	pl.args = pl.args[:0]
 }
 
 // group returns the group of cfg that has room for one more id under the limit: a segment with more ids in a call
@@ -298,17 +284,9 @@ func (pl *plan) group(cfg *segmentConfig, limit int) *group {
 		}
 	}
 
-	if len(pl.groups) < cap(pl.groups) {
-		pl.groups = pl.groups[:len(pl.groups)+1]
-	} else {
-		pl.groups = append(pl.groups, group{})
-	}
+	pl.groups = append(pl.groups, group{cfg: cfg})
 
-	g := &pl.groups[len(pl.groups)-1]
-	g.cfg = cfg
-	g.idx = g.idx[:0]
-
-	return g
+	return &pl.groups[len(pl.groups)-1]
 }
 
 const (
@@ -342,12 +320,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	}
 
 	started := clock.Now()
-	scr, _ := p.plans.Get().(*plan)
-
-	defer func() {
-		scr.reset()
-		p.plans.Put(scr)
-	}()
+	scr := &plan{} // the member ids go into it: it is plain memory of this call, not a pool
 
 	obs := Observation{Lookups: len(lookups)}
 
@@ -1481,17 +1454,6 @@ func (p *Provider) scriptCommand(bySHA bool) string {
 	return "eval"
 }
 
-// isNoScript tells whether a reply error is the answer of a store that does not have the script in its cache.
-func isNoScript(err error) bool {
-	if err == nil {
-		return false
-	}
-
-	_, isRedis := errors.AsType[redis.Error](err)
-
-	return isRedis && strings.HasPrefix(err.Error(), "NOSCRIPT")
-}
-
 // loadScripts sends again, with the text of the script, the commands that the store refused with NOSCRIPT, in one
 // more pipeline. The store caches the script when it runs it, so this happens once for a store that was restarted
 // or flushed. It returns true when it sent the pipeline, and the error of that pipeline.
@@ -1500,7 +1462,7 @@ func (p *Provider) loadScripts(ctx context.Context, lookups []segment.Lookup, sc
 
 	for i := range scr.groups {
 		grp := &scr.groups[i]
-		if !grp.scripted || !isNoScript(grp.members.Err()) {
+		if !grp.scripted || !redis.HasErrorPrefix(grp.members.Err(), "NOSCRIPT") {
 			continue
 		}
 

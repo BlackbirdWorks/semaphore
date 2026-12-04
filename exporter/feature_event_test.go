@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -64,6 +64,8 @@ func TestNewFeatureEvent(t *testing.T) {
 				Value:        "YO",
 				Default:      false,
 				Source:       fixtures.SourceServer,
+				Version:      "",
+				Metadata:     nil,
 			},
 		},
 	}
@@ -132,7 +134,10 @@ func TestFeatureEvent_MarshalInterface(t *testing.T) {
 					floatName:           1.23,
 					fixtures.IntType:    1,
 				},
-				Default: false,
+				Default:  false,
+				Version:  "",
+				Source:   "",
+				Metadata: nil,
 			},
 			want: &exporter.FeatureEvent{
 				Kind:         fixtures.KindFeature,
@@ -143,6 +148,9 @@ func TestFeatureEvent_MarshalInterface(t *testing.T) {
 				Variation:    fixtures.VariationDefault,
 				Value:        `{"bool":true,"float":1.23,"int":1,"string":"string"}`,
 				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
 			},
 		},
 		{
@@ -156,6 +164,9 @@ func TestFeatureEvent_MarshalInterface(t *testing.T) {
 				Variation:    fixtures.VariationDefault,
 				Value:        make(chan int),
 				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
 			},
 			wantErr: true,
 		},
@@ -170,6 +181,9 @@ func TestFeatureEvent_MarshalInterface(t *testing.T) {
 				Variation:    fixtures.VariationDefault,
 				Value:        nil,
 				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
 			},
 			wantErr: true,
 		},
@@ -224,6 +238,8 @@ func TestFeatureEvent_FormatInJSON(t *testing.T) {
 				},
 				Default:  false,
 				Metadata: map[string]any{},
+				Version:  "",
+				Source:   "",
 			},
 			want: kindFeatureContextKindAnonymousUser +
 				randomKeyDefaultVariationJSON +
@@ -245,7 +261,10 @@ func TestFeatureEvent_FormatInJSON(t *testing.T) {
 					floatName:           1.23,
 					fixtures.IntType:    1,
 				},
-				Default: false,
+				Default:  false,
+				Version:  "",
+				Source:   "",
+				Metadata: nil,
 			},
 			want: kindFeatureContextKindAnonymousUser +
 				randomKeyDefaultVariationJSON +
@@ -273,6 +292,8 @@ func TestFeatureEvent_FormatInJSON(t *testing.T) {
 					"metadata2": 24,
 					"metadata3": true,
 				},
+				Version: "",
+				Source:  "",
 			},
 			want: kindFeatureContextKindAnonymousUser +
 				randomKeyDefaultVariationJSON +
@@ -317,7 +338,10 @@ func TestFeatureEvent_GetKey(t *testing.T) {
 					floatName:           1.23,
 					fixtures.IntType:    1,
 				},
-				Default: false,
+				Default:  false,
+				Version:  "",
+				Source:   "",
+				Metadata: nil,
 			},
 			want: fixtures.UserKeyRandom,
 		},
@@ -332,6 +356,9 @@ func TestFeatureEvent_GetKey(t *testing.T) {
 				Variation:    fixtures.VariationDefault,
 				Value:        nil,
 				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
 			},
 			want: "",
 		},
@@ -368,7 +395,10 @@ func TestFeatureEvent_GetUserKey(t *testing.T) {
 					floatName:           1.23,
 					fixtures.IntType:    1,
 				},
-				Default: false,
+				Default:  false,
+				Version:  "",
+				Source:   "",
+				Metadata: nil,
 			},
 			want: fixtures.UserKeyABCD,
 		},
@@ -524,22 +554,26 @@ func TestTrackingEvent_GetKey(t *testing.T) {
 		{
 			name: returnExistingKey,
 			trackingEvent: &exporter.TrackingEvent{
-				Kind:         fixtures.KindTracking,
-				ContextKind:  fixtures.UserKeyAnonymous,
-				UserKey:      fixtures.UserKeyABCD,
-				CreationDate: 1617970547,
-				Key:          fixtures.UserKeyRandom,
+				Kind:              fixtures.KindTracking,
+				ContextKind:       fixtures.UserKeyAnonymous,
+				UserKey:           fixtures.UserKeyABCD,
+				CreationDate:      1617970547,
+				Key:               fixtures.UserKeyRandom,
+				EvaluationContext: nil,
+				TrackingDetails:   nil,
 			},
 			want: fixtures.UserKeyRandom,
 		},
 		{
 			name: "empty key",
 			trackingEvent: &exporter.TrackingEvent{
-				Kind:         fixtures.KindTracking,
-				ContextKind:  fixtures.UserKeyAnonymous,
-				UserKey:      fixtures.UserKeyABCD,
-				CreationDate: 1617970547,
-				Key:          "",
+				Kind:              fixtures.KindTracking,
+				ContextKind:       fixtures.UserKeyAnonymous,
+				UserKey:           fixtures.UserKeyABCD,
+				CreationDate:      1617970547,
+				Key:               "",
+				EvaluationContext: nil,
+				TrackingDetails:   nil,
 			},
 			want: "",
 		},
@@ -564,11 +598,13 @@ func TestTrackingEvent_GetUserKey(t *testing.T) {
 		{
 			name: returnExistingKey,
 			trackingEvent: &exporter.TrackingEvent{
-				Kind:         fixtures.KindTracking,
-				ContextKind:  fixtures.UserKeyAnonymous,
-				UserKey:      fixtures.UserKeyABCD,
-				CreationDate: 1617970547,
-				Key:          fixtures.UserKeyRandom,
+				Kind:              fixtures.KindTracking,
+				ContextKind:       fixtures.UserKeyAnonymous,
+				UserKey:           fixtures.UserKeyABCD,
+				CreationDate:      1617970547,
+				Key:               fixtures.UserKeyRandom,
+				EvaluationContext: nil,
+				TrackingDetails:   nil,
 			},
 			want: fixtures.UserKeyABCD,
 		},

@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
 
 // the relay of the soak must only be reachable through the loopback interface.

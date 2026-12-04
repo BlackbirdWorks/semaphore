@@ -1,4 +1,4 @@
-package ffclient_test
+package semaphore_test
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
-	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
@@ -104,13 +104,13 @@ broken-flag:
     variation: disabled
 `
 
-func newSegmentClient(t *testing.T, catalog *segment.Catalog, provider segment.Provider) *ffclient.GoFeatureFlag {
+func newSegmentClient(t *testing.T, catalog *segment.Catalog, provider segment.Provider) *semaphore.Client {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "flags.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(segmentFlags), 0o600))
 
-	client, err := ffclient.New(&ffclient.Config{
+	client, err := semaphore.New(&semaphore.Config{
 		PollingInterval: time.Hour,
 		Retriever:       &fileretriever.Retriever{Path: path},
 		Segments:        catalog,
@@ -142,7 +142,7 @@ func TestSegmentsThroughTheClient(t *testing.T) {
 	unconfigured := newSegmentClient(t, catalog, nil)
 
 	tests := []struct {
-		client     *ffclient.GoFeatureFlag
+		client     *semaphore.Client
 		name       string
 		flag       string
 		key        string

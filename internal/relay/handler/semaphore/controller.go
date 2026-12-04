@@ -1,0 +1,94 @@
+package semaphore
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+// Option customizes a controller of this package.
+type Option func(*tracing.Providers)
+
+// WithTracing gives a controller the providers its spans are started from (the ones the server was given). Without it
+// the controller starts spans that record nothing: it never reads the global provider of OpenTelemetry.
+func WithTracing(providers tracing.Providers) Option {
+	return func(p *tracing.Providers) { *p = providers }
+}
+
+// TracingOf applies the options and returns the providers they chose, the zero value (tracing off) by default. A
+// controller of another package that takes these options reads them with it.
+func TracingOf(opts []Option) tracing.Providers {
+	var providers tracing.Providers
+
+	for _, opt := range opts {
+		opt(&providers)
+	}
+
+	return providers
+}
+
+// RawHandler is the handler of an endpoint that is served without huma: it reads the request and writes the
+// response itself, and returns the error to send when it did not write the response.
+type RawHandler interface {
+	Handler(w http.ResponseWriter, r *http.Request) error
+}
+
+// Request holds what the typed handlers read from the request besides their parameters: the API key and the
+// content type of the body. huma fills it (it is not part of the description of the API).
+type Request struct {
+	apiKey      string
+	contentType string
+}
+
+// NewRequest returns the Request of a request with the API key and the content type.
+func NewRequest(apiKey, contentType string) Request {
+	return Request{apiKey: apiKey, contentType: contentType}
+}
+
+// Resolve implements huma.Resolver.
+func (r *Request) Resolve(ctx huma.Context) []error {
+	r.apiKey = helper.APIKeyFromHeaders(ctx.Header)
+	r.contentType = ctx.Header(protocol.HeaderContentType)
+
+	return nil
+}
+
+// APIKey returns the API key of the request.
+func (r *Request) APIKey() string { return r.apiKey }
+
+// ContentType returns the content type of the body of the request.
+func (r *Request) ContentType() string { return r.contentType }
+
+// DefaultCollectorMaxBodyBytes is the default largest body of the data collector (16 MiB). An official provider
+// flushes at 10000 pending events and keeps at most twice that after a failed flush: 20000 events of about 800 bytes.
+const DefaultCollectorMaxBodyBytes int64 = 16 << 20
+
+// BodyOpts configures an operation that reads its own body: huma reads the bytes (the handler decodes them, so
+// the error bodies stay the ones of the relay proxy). The read stops at maxBodyBytes and the answer is 413; zero or
+// less means no size limit. The read is also bound by readTimeout (the read timeout of the server): a slow or
+// stalled upload ends.
+//
+// A readTimeout of zero or less means no bound: it is not the default (the server uses 30 seconds), an operator
+// who disabled the read timeout of the server asked for it.
+func BodyOpts(operation *huma.Operation, readTimeout time.Duration, maxBodyBytes int64) {
+	operation.MaxBodyBytes = maxBodyBytes
+	if maxBodyBytes <= 0 {
+		operation.MaxBodyBytes = -1
+	}
+
+	operation.BodyReadTimeout = readTimeout
+	if readTimeout <= 0 {
+		operation.BodyReadTimeout = -1
+	}
+
+	operation.SkipValidateBody = true
+	operation.SkipValidateParams = true
+}
+
+// compile-time check of the interface implemented by the type.
+var _ huma.Resolver = (*Request)(nil)

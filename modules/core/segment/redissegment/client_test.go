@@ -3,6 +3,7 @@ package redissegment_test
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -95,6 +96,48 @@ func resp(args ...string) string {
 	return out.String()
 }
 
+// serveLoopbackConn refuses the HELLO of go-redis as an old store does, answers a first command when warm, reads the
+// request, hands it to received and writes the reply.
+func serveLoopbackConn(conn net.Conn, request, reply string, closeAfter, warm bool, received chan<- string) {
+	defer conn.Close()
+
+	// go-redis opens with HELLO: refuse it as an old store does, and it goes on without
+	hello := make([]byte, len(resp("hello", "2")))
+
+	_, helloErr := io.ReadFull(conn, hello)
+	if helloErr != nil {
+		return
+	}
+
+	_, _ = io.WriteString(conn, "-ERR unknown command 'hello'\r\n")
+
+	if warm { // a first command that the store answers, so the connection is set up and pooled
+		ping := make([]byte, len(resp("ping")))
+
+		_, pingErr := io.ReadFull(conn, ping)
+		if pingErr != nil {
+			return
+		}
+
+		_, _ = io.WriteString(conn, "+PONG\r\n")
+	}
+
+	buf := make([]byte, len(request))
+
+	n, readErr := io.ReadFull(conn, buf)
+	received <- string(buf[:n])
+
+	if readErr != nil {
+		return
+	}
+
+	_, _ = io.WriteString(conn, reply)
+
+	if !closeAfter {
+		_, _ = io.Copy(io.Discard, conn) // ends when the client closes the connection
+	}
+}
+
 // loopback is a store on a loopback port that refuses the HELLO of go-redis, reads exactly the request that the test
 // expects, hands the bytes it
 // got to the test, and then writes the reply (nothing when it is empty) and closes the connection when closeAfter is
@@ -116,45 +159,7 @@ func loopback(t *testing.T, request, reply string, closeAfter, warm bool) (strin
 				return
 			}
 
-			go func() {
-				defer conn.Close()
-
-				// go-redis opens with HELLO: refuse it as an old store does, and it goes on without
-				hello := make([]byte, len(resp("hello", "2")))
-
-				_, helloErr := io.ReadFull(conn, hello)
-				if helloErr != nil {
-					return
-				}
-
-				_, _ = io.WriteString(conn, "-ERR unknown command 'hello'\r\n")
-
-				if warm { // a first command that the store answers, so the connection is set up and pooled
-					ping := make([]byte, len(resp("ping")))
-
-					_, pingErr := io.ReadFull(conn, ping)
-					if pingErr != nil {
-						return
-					}
-
-					_, _ = io.WriteString(conn, "+PONG\r\n")
-				}
-
-				buf := make([]byte, len(request))
-
-				n, readErr := io.ReadFull(conn, buf)
-				received <- string(buf[:n])
-
-				if readErr != nil {
-					return
-				}
-
-				_, _ = io.WriteString(conn, reply)
-
-				if !closeAfter {
-					_, _ = io.Copy(io.Discard, conn) // ends when the client closes the connection
-				}
-			}()
+			go serveLoopbackConn(conn, request, reply, closeAfter, warm, received)
 		}
 	}()
 
@@ -561,7 +566,7 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 func readCommand(reader *bufio.Reader) ([]string, error) {
 	head, err := reader.ReadString('\n')
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read string: %w", err)
 	}
 
 	count, err := strconv.Atoi(strings.TrimSpace(head[1:]))
@@ -574,7 +579,7 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	for range count {
 		line, lineErr := reader.ReadString('\n')
 		if lineErr != nil {
-			return nil, lineErr
+			return nil, fmt.Errorf("read string: %w", lineErr)
 		}
 
 		size, sizeErr := strconv.Atoi(strings.TrimSpace(line[1:]))
@@ -586,7 +591,7 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 
 		_, readErr := io.ReadFull(reader, buf)
 		if readErr != nil {
-			return nil, readErr
+			return nil, fmt.Errorf("read full: %w", readErr)
 		}
 
 		args = append(args, string(buf[:size]))
@@ -694,20 +699,35 @@ type slowLink struct {
 func (c *slowLink) SetReadDeadline(deadline time.Time) error {
 	c.readArmed.Store(!deadline.IsZero())
 
-	return c.Conn.SetReadDeadline(deadline)
+	err := c.Conn.SetReadDeadline(deadline)
+	if err != nil {
+		return fmt.Errorf("set read deadline: %w", err)
+	}
+
+	return nil
 }
 
 func (c *slowLink) SetWriteDeadline(deadline time.Time) error {
 	c.writeArmed.Store(!deadline.IsZero())
 
-	return c.Conn.SetWriteDeadline(deadline)
+	err := c.Conn.SetWriteDeadline(deadline)
+	if err != nil {
+		return fmt.Errorf("set write deadline: %w", err)
+	}
+
+	return nil
 }
 
 func (c *slowLink) SetDeadline(deadline time.Time) error {
 	c.readArmed.Store(!deadline.IsZero())
 	c.writeArmed.Store(!deadline.IsZero())
 
-	return c.Conn.SetDeadline(deadline)
+	err := c.Conn.SetDeadline(deadline)
+	if err != nil {
+		return fmt.Errorf("set deadline: %w", err)
+	}
+
+	return nil
 }
 
 func (c *slowLink) Read(buf []byte) (int, error) {
@@ -715,7 +735,16 @@ func (c *slowLink) Read(buf []byte) (int, error) {
 		return 0, os.ErrDeadlineExceeded
 	}
 
-	return c.Conn.Read(buf)
+	got, err := c.Conn.Read(buf)
+	if errors.Is(err, io.EOF) {
+		return got, io.EOF
+	}
+
+	if err != nil {
+		return got, fmt.Errorf("read: %w", err)
+	}
+
+	return got, nil
 }
 
 func (c *slowLink) Write(buf []byte) (int, error) {
@@ -723,7 +752,12 @@ func (c *slowLink) Write(buf []byte) (int, error) {
 		return 0, os.ErrDeadlineExceeded
 	}
 
-	return c.Conn.Write(buf)
+	got, err := c.Conn.Write(buf)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 // serveRESP answers the commands of a connection like a store that does not know HELLO (so go-redis falls back to
@@ -891,7 +925,7 @@ func TestClientHandshakeUnderSocketTimeouts(t *testing.T) {
 
 				conn, err := (&net.Dialer{}).DialContext(ctx, network, address)
 				if err != nil {
-					return nil, err
+					return nil, fmt.Errorf("dial context: %w", err)
 				}
 
 				return &slowLink{Conn: conn, readTimeout: opts.ReadTimeout, writeTimeout: opts.WriteTimeout}, nil

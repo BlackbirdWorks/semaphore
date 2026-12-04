@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/schemadoc"
 )
 
@@ -37,15 +37,15 @@ func read(t *testing.T, path string) []byte {
 	return raw
 }
 
-// The committed schemas of the control-plane documents and the committed reference are what the generator writes.
+// The committed schemas of the flagspec documents and the committed reference are what the generator writes.
 // Regenerate them with `task docs-schema`.
 func TestGeneratedFilesAreCurrent(t *testing.T) {
 	t.Parallel()
 
-	controlPlane, err := schemadoc.ControlPlaneSchemas(repoRoot)
+	flagspecSchemas, err := schemadoc.FlagspecSchemas(repoRoot)
 	require.NoError(t, err)
 
-	reference, err := schemadoc.Render(schemadoc.Documents(read(t, bootstrapPath), controlPlane))
+	reference, err := schemadoc.Render(schemadoc.Documents(read(t, bootstrapPath), flagspecSchemas))
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -56,12 +56,12 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 		{
 			name: "flag set file",
 			path: schemaPath(schemadoc.FlagSetFileSchemaFile),
-			want: controlPlane[schemadoc.FlagSetFileSchemaFile],
+			want: flagspecSchemas[schemadoc.FlagSetFileSchemaFile],
 		},
 		{
 			name: "segments",
 			path: schemaPath(schemadoc.SegmentsSchemaFile),
-			want: controlPlane[schemadoc.SegmentsSchemaFile],
+			want: flagspecSchemas[schemadoc.SegmentsSchemaFile],
 		},
 		{name: "reference", path: referencePath, want: reference},
 	}
@@ -302,6 +302,16 @@ func defaultMatches(row *pageRow, key *schemadoc.Key) bool {
 	return strings.Contains(strings.ReplaceAll(row.def, "`", ""), key.Default)
 }
 
+// rowKeyPath is the path in the schema of a key of a row: below the prefix of the row when the schema has it there,
+// else the key as it is.
+func rowKeyPath(schema map[string]schemadoc.Key, prefix, token string) string {
+	if _, found := schema[prefix+"."+token]; prefix != "" && found {
+		return prefix + "." + token
+	}
+
+	return token
+}
+
 // Every key of the bootstrap schema is on the bootstrap reference page, and every key of the page is in the schema.
 // An object that has documented keys below it needs no row of its own. The type of a row is a type of the schema, and
 // the default of a row holds the default that the schema states.
@@ -322,10 +332,7 @@ func TestBootstrapPageListsEveryKey(t *testing.T) {
 
 	for _, row := range pageRows(string(read(t, bootstrapPage))) {
 		for _, token := range row.keys {
-			path := token
-			if _, found := schema[row.prefix+"."+token]; row.prefix != "" && found {
-				path = row.prefix + "." + token
-			}
+			path := rowKeyPath(schema, row.prefix, token)
 
 			key, found := schema[path]
 			if !found {

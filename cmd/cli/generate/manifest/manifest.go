@@ -10,10 +10,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/internal/logcapture"
 	"github.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/model"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
-	confighelper "github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest"
-	"github.com/blackbirdworks/semaphore/model/dto"
-	dtocore "github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
+	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -34,10 +33,10 @@ func NewManifest(configFile, configFormat, flagManifestDestination string) (Mani
 		return Manifest{}, errFlagManifestDestinationIs
 	}
 
-	flagDTOs, err := confighelper.LoadConfigFile(
+	flagDTOs, err := flagfile.LoadConfigFile(
 		configFile,
 		configFormat,
-		confighelper.DefaultLocations(),
+		flagfile.DefaultLocations(),
 		helper.LegacyWarner(),
 	)
 	if err != nil {
@@ -56,13 +55,13 @@ func (m *Manifest) Generate() (helper.Output, error) {
 
 	flags := make(map[string]flagdef.InternalFlag)
 	for k, v := range m.dtos {
-		flags[k] = dtocore.ConvertDtoToInternalFlag(&v)
+		flags[k] = dto.ConvertDtoToInternalFlag(&v)
 	}
 
 	output := helper.Output{}
 
-	definitions, err := manifest.GenerateDefinitionFromInternalFlags(
-		flags, manifest.WithLogger(slog.New(logcapture.New(&captured))))
+	definitions, err := flagmanifest.GenerateDefinitionFromInternalFlags(
+		flags, flagmanifest.WithLogger(slog.New(logcapture.New(&captured))))
 	for _, rec := range captured {
 		output.Add(rec.Message, slogLevelToOutputLevel(rec.Level))
 	}

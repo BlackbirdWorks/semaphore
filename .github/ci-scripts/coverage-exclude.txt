@@ -1,7 +1,7 @@
 # Files and directories left out of the coverage denominator.
 #
 # Single source of truth: .github/ci-scripts/coverage.py (CI job `coverage` and
-# `make coverage`) reads it, and codecov.yml `ignore:` must list exactly the
+# `task coverage`) reads it, and codecov.yml `ignore:` must list exactly the
 # same entries (coverage.py --check-codecov fails otherwise).
 # Patterns are repository-relative, gitignore-like: `*` stays inside a path
 # segment, `**` crosses directories, an entry also covers everything below it.
@@ -18,10 +18,10 @@ rules/parser/jsonquery_visitor.go
 # Test helpers and mocks (shared fixtures, gopherstack/testcontainers helpers).
 testhelpers/
 modules/core/testhelpers/
-cmd/relayproxy/testdata/
+internal/relay/testdata/
 
 # Type-only structs that exist to feed the OpenAPI document; no behaviour.
-cmd/relayproxy/modeldocs/
+internal/relay/modeldocs/
 
 # Developer-only tools, not shipped: schema generator, rules demo CLI.
 cmd/jsonschema-generator/

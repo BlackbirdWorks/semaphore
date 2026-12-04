@@ -7,11 +7,8 @@ flag requested it will evaluate all flags
 
 Examples:
 
-# Evaluate a specific flag using deprecated flag --config evaluate --config
-./config.yaml --flag flag1 --ctx '{"targetingKey": "user-123"}'
-
-# Evaluate a specific flag using new flag --path evaluate --kind file --path
-./config.yaml --flag flag1 --ctx '{"targetingKey": "user-123"}'
+# Evaluate a specific flag from a file evaluate --kind file --path ./config.yaml
+--flag flag1 --ctx '{"targetingKey": "user-123"}'
 
 # Evaluate a specific flag using http retriever evaluate --kind http --url
 http://localhost:8080/config.yaml --header 'ContentType: application/json'

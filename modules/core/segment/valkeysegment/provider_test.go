@@ -2,7 +2,10 @@ package valkeysegment_test
 
 import (
 	"context"
+	"crypto/tls"
+	"fmt"
 	"math"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -839,13 +842,20 @@ func TestNewAndDial(t *testing.T) {
 	)
 	require.ErrorIs(t, err, valkeysegment.ErrInvalidOptions)
 
+	// the dial itself fails, with an error that names the address: no port is involved, so no parallel test can
+	// answer on it
+	const addr = "valkey.test.invalid:6379"
+
 	opt := srv.clientOption()
-	srv.stop()
+	opt.InitAddress = []string{addr}
+	opt.DialCtxFn = func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
+		return nil, fmt.Errorf("%w: %s", errRefusedDial, addr)
+	}
 
 	_, err = valkeysegment.Dial(opt, nil)
 	require.ErrorIs(t, err, valkeysegment.ErrInit)
 	require.ErrorIs(t, err, valkeysegment.ErrUnavailable)
-	assert.NotContains(t, err.Error(), srv.addr(), "an error never holds the address")
+	assert.NotContains(t, err.Error(), addr, "an error never holds the address")
 }
 
 func TestOptionsValidation(t *testing.T) {
@@ -1237,65 +1247,74 @@ func TestProviderConformsOnTheStubServer(t *testing.T) {
 				t.Parallel()
 
 				segmenttest.Run(t, func(data segmenttest.Data) (segmenttest.Fixture, error) {
-					srv := newStubServer(t)
-					segs := map[string]valkeysegment.SegmentOptions{}
-
-					for name, ids := range data {
-						if tt.layout == valkeysegment.LayoutSet {
-							segs[name] = valkeysegment.SegmentOptions{Key: "seg:{" + name + "}"}
-							srv.setMembers("seg:{"+name+"}", ids...)
-
-							continue
-						}
-
-						segs[name] = valkeysegment.SegmentOptions{
-							Layout: valkeysegment.LayoutKeys,
-							Key:    "seg:" + name + ":",
-						}
-
-						for _, id := range ids {
-							srv.setKey("seg:" + name + ":" + id)
-						}
-					}
-
-					prov, err := valkeysegment.Dial(
-						srv.clientOption(),
-						&valkeysegment.Options{
-							MissingKey: valkeysegment.MissingUnknown,
-							Segments:   segs,
-							Pipelining: mode,
-							Timeout:    conformTimeout,
-						},
-					)
-					if err != nil {
-						return segmenttest.Fixture{}, err
-					}
-
-					closeFixture := func() {
-						srv.Release() // a held command must end before Shutdown waits for it
-
-						ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
-						defer cancel()
-
-						_ = prov.Shutdown(ctx)
-					}
-
-					fixture := segmenttest.Fixture{
-						Provider: prov,
-						Missing:  segment.MissingUnknown,
-						Backend:  srv,
-						Close:    closeFixture,
-					}
-
-					if tt.layout == valkeysegment.LayoutSet {
-						fixture.Racer = stubRacer{srv: srv}
-					}
-
-					return fixture, nil
+					return stubFixture(t, tt.layout, mode, data)
 				}, nil)
 			})
 		}
 	}
+}
+
+// stubFixture serves the data from a stub server in the layout, and dials it with the pipelining mode.
+func stubFixture(
+	t *testing.T, layout valkeysegment.Layout, mode valkeysegment.Pipelining, data segmenttest.Data,
+) (segmenttest.Fixture, error) {
+	t.Helper()
+
+	srv := newStubServer(t)
+	segs := map[string]valkeysegment.SegmentOptions{}
+
+	for name, ids := range data {
+		if layout == valkeysegment.LayoutSet {
+			segs[name] = valkeysegment.SegmentOptions{Key: "seg:{" + name + "}"}
+			srv.setMembers("seg:{"+name+"}", ids...)
+
+			continue
+		}
+
+		segs[name] = valkeysegment.SegmentOptions{
+			Layout: valkeysegment.LayoutKeys,
+			Key:    "seg:" + name + ":",
+		}
+
+		for _, id := range ids {
+			srv.setKey("seg:" + name + ":" + id)
+		}
+	}
+
+	prov, err := valkeysegment.Dial(
+		srv.clientOption(),
+		&valkeysegment.Options{
+			MissingKey: valkeysegment.MissingUnknown,
+			Segments:   segs,
+			Pipelining: mode,
+			Timeout:    conformTimeout,
+		},
+	)
+	if err != nil {
+		return segmenttest.Fixture{}, fmt.Errorf("dial: %w", err)
+	}
+
+	closeFixture := func() {
+		srv.Release() // a held command must end before Shutdown waits for it
+
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
+		defer cancel()
+
+		_ = prov.Shutdown(ctx)
+	}
+
+	fixture := segmenttest.Fixture{
+		Provider: prov,
+		Missing:  segment.MissingUnknown,
+		Backend:  srv,
+		Close:    closeFixture,
+	}
+
+	if layout == valkeysegment.LayoutSet {
+		fixture.Racer = stubRacer{srv: srv}
+	}
+
+	return fixture, nil
 }
 
 func TestProviderAtomicExistence(t *testing.T) {

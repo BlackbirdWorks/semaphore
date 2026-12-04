@@ -88,7 +88,7 @@ The Go module exposes `S3ClientOptions` to force path-style addressing. This wor
 awsConfig, _ := config.LoadDefaultConfig(context.Background(),
     config.WithBaseEndpoint("http://minio:9000"))
 
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &s3retrieverv2.Retriever{
         Bucket:    "my-featureflag-bucket",

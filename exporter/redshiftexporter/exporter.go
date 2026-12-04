@@ -23,6 +23,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -222,10 +223,11 @@ type batch struct {
 // Each group of INSERT statements (one BatchExecuteStatement call) runs in a single transaction.
 func (e *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
-	rows, eventType, err := buildRows(ctx, logger, events)
+	logger := logctx.From(ctx)
+
+	rows, eventType, err := buildRows(ctx, events)
 	if err != nil {
 		return err
 	}
@@ -575,7 +577,9 @@ func statementError(output *redshiftdata.DescribeStatementOutput) string {
 // Events this exporter does not handle are skipped. Events that cannot be converted to JSON
 // (e.g. a NaN value) are skipped with a warning: a failed export is retried with the same
 // events, so a single invalid event would block the exporter forever.
-func buildRows(ctx context.Context, logger *slog.Logger, events []exporter.ExportableEvent) ([]row, string, error) {
+func buildRows(ctx context.Context, events []exporter.ExportableEvent) ([]row, string, error) {
+	logger := logctx.From(ctx)
+
 	rows := make([]row, 0, len(events))
 	eventType := ""
 

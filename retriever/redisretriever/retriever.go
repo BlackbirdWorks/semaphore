@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	redis "github.com/redis/go-redis/v9"
@@ -31,7 +30,7 @@ type Retriever struct {
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
-func (r *Retriever) Init(ctx context.Context, _ *slog.Logger) error {
+func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	r.status = retriever.RetrieverNotReady
 	client := redis.NewClient(r.Options)
 
@@ -128,3 +127,5 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 func (*Retriever) OutputFormat() string {
 	return "json"
 }
+
+var _ retriever.InitializableRetriever = (*Retriever)(nil)

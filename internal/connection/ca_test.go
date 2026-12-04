@@ -2,6 +2,7 @@ package connection_test
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -69,8 +70,11 @@ func headAt(t *testing.T, client *s3.Client, endpoint string) error {
 	_, err := client.HeadObject(t.Context(), headInputFor(), func(opts *s3.Options) {
 		opts.BaseEndpoint = aws.String(endpoint)
 	})
+	if err != nil {
+		return fmt.Errorf("head object: %w", err)
+	}
 
-	return err
+	return nil
 }
 
 func headInputFor() *s3.HeadObjectInput {
@@ -642,6 +646,32 @@ func TestFactory_DataPlaneIgnoresTheEnvironmentCABundle(t *testing.T) {
 	}
 }
 
+// writeHopBundles writes the CA bundle of the spec (bundle: hopSTS, hopS3, "both" or "none") and the one of the hostile
+// AWS_CA_BUNDLE (envBundle: hopSTS, hopS3 or garbage), and returns the files of the first and of the second.
+func writeHopBundles(t *testing.T, caSTS, caS3 *testCA, bundle, envBundle string) (string, string) {
+	t.Helper()
+
+	bundles := map[string][]byte{
+		hopSTS: caSTS.pem, hopS3: caS3.pem, "both": slices.Concat(caSTS.pem, caS3.pem),
+	}
+	dir := t.TempDir()
+	specFile, envFile := filepath.Join(dir, "spec.pem"), filepath.Join(dir, "env.pem")
+	require.NoError(t, os.WriteFile(specFile, bundles[bundle], 0o600))
+
+	envContent := []byte("not a certificate")
+
+	switch envBundle {
+	case hopSTS:
+		envContent = caSTS.pem
+	case hopS3:
+		envContent = caS3.pem
+	}
+
+	require.NoError(t, os.WriteFile(envFile, envContent, 0o600))
+
+	return specFile, envFile
+}
+
 // TestFactory_AssumeRoleHops separates the two hops of an assumeRole connection, each against its own TLS
 // server that counts the requests it completed and the TLS handshakes it refused: the STS call, then the S3
 // request. Each case says which hop failed, so a failure of the S3 hop cannot pass for a failure of the STS one.
@@ -697,23 +727,8 @@ func TestFactory_AssumeRoleHops(t *testing.T) {
 			}))
 			s3srv := caS3.startCounting(t, okHandler())
 
-			bundles := map[string][]byte{
-				hopSTS: caSTS.pem, hopS3: caS3.pem, "both": slices.Concat(caSTS.pem, caS3.pem),
-			}
-			dir := t.TempDir()
-			specFile, envFile := filepath.Join(dir, "spec.pem"), filepath.Join(dir, "env.pem")
-			require.NoError(t, os.WriteFile(specFile, bundles[tt.bundle], 0o600))
+			specFile, envFile := writeHopBundles(t, caSTS, caS3, tt.bundle, tt.envBundle)
 
-			envContent := []byte("not a certificate")
-
-			switch tt.envBundle {
-			case hopSTS:
-				envContent = caSTS.pem
-			case hopS3:
-				envContent = caS3.pem
-			}
-
-			require.NoError(t, os.WriteFile(envFile, envContent, 0o600))
 			t.Setenv("AWS_CA_BUNDLE", envFile)
 
 			fac := connection.New()

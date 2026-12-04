@@ -450,6 +450,8 @@ func newFeatureEvent(i int) *exporter.FeatureEvent {
 		Value:        true,
 		Version:      "v1",
 		Source:       sourceServer,
+		Default:      false,
+		Metadata:     nil,
 	}
 }
 
@@ -468,7 +470,15 @@ func bigFeatureEvents(n, metadataBytes int) []exporter.ExportableEvent {
 func smallTrackingEvents(n int) []exporter.ExportableEvent {
 	events := make([]exporter.ExportableEvent, 0, n)
 	for range n {
-		events = append(events, &exporter.TrackingEvent{Key: "k"})
+		events = append(events, &exporter.TrackingEvent{
+			Key:               "k",
+			Kind:              "",
+			ContextKind:       "",
+			UserKey:           "",
+			CreationDate:      0,
+			EvaluationContext: nil,
+			TrackingDetails:   nil,
+		})
 	}
 
 	return events

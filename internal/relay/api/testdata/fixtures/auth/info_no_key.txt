@@ -1,0 +1,8 @@
+status: 200
+Content-Type: application/json
+Vary: Origin
+X-Gofeatureflag-Version: v0.0.0-fixture
+X-Semaphore-Version: v0.0.0-fixture
+X-Content-Type-Options: nosniff
+---
+"{\"cacheRefresh\":\"2025-06-15T12:00:00Z\",\"openTelemetry\":{\"reason\":\"no endpoint or exporter configured\",\"enabled\":false}}\n"

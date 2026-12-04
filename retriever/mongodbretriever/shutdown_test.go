@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/mongodbretriever"
 )
@@ -30,7 +31,7 @@ func TestMongoDBRetriever_ShutdownWithoutInit(t *testing.T) {
 			t.Parallel()
 
 			if tt.r.URI != "" {
-				require.NoError(t, tt.r.Init(t.Context(), slog.New(slog.DiscardHandler)))
+				require.NoError(t, tt.r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil))
 				require.Equal(t, retriever.RetrieverReady, tt.r.Status())
 			}
 

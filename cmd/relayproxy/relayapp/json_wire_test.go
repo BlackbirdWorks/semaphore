@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -305,7 +305,33 @@ func wireSend(t *testing.T, rig *relayRig, req *wireRequest, etags map[string]st
 	out.WriteString("\n")
 	out.Write(data)
 
-	return wireTime().ReplaceAllString(out.String(), "<time>")
+	text := wireTime().ReplaceAllString(out.String(), "<time>")
+	if req.path == "/info" {
+		text = wirePassCounters(t, text)
+	}
+
+	return text
+}
+
+// wirePassCounters takes the two counters of polling rounds out of the answer of /info and asserts what holds whatever
+// the scheduling: the flag data has handled the end of every pass (passesSeen equals passes) and there was one. Their
+// values depend on how many rounds the reader ran before the test asked, so the golden does not pin them. No other
+// field is touched.
+func wirePassCounters(t *testing.T, text string) string {
+	t.Helper()
+
+	counters := regexp.MustCompile(`"(passes|passesSeen)":(\d+)`)
+	seen := map[string]string{}
+
+	for _, match := range counters.FindAllStringSubmatch(text, -1) {
+		seen[match[1]] = match[2]
+	}
+
+	assert.Equal(t, seen["passes"], seen["passesSeen"], "the end of every pass was handled")
+	assert.NotEqual(t, "0", seen["passes"], "a pass ended")
+	assert.NotEmpty(t, seen["passes"])
+
+	return counters.ReplaceAllString(text, `"$1":<count>`)
 }
 
 // Every answer of the relay that a client reads is pinned byte for byte, headers and ETags included: the fixtures were
@@ -317,10 +343,11 @@ func TestWireGolden_Relay(t *testing.T) {
 	rig.awaitGeneration(1)
 
 	rig.store.publishDocs(
-		[]controlplane.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
+		[]flagspec.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
 		map[string]string{flagsObject: wireFlags},
 	)
 	rig.poll()
+	rig.awaitPassesHandled(adminKey)
 
 	etags := map[string]string{}
 
@@ -353,7 +380,7 @@ func TestWireGolden_Streams(t *testing.T) {
 	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
-	sets := []controlplane.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}
+	sets := []flagspec.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}
 	rig.store.publishDocs(sets, map[string]string{
 		flagsObject: strings.Replace(
 			wireFlags,
@@ -524,7 +551,7 @@ func TestWireGolden_Numbers(t *testing.T) {
 	rig.awaitGeneration(1)
 
 	rig.store.publishDocs(
-		[]controlplane.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
+		[]flagspec.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}},
 		map[string]string{flagsObject: numberFile("yaml")},
 	)
 	rig.store.put("flags/nums.json", []byte(numberFile(extJSON)))

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 func get(t *testing.T, url string, header http.Header) (int, string, http.Header) {
@@ -22,7 +23,9 @@ func get(t *testing.T, url string, header http.Header) (int, string, http.Header
 
 	maps.Copy(req.Header, header)
 
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// a transport of its own: httptest.Server.Close of a parallel test closes the idle connections of the default one
+	client := testclient.New(t)
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 	resp, err := client.Do(req)
 	require.NoError(t, err)
@@ -151,10 +154,11 @@ func TestServer_Hang(t *testing.T) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/a.yaml", http.NoBody)
 	require.NoError(t, err)
 
+	client := testclient.New(t)
 	done := make(chan error, 1)
 
 	go func() {
-		resp, doErr := http.DefaultClient.Do(req)
+		resp, doErr := client.Do(req)
 		if resp != nil {
 			_ = resp.Body.Close()
 		}

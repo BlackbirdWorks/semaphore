@@ -21,9 +21,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/thejerf/slogassert"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -51,16 +51,6 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 			mockExporter: &mock.Exporter{Bulk: true},
 			wantExported: 1,
 		},
-		{
-			name:         "flushTime: deprecated exporter",
-			mockExporter: &mock.ExporterDeprecated{Bulk: true},
-			wantExported: 1,
-		},
-		{
-			name:         "flushTime: deprecated exporter v2",
-			mockExporter: &mock.ExporterDeprecatedV2{Bulk: true},
-			wantExported: 1,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -71,6 +61,10 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 					FlushInterval:    10 * time.Millisecond,
 					MaxEventInMemory: 1000,
 					Exporter:         tt.mockExporter,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
 				},
 			}
 
@@ -81,7 +75,7 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 			)
 
 			go mgr.Start()
-			defer mgr.Stop()
+			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
 			inputEvents := []*exporter.FeatureEvent{
@@ -128,16 +122,6 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 			mockExporter: &mock.Exporter{Bulk: true},
 			wantExported: 100,
 		},
-		{
-			name:         "flushWithNumberOfEvents: deprecated exporter",
-			mockExporter: &mock.ExporterDeprecated{Bulk: true},
-			wantExported: 100,
-		},
-		{
-			name:         "flushWithNumberOfEvents: deprecated exporter v2",
-			mockExporter: &mock.ExporterDeprecatedV2{Bulk: true},
-			wantExported: 100,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -148,6 +132,10 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 					FlushInterval:    time.Hour, // only the number of events triggers the flush, never the ticker
 					MaxEventInMemory: 100,
 					Exporter:         tt.mockExporter,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
 				},
 			}
 
@@ -158,7 +146,7 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 			)
 
 			go mgr.Start()
-			defer mgr.Stop()
+			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
 			inputEvents := make([]*exporter.FeatureEvent, 0, 101)
@@ -202,16 +190,6 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 			mockExporter: &mock.Exporter{Bulk: true},
 			wantExported: 100000,
 		},
-		{
-			name:         deprecatedExporter,
-			mockExporter: &mock.ExporterDeprecated{Bulk: true},
-			wantExported: 100000,
-		},
-		{
-			name:         "deprecated exporter v2",
-			mockExporter: &mock.ExporterDeprecatedV2{Bulk: true},
-			wantExported: 100000,
-		},
 	}
 
 	for _, tt := range tests {
@@ -223,6 +201,10 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 					FlushInterval:    0,
 					MaxEventInMemory: 0,
 					Exporter:         tt.mockExporter,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
 				},
 			}
 
@@ -230,7 +212,7 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 				dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 			go mgr.Start()
-			defer mgr.Stop()
+			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
 			inputEvents := make([]*exporter.FeatureEvent, 0, 100001)
@@ -270,6 +252,10 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 			FlushInterval:    10 * time.Minute,
 			MaxEventInMemory: 100,
 			Exporter:         &mockExporter,
+			Now:              nil,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
 		},
 	}
 
@@ -284,7 +270,7 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 		exporter.DefaultExporterCleanQueueInterval, logger)
 
 	go mgr.Start()
-	defer mgr.Stop()
+	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	// Initialize inputEvents slice
 	inputEvents := make([]*exporter.FeatureEvent, 0, 201)
@@ -304,7 +290,7 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 	handler.AssertPrecise(slogassert.LogMessageMatch{
 		Message:       "error while exporting the pending events",
 		Level:         slog.LevelError,
-		Attrs:         map[string]any{"error": "error while exporting data: random err"},
+		Attrs:         map[string]any{"component": "exporter", "error": "error while exporting data: random err"},
 		AllAttrsMatch: true,
 	})
 }
@@ -318,12 +304,16 @@ func TestDataExporterManager_nonBulkExporter(t *testing.T) {
 			FlushInterval:    0,
 			MaxEventInMemory: 0,
 			Exporter:         &mockExporter,
+			Now:              nil,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
 		},
 	}
 
 	mgr := exporter.NewManager[*exporter.FeatureEvent](
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
-	defer mgr.Stop()
+	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	// Initialize inputEvents slice
 	inputEvents := make([]*exporter.FeatureEvent, 0, 100)
@@ -384,14 +374,14 @@ func TestAddExporterMetadataFromContextToExporter(t *testing.T) {
 			t.Parallel()
 
 			mockExporter := &mock.Exporter{}
-			config := ffclient.Config{
+			config := semaphore.Config{
 				Retriever: &fileretriever.Retriever{Path: "../testdata/flag-config.yaml"},
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					Exporter:      mockExporter,
 					FlushInterval: 100 * time.Millisecond,
 				},
 			}
-			goff, err := ffclient.New(&config)
+			goff, err := semaphore.New(&config)
 			require.NoError(t, err)
 
 			defer goff.Close()
@@ -431,11 +421,19 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 			FlushInterval:    0,
 			MaxEventInMemory: 0,
 			Exporter:         &mockExporter1,
+			Now:              nil,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
 		},
 		{
 			FlushInterval:    time.Hour, // only the number of events triggers the flush, never the ticker
 			MaxEventInMemory: bulkSize,
 			Exporter:         &mockExporter2,
+			Now:              nil,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
 		},
 	}
 
@@ -443,7 +441,7 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
-	defer mgr.Stop()
+	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	events := make([]*exporter.FeatureEvent, bulkSize)
 	for i := range events {
@@ -485,7 +483,7 @@ type batchRecorder struct {
 	mu      sync.Mutex
 }
 
-func (r *batchRecorder) Export(_ context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (r *batchRecorder) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -527,12 +525,28 @@ func TestDataExporterManagerMultipleExportersWithDifferentFlushInterval(t *testi
 	counted := &batchRecorder{}
 	mgr := exporter.NewManager[*exporter.FeatureEvent](
 		[]exporter.Config{
-			{FlushInterval: 50 * time.Millisecond, MaxEventInMemory: 0, Exporter: timed},
-			{FlushInterval: 0, MaxEventInMemory: 100, Exporter: counted},
+			{
+				FlushInterval:    50 * time.Millisecond,
+				MaxEventInMemory: 0,
+				Exporter:         timed,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			},
+			{
+				FlushInterval:    0,
+				MaxEventInMemory: 100,
+				Exporter:         counted,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			},
 		}, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
-	defer mgr.Stop()
+	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	assert.Empty(t, timed.sizes())
 	assert.Empty(t, counted.sizes())
@@ -561,14 +575,14 @@ func TestDataExporterManager_ValidateNumberOfEvents(t *testing.T) {
 			t.Parallel()
 
 			mockExporter := mock.Exporter{Bulk: true}
-			// Init ffclient with a file retriever.
-			client, err := ffclient.New(&ffclient.Config{
+			// Init the client with a file retriever.
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: 10 * time.Second,
 				LeveledLogger:   slog.Default(),
 				Retriever: &fileretriever.Retriever{
 					Path: "../testdata/flag-config.yaml",
 				},
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					FlushInterval:    150 * time.Millisecond,
 					MaxEventInMemory: 100,
 					Exporter:         &mockExporter,
@@ -668,7 +682,7 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 			label := t.Name()
 			started := 0
 
-			pprof.Do(t.Context(), pprof.Labels(leakcheck, label), func(context.Context) {
+			pprof.Do(t.Context(), pprof.Labels(leakcheck, label), func(ctx context.Context) {
 				for range tt.nbManagers {
 					mgr := exporter.NewManager[*exporter.FeatureEvent](
 						[]exporter.Config{
@@ -676,6 +690,10 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 								FlushInterval:    10 * time.Millisecond,
 								MaxEventInMemory: 100,
 								Exporter:         &mock.Exporter{Bulk: true},
+								Now:              nil,
+								MaxQueuedEvents:  0,
+								MaxBytes:         0,
+								MaxFlushBackoff:  0,
 							},
 						},
 						10*time.Millisecond,
@@ -688,11 +706,11 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 
 					started = max(started, goroutinesLabeled(leakcheck, label))
 
-					mgr.Stop()
+					_ = mgr.Stop(ctx)
 					// Close() can legitimately be called twice, and Stop() used to panic with
 					// "close of closed channel" on the second call.
 					if tt.wantStopTwice {
-						assert.NotPanics(t, mgr.Stop)
+						assert.NotPanics(t, func() { _ = mgr.Stop(ctx) })
 					}
 				}
 			})
@@ -770,7 +788,7 @@ type countingExporter struct {
 }
 
 func (c *countingExporter) IsBulk() bool { return c.bulk }
-func (c *countingExporter) Export(_ context.Context, _ *slog.Logger, evts []exporter.ExportableEvent) error {
+func (c *countingExporter) Export(_ context.Context, evts []exporter.ExportableEvent) error {
 	c.calls.Add(1)
 
 	if c.fail {
@@ -834,7 +852,9 @@ func Test_Manager_QueueEvents(t *testing.T) {
 			clk := &stepClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: tt.exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQueued,
-				Now: clk.now,
+				Now:             clk.now,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
 			}}, time.Hour, nil)
 			asyncMgr := mgr
 
@@ -847,7 +867,7 @@ func Test_Manager_QueueEvents(t *testing.T) {
 				total += tt.batchSize
 			}
 
-			mgr.Stop()
+			_ = mgr.Stop(context.Background())
 
 			if tt.wantAll {
 				assert.Equal(t, int64(total), tt.exp.events.Load())
@@ -879,7 +899,7 @@ type firstFailsExporter struct {
 }
 
 func (*firstFailsExporter) IsBulk() bool { return true }
-func (e *firstFailsExporter) Export(_ context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (e *firstFailsExporter) Export(_ context.Context, _ []exporter.ExportableEvent) error {
 	e.mu.Lock()
 	e.starts = append(e.starts, e.clock.now())
 	n := len(e.starts)
@@ -931,6 +951,8 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 			exp := &firstFailsExporter{clock: clk, release: make(chan struct{}), started: make(chan struct{})}
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 10, MaxQueuedEvents: 1000, Now: clk.now,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
 			}}, time.Hour, nil)
 			asyncMgr := mgr
 
@@ -964,7 +986,8 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 			exp.mu.Unlock()
 			assert.GreaterOrEqual(t, gap, tt.wantMinGap,
 				"the retry of a failed export must wait for the backoff")
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
 		})
 	}
 }
@@ -985,7 +1008,7 @@ func TestAddEach(t *testing.T) {
 		events []*exporter.FeatureEvent
 	}{
 		{name: "none"},
-		{name: "in order", events: []*exporter.FeatureEvent{{Key: "a"}, {Key: "b"}, {Key: "c"}}},
+		{name: "in order", events: []*exporter.FeatureEvent{keyedEvent("a"), keyedEvent("b"), keyedEvent("c")}},
 	}
 
 	for _, tt := range tests {
@@ -1025,6 +1048,9 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 			// the exporter is down: the store fills up and the events are dropped.
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: &outageExporter{}, FlushInterval: time.Hour, MaxEventInMemory: 5, MaxQueuedEvents: 5,
+				Now:             nil,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
 			}}, time.Hour, logger)
 
 			done := make(chan struct{})
@@ -1035,7 +1061,19 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 					if tt.async {
 						mgr.QueueEvents(make([]*exporter.FeatureEvent, 2))
 					} else {
-						mgr.AddEvent(&exporter.FeatureEvent{})
+						mgr.AddEvent(&exporter.FeatureEvent{
+							Kind:         "",
+							ContextKind:  "",
+							UserKey:      "",
+							CreationDate: 0,
+							Key:          "",
+							Variation:    "",
+							Value:        nil,
+							Default:      false,
+							Version:      "",
+							Source:       "",
+							Metadata:     nil,
+						})
 					}
 				}
 			}()
@@ -1055,7 +1093,8 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 			}
 
 			sink.Release()
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
 		})
 	}
 }
@@ -1088,7 +1127,7 @@ type downThenUp struct {
 
 func (*downThenUp) IsBulk() bool { return true }
 
-func (e *downThenUp) Export(_ context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (e *downThenUp) Export(_ context.Context, _ []exporter.ExportableEvent) error {
 	e.calls.Add(1)
 
 	if !e.recovered.Load() {
@@ -1126,11 +1165,26 @@ func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: sink, FlushInterval: time.Hour, MaxEventInMemory: 1,
 				MaxFlushBackoff: tt.maxBackoff, Now: clk.now,
+				MaxQueuedEvents: 0,
+				MaxBytes:        0,
 			}}, time.Hour, nil)
-			t.Cleanup(mgr.Stop)
+
+			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
 
 			for range 60 {
-				mgr.AddEvent(&exporter.FeatureEvent{})
+				mgr.AddEvent(&exporter.FeatureEvent{
+					Kind:         "",
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Key:          "",
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				})
 				clk.advance(time.Second)
 			}
 
@@ -1139,7 +1193,19 @@ func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
 			// the exporter recovers: the next flush that is due succeeds and the pause is back to one second
 			sink.recovered.Store(true)
 			clk.advance(time.Minute)
-			mgr.AddEvent(&exporter.FeatureEvent{})
+			mgr.AddEvent(&exporter.FeatureEvent{
+				Kind:         "",
+				ContextKind:  "",
+				UserKey:      "",
+				CreationDate: 0,
+				Key:          "",
+				Variation:    "",
+				Value:        nil,
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			})
 			assert.Equal(t, tt.wantAfterRecovery, sink.calls.Load())
 		})
 	}
@@ -1174,6 +1240,9 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				cfgs[i] = exporter.Config{
 					Exporter: exps[i], FlushInterval: time.Hour,
 					MaxEventInMemory: tt.threshold, MaxQueuedEvents: tt.limit,
+					Now:             nil,
+					MaxBytes:        0,
+					MaxFlushBackoff: 0,
 				}
 			}
 
@@ -1192,7 +1261,7 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				total += n
 			}
 
-			mgr.Stop()
+			_ = mgr.Stop(context.Background())
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
 
@@ -1200,5 +1269,22 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				assert.Equal(t, int64(total), e.events.Load())
 			}
 		})
+	}
+}
+
+// keyedEvent is a feature event that carries only a key: every other field is its zero value.
+func keyedEvent(key string) *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Kind:         "",
+		ContextKind:  "",
+		UserKey:      "",
+		CreationDate: 0,
+		Key:          key,
+		Variation:    "",
+		Value:        nil,
+		Default:      false,
+		Version:      "",
+		Source:       "",
+		Metadata:     nil,
 	}
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/opentelemetryexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -39,7 +40,9 @@ func event(modify func(*exporter.FeatureEvent)) *exporter.FeatureEvent {
 	evt := &exporter.FeatureEvent{
 		Kind: fixtures.KindFeature, ContextKind: fixtures.ContextKindUser, UserKey: userKey,
 		CreationDate: 1617970547, Key: flagKey, Variation: "on", Value: true, Version: "v1",
-		Source: fixtures.SourceServer,
+		Source:   fixtures.SourceServer,
+		Default:  false,
+		Metadata: nil,
 	}
 	if modify != nil {
 		modify(evt)
@@ -166,7 +169,7 @@ func TestExporter_Export(t *testing.T) {
 				exp.TracerProvider = sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 			}
 
-			require.NoError(t, exp.Export(t.Context(), slog.New(slog.DiscardHandler), tt.events))
+			require.NoError(t, exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.events))
 
 			spans := recorder.Ended()
 			require.Len(t, spans, len(tt.wantAttrs))

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -25,8 +26,8 @@ import (
 	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 
-	ffclient "github.com/blackbirdworks/semaphore"
-	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
@@ -91,21 +92,26 @@ func (h *faultHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.Pr
 
 		err := next(ctx, cmds)
 
-		for _, cmd := range cmds {
-			args := cmd.Args()
-			if len(args) < 2 {
-				continue
-			}
-
-			key := keyOf(args)
-			for seg := range failSeg {
-				if strings.Contains(key, seg) {
-					cmd.SetErr(errInjected)
-				}
-			}
-		}
+		failCommands(cmds, failSeg)
 
 		return err
+	}
+}
+
+// failCommands fails the commands whose key names one of the segments.
+func failCommands(cmds []redis.Cmder, failSeg map[string]bool) {
+	for _, cmd := range cmds {
+		args := cmd.Args()
+		if len(args) < 2 {
+			continue
+		}
+
+		key := keyOf(args)
+		for seg := range failSeg {
+			if strings.Contains(key, seg) {
+				cmd.SetErr(errInjected)
+			}
+		}
 	}
 }
 
@@ -565,7 +571,7 @@ func TestE2EEngine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "flags.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(e2eFlags), 0o600))
 
-	client, err := ffclient.New(&ffclient.Config{
+	client, err := semaphore.New(&semaphore.Config{
 		PollingInterval: time.Hour,
 		Retriever:       &fileretriever.Retriever{Path: path},
 		Segments:        catalog,
@@ -712,7 +718,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
 			assert.Equal(t, tt.wantCanceled, stats.Canceled)
-			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
+			assert.Len(t, stats.Failures, int(min(tt.wantTimeouts, math.MaxInt64)), "no other class moved")
 		})
 	}
 }
@@ -1015,7 +1021,7 @@ func (e *snapEnv) seed(name string, ids []string) error {
 
 	err := e.srv.client.Del(ctx, e.setKey(name)).Err()
 	if err != nil {
-		return err
+		return fmt.Errorf("delete set: %w", err)
 	}
 
 	for start := 0; start < len(ids); start += seedChunk {
@@ -1026,13 +1032,18 @@ func (e *snapEnv) seed(name string, ids []string) error {
 
 		err = e.srv.client.SAdd(ctx, e.setKey(name), members...).Err()
 		if err != nil {
-			return err
+			return fmt.Errorf("add members: %w", err)
 		}
 	}
 
 	e.bumps++
 
-	return e.srv.client.Set(ctx, e.prefix+name+":version", "v"+strconv.Itoa(e.bumps), 0).Err()
+	err = e.srv.client.Set(ctx, e.prefix+name+":version", "v"+strconv.Itoa(e.bumps), 0).Err()
+	if err != nil {
+		return fmt.Errorf("set version: %w", err)
+	}
+
+	return nil
 }
 
 //nolint:paralleltest // the suite measures the allocations of the whole process in one case, and the stores are shared

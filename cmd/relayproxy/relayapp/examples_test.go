@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/corehttp"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 )
 
 // docExampleMarker precedes the first yaml block of a documented full example.
@@ -100,8 +100,8 @@ func TestShippedExamplesStart(t *testing.T) {
 	}{
 		{
 			name:     "docker example",
-			file:     "cmd/relayproxy/testdata/dockerhub-example/bootstrap.yaml",
-			store:    "cmd/relayproxy/testdata/dockerhub-example/store",
+			file:     "internal/relay/testdata/dockerhub-example/bootstrap.yaml",
+			store:    "internal/relay/testdata/dockerhub-example/store",
 			wantPort: 1031,
 		},
 		{name: "provider tests relay", file: "openfeature/provider_tests/bootstrap.yaml",
@@ -110,7 +110,7 @@ func TestShippedExamplesStart(t *testing.T) {
 			store: "openfeature/provider_tests/store", wantPort: 1032},
 		{
 			name:     "complete example of the loader",
-			file:     "cmd/relayproxy/bootstrap/testdata/bootstrap.yaml",
+			file:     "internal/relay/bootstrap/testdata/bootstrap.yaml",
 			wantPort: 1031,
 		},
 	}

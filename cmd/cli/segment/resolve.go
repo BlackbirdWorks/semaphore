@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
@@ -21,7 +21,7 @@ var (
 	ErrNoConnection = errors.New("the bootstrap file does not define the connection of the segment")
 	// ErrNotStore is returned for a connection that is neither valkey nor redis.
 	ErrNotStore = errors.New("the connection of the segment is not a valkey or redis connection")
-	// ErrAmbiguous is returned for a name that two segments documents of the control plane define.
+	// ErrAmbiguous is returned for a name that two segments documents define.
 	ErrAmbiguous = errors.New("more than one segments document defines this segment")
 )
 
@@ -36,7 +36,7 @@ type resolved struct {
 
 // namedDoc is a segments document and where it came from, for the messages.
 type namedDoc struct {
-	doc   *controlplane.SegmentsDocument
+	doc   *flagspec.SegmentsDocument
 	label string
 }
 
@@ -93,7 +93,7 @@ func loadDocuments(com *Common, deps *Deps) ([]namedDoc, error) {
 		return nil, fmt.Errorf("segments document: %w", err)
 	}
 
-	doc, _, err := controlplane.UnmarshalSegments(data)
+	doc, _, err := flagspec.UnmarshalSegments(data)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", com.Segments, err)
 	}
@@ -104,7 +104,7 @@ func loadDocuments(com *Common, deps *Deps) ([]namedDoc, error) {
 // checkOverlap refuses a segment whose keys can meet the keys of another segment of the document on the same
 // connection (an import removes keys under its own derived names).
 func checkOverlap(
-	doc *controlplane.SegmentsDocument, def *controlplane.SegmentDefinition, target *segmentadmin.Target,
+	doc *flagspec.SegmentsDocument, def *flagspec.SegmentDefinition, target *segmentadmin.Target,
 	cfg *bootstrap.Config, prefix string,
 ) error {
 	for i := range doc.Segments {
@@ -123,9 +123,9 @@ func checkOverlap(
 }
 
 // findDefinition is the dynamic definition of the name, in the one document that defines it.
-func findDefinition(docs []namedDoc, name string) (*controlplane.SegmentDefinition, *namedDoc, error) {
+func findDefinition(docs []namedDoc, name string) (*flagspec.SegmentDefinition, *namedDoc, error) {
 	var (
-		def   *controlplane.SegmentDefinition
+		def   *flagspec.SegmentDefinition
 		found *namedDoc
 	)
 
@@ -154,7 +154,7 @@ func findDefinition(docs []namedDoc, name string) (*controlplane.SegmentDefiniti
 }
 
 // targetOf is the segment as the relay reads it.
-func targetOf(cfg *bootstrap.Config, def *controlplane.SegmentDefinition, prefix string) *segmentadmin.Target {
+func targetOf(cfg *bootstrap.Config, def *flagspec.SegmentDefinition, prefix string) *segmentadmin.Target {
 	layout := redissegment.Layout(def.Layout)
 	if layout == "" {
 		layout = redissegment.LayoutSet

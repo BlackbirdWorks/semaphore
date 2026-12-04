@@ -1,7 +1,6 @@
 package segmentadmin_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -114,27 +113,6 @@ func TestScanPattern(t *testing.T) {
 	t.Parallel()
 
 	assert.Equal(t, `a\*b\[c\]*`, segmentadmin.ScanPattern("a*b[c]"))
-}
-
-var (
-	errUnknown = errors.New("ERR unknown command 'UNLINK'")
-	errNoKey   = errors.New("ERR no such key")
-)
-
-func TestIsUnknownCommand(t *testing.T) {
-	t.Parallel()
-
-	assert.True(t, segmentadmin.IsUnknownCommand(errUnknown))
-	assert.False(t, segmentadmin.IsUnknownCommand(errNoKey))
-	assert.False(t, segmentadmin.IsUnknownCommand(nil))
-}
-
-func TestIsNoSuchKey(t *testing.T) {
-	t.Parallel()
-
-	assert.True(t, segmentadmin.IsNoSuchKey(errNoKey))
-	assert.False(t, segmentadmin.IsNoSuchKey(errUnknown))
-	assert.False(t, segmentadmin.IsNoSuchKey(nil))
 }
 
 func TestCheckKeys(t *testing.T) {

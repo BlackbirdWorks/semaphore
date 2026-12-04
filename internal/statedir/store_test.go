@@ -20,7 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
@@ -581,7 +581,12 @@ func (l *logBuffer) Write(data []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.buf.Write(data)
+	got, err := l.buf.Write(data)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (l *logBuffer) lines() []string {
@@ -790,23 +795,35 @@ func treeImage(tb testing.TB, dir string) map[string]string {
 			target, linkErr := os.Readlink(name)
 			out[name] = "<link " + target + ">"
 
-			return linkErr
+			if linkErr != nil {
+				return fmt.Errorf("readlink: %w", linkErr)
+			}
+
+			return nil
 		case entry.IsDir():
 			info, infoErr := entry.Info()
 			out[name] = "<dir " + modeNote(info.Mode()) + ">"
 
-			return infoErr
+			if infoErr != nil {
+				return fmt.Errorf("info: %w", infoErr)
+			}
+
+			return nil
 		}
 
 		info, infoErr := entry.Info()
 		if infoErr != nil {
-			return infoErr
+			return fmt.Errorf("info: %w", infoErr)
 		}
 
 		data, readErr := os.ReadFile(name)
 		out[name] = modeNote(info.Mode()) + string(data)
 
-		return readErr
+		if readErr != nil {
+			return fmt.Errorf("read file: %w", readErr)
+		}
+
+		return nil
 	}))
 
 	return out
@@ -903,6 +920,47 @@ func TestStore_OwnershipIsCheckedAfterAReopenToo(t *testing.T) {
 	assert.Equal(t, opens+1, fsys.opens.Load(), "the directory was opened again")
 	assert.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
 	assert.Equal(t, before, image(disk), "nothing was added, changed or removed")
+}
+
+// A reopen by the writer that is refused logs through the logger of the writer, with the component of the store: the
+// line is written on the goroutine of Run, which carries the logger in its context.
+func TestStore_AReopenThatCannotRemoveItsLockFileIsLoggedByTheWriter(t *testing.T) {
+	t.Parallel()
+
+	disk := newMemDisk()
+	fault := &faults{}
+	fsys := &memFS{disk: disk, faults: fault, unlinkHeld: true}
+	logs := &logBuffer{}
+	run := openStore(t, fsys, statedir.Config{Logger: slog.New(slog.NewTextHandler(logs, nil))})
+	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
+
+	// a failed write: the next write opens the directory again
+	fault.reset()
+	fault.failAt, fault.err = 1, syscall.EIO
+
+	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
+	require.Equal(t, uint64(1), run.store.Hooks().StateStatus().SaveErrors)
+
+	// the directory turns foreign under the lock of the reopen, and its lock file cannot be removed
+	fsys.lockMu.Lock()
+	fsys.removeLockErr = syscall.EBUSY
+	fsys.afterLock = func() { disk.write(versionName, []byte(foreignLayout)) }
+	fsys.lockMu.Unlock()
+
+	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
+
+	assert.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
+
+	var refused []string
+
+	for _, line := range nonEmpty(logs.lines()) {
+		if strings.Contains(line, "reason=lock-file") {
+			refused = append(refused, line)
+		}
+	}
+
+	require.Len(t, refused, 1)
+	assert.Contains(t, refused[0], "component=statedir")
 }
 
 // TestNew_ARefusalIsHandledInTheOrderOfTheSystem: nothing is created in a directory before it is known to be ours. A
@@ -1014,6 +1072,8 @@ func TestNew_ARefusalIsHandledInTheOrderOfTheSystem(t *testing.T) {
 
 			for _, want := range tt.wantLog {
 				assert.Contains(t, strings.Join(lines, "\n"), want)
+				assert.Contains(t, strings.Join(lines, "\n"), "component=statedir",
+					"the line is logged with the logger of the context, which carries the component")
 			}
 		})
 	}
@@ -1275,7 +1335,7 @@ func TestStore_StaleNamesAreSavedWithTheEntryTheyAreServedFrom(t *testing.T) {
 		{
 			name: "the stale name and its content come back",
 			wantStale: []cachestate.StaleObject{{
-				Name: "stale-0", Kind: "flags", Format: "json", Checksum: controlplane.ChecksumOf([]byte("old-beta")),
+				Name: "stale-0", Kind: "flags", Format: "json", Checksum: flagspec.ChecksumOf([]byte("old-beta")),
 			}},
 		},
 		{name: "a stale content that the budget dropped is not listed", cfg: statedir.Config{MaxBytes: 5}},

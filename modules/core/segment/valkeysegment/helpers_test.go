@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net"
 	"slices"
@@ -239,7 +240,7 @@ func (s *stubServer) accept() {
 func command(reader *bufio.Reader) ([]string, error) {
 	line, err := reader.ReadString('\n')
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read string: %w", err)
 	}
 
 	count, err := strconv.Atoi(strings.TrimSpace(line[1:]))
@@ -252,7 +253,7 @@ func command(reader *bufio.Reader) ([]string, error) {
 	for range count {
 		head, headErr := reader.ReadString('\n')
 		if headErr != nil {
-			return nil, headErr
+			return nil, fmt.Errorf("read string: %w", headErr)
 		}
 
 		size, sizeErr := strconv.Atoi(strings.TrimSpace(head[1:]))
@@ -264,7 +265,7 @@ func command(reader *bufio.Reader) ([]string, error) {
 
 		_, readErr := io.ReadFull(reader, buf)
 		if readErr != nil {
-			return nil, readErr
+			return nil, fmt.Errorf("read full: %w", readErr)
 		}
 
 		args = append(args, string(buf[:size]))
@@ -523,7 +524,12 @@ type countingConn struct {
 func (c *countingConn) Write(buf []byte) (int, error) {
 	c.writes.Add(1)
 
-	return c.Conn.Write(buf)
+	got, err := c.Conn.Write(buf)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 // clientOption is the valkey-go options for the server, counting the writes of every connection.
@@ -537,7 +543,7 @@ func (s *stubServer) clientOption() *valkey.ClientOption {
 		DialCtxFn: func(ctx context.Context, addr string, dialer *net.Dialer, _ *tls.Config) (net.Conn, error) {
 			conn, err := dialer.DialContext(ctx, "tcp", addr)
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("dial context: %w", err)
 			}
 
 			return &countingConn{Conn: conn, writes: &s.writes}, nil

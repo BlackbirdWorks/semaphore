@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"time"
@@ -59,7 +58,7 @@ func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
-func (r *Retriever) Init(_ context.Context, _ *slog.Logger) error {
+func (r *Retriever) Init(_ context.Context, _ *string) error {
 	r.status = retriever.RetrieverNotReady
 
 	err := r.ensureHTTPClient()

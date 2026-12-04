@@ -1,0 +1,2916 @@
+{
+  "components": {
+    "schemas": {
+      "AllFlagRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "evaluationContext": {
+            "$ref": "#/components/schemas/EvaluationContextRequest"
+          }
+        },
+        "type": "object"
+      },
+      "AllFlags": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FlagState"
+            },
+            "type": "object"
+          },
+          "valid": {
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "flags",
+          "valid"
+        ],
+        "type": "object"
+      },
+      "CollectEvalDataRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "events": {
+            "items": {
+              "additionalProperties": {},
+              "type": "object"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "meta": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "CollectEvalDataResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "ingestedContentCount": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ingestedContentCount"
+        ],
+        "type": "object"
+      },
+      "ConfigInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "disabledAdminKeys": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "eventAccelerator": {
+            "$ref": "#/components/schemas/EventAcceleratorInfo"
+          },
+          "flagSets": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSetInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "flagSources": {
+            "$ref": "#/components/schemas/FlagSourceInfo"
+          },
+          "generation": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lastApplied": {
+            "$ref": "#/components/schemas/ReloadInfo"
+          },
+          "lastRejected": {
+            "$ref": "#/components/schemas/ReloadInfo"
+          },
+          "lastReload": {
+            "$ref": "#/components/schemas/ReloadInfo"
+          },
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "pendingRestart": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "public": {
+            "$ref": "#/components/schemas/PublicInfo"
+          },
+          "reloads": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "requestLimits": {
+            "items": {
+              "$ref": "#/components/schemas/RequestLimitInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "segmentBindings": {
+            "$ref": "#/components/schemas/SegmentBindingsInfo"
+          },
+          "segmentStores": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentStoreInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "snapshot": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "staleness": {
+            "$ref": "#/components/schemas/StalenessInfo"
+          },
+          "state": {
+            "$ref": "#/components/schemas/StateInfo"
+          },
+          "unknownFields": {
+            "items": {
+              "$ref": "#/components/schemas/UnknownFieldsInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "withdrawn": {
+            "items": {
+              "$ref": "#/components/schemas/WithdrawnInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "reloads",
+          "staleness",
+          "lastReload",
+          "lastApplied",
+          "flagSets",
+          "objects",
+          "withdrawn",
+          "pendingRestart",
+          "public",
+          "state",
+          "disabledAdminKeys",
+          "generation",
+          "snapshot"
+        ],
+        "type": "object"
+      },
+      "DiffCache": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "deleted": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "updated": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DiffUpdated"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "deleted",
+          "added",
+          "updated"
+        ],
+        "type": "object"
+      },
+      "DiffUpdated": {
+        "additionalProperties": false,
+        "properties": {
+          "new_value": {},
+          "old_value": {}
+        },
+        "required": [
+          "old_value",
+          "new_value"
+        ],
+        "type": "object"
+      },
+      "DynamicStatesInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "healthy": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rejected": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "storeError": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "valid": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "valid",
+          "rejected",
+          "storeError",
+          "healthy"
+        ],
+        "type": "object"
+      },
+      "ErrorBody": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "examples": [
+              "the wrapped error, only at the debug level"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "examples": [
+              "Not Found"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "EvalFlagDoc": {
+        "additionalProperties": false,
+        "properties": {
+          "errorCode": {
+            "examples": [
+              ""
+            ],
+            "type": "string"
+          },
+          "failed": {
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "metadata": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "reason": {
+            "examples": [
+              "TARGETING_MATCH"
+            ],
+            "type": "string"
+          },
+          "trackEvents": {
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
+          "value": {},
+          "variationType": {
+            "examples": [
+              "variation-A"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "examples": [
+              "1.0"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "metadata",
+          "variationType",
+          "version",
+          "reason",
+          "errorCode",
+          "trackEvents",
+          "failed"
+        ],
+        "type": "object"
+      },
+      "EvalFlagRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultValue": {},
+          "evaluationContext": {
+            "$ref": "#/components/schemas/EvaluationContextRequest"
+          }
+        },
+        "type": "object"
+      },
+      "EvaluationContextRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "custom": {
+            "additionalProperties": {},
+            "examples": [
+              {
+                "company": "Semaphore",
+                "email": "contact@gofeatureflag.org",
+                "firstname": "John",
+                "lastname": "Doe"
+              }
+            ],
+            "type": "object"
+          },
+          "key": {
+            "examples": [
+              "08b5ffb7-7109-42f4-a6f2-b85560fbd20f"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "EventAcceleratorInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "deleteErrors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "lastDeleteError": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastMessage": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "messages": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "minIntervalSeconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "polls": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "receiveErrors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "messages",
+          "polls",
+          "state",
+          "receiveErrors",
+          "deleteErrors",
+          "minIntervalSeconds"
+        ],
+        "type": "object"
+      },
+      "FlagChangeResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "additionalProperties": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "hash": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "flags",
+          "hash"
+        ],
+        "type": "object"
+      },
+      "FlagConfigurationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "FlagConfigurationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "errorCode": {
+            "type": "string"
+          },
+          "errorDetails": {
+            "type": "string"
+          },
+          "evaluationContextEnrichment": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "flags": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "FlagSetInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "apiKeys": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "flags": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ProblemInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "rejected": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "segments": {
+            "$ref": "#/components/schemas/SegmentCountsInfo"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state",
+          "problems",
+          "flags",
+          "apiKeys",
+          "rejected"
+        ],
+        "type": "object"
+      },
+      "FlagSourceIncompleteInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "reason",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "FlagSourceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "contentChecksum": {
+            "type": "string"
+          },
+          "failures": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "flagSets": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "flags": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "generation": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "incompleteSources": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSourceIncompleteInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "invalid": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSourceInvalidInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "lastError": {
+            "type": "string"
+          },
+          "lastErrorAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastPass": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/FlagSourceObjectInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "passes": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "passesSeen": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "restoredUnconfirmed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "startClaimMoves": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "startTimedOut": {
+            "type": "boolean"
+          },
+          "waitingFor": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "contentChecksum",
+          "objects",
+          "invalid",
+          "generation",
+          "passes",
+          "failures",
+          "passesSeen",
+          "flagSets",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "FlagSourceInvalidInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "keptPrevious": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "reason",
+          "keptPrevious"
+        ],
+        "type": "object"
+      },
+      "FlagSourceObjectInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "checksum": {
+            "type": "string"
+          },
+          "connection": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "connection",
+          "key",
+          "checksum",
+          "size"
+        ],
+        "type": "object"
+      },
+      "FlagState": {
+        "additionalProperties": false,
+        "properties": {
+          "timestamp": {
+            "examples": [
+              1652113076
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "trackEvents": {
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
+          "value": {},
+          "variationType": {
+            "examples": [
+              "variation-A"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "variationType",
+          "timestamp",
+          "trackEvents"
+        ],
+        "type": "object"
+      },
+      "FlagValidationError": {
+        "additionalProperties": false,
+        "properties": {
+          "flag": {
+            "examples": [
+              "my-flag"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "examples": [
+              "missing default rule"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "flag",
+          "message"
+        ],
+        "type": "object"
+      },
+      "FlagValidationResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/FlagValidationError"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "version": {
+            "examples": [
+              "v1.0.0"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "errors",
+          "valid"
+        ],
+        "type": "object"
+      },
+      "HealthResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "initialized": {
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "initialized"
+        ],
+        "type": "object"
+      },
+      "InfoResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "cacheRefresh": {
+            "examples": [
+              "2022-06-13T11:22:55.941628+02:00"
+            ],
+            "format": "date-time",
+            "type": "string"
+          },
+          "config": {
+            "$ref": "#/components/schemas/ConfigInfo"
+          },
+          "flagsets": {
+            "additionalProperties": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "examples": [
+              {
+                "default": "2022-06-13T11:22:55.941628+02:00"
+              }
+            ],
+            "type": "object"
+          },
+          "listeners": {
+            "items": {
+              "$ref": "#/components/schemas/ListenerInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "openTelemetry": {
+            "$ref": "#/components/schemas/OpenTelemetryInfo"
+          }
+        },
+        "type": "object"
+      },
+      "ListenerInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "certificate": {
+            "type": "string"
+          },
+          "fingerprintSha256": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notAfter": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "notBefore": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "notBefore",
+          "notAfter",
+          "name",
+          "source",
+          "fingerprintSha256",
+          "names"
+        ],
+        "type": "object"
+      },
+      "ManifestDefinitionSuccessResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "defaultValue": {},
+          "description": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "boolean",
+              "string",
+              "integer",
+              "float",
+              "object"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "type",
+          "defaultValue",
+          "description"
+        ],
+        "type": "object"
+      },
+      "ManifestSuccessResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/ManifestDefinitionSuccessResponse"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "flags"
+        ],
+        "type": "object"
+      },
+      "OFREPBulkEvaluateSuccessResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "eventStreams": {
+            "items": {
+              "$ref": "#/components/schemas/OFREPEventStream"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/OFREPFlagBulkEvaluateSuccessResponse"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "flags"
+        ],
+        "type": "object"
+      },
+      "OFREPCommonResponseError": {
+        "additionalProperties": false,
+        "properties": {
+          "errorCode": {
+            "enum": [
+              "PROVIDER_NOT_READY",
+              "FLAG_NOT_FOUND",
+              "PARSE_ERROR",
+              "TYPE_MISMATCH",
+              "GENERAL",
+              "INVALID_CONTEXT",
+              "TARGETING_KEY_MISSING",
+              "FLAG_CONFIG"
+            ],
+            "type": "string"
+          },
+          "errorDetails": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "ERROR"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "errorCode",
+          "errorDetails"
+        ],
+        "type": "object"
+      },
+      "OFREPEvalFlagRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "context": {
+            "additionalProperties": {},
+            "examples": [
+              {
+                "company": "Semaphore",
+                "firstname": "John",
+                "lastname": "Doe",
+                "targetingKey": "4f433951-4c8c-42b3-9f18-8c9a5ed8e9eb"
+              }
+            ],
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "OFREPEvaluateResponseError": {
+        "additionalProperties": false,
+        "properties": {
+          "errorCode": {
+            "enum": [
+              "PROVIDER_NOT_READY",
+              "FLAG_NOT_FOUND",
+              "PARSE_ERROR",
+              "TYPE_MISMATCH",
+              "GENERAL",
+              "INVALID_CONTEXT",
+              "TARGETING_KEY_MISSING",
+              "FLAG_CONFIG"
+            ],
+            "type": "string"
+          },
+          "errorDetails": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "ERROR"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "errorCode",
+          "errorDetails"
+        ],
+        "type": "object"
+      },
+      "OFREPEvaluateSuccessResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "value": {},
+          "variant": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "reason",
+          "variant"
+        ],
+        "type": "object"
+      },
+      "OFREPEventStream": {
+        "additionalProperties": false,
+        "properties": {
+          "inactivityDelaySec": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "url"
+        ],
+        "type": "object"
+      },
+      "OFREPFlagBulkEvaluateSuccessResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "errorCode": {
+            "type": "string"
+          },
+          "errorDetails": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "value": {},
+          "variant": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "reason",
+          "variant"
+        ],
+        "type": "object"
+      },
+      "OFREPNotFoundResponseError": {
+        "additionalProperties": false,
+        "properties": {
+          "errorCode": {
+            "enum": [
+              "FLAG_NOT_FOUND"
+            ],
+            "type": "string"
+          },
+          "errorDetails": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "errorCode",
+          "errorDetails",
+          "key"
+        ],
+        "type": "object"
+      },
+      "OFREPSSEEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "etag": {
+            "examples": [
+              "3f9a1c"
+            ],
+            "type": "string"
+          },
+          "lastModified": {
+            "examples": [
+              1771622898
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "examples": [
+              "refetchEvaluation"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "ObjectInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "checksumHeld": {
+            "type": "string"
+          },
+          "checksumListed": {
+            "type": "string"
+          },
+          "flags": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kept": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "rejected": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "warnings": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "state",
+          "checksumHeld",
+          "flags",
+          "rejected",
+          "kept"
+        ],
+        "type": "object"
+      },
+      "OpenTelemetryInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/OpenTelemetrySignal"
+          },
+          "propagators": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "serviceName": {
+            "type": "string"
+          },
+          "serviceNameSource": {
+            "type": "string"
+          },
+          "traces": {
+            "$ref": "#/components/schemas/OpenTelemetrySignal"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "OpenTelemetrySignal": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "type": "string"
+          },
+          "exporter": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "sampler": {
+            "type": "string"
+          },
+          "samplerConfigured": {
+            "type": "string"
+          },
+          "samplerSource": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "exporter",
+          "source"
+        ],
+        "type": "object"
+      },
+      "ProblemInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "PublicInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "flags": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "present": {
+            "type": "boolean"
+          },
+          "sets": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "sets",
+          "flags",
+          "present"
+        ],
+        "type": "object"
+      },
+      "ReloadInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "generation": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "code",
+          "generation"
+        ],
+        "type": "object"
+      },
+      "RequestLimitInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "maxPerSecond": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "refused": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection",
+          "maxPerSecond",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "RetrieverRefreshResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "type": "boolean"
+          },
+          "appliedGeneration": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "generation": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "refreshed": {
+            "type": "boolean"
+          },
+          "rejection": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "refreshed"
+        ],
+        "type": "object"
+      },
+      "SegmentBindingsInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "live": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/SegmentSnapshotInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "live"
+        ],
+        "type": "object"
+      },
+      "SegmentCountsInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "dynamic": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "dynamicStates": {
+            "$ref": "#/components/schemas/DynamicStatesInfo"
+          },
+          "static": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unresolved": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unresolvedNames": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "static",
+          "dynamic"
+        ],
+        "type": "object"
+      },
+      "SegmentSnapshotInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "loaded": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "members": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "missing": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "neverLoaded": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "stale": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection",
+          "loaded",
+          "stale",
+          "missing",
+          "neverLoaded",
+          "members"
+        ],
+        "type": "object"
+      },
+      "SegmentStoreInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "state"
+        ],
+        "type": "object"
+      },
+      "StalenessInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "ageSeconds": {
+            "format": "double",
+            "type": "number"
+          },
+          "lastConfirmed": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "lastSuccessfulReload": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ageSeconds"
+        ],
+        "type": "object"
+      },
+      "StateInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "keptFlags": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "lastSaveError": {
+            "type": "string"
+          },
+          "saveErrors": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "saves": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lastSaveError",
+          "saves",
+          "saveErrors",
+          "keptFlags",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "UnknownFieldsInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "type": "object"
+      },
+      "WithdrawnInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "generation"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "description": "Use configured APIKeys in yaml config as authorization keys, disabled when this yaml config is not set.",
+        "in": "header",
+        "name": "Authorization",
+        "type": "apiKey"
+      },
+      "ApiKeyQueryAuth": {
+        "description": "The API key of the flag set in the apiKey query parameter, as the streams of flag changes take it. The URL with the key is sensitive and must not be logged.",
+        "in": "query",
+        "name": "apiKey",
+        "type": "apiKey"
+      },
+      "BearerAuth": {
+        "description": "The API key of the flag set as a bearer token: Authorization: Bearer \u003ckey\u003e.",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "XApiKeyAuth": {
+        "description": "Use configured APIKeys in yaml config as authorization keys via X-API-Key header,\ndisabled when this yaml config is not set.",
+        "in": "header",
+        "name": "X-API-Key",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "contact": {
+      "name": "Semaphore relay proxy"
+    },
+    "description": "# Introduction\n\nThis API is documented in **OpenAPI format** and describe the REST API of the **Semaphore relay proxy**.\n\nThe relay proxy is a component to evaluate your feature flags remotely when using **Semaphore**.  \nThis API is mostly used by all the OpenFeature providers.\n\nThe endpoints that a client SDK calls (`/ofrep`, `/v1`, `/stream`, `/ws`) are served by the main listener. The health and probe endpoints (`/health`, `/livez`, `/readyz`, `/startupz`) are served by the main listener, and by the ops listener when there is one. The admin, info, metrics, profiler and manifest endpoints (`/admin`, `/info`, `/metrics`, `/debug/pprof`, `/openfeature`) are served by the ops listener only, which is off unless it is defined. This document is served by the ops listener.",
+    "license": {
+      "name": "MIT",
+      "url": "https://github.com/BlackbirdWorks/semaphore/blob/main/LICENSE"
+    },
+    "title": "Semaphore relay proxy endpoints",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/admin/v1/flags/validate": {
+      "post": {
+        "description": "Validates the flag file sent in the body of the request, using the same rules as the\n`goff lint` command, and reports a name that the file writes twice (a flag name, or a member\ninside a flag) with the flag, the path of the field and the place of the repeat.\nThe flag file is not loaded, nothing is changed on the flags served by the relay proxy.\nThe format of the body is selected with the `Content-Type` header (`application/json`,\n`application/yaml`, `application/x-yaml`, `text/yaml` or `application/toml`).\nThe maximum size of the body is configurable per format with `server.validateFlags`\n(defaults: 1 MiB for JSON, 64 KiB for YAML and TOML).",
+        "operationId": "validateFlags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "application/toml": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "application/x-yaml": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "application/yaml": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "text/yaml": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "description": "The flag file to validate",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagValidationResponse"
+                }
+              }
+            },
+            "description": "All the flags are valid"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unparseable body"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or unsupported content type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagValidationResponse"
+                }
+              }
+            },
+            "description": "At least one flag is invalid"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "Validate a flag file",
+        "tags": [
+          "Admin API to manage Semaphore"
+        ]
+      }
+    },
+    "/admin/v1/retriever/refresh": {
+      "post": {
+        "description": "This endpoint is used to force the refresh of the flags in the cache.\nThe relay looks at the flag set files at once, through the pass of its schedule: calls that arrive together\nshare one poll. The answer tells what the poll found: its result, the generation the relay holds and\nwhether the poll changed it. A failed poll is an answer with its reason, not an error of the request.\nOnly an admin key may call it.",
+        "operationId": "retrieverRefresh",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetrieverRefreshResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not Implemented"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Gateway Timeout"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "summary": "This endpoint is used to force the refresh of the flags in the cache.",
+        "tags": [
+          "Admin API to manage Semaphore"
+        ]
+      }
+    },
+    "/debug/pprof/": {
+      "get": {
+        "description": "This endpoint is provided by the standard library pprof handlers.\nTo know more please check this blogpost from the GO team https://go.dev/blog/pprof.\nVisit the page /debug/pprof/ to see the available endpoints, all endpoint are not in the OpenAPI documentation because they are standard pprof endpoints.\nThis endpoint is only available in debug mode.",
+        "operationId": "pprof",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "pprof endpoint",
+        "tags": [
+          "Profiling"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Making a **GET** request to the URL path `/health` will tell you if the relay proxy is ready to\nserve\ntraffic.\n\nThis is useful especially for loadbalancer to know that they can send traffic to the service.",
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Health",
+        "tags": [
+          "Monitoring"
+        ]
+      }
+    },
+    "/info": {
+      "get": {
+        "description": "Making a **GET** request to the URL path `/info` will give you information about the actual state\nof the relay proxy.\n\nAs of Today the level of information is small be we can improve this endpoint to\nreturns more\ninformation.",
+        "operationId": "info",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfoResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Info",
+        "tags": [
+          "Monitoring"
+        ]
+      }
+    },
+    "/livez": {
+      "get": {
+        "description": "200 `{\"live\": true}` while the process serves. It never depends on the control plane or any flag set. Served by the relay runtime. No API key.",
+        "operationId": "livez",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Liveness",
+        "tags": [
+          "Monitoring"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "description": "This endpoint is providing metrics about the relay proxy in the prometheus format.",
+        "operationId": "metrics",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Prometheus endpoint",
+        "tags": [
+          "Monitoring"
+        ]
+      }
+    },
+    "/ofrep/v1/evaluate/flags": {
+      "post": {
+        "description": "Making a **POST** request to the URL `/ofrep/v1/evaluate/flags` will give you the value of the list\nof feature flags for this evaluation context.\n\nIf no flags are provided, the API will evaluate all available flags in the configuration.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "ofrepBulkEvaluate",
+        "parameters": [
+          {
+            "description": "The request will be processed only if ETag doesn't match.",
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Metadata of the change notification that triggered this request. The relay accepts it and evaluates the flags as for any other request.",
+            "in": "query",
+            "name": "flagConfigEtag",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Metadata of the change notification that triggered this request. The relay accepts it and evaluates the flags as for any other request.",
+            "in": "query",
+            "name": "flagConfigLastModified",
+            "schema": {
+              "oneOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "format": "date-time",
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OFREPEvalFlagRequest"
+              }
+            }
+          },
+          "description": "Evaluation Context and list of flag for this API call",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OFREPBulkEvaluateSuccessResponse"
+                }
+              }
+            },
+            "description": "OFREP successful evaluation response",
+            "headers": {
+              "ETag": {
+                "description": "Entity tag of the evaluation: send it back in If-None-Match.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Etag: \"117-0193435c612c50d93b798619d9464856263dbf9f\""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OFREPCommonResponseError"
+                }
+              }
+            },
+            "description": "Bad evaluation request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized - You need credentials to access the API"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden - You are not authorized to access the API"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "XApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Open-Feature Remote Evaluation Protocol bulk evaluation API.",
+        "tags": [
+          "OpenFeature Remote Evaluation Protocol (OFREP)"
+        ]
+      }
+    },
+    "/ofrep/v1/evaluate/flags/{key}": {
+      "post": {
+        "description": "Making a **POST** request to the URL `/ofrep/v1/evaluate/flags/{your_flag_name}` will give you the\nvalue of the flag for this evaluation context\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "ofrepEvaluate",
+        "parameters": [
+          {
+            "description": "Name of your feature flag",
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OFREPEvalFlagRequest"
+              }
+            }
+          },
+          "description": "Evaluation Context for this API call",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OFREPEvaluateSuccessResponse"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OFREPEvaluateResponseError"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden - The API key does not give access to a flag set (an admin key)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OFREPNotFoundResponseError"
+                }
+              }
+            },
+            "description": "Flag Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "XApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          },
+          {}
+        ],
+        "summary": "Evaluate a feature flag using the OpenFeature Remote Evaluation Protocol",
+        "tags": [
+          "OpenFeature Remote Evaluation Protocol (OFREP)"
+        ]
+      }
+    },
+    "/openfeature/v0/manifest": {
+      "get": {
+        "description": "**GET** request to the URL `/openfeature/v0/manifest` returns the project manifest\ncontaining active flags. Archived flags are excluded.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "getManifest",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManifestSuccessResponse"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "X-Manifest-Capabilities": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {}
+        ],
+        "summary": "GetManifest is a GET endpoint to return the flags configured in Semaphore.",
+        "tags": [
+          "OpenFeature Manisfest API"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "200 `{\"ready\": true, \"state\": \"empty|serving|degraded\"}` when the relay is able to serve, else 503 with a reason. Once ready the relay stays ready until shutdown. The body holds fixed words only: see /info on the ops listener for what the relay waits for. Served by the relay runtime. No API key.",
+        "operationId": "readyz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-flag-sets|waiting-for-segment-stores|shutting-down\"}"
+          }
+        },
+        "summary": "Readiness",
+        "tags": [
+          "Monitoring"
+        ]
+      }
+    },
+    "/startupz": {
+      "get": {
+        "description": "200 once the first bootstrap round has ended, else 503 `{\"ready\": false, \"reason\": \"starting\"}`. Served by the relay runtime. No API key.",
+        "operationId": "startupz",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not ready: {\"ready\": false, \"reason\": \"starting\"}"
+          }
+        },
+        "summary": "Startup",
+        "tags": [
+          "Monitoring"
+        ]
+      }
+    },
+    "/stream/v1/sse/flag/change": {
+      "get": {
+        "description": "Server-Sent Events endpoint pushing flag change notifications, following OpenFeature ADR-0008.\nIt is advertised in the `eventStreams` field of the OFREP bulk evaluation response.\nEach event is sent as `event: message` with a `model.OFREPSSEEvent` JSON payload,\na `refetchEvaluation` event means that the provider must re-fetch its evaluations.\nThe stream also sends SSE comment lines (`: connected` when the connection opens,\n`: heartbeat` every 30 seconds), they are ignored by SSE clients. Comments carry no id.\nEvery event has an `id`: the ETag of the configuration of the flag set that the event announces (the\n`etag` of its payload). It is the same on every relay replica and after a restart.\nA client that reconnects with `Last-Event-ID` gets, at once, nothing when the id is the current\nconfiguration of its flag set, and one event with the current id otherwise (changes it missed are\ncoalesced). An unknown, malformed, over-long (more than 128 characters) or foreign id is treated as\nbehind, never as an error. A connection without the header gets no event until the next change.\nAfter `: connected` the stream sends a `retry:` field: the delay in milliseconds that the client waits before\nit reconnects, a value of its own for each connection within `server.streams.reconnectMin` and\n`server.streams.reconnectMax` (no field when the window is off).\nA replica that has `server.streams.maxConnections` open streams, or that is shutting down, answers 503 with\na `Retry-After` header (a delay within the same window, rounded up to whole seconds) and opens no stream.\nThe key goes in the `X-API-Key` header or as a bearer token (then it is in no URL); a client that can not set\nheaders (a browser `EventSource`) sends it in the `apiKey` query parameter, and that full URL is sensitive and\nmust not be logged or persisted by intermediaries.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "sseFlagChange",
+        "parameters": [
+          {
+            "description": "The id of the last event the client saw (EventSource sends it on reconnection).",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/OFREPSSEEvent"
+                }
+              }
+            },
+            "description": "SSE stream of OFREP flag change events"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many open streams on this replica, or it is shutting down: try again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait: a delay within server.streams.reconnectMin and reconnectMax, rounded up (so up to a second above reconnectMax); 1 when reconnectMax is 0s.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "XApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyQueryAuth": []
+          },
+          {}
+        ],
+        "summary": "SSE endpoint to be notified about flag changes",
+        "tags": [
+          "Semaphore Evaluation Stream API"
+        ]
+      }
+    },
+    "/stream/v1/ws/flag/change": {
+      "get": {
+        "description": "This endpoint is a websocket endpoint to be notified about flag changes;\nevery change pushes a notifier.DiffCache message to the client: the flags that were added,\nupdated and deleted, with their definitions.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "wsFlagChange",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiffCache"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many open streams on this replica, or it is shutting down: try again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait: a delay within server.streams.reconnectMin and reconnectMax, rounded up (so up to a second above reconnectMax); 1 when reconnectMax is 0s.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "XApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyQueryAuth": []
+          },
+          {}
+        ],
+        "summary": "Websocket endpoint to be notified about flag changes",
+        "tags": [
+          "Semaphore Evaluation Stream API"
+        ]
+      }
+    },
+    "/v1/allflags": {
+      "post": {
+        "description": "Making a **POST** request to the URL `/v1/allflags` will give you the values of all the flags for\nthis user.\n\nTo get a variation you should provide information about the user.\nFor that you should provide some user information in JSON in the request body.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "allFlags",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllFlagRequest"
+              }
+            }
+          },
+          "description": "Evaluation context to challenge against the flags.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllFlags"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "XApiKeyAuth": []
+          },
+          {}
+        ],
+        "summary": "All flags variations for a user",
+        "tags": [
+          "Semaphore Evaluation API"
+        ]
+      }
+    },
+    "/v1/data/collector": {
+      "post": {
+        "description": "This endpoint is receiving the events of your flags usage to send them in the data collector.\n\nIt is used by the different Open Feature providers to send in bulk all the cached events to avoid\nto lose track of what happen when a cached flag is used.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "collectEvalData",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CollectEvalDataRequest"
+              }
+            }
+          },
+          "description": "List of flag evaluation that be passed to the data exporter",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectEvalDataResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "XApiKeyAuth": []
+          },
+          {}
+        ],
+        "summary": "Endpoint to send usage of your flags to be collected",
+        "tags": [
+          "Semaphore Evaluation API"
+        ]
+      }
+    },
+    "/v1/feature/{flag_key}/eval": {
+      "post": {
+        "description": "Making a **POST** request to the URL `/v1/feature/\u003cyour_flag_name\u003e/eval` will give you the value of\nthe\nflag for this user.\n\nTo get a variation you should provide information about the user:\n- User information in JSON in the request body.\n- A default value in case there is an error while evaluating the flag.\n\nNote that you will always have a usable value in the response, you can use the field `failed` to know if\nan issue has occurred during the validation of the flag, in that case the value returned will be the\ndefault value.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "flagEval",
+        "parameters": [
+          {
+            "description": "Name of your feature flag",
+            "in": "path",
+            "name": "flag_key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvalFlagRequest"
+              }
+            }
+          },
+          "description": "Evaluation context and default value for the flag.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvalFlagDoc"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal server error"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "XApiKeyAuth": []
+          },
+          {}
+        ],
+        "summary": "Evaluate a feature flag",
+        "tags": [
+          "Semaphore Evaluation API"
+        ]
+      }
+    },
+    "/v1/flag/change": {
+      "get": {
+        "description": "Making a **GET** request to the URL `/v1/flag/change` will give you the hash of the current\nconfiguration, you can use this hash to know if the configuration has changed.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "flagChange",
+        "parameters": [
+          {
+            "description": "The request will be processed only if ETag doesn't match.",
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "description": "The request will be processed only if ETag doesn't match.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagChangeResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "304": {
+            "description": "Etag: \"117-0193435c612c50d93b798619d9464856263dbf9f\""
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "XApiKeyAuth": []
+          },
+          {}
+        ],
+        "summary": "Endpoint to poll if you want to know if there is a configuration change in the flags",
+        "tags": [
+          "Semaphore Evaluation API"
+        ]
+      }
+    },
+    "/v1/flag/configuration": {
+      "post": {
+        "description": "Making a **POST** request to the URL `/v1/flag/configuration` will give you the list of\nthe flags to use them for local evaluation in your provider.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "flagConfiguration",
+        "parameters": [
+          {
+            "description": "The request will be processed only if ETag doesn't match.",
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "description": "The request will be processed only if ETag doesn't match.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagConfigurationRequest"
+              }
+            }
+          },
+          "description": "List of flags to get the configuration from."
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagConfigurationResponse"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Last-Modified": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Etag: \"117-0193435c612c50d93b798619d9464856263dbf9f\""
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "security": [
+          {
+            "ApiKeyAuth": []
+          },
+          {
+            "XApiKeyAuth": []
+          },
+          {}
+        ],
+        "summary": "Endpoint to poll if you want to get the configuration of the flags.",
+        "tags": [
+          "Semaphore Evaluation API"
+        ]
+      }
+    },
+    "/ws/v1/flag/change": {
+      "get": {
+        "deprecated": true,
+        "description": "Deprecated: use /stream/v1/ws/flag/change instead. This endpoint\nis a websocket endpoint to be notified about flag changes; every\nchange pushes a notifier.DiffCache message to the client: the flags that were added,\nupdated and deleted, with their definitions.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "operationId": "wsFlagChangeLegacy",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiffCache"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Too many open streams on this replica, or it is shutting down: try again after Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds to wait: a delay within server.streams.reconnectMin and reconnectMax, rounded up (so up to a second above reconnectMax); 1 when reconnectMax is 0s.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "XApiKeyAuth": []
+          },
+          {
+            "BearerAuth": []
+          },
+          {
+            "ApiKeyQueryAuth": []
+          },
+          {}
+        ],
+        "summary": "Websocket endpoint to be notified about flag changes",
+        "tags": [
+          "Semaphore Evaluation Stream API"
+        ]
+      }
+    }
+  }
+}

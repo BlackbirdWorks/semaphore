@@ -10,6 +10,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
@@ -31,10 +32,32 @@ func BenchmarkContains(b *testing.B) {
 
 	load(b, client, keyBeta, members...)
 
-	providers := make([]struct {
-		prov segment.Provider
-		name string
-	}, 0, 3)
+	providers := containsProviders(b, srv, opt)
+
+	for _, size := range []int{1, 10, 100} {
+		for _, each := range providers {
+			b.Run(each.name+"/ids="+strconv.Itoa(size), func(b *testing.B) {
+				benchContainsSerial(b, each.prov, size)
+			})
+
+			b.Run(each.name+"/ids="+strconv.Itoa(size)+"/parallel", func(b *testing.B) {
+				benchContainsParallel(b, each.prov, size)
+			})
+		}
+	}
+}
+
+// containsProvider is a provider of BenchmarkContains with the name of its rows.
+type containsProvider struct {
+	prov segment.Provider
+	name string
+}
+
+// containsProviders dials the valkey provider in both pipelining modes and the redis provider on the same node.
+func containsProviders(b *testing.B, srv *e2eServer, opt *valkey.ClientOption) []containsProvider {
+	b.Helper()
+
+	providers := make([]containsProvider, 0, 3)
 
 	modes := []valkeysegment.Pipelining{
 		valkeysegment.PipeliningAlways,
@@ -42,10 +65,7 @@ func BenchmarkContains(b *testing.B) {
 	}
 
 	for _, mode := range modes {
-		providers = append(providers, struct {
-			prov segment.Provider
-			name string
-		}{
+		providers = append(providers, containsProvider{
 			e2eProvider(b, opt, &valkeysegment.Options{
 				Segments: map[string]valkeysegment.SegmentOptions{
 					segBeta: {Key: keyBeta},
@@ -66,51 +86,48 @@ func BenchmarkContains(b *testing.B) {
 	require.NoError(b, dialErr)
 	b.Cleanup(func() { _ = redisProv.Close() })
 
-	providers = append(providers, struct {
-		prov segment.Provider
-		name string
-	}{redisProv, "redis"})
+	return append(providers, containsProvider{redisProv, "redis"})
+}
 
-	for _, size := range []int{1, 10, 100} {
-		for _, each := range providers {
-			b.Run(each.name+"/ids="+strconv.Itoa(size), func(b *testing.B) {
-				lookups := make([]segment.Lookup, size)
-				for i := range lookups {
-					lookups[i] = lk(segBeta, "id"+strconv.Itoa(i))
-				}
+func benchContainsSerial(b *testing.B, prov segment.Provider, size int) {
+	b.Helper()
 
-				ctx := context.Background()
-
-				require.NoError(b, each.prov.Contains(ctx, lookups)) // warm the connection
-
-				b.ReportAllocs()
-				b.ResetTimer()
-
-				for range b.N {
-					require.NoError(b, each.prov.Contains(ctx, lookups))
-				}
-			})
-
-			b.Run(each.name+"/ids="+strconv.Itoa(size)+"/parallel", func(b *testing.B) {
-				ctx := context.Background()
-
-				b.ReportAllocs()
-				b.ResetTimer()
-				b.RunParallel(func(pb *testing.PB) {
-					lookups := make([]segment.Lookup, size)
-					for i := range lookups {
-						lookups[i] = lk(segBeta, "id"+strconv.Itoa(i))
-					}
-
-					for pb.Next() {
-						if !assert.NoError(b, each.prov.Contains(ctx, lookups)) {
-							return
-						}
-					}
-				})
-			})
-		}
+	lookups := make([]segment.Lookup, size)
+	for i := range lookups {
+		lookups[i] = lk(segBeta, "id"+strconv.Itoa(i))
 	}
+
+	ctx := context.Background()
+
+	require.NoError(b, prov.Contains(ctx, lookups)) // warm the connection
+
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	for range b.N {
+		require.NoError(b, prov.Contains(ctx, lookups))
+	}
+}
+
+func benchContainsParallel(b *testing.B, prov segment.Provider, size int) {
+	b.Helper()
+
+	ctx := context.Background()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		lookups := make([]segment.Lookup, size)
+		for i := range lookups {
+			lookups[i] = lk(segBeta, "id"+strconv.Itoa(i))
+		}
+
+		for pb.Next() {
+			if !assert.NoError(b, prov.Contains(ctx, lookups)) {
+				return
+			}
+		}
+	})
 }
 
 // BenchmarkContainsAtomic compares the atomic existence check (MULTI, EXISTS, SMISMEMBER, EXEC: four commands for a

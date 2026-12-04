@@ -52,7 +52,18 @@ func TestMetadataWithStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			state := flagstate.FlagState{Metadata: tt.input, SegmentStatus: tt.status}
+			state := flagstate.FlagState{
+				Metadata:      tt.input,
+				SegmentStatus: tt.status,
+				Value:         nil,
+				Timestamp:     0,
+				VariationType: "",
+				TrackEvents:   false,
+				Failed:        false,
+				ErrorCode:     "",
+				ErrorDetails:  "",
+				Reason:        "",
+			}
 
 			got := state.MetadataWithStatus()
 
@@ -74,7 +85,18 @@ func TestAllFlagsSendsTheStatusInTheMapOfTheEvaluation(t *testing.T) {
 
 	own := map[string]any{"a": 1}
 	all := flagstate.NewAllFlags()
-	all.AddFlag("f", &flagstate.FlagState{Metadata: own, SegmentStatus: segment.StatusNotConfigured})
+	all.AddFlag("f", &flagstate.FlagState{
+		Metadata:      own,
+		SegmentStatus: segment.StatusNotConfigured,
+		Value:         nil,
+		Timestamp:     0,
+		VariationType: "",
+		TrackEvents:   false,
+		Failed:        false,
+		ErrorCode:     "",
+		ErrorDetails:  "",
+		Reason:        "",
+	})
 
 	data, err := jsonv2.Marshal(all, jsonkit.Wire())
 	require.NoError(t, err)

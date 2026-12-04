@@ -30,12 +30,12 @@ The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `ev
 
 ## Configure the Go module
 
-Add the following configuration to your `ffclient.Config{}` object:
+Add the following configuration to your `semaphore.Config{}` object:
 
 ```go
-ffConfig := ffclient.Config{
+ffConfig := semaphore.Config{
     // ...
-    DataExporter: ffclient.DataExporter{
+    DataExporter: semaphore.DataExporter{
         // ...
         Exporter: &fileexporter.Exporter{
             OutputDir:   "/output-data/",
@@ -46,7 +46,7 @@ ffConfig := ffclient.Config{
     },
     // ...
 }
-client, err := ffclient.New(ffConfig)
+client, err := semaphore.New(ffConfig)
 defer client.Close()
 ```
 
@@ -58,7 +58,7 @@ defer client.Close()
 | `CsvTemplate`             | No        | `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}\n` | Go template for CSV rows (ignored for other formats). See [`exporter/feature_event.go`](https://github.com/BlackbirdWorks/semaphore/blob/main/exporter/feature_event.go) for available fields. |
 | `ParquetCompressionCodec` | No        | `SNAPPY`                                                                                                                           | Parquet compression codec. See [available options](https://github.com/apache/parquet-format/blob/master/Compression.md).                                                                       |
 
-`FlushInterval` and `MaxEventInMemory` are fields on `ffclient.DataExporter` (alongside `Exporter`), not on `fileexporter.Exporter`:
+`FlushInterval` and `MaxEventInMemory` are fields on `semaphore.DataExporter` (alongside `Exporter`), not on `fileexporter.Exporter`:
 
 | Field              | Mandatory | Default    | Description                                                                                                 |
 |--------------------|:---------:|------------|-------------------------------------------------------------------------------------------------------------|

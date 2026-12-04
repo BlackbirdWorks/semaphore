@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
@@ -57,58 +58,72 @@ func runWebhookExportTests(t *testing.T, tests []webhookExportCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			sink := httpsink.New(t, tt.fields.statusCode)
-
-			endpoint := tt.fields.EndpointURL
-
-			switch {
-			case tt.fields.unreachable:
-				endpoint = httpsink.Unreachable(t)
-			case endpoint == httpValidComWebhook:
-				endpoint = sink.URL
-			}
-
-			webhookExp := &webhookexporter.Exporter{
-				EndpointURL: endpoint,
-				Secret:      tt.fields.Secret,
-				Meta:        tt.fields.Meta,
-				Headers:     tt.fields.Headers,
-			}
-
-			err := webhookExp.Export(context.Background(), tt.args.logger, tt.args.featureEvents)
-			if tt.wantErr {
-				require.Error(t, err)
-
-				if tt.wantErrMsg != "" {
-					require.EqualError(t, err, tt.wantErrMsg)
-				}
-
-				if tt.fields.unreachable {
-					assert.NotContains(t, err.Error(), endpoint)
-				}
-
-				return
-			}
-
-			require.NoError(t, err)
-
-			reqs := sink.Requests()
-			require.Len(t, reqs, 1)
-
-			if tt.expected.bodyFilePath != "" {
-				c, readFileErr := os.ReadFile(tt.expected.bodyFilePath)
-				require.NoError(t, readFileErr)
-				assert.JSONEq(t, string(c), reqs[0].Body)
-			}
-
-			if tt.expected.signHeader != "" {
-				assert.Equal(t, tt.expected.signHeader, reqs[0].Header.Get("X-Hub-Signature-256"))
-			}
-
-			for name, values := range tt.expected.headers {
-				assert.Equal(t, values, reqs[0].Header.Values(name), name)
-			}
+			runWebhookExportCase(t, tt)
 		})
+	}
+}
+
+// runWebhookExportCase exports the events of the row to a sink and checks the error or the request.
+func runWebhookExportCase(t *testing.T, tt *webhookExportCase) {
+	t.Helper()
+
+	sink := httpsink.New(t, tt.fields.statusCode)
+
+	endpoint := tt.fields.EndpointURL
+
+	switch {
+	case tt.fields.unreachable:
+		endpoint = httpsink.Unreachable(t)
+	case endpoint == httpValidComWebhook:
+		endpoint = sink.URL
+	}
+
+	webhookExp := &webhookexporter.Exporter{
+		EndpointURL: endpoint,
+		Secret:      tt.fields.Secret,
+		Meta:        tt.fields.Meta,
+		Headers:     tt.fields.Headers,
+	}
+
+	err := webhookExp.Export(logctx.With(context.Background(), tt.args.logger), tt.args.featureEvents)
+	if tt.wantErr {
+		assertWebhookError(t, tt, err, endpoint)
+
+		return
+	}
+
+	require.NoError(t, err)
+
+	reqs := sink.Requests()
+	require.Len(t, reqs, 1)
+
+	if tt.expected.bodyFilePath != "" {
+		c, readFileErr := os.ReadFile(tt.expected.bodyFilePath)
+		require.NoError(t, readFileErr)
+		assert.JSONEq(t, string(c), reqs[0].Body)
+	}
+
+	if tt.expected.signHeader != "" {
+		assert.Equal(t, tt.expected.signHeader, reqs[0].Header.Get("X-Hub-Signature-256"))
+	}
+
+	for name, values := range tt.expected.headers {
+		assert.Equal(t, values, reqs[0].Header.Values(name), name)
+	}
+}
+
+// assertWebhookError checks the error of a row that must fail.
+func assertWebhookError(t *testing.T, tt *webhookExportCase, err error, endpoint string) {
+	t.Helper()
+
+	require.Error(t, err)
+
+	if tt.wantErrMsg != "" {
+		require.EqualError(t, err, tt.wantErrMsg)
+	}
+
+	if tt.fields.unreachable {
+		assert.NotContains(t, err.Error(), endpoint)
 	}
 }
 
@@ -116,7 +131,7 @@ func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	exp := webhookexporter.Exporter{}
-	assert.True(t, exp.IsBulk(), "DeprecatedExporterV1 is a bulk exporter")
+	assert.True(t, exp.IsBulk(), "the exporter is a bulk exporter")
 }
 
 func TestExporter_Export(t *testing.T) {
@@ -152,6 +167,8 @@ func TestExporter_Export(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -164,6 +181,7 @@ func TestExporter_Export(t *testing.T) {
 						Default:      false,
 						Version:      fixtures.VersionMajor127,
 						Source:       fixtures.SourceServer,
+						Metadata:     nil,
 					},
 				},
 			},
@@ -194,6 +212,8 @@ func TestExporter_Export(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -206,6 +226,7 @@ func TestExporter_Export(t *testing.T) {
 						Default:      false,
 						Version:      fixtures.VersionMajor127,
 						Source:       fixtures.SourceServer,
+						Metadata:     nil,
 					},
 				},
 			},
@@ -236,6 +257,8 @@ func TestExporter_Export(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -247,6 +270,8 @@ func TestExporter_Export(t *testing.T) {
 						Value:        fixtures.ValueYO2,
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 				},
 			},
@@ -274,6 +299,8 @@ func TestExporter_Export(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -285,6 +312,8 @@ func TestExporter_Export(t *testing.T) {
 						Value:        fixtures.ValueYO2,
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 				},
 			},
@@ -311,6 +340,8 @@ func TestExporter_Export(t *testing.T) {
 						Value:        "YO",
 						Default:      false,
 						Source:       fixtures.SourceServer,
+						Version:      "",
+						Metadata:     nil,
 					},
 					&exporter.FeatureEvent{
 						Kind:         fixtures.KindFeature,
@@ -323,6 +354,7 @@ func TestExporter_Export(t *testing.T) {
 						Default:      false,
 						Version:      fixtures.VersionMajor127,
 						Source:       fixtures.SourceServer,
+						Metadata:     nil,
 					},
 				},
 			},

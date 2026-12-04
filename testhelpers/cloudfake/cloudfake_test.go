@@ -1,6 +1,7 @@
 package cloudfake_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,10 +11,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/azurestore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/gcsstore"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
@@ -52,7 +53,7 @@ func gcsFixture(prefix string) func(*testing.T) storetest.Fixture {
 		require.NoError(t, err)
 
 		t.Cleanup(func() {
-			require.NoError(t, store.Close())
+			require.NoError(t, store.Close(context.Background()))
 			srv.Close()
 		})
 

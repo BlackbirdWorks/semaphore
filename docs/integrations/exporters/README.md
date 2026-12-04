@@ -25,16 +25,30 @@ Every integration page below includes examples for both the **Relay Proxy** and 
 
 ## Custom exporter
 
-Implement `exporter.Exporter` to send events to a custom destination:
+Implement `exporter.Exporter`, the one interface of an exporter, to send events to a custom destination. `IsBulk` returns false to send each event as soon as it is produced, or true to batch events. `Export` receives the events. `logctx.From(ctx)` (package `pkgs/logctx`) gives you the logger of this exporter, already carrying its type (`component=exporter`): log with it, do not take a logger as a parameter. A complete example:
 
 ```go
-type Exporter interface {
-  // Export sends collected events to the destination.
-  Export(context.Context, *slog.Logger, []ExportableEvent) error
-
-  // IsBulk returns false to stream each event immediately, or true to batch events.
-  IsBulk() bool
+// countExporter counts the events that it receives.
+type countExporter struct {
+	count atomic.Int64
 }
+
+// IsBulk is false: each event is sent as soon as it is produced.
+func (*countExporter) IsBulk() bool { return false }
+
+// Export receives the events. The logger of the exporter is in the context.
+func (e *countExporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
+	logctx.From(ctx).InfoContext(ctx, "events received", slog.Int("events", len(events)))
+	e.count.Add(int64(len(events)))
+
+	return nil
+}
+```
+
+Pass it to the client in `Config.DataExporters`:
+
+```go
+semaphore.DataExporter{Exporter: &countExporter{}, FlushInterval: time.Minute}
 ```
 
 - `Export(...)` runs on the `AddEvent` caller's goroutine whenever `AddEvent` triggers a flush (immediately for non-bulk exporters, or when a bulk exporter hits its flush threshold—so a slow exporter can delay that caller), and in a background goroutine for `QueueEvents` or timer-triggered flushes.

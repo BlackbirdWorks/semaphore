@@ -3,7 +3,7 @@ package cachestate
 import (
 	"errors"
 
-	"github.com/blackbirdworks/semaphore/controlplane"
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // Defaults of the cache directory.
@@ -38,7 +38,7 @@ type StaleObject struct {
 	Name     string
 	Kind     string
 	Format   string
-	Checksum controlplane.Checksum
+	Checksum flagspec.Checksum
 }
 
 // Persist is what a [Hooks.Save] call gets after a snapshot was published. Every field is read-only and

@@ -1,6 +1,7 @@
 package archtest_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -50,11 +51,11 @@ func pollerAllowList() []pollerAllowed {
 				"dropLogInterval, then back to the drop signal: a rate limit on a log, not a poll",
 		},
 		{
-			"cmd/relayproxy/service/stream/sse.go",
+			"internal/relay/service/stream/sse.go",
 			"the heartbeat of one SSE stream: written to a client at a fixed rate, not a poll",
 		},
 		{
-			"cmd/relayproxy/handler/semaphore/ws_flag_change.go",
+			"internal/relay/handler/semaphore/ws_flag_change.go",
 			"the ping of one WebSocket client at a fixed rate, not a poll",
 		},
 	}
@@ -257,6 +258,24 @@ func (use timeUse) classify(call *ast.CallExpr, timers map[string]bool, inLoop b
 	return ""
 }
 
+// collect records, by position, the shape of every schedule call under root. Inside a loop, a function literal that
+// the loop declares is not run by it: a loop inside it is found on its own.
+func (use timeUse) collect(root ast.Node, inLoop bool, timers map[string]bool, sites map[int]string) {
+	ast.Inspect(root, func(node ast.Node) bool {
+		if _, lit := node.(*ast.FuncLit); lit && inLoop && node != root {
+			return false
+		}
+
+		if call, ok := node.(*ast.CallExpr); ok {
+			if shape := use.classify(call, timers, inLoop); shape != "" {
+				sites[int(call.Pos())] = shape
+			}
+		}
+
+		return true
+	})
+}
+
 // schedulesInSource lists the shapes of a schedule in the source of a file, one entry for each site.
 func schedulesInSource(t *testing.T, name string, src []byte) []string {
 	t.Helper()
@@ -273,22 +292,7 @@ func schedulesInSource(t *testing.T, name string, src []byte) []string {
 	timers := use.timerNames(file)
 	sites := map[int]string{} // by position: a nested loop sees a call twice
 
-	collect := func(root ast.Node, inLoop bool) {
-		ast.Inspect(root, func(node ast.Node) bool {
-			// a function literal that the loop declares is not run by it: a loop inside it is found on its own
-			if _, lit := node.(*ast.FuncLit); lit && inLoop && node != root {
-				return false
-			}
-
-			if call, ok := node.(*ast.CallExpr); ok {
-				if shape := use.classify(call, timers, inLoop); shape != "" {
-					sites[int(call.Pos())] = shape
-				}
-			}
-
-			return true
-		})
-	}
+	collect := func(root ast.Node, inLoop bool) { use.collect(root, inLoop, timers, sites) }
 
 	collect(file, false)
 
@@ -337,7 +341,7 @@ func scanSchedules(t *testing.T, root string) map[string]int {
 
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
-			return relErr
+			return fmt.Errorf("rel: %w", relErr)
 		}
 
 		rel = filepath.ToSlash(rel)
@@ -688,7 +692,7 @@ func TestPoller_NoDiscardedRun(t *testing.T) {
 
 		rel, relErr := filepath.Rel(root, path)
 		if relErr != nil {
-			return relErr
+			return fmt.Errorf("rel: %w", relErr)
 		}
 
 		rel = filepath.ToSlash(rel)

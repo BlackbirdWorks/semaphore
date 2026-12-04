@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -44,7 +45,12 @@ type normalizeStruct struct {
 type marshalerValue struct{ n int }
 
 func (m marshalerValue) MarshalJSON() ([]byte, error) {
-	return jsonv2.Marshal(map[string]int{"n": m.n}, jsonkit.Wire())
+	got, err := jsonv2.Marshal(map[string]int{"n": m.n}, jsonkit.Wire())
+	if err != nil {
+		return got, fmt.Errorf("marshal: %w", err)
+	}
+
+	return got, nil
 }
 
 type unmarshalableValue struct{}

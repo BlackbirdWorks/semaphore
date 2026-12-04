@@ -1,0 +1,9 @@
+status: 304
+Etag: "cfg-00000000886a5068"
+Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
+Vary: Origin
+X-Gofeatureflag-Version: v0.0.0-fixture
+X-Semaphore-Version: v0.0.0-fixture
+X-Content-Type-Options: nosniff
+---
+""

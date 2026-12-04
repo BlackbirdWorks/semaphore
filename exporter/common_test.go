@@ -269,6 +269,8 @@ func TestFormatEventInCSV(t *testing.T) {
 					Value:        "YO",
 					Default:      false,
 					Source:       fixtures.SourceServer,
+					Version:      "",
+					Metadata:     nil,
 				},
 			},
 			want:    "feature;anonymousUser;ABCD;1617970547;random-key;Default;YO;false;SERVER\n",
@@ -325,6 +327,8 @@ func TestFormatEventInJSON(t *testing.T) {
 				Value:        "YO",
 				Default:      false,
 				Source:       fixtures.SourceServer,
+				Version:      "",
+				Metadata:     nil,
 			}},
 			want: "{\"kind\":\"feature\",\"contextKind\":\"anonymousUser\",\"userKey\":\"ABCD\",\"creationDate\":161797" +
 				"0547,\"key\":\"random-key\",\"variation\":\"Default\",\"value\":\"YO\",\"default\":false,\"version\":\"\"," +

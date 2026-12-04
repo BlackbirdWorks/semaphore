@@ -3,6 +3,8 @@ package redissegment_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -697,10 +699,10 @@ func TestContainsObserver(t *testing.T) {
 
 			stats := counters.Snapshot()
 			assert.Equal(t, uint64(1), stats.Calls)
-			assert.Equal(t, uint64(tt.wantObserved.Lookups), stats.Lookups)
-			assert.Equal(t, uint64(tt.wantObserved.Answered), stats.Answered)
-			assert.Equal(t, uint64(tt.wantObserved.Unknown), stats.Unknown)
-			assert.Equal(t, uint64(tt.wantObserved.RoundTrips), stats.RoundTrips)
+			assert.Equal(t, uint64(max(tt.wantObserved.Lookups, 0)), stats.Lookups)
+			assert.Equal(t, uint64(max(tt.wantObserved.Answered, 0)), stats.Answered)
+			assert.Equal(t, uint64(max(tt.wantObserved.Unknown, 0)), stats.Unknown)
+			assert.Equal(t, uint64(max(tt.wantObserved.RoundTrips, 0)), stats.RoundTrips)
 			assert.GreaterOrEqual(t, stats.Duration, callStep)
 			assert.Equal(t, tt.wantStatsFail, stats.Failures)
 		})
@@ -796,6 +798,7 @@ func TestOptionsValidation(t *testing.T) {
 			opts:   &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
 		},
 		{name: "nil client", wantErr: redissegment.ErrNilClient},
+		{name: "no options is the defaults", client: &fakeStore{}},
 		{
 			name:    "negative timeout",
 			client:  &fakeStore{},
@@ -1004,56 +1007,61 @@ func TestProviderConformsOnTheFakeStore(t *testing.T) {
 			t.Parallel()
 
 			segmenttest.Run(t, func(data segmenttest.Data) (segmenttest.Fixture, error) {
-				store := &fakeStore{sets: map[string]map[string]bool{}, keys: map[string]bool{}}
-				segs := map[string]redissegment.SegmentOptions{}
-
-				for name, ids := range data {
-					if tt.layout == redissegment.LayoutSet {
-						segs[name] = redissegment.SegmentOptions{Key: "seg:{" + name + "}"}
-						store.sets["seg:{"+name+"}"] = map[string]bool{}
-
-						for _, id := range ids {
-							store.sets["seg:{"+name+"}"][id] = true
-						}
-
-						continue
-					}
-
-					segs[name] = redissegment.SegmentOptions{
-						Layout: redissegment.LayoutKeys,
-						Key:    "seg:" + name + ":",
-					}
-
-					for _, id := range ids {
-						store.keys["seg:"+name+":"+id] = true
-					}
-				}
-
-				prov, err := redissegment.New(
-					store,
-					&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
-				)
-				if err != nil {
-					return segmenttest.Fixture{}, err
-				}
-
-				backend := newFaultBackend(store)
-
-				fixture := segmenttest.Fixture{
-					Provider: prov,
-					Missing:  segment.MissingUnknown,
-					Backend:  backend,
-					Close:    backend.Release,
-				}
-
-				if tt.layout == redissegment.LayoutSet {
-					fixture.Racer = setRacer{store: store}
-				}
-
-				return fixture, nil
+				return fakeStoreFixture(tt.layout, data)
 			}, nil)
 		})
 	}
+}
+
+// fakeStoreFixture serves the data from a fake store in the layout.
+func fakeStoreFixture(layout redissegment.Layout, data segmenttest.Data) (segmenttest.Fixture, error) {
+	store := &fakeStore{sets: map[string]map[string]bool{}, keys: map[string]bool{}}
+	segs := map[string]redissegment.SegmentOptions{}
+
+	for name, ids := range data {
+		if layout == redissegment.LayoutSet {
+			segs[name] = redissegment.SegmentOptions{Key: "seg:{" + name + "}"}
+			store.sets["seg:{"+name+"}"] = map[string]bool{}
+
+			for _, id := range ids {
+				store.sets["seg:{"+name+"}"][id] = true
+			}
+
+			continue
+		}
+
+		segs[name] = redissegment.SegmentOptions{
+			Layout: redissegment.LayoutKeys,
+			Key:    "seg:" + name + ":",
+		}
+
+		for _, id := range ids {
+			store.keys["seg:"+name+":"+id] = true
+		}
+	}
+
+	prov, err := redissegment.New(
+		store,
+		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
+	)
+	if err != nil {
+		return segmenttest.Fixture{}, fmt.Errorf("new: %w", err)
+	}
+
+	backend := newFaultBackend(store)
+
+	fixture := segmenttest.Fixture{
+		Provider: prov,
+		Missing:  segment.MissingUnknown,
+		Backend:  backend,
+		Close:    backend.Release,
+	}
+
+	if layout == redissegment.LayoutSet {
+		fixture.Racer = setRacer{store: store}
+	}
+
+	return fixture, nil
 }
 
 // keyOf is the key a command works on: the second argument, the fourth for a script.
@@ -1085,7 +1093,7 @@ func (b *faultBackend) exec(ctx context.Context) error {
 		select {
 		case <-gate:
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("context: %w", ctx.Err())
 		}
 	}
 
@@ -1274,7 +1282,7 @@ func TestCallEndings(t *testing.T) {
 
 			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
 			assert.Equal(t, tt.wantCanceled, stats.Canceled)
-			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
+			assert.Len(t, stats.Failures, int(min(tt.wantTimeouts, math.MaxInt64)), "no other class moved")
 		})
 	}
 }

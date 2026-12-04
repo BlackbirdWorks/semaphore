@@ -2,7 +2,7 @@ package exporter_test
 
 import (
 	"context"
-	"log/slog"
+	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,7 +25,7 @@ type outageExporter struct {
 }
 
 func (*outageExporter) IsBulk() bool { return true }
-func (e *outageExporter) Export(_ context.Context, _ *slog.Logger, batch []exporter.ExportableEvent) error {
+func (e *outageExporter) Export(_ context.Context, batch []exporter.ExportableEvent) error {
 	size := int64(len(batch))
 	for current := e.maxBatch.Load(); size > current && !e.maxBatch.CompareAndSwap(current, size); {
 		current = e.maxBatch.Load()
@@ -75,8 +75,24 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 			// the small exporter is down: its events wait for it to recover (final flush).
 			small, large := &outageExporter{}, &countingExporter{bulk: true}
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{
-				{Exporter: small, FlushInterval: time.Hour, MaxEventInMemory: 10, MaxQueuedEvents: tt.smallLimit},
-				{Exporter: large, FlushInterval: time.Hour, MaxEventInMemory: 100000, MaxQueuedEvents: tt.largeLimit},
+				{
+					Exporter:         small,
+					FlushInterval:    time.Hour,
+					MaxEventInMemory: 10,
+					MaxQueuedEvents:  tt.smallLimit,
+					Now:              nil,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+				},
+				{
+					Exporter:         large,
+					FlushInterval:    time.Hour,
+					MaxEventInMemory: 100000,
+					MaxQueuedEvents:  tt.largeLimit,
+					Now:              nil,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+				},
 			}, time.Hour, nil)
 			am := mgr
 
@@ -84,7 +100,19 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 				if tt.async {
 					am.QueueEvents(make([]*exporter.FeatureEvent, 1))
 				} else {
-					mgr.AddEvent(&exporter.FeatureEvent{})
+					mgr.AddEvent(&exporter.FeatureEvent{
+						Kind:         "",
+						ContextKind:  "",
+						UserKey:      "",
+						CreationDate: 0,
+						Key:          "",
+						Variation:    "",
+						Value:        nil,
+						Default:      false,
+						Version:      "",
+						Source:       "",
+						Metadata:     nil,
+					})
 				}
 			}
 
@@ -93,7 +121,8 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 			dropped := dc.DroppedEvents()
 
 			small.recovered.Store(true)
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
 			// The limit is on the backlog, not on the total delivered: a flush that was running when the exporter
 			// recovered delivers the backlog it had read, and the final flush the events that came after it.
 			// Every batch is the backlog at the moment it was read, so none may be above the limit.
@@ -115,7 +144,7 @@ type signalExporter struct {
 
 func (*signalExporter) IsBulk() bool { return true }
 
-func (s *signalExporter) Export(_ context.Context, _ *slog.Logger, batch []exporter.ExportableEvent) error {
+func (s *signalExporter) Export(_ context.Context, batch []exporter.ExportableEvent) error {
 	s.mu.Lock()
 	s.total += len(batch)
 	s.mu.Unlock()
@@ -134,7 +163,19 @@ const firstFlagKey = "flag-0"
 const kindFeature = "feature"
 
 func bytesEvent(key string) *exporter.FeatureEvent {
-	return &exporter.FeatureEvent{Kind: kindFeature, Key: key, UserKey: "u"}
+	return &exporter.FeatureEvent{
+		Kind:         kindFeature,
+		Key:          key,
+		UserKey:      "u",
+		ContextKind:  "",
+		CreationDate: 0,
+		Variation:    "",
+		Value:        nil,
+		Default:      false,
+		Version:      "",
+		Source:       "",
+		Metadata:     nil,
+	}
 }
 
 // TestEventSize: the size of an event is the length of its JSON form with its line break.
@@ -187,6 +228,9 @@ func TestNewManager_MaxBytes(t *testing.T) {
 			sink := &signalExporter{exported: make(chan int, 16)}
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: sink, FlushInterval: time.Hour, MaxEventInMemory: 1000, MaxBytes: tt.maxBytes,
+				Now:             nil,
+				MaxQueuedEvents: 0,
+				MaxFlushBackoff: 0,
 			}}, 0, nil)
 			mgr.Start()
 
@@ -204,7 +248,7 @@ func TestNewManager_MaxBytes(t *testing.T) {
 
 			assert.Equal(t, tt.wantFlush, flushed)
 
-			mgr.Stop()
+			_ = mgr.Stop(context.Background())
 
 			sink.mu.Lock()
 			defer sink.mu.Unlock()
@@ -237,6 +281,38 @@ type batchProcessor interface {
 		consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
 	) error
 	PendingBytes(consumerID string) int64
+}
+
+// runBatches processes the pending events of the consumer "c" in batches of at most maxBytes. The call number
+// failOn fails (0: none). It returns the size of each batch that succeeded and the keys that went out.
+func runBatches(batches batchProcessor, maxBytes int64, failOn int) ([]int, []string, error) {
+	got := []int{}
+	keys := []string{}
+	call := 0
+
+	err := batches.ProcessPendingBatches(
+		"c",
+		maxBytes,
+		func(_ context.Context, batch []*exporter.FeatureEvent) error {
+			call++
+			if call == failOn {
+				return assert.AnError
+			}
+
+			got = append(got, len(batch))
+
+			for _, event := range batch {
+				keys = append(keys, event.Key)
+			}
+
+			return nil
+		},
+	)
+	if err != nil {
+		return got, keys, fmt.Errorf("process pending batches: %w", err)
+	}
+
+	return got, keys, nil
 }
 
 // TestEventStore_ProcessPendingBatches: the pending events go out in batches of at most the limit (an event larger
@@ -284,30 +360,7 @@ func TestEventStore_ProcessPendingBatches(t *testing.T) {
 			assert.Equal(t, 5*one, batches.PendingBytes("c"))
 
 			run := func(failOn int) ([]int, []string, error) {
-				got := []int{}
-				keys := []string{}
-				call := 0
-
-				err := batches.ProcessPendingBatches(
-					"c",
-					tt.maxBytes,
-					func(_ context.Context, batch []*exporter.FeatureEvent) error {
-						call++
-						if call == failOn {
-							return assert.AnError
-						}
-
-						got = append(got, len(batch))
-
-						for _, event := range batch {
-							keys = append(keys, event.Key)
-						}
-
-						return nil
-					},
-				)
-
-				return got, keys, err
+				return runBatches(batches, tt.maxBytes, failOn)
 			}
 
 			sent := 0
@@ -378,7 +431,12 @@ type formatCounter struct {
 func (f *formatCounter) FormatInJSON() ([]byte, error) {
 	f.formats.Add(1)
 
-	return f.FeatureEvent.FormatInJSON()
+	got, err := f.FeatureEvent.FormatInJSON()
+	if err != nil {
+		return got, fmt.Errorf("format in json: %w", err)
+	}
+
+	return got, nil
 }
 
 // TestNewManager_SizesAnEventOnce: with a byte limit an event is formatted once for its size, when the store takes
@@ -404,6 +462,9 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 			sink := &signalExporter{exported: make(chan int, 64)}
 			mgr := exporter.NewManager[*formatCounter]([]exporter.Config{{
 				Exporter: sink, FlushInterval: time.Hour, MaxEventInMemory: 1000, MaxBytes: tt.maxBytes,
+				Now:             nil,
+				MaxQueuedEvents: 0,
+				MaxFlushBackoff: 0,
 			}}, 0, nil)
 			mgr.Start()
 
@@ -413,7 +474,7 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 				mgr.AddEvent(event)
 			}
 
-			mgr.Stop()
+			_ = mgr.Stop(context.Background())
 
 			sink.mu.Lock()
 			defer sink.mu.Unlock()
@@ -435,7 +496,7 @@ type gatedExporter struct {
 }
 
 func (*gatedExporter) IsBulk() bool { return true }
-func (g *gatedExporter) Export(_ context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (g *gatedExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	if g.started != nil {
 		g.once.Do(func() { close(g.started) })
 	}
@@ -498,8 +559,24 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 
 			broken, healthy := tt.broken(), &gatedExporter{}
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{
-				{Exporter: broken, FlushInterval: time.Hour, MaxEventInMemory: perBatch, MaxQueuedEvents: queueLimit},
-				{Exporter: healthy, FlushInterval: time.Hour, MaxEventInMemory: perBatch, MaxQueuedEvents: queueLimit},
+				{
+					Exporter:         broken,
+					FlushInterval:    time.Hour,
+					MaxEventInMemory: perBatch,
+					MaxQueuedEvents:  queueLimit,
+					Now:              nil,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+				},
+				{
+					Exporter:         healthy,
+					FlushInterval:    time.Hour,
+					MaxEventInMemory: perBatch,
+					MaxQueuedEvents:  queueLimit,
+					Now:              nil,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+				},
 			}, time.Hour, nil)
 			asyncMgr := mgr
 
@@ -523,13 +600,27 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 						10*time.Second, time.Millisecond, "batch %d", b)
 				} else {
 					for range perBatch {
-						mgr.AddEvent(&exporter.FeatureEvent{})
+						mgr.AddEvent(&exporter.FeatureEvent{
+							Kind:         "",
+							ContextKind:  "",
+							UserKey:      "",
+							CreationDate: 0,
+							Key:          "",
+							Variation:    "",
+							Value:        nil,
+							Default:      false,
+							Version:      "",
+							Source:       "",
+							Metadata:     nil,
+						})
 					}
 				}
 			}
 
 			release()
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
+
 			assert.Equal(t, tt.wantHealthy, healthy.events.Load(), "the healthy exporter receives everything")
 
 			dc := mgr
@@ -562,16 +653,32 @@ func Test_Manager_QueueLimitBelowFlushThreshold(t *testing.T) {
 
 			mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 				Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: tt.maxMem, MaxQueuedEvents: tt.maxQ,
+				Now:             nil,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
 			}}, time.Hour, nil)
 			for range tt.events {
-				mgr.AddEvent(&exporter.FeatureEvent{})
+				mgr.AddEvent(&exporter.FeatureEvent{
+					Kind:         "",
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Key:          "",
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				})
 			}
 			// no Stop yet: nothing but the event count can have triggered the flushes.
 			assert.Equal(t, tt.wantExported, exp.events.Load())
 
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
 		})
 	}
 }
@@ -587,12 +694,16 @@ func Test_Manager_SuccessfulFlushDoesNotBackOff(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		exp := &gatedExporter{gate: make(chan struct{}), started: make(chan struct{})}
 
-		m := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
+		asyncMgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 			Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: threshold,
+			Now:             nil,
+			MaxQueuedEvents: 0,
+			MaxBytes:        0,
+			MaxFlushBackoff: 0,
 		}}, time.Hour, nil)
-		defer m.Stop() // also when an assertion fails: the bubble waits for the workers
+		// also when an assertion fails: the bubble waits for the workers
+		defer func() { _ = asyncMgr.Stop(context.Background()) }()
 
-		asyncMgr := m
 		asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
 		<-exp.started
 		asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, threshold)) // arrives while the first flush runs
@@ -620,8 +731,11 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 
 		mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 			Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: threshold, MaxQueuedEvents: limit,
+			Now:             nil,
+			MaxBytes:        0,
+			MaxFlushBackoff: 0,
 		}}, time.Hour, nil, exporter.WithFlushWaitBudget(time.Hour))
-		defer mgr.Stop()
+		defer func() { _ = mgr.Stop(context.Background()) }()
 
 		mgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
 		<-exp.started
@@ -635,7 +749,8 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 
 		close(exp.gate)
 		handed.Wait()
-		mgr.Stop()
+
+		_ = mgr.Stop(context.Background())
 
 		assert.Zero(t, mgr.DroppedEvents(), "the event waited for the flush instead of being dropped")
 		assert.EqualValues(t, limit+1, exp.events.Load(), "every event is delivered")

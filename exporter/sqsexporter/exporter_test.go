@@ -122,6 +122,10 @@ func event(userKey string) *exporter.FeatureEvent {
 	return &exporter.FeatureEvent{
 		Kind: fixtures.KindFeature, ContextKind: fixtures.UserKeyAnonymous, UserKey: userKey,
 		CreationDate: 1617970547, Key: fixtures.UserKeyRandom, Variation: fixtures.VariationDefault, Value: "YO",
+		Default:  false,
+		Version:  "",
+		Source:   "",
+		Metadata: nil,
 	}
 }
 
@@ -138,7 +142,7 @@ func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	exp := sqsexporter.Exporter{}
-	assert.False(t, exp.IsBulk(), "DeprecatedExporterV1 is not a bulk exporter")
+	assert.False(t, exp.IsBulk(), "the exporter is not a bulk exporter")
 }
 
 func TestExporter_Export(t *testing.T) {
@@ -218,7 +222,7 @@ func TestExporter_Export(t *testing.T) {
 			var wg sync.WaitGroup
 
 			for i := range errs {
-				wg.Go(func() { errs[i] = exp.Export(t.Context(), nil, tt.events) })
+				wg.Go(func() { errs[i] = exp.Export(t.Context(), tt.events) })
 			}
 
 			wg.Wait()
@@ -293,30 +297,44 @@ func TestExporter_Export_Environment(t *testing.T) {
 			}
 
 			events := []exporter.ExportableEvent{event("u")}
-			err := exp.Export(t.Context(), nil, events)
+			err := exp.Export(t.Context(), events)
 
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				assert.Empty(t, fake.messages(), "nothing is sent when the chain cannot be loaded")
-			} else {
-				require.NoError(t, err)
-			}
+			assertChainResult(t, tt.wantErr, err, fake)
 
 			if tt.thenEnv != nil {
 				for key, value := range tt.thenEnv {
 					t.Setenv(key, value)
 				}
 
-				require.NoError(t, exp.Export(t.Context(), nil, events))
-				require.NoError(t, exp.Export(t.Context(), nil, events))
+				require.NoError(t, exp.Export(t.Context(), events))
+				require.NoError(t, exp.Export(t.Context(), events))
 			}
 
-			want := slices.Clone(tt.wantSent)
-			for i := range want {
-				want[i].Body = body(t, events[0])
-			}
-
-			assert.Equal(t, want, fake.messages())
+			assertSentMessages(t, tt.wantSent, body(t, events[0]), fake)
 		})
 	}
+}
+
+// assertChainResult checks the error of the first export and that nothing was sent when the chain failed.
+func assertChainResult(t *testing.T, wantErr string, err error, fake *fakeSQS) {
+	t.Helper()
+
+	if wantErr != "" {
+		require.ErrorContains(t, err, wantErr)
+		assert.Empty(t, fake.messages(), "nothing is sent when the chain cannot be loaded")
+	} else {
+		require.NoError(t, err)
+	}
+}
+
+// assertSentMessages checks that the fake got the wanted messages, each with the given body.
+func assertSentMessages(t *testing.T, wantSent []sentMessage, bodyText string, fake *fakeSQS) {
+	t.Helper()
+
+	want := slices.Clone(wantSent)
+	for i := range want {
+		want[i].Body = bodyText
+	}
+
+	assert.Equal(t, want, fake.messages())
 }

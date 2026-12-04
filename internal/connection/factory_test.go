@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -638,12 +639,12 @@ func TestFactory_Credentials(t *testing.T) {
 			transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				body, err := io.ReadAll(req.Body)
 				if err != nil {
-					return nil, err
+					return nil, fmt.Errorf("read all: %w", err)
 				}
 
 				form, err := url.ParseQuery(string(body))
 				if err != nil {
-					return nil, err
+					return nil, fmt.Errorf("parse query: %w", err)
 				}
 
 				mu.Lock()
@@ -914,7 +915,12 @@ func TestFactory_RetireRacesBuild(t *testing.T) {
 	}
 
 	fac.Remove("a")
-	assert.Equal(t, int32(fac.Builds()["a"]), transport.closed.Load(), "every build was closed")
+	assert.Equal(
+		t,
+		int32(min(max(fac.Builds()["a"], math.MinInt32), math.MaxInt32)),
+		transport.closed.Load(),
+		"every build was closed",
+	)
 }
 
 // TestTransport_HasNoProxy checks the transport the factory builds, for several settings of the spec. It does
@@ -1059,8 +1065,11 @@ func TestFactory_NoLockIsHeldAcrossACallback(t *testing.T) {
 
 				return fac, func() error {
 					_, err := fac.S3(context.Background(), "a")
+					if err != nil {
+						return fmt.Errorf("s3: %w", err)
+					}
 
-					return err
+					return nil
 				}
 			},
 			wantCalls: 1,
@@ -1109,7 +1118,7 @@ func TestFactory_NoLockIsHeldAcrossACallback(t *testing.T) {
 				return fac, func() error {
 					client, err := fac.S3(context.Background(), "a")
 					if err != nil {
-						return err
+						return fmt.Errorf("s3: %w", err)
 					}
 
 					return headObject(t, client)

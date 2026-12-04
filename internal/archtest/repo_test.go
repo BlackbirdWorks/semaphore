@@ -22,7 +22,7 @@ func keptAssertions() []archtest.Allowed {
 
 	kept := []archtest.Allowed{
 		{
-			File:  "cmd/relayproxy/api/huma.go",
+			File:  "internal/relay/api/huma.go",
 			Func:  "jsonFormat",
 			Type:  "helper.StoredBody",
 			Group: archtest.GroupKept,
@@ -30,11 +30,11 @@ func keptAssertions() []archtest.Allowed {
 				"goes through it: the type of the body is not ours to state",
 		},
 		{
-			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: typeUnwrapAll,
+			File: "flagspec/flagcheck/flagcheck.go", Func: "walk", Type: typeUnwrapAll,
 			Group: archtest.GroupKept, Reason: unwrap,
 		},
 		{
-			File: "controlplane/flagcheck/flagcheck.go", Func: "walk", Type: "interface{Unwrap() error}",
+			File: "flagspec/flagcheck/flagcheck.go", Func: "walk", Type: "interface{Unwrap() error}",
 			Group: archtest.GroupKept, Reason: unwrapOne,
 		},
 		{
@@ -47,24 +47,6 @@ func keptAssertions() []archtest.Allowed {
 			File: "modules/core/segment/valkeysegment/provider.go", Func: "New",
 			Type: "interface{Mode() valkey.ClientMode}", Group: archtest.GroupKept,
 			Reason: "the valkey client reports its mode only when the dialled client does (a third-party contract)",
-		},
-		{
-			File:   exporterFile,
-			Func:   exporterFunc,
-			Type:   "exporter.DeprecatedExporterV1",
-			Group:  archtest.GroupKept,
-			Reason: exporterGenerations,
-		},
-		{
-			File:   exporterFile,
-			Func:   exporterFunc,
-			Type:   "exporter.DeprecatedExporterV2",
-			Group:  archtest.GroupKept,
-			Reason: exporterGenerations,
-		},
-		{
-			File: exporterFile, Func: exporterFunc, Type: "exporter.Exporter",
-			Group: archtest.GroupKept, Reason: exporterGenerations,
 		},
 	}
 
@@ -91,22 +73,11 @@ func goRedisAssertions() []archtest.Allowed {
 	}
 }
 
-// retrieverAssertions are the lookups on the retriever, made once by retriever.Adapt: the generations of Init, and
-// two optional capabilities of the one-method port.
+// retrieverAssertions are the lookups on the retriever, made once by retriever.Adapt: the two optional capabilities
+// of the one-method port.
 func retrieverAssertions() []archtest.Allowed {
-	generations := []string{
-		"retriever.InitializableRetrieverLegacy", "retriever.InitializableRetriever",
-		"retriever.InitializableRetrieverWithFlagset",
-	}
-	optional := []string{"retriever.CommonInitializableRetriever", "retriever.FormatHinter"}
-	allowed := make([]archtest.Allowed, 0, len(generations)+len(optional))
-
-	for _, typ := range generations {
-		allowed = append(allowed, archtest.Allowed{
-			File: "retriever/managed.go", Func: "Adapt", Type: typ,
-			Group: archtest.GroupKept, Reason: retrieverGenerations,
-		})
-	}
+	optional := []string{"retriever.InitializableRetriever", "retriever.FormatHinter"}
+	allowed := make([]archtest.Allowed, 0, len(optional))
 
 	for _, typ := range optional {
 		allowed = append(allowed, archtest.Allowed{
@@ -123,24 +94,13 @@ const goRedisClients = "the go-redis client types differ in the methods they hav
 	"MasterForKey exist on a node, a cluster or a universal client only): a third-party contract, and the port " +
 	"Client is the one method that all of them share"
 
-// retrieverGenerations is why the type switch on the retriever is not a capability lookup.
-const retrieverGenerations = "the retriever contract has three generations of Init behind the one-method port, which " +
-	"user code implements: a dispatch on the version, made once by retriever.Adapt, not an optional capability"
-
-// retrieverOptional is why the lookups of Shutdown, Status and the format hint on the retriever are kept.
-const retrieverOptional = "an optional capability (Shutdown and Status, or the format hint) of the retriever port, " +
+// retrieverOptional is why the lookups of the lifecycle (Init, Shutdown, Status) and of the format hint on the
+// retriever are kept.
+const retrieverOptional = "an optional capability (the lifecycle, or the format hint) of the retriever port, " +
 	"which is one method that user code implements: it cannot gain a method or a capabilities struct without " +
 	"breaking that code, so retriever.Adapt looks it up once"
 
-// exporterGenerations is why the type switch on the exporter is not a capability lookup.
-const (
-	exporterFile  = "exporter/data_exporter.go"
-	exporterFunc  = "dataExporterImpl.sendEvents"
-	typeUnwrapAll = "interface{Unwrap() []error}"
-)
-
-const exporterGenerations = "the exporter contract has three generations behind the union type CommonExporter: a " +
-	"dispatch on the version, not an optional capability"
+const typeUnwrapAll = "interface{Unwrap() []error}"
 
 const (
 	tagDocker = "docker"
@@ -150,7 +110,7 @@ const (
 
 // repositoryBuilds are the builds that the scan covers. The first is type-checked in full; each other build is only
 // parsed, for the files that the earlier ones did not see: the files of another operating system, and those behind a
-// tag or its negation (see "Limits of the check" in docs/dev/architecture.md).
+// tag or its negation (the scan is described in "The rules" of docs/dev/architecture.md).
 func repositoryBuilds() []archtest.Build {
 	return []archtest.Build{
 		{Tags: []string{tagDocker, tagBench}},

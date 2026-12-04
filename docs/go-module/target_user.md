@@ -27,15 +27,17 @@ user2 := ffcontext.NewEvaluationContextBuilder("user2-key").
 
 ## Anonymous users
 
-Mark anonymous users with `NewAnonymousEvaluationContext` or `.Anonymous(true)`:
+Mark anonymous users with the `anonymous` attribute:
 
 ```go
 // Anonymous user with only a key
-user1 := ffcontext.NewAnonymousEvaluationContext("user1-key")
+user1 := ffcontext.NewEvaluationContextBuilder("user1-key").
+    AddCustom("anonymous", true).
+    Build()
 
 // Anonymous user with custom attributes
 user2 := ffcontext.NewEvaluationContextBuilder("user2-key").
-    Anonymous(true).
+    AddCustom("anonymous", true).
     AddCustom("firstname", "John").
     AddCustom("lastname", "Doe").
     AddCustom("email", "john.doe@example.com").
@@ -60,7 +62,7 @@ result, _ := client.BoolVariation("your.feature.key", user, false)
 // result is true or false depending on the flag evaluation
 ```
 
-Variation methods take the **flag key**, **user**, and **default value**. The default value is returned if an error occurs (`ffclient` not initialized, wrong variation type, missing flag, etc.). In the example above, if `your.feature.key` does not exist, `result` is `false`—so you always get a usable value.
+Variation methods take the **flag key**, **user**, and **default value**. The default value is returned if an error occurs (`semaphore` not initialized, wrong variation type, missing flag, etc.). In the example above, if `your.feature.key` does not exist, `result` is `false`—so you always get a usable value.
 
 `JSONVariation` and `JSONArrayVariation` return a copy of the object or array: you can change it freely.
 

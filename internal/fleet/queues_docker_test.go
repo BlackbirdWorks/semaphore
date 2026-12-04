@@ -160,6 +160,57 @@ func deleteBatch(ctx context.Context, client *sqs.Client, queueURL string, messa
 // errNotDeleted is the error of messages that a batch delete refused.
 var errNotDeleted = errors.New("messages were not deleted")
 
+// receiveUntilEnough is one receiver of readSQS: it receives and deletes until the inbox holds want messages or
+// the empty answers say that no more come. A failure stops the others (cancel).
+func receiveUntilEnough(
+	ctx context.Context, cancel context.CancelFunc, client *sqs.Client, queueURL string, box *inbox, want int,
+) {
+	empty := 0
+
+	for {
+		// a receive that follows an empty answer is a long poll: the queue may answer a short poll with
+		// nothing while messages are there
+		callCtx, cancelCall := context.WithTimeout(ctx, callTimeout)
+		got, err := client.ReceiveMessage(callCtx, &sqs.ReceiveMessageInput{
+			QueueUrl: aws.String(queueURL), MaxNumberOfMessages: receiveBatch,
+			WaitTimeSeconds: min(int32(empty), 1),
+		})
+
+		cancelCall()
+
+		if err != nil {
+			box.fail(err)
+			cancel() // the others stop too
+
+			return
+		}
+
+		held := box.add(got.Messages)
+		if len(got.Messages) > 0 {
+			empty = 0
+
+			// a message that is not deleted stays in flight, and a queue takes 120000 of them: the full size
+			// holds more
+			deleteErr := deleteBatch(ctx, client, queueURL, got.Messages)
+			if deleteErr != nil {
+				box.fail(deleteErr)
+				cancel()
+
+				return
+			}
+
+			continue
+		}
+
+		// an empty answer ends the read once every event is there; a queue that is still short of events after
+		// as many empty answers as maxEmptyReceives is missing them, and the comparison says which
+		empty++
+		if held >= want || empty >= maxEmptyReceives {
+			return
+		}
+	}
+}
+
 // readSQS receives from the queue until it holds want distinct messages and a receive answers with none: a message that
 // was sent in excess shows up before that. A message is told apart by its identifier, so one that the queue delivers
 // twice is one, and one that the relay sent twice is two.
@@ -174,52 +225,7 @@ func readSQS(t *testing.T, client *sqs.Client, queueURL string, want int) []stri
 	var wg sync.WaitGroup
 
 	for range receivers {
-		wg.Go(func() {
-			empty := 0
-
-			for {
-				// a receive that follows an empty answer is a long poll: the queue may answer a short poll with
-				// nothing while messages are there
-				callCtx, cancelCall := context.WithTimeout(ctx, callTimeout)
-				got, err := client.ReceiveMessage(callCtx, &sqs.ReceiveMessageInput{
-					QueueUrl: aws.String(queueURL), MaxNumberOfMessages: receiveBatch,
-					WaitTimeSeconds: min(int32(empty), 1),
-				})
-
-				cancelCall()
-
-				if err != nil {
-					box.fail(err)
-					cancel() // the others stop too
-
-					return
-				}
-
-				held := box.add(got.Messages)
-				if len(got.Messages) > 0 {
-					empty = 0
-
-					// a message that is not deleted stays in flight, and a queue takes 120000 of them: the full size
-					// holds more
-					deleteErr := deleteBatch(ctx, client, queueURL, got.Messages)
-					if deleteErr != nil {
-						box.fail(deleteErr)
-						cancel()
-
-						return
-					}
-
-					continue
-				}
-
-				// an empty answer ends the read once every event is there; a queue that is still short of events after
-				// as many empty answers as maxEmptyReceives is missing them, and the comparison says which
-				empty++
-				if held >= want || empty >= maxEmptyReceives {
-					return
-				}
-			}
-		})
+		wg.Go(func() { receiveUntilEnough(ctx, cancel, client, queueURL, box, want) })
 	}
 
 	wg.Wait()
@@ -394,7 +400,7 @@ func kinesisSink(t *testing.T) *eventSink {
 		describeErr := calls.Do("DescribeStream", func(ctx context.Context) error {
 			out, describe := client.DescribeStream(ctx, &kinesis.DescribeStreamInput{StreamName: aws.String(stream)})
 			if describe != nil {
-				return describe
+				return fmt.Errorf("describe stream: %w", describe)
 			}
 
 			ready = out.StreamDescription.StreamStatus == kinesistypes.StreamStatusActive

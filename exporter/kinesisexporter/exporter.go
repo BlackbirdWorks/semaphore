@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -156,9 +157,10 @@ func NewSettings(options ...Option) *Settings {
 // Export sends the events to Kinesis.
 func (e *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	featureEvents []exporter.ExportableEvent,
 ) error {
+	logger := logctx.From(ctx)
+
 	err := e.initializeProducer(ctx)
 	if err != nil {
 		return fmt.Errorf("writer: %w", err)
@@ -209,7 +211,7 @@ func (e *Exporter) Export(
 		chunkInput := *input
 		chunkInput.Records = chunk
 
-		sendChunkErr := e.sendChunk(ctx, logger, &chunkInput)
+		sendChunkErr := e.sendChunk(ctx, &chunkInput)
 		if sendChunkErr != nil {
 			if ctx.Err() != nil {
 				return sendChunkErr
@@ -321,7 +323,9 @@ func (*Exporter) IsBulk() bool {
 	return false
 }
 
-// backoff returns an exponential delay with full jitter for the given attempt (1-based).
+// backoff returns an exponential delay with full jitter for the given attempt (1-based). The schedule is
+// [poller.Backoff.Delay]; the jitter stays here because [poller.Backoff.Wait] spreads over [0, d) from a float, while
+// this one draws an integer in [1, d] (never a zero pause), and the wire behaviour must not change.
 func (e *Exporter) backoff(attempt int) time.Duration {
 	base, ceiling := e.BaseBackoff, e.MaxBackoff
 	if base <= 0 {
@@ -382,9 +386,9 @@ func (e *Exporter) initializeProducer(ctx context.Context) error {
 // rejected events; duplicates are limited to the retries-exhausted case.
 func (e *Exporter) sendChunk(
 	ctx context.Context,
-	logger *slog.Logger,
 	input *kinesis.PutRecordsInput,
 ) error {
+	logger := logctx.From(ctx)
 	pending := input.Records
 	total := len(pending)
 

@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // The bounds of an import.
@@ -271,7 +272,7 @@ func (run *importRun) lock(ctx context.Context) (bool, error) {
 			break
 		}
 
-		if run.opts.Wait(ctx, retryDelay<<try) != nil {
+		if run.opts.Wait(ctx, retryPause(try)) != nil {
 			break
 		}
 	}
@@ -416,7 +417,7 @@ func (run *importRun) stage(ctx context.Context) (int64, StageResult, error) {
 
 		run.rep.DuplicatesUnknown = true
 
-		if run.opts.Wait(ctx, retryDelay<<try) != nil {
+		if run.opts.Wait(ctx, retryPause(try)) != nil {
 			break
 		}
 	}
@@ -504,7 +505,7 @@ func (run *importRun) commit(ctx context.Context) (CommitResult, bool, error) {
 		err = sendErr
 
 		if try < tries-1 {
-			_ = run.opts.Wait(context.WithoutCancel(ctx), retryDelay<<try)
+			_ = run.opts.Wait(context.WithoutCancel(ctx), retryPause(try))
 		}
 	}
 
@@ -564,6 +565,12 @@ func Bump(ctx context.Context, store Store, target *Target, rep *Report) error {
 	return nil
 }
 
+// retryPause is the pause after the failed try number try (0 is the first): retryDelay, doubled for each next one,
+// the schedule of [poller.Backoff] without a cap and without jitter.
+func retryPause(try int) time.Duration {
+	return poller.Backoff{Base: retryDelay}.Delay(try + 1)
+}
+
 // BumpWithRetry is [Bump] with three tries and a pause between them (wait nil means a timer). When it gives up, the
 // error is [ErrNotBumped]: the change is in the store and the relays have not been told.
 func BumpWithRetry(
@@ -581,7 +588,7 @@ func BumpWithRetry(
 			return nil
 		}
 
-		if try < tries-1 && wait(ctx, retryDelay<<try) != nil {
+		if try < tries-1 && wait(ctx, retryPause(try)) != nil {
 			break
 		}
 	}

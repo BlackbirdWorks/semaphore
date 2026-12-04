@@ -2,6 +2,7 @@ package snapshot_test
 
 import (
 	"context"
+	"fmt"
 	"iter"
 	"strconv"
 	"sync"
@@ -12,13 +13,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
 
-func loaded(t *testing.T, members ...string) (*snapshot.Holder, *segment.MemorySource) {
+func loaded(t *testing.T, members ...string) (*snapshot.Holder, *segmenttest.MemorySource) {
 	t.Helper()
 
-	src := segment.NewMemorySource(map[string][]string{segAlpha: members})
+	src := segmenttest.NewMemorySource(map[string][]string{segAlpha: members})
 	holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
 	require.NoError(t, err)
 	require.NoError(t, holder.Refresh(context.Background()))
@@ -64,7 +66,7 @@ func TestStatus(t *testing.T) {
 	require.NoError(t, holder.Refresh(context.Background()))
 	assert.Equal(t, snapshot.Status{Version: "2", Members: 3, Pulls: 2, Loaded: true}, holder.Status())
 
-	src.Fail(segment.OpVersion, assert.AnError)
+	src.Fail(segmenttest.OpVersion, assert.AnError)
 	require.ErrorIs(t, holder.Refresh(context.Background()), assert.AnError)
 	assert.Equal(t, snapshot.Status{
 		Version: "2", Members: 3, Pulls: 2, Loaded: true, LastError: snapshot.ClassVersion,
@@ -86,7 +88,7 @@ func TestContainsAnswersItsOwnSegmentOnly(t *testing.T) {
 	cancel()
 	require.ErrorIs(t, holder.Contains(ctx, lookups), context.Canceled)
 
-	empty, err := snapshot.New(segAlpha, segment.NewMemorySource(nil), snapshot.Options{})
+	empty, err := snapshot.New(segAlpha, segmenttest.NewMemorySource(nil), snapshot.Options{})
 	require.NoError(t, err)
 
 	fresh := []segment.Lookup{{Segment: segAlpha, ID: "a"}}
@@ -151,7 +153,7 @@ func TestRefreshFailuresBeforeTheFirstPull(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		setup      func(*segment.MemorySource)
+		setup      func(*segmenttest.MemorySource)
 		wantErr    error
 		name       string
 		wantClass  snapshot.Class
@@ -161,16 +163,16 @@ func TestRefreshFailuresBeforeTheFirstPull(t *testing.T) {
 		wantLoaded bool
 	}{
 		{
-			name: "version fails", setup: func(s *segment.MemorySource) { s.Fail(segment.OpVersion, errBoom) },
+			name: "version fails", setup: func(s *segmenttest.MemorySource) { s.Fail(segmenttest.OpVersion, errBoom) },
 			wantErr: errBoom, wantClass: snapshot.ClassVersion,
 		},
 		{
-			name: "stream fails", setup: func(s *segment.MemorySource) { s.FailMembersAfter(1, errBoom) },
+			name: "stream fails", setup: func(s *segmenttest.MemorySource) { s.FailMembersAfter(1, errBoom) },
 			wantErr: errBoom, wantClass: snapshot.ClassRead,
 		},
 		{
 			name:       "segment missing, default policy: nobody is in it",
-			setup:      func(s *segment.MemorySource) { s.Delete("alpha") },
+			setup:      func(s *segmenttest.MemorySource) { s.Delete("alpha") },
 			wantErr:    segment.ErrSegmentMissing,
 			wantClass:  snapshot.ClassMissing,
 			wantVer:    segment.AbsentVersion,
@@ -178,7 +180,7 @@ func TestRefreshFailuresBeforeTheFirstPull(t *testing.T) {
 			wantLoaded: true,
 		},
 		{
-			name: "segment missing, unknown policy", setup: func(s *segment.MemorySource) { s.Delete("alpha") },
+			name: "segment missing, unknown policy", setup: func(s *segmenttest.MemorySource) { s.Delete("alpha") },
 			opts:    snapshot.Options{Missing: segment.MissingUnknown},
 			wantErr: segment.ErrSegmentMissing, wantClass: snapshot.ClassMissing, wantVer: segment.AbsentVersion,
 			wantState: segment.Unknown,
@@ -197,7 +199,7 @@ func TestRefreshFailuresBeforeTheFirstPull(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			src := segment.NewMemorySource(map[string][]string{segAlpha: {"a", "b", "c"}})
+			src := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a", "b", "c"}})
 			if tt.setup != nil {
 				tt.setup(src)
 			}
@@ -278,14 +280,14 @@ func TestAnUnchangedVersionClearsTheLastError(t *testing.T) {
 
 	holder, src := loaded(t, "a")
 
-	src.Fail(segment.OpVersion, errBoom)
+	src.Fail(segmenttest.OpVersion, errBoom)
 	require.ErrorIs(t, holder.Refresh(context.Background()), errBoom)
 	assert.Equal(t, snapshot.ClassVersion, holder.Status().LastError)
 
-	src.Fail(segment.OpVersion, nil)
+	src.Fail(segmenttest.OpVersion, nil)
 	require.NoError(t, holder.Refresh(context.Background()))
 	assert.Equal(t, snapshot.ClassNone, holder.Status().LastError)
-	assert.Equal(t, 1, src.Calls(segment.OpMembers), "the members were not pulled again")
+	assert.Equal(t, 1, src.Calls(segmenttest.OpMembers), "the members were not pulled again")
 }
 
 func TestASourceThatIgnoresItsContextIsNotTrusted(t *testing.T) {
@@ -301,7 +303,7 @@ func TestASourceThatIgnoresItsContextIsNotTrusted(t *testing.T) {
 
 // reportsMissing is a source whose Version says that the segment does not exist while gone is set.
 type reportsMissing struct {
-	inner *segment.MemorySource
+	inner *segmenttest.MemorySource
 	gone  *atomic.Bool
 }
 
@@ -310,7 +312,12 @@ func (r reportsMissing) Version(ctx context.Context, name string) (string, error
 		return "", segment.ErrSegmentMissing
 	}
 
-	return r.inner.Version(ctx, name)
+	got, err := r.inner.Version(ctx, name)
+	if err != nil {
+		return got, fmt.Errorf("version: %w", err)
+	}
+
+	return got, nil
 }
 
 func (r reportsMissing) Members(ctx context.Context, name string) iter.Seq2[string, error] {
@@ -362,7 +369,7 @@ func TestAVersionThatReportsMissingIsAnAnswer(t *testing.T) {
 
 			ctx := context.Background()
 			gone := &atomic.Bool{}
-			src := reportsMissing{inner: segment.NewMemorySource(map[string][]string{segAlpha: {"a"}}), gone: gone}
+			src := reportsMissing{inner: segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}}), gone: gone}
 
 			holder, err := snapshot.New(segAlpha, src, snapshot.Options{Missing: tt.missing})
 			require.NoError(t, err)
@@ -401,11 +408,11 @@ func TestAPollThatWorksRestoresTheTrueStatus(t *testing.T) {
 	// a present segment: an outage and then a poll of the same version leave no error
 	holder, src := loaded(t, "a")
 
-	src.Fail(segment.OpVersion, errBoom)
+	src.Fail(segmenttest.OpVersion, errBoom)
 	require.ErrorIs(t, holder.Refresh(ctx), errBoom)
 	assert.Equal(t, snapshot.ClassVersion, holder.Status().LastError)
 
-	src.Fail(segment.OpVersion, nil)
+	src.Fail(segmenttest.OpVersion, nil)
 	require.NoError(t, holder.Refresh(ctx))
 	assert.Equal(t, snapshot.ClassNone, holder.Status().LastError)
 
@@ -414,11 +421,11 @@ func TestAPollThatWorksRestoresTheTrueStatus(t *testing.T) {
 	require.ErrorIs(t, holder.Refresh(ctx), segment.ErrSegmentMissing)
 	assert.Equal(t, snapshot.ClassMissing, holder.Status().LastError)
 
-	src.Fail(segment.OpVersion, errBoom)
+	src.Fail(segmenttest.OpVersion, errBoom)
 	require.ErrorIs(t, holder.Refresh(ctx), errBoom)
 	assert.Equal(t, snapshot.ClassVersion, holder.Status().LastError)
 
-	src.Fail(segment.OpVersion, nil)
+	src.Fail(segmenttest.OpVersion, nil)
 	require.NoError(t, holder.Refresh(ctx))
 	assert.Equal(t, snapshot.ClassMissing, holder.Status().LastError, "still missing: the true state")
 	assert.Equal(t, segment.NotMember, holder.Lookup("a"))
@@ -463,7 +470,7 @@ func TestASegmentThatComesBackUnderTheSameTokenIsPulled(t *testing.T) {
 
 			ctx := context.Background()
 			gone := &atomic.Bool{}
-			inner := segment.NewMemorySource(nil)
+			inner := segmenttest.NewMemorySource(nil)
 			inner.PinVersion(segAlpha, token)
 
 			src := reportsMissing{inner: inner, gone: gone}
@@ -482,7 +489,7 @@ func TestASegmentThatComesBackUnderTheSameTokenIsPulled(t *testing.T) {
 			}
 
 			require.NoError(t, holder.Refresh(ctx), "already known")
-			assert.Equal(t, wantPulls, inner.Calls(segment.OpMembers), "exact number of member pulls while missing")
+			assert.Equal(t, wantPulls, inner.Calls(segmenttest.OpMembers), "exact number of member pulls while missing")
 
 			// the segment comes back under the very same token
 			inner.Set(segAlpha, []string{"a"})
@@ -492,17 +499,17 @@ func TestASegmentThatComesBackUnderTheSameTokenIsPulled(t *testing.T) {
 			require.NoError(t, holder.Refresh(ctx))
 			assert.Equal(t, segment.Member, holder.Lookup("a"), "the members are served")
 			assert.Equal(t, snapshot.ClassNone, holder.Status().LastError)
-			assert.Equal(t, wantPulls+1, inner.Calls(segment.OpMembers))
+			assert.Equal(t, wantPulls+1, inner.Calls(segmenttest.OpMembers))
 
 			// and now that it is present under an unchanged token, nothing is pulled
 			require.NoError(t, holder.Refresh(ctx))
-			assert.Equal(t, wantPulls+1, inner.Calls(segment.OpMembers))
+			assert.Equal(t, wantPulls+1, inner.Calls(segmenttest.OpMembers))
 		})
 	}
 }
 
 // unversioned is a source with no version: Version says so.
-type unversioned struct{ inner *segment.MemorySource }
+type unversioned struct{ inner *segmenttest.MemorySource }
 
 func (unversioned) Version(context.Context, string) (string, error) { return "", segment.ErrNoVersion }
 
@@ -528,7 +535,7 @@ func TestWithoutAVersionEveryRefreshPulls(t *testing.T) {
 			t.Parallel()
 
 			ctx := context.Background()
-			inner := segment.NewMemorySource(map[string][]string{segAlpha: {"a"}})
+			inner := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}})
 
 			holder, err := snapshot.New(segAlpha, unversioned{inner: inner}, snapshot.Options{})
 			require.NoError(t, err)
@@ -537,7 +544,7 @@ func TestWithoutAVersionEveryRefreshPulls(t *testing.T) {
 				require.NoError(t, holder.Refresh(ctx))
 			}
 
-			assert.Equal(t, tt.wantPulls, inner.Calls(segment.OpMembers), "no version: one pull for each refresh")
+			assert.Equal(t, tt.wantPulls, inner.Calls(segmenttest.OpMembers), "no version: one pull for each refresh")
 
 			inner.Set(segAlpha, []string{"b"})
 			require.NoError(t, holder.Refresh(ctx))
@@ -550,7 +557,7 @@ func TestWithoutAVersionEveryRefreshPulls(t *testing.T) {
 
 // emptyToken reports a segment missing while gone is set, and a version that is the valid empty token otherwise.
 type emptyToken struct {
-	inner *segment.MemorySource
+	inner *segmenttest.MemorySource
 	gone  *atomic.Bool
 }
 
@@ -584,7 +591,7 @@ func TestAMissingVersionThenTheEmptyTokenIsPulled(t *testing.T) {
 
 			ctx := context.Background()
 			gone := &atomic.Bool{}
-			inner := segment.NewMemorySource(map[string][]string{segAlpha: {"a"}})
+			inner := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}})
 
 			holder, err := snapshot.New(
 				segAlpha,
@@ -606,7 +613,7 @@ func TestAMissingVersionThenTheEmptyTokenIsPulled(t *testing.T) {
 				"the empty token of an existing segment is not the missing state",
 			)
 			assert.Equal(t, snapshot.ClassNone, holder.Status().LastError)
-			assert.Equal(t, 1, inner.Calls(segment.OpMembers))
+			assert.Equal(t, 1, inner.Calls(segmenttest.OpMembers))
 		})
 	}
 }
@@ -664,15 +671,15 @@ func TestAHolderReportsStaleOnlyWhileItServesALastKnownGoodSet(t *testing.T) {
 
 	// the steps of one holder, in order: each acts on the source and then reads Stale
 	steps := []struct {
-		act       func(src *segment.MemorySource) error
+		act       func(src *segmenttest.MemorySource) error
 		name      string
 		wantStale bool
 	}{
-		{name: "fresh", act: func(*segment.MemorySource) error { return nil }},
+		{name: "fresh", act: func(*segmenttest.MemorySource) error { return nil }},
 		{
 			name: "the refresh failed, the last known good set answers",
-			act: func(src *segment.MemorySource) error {
-				src.Fail(segment.OpVersion, errBoom)
+			act: func(src *segmenttest.MemorySource) error {
+				src.Fail(segmenttest.OpVersion, errBoom)
 
 				return errBoom
 			},
@@ -680,15 +687,15 @@ func TestAHolderReportsStaleOnlyWhileItServesALastKnownGoodSet(t *testing.T) {
 		},
 		{
 			name: "the outage is over",
-			act: func(src *segment.MemorySource) error {
-				src.Fail(segment.OpVersion, nil)
+			act: func(src *segmenttest.MemorySource) error {
+				src.Fail(segmenttest.OpVersion, nil)
 
 				return nil
 			},
 		},
 		{
 			name: "a missing segment is an answer, not a stale set",
-			act: func(src *segment.MemorySource) error {
+			act: func(src *segmenttest.MemorySource) error {
 				src.Delete(segAlpha)
 
 				return segment.ErrSegmentMissing

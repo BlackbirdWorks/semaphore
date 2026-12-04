@@ -85,14 +85,14 @@ func TestProviders_Transport(t *testing.T) {
 		wantStatus   codes.Code
 	}{
 		{
-			name:         "a presigned URL: the stock instrumentation records the query",
+			name:         "a presigned URL: the query is not recorded",
 			rawURL:       "https://bucket.s3.amazonaws.com/flags/a.yaml?X-Amz-Signature=" + secretSig,
 			base:         &recordingTransport{status: 200},
-			wantURL:      "https://bucket.s3.amazonaws.com/flags/a.yaml?X-Amz-Signature=" + secretSig,
+			wantURL:      "https://bucket.s3.amazonaws.com/flags/a.yaml",
 			wantRespCode: "200",
 		},
 		{
-			name:   "the user info is dropped by the stock instrumentation",
+			name:   "the user info is not recorded",
 			rawURL: "https://user:" + secretPassword + "@example.test/hook/token",
 			base: &recordingTransport{
 				status: 500,
@@ -147,36 +147,54 @@ func TestProviders_Transport(t *testing.T) {
 			assert.Contains(t, tt.base.requests[0].Header.Get("Traceparent"), parent.SpanContext().TraceID().String())
 			assert.Equal(t, bagKey+"="+bagVal, tt.base.requests[0].Header.Get("Baggage"))
 
-			var span sdktrace.ReadOnlySpan
+			ended := sink.Ended()
+			clientIdx := clientSpanIndex(ended)
 
-			for _, ended := range sink.Ended() {
-				if ended.Name() != "parent" {
-					span = ended
-				}
-			}
+			require.GreaterOrEqual(t, clientIdx, 0)
 
-			require.NotNil(t, span)
+			span := ended[clientIdx]
 			assert.Equal(t, "HTTP GET", span.Name())
 			assert.Equal(t, trace.SpanKindClient, span.SpanKind())
 			assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID())
 			assert.Equal(t, tt.wantStatus, span.Status().Code)
 			assert.Contains(t, tt.base.requests[0].Header.Get("Traceparent"), span.SpanContext().SpanID().String())
 
-			seen := map[string]string{}
-
-			for _, kv := range span.Attributes() {
-				seen[string(kv.Key)] = kv.Value.String()
-			}
+			seen := attributesOf(span)
 
 			assert.Equal(t, tt.wantURL, seen["url.full"])
 			assert.Equal(t, tt.wantRespCode, seen["http.response.status_code"])
 
-			// the credentials of the user info are never recorded; the query of the URL is (see the first case)
+			// neither the credentials of the user info nor the query of the URL are ever recorded
 			for _, text := range allText(span) {
 				assert.NotContains(t, text, secretPassword)
+				assert.NotContains(t, text, secretSig)
 			}
 		})
 	}
+}
+
+// clientSpanIndex returns the index of the last ended span that is not the parent span, or -1.
+func clientSpanIndex(ended []sdktrace.ReadOnlySpan) int {
+	idx := -1
+
+	for i, span := range ended {
+		if span.Name() != "parent" {
+			idx = i
+		}
+	}
+
+	return idx
+}
+
+// attributesOf returns the attributes of the span as text.
+func attributesOf(span sdktrace.ReadOnlySpan) map[string]string {
+	seen := map[string]string{}
+
+	for _, kv := range span.Attributes() {
+		seen[string(kv.Key)] = kv.Value.String()
+	}
+
+	return seen
 }
 
 func allText(span sdktrace.ReadOnlySpan) []string {
@@ -297,6 +315,34 @@ func TestProviders_Start(t *testing.T) {
 	})
 }
 
+func TestProviders_StartSpan(t *testing.T) {
+	t.Parallel()
+
+	t.Run("off starts spans that record nothing", func(t *testing.T) {
+		t.Parallel()
+
+		_, span := tracing.Providers{}.StartSpan(t.Context(), "name")
+		defer span.End()
+
+		assert.False(t, span.IsRecording())
+	})
+
+	t.Run("on starts spans in the provider, in the scope of the relay", func(t *testing.T) {
+		t.Parallel()
+
+		providers, sink, _ := newProviders(t)
+
+		_, span := providers.StartSpan(t.Context(), "name")
+		span.End()
+
+		ended := sink.Ended()
+		require.Len(t, ended, 1)
+		assert.Equal(t, "name", ended[0].Name())
+		assert.Equal(t, trace.SpanKindInternal, ended[0].SpanKind())
+		assert.Equal(t, tracing.ScopeName, ended[0].InstrumentationScope().Name)
+	})
+}
+
 func TestProviders_Accessors(t *testing.T) {
 	t.Parallel()
 
@@ -374,6 +420,7 @@ func TestSpan_Methods(t *testing.T) {
 
 		span.SetAttributes(attribute.String("k", "v"))
 		span.SetStatus(codes.Error, "failed")
+		span.RecordError(context.Canceled)
 		span.End()
 
 		assert.False(t, span.IsRecording())
@@ -392,10 +439,13 @@ func TestSpan_Methods(t *testing.T) {
 
 		span.SetAttributes(attribute.String("k", "v"))
 		span.SetStatus(codes.Error, "failed")
+		span.RecordError(context.Canceled)
 		span.End()
 
 		ended := sink.Ended()
 		require.Len(t, ended, 1)
+		require.Len(t, ended[0].Events(), 1)
+		assert.Equal(t, "exception", ended[0].Events()[0].Name)
 		assert.Equal(t, codes.Error, ended[0].Status().Code)
 		assert.Equal(t, "failed", ended[0].Status().Description)
 		assert.Equal(t, []attribute.KeyValue{attribute.String("k", "v")}, ended[0].Attributes())

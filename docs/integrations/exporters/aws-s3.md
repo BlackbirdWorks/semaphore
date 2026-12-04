@@ -34,18 +34,13 @@ The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `ev
 
 ## Configure the Go module
 
-Add the following configuration to your `ffclient.Config{}` object:
-
-> [!NOTE]
-> - [**S3 Exporter v2**](https://pkg.go.dev/github.com/blackbirdworks/semaphore/exporter/s3exporterv2) uses [`aws-sdk-go-v2`](https://github.com/aws/aws-sdk-go-v2) to store evaluation data in S3.
-> - [**S3 Exporter v1**](https://pkg.go.dev/github.com/blackbirdworks/semaphore/exporter/s3exporter) uses the deprecated [`aws-sdk-go`](https://github.com/aws/aws-sdk-go) v1 SDK.
-> - [AWS ended support for AWS SDK for Go v1 on July 31, 2025](https://aws.amazon.com/blogs/developer/announcing-end-of-support-for-aws-sdk-for-go-v1-on-july-31-2025/), so migrate from S3 Exporter v1 to v2.
+Add the following configuration to your `semaphore.Config{}` object:
 
 ```go
 awsConfig, _ := config.LoadDefaultConfig(context.Background())
-ffConfig := ffclient.Config{
+ffConfig := semaphore.Config{
     // ...
-    DataExporter: ffclient.DataExporter{
+    DataExporter: semaphore.DataExporter{
         // ...
         Exporter: &s3exporterv2.Exporter{
             Format:      "csv",
@@ -58,7 +53,7 @@ ffConfig := ffclient.Config{
     },
     // ...
 }
-client, err := ffclient.New(ffConfig)
+client, err := semaphore.New(ffConfig)
 defer client.Close()
 ```
 
@@ -72,7 +67,7 @@ defer client.Close()
 | `S3Path`                  | No        | **bucket root level**                                                                                                              | Directory path inside the S3 bucket.                                                                                                                                                           |
 | `ParquetCompressionCodec` | No        | `SNAPPY`                                                                                                                           | Parquet compression codec. See [available options](https://github.com/apache/parquet-format/blob/master/Compression.md).                                                                       |
 
-`FlushInterval` and `MaxEventInMemory` are fields on `ffclient.DataExporter` (alongside `Exporter`), not on `s3exporterv2.Exporter`:
+`FlushInterval` and `MaxEventInMemory` are fields on `semaphore.DataExporter` (alongside `Exporter`), not on `s3exporterv2.Exporter`:
 
 | Field              | Mandatory | Default    | Description                                                                                                 |
 |--------------------|:---------:|------------|-------------------------------------------------------------------------------------------------------------|

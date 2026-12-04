@@ -1,8 +1,9 @@
-package ffclient_test
+package semaphore_test
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -16,15 +17,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// gatedContext blocks the blockAt-th call of ExtractGOFFProtectedFields (0: never) until gate is
+// gatedContext blocks the blockAt-th call of ExtractProtectedFields (0: never) until gate is
 // closed. The last call of an evaluation is the one that builds its event, right before the event
 // is handed to the exporters, which lets a test hold an evaluation at that point.
 type gatedContext struct {
@@ -36,13 +37,13 @@ type gatedContext struct {
 	blockAt int64
 }
 
-func (c gatedContext) ExtractGOFFProtectedFields() ffcontext.GoffContextSpecifics {
+func (c gatedContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
 	if n := c.calls.Add(1); c.blockAt > 0 && n == c.blockAt {
 		close(c.reached)
 		<-c.gate
 	}
 
-	return c.Context.ExtractGOFFProtectedFields()
+	return c.Context.ExtractProtectedFields()
 }
 
 // finalFlushHookExporter runs onFinalFlush the first time it is called: it is the first exporter of
@@ -53,10 +54,15 @@ type finalFlushHookExporter struct {
 }
 
 func (*finalFlushHookExporter) IsBulk() bool { return true }
-func (e *finalFlushHookExporter) Export(ctx context.Context, _ *slog.Logger, _ []exporter.ExportableEvent) error {
+func (e *finalFlushHookExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
 	e.once.Do(e.onFinalFlush)
 
-	return ctx.Err()
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("context: %w", err)
+	}
+
+	return nil
 }
 
 // An evaluation that is still running when the client is closed (a request that obtained a flag
@@ -99,10 +105,10 @@ func Test_EvaluationFinishingWhileTheClientCloses(t *testing.T) {
 				}
 			}
 			second := &queueTestExporter{bulk: tt.bulk}
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: time.Hour,
 				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-				DataExporters: []ffclient.DataExporter{
+				DataExporters: []semaphore.DataExporter{
 					{Exporter: hook, FlushInterval: time.Hour},
 					{Exporter: second, FlushInterval: time.Hour},
 				},
@@ -166,12 +172,12 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 			sink := slogutil.NewGatedHandler(slog.DiscardHandler, "dropped")
 			defer sink.Release()
 
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: time.Hour,
 				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
 				LeveledLogger:   slog.New(sink),
 				EventQueueSize:  tt.queueSize,
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					Exporter: &queueTestExporter{bulk: true}, FlushInterval: time.Hour, MaxEventInMemory: 50,
 				},
 			})
@@ -179,27 +185,7 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 
 			counters := make([]atomic.Int64, tt.evaluators)
 			stop := make(chan struct{})
-
-			var wg sync.WaitGroup
-			for i := range counters {
-				wg.Go(func() {
-					for {
-						select {
-						case <-stop:
-							return
-						default:
-						}
-
-						_, _ = client.BoolVariation(
-							fixtures.FlagKeyTest,
-							ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
-							false,
-						)
-
-						counters[i].Add(1)
-					}
-				})
-			}
+			wg := startEvaluators(client, counters, stop)
 
 			defer func() {
 				close(stop)
@@ -217,13 +203,7 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 			}
 			// every evaluator keeps evaluating while the sink is blocked.
 			progressed := assert.Eventually(t, func() bool {
-				for i := range counters {
-					if counters[i].Load() < before[i]+1000 {
-						return false
-					}
-				}
-
-				return true
+				return allAdvanced(counters, before, 1000)
 			}, time.Minute, time.Millisecond, "an evaluation is blocked by the log sink")
 			assert.Equal(t, tt.wantProgress, progressed)
 			// and the warning is written by someone else.
@@ -234,6 +214,44 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 			}
 		})
 	}
+}
+
+// startEvaluators runs one evaluating goroutine per counter until stop is closed, and counts the evaluations.
+func startEvaluators(client *semaphore.Client, counters []atomic.Int64, stop <-chan struct{}) *sync.WaitGroup {
+	var wg sync.WaitGroup
+
+	for i := range counters {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				_, _ = client.BoolVariation(
+					fixtures.FlagKeyTest,
+					ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
+					false,
+				)
+
+				counters[i].Add(1)
+			}
+		})
+	}
+
+	return &wg
+}
+
+// allAdvanced reports whether every counter is at least by above its value before.
+func allAdvanced(counters []atomic.Int64, before []int64, by int64) bool {
+	for i := range counters {
+		if counters[i].Load() < before[i]+by {
+			return false
+		}
+	}
+
+	return true
 }
 
 const (
@@ -273,7 +291,7 @@ func Test_EvaluationContextEnrichment_ConcurrentEvaluations(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval:             time.Hour,
 				Retriever:                   &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
 				Environment:                 tt.environment,
@@ -316,7 +334,7 @@ type collectingExporter struct {
 }
 
 func (*collectingExporter) IsBulk() bool { return true }
-func (c *collectingExporter) Export(_ context.Context, _ *slog.Logger, ev []exporter.ExportableEvent) error {
+func (c *collectingExporter) Export(_ context.Context, ev []exporter.ExportableEvent) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -377,11 +395,11 @@ func Test_EvaluationEvents_UseTheEnrichedContext(t *testing.T) {
 			t.Parallel()
 
 			exp := &collectingExporter{}
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval:             time.Hour,
 				Retriever:                   &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
 				EvaluationContextEnrichment: tt.enrichment,
-				DataExporter:                ffclient.DataExporter{Exporter: exp, FlushInterval: time.Hour},
+				DataExporter:                semaphore.DataExporter{Exporter: exp, FlushInterval: time.Hour},
 			})
 			require.NoError(t, err)
 
@@ -425,7 +443,7 @@ type queueTestExporter struct {
 }
 
 func (e *queueTestExporter) IsBulk() bool { return e.bulk }
-func (e *queueTestExporter) Export(_ context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (e *queueTestExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	if e.block != nil {
 		<-e.block
 	}
@@ -508,36 +526,19 @@ func Test_EvaluationEventsAreQueuedNotSpawned(t *testing.T) {
 				}
 			}
 			before := runtime.NumGoroutine()
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: time.Hour,
 				Retriever:       &fileretriever.Retriever{Path: flagFile},
 				EventQueueSize:  tt.queueSize,
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50, MaxQueuedEvents: tt.maxQueued,
 				},
 			})
 			require.NoError(t, err)
 
-			var (
-				wg   sync.WaitGroup
-				maxG atomic.Int64
-			)
+			var maxG atomic.Int64
 
-			for range 4 {
-				wg.Go(func() {
-					for range tt.evals / 4 {
-						_, _ = client.BoolVariation(
-							fixtures.FlagKeyTest,
-							ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
-							false,
-						)
-
-						if g := int64(runtime.NumGoroutine()); g > maxG.Load() {
-							maxG.Store(g)
-						}
-					}
-				})
-			}
+			wg := evaluateConcurrently(client, tt.evals, &maxG)
 			// the evaluations must never wait for a blocked exporter.
 			done := make(chan struct{})
 
@@ -570,6 +571,29 @@ func Test_EvaluationEventsAreQueuedNotSpawned(t *testing.T) {
 			}
 		})
 	}
+}
+
+// evaluateConcurrently evaluates evals times from four goroutines and records the largest goroutine count seen.
+func evaluateConcurrently(client *semaphore.Client, evals int, maxG *atomic.Int64) *sync.WaitGroup {
+	var wg sync.WaitGroup
+
+	for range 4 {
+		wg.Go(func() {
+			for range evals / 4 {
+				_, _ = client.BoolVariation(
+					fixtures.FlagKeyTest,
+					ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
+					false,
+				)
+
+				if g := int64(runtime.NumGoroutine()); g > maxG.Load() {
+					maxG.Store(g)
+				}
+			}
+		})
+	}
+
+	return &wg
 }
 
 const ownedValueFlags = `
@@ -623,13 +647,13 @@ func asSlice(t *testing.T, v any) []any {
 	return got
 }
 
-func newOwnedValueClient(t *testing.T) *ffclient.GoFeatureFlag {
+func newOwnedValueClient(t *testing.T) *semaphore.Client {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "flags.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(ownedValueFlags), 0o600))
 
-	client, err := ffclient.New(&ffclient.Config{
+	client, err := semaphore.New(&semaphore.Config{
 		PollingInterval: time.Hour,
 		Retriever:       &fileretriever.Retriever{Path: path},
 	})
@@ -649,13 +673,13 @@ func TestJSONVariation_ReturnedValueBelongsToTheCaller(t *testing.T) {
 
 	tests := []struct {
 		want     any
-		evaluate func(client *ffclient.GoFeatureFlag) any
+		evaluate func(client *semaphore.Client) any
 		mutate   func(t *testing.T, value any)
 		name     string
 	}{
 		{
 			name: "object",
-			evaluate: func(client *ffclient.GoFeatureFlag) any {
+			evaluate: func(client *semaphore.Client) any {
 				v, err := client.JSONVariation("object-flag", user, nil)
 				assert.NoError(t, err)
 
@@ -679,7 +703,7 @@ func TestJSONVariation_ReturnedValueBelongsToTheCaller(t *testing.T) {
 		},
 		{
 			name: "array",
-			evaluate: func(client *ffclient.GoFeatureFlag) any {
+			evaluate: func(client *semaphore.Client) any {
 				v, err := client.JSONArrayVariation("array-flag", user, nil)
 				assert.NoError(t, err)
 
@@ -740,7 +764,7 @@ func TestVariation_ReturnedMetadataBelongsToTheCaller(t *testing.T) {
 	user := ffcontext.NewEvaluationContext("user")
 
 	tests := []struct {
-		evaluate     func(client *ffclient.GoFeatureFlag) (map[string]any, error)
+		evaluate     func(client *semaphore.Client) (map[string]any, error)
 		wantMetadata map[string]any
 		name         string
 		flagKey      string
@@ -749,20 +773,26 @@ func TestVariation_ReturnedMetadataBelongsToTheCaller(t *testing.T) {
 		{
 			name:    "disabled flag",
 			flagKey: "disabled-flag",
-			evaluate: func(client *ffclient.GoFeatureFlag) (map[string]any, error) {
+			evaluate: func(client *semaphore.Client) (map[string]any, error) {
 				res, err := client.RawVariation("disabled-flag", user, nil)
+				if err != nil {
+					return res.Metadata, fmt.Errorf("raw variation: %w", err)
+				}
 
-				return res.Metadata, err
+				return res.Metadata, nil
 			},
 			wantMetadata: map[string]any{"owner": "team-a"},
 		},
 		{
 			name:    "type mismatch",
 			flagKey: "object-flag",
-			evaluate: func(client *ffclient.GoFeatureFlag) (map[string]any, error) {
+			evaluate: func(client *semaphore.Client) (map[string]any, error) {
 				res, err := client.BoolVariationDetails("object-flag", user, false)
+				if err != nil {
+					return res.Metadata, fmt.Errorf("bool variation details: %w", err)
+				}
 
-				return res.Metadata, err
+				return res.Metadata, nil
 			},
 			wantMetadata: map[string]any{"owner": "team-b"},
 			wantErr:      true,
@@ -798,43 +828,55 @@ func TestJSONVariation_MissingFlagReturnsTheDefault(t *testing.T) {
 	user := ffcontext.NewEvaluationContext("user")
 
 	tests := []struct {
-		evaluate func(client *ffclient.GoFeatureFlag) (any, error)
+		evaluate func(client *semaphore.Client) (any, error)
 		want     any
 		name     string
 	}{
 		{
 			name: "object, nil default",
-			evaluate: func(client *ffclient.GoFeatureFlag) (any, error) {
-				v, err := client.JSONVariation("missing", user, nil)
+			evaluate: func(client *semaphore.Client) (any, error) {
+				value, err := client.JSONVariation("missing", user, nil)
+				if err != nil {
+					return value, fmt.Errorf("jsonvariation: %w", err)
+				}
 
-				return v, err
+				return value, nil
 			},
 			want: map[string]any(nil),
 		},
 		{
 			name: "object, default",
-			evaluate: func(client *ffclient.GoFeatureFlag) (any, error) {
-				v, err := client.JSONVariation("missing", user, map[string]any{"a": 1})
+			evaluate: func(client *semaphore.Client) (any, error) {
+				value, err := client.JSONVariation("missing", user, map[string]any{"a": 1})
+				if err != nil {
+					return value, fmt.Errorf("jsonvariation: %w", err)
+				}
 
-				return v, err
+				return value, nil
 			},
 			want: map[string]any{"a": 1},
 		},
 		{
 			name: "array, nil default",
-			evaluate: func(client *ffclient.GoFeatureFlag) (any, error) {
-				v, err := client.JSONArrayVariation("missing", user, nil)
+			evaluate: func(client *semaphore.Client) (any, error) {
+				value, err := client.JSONArrayVariation("missing", user, nil)
+				if err != nil {
+					return value, fmt.Errorf("jsonarray variation: %w", err)
+				}
 
-				return v, err
+				return value, nil
 			},
 			want: []any(nil),
 		},
 		{
 			name: "array, default",
-			evaluate: func(client *ffclient.GoFeatureFlag) (any, error) {
-				v, err := client.JSONArrayVariation("missing", user, []any{"a"})
+			evaluate: func(client *semaphore.Client) (any, error) {
+				value, err := client.JSONArrayVariation("missing", user, []any{"a"})
+				if err != nil {
+					return value, fmt.Errorf("jsonarray variation: %w", err)
+				}
 
-				return v, err
+				return value, nil
 			},
 			want: []any{"a"},
 		},
@@ -859,7 +901,7 @@ type captureExporter struct {
 
 func (*captureExporter) IsBulk() bool { return true }
 
-func (e *captureExporter) Export(_ context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (e *captureExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -876,14 +918,14 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 	user := ffcontext.NewEvaluationContext("user")
 
 	tests := []struct {
-		evaluate  func(client *ffclient.GoFeatureFlag) any
+		evaluate  func(client *semaphore.Client) any
 		mutate    func(t *testing.T, value any)
 		wantEvent any
 		name      string
 	}{
 		{
 			name: "object",
-			evaluate: func(client *ffclient.GoFeatureFlag) any {
+			evaluate: func(client *semaphore.Client) any {
 				v, _ := client.JSONVariation("object-flag", user, nil)
 
 				return v
@@ -901,7 +943,7 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 		},
 		{
 			name: "array",
-			evaluate: func(client *ffclient.GoFeatureFlag) any {
+			evaluate: func(client *semaphore.Client) any {
 				v, _ := client.JSONArrayVariation("array-flag", user, nil)
 
 				return v
@@ -923,10 +965,10 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 			require.NoError(t, os.WriteFile(path, []byte(ownedValueFlags), 0o600))
 
 			exp := &captureExporter{}
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: time.Hour,
 				Retriever:       &fileretriever.Retriever{Path: path},
-				DataExporter:    ffclient.DataExporter{Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50},
+				DataExporter:    semaphore.DataExporter{Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50},
 			})
 			require.NoError(t, err)
 

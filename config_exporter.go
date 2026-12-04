@@ -1,4 +1,4 @@
-package ffclient
+package semaphore
 
 import (
 	"time"
@@ -20,7 +20,7 @@ const (
 type DataExporter struct {
 	// Exporter is the configuration of your exporter.
 	// You can see all available exporter in the exporter package.
-	Exporter exporter.CommonExporter
+	Exporter exporter.Exporter
 	// ExporterEventType is the type of event the exporter is expecting.
 	// The default type if not set is FeatureEventExporter.
 	ExporterEventType ExporterEventType
@@ -35,7 +35,7 @@ type DataExporter struct {
 	MaxEventInMemory int64
 	// MaxQueuedEvents is the hard limit of events kept in memory while they wait to be exported.
 	// When it is reached (the exporter is slow or failing), new events are dropped and counted
-	// (see GoFeatureFlag.DroppedEvents) instead of growing the memory without limit.
+	// (see Client.DroppedEvents) instead of growing the memory without limit.
 	// Default: max(4 x MaxEventInMemory, 50000).
 	MaxQueuedEvents int64
 }

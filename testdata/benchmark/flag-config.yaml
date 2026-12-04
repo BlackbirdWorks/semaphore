@@ -1,4 +1,4 @@
-# Flags used by feature_flag_bench_test.go (one flag per type and scenario).
+# Flags used by client_bench_test.go (one flag per type and scenario).
 # Rollout dates are fixed far in the past/future so the progressive rollout is always
 # in progress and the scheduled rollout always has one applied and one pending step.
 

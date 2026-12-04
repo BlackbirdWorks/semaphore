@@ -370,6 +370,43 @@ func countOf(calls []string, want string) int {
 	return total
 }
 
+// runSyncRounds runs the rounds in sequence and returns their outcomes. The second round is preceded by between.
+func runSyncRounds(
+	ctx context.Context, t *testing.T, store *admintest.Fake, objs *admintest.Objects, opts *segmentadmin.SyncOptions,
+	rounds int, between func(*admintest.Fake, *admintest.Objects),
+) []segmentadmin.Outcome {
+	t.Helper()
+
+	got := make([]segmentadmin.Outcome, 0, rounds)
+
+	for i := range rounds {
+		if i == 1 && between != nil {
+			between(store, objs)
+		}
+
+		before := len(store.Calls())
+		round := segmentadmin.SyncRound(ctx, store, vipTarget(), syncSource(objs), opts)
+		got = append(got, round.Outcome)
+
+		assert.Equal(
+			t,
+			round.Outcome == segmentadmin.OutcomeFailed || round.Outcome == segmentadmin.OutcomeStopped,
+			round.Err != nil,
+		)
+
+		if round.Outcome == segmentadmin.OutcomeUnchanged {
+			assert.Equal(
+				t,
+				[]string{"GET " + sourceKey},
+				store.Calls()[before:],
+				"an unchanged round writes nothing",
+			)
+		}
+	}
+
+	return got
+}
+
 // TestSyncRound runs rounds of a sync in sequence: each row is a scenario and the outcomes of its rounds.
 func TestSyncRound(t *testing.T) {
 	t.Parallel()
@@ -514,38 +551,19 @@ func TestSyncRound(t *testing.T) {
 
 			opts := &segmentadmin.SyncOptions{Log: slog.New(slog.NewTextHandler(&logs, nil))}
 
-			var got []segmentadmin.Outcome
-
-			for i := range tt.wantOutcomes {
-				if i == 1 && tt.between != nil {
-					tt.between(store, objs)
-				}
-
-				before := len(store.Calls())
-				round := segmentadmin.SyncRound(ctx, store, vipTarget(), syncSource(objs), opts)
-				got = append(got, round.Outcome)
-
-				assert.Equal(
-					t,
-					round.Outcome == segmentadmin.OutcomeFailed || round.Outcome == segmentadmin.OutcomeStopped,
-					round.Err != nil,
-				)
-
-				if round.Outcome == segmentadmin.OutcomeUnchanged {
-					assert.Equal(
-						t,
-						[]string{"GET " + sourceKey},
-						store.Calls()[before:],
-						"an unchanged round writes nothing",
-					)
-				}
-			}
+			got := runSyncRounds(ctx, t, store, objs, opts, len(tt.wantOutcomes), tt.between)
 
 			assert.Equal(t, tt.wantOutcomes, got)
 			assert.Equal(t, tt.wantLive, store.Members(liveKey))
 			assert.Equal(t, tt.wantSwaps, countOf(store.Calls(), "SWAP"))
 			assert.Equal(t, tt.wantWarn, strings.Contains(logs.String(), "level=WARN"))
 			assert.Equal(t, len(tt.wantOutcomes), strings.Count(logs.String(), "segment sync round"))
+			assert.Equal(t, len(tt.wantOutcomes), strings.Count(logs.String(), "component=segmentsync"),
+				"each line of a round carries the component of the sync")
+
+			// the logger of the options is not changed: its own lines carry no component
+			opts.Log.Info("service line")
+			assert.True(t, strings.HasSuffix(strings.TrimSpace(logs.String()), `msg="service line"`))
 			assert.Contains(t, logs.String(), tt.wantLog)
 			assert.NotContains(t, logs.String(), "a1")
 		})
@@ -728,6 +746,81 @@ func TestStat_showsTheImportLock(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantHeld, stats.LockHeld)
 			assert.Equal(t, tt.wantLockedFor, stats.LockTTL)
+		})
+	}
+}
+
+// TestEdit_bumpPauses checks the pauses between the tries of the version bump: 100 ms, then 200 ms, and no pause after
+// the last try.
+func TestEdit_bumpPauses(t *testing.T) {
+	t.Parallel()
+
+	store := admintest.New()
+	store.FailFrom("SET", 1)
+
+	var delays []time.Duration
+
+	wait := func(_ context.Context, delay time.Duration) error {
+		delays = append(delays, delay)
+
+		return nil
+	}
+
+	reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
+	require.NoError(t, err)
+
+	_, err = segmentadmin.Edit(t.Context(), store, vipTarget(), reader, false, segmentadmin.EditOptions{Wait: wait})
+	require.ErrorIs(t, err, segmentadmin.ErrNotBumped)
+
+	assert.Equal(t, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}, delays)
+}
+
+// opLock is the operation of the lock in the fake store.
+const opLock = "LOCK"
+
+// TestImport_retryPauses checks the whole sequence of pauses of each step that is tried three times when its reply may
+// be lost (the lock, a staged batch, the bump of the version): 100 ms, then 200 ms, and none after the last try.
+func TestImport_retryPauses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		failOp  string
+	}{
+		{name: "the lock", failOp: opLock},
+		{name: "a staged batch", failOp: "SADD"},
+		{name: "the bump of the version", failOp: "SET", wantErr: segmentadmin.ErrNotBumped},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := admintest.New()
+			store.FailFrom(tt.failOp, 1)
+
+			var delays []time.Duration
+
+			wait := func(_ context.Context, delay time.Duration) error {
+				delays = append(delays, delay)
+
+				return nil
+			}
+
+			reader, err := segmentadmin.NewReader(strings.NewReader("a\n"), segmentadmin.ReaderOptions{})
+			require.NoError(t, err)
+
+			_, err = segmentadmin.Import(
+				t.Context(), store, vipTarget(), reader, segmentadmin.ImportOptions{Token: runToken, Wait: wait})
+
+			require.ErrorIs(t, err, admintest.ErrInjected)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+			}
+
+			assert.Equal(t, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}, delays)
 		})
 	}
 }

@@ -18,7 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 )
@@ -143,7 +143,12 @@ func runWith(
 		},
 	}
 
-	return segment.Run(ctx, args, streams, &deps)
+	err := segment.Run(ctx, args, streams, &deps)
+	if err != nil {
+		return fmt.Errorf("run: %w", err)
+	}
+
+	return nil
 }
 
 func files() map[string]string {
@@ -427,26 +432,7 @@ func TestRun(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store := admintest.New()
-			if len(tt.preload) > 0 {
-				_, err := store.SAdd(t.Context(), liveKeyOf(tt.args), tt.preload, 0)
-				require.NoError(t, err)
-			}
-
-			switch {
-			case tt.failOp != "" && tt.failAll:
-				store.FailFrom(tt.failOp, 1)
-			case tt.failOp != "":
-				store.Fail(tt.failOp, 1)
-			}
-
-			if tt.loseOp != "" {
-				store.LoseReply(tt.loseOp, 1, true)
-			}
-
-			if tt.lockedBy != "" {
-				store.Put(liveKey+":import:lock", tt.lockedBy)
-			}
+			store := newRunStore(t, &tt)
 
 			docs := files()
 			maps.Copy(docs, tt.extra)
@@ -458,28 +444,63 @@ func TestRun(t *testing.T) {
 
 			got := runCmd(t, used, tt.stdin, docs, tt.args...)
 
-			if tt.wantErr != nil {
-				require.ErrorIs(t, got.err, tt.wantErr)
-
-				if tt.wantCode != 0 {
-					assert.Equal(t, tt.wantCode, helper.ExitCodeOf(got.err))
-				}
-			} else {
-				require.NoError(t, got.err)
-			}
-
-			for _, want := range tt.wantOut {
-				assert.Contains(t, got.stdout, want)
-			}
-
-			if tt.wantMembers != nil {
-				assert.Equal(t, tt.wantMembers, store.Members(liveKeyOf(tt.args)))
-			}
-
-			_, versioned, _ := store.Value(t.Context(), versionKey)
-			assert.Equal(t, tt.wantVersion, versioned)
+			assertRunResult(t, &tt, store, got)
 		})
 	}
+}
+
+// newRunStore is the fake store of the case: preloaded members and the failures it injects.
+func newRunStore(t *testing.T, tt *runCase) *admintest.Fake {
+	t.Helper()
+
+	store := admintest.New()
+	if len(tt.preload) > 0 {
+		_, err := store.SAdd(t.Context(), liveKeyOf(tt.args), tt.preload, 0)
+		require.NoError(t, err)
+	}
+
+	switch {
+	case tt.failOp != "" && tt.failAll:
+		store.FailFrom(tt.failOp, 1)
+	case tt.failOp != "":
+		store.Fail(tt.failOp, 1)
+	}
+
+	if tt.loseOp != "" {
+		store.LoseReply(tt.loseOp, 1, true)
+	}
+
+	if tt.lockedBy != "" {
+		store.Put(liveKey+":import:lock", tt.lockedBy)
+	}
+
+	return store
+}
+
+// assertRunResult checks the error, the output, the members and the version that the case wants.
+func assertRunResult(t *testing.T, tt *runCase, store *admintest.Fake, got *outcome) {
+	t.Helper()
+
+	if tt.wantErr != nil {
+		require.ErrorIs(t, got.err, tt.wantErr)
+
+		if tt.wantCode != 0 {
+			assert.Equal(t, tt.wantCode, helper.ExitCodeOf(got.err))
+		}
+	} else {
+		require.NoError(t, got.err)
+	}
+
+	for _, want := range tt.wantOut {
+		assert.Contains(t, got.stdout, want)
+	}
+
+	if tt.wantMembers != nil {
+		assert.Equal(t, tt.wantMembers, store.Members(liveKeyOf(tt.args)))
+	}
+
+	_, versioned, _ := store.Value(t.Context(), versionKey)
+	assert.Equal(t, tt.wantVersion, versioned)
 }
 
 // liveKeyOf is the key of the segment that the arguments name.

@@ -17,6 +17,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `auth.adminKeys[].fromEnv` | string |  |  | live | length at least 1 |  |
 | `auth.adminKeys[].fromEnvB64` | string |  |  | live | length at least 1 |  |
 | `auth.adminKeys[].fromFile` | string |  |  | live | length at least 1 |  |
+| `cacheDir` | string |  |  | restart |  |  |
 | `connections` | map of object |  |  | restart | names match `^[a-z][a-z0-9-]{0,62}$` |  |
 | `connections.<name>.bucket` | string | yes |  | restart | matches `\S` | Only for `googleStorage`, `s3`. |
 | `connections.<name>.caBundleFile` | string |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`. |
@@ -94,8 +95,6 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.columns.config` | string |  |  | restart |  |  |
 | `connections.<name>.columns.flagName` | string |  |  | restart |  |  |
 | `connections.<name>.columns.flagset` | string |  |  | restart |  |  |
-| `controlPlane` | object |  |  | restart |  |  |
-| `controlPlane.cacheDir` | string |  |  | restart |  |  |
 | `evaluation` | object |  |  | restart |  |  |
 | `evaluation.contextEnrichment` | map |  |  | restart |  | Merged into the context of every evaluation. Values: strings, integers, finite numbers, booleans, lists and mappings with string keys (no timestamps, binary or infinity). |
 | `evaluation.disableSemaphoreMetadata` | boolean |  |  | restart |  |  |
@@ -230,7 +229,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `flagSets.sources[].connection` | string | yes |  | live |  |  |
 | `flagSets.sources[].key` | string |  |  | live |  |  |
 | `flagSets.sources[].prefix` | string |  |  | live |  |  |
-| `flagSets.startTimeout` | duration |  |  | restart |  |  |
+| `flagSets.startTimeout` | duration |  | `60s` | restart |  |  |
 | `flags` | object |  |  | live |  |  |
 | `flags.apiKeys` | list of string |  |  | live |  |  |
 | `flags.segments` | list of object |  |  | live |  |  |

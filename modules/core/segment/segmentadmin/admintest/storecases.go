@@ -517,6 +517,26 @@ func RunUnlinkFallback(t *testing.T, newStore func(t *testing.T, addr string) se
 	assert.True(t, fell)
 }
 
+// RunUnlinkRefused checks that a server that answers UNLINK with an error other than "unknown command" is a failure of
+// the store: no fallback to DEL is tried, and the error is [segmentadmin.ErrStore].
+func RunUnlinkRefused(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {
+	t.Helper()
+
+	srv := StartStub(t, false)
+	store := newStore(t, srv.Addr())
+	t.Cleanup(store.Close)
+
+	_, err := store.SAdd(t.Context(), liveKey, []string{"a"}, 0)
+	require.NoError(t, err)
+
+	srv.RefuseUnlink()
+
+	removed, fell, err := store.Unlink(t.Context(), liveKey)
+	require.ErrorIs(t, err, segmentadmin.ErrStore)
+	assert.Zero(t, removed)
+	assert.False(t, fell, "an error of another kind is not the reply of an old server")
+}
+
 // RunServerDown checks that every command of a store, called with a canceled context, fails with
 // [segmentadmin.ErrStore], while the store works with a live one.
 func RunServerDown(t *testing.T, newStore func(t *testing.T, addr string) segmentadmin.Store) {

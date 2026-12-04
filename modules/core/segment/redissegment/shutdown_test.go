@@ -77,7 +77,7 @@ func (g *gate) holdCtx(ctx context.Context) error {
 	case <-g.open:
 		return nil
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("context: %w", ctx.Err())
 	}
 }
 
@@ -317,16 +317,22 @@ func TestNoOpCallsAfterShutdownAreClosed(t *testing.T) {
 			name: "no name",
 			call: func() error {
 				_, err := prov.Exists(boundedCtx(t), nil)
+				if err != nil {
+					return fmt.Errorf("exists: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 		{
 			name: "names of no set segment",
 			call: func() error {
 				_, err := prov.Exists(boundedCtx(t), []string{segOther})
+				if err != nil {
+					return fmt.Errorf("exists: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 	}

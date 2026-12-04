@@ -3,7 +3,7 @@
 The bootstrap file is the configuration of the relay proxy: connections to backends, where the
 flag set files are, listeners, observability and admin keys. It is strict: an unknown key is an error.
 
-> **Status.** This is the only format the relay reads (`cmd/relayproxy/bootstrap`). A file in the old configuration format is rejected with
+> **Status.** This is the only format the relay reads (`internal/relay/bootstrap`). A file in the old configuration format is rejected with
 > `version 2 required` and nothing starts. See [Run, reload and stop](#run-reload-and-stop) for what the relay does with it.
 
 ## Run, reload and stop
@@ -53,8 +53,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.collector` | restart | `server.collector` |
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `connections` | restart | `connections` |
-| `controlPlane` | restart | `controlPlane` |
-| `controlPlane.cacheDir` | restart | `controlPlane.cacheDir` |
+| `cacheDir` | restart | `cacheDir` |
 | `flagSets.pollInterval` | restart | `flagSets.pollInterval` |
 | `flagSets.jitter` | restart | `flagSets.jitter` |
 | `flagSets.maxObjects` | restart | `flagSets.maxObjects` |
@@ -151,7 +150,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `SEMAPHORE_LOG_FORMAT` | `observability.logging.format` |
 | `SEMAPHORE_LISTEN` | Address of the `api` listener, for example `:8080` (created when missing) |
 | `SEMAPHORE_OPS_LISTEN` | Address of the `ops` listener (created when missing) |
-| `SEMAPHORE_CACHE_DIR` | `controlPlane.cacheDir` |
+| `SEMAPHORE_CACHE_DIR` | `cacheDir` |
 | `SEMAPHORE_SHUTDOWN_DRAIN_DELAY` | `server.shutdown.drainDelay` |
 | `SEMAPHORE_SHUTDOWN_TIMEOUT` | `server.shutdown.timeout` |
 
@@ -182,7 +181,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `notifiers` | map of name to notifier | none | see below |
 | `flags` | object | none | see below |
 | `flagSets` | object | none | see below |
-| `controlPlane` | object | none | only `cacheDir`, see below |
+| `cacheDir` | string | none | a directory path, see below |
 | `segments` | object | none (no segment) | see below |
 
 ### `server`
@@ -395,23 +394,42 @@ server:
 
 ## Shutdown
 
-`SIGTERM` or `SIGINT` starts the shutdown. A second `SIGTERM` or `SIGINT` while it runs stops the relay hard at once.
-The steps run in this order:
+`SIGTERM` or `SIGINT` starts the shutdown. A second `SIGTERM` or `SIGINT` while it runs stops the relay hard at once,
+in every stage below. The shutdown has three stages, in this order:
 
-1. `/readyz` (on the `api` listener and on the `ops` listener) answers 503 `shutting-down`; the listeners stay open.
-2. The drain delay (`server.shutdown.drainDelay`, or `SEMAPHORE_SHUTDOWN_DRAIN_DELAY`): the relay keeps serving every
-   request, so that load balancers and Kubernetes stop sending traffic. `0s` (the default) means no delay.
-3. The change streams close, so that their clients reconnect elsewhere and the server can drain.
-4. The HTTP servers stop gracefully: the requests in flight finish.
-5. The core stops: the event queues are flushed to the exporters and the cache directory is written.
-6. OpenTelemetry stops last, so that the spans of the steps above are exported: it flushes the spans and the metrics
-   within its own 3 seconds, which do not come out of the timeout.
+1. **New traffic drains.** `/readyz` (on the `api` listener and on the `ops` listener) answers 503 `shutting-down` and
+   `/livez` keeps answering 200 until the process exits. The relay keeps serving for the drain delay
+   (`server.shutdown.drainDelay`, or `SEMAPHORE_SHUTDOWN_DRAIN_DELAY`, `0s` by default), so that load balancers and
+   Kubernetes stop sending traffic. Then the change streams close, so that their clients reconnect elsewhere, and the
+   HTTP servers stop gracefully: the requests in flight finish. The timeout (`server.shutdown.timeout`, or
+   `SEMAPHORE_SHUTDOWN_TIMEOUT`, default `15s`) bounds the streams and the servers; a request still in flight when it ends
+   is cut and the process exits with status 1.
+2. **The exporters and notifiers drain.** Once the servers stopped, the events of the last requests are in, and each exporter sends
+   what it holds. Every exporter has a window of its own, `exporters.<name>.drainTimeout` (default `10s`), that starts
+   when the servers stopped: it does not come out of the timeout, and a stage 1 that used the whole timeout leaves it
+   whole. An exporter is stopped only when its window has passed: the call to its destination is cancelled, the
+   events it did not confirm are counted as `drain` drops in the exporter status, there is one `warn` line with their
+   number (never the events or the error of the destination), and the exit status is 1. The window of the stage is the
+   longest exporter `drainTimeout`, or `10s` when that is shorter (the window of the notifiers, which has no setting).
+   The notifiers drain in the same window, side by side with the exporters: each sends the changes it holds, and when
+   the window ends the context of a call still running is cancelled and what is queued is dropped and counted. No
+   change is taken after this stage.
+3. **Everything else stops.** The loops end, the cache directory is written, the connections and the clients of the stores are released, and OpenTelemetry stops
+   last, so that the spans of the steps above are exported: it flushes within its own 3 seconds.
 
-The timeout (`server.shutdown.timeout`, or `SEMAPHORE_SHUTDOWN_TIMEOUT`, default `15s`) starts after the drain delay and
-bounds steps 3 to 5. Neither the drain delay nor step 6 is part of it, so the longest a shutdown takes is the drain delay
-plus the timeout, plus up to 3 seconds for the last OpenTelemetry flush when a collector does not answer (one `warn`
-line, and the spans not yet sent are lost). When the timeout ends first the relay stops hard: the servers close, the requests still in flight are cut, the
-log lists what was cut (`shutdown: stopped hard`), and the process exits with status 1. A clean shutdown exits with 0.
+The timeout covers stages 1 and 3 together: the clock of the timeout does not run during stage 2, so stage 3 has what
+was left of the timeout when the servers stopped (nothing, if stage 1 used all of it). The window of stage 2 is on top of
+the timeout.
+
+The longest a shutdown takes is therefore `drainDelay + timeout + the stage 2 window (the longest exporter drainTimeout, at least 10 seconds) + 3 seconds`; with
+`SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults it is 10 + 15 + 10 + 3 = 38 seconds. A clean shutdown exits with 0;
+one that cut a request or an exporter, or stopped a part that did not answer, logs `shutdown: stopped hard` with what was
+cut and exits with 1. A notifier call that is cut at the end of stage 2 alone does not change the exit status (0) and
+logs no `shutdown: stopped hard`: the `warn` line "the notifiers were cut at the end of the drain window" names them, and
+the changes they did not deliver are counted as dropped. Nothing waits for ever: the context of a notifier call in progress is cancelled at the end of stage 2,
+and a call to a store or a notifier that ignores its context cannot be cancelled, so the relay stops waiting for it at its
+deadline and the process exit ends it.
+
 Both settings are read at the start (a reload does not change them), are durations of at most `10m` (the timeout is positive, the drain delay may be `0s`), and the variable wins over the file, and a value that does not parse
 stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for Kubernetes.
 
@@ -530,7 +548,7 @@ flagSets:
 | `pollInterval` | duration | `60s` | at least `1s` |
 | `jitter` | number | `0.1` | 0 up to, not including, 1 |
 | `maxObjects` | integer | `20000` | 1 or more; the budget of **each source** in a look (flag set files, flag files and segments files, with 1 GiB of bytes). A source over it is left as it is and the other sources go on |
-| `startTimeout` | duration | none (waits for ever) | A positive duration; how long a new relay waits for every source to be listed once. After it, the relay is ready with the sources that were listed, see [Sources that never complete](flag-sources.md#a-source-that-never-completes) |
+| `startTimeout` | duration | `60s` | A positive duration (zero is refused); how long a starting relay waits for every source to report once before `/readyz` says ready. After it, the relay is ready, and the sources that have not answered are problems in `/info`, see [Sources that never complete](flag-sources.md#a-source-that-never-completes) |
 | `eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`; see [Event accelerator](event-accelerator.md) |
 | `eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
 
@@ -544,13 +562,10 @@ flagSets:
 - A file found under two sources that overlap belongs to the source listed first.
 - The other keys of `flagSets` need a restart.
 
-### `controlPlane`
+### `cacheDir`
 
-Only one key: the optional [cache directory](flag-sources.md#cache-directory).
-
-| Key | Type | Default | Allowed |
-|---|---|---|---|
-| `cacheDir` | string | none | a directory path |
+The optional [cache directory](flag-sources.md#cache-directory), a top-level key (it was `controlPlane.cacheDir`: the old
+key is refused with an error that names `cacheDir`).
 
 - The relay is stateless: without `cacheDir` it writes nothing to disk and keeps everything in memory.
 - With it, a restarted relay serves the last good flags while the bucket is down. Use an `emptyDir` on Kubernetes.
@@ -859,7 +874,7 @@ metric registry) and the consumer and admin settings are not available.
 
 ## Full example
 
-This file is the fixture test input of the package (`cmd/relayproxy/bootstrap/testdata/bootstrap.yaml`): a test checks that this block is that file, and that it passes `semaphore-cli config validate`.
+This file is the fixture test input of the package (`internal/relay/bootstrap/testdata/bootstrap.yaml`): a test checks that this block is that file, and that it passes `semaphore-cli config validate`.
 
 <!-- full-example -->
 ```yaml
@@ -986,8 +1001,7 @@ flagSets:
   pollInterval: 60s
   jitter: 0.1
   maxObjects: 20000
-controlPlane:
-  cacheDir: /var/lib/semaphore
+cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true
   resolver:

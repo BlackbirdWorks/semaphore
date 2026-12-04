@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kinesisexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -56,7 +57,7 @@ func createStream(t *testing.T, client *kinesis.Client, shards int32) string {
 				&kinesis.DescribeStreamInput{StreamName: aws.String(name)},
 			)
 			if describeStreamErr != nil {
-				return describeStreamErr
+				return fmt.Errorf("describe stream: %w", describeStreamErr)
 			}
 
 			active = out.StreamDescription.StreamStatus == types.StreamStatusActive
@@ -115,7 +116,7 @@ func readAll(t *testing.T, client *kinesis.Client, stream string, want int) []*e
 					&kinesis.GetRecordsInput{ShardIterator: it, Limit: aws.Int32(10000)},
 				)
 				if getRecordsErr != nil {
-					return getRecordsErr
+					return fmt.Errorf("get records: %w", getRecordsErr)
 				}
 
 				iterators[id] = out.NextShardIterator
@@ -156,6 +157,9 @@ func events(n int) []exporter.ExportableEvent {
 			Variation:    "enabled",
 			Value:        fmt.Sprintf("value-%d", i),
 			Source:       "SERVER",
+			Default:      false,
+			Version:      "",
+			Metadata:     nil,
 		})
 	}
 
@@ -224,7 +228,10 @@ func TestE2E_Export(t *testing.T) {
 			for i := 0; i < len(all); i += per {
 				require.NoError(
 					t,
-					exp.Export(context.Background(), slog.New(slog.DiscardHandler), all[i:min(i+per, len(all))]),
+					exp.Export(
+						logctx.With(context.Background(), slog.New(slog.DiscardHandler)),
+						all[i:min(i+per, len(all))],
+					),
 				)
 			}
 
@@ -278,7 +285,7 @@ func TestE2E_Export_Errors(t *testing.T) {
 			e := &kinesisexporter.Exporter{AwsConfig: &cfg, Settings: tt.settings(t)}
 			require.ErrorContains(
 				t,
-				e.Export(context.Background(), slog.New(slog.DiscardHandler), events(tt.nbEvents)),
+				e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events(tt.nbEvents)),
 				tt.wantErr,
 			)
 		})
@@ -297,6 +304,6 @@ func TestE2E_Export_MoreThanOnePutRecordsCall(t *testing.T) {
 		AwsConfig: &cfg,
 		Settings:  kinesisexporter.NewSettings(kinesisexporter.WithStreamName(stream)),
 	}
-	require.NoError(t, e.Export(context.Background(), slog.New(slog.DiscardHandler), events(501)))
+	require.NoError(t, e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events(501)))
 	assert.Len(t, readAll(t, client, stream, 501), 501)
 }

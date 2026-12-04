@@ -3,6 +3,7 @@ package relayapp_test
 import (
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,9 +14,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -36,7 +37,7 @@ type brokenFS struct {
 func (b *brokenFS) Open(dir string) (statedir.Root, error) {
 	root, err := b.FS.Open(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open: %w", err)
 	}
 
 	b.mu.Lock()
@@ -267,6 +268,41 @@ func (r *relayRig) tickRound() {
 			require.FailNow(r.store.t, "the reader did not take its round", "step %d", idx)
 		}
 	}
+}
+
+// awaitPassesHandled waits until the flag data has handled the end of every pass that the reader ended, warnings
+// included: /info counts both (flagSources.passes and flagSources.passesSeen). tickRound only waits for the reader,
+// and the flag data works on its own goroutine, so a test that reads what the flag data logged waits here first.
+func (r *relayRig) awaitPassesHandled(apiKey string) {
+	r.store.t.Helper()
+
+	handled := func() bool {
+		status, body := get(r.store.t, r.opsURL+infoPath, http.Header{headerAPIKey: {apiKey}})
+		if status != http.StatusOK {
+			return false
+		}
+
+		var info struct {
+			Config struct {
+				FlagSources struct {
+					Passes     uint64 `json:"passes"`
+					PassesSeen uint64 `json:"passesSeen"`
+				} `json:"flagSources"`
+			} `json:"config"`
+		}
+
+		if jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()) != nil {
+			return false
+		}
+
+		sources := info.Config.FlagSources
+
+		return sources.Passes > 0 && sources.PassesSeen >= sources.Passes
+	}
+
+	require.Eventually(
+		r.store.t, handled, waitBound, time.Millisecond, "the flag data did not handle the end of the pass",
+	)
 }
 
 func recv(ch chan struct{}) bool {

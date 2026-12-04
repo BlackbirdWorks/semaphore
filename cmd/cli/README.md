@@ -39,7 +39,6 @@ semaphore-cli evaluate [OPTIONS]
 | Flag           | Shorthand | Description                                                                                                                     | Default |
 |----------------|-----------|---------------------------------------------------------------------------------------------------------------------------------|---------|
 | `--kind`       | k         | Kind of configuration source. Determines where to read your flags from                                                          | file    |
-| `--config`     | c         | Path to the local flag configuration file (⚠️ deprecated, use `--path` instead)                                                 | ""      |
 | `--format`     | f         | Format of your input file (YAML, JSON or TOML)                                                                                  | yaml    |
 | `--flag`       |           | Name of the flag to evaluate                                                                                                    | ""      |
 | `--timeout`    |           | Timeout in seconds to access your configuration file                                                                            | 0       |
@@ -92,7 +91,6 @@ the path to the remote file.
 | `--repository-slug` | Name of the repository                                                                                            | ""      |
 | `--branch`          | Git branch name                                                                                                   | ""      |
 | `--auth-token`      | Authentication token to access your configuration file                                                            | ""      |
-| `--github-token`    | Authentication token to access your configuration file on GitHub<br/> (⚠️ deprecated, use `--auth-token` instead) | ""      |
 | `--path`            | Path to the remote flag configuration file inside github repository                                               | ""      |
 
 #### GitLab
@@ -160,14 +158,7 @@ the path to the remote file.
 | `--table`  | Table of your configuration file                   | ""      |
 | `--column` | Column mapping to add. Supported format is `c1:c2` | ""      |
 
-As mentioned above the `--config` flag is deprecated and we encourage you to use the `--path` flag instead. For example
-the following command:
-
-```shell
-semaphore-cli evaluate --config="<location_of_your_flag_configuration_file>" --flag="<name_of_your_flag_to_evaluate>" --ctx='<evaluation_ctx_as_json_string>'
-```
-
-may be replaced by:
+For example:
 
 ```shell
 semaphore-cli evaluate --kind="file" --path="<location_of_your_flag_configuration_file>" --flag="<name_of_your_flag_to_evaluate>" --ctx='<evaluation_ctx_as_json_string>'

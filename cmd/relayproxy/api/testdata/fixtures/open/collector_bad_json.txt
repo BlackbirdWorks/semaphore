@@ -1,7 +1,0 @@
-status: 400
-Content-Type: application/json
-Vary: Origin
-X-Gofeatureflag-Version: v0.0.0-fixture
-X-Semaphore-Version: v0.0.0-fixture
----
-"{\"message\":\"collectEvalData: invalid input data code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go semaphore.CollectEvalDataRequest\"}\n"

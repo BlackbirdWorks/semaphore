@@ -1,6 +1,6 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap/config",
+    "$id": "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/bootstrap-schema.json",
     "$ref": "#/$defs/Config",
     "$defs": {
         "AdminKey": {
@@ -187,8 +187,8 @@
                     },
                     "type": "object"
                 },
-                "controlPlane": {
-                    "$ref": "#/$defs/ControlPlane"
+                "cacheDir": {
+                    "type": "string"
                 },
                 "flags": {
                     "$ref": "#/$defs/DefaultFlagSet"
@@ -278,15 +278,6 @@
                     "$ref": "#/$defs/DynamoDBConnection"
                 }
             ]
-        },
-        "ControlPlane": {
-            "properties": {
-                "cacheDir": {
-                    "type": "string"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object"
         },
         "Credentials": {
             "allOf": [
@@ -1511,7 +1502,8 @@
                     "default": 20000
                 },
                 "startTimeout": {
-                    "$ref": "#/$defs/Duration"
+                    "$ref": "#/$defs/Duration",
+                    "default": "60s"
                 },
                 "eventAccelerator": {
                     "$ref": "#/$defs/EventAccelerator"

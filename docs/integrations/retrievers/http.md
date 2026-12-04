@@ -10,10 +10,10 @@ Fetch flag configurations from a remote URL over HTTP(S).
 
 ## Configure the Go module
 
-Add the retriever to `ffclient.Config{}`:
+Add the retriever to `semaphore.Config{}`:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &httpretriever.Retriever{
         URL:     "http://example.com/flag-config.yaml",

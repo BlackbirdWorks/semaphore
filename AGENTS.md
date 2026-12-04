@@ -11,19 +11,20 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 
 ## Where things are
 
-- Root `.go` files: the engine, `package ffclient` (`feature_flag.go`, `variation*.go`, `config*.go`, `tracking.go`).
-- `cmd/relayproxy/`: relay proxy (`net/http` ServeMux, huma operations, `log/slog`, Prometheus, OpenTelemetry); the OpenAPI document is generated from the registered operations at runtime (`api.OpenAPI`), `cmd/relayproxy/api/testdata/fixtures/openapi.json` pins it.
+- Root `.go` files: the engine, `package semaphore` (`client.go`, `variation*.go`, `config*.go`, `tracking.go`).
+- `cmd/relayproxy/`: `main.go` and `relayapp` (the wiring of the relay proxy); the relay itself is in `internal/relay/` (`net/http` ServeMux, huma operations, `log/slog`, Prometheus, OpenTelemetry); the OpenAPI document is generated from the registered operations at runtime (`api.OpenAPI`), `internal/relay/api/testdata/fixtures/openapi.json` pins it.
 - `cmd/cli/`, `cmd/jsonschema-generator/`: command line (`evaluate`, `lint`, `generate`) and the schema generator.
-- `modules/core/`: flag, context, evaluation, `clock` (directories of the root module, not separate modules).
+- `modules/core/`: flag definitions, evaluation context, evaluation, segments, `clock` (directories of the root module, not separate modules).
+- `flagspec/`: the document model of flag set files, flag files and segments files, and `flagspec/flagcheck`.
 - `rules/`: the rules engine (query parser and evaluator, own `LICENSE`); `rules/parser` holds antlr generated files.
-- `internal/cache/`: flag cache. `ffcontext/`, `model/`, `utils/`: public helper packages of the engine.
+- `internal/cache/`: flag cache.
 - `pkgs/`: shared helpers that know nothing of the application (one small package for each concern); look there and in the standard library before writing a helper. A scheduled loop (interval, jitter, backoff, stop) is `pkgs/poller`; `internal/archtest` fails for a `time.NewTicker` or `time.Tick` outside it, and for a `time.After`, `time.NewTimer`, `Timer.Reset` or `time.Sleep` wait inside a `for` loop outside it and `pkgs/ctxwait` (that directory is exempt from the loop waits only); the allow-list is in `internal/archtest/poller_test.go`.
 - `retriever/`, `exporter/`, `notifier/`: integrations (flag sources, evaluation-data sinks, change notifications).
-- `testhelpers/` (mocks, `gopherstack` emulator helpers), `testdata/`: test helpers and fixtures.
+- `testhelpers/` (fakes of external services, `mock`, `fixture`, `gopherstack` emulator helpers), `testdata/`: test helpers and fixtures.
 - `openfeature/provider_tests/`: compatibility tests of the relay proxy against real OpenFeature providers.
 - `.github/ci-scripts/`: CI helper scripts (test sharding, coverage, fuzz); `docs/`: Markdown documentation (`docs/README.md`) and inline VitePress site (`docs/.vitepress/`).
 - `.schema/flag-schema.json`: JSON schema of the flag file.
-- Entry points: `ffclient.New()`, `cmd/relayproxy/main.go`, `cmd/cli/main.go`; interfaces `Retriever`, `Exporter`, `Notifier`.
+- Entry points: `semaphore.New()`, `cmd/relayproxy/main.go`, `cmd/cli/main.go`; interfaces `Retriever`, `Exporter`, `Notifier`.
 
 ## Tests
 
@@ -55,11 +56,16 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - No mutable package-level state and no singletons (`gochecknoglobals`, `gochecknoinits`, `reassign` enforce it): state is
   owned by an object created at startup and passed in (`flag.Service`, the client, the registries).
 - The only global is `clock.Now`; loggers and clients are injected. Everything logs through `log/slog`: the engine and the relay proxy through
-  a `*slog.Logger` (the relay proxy builds its own with `cmdhelpers/cmdlog`, `json` or `logfmt` handler). Zap is
+  a `*slog.Logger` (the relay proxy builds its own with `pkgs/slogkit`, `json` or `logfmt` handler). Zap is
   forbidden (`depguard`). Log with `logger.LogAttrs(ctx, level, msg, slog.String(...), ...)` and typed attributes on hot
   paths (the `any` variadic form allocates even when the level is disabled), guard expensive values with `logger.Enabled`,
   and wrap secrets in `log.Secret`.
+- The exporter and retriever ports take no logger parameter: the logger is in the context (`pkgs/logctx`: `logctx.With`, `logctx.From`), put in once at the edge (the request middleware; the component that runs a background process, which derives its own child with `component=<type>`). Never put a logger into the context of work that outlives its process.
+- Spans start from the injected `tracing.Providers`, never from `otel.GetTracerProvider` or `otel.Tracer` (`internal/archtest` fails for non-test code outside `pkgs/tracing`, no allow-list), see [docs/dev/telemetry.md](docs/dev/telemetry.md).
+- Background passes (a poll, a flush, a refresh) start a root span through `tracing.Background` (`pkgs/tracing`), never a child of a request; see [docs/dev/telemetry.md](docs/dev/telemetry.md).
+- A function that takes a context does not take a logger: it pulls it with `logctx.From(ctx)` (`internal/archtest` fails for both parameters); a component that runs its own background work puts its `component=<type>` child into the context of that work, see [docs/dev/logging.md](docs/dev/logging.md). Request data (bytes, evaluation contexts, member ids) is plain memory for the garbage collector: non-test code uses `sync.Pool` only in `pkgs/slogkit` (`internal/archtest` fails for any other, no allow-list).
 - Use concrete types on the evaluation path.
+- Constructor options: a functional option (`WithX`) for each optional seam (a clock, a limiter, a hook, a transport) with a production default, so that the call site names what it changes. A config struct, passed by value or pointer, when a constructor needs three or more required values (not three positional parameters of one type). Never both for the same value. A new constructor follows this; do not convert an old one in an unrelated change. Today's outliers, to fix when the package is next changed: `events.NewExporterDef` (7 positional parameters) and `exporter.NewFeatureEvent` (8).
 - An optional behaviour of a port (a store, a retriever, an exporter) is a method of the port, never found by a type assertion. `internal/archtest` fails for the assertion, see [docs/dev/architecture.md](docs/dev/architecture.md). A wrapper forwards every method of the port; the test cannot see a wrapper that embeds the no-op default instead, so review checks that.
 - Capabilities are stated by the port or by the constructor (a typed value such as `segment.StoreCapabilities`), never discovered by an assertion on `any`: a function that must know what a store can do takes that typed value, not `any`. `internal/archtest` fails for an assertion of `any` to an interface of the module.
 - Packages import in one direction (`pkgs`, `domain`, `ports`, `core`, `adapters`, `app`), and adapters never import each other. `internal/archtest` fails for an import against it; the layer table and the allow-list are in `internal/archtest/repo_layers_test.go`, see [docs/dev/architecture.md](docs/dev/architecture.md). Do not add to the allow-list: fix the import.
@@ -111,7 +117,7 @@ bootstrap file: its configuration file, folder and environment aliases are gone.
 
 - `task lint` must be clean (golangci-lint plus `mulint` through `go vet -vettool`, version pinned in `Taskfile.yml`; see `.golangci.yml`, every linter is enabled
   or listed there with a reason). Run `task tidy-check` (tree stays clean) too.
-- No blanket or path-wide exclusions. A suppression is one line, `//nolint:<linter> // <specific reason>`, and unused ones
+- No blanket or path-wide exclusions, with one exception decided by the owner: test files (`_test\.go` in `.golangci.yml`) are not checked by `dupl`, `funlen` and `gosec` (findings there have no honest fix, table tests are long by nature, tests of two kinds read better duplicated). `gocognit` and every other linter run on tests. A suppression is one line, `//nolint:<linter> // <specific reason>`, and unused ones
   are removed (`nolintlint`). Generated files are excluded by their `Code generated` header only.
 
 ## Commits and pull requests
@@ -159,7 +165,7 @@ Tags, releases and images are created only by the release workflow, run by hand 
   - It shows a working example first: a configuration snippet, a command, or a request and its answer.
   - It lists the settings a user changes, with their defaults, and the few limits and warnings a user must know (an outage, data loss, a security mistake). The schema reference holds every key: link to it instead of repeating it.
   - Implementation mechanics, measurements, edge-case catalogues and design reasoning stay out of the user pages. They may go to a page in `docs/dev/`; otherwise git history keeps them.
-  - Every example is validated against the code or loaded by a test (`internal/docstest` loads bootstrap files and control-plane documents that pages show).
+  - Every example is validated against the code or loaded by a test (`internal/docstest` loads bootstrap files and flagspec documents that pages show).
 - **Readable blocks**: break dense text up. A reviewer can check each rule below by looking at the page.
   - No paragraph or bullet runs longer than about four lines at normal width (about 340 characters). A block that is longer gets a short lead sentence and sub-bullets.
   - One rule per bullet. A bullet that holds a rule and its exception, or two conditions, becomes a lead bullet with one sub-bullet for each.

@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kinesisexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -159,7 +160,19 @@ func connection(fake *fakeKinesis) *aws.Config {
 func newEvents(count int) []exporter.ExportableEvent {
 	evs := make([]exporter.ExportableEvent, count)
 	for i := range evs {
-		evs[i] = &exporter.FeatureEvent{Kind: fixtures.KindFeature, Key: fmt.Sprintf("flag-%d", i)}
+		evs[i] = &exporter.FeatureEvent{
+			Kind:         fixtures.KindFeature,
+			Key:          fmt.Sprintf("flag-%d", i),
+			ContextKind:  "",
+			UserKey:      "",
+			CreationDate: 0,
+			Variation:    "",
+			Value:        nil,
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
+		}
 	}
 
 	return evs
@@ -189,7 +202,7 @@ func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	exp := kinesisexporter.Exporter{}
-	assert.False(t, exp.IsBulk(), "DeprecatedExporterV1 is not a bulk exporter")
+	assert.False(t, exp.IsBulk(), "the exporter is not a bulk exporter")
 }
 
 func TestNewSettings(t *testing.T) {
@@ -356,7 +369,19 @@ func exportCases() []exportCase {
 			name: "an event over the limit of a record is skipped", respond: acceptAll,
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 			events: []exporter.ExportableEvent{
-				&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: strings.Repeat("x", megabyte)},
+				&exporter.FeatureEvent{
+					Kind:         fixtures.KindFeature,
+					Value:        strings.Repeat("x", megabyte),
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Key:          "",
+					Variation:    "",
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				},
 			},
 		},
 		{
@@ -481,7 +506,19 @@ func exportCases() []exportCase {
 			events: func() []exporter.ExportableEvent {
 				events := make([]exporter.ExportableEvent, 7)
 				for i := range events {
-					events[i] = &exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: strings.Repeat("x", 900*1024)}
+					events[i] = &exporter.FeatureEvent{
+						Kind:         fixtures.KindFeature,
+						Value:        strings.Repeat("x", 900*1024),
+						ContextKind:  "",
+						UserKey:      "",
+						CreationDate: 0,
+						Key:          "",
+						Variation:    "",
+						Default:      false,
+						Version:      "",
+						Source:       "",
+						Metadata:     nil,
+					}
 				}
 
 				return events
@@ -530,7 +567,7 @@ func checkExport(t *testing.T, tt *exportCase) {
 		AwsConfig: connection(fake), Settings: tt.settings, BaseBackoff: backoff, MaxBackoff: backoff,
 	}
 
-	err := exp.Export(ctx, slog.New(slog.DiscardHandler), tt.events)
+	err := exp.Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), tt.events)
 	if len(tt.wantErr) > 0 {
 		require.Error(t, err)
 
@@ -615,36 +652,43 @@ func TestExporter_Export_Environment(t *testing.T) {
 				t.Setenv(key, strings.ReplaceAll(value, "{url}", fake.url))
 			}
 
-			exp := &kinesisexporter.Exporter{
-				Settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
-			}
-			if !tt.noConfig {
-				exp.AwsConfig = connection(fake)
-			}
-
-			err := exp.Export(t.Context(), slog.Default(), newEvents(1))
-
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				assert.Empty(t, fake.all(), "nothing is sent when the chain cannot be loaded")
-			} else {
-				require.NoError(t, err)
-			}
-
-			if tt.thenEnv != nil {
-				for key, value := range tt.thenEnv {
-					t.Setenv(key, value)
-				}
-
-				require.NoError(t, exp.Export(t.Context(), slog.Default(), newEvents(1)))
-			}
-
-			keyIDs := make([]string, 0, len(tt.wantKeyIDs))
-			for _, got := range fake.all() {
-				keyIDs = append(keyIDs, got.keyID)
-			}
-
-			assert.Equal(t, tt.wantKeyIDs, keyIDs)
+			runEnvironmentCase(t, &tt, fake)
 		})
 	}
+}
+
+// runEnvironmentCase exports once, or twice when the row asks for it, and checks the keys that reached the fake.
+func runEnvironmentCase(t *testing.T, tt *environment, fake *fakeKinesis) {
+	t.Helper()
+
+	exp := &kinesisexporter.Exporter{
+		Settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
+	}
+	if !tt.noConfig {
+		exp.AwsConfig = connection(fake)
+	}
+
+	err := exp.Export(logctx.With(t.Context(), slog.Default()), newEvents(1))
+
+	if tt.wantErr != "" {
+		require.ErrorContains(t, err, tt.wantErr)
+		assert.Empty(t, fake.all(), "nothing is sent when the chain cannot be loaded")
+	} else {
+		require.NoError(t, err)
+	}
+
+	if tt.thenEnv != nil {
+		for key, value := range tt.thenEnv {
+			t.Setenv(key, value)
+		}
+
+		require.NoError(t, exp.Export(logctx.With(t.Context(), slog.Default()), newEvents(1)))
+	}
+
+	keyIDs := make([]string, 0, len(tt.wantKeyIDs))
+	for _, got := range fake.all() {
+		keyIDs = append(keyIDs, got.keyID)
+	}
+
+	assert.Equal(t, tt.wantKeyIDs, keyIDs)
 }

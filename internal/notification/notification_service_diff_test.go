@@ -1,6 +1,7 @@
 package notification_test
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"testing"
@@ -13,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-func TestServiceImpl_Notify_Difference(t *testing.T) {
+func TestDispatcher_Notify_Difference(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
@@ -30,68 +31,16 @@ func TestServiceImpl_Notify_Difference(t *testing.T) {
 			name: "Delete flag",
 			args: args{
 				oldCache: map[string]flagdef.Flag{
-					fixtures.FlagKeyTest: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
-					fixtures.FlagKeyTestSecond: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyTest:       flagFalse(),
+					fixtures.FlagKeyTestSecond: flagFalse(),
 				},
 				newCache: map[string]flagdef.Flag{
-					fixtures.FlagKeyTest: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyTest: flagFalse(),
 				},
 			},
 			want: notifier.DiffCache{
 				Deleted: map[string]flagdef.Flag{
-					fixtures.FlagKeyTestSecond: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyTestSecond: flagFalse(),
 				},
 				Added:   map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{},
@@ -101,68 +50,16 @@ func TestServiceImpl_Notify_Difference(t *testing.T) {
 			name: "Added flag",
 			args: args{
 				oldCache: map[string]flagdef.Flag{
-					fixtures.FlagKeyTest: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyTest: flagFalse(),
 				},
 				newCache: map[string]flagdef.Flag{
-					fixtures.FlagKeyTest: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
-					fixtures.FlagKeyTestSecond: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyTest:       flagFalse(),
+					fixtures.FlagKeyTestSecond: flagFalse(),
 				},
 			},
 			want: notifier.DiffCache{
 				Added: map[string]flagdef.Flag{
-					fixtures.FlagKeyTestSecond: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyTestSecond: flagFalse(),
 				},
 				Deleted: map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{},
@@ -172,36 +69,10 @@ func TestServiceImpl_Notify_Difference(t *testing.T) {
 			name: "Updated flag",
 			args: args{
 				oldCache: map[string]flagdef.Flag{
-					fixtures.FlagKeyTest: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(false)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyTest: flagFalse(),
 				},
 				newCache: map[string]flagdef.Flag{
-					fixtures.FlagKeyTest: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(true)),
-							fixtures.VariationFalse:   new(any(false)),
-							fixtures.VariationTrue:    new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleOne),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyTest: flagTrue(),
 				},
 			},
 			want: notifier.DiffCache{
@@ -209,34 +80,8 @@ func TestServiceImpl_Notify_Difference(t *testing.T) {
 				Deleted: map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{
 					fixtures.FlagKeyTest: {
-						Before: &flagdef.InternalFlag{
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(false)),
-								fixtures.VariationFalse:   new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name: new(fixtures.RuleOne),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						After: &flagdef.InternalFlag{
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(true)),
-								fixtures.VariationFalse:   new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name: new(fixtures.RuleOne),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
+						Before: flagFalse(),
+						After:  flagTrue(),
 					},
 				},
 			},
@@ -247,7 +92,7 @@ func TestServiceImpl_Notify_Difference(t *testing.T) {
 			t.Parallel()
 
 			rec := &recordingNotifier{}
-			svc := notification.NewService([]notifier.Notifier{rec})
+			svc := notification.NewDispatcher([]notifier.Notifier{rec})
 
 			svc.Notify(tt.args.oldCache, tt.args.newCache, slog.New(slog.DiscardHandler))
 			svc.Close()
@@ -263,7 +108,7 @@ type recordingNotifier struct {
 	mu  sync.Mutex
 }
 
-func (r *recordingNotifier) Notify(diff notifier.DiffCache) error {
+func (r *recordingNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -277,4 +122,40 @@ func (r *recordingNotifier) diffs() []notifier.DiffCache {
 	defer r.mu.Unlock()
 
 	return append([]notifier.DiffCache(nil), r.got...)
+}
+
+// flagFalse is a flag whose default variation is false.
+func flagFalse() *flagdef.InternalFlag {
+	return &flagdef.InternalFlag{
+		Variations: &map[string]*any{
+			fixtures.VariationDefault: new(any(false)),
+			fixtures.VariationFalse:   new(any(false)),
+			fixtures.VariationTrue:    new(any(true)),
+		},
+		DefaultRule: &flagdef.Rule{
+			Name: new(fixtures.RuleOne),
+			Percentages: &map[string]float64{
+				fixtures.VariationFalse: 0,
+				fixtures.VariationTrue:  100,
+			},
+		},
+	}
+}
+
+// flagTrue is a flag whose default variation is true.
+func flagTrue() *flagdef.InternalFlag {
+	return &flagdef.InternalFlag{
+		Variations: &map[string]*any{
+			fixtures.VariationDefault: new(any(true)),
+			fixtures.VariationFalse:   new(any(false)),
+			fixtures.VariationTrue:    new(any(true)),
+		},
+		DefaultRule: &flagdef.Rule{
+			Name: new(fixtures.RuleOne),
+			Percentages: &map[string]float64{
+				fixtures.VariationFalse: 0,
+				fixtures.VariationTrue:  100,
+			},
+		},
+	}
 }

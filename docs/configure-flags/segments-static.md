@@ -6,7 +6,7 @@ flags. Use it for small lists that change rarely (an internal testers list, a ha
 
 ## Example
 
-A `Segments` document with two static segments (see [the document format](../go-module/controlplane.md#segments-document)):
+A `Segments` document with two static segments (see [the document format](../go-module/flagspec.md#segments-document)):
 
 <!-- segments-doc -->
 ```yaml
@@ -53,7 +53,7 @@ catalog, err := segment.NewCatalog(
     segment.Definition{Name: "beta-users", Type: segment.TypeFile},
 )
 // ...
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     Retriever: &fileretriever.Retriever{Path: "flags.yaml"},
     Segments:  catalog,
     SegmentProvider: segment.NewMemoryProvider(map[string][]string{

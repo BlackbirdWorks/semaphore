@@ -42,7 +42,7 @@ func (v VariationResult[T]) ToJSONStr() string {
 }
 
 // RawVarResult is the result of the raw variation call.
-// This is used by ffclient.RawVariation functions, this should be used only by internal calls.
+// This is used by semaphore.RawVariation functions, this should be used only by internal calls.
 type RawVarResult struct { //nolint:govet // fieldalignment: field order is the key order of the CLI and API output
 	TrackEvents   bool                     `json:"trackEvents"`
 	VariationType string                   `json:"variationType"`

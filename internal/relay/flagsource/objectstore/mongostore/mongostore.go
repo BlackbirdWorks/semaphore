@@ -1,0 +1,287 @@
+package mongostore
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+const (
+	// KeySuffix ends the key of a flag set: the collection is the key without it.
+	KeySuffix = ".json"
+
+	appName      = "semaphore"
+	closeTimeout = 10 * time.Second
+
+	// componentMongoDB is the value of the component attribute of the lines of the store.
+	componentMongoDB = "mongostore"
+)
+
+// The causes of a refused setting or key. None of them holds a host, a name or a credential.
+var (
+	// ErrURI is the cause of a URI that the driver cannot parse. The cause of the driver is dropped: it may quote a
+	// part of the URI.
+	ErrURI = fmt.Errorf("%w: the URI cannot be parsed", objectstore.ErrInvalidConfig)
+	// ErrTLS is the cause of a TLS setting that cannot be used (a CA bundle that holds no certificate).
+	ErrTLS = fmt.Errorf("%w: the TLS setting cannot be used", objectstore.ErrInvalidConfig)
+	// ErrClient is the cause of a client that the driver cannot build from the setting.
+	ErrClient = fmt.Errorf("%w: the MongoDB client cannot be built", objectstore.ErrInvalidConfig)
+	// ErrKeyRefused is the cause of a key that is no collection name followed by ".json".
+	ErrKeyRefused = errors.New("objectstore: the key is no collection name with the .json suffix")
+	// ErrAccessRefused is the cause of an answer that refuses the credentials or the permission (an authentication
+	// error, or "not authorized").
+	ErrAccessRefused = errors.New("objectstore: MongoDB access refused")
+	// ErrUnavailable is the cause of every other failure of the database: no server, a lost connection, a command
+	// error. The driver error is dropped: it names the hosts.
+	ErrUnavailable = errors.New("objectstore: MongoDB is not available")
+)
+
+// Config is the setting of a [Store].
+type Config struct {
+	// Tracing are the OpenTelemetry providers of the store: with them enabled every command has a client span, from the
+	// stock instrumentation of the driver (otelmongo). The span carries the database, the collection, the command name
+	// and the address of the server; never the command, a filter or a document, and never the URI. The zero value
+	// instruments nothing.
+	Tracing tracing.Providers
+	// Logger receives the one line about documents that are not flags. Nil discards it.
+	Logger *slog.Logger
+	// URI is the connection string. It holds the user and the password, and is never printed.
+	URI storekit.Secret
+	// Database is the database that holds the collections.
+	Database string
+	// CABundlePEM are the certificate authorities that sign the server, instead of the system roots. It turns TLS on.
+	CABundlePEM []byte
+	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
+	MinTLSVersion uint16
+	// RequestTimeout bounds one Get from the request to the last document. Zero means
+	// [storekit.DefaultCloudRequestTimeout].
+	RequestTimeout time.Duration
+}
+
+// Store is an [objectstore.ObjectStore] on the collections of one MongoDB database. A key is the name of a collection
+// and ".json" (flags.json reads the collection flags); the store answers with one JSON document, the flag file, built
+// from every document of the collection. See [Store.Get] for the rules.
+type Store struct {
+	client   *mongo.Client
+	logger   *slog.Logger
+	database *mongo.Database
+	name     string
+	timeout  time.Duration
+}
+
+var _ objectstore.ObjectStore = (*Store)(nil)
+
+// New checks the setting and returns the store. The driver starts to monitor the servers in the background; no
+// command is sent before the first Get. ctx is for the start of the client only: the reads take their own.
+func New(ctx context.Context, cfg *Config) (*Store, error) {
+	switch {
+	case !storekit.ValidMongoDatabase(cfg.Database):
+		return nil, fmt.Errorf("%w: the database is not a valid MongoDB database name", objectstore.ErrInvalidConfig)
+	case cfg.RequestTimeout < 0 || cfg.RequestTimeout > storekit.MaxCloudRequestTimeout:
+		return nil, fmt.Errorf("%w: the request timeout is out of bounds", objectstore.ErrInvalidConfig)
+	case !cfg.URI.IsSet():
+		return nil, fmt.Errorf("%w: the URI is required", objectstore.ErrInvalidConfig)
+	}
+
+	timeout := cfg.RequestTimeout
+	if timeout == 0 {
+		timeout = storekit.DefaultCloudRequestTimeout
+	}
+
+	opts, err := cfg.clientOptions(timeout)
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := mongo.Connect(ctx, opts)
+	if err != nil {
+		return nil, ErrClient
+	}
+
+	return &Store{
+		client: client, database: client.Database(cfg.Database), name: cfg.Database, timeout: timeout,
+		logger: logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentMongoDB),
+	}, nil
+}
+
+// clientOptions is the setting of the driver. The retries of the driver are off: the reader owns the retries and their
+// budget, so one Get is one find.
+func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, error) {
+	opts := options.Client().ApplyURI(c.URI.Reveal())
+
+	err := opts.Validate()
+	if err != nil {
+		return nil, ErrURI
+	}
+
+	opts.SetAppName(appName).SetRetryReads(false).SetRetryWrites(false).SetServerSelectionTimeout(timeout)
+
+	if opts.TLSConfig != nil || len(c.CABundlePEM) > 0 {
+		cfg := opts.TLSConfig
+		if cfg == nil {
+			cfg = &tls.Config{MinVersion: tls.VersionTLS12}
+		}
+
+		cfg.MinVersion = max(c.MinTLSVersion, cfg.MinVersion, tls.VersionTLS12)
+
+		if len(c.CABundlePEM) > 0 {
+			roots := x509.NewCertPool()
+			if !roots.AppendCertsFromPEM(c.CABundlePEM) {
+				return nil, ErrTLS
+			}
+
+			cfg.RootCAs = roots
+		}
+
+		opts.SetTLSConfig(cfg)
+	}
+
+	if c.Tracing.Enabled() {
+		opts.SetMonitor(commandMonitor(c.Tracing))
+	}
+
+	return opts, nil
+}
+
+// Format implements [fmt.Formatter]: every verb prints the database and nothing of the setting.
+func (s *Store) Format(f fmt.State, _ rune) {
+	_, _ = f.Write([]byte("MongoStore{" + s.name + "}"))
+}
+
+// Close disconnects from the servers.
+func (s *Store) Close(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, closeTimeout)
+	defer cancel()
+
+	err := s.client.Disconnect(ctx)
+	if err != nil {
+		return fmt.Errorf("mongodb disconnect: %w", ErrUnavailable)
+	}
+
+	return nil
+}
+
+// CloseIdleConnections does nothing: the driver owns its pool and closes the idle connections by itself.
+func (*Store) CloseIdleConnections() {}
+
+// CollectionOf is the collection of a key, and false for a key that names none: the key is the name of the collection
+// and [KeySuffix].
+func (s *Store) CollectionOf(key string) (string, bool) {
+	name, found := strings.CutSuffix(key, KeySuffix)
+
+	return name, found && storekit.ValidMongoCollection(s.name, name)
+}
+
+// Get implements [objectstore.ObjectStore]. The answer is the flag file of the collection.
+//
+//   - The ETag is the SHA-256 of that document, so an unchanged collection is [objectstore.ErrNotModified]. The
+//     document is rebuilt with its names in order: documents that differ only in the order of their fields, or in
+//     the order they are read, give the same ETag.
+//   - MongoDB keeps no modification time for a collection, and the time of a replica would differ between readers:
+//     Modified is the zero time, the same for every reader.
+//   - A collection that does not exist is [objectstore.ErrNotFound]; one that exists and holds no document is the
+//     empty flag set.
+//   - The collection is read with one find, sorted by _id, in the one consistent view the server gives that command. A
+//     change while the batches are read can tear the answer; the next poll reads the new state.
+func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	collection, ok := s.CollectionOf(req.Key)
+	if !ok {
+		return objectstore.Object{}, &objectstore.FetchError{Err: ErrKeyRefused, Reason: objectstore.ReasonDenied}
+	}
+
+	if req.VersionID != "" {
+		return objectstore.Object{}, objectstore.ErrNotFound // a collection keeps no versions
+	}
+
+	limit := max(req.Limit, 0)
+
+	ctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+
+	set, err := s.read(ctx, collection, limit)
+	if err != nil {
+		return objectstore.Object{}, err
+	}
+
+	sum := sha256.Sum256(set.body)
+	etag := hex.EncodeToString(sum[:])
+
+	switch {
+	case req.ETag == etag:
+		return objectstore.Object{}, objectstore.ErrNotModified
+	case int64(len(set.body)) > limit:
+		return objectstore.Object{}, objectstore.ErrTooLarge
+	}
+
+	set.report(logctx.With(ctx, s.logger), s.name, collection)
+
+	return objectstore.Object{Bytes: set.body, ETag: etag}, nil
+}
+
+// read reads the documents of the collection and assembles the flag set file.
+func (s *Store) read(ctx context.Context, collection string, limit int64) (*flagSet, error) {
+	cursor, err := s.database.Collection(collection).Find(ctx, bson.D{},
+		options.Find().SetSort(bson.D{{Key: idField, Value: 1}}))
+	if err != nil {
+		return nil, classify(ctx, err)
+	}
+
+	defer func() { _ = cursor.Close(ctx) }()
+
+	builder := newBuilder(limit)
+
+	for cursor.Next(ctx) {
+		err = builder.add(cursor.Current)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	err = cursor.Err()
+	if err != nil {
+		return nil, classify(ctx, err)
+	}
+
+	if builder.documents == 0 {
+		exists, existsErr := s.exists(ctx, collection)
+		if existsErr != nil {
+			return nil, existsErr
+		}
+
+		if !exists {
+			return nil, objectstore.ErrNotFound
+		}
+	}
+
+	return builder.finish()
+}
+
+// exists tells whether the collection exists. It is asked for an empty answer only: the find answers the same for an
+// empty collection and for one that is not there. With authorizedCollections the answer needs no privilege other than
+// the one on the collection.
+func (s *Store) exists(ctx context.Context, collection string) (bool, error) {
+	names, err := s.database.ListCollectionNames(ctx, bson.D{{Key: "name", Value: collection}},
+		options.ListCollections().SetAuthorizedCollections(true))
+	if err != nil {
+		return false, classify(ctx, err)
+	}
+
+	return len(names) > 0, nil
+}

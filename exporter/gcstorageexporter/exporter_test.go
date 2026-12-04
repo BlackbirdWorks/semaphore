@@ -21,6 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/gcstorageexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -77,6 +78,9 @@ func TestGoogleStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			expectedName: fixtures.FlagVariationPrefixPattern + hostname + "-[0-9]*\\.json$",
@@ -97,6 +101,9 @@ func TestGoogleStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			expectedName: "^random/path/flag-variation-" + hostname + "-[0-9]*\\.json$",
@@ -117,6 +124,9 @@ func TestGoogleStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			expectedName: fixtures.FlagVariationPrefixPattern + hostname + "-[0-9]*\\.csv$",
@@ -138,6 +148,9 @@ func TestGoogleStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			expectedName: fixtures.FlagVariationPrefixPattern + hostname + "-[0-9]*\\.csv$",
@@ -159,6 +172,9 @@ func TestGoogleStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			expectedName: "^json-test-[0-9]*$",
@@ -179,6 +195,9 @@ func TestGoogleStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			expectedName: fixtures.FlagVariationPrefixPattern + hostname + "-[0-9]*\\.xxx$",
@@ -198,6 +217,9 @@ func TestGoogleStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: true,
@@ -218,6 +240,9 @@ func TestGoogleStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: true,
@@ -238,6 +263,9 @@ func TestGoogleStorage_Export(t *testing.T) {
 					Variation:    fixtures.VariationDefault,
 					Value:        "YO",
 					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
 				},
 			},
 			wantErr: true,
@@ -271,7 +299,7 @@ func runExportCase(t *testing.T, tt *exportCase) {
 		},
 	}
 
-	// init DeprecatedExporterV1
+	// init the exporter
 	gcsExp := gcstorageexporter.Exporter{
 		Bucket: tt.fields.Bucket,
 		Options: []option.ClientOption{
@@ -293,7 +321,7 @@ func runExportCase(t *testing.T, tt *exportCase) {
 	var err error
 
 	for _, batch := range batches {
-		err = gcsExp.Export(context.Background(), slog.New(slog.DiscardHandler), batch)
+		err = gcsExp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), batch)
 		if err != nil {
 			break
 		}
@@ -391,6 +419,11 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 			event := &exporter.FeatureEvent{
 				Kind: "feature", ContextKind: "user", Key: fixtures.UserKeyRandom, Source: "SERVER",
 				UserKey: fmt.Sprintf("flush%d-user%d", flush, i), CreationDate: 1617970547,
+				Variation: "",
+				Value:     nil,
+				Default:   false,
+				Version:   "",
+				Metadata:  nil,
 			}
 			line, _ := event.FormatInJSON()
 
@@ -433,22 +466,21 @@ func TestGoogleStorage_Export_UploadError(t *testing.T) {
 		},
 	}
 
-	err := gcsExp.Export(
-		context.Background(),
-		slog.Default(),
-		[]exporter.ExportableEvent{
-			&exporter.FeatureEvent{
-				Kind:         fixtures.KindFeature,
-				ContextKind:  fixtures.UserKeyAnonymous,
-				UserKey:      fixtures.UserKeyABCD,
-				CreationDate: 1617970547,
-				Key:          fixtures.UserKeyRandom,
-				Variation:    fixtures.VariationDefault,
-				Value:        "YO",
-				Default:      false,
-			},
+	err := gcsExp.Export(logctx.With(context.Background(), slog.Default()), []exporter.ExportableEvent{
+		&exporter.FeatureEvent{
+			Kind:         fixtures.KindFeature,
+			ContextKind:  fixtures.UserKeyAnonymous,
+			UserKey:      fixtures.UserKeyABCD,
+			CreationDate: 1617970547,
+			Key:          fixtures.UserKeyRandom,
+			Variation:    fixtures.VariationDefault,
+			Value:        "YO",
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
 		},
-	)
+	})
 	assert.EqualError(
 		t,
 		err,

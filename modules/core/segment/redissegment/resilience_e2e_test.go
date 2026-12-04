@@ -132,7 +132,7 @@ func TestE2EConformance(t *testing.T) {
 
 				prov, err := redissegment.New(caseSrv.client, opts)
 				if err != nil {
-					return segmenttest.Fixture{}, err
+					return segmenttest.Fixture{}, fmt.Errorf("new: %w", err)
 				}
 
 				closeCase := func() {

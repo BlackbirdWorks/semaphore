@@ -1,0 +1,450 @@
+// Package storebuild builds the object store of a connection from its bootstrap setting: it resolves the secrets, reads
+// the CA bundle and hands the setting to the store of the connection kind. It builds the stores of the connections of
+// type googleStorage, azureBlobStorage, kubernetesConfigMap, redis, mongodb, postgresql, http, github, gitlab and
+// bitbucket (flag sources); the bootstrap package holds the setting and its rules and names no store.
+package storebuild
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/azurestore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/redisstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+// duration is the time of an optional duration setting, zero when it is not set.
+func duration(d *bootstrap.Duration) time.Duration {
+	if d == nil {
+		return 0
+	}
+
+	return time.Duration(*d)
+}
+
+// HTTPConfig turns the connection into the setting of the store, with its secrets resolved and the CA bundle
+// read. The error names the setting, never a value.
+func HTTPConfig(conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions) (*httpstore.Config, error) {
+	cfg := &httpstore.Config{
+		BaseURL: conn.URL, AllowCleartext: conn.AllowCleartext, MaxRedirects: -1,
+		Headers: make(map[string]string, len(conn.Headers)),
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(conn.Headers)) {
+		value, err := conn.Headers[name].Resolve(opts)
+		if err != nil {
+			return nil, fmt.Errorf("headers.%s: %w", name, err)
+		}
+
+		cfg.Headers[name] = value.Reveal()
+	}
+
+	if conn.MaxRedirects != nil {
+		cfg.MaxRedirects = *conn.MaxRedirects
+	}
+
+	var err error
+
+	if t := conn.Timeouts; t != nil {
+		cfg.ConnectTimeout = duration(t.Connect)
+		cfg.HeaderTimeout = duration(t.ResponseHeader)
+		cfg.RequestTimeout = duration(t.Request)
+	}
+
+	cfg.MinTLSVersion, cfg.CABundlePEM, err = tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	return cfg, nil
+}
+
+// tlsSetting is the lowest TLS version (zero for the default) and the CA bundle (nil for none) of the TLS setting of
+// a connection.
+func tlsSetting(tlsCfg *bootstrap.HTTPTLS, opts bootstrap.LoadOptions) (uint16, []byte, error) {
+	if tlsCfg == nil {
+		return 0, nil, nil
+	}
+
+	var minVersion uint16
+	if tlsCfg.MinVersion == bootstrap.TLSVersion13 {
+		minVersion = tls.VersionTLS13
+	}
+
+	if tlsCfg.CABundleFile == "" {
+		return minVersion, nil, nil
+	}
+
+	if opts.ReadFile == nil {
+		return 0, nil, fmt.Errorf("tls.caBundleFile: %w", bootstrap.ErrNoReader)
+	}
+
+	pem, err := opts.ReadFile(tlsCfg.CABundleFile)
+	if err != nil {
+		return 0, nil, fmt.Errorf("tls.caBundleFile: %w", err)
+	}
+
+	// a file that is named must hold certificates: the store treats no bytes as no bundle, which would fall back
+	// to the system roots and fail at the first connection instead
+	if len(bytes.TrimSpace(pem)) == 0 {
+		return 0, nil, fmt.Errorf("tls.caBundleFile: %w", objectstore.ErrInvalidConfig)
+	}
+
+	return minVersion, pem, nil
+}
+
+// HTTP builds the store of an http connection. With the providers enabled its requests are traced (see
+// [httpstore.Config.Tracing]).
+func HTTP(
+	conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*httpstore.Store, error) {
+	cfg, err := HTTPConfig(conn, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Tracing = providers
+
+	store, err := httpstore.New(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("http store: %w", err)
+	}
+
+	return store, nil
+}
+
+// apiSetting is what the connections of the API kinds (github, gitlab, bitbucket) take from their timeouts and TLS
+// setting.
+type apiSetting struct {
+	caBundle                 []byte
+	connect, header, request time.Duration
+	minTLS                   uint16
+}
+
+func apiSettingOf(
+	timeouts *bootstrap.HTTPTimeouts,
+	tlsCfg *bootstrap.HTTPTLS,
+	opts bootstrap.LoadOptions,
+) (apiSetting, error) {
+	var set apiSetting
+
+	if timeouts != nil {
+		set.connect, set.header, set.request = duration(timeouts.Connect), duration(timeouts.ResponseHeader),
+			duration(timeouts.Request)
+	}
+
+	var err error
+
+	set.minTLS, set.caBundle, err = tlsSetting(tlsCfg, opts)
+
+	return set, err
+}
+
+// openAPIStore is the store of the settings of an API kind; kind names it in an error.
+func openAPIStore(kind string, settings *httpstore.Config, err error) (*httpstore.Store, error) {
+	if err != nil {
+		return nil, fmt.Errorf("%s store: %w", kind, err)
+	}
+
+	store, err := httpstore.New(settings)
+	if err != nil {
+		return nil, fmt.Errorf("%s store: %w", kind, err)
+	}
+
+	return store, nil
+}
+
+// Repository builds the store of a github, gitlab or bitbucket connection (see [GitHub], [GitLab] and [Bitbucket]).
+func Repository(
+	conn *bootstrap.CloudConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+) (*httpstore.Store, error) {
+	switch {
+	case conn.GitLab != nil:
+		return GitLab(conn.GitLab, opts, providers, now)
+	case conn.Bitbucket != nil:
+		return Bitbucket(conn.Bitbucket, opts, providers, now)
+	}
+
+	return GitHub(conn.GitHub, opts, providers, now)
+}
+
+// GitHub builds the store of a github connection. With the providers enabled its requests are traced. now is the clock
+// of the wait after a rate limit answer; nil means the clock of the module.
+func GitHub(
+	conn *bootstrap.GitHubConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+) (*httpstore.Store, error) {
+	token, err := resolveCredential(conn.GithubToken, opts)
+	if err != nil {
+		return nil, fmt.Errorf("githubToken: %w", err)
+	}
+
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	settings, err := (&httpstore.GitHubConfig{
+		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
+		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
+	}).StoreConfig()
+
+	return openAPIStore("github", settings, err)
+}
+
+// GitLab builds the store of a gitlab connection. With the providers enabled its requests are traced. now is the clock
+// of the wait after a rate limit answer; nil means the clock of the module.
+func GitLab(
+	conn *bootstrap.GitLabConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+) (*httpstore.Store, error) {
+	token, err := resolveCredential(conn.GitlabToken, opts)
+	if err != nil {
+		return nil, fmt.Errorf("gitlabToken: %w", err)
+	}
+
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	settings, err := (&httpstore.GitLabConfig{
+		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
+		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
+	}).StoreConfig()
+
+	return openAPIStore("gitlab", settings, err)
+}
+
+// Bitbucket builds the store of a bitbucket connection. With the providers enabled its requests are traced. now is the
+// clock of the wait after a rate limit answer; nil means the clock of the module.
+func Bitbucket(
+	conn *bootstrap.BitbucketConnection, opts bootstrap.LoadOptions, providers tracing.Providers, now func() time.Time,
+) (*httpstore.Store, error) {
+	token, err := resolveCredential(conn.BitbucketToken, opts)
+	if err != nil {
+		return nil, fmt.Errorf("bitbucketToken: %w", err)
+	}
+
+	set, err := apiSettingOf(conn.Timeouts, conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	settings, err := (&httpstore.BitbucketConfig{
+		Tracing: providers, Token: token, RepositorySlug: conn.RepositorySlug, Branch: conn.Branch,
+		Endpoint: conn.Endpoint, Now: now, ConnectTimeout: set.connect, HeaderTimeout: set.header,
+		RequestTimeout: set.request, MinTLSVersion: set.minTLS, CABundlePEM: set.caBundle,
+	}).StoreConfig()
+
+	return openAPIStore("bitbucket", settings, err)
+}
+
+// resolveCredential reads an optional secret. A secret that is set must not resolve to nothing: an empty file would
+// otherwise fall back to the ambient credentials without a word.
+func resolveCredential(secret bootstrap.Secret, opts bootstrap.LoadOptions) (storekit.Secret, error) {
+	if !secret.IsSet() {
+		return storekit.Secret{}, nil
+	}
+
+	value, err := secret.Resolve(opts)
+	if err != nil {
+		return storekit.Secret{}, fmt.Errorf("%w", err)
+	}
+
+	if strings.TrimSpace(value.Reveal()) == "" {
+		return storekit.Secret{}, fmt.Errorf("%w: the value is empty", bootstrap.ErrSecretUnresolved)
+	}
+
+	return storekit.NewSecret(value.Reveal()), nil
+}
+
+// GCS builds the store of a googleStorage connection. ctx is used for the lookup of ambient credentials.
+func GCS(
+	ctx context.Context,
+	conn *bootstrap.GoogleStorageConnection,
+	opts bootstrap.LoadOptions,
+	providers tracing.Providers,
+) (*gcsstore.Store, error) {
+	creds, err := resolveCredential(conn.CredentialsJSON, opts)
+	if err != nil {
+		return nil, fmt.Errorf("credentialsJson: %w", err)
+	}
+
+	store, err := gcsstore.New(ctx, &gcsstore.Config{
+		Bucket: conn.Bucket, Prefix: conn.Prefix, Endpoint: conn.Endpoint, CredentialsJSON: creds,
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("googleStorage store: %w", err)
+	}
+
+	return store, nil
+}
+
+// Azure builds the store of an azureBlobStorage connection.
+func Azure(
+	conn *bootstrap.AzureBlobStorageConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*azurestore.Store, error) {
+	key, err := resolveCredential(conn.AccountKey, opts)
+	if err != nil {
+		return nil, fmt.Errorf("accountKey: %w", err)
+	}
+
+	store, err := azurestore.New(&azurestore.Config{
+		AccountName: conn.AccountName, Container: conn.Container, Prefix: conn.Prefix, Endpoint: conn.Endpoint,
+		AccountKey: key, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("azureBlobStorage store: %w", err)
+	}
+
+	return store, nil
+}
+
+// Redis builds the store of a redis connection: the client of the segment store (same address, credentials, TLS and
+// timeouts, see [redisdial.NewClient]) behind the object store. With the providers enabled its commands are traced. The
+// client sends nothing until the first read.
+func Redis(
+	conn *bootstrap.RedisConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*redisstore.Store, error) {
+	client, err := redisdial.NewClient(conn, opts, providers)
+	if err != nil {
+		return nil, fmt.Errorf("redis store: %w", err)
+	}
+
+	files := make([]redisstore.FlagFile, 0, len(conn.FlagFiles))
+	for _, file := range conn.FlagFiles {
+		files = append(files, redisstore.FlagFile{Key: file.Key, Prefix: file.Prefix})
+	}
+
+	store, err := redisstore.New(&redisstore.Config{Client: client, Cluster: client.Cluster(), FlagFiles: files})
+	if err != nil {
+		_ = client.Close()
+
+		return nil, fmt.Errorf("redis store: %w", err)
+	}
+
+	return store, nil
+}
+
+// ConfigMap builds the store of a kubernetesConfigMap connection. With the providers enabled its requests are traced.
+func ConfigMap(
+	conn *bootstrap.KubernetesConfigMapConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*configmapstore.Store, error) {
+	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	store, err := configmapstore.New(&configmapstore.Config{
+		Tracing: providers, Namespace: conn.Namespace, ConfigMap: conn.ConfigMap, Endpoint: conn.Endpoint,
+		TokenFile: conn.TokenFile, CABundlePEM: caBundle, MinTLSVersion: minTLS,
+		RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("kubernetesConfigMap store: %w", err)
+	}
+
+	return store, nil
+}
+
+// MongoDB builds the store of a mongodb connection. With the providers enabled its commands are traced. The store
+// keeps the logger that ctx carries ([logctx.From]); it receives the one line about the documents of a collection that
+// are not flags.
+func MongoDB(
+	ctx context.Context, conn *bootstrap.MongoDBConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*mongostore.Store, error) {
+	uri, err := resolveCredential(conn.URI, opts)
+	if err != nil {
+		return nil, fmt.Errorf("uri: %w", err)
+	}
+
+	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	store, err := mongostore.New(ctx, &mongostore.Config{
+		Tracing: providers, Logger: logctx.From(ctx), URI: uri, Database: conn.Database, CABundlePEM: caBundle,
+		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("mongodb store: %w", err)
+	}
+
+	return store, nil
+}
+
+// PostgreSQL builds the store of a postgresql connection. With the providers enabled its statements are traced. The
+// store keeps the logger that ctx carries ([logctx.From]); it receives the one line about the rows of a table that
+// are not flags.
+func PostgreSQL(
+	ctx context.Context, conn *bootstrap.PostgreSQLConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
+) (*postgresstore.Store, error) {
+	uri, err := resolveCredential(conn.URI, opts)
+	if err != nil {
+		return nil, fmt.Errorf("uri: %w", err)
+	}
+
+	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	var columns postgresstore.Columns
+	if conn.Columns != nil {
+		columns = postgresstore.Columns{
+			FlagName: conn.Columns.FlagName, Flagset: conn.Columns.Flagset, Config: conn.Columns.Config,
+		}
+	}
+
+	store, err := postgresstore.New(ctx, &postgresstore.Config{
+		Tracing: providers, Logger: logctx.From(ctx), URI: uri, Columns: columns, CABundlePEM: caBundle,
+		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("postgresql store: %w", err)
+	}
+
+	return store, nil
+}
+
+func cloudRequestTimeout(t *bootstrap.CloudTimeouts) time.Duration {
+	if t == nil {
+		return 0
+	}
+
+	return duration(t.Request)
+}
+
+// DynamoDB builds the store of a dynamodb connection on the DynamoDB client that the provider (the connection factory)
+// gives for the connection name. timeouts.request is the deadline of one page of a read.
+func DynamoDB(
+	provider dynamostore.Provider, name string, conn *bootstrap.DynamoDBConnection, logger *slog.Logger,
+) *dynamostore.Store {
+	var request time.Duration
+	if conn.Timeouts != nil {
+		request = duration(conn.Timeouts.Request)
+	}
+
+	return dynamostore.New(provider, name, logger, dynamostore.WithRequestTimeout(request))
+}

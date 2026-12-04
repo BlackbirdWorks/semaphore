@@ -5,6 +5,7 @@ package mongodbretriever_test
 import (
 	"context"
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"log/slog"
 	"testing"
 
@@ -18,6 +19,7 @@ import (
 	"go.mongodb.org/mongo-driver/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/mongodbretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers"
@@ -92,7 +94,7 @@ func Test_MongoDBRetriever_Retrieve(t *testing.T) {
 				Database:   database,
 			}
 			assert.Equal(t, retriever.RetrieverNotReady, mdb.Status())
-			err = mdb.Init(context.TODO(), slog.New(slog.DiscardHandler))
+			err = mdb.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
 
 			require.NoError(t, err)
 			defer func() {
@@ -125,7 +127,7 @@ func Test_MongoDBRetriever_InvalidURI(t *testing.T) {
 		Database:   database,
 	}
 	assert.Equal(t, retriever.RetrieverNotReady, mdb.Status())
-	err := mdb.Init(context.TODO(), slog.New(slog.DiscardHandler))
+	err := mdb.Init(logctx.With(context.TODO(), slog.New(slog.DiscardHandler)), nil)
 	require.Error(t, err)
 	assert.Equal(t, retriever.RetrieverError, mdb.Status())
 }
@@ -157,14 +159,14 @@ func removeIDFromJSON(jsonStr string) (string, error) {
 
 	err := jsonv2.Unmarshal([]byte(jsonStr), &data, jsonkit.Lenient())
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("unmarshal: %w", err)
 	}
 
 	removeIDFields(data)
 
 	modifiedJSON, err := jsonv2.Marshal(data, jsonkit.Wire())
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("marshal: %w", err)
 	}
 
 	return string(modifiedJSON), nil

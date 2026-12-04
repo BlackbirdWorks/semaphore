@@ -1,4 +1,4 @@
-// Package ffclient aids adding instrumentation to have feature flags in your
+// Package semaphore aids adding instrumentation to have feature flags in your
 // app without any backend server.
 //
 // # Summary
@@ -7,19 +7,19 @@
 // flag solution with no complex installation to do on your infrastructure and
 // without using 3rd party vendor for this.
 //
-// The ffclient package provides the entry point - initialization and the basic
+// The semaphore package provides the entry point - initialization and the basic
 // method to get your flags value.
 //
 // Before using the module you need to initialize it this way:
 //
 //	 import (
-//		  ffclient "github.com/blackbirdworks/semaphore"
+//		  "github.com/blackbirdworks/semaphore"
 //		  "github.com/blackbirdworks/semaphore/retriever/httpretriever"
 //		  ...
 //	 )
 //
 //	 func main() {
-//		  client, err := ffclient.New(&ffclient.Config{
+//		  client, err := semaphore.New(&semaphore.Config{
 //		      PollingInterval: 3 * time.Second,
 //		      Retriever: &httpretriever.Retriever{
 //		          URL:  "https://code.gofeatureflag.org/blob/main/testdata/flag-config.yaml",
@@ -42,4 +42,4 @@
 //			  }
 //			  ...
 //	  }
-package ffclient
+package semaphore

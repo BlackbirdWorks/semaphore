@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/ffcontext"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -138,7 +138,15 @@ func BenchmarkManagerAddEvent(b *testing.B) {
 				exp := loadtest.NewExporter(mode)
 				exp.Delay = time.Millisecond
 				mgr := exporter.NewManager[*exporter.FeatureEvent](
-					[]exporter.Config{{Exporter: exp, FlushInterval: 50 * time.Millisecond, MaxEventInMemory: 1000}},
+					[]exporter.Config{{
+						Exporter:         exp,
+						FlushInterval:    50 * time.Millisecond,
+						MaxEventInMemory: 1000,
+						Now:              nil,
+						MaxQueuedEvents:  0,
+						MaxBytes:         0,
+						MaxFlushBackoff:  0,
+					}},
 					time.Millisecond, nil)
 				mgr.Start()
 
@@ -165,7 +173,8 @@ func BenchmarkManagerAddEvent(b *testing.B) {
 				b.ReportMetric(float64(exported)/float64(b.N), "exported/op")
 				b.ReportMetric(float64(max(int64(b.N)-exported, 0))/float64(b.N), "retained/op")
 				b.ReportMetric(float64(exp.Failures.Load()), "failed-batches")
-				mgr.Stop()
+
+				_ = mgr.Stop(context.Background())
 			})
 		}
 	}

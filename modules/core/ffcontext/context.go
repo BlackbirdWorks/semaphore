@@ -22,8 +22,8 @@ type Context interface {
 	GetCustom() map[string]any
 	// AddCustomAttribute allows to add a attributes attribute into the context.
 	AddCustomAttribute(name string, value any)
-	// ExtractGOFFProtectedFields extract the goff specific attributes from the evaluation context.
-	ExtractGOFFProtectedFields() GoffContextSpecifics
+	// ExtractProtectedFields extract the Semaphore specific attributes from the evaluation context.
+	ExtractProtectedFields() ContextSpecifics
 }
 
 // value is a type to define attributes.
@@ -47,19 +47,6 @@ type EvaluationContext struct {
 // NewEvaluationContext creates a new evaluation context identified by the given targetingKey.
 func NewEvaluationContext(key string) EvaluationContext {
 	return EvaluationContext{targetingKey: key, attributes: map[string]any{}}
-}
-
-// NewAnonymousEvaluationContext returns an anonymous evaluation context with the given key.
-//
-// Deprecated: NewAnonymousEvaluationContext is here for compatibility reason.
-// Please use NewEvaluationContext instead and add a attributes attribute to know that it is an anonymous user.
-//
-// ctx := NewEvaluationContext("my-targetingKey")
-// ctx.AddCustomAttribute("anonymous", true).
-func NewAnonymousEvaluationContext(key string) EvaluationContext {
-	return EvaluationContext{targetingKey: key, attributes: map[string]any{
-		anonymousAttribute: true,
-	}}
 }
 
 // MarshalJSON is a custom JSON marshaller for EvaluationContext.
@@ -135,11 +122,11 @@ func HasReservedKey(attributes map[string]any) bool {
 	return current || legacyName
 }
 
-// ExtractGOFFProtectedFields extract the Semaphore specific attributes from the evaluation context.
+// ExtractProtectedFields extract the Semaphore specific attributes from the evaluation context.
 // They are read from the "semaphore" attribute and, for the clients of Semaphore, from the
 // legacy "gofeatureflag" attribute. When both are set, a field of "semaphore" wins.
-func (u EvaluationContext) ExtractGOFFProtectedFields() GoffContextSpecifics {
-	specifics := GoffContextSpecifics{}
+func (u EvaluationContext) ExtractProtectedFields() ContextSpecifics {
+	specifics := ContextSpecifics{}
 	if v, ok := u.attributes[LegacyReservedKey]; ok {
 		specifics = readSpecifics(v, specifics)
 		specifics.UsedLegacyKey = true
@@ -153,8 +140,8 @@ func (u EvaluationContext) ExtractGOFFProtectedFields() GoffContextSpecifics {
 }
 
 // readSpecifics returns base with the fields found in v on top of it.
-func readSpecifics(v any, base GoffContextSpecifics) GoffContextSpecifics {
-	found := GoffContextSpecifics{}
+func readSpecifics(v any, base ContextSpecifics) ContextSpecifics {
+	found := ContextSpecifics{}
 
 	switch typed := v.(type) {
 	case map[string]string:
@@ -165,7 +152,7 @@ func readSpecifics(v any, base GoffContextSpecifics) GoffContextSpecifics {
 		found.addCurrentDateTime(typed["currentDateTime"])
 		found.addListFlags(typed["flagList"])
 		found.addExporterMetadata(typed["exporterMetadata"])
-	case GoffContextSpecifics:
+	case ContextSpecifics:
 		found = typed
 	}
 
