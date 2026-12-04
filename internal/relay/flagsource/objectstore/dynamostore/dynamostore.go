@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -24,6 +25,9 @@ const OverallFactor = 10
 
 // KeySuffix ends the key of a flag set: the table is the key without it.
 const KeySuffix = ".json"
+
+// componentDynamoDB is the value of the component attribute of the lines of the store.
+const componentDynamoDB = "dynamostore"
 
 // ErrKeyRefused is the cause of a key that is no table name followed by ".json".
 var ErrKeyRefused = errors.New("objectstore: the key is no table name with the .json suffix")
@@ -67,7 +71,7 @@ var _ objectstore.ObjectStore = (*Store)(nil)
 // items that are not flags; nil discards it.
 func New(provider Provider, connectionName string, logger *slog.Logger, opts ...Option) *Store {
 	store := &Store{
-		provider: provider, connection: connectionName, logger: nilguard.LoggerOrDiscard(logger),
+		provider: provider, connection: connectionName, logger: logctx.Component(nilguard.LoggerOrDiscard(logger), componentDynamoDB),
 		timeout: storekit.DefaultCloudRequestTimeout,
 	}
 
@@ -138,7 +142,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	// the items that are left out are logged at every read, also when the file did not change
-	set.report(ctx, s.logger, s.connection, table)
+	set.report(logctx.With(ctx, s.logger), s.connection, table)
 
 	sum := sha256.Sum256(body)
 	etag := hex.EncodeToString(sum[:])

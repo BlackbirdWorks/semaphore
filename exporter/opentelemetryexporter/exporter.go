@@ -46,8 +46,6 @@ func (e *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
-	logger := logctx.From(ctx)
-
 	e.init()
 
 	for _, evt := range events {
@@ -56,7 +54,7 @@ func (e *Exporter) Export(
 			continue
 		}
 
-		e.createSpan(ctx, featureEvent, logger)
+		e.createSpan(ctx, featureEvent)
 	}
 
 	return nil
@@ -84,7 +82,8 @@ func (e *Exporter) init() {
 	})
 }
 
-func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent, logger *slog.Logger) {
+func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent) {
+	logger := logctx.From(ctx)
 	startTime := time.Unix(event.CreationDate, 0)
 
 	_, span := e.tracer.Start(
@@ -112,13 +111,11 @@ func (e *Exporter) createSpan(ctx context.Context, event *exporter.FeatureEvent,
 	if event.Value != nil {
 		b, err := jsonv2.Marshal(event.Value, jsonkit.Wire())
 		if err != nil {
-			if logger != nil {
-				logger.DebugContext(
-					ctx,
-					"failed to marshal feature flag value for otel attribute",
-					slog.Any("error", err),
-				)
-			}
+			logger.DebugContext(
+				ctx,
+				"failed to marshal feature flag value for otel attribute",
+				slog.Any("error", err),
+			)
 		} else {
 			attributes = append(attributes, attribute.String("feature_flag.value", string(b)))
 		}

@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -120,7 +121,7 @@ func restoreGlobals(t *testing.T) {
 func traced(t *testing.T, svc *opentelemetry.OtelService) bool {
 	t.Helper()
 
-	svc.Install(t.Context(), slog.New(slog.DiscardHandler))
+	svc.Install(logctx.With(t.Context(), slog.New(slog.DiscardHandler)))
 
 	_, span := otel.Tracer(fixtures.PlaceholderTest).Start(t.Context(), spanName)
 	sampled := span.SpanContext().IsSampled()
@@ -272,7 +273,7 @@ func TestOtelService_Init_JaegerRemoteSampler(t *testing.T) {
 				JaegerSamplerMaxOperations:   42,
 			}))
 
-			svc.Install(t.Context(), slog.New(slog.DiscardHandler))
+			svc.Install(logctx.With(t.Context(), slog.New(slog.DiscardHandler)))
 
 			// the strategy of the server (a rate of 0) takes the place of the initial sampler, which samples everything
 			require.Eventually(t, func() bool {
@@ -395,7 +396,7 @@ func TestOtelService_Install(t *testing.T) {
 			require.NoError(t, svc.Init(t.Context(), &tt.settings))
 
 			obs, logs := slogutil.NewObserver(slog.LevelInfo)
-			svc.Install(t.Context(), obs)
+			svc.Install(logctx.With(t.Context(), obs))
 			otel.Handle(errTestError)
 
 			if tt.wantNoop {
@@ -762,7 +763,7 @@ func TestOtelService_Init_Errors(t *testing.T) {
 			require.ErrorContains(t, err, tt.wantErr)
 			assert.NotContains(t, err.Error(), tt.wantNotInError, "the error is the one of the step under test")
 
-			svc.Install(t.Context(), slog.New(slog.DiscardHandler))
+			svc.Install(logctx.With(t.Context(), slog.New(slog.DiscardHandler)))
 			assert.Equal(t, noop.NewTracerProvider(), otel.GetTracerProvider(), "no provider was created")
 		})
 	}

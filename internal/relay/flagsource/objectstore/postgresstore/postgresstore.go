@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -25,6 +26,9 @@ import (
 const (
 	// KeySuffix ends the key of a flag set: the table is the key without it.
 	KeySuffix = ".json"
+
+	// componentPostgres is the value of the component attribute of the lines of the store.
+	componentPostgres = "postgresstore"
 
 	// The default column names, the ones GO Feature Flag uses.
 	defaultFlagName = "flag_name"
@@ -144,7 +148,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		return nil, ErrClient
 	}
 
-	return &Store{pool: pool, columns: columns, timeout: timeout, logger: nilguard.LoggerOrDiscard(cfg.Logger)}, nil
+	return &Store{pool: pool, columns: columns, timeout: timeout, logger: logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentPostgres)}, nil
 }
 
 // poolConfig is the setting of the driver. The driver does not retry: the reader owns the retries and their budget, so
@@ -293,7 +297,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, objectstore.ErrTooLarge
 	}
 
-	set.report(ctx, s.logger, key.Table)
+	set.report(logctx.With(ctx, s.logger), key.Table)
 
 	return objectstore.Object{Bytes: set.body, ETag: etag}, nil
 }

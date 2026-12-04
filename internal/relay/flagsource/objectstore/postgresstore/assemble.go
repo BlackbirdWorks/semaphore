@@ -9,7 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // memberOverhead is what a member adds to the document at the least besides its name and value: the two quotes of the
@@ -111,8 +111,8 @@ func (b *builder) finish() (*flagSet, error) {
 
 // report logs what the file leaves out of the table, once for every state that is served (an unchanged table is
 // answered before this). It names the table and counts; nothing of a row.
-func (f *flagSet) report(ctx context.Context, logger *slog.Logger, table string) {
-	logger = nilguard.LoggerOrDiscard(logger)
+func (f *flagSet) report(ctx context.Context, table string) {
+	logger := logctx.From(ctx)
 
 	if f.notFlag > 0 {
 		logger.LogAttrs(ctx, slog.LevelError,

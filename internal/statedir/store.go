@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
@@ -147,9 +148,9 @@ func New(cfg Config) (*Store, error) {
 		fsys = NewOSFS()
 	}
 
-	logger := nilguard.LoggerOrDiscard(cfg.Logger)
+	logger := componentLogger(cfg.Logger)
 
-	root, err := openOwned(context.Background(), fsys, cfg.Dir, logger)
+	root, err := openOwned(logctx.With(context.Background(), logger), fsys, cfg.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -202,6 +203,15 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 	return root, nil
 }
 
+// componentLogger is the logger of the store: a child of the logger of the config that carries component=statedir (nil
+// discards).
+func componentLogger(logger *slog.Logger) *slog.Logger {
+	return logctx.Component(nilguard.LoggerOrDiscard(logger), componentStatedir)
+}
+
+// componentStatedir is the value of the component attribute of the lines of the store.
+const componentStatedir = "statedir"
+
 // openOwned is the one way to open a cache directory, for [New] and for a reopen by the writer. Nothing is created in
 // a directory before it is known to be ours:
 //
@@ -215,7 +225,7 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 //     (Windows, which has no lock either) the lock file is closed first. A failure to remove it is logged at warn
 //     level and never replaces the reason of the refusal.
 func openOwned( //nolint:ireturn // the FS seam returns an interface
-	ctx context.Context, fsys FS, dir string, log *slog.Logger,
+	ctx context.Context, fsys FS, dir string,
 ) (Root, error) {
 	root, err := openRoot(fsys, dir)
 	if err != nil {
@@ -238,7 +248,7 @@ func openOwned( //nolint:ireturn // the FS seam returns an interface
 
 	_, err = inspect(root)
 	if err != nil {
-		refuseLocked(ctx, root, release, created, log)
+		refuseLocked(ctx, root, release, created)
 
 		return nil, err
 	}
@@ -247,7 +257,7 @@ func openOwned( //nolint:ireturn // the FS seam returns an interface
 }
 
 // refuseLocked undoes a lock that was taken in a directory that turned out not to be ours.
-func refuseLocked(ctx context.Context, root Root, release func() error, created bool, log *slog.Logger) {
+func refuseLocked(ctx context.Context, root Root, release func() error, created bool) {
 	unlinkHeld := root.UnlinkWhileLocked()
 
 	var removeErr error
@@ -263,7 +273,7 @@ func refuseLocked(ctx context.Context, root Root, release func() error, created 
 	}
 
 	if removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-		log.LogAttrs(ctx, slog.LevelWarn, "cache directory: the lock file of a refused directory could not be removed",
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "cache directory: the lock file of a refused directory could not be removed",
 			slog.String("reason", "lock-file"))
 	}
 
@@ -340,9 +350,7 @@ func OpenOrDisable(cfg Config) (*Store, cachestate.Hooks, string) {
 		reason = DisabledParentSync
 	}
 
-	logger := nilguard.LoggerOrDiscard(cfg.Logger)
-
-	logger.LogAttrs(context.Background(), slog.LevelError,
+	componentLogger(cfg.Logger).LogAttrs(context.Background(), slog.LevelError,
 		"cache directory refused: the relay runs without one", slog.String("reason", reason))
 
 	status := cachestate.StateStatus{Restore: cachestate.RestoreDisabled, DisabledReason: reason}
@@ -377,7 +385,7 @@ func (s *Store) Close() error {
 // Run is the writer: it writes the snapshots queued by Save, one at a time, newest first (an older one that was
 // not written yet is replaced). It returns when ctx is done, after it wrote what is queued.
 func (s *Store) Run(ctx context.Context) {
-	logCtx := context.WithoutCancel(ctx)
+	logCtx := logctx.With(context.WithoutCancel(ctx), s.log)
 
 	for {
 		s.drain(logCtx)

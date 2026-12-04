@@ -12,11 +12,15 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 // DefaultChangeBuffer is the default size of the change channel.
 const DefaultChangeBuffer = 64
+
+// componentEngine is the value of the component attribute of the engine's lines.
+const componentEngine = "engine"
 
 // Hooks are injection points for tests and for the wiring PR. A nil hook is not called. Hooks run on the
 // engine goroutine: a blocking hook blocks the engine.
@@ -150,7 +154,7 @@ type Engine struct {
 // NewEngine returns an engine that stores into holder. svc validates the flags and owns the compiled-query
 // caches; the caller owns it. A nil logger discards.
 func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts ...Option) *Engine {
-	logger = nilguard.LoggerOrDiscard(logger)
+	logger = logctx.Component(nilguard.LoggerOrDiscard(logger), componentEngine)
 
 	eng := &Engine{
 		logger:    logger,
@@ -293,6 +297,9 @@ func (e *Engine) AwaitDecision(ctx context.Context, revision uint64) (Decision, 
 // behind. Run must be called once.
 func (e *Engine) Run(ctx context.Context) {
 	defer close(e.changes)
+
+	// the engine's own logger (a child that carries component=engine) is the one of every round
+	ctx = logctx.With(ctx, e.logger)
 
 	for {
 		var (
@@ -451,7 +458,7 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 	prior := e.disabledAdminKeys()
 
 	// the one store: a reader sees the old Runtime or the new one, never a mix
-	e.holder.store(ctx, e.logger, candidate)
+	e.holder.store(ctx, candidate)
 	e.cur = candidate
 	e.snapshot = candidate.Snapshot
 	e.heldByKey, e.heldSets, e.heldAdmin = e.nextByKey, e.nextSets, e.nextAdmin
