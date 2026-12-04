@@ -432,7 +432,7 @@ func kubernetesWatchInfo(watches []relaycore.KubernetesWatchStatus) []model.Kube
 	for _, one := range watches {
 		out = append(out, model.KubernetesWatchInfo{
 			Connection: one.Connection, State: one.Watch.State, Reason: one.Watch.Reason, Since: one.Watch.Since,
-			Events: one.Watch.Events, Streams: one.Watch.Streams,
+			Events: one.Watch.Events, Streams: one.Watch.Streams, StaleReads: one.Watch.StaleReads, InsecureTLS: one.InsecureTLS,
 		})
 	}
 

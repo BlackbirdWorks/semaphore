@@ -178,6 +178,8 @@ type Core struct {
 	state  *statedir.Store
 	// watched are the ConfigMap stores that [Core.Run] watches, by connection name.
 	watched map[string]*configmapstore.Store
+	// configMaps are all the ConfigMap stores, by connection name.
+	configMaps map[string]*configmapstore.Store
 	// limits are the request limits of the connections that have one, by connection name.
 	limits map[string]*ratelimit.Store
 	log    *slog.Logger
@@ -296,16 +298,27 @@ func (c *Core) requestLimits() []RequestLimitStatus {
 type KubernetesWatchStatus struct {
 	// Connection is the name of the connection.
 	Connection string `json:"connection"`
-	// Watch is the state of its watch.
+	// Watch is the state of its watch; the state is [configmapstore.WatchOff] when the watch is turned off.
 	Watch configmapstore.WatchStatus `json:"watch"`
+	// InsecureTLS is true when its kubeconfig file turns the verification of the API server certificate off.
+	InsecureTLS bool `json:"insecureTLS"`
 }
 
-// kubernetesWatches reads the watches of the ConfigMap connections, in name order.
+// kubernetesWatches reads the ConfigMap connections, in name order: their watch, or "off", and the TLS check.
 func (c *Core) kubernetesWatches() []KubernetesWatchStatus {
-	out := make([]KubernetesWatchStatus, 0, len(c.watched))
+	out := make([]KubernetesWatchStatus, 0, len(c.configMaps))
 
-	for _, name := range slices.Sorted(maps.Keys(c.watched)) {
-		out = append(out, KubernetesWatchStatus{Connection: name, Watch: c.watched[name].WatchStatus()})
+	for _, name := range slices.Sorted(maps.Keys(c.configMaps)) {
+		one := KubernetesWatchStatus{
+			Connection: name, Watch: configmapstore.WatchStatus{State: configmapstore.WatchOff},
+			InsecureTLS: c.configMaps[name].InsecureTLS(),
+		}
+
+		if watched, ok := c.watched[name]; ok {
+			one.Watch = watched.WatchStatus()
+		}
+
+		out = append(out, one)
 	}
 
 	return out

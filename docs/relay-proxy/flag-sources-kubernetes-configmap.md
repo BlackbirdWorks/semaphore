@@ -119,6 +119,18 @@ A watch on the ConfigMap tells the relay of a change at once. It is a hint, neve
 - A deleted ConfigMap, or a deleted data key, is gone at once: the flag set is removed in the pass that the event
   starts. A failed watch, a `403` and an API server that is down remove nothing: the last good flags are kept.
 - The watch does not count against `maxRequestsPerSecond`: it is one long request.
+- A change asks the change source for a pass of every flag source, not only of this ConfigMap's (the change source has
+  no per-connection nudge yet). A source whose last pass failed is not asked: a notification never makes the relay
+  call a store that is failing. A ConfigMap that changes often (any key bumps its version) therefore costs extra passes
+  on your other sources; set `watch: false` there.
+- The watch runs for every `kubernetesConfigMap` connection with `watch` on, also one that no flag set names yet.
+- Newest wins on the reads too: a read that answers an older `resourceVersion` of the same ConfigMap (same `uid`) than the
+  last one applied is refused (a retryable failure, the last good state is kept, counted as `staleReads` in `/info`).
+  Another `uid` (the ConfigMap was deleted and made again) is always new. If three reads in a row say the older version,
+  the cluster really went back (a restored etcd): the relay applies it and writes one warning.
+- A connection that dies without a close (a half-open connection) is noticed by the TCP keepalive of the relay (15 s probes)
+  within a few minutes, and the watch connects again; the poll covers the gap. A kubeconfig client also gets the HTTP/2
+  health check of client-go.
 - It is traced: each stream is a background span (`flagsource kubernetes watch`) with the request as its client span.
   No query, token or ConfigMap content is in a span or a log line.
 
@@ -126,15 +138,18 @@ A watch on the ConfigMap tells the relay of a change at once. It is a hint, neve
 |---|---|
 | The server closes the stream, or the connection breaks after events | Opens a stream again after about a second, from the last version |
 | `410 Gone`, or an error event for an old version | Starts again from the current state, which is told as one change |
+| Any other error event (`500`, `504`, `404`), or a stream that cannot be opened | A failure: the pause grows (1 s, 2 s, 4 s, up to a minute), one warning, state `retrying`. After three failed streams in a row the next one starts at the current state, so a version that the server never reaches (a restored etcd, a `504` "too large resource version") is given up |
 | `403` or `401` for the watch | One warning in the log, state `polling-only` in `/info`, a new try every five minutes (in case the role is fixed), the polls go on. No error loop |
 | The API server is down, a network error, `5xx` | One warning, state `retrying` in `/info`, a new try after 1 s, 2 s, 4 s, up to a minute, with jitter; the polls go on |
 | The ConfigMap is deleted | The change is read at once: the flag set is gone, as for a poll |
 | A data key is deleted | Same: the flag set of that key is gone |
 | The relay stops | The stream is closed with the run; nothing is left running |
 
-`/info` shows each watch under `kubernetesWatches`: the connection, its `state` (`starting`, `watching`, `retrying`,
-`polling-only`, `stopped`), the `reason` (`forbidden`, `unauthorized`, `unavailable`), the time of the last change of
-state (`since`), and the counts of `events` (changes that asked for a pass) and `streams` (streams opened). A watch that
+`/info` shows each `kubernetesConfigMap` connection under `kubernetesWatches`: the connection, its `state` (`off` for
+`watch: false`, `starting`, `watching`, `retrying`, `polling-only`, `stopped`), the `reason` (`forbidden`, `unauthorized`,
+`unavailable`), the time of the last change of state (`since`), the counts of `events` (changes that asked for a pass),
+`streams` (streams opened) and `staleReads`, and `insecureTLS` (true when the kubeconfig file turns the certificate check
+off). A watch that
 does not work never makes the relay not ready.
 
 The log lines of client-go (it logs through `klog`) go through the logger of the relay, at its level: the default level
@@ -184,6 +199,11 @@ flagSets:
 - An `exec` entry in a kubeconfig runs a command of the host (for example `aws eks get-token`, or `gke-gcloud-auth-plugin`)
   each time that client-go needs a token. It is not run in a sandbox and has the rights of the relay. What it runs is your
   responsibility: use a kubeconfig that you wrote or checked, and make it readable by the relay only.
+- The kubeconfig file is read once, at the start. A token file and an exec plugin's token are refreshed by client-go; a
+  client certificate (and anything else in the file) is not: restart the relay after you change the file.
+- The stderr of an exec plugin goes to the stderr of the relay (client-go does that), not through the logger of the relay.
+- `insecure-skip-tls-verify: true` in the file is honoured. The relay writes one warning at the start that names the
+  connection, and `/info` shows `insecureTLS: true` for it. Prefer `certificate-authority` or `certificate-authority-data`.
 - client-go sends the credentials of a kubeconfig to a server with `https` only: a cluster entry with a plain `http`
   server reads without credentials (and the relay allows `http` for a loopback address only).
 - The address, the token and the key of the file are never written to a log, an error, `/info`, `/readyz`, `/metrics` or

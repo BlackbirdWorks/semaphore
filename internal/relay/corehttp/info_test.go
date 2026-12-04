@@ -345,11 +345,15 @@ func TestInfo_KubernetesWatches(t *testing.T) {
 				}},
 				{Connection: "b", Watch: configmapstore.WatchStatus{
 					State: configmapstore.WatchPollingOnly, Reason: configmapstore.WatchReasonForbidden, Since: since,
-				}},
+					StaleReads: 2,
+				}, InsecureTLS: true},
 			},
 			want: []model.KubernetesWatchInfo{
 				{Connection: "a", State: "watching", Since: since, Events: 4, Streams: 2},
-				{Connection: "b", State: "polling-only", Reason: "forbidden", Since: since},
+				{
+					Connection: "b", State: "polling-only", Reason: "forbidden", Since: since, StaleReads: 2,
+					InsecureTLS: true,
+				},
 			},
 		},
 	}

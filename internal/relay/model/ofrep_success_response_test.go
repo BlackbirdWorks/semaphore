@@ -2,6 +2,7 @@ package model_test
 
 import (
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -261,4 +262,24 @@ func TestOFREPResponses_StoredValueSameBytes(t *testing.T) {
 			assert.Equal(t, string(want), string(got))
 		})
 	}
+}
+
+// errBrokenWriter is the failure of the writer of a test.
+var errBrokenWriter = errors.New("the writer is broken")
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errBrokenWriter }
+
+// A result that cannot be written is an error that names what was written, and not a short answer.
+func TestOFREPEvaluateSuccessResponse_WriteFails(t *testing.T) {
+	t.Parallel()
+
+	stored, err := flagstate.EncodeValue("value")
+	require.NoError(t, err)
+
+	resp := &model.OFREPEvaluateSuccessResponse{Key: "k", Value: stored, Reason: "STATIC", Variant: "A"}
+
+	err = jsonv2.MarshalWrite(brokenWriter{}, resp, jsonkit.Wire())
+	require.ErrorIs(t, err, errBrokenWriter)
 }

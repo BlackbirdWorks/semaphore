@@ -671,3 +671,154 @@ func TestNewConfigMapStore_Kubeconfig_BareServer(t *testing.T) {
 	_, err := onKubeconfig(t, path, "", nil)
 	require.NoError(t, err, "a server without a scheme is https, as for client-go")
 }
+
+// TestConfigMapStore_Watch_ErrorFrames: a server that answers every stream with an error frame is not asked once a
+// second for ever: the pause grows, one warning, state retrying.
+func TestConfigMapStore_Watch_ErrorFrames(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, nil, func(api *kubefake.Server) { api.ErrorFrames(500) })
+
+	for _, want := range []time.Duration{750 * time.Millisecond, 1500 * time.Millisecond, 3 * time.Second} {
+		assert.Equal(t, want, r.pause(t))
+		assert.Equal(t, configmapstore.WatchRetrying, r.store.WatchStatus().State)
+
+		if want < 3*time.Second {
+			r.resume(t)
+		}
+	}
+
+	assert.Len(t, warnings(r.logs), 1)
+
+	r.api.ErrorFrames(0)
+	r.resume(t)
+	r.opened(t)
+}
+
+// TestConfigMapStore_Watch_StuckVersion: a version that the server never reaches (a 504 for a too large version) is
+// given up after three failed streams: the fourth starts at the current state.
+func TestConfigMapStore_Watch_StuckVersion(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, nil)
+	r.opened(t)
+	r.event(t)
+
+	r.api.CloseWatches()
+	r.pause(t)
+	r.api.FailResume(504)
+	r.resume(t)
+
+	for range 3 {
+		r.pause(t)
+		r.resume(t)
+	}
+
+	r.opened(t)
+
+	watches := requestsOf(r.api)
+	require.Len(t, watches, 5)
+
+	for _, uri := range watches[1:4] {
+		assert.Contains(t, uri, "resourceVersion=")
+	}
+
+	assert.NotContains(t, watches[4], "resourceVersion", "after three failures: the current state")
+}
+
+// TestConfigMapStore_Get_StaleRead: an older version of the same ConfigMap is not applied, unless the cluster really
+// went back; another object (a new uid) is always new.
+func TestConfigMapStore_Get_StaleRead(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// versions are the versions the same ConfigMap is served at, one read each.
+		versions []int
+		// wantStale are the reads that fail with ErrStaleRead.
+		wantStale []bool
+		wantWarn  bool
+		recreate  bool
+	}{
+		{name: "an older version once, then a newer", versions: []int{12, 11, 13}, wantStale: []bool{false, true, false}},
+		{
+			name: "the same older version three times: the cluster went back", versions: []int{12, 11, 11, 11},
+			wantStale: []bool{false, true, true, false}, wantWarn: true,
+		},
+		{name: "equal versions", versions: []int{12, 12}, wantStale: []bool{false, false}},
+		{
+			name: "made again at a lower version", versions: []int{50}, recreate: true,
+			wantStale: []bool{false},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			api, srv := startAPI(t)
+			api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
+
+			store := storeOn(t, srv.URL, nil)
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			ctx := logctx.With(t.Context(), logger)
+
+			stale := uint64(0)
+
+			for i, version := range tt.versions {
+				api.SetVersion(nsName, cmName, version)
+
+				_, err := read(ctx, store, keyFlags, "")
+
+				if tt.wantStale[i] {
+					require.ErrorIs(t, err, configmapstore.ErrStaleRead, "read %d", i)
+
+					fetchErr, ok := errorAs(err)
+					require.True(t, ok)
+					assert.True(t, fetchErr.Retryable)
+
+					stale++
+
+					continue
+				}
+
+				require.NoError(t, err, "read %d", i)
+			}
+
+			if tt.recreate {
+				api.Create(nsName, cmName, map[string]string{keyFlags: "new object\n"}) // a lower version, another uid
+
+				got, err := read(ctx, store, keyFlags, "")
+				require.NoError(t, err, "a new uid is new at once")
+				assert.Equal(t, "new object\n", string(got.Bytes))
+			}
+
+			assert.Equal(t, stale, store.WatchStatus().StaleReads)
+			assert.Equal(t, tt.wantWarn, len(warnings(logs)) == 1)
+			assert.LessOrEqual(t, len(warnings(logs)), 1)
+		})
+	}
+}
+
+func TestConfigMapStore_Kubeconfig_InsecureTLS(t *testing.T) {
+	t.Parallel()
+
+	api, srv, _ := startTLS(t)
+	api.Create(nsName, cmName, map[string]string{keyFlags: "insecure\n"})
+
+	secure := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, ""), userOf("u", "t"), [3]string{kubeCtx, "c", "u"})
+	skipped := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, "")+"    insecure-skip-tls-verify: true\n", userOf("u", "t"),
+		[3]string{kubeCtx, "c", "u"})
+
+	store, err := onKubeconfig(t, secure, "", nil)
+	require.NoError(t, err)
+	assert.False(t, store.InsecureTLS())
+
+	store, err = onKubeconfig(t, skipped, "", nil)
+	require.NoError(t, err)
+	assert.True(t, store.InsecureTLS())
+
+	got, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err, "the certificate is not checked")
+	assert.Equal(t, "insecure\n", string(got.Bytes))
+}

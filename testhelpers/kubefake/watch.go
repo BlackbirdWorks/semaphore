@@ -123,14 +123,9 @@ func (s *Server) Emit(namespace, name, kind, resourceVersion string, data map[st
 
 // EmitError sends an ERROR event with a Status of that code to every open stream of the ConfigMap, and ends them.
 func (s *Server) EmitError(namespace, name string, code int) {
-	doc := encode(statusDoc{
-		Kind: kindStatus, APIVersion: "v1", Status: statusFailure, Reason: http.StatusText(code), Code: code,
-		Message: "a watch error",
-	})
-
 	s.mu.Lock()
 	streams := append([]*watchStream(nil), s.streams...)
-	s.broadcast(namespace, name, eventLine("ERROR", doc))
+	s.broadcast(namespace, name, errorLine(code, "a watch error"))
 	s.mu.Unlock()
 
 	for _, stream := range streams {
@@ -182,10 +177,14 @@ func (s *Server) serveWatch(w http.ResponseWriter, r *http.Request, namespace, n
 	expire := s.expire && r.URL.Query().Get("resourceVersion") != ""
 	s.expire = s.expire && !expire
 
-	if expire {
-		stream.queue = append(stream.queue, goneLine())
+	switch {
+	case s.streamError != 0:
+		stream.queue = append(stream.queue, errorLine(s.streamError, "a watch error"))
 		stream.closed = true
-	} else {
+	case expire:
+		stream.queue = append(stream.queue, errorLine(http.StatusGone, "too old resource version"))
+		stream.closed = true
+	default:
 		s.initial(stream, r.URL.Query())
 	}
 
@@ -268,11 +267,11 @@ func (s *Server) initial(stream *watchStream, query url.Values) {
 	}
 }
 
-// goneLine is the ERROR event of an expired resourceVersion.
-func goneLine() []byte {
+// errorLine is the ERROR event of a status.
+func errorLine(code int, message string) []byte {
 	return eventLine("ERROR", encode(statusDoc{
-		Kind: kindStatus, APIVersion: "v1", Status: statusFailure, Reason: "Expired", Code: http.StatusGone,
-		Message: "too old resource version",
+		Kind: kindStatus, APIVersion: "v1", Status: statusFailure, Reason: http.StatusText(code), Code: code,
+		Message: message,
 	}))
 }
 

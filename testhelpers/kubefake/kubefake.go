@@ -45,12 +45,14 @@ type state struct {
 	data            map[string]string
 	binaryData      map[string][]byte
 	resourceVersion string
+	uid             string
 }
 
 // metadata is the metadata of the document of a ConfigMap.
 type metadata struct {
 	Name            string `json:"name"`
 	Namespace       string `json:"namespace"`
+	UID             string `json:"uid"`
 	ResourceVersion string `json:"resourceVersion"`
 	Created         string `json:"creationTimestamp"`
 }
@@ -95,7 +97,12 @@ type Server struct {
 	gate    apifake.Gate
 	mu      sync.Mutex
 	version int
+	uids    int
 	failing int
+	// streamError is the code of the error frame that every new stream starts with, zero for none.
+	streamError int
+	// resumeFailing is the status of the watch requests that carry a resourceVersion, zero for none.
+	resumeFailing int
 	// watchFailing is the status of the watch requests only, zero for none.
 	watchFailing int
 	// expire makes the next watch request that carries a resourceVersion get a 410 event.
@@ -119,7 +126,12 @@ func (s *Server) Create(namespace, name string, data map[string]string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	entry := &state{data: map[string]string{}, binaryData: map[string][]byte{}, created: clock.Now()}
+	s.uids++
+
+	entry := &state{
+		data: map[string]string{}, binaryData: map[string][]byte{}, created: clock.Now(),
+		uid: "uid-" + strconv.Itoa(s.uids),
+	}
 	maps.Copy(entry.data, data)
 
 	kind := "ADDED"
@@ -215,6 +227,39 @@ func (s *Server) SkipVersions(n int) {
 	s.version += n
 }
 
+// SetVersion gives the ConfigMap that resourceVersion, which may be lower than the last one (a replica that is behind,
+// a restored etcd): the same object, the same uid, no event. It does nothing for a ConfigMap that is not there.
+func (s *Server) SetVersion(namespace, name string, version int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entry := s.maps[path(namespace, name)]
+	if entry == nil {
+		return
+	}
+
+	entry.resourceVersion = strconv.Itoa(version)
+	s.render(namespace, name, entry)
+}
+
+// ErrorFrames makes every new watch stream start with an ERROR event of that code (500, 504, 404 ...) and end: the
+// request is answered 200, the failure is in the stream. Zero ends it.
+func (s *Server) ErrorFrames(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.streamError = code
+}
+
+// FailResume makes the server answer the watch requests that carry a resourceVersion with the status (504 is the
+// answer of a version that is too large); a watch without one is served. Zero ends it.
+func (s *Server) FailResume(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.resumeFailing = status
+}
+
 // Fail makes the server answer every request with the status (401, 403, 500, ...) until it is called with zero.
 func (s *Server) Fail(status int) {
 	s.mu.Lock()
@@ -262,7 +307,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 
 	s.mu.Lock()
-	failing, watchFailing := s.failing, s.watchFailing
+	failing, watchFailing, resumeFailing := s.failing, s.watchFailing, s.resumeFailing
 	key := strings.TrimPrefix(r.URL.Path, "/")
 	namespace, name, watching := watchTarget(r)
 	known := s.maps[key] != nil
@@ -275,6 +320,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status(w, http.StatusUnauthorized, "Unauthorized", token)
 	case failing != 0:
 		status(w, failing, http.StatusText(failing), token)
+	case watching && resumeFailing != 0 && r.URL.Query().Get("resourceVersion") != "":
+		status(w, resumeFailing, http.StatusText(resumeFailing), token)
 	case watching && watchFailing != 0:
 		status(w, watchFailing, http.StatusText(watchFailing), token)
 	case watching:
@@ -293,10 +340,15 @@ func (s *Server) publish(namespace, name string, entry *state) {
 	s.version++
 	entry.resourceVersion = strconv.Itoa(s.version)
 
+	s.render(namespace, name, entry)
+}
+
+// render stores the document of the ConfigMap as it is now. The caller holds the lock.
+func (s *Server) render(namespace, name string, entry *state) {
 	doc, err := jsonv2.Marshal(configMapDoc{
 		Kind: "ConfigMap", APIVersion: "v1", Data: entry.data, BinaryData: entry.binaryData,
 		Metadata: metadata{
-			Name: name, Namespace: namespace, ResourceVersion: entry.resourceVersion,
+			Name: name, Namespace: namespace, UID: entry.uid, ResourceVersion: entry.resourceVersion,
 			Created: entry.created.UTC().Format(time.RFC3339),
 		},
 	}, jsonkit.Wire())

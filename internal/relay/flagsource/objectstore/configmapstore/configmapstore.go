@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"sync"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -89,6 +91,7 @@ type Store struct {
 	client    rest.Interface
 	closeIdle func()
 	watches   map[int]context.CancelFunc
+	insecure  bool
 	pause     poller.Waiter
 	jitter    func() float64
 	state     *watchState
@@ -119,6 +122,7 @@ func New(cfg *Config) (*Store, error) {
 	}
 
 	closeIdle := func() {}
+	insecure := restCfg.TLSClientConfig.Insecure
 
 	var kubeBase func() http.RoundTripper
 
@@ -170,10 +174,14 @@ func New(cfg *Config) (*Store, error) {
 
 	return &Store{
 		client: restClient, closeIdle: closeIdle, namespace: cfg.Namespace, name: cfg.ConfigMap, timeout: timeout,
-		watches: map[int]context.CancelFunc{}, state: &watchState{}, pause: cfg.Wait, jitter: cfg.Jitter,
+		watches: map[int]context.CancelFunc{}, state: &watchState{}, pause: cfg.Wait, jitter: cfg.Jitter, insecure: insecure,
 		tracing: cfg.Tracing,
 	}, nil
 }
+
+// InsecureTLS tells that the kubeconfig file of the store turns the verification of the API server certificate off
+// (insecure-skip-tls-verify): the owner of the store says so once at the start, and /info shows it.
+func (s *Store) InsecureTLS() bool { return s.insecure }
 
 // Format implements [fmt.Formatter]: every verb prints the ConfigMap and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
@@ -203,6 +211,7 @@ func (s *Store) CloseIdleConnections() { s.closeIdle() }
 type configMap struct {
 	Metadata struct {
 		Created         time.Time `json:"creationTimestamp"`
+		UID             string    `json:"uid"`
 		ResourceVersion string    `json:"resourceVersion"`
 	} `json:"metadata"`
 	Data       map[string]string `json:"data"`
@@ -276,7 +285,16 @@ func (s *Store) fetch(ctx context.Context) (*configMap, error) {
 		return nil, &objectstore.FetchError{Err: ErrNotConfigMap, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
-	s.state.noteRead(doc.Metadata.ResourceVersion)
+	taken, back := s.state.admit(doc.Metadata.UID, doc.Metadata.ResourceVersion)
+	if back {
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+			"the ConfigMap is at an older version than before, in several reads in a row: the cluster went back (a restored "+
+				"etcd?) and the older state is applied", slog.String("namespace", s.namespace), slog.String("configMap", s.name))
+	}
+
+	if !taken {
+		return nil, &objectstore.FetchError{Err: ErrStaleRead, Reason: objectstore.ReasonError, Retryable: true}
+	}
 
 	return &doc, nil
 }

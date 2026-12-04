@@ -35,6 +35,8 @@ const (
 	// WatchPollingOnly is the state of a watch that the API server refuses (403 or 401: the role has no watch verb):
 	// the polling alone finds the changes. The watch tries again at long intervals, in case the role is fixed.
 	WatchPollingOnly = "polling-only"
+	// WatchOff is the state of a connection whose watch is turned off (watch: false): the polling alone finds changes.
+	WatchOff = "off"
 	// WatchStopped is the state of a watch that ended with its context or with the store.
 	WatchStopped = "stopped"
 )
@@ -54,6 +56,8 @@ const (
 	// watchBase is the pause between two streams (grown after failures); the resume of a stream is never faster, so a
 	// server that closes every stream at once is not asked in a loop.
 	watchBase = time.Second
+	// watchResetAfter is the number of failed streams in a row after which the next one starts at the current state.
+	watchResetAfter = 3
 	// watchMaxPause caps the pause after failures.
 	watchMaxPause = time.Minute
 	// watchDeniedPause is the pause between two attempts that the API server refuses: a role is rarely fixed while the
@@ -81,13 +85,19 @@ type WatchStatus struct {
 	Events uint64 `json:"events"`
 	// Streams counts the streams that were opened, the first one included.
 	Streams uint64 `json:"streams"`
+	// StaleReads counts the reads that were refused because the API server answered an older version of the same
+	// ConfigMap than the last one applied (see [ErrStaleRead]).
+	StaleReads uint64 `json:"staleReads"`
 }
 
 // watchState is the shared status of the watch of a store, and the resourceVersion of its last read.
 type watchState struct {
 	read   string
+	uid    string
 	status WatchStatus
-	mu     sync.Mutex
+	// lower counts the reads in a row that were older than the last one applied.
+	lower int
+	mu    sync.Mutex
 }
 
 func (w *watchState) set(state, reason string) bool {
@@ -107,22 +117,47 @@ func (w *watchState) snapshot() WatchStatus {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	if w.status.State == "" {
-		return WatchStatus{State: WatchStarting}
+	snapshot := w.status
+	if snapshot.State == "" {
+		snapshot.State = WatchStarting
 	}
 
-	return w.status
+	return snapshot
 }
 
-// noteRead keeps the resourceVersion of the ConfigMap that a read returned: an event that is not newer says nothing
-// that the read does not hold.
-func (w *watchState) noteRead(version string) {
+// staleLimit is the number of reads in a row, of the same ConfigMap, that must all be older than the last one applied
+// before the store believes that the cluster really went back (an etcd restore) and applies them.
+const staleLimit = 3
+
+// ErrStaleRead is the cause of a read that answered an older version of the same ConfigMap (same uid, a lower
+// resourceVersion) than the last one applied: the last good state is kept and the read is tried again.
+var ErrStaleRead = errors.New("objectstore: the ConfigMap read is older than the last one applied")
+
+// admit decides whether a read is the newest state or goes back, and remembers it when it is taken. A ConfigMap with
+// another uid is a new object (deleted and made again): always taken. A version that is no number, or not lower, is
+// taken. A lower number of the same object is refused, until staleLimit reads in a row say it: the cluster went back, so
+// the read is taken and back is true (the caller warns once).
+func (w *watchState) admit(uid, version string) (ok, back bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
-	if version != "" && newer(version, w.read) {
-		w.read = version
+	if uid != w.uid || w.read == "" || newer(version, w.read) || version == w.read {
+		w.uid, w.read, w.lower = uid, version, 0
+
+		return true, false
 	}
+
+	w.lower++
+
+	if w.lower < staleLimit {
+		w.status.StaleReads++
+
+		return false, false
+	}
+
+	w.read, w.lower = version, 0
+
+	return true, true
 }
 
 // news tells whether an event of that resourceVersion is newer than the last read, and counts it when it is.
@@ -237,6 +272,8 @@ type watcher struct {
 	// current state.
 	version  string
 	failures int
+	// warned tells that the outage in progress has been said in the log.
+	warned bool
 }
 
 // outcome is how one stream ended.
@@ -332,12 +369,12 @@ func (w *watcher) read(ctx context.Context, dec *jsontext.Decoder) outcome {
 			return out
 		}
 
-		out.progress = true
-
 		switch change.Type {
 		case "ADDED", "MODIFIED", "DELETED":
+			out.progress = true
 			w.take(change.Object.Metadata.ResourceVersion)
 		case "BOOKMARK":
+			out.progress = true
 			w.advance(change.Object.Metadata.ResourceVersion)
 		case "ERROR":
 			return w.failed(&out, change.Object.Code)
@@ -406,13 +443,23 @@ func (w *watcher) pause(ctx context.Context, out outcome) time.Duration {
 	if out.err != nil && !out.progress {
 		w.failures++
 
-		if store.state.set(WatchRetrying, WatchReasonUnavailable) {
+		if w.failures >= watchResetAfter {
+			// the version may be one that the server will never reach (a restored etcd, a 504 "too large resource
+			// version"): start again from the current state, as after a 410
+			w.version = ""
+		}
+
+		// a stream that opens and ends in an error frame flips the state back and forth: one warning for the outage
+		if store.state.set(WatchRetrying, WatchReasonUnavailable) && !w.warned {
+			w.warned = true
+
 			w.log.LogAttrs(ctx, slog.LevelWarn,
 				"the ConfigMap watch is not available: changes are found by the polling until it is back",
 				store.where()...)
 		}
 	} else {
 		w.failures = 0
+		w.warned = false
 	}
 
 	backoff := poller.Backoff{Base: watchBase, Max: watchMaxPause, Floor: watchFloor, Rand: store.rand}

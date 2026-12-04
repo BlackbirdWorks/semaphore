@@ -203,3 +203,47 @@ func TestKubeServer_WatchFails(t *testing.T) {
 	elsewhere := openWatch(t, api, srv, "/api/v1/configmaps?watch=true&fieldSelector=metadata.name%3Dsets")
 	assert.Equal(t, http.StatusNotFound, elsewhere.resp.StatusCode, "only the ConfigMaps of a namespace are watched")
 }
+
+func TestKubeServer_VersionsAndFailures(t *testing.T) {
+	t.Parallel()
+
+	api := kubefake.New()
+	srv := httptest.NewServer(api)
+
+	t.Cleanup(srv.Close)
+
+	api.SetVersion(nsName, cmName, 5) // no ConfigMap: nothing happens
+	api.Create(nsName, cmName, nil)
+
+	first := decode(t, ask(t, srv, http.MethodGet, ""))
+	assert.NotEmpty(t, first.Metadata.UID)
+
+	// the same object at a lower version: same uid
+	api.SetVersion(nsName, cmName, 1)
+
+	same := decode(t, ask(t, srv, http.MethodGet, ""))
+	assert.Equal(t, "1", same.Metadata.ResourceVersion)
+	assert.Equal(t, first.Metadata.UID, same.Metadata.UID)
+
+	// made again: another object
+	api.Create(nsName, cmName, nil)
+	assert.NotEqual(t, first.Metadata.UID, decode(t, ask(t, srv, http.MethodGet, "")).Metadata.UID)
+
+	// a stream that starts with an error frame, and a resume that is refused
+	api.ErrorFrames(http.StatusGatewayTimeout)
+
+	framed := openWatch(t, api, srv, watchPath)
+	got, ok := framed.next(t)
+	require.True(t, ok)
+	assert.Equal(t, "ERROR", got.Type)
+	assert.Equal(t, http.StatusGatewayTimeout, got.Object.Code)
+
+	api.ErrorFrames(0)
+	api.FailResume(http.StatusGatewayTimeout)
+
+	refused := openWatch(t, api, srv, watchPath+"&resourceVersion=999")
+	assert.Equal(t, http.StatusGatewayTimeout, refused.resp.StatusCode)
+
+	served := openWatch(t, api, srv, watchPath)
+	assert.Equal(t, http.StatusOK, served.resp.StatusCode, "a watch without a version is served")
+}

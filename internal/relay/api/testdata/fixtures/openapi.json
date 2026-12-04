@@ -870,12 +870,20 @@
             "minimum": 0,
             "type": "integer"
           },
+          "insecureTLS": {
+            "type": "boolean"
+          },
           "reason": {
             "type": "string"
           },
           "since": {
             "format": "date-time",
             "type": "string"
+          },
+          "staleReads": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           },
           "state": {
             "type": "string"
@@ -890,7 +898,9 @@
           "connection",
           "state",
           "events",
-          "streams"
+          "streams",
+          "staleReads",
+          "insecureTLS"
         ],
         "type": "object"
       },

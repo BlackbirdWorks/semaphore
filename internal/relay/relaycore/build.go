@@ -53,6 +53,8 @@ type builtStores struct {
 	stores  map[string]objectstore.ObjectStore
 	listers map[string]objectstore.Lister
 	watched map[string]*configmapstore.Store
+	// configMaps are all the ConfigMap stores, whether their watch is on or not.
+	configMaps map[string]*configmapstore.Store
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
@@ -67,6 +69,8 @@ func objectStores(
 		stores:  make(map[string]objectstore.ObjectStore),
 		listers: make(map[string]objectstore.Lister),
 		watched: make(map[string]*configmapstore.Store),
+
+		configMaps: make(map[string]*configmapstore.Store),
 	}
 	set := &storeSetting{opts: opts, factory: factory, providers: providers, now: now, built: built}
 
@@ -162,6 +166,8 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 		}
 
 		set.built.stores[name] = store
+
+		set.built.configMaps[name] = store
 
 		if conn.ConfigMap.WatchEnabled() {
 			set.built.watched[name] = store
