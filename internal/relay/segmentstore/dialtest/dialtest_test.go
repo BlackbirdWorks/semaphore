@@ -33,7 +33,7 @@ func TestRun(t *testing.T) {
 
 		dialtest.Run(t, dialtest.Suite{
 			Kind: valkeydial.New(), Unavailable: valkeysegment.ErrUnavailable,
-			Settings: "forceSingleClient: true, timeouts: {connect: 200ms}",
+			Settings: "forceSingleClient: true",
 		})
 	})
 }

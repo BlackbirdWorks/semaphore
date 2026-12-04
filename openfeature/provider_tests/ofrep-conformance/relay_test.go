@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -284,7 +285,8 @@ func waitReadyz(t *testing.T, baseURL string) {
 	ctx, cancel := context.WithTimeout(t.Context(), relayReadyTimeout)
 	defer cancel()
 
-	client := &http.Client{Timeout: relayReadyTimeout}
+	client := testclient.New(t)
+	client.Timeout = relayReadyTimeout
 
 	for {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/readyz", http.NoBody)

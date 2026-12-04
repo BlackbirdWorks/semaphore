@@ -338,7 +338,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	require.NoError(t, err)
 	req.Header.Add(protocol.HeaderAuthorization, bearerTest)
 	req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-	response, err := (&http.Client{}).Do(req)
+	response, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = response.Body.Close() }()
@@ -351,7 +351,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	require.NoError(t, err)
 	req.Header.Add(protocol.HeaderAuthorization, bearerTest)
 	req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-	response, err = (&http.Client{}).Do(req)
+	response, err = testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = response.Body.Close() }()
@@ -364,7 +364,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	require.NoError(t, err)
 	req.Header.Add(protocol.HeaderAuthorization, bearerTest)
 	req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-	response, err = (&http.Client{}).Do(req)
+	response, err = testclient.New(t).Do(req)
 	require.NoError(t, err)
 
 	defer func() { _ = response.Body.Close() }()
@@ -556,7 +556,7 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 					request.Header.Add(protocol.HeaderAuthorization, protocol.BearerPrefix+tt.configAPIKeys.Admin[0])
 				}
 
-				return (&http.Client{}).Do(request)
+				return testclient.New(t).Do(request)
 			})
 	})
 }
@@ -1274,7 +1274,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 		"application/vnd.google.protobuf;proto=io.prometheus.client.MetricFamily;encoding=delimited",
 	)
 
-	client := &http.Client{}
+	client := testclient.New(t)
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 

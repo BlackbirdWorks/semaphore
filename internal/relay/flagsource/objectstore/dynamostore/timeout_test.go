@@ -17,11 +17,13 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/dynamostore"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // pageTransport passes the requests on and notes the time that is left of the deadline of each; the request that
 // stallAt names (counted from 1, zero for none) never gets an answer until its context ends.
 type pageTransport struct {
+	next    http.RoundTripper
 	left    []time.Duration
 	mu      sync.Mutex
 	stallAt int
@@ -46,7 +48,7 @@ func (p *pageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("context: %w", context.Cause(req.Context()))
 	}
 
-	got, err := http.DefaultTransport.RoundTrip(req)
+	got, err := p.next.RoundTrip(req)
 	if err != nil {
 		return got, fmt.Errorf("round trip: %w", err)
 	}
@@ -117,7 +119,7 @@ func TestStore_Get_RequestTimeoutIsPerPage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			transport := &pageTransport{}
+			transport := &pageTransport{next: testclient.New(t).Transport}
 			store := pagedStore(t, 5, transport, tt.opts...)
 
 			_, err := read(t.Context(), store, keyFlags, "")
