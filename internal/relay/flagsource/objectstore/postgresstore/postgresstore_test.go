@@ -598,3 +598,38 @@ func TestPostgresStore_Get_Limit(t *testing.T) {
 		})
 	}
 }
+
+// The line of the rows that are left out comes when they appear and when their number changes: a poll of the same
+// state logs nothing, and it comes again after the condition cleared and came back.
+func TestPostgresStore_Get_LeftOutIsLoggedOnChange(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := capturedLogger()
+	srv, store := fakeStore(t, func(cfg *postgresstore.Config) { cfg.Logger = logger })
+
+	steps := []struct {
+		name      string
+		rows      []pgfake.Row
+		wantLines int
+	}{
+		{name: "one row left out", rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")}, wantLines: 1},
+		{name: "the same state", rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")}, wantLines: 1},
+		{
+			name: "two rows left out", wantLines: 2,
+			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]"), pgfake.JSON("string", `"x"`)},
+		},
+		{name: "clean again", rows: []pgfake.Row{pgfake.JSON(flagA, "{}")}, wantLines: 2},
+		{
+			name: "one row left out again", wantLines: 3,
+			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")},
+		},
+	}
+
+	for _, step := range steps {
+		srv.Define("", table, pgfake.DefaultColumns(), step.rows...)
+
+		_, err := read(t.Context(), store, keyFlags, "")
+		require.NoError(t, err, step.name)
+		assert.Equal(t, step.wantLines, strings.Count(logs.String(), "postgresql table: "), step.name)
+	}
+}

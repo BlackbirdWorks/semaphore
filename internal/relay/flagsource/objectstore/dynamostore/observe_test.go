@@ -136,14 +136,14 @@ func TestStore_Logging(t *testing.T) {
 		{
 			name:      "items that are no flags are counted",
 			items:     []string{itemA, `{"x":{"S":"` + marker + `"}}`, `{"flag":{"S":"b"},"blob":{"B":"AAEC"}}`},
-			wantLines: 2, wantLogs: []string{"left out", `"items":2`, `"table":"flags"`, `"connection":"flags-db"`},
+			wantLines: 1, wantLogs: []string{"left out", `"items":2`, `"table":"flags"`, `"connection":"flags-db"`},
 		},
 		{
 			name: "a name used twice is warned about",
 			items: []string{
 				`{"flag":{"S":"a"},"v":{"S":"` + marker + `"}}`, `{"flag":{"S":"a"},"v":{"S":"0"}}`,
 			},
-			wantLines: 2, wantLogs: []string{"used by several items", `"replaced":1`},
+			wantLines: 1, wantLogs: []string{"used by several items", `"replaced":1`},
 		},
 	}
 
@@ -162,11 +162,12 @@ func TestStore_Logging(t *testing.T) {
 			first, err := read(t.Context(), store, keyFlags, "")
 			require.NoError(t, err)
 
-			// the same table again: not modified, and the line is logged again
+			// the same table again: not modified, and the line is not logged again
 			_, err = read(t.Context(), store, keyFlags, first.ETag)
 			require.ErrorIs(t, err, objectstore.ErrNotModified)
 
-			assert.Equal(t, tt.wantLines, strings.Count(out.String(), "dynamodb table: "), "one line at every read")
+			assert.Equal(t, tt.wantLines, strings.Count(out.String(), "dynamodb table: "),
+				"one line when the condition appears, none at the next poll")
 			assert.NotContains(t, out.String(), marker)
 			assert.NotContains(t, out.String(), secretKey)
 
@@ -193,4 +194,39 @@ func lastLine(text string) string {
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 
 	return lines[len(lines)-1]
+}
+
+// The line of the items that are left out comes again when their number changes, and after the condition cleared and
+// came back: a poll of the same state logs nothing.
+func TestStore_Logging_OnChange(t *testing.T) {
+	t.Parallel()
+
+	bad := `{"x":{"S":"` + marker + `"}}`
+
+	out := &lockedBuffer{}
+	logger := slog.New(slog.NewJSONHandler(out, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	srv := dynamofake.New(t)
+	store := dynamostore.New(factoryOn(t, srv.URL(), settings{}), connName, logger)
+
+	// wantLines counts the lines written so far, not the ones of the step
+	steps := []struct {
+		name      string
+		items     []string
+		wantLines int
+	}{
+		{name: "one item left out", items: []string{itemA, bad}, wantLines: 1},
+		{name: "the same state", items: []string{itemA, bad}, wantLines: 1},
+		{name: "two items left out", items: []string{itemA, bad, `{"y":{"N":"1"}}`}, wantLines: 2},
+		{name: "clean again", items: []string{itemA}, wantLines: 2},
+		{name: "one item left out again", items: []string{itemA, bad}, wantLines: 3},
+	}
+
+	for _, step := range steps {
+		srv.SetTable(table, step.items...)
+
+		_, err := read(t.Context(), store, keyFlags, "")
+		require.NoError(t, err, step.name)
+		assert.Equal(t, step.wantLines, strings.Count(out.String(), "dynamodb table: "), step.name)
+	}
 }
