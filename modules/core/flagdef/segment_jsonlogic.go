@@ -301,7 +301,7 @@ func (r *Rule) evaluateJSONLogicSegments(compiled *compiledQuery, queryCtx *quer
 			slog.LevelError,
 			"error while evaluating the jsonlogic query",
 			slog.String(queryName, query),
-			slog.Any(errorLiteral, err.Error()),
+			slog.Any(errorLiteral, err),
 		)
 
 		return false

@@ -49,7 +49,7 @@ func (c *ServiceImpl) Notify(oldCache, newCache map[string]flagdef.Flag, log *sl
 
 				err := notif.Notify(diff)
 				if err != nil {
-					log.Error("error while calling the notifier", slog.Any("error", err.Error()))
+					log.Error("error while calling the notifier", slog.Any("error", err))
 				}
 			}()
 		}

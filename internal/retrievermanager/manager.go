@@ -133,14 +133,14 @@ func (m *Manager) StartPolling(ctx context.Context) {
 			m.logger.ErrorContext(
 				ctx,
 				"Error while updating the cache.",
-				slog.Any(errorLiteral, err.Error()),
+				slog.Any(errorLiteral, err),
 			)
 		}
 
 		return err
 	})
 	if err != nil && (loopCtx.Err() == nil || poller.Refused(err)) {
-		m.logger.ErrorContext(ctx, "The polling loop did not run.", slog.Any(errorLiteral, err.Error()))
+		m.logger.ErrorContext(ctx, "The polling loop did not run.", slog.Any(errorLiteral, err))
 	}
 }
 
@@ -239,7 +239,7 @@ func (m *Manager) ForceRefresh(ctx context.Context) bool {
 		m.logger.ErrorContext(
 			ctx,
 			"Error while force updating the cache.",
-			slog.Any(errorLiteral, err.Error()),
+			slog.Any(errorLiteral, err),
 		)
 
 		return false
@@ -320,7 +320,7 @@ func (m *Manager) handleFirstRetrieverError(ctx context.Context, err error) erro
 	default:
 		// We accept to start with a retriever error, we will serve only default value
 		m.logger.ErrorContext(ctx, "Impossible to retrieve the flags, starting with the "+
-			"retriever error", slog.Any(errorLiteral, err.Error()))
+			"retriever error", slog.Any(errorLiteral, err))
 	}
 
 	return nil

@@ -194,14 +194,14 @@ func (c *ManagerImpl) PersistCache(oldCache, newCache map[string]flagdef.Flag) {
 
 		data, err := yaml.Marshal(newCache)
 		if err != nil {
-			c.logger.Error("Error while marshalling flags to persist", slog.Any("error", err.Error()))
+			c.logger.Error("Error while marshalling flags to persist", slog.Any("error", err))
 
 			return
 		}
 
 		err = os.WriteFile(c.persistentFlagConfigurationFile, data, 0o600)
 		if err != nil {
-			c.logger.Error("Error while writing flags to file", slog.Any("error", err.Error()))
+			c.logger.Error("Error while writing flags to file", slog.Any("error", err))
 
 			return
 		}
