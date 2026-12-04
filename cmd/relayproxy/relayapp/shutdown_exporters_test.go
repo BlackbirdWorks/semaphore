@@ -273,13 +273,14 @@ func TestShutdownCutsAHungExporterAtTheEndOfItsWindow(t *testing.T) {
 	assert.Equal(t, 1, rig.awaitCode(), "an exporter was cut")
 	awaitClosed(t, backend.abandoned, "the request to the backend was not cancelled", rig)
 
+	// the instance goroutine logs after the shutdown returned: the log is read once every goroutine of the relay ended
+	assertNoLeft(t, rig)
+
 	log := rig.stderr.String()
 	assert.Contains(t, log, "the exporter was abandoned at the end of its drain window")
 	assert.Contains(t, log, `"pending":1`)
 	assert.Contains(t, log, "shutdown: exporters were cut at the end of their window")
 	assert.Zero(t, backend.events.Load())
-
-	assertNoLeft(t, rig)
 }
 
 // The second signal during the window of the exporters stops everything at once.
