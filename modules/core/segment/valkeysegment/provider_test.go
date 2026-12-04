@@ -2,8 +2,10 @@ package valkeysegment_test
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"math"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -840,13 +842,20 @@ func TestNewAndDial(t *testing.T) {
 	)
 	require.ErrorIs(t, err, valkeysegment.ErrInvalidOptions)
 
+	// the dial itself fails, with an error that names the address: no port is involved, so no parallel test can
+	// answer on it
+	const addr = "valkey.test.invalid:6379"
+
 	opt := srv.clientOption()
-	srv.stop()
+	opt.InitAddress = []string{addr}
+	opt.DialCtxFn = func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
+		return nil, fmt.Errorf("%w: %s", errRefusedDial, addr)
+	}
 
 	_, err = valkeysegment.Dial(opt, nil)
 	require.ErrorIs(t, err, valkeysegment.ErrInit)
 	require.ErrorIs(t, err, valkeysegment.ErrUnavailable)
-	assert.NotContains(t, err.Error(), srv.addr(), "an error never holds the address")
+	assert.NotContains(t, err.Error(), addr, "an error never holds the address")
 }
 
 func TestOptionsValidation(t *testing.T) {
