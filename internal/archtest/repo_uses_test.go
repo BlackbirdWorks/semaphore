@@ -131,8 +131,8 @@ func TestImportedUses(t *testing.T) {
 // TestSyncPool_Repository fails when non-test code outside pkgs/slogkit uses a [sync.Pool]. A pool keeps what it was
 // last given until a collection, so request content (an evaluation context, a member id, a body) must never sit in
 // one: such data is plain memory that the garbage collector takes. The log handler is the one exception: its buffer
-// holds one bounded log line, is taken and returned inside a single call, and has no request content outside it.
-// There is no allow-list.
+// holds one bounded log line, is taken and returned inside a single call, and keeps only the last log line, which is
+// already in the log. There is no allow-list.
 func TestSyncPool_Repository(t *testing.T) {
 	t.Parallel()
 

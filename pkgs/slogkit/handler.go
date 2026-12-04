@@ -62,8 +62,9 @@ const (
 // core is what the handlers derived from each other (With, WithGroup) share.
 type core struct {
 	out io.Writer
-	// pool is the one sync.Pool that non-test code may have (internal/archtest): it holds a bounded log-line buffer
-	// that a call takes and returns inside itself, so it never keeps request content between calls.
+	// pool is the one sync.Pool that non-test code may have (internal/archtest): it holds a log-line buffer of at most
+	// maxPooledBuffer bytes that Handle takes and returns inside itself. What stays in it until the next line
+	// overwrites it is the last log line, which is already in the log: no request body or evaluation context is.
 	pool sync.Pool
 	// sites caches the call site of each program counter, see callSite.
 	sites   map[uintptr]string

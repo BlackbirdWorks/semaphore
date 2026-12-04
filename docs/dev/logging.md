@@ -81,5 +81,5 @@ the buffer of a bulk evaluation, the maps of the targeting queries, the plan of 
 was last given until a collection, and the extra allocations are accepted for the safety.
 
 `internal/archtest` fails for a `sync.Pool` in non-test code outside `pkgs/slogkit`; there is no allow-list. The log
-handler is the one exception: its buffer holds one bounded log line, is taken and returned inside a single call, and
-never sees request data outside it.
+handler is the one exception: its buffer holds one bounded log line (at most 16 KiB), is taken and returned inside a
+single call, and keeps nothing but the last log line until the next one overwrites it, which is already in the log.
