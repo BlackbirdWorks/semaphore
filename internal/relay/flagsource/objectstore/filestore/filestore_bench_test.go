@@ -4,6 +4,7 @@ package filestore_test
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -85,7 +86,7 @@ func pseudoBytes(size int) []byte {
 		state ^= state << 13
 		state ^= state >> 7
 		state ^= state << 17
-		out[i] = byte(state)
+		out[i] = byte(state & math.MaxUint8)
 	}
 
 	return out

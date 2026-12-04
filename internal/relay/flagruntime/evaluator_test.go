@@ -507,7 +507,7 @@ func TestEvaluator_ConcurrentReadersAndSwaps(t *testing.T) {
 		)
 	}
 	build := func(gen int) *flagruntime.Content {
-		return content(uint64(gen), objs{
+		return content(uint64(max(gen, 0)), objs{
 			flagsName: obj(flagruntime.KindFlags, flagsOf(gen)),
 			setsName:  setsObj(t, fset("a", src(flagsName), keyA), fset("b", src(flagsName), keyB)),
 		})

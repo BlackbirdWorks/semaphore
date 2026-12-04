@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -209,7 +210,12 @@ func TestSSEServiceSlowReaderOnARealSocket_LatestWins(t *testing.T) {
 		assert.IsIncreasing(t, fastIDs)
 
 		// the slow client held at most one event in its socket and one waiting for it: the others were superseded
-		assert.GreaterOrEqual(t, int(staleSSE(limiter)), tcpEvents-2, "events that took the place of one that waited")
+		assert.GreaterOrEqual(
+			t,
+			int(min(staleSSE(limiter), math.MaxInt64)),
+			tcpEvents-2,
+			"events that took the place of one that waited",
+		)
 
 		// the slow client reads again: it gets the newest change last, in order, and not every change
 		slowIDs := readSlowIDs(t, slowReader, last)

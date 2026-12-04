@@ -87,7 +87,7 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 			svc.Baseline(client, tt.baseline)
 
 			for _, snapshot := range tt.swaps {
-				svc.BroadcastChange("set", snapshot, swapDiff("f"+string(rune('0'+snapshot))))
+				svc.BroadcastChange("set", snapshot, swapDiff("f"+digit(snapshot)))
 			}
 
 			for _, flag := range tt.want {

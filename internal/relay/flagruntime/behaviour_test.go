@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,12 +25,12 @@ import (
 func generationContent(t *testing.T, gen uint64, sets int) *flagruntime.Content {
 	t.Helper()
 
-	objects := objs{"common": flagsObj(int(gen), "c", "d")}
+	objects := objs{"common": flagsObj(int(min(gen, math.MaxInt64)), "c", "d")}
 	flagSets := make([]flagspec.FlagSet, 0, sets)
 
 	for i := range sets {
 		object := fmt.Sprintf("own-%d", i)
-		objects[object] = flagsObj(int(gen), "a", "b")
+		objects[object] = flagsObj(int(min(gen, math.MaxInt64)), "a", "b")
 		flagSets = append(
 			flagSets,
 			fset(fmt.Sprintf("s%d", i), src("common", object), fmt.Sprintf("key-%d-s%d", gen, i)),
@@ -163,8 +164,8 @@ func checkOneGeneration(t *testing.T, current *flagruntime.Runtime, sets int) {
 	assert.Equal(t, current.Snapshot, current.Status.Snapshot)
 
 	// the status tree is the one of the same generation: the objects hold the checksums of this generation
-	own := flagspec.ChecksumOf(flagsYAML(int(current.Generation), "a", "b")).Value
-	common := flagspec.ChecksumOf(flagsYAML(int(current.Generation), "c", "d")).Value
+	own := flagspec.ChecksumOf(flagsYAML(int(min(current.Generation, math.MaxInt64)), "a", "b")).Value
+	common := flagspec.ChecksumOf(flagsYAML(int(min(current.Generation, math.MaxInt64)), "c", "d")).Value
 
 	assert.Len(t, current.Status.Objects, sets+2)
 	assert.Len(t, current.Status.FlagSets, sets)

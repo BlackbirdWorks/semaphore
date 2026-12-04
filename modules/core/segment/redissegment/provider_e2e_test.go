@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -712,7 +713,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
 			assert.Equal(t, tt.wantCanceled, stats.Canceled)
-			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
+			assert.Len(t, stats.Failures, int(min(tt.wantTimeouts, math.MaxInt64)), "no other class moved")
 		})
 	}
 }

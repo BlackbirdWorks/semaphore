@@ -217,7 +217,7 @@ func pubsubSink(t *testing.T) *eventSink {
 
 			return out
 		},
-		release: func() { srv.Close() },
+		release: func() { _ = srv.Close() },
 	}
 }
 

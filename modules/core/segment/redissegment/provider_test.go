@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -698,10 +699,10 @@ func TestContainsObserver(t *testing.T) {
 
 			stats := counters.Snapshot()
 			assert.Equal(t, uint64(1), stats.Calls)
-			assert.Equal(t, uint64(tt.wantObserved.Lookups), stats.Lookups)
-			assert.Equal(t, uint64(tt.wantObserved.Answered), stats.Answered)
-			assert.Equal(t, uint64(tt.wantObserved.Unknown), stats.Unknown)
-			assert.Equal(t, uint64(tt.wantObserved.RoundTrips), stats.RoundTrips)
+			assert.Equal(t, uint64(max(tt.wantObserved.Lookups, 0)), stats.Lookups)
+			assert.Equal(t, uint64(max(tt.wantObserved.Answered, 0)), stats.Answered)
+			assert.Equal(t, uint64(max(tt.wantObserved.Unknown, 0)), stats.Unknown)
+			assert.Equal(t, uint64(max(tt.wantObserved.RoundTrips, 0)), stats.RoundTrips)
 			assert.GreaterOrEqual(t, stats.Duration, callStep)
 			assert.Equal(t, tt.wantStatsFail, stats.Failures)
 		})
@@ -1275,7 +1276,7 @@ func TestCallEndings(t *testing.T) {
 
 			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
 			assert.Equal(t, tt.wantCanceled, stats.Canceled)
-			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
+			assert.Len(t, stats.Failures, int(min(tt.wantTimeouts, math.MaxInt64)), "no other class moved")
 		})
 	}
 }

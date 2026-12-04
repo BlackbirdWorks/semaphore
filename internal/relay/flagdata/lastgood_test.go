@@ -284,7 +284,7 @@ func TestConsumer_RandomHistoriesAgreeOnOwners(t *testing.T) {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			t.Parallel()
 
-			rnd := prng(seed*7919 + 1)
+			rnd := prng(max(seed*7919+1, 0))
 			specs := []*fileSpec{
 				{key: "sets/f0.yaml", name: "f0", rank: 1}, {key: "sets/f1.yaml", name: "f1", rank: 1},
 				{key: "sets/f2.yaml", name: "f2", rank: 2}, {key: "sets/f3.yaml", name: "f3", rank: 2},

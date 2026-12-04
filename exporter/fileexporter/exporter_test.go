@@ -847,7 +847,7 @@ func TestFile_Export_OutputDir(t *testing.T) {
 					t.Skip("directory permissions are not enforced the same way on Windows")
 				}
 
-				err := os.MkdirAll(fields.OutputDir, 0o755)
+				err := os.MkdirAll(fields.OutputDir, 0o750)
 				require.NoError(t, err)
 				err = os.Chmod(fields.OutputDir, 0o000) // Remove all permissions
 				assert.NoError(t, err)
@@ -893,7 +893,7 @@ func TestFile_Export_OutputDir(t *testing.T) {
 				// Only the dedicated parent of this case loses its permissions, the other
 				// cases of this table run in parallel in sibling directories of tempDir.
 				parent := filepath.Dir(fields.OutputDir)
-				err := os.MkdirAll(parent, 0o755)
+				err := os.MkdirAll(parent, 0o750)
 				require.NoError(t, err)
 				err = os.Chmod(parent, 0o000) // Remove all permissions
 				assert.NoError(t, err)

@@ -285,7 +285,10 @@ func TestSSEServiceALateClientEndsOnTheNewestState(t *testing.T) {
 				for _, snapshot := range tt.published {
 					require.NoError(
 						t,
-						svc.BroadcastConfigChange(resumeStream, change("s"+string(rune('0'+snapshot)), snapshot)),
+						svc.BroadcastConfigChange(
+							resumeStream,
+							change("s"+digit(snapshot), snapshot),
+						),
 					)
 				}
 

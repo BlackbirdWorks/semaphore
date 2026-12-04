@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -372,8 +373,18 @@ func TestBadKey_Flood(t *testing.T) {
 
 	assert.Equal(t, baseSeries, midSeries, "the number of series after 100k distinct keys")
 	assert.Equal(t, baseSeries, endSeries, "the number of series after 200k distinct keys")
-	assert.Less(t, int64(midHeap)-int64(baseHeap), int64(maxGrowth), "heap growth after 100k distinct keys")
-	assert.Less(t, int64(endHeap)-int64(baseHeap), int64(maxGrowth), "heap growth after 200k distinct keys")
+	assert.Less(
+		t,
+		int64(min(midHeap, math.MaxInt64))-int64(baseHeap),
+		int64(maxGrowth),
+		"heap growth after 100k distinct keys",
+	)
+	assert.Less(
+		t,
+		int64(min(endHeap, math.MaxInt64))-int64(baseHeap),
+		int64(maxGrowth),
+		"heap growth after 200k distinct keys",
+	)
 }
 
 // wireBodySize is the size of the body that a refused raw request offers to the server.

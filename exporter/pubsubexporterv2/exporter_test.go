@@ -249,7 +249,7 @@ func newTestServer(ctx context.Context, t *testing.T, projectID, topic string) *
 
 	server := pstest.NewServer()
 
-	t.Cleanup(func() { server.Close() })
+	t.Cleanup(func() { _ = server.Close() })
 
 	conn := dial(t, server)
 

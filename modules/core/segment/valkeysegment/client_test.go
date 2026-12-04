@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"os"
 	"slices"
@@ -416,8 +417,13 @@ func TestMaxClusterConcurrency(t *testing.T) {
 					require.Fail(t, "the calls did not reach the bound")
 				}
 			} else {
-				require.Eventually(t, func() bool { return gate.inflight.Load() == int32(tt.sets) },
-					closeBound, time.Millisecond, "every set is in flight at once")
+				require.Eventually(
+					t,
+					func() bool { return gate.inflight.Load() == int32(min(max(tt.sets, math.MinInt32), math.MaxInt32)) },
+					closeBound,
+					time.Millisecond,
+					"every set is in flight at once",
+				)
 			}
 
 			// the bound holds while the first calls are held: no call beyond it has started
@@ -1095,7 +1101,7 @@ func TestCallEndings(t *testing.T) {
 
 			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
 			assert.Equal(t, tt.wantCanceled, stats.Canceled)
-			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
+			assert.Len(t, stats.Failures, int(min(tt.wantTimeouts, math.MaxInt64)), "no other class moved")
 		})
 	}
 }

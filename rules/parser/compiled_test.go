@@ -573,7 +573,7 @@ func genScalar(r *rand.Rand, choice int) (any, bool) {
 	case 2:
 		return int64(r.Intn(6)), true
 	case 3:
-		return int32(r.Intn(6)), true
+		return int32(min(max(r.Intn(6), math.MinInt32), math.MaxInt32)), true
 	case 4:
 		return 2.5, true
 	case 5:
