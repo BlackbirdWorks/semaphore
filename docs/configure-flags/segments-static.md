@@ -50,7 +50,7 @@ the next look at the bucket.
 
 ```go
 catalog, err := segment.NewCatalog(
-    segment.Definition{Name: "beta-users", Type: segment.TypeFile},
+    segment.Definition{Name: "beta-users"},
 )
 // ...
 client, err := semaphore.New(&semaphore.Config{

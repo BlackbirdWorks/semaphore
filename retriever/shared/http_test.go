@@ -42,7 +42,7 @@ func TestCallHTTPAPI_ErrorsDoNotLeakURL(t *testing.T) {
 			name:    "transport error",
 			url:     "https://user:SECRETMARKER@flags.example.com/f?token=SECRETMARKER",
 			method:  http.MethodGet,
-			wantErr: `calling the HTTP API: Get "[REDACTED]": connection refused`,
+			wantErr: `calling the HTTP API: Get "https://flags.example.com/f": connection refused`,
 		},
 		{
 			name:    "unparsable url (invalid port)",

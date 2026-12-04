@@ -302,8 +302,8 @@ func staticCatalog(t *testing.T) *segment.Catalog {
 
 	catalog, err := segment.NewCatalogWithSets(
 		map[string]*segment.MemberSet{segBeta: segment.NewMemberSet([]string{keyAlice})},
-		segment.Definition{Name: segBeta, Type: segment.TypeFile},
-		segment.Definition{Name: segChurned, Type: segment.TypeRedis},
+		segment.Definition{Name: segBeta},
+		segment.Definition{Name: segChurned, Dynamic: true},
 	)
 	require.NoError(t, err)
 

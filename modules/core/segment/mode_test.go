@@ -21,7 +21,7 @@ const (
 func TestDefinitionModeAndVersion(t *testing.T) {
 	t.Parallel()
 
-	base := segment.Definition{Name: segAlpha, Type: segment.TypeRedis}
+	base := segment.Definition{Name: segAlpha, Dynamic: true}
 	tooLong := string(make([]byte, segment.MaxVersionLen+1))
 
 	tests := []struct {
@@ -243,50 +243,50 @@ func TestDefinitionMissingKeyAndLayout(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		def     segment.Definition
 		wantErr string
+		def     segment.Definition
 	}{
-		{name: "defaults", def: segment.Definition{Name: segAlpha, Type: segment.TypeRedis}},
+		{name: "defaults", def: segment.Definition{Name: segAlpha, Dynamic: true}},
 		{
 			name: "missing notMember",
-			def:  segment.Definition{Name: segAlpha, Type: segment.TypeRedis, MissingKey: segment.MissingNotMember},
+			def:  segment.Definition{Name: segAlpha, Dynamic: true, MissingKey: segment.MissingNotMember},
 		},
 		{
 			name: "missing unknown",
-			def:  segment.Definition{Name: segAlpha, Type: segment.TypeRedis, MissingKey: segment.MissingUnknown},
+			def:  segment.Definition{Name: segAlpha, Dynamic: true, MissingKey: segment.MissingUnknown},
 		},
 		{
 			name:    "missing invalid",
-			def:     segment.Definition{Name: segAlpha, Type: segment.TypeRedis, MissingKey: "nope"},
+			def:     segment.Definition{Name: segAlpha, Dynamic: true, MissingKey: "nope"},
 			wantErr: `want notMember or unknown, got "nope"`,
 		},
 		{
 			name: "set layout, snapshot",
-			def:  segment.Definition{Name: segAlpha, Type: segment.TypeRedis, Layout: segment.LayoutSet},
+			def:  segment.Definition{Name: segAlpha, Dynamic: true, Layout: segment.LayoutSet},
 		},
 		{
 			name: "keys layout, lookup",
 			def: segment.Definition{
-				Name:   segAlpha,
-				Type:   segment.TypeRedis,
-				Layout: segment.LayoutKeys,
-				Mode:   segment.ModeLookup,
+				Name:    segAlpha,
+				Dynamic: true,
+				Layout:  segment.LayoutKeys,
+				Mode:    segment.ModeLookup,
 			},
 		},
 		{
 			name: "keys layout, explicit snapshot",
 			def: segment.Definition{
-				Name: segAlpha, Type: segment.TypeRedis, Layout: segment.LayoutKeys, Mode: segment.ModeSnapshot,
+				Name: segAlpha, Dynamic: true, Layout: segment.LayoutKeys, Mode: segment.ModeSnapshot,
 			},
 			wantErr: `"alpha": layout "keys" with mode "snapshot": the keys layout is lookup-only`,
 		},
 		{
 			name:    "keys layout, default mode is snapshot",
-			def:     segment.Definition{Name: segAlpha, Type: segment.TypeRedis, Layout: segment.LayoutKeys},
+			def:     segment.Definition{Name: segAlpha, Dynamic: true, Layout: segment.LayoutKeys},
 			wantErr: `layout "keys" with mode "snapshot": the keys layout is lookup-only`,
 		},
 		{
-			name: "layout invalid", def: segment.Definition{Name: segAlpha, Type: segment.TypeRedis, Layout: "tree"},
+			name: "layout invalid", def: segment.Definition{Name: segAlpha, Dynamic: true, Layout: "tree"},
 			wantErr: `want set or keys, got "tree"`,
 		},
 	}
@@ -307,7 +307,7 @@ func TestDefinitionMissingKeyAndLayout(t *testing.T) {
 		})
 	}
 
-	keys := segment.Definition{Name: segAlpha, Type: segment.TypeRedis, Layout: segment.LayoutKeys}
+	keys := segment.Definition{Name: segAlpha, Dynamic: true, Layout: segment.LayoutKeys}
 	require.ErrorIs(t, keys.Validate(), segment.ErrKeysSnapshot)
 	assert.Equal(t, segment.MissingNotMember, segment.MissingKey("").Effective())
 }

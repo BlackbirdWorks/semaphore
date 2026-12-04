@@ -1,7 +1,7 @@
 # Conformance vectors, schema v1
 
 Documents for `apiVersion: semaphore/v1`. They are the conformance suite of the `flagspec` package and are meant
-to be run by any other implementation (the relay reader, an external control plane) as well.
+to be run by any other implementation (the relay reader, an external tool) as well.
 
 File names are `<type>-<case>.<yaml|json>` where `<type>` is `manifest`, `flagset`, `segments` or `flags`.
 

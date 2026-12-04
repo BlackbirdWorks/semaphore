@@ -1,4 +1,4 @@
-// Package valkeysegment is the [segment.Provider] of segment type [segment.TypeValkey]. It answers
+// Package valkeysegment is the [segment.Provider] for the dynamic segments that live in Valkey. It answers
 // segment membership lookups from a Valkey (or Redis 6.2 and later) store with valkey-go.
 //
 // All the lookups of one call go out in one DoMulti: the client writes the commands of the call to the connection

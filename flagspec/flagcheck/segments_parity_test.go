@@ -23,7 +23,6 @@ const (
 func definition(seg *flagspec.SegmentDefinition) (segment.Definition, bool) {
 	def := segment.Definition{
 		Name:       seg.Name,
-		Type:       segment.TypeFile,
 		OnError:    segment.OnError(seg.OnError),
 		Mode:       segment.Mode(seg.Mode),
 		MissingKey: segment.MissingKey(seg.MissingKey),
@@ -31,7 +30,7 @@ func definition(seg *flagspec.SegmentDefinition) (segment.Definition, bool) {
 	}
 
 	if seg.Connection != "" {
-		def.Type = segment.TypeRedis
+		def.Dynamic = true
 	}
 
 	if seg.Version == nil {

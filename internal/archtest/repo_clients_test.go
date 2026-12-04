@@ -53,8 +53,8 @@ const (
 	reasonHTTPStore  = "the http store builds its own transport (dial checks, redirect policy) and wraps it with its " +
 		"Tracing providers"
 	reasonCloudStore = "the store of the cloud stores wraps this transport with its Tracing providers"
-	reasonWebhookURL = "left untraced by decision of the owner: stock otelhttp records the webhook secret in url.full " +
-		"(the URL of the endpoint is the secret) and no stock option removes it"
+	reasonWebhookURL = "the default client when the caller gives none; the relay gives the client of its Tracing " +
+		"providers with tracing.WithSecretPath (spans record scheme and host only: the path of the URL is the secret)"
 	reasonNoOTel    = "the CLI does not run OpenTelemetry: it has no providers to give the client"
 	reasonRetriever = "a retriever is built by the embedding program only (the relay reads flags through its object " +
 		"stores, the CLI runs no OpenTelemetry): it has no providers; the program passes a client it instrumented"

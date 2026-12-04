@@ -126,10 +126,10 @@ func TestSegmentsThroughTheClient(t *testing.T) {
 	t.Parallel()
 
 	catalog, err := segment.NewCatalog(
-		segment.Definition{Name: segBetaUsers, Type: segment.TypeFile},
-		segment.Definition{Name: segChurned, Type: segment.TypeFile},
+		segment.Definition{Name: segBetaUsers},
+		segment.Definition{Name: segChurned},
 		// the deny rule opts in to unknown
-		segment.Definition{Name: "blocked", Type: segment.TypeFile, OnError: segment.OnErrorUnknown},
+		segment.Definition{Name: "blocked", OnError: segment.OnErrorUnknown},
 	)
 	require.NoError(t, err)
 

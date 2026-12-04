@@ -330,5 +330,34 @@ class Body(Fixture):
         self.assertNotEqual(res.returncode, 0)
 
 
+WORKFLOW = os.path.join(ROOT, ".github", "workflows", "pgo.yml")
+
+
+def artifact_path(text, action, job_marker):
+    """The path of the first step with the action after job_marker, without a trailing slash."""
+    start = text.index(job_marker)
+    step = text.index("uses: actions/" + action, start)
+    path = text.index("path:", step)
+    return text[path:].split("\n", 1)[0].split(":", 1)[1].strip().rstrip("/")
+
+
+class WorkflowArtifactPaths(unittest.TestCase):
+    """The artifact pgo is uploaded from out/pgo/, so the root of the artifact is the content of that directory: the
+    job that opens the pull request must download it to the same directory, where the script reads it."""
+
+    def setUp(self):
+        with open(WORKFLOW, encoding="utf-8") as handle:
+            self.text = handle.read()
+
+    def test_download_path_is_the_upload_path(self):
+        upload = artifact_path(self.text, "upload-artifact", "\n  profile:")
+        download = artifact_path(self.text, "download-artifact", "\n  open-pr:")
+        self.assertEqual(upload, download)
+
+    def test_script_reads_files_under_the_download_path(self):
+        download = artifact_path(self.text, "download-artifact", "\n  open-pr:")
+        self.assertIn("pgo-open-pr.sh %s/new.pgo %s/pr-body.md" % (download, download), self.text)
+
+
 if __name__ == "__main__":
     unittest.main()

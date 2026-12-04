@@ -175,7 +175,7 @@ func matrixFlag(
 ) (*flagdef.Service, *flagdef.InternalFlag) {
 	t.Helper()
 
-	catalog := mustCatalog(t, segment.Definition{Name: segBeta, Type: segment.TypeValkey, OnError: policy})
+	catalog := mustCatalog(t, segment.Definition{Name: segBeta, Dynamic: true, OnError: policy})
 	svc := flagdef.NewService(flagdef.WithSegments(catalog))
 	rule := queryRule("r", query)
 	rule.OnError = onError

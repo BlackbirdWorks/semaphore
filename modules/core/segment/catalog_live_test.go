@@ -30,9 +30,9 @@ func TestCatalogAnswer(t *testing.T) {
 	catalog, err := segment.NewCatalogWithLive(
 		map[string]*segment.MemberSet{segFixed: segment.NewMemberSet([]string{memberAlice})},
 		map[string]segment.Live{segLive: fixedLive{segment.Member, segment.StatusStale}},
-		segment.Definition{Name: segFixed, Type: segment.TypeFile},
-		segment.Definition{Name: segLive, Type: segment.TypeRedis},
-		segment.Definition{Name: segLookup, Type: segment.TypeRedis},
+		segment.Definition{Name: segFixed},
+		segment.Definition{Name: segLive, Dynamic: true},
+		segment.Definition{Name: segLookup, Dynamic: true},
 	)
 	require.NoError(t, err)
 
@@ -123,7 +123,7 @@ func TestNewCatalogWithLive(t *testing.T) {
 			_, err := segment.NewCatalogWithLive(
 				tt.sets,
 				tt.live,
-				segment.Definition{Name: "a", Type: segment.TypeRedis},
+				segment.Definition{Name: "a", Dynamic: true},
 			)
 
 			if tt.wantErr == nil {
@@ -140,7 +140,7 @@ func TestNewCatalogWithLive(t *testing.T) {
 func TestNewCatalogWithLiveChecksTheDefinitions(t *testing.T) {
 	t.Parallel()
 
-	catalog, err := segment.NewCatalogWithLive(nil, nil, segment.Definition{Name: "Bad Name", Type: segment.TypeRedis})
+	catalog, err := segment.NewCatalogWithLive(nil, nil, segment.Definition{Name: "Bad Name", Dynamic: true})
 
 	require.ErrorIs(t, err, segment.ErrInvalidDefinition)
 	assert.Nil(t, catalog)
