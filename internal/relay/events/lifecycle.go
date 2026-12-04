@@ -71,16 +71,16 @@ func (d *Dispatcher) Reload(ctx context.Context, specs Specs) (ReloadSet, error)
 // Events handed over before the swap went to the old exporters and are flushed by their drain; events after it
 // go to the new ones; a batch goes to one set only.
 func (d *Dispatcher) Apply(ctx context.Context, defs []ExporterDef) (ReloadSet, error) {
-	set, leaving, drainCtx, cancel, err := d.swapSet(ctx, defs)
+	swap, drainCtx, err := d.swapSet(ctx, defs)
 	if err != nil {
 		return ReloadSet{}, err
 	}
 
-	defer cancel()
+	defer swap.cancel()
 
-	d.finishReload(drainCtx, &set, leaving)
+	d.finishReload(drainCtx, &swap.set, swap.leaving)
 
-	return set, nil
+	return swap.set, nil
 }
 
 // newDrainContext returns the context that bounds a drain: the drain timeout, from now, whatever the context of
@@ -130,20 +130,26 @@ func (d *Dispatcher) finishReload(drainCtx context.Context, set *ReloadSet, leav
 // swapSet builds the new set, publishes it, starts the closing of the instances that left and makes the context
 // that bounds their drain, all under the lifecycle lock: the deadline of a drain starts with its closing, and an
 // overlapping reload cannot run between the swap and the start of the deadline. The caller cancels the context.
-func (d *Dispatcher) swapSet(
-	ctx context.Context, defs []ExporterDef,
-) (ReloadSet, []*managed, context.Context, context.CancelFunc, error) {
+func (d *Dispatcher) swapSet(ctx context.Context, defs []ExporterDef) (*exporterSwap, context.Context, error) {
 	d.lifecycle.Lock()
 	defer d.lifecycle.Unlock()
 
 	if d.closed.Load() {
-		return ReloadSet{}, nil, nil, nil, ErrClosed
+		return nil, nil, ErrClosed
 	}
 
 	set, leaving := d.swapSetLocked(ctx, defs)
 	drainCtx, cancel := d.newDrainContext(ctx, d.longestDrainOf(leaving))
 
-	return set, leaving, drainCtx, cancel, nil
+	return &exporterSwap{set: set, leaving: leaving, cancel: cancel}, drainCtx, nil
+}
+
+// exporterSwap is what a swap leaves for the end of a reload: the set, the instances to wait for and the cancel
+// function of the context that bounds their drain.
+type exporterSwap struct {
+	cancel  context.CancelFunc
+	leaving []*managed
+	set     ReloadSet
 }
 
 // swapSetLocked publishes the new set and starts the closing of the instances that left. The caller holds the

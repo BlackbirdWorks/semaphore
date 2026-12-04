@@ -131,16 +131,16 @@ func (n *Notifications) Reload(ctx context.Context, specs Specs) (ReloadSet, err
 // changes, delivers what its queue holds within the drain timeout (which does not depend on ctx) and stops.
 // The lifecycle lock is not held while waiting.
 func (n *Notifications) Apply(ctx context.Context, defs []NotifierDef) (ReloadSet, error) {
-	set, leaving, drainCtx, cancel, err := n.swapSet(ctx, defs)
+	swap, drainCtx, err := n.swapSet(ctx, defs)
 	if err != nil {
 		return ReloadSet{}, err
 	}
 
-	defer cancel()
+	defer swap.cancel()
 
-	n.finishReload(drainCtx, &set, leaving)
+	n.finishReload(drainCtx, &swap.set, swap.leaving)
 
-	return set, nil
+	return swap.set, nil
 }
 
 // closeRuns waits for the runs (already closed) until the deadline of ctx. It returns the names of the runs that
@@ -282,20 +282,25 @@ func (n *Notifications) broadcast(ctx context.Context, change flagruntime.Change
 
 // swapSet publishes the new set, closes the instances that left and makes the context that bounds their drain, all
 // under the lifecycle lock, as [Dispatcher.Apply] does. The caller cancels the context.
-func (n *Notifications) swapSet(
-	ctx context.Context, defs []NotifierDef,
-) (ReloadSet, []*notifierRun, context.Context, context.CancelFunc, error) {
+func (n *Notifications) swapSet(ctx context.Context, defs []NotifierDef) (*notifierSwap, context.Context, error) {
 	n.lifecycle.Lock()
 	defer n.lifecycle.Unlock()
 
 	if n.closed {
-		return ReloadSet{}, nil, nil, nil, ErrClosed
+		return nil, nil, ErrClosed
 	}
 
 	set, leaving := n.swapSetLocked(ctx, defs)
 	drainCtx, cancel := n.newDrainContext(ctx)
 
-	return set, leaving, drainCtx, cancel, nil
+	return &notifierSwap{set: set, leaving: leaving, cancel: cancel}, drainCtx, nil
+}
+
+// notifierSwap is what a swap leaves for the end of a reload, as [exporterSwap] does for the exporters.
+type notifierSwap struct {
+	cancel  context.CancelFunc
+	leaving []*notifierRun
+	set     ReloadSet
 }
 
 // swapSetLocked publishes the new set and closes the instances that left. The caller holds the lifecycle lock and
