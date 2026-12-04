@@ -119,14 +119,14 @@ func TestResponses_AllForbidSniffing(t *testing.T) {
 		wantStatus int
 		ops        bool
 	}{
-		{name: "refusal of a missing key", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: `{}`,
+		{name: "refusal of a missing key", method: http.MethodPost, path: bulkPath, body: `{}`,
 			wantStatus: http.StatusUnauthorized},
-		{name: "huma error of a bad body", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags", body: `{`,
+		{name: "huma error of a bad body", method: http.MethodPost, path: bulkPath, body: `{`,
 			apiKey: fixtureEvalKey, wantStatus: http.StatusBadRequest},
 		{name: "router 404", method: http.MethodGet, path: "/no/such/route", wantStatus: http.StatusNotFound},
 		{name: "wrong method (the router answers 404 for it)", method: http.MethodDelete,
-			path: "/ofrep/v1/evaluate/flags", wantStatus: http.StatusNotFound},
-		{name: "success of an operation", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags",
+			path: bulkPath, wantStatus: http.StatusNotFound},
+		{name: "success of an operation", method: http.MethodPost, path: bulkPath,
 			body: `{"context":{"targetingKey":"k"}}`, apiKey: fixtureEvalKey, wantStatus: http.StatusOK},
 		{name: "ops listener 404", method: http.MethodGet, path: "/no/such/route", ops: true,
 			wantStatus: http.StatusNotFound},
@@ -148,7 +148,7 @@ func TestResponses_AllForbidSniffing(t *testing.T) {
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 
 			if tt.apiKey != "" {
-				req.Header.Set("X-API-Key", tt.apiKey)
+				req.Header.Set("X-Api-Key", tt.apiKey)
 			}
 
 			resp, err := testclient.New(t).Do(req)

@@ -67,9 +67,9 @@ func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
 	return NewStreamsWith(&StreamsConfig{
 		Labels: labels,
 		// both services count in the limiter the events that a client skipped because it had a newer state
-		Websocket: stream.NewWebsocketHub(append(slices.Clone(opts), stream.WithLimiter(limiter))...),
+		Websocket: stream.NewWebsocketBroker(append(slices.Clone(opts), stream.WithLimiter(limiter))...),
 		// the SSE service counts in the limiter what the metrics of the streams report
-		SSE:     stream.NewSSEHub(append(slices.Clone(opts), stream.WithLimiter(limiter))...),
+		SSE:     stream.NewSSEBroker(append(slices.Clone(opts), stream.WithLimiter(limiter))...),
 		Limiter: limiter,
 	})
 }

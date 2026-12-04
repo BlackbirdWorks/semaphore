@@ -281,25 +281,18 @@ func (m *Manager) retrieveFlagsAndUpdateCache(ctx context.Context, isInit bool) 
 		return err
 	}
 
-	return m.updateCacheWithRetriever(ctx, newFlags, isInit)
+	m.updateCacheWithRetriever(newFlags, isInit)
+
+	return nil
 }
 
 // updateCacheWithRetriever is a function that will update the cache with the new flags received from the retriever.
-func (m *Manager) updateCacheWithRetriever(
-	ctx context.Context, newFlags map[string]dto.DTO, isInit bool,
-) error {
-	err := m.cacheManager.UpdateCache(
+func (m *Manager) updateCacheWithRetriever(newFlags map[string]dto.DTO, isInit bool) {
+	m.cacheManager.UpdateCache(
 		newFlags,
 		m.logger,
 		!isInit || !m.config.DisableNotifierOnInit,
 	)
-	if err != nil {
-		m.logger.ErrorContext(ctx, "error: impossible to update the cache of the flags", slog.Any("error", err))
-
-		return fmt.Errorf("updating the cache of the flags: %w", err)
-	}
-
-	return nil
 }
 
 // handleFirstRetrieverError is a function that will handle the first error when trying to retrieve
@@ -348,7 +341,9 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 				return retrieveErr
 			}
 
-			return m.updateCacheWithRetriever(ctx, newFlags, true)
+			m.updateCacheWithRetriever(newFlags, true)
+
+			return nil
 		}
 
 		m.logger.WarnContext(ctx, "No persistent flag configuration found",

@@ -626,7 +626,7 @@ func TestStreams_Revalidate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			websockets, sse := stream.NewWebsocketHub(), stream.NewSSEHub()
+			websockets, sse := stream.NewWebsocketBroker(), stream.NewSSEBroker()
 			streams := corehttp.NewStreamsWith(
 				&corehttp.StreamsConfig{Websocket: websockets, SSE: sse, Label: t.Name()},
 			)
@@ -703,7 +703,7 @@ func TestStreams_QueuedPublicChangesDieWithTheWithdrawal(t *testing.T) {
 
 	gated := &gatedWebsocket{entered: make(chan string, 8), release: make(chan struct{})}
 	streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
-		Websocket: gated, SSE: stream.NewSSEHub(), Label: t.Name(),
+		Websocket: gated, SSE: stream.NewSSEBroker(), Label: t.Name(),
 	})
 
 	t.Cleanup(func() {
@@ -791,7 +791,7 @@ func keyedRuntime(routes map[string]string) *flagruntime.Runtime {
 }
 
 // registerKeyed registers a connection of the flag set keyedSetA with a key and activates it, as the handler does.
-func registerKeyed(t *testing.T, svc *stream.WebsocketHub, conn stream.WebsocketConnector, key string) {
+func registerKeyed(t *testing.T, svc *stream.WebsocketBroker, conn stream.WebsocketConnector, key string) {
 	t.Helper()
 
 	svc.RegisterKeyed(conn, keyedSetA, key)
@@ -861,9 +861,9 @@ func TestStreams_RevalidateKeys(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			websockets := stream.NewWebsocketHub()
+			websockets := stream.NewWebsocketBroker()
 			streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
-				Websocket: websockets, SSE: stream.NewSSEHub(), Label: t.Name(),
+				Websocket: websockets, SSE: stream.NewSSEBroker(), Label: t.Name(),
 			})
 
 			t.Cleanup(func() { _ = streams.Close(context.Background()) })
@@ -912,9 +912,9 @@ func waitForClose(revoked bool) time.Duration {
 func TestStreams_RevalidateDoesNotWaitForTheClose(t *testing.T) {
 	t.Parallel()
 
-	websockets := stream.NewWebsocketHub()
+	websockets := stream.NewWebsocketBroker()
 	streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
-		Websocket: websockets, SSE: stream.NewSSEHub(), Label: t.Name(),
+		Websocket: websockets, SSE: stream.NewSSEBroker(), Label: t.Name(),
 	})
 
 	conn := newCloseSignal()

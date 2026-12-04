@@ -37,7 +37,7 @@ type wireClient struct {
 	mark int
 }
 
-func openWire(t *testing.T, svc *stream.SSEHub, state stream.State, lastID string) *wireClient {
+func openWire(t *testing.T, svc *stream.SSEBroker, state stream.State, lastID string) *wireClient {
 	t.Helper()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -106,14 +106,14 @@ func (c *wireClient) transcript() string {
 	return c.head() + "\n--- body ---\n" + c.body.String()
 }
 
-func newWireService(opts ...stream.Option) *stream.SSEHub {
+func newWireService(opts ...stream.Option) *stream.SSEBroker {
 	base := make([]stream.Option, 0, 2+len(opts))
 	base = append(base,
 		stream.WithJitter(func() float64 { return 0.5 }),
 		stream.WithReconnectWindow(2*time.Second, 4*time.Second),
 	)
 
-	return stream.NewSSEHub(append(base, opts...)...)
+	return stream.NewSSEBroker(append(base, opts...)...)
 }
 
 const wirePreamble = ": connected\n\nretry: 3000\n\n"

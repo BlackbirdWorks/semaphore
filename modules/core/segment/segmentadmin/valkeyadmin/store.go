@@ -207,7 +207,7 @@ func (s *Store) Commit(
 
 // isUnknownCommand tells whether a server error says that the command does not exist (an old server without
 // UNLINK). The valkey-go error type ([valkey.ValkeyError]) carries the reply text and has no test for this reply,
-// so the text after the "ERR " prefix is the only signal; errors.As also finds it inside a wrapped error.
+// so the text after the "ERR " prefix is the only signal; [errors.As] also finds it inside a wrapped error.
 func isUnknownCommand(err error) bool {
 	var reply *valkey.ValkeyError
 	if !errors.As(err, &reply) || reply.IsNil() {

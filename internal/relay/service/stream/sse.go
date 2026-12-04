@@ -58,13 +58,13 @@ type SSEService interface {
 // next to the one of the flag set, so that the relay can close them when the anonymous access ends.
 const AnonymousStreamPrefix = "anonymous:"
 
-// SSEHub is the implementation of SSEService.
+// SSEBroker is the implementation of SSEService.
 //
 // Every client of a stream has one place for the event that waits for it, and the place holds the newest event only: a
 // client that reads slowly is told of the newest change and skips the ones in between (an event only tells the
 // client to fetch again, so no change is lost), and an event is never written after a newer one. A publication
 // never waits for a client.
-type SSEHub struct {
+type SSEBroker struct {
 	log           *slog.Logger
 	jitter        func() float64
 	anonymous     map[*anonymousClient]struct{}
@@ -88,11 +88,11 @@ type SSEHub struct {
 	muActiveStreams sync.Mutex
 }
 
-// NewSSEHub creates a new SSEService.
-func NewSSEHub(opts ...Option) *SSEHub {
+// NewSSEBroker creates a new SSEService.
+func NewSSEBroker(opts ...Option) *SSEBroker {
 	cfg := newOptions(opts...)
 
-	svc := &SSEHub{
+	svc := &SSEBroker{
 		hub:           newSSEHub(),
 		jitter:        cfg.jitter,
 		reconnectMin:  cfg.reconnectMin,
@@ -116,7 +116,7 @@ func NewSSEHub(opts ...Option) *SSEHub {
 
 // BroadcastFlagChanges only notifies that the flags changed, the diff is not sent:
 // providers re-fetch their evaluations when they receive the event.
-func (s *SSEHub) BroadcastFlagChanges(flagsetName string, _ notifier.DiffCache) error {
+func (s *SSEBroker) BroadcastFlagChanges(flagsetName string, _ notifier.DiffCache) error {
 	return s.BroadcastConfigChange(flagsetName, ConfigIdentity{ModifiedAt: clock.Now()})
 }
 
@@ -133,7 +133,7 @@ type ConfigIdentity struct {
 
 // BroadcastConfigChange sends the refetchEvaluation event with the identity of the configuration. The event id is the
 // ETag of the configuration (see [eventFrame]), so a client can resume with it on any replica.
-func (s *SSEHub) BroadcastConfigChange(flagsetName string, config ConfigIdentity) error {
+func (s *SSEBroker) BroadcastConfigChange(flagsetName string, config ConfigIdentity) error {
 	built, err := eventFrame(config)
 	if err != nil {
 		return fmt.Errorf("sse: failed to marshal OFREP event for stream %q: %w", flagsetName, err)
@@ -149,7 +149,7 @@ func (s *SSEHub) BroadcastConfigChange(flagsetName string, config ConfigIdentity
 }
 
 // Connections is the number of connected clients.
-func (s *SSEHub) Connections() int {
+func (s *SSEBroker) Connections() int {
 	s.muActiveStreams.Lock()
 	defer s.muActiveStreams.Unlock()
 
@@ -164,7 +164,7 @@ func (s *SSEHub) Connections() int {
 // DisconnectAnonymous ends the requests of the clients without a key whose flag set is not keep. It cancels their
 // request contexts, so the library ends each subscription itself: removing the stream under them would leave one
 // goroutine of the library blocked per client.
-func (s *SSEHub) DisconnectAnonymous(keep string) {
+func (s *SSEBroker) DisconnectAnonymous(keep string) {
 	s.muActiveStreams.Lock()
 
 	var revoked []context.CancelFunc
@@ -287,7 +287,7 @@ func (w *streamWriter) disarm() {
 
 // DisconnectRevoked ends the requests of the clients whose key does not route to their flag set anymore. The requests
 // are cancelled after the lock is released, and a cancel never waits for the client.
-func (s *SSEHub) DisconnectRevoked(routes KeyRoutes) {
+func (s *SSEBroker) DisconnectRevoked(routes KeyRoutes) {
 	s.muActiveStreams.Lock()
 	keyed := len(s.keyed) > 0
 	s.muActiveStreams.Unlock()
@@ -330,7 +330,7 @@ func (s *SSEHub) DisconnectRevoked(routes KeyRoutes) {
 }
 
 // ServeKeyed serves a client that authenticated with an API key.
-func (s *SSEHub) ServeKeyed(w http.ResponseWriter, r *http.Request, apiKey string, stillValid func() bool) {
+func (s *SSEBroker) ServeKeyed(w http.ResponseWriter, r *http.Request, apiKey string, stillValid func() bool) {
 	ctx, cancel := context.WithCancel(r.Context())
 	client := &keyedClient{
 		cancel: cancel, streamID: r.URL.Query().Get("stream"), keyID: s.hasher.id(apiKey),
@@ -361,19 +361,19 @@ func (s *SSEHub) ServeKeyed(w http.ResponseWriter, r *http.Request, apiKey strin
 }
 
 // ServeHTTP serves a client without a key.
-func (s *SSEHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *SSEBroker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.serve(w, r, nil)
 }
 
 // SetOnSubscribe sets the callback called when a client subscribes to a stream.
-func (s *SSEHub) SetOnSubscribe(fn func(streamID string)) {
+func (s *SSEBroker) SetOnSubscribe(fn func(streamID string)) {
 	callback := func(streamID string) { fn(strings.TrimPrefix(streamID, AnonymousStreamPrefix)) }
 
 	s.onSubscribe.Store(&callback)
 }
 
 // Close closes all the SSE streams.
-func (s *SSEHub) Close(ctx context.Context) error {
+func (s *SSEBroker) Close(ctx context.Context) error {
 	s.closeOnce.Do(func() { close(s.done) })
 	s.hub.close()
 
@@ -393,7 +393,7 @@ func (s *SSEHub) Close(ctx context.Context) error {
 // stream still connects, the client gets no catch-up and learns of the next change as usual. Every failure is counted
 // in the limiter; the log has one line a minute at most, with the number of failures since the previous line and
 // neither a stream, a key nor the error (which may name the key).
-func (s *SSEHub) resumeStateFailed(ctx context.Context) {
+func (s *SSEBroker) resumeStateFailed(ctx context.Context) {
 	if s.limiter != nil {
 		s.limiter.resumeStateErrors.Add(1)
 	}
@@ -409,7 +409,7 @@ func (s *SSEHub) resumeStateFailed(ctx context.Context) {
 		slog.Uint64("failed", count))
 }
 
-func (s *SSEHub) serve(w http.ResponseWriter, r *http.Request, revoked *atomic.Bool) {
+func (s *SSEBroker) serve(w http.ResponseWriter, r *http.Request, revoked *atomic.Bool) {
 	streamID := r.URL.Query().Get("stream")
 
 	s.trackStream(streamID, 1)
@@ -456,7 +456,7 @@ func (s *SSEHub) serve(w http.ResponseWriter, r *http.Request, revoked *atomic.B
 // subscribed first, then the state of the flag set is read, then the response starts: a change that lands before the
 // read is in the state (the client is told of it by the catch-up when it resumed), one that lands after is newer than
 // the state and reaches the client, and the client never reads a response that is older than the state it was told of.
-func (s *SSEHub) stream(w frameSink, r *http.Request, streamID string, start *resume, lastID string) {
+func (s *SSEBroker) stream(w frameSink, r *http.Request, streamID string, start *resume, lastID string) {
 	header := w.Header()
 	header.Set("Content-Type", "text/event-stream")
 	header.Set(protocol.HeaderContentTypeOptions, protocol.NoSniff)
@@ -514,7 +514,7 @@ func (s *SSEHub) stream(w frameSink, r *http.Request, streamID string, start *re
 
 // begin reads the state of the flag set for a client that is subscribed: the client gets no event that is older,
 // and the event of the catch-up when it resumed and is behind.
-func (s *SSEHub) begin(ctx context.Context, observer *sseObserver, start *resume, lastID string) string {
+func (s *SSEBroker) begin(ctx context.Context, observer *sseObserver, start *resume, lastID string) string {
 	if start == nil {
 		return ""
 	}
@@ -547,7 +547,7 @@ func (s *SSEHub) begin(ctx context.Context, observer *sseObserver, start *resume
 }
 
 // deliver writes what waits for the client and reports whether the client still takes writes.
-func (s *SSEHub) deliver(w frameSink, observer *sseObserver) bool {
+func (s *SSEBroker) deliver(w frameSink, observer *sseObserver) bool {
 	event, heartbeat, dropped := observer.take()
 	if dropped {
 		s.limiter.addStale(TransportSSE, 1)
@@ -600,7 +600,7 @@ type frameSink interface {
 	Flush()
 }
 
-func (s *SSEHub) trackStream(streamID string, delta int) {
+func (s *SSEBroker) trackStream(streamID string, delta int) {
 	s.muActiveStreams.Lock()
 	defer s.muActiveStreams.Unlock()
 
@@ -612,7 +612,7 @@ func (s *SSEHub) trackStream(streamID string, delta int) {
 
 // sendHeartbeats periodically sends an SSE comment on every stream with connected clients,
 // so that proxies and load balancers do not close the connections while no flag changes.
-func (s *SSEHub) sendHeartbeats(interval time.Duration) {
+func (s *SSEBroker) sendHeartbeats(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 

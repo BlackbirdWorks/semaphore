@@ -65,7 +65,7 @@ func TestWebsocketSlowClientDoesNotDelayTheOthers(t *testing.T) {
 
 	const fast = 20
 
-	svc := stream.NewWebsocketHub(stream.WithWebsocketWriters(8))
+	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(8))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -138,7 +138,7 @@ func TestWebsocketQueueFullClosesTheClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketHub()
+			svc := stream.NewWebsocketBroker()
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -245,7 +245,7 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketHub(stream.WithWebsocketWriters(tt.writers))
+			svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(tt.writers))
 
 			var inFlight, peak atomic.Int64
 
@@ -313,7 +313,7 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 func TestWebsocketClientLeavesMidBroadcast(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketHub(stream.WithWebsocketWriters(1))
+	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(1))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -343,7 +343,7 @@ func TestWebsocketClientLeavesMidBroadcast(t *testing.T) {
 func TestWebsocketCloseMidBroadcast(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketHub(stream.WithWebsocketWriters(1))
+	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(1))
 
 	stalled := newStalledConn()
 	others := []*mockConn{newMockConn(), newMockConn(), newMockConn()}
@@ -382,7 +382,7 @@ func TestWebsocketCloseMidBroadcast(t *testing.T) {
 func TestWebsocketCloseTakesLateAndWaitingConnections(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketHub()
+	svc := stream.NewWebsocketBroker()
 	waiting := newMockConn()
 	svc.RegisterKeyed(waiting, setA, keyOne)
 
@@ -407,7 +407,7 @@ func TestWebsocketCloseTakesLateAndWaitingConnections(t *testing.T) {
 func TestWebsocketWaitIdle(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketHub()
+	svc := stream.NewWebsocketBroker()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -450,7 +450,7 @@ func TestWebsocketEncodesOncePerBroadcast(t *testing.T) {
 		broadcasts = 3
 	)
 
-	svc := stream.NewWebsocketHub()
+	svc := stream.NewWebsocketBroker()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

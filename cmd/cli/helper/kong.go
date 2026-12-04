@@ -95,7 +95,7 @@ func Parse(parser *kong.Kong, args []string) (*kong.Context, bool, error) {
 }
 
 // IsMissingSubcommand tells whether err is kong's refusal of a command group that was given no subcommand ("expected
-// one of ..."). kong builds that error with fmt.Errorf (no sentinel and no type, as of v1.17) and the CLI answers
+// one of ..."). kong builds that error with [fmt.Errorf] (no sentinel and no type, as of v1.17) and the CLI answers
 // with the group's help instead of an error, so the text is the only signal: this is the single place that reads it.
 func IsMissingSubcommand(err error) bool {
 	parseErr, ok := errors.AsType[*kong.ParseError](err)

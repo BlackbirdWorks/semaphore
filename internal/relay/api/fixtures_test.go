@@ -899,8 +899,8 @@ func startWrappedServer(
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)
 
-	wsService := stream.NewWebsocketHub()
-	sseService := stream.NewSSEHub()
+	wsService := stream.NewWebsocketBroker()
+	sseService := stream.NewSSEBroker()
 	flagsetManager := newDefaultFlags(t, nil)
 	conf.flags = flagsetManager
 

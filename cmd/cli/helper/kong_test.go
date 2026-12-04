@@ -1,7 +1,6 @@
 package helper_test
 
 import (
-	"errors"
 	"fmt"
 	"testing"
 
@@ -39,7 +38,7 @@ func TestIsMissingSubcommand(t *testing.T) {
 		{name: "kong refusal of a group without a subcommand", err: missing, want: true},
 		{name: "the same refusal wrapped", err: fmt.Errorf("parse: %w", missing), want: true},
 		{name: "another parse error", err: unknown, want: false},
-		{name: "a plain error", err: errors.New("boom"), want: false},
+		{name: "a plain error", err: assert.AnError, want: false},
 		{name: "no error", err: nil, want: false},
 	}
 

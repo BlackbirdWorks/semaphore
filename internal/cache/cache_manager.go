@@ -83,7 +83,7 @@ func (c *Manager) UpdateCache(
 	newFlags map[string]dto.DTO,
 	log *slog.Logger,
 	notifyChanges bool,
-) error {
+) {
 	newCache := NewInMemoryCache(c.service, c.logger)
 	newCache.Init(newFlags)
 	newCacheFlags := newCache.All()
@@ -106,8 +106,6 @@ func (c *Manager) UpdateCache(
 	if c.persistentFlagConfigurationFile != "" {
 		c.PersistCache(oldCacheFlags, newCacheFlags)
 	}
-
-	return nil
 }
 
 // Close releases the resources of the cache manager.

@@ -67,7 +67,7 @@ func TestWebsocketClose_IsBoundedByItsContext(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				svc := stream.NewWebsocketHub(stream.WithWebsocketWriters(1))
+				svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(1))
 				conn := newDeafConn(tt.blockClose)
 
 				svc.Register(conn, setA)
@@ -101,7 +101,7 @@ func TestSSEClose_IsBoundedByItsContext(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		svc := stream.NewSSEHub()
+		svc := stream.NewSSEBroker()
 		hold := make(chan struct{})
 		entered := make(chan struct{})
 
