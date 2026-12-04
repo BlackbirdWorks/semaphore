@@ -887,7 +887,9 @@ func TestConfigMapStore_Get_StaleOverlap(t *testing.T) {
 				// the lanes of the change source read at the same time
 				go func() {
 					obj, readErr := read(ctx, store, keyFlags, "")
+
 					contents <- string(obj.Bytes)
+
 					answers <- readErr
 				}()
 			}
