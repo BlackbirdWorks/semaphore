@@ -2,6 +2,7 @@ package semaphore_test
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -50,13 +51,23 @@ func (c holdConn) SetWriteDeadline(deadline time.Time) error {
 		})
 	}
 
-	return c.Conn.SetWriteDeadline(deadline) //nolint:wrapcheck // a test double passes the error through
+	err := c.Conn.SetWriteDeadline(deadline)
+	if err != nil {
+		return fmt.Errorf("set write deadline: %w", err)
+	}
+
+	return nil
 }
 
 func (c holdConn) Close() error {
 	c.hold.closeOnce.Do(func() { close(c.hold.closed) })
 
-	return c.Conn.Close() //nolint:wrapcheck // a test double passes the error through
+	err := c.Conn.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }
 
 type holdListener struct {
@@ -68,7 +79,7 @@ type holdListener struct {
 func (l holdListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
-		return nil, err //nolint:wrapcheck // a test double passes the error through
+		return nil, fmt.Errorf("accept: %w", err)
 	}
 
 	return holdConn{Conn: conn, hold: l.hold}, nil
