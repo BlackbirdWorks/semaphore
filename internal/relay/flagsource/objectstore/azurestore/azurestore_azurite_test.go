@@ -20,7 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 )
 
-const azuriteImage = "mcr.microsoft.com/azure-storage/azurite:3.35.0"
+const azuriteImage = "mcr.microsoft.com/azure-storage/azurite:3.38.0"
 
 // azuriteBackend writes through the Blob service of the emulator. It cannot arrange a fault or a stalled answer: the
 // emulator is not in the way of the requests, and the fake covers those cases.

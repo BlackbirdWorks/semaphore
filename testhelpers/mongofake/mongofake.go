@@ -20,8 +20,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // The operation codes of the wire protocol the fake speaks.
@@ -472,7 +471,7 @@ func (s *Server) login(command bson.Raw) (bson.D, bool) {
 	}
 
 	return ok(bson.E{Key: "conversationId", Value: int32(1)}, bson.E{Key: "done", Value: true},
-		bson.E{Key: "payload", Value: primitive.Binary{Data: []byte{}}}), true
+		bson.E{Key: "payload", Value: bson.Binary{Data: []byte{}}}), true
 }
 
 // answerData answers a command that reads the data: the login, the fault, the hold, then the answer.

@@ -107,7 +107,7 @@ func startRedisAndAddData(t *testing.T, files []string, prefix string) *redis.Op
 	//nolint:staticcheck // SA1019: the Redis retriever test still uses the module's RunContainer
 	redisContainer, err := testcontainerredis.RunContainer(
 		ctx,
-		testcontainers.WithImage("docker.io/redis:7"),
+		testcontainers.WithImage("docker.io/redis:8"),
 		testcontainerredis.WithSnapshotting(10, 1),
 		testcontainerredis.WithLogLevel(testcontainerredis.LogLevelVerbose),
 		testcontainerredis.WithConfigFile(filepath.Join("testdata", "redis.conf")),

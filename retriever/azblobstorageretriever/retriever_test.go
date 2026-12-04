@@ -142,7 +142,7 @@ func setupTest(t *testing.T) (*azurite.Container, *azblob.Client) {
 	ctx := context.Background()
 	azuriteContainer, err := azurite.Run(
 		ctx,
-		"mcr.microsoft.com/azure-storage/azurite:3.35.0",
+		"mcr.microsoft.com/azure-storage/azurite:3.38.0",
 		testcontainers.WithCmd(
 			"azurite",
 			"--blobHost",

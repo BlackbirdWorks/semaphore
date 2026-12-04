@@ -406,7 +406,7 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 			},
 			wantErr: assert.Error,
 			expectedErr: "impossible to init retriever: connecting to MongoDB: error parsing uri: " +
-				"scheme must be \"mongodb\" or \"mongodb+srv\"",
+				"invalid connection string",
 		},
 		{
 			name: "should return configuration of Azure Blob Storage retriever when using check-mode",

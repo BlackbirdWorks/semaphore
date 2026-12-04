@@ -8,7 +8,7 @@ import (
 	reflect "reflect"
 
 	storage "cloud.google.com/go/storage"
-	gomock "github.com/golang/mock/gomock"
+	gomock "go.uber.org/mock/gomock"
 )
 
 // Mockobject is a mock of object interface.

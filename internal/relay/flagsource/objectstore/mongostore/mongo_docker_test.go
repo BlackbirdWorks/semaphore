@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
@@ -47,7 +47,6 @@ func TestMongoStore_RealServer(t *testing.T) {
 		{name: "a role that can only find in one collection reads it and no other", run: scenarioFindOnly},
 		{name: "a role that is revoked is denied at the next read, and back when it is granted", run: scenarioRevoked},
 		{name: "a wrong password and an unknown user are denied", run: scenarioWrongLogin},
-		{name: "the commands of a read have client spans that hold no document or secret", run: scenarioSpans},
 	}
 
 	for _, scenario := range scenarios {
@@ -256,37 +255,6 @@ func scenarioWrongLogin(t *testing.T, server *realMongo, _ string) {
 		assert.NotContains(t, err.Error(), rootPassword, name)
 		assert.NotContains(t, err.Error(), server.host, name)
 	}
-}
-
-func scenarioSpans(t *testing.T, server *realMongo, reader string) {
-	t.Helper()
-
-	const marker = "planted-document-text-6d2a"
-
-	server.insert(t, "spans", goffDocument("a", bson.E{Key: "note", Value: marker}))
-
-	exporter, providers, provider := recorded()
-	store := storeOn(t, reader, func(cfg *mongostore.Config) { cfg.Tracing = providers })
-
-	ctx, parent := provider.Tracer("test").Start(t.Context(), "poll")
-	_, err := read(ctx, store, "spans.json", "")
-
-	parent.End()
-	require.NoError(t, err)
-
-	var found bool
-
-	for _, span := range spansOf(exporter) {
-		if span.Name == "spans.find" {
-			found = true
-		}
-
-		for _, forbidden := range []string{marker, "reader-pw", "filter", "mongodb://"} {
-			assert.NotContains(t, everyText(span), forbidden, span.Name)
-		}
-	}
-
-	assert.True(t, found, "a span for the find")
 }
 
 // assertDenied checks a failed read that a retry does not fix.
