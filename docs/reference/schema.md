@@ -68,8 +68,11 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.accountName` | string | yes |  | restart | matches `\S` | Only for `azureBlobStorage`. |
 | `connections.<name>.container` | string | yes |  | restart | matches `\S` | Only for `azureBlobStorage`. |
 | `connections.<name>.configMap` | string | yes |  | restart | matches `\S` | Only for `kubernetesConfigMap`. |
+| `connections.<name>.context` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
+| `connections.<name>.kubeconfig` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
 | `connections.<name>.namespace` | string | yes |  | restart | matches `\S` | Only for `kubernetesConfigMap`. |
 | `connections.<name>.tokenFile` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
+| `connections.<name>.watch` | boolean |  | `true` | restart |  | Only for `kubernetesConfigMap`. |
 | `connections.<name>.addresses` | list of string | yes |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
 | `connections.<name>.atomic` | boolean |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.cluster` | boolean |  |  | restart |  | Only for `redis`. |

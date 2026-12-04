@@ -8,18 +8,23 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/runtime/serializer"
+	utilnet "k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/client-go/rest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -36,6 +41,11 @@ type Config struct {
 	// LookupEnv reads the service address of the cluster (KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT) for the
 	// in-cluster access. Nil means [os.LookupEnv].
 	LookupEnv func(string) (string, bool)
+	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
+	Wait poller.Waiter
+	// Jitter returns a value in [0, 1) that spreads the pauses and the length of the streams; nil is the random source
+	// of the system.
+	Jitter func() float64
 	// Namespace is the namespace of the ConfigMap.
 	Namespace string
 	// ConfigMap is the name of the ConfigMap: its data keys are the keys of the store.
@@ -49,6 +59,13 @@ type Config struct {
 	// ServiceAccountDir is where the in-cluster access reads token and ca.crt. Empty means
 	// [DefaultServiceAccountDir].
 	ServiceAccountDir string
+	// Kubeconfig is the path of a kubeconfig file: the access of a relay that runs outside the cluster. Only this file
+	// is read (never the KUBECONFIG variable or ~/.kube/config). Its server, CA, credentials and proxy are used as
+	// client-go uses them, an exec plugin of a user entry included, which runs a command of the host. It goes without
+	// Endpoint, TokenFile and CABundlePEM.
+	Kubeconfig string
+	// KubeContext is the context of the kubeconfig file; empty means its current-context. Only with Kubeconfig.
+	KubeContext string
 	// CABundlePEM are the certificate authorities that sign the API server of Endpoint, instead of the system roots.
 	CABundlePEM []byte
 	// MinTLSVersion is the lowest TLS version; zero means TLS 1.2.
@@ -66,12 +83,24 @@ type Config struct {
 //
 // A key of binaryData is read like one of data (a ConfigMap holds no key in both). The retries of client-go are off:
 // the reader owns the retries and their budget, so a throttled answer is not waited for inside the call.
+//
+// [Store.Watch] follows the ConfigMap with one stream, to tell the owner of a change at once; it is a hint on top of
+// the reads and carries no state.
 type Store struct {
+	tracing   tracing.Providers
 	client    rest.Interface
-	transport *http.Transport
+	closeIdle func()
+	watches   map[int]context.CancelFunc
+	pause     poller.Waiter
+	jitter    func() float64
+	state     *watchState
 	namespace string
 	name      string
 	timeout   time.Duration
+	nextWatch int
+	mu        sync.Mutex
+	closed    bool
+	insecure  bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)
@@ -92,17 +121,33 @@ func New(cfg *Config) (*Store, error) {
 		return nil, err
 	}
 
-	transport, err := cfg.withTransport(restCfg, tokenFile)
-	if err != nil {
-		return nil, err
+	closeIdle := func() {}
+	insecure := restCfg.TLSClientConfig.Insecure
+
+	var kubeBase func() http.RoundTripper
+
+	if cfg.Kubeconfig != "" {
+		kubeBase = cfg.wrapKubeconfig(restCfg)
+	} else {
+		transport, transportErr := cfg.withTransport(restCfg, tokenFile)
+		if transportErr != nil {
+			return nil, transportErr
+		}
+
+		closeIdle = transport.CloseIdleConnections
 	}
 
 	httpClient, err := rest.HTTPClientFor(restCfg)
 	if err != nil {
-		transport.CloseIdleConnections()
+		closeIdle()
 
 		// the cause is dropped: it may quote a credential
 		return nil, fmt.Errorf("%w: the Kubernetes client cannot be built", objectstore.ErrInvalidConfig)
+	}
+
+	if kubeBase != nil {
+		// the transport is client-go's own: it is the one whose idle connections are closed
+		closeIdle = func() { utilnet.CloseIdleConnectionsFor(kubeBase()) }
 	}
 
 	// a redirect to another host is refused: the credentials are sent to the host that was configured only
@@ -117,7 +162,7 @@ func New(cfg *Config) (*Store, error) {
 
 	restClient, err := rest.RESTClientForConfigAndClient(restCfg, httpClient)
 	if err != nil {
-		transport.CloseIdleConnections()
+		closeIdle()
 
 		return nil, fmt.Errorf("%w: the Kubernetes client cannot be built", objectstore.ErrInvalidConfig)
 	}
@@ -128,30 +173,54 @@ func New(cfg *Config) (*Store, error) {
 	}
 
 	return &Store{
-		client: restClient, transport: transport, namespace: cfg.Namespace, name: cfg.ConfigMap,
-		timeout: timeout,
+		client:    restClient,
+		closeIdle: closeIdle,
+		namespace: cfg.Namespace,
+		name:      cfg.ConfigMap,
+		timeout:   timeout,
+		watches:   map[int]context.CancelFunc{},
+		state:     &watchState{},
+		pause:     cfg.Wait,
+		jitter:    cfg.Jitter,
+		insecure:  insecure,
+		tracing:   cfg.Tracing,
 	}, nil
 }
+
+// InsecureTLS tells that the kubeconfig file of the store turns the verification of the API server certificate off
+// (insecure-skip-tls-verify): the owner of the store says so once at the start, and /info shows it.
+func (s *Store) InsecureTLS() bool { return s.insecure }
 
 // Format implements [fmt.Formatter]: every verb prints the ConfigMap and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("ConfigMapStore{" + s.namespace + "/" + s.name + "}"))
 }
 
-// Close releases the idle connections of the client.
+// Close ends the watches of the store and releases the idle connections of the client.
 func (s *Store) Close(context.Context) error {
-	s.transport.CloseIdleConnections()
+	s.mu.Lock()
+	s.closed = true
+
+	for _, cancel := range s.watches {
+		cancel()
+	}
+
+	s.mu.Unlock()
+
+	s.closeIdle()
 
 	return nil
 }
 
 // CloseIdleConnections closes the idle connections of the transport of the client.
-func (s *Store) CloseIdleConnections() { s.transport.CloseIdleConnections() }
+func (s *Store) CloseIdleConnections() { s.closeIdle() }
 
 // configMap is the part of the answer the store reads.
 type configMap struct {
 	Metadata struct {
-		Created time.Time `json:"creationTimestamp"`
+		Created         time.Time `json:"creationTimestamp"`
+		UID             string    `json:"uid"`
+		ResourceVersion string    `json:"resourceVersion"`
 	} `json:"metadata"`
 	Data       map[string]string `json:"data"`
 	BinaryData map[string][]byte `json:"binaryData"`
@@ -211,6 +280,8 @@ func (s *Store) fetch(ctx context.Context) (*configMap, error) {
 	ctx, cancel := context.WithTimeout(storekit.WithOneRequest(ctx), s.timeout)
 	defer cancel()
 
+	began := s.state.began()
+
 	body, err := s.client.Get().Namespace(s.namespace).Resource("configmaps").Name(s.name).
 		SetHeader("Accept", "application/json").MaxRetries(0).Do(ctx).Raw()
 	if err != nil {
@@ -224,8 +295,24 @@ func (s *Store) fetch(ctx context.Context) (*configMap, error) {
 		return nil, &objectstore.FetchError{Err: ErrNotConfigMap, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
+	taken, back := s.state.admit(doc.Metadata.UID, doc.Metadata.ResourceVersion, began)
+	if back {
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+			"the ConfigMap is at an older version than before, in several reads in a row: the cluster went back (a restored "+
+				"etcd?) and the older state is applied", slog.String("namespace", s.namespace), slog.String("configMap", s.name))
+	}
+
+	if !taken {
+		return nil, &objectstore.FetchError{Err: ErrStaleRead, Reason: objectstore.ReasonError, Retryable: true}
+	}
+
 	return &doc, nil
 }
+
+// ErrConfigMapMissing is the cause of a read whose ConfigMap does not exist (the API server answers 404): the container
+// of every key is gone, as a bucket or a table can be. It is a retryable failure, never [objectstore.ErrNotFound]: that
+// is for a data key that a ConfigMap which is there does not have.
+var ErrConfigMapMissing = errors.New("objectstore: the ConfigMap does not exist")
 
 // ErrNotConfigMap is the cause of an answer that is no ConfigMap: something other than the API server answered.
 var ErrNotConfigMap = errors.New("objectstore: the answer is not a ConfigMap")
@@ -246,6 +333,12 @@ func classify(ctx context.Context, err error) error {
 	status, isStatus := errors.AsType[*apierrors.StatusError](err)
 	if !isStatus {
 		return fmt.Errorf("%w", storekit.TransportFailure(err))
+	}
+
+	if status.Status().Code == http.StatusNotFound {
+		// the container is missing, not an object of it: a failure of the source that the reader keeps the flags
+		// through, logs once and shows in the status, and that ends when the ConfigMap is back
+		return &objectstore.FetchError{Err: ErrConfigMapMissing, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
 	var wait time.Duration
