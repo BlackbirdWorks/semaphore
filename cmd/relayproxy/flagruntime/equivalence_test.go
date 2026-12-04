@@ -46,7 +46,7 @@ func equivalenceFiles() []equivalenceFile {
 		{path: "openfeature/provider_tests/flags.yaml", minFlags: 13},
 		{path: "testdata/ffclient/all_flags/config_flag/flag-config-all-flags.yaml", minFlags: 7},
 		{path: "testdata/ffclient/all_flags/config_flag/flag-config-with-error.yaml", minFlags: 6},
-		{path: "cmdhelpers/configfile/testdata/flag.goff.yaml", minFlags: 2},
+		{path: "flagspec/flagfile/testdata/flag.goff.yaml", minFlags: 2},
 	}
 
 	files := make([]equivalenceFile, 0, len(repo)+2)

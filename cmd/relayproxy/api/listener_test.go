@@ -30,8 +30,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -154,7 +154,7 @@ func Test_Listener(t *testing.T) {
 			var fatal []map[string]any
 
 			for _, entry := range logs.All() {
-				if entry.Level == cmdlog.LevelFatal {
+				if entry.Level == slogkit.LevelFatal {
 					fields := entry.ContextMap()
 					fields["message"] = entry.Message
 					fatal = append(fatal, fields)

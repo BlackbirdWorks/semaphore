@@ -21,6 +21,10 @@ import (
 
 const attrFlag = "flag"
 
+// emulatorAttempts is the number of attempts of a request to the emulator, the first one included. The default of the
+// relay is 3. TODO: remove the raise (the default is enough) when BlackbirdWorks/gopherstack issue 2568 is fixed.
+const emulatorAttempts = 10
+
 // emulator is a table of the shared gopherstack emulator, with a store on it.
 type emulator struct {
 	admin *dynamodb.Client
@@ -49,9 +53,11 @@ func startEmulator(t *testing.T, name string) *emulator {
 	fac := connection.New()
 	require.NoError(t, fac.Set(connName, &connection.AWSSpec{
 		Type: connection.KindDynamoDB,
-		// the retry is the default of the SDK, as in production: a 1 MB scan fails now and then on a loaded host
-		// (BlackbirdWorks/gopherstack issue 2568, reproduced with a bare SDK client)
-		Region: gopherstack.Region, Endpoint: srv.Endpoint,
+		// A 1 MB scan fails now and then on a loaded host, and the three attempts of the SDK default can fail
+		// together (BlackbirdWorks/gopherstack issue 2568, reproduced with a bare SDK client). The tests raise the
+		// setting `retry.maxAttempts` (default 3) to tolerate the emulator dropping connections: a store that cannot
+		// read the table at all still fails them. TODO: remove the raise when that issue is fixed.
+		Region: gopherstack.Region, Endpoint: srv.Endpoint, Retry: connection.Retry{MaxAttempts: emulatorAttempts},
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
 			AccessKeyID:     connection.NewSecret(gopherstack.AccessKey),

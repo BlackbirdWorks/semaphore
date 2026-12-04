@@ -7,7 +7,7 @@ import (
 	"syscall"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/cliapp"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
+	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 )
 
 // version, commit and date are overridden by GoReleaser during the build (-X main.version=...).

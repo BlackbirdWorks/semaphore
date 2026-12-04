@@ -21,7 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 const (
@@ -230,7 +230,7 @@ func startRelayFromConfig(
 		require.NoError(t, err)
 	}
 
-	logger := cmdlog.NewDefault(cmdlog.WithWriter(io.Discard)).Slog
+	logger := slogkit.NewDefault(slogkit.WithWriter(io.Discard)).Slog
 	ready := corehttp.NewReadiness(core)
 
 	server, err = corehttp.New(core, &corehttp.Config{

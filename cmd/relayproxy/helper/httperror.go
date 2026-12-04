@@ -11,7 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	reqlog "github.com/blackbirdworks/semaphore/cmdhelpers/api/middleware"
+	"github.com/blackbirdworks/semaphore/cmd/relayproxy/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
@@ -191,7 +191,7 @@ func Handle(h func(http.ResponseWriter, *http.Request) error, exposeError bool) 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		err := h(w, r)
 		if err != nil {
-			reqlog.RecordError(r.Context(), err)
+			requestlog.RecordError(r.Context(), err)
 
 			// a client that is gone (its request was cancelled) receives no error: writing one would only make the
 			// access log of the request an error line for a failure that nobody saw
