@@ -1,11 +1,7 @@
 package httpstore_test
 
 import (
-	"bytes"
-	"context"
 	"fmt"
-	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -15,13 +11,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/bitbucketfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
@@ -246,20 +239,8 @@ func TestBitbucketStore_Get_NoValidator(t *testing.T) {
 	t.Parallel()
 
 	store, fake, _ := startBitbucket(t, "", httpfake.None, nil)
-	fake.Put(ghFileA, []byte("x"))
 
-	first, err := store.Get(t.Context(), objectstore.GetRequest{Key: ghFileA, Limit: httpLimit})
-	require.NoError(t, err)
-
-	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: ghFileA, ETag: first.ETag, Limit: httpLimit})
-	require.ErrorIs(t, err, objectstore.ErrNotModified, "the same bytes are the same state")
-
-	fake.Put(ghFileA, []byte("y"))
-
-	second, err := store.Get(t.Context(), objectstore.GetRequest{Key: ghFileA, ETag: first.ETag, Limit: httpLimit})
-	require.NoError(t, err)
-	assert.Equal(t, "y", string(second.Bytes))
-	assert.EqualValues(t, 0, fake.Counts().NotModified)
+	assertNoValidatorMeansBytesCompare(t, store, fake)
 }
 
 // A 404 is a missing file or repository, a wrong or missing token is a refusal that keeps the token out of its text.
@@ -306,20 +287,7 @@ func TestBitbucketStore_Get_Refusals(t *testing.T) {
 				tt.setup(fake)
 			}
 
-			_, err := store.Get(t.Context(), objectstore.GetRequest{Key: ghFileA, Limit: httpLimit})
-
-			if tt.wantMissed {
-				require.ErrorIs(t, err, objectstore.ErrNotFound)
-
-				return
-			}
-
-			fetch := &objectstore.FetchError{}
-
-			require.ErrorAs(t, err, &fetch)
-			assert.Equal(t, tt.wantReason, fetch.Reason)
-			assert.False(t, fetch.Retryable)
-			assert.NotContains(t, err.Error(), bbPlanted)
+			assertRefusalOfGet(t, store, tt.wantMissed, tt.wantReason, bbPlanted)
 		})
 	}
 }
@@ -347,32 +315,8 @@ func TestBitbucketStore_Get_RateLimit(t *testing.T) {
 
 	clk := newGateClock()
 	store, fake, _ := startBitbucket(t, "", httpfake.ETag, func(c *httpstore.BitbucketConfig) { c.Now = clk.Now })
-	fake.Put(ghFileA, []byte("x"))
 
-	reset := clk.Now().Add(time.Hour).Truncate(time.Second)
-	fake.Throttle(reset, 7)
-
-	_, err := read(t, store, "")
-	assertThrottled(t, err, "resets at "+reset.Format(time.RFC3339))
-
-	fetch := &objectstore.FetchError{}
-
-	require.ErrorAs(t, err, &fetch)
-	assert.Equal(t, 7*time.Second, fetch.RetryAfter)
-
-	// the server is fine again, the store keeps to the time it was given
-	fake.Throttle(time.Time{}, 0)
-
-	_, err = read(t, store, "")
-	assertThrottled(t, err, "no request before "+reset.Format(time.RFC3339))
-	require.Len(t, fake.Requests(), 1)
-
-	clk.Advance(time.Hour)
-
-	obj, err := read(t, store, "")
-	require.NoError(t, err)
-	assert.Equal(t, "x", string(obj.Bytes))
-	assert.Len(t, fake.Requests(), 2)
+	assertRateLimitHoldsTheStore(t, store, fake, clk, func() int { return len(fake.Requests()) })
 }
 
 // The headers GO Feature Flag reads (X-RateLimit-Limit as the count that remains, X-RateLimit-Reset; NearLimit is read
@@ -444,44 +388,9 @@ func TestBitbucketStore_Get_RateLimitHeaders(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var requests atomic.Int64
-
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				requests.Add(1)
-
-				maps.Copy(w.Header(), tt.header)
-
-				w.WriteHeader(tt.status)
-			}))
-			t.Cleanup(srv.Close)
-
-			clk := newGateClock()
-			store, err := newBitbucketStore(
-				&httpstore.BitbucketConfig{RepositorySlug: bbSlug, Endpoint: srv.URL, Now: clk.Now},
-			)
-			require.NoError(t, err)
-			t.Cleanup(store.CloseIdleConnections)
-
-			_, err = read(t, store, "")
-			require.Error(t, err)
-
-			_, err = read(t, store, "")
-			require.Error(t, err)
-
-			wantRequests := int64(2)
-			if tt.wantWait > 0 {
-				wantRequests = 1
-			}
-
-			assert.Equal(t, wantRequests, requests.Load())
-
-			if tt.wantWait > 0 {
-				clk.Advance(tt.wantWait)
-
-				_, err = read(t, store, "")
-				require.Error(t, err)
-				assert.EqualValues(t, 2, requests.Load())
-			}
+			assertStatusClosesTheStore(t, tt, func(address string, now func() time.Time) (*httpstore.Store, error) {
+				return newBitbucketStore(&httpstore.BitbucketConfig{RepositorySlug: bbSlug, Endpoint: address, Now: now})
+			})
 		})
 	}
 }
@@ -534,59 +443,16 @@ func TestBitbucketStore_Get_Redirect(t *testing.T) {
 func TestBitbucketStore_NeverShowsTheToken(t *testing.T) {
 	t.Parallel()
 
-	sink := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+	sink, providers := recordedTracing(t)
 
-	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
-
-	cfg := &httpstore.BitbucketConfig{
-		RepositorySlug: bbSlug, Token: storekit.NewSecret(bbPlanted), Tracing: tracing.New(provider, nil, nil),
-	}
+	cfg := &httpstore.BitbucketConfig{RepositorySlug: bbSlug, Token: storekit.NewSecret(bbPlanted), Tracing: providers}
 	store, fake, base := startBitbucket(t, "", httpfake.ETag, func(c *httpstore.BitbucketConfig) {
 		c.Token, c.Tracing = cfg.Token, cfg.Tracing
 	})
 	fake.Put(ghFileA, []byte("x"))
 	fake.RequireToken("other")
 
-	_, err := store.Get(t.Context(), objectstore.GetRequest{Key: ghFileA, Limit: httpLimit})
-	require.Error(t, err)
-
-	var logged bytes.Buffer
-
-	slog.New(slog.NewJSONHandler(&logged, nil)).LogAttrs(
-		t.Context(), slog.LevelWarn, "get failed", slog.Any("err", err), slog.Any("store", store), slog.Any("cfg", cfg),
-	)
-
-	for name, out := range map[string]string{
-		"the error": err.Error(), "with verbs": fmt.Sprintf("%+v", err),
-		"the store":   fmt.Sprintf("%v %+v %#v %s", store, store, store, store),
-		"the setting": fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg), "the log": logged.String(),
-	} {
-		assert.NotContains(t, out, bbPlanted, name)
-	}
-
-	settings, err := cfg.StoreConfig()
-	require.NoError(t, err)
-
-	for name, out := range map[string]string{
-		"settings": fmt.Sprintf("%v %+v %#v", settings, settings, settings), "headers": fmt.Sprintf("%v", settings.Headers),
-	} {
-		assert.NotContains(t, out, bbPlanted, name)
-	}
-
-	assert.Contains(t, fmt.Sprintf("%v", store), "/2.0/repositories/acme/flags/src/main")
-
-	spans := sink.Ended()
-	require.Len(t, spans, 1, "one client span for the one request")
-
-	attrs := map[string]string{}
-
-	for _, kv := range spans[0].Attributes() {
-		attrs[string(kv.Key)] = kv.Value.String()
-		assert.NotContains(t, kv.Value.String(), bbPlanted, string(kv.Key))
-	}
-
-	assert.Equal(t, base+bbSrcPath+"main/a.yaml", attrs["url.full"])
+	assertTokenNeverShown(t, sink, store, cfg, bbPlanted, "/2.0/repositories/acme/flags/src/main", base+bbSrcPath+"main/a.yaml")
 }
 
 // GO Feature Flag reads the headers of every answer, not only the failures: a count of zero with a reset time in the
