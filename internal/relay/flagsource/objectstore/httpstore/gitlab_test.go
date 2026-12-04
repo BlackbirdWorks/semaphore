@@ -39,10 +39,15 @@ const (
 func newGitLabStore(cfg *httpstore.GitLabConfig) (*httpstore.Store, error) {
 	settings, err := cfg.StoreConfig()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("store config: %w", err)
 	}
 
-	return httpstore.New(settings)
+	got, callErr := httpstore.New(settings)
+	if callErr != nil {
+		return got, fmt.Errorf("new: %w", callErr)
+	}
+
+	return got, nil
 }
 
 func TestGitLabConfig_StoreConfig(t *testing.T) {

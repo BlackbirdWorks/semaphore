@@ -545,7 +545,19 @@ func TestCore_Collect(t *testing.T) {
 	harness.settle(t)
 	harness.awaitGeneration(t, 1)
 
-	event := &exporter.FeatureEvent{Kind: "feature", Key: flagName}
+	event := &exporter.FeatureEvent{
+		Kind:         "feature",
+		Key:          flagName,
+		ContextKind:  "",
+		UserKey:      "",
+		CreationDate: 0,
+		Variation:    "",
+		Value:        nil,
+		Default:      false,
+		Version:      "",
+		Source:       "",
+		Metadata:     nil,
+	}
 
 	assert.True(t, harness.core.Collect(event), "the event is accepted")
 

@@ -451,7 +451,7 @@ func (p *pipeServer) dial(ctx context.Context, _, _ string) (net.Conn, error) {
 	case p.conns <- server:
 		return client, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("context: %w", ctx.Err())
 	}
 }
 

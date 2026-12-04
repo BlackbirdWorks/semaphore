@@ -48,7 +48,12 @@ func (p *recordingProvider) Contains(ctx context.Context, lookups []segment.Look
 	p.calls = append(p.calls, ids)
 	p.mu.Unlock()
 
-	return p.inner.Contains(ctx, lookups)
+	err := p.inner.Contains(ctx, lookups)
+	if err != nil {
+		return fmt.Errorf("contains: %w", err)
+	}
+
+	return nil
 }
 
 // invalidStateProvider answers every lookup with a state that is not one of the three constants.

@@ -79,6 +79,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 			wantBody: controller.RetrieverRefreshResponse{
 				Result: service.PollUpdated, Generation: 4, Changed: true, Refreshed: true, Reason: "",
 				Applied: new(true), AppliedGeneration: 4,
+				Rejection: "",
 			},
 		},
 		{
@@ -89,6 +90,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 			wantBody: controller.RetrieverRefreshResponse{
 				Result: service.PollNotModified, Generation: 4, Refreshed: true, Reason: "", Changed: false,
 				Applied: new(true), AppliedGeneration: 4,
+				Rejection: "",
 			},
 		},
 		{
@@ -100,6 +102,7 @@ func Test_retriever_refresh_Handler_polls(t *testing.T) {
 			wantBody: controller.RetrieverRefreshResponse{
 				Result: service.PollError, Reason: "timeout", Generation: 4,
 				Refreshed: false, Changed: false, Applied: new(true), AppliedGeneration: 3,
+				Rejection: "",
 			},
 		},
 		{

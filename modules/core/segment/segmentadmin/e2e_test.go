@@ -476,6 +476,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 	run := func(onLine func(line int), size int, opts segmentadmin.ImportOptions) error {
 		opts.Token = rowsToken
 		opts.BatchSize = 1
+
 		_, err := segmentadmin.Import(
 			ctx,
 			back.store,
@@ -483,8 +484,11 @@ func e2eProtocol(t *testing.T, back *backend) {
 			newReader(t, &idSource{prefix: "row", n: size, onLine: onLine}),
 			opts,
 		)
+		if err != nil {
+			return fmt.Errorf("import: %w", err)
+		}
 
-		return err
+		return nil
 	}
 
 	t.Run("a temporary key that expires between batches is not swapped in", func(t *testing.T) {

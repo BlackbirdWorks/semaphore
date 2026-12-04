@@ -482,7 +482,7 @@ type faultFS struct {
 func (f faultFS) OpenFile(root, key string) (filestore.File, error) {
 	file, err := filestore.OSFileSystem{}.OpenFile(root, key)
 	if err != nil {
-		return filestore.File{}, err
+		return filestore.File{}, fmt.Errorf("open file: %w", err)
 	}
 
 	wrapped := &faultFile{ReadSeekCloser: file.ReadSeekCloser, Stater: file.Stater, fsys: f, key: key, pass: 1}
@@ -514,7 +514,16 @@ func (f *faultFile) Read(buf []byte) (int, error) {
 		f.src = f.fsys.wrapped(f.key, f.pass, f.ReadSeekCloser)
 	}
 
-	return f.src.Read(buf)
+	got, err := f.src.Read(buf)
+	if errors.Is(err, io.EOF) {
+		return got, io.EOF
+	}
+
+	if err != nil {
+		return got, fmt.Errorf("read: %w", err)
+	}
+
+	return got, nil
 }
 
 func (f *faultFile) Seek(offset int64, whence int) (int64, error) {
@@ -526,7 +535,11 @@ func (f *faultFile) Seek(offset int64, whence int) (int64, error) {
 	f.pass++
 	f.src = nil
 
-	return pos, err
+	if err != nil {
+		return pos, fmt.Errorf("seek: %w", err)
+	}
+
+	return pos, nil
 }
 
 func (f *faultFile) Stat() (fs.FileInfo, error) {
@@ -534,7 +547,12 @@ func (f *faultFile) Stat() (fs.FileInfo, error) {
 		return f.fsys.stat(f.Stater)
 	}
 
-	return f.Stater.Stat()
+	got, err := f.Stater.Stat()
+	if err != nil {
+		return got, fmt.Errorf("stat: %w", err)
+	}
+
+	return got, nil
 }
 
 // countdownContext reports an error after a number of looks at it: the context ends "during the read", whatever
@@ -578,10 +596,18 @@ type countReader struct {
 }
 
 func (r countReader) Read(p []byte) (int, error) {
-	n, err := r.src.Read(p)
-	r.total.Add(int64(n))
+	read, err := r.src.Read(p)
+	r.total.Add(int64(read))
 
-	return n, err
+	if errors.Is(err, io.EOF) {
+		return read, io.EOF
+	}
+
+	if err != nil {
+		return read, fmt.Errorf("read: %w", err)
+	}
+
+	return read, nil
 }
 
 func sparseFile(t *testing.T, dir string, size int64) {

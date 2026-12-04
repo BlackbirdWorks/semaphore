@@ -3,6 +3,7 @@ package httpstore_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -91,7 +92,12 @@ func storeOn(t *testing.T, base string, mod func(*httpstore.Config)) *httpstore.
 func getHTTP(
 	ctx context.Context, store *httpstore.Store, key, tag string,
 ) (objectstore.Object, error) {
-	return store.Get(ctx, objectstore.GetRequest{Key: key, ETag: tag, Limit: httpLimit})
+	got, err := store.Get(ctx, objectstore.GetRequest{Key: key, ETag: tag, Limit: httpLimit})
+	if err != nil {
+		return got, fmt.Errorf("get: %w", err)
+	}
+
+	return got, nil
 }
 
 // httpWant is what a Get must give. Exactly one of the results is set.

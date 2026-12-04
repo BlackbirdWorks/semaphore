@@ -5,6 +5,7 @@ package statedir_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -1010,7 +1011,7 @@ type hookedFS struct {
 func (h *hookedFS) Open(dir string) (statedir.Root, error) { //nolint:ireturn // implements the FS seam
 	root, err := h.inner.Open(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open: %w", err)
 	}
 
 	return &hookedRoot{Root: root, fs: h}, nil
@@ -1027,7 +1028,7 @@ type hookedRoot struct {
 func (r *hookedRoot) Lock() (func() error, bool, error) {
 	release, created, err := r.Root.Lock()
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("lock: %w", err)
 	}
 
 	r.locked.Do(func() {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"runtime"
 	"runtime/pprof"
@@ -89,7 +90,12 @@ func (s *e2eServer) defaultOption() *valkey.ClientOption {
 }
 
 func plainDial(ctx context.Context, addr string, dialer *net.Dialer) (net.Conn, error) {
-	return dialer.DialContext(ctx, "tcp", addr)
+	got, err := dialer.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return got, fmt.Errorf("dial context: %w", err)
+	}
+
+	return got, nil
 }
 
 // seed returns a client for loading the data of a test, closed at the end of it.
@@ -519,13 +525,23 @@ func (c *gatedConn) Write(buf []byte) (int, error) {
 		}
 	}
 
-	return c.Conn.Write(buf)
+	got, err := c.Conn.Write(buf)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (c *gatedConn) Close() error {
 	c.once.Do(func() { close(c.closed) })
 
-	return c.Conn.Close()
+	err := c.Conn.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }
 
 // TestE2ECallEndings is the table of TestCallEndings against a real store: the command of the call is held in the
@@ -645,7 +661,7 @@ func TestE2ECallEndings(t *testing.T) {
 
 			assert.Equal(t, tt.wantTimeouts, stats.Failures[healthTimeout])
 			assert.Equal(t, tt.wantCanceled, stats.Canceled)
-			assert.Len(t, stats.Failures, int(tt.wantTimeouts), "no other class moved")
+			assert.Len(t, stats.Failures, int(min(tt.wantTimeouts, math.MaxInt64)), "no other class moved")
 		})
 	}
 }
@@ -1210,21 +1226,26 @@ func (e *snapEnv) seed(name string, ids []string) error {
 
 	err := e.writer.Do(ctx, e.writer.B().Del().Key(e.setKey(name)).Build()).Error()
 	if err != nil {
-		return err
+		return fmt.Errorf("delete set: %w", err)
 	}
 
 	for start := 0; start < len(ids); start += seedChunk {
 		err = e.writer.Do(ctx, e.writer.B().Sadd().Key(e.setKey(name)).
 			Member(ids[start:min(start+seedChunk, len(ids))]...).Build()).Error()
 		if err != nil {
-			return err
+			return fmt.Errorf("add members: %w", err)
 		}
 	}
 
 	e.bumps++
 
-	return e.writer.Do(ctx, e.writer.B().Set().Key(e.prefix+name+":version").Value("v"+strconv.Itoa(e.bumps)).Build()).
+	callErr := e.writer.Do(ctx, e.writer.B().Set().Key(e.prefix+name+":version").Value("v"+strconv.Itoa(e.bumps)).Build()).
 		Error()
+	if callErr != nil {
+		return fmt.Errorf("set version: %w", callErr)
+	}
+
+	return nil
 }
 
 //nolint:paralleltest // the suite measures the allocations of the whole process in one case, and the stores are shared

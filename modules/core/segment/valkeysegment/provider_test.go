@@ -2,6 +2,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -1268,7 +1269,7 @@ func TestProviderConformsOnTheStubServer(t *testing.T) {
 						},
 					)
 					if err != nil {
-						return segmenttest.Fixture{}, err
+						return segmenttest.Fixture{}, fmt.Errorf("dial: %w", err)
 					}
 
 					closeFixture := func() {

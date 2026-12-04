@@ -436,7 +436,7 @@ func TestEngineSetLevelComposition(t *testing.T) {
 
 				files[setsName] = setsObj(t, sets...)
 
-				return content(uint64(gen), files)
+				return content(uint64(max(gen, 0)), files)
 			}
 
 			harness := newRig(t, flagruntime.Hooks{}, flagruntime.WithChangeBuffer(1))
@@ -505,7 +505,7 @@ func TestEmptyFlagSetChurnDoesNotGrowTheEventQueue(t *testing.T) {
 			sets = append(sets, fset(temp, src("empty"), "key-"+temp))
 		}
 
-		return content(uint64(gen), objs{
+		return content(uint64(max(gen, 0)), objs{
 			"f0": flagsObj(gen, "x"), "fe": flagsObj(end, "x"), "empty": empty, setsName: setsObj(t, sets...),
 		})
 	}
@@ -611,7 +611,7 @@ func TestRemovedEventsFollowWhatTheConsumerKnows(t *testing.T) {
 				files["f1"] = lastF1
 				files[setsName] = setsObj(t, sets...)
 
-				return content(uint64(gen), files)
+				return content(uint64(max(gen, 0)), files)
 			}
 
 			harness := newRig(t, flagruntime.Hooks{})

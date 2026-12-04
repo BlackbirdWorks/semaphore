@@ -2,6 +2,7 @@ package fileretriever_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -130,15 +131,25 @@ func (f *hookFile) Read(buf []byte) (int, error) {
 	if f.limit > 0 && len(buf) > f.limit {
 		buf = buf[:f.limit]
 
-		n, err := f.File.Read(buf)
-		if err == nil {
-			return n, io.EOF
+		read, err := f.File.Read(buf)
+		if err == nil || errors.Is(err, io.EOF) {
+			return read, io.EOF
 		}
 
-		return n, err
+		return read, fmt.Errorf("%w", err)
 	}
 
-	return f.File.Read(buf)
+	got, callErr := f.File.Read(buf)
+	if errors.Is(callErr, io.EOF) {
+		return got, io.EOF
+	}
+
+	if callErr != nil {
+		// No prefix: the tests assert the text of the error of the file as the reader of the product reports it.
+		return got, fmt.Errorf("%w", callErr)
+	}
+
+	return got, nil
 }
 
 const errUnstableMsg = "reading the file: the file changed while it was being read"

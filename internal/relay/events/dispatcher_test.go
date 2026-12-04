@@ -2,7 +2,9 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"sync"
 	"testing"
@@ -175,10 +177,10 @@ func TestDispatcher_Overflow(t *testing.T) {
 			}()
 
 			// every Collect returns although nothing is taking events: none waited
-			assert.Equal(t, int(tt.wantAccepted), await(t, finished, "every Collect to return"))
+			assert.Equal(t, int(min(tt.wantAccepted, math.MaxInt64)), await(t, finished, "every Collect to return"))
 
 			status := disp.Status()
-			assert.Equal(t, int(tt.wantAccepted), status.Queue.Length)
+			assert.Equal(t, int(min(tt.wantAccepted, math.MaxInt64)), status.Queue.Length)
 			assert.Equal(t, tt.capacity, status.Queue.Capacity)
 			assert.Equal(t, tt.wantAccepted, status.Queue.Accepted)
 			assert.Equal(t, tt.wantQueueFull, status.Queue.Dropped.QueueFull)
@@ -196,7 +198,7 @@ func TestDispatcher_Overflow(t *testing.T) {
 			assert.Equal(t, tt.wantQueueFull, report.Dropped.QueueFull)
 
 			final := disp.Status()
-			assertGlobalAccounting(t, &final, uint64(tt.wantDeliveredTo), "after the shutdown")
+			assertGlobalAccounting(t, &final, uint64(max(tt.wantDeliveredTo, 0)), "after the shutdown")
 			assertExporterAccounting(t, &final, "after the shutdown")
 		})
 	}
@@ -275,9 +277,9 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			status := disp.Status()
 			slowStatus, fastStatus := statusOf(t, &status, "a-slow"), statusOf(t, &status, "b-fast")
 
-			assert.Equal(t, uint64(tt.sent), fastStatus.Handed)
+			assert.Equal(t, uint64(max(tt.sent, 0)), fastStatus.Handed)
 			assert.Zero(t, fastStatus.Dropped.Overflow, "the fast exporter drops nothing")
-			assert.Equal(t, uint64(tt.sent), slowStatus.Handed)
+			assert.Equal(t, uint64(max(tt.sent, 0)), slowStatus.Handed)
 			assert.Equal(t, tt.wantOverflow, slowStatus.Dropped.Overflow, "the drops are the slow exporter's")
 			assert.Equal(t, tt.wantQueued, slowStatus.Queued)
 			assert.EqualValues(t, tt.wantQueued, slowStatus.Waiting, "the gated manager took nothing: all of it waits")
@@ -294,7 +296,7 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 
 			final := disp.Status()
 			assertExporterAccounting(t, &final, "after the shutdown")
-			assertGlobalAccounting(t, &final, uint64(tt.sent), "after the shutdown")
+			assertGlobalAccounting(t, &final, uint64(max(tt.sent, 0)), "after the shutdown")
 			assert.Zero(t, statusOf(t, &final, "a-slow").Waiting, "nothing waits after the shutdown")
 		})
 	}
@@ -319,9 +321,17 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 		// the engine store of the slow exporter holds 1000 events: the rest overflows
 		events.NewExporterDef("a-slow", "file", "v1", slow, nil, exporter.Config{
 			FlushInterval: time.Hour, MaxEventInMemory: 100, MaxQueuedEvents: 1000,
+			Exporter:        nil,
+			Now:             nil,
+			MaxBytes:        0,
+			MaxFlushBackoff: 0,
 		}),
 		events.NewExporterDef("b-fast", "file", "v1", fast, nil, exporter.Config{
 			FlushInterval: time.Hour, MaxEventInMemory: 1000, MaxQueuedEvents: burst,
+			Exporter:        nil,
+			Now:             nil,
+			MaxBytes:        0,
+			MaxFlushBackoff: 0,
 		}),
 	})
 	require.NoError(t, err)
@@ -358,7 +368,8 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 		current := disp.Status()
 		for i := range current.Exporters {
 			if current.Exporters[i].Name == "a-slow" {
-				return current.Exporters[i].Handed == uint64(accepted) && current.Exporters[i].Dropped.Overflow > 0
+				return current.Exporters[i].Handed == uint64(max(accepted, 0)) &&
+					current.Exporters[i].Dropped.Overflow > 0
 			}
 		}
 
@@ -417,16 +428,22 @@ func TestDispatcher_LifecycleErrors(t *testing.T) {
 			name: "Apply after the shutdown", prepare: shutdown, wantErr: events.ErrClosed,
 			act: func(disp *events.Dispatcher) error {
 				_, err := disp.Apply(context.Background(), defs("a"))
+				if err != nil {
+					return fmt.Errorf("apply: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 		{
 			name: "Reload after the shutdown", prepare: shutdown, wantErr: events.ErrClosed,
 			act: func(disp *events.Dispatcher) error {
 				_, err := disp.Reload(context.Background(), events.Specs{})
+				if err != nil {
+					return fmt.Errorf("reload: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 	}

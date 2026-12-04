@@ -131,10 +131,22 @@ func (c *liveConn) WritePrepared(msg *websocket.PreparedMessage, timeout time.Du
 	// real time on purpose: a network deadline is enforced by the runtime, not by a clock of the program
 	_ = c.server.SetWriteDeadline(time.Now().Add(timeout))
 
-	return c.server.WritePreparedMessage(msg)
+	err := c.server.WritePreparedMessage(msg)
+	if err != nil {
+		return fmt.Errorf("write prepared message: %w", err)
+	}
+
+	return nil
 }
 
-func (c *liveConn) Close() error { return c.server.Close() }
+func (c *liveConn) Close() error {
+	err := c.server.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
+}
 
 // dial opens real websocket connections to a test server and returns the pair of one.
 func dial(tb testing.TB) *liveConn {
@@ -746,10 +758,22 @@ func TestWebsocketFlagsetCapKeepsFlagsetsApart(t *testing.T) {
 type flagsetServerConn struct{ conn *websocket.Conn }
 
 func (c flagsetServerConn) WritePrepared(msg *websocket.PreparedMessage, _ time.Duration) error {
-	return c.conn.WritePreparedMessage(msg)
+	err := c.conn.WritePreparedMessage(msg)
+	if err != nil {
+		return fmt.Errorf("write prepared message: %w", err)
+	}
+
+	return nil
 }
 
-func (c flagsetServerConn) Close() error { return c.conn.Close() }
+func (c flagsetServerConn) Close() error {
+	err := c.conn.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
+}
 
 // hammerDiff is the n-th change of a flag set: it names a flag after both, so a client can tell what it received.
 func hammerDiff(flagset string, n int) notifier.DiffCache {

@@ -80,7 +80,12 @@ func storeOn(
 
 // read is one Get at the size limit of the tests.
 func read(ctx context.Context, store objectstore.ObjectStore, key, etag string) (objectstore.Object, error) {
-	return store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+	got, err := store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
+	if err != nil {
+		return got, fmt.Errorf("get: %w", err)
+	}
+
+	return got, nil
 }
 
 // backend arranges the keys of a stub for the conformance suites.

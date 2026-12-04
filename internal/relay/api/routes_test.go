@@ -738,11 +738,19 @@ func (p *probeService) Probes() service.Probes {
 }
 
 func (*probeService) Ready() (int, model.ReadyResponse) {
-	return http.StatusServiceUnavailable, model.ReadyResponse{Reason: "starting"}
+	return http.StatusServiceUnavailable, model.ReadyResponse{
+		Reason: "starting",
+		State:  "",
+		Ready:  false,
+	}
 }
 
 func (*probeService) Started() (int, model.ReadyResponse) {
-	return http.StatusOK, model.ReadyResponse{Ready: true}
+	return http.StatusOK, model.ReadyResponse{
+		Ready:  true,
+		State:  "",
+		Reason: "",
+	}
 }
 
 // TestProbeRoutes pins that the probes are served by the ops listener, and only on a monitoring service that

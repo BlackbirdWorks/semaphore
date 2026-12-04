@@ -110,10 +110,18 @@ func TestExporter_Export(t *testing.T) {
 		&exporter.FeatureEvent{
 			Kind: fixtures.KindFeature, ContextKind: fixtures.UserKeyAnonymous, UserKey: fixtures.UserKeyABCD,
 			CreationDate: 1617970547, Key: fixtures.UserKeyRandom, Variation: fixtures.VariationDefault, Value: "YO",
+			Default:  false,
+			Version:  "",
+			Source:   "",
+			Metadata: nil,
 		},
 		&exporter.FeatureEvent{
 			Kind: fixtures.KindFeature, ContextKind: fixtures.UserKeyAnonymous, UserKey: abcdef,
 			CreationDate: 1617970547, Key: fixtures.UserKeyRandom, Variation: fixtures.VariationDefault, Value: "YO",
+			Default:  false,
+			Version:  "",
+			Source:   "",
+			Metadata: nil,
 		},
 	}
 
@@ -205,7 +213,11 @@ func TestExporter_Export_defaultConfig(t *testing.T) {
 	t.Parallel()
 
 	mock := broker(t, sarama.ErrNoError)
-	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{Topic: mockTopic, Addresses: []string{mock.Addr()}}}
+	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
+		Topic:     mockTopic,
+		Addresses: []string{mock.Addr()},
+		Config:    nil,
+	}}
 
 	t.Cleanup(func() { _ = exp.Close() })
 
@@ -213,7 +225,19 @@ func TestExporter_Export_defaultConfig(t *testing.T) {
 		t,
 		exp.Export(
 			logctx.With(context.Background(), slog.Default()),
-			[]exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, UserKey: abcdef}},
+			[]exporter.ExportableEvent{&exporter.FeatureEvent{
+				Kind:         fixtures.KindFeature,
+				UserKey:      abcdef,
+				ContextKind:  "",
+				CreationDate: 0,
+				Key:          "",
+				Variation:    "",
+				Value:        nil,
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			}},
 		),
 	)
 
@@ -248,7 +272,19 @@ func TestExporter_Close(t *testing.T) {
 				Topic: mockTopic, Addresses: []string{broker(t, sarama.ErrNoError).Addr()}, Config: producerConfig(rec),
 			}}
 
-			events := []exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, UserKey: abcdef}}
+			events := []exporter.ExportableEvent{&exporter.FeatureEvent{
+				Kind:         fixtures.KindFeature,
+				UserKey:      abcdef,
+				ContextKind:  "",
+				CreationDate: 0,
+				Key:          "",
+				Variation:    "",
+				Value:        nil,
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			}}
 
 			if tt.export {
 				require.NoError(t, exp.Export(logctx.With(context.Background(), slog.Default()), events))

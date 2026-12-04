@@ -1,6 +1,7 @@
 package connection_test
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -22,8 +23,11 @@ func headObject(t *testing.T, client *s3.Client) error {
 	t.Helper()
 
 	_, err := client.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: aws.String("b"), Key: aws.String("k")})
+	if err != nil {
+		return fmt.Errorf("head object: %w", err)
+	}
 
-	return err
+	return nil
 }
 
 func TestRedirects_AreNotFollowed(t *testing.T) {

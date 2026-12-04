@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"sync"
 	"time"
 
@@ -92,7 +93,7 @@ func (f *fakeStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 	}
 
 	if ctx.Err() != nil {
-		return objectstore.Object{}, ctx.Err()
+		return objectstore.Object{}, fmt.Errorf("context: %w", ctx.Err())
 	}
 
 	f.mu.Lock()

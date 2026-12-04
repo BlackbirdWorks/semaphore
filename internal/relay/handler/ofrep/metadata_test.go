@@ -120,7 +120,19 @@ func (s *spanStubFlagSet) RawVariation(
 ) (coremodel.RawVarResult, error) {
 	s.spans <- trace.SpanContextFromContext(ctx)
 
-	return coremodel.RawVarResult{Value: true, VariationType: "v1", Reason: reasonStatic}, nil
+	return coremodel.RawVarResult{
+		Value:         true,
+		VariationType: "v1",
+		Reason:        reasonStatic,
+		TrackEvents:   false,
+		Failed:        false,
+		Version:       "",
+		ErrorCode:     "",
+		ErrorDetails:  "",
+		Cacheable:     false,
+		Metadata:      nil,
+		SegmentStatus: 0,
+	}, nil
 }
 
 func (s *spanStubFlagSet) AllFlagsState(ctx context.Context, _ ffcontext.Context) flagstate.AllFlags {
@@ -200,7 +212,19 @@ type valueFlagSet struct {
 func (s *valueFlagSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
 ) (coremodel.RawVarResult, error) {
-	return coremodel.RawVarResult{Value: s.value, VariationType: "v1", Reason: reasonStatic}, nil
+	return coremodel.RawVarResult{
+		Value:         s.value,
+		VariationType: "v1",
+		Reason:        reasonStatic,
+		TrackEvents:   false,
+		Failed:        false,
+		Version:       "",
+		ErrorCode:     "",
+		ErrorDetails:  "",
+		Cacheable:     false,
+		Metadata:      nil,
+		SegmentStatus: 0,
+	}, nil
 }
 
 // The span attribute of the value is formatted only when the span records: a sampled out request does not pay for it.
@@ -290,6 +314,13 @@ func (s *reasonStubFlagSet) RawVariation(
 		VariationType: "v1",
 		Reason:        s.reason,
 		ErrorCode:     s.errorCode,
+		TrackEvents:   false,
+		Failed:        false,
+		Version:       "",
+		ErrorDetails:  "",
+		Cacheable:     false,
+		Metadata:      nil,
+		SegmentStatus: 0,
 	}, nil
 }
 
@@ -300,6 +331,12 @@ func (s *reasonStubFlagSet) AllFlagsState(_ context.Context, _ ffcontext.Context
 		VariationType: "v1",
 		Reason:        s.reason,
 		ErrorCode:     s.errorCode,
+		Timestamp:     0,
+		TrackEvents:   false,
+		Failed:        false,
+		ErrorDetails:  "",
+		Metadata:      nil,
+		SegmentStatus: 0,
 	})
 
 	return all

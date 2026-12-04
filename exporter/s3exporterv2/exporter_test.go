@@ -102,6 +102,8 @@ func feature() *exporter.FeatureEvent {
 		Kind: fixtures.KindFeature, ContextKind: fixtures.UserKeyAnonymous, UserKey: fixtures.UserKeyABCD,
 		CreationDate: 1617970547, Key: fixtures.UserKeyRandom, Variation: fixtures.VariationDefault, Value: "YO",
 		Default: false, Source: fixtures.SourceServer,
+		Version:  "",
+		Metadata: nil,
 	}
 }
 

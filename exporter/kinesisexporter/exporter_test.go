@@ -160,7 +160,19 @@ func connection(fake *fakeKinesis) *aws.Config {
 func newEvents(count int) []exporter.ExportableEvent {
 	evs := make([]exporter.ExportableEvent, count)
 	for i := range evs {
-		evs[i] = &exporter.FeatureEvent{Kind: fixtures.KindFeature, Key: fmt.Sprintf("flag-%d", i)}
+		evs[i] = &exporter.FeatureEvent{
+			Kind:         fixtures.KindFeature,
+			Key:          fmt.Sprintf("flag-%d", i),
+			ContextKind:  "",
+			UserKey:      "",
+			CreationDate: 0,
+			Variation:    "",
+			Value:        nil,
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
+		}
 	}
 
 	return evs
@@ -357,7 +369,19 @@ func exportCases() []exportCase {
 			name: "an event over the limit of a record is skipped", respond: acceptAll,
 			settings: kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
 			events: []exporter.ExportableEvent{
-				&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: strings.Repeat("x", megabyte)},
+				&exporter.FeatureEvent{
+					Kind:         fixtures.KindFeature,
+					Value:        strings.Repeat("x", megabyte),
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Key:          "",
+					Variation:    "",
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				},
 			},
 		},
 		{
@@ -482,7 +506,19 @@ func exportCases() []exportCase {
 			events: func() []exporter.ExportableEvent {
 				events := make([]exporter.ExportableEvent, 7)
 				for i := range events {
-					events[i] = &exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: strings.Repeat("x", 900*1024)}
+					events[i] = &exporter.FeatureEvent{
+						Kind:         fixtures.KindFeature,
+						Value:        strings.Repeat("x", 900*1024),
+						ContextKind:  "",
+						UserKey:      "",
+						CreationDate: 0,
+						Key:          "",
+						Variation:    "",
+						Default:      false,
+						Version:      "",
+						Source:       "",
+						Metadata:     nil,
+					}
 				}
 
 				return events

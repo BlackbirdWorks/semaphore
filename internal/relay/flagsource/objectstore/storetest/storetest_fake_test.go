@@ -3,6 +3,7 @@ package storetest_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -45,7 +46,7 @@ func (f *faultyFake) Get(ctx context.Context, req objectstore.GetRequest) (objec
 	if hang != nil {
 		err := hang.Block(ctx)
 		if err != nil {
-			return objectstore.Object{}, err
+			return objectstore.Object{}, fmt.Errorf("block: %w", err)
 		}
 	}
 

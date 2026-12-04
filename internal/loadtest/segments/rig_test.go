@@ -224,7 +224,12 @@ func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return b.buf.Write(p)
+	got, err := b.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (b *syncBuffer) String() string {
@@ -322,8 +327,11 @@ func (r *rig) eval(flag, key string) (answer, error) {
 	var got answer
 
 	err = jsonv2.Unmarshal(raw, &got, jsonkit.Lenient())
+	if err != nil {
+		return got, fmt.Errorf("unmarshal: %w", err)
+	}
 
-	return got, err
+	return got, nil
 }
 
 // get returns the status code of a GET of the ops listener of the relay (probes and info).

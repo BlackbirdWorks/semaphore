@@ -2,6 +2,7 @@ package exporter_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -43,7 +44,7 @@ func (h *hungExporter) Export(ctx context.Context, events []exporter.ExportableE
 			case <-ctx.Done():
 				h.cancelled.Store(true)
 
-				return context.Cause(ctx)
+				return fmt.Errorf("context: %w", context.Cause(ctx))
 			case <-h.release:
 			}
 		} else {
@@ -112,7 +113,15 @@ func TestManager_Stop(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				exp := newHungExporter(tt.honour, tt.hang)
 
-				cfg := exporter.Config{Exporter: exp, MaxEventInMemory: 5, FlushInterval: time.Hour}
+				cfg := exporter.Config{
+					Exporter:         exp,
+					MaxEventInMemory: 5,
+					FlushInterval:    time.Hour,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+				}
 				if tt.periodic {
 					cfg.FlushInterval = time.Second
 				}
@@ -125,7 +134,19 @@ func TestManager_Stop(t *testing.T) {
 
 				events := make([]*exporter.FeatureEvent, tt.events)
 				for i := range events {
-					events[i] = &exporter.FeatureEvent{Key: "k"}
+					events[i] = &exporter.FeatureEvent{
+						Key:          "k",
+						Kind:         "",
+						ContextKind:  "",
+						UserKey:      "",
+						CreationDate: 0,
+						Variation:    "",
+						Value:        nil,
+						Default:      false,
+						Version:      "",
+						Source:       "",
+						Metadata:     nil,
+					}
 				}
 
 				mgr.QueueEvents(events)
@@ -193,9 +214,29 @@ func TestManager_StopTwice(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		exp := newHungExporter(true, false)
 		mgr := exporter.NewManager[*exporter.FeatureEvent](
-			[]exporter.Config{{Exporter: exp, FlushInterval: time.Hour}}, time.Hour, nil)
+			[]exporter.Config{{
+				Exporter:         exp,
+				FlushInterval:    time.Hour,
+				Now:              nil,
+				MaxEventInMemory: 0,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			}}, time.Hour, nil)
 
-		mgr.AddEvent(&exporter.FeatureEvent{Key: "k"})
+		mgr.AddEvent(&exporter.FeatureEvent{
+			Key:          "k",
+			Kind:         "",
+			ContextKind:  "",
+			UserKey:      "",
+			CreationDate: 0,
+			Variation:    "",
+			Value:        nil,
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
+		})
 
 		require.NoError(t, mgr.Stop(t.Context()))
 		require.NoError(t, mgr.Stop(t.Context()))
@@ -243,14 +284,34 @@ func TestManager_Stop_WithAHungSynchronousFlush(t *testing.T) {
 
 			exp := newHungExporter(tt.honour, true)
 			mgr := exporter.NewManager[*exporter.FeatureEvent](
-				[]exporter.Config{{Exporter: exp, MaxEventInMemory: 5, FlushInterval: time.Hour}}, time.Hour, nil)
+				[]exporter.Config{{
+					Exporter:         exp,
+					MaxEventInMemory: 5,
+					FlushInterval:    time.Hour,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+				}}, time.Hour, nil)
 
 			var evaluations sync.WaitGroup
 
 			// the fifth event reaches the threshold: the evaluation flushes by itself, and hangs
 			evaluations.Go(func() {
 				for range 5 {
-					mgr.AddEvent(&exporter.FeatureEvent{Key: "k"})
+					mgr.AddEvent(&exporter.FeatureEvent{
+						Key:          "k",
+						Kind:         "",
+						ContextKind:  "",
+						UserKey:      "",
+						CreationDate: 0,
+						Variation:    "",
+						Value:        nil,
+						Default:      false,
+						Version:      "",
+						Source:       "",
+						Metadata:     nil,
+					})
 				}
 			})
 

@@ -2,6 +2,7 @@ package flagdef_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -165,7 +166,12 @@ type staleProvider struct {
 }
 
 func (p staleProvider) Contains(ctx context.Context, lookups []segment.Lookup) error {
-	return p.inner.Contains(ctx, lookups)
+	err := p.inner.Contains(ctx, lookups)
+	if err != nil {
+		return fmt.Errorf("contains: %w", err)
+	}
+
+	return nil
 }
 
 func (p staleProvider) Stale() bool { return p.stale }
@@ -222,7 +228,12 @@ type panicsOnStale struct {
 }
 
 func (p panicsOnStale) Contains(ctx context.Context, lookups []segment.Lookup) error {
-	return p.inner.Contains(ctx, lookups)
+	err := p.inner.Contains(ctx, lookups)
+	if err != nil {
+		return fmt.Errorf("contains: %w", err)
+	}
+
+	return nil
 }
 
 func (panicsOnStale) Stale() bool { panic("stale") }

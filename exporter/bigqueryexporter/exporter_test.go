@@ -216,6 +216,12 @@ func manyEvents(count int) []exporter.ExportableEvent {
 		events = append(events, &exporter.FeatureEvent{
 			Kind: fixtures.KindFeature, UserKey: fmt.Sprintf("user-%d", i), CreationDate: int64(i),
 			Key: fixtures.FlagKeyGeneric, Value: true,
+			ContextKind: "",
+			Variation:   "",
+			Default:     false,
+			Version:     "",
+			Source:      "",
+			Metadata:    nil,
 		})
 	}
 
@@ -231,13 +237,14 @@ func TestExporter_Export(t *testing.T) {
 		CreationDate: 1617970547, Key: fixtures.FlagKeyGeneric, Variation: fixtures.VariationA,
 		Value: map[string]any{"enabled": true}, Version: "v1", Source: fixtures.SourceServer,
 		Metadata: map[string]any{"provider": "go"},
+		Default:  false,
 	}
 	tracking := &exporter.TrackingEvent{
 		Kind: fixtures.KindTracking, ContextKind: fixtures.ContextKindUser, UserKey: fixtures.UserKeyUser,
 		CreationDate: 1617970547, Key: fixtures.TrackingEventKey,
 		TrackingDetails: map[string]any{amount: 42}, EvaluationContext: map[string]any{country: "FR"},
 	}
-	simpleFeature := []exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true}}
+	simpleFeature := []exporter.ExportableEvent{featureWith(true)}
 
 	tests := []struct {
 		wantRows      map[string][][]sentRow
@@ -303,7 +310,7 @@ func TestExporter_Export(t *testing.T) {
 		},
 		{
 			name: "auto migrate creates the tracking table", table: trackingTable, status: ok, autoMigrate: true,
-			events:    []exporter.ExportableEvent{&exporter.TrackingEvent{Kind: fixtures.KindTracking}},
+			events:    []exporter.ExportableEvent{trackingEvent()},
 			wantLines: []string{datasetsPath, tablesPath, insertTracking}, wantSchemas: [][]string{trackingColumns()},
 			wantRowCounts: map[string][]int{insertTracking: {1}},
 		},
@@ -349,24 +356,37 @@ func TestExporter_Export(t *testing.T) {
 		},
 		{
 			name: "the tracking rows cannot be inserted", table: trackingTable,
-			events:  []exporter.ExportableEvent{&exporter.TrackingEvent{Kind: fixtures.KindTracking}},
+			events:  []exporter.ExportableEvent{trackingEvent()},
 			status:  statuses{insert: http.StatusBadRequest},
 			wantErr: "put rows to BigQuery inserter", wantLines: []string{insertTracking},
 		},
 		{
 			name: "a feature value that cannot be marshalled", status: ok, wantErr: unsupportedFunc,
-			events: []exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: func() {}}},
+			events: []exporter.ExportableEvent{featureWith(func() {})},
 		},
 		{
 			name: "feature metadata that cannot be marshalled", status: ok, wantErr: unsupportedFunc,
 			events: []exporter.ExportableEvent{&exporter.FeatureEvent{
 				Kind: fixtures.KindFeature, Value: true, Metadata: map[string]any{fixtures.BadContent: func() {}},
+				ContextKind:  "",
+				UserKey:      "",
+				CreationDate: 0,
+				Key:          "",
+				Variation:    "",
+				Default:      false,
+				Version:      "",
+				Source:       "",
 			}},
 		},
 		{
 			name: "tracking details that cannot be marshalled", status: ok, wantErr: unsupportedFunc,
 			events: []exporter.ExportableEvent{&exporter.TrackingEvent{
 				Kind: fixtures.KindTracking, TrackingDetails: map[string]any{fixtures.BadContent: func() {}},
+				ContextKind:       "",
+				UserKey:           "",
+				CreationDate:      0,
+				Key:               "",
+				EvaluationContext: nil,
 			}},
 		},
 		{
@@ -374,6 +394,10 @@ func TestExporter_Export(t *testing.T) {
 			events: []exporter.ExportableEvent{&exporter.TrackingEvent{
 				Kind: fixtures.KindTracking, TrackingDetails: map[string]any{amount: 42},
 				EvaluationContext: map[string]any{fixtures.BadContent: func() {}},
+				ContextKind:       "",
+				UserKey:           "",
+				CreationDate:      0,
+				Key:               "",
 			}},
 		},
 		{
@@ -446,7 +470,7 @@ func TestExporter_Export_concurrent(t *testing.T) {
 			assert.NoError(
 				t,
 				exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{
-					&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true},
+					featureWith(true),
 				}),
 			)
 		})
@@ -490,7 +514,7 @@ func TestExporter_Close(t *testing.T) {
 					t,
 					exp.Export(
 						logctx.With(context.Background(), slog.New(slog.DiscardHandler)),
-						[]exporter.ExportableEvent{&exporter.FeatureEvent{Kind: fixtures.KindFeature, Value: true}},
+						[]exporter.ExportableEvent{featureWith(true)},
 					),
 				)
 			}
@@ -502,5 +526,35 @@ func TestExporter_Close(t *testing.T) {
 
 			assert.Equal(t, make([]error, tt.calls), errs)
 		})
+	}
+}
+
+// featureWith is a feature event that carries only its kind and a value: every other field is its zero value.
+func featureWith(value any) *exporter.FeatureEvent {
+	return &exporter.FeatureEvent{
+		Kind:         fixtures.KindFeature,
+		ContextKind:  "",
+		UserKey:      "",
+		CreationDate: 0,
+		Key:          "",
+		Variation:    "",
+		Value:        value,
+		Default:      false,
+		Version:      "",
+		Source:       "",
+		Metadata:     nil,
+	}
+}
+
+// trackingEvent is a tracking event that carries only its kind: every other field is its zero value.
+func trackingEvent() *exporter.TrackingEvent {
+	return &exporter.TrackingEvent{
+		Kind:              fixtures.KindTracking,
+		ContextKind:       "",
+		UserKey:           "",
+		CreationDate:      0,
+		Key:               "",
+		EvaluationContext: nil,
+		TrackingDetails:   nil,
 	}
 }

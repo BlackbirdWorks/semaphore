@@ -2,6 +2,7 @@ package flagruntime_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -210,7 +211,12 @@ func equivalenceContexts() []ffcontext.Context {
 }
 
 func writeFile(path string, data []byte) error {
-	return os.WriteFile(path, data, 0o600)
+	err := os.WriteFile(path, data, 0o600)
+	if err != nil {
+		return fmt.Errorf("write file: %w", err)
+	}
+
+	return nil
 }
 
 // keyOf is the targeting key of a context, for the messages ("nil" for the nil context).

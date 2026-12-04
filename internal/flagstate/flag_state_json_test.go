@@ -22,12 +22,27 @@ func TestFlagState_MarshalJSONTo_SameBytesAsTheValue(t *testing.T) {
 		name  string
 		state flagstate.FlagState
 	}{
-		{name: "empty fields", state: flagstate.FlagState{}},
+		{name: "empty fields", state: flagstate.FlagState{
+			Value:         nil,
+			Timestamp:     0,
+			VariationType: "",
+			TrackEvents:   false,
+			Failed:        false,
+			ErrorCode:     "",
+			ErrorDetails:  "",
+			Reason:        "",
+			Metadata:      nil,
+			SegmentStatus: 0,
+		}},
 		{
 			name: "every field",
 			state: flagstate.FlagState{
 				Timestamp: 1700000000, VariationType: "A", TrackEvents: true, ErrorDetails: "details <x>",
 				Reason: "TARGETING_MATCH", Metadata: map[string]any{"z": 1, "a": "<b>"},
+				Value:         nil,
+				Failed:        false,
+				ErrorCode:     "",
+				SegmentStatus: 0,
 			},
 		},
 	}
@@ -97,13 +112,35 @@ func TestFlagState_MarshalJSONTo_OtherStatesAreUnchanged(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := jsonv2.Marshal(flagstate.FlagState{Value: tt.value}, jsonkit.Wire())
+			got, err := jsonv2.Marshal(flagstate.FlagState{
+				Value:         tt.value,
+				Timestamp:     0,
+				VariationType: "",
+				TrackEvents:   false,
+				Failed:        false,
+				ErrorCode:     "",
+				ErrorDetails:  "",
+				Reason:        "",
+				Metadata:      nil,
+				SegmentStatus: 0,
+			}, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.want, string(got))
 		})
 	}
 
-	_, err := jsonv2.Marshal(flagstate.FlagState{Value: flagstate.EncodedValue{}}, jsonkit.Wire())
+	_, err := jsonv2.Marshal(flagstate.FlagState{
+		Value:         flagstate.EncodedValue{},
+		Timestamp:     0,
+		VariationType: "",
+		TrackEvents:   false,
+		Failed:        false,
+		ErrorCode:     "",
+		ErrorDetails:  "",
+		Reason:        "",
+		Metadata:      nil,
+		SegmentStatus: 0,
+	}, jsonkit.Wire())
 	require.ErrorIs(t, err, flagstate.ErrNoEncoding, "the zero encoding is still refused, as before")
 }
 

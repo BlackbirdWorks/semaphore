@@ -581,7 +581,12 @@ func (l *logBuffer) Write(data []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.buf.Write(data)
+	got, err := l.buf.Write(data)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (l *logBuffer) lines() []string {
@@ -790,23 +795,35 @@ func treeImage(tb testing.TB, dir string) map[string]string {
 			target, linkErr := os.Readlink(name)
 			out[name] = "<link " + target + ">"
 
-			return linkErr
+			if linkErr != nil {
+				return fmt.Errorf("readlink: %w", linkErr)
+			}
+
+			return nil
 		case entry.IsDir():
 			info, infoErr := entry.Info()
 			out[name] = "<dir " + modeNote(info.Mode()) + ">"
 
-			return infoErr
+			if infoErr != nil {
+				return fmt.Errorf("info: %w", infoErr)
+			}
+
+			return nil
 		}
 
 		info, infoErr := entry.Info()
 		if infoErr != nil {
-			return infoErr
+			return fmt.Errorf("info: %w", infoErr)
 		}
 
 		data, readErr := os.ReadFile(name)
 		out[name] = modeNote(info.Mode()) + string(data)
 
-		return readErr
+		if readErr != nil {
+			return fmt.Errorf("read file: %w", readErr)
+		}
+
+		return nil
 	}))
 
 	return out

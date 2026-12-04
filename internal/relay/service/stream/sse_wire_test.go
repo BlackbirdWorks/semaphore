@@ -3,6 +3,7 @@ package stream_test
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -202,7 +203,14 @@ type plainWriter struct {
 func (w *plainWriter) Header() http.Header    { return w.header }
 func (w *plainWriter) WriteHeader(status int) { w.status = status }
 
-func (w *plainWriter) Write(data []byte) (int, error) { return w.body.Write(data) }
+func (w *plainWriter) Write(data []byte) (int, error) {
+	got, err := w.body.Write(data)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
+}
 
 // A response that cannot flush gets the answer the previous implementation gave (its writer wrapper always flushed, so
 // the library never saw a missing flusher): the stream starts, 200 and the opening of the body.

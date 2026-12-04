@@ -2,6 +2,7 @@ package filestore_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -45,17 +46,22 @@ func (b *fileBackend) Put(key string, content []byte) error {
 
 	err := os.MkdirAll(filepath.Dir(target), 0o750)
 	if err != nil {
-		return err
+		return fmt.Errorf("mkdir all: %w", err)
 	}
 
 	tmp := filepath.Join(b.root, ".tmp-"+strconv.FormatInt(b.seq.Add(1), 10))
 
 	err = os.WriteFile(tmp, content, 0o600)
 	if err != nil {
-		return err
+		return fmt.Errorf("write file: %w", err)
 	}
 
-	return os.Rename(tmp, target)
+	callErr := os.Rename(tmp, target)
+	if callErr != nil {
+		return fmt.Errorf("rename: %w", callErr)
+	}
+
+	return nil
 }
 
 // Overwrite rewrites the file where it is (same inode) and puts the modification time back, so that a rewrite of
@@ -70,14 +76,24 @@ func (b *fileBackend) Overwrite(key string, content []byte) error {
 
 	err = os.WriteFile(target, content, 0o600)
 	if err != nil {
-		return err
+		return fmt.Errorf("write file: %w", err)
 	}
 
-	return os.Chtimes(target, info.ModTime(), info.ModTime())
+	callErr := os.Chtimes(target, info.ModTime(), info.ModTime())
+	if callErr != nil {
+		return fmt.Errorf("chtimes: %w", callErr)
+	}
+
+	return nil
 }
 
 func (b *fileBackend) Delete(key string) error {
-	return os.Remove(b.path(key))
+	err := os.Remove(b.path(key))
+	if err != nil {
+		return fmt.Errorf("remove: %w", err)
+	}
+
+	return nil
 }
 
 // Fail denies a key by putting a link that leaves the root where the file is, and keeps the file next to it.
@@ -94,22 +110,32 @@ func (b *fileBackend) Fail(key string, fault storetest.Fault) error {
 
 		err = os.Remove(target)
 		if err != nil {
-			return err
+			return fmt.Errorf("remove: %w", err)
 		}
 
-		return os.Rename(held, target)
+		callErr := os.Rename(held, target)
+		if callErr != nil {
+			return fmt.Errorf("rename: %w", callErr)
+		}
+
+		return nil
 	case storetest.FaultDenied:
 		err := os.Rename(target, held)
 		if err != nil {
-			return err
+			return fmt.Errorf("rename: %w", err)
 		}
 
 		rel, err := filepath.Rel(filepath.Dir(target), b.outside)
 		if err != nil {
-			return err
+			return fmt.Errorf("rel: %w", err)
 		}
 
-		return os.Symlink(rel, target)
+		callErr := os.Symlink(rel, target)
+		if callErr != nil {
+			return fmt.Errorf("symlink: %w", callErr)
+		}
+
+		return nil
 	case storetest.FaultTransient, storetest.FaultThrottled:
 	}
 

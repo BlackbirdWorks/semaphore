@@ -678,7 +678,12 @@ func (b *logBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return b.buf.Write(p)
+	got, err := b.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (b *logBuffer) String() string {
@@ -790,7 +795,12 @@ func (h *heldLister) List(ctx context.Context, req objectstore.ListRequest) (obj
 		return objectstore.ListPage{}, fmt.Errorf("held listing: %w", ctx.Err())
 	}
 
-	return h.Lister.List(ctx, req)
+	got, err := h.Lister.List(ctx, req)
+	if err != nil {
+		return got, fmt.Errorf("list: %w", err)
+	}
+
+	return got, nil
 }
 
 // awaitPassesHandled waits until the flag data has handled the end of every pass that it applied: the generation is

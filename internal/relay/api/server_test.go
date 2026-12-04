@@ -498,7 +498,7 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 					strings.NewReader(contextTargetingKeySomeKeyCompact),
 				)
 				if err != nil {
-					return nil, err
+					return nil, fmt.Errorf("new request with context: %w", err)
 				}
 
 				req.Header.Set("Content-Type", protocol.MIMEApplicationJSON)
@@ -1395,7 +1395,8 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 	// Verify the port is free by binding to it again.
 	ln2, err := (&net.ListenConfig{}).Listen(t.Context(), protocol.NetworkTCP, fmt.Sprintf("127.0.0.1:%d", port))
 	require.NoError(t, err, "port %d should be free after shutdown", port)
-	ln2.Close()
+
+	_ = ln2.Close()
 }
 
 func Test_StopBeforeStart(t *testing.T) {

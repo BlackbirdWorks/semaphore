@@ -115,6 +115,24 @@ func Connection(t *testing.T, suite Suite, address, extra string) *bootstrap.Con
 	return &conn
 }
 
+// servedBound is the lookupTimeout of every connection that a case dials to be served by a stub. Those cases prove
+// that a dialled store answers (and what it reports), not the bound of a lookup, so the bound is wide: on a loaded race
+// runner the first command after a (TLS) handshake is cut at the default 100ms, because the handshake of a cold
+// connection runs inside the deadline of that command. Only the cases that assert the bound (runPlan, and the 10ms and
+// 50ms rows of the connection tests) use [Connection] and keep their own.
+const servedBound = "lookupTimeout: 10s"
+
+// ServedConnection is [Connection] with the wide bound of the cases that serve lookups.
+func ServedConnection(t *testing.T, suite Suite, address, extra string) *bootstrap.Connection {
+	t.Helper()
+
+	if extra != "" {
+		extra += ", "
+	}
+
+	return Connection(t, suite, address, extra+servedBound)
+}
+
 // NewTracing returns tracing providers that record into the returned recorder; they are shut down with the test.
 func NewTracing(t *testing.T) (tracing.Providers, *tracetest.SpanRecorder) {
 	t.Helper()

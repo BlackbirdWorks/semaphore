@@ -3,6 +3,7 @@ package resolver_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"runtime/pprof"
 	"sync"
 	"sync/atomic"
@@ -61,7 +62,7 @@ func (s *stoppedByContext) Shutdown(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return fmt.Errorf("context: %w", ctx.Err())
 	case <-s.release:
 		return nil
 	}

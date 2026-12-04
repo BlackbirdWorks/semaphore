@@ -224,7 +224,7 @@ type watchedListener struct {
 func (l *watchedListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("accept: %w", err)
 	}
 
 	l.mu.Lock()
@@ -260,7 +260,12 @@ func (c *watchedConn) SetReadDeadline(t time.Time) error {
 	}
 	c.listener.mu.Unlock()
 
-	return c.Conn.SetReadDeadline(t)
+	err := c.Conn.SetReadDeadline(t)
+	if err != nil {
+		return fmt.Errorf("set read deadline: %w", err)
+	}
+
+	return nil
 }
 
 // deadlineRecorder is a response writer that records the read deadlines that are set on the connection (huma sets

@@ -291,7 +291,15 @@ func migrationRows() []exportCase {
 				Cluster: fixtures.MyCluster, Database: fixtures.DatabaseAnalytics, AutoMigrate: true,
 			},
 			events: []exporter.ExportableEvent{
-				&exporter.TrackingEvent{Kind: fixtures.KindTracking, Key: fixtures.TrackingEventKey},
+				&exporter.TrackingEvent{
+					Kind:              fixtures.KindTracking,
+					Key:               fixtures.TrackingEventKey,
+					ContextKind:       "",
+					UserKey:           "",
+					CreationDate:      0,
+					EvaluationContext: nil,
+					TrackingDetails:   nil,
+				},
 			},
 			runs: 2,
 			wantBatches: []wantBatch{
@@ -373,7 +381,15 @@ func failureRows() []exportCase {
 			cfg:  clusterSettings(),
 			events: []exporter.ExportableEvent{
 				newFeatureEvent(0),
-				&exporter.TrackingEvent{Key: fixtures.TrackingEventKey},
+				&exporter.TrackingEvent{
+					Key:               fixtures.TrackingEventKey,
+					Kind:              "",
+					ContextKind:       "",
+					UserKey:           "",
+					CreationDate:      0,
+					EvaluationContext: nil,
+					TrackingDetails:   nil,
+				},
 			},
 			wantErr: []string{"redshift exporter received mixed event types"},
 		},
@@ -565,18 +581,54 @@ func TestExporter_Export_Skipped(t *testing.T) {
 		return []exporter.ExportableEvent{newFeatureEvent(0), event, newFeatureEvent(2)}
 	}
 	bad := func(modify func(*exporter.FeatureEvent)) []exporter.ExportableEvent {
-		event := &exporter.FeatureEvent{Key: fixtures.FlagKeyBad, UserKey: secretUser}
+		event := &exporter.FeatureEvent{
+			Key:          fixtures.FlagKeyBad,
+			UserKey:      secretUser,
+			Kind:         "",
+			ContextKind:  "",
+			CreationDate: 0,
+			Variation:    "",
+			Value:        nil,
+			Default:      false,
+			Version:      "",
+			Source:       "",
+			Metadata:     nil,
+		}
 		modify(event)
 
 		return []exporter.ExportableEvent{newFeatureEvent(0), event, newFeatureEvent(2)}
 	}
 	badTracking := func(modify func(*exporter.TrackingEvent)) []exporter.ExportableEvent {
-		event := &exporter.TrackingEvent{Key: fixtures.FlagKeyBad, UserKey: secretUser}
+		event := &exporter.TrackingEvent{
+			Key:               fixtures.FlagKeyBad,
+			UserKey:           secretUser,
+			Kind:              "",
+			ContextKind:       "",
+			CreationDate:      0,
+			EvaluationContext: nil,
+			TrackingDetails:   nil,
+		}
 		modify(event)
 
 		return []exporter.ExportableEvent{
-			&exporter.TrackingEvent{Key: fixtures.TrackingEventKey}, event,
-			&exporter.TrackingEvent{Key: fixtures.TrackingEventKey},
+			&exporter.TrackingEvent{
+				Key:               fixtures.TrackingEventKey,
+				Kind:              "",
+				ContextKind:       "",
+				UserKey:           "",
+				CreationDate:      0,
+				EvaluationContext: nil,
+				TrackingDetails:   nil,
+			}, event,
+			&exporter.TrackingEvent{
+				Key:               fixtures.TrackingEventKey,
+				Kind:              "",
+				ContextKind:       "",
+				UserKey:           "",
+				CreationDate:      0,
+				EvaluationContext: nil,
+				TrackingDetails:   nil,
+			},
 		}
 	}
 
@@ -652,7 +704,19 @@ func TestExporter_Export_Skipped(t *testing.T) {
 		},
 		{
 			name: "only an event that is not JSON", autoCreate: true,
-			events:   []exporter.ExportableEvent{&exporter.FeatureEvent{Key: "flag", Value: math.NaN()}},
+			events: []exporter.ExportableEvent{&exporter.FeatureEvent{
+				Key:          "flag",
+				Value:        math.NaN(),
+				Kind:         "",
+				ContextKind:  "",
+				UserKey:      "",
+				CreationDate: 0,
+				Variation:    "",
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			}},
 			wantLogs: []string{notJSON},
 		},
 	}

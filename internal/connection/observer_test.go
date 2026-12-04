@@ -3,6 +3,7 @@ package connection_test
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -145,28 +146,43 @@ func TestObserver_OperationLabels(t *testing.T) {
 	}{
 		{opGet, func(ctx context.Context, c *s3.Client) error {
 			_, err := c.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("b"), Key: aws.String("k")})
+			if err != nil {
+				return fmt.Errorf("get object: %w", err)
+			}
 
-			return err
+			return nil
 		}, opGet},
 		{opHead, func(ctx context.Context, c *s3.Client) error {
 			_, err := c.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String("b"), Key: aws.String("k")})
+			if err != nil {
+				return fmt.Errorf("head object: %w", err)
+			}
 
-			return err
+			return nil
 		}, opHead},
 		{opList, func(ctx context.Context, c *s3.Client) error {
 			_, err := c.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String("b")})
+			if err != nil {
+				return fmt.Errorf("list objects v2: %w", err)
+			}
 
-			return err
+			return nil
 		}, opList},
 		{opDelete, func(ctx context.Context, c *s3.Client) error {
 			_, err := c.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String("b"), Key: aws.String("k")})
+			if err != nil {
+				return fmt.Errorf("delete object: %w", err)
+			}
 
-			return err
+			return nil
 		}, opDelete},
 		{"create bucket is other", func(ctx context.Context, c *s3.Client) error {
 			_, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("b")})
+			if err != nil {
+				return fmt.Errorf("create bucket: %w", err)
+			}
 
-			return err
+			return nil
 		}, opOther},
 	}
 

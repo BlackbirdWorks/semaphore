@@ -110,7 +110,7 @@ func (p *fakePipe) Exec(ctx context.Context) ([]redis.Cmder, error) {
 	if ctxErr != nil && store.honourCtx {
 		p.fail(ctxErr)
 
-		return nil, ctxErr
+		return nil, fmt.Errorf("context: %w", ctxErr)
 	}
 
 	rendered := make([]string, len(p.cmds))

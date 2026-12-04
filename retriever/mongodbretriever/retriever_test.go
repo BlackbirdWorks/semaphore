@@ -5,6 +5,7 @@ package mongodbretriever_test
 import (
 	"context"
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"log/slog"
 	"testing"
 
@@ -158,14 +159,14 @@ func removeIDFromJSON(jsonStr string) (string, error) {
 
 	err := jsonv2.Unmarshal([]byte(jsonStr), &data, jsonkit.Lenient())
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("unmarshal: %w", err)
 	}
 
 	removeIDFields(data)
 
 	modifiedJSON, err := jsonv2.Marshal(data, jsonkit.Wire())
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("marshal: %w", err)
 	}
 
 	return string(modifiedJSON), nil

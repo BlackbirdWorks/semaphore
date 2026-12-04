@@ -657,15 +657,10 @@ linters:
       - std-error-handling
       - common-false-positives
     rules:
-      # documentation stubs of the OpenAPI document (long example lines, never executed)
-      - path: 'internal/relay/modeldocs/'
-        linters: [ lll, godot, gochecknoglobals ]
       - path: '_test\.go'
         linters:
-          - exhaustruct_v5
           - cyclop
           - dupl
           - funlen
           - gocognit
           - gosec
-          - wrapcheck

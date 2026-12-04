@@ -631,7 +631,7 @@ func TestRoute_IndexAcrossGenerations(t *testing.T) {
 	t.Parallel()
 
 	generation := func(round int) *flagruntime.Content {
-		return content(uint64(round), objs{
+		return content(uint64(max(round, 0)), objs{
 			flagsName: flagsObj(1, "f"),
 			setsName: setsObj(t, fset("rotating", src(flagsName),
 				fmt.Sprintf("key-%d", round), fmt.Sprintf("key-%d", round+1), "stable-key")),

@@ -155,7 +155,12 @@ func (b *syncBuffer) Write(data []byte) (int, error) {
 		b.wrote = nil
 	}
 
-	return b.buf.Write(data)
+	got, err := b.buf.Write(data)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (b *syncBuffer) String() string {
@@ -1148,7 +1153,7 @@ type heldFS struct {
 func (h *heldFS) Open(dir string) (statedir.Root, error) {
 	root, err := h.FS.Open(dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open: %w", err)
 	}
 
 	return &heldRoot{Root: root, held: h}, nil
@@ -1165,14 +1170,23 @@ func (r *heldRoot) Close() error {
 
 	r.held.closeOnce.Do(func() { close(r.held.closed) })
 
-	return err
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }
 
 func (r *heldRoot) Rename(oldname, newname string) error {
 	r.held.once.Do(func() { close(r.held.entered) })
 	<-r.held.release
 
-	return r.Root.Rename(oldname, newname)
+	err := r.Root.Rename(oldname, newname)
+	if err != nil {
+		return fmt.Errorf("rename: %w", err)
+	}
+
+	return nil
 }
 
 // A state write that does not finish must not keep the process from exiting: the shutdown is bounded, says so, and

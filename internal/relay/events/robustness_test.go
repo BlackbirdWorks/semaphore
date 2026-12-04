@@ -58,7 +58,15 @@ func TestExporterPanicIsRecoveredByTheEngineManager(t *testing.T) {
 			"v1",
 			sink,
 			nil,
-			exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 1},
+			exporter.Config{
+				FlushInterval:    time.Hour,
+				MaxEventInMemory: 1,
+				Exporter:         nil,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			},
 		),
 	})
 	require.NoError(t, err)
@@ -77,7 +85,7 @@ func TestExporterPanicIsRecoveredByTheEngineManager(t *testing.T) {
 	got := statusOf(t, &status, "a")
 
 	assert.GreaterOrEqual(t, sink.calls.Load(), int64(2), "the exporter was called by the flush and by the final flush")
-	assert.Equal(t, uint64(sink.calls.Load()), got.FlushFailures, "every call failed")
+	assert.Equal(t, uint64(max(sink.calls.Load(), 0)), got.FlushFailures, "every call failed")
 	assert.Equal(t, events.ErrorPanic, got.LastError)
 	assert.Zero(t, got.Exported)
 	assert.Equal(t, uint64(2), got.Dropped.Drain, "the events no flush could deliver")
@@ -231,7 +239,15 @@ func TestFlushDurationIsMeasuredWithTheClock(t *testing.T) {
 			"file",
 			"v1",
 			sink, nil,
-			exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 1000},
+			exporter.Config{
+				FlushInterval:    time.Hour,
+				MaxEventInMemory: 1000,
+				Exporter:         nil,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			},
 		),
 	})
 	require.NoError(t, err)

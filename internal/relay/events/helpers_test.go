@@ -57,9 +57,17 @@ func await[T any]( //nolint:ireturn // a generic helper returns what the channel
 // ev builds an event whose key identifies it.
 func ev(id int) *exporter.FeatureEvent {
 	return &exporter.FeatureEvent{
-		Kind:    events.EventTypeFeature,
-		Key:     "flag-" + strconv.Itoa(id),
-		UserKey: "u" + strconv.Itoa(id),
+		Kind:         events.EventTypeFeature,
+		Key:          "flag-" + strconv.Itoa(id),
+		UserKey:      "u" + strconv.Itoa(id),
+		ContextKind:  "",
+		CreationDate: 0,
+		Variation:    "",
+		Value:        nil,
+		Default:      false,
+		Version:      "",
+		Source:       "",
+		Metadata:     nil,
 	}
 }
 
@@ -264,7 +272,15 @@ func (n *nopExporter) Export(_ context.Context, batch []exporter.ExportableEvent
 
 // def is the definition of an exporter with a fake engine exporter.
 func def(name, identity string) events.ExporterDef {
-	return events.NewExporterDef(name, "file", identity, &nopExporter{}, nil, exporter.Config{})
+	return events.NewExporterDef(name, "file", identity, &nopExporter{}, nil, exporter.Config{
+		Exporter:         nil,
+		Now:              nil,
+		FlushInterval:    0,
+		MaxEventInMemory: 0,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
+	})
 }
 
 // names returns def(name, "v1") for each name.
@@ -593,7 +609,7 @@ func assertExporterAccounting(tb testing.TB, status *events.Status, when string)
 		assert.Equal(
 			tb,
 			exp.Handed,
-			gone+uint64(exp.Queued),
+			gone+uint64(max(exp.Queued, 0)),
 			"%s: %s: handed = exported + overflow + drain + queued",
 			when,
 			exp.Name,
@@ -609,7 +625,7 @@ func assertGlobalAccounting(tb testing.TB, status *events.Status, handed uint64,
 
 	dropped := status.Queue.Dropped
 
-	assert.Equal(tb, status.Queue.Accepted, handed+dropped.NoExporter+dropped.Drain+uint64(status.Queue.Length),
+	assert.Equal(tb, status.Queue.Accepted, handed+dropped.NoExporter+dropped.Drain+uint64(max(status.Queue.Length, 0)),
 		"%s: accepted = handed + no_exporter + drain + in the channel", when)
 }
 

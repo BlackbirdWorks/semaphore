@@ -117,7 +117,15 @@ func TestManager_ExporterLoggerFromContext(t *testing.T) {
 			probe := &loggerProbe{bulk: tt.bulk, got: make(chan *slog.Logger, 16)}
 
 			mgr := exporter.NewManager[*exporter.FeatureEvent](
-				[]exporter.Config{{Exporter: probe, FlushInterval: tt.interval, MaxEventInMemory: tt.maxMem}},
+				[]exporter.Config{{
+					Exporter:         probe,
+					FlushInterval:    tt.interval,
+					MaxEventInMemory: tt.maxMem,
+					Now:              nil,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+				}},
 				exporter.DefaultExporterCleanQueueInterval, service)
 
 			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
@@ -160,9 +168,25 @@ func TestManager_ExporterLoggersAreIndependent(t *testing.T) {
 
 	named := service.With(slog.String("exporter", "first"))
 	mgrFirst := exporter.NewManager[*exporter.FeatureEvent](
-		[]exporter.Config{{Exporter: first}}, exporter.DefaultExporterCleanQueueInterval, named)
+		[]exporter.Config{{
+			Exporter:         first,
+			Now:              nil,
+			FlushInterval:    0,
+			MaxEventInMemory: 0,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
+		}}, exporter.DefaultExporterCleanQueueInterval, named)
 	mgrSecond := exporter.NewManager[*exporter.FeatureEvent](
-		[]exporter.Config{{Exporter: second}}, exporter.DefaultExporterCleanQueueInterval, service)
+		[]exporter.Config{{
+			Exporter:         second,
+			Now:              nil,
+			FlushInterval:    0,
+			MaxEventInMemory: 0,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
+		}}, exporter.DefaultExporterCleanQueueInterval, service)
 
 	t.Cleanup(func() {
 		_ = mgrFirst.Stop(context.Background())

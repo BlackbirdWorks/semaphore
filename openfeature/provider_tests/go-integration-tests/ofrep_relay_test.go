@@ -200,7 +200,12 @@ func (l *ofrepLog) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.text.Write(p)
+	got, err := l.text.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (l *ofrepLog) String() string {

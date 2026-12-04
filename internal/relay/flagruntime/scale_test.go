@@ -3,6 +3,7 @@ package flagruntime_test
 import (
 	"context"
 	"fmt"
+	"math"
 	"runtime"
 	"slices"
 	"sync"
@@ -496,7 +497,7 @@ func scaleSetName(obj, slot int) string { return fmt.Sprintf("set-%04d-%d", obj,
 func scaleKey(obj, slot int) string { return "key-" + scaleSetName(obj, slot) }
 
 // scaleValue is the value that every flag of the object idx carries in generation gen; it identifies both.
-func scaleValue(gen uint64, idx int) int { return int(gen)*1_000_000 + idx }
+func scaleValue(gen uint64, idx int) int { return int(min(gen, math.MaxInt64))*1_000_000 + idx }
 
 // scaleFleet generates, in memory, sets flag sets of scaleFlagsPerSet flags. scaleSetsPerObject flag sets share
 // one flags object, and every object has its own content. The flags of the object idx carry valueOf(idx).

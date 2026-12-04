@@ -122,7 +122,15 @@ func TestAdapter_FlagSetView(t *testing.T) {
 	// the exporters take feature events only: a tracking event is dropped. The two raw evaluations above each hand
 	// a feature event to the exporters, asynchronously, so the queue is drained first (Shutdown returns when the
 	// exporters have delivered everything they hold) and the delivered events are then exactly those two.
-	flagSet.CollectTrackingEventData(&exporter.TrackingEvent{})
+	flagSet.CollectTrackingEventData(&exporter.TrackingEvent{
+		Kind:              "",
+		ContextKind:       "",
+		UserKey:           "",
+		CreationDate:      0,
+		Key:               "",
+		EvaluationContext: nil,
+		TrackingDetails:   nil,
+	})
 
 	drain, cancel := context.WithTimeout(t.Context(), waitBound)
 	defer cancel()

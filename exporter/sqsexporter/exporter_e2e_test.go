@@ -84,8 +84,11 @@ func receiveAll(t *testing.T, client *sqs.Client, queueURL string, want int) []r
 				QueueUrl: aws.String(queueURL), MaxNumberOfMessages: 10, WaitTimeSeconds: 1,
 				MessageAttributeNames: []string{"All"},
 			})
+			if receiveErr != nil {
+				return fmt.Errorf("receive message: %w", receiveErr)
+			}
 
-			return receiveErr
+			return nil
 		})
 		if err != nil {
 			return false
@@ -150,6 +153,9 @@ func events(n int) []exporter.ExportableEvent {
 			Variation:    "enabled",
 			Value:        fmt.Sprintf("value-%d", i),
 			Source:       "SERVER",
+			Default:      false,
+			Version:      "",
+			Metadata:     nil,
 		})
 	}
 

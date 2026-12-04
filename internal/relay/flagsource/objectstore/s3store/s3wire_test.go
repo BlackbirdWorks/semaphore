@@ -467,13 +467,19 @@ func TestS3Store_Operations_Failures(t *testing.T) {
 	ops := map[string]func(context.Context, *s3store.Store) error{
 		opList: func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.List(ctx, objectstore.ListRequest{})
+			if err != nil {
+				return fmt.Errorf("list: %w", err)
+			}
 
-			return err
+			return nil
 		},
 		opHead: func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.Head(ctx, "k")
+			if err != nil {
+				return fmt.Errorf("head: %w", err)
+			}
 
-			return err
+			return nil
 		},
 	}
 
@@ -533,18 +539,27 @@ func TestS3Store_Operations_UnknownConnection(t *testing.T) {
 	ops := map[string]func(context.Context, *s3store.Store) error{
 		"get": func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 10})
+			if err != nil {
+				return fmt.Errorf("get: %w", err)
+			}
 
-			return err
+			return nil
 		},
 		opList: func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.List(ctx, objectstore.ListRequest{})
+			if err != nil {
+				return fmt.Errorf("list: %w", err)
+			}
 
-			return err
+			return nil
 		},
 		opHead: func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.Head(ctx, "k")
+			if err != nil {
+				return fmt.Errorf("head: %w", err)
+			}
 
-			return err
+			return nil
 		},
 	}
 
@@ -585,18 +600,27 @@ func TestS3Store_Operations_ContextEnds(t *testing.T) {
 	ops := map[string]func(context.Context, *s3store.Store) error{
 		"get": func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 10})
+			if err != nil {
+				return fmt.Errorf("get: %w", err)
+			}
 
-			return err
+			return nil
 		},
 		opList: func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.List(ctx, objectstore.ListRequest{})
+			if err != nil {
+				return fmt.Errorf("list: %w", err)
+			}
 
-			return err
+			return nil
 		},
 		opHead: func(ctx context.Context, s *s3store.Store) error {
 			_, err := s.Head(ctx, "k")
+			if err != nil {
+				return fmt.Errorf("head: %w", err)
+			}
 
-			return err
+			return nil
 		},
 	}
 

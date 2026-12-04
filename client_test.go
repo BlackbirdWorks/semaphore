@@ -269,7 +269,7 @@ test-flag:
     variation: false_var`
 
 	flagFile, _ := os.CreateTemp(t.TempDir(), "")
-	_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), os.ModePerm)
+	_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
 
 	gffClient1, _ := semaphore.New(&semaphore.Config{
 		PollingInterval: 1 * time.Second,
@@ -298,7 +298,7 @@ test-flag:
   defaultRule:
     variation: false_var`
 
-	_ = os.WriteFile(flagFile.Name(), []byte(updatedFileContent), os.ModePerm)
+	_ = os.WriteFile(flagFile.Name(), []byte(updatedFileContent), 0o600)
 
 	flagValue, _ = gffClient1.BoolVariation(
 		fixtures.FlagKeyTest,
@@ -336,7 +336,7 @@ test-flag:
     variation: false_var`
 
 	flagFile, _ := os.CreateTemp(t.TempDir(), "impossible")
-	_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), os.ModePerm)
+	_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
 
 	gffClient1, _ := semaphore.New(&semaphore.Config{
 		PollingInterval: 1 * time.Second,
@@ -360,7 +360,7 @@ test-flag:
 	assert.True(t, flagValue)
 
 	// remove file we should still take the last version in consideration
-	os.Remove(flagFile.Name())
+	require.NoError(t, os.Remove(flagFile.Name()))
 	time.Sleep(2 * time.Second)
 
 	flagValue, _ = gffClient1.BoolVariation(
@@ -407,7 +407,7 @@ test-flag:
 	)
 	assert.Equal(t, sdkDefaultUpper, flagValue, "should use the SDK default value")
 
-	err = os.WriteFile(flagFilePath, []byte(initialFileContent), os.ModePerm)
+	err = os.WriteFile(flagFilePath, []byte(initialFileContent), 0o600)
 	require.NoError(t, err)
 
 	// the poller picks the file up once it exists
@@ -471,6 +471,11 @@ func TestInvalidConfAndRetrieverError(t *testing.T) {
 		Reason:        flagdef.ReasonError,
 		ErrorCode:     flagdef.ErrorCodeFlagNotFound,
 		Value:         false,
+		Version:       "",
+		ErrorDetails:  "",
+		Cacheable:     false,
+		Metadata:      nil,
+		SegmentStatus: 0,
 	}, got)
 }
 
@@ -697,7 +702,7 @@ func Test_ForceRefreshCache(t *testing.T) {
 
 	content, err := os.ReadFile(fixtures.FlagConfigYAMLPath)
 	require.NoError(t, err)
-	err = os.WriteFile(tempFile.Name(), content, os.ModePerm)
+	err = os.WriteFile(tempFile.Name(), content, 0o600)
 	require.NoError(t, err)
 
 	gffClient, err := semaphore.New(&semaphore.Config{
@@ -715,7 +720,7 @@ func Test_ForceRefreshCache(t *testing.T) {
 	// modify the file to trigger a refresh
 	newContent, err := os.ReadFile(flagConfigSecondFile)
 	require.NoError(t, err)
-	err = os.WriteFile(tempFile.Name(), newContent, os.ModePerm)
+	err = os.WriteFile(tempFile.Name(), newContent, 0o600)
 	require.NoError(t, err)
 	// checking that the cache has not been refreshed
 	assert.Equal(t, refreshTime, gffClient.GetCacheRefreshDate())
@@ -780,7 +785,7 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 
 	content, err := os.ReadFile(fixtures.FlagConfigYAMLPath)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(configFile1.Name(), content, os.ModePerm))
+	require.NoError(t, os.WriteFile(configFile1.Name(), content, 0o600))
 
 	gffClient, err := semaphore.New(&semaphore.Config{
 		PollingInterval:                 pollingInterval,
@@ -809,7 +814,7 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 	// 2. Modifying the configuration file
 	content2, err := os.ReadFile(flagConfigSecondFile)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(configFile1.Name(), content2, os.ModePerm))
+	require.NoError(t, os.WriteFile(configFile1.Name(), content2, 0o600))
 
 	// 3. Checking that the persistence happened again and that the content is different.
 	// We wait for a flag of the 2nd file instead of only comparing the raw bytes, so that a
@@ -878,7 +883,7 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 	// 6. Making the configuration file of the failing retriever available
 	content3, err := os.ReadFile("testdata/flag-config-3rd-file.yaml")
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(configFile2.Name(), content3, os.ModePerm))
+	require.NoError(t, os.WriteFile(configFile2.Name(), content3, 0o600))
 
 	// 7. Checking that the polling goes on after a retriever error, and that the flags of the
 	// 3rd file are now served (testdata/flag-config-3rd-file.yaml contains 7 flags).
@@ -930,6 +935,10 @@ func TestUseCustomBucketingKey(t *testing.T) {
 			Reason:        flagdef.ReasonError,
 			ErrorCode:     flagdef.ErrorCodeTargetingKeyMissing,
 			ErrorDetails:  "impossible to find bucketingKey in context: nested key not found: teamId",
+			Version:       "",
+			Cacheable:     false,
+			Metadata:      nil,
+			SegmentStatus: 0,
 		}
 		assert.Equal(t, want, got)
 	})
@@ -953,6 +962,11 @@ func TestUseCustomBucketingKey(t *testing.T) {
 			Failed:        false,
 			Reason:        flagdef.ReasonStatic,
 			Cacheable:     true,
+			Version:       "",
+			ErrorCode:     "",
+			ErrorDetails:  "",
+			Metadata:      nil,
+			SegmentStatus: 0,
 		}
 		assert.Equal(t, want, got)
 	})
@@ -1025,7 +1039,7 @@ func TestStartWithNegativeIntervalToDisablePolling(t *testing.T) {
 
 	defer func() { _ = os.Remove(tempFile.Name()) }()
 
-	err = os.WriteFile(tempFile.Name(), content, os.ModePerm)
+	err = os.WriteFile(tempFile.Name(), content, 0o600)
 	require.NoError(t, err)
 
 	goff, err := semaphore.New(&semaphore.Config{
@@ -1040,7 +1054,7 @@ func TestStartWithNegativeIntervalToDisablePolling(t *testing.T) {
 	// modify the file to trigger a refresh
 	newContent, err := os.ReadFile(flagConfigSecondFile)
 	require.NoError(t, err)
-	err = os.WriteFile(tempFile.Name(), newContent, os.ModePerm)
+	err = os.WriteFile(tempFile.Name(), newContent, 0o600)
 	require.NoError(t, err)
 
 	// wait to be sure we give time to the goroutine to refresh the cache

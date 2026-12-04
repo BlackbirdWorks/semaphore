@@ -1,6 +1,7 @@
 package docstest_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -69,7 +70,7 @@ func loadSources(t *testing.T) *sourceIndex {
 
 		raw, readErr := os.ReadFile(path)
 		if readErr != nil {
-			return readErr
+			return fmt.Errorf("read file: %w", readErr)
 		}
 
 		text.Write(raw)

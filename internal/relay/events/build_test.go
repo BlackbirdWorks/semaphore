@@ -152,8 +152,12 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			name: "kafka", wantKind: bootstrap.ExporterKafka, wantCloser: true,
 			body: "exporters:\n  e: {kind: kafka, kafka: {topic: t, addresses: ['a:9092', 'b:9092']}}\n",
 			want: &kafkaexporter.Exporter{
-				Format:   defaults.Format,
-				Settings: kafkaexporter.Settings{Topic: "t", Addresses: []string{"a:9092", "b:9092"}},
+				Format: defaults.Format,
+				Settings: kafkaexporter.Settings{
+					Topic:     "t",
+					Addresses: []string{"a:9092", "b:9092"},
+					Config:    nil,
+				},
 			},
 		},
 		{

@@ -3,6 +3,7 @@ package semaphore_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -317,7 +318,19 @@ type valueFlagSet struct {
 func (s *valueFlagSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
 ) (coremodel.RawVarResult, error) {
-	return coremodel.RawVarResult{Value: s.value, VariationType: "v1", Reason: "STATIC"}, nil
+	return coremodel.RawVarResult{
+		Value:         s.value,
+		VariationType: "v1",
+		Reason:        "STATIC",
+		TrackEvents:   false,
+		Failed:        false,
+		Version:       "",
+		ErrorCode:     "",
+		ErrorDetails:  "",
+		Cacheable:     false,
+		Metadata:      nil,
+		SegmentStatus: 0,
+	}, nil
 }
 
 // namedResolver counts the lookups of the flag set name.
@@ -330,7 +343,12 @@ type namedResolver struct {
 func (r *namedResolver) FlagSetName(apiKey string) (string, error) {
 	r.nameLookups.Add(1)
 
-	return r.Resolver.FlagSetName(apiKey)
+	got, err := r.Resolver.FlagSetName(apiKey)
+	if err != nil {
+		return got, fmt.Errorf("flag set name: %w", err)
+	}
+
+	return got, nil
 }
 
 // The span attributes of the evaluation, the value among them, are built only when the span records.

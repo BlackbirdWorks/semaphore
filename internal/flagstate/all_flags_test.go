@@ -27,6 +27,10 @@ func TestAllFlags(t *testing.T) {
 		TrackEvents:   false,
 		Failed:        false,
 		Reason:        flagdef.ReasonStatic,
+		ErrorCode:     "",
+		ErrorDetails:  "",
+		Metadata:      nil,
+		SegmentStatus: 0,
 	}
 	afs.AddFlag(fixtures.UserKeyMy, &state1)
 	assert.Len(t, afs.GetFlags(), 1)
@@ -41,6 +45,8 @@ func TestAllFlags(t *testing.T) {
 		ErrorCode:     flagdef.ErrorCodeTargetingKeyMissing,
 		ErrorDetails:  "The targeting key is missing",
 		Reason:        flagdef.ReasonError,
+		Metadata:      nil,
+		SegmentStatus: 0,
 	}
 	afs.AddFlag("my-key-2", &fs2)
 	assert.Len(t, afs.GetFlags(), 2)

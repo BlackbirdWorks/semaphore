@@ -2,6 +2,7 @@ package stream_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"testing/synctest"
 
@@ -245,17 +246,17 @@ func TestWebsocketDeliversTheDiffOfTheSwapOfTheBaseline(t *testing.T) {
 			svc.Register(client, "set")
 
 			for _, snapshot := range tt.before {
-				svc.BroadcastChange("set", snapshot, swapDiff("f"+string(rune('0'+snapshot))))
+				svc.BroadcastChange("set", snapshot, swapDiff("f"+digit(snapshot)))
 			}
 
 			svc.Baseline(client, tt.baseline)
 
 			for _, snapshot := range tt.after {
-				svc.BroadcastChange("set", snapshot, swapDiff("f"+string(rune('0'+snapshot))))
+				svc.BroadcastChange("set", snapshot, swapDiff("f"+digit(snapshot)))
 			}
 
 			for _, snapshot := range tt.want {
-				diff := swapDiff("f" + string(rune('0'+snapshot)))
+				diff := swapDiff("f" + digit(snapshot))
 				assert.Equal(t, string(encoded(t, diff)), string(client.next(t)))
 			}
 
@@ -331,4 +332,9 @@ func TestSSEServiceSupersedesAWaitingEventWithTheNewestOne(t *testing.T) {
 		assert.Equal(t, []string{etagB, etagSentinel}, client.ids())
 		assert.EqualValues(t, 1, staleSSE(limiter))
 	})
+}
+
+// digit is the decimal digit character of a snapshot number, as part of a flag or stream name.
+func digit(snapshot uint64) string {
+	return string(rune(min('0'+snapshot, math.MaxInt32)))
 }

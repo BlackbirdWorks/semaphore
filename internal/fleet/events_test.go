@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -95,7 +96,12 @@ func (l *lockedBuffer) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.buf.Write(p)
+	got, err := l.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 // events returns the "event" attribute of the lines that the log exporter wrote.
@@ -1058,7 +1064,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 
 	if tt.queueLimit > 0 {
 		wantKept = tt.queueLimit
-		wantDropped = uint64(before.Queued + int64(outage) - tt.queueLimit)
+		wantDropped = uint64(max(before.Queued+int64(outage)-tt.queueLimit, 0))
 	}
 
 	assert.EqualValues(t, offered, flakyStatus.Handed, "handed to the flaky exporter")
@@ -1086,7 +1092,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 	// the peak: during the outage the heap holds the events that the exporter kept, up to its limit, and a fixed
 	// room. The lists of the keys are in files, so the test adds nothing that grows with the outage. This bound proves
 	// that the exporter does not keep the events that it dropped (a kilobyte each would exceed it at the full size).
-	peak := int64(heapNow()) - int64(heapBefore)
+	peak := int64(min(heapNow(), math.MaxInt64)) - int64(min(heapBefore, math.MaxInt64))
 	t.Logf("growth of the live heap during the outage: %d bytes", peak)
 	assert.Less(t, peak, int64(heapRoom)+wantKept*heapPerEvent, "growth of the live heap during the outage")
 
@@ -1100,13 +1106,13 @@ func runOutage(t *testing.T, tt *outageRow) {
 		current := rel.Status().Events
 		exp, ok := findStatus(&current, flakyExporter)
 
-		return ok && exp.Handed == uint64(offered) && exp.Queued < batchSize
+		return ok && exp.Handed == uint64(max(offered, 0)) && exp.Queued < batchSize
 	}, settleBound, settleTick, "the flaky exporter delivers what it kept")
 
 	// the end of the outage: what the exporter kept is delivered and freed. The heap is back to where it was before the
 	// outage within the fixed room, whatever the number of events of the outage: a leak of any size per event would
 	// show here.
-	remaining := int64(heapNow()) - int64(heapBefore)
+	remaining := int64(min(heapNow(), math.MaxInt64)) - int64(min(heapBefore, math.MaxInt64))
 	t.Logf("growth of the live heap after the recovery: %d bytes", remaining)
 	assert.Less(t, remaining, int64(heapRoom), "growth of the live heap after the recovery")
 
@@ -1123,8 +1129,12 @@ func runOutage(t *testing.T, tt *outageRow) {
 		assert.GreaterOrEqual(t, flakyStatus.Dropped.Total(), wantDropped, "the drops of the outage are kept")
 	}
 
-	assert.EqualValues(t, int64(offered)-int64(flakyStatus.Dropped.Total())-flakyStatus.Queued, flakyStatus.Exported,
-		"handed = exported + dropped + queued")
+	assert.EqualValues(
+		t,
+		int64(offered)-int64(min(flakyStatus.Dropped.Total(), math.MaxInt64))-flakyStatus.Queued,
+		flakyStatus.Exported,
+		"handed = exported + dropped + queued",
+	)
 	assert.Equal(
 		t,
 		flakyStatus.Dropped.Total(),
@@ -1145,7 +1155,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 	assert.Zero(t, flakyStatus.Queued, "the drain delivered the rest")
 	assert.Equal(t, dropped, flakyStatus.Dropped.Overflow, "every drop is an overflow")
 	assert.Equal(t, settledDrops, dropped, "the drain dropped nothing more")
-	assert.Equal(t, uint64(offered)-dropped, flakyStatus.Exported, "exported at the end")
+	assert.Equal(t, uint64(max(offered, 0))-dropped, flakyStatus.Exported, "exported at the end")
 
 	wantKeys := want.keys(t)
 
@@ -1157,7 +1167,12 @@ func runOutage(t *testing.T, tt *outageRow) {
 	assert.Equal(t, wantKeys, fileGot, "the steady file got every event once")
 
 	flakyGot := flaky.got.keys(t)
-	assert.Len(t, flakyGot, offered-int(dropped), "the events missing at the flaky endpoint are the drops")
+	assert.Len(
+		t,
+		flakyGot,
+		offered-int(min(dropped, math.MaxInt64)),
+		"the events missing at the flaky endpoint are the drops",
+	)
 	assert.Len(t, slices.Compact(slices.Clone(flakyGot)), len(flakyGot), "no event twice at the flaky endpoint")
 	assert.Empty(t, unknownIn(wantKeys, flakyGot), "the flaky endpoint got only events that were sent")
 	assert.Len(t, jsonLines(t, trackDir), tracked, "tracking events")
@@ -1179,14 +1194,15 @@ func requireSettled(t *testing.T, rel *relay.Relay, offered, tracked int, alsoFl
 		snapshot := rel.Status().Events
 
 		for _, name := range []string{flakyExporter, steadyHook, steadyFile} {
-			if exp, ok := findStatus(&snapshot, name); !ok || exp.Handed != uint64(offered) || exp.Waiting != 0 {
+			exp, ok := findStatus(&snapshot, name)
+			if !ok || exp.Handed != uint64(max(offered, 0)) || exp.Waiting != 0 {
 				return false
 			}
 		}
 
 		exp, ok := findStatus(&snapshot, trackingExporter)
 
-		return ok && exp.Handed == uint64(tracked) && exp.Waiting == 0
+		return ok && exp.Handed == uint64(max(tracked, 0)) && exp.Waiting == 0
 	}, settleBound, settleTick, "the events of the passes are handed to every exporter and taken by its queue")
 
 	require.Eventually(t, func() bool {

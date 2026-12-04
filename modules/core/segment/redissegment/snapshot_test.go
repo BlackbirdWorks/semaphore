@@ -3,6 +3,7 @@ package redissegment_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -316,8 +317,11 @@ func TestSnapshotAfterShutdown(t *testing.T) {
 
 func versionErr(prov *redissegment.Provider, name string) error {
 	_, err := prov.Version(context.Background(), name)
+	if err != nil {
+		return fmt.Errorf("version: %w", err)
+	}
 
-	return err
+	return nil
 }
 
 func TestTheDefaultMeaningOfAMissingSetIsNoMember(t *testing.T) {

@@ -73,8 +73,11 @@ func TestS3Store_Spans(t *testing.T) {
 			name: "GetObject", wantSpan: spanGet, steps: []httpStep{okAnswer(flagContent)},
 			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
 				_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
+				if err != nil {
+					return fmt.Errorf("get: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 		{
@@ -82,8 +85,11 @@ func TestS3Store_Spans(t *testing.T) {
 			steps: []httpStep{{status: 500, body: internalXML}, okAnswer(flagContent)},
 			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
 				_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
+				if err != nil {
+					return fmt.Errorf("get: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 		{
@@ -91,16 +97,22 @@ func TestS3Store_Spans(t *testing.T) {
 			steps: []httpStep{{status: 200, body: xmlHead + `<ListBucketResult></ListBucketResult>`}},
 			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
 				_, err := s.List(ctx, objectstore.ListRequest{})
+				if err != nil {
+					return fmt.Errorf("list: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 		{
 			name: "HeadObject", wantSpan: "S3.HeadObject", steps: []httpStep{okAnswer("")},
 			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
 				_, err := s.Head(ctx, "k")
+				if err != nil {
+					return fmt.Errorf("head: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 		{
@@ -108,8 +120,11 @@ func TestS3Store_Spans(t *testing.T) {
 			steps: []httpStep{{status: 403, body: deniedXML}},
 			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
 				_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
+				if err != nil {
+					return fmt.Errorf("get: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 	}
