@@ -104,7 +104,8 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 
 // Close stops the notification service: it waits for the sends in flight, and when they have not ended within the
 // close timeout it cancels their context and waits for them to return. A send that was started before Close is
-// delivered, unless the notifier is still busy when the bound passes.
+// delivered, unless the notifier is still busy when the bound passes. Close has no bound of its own after that: a
+// notifier that ignores its context holds Close until the notifier returns.
 func (c *Dispatcher) Close() {
 	c.mu.Lock()
 	c.closed = true

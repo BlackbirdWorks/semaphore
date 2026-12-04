@@ -1212,6 +1212,10 @@
           },
           "state": {
             "type": "string"
+          },
+          "warnings": {
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [

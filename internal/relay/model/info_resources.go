@@ -34,6 +34,9 @@ type ObjectInfo struct {
 	// Kept is the number of rejected flags that are served from an earlier version of the object. The cache directory
 	// holds the bytes of the object, not that earlier version: a restart serves none of these flags.
 	Kept int `json:"kept"`
+	// Warnings is the number of accepted flags with a setting that has no effect the way it was meant (a window that
+	// ends before it starts, a step without a date). The reasons are in the status of the object, not here.
+	Warnings int `json:"warnings,omitzero"`
 }
 
 // StateInfo is the cache directory as /info shows it: whether one is in use, and whether the writes work. A write that

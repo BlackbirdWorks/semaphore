@@ -216,7 +216,7 @@ func filePut(t *testing.T, dir string) func(string, []byte) {
 	}
 }
 
-// fileDoc is a bootstrap file whose control plane is a directory.
+// fileDoc is a bootstrap file whose flag source is a directory.
 func fileDoc(dir, cacheDir string) string {
 	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + controlDoc(
 		connName,

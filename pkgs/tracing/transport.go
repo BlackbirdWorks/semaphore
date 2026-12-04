@@ -1,12 +1,16 @@
 package tracing
 
 import (
+	"context"
+	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // Transport returns base wrapped with the stock OpenTelemetry HTTP client instrumentation ([otelhttp.NewTransport]),
@@ -14,9 +18,23 @@ import (
 // what otelhttp emits, following the HTTP semantic conventions) and carries the trace context and the baggage of its
 // context as headers. The client metrics of otelhttp go to the meter provider when there is one, with the defaults of
 // the library. When tracing is off it returns base itself. A nil base means [http.DefaultTransport].
+//
+// The instrumentation never sees a secret of the URL: it records the URL of the request as the span attribute
+// url.full, query included, and the text of a transport error in the status of the span, and a signed URL (S3
+// pre-signed, Azure SAS, a token in the query) carries its secret there. The request that the instrumentation gets
+// has the user info, the query and the fragment of the URL dropped ([urlredact.WithoutSecrets]: scheme, host and
+// path stay), and the error that reaches it is the error of the transport with its URL removed
+// ([urlredact.RedactURLError]).
+// The request that base receives keeps its real URL, with the trace headers the instrumentation injected, and the
+// caller gets the response of base (its Request is the real request) and the error of base (its type and its chain),
+// unchanged.
 func (p Providers) Transport(base http.RoundTripper) http.RoundTripper {
 	if p.TracerProvider == nil {
 		return base
+	}
+
+	if base == nil {
+		base = http.DefaultTransport
 	}
 
 	opts := []otelhttp.Option{
@@ -28,7 +46,66 @@ func (p Providers) Transport(base http.RoundTripper) http.RoundTripper {
 		opts = append(opts, otelhttp.WithMeterProvider(p.MeterProvider))
 	}
 
-	return otelhttp.NewTransport(base, opts...)
+	return &redactedTransport{traced: otelhttp.NewTransport(&realTransport{base: base}, opts...)}
+}
+
+// callKey is the context key of the realCall of one round trip.
+type callKey struct{}
+
+// realCall is what the outer transport keeps for the inner one during one round trip: the real URL of the request and
+// the error of the base transport, as the caller must get it.
+type realCall struct {
+	url   *url.URL
+	err   error
+	shown error
+}
+
+// redactedTransport is the outer transport: it hands the instrumentation a request with a URL free of secrets.
+type redactedTransport struct {
+	traced http.RoundTripper
+}
+
+func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	call := &realCall{url: req.URL}
+
+	shown := req.Clone(context.WithValue(req.Context(), callKey{}, call))
+	shown.URL = urlredact.WithoutSecrets(req.URL)
+
+	resp, err := t.traced.RoundTrip(shown)
+	if call.err != nil {
+		return resp, call.err
+	}
+
+	if err != nil {
+		return resp, fmt.Errorf("%w", err)
+	}
+
+	return resp, nil
+}
+
+// realTransport is the inner transport, below the instrumentation: it sends the real request and gives the
+// instrumentation the error without the URL.
+type realTransport struct {
+	base http.RoundTripper
+}
+
+func (t *realTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	call, _ := req.Context().Value(callKey{}).(*realCall)
+
+	// a shallow copy: the headers (the injected trace context) and the body are those of the request of the
+	// instrumentation, and the response refers to this copy, which has the real URL.
+	sent := *req
+	sent.URL = call.url
+
+	resp, err := t.base.RoundTrip(&sent)
+	if err != nil {
+		call.err = err
+		call.shown = urlredact.RedactURLError(err)
+
+		return resp, call.shown
+	}
+
+	return resp, nil
 }
 
 // HTTPClient returns the HTTP client of the seam of the relay ([httpclient.NewHTTPClient]) with the instrumented

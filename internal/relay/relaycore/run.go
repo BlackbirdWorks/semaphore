@@ -105,7 +105,7 @@ func (c *Core) runStateWriter(ctx context.Context) func() {
 }
 
 // Reload applies a new bootstrap file in place. Only the admin keys apply live; every
-// other change is kept out and named in the PendingRestart of the status (the connections, the control plane, the
+// other change is kept out and named in the PendingRestart of the status (the connections, the flag sources, the
 // exporters, the notifiers, the listeners). The reload is asynchronous and latest-wins: the engine takes the file in
 // its next round, and the outcome is in the status. cfg must be a loaded and validated file, and belongs to the core
 // afterwards.

@@ -92,7 +92,7 @@ func (h *ForceFlagsRefresh) Handle(ctx context.Context, input *RetrieverRefreshI
 	}, nil
 }
 
-// refresh polls the control plane now. The answer says what the poll found; a poll that failed is an answer, not an
+// refresh polls the flag sources now. The answer says what the poll found; a poll that failed is an answer, not an
 // error of the request.
 func (*ForceFlagsRefresh) refresh(ctx context.Context, refresher service.Refresher) (*RetrieverRefreshOutput, error) {
 	outcome, err := refresher.Refresh(ctx)

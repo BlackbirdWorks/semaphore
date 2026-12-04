@@ -119,7 +119,7 @@ func (n *namesOnly) MustRegister(cs ...prom.Collector) {
 
 func (*namesOnly) Unregister(prom.Collector) bool { return false }
 
-// metricNames returns the names of the metrics that the relay registers for the control plane: the reader, the S3
+// metricNames returns the names of the metrics that the relay registers for the flag sources: the reader, the S3
 // requests and the status of the configuration.
 func metricNames(t *testing.T) map[string]bool {
 	t.Helper()

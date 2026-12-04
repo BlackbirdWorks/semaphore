@@ -246,7 +246,7 @@ const (
 	PollError = "error"
 )
 
-// Refresher is a [FlagSetResolver] that polls its control plane on request, through the poll of the schedule: calls
+// Refresher is a [FlagSetResolver] that polls its flag sources on request, through the poll of the schedule: calls
 // that arrive together share one poll, and ctx bounds the wait for it.
 type Refresher interface {
 	// Refresh polls now and returns what the poll found.

@@ -11,7 +11,7 @@ type OFREPSSEEvent struct {
 	Type string `example:"refetchEvaluation" json:"type"`
 	// ETag identifies the flag configuration that the change leads to. A provider sends it back as the
 	// flagConfigEtag query parameter of its re-fetch, so that a relay that has not loaded that configuration yet
-	// checks its control plane before it answers.
+	// checks its flag sources before it answers.
 	ETag string `example:"3f9a1c" json:"etag,omitempty"`
 	// LastModified is the unix timestamp (in seconds) of the flag configuration change.
 	LastModified int64 `example:"1771622898" json:"lastModified,omitzero"`

@@ -40,7 +40,7 @@ Nothing exposed by the relay proxy HTTP API, configuration keys, metrics, or CLI
 | `legacy.Default`, `Warner.SetLogFunc` | `legacy.Warner` owned by the relay config loader, CLI command, or `flagdef.Service`; `legacy.NewWarner(nil)` drops warnings |
 | `ffcontext.ContextSpecifics` (was `GoffContextSpecifics`) | New field `UsedLegacyKey` (`true` when the `gofeatureflag` attribute was used) |
 | Evaluation errors logged through the global `slog` logger | Logged through `Config.LeveledLogger` (nothing is logged when the client has no logger) |
-| `configfile.ConfigFileDefaultLocations` (variable), `configfile.LoadConfigFile(path, format, locations)` | `ConfigFileDefaultLocations()` (function), `LoadConfigFile(path, format, locations, warner)` |
+| `configfile.ConfigFileDefaultLocations` (variable), `configfile.LoadConfigFile(path, format, locations)` | `flagfile.DefaultLocations()` (function), `flagfile.LoadConfigFile(path, format, locations, warner)` (package `flagspec/flagfile`) |
 | `retrieverconf.DefaultRetrieverConfig.{Timeout,HTTPMethod,GitBranch}` | Constants `DefaultTimeout`, `DefaultHTTPMethod`, `DefaultGitBranch` |
 | `retrieverInit.InitRetriever(conf)` | `InitRetriever(conf, opts...)` with `WithPostgresPools` |
 | `postgresqlretriever.GetPool/ReleasePool` (process-wide) | Methods of `PoolRegistry`; `Retriever.Pools` (the relay shares one registry between its flag sets) |
