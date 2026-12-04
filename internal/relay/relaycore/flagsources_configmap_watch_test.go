@@ -225,17 +225,17 @@ func TestE2E_FlagSourcesConfigMapInsecureKubeconfig(t *testing.T) {
 	assert.True(t, watches[0].InsecureTLS)
 }
 
-// A served ConfigMap that goes away, or a data key that goes from it, never takes the flags with it: they stay served from
-// memory. The ConfigMap itself being missing is a failure of the source (the container: logged, shown in the status,
-// recovered when it is back); the data key missing from a ConfigMap that is there is a problem of that flag set file
-// (kept previous, as for every flag set file named by its key).
+// A served ConfigMap that goes away, or a data key that goes from it, never takes the flags with it: they stay served
+// from memory. The ConfigMap itself being missing is a failure of the source (the container: logged, shown in the
+// status, recovered when it is back); the data key missing from a ConfigMap that is there is a problem of that flag set
+// file (kept previous, as for every flag set file named by its key).
 func TestE2E_FlagSourcesConfigMapDeletion(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name          string
 		remove        func(*kubefake.Server)
 		restore       func(*kubefake.Server)
+		name          string
 		wantContainer bool
 	}{
 		{

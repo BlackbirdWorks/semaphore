@@ -115,7 +115,7 @@ func startWatch(t *testing.T, mod func(*configmapstore.Config), prep ...func(*ku
 
 	t.Cleanup(func() {
 		stop()
-		receive(t, r.done, "the watch ends")
+		waitFor(t, r.done, "the watch ends")
 	})
 
 	return r
@@ -124,44 +124,49 @@ func startWatch(t *testing.T, mod func(*configmapstore.Config), prep ...func(*ku
 // waitBound bounds every wait of the tests for a signal; it is a failure bound, never a pause.
 const waitBound = time.Minute
 
-// receive waits for a value on the channel for at most waitBound, and fails at the missing signal.
-func receive[T any](t *testing.T, signal <-chan T, what string) T {
+// waitFor waits for a signal for at most waitBound, and fails at the missing signal.
+func waitFor(t *testing.T, signal <-chan struct{}, what string) {
 	t.Helper()
 
 	timer := time.NewTimer(waitBound)
 	defer timer.Stop()
 
 	select {
-	case value := <-signal:
-		return value
+	case <-signal:
 	case <-timer.C:
 		require.FailNow(t, "overdue", what)
 	}
-
-	var none T
-
-	return none
 }
 
 // opened waits for the next stream to be open at the server.
 func (r *rig) opened(t *testing.T) {
 	t.Helper()
 
-	receive(t, r.api.WatchOpened(), "a stream is open")
+	waitFor(t, r.api.WatchOpened(), "a stream is open")
 }
 
 // event waits for the next change that the watch tells.
 func (r *rig) event(t *testing.T) {
 	t.Helper()
 
-	receive(t, r.events, "an event")
+	waitFor(t, r.events, "an event")
 }
 
 // pause waits for the watch to pause, and returns the length of the pause: the watch is stopped at that point.
 func (r *rig) pause(t *testing.T) time.Duration {
 	t.Helper()
 
-	return receive(t, r.waits, "a pause")
+	timer := time.NewTimer(waitBound)
+	defer timer.Stop()
+
+	select {
+	case d := <-r.waits:
+		return d
+	case <-timer.C:
+		require.FailNow(t, "overdue", "a pause")
+	}
+
+	return 0
 }
 
 // resume ends the pause the watch is in.
@@ -537,7 +542,7 @@ func TestConfigMapStore_Watch_Shutdown(t *testing.T) {
 
 			tt.end(r)
 
-			receive(t, r.done, "the stream is aborted and Watch returns")
+			waitFor(t, r.done, "the stream is aborted and Watch returns")
 
 			assert.Equal(t, configmapstore.WatchStopped, r.store.WatchStatus().State)
 		})
@@ -980,8 +985,8 @@ func TestConfigMapStore_Get_StaleOverlap(t *testing.T) {
 	}
 }
 
-// TestConfigMapStore_Get_StaleOverlapRecreated: a read of the old ConfigMap that was held while it was deleted and made
-// again answers after the new one was applied: another uid does not make it new, it began before the new one was read.
+// TestConfigMapStore_Get_StaleOverlapRecreated: a read of the old ConfigMap that was held while it was deleted and
+// made again answers after the new one was applied: another uid does not make it new, it began before.
 func TestConfigMapStore_Get_StaleOverlapRecreated(t *testing.T) {
 	t.Parallel()
 

@@ -186,7 +186,7 @@ func watching(t *testing.T, store *configmapstore.Store) (chan struct{}, *slogut
 func awaitEvent(t *testing.T, events <-chan struct{}) {
 	t.Helper()
 
-	receive(t, events, "an event of the real cluster")
+	waitFor(t, events, "an event of the real cluster")
 }
 
 // TestConfigMapStore_RealCluster runs the store against a real API server (k3s), one ConfigMap for each row: the
@@ -290,7 +290,7 @@ func TestConfigMapStore_RealCluster(t *testing.T) {
 		require.NoError(t, err, "get is enough for the reads")
 		assert.Equal(t, "kept\n", string(got.Bytes))
 
-		receive(t, paused, "the watch pauses after the refusal")
+		waitFor(t, paused, "the watch pauses after the refusal")
 
 		assert.Equal(t, configmapstore.WatchReasonForbidden, store.WatchStatus().Reason)
 		assert.Len(t, warnings(logs), 1)

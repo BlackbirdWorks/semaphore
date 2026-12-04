@@ -168,7 +168,7 @@ func (w *watchState) admit(uid, version string, began int) (bool, bool) {
 
 	switch {
 	case first:
-	case overlapped && (!sameObject || !(newer(version, w.read) || version == w.read)):
+	case overlapped && (!sameObject || (!newer(version, w.read) && version != w.read)):
 		w.status.StaleReads++
 
 		return false, false
