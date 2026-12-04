@@ -71,12 +71,11 @@ func (d *Dispatcher) Reload(ctx context.Context, specs Specs) (ReloadSet, error)
 // Events handed over before the swap went to the old exporters and are flushed by their drain; events after it
 // go to the new ones; a batch goes to one set only.
 func (d *Dispatcher) Apply(ctx context.Context, defs []ExporterDef) (ReloadSet, error) {
-	set, leaving, err := d.swapSet(ctx, defs)
+	set, leaving, drainCtx, cancel, err := d.swapSet(ctx, defs)
 	if err != nil {
 		return ReloadSet{}, err
 	}
 
-	drainCtx, cancel := d.newDrainContext(ctx, d.longestDrainOf(leaving))
 	defer cancel()
 
 	d.finishReload(drainCtx, &set, leaving)
@@ -128,19 +127,23 @@ func (d *Dispatcher) finishReload(drainCtx context.Context, set *ReloadSet, leav
 	}
 }
 
-// swapSet builds the new set, publishes it and starts the closing of the instances that left, under the
-// lifecycle lock.
-func (d *Dispatcher) swapSet(ctx context.Context, defs []ExporterDef) (ReloadSet, []*managed, error) {
+// swapSet builds the new set, publishes it, starts the closing of the instances that left and makes the context
+// that bounds their drain, all under the lifecycle lock: the deadline of a drain starts with its closing, and an
+// overlapping reload cannot run between the swap and the start of the deadline. The caller cancels the context.
+func (d *Dispatcher) swapSet(
+	ctx context.Context, defs []ExporterDef,
+) (ReloadSet, []*managed, context.Context, context.CancelFunc, error) {
 	d.lifecycle.Lock()
 	defer d.lifecycle.Unlock()
 
 	if d.closed.Load() {
-		return ReloadSet{}, nil, ErrClosed
+		return ReloadSet{}, nil, nil, nil, ErrClosed
 	}
 
 	set, leaving := d.swapSetLocked(ctx, defs)
+	drainCtx, cancel := d.newDrainContext(ctx, d.longestDrainOf(leaving))
 
-	return set, leaving, nil
+	return set, leaving, drainCtx, cancel, nil
 }
 
 // swapSetLocked publishes the new set and starts the closing of the instances that left. The caller holds the

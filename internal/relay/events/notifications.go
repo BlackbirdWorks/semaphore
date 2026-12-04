@@ -131,12 +131,11 @@ func (n *Notifications) Reload(ctx context.Context, specs Specs) (ReloadSet, err
 // changes, delivers what its queue holds within the drain timeout (which does not depend on ctx) and stops.
 // The lifecycle lock is not held while waiting.
 func (n *Notifications) Apply(ctx context.Context, defs []NotifierDef) (ReloadSet, error) {
-	set, leaving, err := n.swapSet(ctx, defs)
+	set, leaving, drainCtx, cancel, err := n.swapSet(ctx, defs)
 	if err != nil {
 		return ReloadSet{}, err
 	}
 
-	drainCtx, cancel := n.newDrainContext(ctx)
 	defer cancel()
 
 	n.finishReload(drainCtx, &set, leaving)
@@ -281,17 +280,22 @@ func (n *Notifications) broadcast(ctx context.Context, change flagruntime.Change
 	n.cfg.Broadcast(change)
 }
 
-func (n *Notifications) swapSet(ctx context.Context, defs []NotifierDef) (ReloadSet, []*notifierRun, error) {
+// swapSet publishes the new set, closes the instances that left and makes the context that bounds their drain, all
+// under the lifecycle lock, as [Dispatcher.Apply] does. The caller cancels the context.
+func (n *Notifications) swapSet(
+	ctx context.Context, defs []NotifierDef,
+) (ReloadSet, []*notifierRun, context.Context, context.CancelFunc, error) {
 	n.lifecycle.Lock()
 	defer n.lifecycle.Unlock()
 
 	if n.closed {
-		return ReloadSet{}, nil, ErrClosed
+		return ReloadSet{}, nil, nil, nil, ErrClosed
 	}
 
 	set, leaving := n.swapSetLocked(ctx, defs)
+	drainCtx, cancel := n.newDrainContext(ctx)
 
-	return set, leaving, nil
+	return set, leaving, drainCtx, cancel, nil
 }
 
 // swapSetLocked publishes the new set and closes the instances that left. The caller holds the lifecycle lock and
