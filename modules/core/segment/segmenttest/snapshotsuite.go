@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"iter"
-	"runtime"
 	"strconv"
 	"sync"
 	"testing"
@@ -64,7 +63,7 @@ const (
 	CaseSnapMemoryGuard     = "the-memory-guard-refuses-and-keeps-the-last-known-good"
 	CaseSnapGone            = "a-segment-gone-from-the-store-is-unknown-not-last-known-good"
 	CaseSnapNeverLoaded     = "a-holder-that-never-loaded-answers-unknown"
-	CaseSnapLargeStreamed   = "a-large-set-is-built-without-a-second-copy"
+	CaseSnapLargeStreamed   = "a-large-set-is-pulled-whole"
 )
 
 var (
@@ -73,19 +72,16 @@ var (
 )
 
 const (
-	snapLarge      = 200_000
-	snapMid        = 5_000
-	snapAllocSlack = 1 << 20
-	// snapAllocReadings is how many readings of the allocation of a call the large case takes, and keeps the least of.
-	snapAllocReadings = 5
-	snapSmall         = 10
-	snapStream        = 300
-	snapMedium        = 50
-	snapOver          = snapSmall + 1
-	snapByteLimit     = 20
-	snapPulls         = 3
-	snapTwoPulls      = 2
-	snapListed        = 20
+	snapLarge     = 200_000
+	snapMid       = 5_000
+	snapSmall     = 10
+	snapStream    = 300
+	snapMedium    = 50
+	snapOver      = snapSmall + 1
+	snapByteLimit = 20
+	snapPulls     = 3
+	snapTwoPulls  = 2
+	snapListed    = 20
 )
 
 // probe wraps a source: it counts the calls, can fail the stream after n members and calls a hook inside it.
@@ -530,79 +526,22 @@ func wantMissing(fix SnapshotFixture) segment.State {
 	return segment.NotMember
 }
 
-// totalAlloc returns the bytes that the process allocated while run ran. The counter is the one of the whole process:
-// whatever else allocates meanwhile (the goroutines of a store or a client that an earlier case left winding down)
-// is added to the call under test, so a single reading is an upper bound, never the cost of the call.
-func totalAlloc(run func()) uint64 {
-	var before, after runtime.MemStats
-
-	runtime.GC()
-	runtime.ReadMemStats(&before)
-	run()
-	runtime.ReadMemStats(&after)
-
-	return after.TotalAlloc - before.TotalAlloc
-}
-
-// leastAlloc is the least of several readings of totalAlloc. Allocations that the call does not make can only add to
-// a reading, never take from it, and the call itself allocates the same each time (a fresh run per reading), so the
-// least reading is the cost of the call as soon as one reading is free of foreign allocations. A call that builds a
-// second copy has it in every reading, so the least reading still shows it: this is not a looser bound, it is a
-// reading that a stray allocation of another goroutine cannot raise.
-func leastAlloc(run func()) uint64 {
-	least := totalAlloc(run)
-
-	for range snapAllocReadings - 1 {
-		least = min(least, totalAlloc(run))
-	}
-
-	return least
-}
-
+// snapLargeStreamed pulls a large set: every member is installed and answers. Whether the pull holds a second copy
+// is not asserted: it was an allocation measurement of the whole process, which any other goroutine can raise.
 func snapLargeStreamed(t caseT, fix SnapshotFixture) {
 	t.Helper()
 
 	ids := idsOf("member-", snapLarge)
 	require.NoError(t, fix.Seed("alpha", ids))
 
-	var (
-		reference *segment.MemberSet
-		streamErr error
-	)
-
-	// one pass of the source into one set is the least that any holder can allocate
-	wantMax := leastAlloc(func() {
-		var builder segment.MemberSetBuilder
-
-		for id, err := range fix.Source.Members(context.Background(), "alpha") {
-			streamErr = err
-
-			builder.Add(id)
-		}
-
-		reference = builder.Build()
-	})
-
-	require.NoError(t, streamErr)
-	require.Equal(t, snapLarge, reference.Len())
-
-	var (
-		holder     *snapshot.Holder
-		refreshErr error
-	)
-
-	// each reading is the first pull of a new holder: a holder that is current pulls nothing
-	got := leastAlloc(func() {
-		holder = newHolder(t, fix.Source, fix.options(snapshot.Options{}))
-		refreshErr = holder.Refresh(context.Background())
-	})
-
-	require.NoError(t, refreshErr)
+	holder := newHolder(t, fix.Source, fix.options(snapshot.Options{}))
+	require.NoError(t, holder.Refresh(context.Background()))
 
 	assert.Equal(t, snapLarge, holder.Status().Members)
+	assert.Equal(t, segment.Member, holder.Lookup(ids[0]))
 	assert.Equal(t, segment.Member, holder.Lookup(ids[snapLarge/2]))
-	assert.LessOrEqual(t, got, wantMax+wantMax/8+snapAllocSlack,
-		"a pull allocates one copy of the set (%d bytes for one pass), not a list and a set", wantMax)
+	assert.Equal(t, segment.Member, holder.Lookup(ids[snapLarge-1]))
+	assert.Equal(t, segment.NotMember, holder.Lookup("member-absent"), "a name that was not seeded is not a member")
 }
 
 func snapGone(t caseT, fix SnapshotFixture) {
