@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -473,12 +474,15 @@ func TestStub_HoldKeepsAPipelinedCommand(t *testing.T) {
 
 	<-entered
 
-	// the client sends the next command while it waits; a round trip on another connection lets the stub see it
-	_, err = io.WriteString(conn, "*1\r\n$4\r\nPING\r\n")
+	// the client sends the next command while it waits, and the release comes after the watcher has read it
+	const ping = "*1\r\n$4\r\nPING\r\n"
+
+	_, err = io.WriteString(conn, ping)
 	require.NoError(t, err)
 
-	other := clientOf(t, stub.Address(), nil)
-	require.NoError(t, other.Ping(t.Context()).Err())
+	for seen := 0; seen < len(ping); {
+		seen += <-stub.Pipelined()
+	}
 
 	close(release)
 	assert.False(t, <-ended, "the hold ended by the release, not by the command that the client sent")
@@ -488,4 +492,69 @@ func TestStub_HoldKeepsAPipelinedCommand(t *testing.T) {
 	_, err = io.ReadFull(conn, replies)
 	require.NoError(t, err)
 	assert.Equal(t, "$10\r\nvalue-of-a\r\n+PONG\r\n", string(replies))
+}
+
+// More commands than any buffer of the stub holds can be pipelined behind a held read: the hold still ends with the
+// context when the client closes the connection.
+func TestStub_HoldEndsWhenAClientWithManyPipelinedCommandsCloses(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put("a", "value-of-a")
+
+	entered, ended := make(chan struct{}, 1), make(chan struct{})
+
+	stub.HoldKey("a", func(ctx context.Context) {
+		entered <- struct{}{}
+
+		<-ctx.Done()
+		close(ended)
+	})
+
+	var dialer net.Dialer
+
+	conn, err := dialer.DialContext(t.Context(), "tcp", stub.Address())
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = conn.Close() })
+
+	const pings = 300 // 4,200 bytes: more than the 4,096 of a default buffer
+
+	_, err = io.WriteString(conn, "*2\r\n$3\r\nGET\r\n$1\r\na\r\n"+strings.Repeat("*1\r\n$4\r\nPING\r\n", pings))
+	require.NoError(t, err)
+
+	<-entered
+	require.NoError(t, conn.Close())
+
+	<-ended
+}
+
+// A hold that waits only for its context returns when the stub shuts down, with the client still connected: the
+// cleanup of the stub would not return otherwise.
+func TestStub_ShutdownEndsAHold(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put("a", "value-of-a")
+
+	entered := make(chan struct{}, 1)
+
+	stub.HoldKey("a", func(ctx context.Context) {
+		entered <- struct{}{}
+
+		<-ctx.Done()
+	})
+
+	var dialer net.Dialer
+
+	conn, err := dialer.DialContext(t.Context(), "tcp", stub.Address())
+	require.NoError(t, err)
+
+	// the client stays connected: the cleanup of the stub closes the connection from its side
+	_ = conn
+
+	_, err = io.WriteString(conn, "*2\r\n$3\r\nGET\r\n$1\r\na\r\n")
+	require.NoError(t, err)
+
+	<-entered
 }

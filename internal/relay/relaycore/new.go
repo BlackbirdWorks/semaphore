@@ -108,17 +108,19 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		now = clock.Now
 	}
 
-	stores, listers, err := objectStores(logctx.With(ctx, c.log), c.factory, cfg, deps.Secrets, deps.Tracing, now)
+	built, err := objectStores(logctx.With(ctx, c.log), c.factory, cfg, deps.Secrets, deps.Tracing, now)
 	if err != nil {
 		return err
 	}
 
 	// the core releases the stores of the connections themselves, once; the limit only wraps them
-	c.collectStores(stores)
+	c.collectStores(built.stores)
+	c.watched, c.configMaps = built.watched, built.configMaps
+	c.warnInsecure(ctx)
 
-	c.limits = limitRequests(cfg, stores, listers, now)
+	c.limits = limitRequests(cfg, built.stores, built.listers, now)
 
-	err = c.assembleFlagData(cfg, deps, stores, listers)
+	err = c.assembleFlagData(cfg, deps, built.stores, built.listers)
 	if err != nil {
 		return err
 	}
@@ -379,4 +381,16 @@ func startTimeoutOf(cfg *bootstrap.Config) time.Duration {
 	}
 
 	return time.Duration(*cfg.StartTimeout)
+}
+
+// warnInsecure says, once at the start, which ConfigMap connections have a kubeconfig file that turns the verification
+// of the API server certificate off.
+func (c *Core) warnInsecure(ctx context.Context) {
+	for _, name := range slices.Sorted(maps.Keys(c.configMaps)) {
+		if c.configMaps[name].InsecureTLS() {
+			c.log.LogAttrs(ctx, slog.LevelWarn,
+				"the kubeconfig file of the connection skips the verification of the API server certificate",
+				slog.String("connection", name))
+		}
+	}
 }

@@ -58,6 +58,7 @@ type configMapOf struct {
 	Kind       string            `json:"kind"`
 	Metadata   struct {
 		ResourceVersion string `json:"resourceVersion"`
+		UID             string `json:"uid"`
 		Created         string `json:"creationTimestamp"`
 		Name            string `json:"name"`
 	} `json:"metadata"`

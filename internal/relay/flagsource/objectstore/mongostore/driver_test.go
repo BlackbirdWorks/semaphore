@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -100,18 +102,24 @@ func TestMongoStore_Get_TimerOfTheDriver(t *testing.T) {
 
 	srv := mongofake.New(t)
 	srv.Set(database, collection, goffDocs()...)
+
+	// driver v2 has no socket timeout (the URI option is read and never applied): the timer that ends a held read is
+	// the deadline of the request
+	store := storeOn(t, srv.URI(), func(cfg *mongostore.Config) { cfg.RequestTimeout = time.Second })
+
+	// a first read connects, so that the deadline of the second ends a read that the server holds, not the connecting
+	_, err := read(t.Context(), store, keyFlags, "")
+	require.NoError(t, err)
+
 	srv.Hold(func(ctx context.Context) error {
 		<-ctx.Done()
 
 		return fmt.Errorf("held: %w", ctx.Err())
 	})
 
-	// the socket timeout of the driver ends the read long before the request timeout (30s) does
-	store := storeOn(t, srv.URI()+"/?socketTimeoutMS=200", nil)
-
 	ctx := t.Context()
 
-	_, err := read(ctx, store, keyFlags, "")
+	_, err = read(ctx, store, keyFlags, "")
 	require.NoError(t, ctx.Err())
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 

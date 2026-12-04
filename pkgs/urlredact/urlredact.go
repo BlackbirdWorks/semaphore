@@ -134,10 +134,16 @@ func reduceURL(parsed *url.URL, hostOnly bool) *url.URL {
 }
 
 // reduceText replaces every URL that text quotes by its reduced form, in one pass over the text: the starts of the URLs
-// are found once, and each URL ends at the first of the next start, a space, a double quote, "<" or ">". A URL that
-// follows a single quote may hold apostrophes (a URL character): a closing quote is only the last apostrophe of its
-// span, so that what lies before it is dropped with the URL. When the end is ambiguous, more is dropped, never less.
-// The cost is linear in the length of the text, whatever it holds.
+// are found once, and each URL ends at the first of a space, a double quote, "<", ">" or the start of the next URL.
+//
+// The start of another URL ends the one before it only when that one has no query and no fragment yet: after a "?" or a
+// "#" a scheme belongs to the query or the fragment (a redirect target, say), which are dropped as a whole, with
+// whatever URL they hold. In host-only mode the path is dropped as well, so a scheme in it never ends the URL.
+//
+// So `https://h/a?x=1,https://h2/b?y=2` is one URL whose second half is lost: a loss of fidelity that is accepted, a
+// secret that survives is not. A URL that follows a single quote may hold apostrophes (a URL character): a closing
+// quote is only the last apostrophe of its span, so that what lies before it is dropped with the URL. When the end is
+// ambiguous, more is dropped, never less. The cost is linear in the length of the text, whatever it holds.
 func reduceText(text string, hostOnly bool) string {
 	starts := schemeStart.FindAllStringIndex(text, -1)
 	if len(starts) == 0 {
@@ -147,27 +153,17 @@ func reduceText(text string, hostOnly bool) string {
 	var out strings.Builder
 
 	pos := 0
+	next := 0 // the first start that is not before the byte that is read
 
-	for i, loc := range starts {
+	for _, loc := range starts {
 		start := loc[0]
-
-		limit := len(text)
-		if i+1 < len(starts) {
-			limit = starts[i+1][0]
+		if start < pos {
+			continue // in the query or the fragment of the URL that was just reduced
 		}
 
-		end := loc[1]
-		for end < limit && !isURLEnd(text[end]) {
-			end++
-		}
-
+		end := endOfURL(text, loc[1], starts, &next, hostOnly)
 		if start > 0 && text[start-1] == '\'' {
-			// a URL that a single quote opened ends before the closing quote, the last apostrophe of the span (what is
-			// before it is dropped with the URL: an apostrophe is a character of a URL, and a secret may follow one)
-			span := strings.TrimRight(text[start:end], trailingPunctuation)
-			if strings.HasSuffix(span, "'") {
-				end = start + len(span) - 1
-			}
+			end = beforeClosingQuote(text, start, end)
 		}
 
 		found := text[start:end]
@@ -183,6 +179,42 @@ func reduceText(text string, hostOnly bool) string {
 	out.WriteString(text[pos:])
 
 	return out.String()
+}
+
+// endOfURL is the end of the URL whose body starts at from: the first space, double quote, "<" or ">", or the start of
+// the next URL while the URL has no query and no fragment (and never, in host-only mode, where the path is dropped as
+// well). next is the index of the first start that is not before the byte that is read; it only moves forward, so the
+// text is read once.
+func endOfURL(text string, from int, starts [][]int, next *int, hostOnly bool) int {
+	// in host-only mode the path is a secret too: a scheme in it belongs to the URL, whose end is its real end
+	end, inQuery := from, hostOnly
+
+	for end < len(text) && !isURLEnd(text[end]) {
+		for *next < len(starts) && starts[*next][0] < end {
+			*next++
+		}
+
+		if !inQuery && *next < len(starts) && starts[*next][0] == end {
+			break // the next URL starts here
+		}
+
+		inQuery = inQuery || text[end] == '?' || text[end] == '#'
+		end++
+	}
+
+	return end
+}
+
+// beforeClosingQuote moves the end of a URL that a single quote opened before the closing quote, the last apostrophe
+// of the span (what is before it is dropped with the URL: an apostrophe is a character of a URL, and a secret may
+// follow one).
+func beforeClosingQuote(text string, start, end int) int {
+	span := strings.TrimRight(text[start:end], trailingPunctuation)
+	if strings.HasSuffix(span, "'") {
+		return start + len(span) - 1
+	}
+
+	return end
 }
 
 // isURLEnd tells if a byte can not be part of a URL of a text: a space, a double quote, "<" or ">".

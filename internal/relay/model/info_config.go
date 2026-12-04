@@ -10,6 +10,9 @@ type ConfigInfo struct {
 	// RequestLimits are the connections that have maxRequestsPerSecond, with the requests each one refused because
 	// the limit was reached; left out when no connection has a limit.
 	RequestLimits []RequestLimitInfo `json:"requestLimits,omitempty"`
+	// KubernetesWatches are the watches of the kubernetesConfigMap connections: whether a change of the ConfigMap is
+	// told at once or only found by the polling, and why; left out when no connection has a watch.
+	KubernetesWatches []KubernetesWatchInfo `json:"kubernetesWatches,omitempty"`
 	// EventAccelerator is the state of the event accelerator (S3 notifications through SQS); absent
 	// when the file does not configure it. A queue that is down shows here and never makes the relay not ready.
 	EventAccelerator *EventAcceleratorInfo `json:"eventAccelerator,omitzero"`

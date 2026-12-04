@@ -779,22 +779,21 @@ func caseETagDescribesBytes(t TB, fixture Fixture) {
 
 	for range readers {
 		group.Go(func() {
-			for range reads {
-				obj, err := get(t.Context(), t, fixture, keyMain, "", bigLimit)
-				if !assert.NoError(t, err) { //nolint:testifylint // require is not allowed off the test goroutine
-					return
-				}
-
+			readWhileReplaced(t, fixture, reads, func(obj objectstore.Object) {
 				mutex.Lock()
 
 				seen = append(seen, obj)
 
 				mutex.Unlock()
-			}
+			})
 		})
 	}
 
 	group.Wait()
+
+	// the last write was contentA: whatever the reads of the storm saw, the next one ends on it
+	last := mustGet(t, fixture, keyMain, "", bigLimit)
+	sameBytes(t, contentA, last.Bytes, "the read after the storm is the last write")
 
 	contentOf := map[string][]byte{}
 
@@ -809,6 +808,27 @@ func caseETagDescribesBytes(t TB, fixture Fixture) {
 		}
 
 		sameBytes(t, known, obj.Bytes, "[etag-two-contents] the ETag %s came with two different contents", obj.ETag)
+	}
+}
+
+// readWhileReplaced reads the object count times while a writer replaces it, and hands every object it got to keep. A
+// read that fails with the error that the fixture tolerates in flight is dropped; any other failure ends the reader.
+func readWhileReplaced(t TB, fixture Fixture, count int, keep func(objectstore.Object)) {
+	t.Helper()
+
+	for range count {
+		obj, err := get(t.Context(), t, fixture, keyMain, "", bigLimit)
+		if err != nil && fixture.InFlightError != nil && fixture.InFlightError(err) {
+			continue
+		}
+
+		if err != nil {
+			assert.NoError(t, err) // the failure is reported from the goroutine of the reader: no require here
+
+			return
+		}
+
+		keep(obj)
 	}
 }
 

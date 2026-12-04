@@ -44,13 +44,9 @@ func writeResult(
 	w.Key("key")
 	w.String(r.Key)
 
-	if stored.Held() {
-		w.Key("value")
-		w.Raw(stored.Raw())
-	} else if r.Value != nil {
-		w.Key("value")
-		w.Any(r.Value)
-	}
+	// both callers pass a held value: the default encoding handles every other result
+	w.Key("value")
+	w.Raw(stored.Raw())
 
 	w.Key("reason")
 	w.String(r.Reason)

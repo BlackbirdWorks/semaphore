@@ -27,6 +27,7 @@ func main() {
 		os.Stderr,
 		os.LookupEnv,
 		relayapp.Build{Version: version, Commit: commit, Date: date},
+		relayapp.WithKlog(),
 	)
 
 	stop()

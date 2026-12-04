@@ -2,6 +2,7 @@ package storebuild_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/pem"
 	"net/http/httptest"
 	"os"
@@ -19,6 +20,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 )
 
+// setsKey is the data key that the rows read.
+const setsKey = "sets.yaml"
+
 const cmDocHead = "version: 2\nconnections:\n  cm:\n    type: kubernetesConfigMap\n    namespace: flags\n" +
 	"    configMap: flag-sets\n"
 
@@ -28,7 +32,7 @@ func TestConfigMap_Store(t *testing.T) {
 	t.Parallel()
 
 	api := kubefake.New()
-	api.Create("flags", "flag-sets", map[string]string{"sets.yaml": "name: a\n"})
+	api.Create("flags", "flag-sets", map[string]string{setsKey: "name: a\n"})
 	api.RequireToken(canaryToken)
 
 	srv := httptest.NewTLSServer(api)
@@ -49,7 +53,7 @@ func TestConfigMap_Store(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets.yaml", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: setsKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 }
@@ -90,4 +94,41 @@ func TestConfigMap_StoreFailures(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The store of a connection with a kubeconfig file reads the cluster and the user of that file's context.
+func TestConfigMap_StoreKubeconfig(t *testing.T) {
+	t.Parallel()
+
+	api := kubefake.New()
+	api.Create("flags", "flag-sets", map[string]string{setsKey: "name: kube\n"})
+	api.RequireToken(canaryToken)
+
+	srv := httptest.NewTLSServer(api)
+	t.Cleanup(srv.Close)
+
+	authority := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{
+		Type: "CERTIFICATE", Bytes: srv.Certificate().Raw,
+	}))
+	kubeconfig := filepath.Join(t.TempDir(), "kubeconfig")
+	text := "apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster: {server: " + srv.URL +
+		", certificate-authority-data: " + authority + "}\nusers:\n- name: u\n  user: {token: " + canaryToken + "}\n" +
+		"contexts:\n- name: chosen\n  context: {cluster: c, user: u}\n"
+	require.NoError(t, os.WriteFile(kubeconfig, []byte(text), 0o600))
+
+	cfg, err := bootstrap.Parse([]byte(cmDocHead+"    kubeconfig: "+kubeconfig+"\n    context: chosen\n"), nil,
+		bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	store, err := storebuild.ConfigMap(
+		cfg.Connections["cm"].Cloud.ConfigMap,
+		bootstrap.LoadOptions{},
+		tracing.Providers{},
+	)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: setsKey, Limit: 1 << 20})
+	require.NoError(t, err)
+	assert.Equal(t, "name: kube\n", string(obj.Bytes))
 }

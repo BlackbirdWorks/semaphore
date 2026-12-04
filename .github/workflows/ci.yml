@@ -286,7 +286,8 @@ jobs:
             postgres:19-alpine \
             redis:8 \
             docker.io/redis:8-alpine \
-            docker.io/valkey/valkey:9-alpine
+            docker.io/valkey/valkey:9-alpine \
+            docker.io/rancher/k3s:v1.36.6-k3s1
       - name: Run integration tests with the race detector
         run: |
           mkdir -p test-logs coverage

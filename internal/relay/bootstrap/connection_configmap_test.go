@@ -15,12 +15,13 @@ import (
 )
 
 const (
-	cmDocHead  = "version: 2\nconnections:\n  cm:\n    type: kubernetesConfigMap\n"
-	cmNames    = "    namespace: flags\n    configMap: flag-sets\n"
-	cmPathNS   = "connections.cm.namespace"
-	cmPathName = "connections.cm.configMap"
-	cmPathTok  = "connections.cm.tokenFile"
-	cmPathCA   = "connections.cm.tls.caBundleFile"
+	cmDocHead      = "version: 2\nconnections:\n  cm:\n    type: kubernetesConfigMap\n"
+	cmNames        = "    namespace: flags\n    configMap: flag-sets\n"
+	cmPathNS       = "connections.cm.namespace"
+	cmPathName     = "connections.cm.configMap"
+	cmPathTok      = "connections.cm.tokenFile"
+	cmPathEndpoint = "connections.cm.endpoint"
+	cmPathCA       = "connections.cm.tls.caBundleFile"
 )
 
 func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
@@ -42,6 +43,44 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 		{
 			name: "kubernetesConfigMap: a loopback endpoint in cleartext",
 			doc:  cmDocHead + cmNames + "    endpoint: http://127.0.0.1:8001\n",
+		},
+		{
+			name: "a kubeconfig file with a context and the watch off",
+			doc:  cmDocHead + cmNames + "    kubeconfig: /etc/kube/config\n    context: prod\n    watch: false\n",
+		},
+		{
+			name: "a kubeconfig file with the TLS floor of the defaults",
+			doc:  cmDocHead + cmNames + "    kubeconfig: /etc/kube/config\n    tls: {minVersion: \"1.2\"}\n",
+		},
+		{
+			name:     "a context without a kubeconfig file",
+			doc:      cmDocHead + cmNames + "    context: prod\n",
+			wantErr:  bootstrap.ErrNotAllowed,
+			wantPath: "connections.cm.context",
+		},
+		{
+			name:     "a kubeconfig file with an endpoint",
+			doc:      cmDocHead + cmNames + "    kubeconfig: /k\n    endpoint: https://kube.example.com\n",
+			wantErr:  bootstrap.ErrNotAllowed,
+			wantPath: cmPathEndpoint,
+		},
+		{
+			name:     "a kubeconfig file with a token file",
+			doc:      cmDocHead + cmNames + "    kubeconfig: /k\n    tokenFile: /t\n",
+			wantErr:  bootstrap.ErrNotAllowed,
+			wantPath: cmPathTok,
+		},
+		{
+			name:     "a kubeconfig file with a CA bundle",
+			doc:      cmDocHead + cmNames + "    kubeconfig: /k\n    tls: {caBundleFile: /ca.pem}\n",
+			wantErr:  bootstrap.ErrNotAllowed,
+			wantPath: cmPathCA,
+		},
+		{
+			name:     "a kubeconfig file with TLS 1.3",
+			doc:      cmDocHead + cmNames + "    kubeconfig: /k\n    tls: {minVersion: \"1.3\"}\n",
+			wantErr:  bootstrap.ErrNotAllowed,
+			wantPath: "connections.cm.tls.minVersion",
 		},
 		{name: "a minimum TLS version for a pod", doc: cmDocHead + cmNames + "    tls: {minVersion: \"1.3\"}\n"},
 		{
@@ -69,12 +108,12 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 		{
 			name:    "kubernetesConfigMap: an endpoint in cleartext",
 			doc:     cmDocHead + cmNames + "    endpoint: http://kube.example.com\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.cm.endpoint",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: cmPathEndpoint,
 		},
 		{
 			name:    "kubernetesConfigMap: an endpoint with a token in its user-info",
 			doc:     cmDocHead + cmNames + "    endpoint: https://u:CANARY@kube.example.com\n",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.cm.endpoint",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: cmPathEndpoint,
 		},
 		{
 			name:    "a token file without an endpoint",
@@ -143,8 +182,35 @@ func TestKubernetesConfigMapConnection_Defaults(t *testing.T) {
 	assert.Empty(t, conn.TokenFile)
 	assert.Equal(t, bootstrap.TLSVersion12, conn.TLS.MinVersion)
 	assert.Equal(t, 30*time.Second, time.Duration(*conn.Timeouts.Request))
+	assert.Empty(t, conn.Kubeconfig, "no kubeconfig file is read unless one is named")
+	assert.Empty(t, conn.Context)
+	assert.True(t, conn.WatchEnabled(), "the watch is on by default")
 	assert.True(t, cfg.Connections["cm"].KeyOnly())
 	assert.Zero(t, cfg.Connections["cm"].MaxRequestsPerSecond())
+}
+
+func TestKubernetesConfigMapConnection_WatchEnabled(t *testing.T) {
+	t.Parallel()
+
+	off, enabled := false, true
+
+	tests := []struct {
+		conn *bootstrap.KubernetesConfigMapConnection
+		name string
+		want bool
+	}{
+		{name: "not set", conn: &bootstrap.KubernetesConfigMapConnection{}, want: true},
+		{name: "true", conn: &bootstrap.KubernetesConfigMapConnection{Watch: &enabled}, want: true},
+		{name: "false", conn: &bootstrap.KubernetesConfigMapConnection{Watch: &off}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.conn.WatchEnabled())
+		})
+	}
 }
 
 // The connection prints no more than its type, and holds no secret: the token is a file path.

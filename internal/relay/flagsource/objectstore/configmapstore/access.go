@@ -43,10 +43,14 @@ var (
 	ErrTLS = fmt.Errorf("%w: the TLS setting cannot be used", objectstore.ErrInvalidConfig)
 )
 
-// restConfig is the setting of the client for the way to reach the cluster that the config names: an explicit
-// endpoint, or (none) the service account of the pod.
+// restConfig is the setting of the client for the way to reach the cluster that the config names: a kubeconfig file, an
+// explicit endpoint, or (none) the service account of the pod.
 func (c *Config) restConfig() (*rest.Config, string, error) {
 	switch {
+	case c.Kubeconfig != "":
+		return c.fromKubeconfig()
+	case c.KubeContext != "":
+		return nil, "", ErrKubeContextAlone
 	case c.Endpoint != "":
 		return c.explicit()
 	case c.TokenFile != "" || len(c.CABundlePEM) > 0:
