@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
 var _ Service = (*Dispatcher)(nil)
@@ -49,7 +50,7 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 	diff := c.getDifferences(oldCache, newCache)
 	if diff.HasDiff() {
 		// the sends are background work: the logger of the call is their logger, with the component
-		sendCtx := logctx.With(c.ctx, logctx.Component(log, "notification"))
+		sendCtx := logctx.With(c.ctx, logctx.Component(nilguard.LoggerOrDiscard(log), "notification"))
 
 		for _, n := range c.Notifiers {
 			c.waitGroup.Add(1)
