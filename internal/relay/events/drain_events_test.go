@@ -96,7 +96,10 @@ func TestRuntime_DrainEvents(t *testing.T) {
 			assert.Equal(t, tt.wantEnded, await(t, hook.ended, "the call to end"))
 
 			// the run records the result when the call returns: wait for the run to finish before the counters are read
-			require.NoError(t, runtime.Notifications.WaitDrains(context.Background()))
+			joined, endJoin := context.WithTimeout(context.Background(), wait)
+			defer endJoin()
+
+			require.NoError(t, runtime.Notifications.WaitDrains(joined))
 
 			var status events.NotifierStatus
 

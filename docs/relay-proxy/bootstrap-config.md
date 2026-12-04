@@ -424,7 +424,9 @@ the timeout.
 The longest a shutdown takes is therefore `drainDelay + timeout + the stage 2 window (the longest exporter drainTimeout, at least 10 seconds) + 3 seconds`; with
 `SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults it is 10 + 15 + 10 + 3 = 38 seconds. A clean shutdown exits with 0;
 one that cut a request or an exporter, or stopped a part that did not answer, logs `shutdown: stopped hard` with what was
-cut and exits with 1. Nothing waits for ever: the context of a notifier call in progress is cancelled at the end of stage 2,
+cut and exits with 1. A notifier call that is cut at the end of stage 2 alone does not change the exit status (0) and
+logs no `shutdown: stopped hard`: the `warn` line "the notifiers were cut at the end of the drain window" names them, and
+the changes they did not deliver are counted as dropped. Nothing waits for ever: the context of a notifier call in progress is cancelled at the end of stage 2,
 and a call to a store or a notifier that ignores its context cannot be cancelled, so the relay stops waiting for it at its
 deadline and the process exit ends it.
 

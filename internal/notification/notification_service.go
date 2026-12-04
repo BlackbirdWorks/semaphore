@@ -35,6 +35,7 @@ type Dispatcher struct {
 	closeTimeout time.Duration
 	next         uint64
 	mu           sync.Mutex
+	closed       bool
 }
 
 // DispatcherOption configures a [Dispatcher].
@@ -66,6 +67,8 @@ func NewDispatcher(notifiers []notifier.Notifier, opts ...DispatcherOption) *Dis
 // oldCache is the old cache of the flags.
 // newCache is the new cache of the flags.
 // log is the logger to use.
+// Once [Dispatcher.Close] has begun, Notify sends nothing: the caller gets no notification for that change. The sends
+// that were admitted before Close are the ones it drains.
 func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slog.Logger) {
 	diff := c.getDifferences(oldCache, newCache)
 	if !diff.HasDiff() {
@@ -74,6 +77,15 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 
 	// the sends are background work: the logger of the call is their logger, with the component
 	base := logctx.With(context.Background(), logctx.Component(nilguard.LoggerOrDiscard(log), "notification"))
+
+	// the check and the admission of the sends are one step under the lock, and Close sets the flag under the same
+	// lock: no send is admitted after the pass that cancels them
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.closed {
+		return
+	}
 
 	for _, notif := range c.Notifiers {
 		sendCtx, cancel := context.WithCancel(base)
@@ -94,6 +106,10 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 // close timeout it cancels their context and waits for them to return. A send that was started before Close is
 // delivered, unless the notifier is still busy when the bound passes.
 func (c *Dispatcher) Close() {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+
 	done := make(chan struct{})
 
 	go func() {
@@ -112,11 +128,8 @@ func (c *Dispatcher) Close() {
 	}
 }
 
-// register keeps the cancel function of a send until it ends.
+// register keeps the cancel function of a send until it ends. The caller holds the lock.
 func (c *Dispatcher) register(cancel context.CancelFunc) uint64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
 	c.next++
 	c.cancels[c.next] = cancel
 

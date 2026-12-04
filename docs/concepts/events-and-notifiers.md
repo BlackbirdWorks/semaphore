@@ -110,7 +110,7 @@ With the default sizes, the most events the relay holds for one exporter is the 
   (counted `dropped`) and never delays the others.
 - There is no per-call timeout; the Teams notifier gives each call 5 seconds.
 - On shutdown the notifiers deliver what they hold in the same window as the exporters. A call still running at the end
-  of the window is cancelled.
+  of the window is cancelled; this alone does not change the exit status, a warning names the notifiers.
 - Several relay instances each send their own notification.
 
 ## Secrets

@@ -3,7 +3,10 @@ package notification_test
 import (
 	"context"
 	"log/slog"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -39,6 +42,7 @@ func (n *gateNotifier) Notify(ctx context.Context, _ notifier.DiffCache) error {
 }
 
 // Close lets the sends in flight finish; only when its bound passes it cancels them, and it returns once they did.
+// The test runs on the fake clock of a bubble, so each step is a synchronisation point and nothing sleeps.
 func TestDispatcher_Close(t *testing.T) {
 	t.Parallel()
 
@@ -48,42 +52,91 @@ func TestDispatcher_Close(t *testing.T) {
 	tests := []struct {
 		wantEnded error
 		name      string
-		timeout   time.Duration
 		release   bool
 	}{
-		{name: "a send that is running when Close is called is delivered", timeout: time.Hour, release: true},
-		{
-			name:      "a send that hangs is cancelled when the bound passes",
-			timeout:   time.Nanosecond,
-			wantEnded: context.Canceled,
-		},
+		{name: "a send that is running when Close is called is delivered, not cancelled", release: true},
+		{name: "a send that hangs is cancelled when the bound passes", wantEnded: context.Canceled},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			hook := newGateNotifier()
-			svc := notification.NewDispatcher([]notifier.Notifier{hook}, notification.WithCloseTimeout(tt.timeout))
+			synctest.Test(t, func(t *testing.T) {
+				hook := newGateNotifier()
+				svc := notification.NewDispatcher([]notifier.Notifier{hook})
 
-			svc.Notify(oldCache, newCache, slog.New(slog.DiscardHandler))
-			<-hook.entered
+				svc.Notify(oldCache, newCache, slog.New(slog.DiscardHandler))
+				<-hook.entered
 
-			closed := make(chan struct{})
+				closed := make(chan struct{})
 
-			go func() {
-				svc.Close()
-				close(closed)
-			}()
+				go func() {
+					svc.Close()
+					close(closed)
+				}()
 
-			if tt.release {
-				close(hook.gate)
-			}
+				// Close is waiting: the send is held, its context is not cancelled and Close has not returned
+				synctest.Wait()
+				assert.Empty(t, hook.ended, "the send was not cancelled when Close began")
 
-			<-closed
+				select {
+				case <-closed:
+					require.FailNow(t, "Close returned while the send was running")
+				default:
+				}
 
-			require.Len(t, hook.ended, 1)
-			assert.Equal(t, tt.wantEnded, <-hook.ended)
+				if tt.release {
+					close(hook.gate)
+				}
+
+				// without the release, the clock moves to the bound while the test waits here
+				<-closed
+
+				require.Len(t, hook.ended, 1)
+				assert.Equal(t, tt.wantEnded, <-hook.ended)
+			})
 		})
 	}
+}
+
+// Close refuses new sends: a Notify that races it is either admitted before and then drained or cancelled within the
+// bound, or sends nothing; Close always returns, and a Notify after it sends nothing.
+func TestDispatcher_Close_RacingNotify(t *testing.T) {
+	t.Parallel()
+
+	newCache := map[string]flagdef.Flag{"yo": &flagdef.InternalFlag{Version: new("1.0")}}
+	hook := &ctxOnlyNotifier{}
+	svc := notification.NewDispatcher([]notifier.Notifier{hook}, notification.WithCloseTimeout(time.Millisecond))
+
+	var group sync.WaitGroup
+
+	for range 4 {
+		group.Go(func() {
+			for range 50 {
+				svc.Notify(map[string]flagdef.Flag{}, newCache, slog.New(slog.DiscardHandler))
+			}
+		})
+	}
+
+	svc.Close() // returns: a send admitted after the cancel pass cannot exist
+
+	group.Wait()
+
+	calls := hook.calls.Load()
+
+	svc.Notify(map[string]flagdef.Flag{}, newCache, slog.New(slog.DiscardHandler))
+	svc.Close()
+
+	assert.Equal(t, calls, hook.calls.Load(), "a Notify after Close sends nothing")
+}
+
+// ctxOnlyNotifier returns only when its context ends.
+type ctxOnlyNotifier struct{ calls atomic.Int64 }
+
+func (n *ctxOnlyNotifier) Notify(ctx context.Context, _ notifier.DiffCache) error {
+	n.calls.Add(1)
+	<-ctx.Done()
+
+	return nil
 }
