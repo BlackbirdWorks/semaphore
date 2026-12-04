@@ -15,6 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
 )
 
+// typeModified is the type of the event of a change.
+const typeModified = "MODIFIED"
+
 const watchPath = "/api/v1/namespaces/flags/configmaps?watch=true&fieldSelector=metadata.name%3Dsets"
 
 // event is one line of a watch stream.
@@ -91,7 +94,7 @@ func TestKubeServer_Watch(t *testing.T) {
 	api.SetKey(nsName, cmName, keyText, []byte("b\n"))
 	api.RemoveKey(nsName, cmName, keyText)
 
-	for _, want := range []string{"MODIFIED", "MODIFIED"} {
+	for _, want := range []string{typeModified, typeModified} {
 		got, ok = watch.next(t)
 		require.True(t, ok)
 		assert.Equal(t, want, got.Type)
@@ -107,7 +110,7 @@ func TestKubeServer_Watch(t *testing.T) {
 	api.Create(nsName, cmName, nil)
 	api.Create(nsName, cmName, nil)
 
-	for _, want := range []string{"ADDED", "MODIFIED"} {
+	for _, want := range []string{"ADDED", typeModified} {
 		got, ok = watch.next(t)
 		require.True(t, ok)
 		assert.Equal(t, want, got.Type)
@@ -148,7 +151,7 @@ func TestKubeServer_WatchResume(t *testing.T) {
 	older := openWatch(t, api, srv, watchPath+"&resourceVersion="+current)
 	got, ok := older.next(t)
 	require.True(t, ok)
-	assert.Equal(t, "MODIFIED", got.Type)
+	assert.Equal(t, typeModified, got.Type)
 
 	api.CloseWatches()
 

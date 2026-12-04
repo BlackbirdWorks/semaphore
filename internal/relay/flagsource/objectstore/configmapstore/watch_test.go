@@ -18,7 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// halfJitter makes the pauses 3/4 of their base: delay times (0.5 + 0.5 * 0.5). The length of a stream is then fixed too.
+// halfJitter makes the pauses 3/4 of their base: delay times (0.5 + 0.5 * 0.5). The length of a stream is fixed too.
 const halfJitter = 0.5
 
 // warnings returns the warnings that the watch logged.
@@ -36,9 +36,10 @@ func warnings(logs *slogutil.ObservedLogs) []slogutil.Entry {
 
 // texts returns every line that the watch logged, with its attributes, as text.
 func texts(logs *slogutil.ObservedLogs) []string {
-	var out []string
+	entries := logs.All()
+	out := make([]string, 0, len(entries))
 
-	for _, entry := range logs.All() {
+	for _, entry := range entries {
 		out = append(out, entry.Message+" "+fmt.Sprint(entry.ContextMap()))
 	}
 

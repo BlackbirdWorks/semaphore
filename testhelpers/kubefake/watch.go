@@ -14,9 +14,9 @@ import (
 // The watch of the fake: GET /api/v1/namespaces/<namespace>/configmaps?watch=true&fieldSelector=metadata.name=<name>,
 // answered with a stream of one JSON event for each line, as the API server does (type ADDED, MODIFIED, DELETED,
 // BOOKMARK or ERROR, and the object). Without a resourceVersion the stream starts with an ADDED event of the current
-// state; with one older than the ConfigMap it starts with a MODIFIED event of the current state (the real server replays
-// each change since: the fake collapses them). The writes of the test (Create, SetKey, RemoveKey, DeleteConfigMap) send
-// their event to every open stream of that ConfigMap. The fake does not check RBAC.
+// state; with one older than the ConfigMap it starts with a MODIFIED event of the current state (the real server
+// replays each change since: the fake collapses them). The writes of the test (Create, SetKey, RemoveKey,
+// DeleteConfigMap) send their event to every open stream of that ConfigMap. The fake does not check RBAC.
 
 // watchStream is one open stream: the events wait in its queue until the handler writes them.
 type watchStream struct {
@@ -127,7 +127,7 @@ func (s *Server) Emit(namespace, name, kind, resourceVersion string, data map[st
 // EmitError sends an ERROR event with a Status of that code to every open stream of the ConfigMap, and ends them.
 func (s *Server) EmitError(namespace, name string, code int) {
 	doc, err := jsonv2.Marshal(statusDoc{
-		Kind: "Status", APIVersion: "v1", Status: statusFailure, Reason: http.StatusText(code), Code: code,
+		Kind: kindStatus, APIVersion: "v1", Status: statusFailure, Reason: http.StatusText(code), Code: code,
 		Message: "a watch error",
 	}, jsonkit.Wire())
 	if err != nil {
@@ -277,7 +277,7 @@ func (s *Server) initial(stream *watchStream, query url.Values) {
 // goneLine is the ERROR event of an expired resourceVersion.
 func goneLine() []byte {
 	doc, err := jsonv2.Marshal(statusDoc{
-		Kind: "Status", APIVersion: "v1", Status: statusFailure, Reason: "Expired", Code: http.StatusGone,
+		Kind: kindStatus, APIVersion: "v1", Status: statusFailure, Reason: "Expired", Code: http.StatusGone,
 		Message: "too old resource version",
 	}, jsonkit.Wire())
 	if err != nil {

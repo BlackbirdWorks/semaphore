@@ -99,8 +99,8 @@ func withScheme(host string) string {
 
 // wrapKubeconfig sets what a client that client-go builds itself needs: client-go keeps the TLS, the proxy and the
 // credentials of the file (an exec plugin's token and certificate included), and the relay adds the dial rule, the
-// bounds of the answers and the traced and redacted transport. It returns the way to read the transport of client-go once
-// the client is built.
+// bounds of the answers and the traced and redacted transport. It returns the way to read the transport of client-go
+// once the client is built.
 func (c *Config) wrapKubeconfig(cfg *rest.Config) func() http.RoundTripper {
 	var base http.RoundTripper
 

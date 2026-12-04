@@ -64,8 +64,11 @@ type configMapDoc struct {
 	Metadata   metadata          `json:"metadata"`
 }
 
-// statusFailure is the status of the document of a failed answer.
-const statusFailure = "Failure"
+// The kind and the status of the document of a failed answer.
+const (
+	kindStatus    = "Status"
+	statusFailure = "Failure"
+)
 
 // statusDoc is the document of a failed answer.
 type statusDoc struct {

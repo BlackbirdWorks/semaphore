@@ -49,20 +49,21 @@ type cluster struct {
 func startCluster(t *testing.T) *cluster {
 	t.Helper()
 
-	box, err := testcontainers.GenericContainer(t.Context(), testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        k3sImage,
-			ExposedPorts: []string{"6443/tcp"},
-			Cmd: []string{
-				// the API server and its store only: no kubelet, so no cgroup or container runtime of the host is needed
-				"server", "--disable-agent", "--disable=traefik", "--disable=servicelb", "--disable=metrics-server",
-				"--disable=coredns", "--disable-network-policy", "--disable-helm-controller",
-			},
-			Privileged: true,
-			WaitingFor: wait.ForExec([]string{"kubectl", "get", "--raw=/readyz"}).
-				WithExitCodeMatcher(func(code int) bool { return code == 0 }),
+	request := testcontainers.ContainerRequest{
+		Image:        k3sImage,
+		ExposedPorts: []string{"6443/tcp"},
+		Cmd: []string{
+			// the API server and its store only: no kubelet, so no cgroup or container runtime of the host is needed
+			"server", "--disable-agent", "--disable=traefik", "--disable=servicelb", "--disable=metrics-server",
+			"--disable=coredns", "--disable-network-policy", "--disable-helm-controller",
 		},
-		Started: true,
+		Privileged: true,
+		WaitingFor: wait.ForExec([]string{"kubectl", "get", "--raw=/readyz"}).
+			WithExitCodeMatcher(func(code int) bool { return code == 0 }),
+	}
+
+	box, err := testcontainers.GenericContainer(t.Context(), testcontainers.GenericContainerRequest{
+		ContainerRequest: request, Started: true,
 	})
 	testcontainers.CleanupContainer(t, box)
 	require.NoError(t, err)
