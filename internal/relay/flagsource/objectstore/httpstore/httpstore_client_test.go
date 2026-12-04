@@ -25,6 +25,7 @@ const (
 	keyMaxIdleConns = "maxIdleConns"
 	keyKeepAlives   = "disableKeepAlives"
 	keyIdleTimeout  = "idleConnTimeout"
+	keyMaxConns     = "maxConnsPerHost"
 )
 
 // A client section that the policy refuses stops the store at its construction, with the path of the key and no value.
@@ -108,7 +109,7 @@ func TestNew_ClientSectionReachesTransport(t *testing.T) {
 		{name: "keep alives off", client: map[string]any{keyKeepAlives: true}, wantConns: 3},
 		{
 			name:      "pool section",
-			client:    map[string]any{keyMaxIdleConns: 4, "maxConnsPerHost": 2, keyIdleTimeout: "1m"},
+			client:    map[string]any{keyMaxIdleConns: 4, keyMaxConns: 2, keyIdleTimeout: "1m"},
 			wantConns: 1,
 		},
 	}
@@ -160,7 +161,7 @@ func TestNew_ClientSectionKeepsTheGuards(t *testing.T) {
 	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
 		cfg.Tracing = tracing.New(provider, nil, nil)
 		cfg.Client = map[string]any{
-			keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, keyIdleTimeout: "1s",
+			keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, keyMaxConns: 1, keyIdleTimeout: "1s",
 			"expectContinueTimeout": "1s", keyKeepAlives: true, "forceAttemptHTTP2": true,
 			"readBufferSize": 4096, "writeBufferSize": 4096,
 		}
@@ -183,7 +184,7 @@ func TestNew_ClientSectionKeepsTheCleartextRule(t *testing.T) {
 	t.Parallel()
 
 	section := map[string]any{
-		keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, keyIdleTimeout: "1s",
+		keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, keyMaxConns: 1, keyIdleTimeout: "1s",
 		keyKeepAlives: true, "forceAttemptHTTP2": true, "readBufferSize": 4096, "writeBufferSize": 4096,
 	}
 
@@ -229,7 +230,7 @@ func TestNew_ClientSectionOneConnectionStall(t *testing.T) {
 	}))
 
 	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
-		cfg.Client = map[string]any{"maxConnsPerHost": 1}
+		cfg.Client = map[string]any{keyMaxConns: 1}
 		cfg.RequestTimeout = 300 * time.Millisecond
 	})
 
