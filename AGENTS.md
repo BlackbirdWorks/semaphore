@@ -12,7 +12,7 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 ## Where things are
 
 - Root `.go` files: the engine, `package ffclient` (`feature_flag.go`, `variation*.go`, `config*.go`, `tracking.go`).
-- `cmd/relayproxy/`: relay proxy (`net/http` ServeMux, huma operations, `log/slog`, Prometheus, OpenTelemetry); the OpenAPI document is generated from the registered operations at runtime (`api.OpenAPI`), `cmd/relayproxy/api/testdata/fixtures/openapi.json` pins it.
+- `cmd/relayproxy/`: `main.go` and `relayapp` (the wiring of the relay proxy); the relay itself is in `internal/relay/` (`net/http` ServeMux, huma operations, `log/slog`, Prometheus, OpenTelemetry); the OpenAPI document is generated from the registered operations at runtime (`api.OpenAPI`), `internal/relay/api/testdata/fixtures/openapi.json` pins it.
 - `cmd/cli/`, `cmd/jsonschema-generator/`: command line (`evaluate`, `lint`, `generate`) and the schema generator.
 - `modules/core/`: flag definitions, evaluation context, evaluation, segments, `clock` (directories of the root module, not separate modules).
 - `flagspec/`: the document model of flag set files, flag files and segments files, and `flagspec/flagcheck`.

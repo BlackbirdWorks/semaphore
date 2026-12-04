@@ -500,7 +500,7 @@ tasks:
     cmds:
       - |
         which govulncheck > /dev/null 2>&1 || {{.GOCMD}} install golang.org/x/vuln/cmd/govulncheck@latest
-        GOWORK="{{.GOWORK_VAL}}" govulncheck ./cmd/relayproxy/...
+        GOWORK="{{.GOWORK_VAL}}" govulncheck ./cmd/relayproxy/... ./internal/relay/...
 
   docs-schema:
     desc: Regenerate the schemas in .schema/ and the schema reference docs/reference/schema.md (a test fails when they are stale)

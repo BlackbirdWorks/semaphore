@@ -1,0 +1,14 @@
+Cache-Control: no-cache
+Connection: keep-alive
+Content-Type: text/event-stream
+X-Content-Type-Options: nosniff
+
+--- body ---
+: connected
+
+retry: 3000
+
+id: feed2
+data: {"type":"refetchEvaluation","etag":"feed2","lastModified":1767323045}
+event: message
+

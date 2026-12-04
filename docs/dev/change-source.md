@@ -10,9 +10,9 @@ store (S3, directory) --> change source --events on a channel--> flag data --> e
   knows the store           polling             plain data         knows the meaning
 ```
 
-- Package `cmd/relayproxy/flagsource` is the contract: the port `Source` and the event types.
-- Package `cmd/relayproxy/flagsource/polling` is the one source today. It knows the store.
-- Package `cmd/relayproxy/flagdata` is the consumer. It knows nothing about stores.
+- Package `internal/relay/flagsource` is the contract: the port `Source` and the event types.
+- Package `internal/relay/flagsource/polling` is the one source today. It knows the store.
+- Package `internal/relay/flagdata` is the consumer. It knows nothing about stores.
 
 ## The port
 
@@ -239,10 +239,10 @@ replica that reads the same store gives the same date, the same event bytes and 
 
 ## The object store port and its stores
 
-The polling flag source (`cmd/relayproxy/flagsource/polling`) is the code that calls the read port of the object
+The polling flag source (`internal/relay/flagsource/polling`) is the code that calls the read port of the object
 stores, so the port lives under `flagsource`, next to the change source it serves, and the stores are its adapters.
 
-| Package (below `cmd/relayproxy/flagsource/objectstore`) | Layer | What it is |
+| Package (below `internal/relay/flagsource/objectstore`) | Layer | What it is |
 |---|---|---|
 | `objectstore` | port | `ObjectStore`, `Lister` (`ListRequest`, `ListEntry`, `CanHead`, `Head`), `FetchError`, the sentinel errors, `NoLifecycle`, `NoHead`, `ReleaseStores`. It imports no SDK. |
 | `dynamostore` | adapter | A DynamoDB table read with `Scan`, answered as one virtual flag file (one flag for each item). |
@@ -252,7 +252,7 @@ stores, so the port lives under `flagsource`, next to the change source it serve
 | `storetest` | testsupport | The conformance suites every store passes: `Run` for reads, `RunLister` for the stores that list. |
 
 The cache directory has its own packages: `internal/cachestate` (core) holds what it saves and restores and its status,
-and `internal/statedir` (adapter) is the implementation. `cmd/relayproxy/storebuild` (app) turns a connection of the
-bootstrap file into a store or a connection spec; `cmd/relayproxy/adaptermetric` (app) holds the series that read the
+and `internal/statedir` (adapter) is the implementation. `internal/relay/storebuild` (app) turns a connection of the
+bootstrap file into a store or a connection spec; `internal/relay/adaptermetric` (app) holds the series that read the
 counters of the adapters. The retriever manager is `internal/retrievermanager` (core): the `retriever` package is the
 port only.

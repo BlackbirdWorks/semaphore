@@ -10,9 +10,9 @@ import (
 
 	"github.com/invopop/jsonschema"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -39,7 +39,7 @@ func FlagspecSchemas(root string) (map[string][]byte, error) {
 		return nil, fmt.Errorf("read the comments of the flagspec package: %w", err)
 	}
 
-	err = reflector.AddGoComments(base, filepath.Join(root, "cmd", "relayproxy", "flagsource"))
+	err = reflector.AddGoComments(base, filepath.Join(root, "internal", "relay", "flagsource"))
 	if err != nil {
 		return nil, fmt.Errorf("read the comments of the flagsource package: %w", err)
 	}

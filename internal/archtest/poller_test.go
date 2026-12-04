@@ -50,11 +50,11 @@ func pollerAllowList() []pollerAllowed {
 				"dropLogInterval, then back to the drop signal: a rate limit on a log, not a poll",
 		},
 		{
-			"cmd/relayproxy/service/stream/sse.go",
+			"internal/relay/service/stream/sse.go",
 			"the heartbeat of one SSE stream: written to a client at a fixed rate, not a poll",
 		},
 		{
-			"cmd/relayproxy/handler/semaphore/ws_flag_change.go",
+			"internal/relay/handler/semaphore/ws_flag_change.go",
 			"the ping of one WebSocket client at a fixed rate, not a poll",
 		},
 	}

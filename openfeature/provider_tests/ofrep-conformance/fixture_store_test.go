@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
 // The committed file store of the scenarios (the Python suite copies it for its relay) is what its README says: the

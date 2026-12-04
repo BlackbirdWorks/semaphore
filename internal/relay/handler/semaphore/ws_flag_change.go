@@ -1,0 +1,318 @@
+package semaphore
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/blackbirdworks/huma-middleware/middleware/logging"
+	"github.com/gorilla/websocket"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+)
+
+// threadSafeConn serializes all writes to a single websocket connection.
+// gorilla/websocket only supports one concurrent writer, and both the ping
+// loop and the flag-change broadcast write to the same connection. Without
+// this guard the relay proxy panics with "concurrent write to websocket
+// connection" (see issue #5463). The turn to write is a channel of one, not a
+// mutex, so that a writer waits for it no longer than its own timeout.
+type threadSafeConn struct {
+	conn writeConn
+	turn chan struct{}
+}
+
+func newThreadSafeConn(conn writeConn) *threadSafeConn {
+	return &threadSafeConn{conn: conn, turn: make(chan struct{}, 1)}
+}
+
+var _ stream.WebsocketConnector = (*threadSafeConn)(nil)
+
+// writeConn is what the writers use of a websocket connection: *websocket.Conn implements it.
+type writeConn interface {
+	SetWriteDeadline(deadline time.Time) error
+	WritePreparedMessage(msg *websocket.PreparedMessage) error
+	WriteMessage(messageType int, data []byte) error
+	WriteControl(messageType int, data []byte, deadline time.Time) error
+	Close() error
+}
+
+// WritePrepared satisfies stream.WebsocketConnector (used by BroadcastFlagChanges): it sends the message that the
+// broadcast prepared once for all the clients, and fails when the client does not take it within timeout.
+func (c *threadSafeConn) WritePrepared(msg *websocket.PreparedMessage, timeout time.Duration) error {
+	err := c.write(timeout, func(conn writeConn) error { return conn.WritePreparedMessage(msg) })
+	if err != nil {
+		return fmt.Errorf("write websocket message: %w", err)
+	}
+
+	return nil
+}
+
+// Close tells the client that the relay ends the connection (a close frame) and closes it: the relay does it when the
+// access of the client ends, a write is stuck, or the relay stops. The frame is sent only when no write is in progress:
+// a client that does not read would hold the close for the whole deadline, and it would not get the frame anyway.
+func (c *threadSafeConn) Close() error {
+	select {
+	case c.turn <- struct{}{}:
+		_ = c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""),
+			time.Now().Add(closeFrameDeadline))
+
+		<-c.turn
+	default:
+	}
+
+	err := c.conn.Close()
+	if err != nil {
+		return fmt.Errorf("close websocket: %w", err)
+	}
+
+	return nil
+}
+
+// ping sends a ping control message to the client.
+func (c *threadSafeConn) ping() error {
+	err := c.write(writeDeadline, func(conn writeConn) error { return conn.WriteMessage(websocket.PingMessage, nil) })
+	if err != nil {
+		return fmt.Errorf("write websocket ping: %w", err)
+	}
+
+	return nil
+}
+
+// write runs one write on the connection, alone, with a fresh deadline that is set right before it. A deadline stays
+// on the connection after the write, so every writer (messages and control frames) sets its own: none runs on the
+// one that an earlier write left behind. The timeout covers the wait for the turn too: a write behind a stuck ping
+// fails when its timeout ends, and what the wait used is not given back to the network write.
+func (c *threadSafeConn) write(timeout time.Duration, send func(writeConn) error) error {
+	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now (which a program
+	// may pin). The service closes a client that misses its own timeout, this deadline ends the write that the
+	// close would otherwise have to interrupt.
+	deadline := time.Now().Add(timeout)
+
+	select {
+	case c.turn <- struct{}{}:
+	default:
+		// the turn is taken: wait for it, for no longer than the timeout
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+
+		select {
+		case c.turn <- struct{}{}:
+		case <-timer.C:
+			return fmt.Errorf("waiting for the turn to write: %w", os.ErrDeadlineExceeded)
+		}
+	}
+
+	defer func() { <-c.turn }()
+
+	_ = c.conn.SetWriteDeadline(deadline)
+
+	return send(c.conn)
+}
+
+// writeDeadline is the time the network gets to take a ping.
+const writeDeadline = 10 * time.Second
+
+// closeFrameDeadline is the time the network gets to take the close frame.
+const closeFrameDeadline = 500 * time.Millisecond
+
+// defaultPingInterval is how often a keep-alive ping is sent to the client.
+const defaultPingInterval = 1 * time.Second
+
+// WSFlagChange is the implementation of the controller.
+type WSFlagChange struct {
+	websocketService stream.WebsocketService
+	flagsetManager   service.FlagSetResolver
+	upgrader         websocket.Upgrader
+	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
+	pingInterval time.Duration
+}
+
+// WSOption configures a WSFlagChange.
+type WSOption func(*WSFlagChange)
+
+// WithPingInterval sets the period of the keep-alive pings; zero or less keeps the default of one second. The relay
+// uses the default; the option is for an embedder whose proxies or load balancers drop a quiet connection sooner.
+func WithPingInterval(interval time.Duration) WSOption {
+	return func(f *WSFlagChange) { f.pingInterval = interval }
+}
+
+// NewWsFlagChange is the constructor to create a new controller to handle websocket
+// request to be notified about flag changes.
+func NewWsFlagChange(
+	websocketService stream.WebsocketService,
+	flagsetManager service.FlagSetResolver,
+	opts ...WSOption,
+) *WSFlagChange {
+	handler := &WSFlagChange{
+		websocketService: websocketService,
+		flagsetManager:   flagsetManager,
+		upgrader: websocket.Upgrader{
+			CheckOrigin: func(_ *http.Request) bool {
+				return true
+			},
+		},
+		pingInterval: defaultPingInterval,
+	}
+
+	for _, opt := range opts {
+		opt(handler)
+	}
+
+	return handler
+}
+
+// LegacyHandler is the entry point for the websocket endpoint to get notified when a flag has been edited.
+func (f *WSFlagChange) LegacyHandler(w http.ResponseWriter, r *http.Request) error {
+	// This handler is deprecated and we keep it for the documentation.
+	return f.Handler(w, r)
+}
+
+// Handler is the entry point for the websocket endpoint to get notified when a flag has been edited.
+func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
+	// The flagset is resolved before the upgrade, so a failure is a plain HTTP error.
+	apiKey := helper.StreamAPIKey(r)
+
+	flagsetName, err := helper.RequestFlagSetName(r.Context(), f.flagsetManager, apiKey)
+	if err != nil {
+		return fmt.Errorf(
+			"binding the request of the flag change websocket: %w",
+			helper.NewHTTPError(http.StatusBadRequest, err.Error()),
+		)
+	}
+
+	conn, err := f.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		// the upgrader sent the error response (a 400 or a 426): only the access log has the reason.
+		requestlog.RecordError(r.Context(), err)
+
+		return nil
+	}
+	defer func() { _ = conn.Close() }()
+
+	// Wrap the connection so that all writes (ping loop + flag-change broadcast)
+	// are serialized through a single mutex. gorilla/websocket only supports one
+	// concurrent writer.
+	safeConn := newThreadSafeConn(conn)
+
+	if apiKey == "" {
+		f.websocketService.RegisterAnonymous(safeConn, flagsetName)
+	} else {
+		f.websocketService.RegisterKeyed(safeConn, flagsetName, apiKey)
+	}
+
+	defer f.websocketService.Deregister(safeConn)
+
+	if apiKey != "" {
+		// the key can be revoked between the check and the registration, after the revalidation of the last swap ran
+		current, nameErr := f.flagsetManager.FlagSetName(apiKey)
+		if nameErr != nil || current != flagsetName {
+			return nil
+		}
+
+		// from here a revocation reaches the connection, and until here no change did: it receives its changes now
+		if !f.websocketService.Activate(safeConn) {
+			return nil
+		}
+	}
+
+	// the connection is registered and held: the state it is given is read now, and no message of that state or of an
+	// older one is written to it (the service writes nothing before this call)
+	f.websocketService.Baseline(safeConn, f.snapshot(apiKey))
+
+	logger := logging.FromContext(r.Context())
+	logger.LogAttrs(
+		r.Context(),
+		slog.LevelDebug,
+		"registering new websocket connection",
+		slog.Any("connection", conn),
+	)
+
+	// Create context for cancellation
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	// the end of the request (the drain of the shutdown, a revocation) ends the read below
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+
+	// Start the ping pong loop
+	go f.pingPongLoop(ctx, safeConn)
+
+	const readDeadline = 60 * time.Second
+
+	conn.SetPongHandler(func(string) error {
+		// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now.
+		_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
+
+		return nil
+	})
+
+	_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
+	for {
+		// ReadMessage is needed to process control messages like pongs and close messages.
+		_, _, readMessageErr := conn.ReadMessage()
+		if readMessageErr != nil {
+			logger.LogAttrs(r.Context(), slog.LevelDebug,
+				"closing websocket connection",
+				slogkit.Err(readMessageErr),
+				slog.Any("connection", conn),
+			)
+
+			return nil
+		}
+	}
+}
+
+// snapshot is the order of the configuration that the flag set of the key serves now, zero when it is not known.
+func (f *WSFlagChange) snapshot(apiKey string) uint64 {
+	set, err := f.flagsetManager.FlagSet(apiKey)
+	if err != nil || set == nil || set.Capabilities().Versioned == nil {
+		return 0
+	}
+
+	return set.Capabilities().Versioned.ConfigSnapshot()
+}
+
+// pingPongLoop is a keep-alive call to the client.
+// It calls the client to ensure that the connection is still active.
+// If the ping is not working we are closing the session.
+func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
+	// Ping interval duration (fall back to the default for a zero-valued struct
+	// so time.NewTicker never panics on a non-positive duration).
+	pingInterval := f.pingInterval
+	if pingInterval <= 0 {
+		pingInterval = defaultPingInterval
+	}
+	// Create a ticker to send pings at regular intervals
+	ticker := time.NewTicker(pingInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			// Send a ping message to the client
+			err := conn.ping()
+			if err != nil {
+				logging.FromContext(ctx).LogAttrs(ctx, slog.LevelDebug,
+					"closing websocket connection",
+					slogkit.Err(err),
+					slog.Any("connection", conn),
+				)
+
+				return
+			}
+		case <-ctx.Done():
+			logging.FromContext(ctx).DebugContext(ctx, "stopping ping pong loop")
+
+			return
+		}
+	}
+}

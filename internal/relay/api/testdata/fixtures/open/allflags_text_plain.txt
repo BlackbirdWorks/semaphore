@@ -1,0 +1,8 @@
+status: 415
+Content-Type: application/json
+Vary: Origin
+X-Gofeatureflag-Version: v0.0.0-fixture
+X-Semaphore-Version: v0.0.0-fixture
+X-Content-Type-Options: nosniff
+---
+"{\"message\":\"Unsupported Media Type\"}\n"

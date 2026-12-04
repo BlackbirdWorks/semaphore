@@ -111,7 +111,7 @@ The jobs and builds that must carry the profile do not set it: GoReleaser, the D
 
 With `Evaluator.RawVariation` in the profile, the compiler inlines it and its result escapes, which adds an allocation
 per evaluation. `pgo.sh profile` hides that frame in every profile, so the weekly refresh keeps it. Remove the hide once
-the result stays on the stack after inlining (`cmd/relayproxy/flagruntime/evaluator.go`).
+the result stays on the stack after inlining (`internal/relay/flagruntime/evaluator.go`).
 
 ## Measured gain
 
@@ -214,7 +214,7 @@ gh workflow run pgo.yml -R BlackbirdWorks/semaphore
 - prints the `benchstat` tables.
 
 Check that `uptime` shows a load under 3 first. The packages: the root package (`-tags=bench`), `rules/parser`,
-`modules/core/flagdef`, `internal/cache`, `cmd/relayproxy/corehttp` and `cmd/relayproxy/handler/ofrep`.
+`modules/core/flagdef`, `internal/cache`, `internal/relay/corehttp` and `internal/relay/handler/ofrep`.
 
 For a profile from the weekly pull request:
 

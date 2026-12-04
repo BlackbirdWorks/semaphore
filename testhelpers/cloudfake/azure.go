@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/objectstore/storetest"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 )
 
 const (

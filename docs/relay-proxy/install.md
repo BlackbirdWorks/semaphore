@@ -36,7 +36,7 @@ linux/amd64 and linux/arm64 (64-bit only; there are no 32-bit builds). The image
 
 ```shell
 # the bootstrap file and its file store (./store in the example) are read from the working directory
-docker run -p 1031:1031 -w /cfg -v $(pwd)/cmd/relayproxy/testdata/dockerhub-example:/cfg:ro \
+docker run -p 1031:1031 -w /cfg -v $(pwd)/internal/relay/testdata/dockerhub-example:/cfg:ro \
   ghcr.io/blackbirdworks/semaphore:latest --config=bootstrap.yaml
 ```
 
@@ -49,7 +49,7 @@ task build-relayproxy-docker   # image: semaphore:local
 The image sets `/usr/local/bin/semaphore` as `ENTRYPOINT`. With no arguments, it needs `--config` (or `SEMAPHORE_CONFIG`) with the path of the bootstrap file; any arguments are passed directly to `semaphore`. Use `--entrypoint` to override it. Pass options as flags:
 
 ```shell
-docker run -p 1031:1031 -w /cfg -v $(pwd)/cmd/relayproxy/testdata/dockerhub-example:/cfg:ro \
+docker run -p 1031:1031 -w /cfg -v $(pwd)/internal/relay/testdata/dockerhub-example:/cfg:ro \
   semaphore:local --config=bootstrap.yaml
 ```
 

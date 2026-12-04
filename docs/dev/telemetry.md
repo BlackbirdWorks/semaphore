@@ -8,9 +8,9 @@ Every outgoing client of the relay is built through its seam, and the seam gives
 |---|---|---|
 | `net/http` | `tracing.Providers.Transport` and `HTTPClient`, over `pkgs/httpclient` | `otelhttp.NewTransport`: client span and `traceparent` and `baggage` headers |
 | S3, SQS, STS | `internal/connection` (`Factory`, `WithTracing`) | the tracing of the AWS SDK: `smithyoteltracing.Adapt(tracerProvider)` in the options of the client |
-| Redis | `cmd/relayproxy/segmentstore/redisdial` | `redisotel.InstrumentTracing`, the statement is not recorded |
-| Valkey | `cmd/relayproxy/segmentstore/valkeydial` | `valkeyotel.NewClient` |
-| SQS, Kinesis, Redshift exporters | `cmd/relayproxy/events` (`Builder`), with `connection.Factory.SQSOptions`, `KinesisOptions` and `RedshiftOptions` | the same tracing of the AWS SDK, given as the option of the client; the exporter packages take `[]func(*Options)` and import no instrumentation |
+| Redis | `internal/relay/segmentstore/redisdial` | `redisotel.InstrumentTracing`, the statement is not recorded |
+| Valkey | `internal/relay/segmentstore/valkeydial` | `valkeyotel.NewClient` |
+| SQS, Kinesis, Redshift exporters | `internal/relay/events` (`Builder`), with `connection.Factory.SQSOptions`, `KinesisOptions` and `RedshiftOptions` | the same tracing of the AWS SDK, given as the option of the client; the exporter packages take `[]func(*Options)` and import no instrumentation |
 | Google Cloud Storage and Azure Blob Storage flag stores | `gcsstore.Config.Tracing`, `azurestore.Config.Tracing` | `otelhttp` on the transport the store gives the client (`azblob` starts no span, so `azotel` would record nothing) |
 | Redis flag store | `redisdial.NewClient` (the `redisotel` hook; the statement is not recorded, so no key or value is in a span) | one client span for each command |
 | MongoDB flag store | `mongostore.Config.Tracing` | `otelmongo`, the stock monitor of the driver, with the command attribute off; the message of a failed command is replaced, so no span holds a filter, a document or the URI |
@@ -18,7 +18,7 @@ Every outgoing client of the relay is built through its seam, and the seam gives
 | Kubernetes ConfigMap flag store | `configmapstore.Config.Tracing` | `otelhttp` as the `WrapTransport` of the client-go setting; the token is added outside it, so no span holds it |
 | Azure exporter | `events.Builder` (`azureOptions`) | `otelhttp` on the transport, through `azblob.ClientOptions` |
 | Google Cloud exporters (Storage, Pub/Sub, BigQuery) | the Google API transport | the library's own `otelhttp` and `otelgrpc` with the global providers that the relay installs |
-| exporter flush | `countingExporter.Export` (`cmd/relayproxy/events`) | one `exporter.flush` span with the plain tracer API: the parent of the calls of the flush |
+| exporter flush | `countingExporter.Export` (`internal/relay/events`) | one `exporter.flush` span with the plain tracer API: the parent of the calls of the flush |
 
 The relay adds no span processor, sampler, propagator or exporter wrapper, and it rewrites no attribute except to remove secrets (the MongoDB and PostgreSQL rows above): what a library records is what the backend gets. Background work (a poll pass, the refresh of a segment set, a batch of queue messages) starts a span with the plain tracer API (`Providers.Start`), so that the requests it makes are children and not loose spans. Work for a request uses the context of the request, so its calls are children of the server span.
 
