@@ -246,7 +246,12 @@ func TestNewConfigMapStore_Kubeconfig_ExplicitOnly(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = read(t.Context(), store, keyFlags, "")
-	require.ErrorIs(t, err, configmapstore.ErrConfigMapMissing, "the named cluster has no ConfigMap; the decoy was not asked")
+	require.ErrorIs(
+		t,
+		err,
+		configmapstore.ErrConfigMapMissing,
+		"the named cluster has no ConfigMap; the decoy was not asked",
+	)
 	assert.Empty(t, api.Requests())
 }
 

@@ -122,7 +122,13 @@ func TestE2E_RelayHTTPSourceKeepsFlagsWhileTheFileIsAway(t *testing.T) {
 //
 // The problem names the cause with the words "the last version is kept" unless wantReason gives the words of another
 // failure (a store that is not there is a failure of the source, not a missing object).
-func runKeptWhileAway(t *testing.T, remote *remoteStore, env map[string]string, away, back func(), wantReason ...string) {
+func runKeptWhileAway(
+	t *testing.T,
+	remote *remoteStore,
+	env map[string]string,
+	away, back func(),
+	wantReason ...string,
+) {
 	t.Helper()
 
 	rig := startRelay(t, &rigOptions{

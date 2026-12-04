@@ -283,7 +283,12 @@ func TestE2E_FlagSourcesConfigMapDeletion(t *testing.T) {
 				tt.remove(api)
 
 				if watch {
-					require.Eventually(t, func() bool { return problemOf(harness, tt.wantContainer) }, waitBound, time.Millisecond)
+					require.Eventually(
+						t,
+						func() bool { return problemOf(harness, tt.wantContainer) },
+						waitBound,
+						time.Millisecond,
+					)
 				} else {
 					harness.poll(t)
 				}
@@ -295,10 +300,19 @@ func TestE2E_FlagSourcesConfigMapDeletion(t *testing.T) {
 				status := harness.core.Status().FlagSources
 
 				if tt.wantContainer {
-					assert.NotEmpty(t, status.Source.LastError, "a missing ConfigMap is a failure of the source, shown in the status")
+					assert.NotEmpty(
+						t,
+						status.Source.LastError,
+						"a missing ConfigMap is a failure of the source, shown in the status",
+					)
 					require.Len(t, status.Data.Invalid, 1)
 					assert.True(t, status.Data.Invalid[0].KeptPrevious)
-					assert.Contains(t, status.Data.Invalid[0].Reason, "could not be read now", "a failure, not a missing object")
+					assert.Contains(
+						t,
+						status.Data.Invalid[0].Reason,
+						"could not be read now",
+						"a failure, not a missing object",
+					)
 				} else {
 					require.Len(t, status.Data.Invalid, 1)
 					assert.True(t, status.Data.Invalid[0].KeptPrevious)

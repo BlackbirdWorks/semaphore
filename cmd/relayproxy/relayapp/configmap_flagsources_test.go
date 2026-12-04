@@ -147,7 +147,13 @@ func TestE2E_RelayConfigMapSourceKeepsFlagsWhileTheConfigMapIsAway(t *testing.T)
 
 			remote := newConfigMapRemote(t, false)
 
-			runKeptWhileAway(t, remote.remoteStore, nil, func() { tt.away(remote) }, func() { tt.back(remote) }, tt.wantReason...)
+			runKeptWhileAway(
+				t,
+				remote.remoteStore,
+				nil,
+				func() { tt.away(remote) },
+				func() { tt.back(remote) },
+				tt.wantReason...)
 		})
 	}
 }

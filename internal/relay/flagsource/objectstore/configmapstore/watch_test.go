@@ -480,7 +480,12 @@ func TestConfigMapStore_Watch_Denied(t *testing.T) {
 			r.event(t) // the stream is open, and tells
 
 			status := r.store.WatchStatus()
-			assert.Equal(t, uint64(1), status.Events, "the state at the start was read already: the one event is the update")
+			assert.Equal(
+				t,
+				uint64(1),
+				status.Events,
+				"the state at the start was read already: the one event is the update",
+			)
 			assert.Equal(t, configmapstore.WatchWatching, status.State)
 			assert.Empty(t, status.Reason)
 		})
@@ -678,8 +683,8 @@ func TestConfigMapStore_Watch_Timer(t *testing.T) {
 	assert.Equal(t, configmapstore.WatchStopped, store.WatchStatus().State)
 }
 
-// TestNewConfigMapStore_Kubeconfig_ServerScheme: client-go reads a server with no scheme as plain http and leaves out the
-// credentials: it is refused, for any host, with the context in the message and none of the credentials.
+// TestNewConfigMapStore_Kubeconfig_ServerScheme: client-go reads a server with no scheme as plain http and leaves out
+// the credentials: it is refused, for any host, with the context in the message and none of the credentials.
 func TestNewConfigMapStore_Kubeconfig_ServerScheme(t *testing.T) {
 	t.Parallel()
 
@@ -696,7 +701,13 @@ func TestNewConfigMapStore_Kubeconfig_ServerScheme(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			path := kubeconfigOf(t, kubeCtx, clusterOf("c", tt.server, ""), userOf("u", planted), [3]string{kubeCtx, "c", "u"})
+			path := kubeconfigOf(
+				t,
+				kubeCtx,
+				clusterOf("c", tt.server, ""),
+				userOf("u", planted),
+				[3]string{kubeCtx, "c", "u"},
+			)
 
 			_, err := onKubeconfig(t, path, "", nil)
 			require.ErrorIs(t, err, configmapstore.ErrKubeconfigInvalid)
@@ -715,8 +726,13 @@ func TestConfigMapStore_Kubeconfig_ProxyKeepsLoopbackRule(t *testing.T) {
 	api, srv := startAPI(t)
 	api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
 
-	path := kubeconfigOf(t, kubeCtx, clusterOf("c", srv.URL, "")+"    proxy-url: http://203.0.113.9:3128\n", userOf("u", "t"),
-		[3]string{kubeCtx, "c", "u"})
+	path := kubeconfigOf(
+		t,
+		kubeCtx,
+		clusterOf("c", srv.URL, "")+"    proxy-url: http://203.0.113.9:3128\n",
+		userOf("u", "t"),
+		[3]string{kubeCtx, "c", "u"},
+	)
 
 	store, err := onKubeconfig(t, path, "", nil)
 	require.NoError(t, err)

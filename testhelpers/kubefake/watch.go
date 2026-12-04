@@ -175,7 +175,8 @@ func watchTarget(r *http.Request) (string, string, bool) {
 	}
 
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if len(parts) != 5 || parts[0] != "api" || parts[1] != "v1" || parts[2] != "namespaces" || parts[4] != "configmaps" {
+	if len(parts) != 5 || parts[0] != "api" || parts[1] != "v1" || parts[2] != "namespaces" ||
+		parts[4] != "configmaps" {
 		return "", "", false
 	}
 

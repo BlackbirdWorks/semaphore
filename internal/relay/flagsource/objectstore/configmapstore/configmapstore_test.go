@@ -488,7 +488,12 @@ func TestConfigMapStore_Get_Content(t *testing.T) {
 	api.DeleteConfigMap(nsName, cmName)
 
 	_, err = read(t.Context(), store, keyA, changed.ETag)
-	require.ErrorIs(t, err, configmapstore.ErrConfigMapMissing, "the container is missing: a failure, not a missing object")
+	require.ErrorIs(
+		t,
+		err,
+		configmapstore.ErrConfigMapMissing,
+		"the container is missing: a failure, not a missing object",
+	)
 
 	api.Create(nsName, cmName, map[string]string{keyA: "a: 2\n"})
 
