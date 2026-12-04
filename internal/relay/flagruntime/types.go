@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // SetState is the state of a flag set.
@@ -178,9 +179,10 @@ func (h *Holder) Load() *Runtime {
 // needs to be correct. It must be quick and must not block: it holds up the engine.
 //
 // A callback must not panic. If it does, the holder recovers, logs it at the error level through the logger of the
-// engine and goes on: the other callbacks are called and the swap ends, so the engine state and the statistics always
-// match the Runtime that readers see. The callbacks of a Holder are kept for its life: there is no way to remove one,
-// so register one only for an owner that lives as long as the Holder (the adapter of a core does).
+// engine (the one the context of the store carries) and goes on: the other callbacks are called and the swap ends, so
+// the engine state and the statistics always match the Runtime that readers see. The callbacks of a Holder are kept
+// for its life: there is no way to remove one, so register one only for an owner that lives as long as the Holder
+// (the adapter of a core does).
 //
 // A callback registered concurrently with a store may or may not be called for that store, so the registrant loads
 // the current Runtime after it registered, to cover the Runtime it did not see.
@@ -199,21 +201,21 @@ func (h *Holder) OnStore(callback func(*Runtime)) {
 
 // store publishes a Runtime: the only write of the Holder, made by the engine goroutine. A panic of a callback is
 // recovered, see [Holder.OnStore].
-func (h *Holder) store(ctx context.Context, logger *slog.Logger, r *Runtime) {
+func (h *Holder) store(ctx context.Context, r *Runtime) {
 	h.p.Store(r)
 
 	if subs := h.subs.Load(); subs != nil {
 		for _, callback := range *subs {
-			callOnStore(ctx, logger, callback, r)
+			callOnStore(ctx, callback, r)
 		}
 	}
 }
 
 // callOnStore calls one callback of OnStore and recovers its panic, so that one callback cannot cut the swap short.
-func callOnStore(ctx context.Context, logger *slog.Logger, callback func(*Runtime), r *Runtime) {
+func callOnStore(ctx context.Context, callback func(*Runtime), r *Runtime) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			logger.LogAttrs(
+			logctx.From(ctx).LogAttrs(
 				ctx, slog.LevelError, "a function of the holder panicked after a store: the swap goes on",
 				slog.Any("panic", recovered), slog.Uint64("generation", r.Generation),
 				slog.Uint64("snapshot", r.Snapshot),

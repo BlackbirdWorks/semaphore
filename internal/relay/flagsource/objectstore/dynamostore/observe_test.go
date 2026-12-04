@@ -168,9 +168,23 @@ func TestStore_Logging(t *testing.T) {
 				assert.Empty(t, out.String())
 			}
 
+			assert.Equal(t, tt.wantLines, strings.Count(out.String(), `"component":"dynamostore"`),
+				"each line of the store carries its component")
+
+			// the service logger that the store was given is not changed: its own lines carry no component
+			logger.Info("service line")
+			assert.NotContains(t, lastLine(out.String()), `"component"`)
+
 			for _, want := range tt.wantLogs {
 				assert.Contains(t, out.String(), want)
 			}
 		})
 	}
+}
+
+// lastLine is the last line of a log text.
+func lastLine(text string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+
+	return lines[len(lines)-1]
 }

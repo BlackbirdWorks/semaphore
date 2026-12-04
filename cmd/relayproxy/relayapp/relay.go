@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -210,6 +211,9 @@ func forwardSignals(ctx context.Context, in <-chan os.Signal, out chan<- struct{
 func run(ctx context.Context, opts *Options) int {
 	logger := slogkit.NewDefault(slogkit.WithWriter(opts.Stderr))
 
+	// the service logger goes into the context once: start-up, the run and the shutdown pull it from there
+	ctx = logctx.With(ctx, logger.Slog)
+
 	// one strict parse decides: --version does not excuse an unknown flag, and --help wins over --version
 	line, err := cmdline.Parse(opts.Args)
 	if err != nil {
@@ -234,14 +238,14 @@ func run(ctx context.Context, opts *Options) int {
 
 	cfg, err := bootstrap.Load(overrides, opts.Load)
 	if err != nil {
-		logFatal(ctx, logger.Slog, "configuration error", slogkit.Err(err))
+		logFatal(ctx, "configuration error", slogkit.Err(err))
 
 		return 1
 	}
 
 	err = logger.Update(logFormat(cfg.Observability.Logging.Format), cfg.Observability.Logging.Level)
 	if err != nil {
-		logFatal(ctx, logger.Slog, "configuration error", slogkit.Err(err))
+		logFatal(ctx, "configuration error", slogkit.Err(err))
 
 		return 1
 	}
@@ -252,9 +256,9 @@ func run(ctx context.Context, opts *Options) int {
 
 	logger.Slog.LogAttrs(ctx, slog.LevelInfo, "crypto mode", slog.Bool("fips140", fips140.Enabled()))
 
-	rel, err := start(ctx, cfg, logger.Slog, opts)
+	rel, err := start(ctx, cfg, opts)
 	if err != nil {
-		logFatal(ctx, logger.Slog, "impossible to start Semaphore", slogkit.Err(err))
+		logFatal(ctx, "impossible to start Semaphore", slogkit.Err(err))
 
 		return 1
 	}
@@ -277,8 +281,8 @@ func logFormat(format string) string {
 }
 
 // logFatal logs the message at the fatal level.
-func logFatal(ctx context.Context, logger *slog.Logger, msg string, attrs ...slog.Attr) {
-	logger.LogAttrs(ctx, slogkit.LevelFatal, "fatal error in relay proxy",
+func logFatal(ctx context.Context, msg string, attrs ...slog.Attr) {
+	logctx.From(ctx).LogAttrs(ctx, slogkit.LevelFatal, "fatal error in relay proxy",
 		append([]slog.Attr{slog.String("reason", msg)}, attrs...)...)
 }
 
@@ -305,7 +309,9 @@ type relay struct {
 
 // start builds the core, the streams and the server from the file and starts them. The core and the server run until
 // [relay.wait] stops them. It owns nothing when it returns an error.
-func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts *Options) (*relay, error) {
+func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, error) {
+	logger := logctx.From(ctx)
+
 	settings, err := corehttp.SettingsWithSecrets(cfg, opts.Build.Version, opts.Load)
 	if err != nil {
 		return nil, fmt.Errorf("server settings: %w", err)
@@ -316,13 +322,13 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		return nil, err
 	}
 
-	streams, err := newStreams(ctx, cfg, logger, metrics)
+	streams, err := newStreams(ctx, cfg, metrics)
 	if err != nil {
 		return nil, err
 	}
 
 	// OpenTelemetry starts before the core: the clients of the core are built with its providers
-	otelService := startTelemetry(ctx, &settings.Telemetry, logger)
+	otelService := startTelemetry(ctx, &settings.Telemetry)
 
 	deps := coreDeps(opts, logger, streams, metrics)
 	deps.Tracing = otelService.Providers()
@@ -334,7 +340,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 	if err != nil {
 		cancel()
 
-		stopTelemetry(ctx, otelService, logger)
+		stopTelemetry(ctx, otelService)
 
 		_ = streams.Close(runCtx)
 
@@ -462,7 +468,7 @@ func (r *relay) Shutdown(ctx context.Context) error {
 	errs = append(errs, r.joinLoops(restCtx))
 
 	// last, with a fresh bound: a collector that does not answer takes nothing from the steps above
-	stopTelemetry(ctx, r.otel, r.log)
+	stopTelemetry(ctx, r.otel)
 
 	err := errors.Join(errs...)
 	if err != nil {
@@ -495,10 +501,10 @@ func newMetrics(cfg *bootstrap.Config, version string) (*metric.Metrics, error) 
 
 // newStreams builds the change streams of the file, with their series when there are metrics.
 func newStreams(
-	ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, metrics *metric.Metrics,
+	ctx context.Context, cfg *bootstrap.Config, metrics *metric.Metrics,
 ) (*corehttp.Streams, error) {
 	// the workers outlive the start: only their profiler labels come from ctx
-	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logger)...)
+	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logctx.From(ctx))...)
 
 	if metrics.Enabled() {
 		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats)
@@ -789,9 +795,9 @@ func coreDeps(opts *Options, logger *slog.Logger, streams *corehttp.Streams, met
 // startTelemetry starts OpenTelemetry from the settings of the bootstrap file and the OTEL_* variables, and makes its
 // providers the process-wide ones: the startup wiring is the only place that does. A failure is logged and the relay
 // goes on without that signal, as OpenTelemetry is not mandatory.
-func startTelemetry(
-	ctx context.Context, settings *opentelemetry.Settings, logger *slog.Logger,
-) *opentelemetry.OtelService {
+func startTelemetry(ctx context.Context, settings *opentelemetry.Settings) *opentelemetry.OtelService {
+	logger := logctx.From(ctx)
+
 	// the endpoint and the sampler of the bootstrap file go to the environment that the SDK reads, once, before Init
 	opentelemetry.ExportEnvironment(settings)
 
@@ -813,7 +819,7 @@ func startTelemetry(
 		return &service
 	}
 
-	service.Install(ctx, logger)
+	service.Install(ctx)
 
 	return &service
 }
@@ -824,7 +830,9 @@ const stopTelemetryBound = 3 * time.Second
 
 // stopTelemetry flushes and stops OpenTelemetry within its own bound. A stop that gives up is one warning (spans may
 // be lost), never a failure of the shutdown.
-func stopTelemetry(ctx context.Context, service *opentelemetry.OtelService, logger *slog.Logger) {
+func stopTelemetry(ctx context.Context, service *opentelemetry.OtelService) {
+	logger := logctx.From(ctx)
+
 	// derived from the shutdown context: the timeout of the servers does not end it, so a spent budget does not skip the
 	// flush, but the second signal does
 	bounded, cancel := context.WithTimeout(ctx, stopTelemetryBound)

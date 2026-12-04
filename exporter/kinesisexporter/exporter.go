@@ -211,7 +211,7 @@ func (e *Exporter) Export(
 		chunkInput := *input
 		chunkInput.Records = chunk
 
-		sendChunkErr := e.sendChunk(ctx, logger, &chunkInput)
+		sendChunkErr := e.sendChunk(ctx, &chunkInput)
 		if sendChunkErr != nil {
 			if ctx.Err() != nil {
 				return sendChunkErr
@@ -384,9 +384,9 @@ func (e *Exporter) initializeProducer(ctx context.Context) error {
 // rejected events; duplicates are limited to the retries-exhausted case.
 func (e *Exporter) sendChunk(
 	ctx context.Context,
-	logger *slog.Logger,
 	input *kinesis.PutRecordsInput,
 ) error {
+	logger := logctx.From(ctx)
 	pending := input.Records
 	total := len(pending)
 

@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/tlscert"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -56,7 +57,7 @@ func (s *Server) StartWithContext(ctx context.Context) {
 		}
 
 		if err == nil && s.installGlobalTelemetry {
-			s.otelService.Install(ctx, s.logger)
+			s.otelService.Install(logctx.With(ctx, s.logger))
 		}
 	}
 

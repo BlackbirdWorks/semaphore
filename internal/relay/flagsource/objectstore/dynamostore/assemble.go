@@ -11,7 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const (
@@ -237,8 +237,8 @@ func (b *builder) finish() ([]byte, error) {
 
 // report logs what the file leaves out of the table, once for every state that is served (an unchanged table is
 // answered before this). It names the connection and the table, and counts; nothing of an item.
-func (b *builder) report(ctx context.Context, logger *slog.Logger, connection, table string) {
-	logger = nilguard.LoggerOrDiscard(logger)
+func (b *builder) report(ctx context.Context, connection, table string) {
+	logger := logctx.From(ctx)
 
 	if b.notFlag > 0 {
 		logger.LogAttrs(ctx, slog.LevelError,

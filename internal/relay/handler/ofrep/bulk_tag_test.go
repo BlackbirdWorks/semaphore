@@ -951,3 +951,28 @@ func (v versionedSet) Capabilities() service.FlagSetCapabilities {
 func (b *behindResolver) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: b}
 }
+
+// failingWriter is a response writer whose body cannot be written: the connection of the client is gone.
+type failingWriter struct {
+	*httptest.ResponseRecorder
+}
+
+var errClientGone = errors.New("the client is gone")
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errClientGone }
+
+// A bulk answer that cannot be written to the client is reported as the error of the request: nothing of the answer is
+// kept by the controller.
+func TestBulkEvaluationWriteFailure(t *testing.T) {
+	t.Parallel()
+
+	ctrl := ofrep.NewOFREPEvaluate(newBehindResolver(t), &metric.Metrics{}, ofrep.EventStream{})
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags",
+		strings.NewReader(`{"context":{"targetingKey":"u"}}`))
+	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+	err := ctrl.BulkEvaluate(failingWriter{httptest.NewRecorder()}, req)
+
+	require.ErrorIs(t, err, errClientGone)
+}

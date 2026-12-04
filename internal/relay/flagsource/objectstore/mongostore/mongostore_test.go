@@ -589,6 +589,12 @@ func TestMongoStore_Logging(t *testing.T) {
 		`"msg":"mongodb collection: a flag name is used by several documents, the one with the greatest _id is used"`,
 	)
 	assert.Contains(t, text, `"collection":"flags"`)
+	assert.Equal(t, 2, strings.Count(text, `"component":"mongostore"`), "each line of the store carries its component")
+
+	// the service logger that the store was given is not changed: its own lines carry no component
+	logger.Info("service line")
+	assert.Equal(t, 1, strings.Count(out.String(), `"msg":"service line"`))
+	assert.NotContains(t, lastLine(out.String()), `"component"`)
 
 	before := out.String()
 

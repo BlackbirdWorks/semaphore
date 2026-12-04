@@ -109,7 +109,7 @@ func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Rec
 			Status:    r.Status,
 			Size:      r.Size,
 		}
-		Log(ctx, logger, &rec)
+		Log(logctx.With(ctx, logger), &rec)
 	}
 }
 
@@ -155,9 +155,11 @@ func requestLevel(status int) slog.Level {
 	}
 }
 
-// Log logs a request at the level of its status: server errors are errors, client errors warnings
-// (a refused API key, 401, is debug), the rest is debug. Nothing is built when the level is disabled.
-func Log(ctx context.Context, logger *slog.Logger, r *Record) {
+// Log logs a request at the level of its status, with the logger the context carries ([logctx.From]): server errors
+// are errors, client errors warnings (a refused API key, 401, is debug), the rest is debug. Nothing is built when the
+// level is disabled.
+func Log(ctx context.Context, r *Record) {
+	logger := logctx.From(ctx)
 	level := requestLevel(r.Status)
 
 	if !logger.Enabled(ctx, level) {

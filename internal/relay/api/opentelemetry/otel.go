@@ -26,6 +26,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -262,15 +263,17 @@ func (s *OtelService) InitMetrics(ctx context.Context, cfg *Settings) error {
 // Install makes the tracer provider of the service (or a no-op one when Init found OpenTelemetry disabled)
 // the global OpenTelemetry provider, with the error handler and the propagator of the relay proxy.
 // The OpenTelemetry API only offers process-wide registration, so it is the startup wiring (main) that
-// asks for it.
-func (s *OtelService) Install(ctx context.Context, logger *slog.Logger) {
+// asks for it. The logger of the relay is the one ctx carries ([logctx.From]).
+func (s *OtelService) Install(ctx context.Context) {
+	logger := logctx.From(ctx)
+
 	// the SDK logs through logr: its messages go to the logger of the relay (the debug level shows them), for the
 	// metrics as well as for the traces
 	otel.SetLogger(logr.FromSlogHandler(logger.Handler()))
 
 	// the errors of the exporters go to the relay log, for the metrics as well as for the traces
 	if s.otelTraceProvider != nil || s.meterProvider != nil {
-		otel.SetErrorHandler(newErrorHandler(ctx, logger))
+		otel.SetErrorHandler(newErrorHandler(ctx))
 	}
 
 	if s.otelTraceProvider == nil {
@@ -284,9 +287,11 @@ func (s *OtelService) Install(ctx context.Context, logger *slog.Logger) {
 }
 
 // newErrorHandler logs the OTel errors rather than the default log package. The handler has no context of its
-// own: it logs with the values of ctx, and keeps logging once ctx is cancelled (the errors of the shutdown).
-func newErrorHandler(ctx context.Context, logger *slog.Logger) otel.ErrorHandlerFunc {
+// own: it logs with the values of ctx (the logger among them), and keeps logging once ctx is cancelled (the errors of
+// the shutdown).
+func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 	logCtx := context.WithoutCancel(ctx)
+	logger := logctx.From(ctx)
 
 	return otel.ErrorHandlerFunc(func(err error) {
 		logger.LogAttrs(logCtx, slog.LevelError, "OTel error", slogkit.Err(err))

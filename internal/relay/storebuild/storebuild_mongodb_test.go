@@ -42,7 +42,7 @@ func TestMongoDB_Store(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	store, err := storebuild.MongoDB(t.Context(), cfg.Connections["db"].Cloud.Mongo, opts, tracing.Providers{}, nil)
+	store, err := storebuild.MongoDB(t.Context(), cfg.Connections["db"].Cloud.Mongo, opts, tracing.Providers{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
@@ -95,7 +95,6 @@ func TestMongoDB_StoreFailures(t *testing.T) {
 				cfg.Connections["db"].Cloud.Mongo,
 				options(tt.env, tt.files),
 				tracing.Providers{},
-				nil,
 			)
 
 			require.Error(t, err)

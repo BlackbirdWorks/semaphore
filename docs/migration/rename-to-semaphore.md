@@ -15,7 +15,7 @@ set, the Semaphore name wins.
 
 | Old name (GO Feature Flag) | New name (Semaphore) | Old name still accepted? |
 |---|---|---|
-| Go module `github.com/thomaspoignant/go-feature-flag` (and `/modules/core`) | `github.com/blackbirdworks/semaphore` (and `/modules/core`) | No: change your imports. The Go identifiers (`ffclient`, `GoFeatureFlag`, ...) are unchanged. |
+| Go module `github.com/thomaspoignant/go-feature-flag` (and `/modules/core`) | `github.com/blackbirdworks/semaphore` (and `/modules/core`) | No: change your imports. The root package is `semaphore` (was `ffclient`) and its client type is `Client` (was `GoFeatureFlag`); the package-level singleton functions are gone (see [remove-singleton.md](remove-singleton.md)). |
 | Relay proxy binary `go-feature-flag` (`go-feature-flag-relay-proxy`) | `semaphore` | No (release artifact name) |
 | CLI binary `go-feature-flag-cli`, `goff` | `semaphore-cli` | No (release artifact name) |
 | Binary path in the image `/go-feature-flag` | `/usr/local/bin/semaphore` (now the image `ENTRYPOINT`: arguments are passed directly, `docker run IMAGE --config=...`; use `--entrypoint` to run something else) | No: update any `command:` / `docker run ... /go-feature-flag` override; a `command:` that repeated the binary path must become `args:` without it (or be removed) |
