@@ -148,7 +148,12 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		return nil, ErrClient
 	}
 
-	return &Store{pool: pool, columns: columns, timeout: timeout, logger: logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentPostgres)}, nil
+	return &Store{
+		pool:    pool,
+		columns: columns,
+		timeout: timeout,
+		logger:  logctx.Component(nilguard.LoggerOrDiscard(cfg.Logger), componentPostgres),
+	}, nil
 }
 
 // poolConfig is the setting of the driver. The driver does not retry: the reader owns the retries and their budget, so

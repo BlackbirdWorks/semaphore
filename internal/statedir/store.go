@@ -273,8 +273,9 @@ func refuseLocked(ctx context.Context, root Root, release func() error, created 
 	}
 
 	if removeErr != nil && !errors.Is(removeErr, fs.ErrNotExist) {
-		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "cache directory: the lock file of a refused directory could not be removed",
-			slog.String("reason", "lock-file"))
+		logctx.From(ctx).
+			LogAttrs(ctx, slog.LevelWarn, "cache directory: the lock file of a refused directory could not be removed",
+				slog.String("reason", "lock-file"))
 	}
 
 	_ = root.Close()

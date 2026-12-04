@@ -71,8 +71,10 @@ var _ objectstore.ObjectStore = (*Store)(nil)
 // items that are not flags; nil discards it.
 func New(provider Provider, connectionName string, logger *slog.Logger, opts ...Option) *Store {
 	store := &Store{
-		provider: provider, connection: connectionName, logger: logctx.Component(nilguard.LoggerOrDiscard(logger), componentDynamoDB),
-		timeout: storekit.DefaultCloudRequestTimeout,
+		provider:   provider,
+		connection: connectionName,
+		logger:     logctx.Component(nilguard.LoggerOrDiscard(logger), componentDynamoDB),
+		timeout:    storekit.DefaultCloudRequestTimeout,
 	}
 
 	for _, opt := range opts {

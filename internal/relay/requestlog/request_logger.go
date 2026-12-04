@@ -155,8 +155,9 @@ func requestLevel(status int) slog.Level {
 	}
 }
 
-// Log logs a request at the level of its status, with the logger the context carries ([logctx.From]): server errors are errors, client errors warnings
-// (a refused API key, 401, is debug), the rest is debug. Nothing is built when the level is disabled.
+// Log logs a request at the level of its status, with the logger the context carries ([logctx.From]): server errors
+// are errors, client errors warnings (a refused API key, 401, is debug), the rest is debug. Nothing is built when the
+// level is disabled.
 func Log(ctx context.Context, r *Record) {
 	logger := logctx.From(ctx)
 	level := requestLevel(r.Status)

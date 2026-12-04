@@ -103,5 +103,9 @@ func TestComponent(t *testing.T) {
 	service.Info("from the service")
 
 	assert.NotSame(t, service, child)
-	assert.Equal(t, "level=INFO msg=\"from the child\" component=poller\nlevel=INFO msg=\"from the service\"\n", out.String())
+	assert.Equal(
+		t,
+		"level=INFO msg=\"from the child\" component=poller\nlevel=INFO msg=\"from the service\"\n",
+		out.String(),
+	)
 }

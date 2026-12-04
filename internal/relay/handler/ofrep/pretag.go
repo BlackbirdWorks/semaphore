@@ -104,10 +104,10 @@ func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, r *http.Request,
 }
 
 // writeTagged sends the answer with its ETag, the one of its body, and a 304 when the request holds it. The tag is a
-// hash of the body (a client keeps its cache when a change leaves the answer as it was), so the body is complete before
-// the header that carries the tag is sent: it is encoded once into a buffer of the request, tagged, and written with one
-// call, with no second copy. The buffer is plain memory of the request: nothing of the answer is kept after it. When remember is set the tag is kept for the inputs of
-// the answer (see [tagMemo]).
+// hash of the body (a client keeps its cache when a change leaves the answer as it was), so the body is complete
+// before the header that carries the tag is sent: it is encoded once into a buffer of the request, tagged, and
+// written with one call, with no second copy. The buffer is plain memory of the request: nothing of the answer is
+// kept after it. When remember is set the tag is kept for the inputs of the answer (see [tagMemo]).
 func (h *EvaluateCtrl) writeTagged(
 	w http.ResponseWriter,
 	r *http.Request,

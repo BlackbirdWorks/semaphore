@@ -179,9 +179,10 @@ func (h *Holder) Load() *Runtime {
 // needs to be correct. It must be quick and must not block: it holds up the engine.
 //
 // A callback must not panic. If it does, the holder recovers, logs it at the error level through the logger of the
-// engine (the one the context of the store carries) and goes on: the other callbacks are called and the swap ends, so the engine state and the statistics always
-// match the Runtime that readers see. The callbacks of a Holder are kept for its life: there is no way to remove one,
-// so register one only for an owner that lives as long as the Holder (the adapter of a core does).
+// engine (the one the context of the store carries) and goes on: the other callbacks are called and the swap ends, so
+// the engine state and the statistics always match the Runtime that readers see. The callbacks of a Holder are kept
+// for its life: there is no way to remove one, so register one only for an owner that lives as long as the Holder
+// (the adapter of a core does).
 //
 // A callback registered concurrently with a store may or may not be called for that store, so the registrant loads
 // the current Runtime after it registered, to cover the Runtime it did not see.

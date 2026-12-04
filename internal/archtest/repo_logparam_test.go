@@ -39,7 +39,7 @@ func importAliases(t *testing.T, file *ast.File) map[string]string {
 	return names
 }
 
-// loggerAndContext tells whether the parameters of a function include a context.Context and a *slog.Logger.
+// loggerAndContext tells whether the parameters of a function include a [context.Context] and a [*slog.Logger].
 func loggerAndContext(params *ast.FieldList, names map[string]string) bool {
 	if params == nil {
 		return false
@@ -105,7 +105,11 @@ func TestLoggerParam_Detects(t *testing.T) {
 		want []string
 	}{
 		{name: "both", src: "func A(ctx context.Context, l *slog.Logger) {}", want: []string{"A"}},
-		{name: "a method", src: "type T struct{}\nfunc (T) M(l *slog.Logger, n int, ctx context.Context) {}", want: []string{"M"}},
+		{
+			name: "a method",
+			src:  "type T struct{}\nfunc (T) M(l *slog.Logger, n int, ctx context.Context) {}",
+			want: []string{"M"},
+		},
 		{name: "a logger with no context", src: "func A(l *slog.Logger) {}"},
 		{name: "a context with no logger", src: "func A(ctx context.Context) {}"},
 		{name: "a logger value is no pointer", src: "func A(ctx context.Context, l slog.Logger) {}"},
