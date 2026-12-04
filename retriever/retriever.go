@@ -24,7 +24,7 @@ type Retriever interface {
 // manager uses this hint to pick the right parser instead of the global
 // FileFormat configuration, avoiding unnecessary YAML parsing of JSON data.
 //
-// Returned values follow the same convention as ffclient.Config.FileFormat:
+// Returned values follow the same convention as semaphore.Config.FileFormat:
 // "json", "yaml", or "toml" (case-insensitive).
 type FormatHinter interface {
 	OutputFormat() string

@@ -59,12 +59,12 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	}
 
 	var allFlags flagstate.AllFlags
-	if len(evaluationCtx.ExtractGOFFProtectedFields().FlagList) > 0 {
+	if len(evaluationCtx.ExtractProtectedFields().FlagList) > 0 {
 		// if we have a list of flags to evaluate in the evaluation context, we evaluate only those flags.
 		allFlags = flagset.GetFlagStates(
 			ctx,
 			evaluationCtx,
-			evaluationCtx.ExtractGOFFProtectedFields().FlagList,
+			evaluationCtx.ExtractProtectedFields().FlagList,
 		)
 	} else {
 		allFlags = flagset.AllFlagsState(ctx, evaluationCtx)

@@ -712,11 +712,11 @@ func (*InternalFlag) requiresBucketingCheck(requiresBucketing bool, key string) 
 
 // DateFromContextOrDefault returns the current date of ctx, or defaultDate when ctx has none.
 func DateFromContextOrDefault(ctx ffcontext.Context, defaultDate time.Time) time.Time {
-	if ctx == nil || ctx.ExtractGOFFProtectedFields().CurrentDateTime == nil {
+	if ctx == nil || ctx.ExtractProtectedFields().CurrentDateTime == nil {
 		return defaultDate
 	}
 
-	return *ctx.ExtractGOFFProtectedFields().CurrentDateTime
+	return *ctx.ExtractProtectedFields().CurrentDateTime
 }
 
 // detachedMetadata returns a copy of the metadata of the flag: the flag is the cached one (or a memoized flag

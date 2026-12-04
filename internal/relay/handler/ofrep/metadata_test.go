@@ -99,7 +99,7 @@ func TestEvaluationMetadataHoldsOnlyWhatTheDocumentAllows(t *testing.T) {
 		}
 	}
 
-	flags, err := mock.Engine{GoFeatureFlag: resolver.Client("default")}.GetFlagsFromCache()
+	flags, err := mock.Engine{Client: resolver.Client("default")}.GetFlagsFromCache()
 	require.NoError(t, err)
 	assert.Contains(t, flags["f"].GetMetadata(), "labels", "the metadata of the flag is not changed")
 	assert.Contains(t, flags["f"].GetMetadata(), "owners")

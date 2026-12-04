@@ -2,8 +2,9 @@ package ffcontext
 
 import "time"
 
-// GoffContextSpecifics holds the context fields specific to GO Feature Flag.
-type GoffContextSpecifics struct {
+// ContextSpecifics holds the context fields that Semaphore reads from the evaluation context
+// (the "semaphore" key, or the legacy GO Feature Flag key).
+type ContextSpecifics struct {
 	// CurrentDateTime is the current date time to use for the evaluation.
 	CurrentDateTime *time.Time `json:"currentDateTime"`
 	// ExporterMetadata is the metadata to be used by the exporter.
@@ -18,7 +19,7 @@ type GoffContextSpecifics struct {
 
 // addCurrentDateTime adds the current date time to the context.
 // This function formats the current date time to RFC3339 format.
-func (g *GoffContextSpecifics) addCurrentDateTime(currentDateTime any) {
+func (g *ContextSpecifics) addCurrentDateTime(currentDateTime any) {
 	switch value := currentDateTime.(type) {
 	case *time.Time:
 		g.CurrentDateTime = value
@@ -37,7 +38,7 @@ func (g *GoffContextSpecifics) addCurrentDateTime(currentDateTime any) {
 }
 
 // addListFlags adds the list of flags to evaluate in a bulk evaluation.
-func (g *GoffContextSpecifics) addListFlags(flagList any) {
+func (g *ContextSpecifics) addListFlags(flagList any) {
 	if value, ok := flagList.([]string); ok {
 		g.FlagList = value
 	}
@@ -53,7 +54,7 @@ func (g *GoffContextSpecifics) addListFlags(flagList any) {
 	}
 }
 
-func (g *GoffContextSpecifics) addExporterMetadata(exporterMetadata any) {
+func (g *ContextSpecifics) addExporterMetadata(exporterMetadata any) {
 	if value, ok := exporterMetadata.(map[string]any); ok {
 		g.ExporterMetadata = value
 	}

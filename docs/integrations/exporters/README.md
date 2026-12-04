@@ -48,7 +48,7 @@ func (e *countExporter) Export(ctx context.Context, events []exporter.Exportable
 Pass it to the client in `Config.DataExporters`:
 
 ```go
-ffclient.DataExporter{Exporter: &countExporter{}, FlushInterval: time.Minute}
+semaphore.DataExporter{Exporter: &countExporter{}, FlushInterval: time.Minute}
 ```
 
 - `Export(...)` runs on the `AddEvent` caller's goroutine whenever `AddEvent` triggers a flush (immediately for non-bulk exporters, or when a bulk exporter hits its flush threshold—so a slow exporter can delay that caller), and in a background goroutine for `QueueEvents` or timer-triggered flushes.

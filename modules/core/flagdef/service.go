@@ -121,7 +121,7 @@ func (s *Service) Close() {
 // evaluationDate is the date of an evaluation: the currentDateTime of the context, or the clock.
 // It also reports, once, that the context uses the legacy attribute name.
 func (s *Service) evaluationDate(ctx ffcontext.Context) time.Time {
-	specifics := ctx.ExtractGOFFProtectedFields()
+	specifics := ctx.ExtractProtectedFields()
 	if specifics.UsedLegacyKey {
 		s.legacy.Warn(legacy.KindEvaluationContext, "the evaluation context attribute \""+
 			ffcontext.LegacyReservedKey+"\" is a legacy name, it is still accepted but \""+

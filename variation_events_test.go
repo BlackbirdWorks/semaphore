@@ -1,4 +1,4 @@
-package ffclient_test
+package semaphore_test
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
@@ -24,7 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-// gatedContext blocks the blockAt-th call of ExtractGOFFProtectedFields (0: never) until gate is
+// gatedContext blocks the blockAt-th call of ExtractProtectedFields (0: never) until gate is
 // closed. The last call of an evaluation is the one that builds its event, right before the event
 // is handed to the exporters, which lets a test hold an evaluation at that point.
 type gatedContext struct {
@@ -36,13 +36,13 @@ type gatedContext struct {
 	blockAt int64
 }
 
-func (c gatedContext) ExtractGOFFProtectedFields() ffcontext.GoffContextSpecifics {
+func (c gatedContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
 	if n := c.calls.Add(1); c.blockAt > 0 && n == c.blockAt {
 		close(c.reached)
 		<-c.gate
 	}
 
-	return c.Context.ExtractGOFFProtectedFields()
+	return c.Context.ExtractProtectedFields()
 }
 
 // finalFlushHookExporter runs onFinalFlush the first time it is called: it is the first exporter of
@@ -99,10 +99,10 @@ func Test_EvaluationFinishingWhileTheClientCloses(t *testing.T) {
 				}
 			}
 			second := &queueTestExporter{bulk: tt.bulk}
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: time.Hour,
 				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-				DataExporters: []ffclient.DataExporter{
+				DataExporters: []semaphore.DataExporter{
 					{Exporter: hook, FlushInterval: time.Hour},
 					{Exporter: second, FlushInterval: time.Hour},
 				},
@@ -166,12 +166,12 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 			sink := slogutil.NewGatedHandler(slog.DiscardHandler, "dropped")
 			defer sink.Release()
 
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: time.Hour,
 				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
 				LeveledLogger:   slog.New(sink),
 				EventQueueSize:  tt.queueSize,
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					Exporter: &queueTestExporter{bulk: true}, FlushInterval: time.Hour, MaxEventInMemory: 50,
 				},
 			})
@@ -273,7 +273,7 @@ func Test_EvaluationContextEnrichment_ConcurrentEvaluations(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval:             time.Hour,
 				Retriever:                   &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
 				Environment:                 tt.environment,
@@ -377,11 +377,11 @@ func Test_EvaluationEvents_UseTheEnrichedContext(t *testing.T) {
 			t.Parallel()
 
 			exp := &collectingExporter{}
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval:             time.Hour,
 				Retriever:                   &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
 				EvaluationContextEnrichment: tt.enrichment,
-				DataExporter:                ffclient.DataExporter{Exporter: exp, FlushInterval: time.Hour},
+				DataExporter:                semaphore.DataExporter{Exporter: exp, FlushInterval: time.Hour},
 			})
 			require.NoError(t, err)
 
@@ -508,11 +508,11 @@ func Test_EvaluationEventsAreQueuedNotSpawned(t *testing.T) {
 				}
 			}
 			before := runtime.NumGoroutine()
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: time.Hour,
 				Retriever:       &fileretriever.Retriever{Path: flagFile},
 				EventQueueSize:  tt.queueSize,
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50, MaxQueuedEvents: tt.maxQueued,
 				},
 			})
@@ -623,13 +623,13 @@ func asSlice(t *testing.T, v any) []any {
 	return got
 }
 
-func newOwnedValueClient(t *testing.T) *ffclient.GoFeatureFlag {
+func newOwnedValueClient(t *testing.T) *semaphore.Client {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "flags.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(ownedValueFlags), 0o600))
 
-	client, err := ffclient.New(&ffclient.Config{
+	client, err := semaphore.New(&semaphore.Config{
 		PollingInterval: time.Hour,
 		Retriever:       &fileretriever.Retriever{Path: path},
 	})
@@ -649,13 +649,13 @@ func TestJSONVariation_ReturnedValueBelongsToTheCaller(t *testing.T) {
 
 	tests := []struct {
 		want     any
-		evaluate func(client *ffclient.GoFeatureFlag) any
+		evaluate func(client *semaphore.Client) any
 		mutate   func(t *testing.T, value any)
 		name     string
 	}{
 		{
 			name: "object",
-			evaluate: func(client *ffclient.GoFeatureFlag) any {
+			evaluate: func(client *semaphore.Client) any {
 				v, err := client.JSONVariation("object-flag", user, nil)
 				assert.NoError(t, err)
 
@@ -679,7 +679,7 @@ func TestJSONVariation_ReturnedValueBelongsToTheCaller(t *testing.T) {
 		},
 		{
 			name: "array",
-			evaluate: func(client *ffclient.GoFeatureFlag) any {
+			evaluate: func(client *semaphore.Client) any {
 				v, err := client.JSONArrayVariation("array-flag", user, nil)
 				assert.NoError(t, err)
 
@@ -740,7 +740,7 @@ func TestVariation_ReturnedMetadataBelongsToTheCaller(t *testing.T) {
 	user := ffcontext.NewEvaluationContext("user")
 
 	tests := []struct {
-		evaluate     func(client *ffclient.GoFeatureFlag) (map[string]any, error)
+		evaluate     func(client *semaphore.Client) (map[string]any, error)
 		wantMetadata map[string]any
 		name         string
 		flagKey      string
@@ -749,7 +749,7 @@ func TestVariation_ReturnedMetadataBelongsToTheCaller(t *testing.T) {
 		{
 			name:    "disabled flag",
 			flagKey: "disabled-flag",
-			evaluate: func(client *ffclient.GoFeatureFlag) (map[string]any, error) {
+			evaluate: func(client *semaphore.Client) (map[string]any, error) {
 				res, err := client.RawVariation("disabled-flag", user, nil)
 
 				return res.Metadata, err
@@ -759,7 +759,7 @@ func TestVariation_ReturnedMetadataBelongsToTheCaller(t *testing.T) {
 		{
 			name:    "type mismatch",
 			flagKey: "object-flag",
-			evaluate: func(client *ffclient.GoFeatureFlag) (map[string]any, error) {
+			evaluate: func(client *semaphore.Client) (map[string]any, error) {
 				res, err := client.BoolVariationDetails("object-flag", user, false)
 
 				return res.Metadata, err
@@ -798,13 +798,13 @@ func TestJSONVariation_MissingFlagReturnsTheDefault(t *testing.T) {
 	user := ffcontext.NewEvaluationContext("user")
 
 	tests := []struct {
-		evaluate func(client *ffclient.GoFeatureFlag) (any, error)
+		evaluate func(client *semaphore.Client) (any, error)
 		want     any
 		name     string
 	}{
 		{
 			name: "object, nil default",
-			evaluate: func(client *ffclient.GoFeatureFlag) (any, error) {
+			evaluate: func(client *semaphore.Client) (any, error) {
 				v, err := client.JSONVariation("missing", user, nil)
 
 				return v, err
@@ -813,7 +813,7 @@ func TestJSONVariation_MissingFlagReturnsTheDefault(t *testing.T) {
 		},
 		{
 			name: "object, default",
-			evaluate: func(client *ffclient.GoFeatureFlag) (any, error) {
+			evaluate: func(client *semaphore.Client) (any, error) {
 				v, err := client.JSONVariation("missing", user, map[string]any{"a": 1})
 
 				return v, err
@@ -822,7 +822,7 @@ func TestJSONVariation_MissingFlagReturnsTheDefault(t *testing.T) {
 		},
 		{
 			name: "array, nil default",
-			evaluate: func(client *ffclient.GoFeatureFlag) (any, error) {
+			evaluate: func(client *semaphore.Client) (any, error) {
 				v, err := client.JSONArrayVariation("missing", user, nil)
 
 				return v, err
@@ -831,7 +831,7 @@ func TestJSONVariation_MissingFlagReturnsTheDefault(t *testing.T) {
 		},
 		{
 			name: "array, default",
-			evaluate: func(client *ffclient.GoFeatureFlag) (any, error) {
+			evaluate: func(client *semaphore.Client) (any, error) {
 				v, err := client.JSONArrayVariation("missing", user, []any{"a"})
 
 				return v, err
@@ -876,14 +876,14 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 	user := ffcontext.NewEvaluationContext("user")
 
 	tests := []struct {
-		evaluate  func(client *ffclient.GoFeatureFlag) any
+		evaluate  func(client *semaphore.Client) any
 		mutate    func(t *testing.T, value any)
 		wantEvent any
 		name      string
 	}{
 		{
 			name: "object",
-			evaluate: func(client *ffclient.GoFeatureFlag) any {
+			evaluate: func(client *semaphore.Client) any {
 				v, _ := client.JSONVariation("object-flag", user, nil)
 
 				return v
@@ -901,7 +901,7 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 		},
 		{
 			name: "array",
-			evaluate: func(client *ffclient.GoFeatureFlag) any {
+			evaluate: func(client *semaphore.Client) any {
 				v, _ := client.JSONArrayVariation("array-flag", user, nil)
 
 				return v
@@ -923,10 +923,10 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 			require.NoError(t, os.WriteFile(path, []byte(ownedValueFlags), 0o600))
 
 			exp := &captureExporter{}
-			client, err := ffclient.New(&ffclient.Config{
+			client, err := semaphore.New(&semaphore.Config{
 				PollingInterval: time.Hour,
 				Retriever:       &fileretriever.Retriever{Path: path},
-				DataExporter:    ffclient.DataExporter{Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50},
+				DataExporter:    semaphore.DataExporter{Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50},
 			})
 			require.NoError(t, err)
 

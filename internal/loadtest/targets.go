@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 )
@@ -24,7 +24,7 @@ const (
 type LibraryTarget struct {
 	OneFlagPerCall
 
-	client   *ffclient.GoFeatureFlag
+	client   *semaphore.Client
 	exporter *Exporter
 	flagKey  string
 	dir      string
@@ -62,17 +62,17 @@ func NewLibraryTarget(ctx context.Context, opts LibraryOptions) (*LibraryTarget,
 
 	exp := NewExporter(opts.ExporterMode)
 
-	client, err := ffclient.NewWithContext(ctx, &ffclient.Config{
+	client, err := semaphore.NewWithContext(ctx, &semaphore.Config{
 		PollingInterval: time.Hour,
 		Retriever:       &fileretriever.Retriever{Path: path},
-		DataExporter: ffclient.DataExporter{
+		DataExporter: semaphore.DataExporter{
 			FlushInterval:    opts.FlushInterval,
 			MaxEventInMemory: opts.MaxEventInMemory,
 			Exporter:         exp,
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("init soak ffclient: %w", err)
+		return nil, fmt.Errorf("init soak client: %w", err)
 	}
 
 	return &LibraryTarget{client: client, exporter: exp, flagKey: opts.FlagKey, dir: dir}, nil

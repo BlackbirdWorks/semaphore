@@ -1,6 +1,6 @@
 # Retrieve your feature flags configuration
 
-Provide a [retriever](https://pkg.go.dev/github.com/blackbirdworks/semaphore/retriever/#Retriever) in `ffclient.Config{}` during initialization to load your flag file.
+Provide a [retriever](https://pkg.go.dev/github.com/blackbirdworks/semaphore/retriever/#Retriever) in `semaphore.Config{}` during initialization to load your flag file.
 
 ## Available retrievers
 
@@ -26,8 +26,8 @@ Provide a [retriever](https://pkg.go.dev/github.com/blackbirdworks/semaphore/ret
 By default, retrievers refresh flags on `PollingInterval`. To force an immediate refresh (for example, in a CI pipeline or after updating a flag file), call `ForceRefresh` on the client:
 
 ```go
-// Init ffclient with a file retriever.
-client, _ := ffclient.New(&ffclient.Config{
+// Init semaphore with a file retriever.
+client, _ := semaphore.New(&semaphore.Config{
     PollingInterval: 10 * time.Minute,
     Retriever: &fileretriever.Retriever{
         Path: "xxxx.yaml",

@@ -1,4 +1,4 @@
-package ffclient_test
+package semaphore_test
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -106,7 +106,7 @@ func TestConfig_Initialize(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				c := ffclient.Config{
+				c := semaphore.Config{
 					PollingInterval: tt.pollingInterval,
 				}
 				c.Initialize()
@@ -203,7 +203,7 @@ func TestConfig_GetRetrievers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := &ffclient.Config{
+			c := &semaphore.Config{
 				PollingInterval: tt.fields.PollingInterval,
 				Retriever:       tt.fields.Retriever,
 			}
@@ -220,7 +220,7 @@ func TestConfig_GetRetrievers(t *testing.T) {
 func TestOfflineConfig(t *testing.T) {
 	t.Parallel()
 
-	c := ffclient.Config{
+	c := semaphore.Config{
 		Offline: true,
 	}
 	assert.True(t, c.IsOffline())
@@ -232,29 +232,29 @@ func TestConfig_GetDataExporters(t *testing.T) {
 	t.Parallel()
 
 	type fields struct {
-		DataExporters []ffclient.DataExporter
-		DataExporter  ffclient.DataExporter
+		DataExporters []semaphore.DataExporter
+		DataExporter  semaphore.DataExporter
 	}
 
 	tests := []struct {
 		name   string
-		want   []ffclient.DataExporter
+		want   []semaphore.DataExporter
 		fields fields
 	}{
 		{
 			name:   "No data exporter",
 			fields: fields{},
-			want:   []ffclient.DataExporter{},
+			want:   []semaphore.DataExporter{},
 		},
 		{
 			name: "Single data exporter",
 			fields: fields{
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					FlushInterval:    10 * time.Second,
 					MaxEventInMemory: 100,
 				},
 			},
-			want: []ffclient.DataExporter{
+			want: []semaphore.DataExporter{
 				{
 					FlushInterval:    10 * time.Second,
 					MaxEventInMemory: 100,
@@ -264,7 +264,7 @@ func TestConfig_GetDataExporters(t *testing.T) {
 		{
 			name: "Multiple data exporters",
 			fields: fields{
-				DataExporters: []ffclient.DataExporter{
+				DataExporters: []semaphore.DataExporter{
 					{
 						FlushInterval:    20 * time.Second,
 						MaxEventInMemory: 200,
@@ -275,7 +275,7 @@ func TestConfig_GetDataExporters(t *testing.T) {
 					},
 				},
 			},
-			want: []ffclient.DataExporter{
+			want: []semaphore.DataExporter{
 				{
 					FlushInterval:    20 * time.Second,
 					MaxEventInMemory: 200,
@@ -289,11 +289,11 @@ func TestConfig_GetDataExporters(t *testing.T) {
 		{
 			name: "Both single and multiple data exporters",
 			fields: fields{
-				DataExporter: ffclient.DataExporter{
+				DataExporter: semaphore.DataExporter{
 					FlushInterval:    10 * time.Second,
 					MaxEventInMemory: 100,
 				},
-				DataExporters: []ffclient.DataExporter{
+				DataExporters: []semaphore.DataExporter{
 					{
 						FlushInterval:    20 * time.Second,
 						MaxEventInMemory: 200,
@@ -304,7 +304,7 @@ func TestConfig_GetDataExporters(t *testing.T) {
 					},
 				},
 			},
-			want: []ffclient.DataExporter{
+			want: []semaphore.DataExporter{
 				{
 					FlushInterval:    10 * time.Second,
 					MaxEventInMemory: 100,
@@ -325,7 +325,7 @@ func TestConfig_GetDataExporters(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := &ffclient.Config{
+			c := &semaphore.Config{
 				DataExporter:  tt.fields.DataExporter,
 				DataExporters: tt.fields.DataExporters,
 			}
@@ -375,7 +375,7 @@ func TestNewWithContext(t *testing.T) {
 				closeCtx = context.WithValue(t.Context(), key, tt.closeVal)
 			}
 
-			client, err := ffclient.NewWithContext(initCtx, &ffclient.Config{
+			client, err := semaphore.NewWithContext(initCtx, &semaphore.Config{
 				PollingInterval: 10 * time.Second,
 				Retriever:       rec,
 			})
@@ -434,7 +434,7 @@ func TestNew_Logger(t *testing.T) {
 			catalog, err := segment.NewCatalog(segment.Definition{Name: "gamma", Type: segment.TypeFile})
 			require.NoError(t, err)
 
-			cfg := &ffclient.Config{
+			cfg := &semaphore.Config{
 				Segments:        catalog,
 				PollingInterval: time.Hour,
 				Retriever:       textRetriever{text: undefinedSegmentFlags},
@@ -444,7 +444,7 @@ func TestNew_Logger(t *testing.T) {
 				cfg.LeveledLogger = logger
 			}
 
-			client, err := ffclient.New(cfg)
+			client, err := semaphore.New(cfg)
 			require.NoError(t, err)
 
 			t.Cleanup(client.Close)

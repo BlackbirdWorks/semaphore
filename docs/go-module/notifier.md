@@ -1,6 +1,6 @@
 # Notify flag changes
 
-Configure a [**notifier**](https://pkg.go.dev/github.com/blackbirdworks/semaphore#NotifierConfig) in `ffclient.Config{}` to send a notification whenever a new flag configuration is loaded.
+Configure a [**notifier**](https://pkg.go.dev/github.com/blackbirdworks/semaphore#NotifierConfig) in `semaphore.Config{}` to send a notification whenever a new flag configuration is loaded.
 
 > [!NOTE]
 > `semaphore` supports configuring multiple notifiers at the same time.

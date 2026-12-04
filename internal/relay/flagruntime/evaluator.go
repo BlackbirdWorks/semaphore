@@ -459,7 +459,7 @@ func notify[T model.JSONType](
 
 	eval.track(exporter.NewFeatureEvent(
 		evalCtx, flagKey, value, res.VariationType, res.Failed, res.Version, "SERVER",
-		evalCtx.ExtractGOFFProtectedFields().ExporterMetadata,
+		evalCtx.ExtractProtectedFields().ExporterMetadata,
 	))
 }
 

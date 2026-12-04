@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
@@ -28,7 +28,7 @@ type evaluate struct {
 
 // Evaluate evaluates the feature flags based on the configuration and context.
 func (e evaluate) Evaluate(ctx context.Context) (map[string]model.RawVarResult, error) {
-	goff, err := e.initGOFF(ctx)
+	goff, err := e.initClient(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -46,16 +46,16 @@ func (e evaluate) Evaluate(ctx context.Context) (map[string]model.RawVarResult, 
 	return e.evaluateFlags(goff, listFlags, convertedEvaluationCtx)
 }
 
-// initGOFF initializes the Semaphore client.
-func (e evaluate) initGOFF(ctx context.Context) (*ffclient.GoFeatureFlag, error) {
-	cfg := ffclient.Config{
+// initClient initializes the Semaphore client.
+func (e evaluate) initClient(ctx context.Context) (*semaphore.Client, error) {
+	cfg := semaphore.Config{
 		PollingInterval:       defaultPollingInterval,
 		DisableNotifierOnInit: true,
 		Retriever:             e.retriever,
 		FileFormat:            e.fileFormat,
 	}
 
-	goff, err := ffclient.NewWithContext(ctx, &cfg)
+	goff, err := semaphore.NewWithContext(ctx, &cfg)
 	if err != nil {
 		return nil, fmt.Errorf("initializing the evaluation client: %w", err)
 	}
@@ -87,7 +87,7 @@ func (e evaluate) parseEvaluationContext() (ffcontext.EvaluationContext, error) 
 }
 
 // getFlagList gets the list of flags to evaluate.
-func (e evaluate) getFlagList(ctx context.Context, goff *ffclient.GoFeatureFlag) ([]string, error) {
+func (e evaluate) getFlagList(ctx context.Context, goff *semaphore.Client) ([]string, error) {
 	if e.flag != "" {
 		return []string{e.flag}, nil
 	}
@@ -107,7 +107,7 @@ func (e evaluate) getFlagList(ctx context.Context, goff *ffclient.GoFeatureFlag)
 
 // evaluateFlags evaluates the flags.
 func (evaluate) evaluateFlags(
-	goff *ffclient.GoFeatureFlag,
+	goff *semaphore.Client,
 	listFlags []string,
 	convertedEvaluationCtx ffcontext.Context) (map[string]model.RawVarResult, error) {
 	result := make(map[string]model.RawVarResult, len(listFlags))
