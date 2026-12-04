@@ -3,10 +3,8 @@ package segmentruntime
 import (
 	"context"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -19,14 +17,7 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 		return v.Contains(ctx, lookups)
 	}
 
-	var span trace.Span
-
-	if v.tracing.Enabled() {
-		ctx, span = v.tracing.TracerProvider.Tracer(tracing.ScopeName).Start(ctx, spanName)
-	} else {
-		ctx, span = otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, spanName)
-	}
-
+	ctx, span := v.tracing.StartSpan(ctx, spanName)
 	defer span.End()
 
 	err := v.Contains(ctx, lookups)
@@ -40,7 +31,7 @@ const spanName = "segmentLookups"
 
 // describeSpan describes the span of a batch. The attributes are the connections (names of the bootstrap file) and
 // counts, never a segment, an identifier or the text of an error.
-func describeSpan(span trace.Span, view *View, lookups []segment.Lookup, err error) {
+func describeSpan(span tracing.Span, view *View, lookups []segment.Lookup, err error) {
 	if !span.IsRecording() {
 		return
 	}

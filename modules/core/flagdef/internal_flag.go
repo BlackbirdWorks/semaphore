@@ -459,7 +459,6 @@ func (f *InternalFlag) selectVariation(
 		svc: svc, ctx: ctx, segments: flagCtx.Segments, requestContext: flagCtx.RequestContext,
 		catalog: catalogOf(svc, flagCtx),
 	}
-	defer queryCtx.release()
 	// Check all targeting in order, the first to match will be the one used.
 	if hasRule {
 		for ruleIndex, target := range f.GetRules() {

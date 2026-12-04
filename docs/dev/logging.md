@@ -35,7 +35,7 @@ The `component` attribute names the kind of background process that wrote the li
 
 | Value | Component | Where the child is put in the context |
 | --- | --- | --- |
-| `exporter` | the exporter manager (`exporter`) | every `Export` call |
+| `exporter` | the exporter manager (`exporter`); its flush span has the same value in `semaphore.component` | every `Export` call |
 | `flagsource` | the polling lane of the flag sources | the lane (the logger of the source) |
 | `segments` | the segment version loop (`segmentruntime.RunVersions`) | the loop |
 | `eventqueue` | the event accelerator | the loop |
@@ -44,7 +44,7 @@ The `component` attribute names the kind of background process that wrote the li
 | `engine` | the flag runtime engine (`internal/relay/flagruntime`) | the reconcile loop (`Run`) |
 | `dynamostore`, `mongostore`, `postgresstore` | the object stores | the read of a table, a collection or a table |
 | `statedir` | the cache directory (`internal/statedir`) | the writer (`Run`) and the opening of the directory |
-| `segmentsync` | the sync of a segment (`segmentadmin.Sync`) | the line of each round |
+| `segmentsync` | the sync of a segment (`segmentadmin.SyncRound`) | the line of each round |
 
 A request line carries the attributes of the request instead and no `component`.
 
@@ -71,9 +71,15 @@ word is the same:
 | flag runtime engine | `engine` | none |
 | object stores (Dynamo, Mongo, Postgres) | `dynamostore`, `mongostore`, `postgresstore` | none (client spans only, under the span of the pass) |
 | cache directory | `statedir` | none |
-| segment sync (`segmentadmin.Sync`) | `segmentsync` | none |
+| segment sync (`segmentadmin.SyncRound`) | `segmentsync` | none |
 
 ## Pools
 
-Request and response bytes are never kept in a `sync.Pool`: a buffer that is used for one request is a local value that
-the garbage collector takes (the body dump, the response recorder of the metrics, the buffer of a bulk evaluation).
+Request data is never kept in a `sync.Pool`: a buffer, an evaluation context map or a list of member ids that is used
+for one request is a local value that the garbage collector takes (the body dump, the response recorder of the metrics,
+the buffer of a bulk evaluation, the maps of the targeting queries, the plan of a segment lookup). A pool keeps what it
+was last given until a collection, and the extra allocations are accepted for the safety.
+
+`internal/archtest` fails for a `sync.Pool` in non-test code outside `pkgs/slogkit`; there is no allow-list. The log
+handler is the one exception: its buffer holds one bounded log line (at most 16 KiB), is taken and returned inside a
+single call, and keeps nothing but the last log line until the next one overwrites it, which is already in the log.

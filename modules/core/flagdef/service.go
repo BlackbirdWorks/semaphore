@@ -18,8 +18,8 @@ import (
 )
 
 // Service owns the state that evaluating and validating flags needs, so that no package-level
-// variable holds it: the parsed nikunjy queries, the memo of the scheduled rollouts, the
-// compiled JsonLogic queries and the pool of the query context maps.
+// variable holds it: the parsed nikunjy queries, the memo of the scheduled rollouts and the
+// compiled JsonLogic queries.
 //
 // A client creates one Service and hands it to everything that validates or evaluates its flags
 // (the cache that validates the flags it loads, and the evaluations through Context.Service). Two
@@ -27,10 +27,7 @@ import (
 // neither contend on each other nor evict each other's entries. A Service is safe for concurrent
 // use. Its caches are released when it is garbage collected; Close releases them earlier.
 type Service struct {
-	// queryMaps recycles the maps of the queryContexts (a *queryMap): a map is only read by the query
-	// engines during an evaluation and never retained, so it is cleared and reused by the next evaluation.
-	queryMaps sync.Pool
-	nikunjy   *nikunjycache.Cache
+	nikunjy *nikunjycache.Cache
 	// logger receives the errors of the evaluation (a query that does not parse or panics, ...).
 	logger *slog.Logger
 	// segments defines the segments that the rules can use, nil when none is configured.
@@ -72,10 +69,7 @@ var errNoService = errors.New("no flag.Service: pass the Service of the client i
 func NewService(opts ...ServiceOption) *Service {
 	svc := &Service{
 		nikunjy: nikunjycache.New(),
-		queryMaps: sync.Pool{
-			New: func() any { return &queryMap{entries: make(map[string]any, queryMapSize)} },
-		},
-		logger: nilguard.Discard(),
+		logger:  nilguard.Discard(),
 	}
 	for _, opt := range opts {
 		opt(svc)
@@ -90,19 +84,6 @@ func NewService(opts ...ServiceOption) *Service {
 	})
 
 	return svc
-}
-
-// queryMapSize is the initial size of the maps that queryMaps hands out.
-const queryMapSize = 16
-
-// queryMap is what queryMaps recycles: the map of a context, and the targeting key of the context it was last filled
-// from, boxed as an interface value. The key stays when the map is cleared, so the next conversion of a context with
-// the same key (the next flag of a bulk request, which takes the map the last one gave back) puts the same box in the
-// map and allocates none. The pool keeps the last targeting key until the map is collected.
-type queryMap struct {
-	entries map[string]any
-	// boxedKey holds the targeting key of the last context converted into entries, nil before the first.
-	boxedKey any
 }
 
 // Close releases the memoized queries and flags. The Service stays usable: it rebuilds what it

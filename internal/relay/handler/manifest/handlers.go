@@ -8,8 +8,6 @@ import (
 	"net/http"
 	"slices"
 
-	"go.opentelemetry.io/otel"
-
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -30,14 +28,17 @@ const (
 type Ctrl struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
+	tracing        tracing.Providers
 }
 
 // NewManifest returns the handler that serves the flag manifest of a flagset.
 func NewManifest(
-	flagsetManager service.FlagSetResolver, metrics *metric.Metrics) *Ctrl {
+	flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...controller.Option,
+) *Ctrl {
 	return &Ctrl{
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
+		tracing:        controller.TracingOf(opts),
 	}
 }
 
@@ -55,7 +56,7 @@ type Output struct {
 // GetManifest returns the flags configured in Semaphore as an OpenFeature flag manifest: the active flags,
 // the archived flags are excluded.
 func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
-	ctx, span := otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, "getManifest")
+	ctx, span := m.tracing.StartSpan(ctx, "getManifest")
 	defer span.End()
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, m.flagsetManager, in.APIKey())

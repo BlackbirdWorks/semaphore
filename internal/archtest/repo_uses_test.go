@@ -1,0 +1,202 @@
+package archtest_test
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	// repoRoot is the root of the repository, seen from this package.
+	repoRoot = "../.."
+	// poolDir is the one package of non-test code that may use a [sync.Pool]: the log handler keeps a bounded line buffer
+	// that it takes and returns inside one call.
+	poolDir = "pkgs/slogkit"
+	// tracingDir is the one package of non-test code that may ask OpenTelemetry for the global tracer provider.
+	tracingDir = "pkgs/tracing"
+
+	syncPath = "sync"
+	otelPath = "go.opentelemetry.io/otel"
+)
+
+// importedUses lists the uses of the names of the package importPath (pkg.Name) in the source of one file.
+func importedUses(t *testing.T, path string, src any, importPath string, names ...string) []string {
+	t.Helper()
+
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
+	require.NoError(t, err)
+
+	pkg := importAliases(t, file)[importPath]
+	if pkg == "" {
+		return nil
+	}
+
+	var found []string
+
+	if pkg == "." {
+		// a dot import: the names are used bare
+		ast.Inspect(file, func(node ast.Node) bool {
+			if ident, ok := node.(*ast.Ident); ok && slices.Contains(names, ident.Name) {
+				found = append(found, "."+ident.Name)
+			}
+
+			return true
+		})
+
+		return found
+	}
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		sel, ok := node.(*ast.SelectorExpr)
+		if !ok || !slices.Contains(names, sel.Sel.Name) {
+			return true
+		}
+
+		if ident, isIdent := sel.X.(*ast.Ident); isIdent && ident.Name == pkg {
+			found = append(found, pkg+"."+sel.Sel.Name)
+		}
+
+		return true
+	})
+
+	return found
+}
+
+// repositoryUses lists the uses of the names of importPath in every non-test file of the repository outside skipDir.
+func repositoryUses(t *testing.T, skipDir, importPath string, names ...string) []string {
+	t.Helper()
+
+	root := repoRoot
+
+	var problems []string
+
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return fmt.Errorf("rel: %w", relErr)
+		}
+
+		rel = filepath.ToSlash(rel)
+
+		if entry.IsDir() {
+			skipped := (strings.HasPrefix(entry.Name(), ".") && rel != ".") || entry.Name() == dirNodeModules ||
+				rel == skipDir
+			if skipped {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+
+		if strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, "_test.go") {
+			for _, use := range importedUses(t, path, nil, importPath, names...) {
+				problems = append(problems, rel+": "+use)
+			}
+		}
+
+		return nil
+	})
+	require.NoError(t, err)
+
+	slices.Sort(problems)
+
+	return problems
+}
+
+func TestImportedUses_Otel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{
+			name: "the global provider",
+			src:  "package p\nimport \"go.opentelemetry.io/otel\"\nvar x = otel.GetTracerProvider()",
+			want: []string{"otel.GetTracerProvider"},
+		},
+		{
+			name: "a dot import of otel",
+			src:  "package p\nimport . \"go.opentelemetry.io/otel\"\nvar x = GetTracerProvider()",
+			want: []string{".GetTracerProvider"},
+		},
+		{
+			name: "setting it is another call",
+			src:  "package p\nimport \"go.opentelemetry.io/otel\"\nfunc f() { otel.SetTracerProvider(nil) }",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, importedUses(t, "p.go", tt.src, otelPath, "GetTracerProvider", "Tracer"))
+		})
+	}
+}
+
+func TestImportedUses(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{name: "a type", src: "package p\nimport \"sync\"\nvar x sync.Pool", want: []string{"sync.Pool"}},
+		{name: "a literal", src: "package p\nimport \"sync\"\nvar x = sync.Pool{}", want: []string{"sync.Pool"}},
+		{name: "a renamed import", src: "package p\nimport s \"sync\"\nvar x s.Pool", want: []string{"s.Pool"}},
+		{name: "a dot import of sync", src: "package p\nimport . \"sync\"\nvar x Pool", want: []string{".Pool"}},
+		{name: "another name", src: "package p\nimport \"sync\"\nvar x sync.Map"},
+		{name: "another package", src: "package p\nimport \"y/sync\"\nvar x sync.Pool"},
+		{name: "a field of a value", src: "package p\nfunc f(v T) { _ = v.Pool }"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, importedUses(t, "p.go", tt.src, syncPath, "Pool"))
+		})
+	}
+}
+
+// TestSyncPool_Repository fails when non-test code outside pkgs/slogkit uses a [sync.Pool]. A pool keeps what it was
+// last given until a collection, so request content (an evaluation context, a member id, a body) must never sit in
+// one: such data is plain memory that the garbage collector takes. The log handler is the one exception: its buffer
+// holds one bounded log line, is taken and returned inside a single call, and keeps only the last log line, which is
+// already in the log. There is no allow-list.
+func TestSyncPool_Repository(t *testing.T) {
+	t.Parallel()
+
+	for _, problem := range repositoryUses(t, poolDir, syncPath, "Pool") {
+		assert.Fail(t, problem+": request data is plain memory, never kept in a sync.Pool (docs/dev/logging.md)")
+	}
+}
+
+// TestGlobalTracer_Repository fails when non-test code outside pkgs/tracing asks OpenTelemetry for the global tracer
+// provider (otel.GetTracerProvider, otel.Tracer). A span is started from the tracing.Providers that the wiring
+// injects, so that a test and a second server in one process see their own spans and never the global state.
+// SetTracerProvider is another call, which the telemetry install code needs for third-party instrumentation. There is
+// no allow-list.
+func TestGlobalTracer_Repository(t *testing.T) {
+	t.Parallel()
+
+	for _, problem := range repositoryUses(t, tracingDir, otelPath, "GetTracerProvider", "Tracer") {
+		assert.Fail(t, problem+": start spans from the injected tracing.Providers (docs/dev/telemetry.md)")
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"io"
 	"iter"
 	"log/slog"
 	"strings"
@@ -326,10 +327,23 @@ func startTracedSnapshotRig(
 	return startRigWith(base, t, doc, providers, nil)
 }
 
+// plainLogger is the logger of a rig: a JSON handler with nothing added.
+func plainLogger(w io.Writer) *slog.Logger { return slog.New(slog.NewJSONHandler(w, nil)) }
+
 // startRigWith is [startTracedSnapshotRig] with a binder of its own (nil: the in-memory one of the rig).
 func startRigWith(
 	base context.Context, t *testing.T, doc string, providers tracing.Providers,
 	bind func(*segmenttest.MemorySource) segmentruntime.Binder,
+) *snapshotRig {
+	t.Helper()
+
+	return startLoggedRig(base, t, doc, providers, bind, plainLogger)
+}
+
+// startLoggedRig is [startRigWith] with the logger of the loop made by newLogger over the log of the rig.
+func startLoggedRig(
+	base context.Context, t *testing.T, doc string, providers tracing.Providers,
+	bind func(*segmenttest.MemorySource) segmentruntime.Binder, newLogger func(io.Writer) *slog.Logger,
 ) *snapshotRig {
 	t.Helper()
 
@@ -366,7 +380,7 @@ func startRigWith(
 	loops.Go(func() {
 		segmentruntime.RunVersions(ctx, viewsOf(rig.holder), &segmentruntime.Poll{
 			Wait: rig.tick.wait, OnPass: rig.tick.onPass, OnIdle: rig.tick.onIdle, Tick: time.Second,
-			Logger:       slog.New(slog.NewJSONHandler(rig.logs, nil)),
+			Logger:       newLogger(rig.logs),
 			OnError:      func(error) { rig.reports <- reportError },
 			OnConnection: func(name string, down bool) { rig.reports <- fmt.Sprintf("%s down=%t", name, down) },
 		})

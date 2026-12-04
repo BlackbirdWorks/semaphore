@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"time"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
@@ -26,15 +25,17 @@ import (
 type FlagConfigurationAPICtrl struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
+	tracing        tracing.Providers
 }
 
 // NewAPIFlagConfiguration returns the controller that serves the flag configuration API.
 func NewAPIFlagConfiguration(
-	flagsetManager service.FlagSetResolver, metrics *metric.Metrics,
+	flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...Option,
 ) *FlagConfigurationAPICtrl {
 	return &FlagConfigurationAPICtrl{
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
+		tracing:        TracingOf(opts),
 	}
 }
 
@@ -223,7 +224,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 ) (*FlagConfigurationOutput, error) {
 	h.metrics.IncFlagConfigurationCall()
 
-	ctx, span := otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, "flagConfiguration")
+	ctx, span := h.tracing.StartSpan(ctx, "flagConfiguration")
 	defer span.End()
 
 	reqBody := new(FlagConfigurationRequest)

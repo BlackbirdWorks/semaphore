@@ -14,7 +14,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -33,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -143,8 +143,7 @@ func (s *spanStubFlagSet) AllFlagsState(ctx context.Context, _ ffcontext.Context
 
 // The evaluation gets the context of the span of the handler, so that the lookups of the segments are its children.
 func TestEvaluationContextCarriesTheSpanOfTheHandler(t *testing.T) {
-	// the tracer provider is global: this test cannot run in parallel with the others that set it
-	t.Setenv("SEMAPHORE_TEST_SERIAL", "tracer-provider")
+	t.Parallel()
 
 	tests := []struct {
 		name     string
@@ -160,14 +159,11 @@ func TestEvaluationContextCarriesTheSpanOfTheHandler(t *testing.T) {
 
 		exporter := tracetest.NewInMemoryExporter()
 		provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
-		previous := otel.GetTracerProvider()
-
-		otel.SetTracerProvider(provider)
-		t.Cleanup(func() { otel.SetTracerProvider(previous) })
+		providers := tracing.New(provider, nil, nil)
 
 		stub := &spanStubFlagSet{spans: make(chan trace.SpanContext, 1)}
 		resolver := &mock.Resolver{Set: stub, Name: "default", Default: true}
-		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithTracing(providers))
 		mux := http.NewServeMux()
 		mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
 		mux.Handle("POST /ofrep/v1/evaluate/flags", helper.Handle(ctrl.BulkEvaluate, false))
@@ -229,8 +225,7 @@ func (s *valueFlagSet) RawVariation(
 
 // The span attribute of the value is formatted only when the span records: a sampled out request does not pay for it.
 func TestEvaluate_SpanValueAttribute(t *testing.T) {
-	// the tracer provider is global: this test cannot run in parallel with the others that set it
-	t.Setenv("SEMAPHORE_TEST_SERIAL", "tracer-provider")
+	t.Parallel()
 
 	tests := []struct {
 		sampler       sdktrace.Sampler
@@ -251,14 +246,11 @@ func TestEvaluate_SpanValueAttribute(t *testing.T) {
 
 		exporter := tracetest.NewInMemoryExporter()
 		provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(tt.sampler))
-		previous := otel.GetTracerProvider()
-
-		otel.SetTracerProvider(provider)
-		t.Cleanup(func() { otel.SetTracerProvider(previous) })
+		providers := tracing.New(provider, nil, nil)
 
 		value := &formattedValue{}
 		resolver := &mock.Resolver{Set: &valueFlagSet{value: value}, Default: true}
-		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithTracing(providers))
 		mux := http.NewServeMux()
 		mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
 

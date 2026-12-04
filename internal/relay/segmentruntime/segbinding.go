@@ -15,6 +15,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -448,6 +449,35 @@ func (b *segBinding) due(now time.Time, jitter func(time.Duration) time.Duration
 	return now.UnixNano() >= b.next.Load()
 }
 
+// passError is a failure of a pass with the span context of the pass step that failed: the loop logs the failure
+// after the pass has ended its span, and gives the line the IDs of that span (the handler of the service logger reads
+// them from the context). The text is the one of the failure.
+type passError struct {
+	err  error
+	span trace.SpanContext
+}
+
+func (e *passError) Error() string { return e.err.Error() }
+func (e *passError) Unwrap() error { return e.err }
+
+// logContext is ctx with the span of the pass that the failure came from, ctx itself for a failure that has none.
+func logContext(ctx context.Context, err error) context.Context {
+	if pass, ok := errors.AsType[*passError](err); ok {
+		return trace.ContextWithSpanContext(ctx, pass.span)
+	}
+
+	return ctx
+}
+
+// withoutPass is the failure that a pass reported, without the span of the pass.
+func withoutPass(err error) error {
+	if pass, ok := errors.AsType[*passError](err); ok {
+		return pass.err
+	}
+
+	return err
+}
+
 // holderError is the failure of the refresh of one holder: the class says whether the store failed or answered with
 // an error about this set.
 type holderError struct {
@@ -486,6 +516,7 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		env.alive()
 
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, versionOperation)
+		pass := span.SpanContext()
 		call, cancel := context.WithTimeout(spanCtx, b.lookupInterval)
 		err := b.res.RefreshVersions(call, b.versioner)
 
@@ -495,17 +526,20 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
 
 		if err != nil {
-			errs = append(errs, fmt.Errorf("connection %q: %w", b.connection, err))
+			errs = append(errs, &passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass})
 		}
 	}
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
+		pass := span.SpanContext()
 		failures := b.refreshHolders(spanCtx, env)
 
 		b.endSpan(ctx, span, errors.Join(failures...))
 
-		errs = append(errs, failures...)
+		for _, failure := range failures {
+			errs = append(errs, &passError{err: failure, span: pass})
+		}
 
 		b.snapNext.Store(now.Add(b.snapInterval).UnixNano())
 	}

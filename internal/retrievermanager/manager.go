@@ -72,7 +72,7 @@ func NewManager(
 		managed:          adaptAll(retrievers),
 		onErrorRetriever: make([]retriever.Retriever, 0),
 		// the child belongs to this process: its lines and the calls of its retrievers carry the type
-		logger:       nilguard.LoggerOrDiscard(logger).With(slog.String("component", "retriever")),
+		logger:       logctx.Component(nilguard.LoggerOrDiscard(logger), "retriever"),
 		cacheManager: cacheManager,
 		config:       config,
 	}
@@ -120,6 +120,10 @@ func (m *Manager) StartPolling(ctx context.Context) {
 		// polling is disabled (PollingInterval <= 0), there is nothing to poll.
 		return
 	}
+
+	// the caller (a client that goes back online) gives a context with no logger: the retrievers get the child of this
+	// manager, as in Init
+	ctx = logctx.With(ctx, m.logger)
 
 	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
 	loopCtx, release := m.bgUpdater.loopContext(ctx)

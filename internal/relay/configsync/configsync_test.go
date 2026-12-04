@@ -118,8 +118,32 @@ func (t *timers) after(d time.Duration) <-chan time.Time {
 // fire fires the oldest timer that is armed.
 func (t *timers) fire() { (<-t.fired) <- time.Time{} }
 
-func newGate(clk *manualClock, slots *timers) *configsync.Gate {
-	return configsync.NewGateWith(clk.Now, slots.after)
+// startGate runs the gate for the test, as the server does, and stops it with the test: Run returns before the test
+// ends, with no check left.
+func startGate(t *testing.T, gate *configsync.Gate) *configsync.Gate {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		assert.NoError(t, gate.Run(ctx))
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	return gate
+}
+
+func newGate(t *testing.T, clk *manualClock, slots *timers) *configsync.Gate {
+	t.Helper()
+
+	return startGate(t, configsync.NewGateWith(clk.Now, slots.after))
 }
 
 func TestGateChecksAtOnceWhenASlotIsFree(t *testing.T) {
@@ -131,7 +155,7 @@ func TestGateChecksAtOnceWhenASlotIsFree(t *testing.T) {
 	)
 
 	slots := newTimers()
-	gate := newGate(&clk, slots)
+	gate := newGate(t, &clk, slots)
 
 	assert.True(t, gate.CheckNow(t.Context(), &refresher))
 	assert.EqualValues(t, 1, refresher.calls.Load())
@@ -146,7 +170,7 @@ func TestGateBoundsTheWait(t *testing.T) {
 		refresher countingRefresher
 	)
 
-	gate := newGate(&clk, newTimers())
+	gate := newGate(t, &clk, newTimers())
 
 	require.True(t, gate.CheckNow(t.Context(), &refresher))
 
@@ -167,7 +191,7 @@ func TestGateWaitsForTheNextSlot(t *testing.T) {
 	)
 
 	slots := newTimers()
-	gate := newGate(&clk, slots)
+	gate := newGate(t, &clk, slots)
 
 	require.True(t, gate.CheckNow(t.Context(), &refresher))
 
@@ -200,7 +224,7 @@ func TestGateSharesTheCheckThatHasNotStarted(t *testing.T) {
 	)
 
 	slots := newTimers()
-	gate := newGate(&clk, slots)
+	gate := newGate(t, &clk, slots)
 
 	// the first request starts a check at once and waits for it
 	wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher) })
@@ -244,14 +268,14 @@ func TestGateHostileClientBudget(t *testing.T) {
 	)
 
 	// simulated time: a slot timer moves the clock to the slot and fires at once
-	gate := configsync.NewGateWith(clk.Now, func(d time.Duration) <-chan time.Time {
+	gate := startGate(t, configsync.NewGateWith(clk.Now, func(d time.Duration) <-chan time.Time {
 		clk.advance(d)
 
 		ch := make(chan time.Time, 1)
 		ch <- time.Time{}
 
 		return ch
-	})
+	}))
 
 	for range requests {
 		assert.True(t, gate.CheckNow(t.Context(), &refresher))
@@ -273,7 +297,7 @@ func TestGateWaiterEndsWithItsContext(t *testing.T) {
 	)
 
 	slots := newTimers()
-	gate := newGate(&clk, slots)
+	gate := newGate(t, &clk, slots)
 
 	require.True(t, gate.CheckNow(t.Context(), &refresher))
 
@@ -305,7 +329,7 @@ func TestGateWaitersAreBoundedByTheirOwnContext(t *testing.T) {
 	)
 
 	// the first slot timer is the one of the claimant: only that one fires
-	gate := configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
+	gate := startGate(t, configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
 		// count before the signal: the follower starts after the signal, so it always counts later
 		isClaimant := calls.Add(1) == 1
 
@@ -316,7 +340,7 @@ func TestGateWaitersAreBoundedByTheirOwnContext(t *testing.T) {
 		}
 
 		return follower
-	})
+	}))
 
 	require.True(t, gate.CheckNow(t.Context(), &counting))
 	clk.advance(100 * time.Millisecond)
@@ -356,7 +380,7 @@ func TestGateReportsAFailedCheck(t *testing.T) {
 
 	var clk manualClock
 
-	gate := newGate(&clk, newTimers())
+	gate := newGate(t, &clk, newTimers())
 
 	assert.False(t, gate.CheckNow(t.Context(), failingRefresher{err: service.ErrNotPolling}))
 }
@@ -379,4 +403,147 @@ func (b *blockingRefresher) Refresh(context.Context) (service.RefreshOutcome, er
 	<-b.release
 
 	return service.RefreshOutcome{}, nil
+}
+
+// A gate on the clock and the timers of the process checks at once when a slot is free.
+func TestNewGate_ChecksAtOnce(t *testing.T) {
+	t.Parallel()
+
+	var refresher countingRefresher
+
+	gate := startGate(t, configsync.NewGate())
+
+	assert.True(t, gate.CheckNow(t.Context(), &refresher))
+	assert.EqualValues(t, 1, refresher.calls.Load())
+}
+
+// A round that is claimed is checked whatever becomes of the request that claimed it, and the request that joined the
+// round gets the result: the claimer leaves as soon as the check has started.
+func TestGate_CheckNow_ClaimerLeavesJoinerKeepsTheResult(t *testing.T) {
+	t.Parallel()
+
+	var clk manualClock
+
+	slots := newTimers()
+	gate := newGate(t, &clk, slots)
+	refresher := &blockingRefresher{release: make(chan struct{}), entered: make(chan struct{}, 1)}
+
+	// a first check, so that the next round waits for its slot
+	first := &countingRefresher{}
+	require.True(t, gate.CheckNow(t.Context(), first))
+
+	claimerCtx, leave := context.WithCancel(t.Context())
+	defer leave()
+
+	claimer := make(chan bool, 1)
+	joiner := make(chan bool, 1)
+
+	go func() { claimer <- gate.CheckNow(claimerCtx, refresher) }()
+
+	<-slots.armed
+
+	go func() { joiner <- gate.CheckNow(t.Context(), refresher) }()
+
+	<-slots.armed
+
+	slots.fire() // the oldest timer is the claimer's: it claims
+
+	<-refresher.entered
+	leave()
+
+	assert.False(t, <-claimer, "the claimer left")
+
+	close(refresher.release)
+
+	assert.True(t, <-joiner, "the joiner gets the result of the check")
+	assert.EqualValues(t, 1, refresher.calls.Load(), "one check for both")
+}
+
+// A claim that is made before Run starts is kept: the check runs when Run starts, though the claimer is gone.
+func TestGate_Run_StartsTheCheckClaimedBefore(t *testing.T) {
+	t.Parallel()
+
+	var clk manualClock
+
+	gate := configsync.NewGateWith(clk.Now, newTimers().after)
+	refresher := &blockingRefresher{release: make(chan struct{}), entered: make(chan struct{}, 1)}
+
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+
+	assert.False(t, gate.CheckNow(gone, refresher), "the claimer left")
+	assert.Zero(t, refresher.calls.Load(), "no check runs before Run")
+
+	close(refresher.release)
+	startGate(t, gate)
+
+	<-refresher.entered
+	assert.EqualValues(t, 1, refresher.calls.Load())
+}
+
+// A gate that has not started does not consume the interval of the checks: the next request is not held back.
+func TestGate_CheckNow_NotRunningKeepsTheInterval(t *testing.T) {
+	t.Parallel()
+
+	var (
+		clk       manualClock
+		refresher countingRefresher
+	)
+
+	slots := newTimers()
+	gate := configsync.NewGateWith(clk.Now, slots.after)
+
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+
+	for range 2 {
+		assert.False(t, gate.CheckNow(gone, &refresher))
+	}
+
+	assert.Empty(t, slots.armed, "no request waited for a slot")
+	assert.Zero(t, refresher.calls.Load())
+}
+
+// A gate that has stopped answers false at once, whatever the request, and starts nothing.
+func TestGate_CheckNow_Stopped(t *testing.T) {
+	t.Parallel()
+
+	var (
+		clk       manualClock
+		refresher countingRefresher
+	)
+
+	slots := newTimers()
+	gate := configsync.NewGateWith(clk.Now, slots.after)
+
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+
+	go func() { done <- gate.Run(ctx) }()
+
+	require.True(t, gate.CheckNow(t.Context(), &refresher)) // running: a check
+	stop()
+	require.NoError(t, <-done)
+
+	assert.False(t, gate.CheckNow(t.Context(), &refresher), "a live request does not wait for a gate that stopped")
+	assert.EqualValues(t, 1, refresher.calls.Load())
+	assert.Empty(t, slots.armed)
+}
+
+// A gate runs once: a second Run is an error, not a panic, and the first keeps running.
+func TestGate_Run_Twice(t *testing.T) {
+	t.Parallel()
+
+	var (
+		clk       manualClock
+		refresher countingRefresher
+	)
+
+	gate := startGate(t, configsync.NewGateWith(clk.Now, newTimers().after))
+
+	require.True(t, gate.CheckNow(t.Context(), &refresher)) // the first Run is running
+
+	require.ErrorIs(t, gate.Run(t.Context()), configsync.ErrRunTwice)
+	clk.advance(configsync.MinInterval)
+	assert.True(t, gate.CheckNow(t.Context(), &refresher), "the first one keeps running")
 }

@@ -138,10 +138,8 @@ type queryContext struct {
 	catalog *segment.Catalog
 	// requestContext is the context of the calls of segments, see Context.RequestContext.
 	requestContext context.Context //nolint:containedctx // lives for one evaluation, like the Context it is copied from
-	// svc owns the caches and the pool that evaluating the queries uses.
-	svc *Service
-	// pooled is the entry of the pool of svc that parsedEvalCtxAsMap comes from, nil when it does not (see release).
-	pooled             *queryMap
+	// svc owns the caches that evaluating the queries uses.
+	svc                *Service
 	parsedEvalCtxAsMap map[string]any
 	// typed holds the decoded JSON form of the typed objects of the context that the evaluation read, see
 	// typedAttribute.
@@ -153,32 +151,10 @@ type queryContext struct {
 
 func (q *queryContext) mapOnce() map[string]any {
 	if q.parsedEvalCtxAsMap == nil {
-		pooled, ok := q.svc.queryMaps.Get().(*queryMap)
-		if !ok {
-			pooled = &queryMap{entries: make(map[string]any, queryMapSize)} // the pool only holds maps, out of caution
-		}
-
-		// the box of the key is the one the map held for the last context when that context had the same key
-		key := q.ctx.GetKey()
-		if boxed, same := pooled.boxedKey.(string); !same || boxed != key {
-			pooled.boxedKey = key
-		}
-
-		q.parsedEvalCtxAsMap = evalcore.ContextToMapWithKey(pooled.entries, q.ctx, pooled.boxedKey)
-		q.pooled = pooled
+		q.parsedEvalCtxAsMap = evalcore.ContextToMap(q.ctx)
 	}
 
 	return q.parsedEvalCtxAsMap
-}
-
-// release gives the map back to the pool. The queryContext must not be used afterwards.
-func (q *queryContext) release() {
-	if q.pooled != nil {
-		clear(q.parsedEvalCtxAsMap)
-		q.svc.queryMaps.Put(q.pooled)
-		q.parsedEvalCtxAsMap = nil
-		q.pooled = nil
-	}
 }
 
 func (q *queryContext) jsonOnce() ([]byte, error) {

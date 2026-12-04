@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -42,13 +43,14 @@ type wireClient struct {
 func openWire(t *testing.T, svc *stream.SSEBroker, state stream.State, lastID string) *wireClient {
 	t.Helper()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// the NoSniff middleware of the listeners is the one place that sets X-Content-Type-Options
+	srv := httptest.NewServer(middleware.NoSniff()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if state != nil {
 			r = r.WithContext(stream.ContextWithState(r.Context(), state))
 		}
 
 		svc.ServeHTTP(w, r)
-	}))
+	})))
 	t.Cleanup(srv.Close)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+"?stream="+resumeStream, http.NoBody)

@@ -12,7 +12,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -26,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -143,14 +143,14 @@ func (l *syncLog) String() string {
 	return l.sb.String()
 }
 
-func newCtxRig(t *testing.T, traced bool) *ctxRig {
+func newCtxRig(t *testing.T, providers tracing.Providers) *ctxRig {
 	t.Helper()
 
-	return newCtxRigWith(t, traced, nil)
+	return newCtxRigWith(t, providers, nil)
 }
 
 // newCtxRigWith is newCtxRig with a hook that runs when the call of a request to the resolver is over.
-func newCtxRigWith(t *testing.T, traced bool, after func()) *ctxRig {
+func newCtxRigWith(t *testing.T, providers tracing.Providers, after func()) *ctxRig {
 	t.Helper()
 
 	failures := 1
@@ -159,7 +159,8 @@ func newCtxRigWith(t *testing.T, traced bool, after func()) *ctxRig {
 	builder := viewBuilderWith(t, &segmentruntime.Env{
 		Binder:   holdBinder{store: rig.store},
 		Observer: &callObserver{Counters: rig.counters, after: after},
-		Traced:   traced,
+		Traced:   providers.Enabled(),
+		Tracing:  providers,
 		Resolver: &bootstrap.SegmentResolver{
 			CallTimeout: &callTimeout,
 			Default:     bootstrap.SegmentTuning{BreakerFailures: &failures},
@@ -291,7 +292,7 @@ func TestRequestContextEndsTheSegmentLookups(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newCtxRig(t, false)
+			rig := newCtxRig(t, tracing.Providers{})
 			ctx, cancel := context.WithCancel(t.Context())
 			out := evaluate(ctx, func(ctx context.Context) segment.Status { return tt.run(ctx, rig) })
 
@@ -325,7 +326,7 @@ func TestCancelledRequestsAreNotStoreFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			rig := newCtxRig(t, false)
+			rig := newCtxRig(t, tracing.Providers{})
 			target := ffcontext.NewEvaluationContext(memberAlice)
 
 			for range requests {
@@ -366,7 +367,7 @@ func TestCancelledRequestsAreNotStoreFailures(t *testing.T) {
 func TestCancelledRequestDoesNotCancelTheSharedCall(t *testing.T) {
 	t.Parallel()
 
-	rig := newCtxRig(t, false)
+	rig := newCtxRig(t, tracing.Providers{})
 	target := ffcontext.NewEvaluationContext(memberAlice)
 	run := func(ctx context.Context) segment.Status {
 		res, _ := rig.eval.BoolVariationDetails(ctx, rig.set, flagAudience, target, false)
@@ -397,8 +398,7 @@ func TestCancelledRequestDoesNotCancelTheSharedCall(t *testing.T) {
 // The lookups are a span of the request: the child of the span that the context carries, in its trace, and recorded
 // when the request is sampled even though the sampler is the default one (parent based, root never).
 func TestSegmentLookupsSpanIsAChildOfTheRequest(t *testing.T) {
-	// the tracer provider is global: this test cannot run in parallel with the others that set it
-	t.Setenv("SEMAPHORE_TEST_SERIAL", "tracer-provider")
+	t.Parallel()
 
 	traceID := trace.TraceID{1, 2, 3}
 	requestSpan := trace.SpanID{4, 5, 6}
@@ -433,12 +433,8 @@ func checkRequestSpan(t *testing.T, tt *requestSpanCase) {
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.NeverSample())),
 		sdktrace.WithSyncer(memory),
 	)
-	previous := otel.GetTracerProvider()
 
-	otel.SetTracerProvider(provider)
-	t.Cleanup(func() { otel.SetTracerProvider(previous) })
-
-	rig := newCtxRig(t, true)
+	rig := newCtxRig(t, tracing.New(provider, nil, nil))
 	rig.store.open()
 
 	ctx := t.Context()
@@ -486,7 +482,7 @@ func TestEndedRequestKeepsTheAnswersInMemory(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
-			rig := newCtxRigWith(t, false, cancel)
+			rig := newCtxRigWith(t, tracing.Providers{}, cancel)
 			rig.store.open()
 
 			if tt.endBefore {

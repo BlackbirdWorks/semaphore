@@ -9,9 +9,7 @@ import (
 	"net/url"
 	"slices"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
@@ -33,6 +31,7 @@ type EvaluateCtrl struct {
 	configGate     *configsync.Gate
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
+	tracing        tracing.Providers
 	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
 	memo        *tagMemo
 	eventStream EventStream
@@ -43,8 +42,15 @@ type EvaluateCtrl struct {
 // Option customizes an EvaluateCtrl.
 type Option func(*EvaluateCtrl)
 
+// WithTracing gives the controller the providers its spans are started from (the ones the server was given). Without
+// it the controller starts spans that record nothing: it never reads the global provider of OpenTelemetry.
+func WithTracing(providers tracing.Providers) Option {
+	return func(h *EvaluateCtrl) { h.tracing = providers }
+}
+
 // WithConfigGate sets the gate that starts the control plane checks of the bulk evaluations that name a newer
-// configuration; the default is a gate on the clock of the process.
+// configuration. Without it a bulk evaluation never waits for a check (the gate runs under the server, see
+// [configsync.Gate.Run]).
 func WithConfigGate(gate *configsync.Gate) Option {
 	return func(h *EvaluateCtrl) { h.configGate = gate }
 }
@@ -73,7 +79,6 @@ func NewOFREPEvaluate(
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
 		eventStream:    eventStream,
-		configGate:     configsync.NewGate(),
 		memo:           newTagMemo(DefaultBulkTagMemo),
 	}
 	for _, opt := range opts {
@@ -115,9 +120,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, http.StatusBadRequest, err)
 	}
 
-	tracer := otel.GetTracerProvider().Tracer(tracing.ScopeName)
-
-	ctx, span := tracer.Start(r.Context(), "flagEvaluation")
+	ctx, span := h.tracing.StartSpan(r.Context(), "flagEvaluation")
 	defer span.End()
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
@@ -195,9 +198,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	// if no flag is not provided, we evaluate all available flags
 	var response model.OFREPBulkEvaluateSuccessResponse
 
-	tracer := otel.GetTracerProvider().Tracer(tracing.ScopeName)
-
-	ctx, span := tracer.Start(r.Context(), "AllFlagsState")
+	ctx, span := h.tracing.StartSpan(r.Context(), "AllFlagsState")
 	defer span.End()
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
@@ -260,7 +261,7 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[str
 
 // noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.
 func (h *EvaluateCtrl) noteBulk(
-	ctx context.Context, span trace.Span, r *http.Request, response *model.OFREPBulkEvaluateSuccessResponse,
+	ctx context.Context, span tracing.Span, r *http.Request, response *model.OFREPBulkEvaluateSuccessResponse,
 ) {
 	if ctx.Err() == nil {
 		h.metrics.IncAllFlag(h.countedNames(response.Flags)...)
@@ -387,7 +388,7 @@ func (*EvaluateCtrl) behind(flagset service.FlagSet, target configsync.Target) b
 func (h *EvaluateCtrl) checkFlagSources(ctx context.Context) bool {
 	refresher := h.flagsetManager.Capabilities().Refresher
 
-	return refresher != nil && h.configGate.CheckNow(ctx, refresher)
+	return refresher != nil && h.configGate != nil && h.configGate.CheckNow(ctx, refresher)
 }
 
 // ofrepSSEPath is the path of the relay proxy endpoint streaming flag changes over SSE.
