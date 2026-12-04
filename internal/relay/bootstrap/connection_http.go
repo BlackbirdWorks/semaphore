@@ -31,7 +31,7 @@ type HTTPTimeouts struct {
 	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
 }
 
-// HTTPConnection is a connection of type http: the objects of the control plane are files below a base URL, read
+// HTTPConnection is a connection of type http: the flag set objects are files below a base URL, read
 // with GET and conditional requests.
 type HTTPConnection struct {
 	RequestLimit `yaml:",inline"`

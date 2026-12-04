@@ -255,7 +255,7 @@ func TestGateSharesTheCheckThatHasNotStarted(t *testing.T) {
 	assert.LessOrEqual(t, refresher.calls.Load(), int64(elapsed/configsync.MinInterval)+2)
 }
 
-// A client that sends a made-up value on every request costs the control plane at most one check per interval,
+// A client that sends a made-up value on every request costs the flag sources at most one check per interval,
 // and every request is answered within the bound.
 func TestGateHostileClientBudget(t *testing.T) {
 	t.Parallel()

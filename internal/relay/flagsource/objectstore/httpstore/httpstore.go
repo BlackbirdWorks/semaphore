@@ -167,7 +167,7 @@ type Config struct {
 }
 
 // Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
-// internal service): a Get of a key is a GET of <BaseURL>/<key>. See docs/concepts/control-plane-http-store.md.
+// internal service): a Get of a key is a GET of <BaseURL>/<key>. See docs/relay-proxy/flag-sources-http.md.
 //
 // The ETag the reader holds is a tag that remembers the validator it came from: the ETag of the server ("etag:..."),
 // the Last-Modified date together with the digest of the body ("lm:...") or the digest of the body alone

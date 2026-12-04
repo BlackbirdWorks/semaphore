@@ -55,7 +55,7 @@ func (NoFlagSetCapabilities) Capabilities() FlagSetCapabilities { return FlagSet
 // ResolverCapabilities is the optional behaviour of a [FlagSetResolver]: a nil field is a behaviour that the resolver
 // has not.
 type ResolverCapabilities struct {
-	// Refresher is set for a resolver that polls its control plane on request.
+	// Refresher is set for a resolver that polls its flag sources on request.
 	Refresher Refresher
 	// RefreshUnsupported is set for a resolver whose flag sets can not be refreshed on request.
 	RefreshUnsupported RefreshUnsupported

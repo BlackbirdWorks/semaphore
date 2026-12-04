@@ -182,7 +182,7 @@ type Server struct {
 	shutdown    *shutdownState
 	certs       *certRegistry
 	startupStep func(ctx context.Context)
-	// configGate starts the control plane checks that requests ask for; StartWithContext runs it.
+	// configGate starts the flag source checks that requests ask for; StartWithContext runs it.
 	configGate             *configsync.Gate
 	keys                   service.APIKeys
 	settings               Settings

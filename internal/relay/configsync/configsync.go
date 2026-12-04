@@ -22,11 +22,11 @@ import (
 )
 
 const (
-	// Wait is the longest a request waits for the control plane check that its flagConfigEtag or
+	// Wait is the longest a request waits for the flag source check that its flagConfigEtag or
 	// flagConfigLastModified asks for. The request context ends the wait earlier.
 	Wait = 2 * time.Second
-	// MinInterval is the shortest time between two control plane checks that requests start: a client that names a
-	// configuration that never comes (a made-up value) costs the control plane one check per interval, for the
+	// MinInterval is the shortest time between two flag source checks that requests start: a client that names a
+	// configuration that never comes (a made-up value) costs the flag sources one check per interval, for the
 	// whole relay, however many requests it sends. A request that arrives while a check runs waits for that check.
 	MinInterval = time.Second
 
@@ -93,7 +93,7 @@ func (t Target) Behind(set service.ConfigVersioned) bool {
 	return t.hasModified && !date.IsZero() && t.modified > date.Unix()
 }
 
-// Gate starts the control plane checks that requests ask for. A request that is behind is answered only after a check
+// Gate starts the flag source checks that requests ask for. A request that is behind is answered only after a check
 // that started after it arrived (or when its wait ends), so it never takes the state it found as the answer to a
 // notification. The checks are at least [MinInterval] apart: a request that finds no slot free waits for the next
 // one, and the requests that arrive before that check starts share it.
@@ -220,7 +220,7 @@ func (g *Gate) WithTelemetry(logger *slog.Logger, providers tracing.Providers) *
 	return g
 }
 
-// CheckNow asks the control plane for the latest configuration for a request that is behind, and waits for the
+// CheckNow asks the flag sources for the latest configuration for a request that is behind, and waits for the
 // answer: for the slot of its check (at most one check starts per [MinInterval]) and for the check itself, in all at
 // most [Wait] and never longer than ctx. It reports whether a check that started after the request arrived finished;
 // false means the wait ended first, and the caller answers with what the relay has.

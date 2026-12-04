@@ -627,7 +627,7 @@ func TestCore_ReaderSeries(t *testing.T) {
 	}
 }
 
-// Refresh polls the control plane now and tells what the engine decided of the generation the poll left: the relay
+// Refresh polls the flag sources now and tells what the engine decided of the generation the poll left: the relay
 // serves it when the call returns.
 func TestCore_Refresh(t *testing.T) {
 	t.Parallel()
