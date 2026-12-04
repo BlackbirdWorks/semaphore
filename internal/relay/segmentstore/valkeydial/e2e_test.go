@@ -26,7 +26,7 @@ import (
 func TestConnectionsValkeyServes(t *testing.T) {
 	t.Parallel()
 
-	container, err := testcontainerredis.Run(t.Context(), "docker.io/valkey/valkey:8-alpine")
+	container, err := testcontainerredis.Run(t.Context(), "docker.io/valkey/valkey:9-alpine")
 	testcontainers.CleanupContainer(t, container)
 	require.NoError(t, err)
 

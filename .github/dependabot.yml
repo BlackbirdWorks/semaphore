@@ -1,51 +1,72 @@
 version: 2
-updates:
-  # Go modules: the main module
-  - package-ecosystem: gomod
-    directory: "/"
+
+# Two pull requests per run, at most, instead of one per package:
+#   server  every Go module of the repository, all update types (majors too)
+#   clients everything else: the docs site, the client test projects (npm, Maven, NuGet, pip),
+#           GitHub Actions and Docker base images
+# Both groups use the same weekly schedule. Each `updates` entry below only says which
+# ecosystem and directory belongs to a group (`multi-ecosystem-group`) and takes all its
+# packages (`patterns: ["*"]`).
+multi-ecosystem-groups:
+  server:
     schedule:
-      interval: daily
-      time: "01:00"
+      interval: weekly
+      day: monday
+      time: "04:00"
     labels:
       - "dependencies"
       - "automerge"
     commit-message:
       prefix: "chore"
+  clients:
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    labels:
+      - "dependencies"
+      - "automerge"
+    commit-message:
+      prefix: "chore"
+
+updates:
+  # Go modules: the main module
+  - package-ecosystem: gomod
+    directory: "/"
+    multi-ecosystem-group: server
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 20
+    open-pull-requests-limit: 2
     # Never let a bot bump a module that is replaced by a local directory or published
     # by the original upstream project: that would pull upstream code into this tree.
     ignore:
       - dependency-name: "github.com/blackbirdworks/semaphore*"
       - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
       - dependency-name: "github.com/go-feature-flag/*"
-    # One pull request per run and directory. Majors stay separate: they need code changes.
-    groups:
-      go:
-        patterns:
-          - "*"
-        update-types: ["minor", "patch"]
 
   # Go modules: the provider integration-test module. The OpenFeature SDK and the providers
   # pinned there are the client compatibility matrix (docs/relay-proxy/client-compatibility.md):
   # a version is a statement of what was tested, so only a person moves it, together with the
   # page. TestClientCompatibilityPageHoldsTheTableOfTheSuites and
   # TestDependabotLeavesTheCompatibilityMatrixAlone enforce this. A security update of one of
-  # these packages is a manual task. Maven, NuGet and pip are not covered by Dependabot here.
+  # these packages is a manual task. The same holds for the matrix packages of the npm, Maven,
+  # NuGet and pip projects below.
   - package-ecosystem: gomod
     directory: "/openfeature/provider_tests/go-integration-tests"
+    multi-ecosystem-group: server
+    patterns: ["*"]
     schedule:
-      interval: daily
-      time: "01:00"
-    labels:
-      - "dependencies"
-      - "automerge"
-    commit-message:
-      prefix: "chore"
+      interval: weekly
+      day: monday
+      time: "04:00"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 20
+    open-pull-requests-limit: 2
     ignore:
       - dependency-name: "github.com/blackbirdworks/semaphore*"
       - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
@@ -53,75 +74,47 @@ updates:
       - dependency-name: "github.com/open-feature/go-sdk"
       - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/ofrep"
       - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag"
-    # One pull request per run and directory. Majors stay separate: they need code changes.
-    groups:
-      go:
-        patterns:
-          - "*"
-        update-types: ["minor", "patch"]
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
+    multi-ecosystem-group: clients
+    patterns: ["*"]
     schedule:
       interval: weekly
+      day: monday
       time: "04:00"
-    labels:
-      - "dependencies"
-      - "automerge"
-    commit-message:
-      prefix: "chore"
     cooldown:
       default-days: 7
-    open-pull-requests-limit: 20
-    # One pull request per run and directory. Majors stay separate: they need code changes.
-    groups:
-      actions:
-        patterns:
-          - "*"
-        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 2
 
   # Base images of the release and local Dockerfiles (pinned by digest)
   - package-ecosystem: "docker"
     directories:
       - "/cmd/relayproxy"
       - "/cmd/cli"
+    multi-ecosystem-group: clients
+    patterns: ["*"]
     schedule:
       interval: weekly
+      day: monday
       time: "04:00"
-    labels:
-      - "dependencies"
-      - "automerge"
-    commit-message:
-      prefix: "chore"
     cooldown:
       default-days: 7
-    # One pull request per run and directory. Majors stay separate: they need code changes.
-    groups:
-      docker:
-        patterns:
-          - "*"
-        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 2
 
   # npm: docs site
   - package-ecosystem: "npm"
     directory: "/docs"
+    multi-ecosystem-group: clients
+    patterns: ["*"]
     schedule:
       interval: weekly
+      day: monday
       time: "04:00"
-    labels:
-      - "dependencies"
-      - "automerge"
-    commit-message:
-      prefix: "chore"
     cooldown:
       default-days: 7
-    # One pull request per run and directory. Majors stay separate: they need code changes.
-    groups:
-      npm:
-        patterns:
-          - "*"
-        update-types: ["minor", "patch"]
+    open-pull-requests-limit: 2
 
   # npm: the JavaScript provider test projects. Their OpenFeature SDK and provider packages are
   # the client compatibility matrix: see the Go test module above for why a bot must not move them.
@@ -131,16 +124,15 @@ updates:
       - "/openfeature/provider_tests/js-web-integration-tests"
       - "/openfeature/provider_tests/ofrep-js-server"
       - "/openfeature/provider_tests/ofrep-js-web"
+    multi-ecosystem-group: clients
+    patterns: ["*"]
     schedule:
       interval: weekly
+      day: monday
       time: "04:00"
-    labels:
-      - "dependencies"
-      - "automerge"
-    commit-message:
-      prefix: "chore"
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 2
     ignore:
       - dependency-name: "@openfeature/server-sdk"
       - dependency-name: "@openfeature/web-sdk"
@@ -148,9 +140,59 @@ updates:
       - dependency-name: "@openfeature/ofrep-web-provider"
       - dependency-name: "@openfeature/go-feature-flag-provider"
       - dependency-name: "@openfeature/go-feature-flag-web-provider"
-    # One pull request per run and directory. Majors stay separate: they need code changes.
-    groups:
-      npm:
-        patterns:
-          - "*"
-        update-types: ["minor", "patch"]
+
+  # Maven: the Java provider test projects (matrix packages ignored, see above)
+  - package-ecosystem: "maven"
+    directories:
+      - "/openfeature/provider_tests/java-integration-tests"
+      - "/openfeature/provider_tests/ofrep-java-tests"
+    multi-ecosystem-group: clients
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "dev.openfeature:sdk"
+      - dependency-name: "dev.openfeature.contrib.providers:go-feature-flag"
+      - dependency-name: "dev.openfeature.contrib.providers:ofrep"
+
+  # NuGet: the .NET provider test projects (matrix packages ignored, see above)
+  - package-ecosystem: "nuget"
+    directories:
+      - "/openfeature/provider_tests/dotnet-integration-tests/ProviderTests"
+      - "/openfeature/provider_tests/dotnet-integration-tests/ExtrasTests"
+      - "/openfeature/provider_tests/ofrep-dotnet-tests"
+    multi-ecosystem-group: clients
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "OpenFeature"
+      - dependency-name: "OpenFeature.Providers.Ofrep"
+      - dependency-name: "OpenFeature.Providers.GOFeatureFlag"
+      - dependency-name: "OpenFeature.Contrib.GOFeatureFlag"
+
+  # pip: the Python provider test project (matrix packages ignored, see above)
+  - package-ecosystem: "pip"
+    directory: "/openfeature/provider_tests/ofrep-python"
+    multi-ecosystem-group: clients
+    patterns: ["*"]
+    schedule:
+      interval: weekly
+      day: monday
+      time: "04:00"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "openfeature-sdk"
+      - dependency-name: "openfeature-provider-ofrep"

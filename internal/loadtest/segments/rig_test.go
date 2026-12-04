@@ -33,7 +33,7 @@ import (
 )
 
 const (
-	valkeyImage = "docker.io/valkey/valkey:8-alpine"
+	valkeyImage = "docker.io/valkey/valkey:9-alpine"
 	// waitFor bounds every wait of the tests: a state change takes a few poll intervals (100 ms) and the timeouts under
 	// test (300 ms), so a wait that lasts this long is a failure and not a slow machine.
 	waitFor      = 20 * time.Second

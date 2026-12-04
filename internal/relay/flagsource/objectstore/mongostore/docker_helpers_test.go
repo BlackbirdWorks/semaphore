@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	mongoImage   = "mongo:7.0"
+	mongoImage   = "mongo:9"
 	rootUser     = "root"
 	rootPassword = "root-" + "planted-secret-1"
 )
