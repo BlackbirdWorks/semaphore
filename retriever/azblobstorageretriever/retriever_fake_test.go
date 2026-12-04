@@ -13,6 +13,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
+const (
+	blobName = "flags.yaml"
+	account  = "acc"
+)
+
 const fakeFlags = "flag-1:\n  variations:\n    a: true\n    b: false\n  defaultRule:\n    variation: a\n"
 
 // newFake serves the flags blob and returns the service address.
@@ -20,7 +25,7 @@ func newFake(t *testing.T) string {
 	t.Helper()
 
 	fake := cloudfake.NewAzure("")
-	require.NoError(t, fake.Put("flags.yaml", []byte(fakeFlags)))
+	require.NoError(t, fake.Put(blobName, []byte(fakeFlags)))
 
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -35,13 +40,13 @@ func TestRetriever_Retrieve(t *testing.T) {
 		name       string
 		object     string
 		container  string
-		skipInit   bool
 		wantBody   string
 		wantErr    string
 		wantStatus retriever.Status
+		skipInit   bool
 	}{
 		{
-			name: "the blob is returned as stored", object: "flags.yaml", container: cloudfake.AzureContainer,
+			name: "the blob is returned as stored", object: blobName, container: cloudfake.AzureContainer,
 			wantBody: fakeFlags, wantStatus: retriever.RetrieverReady,
 		},
 		{
@@ -49,11 +54,11 @@ func TestRetriever_Retrieve(t *testing.T) {
 			wantErr: "download Azure blob missing.yaml", wantStatus: retriever.RetrieverReady,
 		},
 		{
-			name: "an unknown container is an error", object: "flags.yaml", container: "nope",
+			name: "an unknown container is an error", object: blobName, container: "nope",
 			wantErr: "download Azure blob flags.yaml", wantStatus: retriever.RetrieverReady,
 		},
 		{
-			name: "no container is refused", object: "flags.yaml",
+			name: "no container is refused", object: blobName,
 			wantErr: "missing mandatory information object", wantStatus: retriever.RetrieverReady,
 		},
 		{
@@ -61,7 +66,7 @@ func TestRetriever_Retrieve(t *testing.T) {
 			wantErr: "missing mandatory information object", wantStatus: retriever.RetrieverReady,
 		},
 		{
-			name: "a retriever that was never initialised is in error", object: "flags.yaml",
+			name: "a retriever that was never initialised is in error", object: blobName,
 			container: cloudfake.AzureContainer, skipInit: true,
 			wantErr: "client is not initialized", wantStatus: retriever.RetrieverError,
 		},
@@ -109,12 +114,12 @@ func TestRetriever_Init(t *testing.T) {
 	}{
 		{
 			name:       "a shared key gives a ready retriever",
-			retriever:  azblobretriever.Retriever{AccountName: "acc", AccountKey: cloudfake.AzureKey()},
+			retriever:  azblobretriever.Retriever{AccountName: account, AccountKey: cloudfake.AzureKey()},
 			wantStatus: retriever.RetrieverReady,
 		},
 		{
 			name:       "no key uses the default credential chain",
-			retriever:  azblobretriever.Retriever{AccountName: "acc"},
+			retriever:  azblobretriever.Retriever{AccountName: account},
 			wantStatus: retriever.RetrieverReady,
 		},
 		{
@@ -125,7 +130,7 @@ func TestRetriever_Init(t *testing.T) {
 		},
 		{
 			name:       "a key that is not base64 is refused",
-			retriever:  azblobretriever.Retriever{AccountName: "acc", AccountKey: "%%%"},
+			retriever:  azblobretriever.Retriever{AccountName: account, AccountKey: "%%%"},
 			wantErr:    "create Azure shared key credential",
 			wantStatus: retriever.RetrieverError,
 		},
@@ -155,7 +160,7 @@ func TestRetriever_Shutdown(t *testing.T) {
 
 	serviceURL := newFake(t)
 	r := azblobretriever.Retriever{
-		Container: cloudfake.AzureContainer, Object: "flags.yaml", AccountName: cloudfake.AzureAccount,
+		Container: cloudfake.AzureContainer, Object: blobName, AccountName: cloudfake.AzureAccount,
 		AccountKey: cloudfake.AzureKey(), ServiceURL: serviceURL,
 	}
 

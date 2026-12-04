@@ -143,7 +143,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		{
 			name: "Should insert 1 file in the root of the container as CSV",
 			exporter: azureexporter.Exporter{
-				Format:      "csv",
+				Format:      formatCSV,
 				Container:   containerName,
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -220,7 +220,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		{
 			name: "Should error with invalid csv formatter",
 			exporter: azureexporter.Exporter{
-				Format:      "csv",
+				Format:      formatCSV,
 				CsvTemplate: "{{ .Foo}}",
 				Container:   containerName,
 				AccountName: azurite.AccountName,

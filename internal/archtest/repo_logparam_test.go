@@ -73,7 +73,8 @@ func isSelector(expr ast.Expr, pkg, name string) bool {
 	return ok && ident.Name == pkg
 }
 
-// loggerParamFuncs names the functions and methods of one source that take a context and a logger.
+// loggerParamFuncs names the functions and methods of one source that take a context and a logger, and the function
+// types (an interface method, a declared function type, a field or a parameter of function type) that do.
 func loggerParamFuncs(t *testing.T, path string, src any) []string {
 	t.Helper()
 
@@ -84,49 +85,66 @@ func loggerParamFuncs(t *testing.T, path string, src any) []string {
 
 	var found []string
 
-	// the function types of the file that are not a declared function or a literal: an interface method, a function
-	// type that is declared, and a field or a parameter of function type take the same two parameters as a function does
+	// the function types that belong to a declared function or to a literal are not looked at again below
 	skip := map[*ast.FuncType]bool{}
 
 	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
+		funcDecl, ok := decl.(*ast.FuncDecl)
 		if !ok {
 			continue
 		}
 
-		skip[fn.Type] = true
+		skip[funcDecl.Type] = true
 
-		if loggerAndContext(fn.Type.Params, names) {
-			found = append(found, fn.Name.Name)
+		if loggerAndContext(funcDecl.Type.Params, names) {
+			found = append(found, funcDecl.Name.Name)
 		}
 	}
 
 	ast.Inspect(file, func(node ast.Node) bool {
-		switch typed := node.(type) {
-		case *ast.FuncLit:
-			skip[typed.Type] = true
-		case *ast.TypeSpec:
-			if fn, ok := typed.Type.(*ast.FuncType); ok && !skip[fn] && loggerAndContext(fn.Params, names) {
-				found = append(found, typed.Name.Name)
-				skip[fn] = true
-			}
-		case *ast.Field:
-			fn, isFunc := typed.Type.(*ast.FuncType)
-			if !isFunc || skip[fn] || !loggerAndContext(fn.Params, names) {
-				return true
-			}
-
-			skip[fn] = true
-
-			for _, name := range typed.Names {
-				found = append(found, name.Name)
-			}
+		if lit, isLit := node.(*ast.FuncLit); isLit {
+			skip[lit.Type] = true
 		}
 
 		return true
 	})
 
+	ast.Inspect(file, func(node ast.Node) bool {
+		found = append(found, loggerParamTypes(node, names, skip)...)
+
+		return true
+	})
+
 	return found
+}
+
+// loggerParamTypes names the declaration of node when it is a function type with a context and a logger: a type
+// declared as one, or a field (an interface method, a struct field, a parameter) of function type.
+func loggerParamTypes(node ast.Node, names map[string]string, skip map[*ast.FuncType]bool) []string {
+	switch typed := node.(type) {
+	case *ast.TypeSpec:
+		if sig, ok := typed.Type.(*ast.FuncType); ok && !skip[sig] && loggerAndContext(sig.Params, names) {
+			skip[sig] = true
+
+			return []string{typed.Name.Name}
+		}
+	case *ast.Field:
+		sig, ok := typed.Type.(*ast.FuncType)
+		if !ok || skip[sig] || !loggerAndContext(sig.Params, names) {
+			return nil
+		}
+
+		skip[sig] = true
+
+		out := make([]string, 0, len(typed.Names))
+		for _, name := range typed.Names {
+			out = append(out, name.Name)
+		}
+
+		return out
+	}
+
+	return nil
 }
 
 // TestLoggerParam_Detects pins what the repository check sees.

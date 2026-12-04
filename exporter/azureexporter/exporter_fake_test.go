@@ -48,6 +48,9 @@ func (s *blobSink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusCreated)
 }
 
+// formatCSV is the format of the file that the exporter writes in csv.
+const formatCSV = "csv"
+
 func oneEvent() []exporter.ExportableEvent {
 	return []exporter.ExportableEvent{
 		&exporter.FeatureEvent{
@@ -64,14 +67,14 @@ func TestExporter_ExportFake(t *testing.T) {
 	hostname, _ := os.Hostname()
 
 	tests := []struct {
-		name          string
 		exporter      azureexporter.Exporter
-		refuse        int
+		name          string
 		wantBlobName  string
+		refuse        int
+		wantBlobCount int
 		wantErr       bool
 		noAccount     bool
 		noKey         bool
-		wantBlobCount int
 	}{
 		{
 			name:          "a json blob lands in the root of the container",
@@ -87,13 +90,16 @@ func TestExporter_ExportFake(t *testing.T) {
 		},
 		{
 			name:          "csv format gives a csv blob",
-			exporter:      azureexporter.Exporter{Container: "c1", Format: "csv"},
+			exporter:      azureexporter.Exporter{Container: "c1", Format: formatCSV},
 			wantBlobName:  "^c1/flag-variation-" + hostname + "-[0-9]*\\.csv$",
 			wantBlobCount: 1,
 		},
 		{
-			name:          "a filename template names the blob",
-			exporter:      azureexporter.Exporter{Container: "c1", Filename: "t-{{ .Timestamp}}-{{ .Hostname}}.{{ .Format}}"},
+			name: "a filename template names the blob",
+			exporter: azureexporter.Exporter{
+				Container: "c1",
+				Filename:  "t-{{ .Timestamp}}-{{ .Hostname}}.{{ .Format}}",
+			},
 			wantBlobName:  "^c1/t-[0-9]*-" + hostname + "\\.json$",
 			wantBlobCount: 1,
 		},
@@ -115,7 +121,7 @@ func TestExporter_ExportFake(t *testing.T) {
 		},
 		{
 			name:     "a bad csv template uploads nothing",
-			exporter: azureexporter.Exporter{Container: "c1", Format: "csv", CsvTemplate: "{{ .Foo}}"},
+			exporter: azureexporter.Exporter{Container: "c1", Format: formatCSV, CsvTemplate: "{{ .Foo}}"},
 			wantErr:  true,
 		},
 		{

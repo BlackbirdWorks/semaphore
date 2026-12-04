@@ -12,11 +12,15 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
+const keyRoot = "root"
+
+var errPlain = errors.New("admin keys evaluate nothing")
+
 // keySource accepts the keys of its two lists.
 type keySource struct {
-	enabled bool
 	keys    map[string]bool
 	admins  map[string]bool
+	enabled bool
 }
 
 func (s *keySource) AuthenticationEnabled() bool       { return s.enabled }
@@ -26,7 +30,11 @@ func (s *keySource) AdminKeyExists(apiKey string) bool { return s.admins[apiKey]
 func TestAPIKeys(t *testing.T) {
 	t.Parallel()
 
-	live := &keySource{enabled: true, keys: map[string]bool{"k": true, "root": true}, admins: map[string]bool{"root": true}}
+	live := &keySource{
+		enabled: true,
+		keys:    map[string]bool{"k": true, keyRoot: true},
+		admins:  map[string]bool{keyRoot: true},
+	}
 
 	tests := []struct {
 		name        string
@@ -43,7 +51,7 @@ func TestAPIKeys(t *testing.T) {
 			wantEnabled: true, wantExists: true,
 		},
 		{
-			name: "an admin key is a key and an admin key", keys: service.NewAPIKeysFrom(live), key: "root",
+			name: "an admin key is a key and an admin key", keys: service.NewAPIKeysFrom(live), key: keyRoot,
 			wantEnabled: true, wantExists: true, wantAdmin: true,
 		},
 		{name: "an unknown key", keys: service.NewAPIKeysFrom(live), key: "other", wantEnabled: true},
@@ -84,8 +92,8 @@ func TestNewAdminKeyError(t *testing.T) {
 	err := service.NewAdminKeyError("admin keys evaluate nothing")
 
 	require.ErrorIs(t, err, service.ErrAdminKey)
-	assert.EqualError(t, err, "admin keys evaluate nothing")
-	assert.NotErrorIs(t, errors.New("admin keys evaluate nothing"), service.ErrAdminKey)
+	require.EqualError(t, err, "admin keys evaluate nothing")
+	assert.NotErrorIs(t, errPlain, service.ErrAdminKey)
 }
 
 func TestUnorderedConfig_ConfigSnapshot(t *testing.T) {
@@ -100,8 +108,8 @@ func TestProbes_Served(t *testing.T) {
 	answer := func() (int, model.ReadyResponse) { return http.StatusOK, model.ReadyResponse{} }
 
 	tests := []struct {
-		name   string
 		probes service.Probes
+		name   string
 		want   bool
 	}{
 		{name: "no probe", probes: service.Probes{}},

@@ -1,6 +1,7 @@
 package bitbucketretriever_test
 
 import (
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -15,6 +16,12 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/bitbucketretriever"
 )
 
+// headerLimit is the header of the budget of calls that Bitbucket sends.
+const (
+	headerLimit = "X-Ratelimit-Limit"
+	headerReset = "X-Ratelimit-Reset"
+)
+
 func TestRetriever_Retrieve_Server(t *testing.T) {
 	t.Parallel()
 
@@ -22,35 +29,35 @@ func TestRetriever_Retrieve_Server(t *testing.T) {
 	unix := func(d time.Duration) string { return strconv.FormatInt(now.Add(d).Unix(), 10) }
 
 	tests := []struct {
-		name         string
 		header       http.Header
-		status       int
-		truncate     bool
+		name         string
 		wantFirst    string
 		wantSecond   string
+		status       int
 		wantRequests int32
+		truncate     bool
 	}{
 		{
 			name:         "a spent budget with a reset in the future stops the next call before it is sent",
-			header:       http.Header{"X-Ratelimit-Limit": {"0"}, "X-Ratelimit-Reset": {unix(time.Hour)}},
+			header:       http.Header{headerLimit: {"0"}, headerReset: {unix(time.Hour)}},
 			wantSecond:   "rate limit exceeded. Next call will be after",
 			wantRequests: 1,
 		},
 		{
 			name:         "a spent budget whose reset has passed lets the next call go",
-			header:       http.Header{"X-Ratelimit-Limit": {"0"}, "X-Ratelimit-Reset": {unix(-time.Hour)}},
+			header:       http.Header{headerLimit: {"0"}, headerReset: {unix(-time.Hour)}},
 			wantRequests: 2,
 		},
 		{
 			name: "headers that are no numbers are ignored",
 			header: http.Header{
-				"X-Ratelimit-Limit": {"many"}, "X-Ratelimit-Reset": {"soon"}, "X-Ratelimit-Nearlimit": {"maybe"},
+				headerLimit: {"many"}, headerReset: {"soon"}, "X-Ratelimit-Nearlimit": {"maybe"},
 			},
 			wantRequests: 2,
 		},
 		{
 			name:         "a near-limit warning does not stop calls",
-			header:       http.Header{"X-Ratelimit-Nearlimit": {"true"}, "X-Ratelimit-Limit": {"5"}},
+			header:       http.Header{"X-Ratelimit-Nearlimit": {"true"}, headerLimit: {"5"}},
 			wantRequests: 2,
 		},
 		{
@@ -79,9 +86,7 @@ func TestRetriever_Retrieve_Server(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				requests.Add(1)
 
-				for name, values := range tt.header {
-					w.Header()[name] = values
-				}
+				maps.Copy(w.Header(), tt.header)
 
 				if tt.truncate {
 					w.Header().Set("Content-Length", "100")

@@ -12,13 +12,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// wholeReadCalls are the calls of an imported package that read a whole file or copy a whole stream with no limit:
+// wholeReadCalls returns the calls of an imported package that read a whole file or copy a whole stream with no limit:
 // [os.ReadFile], [io/ioutil.ReadFile], [io.Copy] and [io.CopyBuffer]. [io.ReadAll] has its own rule (see
 // TestReadAll_Repository). A method named ReadFrom (the reader of a [bytes.Buffer]) is counted on any receiver.
-var wholeReadCalls = map[string]map[string]bool{
-	"os":        {"ReadFile": true},
-	"io/ioutil": {"ReadFile": true},
-	"io":        {"Copy": true, "CopyBuffer": true},
+func wholeReadCalls() map[string]map[string]bool {
+	return map[string]map[string]bool{
+		"os":        {"ReadFile": true},
+		"io/ioutil": {"ReadFile": true},
+		"io":        {"Copy": true, "CopyBuffer": true},
+	}
 }
 
 const readFromMethod = "ReadFrom"
@@ -30,6 +32,8 @@ func wholeReadCount(t *testing.T, path string, src any) int {
 	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
 	require.NoError(t, err)
 
+	calls := wholeReadCalls()
+
 	// the local name of each imported package that has watched calls
 	names := map[string]map[string]bool{}
 
@@ -37,7 +41,7 @@ func wholeReadCount(t *testing.T, path string, src any) int {
 		importPath, unquoteErr := strconv.Unquote(spec.Path.Value)
 		require.NoError(t, unquoteErr)
 
-		watched, ok := wholeReadCalls[importPath]
+		watched, ok := calls[importPath]
 		if !ok {
 			continue
 		}
@@ -98,8 +102,10 @@ func wholeReadAllowList() []readAllAllowed {
 		{File: "retriever/httpretriever/retriever.go", Count: 1, Reason: "the CA bundle file the operator named"},
 		{File: "retriever/githubretriever/retriever.go", Count: 1, Reason: "the private key file the operator named"},
 		{
-			File: "internal/relay/flagsource/objectstore/configmapstore/access.go", Count: 3,
-			Reason: "the service account token and CA bundle of the pod, and a file that the operator named (if the ConfigMap source changes its file reads, change this count)",
+			File:  "internal/relay/flagsource/objectstore/configmapstore/access.go",
+			Count: 3,
+			Reason: "the service account token and CA bundle of the pod, and a file that the operator named (when the " +
+				"ConfigMap source changes its file reads, change this count)",
 		},
 		{
 			File: "internal/loadtest/relay/relay.go", Count: 1,
@@ -111,15 +117,17 @@ func wholeReadAllowList() []readAllAllowed {
 			Reason: "uploads a temporary file that the exporter wrote: from a file to the writer of the object",
 		},
 		{
-			File: "internal/relay/helper/bind.go", Count: 1,
+			File:  "internal/relay/helper/bind.go",
+			Count: 1,
 			Reason: "FINDING: the body of an evaluation request is read into the memory of that request with no limit " +
 				"(like GO Feature Flag); a limit is the owner's decision",
 		},
 	}
 }
 
-// TestWholeRead_Repository fails when non-test code reads a whole file or copies a whole stream without a limit, outside
-// the list: [os.ReadFile], [io.Copy], and the method ReadFrom of a buffer, the other ways of what [io.ReadAll] does.
+// TestWholeRead_Repository fails when non-test code reads a whole file or copies a whole stream without a limit,
+// outside the list: [os.ReadFile], [io.Copy], and the method ReadFrom of a buffer, the other ways of what
+// [io.ReadAll] does.
 func TestWholeRead_Repository(t *testing.T) {
 	t.Parallel()
 
@@ -143,13 +151,29 @@ func TestWholeReadCount(t *testing.T) {
 		want int
 	}{
 		{name: "os.ReadFile", src: "package p\nimport \"os\"\nfunc f() { _, _ = os.ReadFile(\"x\") }", want: 1},
-		{name: "ioutil.ReadFile", src: "package p\nimport \"io/ioutil\"\nfunc f() { _, _ = ioutil.ReadFile(\"x\") }", want: 1},
+		{
+			name: "ioutil.ReadFile",
+			src:  "package p\nimport \"io/ioutil\"\nfunc f() { _, _ = ioutil.ReadFile(\"x\") }",
+			want: 1,
+		},
 		{name: "io.Copy", src: "package p\nimport \"io\"\nfunc f() { _, _ = io.Copy(nil, nil) }", want: 1},
-		{name: "io.CopyBuffer", src: "package p\nimport \"io\"\nfunc f() { _, _ = io.CopyBuffer(nil, nil, nil) }", want: 1},
-		{name: "renamed import", src: "package p\nimport o \"os\"\nfunc f() { _, _ = o.ReadFile(\"x\") }", want: 1},
+		{
+			name: "io.CopyBuffer",
+			src:  "package p\nimport \"io\"\nfunc f() { _, _ = io.CopyBuffer(nil, nil, nil) }",
+			want: 1,
+		},
+		{name: "an aliased import", src: "package p\nimport o \"os\"\nfunc f() { _, _ = o.ReadFile(\"x\") }", want: 1},
 		{name: "ReadFrom on a buffer", src: "package p\nfunc f(b B) { _, _ = b.ReadFrom(nil) }", want: 1},
-		{name: "io.CopyN is bounded", src: "package p\nimport \"io\"\nfunc f() { _, _ = io.CopyN(nil, nil, 1) }", want: 0},
-		{name: "os.Open is no whole read", src: "package p\nimport \"os\"\nfunc f() { _, _ = os.Open(\"x\") }", want: 0},
+		{
+			name: "io.CopyN is bounded",
+			src:  "package p\nimport \"io\"\nfunc f() { _, _ = io.CopyN(nil, nil, 1) }",
+			want: 0,
+		},
+		{
+			name: "os.Open is no whole read",
+			src:  "package p\nimport \"os\"\nfunc f() { _, _ = os.Open(\"x\") }",
+			want: 0,
+		},
 		{name: "a method named ReadFile", src: "package p\nfunc f(d D) { _, _ = d.ReadFile(\"x\") }", want: 0},
 		{name: "another Copy", src: "package p\nimport \"x/y\"\nfunc f() { y.Copy(nil, nil) }", want: 0},
 	}

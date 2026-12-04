@@ -16,14 +16,14 @@ const (
 	fakeUser     = "reader"
 	fakePassword = "reader-pw"
 	fakeTable    = "flags"
+	colName      = "name"
+	colFlagset   = "flagset"
 )
 
 // uriOf is the address of the fake: the pool runs each statement in one round trip, which is all the fake speaks.
 func uriOf(srv *pgfake.Server) string {
 	return srv.URI(fakeUser, fakePassword) + "&default_query_exec_mode=exec"
 }
-
-func ptr(s string) *string { return &s }
 
 func TestRetriever_Retrieve_Fake(t *testing.T) {
 	t.Parallel()
@@ -35,34 +35,34 @@ func TestRetriever_Retrieve_Fake(t *testing.T) {
 	}
 
 	tests := []struct {
-		name     string
 		flagset  *string
-		columns  map[string]string
-		table    string
 		define   *pgfake.Columns
-		rows     []pgfake.Row
-		fault    pgfake.Fault
+		columns  map[string]string
+		name     string
+		table    string
 		wantBody string
 		wantErr  string
+		rows     []pgfake.Row
 		wantArgs []string
+		fault    pgfake.Fault
 	}{
 		{
 			name: "no flag set reads every row ordered by name", rows: rowsA, table: fakeTable,
 			wantBody: `{"alpha":{"count":3},"mid":{"off":false},"zeta":{"percentage":12.5}}`,
 		},
 		{
-			name: "the default flag set reads every row", rows: rowsA, table: fakeTable, flagset: ptr("default"),
+			name: "the default flag set reads every row", rows: rowsA, table: fakeTable, flagset: new("default"),
 			wantBody: `{"alpha":{"count":3},"mid":{"off":false},"zeta":{"percentage":12.5}}`,
 		},
 		{
 			name: "a named flag set reads its rows and binds its name", rows: rowsA, table: fakeTable,
-			flagset: ptr("one"), wantBody: `{"mid":{"off":false},"zeta":{"percentage":12.5}}`,
+			flagset: new("one"), wantBody: `{"mid":{"off":false},"zeta":{"percentage":12.5}}`,
 			wantArgs: []string{"one"},
 		},
 		{
 			name: "custom column names are used", table: fakeTable,
-			columns: map[string]string{"flag_name": "name", "config": "body"},
-			define:  &pgfake.Columns{FlagName: "name", Flagset: "flagset", Config: "body"},
+			columns: map[string]string{"flag_name": colName, "config": "body"},
+			define:  &pgfake.Columns{FlagName: colName, Flagset: colFlagset, Config: "body"},
 			rows:    []pgfake.Row{pgfake.JSON("a", `{"x":1}`)}, wantBody: `{"a":{"x":1}}`,
 		},
 		{
@@ -169,10 +169,10 @@ func TestPoolRegistry_SharedPool_Fake(t *testing.T) {
 	assert.Same(t, first, second, "one pool for one URI")
 
 	pools.ReleasePool(context.Background(), uri)
-	assert.NoError(t, second.Ping(context.Background()), "one holder is left, the pool is open")
+	require.NoError(t, second.Ping(context.Background()), "one holder is left, the pool is open")
 
 	pools.ReleasePool(context.Background(), uri)
-	assert.Error(t, second.Ping(context.Background()), "the last holder is gone, the pool is closed")
+	require.Error(t, second.Ping(context.Background()), "the last holder is gone, the pool is closed")
 
 	third, err := pools.GetPool(context.Background(), uri)
 	require.NoError(t, err)

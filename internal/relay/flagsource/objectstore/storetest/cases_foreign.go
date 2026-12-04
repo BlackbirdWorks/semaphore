@@ -33,6 +33,12 @@ func caseForeignETag(t TB, fixture Fixture) {
 		obj, err := get(t.Context(), t, fixture, keyMain, etag, bigLimit)
 		require.NoError(t, err, "[foreign-etag-is-no-error] %q", etag)
 		sameBytes(t, content, obj.Bytes, etag)
-		require.Equal(t, issued, obj.ETag, "the ETag of the object is the one it had, whatever the reader sent: %q", etag)
+		require.Equal(
+			t,
+			issued,
+			obj.ETag,
+			"the ETag of the object is the one it had, whatever the reader sent: %q",
+			etag,
+		)
 	}
 }
