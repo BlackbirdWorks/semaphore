@@ -146,7 +146,7 @@ func (g *GoFeatureFlag) StringVariationDetails(
 	return res, err
 }
 
-// JSONArrayVariation return the value of the flag in []interface{}.
+// JSONArrayVariation return the value of the flag in []any.
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
@@ -158,7 +158,7 @@ func (g *GoFeatureFlag) JSONArrayVariation(
 	return res.Value, err
 }
 
-// JSONArrayVariationDetails return the details of the evaluation for []interface{} flag.
+// JSONArrayVariationDetails return the details of the evaluation for []any flag.
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
@@ -176,7 +176,7 @@ func (g *GoFeatureFlag) JSONArrayVariationDetails(
 	return res, err
 }
 
-// JSONVariation return the value of the flag in map[string]interface{}.
+// JSONVariation return the value of the flag in map[string]any.
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
@@ -188,7 +188,7 @@ func (g *GoFeatureFlag) JSONVariation(
 	return res.Value, err
 }
 
-// JSONVariationDetails return the details of the evaluation for []interface{} flag.
+// JSONVariationDetails return the details of the evaluation for []any flag.
 // An error is return if you don't have init the library before calling the function.
 // If the key does not exist we return the default value.
 // Note: Use this function only if you are using multiple semaphore instances.
