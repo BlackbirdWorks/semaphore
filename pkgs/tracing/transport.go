@@ -86,10 +86,11 @@ func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 }
 
 // CloseIdleConnections closes the idle connections of the wrapped transport: [http.Client.CloseIdleConnections] looks
-// for this method on its transport, and the wrapper must not hide it.
+// for this method on its transport, and the wrapper must not hide it. It forwards to an [http.Transport], the transport
+// of every client of the relay; any other base has no idle connections that this package could know of.
 func (t *redactedTransport) CloseIdleConnections() {
-	if closer, ok := t.base.(interface{ CloseIdleConnections() }); ok {
-		closer.CloseIdleConnections()
+	if base, ok := t.base.(*http.Transport); ok {
+		base.CloseIdleConnections()
 	}
 }
 

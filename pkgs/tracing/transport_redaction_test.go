@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -248,31 +247,38 @@ func metricText(t *testing.T, reader metric.Reader) []string {
 	return texts
 }
 
-// closingTransport counts the calls of CloseIdleConnections.
-type closingTransport struct {
-	http.RoundTripper
-
-	closed *atomic.Int32
-}
-
-func (c closingTransport) CloseIdleConnections() { c.closed.Add(1) }
-
 func TestProviders_Transport_CloseIdleConnections(t *testing.T) {
 	t.Parallel()
 
+	states := make(chan http.ConnState, 8)
+
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) { states <- state }
+	server.Start()
+	t.Cleanup(server.Close)
+
 	providers, _, _ := newProviders(t)
+	client := &http.Client{Transport: providers.Transport(&http.Transport{})}
 
-	var closed atomic.Int32
+	req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL, http.NoBody)
+	require.NoError(t, reqErr)
 
-	client := &http.Client{Transport: providers.Transport(closingTransport{
-		RoundTripper: refusingTransport(), closed: &closed,
-	})}
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
 
+	// the connection is idle: closing the idle connections of the client reaches the transport below the wrapper
 	client.CloseIdleConnections()
 
-	assert.Equal(t, int32(1), closed.Load())
+	for state := range states {
+		if state == http.StateClosed {
+			break
+		}
+	}
 
-	// a base without the method is fine
+	// a base that is not an http.Transport is fine
 	plain := &http.Client{Transport: providers.Transport(urlErrorTransport{})}
 	assert.NotPanics(t, plain.CloseIdleConnections)
 }

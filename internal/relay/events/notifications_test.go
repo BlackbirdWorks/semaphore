@@ -1165,3 +1165,33 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 		})
 	}
 }
+
+// A broadcast hook that never returns holds the consumer: the shutdown ends at the deadline of its context and says so.
+func TestNotifications_Shutdown_BoundedByContext(t *testing.T) {
+	t.Parallel()
+
+	rec, lines := newLogRecorder()
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+
+	t.Cleanup(func() { close(release) })
+
+	notes, changes := startNotifications(t, &events.NotificationsConfig{
+		Logger: slog.New(rec),
+		Broadcast: func(flagruntime.Change) {
+			entered <- struct{}{}
+
+			<-release
+		},
+	})
+
+	changes <- change("a", 1)
+
+	await(t, entered, "the hook")
+
+	expired, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.NoError(t, notes.Shutdown(expired))
+	assert.Contains(t, strings.Join(lines(), "\n"), "the consumer of the changes did not stop before the end of the drain window")
+}

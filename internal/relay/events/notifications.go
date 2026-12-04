@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // DefaultNotifierQueueSize is the number of changes that wait for one notifier.
@@ -22,7 +24,9 @@ type NotificationsConfig struct {
 	Logger    *slog.Logger
 	Broadcast func(flagruntime.Change)
 	// DrainContext makes the context that bounds the drain of what a reload replaces or removes. The default is
-	// the drain timeout, counted from the call; the context of the reload does not cancel it.
+	// the drain timeout, counted from the call; the context of the reload does not cancel it. The function is called
+	// with the lifecycle lock held (the deadline starts with the closing of what left): it must return at once and
+	// must not call back into the dispatcher (Apply, Reload, Shutdown would wait for the lock it holds).
 	DrainContext DrainContextFunc
 	Builder      Builder
 	QueueSize    int
@@ -51,7 +55,7 @@ type Notifications struct {
 	// unwatch removes the shutdown that the end of the context of Start would run.
 	unwatch  func() bool
 	cfg      NotificationsConfig
-	consumer sync.WaitGroup
+	consumer ctxwait.Group
 	// mu guards the offer of a change (read) against the swap of the set (write).
 	mu sync.RWMutex
 	// lifecycle serialises Start, the swap of Apply and Shutdown. It is not held while waiting for a drain.
@@ -102,7 +106,7 @@ func (n *Notifications) Start(ctx context.Context, changes <-chan flagruntime.Ch
 
 	n.started = true
 
-	n.consumer.Add(1)
+	n.consumer.Add()
 
 	go n.consume(ctx, changes)
 
@@ -192,7 +196,12 @@ func (n *Notifications) Shutdown(ctx context.Context) error {
 	}
 
 	close(n.stop)
-	n.consumer.Wait()
+
+	// a hook that never returns (the broadcast) must not hold the shutdown past its deadline
+	if err := n.consumer.Wait(ctx); err != nil {
+		n.cfg.Logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelWarn,
+			"the consumer of the changes did not stop before the end of the drain window", slogkit.Err(err))
+	}
 
 	snap := n.state.Load()
 
