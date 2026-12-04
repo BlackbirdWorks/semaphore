@@ -1,4 +1,4 @@
-package flagruntime_test
+package segmentruntime_test
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 )
 
 // TestRunSegmentVersions_tick: a tick that cannot run ends the loop at once with one error line, and never waits; a
@@ -51,8 +52,8 @@ func TestRunSegmentVersions_tick(t *testing.T) {
 				log = nil
 			}
 
-			flagruntime.RunSegmentVersions(t.Context(), holder,
-				&flagruntime.SegmentPoll{Wait: wait, Tick: tt.tick, Logger: log})
+			segmentruntime.RunVersions(t.Context(), viewsOf(holder),
+				&segmentruntime.Poll{Wait: wait, Tick: tt.tick, Logger: log})
 
 			if tt.noLogger {
 				assert.Zero(t, waits, "the loop did not start, and nothing panicked on the missing logger")

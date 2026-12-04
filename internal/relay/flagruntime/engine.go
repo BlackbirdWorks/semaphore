@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -70,13 +71,13 @@ func WithInitialBootstrap(cfg *bootstrap.Config) Option {
 // WithSegmentStores tells the engine what the connections of the bootstrap file can serve, so that a dynamic segment
 // that names one that cannot is rejected when its generation is built. The connections are settings that need a
 // restart, so the table of the process start is the one that counts.
-func WithSegmentStores(stores SegmentStores) Option {
+func WithSegmentStores(stores segmentruntime.Stores) Option {
 	return func(e *Engine) { e.stores = stores }
 }
 
 // WithSegments tells the engine how to serve the dynamic segments: the process-level binder, the settings of the
 // resolvers and the observer that counts what they do. Without it the dynamic segments are not served.
-func WithSegments(env *SegmentEnv) Option {
+func WithSegments(env *segmentruntime.Env) Option {
 	return func(e *Engine) { e.segEnv = env }
 }
 
@@ -110,8 +111,8 @@ func WithSegments(env *SegmentEnv) Option {
 // is bounded by the number of flag sets, and no name is lost. Events still in the pending table when Run returns
 // are dropped, and the channel is closed.
 type Engine struct {
-	stores     SegmentStores
-	segEnv     *SegmentEnv
+	stores     segmentruntime.Stores
+	segEnv     *segmentruntime.Env
 	hooks      Hooks
 	builder    *Builder
 	announced  map[string]struct{}

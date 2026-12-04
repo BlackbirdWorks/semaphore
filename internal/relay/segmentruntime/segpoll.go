@@ -1,4 +1,4 @@
-package flagruntime
+package segmentruntime
 
 import (
 	"cmp"
@@ -19,8 +19,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
-// SegmentPoll configures [RunSegmentVersions].
-type SegmentPoll struct {
+// Poll configures [RunVersions].
+type Poll struct {
 	// Wait is the clock of the loop. Required.
 	Wait Wait
 	// Jitter returns a duration in [0, limit): the spread of the first poll of a binding. Nil means no spread.
@@ -48,7 +48,7 @@ type SegmentPoll struct {
 }
 
 // RandomSpread returns a random duration in [0, limit), zero for a limit that is not positive: the production source of
-// [SegmentPoll.Jitter].
+// [Poll.Jitter].
 func RandomSpread(limit time.Duration) time.Duration {
 	if limit <= 0 {
 		return 0
@@ -62,22 +62,22 @@ func RandomSpread(limit time.Duration) time.Duration {
 	return time.Duration(n.Int64())
 }
 
-// DefaultJoinTimeout bounds the wait of [RunSegmentVersions] for the passes at its end: a store call that ignores its
+// DefaultJoinTimeout bounds the wait of [RunVersions] for the passes at its end: a store call that ignores its
 // context must not keep the relay from stopping.
 const DefaultJoinTimeout = 5 * time.Second
 
-// RunSegmentVersions refreshes the dynamic segments of the current runtime every tick, off the request path, until ctx
-// ends (or Wait fails): it reads the version keys of the lookup segments and refreshes the holders of the snapshot
-// segments. Each distinct binding is polled once when its interval is due, however many flag sets use it. The bindings
-// of one connection are polled in order in a pass of their own; the loop never waits for a pass, and a connection whose
-// pass still runs is skipped, so a store that hangs delays no other connection and there is at most one pass for each
-// connection. Each holder refresh has its own deadline ([DefaultPullTimeout]). A pass that runs for more than twice
-// that deadline is hung (a store call that ignores its context): it is logged once, the connection counts as down, and
-// the sets that nothing refreshes answer STALE after three intervals. The time of the loop is the sum of the ticks it
-// waited, so it needs no wall clock and a test that drives Wait drives the polls. The loop is owned by the run context
-// of the relay; the passes end with it, and it returns after them, or after [SegmentPoll.JoinTimeout] for a pass that
-// does not end.
-func RunSegmentVersions(ctx context.Context, holder *Holder, poll *SegmentPoll) {
+// RunVersions refreshes the dynamic segments of the views that views returns (the ones of the current runtime) every
+// tick, off the request path, until ctx ends (or Wait fails): it reads the version keys of the lookup segments and
+// refreshes the holders of the snapshot segments. Each distinct binding is polled once when its interval is due,
+// however many flag sets use it. The bindings of one connection are polled in order in a pass of their own; the loop
+// never waits for a pass, and a connection whose pass still runs is skipped, so a store that hangs delays no other
+// connection and there is at most one pass for each connection. Each holder refresh has its own deadline
+// ([DefaultPullTimeout]). A pass that runs for more than twice that deadline is hung (a store call that ignores its
+// context): it is logged once, the connection counts as down, and the sets that nothing refreshes answer STALE after
+// three intervals. The time of the loop is the sum of the ticks it waited, so it needs no wall clock and a test that
+// drives Wait drives the polls. The loop is owned by the run context of the relay; the passes end with it, and it
+// returns after them, or after [Poll.JoinTimeout] for a pass that does not end.
+func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 	run := &passRunner{poll: poll, running: map[string]*passState{}, hung: map[string]bool{}, down: map[string]bool{}}
 	known := map[*segBinding]struct{}{}
 	now := time.Unix(0, 0)
@@ -94,7 +94,7 @@ func RunSegmentVersions(ctx context.Context, holder *Holder, poll *SegmentPoll) 
 		now = now.Add(poll.Tick)
 		run.clock.Store(now.UnixNano())
 
-		bindings := holder.Load().liveBindings()
+		bindings := liveBindings(views())
 		due := map[string][]*segBinding{}
 		byConn := map[string][]*segBinding{}
 		live := make(map[*segBinding]struct{}, len(bindings))
@@ -144,7 +144,7 @@ type passState struct {
 
 // passRunner starts the passes of the loop and keeps what they share.
 type passRunner struct {
-	poll    *SegmentPoll
+	poll    *Poll
 	running map[string]*passState // only the loop touches the map
 	hung    map[string]bool       // only the loop touches hung and down: it is the one place that commits the state
 	down    map[string]bool
@@ -296,7 +296,7 @@ func (r *passRunner) report(ctx context.Context, name string, bindings []*segBin
 }
 
 // reportConnection logs the change of the state of a connection and passes it to OnConnection.
-func (p *SegmentPoll) reportConnection(ctx context.Context) func(string, bool) {
+func (p *Poll) reportConnection(ctx context.Context) func(string, bool) {
 	return func(name string, down bool) {
 		if p.Logger != nil {
 			if down {
@@ -313,17 +313,12 @@ func (p *SegmentPoll) reportConnection(ctx context.Context) func(string, bool) {
 	}
 }
 
-// DynamicSegmentNames returns the sorted, distinct names of the dynamic segments that the flag sets of the runtime
-// serve.
-func (r *Runtime) DynamicSegmentNames() []string {
+// Names returns the sorted, distinct names of the dynamic segments that the views serve.
+func Names(views []*View) []string {
 	seen := map[string]struct{}{}
 
-	for _, set := range r.FlagSets {
-		if set.Segments == nil || set.Segments.View == nil {
-			continue
-		}
-
-		for _, group := range set.Segments.View.groups {
+	for _, view := range views {
+		for _, group := range view.groups {
 			for _, name := range slices.Concat(group.lookups, group.snapshots) {
 				seen[name] = struct{}{}
 			}
@@ -333,19 +328,14 @@ func (r *Runtime) DynamicSegmentNames() []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// liveBindings returns the distinct bindings that the flag sets of the runtime use, in a stable order.
-func (r *Runtime) liveBindings() []*segBinding {
+// liveBindings returns the distinct bindings that the views use, in the order of the views.
+func liveBindings(views []*View) []*segBinding {
 	seen := map[*segBinding]struct{}{}
 
 	var out []*segBinding
 
-	for _, name := range slices.Sorted(maps.Keys(r.FlagSets)) {
-		set := r.FlagSets[name]
-		if set.Segments == nil || set.Segments.View == nil {
-			continue
-		}
-
-		for _, group := range set.Segments.View.groups {
+	for _, view := range views {
+		for _, group := range view.groups {
 			if _, dup := seen[group.bind]; !dup {
 				seen[group.bind] = struct{}{}
 				out = append(out, group.bind)
@@ -356,20 +346,20 @@ func (r *Runtime) liveBindings() []*segBinding {
 	return out
 }
 
-// SegmentConnections returns the names of the connections that the flag sets of the runtime use, sorted. A connection
-// that an earlier generation bound and this one does not use is not in it.
-func (r *Runtime) SegmentConnections() []string {
+// ConnectionNames returns the names of the connections that the views use, sorted. A connection that an earlier
+// generation bound and these views do not use is not in it.
+func ConnectionNames(views []*View) []string {
 	names := map[string]struct{}{}
 
-	for _, b := range r.liveBindings() {
+	for _, b := range liveBindings(views) {
 		names[b.connection] = struct{}{}
 	}
 
 	return slices.Sorted(maps.Keys(names))
 }
 
-// SegmentBindingsStatus is the shared bindings of the dynamic segments that the runtime serves.
-type SegmentBindingsStatus struct {
+// BindingsStatus is the shared bindings of the dynamic segments that the views serve.
+type BindingsStatus struct {
 	// Connections is the state of the held sets of each connection, sorted by name.
 	Connections []ConnectionSnapshots `json:"connections,omitempty"`
 	// Breakers is the number of segments whose circuit breaker is open or half open, for each connection that has
@@ -444,10 +434,10 @@ func breakerCounts(bindings []*segBinding) []ConnectionBreakers {
 	return out
 }
 
-// SegmentBindings reads the state of the bindings of the runtime. It calls no store.
-func (r *Runtime) SegmentBindings() SegmentBindingsStatus {
-	bindings := r.liveBindings()
-	out := SegmentBindingsStatus{Live: len(bindings)}
+// Bindings reads the state of the bindings that the views use. It calls no store.
+func Bindings(views []*View) BindingsStatus {
+	bindings := liveBindings(views)
+	out := BindingsStatus{Live: len(bindings)}
 	byConn := map[string]*ConnectionSnapshots{}
 
 	out.Breakers = breakerCounts(bindings)
@@ -489,7 +479,7 @@ func (r *Runtime) SegmentBindings() SegmentBindingsStatus {
 
 // RefreshVersions polls the bindings of the view that are due at now: one step of the loop for one view, off the
 // request path. The error joins the failures; a segment whose version cannot be read keeps its version.
-func (v *SegmentView) RefreshVersions(ctx context.Context, now time.Time) error {
+func (v *View) RefreshVersions(ctx context.Context, now time.Time) error {
 	if v == nil {
 		return nil
 	}

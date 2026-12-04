@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -64,10 +65,10 @@ type Built struct {
 type BuilderOptions struct {
 	// SegmentStores tells what the connections of the bootstrap file can serve: a dynamic segment is checked against
 	// it when its segments object is read. Nil means the connections are not known and are not checked.
-	SegmentStores SegmentStores
+	SegmentStores segmentruntime.Stores
 	// Segments binds the served dynamic segments to the providers of the process. The zero value serves none: they
 	// answer not a member, NOT_CONFIGURED.
-	Segments *SegmentEnv
+	Segments *segmentruntime.Env
 	// OnParse is called once for every object that is parsed (not for an object served from the cache).
 	OnParse func(ParseEvent)
 	// Now returns the time of a build: when an object left the state ok. Nil means

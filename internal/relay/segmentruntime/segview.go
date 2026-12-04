@@ -1,4 +1,4 @@
-package flagruntime
+package segmentruntime
 
 import (
 	"context"
@@ -38,20 +38,20 @@ type BoundDefinition struct {
 // definition is not served without a Source, a version key needs a Versioner).
 type Binding = segment.StoreCapabilities
 
-// SegmentBinder gives a generation the providers of the process: one connection serves the definitions of any number
+// Binder gives a generation the providers of the process: one connection serves the definitions of any number
 // of generations, and nothing here depends on a kind of store. Bind must not block and must not fail for a store that
 // is down: the lookups of such a binding are Unknown until the store is back.
-type SegmentBinder interface {
+type Binder interface {
 	// Bind returns the binding of the definitions on the named connection. A missing key of the store is read as
 	// missing says.
 	Bind(connection string, missing segment.MissingKey, defs []BoundDefinition) (*Binding, error)
 }
 
-// SegmentView is the dynamic segments of one generation of a flag set: each served definition is bound to the binding
+// View is the dynamic segments of one generation of a flag set: each served definition is bound to the binding
 // of its segments object (see [segBinding]), which every flag set and every generation that uses the object shares. The
 // view is built off to the side with the flag set, swapped in with it and carried over by pointer while the flag set
 // is. It holds no connection: dropping it releases what nothing else references.
-type SegmentView struct {
+type View struct {
 	segment.NoCapabilities
 
 	// tracing are the providers of that span; not enabled means the global tracer provider of the process.
@@ -69,14 +69,14 @@ type viewGroup struct {
 	snapshots []string
 }
 
-// SegmentEnv is what a build needs to bind dynamic segments: the process-level binder, the resolver settings of the
+// Env is what a build needs to bind dynamic segments: the process-level binder, the resolver settings of the
 // bootstrap file and the observer of the resolvers. The zero value serves no dynamic segment.
-type SegmentEnv struct {
+type Env struct {
 	// Tracing are the providers of the span of the lookups, as values. Not enabled, the span comes from the global
 	// tracer provider (what Traced always did).
 	Tracing tracing.Providers
 	// Binder gives the providers. Nil means no dynamic segment is served.
-	Binder SegmentBinder
+	Binder Binder
 	// Observer (optional) receives what the resolvers do; one value for the process.
 	Observer resolver.Observer
 	// ObserverFor (optional) gives the observer of the resolvers of one connection; it wins over Observer.
@@ -90,7 +90,8 @@ type SegmentEnv struct {
 	Traced bool
 }
 
-func (e *SegmentEnv) enabled() bool { return e != nil && e.Binder != nil }
+// Enabled reports whether the environment serves dynamic segments: it has a binder.
+func (e *Env) Enabled() bool { return e != nil && e.Binder != nil }
 
 func durationOr(p *bootstrap.Duration) time.Duration {
 	if p == nil {
@@ -110,7 +111,51 @@ func intOr(p *int) int {
 
 func boolOr(p *bool) bool { return p != nil && *p }
 
-func (e *SegmentEnv) options(connection string) *resolver.Options {
+// Failure is a dynamic segment that [Env.NewView] could not serve, and why. The segment stays unserved.
+type Failure struct {
+	// Err says why: the binder failed for the connection, or the binding refuses the definition.
+	Err error
+	// Name is the name of the segment.
+	Name string
+}
+
+// NewView binds the named dynamic segments of a flag set: each name takes the binding of the segments object that
+// defines it (caches maps a name to the [Cache] of that object), built once for the object and shared by every flag
+// set and generation, so a flag set binds nothing of its own. The names are the served ones (dynamic, not rejected), in
+// the order the failures should come back. A name that cannot be bound is a [Failure] and stays unserved. The view is
+// nil when no name is served; the live map holds the holders of the snapshot segments, for the catalog.
+func (e *Env) NewView(names []string, caches map[string]*Cache) (*View, map[string]segment.Live, []Failure) {
+	var failures []Failure
+
+	bindings := map[string]*segBinding{}
+
+	for _, name := range names {
+		b, err := caches[name].binding(name)
+		if err != nil {
+			failures = append(failures, Failure{Name: name, Err: err})
+
+			continue
+		}
+
+		if refusal, refused := b.refused[name]; refused {
+			failures = append(failures, Failure{Name: name, Err: refusal})
+
+			continue
+		}
+
+		bindings[name] = b
+	}
+
+	view, live := newSegmentView(bindings)
+	if view != nil {
+		view.traced = e.Traced
+		view.tracing = e.Tracing
+	}
+
+	return view, live, failures
+}
+
+func (e *Env) options(connection string) *resolver.Options {
 	opts := &resolver.Options{Observer: e.Observer}
 	if e.ObserverFor != nil {
 		opts.Observer = e.ObserverFor(connection)
@@ -131,7 +176,7 @@ func (e *SegmentEnv) options(connection string) *resolver.Options {
 }
 
 // tuning is the settings of a segment: the process default and what the cache block of the definition says.
-func (e *SegmentEnv) tuning(cache *flagspec.SegmentCache) resolver.SegmentOptions {
+func (e *Env) tuning(cache *flagspec.SegmentCache) resolver.SegmentOptions {
 	var out resolver.SegmentOptions
 
 	if e.Resolver != nil {
@@ -161,9 +206,9 @@ func (e *SegmentEnv) tuning(cache *flagspec.SegmentCache) resolver.SegmentOption
 
 // newSegmentView groups the served names of a flag set by binding. The names that have no binding are returned as
 // errors by name; they stay unserved. The live answers of the snapshot segments are returned for the catalog.
-func newSegmentView(bindings map[string]*segBinding) (*SegmentView, map[string]segment.Live) {
+func newSegmentView(bindings map[string]*segBinding) (*View, map[string]segment.Live) {
 	byBinding := map[*segBinding]*viewGroup{}
-	view := &SegmentView{byName: map[string]*viewGroup{}}
+	view := &View{byName: map[string]*viewGroup{}}
 	live := map[string]segment.Live{}
 
 	for name, b := range bindings {
@@ -247,7 +292,7 @@ func versionOf(def *flagspec.SegmentDefinition) *flagspec.SegmentVersion {
 func versionKey(def *flagspec.SegmentDefinition) string { return versionOf(def).Key }
 
 // Serves reports whether the view answers the segment.
-func (v *SegmentView) Serves(name string) bool {
+func (v *View) Serves(name string) bool {
 	if v == nil {
 		return false
 	}
@@ -259,7 +304,7 @@ func (v *SegmentView) Serves(name string) bool {
 
 // Contains implements [segment.Provider]: the lookups go to the resolver of their segment, one call for each
 // connection that they reach. A lookup of a segment the view does not serve stays Unknown.
-func (v *SegmentView) Contains(ctx context.Context, lookups []segment.Lookup) error {
+func (v *View) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	if v == nil || len(lookups) == 0 {
 		return nil
 	}
@@ -309,7 +354,7 @@ func (v *SegmentView) Contains(ctx context.Context, lookups []segment.Lookup) er
 
 // Health returns the number of served segments that are healthy, then the number whose store failed on the last call
 // or whose breaker is open.
-func (v *SegmentView) Health() (int, int) {
+func (v *View) Health() (int, int) {
 	if v == nil {
 		return 0, 0
 	}
@@ -343,7 +388,7 @@ func (v *SegmentView) Health() (int, int) {
 }
 
 // Connections returns the names of the connections that the view uses, sorted.
-func (v *SegmentView) Connections() []string {
+func (v *View) Connections() []string {
 	if v == nil {
 		return nil
 	}
@@ -362,7 +407,7 @@ func (v *SegmentView) Connections() []string {
 }
 
 // serveAll reports whether the view serves the segment of every lookup. It does not allocate.
-func (v *SegmentView) serveAll(lookups []segment.Lookup) bool {
+func (v *View) serveAll(lookups []segment.Lookup) bool {
 	for i := range lookups {
 		if _, ok := v.byName[lookups[i].Segment]; !ok {
 			return false

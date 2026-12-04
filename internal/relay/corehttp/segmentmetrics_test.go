@@ -15,10 +15,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 )
 
 // series reads one series of a family of the metrics of the relay by one label; false when there is none.
@@ -236,7 +236,7 @@ func TestSegmentCollector_BreakerState(t *testing.T) {
 	t.Parallel()
 
 	src := fixedStatus{status: &relaycore.Status{Segments: relaycore.SegmentsStatus{
-		Bindings: flagruntime.SegmentBindingsStatus{Breakers: []flagruntime.ConnectionBreakers{
+		Bindings: segmentruntime.BindingsStatus{Breakers: []segmentruntime.ConnectionBreakers{
 			{Connection: "audiences", Open: 2, HalfOpen: 1},
 			{Connection: "staff"},
 		}},

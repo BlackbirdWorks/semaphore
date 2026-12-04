@@ -194,6 +194,7 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "internal/relay/configsync", Layer: layerCore},
 		{Path: "internal/relay/modeldocs", Layer: layerCore},
 		{Path: "internal/relay/segmentobs", Layer: layerCore},
+		{Path: "internal/relay/segmentruntime", Layer: layerCore},
 		// the connections of the segment stores: a core that knows no client library, one adapter package per kind
 		{Path: pkgSegStore, Layer: layerCore},
 		{Path: pkgSegStore + "/dialkit", Layer: layerCore},

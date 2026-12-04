@@ -47,7 +47,7 @@ domain; the `support` layer of shared helpers sits between ports and core). Noth
 | `pkgs` | Small shared helpers (context waits, jitter, HTTP clients, URL redaction) that know nothing of the application. |
 | `domain` | The flag model, the evaluation, the rules engine, the segment model and the `flagspec` documents. |
 | `ports` | The interfaces the core owns: `retriever`, `exporter`, `notifier`, the change source `flagsource`, the object store. |
-| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, the segment admin package `segmentadmin`, and `internal/relay/segmentstore` (the connections of the segment stores and the `Kind` port). |
+| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, the segment admin package `segmentadmin`, `internal/relay/segmentstore` (the connections of the segment stores and the `Kind` port), and `internal/relay/segmentruntime` (the dynamic segments of the runtime: bindings, views, version poll; `flagruntime` imports it, never the reverse). |
 | `support` | Helpers that several adapters share and that name no adapter. |
 | `adapters` | One implementation of a port on one client library or protocol, one package each. |
 | `app` | The binaries and the builders that choose an adapter for a connection. |

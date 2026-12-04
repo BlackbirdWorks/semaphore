@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
@@ -43,7 +43,7 @@ var (
 // a generation to a provider that reads through the client; closing the provider of a generation never closes it.
 type Handle interface {
 	// Bind returns the binding of the definitions, with a missing key read as missing says.
-	Bind(missing segment.MissingKey, defs []flagruntime.BoundDefinition) (*flagruntime.Binding, error)
+	Bind(missing segment.MissingKey, defs []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error)
 	// Close closes the client.
 	Close() error
 }
@@ -79,9 +79,9 @@ type ConnectionState struct {
 // Connections owns the stores of the process: one client for each connection of the bootstrap file that a valid
 // dynamic definition uses, dialled when it is first needed, by the loop of [Connections.Run], and closed by
 // [Connections.Shutdown]. A store that is down never stops the relay: its segments answer not a member, STORE_ERROR,
-// until it is back. It is a [flagruntime.SegmentStores] and a [flagruntime.SegmentBinder].
+// until it is back. It is a [segmentruntime.Stores] and a [segmentruntime.Binder].
 type Connections struct {
-	flagruntime.StoreTable
+	segmentruntime.StoreTable
 
 	conns map[string]*connection
 	log   *slog.Logger
@@ -191,11 +191,11 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 	return out
 }
 
-// Bind implements [flagruntime.SegmentBinder]. It marks the connection as needed and returns at once: the lookups
+// Bind implements [segmentruntime.Binder]. It marks the connection as needed and returns at once: the lookups
 // are answered when the connection is up.
 func (c *Connections) Bind(
-	connection string, missing segment.MissingKey, defs []flagruntime.BoundDefinition,
-) (*flagruntime.Binding, error) {
+	connection string, missing segment.MissingKey, defs []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
 	conn, ok := c.conns[connection]
 	if !ok {
 		if _, known := c.StoreTable[connection]; known {
@@ -214,7 +214,7 @@ func (c *Connections) Bind(
 
 	lazy := &lazyBinding{conn: conn, missing: missing, defs: defs}
 
-	return &flagruntime.Binding{Provider: lazy, Versioner: lazy, Source: lazy}, nil
+	return &segmentruntime.Binding{Provider: lazy, Versioner: lazy, Source: lazy}, nil
 }
 
 // Run dials the connections that are needed and not connected, now and every retry interval, until ctx ends. It is
@@ -318,9 +318,9 @@ func (c *Connections) Shutdown(ctx context.Context) error {
 // connection is up, and answers ErrNotConnected before.
 type lazyBinding struct {
 	conn    *connection
-	inner   atomic.Pointer[flagruntime.Binding]
+	inner   atomic.Pointer[segmentruntime.Binding]
 	missing segment.MissingKey
-	defs    []flagruntime.BoundDefinition
+	defs    []segmentruntime.BoundDefinition
 }
 
 // The binding states every capability that a store of a connection can have: the compiler checks that it has each.
@@ -570,7 +570,7 @@ func (c *connection) await(ctx context.Context) error {
 	return nil
 }
 
-func (l *lazyBinding) get(ctx context.Context) (*flagruntime.Binding, error) {
+func (l *lazyBinding) get(ctx context.Context) (*segmentruntime.Binding, error) {
 	if b := l.inner.Load(); b != nil {
 		return b, nil
 	}

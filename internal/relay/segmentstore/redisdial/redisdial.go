@@ -13,7 +13,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -191,8 +191,8 @@ func serverReplied(err error) bool {
 // Bind implements [segmentstore.Handle].
 func (h *redisHandle) Bind(
 	missing segment.MissingKey,
-	defs []flagruntime.BoundDefinition,
-) (*flagruntime.Binding, error) {
+	defs []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
 	segs := make(map[string]redissegment.SegmentOptions, len(defs))
 	for _, def := range defs {
 		segs[def.Name] = redissegment.SegmentOptions{
@@ -212,7 +212,7 @@ func (h *redisHandle) Bind(
 		return nil, fmt.Errorf("redis provider: %w", err)
 	}
 
-	return &flagruntime.Binding{Provider: prov, Versioner: prov, Source: prov}, nil
+	return &segmentruntime.Binding{Provider: prov, Versioner: prov, Source: prov}, nil
 }
 
 // Close implements [segmentstore.Handle].

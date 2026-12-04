@@ -1,10 +1,6 @@
 package flagruntime_test
 
 import (
-	"context"
-	"iter"
-	"log/slog"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,57 +8,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
-
-// lookupStore serves the lookup mode only, snapshotStore the snapshot mode only, bothStore both.
-func lookupStore() segment.StoreCapabilities {
-	return segment.StoreCapabilities{Provider: lookupProvider{}}
-}
-
-func snapshotStore() segment.StoreCapabilities {
-	return segment.StoreCapabilities{Source: snapshotProvider{}, Versioner: snapshotProvider{}}
-}
-
-func bothStore() segment.StoreCapabilities {
-	return segment.StoreCapabilities{
-		Provider:  lookupProvider{},
-		Source:    snapshotProvider{},
-		Versioner: snapshotProvider{},
-	}
-}
-
-type (
-	lookupProvider   struct{ segment.NoCapabilities }
-	snapshotProvider struct{}
-)
-
-func (lookupProvider) Contains(context.Context, []segment.Lookup) error { return nil }
-
-func (snapshotProvider) Version(context.Context, string) (string, error) { return "", nil }
-
-func (snapshotProvider) Members(context.Context, string) iter.Seq2[string, error] {
-	return func(func(string, error) bool) {}
-}
-
-const (
-	rejectedNoticePrefix = "the dynamic definitions that the connections cannot serve are rejected, " +
-		"the others are applied: "
-	connAudiences = "audiences"
-	tablePresent  = "present"
-	tableAbsent   = "absent"
-	kindRedis     = "redis"
-)
-
-func audienceDoc(connection, mode string) string {
-	def := "  - name: audience\n    connection: " + connection + "\n"
-	if mode != "" {
-		def += "    mode: " + mode + "\n"
-	}
-
-	return segHeader + "  - name: beta\n    members: [alice]\n" + def
-}
 
 // A dynamic definition is checked against the connections of the bootstrap file when its segments object is read: the
 // connection is there, its kind serves segments, and it serves the mode of the definition. A definition that fails is
@@ -72,12 +21,12 @@ func audienceDoc(connection, mode string) string {
 func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 	t.Parallel()
 
-	redis := func(store segment.StoreCapabilities) flagruntime.StoreTable {
-		return flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: store}}
+	redis := func(store segment.StoreCapabilities) segmentruntime.StoreTable {
+		return segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: store}}
 	}
 
 	tests := []struct {
-		stores        flagruntime.SegmentStores
+		stores        segmentruntime.Stores
 		name          string
 		doc           string
 		wantNotice    string
@@ -105,7 +54,7 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 		},
 		{
 			name:         "kind that serves no segment",
-			stores:       flagruntime.StoreTable{connAudiences: {Kind: "s3"}},
+			stores:       segmentruntime.StoreTable{connAudiences: {Kind: "s3"}},
 			doc:          audienceDoc(connAudiences, ""),
 			wantObjState: flagruntime.ObjectOK, wantServed: true, wantRejected: 1,
 			wantNotice: `segments[1].connection: "audiences" is a "s3" connection, which cannot serve segments`,
@@ -201,7 +150,7 @@ func TestBuilderChecksDynamicDefinitions(t *testing.T) {
 func TestARejectedDynamicDefinitionAnswersNotConfigured(t *testing.T) {
 	t.Parallel()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	built := buildAndCommit(t, builder, content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(useFlagsYAML)),
@@ -265,7 +214,7 @@ func TestARejectedDynamicDefinitionAnswersNotConfigured(t *testing.T) {
 func TestRejectionsAreReportedOnceAndCounted(t *testing.T) {
 	t.Parallel()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	all := objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
@@ -346,73 +295,5 @@ func TestRejectionsAreReportedOnceAndCounted(t *testing.T) {
 		require.Contains(t, built.Runtime.FlagSets, "a", step.name)
 		assert.Equal(t, step.wantCounts, *built.Runtime.Status.FlagSets["a"].Segments, step.name)
 		assert.Equal(t, flagruntime.StateServing, built.Runtime.FlagSets["a"].State, step.name)
-	}
-}
-
-// The engine logs the definitions that the connections cannot serve once, with the reason, when the generation that
-// met them is built, and does not log them again for the generations that carry the same content.
-func TestEngineLogsRejectedDefinitionsOnce(t *testing.T) {
-	t.Parallel()
-
-	handler := newRecordingHandler()
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
-	harness := newRigLogger(t, slog.New(handler), flagruntime.Hooks{}, flagruntime.WithSegmentStores(stores))
-	harness.start()
-
-	all := objs{
-		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
-		"f2":      flagsObj(1, "z"),
-		segObject: segObj(audienceDoc(connAudiences, "")),
-		setsName:  withSegmentSources(t),
-	}
-
-	harness.feed(content(1, all))
-
-	bad := all.with(objs{segObject: segObj(audienceDoc("nowhere", ""))})
-	harness.feed(content(2, bad))
-	harness.feed(content(3, bad.with(objs{"f2": flagsObj(2, "z")})))
-
-	rejected := 0
-
-	for record := range strings.SplitSeq(handler.text(), "\n") {
-		if !strings.HasPrefix(record, "dynamic segment definitions rejected") {
-			continue
-		}
-
-		rejected++
-
-		assert.Contains(t, record, "object="+segObject)
-		assert.Contains(t, record, "generation=2")
-		assert.Contains(t, record, "definitions=1")
-		assert.Contains(t, record, `segments[1].connection: "nowhere" is not a connection of the bootstrap file`)
-	}
-
-	assert.Equal(t, 1, rejected, "one record for the content, not one for each generation")
-}
-
-// A StoreTable answers for the connections it holds.
-func TestStoreTable(t *testing.T) {
-	t.Parallel()
-
-	table := flagruntime.StoreTable{tablePresent: {Kind: kindRedis, Capabilities: bothStore()}}
-
-	tests := []struct {
-		name      string
-		conn      string
-		wantKind  string
-		wantFound bool
-	}{
-		{name: tablePresent, conn: tablePresent, wantKind: kindRedis, wantFound: true},
-		{name: tableAbsent, conn: tableAbsent},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			facts, found := table.SegmentStore(tt.conn)
-			assert.Equal(t, tt.wantFound, found)
-			assert.Equal(t, tt.wantKind, facts.Kind)
-		})
 	}
 }

@@ -16,7 +16,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
@@ -60,7 +60,7 @@ type fakeHandle struct {
 	noSource    bool
 }
 
-func (h *fakeHandle) Bind(segment.MissingKey, []flagruntime.BoundDefinition) (*flagruntime.Binding, error) {
+func (h *fakeHandle) Bind(segment.MissingKey, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	h.binds.Add(1)
 
 	if h.bindErr != nil {
@@ -68,7 +68,7 @@ func (h *fakeHandle) Bind(segment.MissingKey, []flagruntime.BoundDefinition) (*f
 	}
 
 	if h.noVersioner {
-		return &flagruntime.Binding{Provider: h.source}, nil
+		return &segmentruntime.Binding{Provider: h.source}, nil
 	}
 
 	var source segment.SnapshotSource
@@ -76,7 +76,7 @@ func (h *fakeHandle) Bind(segment.MissingKey, []flagruntime.BoundDefinition) (*f
 		source = h.source
 	}
 
-	return &flagruntime.Binding{Provider: h.source, Versioner: h.source, Source: source}, nil
+	return &segmentruntime.Binding{Provider: h.source, Versioner: h.source, Source: source}, nil
 }
 
 func (h *fakeHandle) Close() error {
@@ -173,7 +173,11 @@ func TestConnectionsRun(t *testing.T) {
 		},
 	})
 
-	binding, err := conns.Bind(connCache, segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	binding, err := conns.Bind(
+		connCache,
+		segment.MissingNotMember,
+		[]segmentruntime.BoundDefinition{{Name: segAudience}},
+	)
 	require.NoError(t, err)
 
 	lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}}
@@ -241,7 +245,7 @@ func TestConnectionsRunDialsAtOnceWhenBound(t *testing.T) {
 	})
 
 	// a connection that fails shows that the first pass of the loop ran
-	_, err := conns.Bind(connFast, segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	_, err := conns.Bind(connFast, segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -262,7 +266,7 @@ func TestConnectionsRunDialsAtOnceWhenBound(t *testing.T) {
 		"the first pass ran, and the other connection was idle")
 	require.Equal(t, "idle", stateOf(conns, connCache))
 
-	_, err = conns.Bind(connCache, segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	_, err = conns.Bind(connCache, segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	require.Eventually(t, func() bool { return stateOf(conns, connCache) == stateConnected }, waitFor, tick,
@@ -362,13 +366,13 @@ func TestConnectionsBindingEdges(t *testing.T) {
 
 	tests := []struct {
 		handle          *fakeHandle
-		check           func(t *testing.T, binding *flagruntime.Binding)
+		check           func(t *testing.T, binding *segmentruntime.Binding)
 		wantShutdownErr error
 		name            string
 	}{
 		{
 			name: "no version source", handle: &fakeHandle{noVersioner: true},
-			check: func(t *testing.T, binding *flagruntime.Binding) {
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
 				t.Helper()
 
 				_, err := binding.Versioner.Version(t.Context(), segAudience)
@@ -377,7 +381,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 		},
 		{
 			name: "members of a set", handle: &fakeHandle{},
-			check: func(t *testing.T, binding *flagruntime.Binding) {
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
 				t.Helper()
 
 				var got []string
@@ -393,7 +397,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 		},
 		{
 			name: "members of a store that cannot list them", handle: &fakeHandle{noSource: true},
-			check: func(t *testing.T, binding *flagruntime.Binding) {
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
 				t.Helper()
 
 				var errs []error
@@ -408,7 +412,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 		},
 		{
 			name: "provider without health", handle: &fakeHandle{},
-			check: func(t *testing.T, binding *flagruntime.Binding) {
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
 				t.Helper()
 
 				lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}}
@@ -421,7 +425,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 		},
 		{
 			name: "no traffic yet", handle: &fakeHandle{},
-			check: func(t *testing.T, binding *flagruntime.Binding) {
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
 				t.Helper()
 
 				reporter := binding.Provider.Capabilities().Health
@@ -431,7 +435,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 		},
 		{
 			name: "bind fails", handle: &fakeHandle{bindErr: errDial},
-			check: func(t *testing.T, binding *flagruntime.Binding) {
+			check: func(t *testing.T, binding *segmentruntime.Binding) {
 				t.Helper()
 
 				lookups := []segment.Lookup{{Segment: segAudience, ID: memberAlice}}
@@ -441,7 +445,7 @@ func TestConnectionsBindingEdges(t *testing.T) {
 		},
 		{
 			name: "close fails", handle: &fakeHandle{closeErr: errDial}, wantShutdownErr: errDial,
-			check: func(*testing.T, *flagruntime.Binding) {},
+			check: func(*testing.T, *segmentruntime.Binding) {},
 		},
 	}
 
@@ -608,7 +612,7 @@ func newGatedDial() *gatedDial {
 }
 
 // runGated starts the loop with a gated dialer for the connection and binds a generation to it.
-func runGated(t *testing.T, gated *gatedDial) *flagruntime.Binding {
+func runGated(t *testing.T, gated *gatedDial) *segmentruntime.Binding {
 	t.Helper()
 
 	// the wait never ends by itself: these tests end it by the dial or by the context
@@ -622,7 +626,7 @@ func runGated(t *testing.T, gated *gatedDial) *flagruntime.Binding {
 // its first pass, so that a test can look up before the loop runs. timer replaces the timer of the wait (nil: real).
 func gatedRig(
 	t *testing.T, gated *gatedDial, conn string, timer func(time.Duration) <-chan time.Time,
-) (*flagruntime.Binding, func()) {
+) (*segmentruntime.Binding, func()) {
 	t.Helper()
 
 	// a probe connection shows that the loop runs: it is dialled by the first pass
@@ -646,7 +650,7 @@ func gatedRig(
 	_, err := conns.Bind(connFast, segment.MissingNotMember, nil)
 	require.NoError(t, err)
 
-	binding, err := conns.Bind(conn, segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	binding, err := conns.Bind(conn, segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	start := func() {
@@ -676,7 +680,7 @@ type lookupResult struct {
 }
 
 // lookupAsync runs one lookup and reports its result.
-func lookupAsync(ctx context.Context, binding *flagruntime.Binding) <-chan lookupResult {
+func lookupAsync(ctx context.Context, binding *segmentruntime.Binding) <-chan lookupResult {
 	out := make(chan lookupResult, 1)
 
 	go func() {
@@ -814,7 +818,11 @@ func BenchmarkLookupOnAConnectedStore(b *testing.B) {
 		<-done
 	})
 
-	binding, err := conns.Bind(connCache, segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	binding, err := conns.Bind(
+		connCache,
+		segment.MissingNotMember,
+		[]segmentruntime.BoundDefinition{{Name: segAudience}},
+	)
 	require.NoError(b, err)
 
 	gated.release <- nil

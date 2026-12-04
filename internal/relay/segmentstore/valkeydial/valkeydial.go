@@ -15,7 +15,7 @@ import (
 	metricnoop "go.opentelemetry.io/otel/metric/noop"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -160,8 +160,8 @@ func valkeyTracing(providers tracing.Providers) []valkeyotel.Option {
 // Bind implements [segmentstore.Handle].
 func (h *valkeyHandle) Bind(
 	missing segment.MissingKey,
-	defs []flagruntime.BoundDefinition,
-) (*flagruntime.Binding, error) {
+	defs []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
 	segs := make(map[string]valkeysegment.SegmentOptions, len(defs))
 	for _, def := range defs {
 		segs[def.Name] = valkeysegment.SegmentOptions{
@@ -179,7 +179,7 @@ func (h *valkeyHandle) Bind(
 		return nil, fmt.Errorf("valkey provider: %w", err)
 	}
 
-	return &flagruntime.Binding{Provider: prov, Versioner: prov, Source: prov}, nil
+	return &segmentruntime.Binding{Provider: prov, Versioner: prov, Source: prov}, nil
 }
 
 // Close implements [segmentstore.Handle].

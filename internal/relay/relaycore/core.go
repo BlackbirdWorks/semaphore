@@ -28,6 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore/internal/reloadstats"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -43,7 +44,7 @@ type Deps struct {
 	// Scheduler replaces the timer of the polling loop of the change source (tests drive the passes with it).
 	Scheduler polling.Scheduler
 	// SegmentWait replaces the timer of the watcher of the version keys of the dynamic segments; nil is a timer.
-	SegmentWait flagruntime.Wait
+	SegmentWait segmentruntime.Wait
 	// Jitter replaces the random source of the change source: it returns a value in [0, 1).
 	Jitter func() float64
 	// TunePolling changes the configuration of the change source after it was made from the bootstrap file.
@@ -176,7 +177,7 @@ type Core struct {
 	segs *segmentstore.Connections
 	svc  *flagdef.Service
 	// segWait is the timer of the watcher of the version keys.
-	segWait flagruntime.Wait
+	segWait segmentruntime.Wait
 	// jitter is the serialized source of Deps.Jitter, nil when there is none.
 	jitter func() float64
 	// segJitter spreads the first poll of each binding of the dynamic segments.
