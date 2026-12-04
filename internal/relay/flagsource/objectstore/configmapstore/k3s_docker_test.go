@@ -56,8 +56,9 @@ func startCluster(t *testing.T) *cluster {
 			Image:        k3sImage,
 			ExposedPorts: []string{"6443/tcp"},
 			Cmd: []string{
-				"server", "--disable=traefik", "--disable=servicelb", "--disable=metrics-server", "--disable=coredns",
-				"--disable-network-policy", "--disable-helm-controller",
+				// the API server and its store only: no kubelet, so no cgroup or container runtime of the host is needed
+				"server", "--disable-agent", "--disable=traefik", "--disable=servicelb", "--disable=metrics-server",
+				"--disable=coredns", "--disable-network-policy", "--disable-helm-controller",
 			},
 			Privileged: true,
 			WaitingFor: wait.ForExec([]string{"kubectl", "get", "--raw=/readyz"}).
