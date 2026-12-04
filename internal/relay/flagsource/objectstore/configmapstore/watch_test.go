@@ -419,7 +419,7 @@ func TestConfigMapStore_Watch_Denied(t *testing.T) {
 		wantReason string
 		status     int
 	}{
-		{name: "forbidden", status: 403, wantReason: configmapstore.WatchReasonForbidden},
+		{name: "a 403", status: 403, wantReason: configmapstore.WatchReasonForbidden},
 		{name: "unauthorized", status: 401, wantReason: configmapstore.WatchReasonUnauthorized},
 	}
 
@@ -563,7 +563,7 @@ func TestConfigMapStore_WatchStatus_Starting(t *testing.T) {
 	assert.Equal(t, configmapstore.WatchStatus{State: configmapstore.WatchStarting}, store.WatchStatus())
 }
 
-// TestConfigMapStore_Watch_DeniedEvent: the server may refuse in the stream, with an error event that carries the status.
+// TestConfigMapStore_Watch_DeniedEvent: the server may refuse in the stream, with an error event that has the status.
 func TestConfigMapStore_Watch_DeniedEvent(t *testing.T) {
 	t.Parallel()
 
@@ -572,8 +572,8 @@ func TestConfigMapStore_Watch_DeniedEvent(t *testing.T) {
 		wantReason string
 		code       int
 	}{
-		{name: "forbidden", code: 403, wantReason: configmapstore.WatchReasonForbidden},
-		{name: "unauthorized", code: 401, wantReason: configmapstore.WatchReasonUnauthorized},
+		{name: "a 403 event", code: 403, wantReason: configmapstore.WatchReasonForbidden},
+		{name: "a 401 event", code: 401, wantReason: configmapstore.WatchReasonUnauthorized},
 	}
 
 	for _, tt := range tests {
