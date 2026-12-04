@@ -42,13 +42,13 @@ type Stub struct {
 	values map[string]string
 	ln     net.Listener
 	conns  map[net.Conn]struct{}
+	// pipelined gets the size of every read that the watcher of a hold made, once the hold has gone on after it.
+	pipelined chan int
 	// answer is the raw reply to every command when set: a pointer to "" closes the connection at the first command.
 	answer atomic.Pointer[string]
 	// extra is what the flag source tests arrange: faults, credentials, the log of commands, a cluster.
 	extra extras
 	wg    sync.WaitGroup
-	// pipelined gets the size of every read that the watcher of a hold made, once the hold has gone on after it.
-	pipelined chan int
 	// accepting is the accept loop, which ends when the listener is closed.
 	accepting sync.WaitGroup
 	mu        sync.Mutex
@@ -128,8 +128,8 @@ func listen(t *testing.T, sets map[string][]string, values map[string]string, tl
 const pipelinedBuffer = 64
 
 // Pipelined gets the number of bytes of each read that a hold made while the client sent more input behind the held
-// command: a test that pipelines waits on it until the stub has seen what it sent. A read that finds the channel full is
-// not reported.
+// command: a test that pipelines waits on it until the stub has seen what it sent. A read that finds the channel full
+// is not reported.
 func (s *Stub) Pipelined() <-chan int { return s.pipelined }
 
 // Address is the host:port of the stub.

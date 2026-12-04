@@ -246,13 +246,13 @@ func (c *stashConn) watch() {
 			read = 0
 		}
 
-		n, err := c.Conn.Read(buf)
-		if n > 0 {
+		got, err := c.Conn.Read(buf)
+		if got > 0 {
 			c.mu.Lock()
-			c.stash = append(c.stash, buf[:n]...)
+			c.stash = append(c.stash, buf[:got]...)
 			c.mu.Unlock()
 
-			read = n
+			read = got
 		}
 
 		if err != nil {
