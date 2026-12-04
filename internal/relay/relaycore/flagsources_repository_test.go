@@ -177,7 +177,7 @@ func TestE2E_FlagSourcesRepository(t *testing.T) {
 			assert.Empty(t, harness.core.Status().FlagSources.Data.Invalid)
 
 			sink.assertClientSpanCount(t, fake.Counts().Requests, kind.token)
-			assertRepositoryURLs(t, sink, srv.URL, kind)
+			assertRepositoryURLs(t, sink, srv.URL, &kind)
 		})
 	}
 }
@@ -185,7 +185,7 @@ func TestE2E_FlagSourcesRepository(t *testing.T) {
 // assertRepositoryURLs checks the url.full of every client span: the endpoint and the file path of the kind (Bitbucket:
 // the source path with the branch as one segment; GitLab: the files path of the project, the slug and the file each one
 // segment), no user info and no query.
-func assertRepositoryURLs(t *testing.T, sink *spanSink, origin string, kind repositoryKind) {
+func assertRepositoryURLs(t *testing.T, sink *spanSink, origin string, kind *repositoryKind) {
 	t.Helper()
 
 	seen := 0

@@ -1,6 +1,7 @@
 package storebuild_test
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -31,62 +32,69 @@ type repositoryKind struct {
 	newFake func() repositoryFake
 	// build is the builder of the kind ([storebuild.Bitbucket] or [storebuild.GitLab]) over the connection of cfg.
 	build func(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (*httpstore.Store, error)
-	// viaRepository builds the store over the connection of cfg through [storebuild.Repository].
-	viaRepository func(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (*httpstore.Store, error)
-	// dropBundle clears the CA bundle file of the connection of cfg.
-	dropBundle func(cfg *bootstrap.Config)
-	// setSlug sets the repository slug of the connection of cfg.
-	setSlug  func(cfg *bootstrap.Config, slug string)
-	name     string
+	// handles are the settings of the connection of cfg that the tests change.
+	handles func(cfg *bootstrap.Config) repositoryHandles
+	name    string
+	// id is the name of the connection in the document.
+	id       string
 	docHead  string
 	token    string // the name of the token setting in the document
 	endpoint string // the path prefix of the fake
 	badSlug  string // a slug that the store refuses
 }
 
-func repositoryKinds() []repositoryKind {
-	return []repositoryKind{
-		{
-			name:     "bitbucket",
-			docHead:  "version: 2\nconnections:\n  bb:\n    type: bitbucket\n    repositorySlug: acme/flags\n",
-			token:    "bitbucketToken",
-			endpoint: "/bb",
-			badSlug:  "workspace",
-			newFake: func() repositoryFake {
-				return bitbucketfake.New("/bb", "acme/flags", "release", httpfake.ETag)
-			},
-			build: func(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (*httpstore.Store, error) {
-				return storebuild.Bitbucket(cfg.Connections["bb"].Cloud.Bitbucket, opts, tracing.Providers{}, nil)
-			},
-			viaRepository: func(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (*httpstore.Store, error) {
-				return storebuild.Repository(cfg.Connections["bb"].Cloud, opts, tracing.Providers{}, nil)
-			},
-			dropBundle: func(cfg *bootstrap.Config) { cfg.Connections["bb"].Cloud.Bitbucket.TLS.CABundleFile = "" },
-			setSlug: func(cfg *bootstrap.Config, slug string) {
-				cfg.Connections["bb"].Cloud.Bitbucket.RepositorySlug = slug
-			},
-		},
-		{
-			name:     "gitlab",
-			docHead:  "version: 2\nconnections:\n  gl:\n    type: gitlab\n    repositorySlug: acme/team/flags\n",
-			token:    "gitlabToken",
-			endpoint: "/gitlab",
-			badSlug:  "acme",
-			newFake: func() repositoryFake {
-				return gitlabfake.New("/gitlab", "acme/team/flags", "release", httpfake.ETag)
-			},
-			build: func(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (*httpstore.Store, error) {
-				return storebuild.GitLab(cfg.Connections["gl"].Cloud.GitLab, opts, tracing.Providers{}, nil)
-			},
-			viaRepository: func(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (*httpstore.Store, error) {
-				return storebuild.Repository(cfg.Connections["gl"].Cloud, opts, tracing.Providers{}, nil)
-			},
-			dropBundle: func(cfg *bootstrap.Config) { cfg.Connections["gl"].Cloud.GitLab.TLS.CABundleFile = "" },
-			setSlug: func(cfg *bootstrap.Config, slug string) {
-				cfg.Connections["gl"].Cloud.GitLab.RepositorySlug = slug
-			},
-		},
+// repositoryHandles point into the connection of a kind.
+type repositoryHandles struct {
+	tls  *bootstrap.HTTPTLS
+	slug *string
+}
+
+// viaRepository builds the store over the connection of cfg through [storebuild.Repository].
+func (k *repositoryKind) viaRepository(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (*httpstore.Store, error) {
+	store, err := storebuild.Repository(cfg.Connections[k.id].Cloud, opts, tracing.Providers{}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("repository store: %w", err)
 	}
+
+	return store, nil
+}
+
+func newRepositoryKind(name, id, slug, token, endpoint, badSlug string, newFake func() repositoryFake) repositoryKind {
+	return repositoryKind{
+		name:     name,
+		id:       id,
+		docHead:  "version: 2\nconnections:\n  " + id + ":\n    type: " + name + "\n    repositorySlug: " + slug + "\n",
+		token:    token,
+		endpoint: endpoint,
+		badSlug:  badSlug,
+		newFake:  newFake,
+	}
+}
+
+func repositoryKinds() []repositoryKind {
+	bitbucket := newRepositoryKind("bitbucket", "bb", "acme/flags", "bitbucketToken", "/bb", "workspace",
+		func() repositoryFake { return bitbucketfake.New("/bb", "acme/flags", "release", httpfake.ETag) })
+	bitbucket.build = func(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (*httpstore.Store, error) {
+		return storebuild.Bitbucket(cfg.Connections["bb"].Cloud.Bitbucket, opts, tracing.Providers{}, nil)
+	}
+	bitbucket.handles = func(cfg *bootstrap.Config) repositoryHandles {
+		conn := cfg.Connections["bb"].Cloud.Bitbucket
+
+		return repositoryHandles{tls: conn.TLS, slug: &conn.RepositorySlug}
+	}
+
+	gitlab := newRepositoryKind("gitlab", "gl", "acme/team/flags", "gitlabToken", "/gitlab", "acme",
+		func() repositoryFake { return gitlabfake.New("/gitlab", "acme/team/flags", "release", httpfake.ETag) })
+	gitlab.build = func(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (*httpstore.Store, error) {
+		return storebuild.GitLab(cfg.Connections["gl"].Cloud.GitLab, opts, tracing.Providers{}, nil)
+	}
+	gitlab.handles = func(cfg *bootstrap.Config) repositoryHandles {
+		conn := cfg.Connections["gl"].Cloud.GitLab
+
+		return repositoryHandles{tls: conn.TLS, slug: &conn.RepositorySlug}
+	}
+
+	return []repositoryKind{bitbucket, gitlab}
 }
 
 // The store of a bitbucket or a gitlab connection reads the repository, the branch and the endpoint of the setting with
@@ -117,7 +125,7 @@ func TestRepository_Store(t *testing.T) {
 			require.ErrorContains(t, err, "CA bundle", "the bundle of the test is no certificate")
 			assert.Nil(t, store)
 
-			kind.dropBundle(cfg)
+			kind.handles(cfg).tls.CABundleFile = ""
 
 			store, err = kind.viaRepository(cfg, opts)
 			require.NoError(t, err)
@@ -147,11 +155,11 @@ func TestRepository_StoreFailures(t *testing.T) {
 				wantContain string
 			}{
 				{
-					name: "a variable that is not set", opts: options(envMap{}, fileMap{caPath: pemText}),
+					name: rowSecretUnset, opts: options(envMap{}, fileMap{caPath: pemText}),
 					wantErr: bootstrap.ErrSecretUnresolved, wantContain: kind.token,
 				},
 				{
-					name: "a bundle that cannot be read", opts: options(envMap{envToken: canaryToken}, fileMap{}),
+					name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken}, fileMap{}),
 					wantContain: caBundleKey,
 				},
 				{
@@ -166,11 +174,15 @@ func TestRepository_StoreFailures(t *testing.T) {
 				t.Run(tt.name, func(t *testing.T) {
 					t.Parallel()
 
-					cfg, err := bootstrap.Parse([]byte(doc), nil, options(envMap{envToken: "x"}, fileMap{caPath: pemText}))
+					cfg, err := bootstrap.Parse(
+						[]byte(doc),
+						nil,
+						options(envMap{envToken: "x"}, fileMap{caPath: pemText}),
+					)
 					require.NoError(t, err)
 
 					if tt.slug != "" {
-						kind.setSlug(cfg, tt.slug)
+						*kind.handles(cfg).slug = tt.slug
 					}
 
 					store, err := kind.build(cfg, tt.opts)

@@ -662,6 +662,5 @@ linters:
         # for fixtures). funlen: table tests are long by nature. dupl: tests of the same behaviour over two kinds
         # read better duplicated. gocognit is enforced in tests.
         linters:
-          - dupl
           - funlen
           - gosec

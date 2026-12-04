@@ -55,7 +55,8 @@ func assertNoValidatorMeansBytesCompare(t *testing.T, store *httpstore.Store, fa
 }
 
 // assertRefusalOfGet reads the file and checks that a missing file or repository is [objectstore.ErrNotFound] and that
-// any other refusal is a [*objectstore.FetchError] of the reason, not retryable, with the planted token out of its text.
+// any other refusal is a [*objectstore.FetchError] of the reason, not retryable, with the planted token out of its
+// text.
 func assertRefusalOfGet(t *testing.T, store *httpstore.Store, wantMissed bool, wantReason, planted string) {
 	t.Helper()
 
@@ -75,10 +76,16 @@ func assertRefusalOfGet(t *testing.T, store *httpstore.Store, wantMissed bool, w
 	assert.NotContains(t, err.Error(), planted)
 }
 
-// assertRateLimitHoldsTheStore checks that a throttled answer closes the store until the reset time, that the store keeps
-// to the time it was given when the server is fine again, and that the first read after the time goes out. The fake
-// answers with the throttle; requests counts the requests that reached it.
-func assertRateLimitHoldsTheStore(t *testing.T, store *httpstore.Store, fake repositoryFake, clk *gateClock, requests func() int) {
+// assertRateLimitHoldsTheStore checks that a throttled answer closes the store until the reset time, that the store
+// keeps to the time it was given when the server is fine again, and that the first read after the time goes out. The
+// fake answers with the throttle; requests counts the requests that reached it.
+func assertRateLimitHoldsTheStore(
+	t *testing.T,
+	store *httpstore.Store,
+	fake repositoryFake,
+	clk *gateClock,
+	requests func() int,
+) {
 	t.Helper()
 
 	fake.Put(ghFileA, []byte("x"))
@@ -184,7 +191,11 @@ type storeSettings interface {
 // error or the log print, and in no attribute of the one client span; the text of the store names storeText, and the
 // url.full of the span is wantURL.
 func assertTokenNeverShown(
-	t *testing.T, sink *tracetest.SpanRecorder, store *httpstore.Store, cfg storeSettings, planted, storeText, wantURL string,
+	t *testing.T,
+	sink *tracetest.SpanRecorder,
+	store *httpstore.Store,
+	cfg storeSettings,
+	planted, storeText, wantURL string,
 ) {
 	t.Helper()
 

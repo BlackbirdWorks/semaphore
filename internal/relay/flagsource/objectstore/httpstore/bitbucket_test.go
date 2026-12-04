@@ -327,12 +327,7 @@ func TestBitbucketStore_Get_RateLimitHeaders(t *testing.T) {
 
 	now := newGateClock().Now()
 
-	tests := []struct {
-		header   http.Header
-		name     string
-		status   int
-		wantWait time.Duration
-	}{
+	tests := []statusGateRow{
 		{
 			name: "the reset time", status: http.StatusTooManyRequests,
 			header: http.Header{
@@ -389,7 +384,9 @@ func TestBitbucketStore_Get_RateLimitHeaders(t *testing.T) {
 			t.Parallel()
 
 			assertStatusClosesTheStore(t, tt, func(address string, now func() time.Time) (*httpstore.Store, error) {
-				return newBitbucketStore(&httpstore.BitbucketConfig{RepositorySlug: bbSlug, Endpoint: address, Now: now})
+				return newBitbucketStore(
+					&httpstore.BitbucketConfig{RepositorySlug: bbSlug, Endpoint: address, Now: now},
+				)
 			})
 		})
 	}
@@ -452,7 +449,15 @@ func TestBitbucketStore_NeverShowsTheToken(t *testing.T) {
 	fake.Put(ghFileA, []byte("x"))
 	fake.RequireToken("other")
 
-	assertTokenNeverShown(t, sink, store, cfg, bbPlanted, "/2.0/repositories/acme/flags/src/main", base+bbSrcPath+"main/a.yaml")
+	assertTokenNeverShown(
+		t,
+		sink,
+		store,
+		cfg,
+		bbPlanted,
+		"/2.0/repositories/acme/flags/src/main",
+		base+bbSrcPath+"main/a.yaml",
+	)
 }
 
 // GO Feature Flag reads the headers of every answer, not only the failures: a count of zero with a reset time in the

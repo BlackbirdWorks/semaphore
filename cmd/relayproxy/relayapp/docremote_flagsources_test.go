@@ -69,7 +69,9 @@ type docRemoteKind struct {
 func docRemoteKinds() []docRemoteKind {
 	return []docRemoteKind{
 		{
-			name: "mongo", unit: "collection", newRemote: newMongoRemote,
+			name:         "mongo",
+			unit:         "collection",
+			newRemote:    newMongoRemote,
 			fileConnName: "mongo",
 			fileConnBody: "    type: mongodb\n    database: " + mongoDatabase + "\n    uri: {fromEnv: " + mongoURIEnv + "}\n",
 		},
@@ -81,8 +83,9 @@ func docRemoteKinds() []docRemoteKind {
 	}
 }
 
-// The relay on a collection or a table: flags served through OFREP, a changed document, a new flag document, an unchanged poll
-// that makes no event, and a change stream that was open before a change is told once with the id of the new state.
+// The relay on a collection or a table: flags served through OFREP, a changed document, a new flag document, an
+// unchanged poll that makes no event, and a change stream that was open before a change is told once with the id of the
+// new state.
 func TestE2E_RelayDocSource(t *testing.T) {
 	t.Parallel()
 
@@ -271,7 +274,10 @@ func TestE2E_RelayDocSourceNeverShowsThePassword(t *testing.T) {
 			t.Parallel()
 
 			remote := kind.newRemote(t)
-			rig := startRelay(t, remote.options("evaluation:\n  environment: test\nauth:\n  adminKeys: ["+adminKey+"]\n"))
+			rig := startRelay(
+				t,
+				remote.options("evaluation:\n  environment: test\nauth:\n  adminKeys: ["+adminKey+"]\n"),
+			)
 			rig.awaitGeneration(1)
 
 			require.True(t, recv(rig.sched.entered), "the reader did not end its first round")
@@ -287,7 +293,12 @@ func TestE2E_RelayDocSourceNeverShowsThePassword(t *testing.T) {
 				outputs = append(outputs, body)
 			}
 
-			assert.Contains(t, rig.stderr.String(), "part of the pass failed", "the failure is in the log that is scanned")
+			assert.Contains(
+				t,
+				rig.stderr.String(),
+				"part of the pass failed",
+				"the failure is in the log that is scanned",
+			)
 
 			for _, out := range outputs {
 				for _, secret := range remote.secrets {
@@ -298,8 +309,8 @@ func TestE2E_RelayDocSourceNeverShowsThePassword(t *testing.T) {
 	}
 }
 
-// A flag set file on a file store names the collection or table as one of its flag files (connection and key), so that flag sets
-// with API keys read flags that live in the database.
+// A flag set file on a file store names the collection or table as one of its flag files (connection and key), so
+// that flag sets with API keys read flags that live in the database.
 func TestE2E_RelayDocFlagFileOfAFlagSetFile(t *testing.T) {
 	t.Parallel()
 
@@ -325,12 +336,14 @@ func TestE2E_RelayDocFlagFileOfAFlagSetFile(t *testing.T) {
 
 			opts := remote.options("evaluation:\n  environment: test\n")
 			opts.plain = ""
-			opts.direct = func(s *store) {
-				s.put(
+			opts.direct = func(files *store) {
+				files.put(
 					"flagsets/tenant.yaml",
-					[]byte("apiKeys: ["+tenantKey+"]\nflags:\n  - {connection: "+kind.fileConnName+", key: "+remote.flagKey+"}\n"),
+					[]byte(
+						"apiKeys: ["+tenantKey+"]\nflags:\n  - {connection: "+kind.fileConnName+", key: "+remote.flagKey+"}\n",
+					),
 				)
-				s.put(remote.flagFile, []byte(flagYAML(1)))
+				files.put(remote.flagFile, []byte(flagYAML(1)))
 			}
 
 			rig := startRelay(t, opts)

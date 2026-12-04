@@ -329,12 +329,7 @@ func TestGitLabStore_Get_RateLimitHeaders(t *testing.T) {
 
 	now := newGateClock().Now()
 
-	tests := []struct {
-		header   http.Header
-		name     string
-		status   int
-		wantWait time.Duration
-	}{
+	tests := []statusGateRow{
 		{
 			name: "the reset time", status: http.StatusTooManyRequests,
 			header: http.Header{
@@ -464,5 +459,13 @@ func TestGitLabStore_NeverShowsTheToken(t *testing.T) {
 	fake.Put(ghFileA, []byte("x"))
 	fake.RequireToken("other")
 
-	assertTokenNeverShown(t, sink, store, cfg, glPlanted, "/api/v4/projects/acme%2Fteam%2Fflags/repository/files", base+glFilesPath+"a%2Eyaml/raw")
+	assertTokenNeverShown(
+		t,
+		sink,
+		store,
+		cfg,
+		glPlanted,
+		"/api/v4/projects/acme%2Fteam%2Fflags/repository/files",
+		base+glFilesPath+"a%2Eyaml/raw",
+	)
 }

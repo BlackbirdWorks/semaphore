@@ -113,12 +113,12 @@ func queryDialects() []queryDialect {
 
 // forQueryDialects builds the row of one test in each query language: the row of the second is named like the first,
 // with " (jsonLogic)" after it.
-func forQueryDialects(build func(d queryDialect) internalFlagValueCase) []internalFlagValueCase {
+func forQueryDialects(build func(dialect queryDialect) internalFlagValueCase) []internalFlagValueCase {
 	dialects := queryDialects()
 	cases := make([]internalFlagValueCase, 0, len(dialects))
 
-	for _, d := range dialects {
-		cases = append(cases, build(d))
+	for _, dialect := range dialects {
+		cases = append(cases, build(dialect))
 	}
 
 	return cases
@@ -376,9 +376,9 @@ func TestInternalFlag_Value_Targeting(t *testing.T) {
 	t.Parallel()
 
 	runInternalFlagValueTests(t, slices.Concat(
-		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+		forQueryDialects(func(dialect queryDialect) internalFlagValueCase {
 			return internalFlagValueCase{
-				name: "Should return the variation specified in the rule if rule match" + d.nameSuffix,
+				name: "Should return the variation specified in the rule if rule match" + dialect.nameSuffix,
 				flag: flagdef.InternalFlag{
 					Variations: &map[string]*any{
 						variationA: new(any(true)),
@@ -387,7 +387,7 @@ func TestInternalFlag_Value_Targeting(t *testing.T) {
 					Rules: &[]flagdef.Rule{
 						{
 							Name:            new(fixtures.RuleOne),
-							Query:           new(d.userKey),
+							Query:           new(dialect.userKey),
 							VariationResult: new(variationB),
 						},
 					},
@@ -421,9 +421,9 @@ func TestInternalFlag_Value_Targeting(t *testing.T) {
 				},
 			}
 		}),
-		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+		forQueryDialects(func(dialect queryDialect) internalFlagValueCase {
 			return internalFlagValueCase{
-				name: "Should match the 2nd rule" + d.nameSuffix,
+				name: "Should match the 2nd rule" + dialect.nameSuffix,
 				flag: flagdef.InternalFlag{
 					Variations: &map[string]*any{
 						variationA: new(any(valueAUnderscore)),
@@ -433,12 +433,12 @@ func TestInternalFlag_Value_Targeting(t *testing.T) {
 					Rules: &[]flagdef.Rule{
 						{
 							Name:            new(fixtures.RuleOne),
-							Query:           new(d.notUser),
+							Query:           new(dialect.notUser),
 							VariationResult: new(variationC),
 						},
 						{
 							Name:            new(fixtures.RuleTwo),
-							Query:           new(d.userKey),
+							Query:           new(dialect.userKey),
 							VariationResult: new(variationC),
 						},
 					},
@@ -479,9 +479,9 @@ func TestInternalFlag_Value_UnnamedAndFirstRule(t *testing.T) {
 	t.Parallel()
 
 	runInternalFlagValueTests(t, slices.Concat(
-		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+		forQueryDialects(func(dialect queryDialect) internalFlagValueCase {
 			return internalFlagValueCase{
-				name: "Should match a rule with no name" + d.nameSuffix,
+				name: "Should match a rule with no name" + dialect.nameSuffix,
 				flag: flagdef.InternalFlag{
 					Variations: &map[string]*any{
 						variationA: new(any(valueAUnderscore)),
@@ -490,11 +490,11 @@ func TestInternalFlag_Value_UnnamedAndFirstRule(t *testing.T) {
 					},
 					Rules: &[]flagdef.Rule{
 						{
-							Query:           new(d.notUser),
+							Query:           new(dialect.notUser),
 							VariationResult: new(variationC),
 						},
 						{
-							Query:           new(d.userKey),
+							Query:           new(dialect.userKey),
 							VariationResult: new(variationC),
 						},
 					},
@@ -526,9 +526,9 @@ func TestInternalFlag_Value_UnnamedAndFirstRule(t *testing.T) {
 				},
 			}
 		}),
-		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+		forQueryDialects(func(dialect queryDialect) internalFlagValueCase {
 			return internalFlagValueCase{
-				name: "Should match only the first rule that apply (even if more than one can apply)" + d.nameSuffix,
+				name: "Should match only the first rule that apply (even if more than one can apply)" + dialect.nameSuffix,
 				flag: flagdef.InternalFlag{
 					Variations: &map[string]*any{
 						variationA: new(any(valueAUnderscore)),
@@ -538,15 +538,15 @@ func TestInternalFlag_Value_UnnamedAndFirstRule(t *testing.T) {
 					},
 					Rules: &[]flagdef.Rule{
 						{
-							Query:           new(d.notUser),
+							Query:           new(dialect.notUser),
 							VariationResult: new(variationC),
 						},
 						{
-							Query:           new(d.company),
+							Query:           new(dialect.company),
 							VariationResult: new(variationD),
 						},
 						{
-							Query:           new(d.userKey),
+							Query:           new(dialect.userKey),
 							VariationResult: new(variationC),
 						},
 					},
@@ -642,9 +642,9 @@ func TestInternalFlag_Value_DisabledAndInvalidRules(t *testing.T) {
 				},
 			},
 		},
-		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+		forQueryDialects(func(dialect queryDialect) internalFlagValueCase {
 			return internalFlagValueCase{
-				name: "Should return an error if rule is invalid" + d.nameSuffix,
+				name: "Should return an error if rule is invalid" + dialect.nameSuffix,
 				flag: flagdef.InternalFlag{
 					Variations: &map[string]*any{
 						variationA: new(any(valueAUnderscore)),
@@ -654,7 +654,7 @@ func TestInternalFlag_Value_DisabledAndInvalidRules(t *testing.T) {
 					},
 					Rules: &[]flagdef.Rule{
 						{
-							Query:       new(d.userKey),
+							Query:       new(dialect.userKey),
 							Percentages: &map[string]float64{},
 						},
 					},

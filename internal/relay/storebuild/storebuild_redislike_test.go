@@ -2,6 +2,7 @@ package storebuild_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,13 +21,13 @@ import (
 // redisLike is one of the two kinds that speak the redis protocol: what differs between them is how the document of
 // the connection reads, which builder makes its store, and which dialer of the segment store dials it.
 type redisLike struct {
-	name string
+	doc         func(address, extra string) string
+	connection  func(cfg *bootstrap.Config) bootstrap.Connection
+	build       func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (objectstore.ObjectStore, error)
+	segmentDial func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error)
+	name        string
 	// oneConnectionExtra is the part of the connection that the one-connection row adds.
 	oneConnectionExtra string
-	doc                func(address, extra string) string
-	connection         func(cfg *bootstrap.Config) bootstrap.Connection
-	build              func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (objectstore.ObjectStore, error)
-	segmentDial        func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error)
 }
 
 func redisLikeKinds() []redisLike {
@@ -39,7 +40,7 @@ func redisLikeKinds() []redisLike {
 			build: func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (objectstore.ObjectStore, error) {
 				store, err := storebuild.Redis(conn.Redis, opts, tracing.Providers{})
 				if err != nil {
-					return nil, err
+					return nil, fmt.Errorf("build the store of the kind: %w", err)
 				}
 
 				return store, nil
@@ -56,7 +57,7 @@ func redisLikeKinds() []redisLike {
 			build: func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (objectstore.ObjectStore, error) {
 				store, err := storebuild.Valkey(conn.Valkey, opts, tracing.Providers{})
 				if err != nil {
-					return nil, err
+					return nil, fmt.Errorf("build the store of the kind: %w", err)
 				}
 
 				return store, nil
