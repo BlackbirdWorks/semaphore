@@ -84,12 +84,47 @@ func loggerParamFuncs(t *testing.T, path string, src any) []string {
 
 	var found []string
 
+	// the function types of the file that are not a declared function or a literal: an interface method, a function
+	// type that is declared, and a field or a parameter of function type take the same two parameters as a function does
+	skip := map[*ast.FuncType]bool{}
+
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if ok && loggerAndContext(fn.Type.Params, names) {
+		if !ok {
+			continue
+		}
+
+		skip[fn.Type] = true
+
+		if loggerAndContext(fn.Type.Params, names) {
 			found = append(found, fn.Name.Name)
 		}
 	}
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.FuncLit:
+			skip[typed.Type] = true
+		case *ast.TypeSpec:
+			if fn, ok := typed.Type.(*ast.FuncType); ok && !skip[fn] && loggerAndContext(fn.Params, names) {
+				found = append(found, typed.Name.Name)
+				skip[fn] = true
+			}
+		case *ast.Field:
+			fn, isFunc := typed.Type.(*ast.FuncType)
+			if !isFunc || skip[fn] || !loggerAndContext(fn.Params, names) {
+				return true
+			}
+
+			skip[fn] = true
+
+			for _, name := range typed.Names {
+				found = append(found, name.Name)
+			}
+		}
+
+		return true
+	})
 
 	return found
 }
@@ -115,6 +150,23 @@ func TestLoggerParam_Detects(t *testing.T) {
 		{name: "a context with no logger", src: "func A(ctx context.Context) {}"},
 		{name: "a logger value is no pointer", src: "func A(ctx context.Context, l slog.Logger) {}"},
 		{name: "a literal is not looked at", src: "var f = func(ctx context.Context, l *slog.Logger) {}"},
+		{
+			name: "an interface method",
+			src:  "type I interface{ Run(ctx context.Context, l *slog.Logger) }",
+			want: []string{"Run"},
+		},
+		{name: "a declared function type", src: "type F func(context.Context, *slog.Logger)", want: []string{"F"}},
+		{
+			name: "a field of function type",
+			src:  "type S struct{ hook func(ctx context.Context, l *slog.Logger) }",
+			want: []string{"hook"},
+		},
+		{
+			name: "a parameter of function type",
+			src:  "func A(cb func(ctx context.Context, l *slog.Logger)) {}",
+			want: []string{"cb"},
+		},
+		{name: "an interface method with a context only", src: "type I interface{ Run(ctx context.Context) }"},
 		{name: "no parameters", src: "func A() {}"},
 	}
 
