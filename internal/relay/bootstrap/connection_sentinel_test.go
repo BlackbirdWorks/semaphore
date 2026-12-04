@@ -27,7 +27,7 @@ func TestStoreSentinel_Validate(t *testing.T) {
 		body     string
 		wantPath string
 	}{
-		{name: "all the settings", body: "db: 2, " + sentinelBody[:len(sentinelBody)-1] +
+		{name: "the full sentinel setting", body: "db: 2, " + sentinelBody[:len(sentinelBody)-1] +
 			", username: u, password: {fromEnv: SENTINEL_PASSWORD}}, password: {fromEnv: DATA_PASSWORD}, tls: {enable: true}"},
 		{name: "the master name and the addresses only", body: sentinelBody},
 		{name: "one sentinel", body: "sentinel: {masterName: m, addresses: [\"s:1\"]}"},
@@ -102,7 +102,8 @@ func TestStoreSentinel_Validate(t *testing.T) {
 				t.Parallel()
 
 				opts := options(envMap{"SENTINEL_PASSWORD": "x", "DATA_PASSWORD": "y"}, nil, false)
-				cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n  c: {type: "+kind+", "+tt.body+"}\n"), nil, opts)
+				doc := "version: 2\nconnections:\n  c: {type: " + kind + ", " + tt.body + "}\n"
+				cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 
 				if tt.wantErr == nil {
 					require.NoError(t, err)

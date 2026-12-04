@@ -31,13 +31,14 @@ func (v *validator) storeConnection(path string, conn Connection) {
 			v.failf(path+".cluster", ErrNotAllowed, "not with sentinel: sentinel mode is not a cluster")
 		}
 	case conn.Valkey != nil:
-		vk := conn.Valkey
-		addresses, tlsCfg, password, prefix, sentinel = vk.Addresses, vk.TLS, vk.Password, vk.KeyPrefix, vk.Sentinel
+		valkeyConn := conn.Valkey
+		addresses, tlsCfg = valkeyConn.Addresses, valkeyConn.TLS
+		password, prefix, sentinel = valkeyConn.Password, valkeyConn.KeyPrefix, valkeyConn.Sentinel
 
-		v.valkeySettings(path, vk)
-		v.redisFlagFiles(path, vk.FlagFiles)
+		v.valkeySettings(path, valkeyConn)
+		v.redisFlagFiles(path, valkeyConn.FlagFiles)
 
-		if sentinel.IsSet() && vk.ForceSingleClient {
+		if sentinel.IsSet() && valkeyConn.ForceSingleClient {
 			v.failf(path+".forceSingleClient", ErrNotAllowed, "not with sentinel: the sentinels find the master")
 		}
 	}
@@ -67,7 +68,7 @@ func (v *validator) sentinel(path string, sentinel *StoreSentinel) {
 	switch {
 	case sentinel.MasterName == "":
 		v.fail(path+".masterName", ErrMissingValue)
-	case strings.ContainsFunc(sentinel.MasterName, unicode.IsSpace) || strings.ContainsFunc(sentinel.MasterName, unicode.IsControl):
+	case strings.ContainsFunc(sentinel.MasterName, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
 		v.failf(path+".masterName", ErrInvalidValue, "expected a name without white space")
 	}
 

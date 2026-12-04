@@ -29,7 +29,8 @@ func sentinelSecrets(name string) (string, bool) {
 func TestOptions_Sentinel(t *testing.T) {
 	t.Parallel()
 
-	doc := "version: 2\nconnections:\n  c:\n    type: redis\n    db: 3\n    username: data-user\n    password: {fromEnv: DATA}\n" +
+	doc := "version: 2\nconnections:\n  c:\n    type: redis\n    db: 3\n    username: data-user\n" +
+		"    password: {fromEnv: DATA}\n" +
 		"    tls: {enable: true, serverName: redis.internal}\n" +
 		"    sentinel: {masterName: mymaster, addresses: [\"s1:26379\", \"s2:26379\"], username: sentinel-user, " +
 		"password: {fromEnv: SENTINEL}}\n"

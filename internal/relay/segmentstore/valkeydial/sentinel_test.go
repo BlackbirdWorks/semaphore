@@ -29,7 +29,8 @@ func sentinelSecrets(name string) (string, bool) {
 func TestClientOption_Sentinel(t *testing.T) {
 	t.Parallel()
 
-	doc := "version: 2\nconnections:\n  c:\n    type: valkey\n    db: 3\n    username: data-user\n    password: {fromEnv: DATA}\n" +
+	doc := "version: 2\nconnections:\n  c:\n    type: valkey\n    db: 3\n    username: data-user\n" +
+		"    password: {fromEnv: DATA}\n" +
 		"    tls: {enable: true, serverName: valkey.internal}\n    timeouts: {connect: 3s}\n" +
 		"    sentinel: {masterName: mymaster, addresses: [\"s1:26379\", \"s2:26379\"], username: sentinel-user, " +
 		"password: {fromEnv: SENTINEL}}\n"

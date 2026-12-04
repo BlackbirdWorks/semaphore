@@ -31,7 +31,10 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 		server  string
 		secured bool
 	}{
-		{name: bootstrap.TypeValkey, kind: bootstrap.TypeValkey, image: segmenttest.ValkeyImage, server: "valkey-server", secured: true},
+		{
+			name: bootstrap.TypeValkey, kind: bootstrap.TypeValkey, image: segmenttest.ValkeyImage,
+			server: "valkey-server", secured: true,
+		},
 		{name: bootstrap.TypeRedis, kind: bootstrap.TypeRedis, image: segmenttest.RedisImage, server: "redis-server"},
 	}
 
