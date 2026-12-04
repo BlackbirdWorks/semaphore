@@ -19,9 +19,41 @@ const (
 	queueDepth = 1024
 )
 
+// Clock is the time source of the delay: a test drives it by hand to pin when a chunk is released.
+type Clock interface {
+	Now() time.Time
+	// NewTimer returns a timer that fires after d.
+	NewTimer(d time.Duration) Timer
+}
+
+// Timer is the part of [time.Timer] that the proxy uses.
+type Timer interface {
+	C() <-chan time.Time
+	Stop() bool
+}
+
+// Option changes how [Start] builds the proxy.
+type Option func(*Proxy)
+
+// WithClock replaces the real clock that holds the delayed chunks.
+func WithClock(clock Clock) Option {
+	return func(p *Proxy) { p.clock = clock }
+}
+
+type realClock struct{}
+
+func (realClock) Now() time.Time { return time.Now() }
+
+func (realClock) NewTimer(d time.Duration) Timer { return realTimer{time.NewTimer(d)} }
+
+type realTimer struct{ *time.Timer }
+
+func (t realTimer) C() <-chan time.Time { return t.Timer.C }
+
 // Proxy forwards the connections that reach Addr to the target.
 type Proxy struct {
 	listener net.Listener
+	clock    Clock
 	conns    map[net.Conn]struct{}
 	done     chan struct{}
 	target   string
@@ -33,13 +65,17 @@ type Proxy struct {
 }
 
 // Start listens on a free loopback port and forwards to target.
-func Start(target string) (*Proxy, error) {
+func Start(target string, opts ...Option) (*Proxy, error) {
 	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("listen: %w", err)
 	}
 
-	p := &Proxy{listener: listener, conns: map[net.Conn]struct{}{}, done: make(chan struct{})}
+	p := &Proxy{listener: listener, conns: map[net.Conn]struct{}{}, done: make(chan struct{}), clock: realClock{}}
+
+	for _, opt := range opts {
+		opt(p)
+	}
 
 	p.target = target
 	p.wg.Go(p.accept)
@@ -209,7 +245,7 @@ func (p *Proxy) pump(dst, src net.Conn) {
 		if read > 0 {
 			chunk := held{data: slices.Clone(buf[:read])}
 			if wait := time.Duration(p.delay.Load()); wait > 0 {
-				chunk.due = time.Now().Add(wait)
+				chunk.due = p.clock.Now().Add(wait)
 			}
 
 			select {
@@ -230,10 +266,14 @@ func (p *Proxy) pump(dst, src net.Conn) {
 // forward writes the chunks of the queue to dst, each one when it is due, until the queue is closed and empty.
 func (p *Proxy) forward(dst net.Conn, queue <-chan held) {
 	for chunk := range queue {
-		if wait := time.Until(chunk.due); !chunk.due.IsZero() && wait > 0 {
+		if wait := chunk.due.Sub(p.clock.Now()); !chunk.due.IsZero() && wait > 0 {
+			timer := p.clock.NewTimer(wait)
+
 			select {
-			case <-time.After(wait):
+			case <-timer.C():
 			case <-p.done:
+				timer.Stop()
+
 				return
 			}
 		}
