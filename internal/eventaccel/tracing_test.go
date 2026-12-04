@@ -46,13 +46,19 @@ func (q *tracedQueue) Delete(ctx context.Context, messages []eventaccel.Message)
 }
 
 // tracingWait is the wait of the accelerator: the window of 10 seconds ends when the test says so. Any other wait is
-// the backoff after a failed receive: it ends at once, and says whether the span of the turn had ended before it.
+// the backoff after a failed receive: it ends at once, says whether the span of the turn had ended before it, and
+// tells the test that it was reached (a context that ends first makes the loop stop before any backoff).
 func tracingWait(
-	window <-chan struct{}, sink *tracetest.SpanRecorder, endedWait *atomic.Bool,
+	window <-chan struct{}, sink *tracetest.SpanRecorder, endedWait *atomic.Bool, backedOff chan<- struct{},
 ) func(context.Context, time.Duration) error {
 	return func(ctx context.Context, d time.Duration) error {
 		if d != 10*time.Second {
 			endedWait.Store(len(batchSpans(sink)) > 0)
+
+			select {
+			case backedOff <- struct{}{}:
+			default:
+			}
 
 			return nil
 		}
@@ -107,6 +113,7 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 
 			poller := &recordingPoller{got: make(chan string, 4), answer: true}
 			window := make(chan struct{})
+			backedOff := make(chan struct{}, 1)
 
 			var (
 				logged    syncBuffer
@@ -120,7 +127,7 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 				Queue:   queue,
 				Poller:  poller,
 				Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
-				Wait:    tracingWait(window, sink, &endedWait),
+				Wait:    tracingWait(window, sink, &endedWait, backedOff),
 				Jitter:  func() float64 { return 0.5 },
 				Tracing: tracing.New(provider, nil, nil),
 				Logger:  service.Slog,
@@ -136,6 +143,12 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 			go func() { done <- acc.Run(ctx) }()
 
 			<-queue.drained
+
+			if tt.wantFailed {
+				// cancelled before the backoff, the receive error is a shutdown: no error status, no wait
+				<-backedOff
+			}
+
 			cancel()
 			require.NoError(t, <-done)
 
