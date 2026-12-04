@@ -69,15 +69,16 @@ type valkeyHandle struct {
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
-// connections, and the spans of time.
+// connections, and the spans of time. A connection holds a read and a write buffer, so the most buffer memory that
+// the ranges allow is the largest count of connections (a pool of 256) times two buffers of 1 MiB: 512 MiB.
 const (
 	ringScaleMin   = 8
 	ringScaleMax   = 14
 	multiplexMax   = 4
 	bufferMin      = 1 << 10
-	bufferMax      = 4 << 20
+	bufferMax      = 1 << 20
 	cacheMax       = 1 << 30
-	poolMax        = 4096
+	poolMax        = 256
 	redirectsMax   = 100
 	second, minute = int64(time.Second), int64(time.Minute)
 	hour           = int64(time.Hour)

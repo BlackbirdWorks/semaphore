@@ -81,7 +81,7 @@ func TestOptions_ClientSectionRefused(t *testing.T) {
 			`minIdleConns: 100000`,
 			"client.minIdleConns: invalid client setting: expected an integer from 0 to 64",
 		},
-		{"buffer too large", `readBufferSize: 1000000000`, "expected an integer from 1024 to 4194304"},
+		{"buffer too large", `readBufferSize: 1000000000`, "expected an integer from 1024 to 1048576"},
 		{"same field twice", `minIdleConns: 1, MinIdleConns: 2`, `names the same field as "MinIdleConns"`},
 		{
 			"credentials provider",

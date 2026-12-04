@@ -275,8 +275,9 @@ or which node answers a read.
   - Unsafe sizes: `AutoPipelineOptions` and `CommandMetadata` (redis).
 - **Ranges** (the full tables are in `valkeydial.ClientPolicy` and `redisdial.ClientPolicy`), for example valkey
   `RingScaleEachConn` 8 to 14 (the library default is 10), `PipelineMultiplex` 0 to 4, `ReadBufferEachConn` and
-  `WriteBufferEachConn` 1 KiB to 4 MiB, `BlockingPoolSize` 1 to 4096; redis `MinIdleConns` 0 to 64,
-  `ReadBufferSize` and `WriteBufferSize` 1 KiB to 4 MiB.
+  `WriteBufferEachConn` 1 KiB to 1 MiB, `BlockingPoolSize` 1 to 256; redis `MinIdleConns` 0 to 64,
+  `MaxIdleConns` and `MaxActiveConns` 0 to 256, `ReadBufferSize` and `WriteBufferSize` 1 KiB to 1 MiB. Why: the
+  buffers of the largest allowed pool stay at 512 MiB.
 - **Checked at start.** The relay builds the client of every `valkey` and `redis` connection when it starts, used or
   not, so a bad `client` section stops the start with the path (`connections.<name>.client.<key>`). A changed section
   needs a restart, like every connection setting.

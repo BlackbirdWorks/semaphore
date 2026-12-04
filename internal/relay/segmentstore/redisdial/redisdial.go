@@ -112,16 +112,17 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
-// connections, and the spans of time.
+// connections, and the spans of time. A connection holds a read and a write buffer, so the most buffer memory that
+// the ranges allow for MaxIdleConns and MaxActiveConns is 256 connections times two buffers of 1 MiB: 512 MiB.
 const (
 	protocolMin      = 2
 	protocolMax      = 3
 	dialerRetriesMax = 10
 	bufferMin        = 1 << 10
-	bufferMax        = 4 << 20
-	smallPoolMax     = 256
+	bufferMax        = 1 << 20
+	smallPoolMax     = 64
 	idleMax          = 64
-	connsMax         = 1024
+	connsMax         = 256
 	redirectsMax     = 100
 	failingMax       = 3600
 	milli            = int64(time.Millisecond)

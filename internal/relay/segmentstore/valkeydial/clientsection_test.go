@@ -147,7 +147,7 @@ func TestClientOption_ClientSectionRefused(t *testing.T) {
 			`pipelineMultiplex: 5`,
 			"client.pipelineMultiplex: invalid client setting: expected an integer from 0 to 4",
 		},
-		{"buffer too large", `readBufferEachConn: 1000000000`, "expected an integer from 1024 to 4194304"},
+		{"buffer too large", `readBufferEachConn: 1000000000`, "expected an integer from 1024 to 1048576"},
 		{
 			"lifetime too short",
 			`connLifetime: 1ns`,
