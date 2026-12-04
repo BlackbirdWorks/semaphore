@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"k8s.io/klog/v2"
+
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/cmdline"
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
@@ -78,6 +80,10 @@ type Options struct {
 	// Deps are the injected dependencies of the core (a test scheduler, a cache directory file system); the logger,
 	// the metrics registry, the secrets and the broadcast of the streams are set by [run].
 	Deps relaycore.Deps
+	// RouteLibraryLogs receives the logger of the relay once, as soon as it is built, so that the process can route the
+	// logs of a library that logs through a global (client-go logs through klog) into it. Nil routes nothing: the
+	// process sets it with [WithKlog], a test leaves it alone, so that no test changes a global.
+	RouteLibraryLogs func(*slog.Logger)
 	// Build is the version, commit and date stamped by the linker.
 	Build Build
 	// Args are the command line arguments, without the program name.
@@ -88,6 +94,13 @@ type Options struct {
 
 // Option changes the [Options] of a run of [Main].
 type Option func(*Options)
+
+// WithKlog routes the logs of client-go, which go through klog, into the logger of the relay: the one place that sets
+// the global of klog, called by the process only. The verbosity of klog follows the level of the logger (a debug level
+// shows what client-go logs at verbosity 1 to 4; the default shows its warnings and errors).
+func WithKlog() Option {
+	return func(opts *Options) { opts.RouteLibraryLogs = klog.SetSlogLogger }
+}
 
 const banner = `█▀▀ █▀█   █▀▀ █▀▀ ▄▀█ ▀█▀ █ █ █▀█ █▀▀   █▀▀ █   ▄▀█ █▀▀
 █▄█ █▄█   █▀  ██▄ █▀█  █  █▄█ █▀▄ ██▄   █▀  █▄▄ █▀█ █▄█
@@ -213,6 +226,10 @@ func run(ctx context.Context, opts *Options) int {
 
 	// the service logger goes into the context once: start-up, the run and the shutdown pull it from there
 	ctx = logctx.With(ctx, logger.Slog)
+
+	if opts.RouteLibraryLogs != nil {
+		opts.RouteLibraryLogs(logger.Slog)
+	}
 
 	// one strict parse decides: --version does not excuse an unknown flag, and --help wins over --version
 	line, err := cmdline.Parse(opts.Args)

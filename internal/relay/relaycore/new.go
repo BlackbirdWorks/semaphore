@@ -105,13 +105,14 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		now = clock.Now
 	}
 
-	stores, listers, err := objectStores(logctx.With(ctx, c.log), c.factory, cfg, deps.Secrets, deps.Tracing, now)
+	stores, listers, watched, err := objectStores(logctx.With(ctx, c.log), c.factory, cfg, deps.Secrets, deps.Tracing, now)
 	if err != nil {
 		return err
 	}
 
 	// the core releases the stores of the connections themselves, once; the limit only wraps them
 	c.collectStores(stores)
+	c.watched = watched
 
 	c.limits = limitRequests(cfg, stores, listers, now)
 

@@ -2100,6 +2100,16 @@
                 },
                 "tokenFile": {
                     "type": "string"
+                },
+                "kubeconfig": {
+                    "type": "string"
+                },
+                "context": {
+                    "type": "string"
+                },
+                "watch": {
+                    "type": "boolean",
+                    "default": true
                 }
             },
             "additionalProperties": false,

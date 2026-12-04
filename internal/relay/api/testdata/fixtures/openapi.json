@@ -92,6 +92,15 @@
             "minimum": 0,
             "type": "integer"
           },
+          "kubernetesWatches": {
+            "items": {
+              "$ref": "#/components/schemas/KubernetesWatchInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "lastApplied": {
             "$ref": "#/components/schemas/ReloadInfo"
           },
@@ -848,6 +857,41 @@
             "$ref": "#/components/schemas/OpenTelemetryInfo"
           }
         },
+        "type": "object"
+      },
+      "KubernetesWatchInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "events": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "streams": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection",
+          "state",
+          "events",
+          "streams"
+        ],
         "type": "object"
       },
       "ListenerInfo": {

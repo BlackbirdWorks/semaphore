@@ -80,6 +80,7 @@ func configInfo(status *relaycore.Status, now time.Time) model.ConfigInfo {
 
 	info.FlagSources = flagSourceInfo(&status.FlagSources)
 	info.RequestLimits = requestLimitInfo(status.RequestLimits)
+	info.KubernetesWatches = kubernetesWatchInfo(status.KubernetesWatches)
 	info.EventAccelerator = acceleratorInfo(status.Accelerator)
 	info.LastReload = roundInfo(status.Reloads.LastRound)
 	info.LastApplied = roundInfo(status.Reloads.LastApplied)
@@ -419,6 +420,20 @@ func requestLimitInfo(limits []relaycore.RequestLimitStatus) []model.RequestLimi
 
 	for _, limit := range limits {
 		out = append(out, model.RequestLimitInfo(limit))
+	}
+
+	return out
+}
+
+// kubernetesWatchInfo is the watches of the ConfigMap connections as /info shows them.
+func kubernetesWatchInfo(watches []relaycore.KubernetesWatchStatus) []model.KubernetesWatchInfo {
+	out := make([]model.KubernetesWatchInfo, 0, len(watches))
+
+	for _, one := range watches {
+		out = append(out, model.KubernetesWatchInfo{
+			Connection: one.Connection, State: one.Watch.State, Reason: one.Watch.Reason, Since: one.Watch.Since,
+			Events: one.Watch.Events, Streams: one.Watch.Streams,
+		})
 	}
 
 	return out

@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/filestore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/s3store"
@@ -53,12 +54,13 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 func objectStores(
 	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
 	providers tracing.Providers, now func() time.Time,
-) (map[string]objectstore.ObjectStore, map[string]objectstore.Lister, error) {
+) (map[string]objectstore.ObjectStore, map[string]objectstore.Lister, map[string]*configmapstore.Store, error) {
 	stores := make(map[string]objectstore.ObjectStore)
 	listers := make(map[string]objectstore.Lister)
+	watched := make(map[string]*configmapstore.Store)
 	set := &storeSetting{
 		opts: opts, factory: factory, providers: providers, now: now, stores: stores,
-		listers: listers,
+		listers: listers, watched: watched,
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
@@ -71,40 +73,40 @@ func objectStores(
 		case conn.File != nil:
 			store, err := filestore.New(conn.File.Path)
 			if err != nil {
-				return nil, nil, &BuildError{Path: "connections." + name + ".path", Err: err}
+				return nil, nil, nil, &BuildError{Path: "connections." + name + ".path", Err: err}
 			}
 
 			stores[name], listers[name] = store, store
 		case conn.HTTP != nil:
 			store, err := storebuild.HTTP(conn.HTTP, opts, providers)
 			if err != nil {
-				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name] = store
 		case conn.Redis != nil:
 			store, err := storebuild.Redis(conn.Redis, opts, providers)
 			if err != nil {
-				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name], listers[name] = store, store
 		case conn.Valkey != nil:
 			store, err := storebuild.Valkey(conn.Valkey, opts, providers)
 			if err != nil {
-				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 
 			stores[name], listers[name] = store, store
 		case conn.Cloud != nil:
 			err := addCloudStore(ctx, name, conn.Cloud, set)
 			if err != nil {
-				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+				return nil, nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}
 		}
 	}
 
-	return stores, listers, nil
+	return stores, listers, watched, nil
 }
 
 // storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
@@ -114,7 +116,9 @@ type storeSetting struct {
 	now       func() time.Time
 	stores    map[string]objectstore.ObjectStore
 	listers   map[string]objectstore.Lister
-	opts      bootstrap.LoadOptions
+	// watched are the ConfigMap stores whose watch is on, by connection name.
+	watched map[string]*configmapstore.Store
+	opts    bootstrap.LoadOptions
 }
 
 // addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,
@@ -154,6 +158,10 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 		}
 
 		set.stores[name] = store
+
+		if conn.ConfigMap.WatchEnabled() {
+			set.watched[name] = store
+		}
 	}
 
 	return nil

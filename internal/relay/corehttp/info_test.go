@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -320,6 +321,44 @@ func TestInfo_RequestLimits(t *testing.T) {
 
 			got := infoOfStatus(t, &relaycore.Status{RequestLimits: tt.limits})
 			assert.Equal(t, tt.want, got.RequestLimits)
+		})
+	}
+}
+
+// A kubernetesConfigMap connection with a watch shows its state, and why it does not watch; without one, nothing shows.
+func TestInfo_KubernetesWatches(t *testing.T) {
+	t.Parallel()
+
+	since := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	tests := []struct {
+		name    string
+		watches []relaycore.KubernetesWatchStatus
+		want    []model.KubernetesWatchInfo
+	}{
+		{name: "none"},
+		{
+			name: "one that watches and one that is refused",
+			watches: []relaycore.KubernetesWatchStatus{
+				{Connection: "a", Watch: configmapstore.WatchStatus{
+					State: configmapstore.WatchWatching, Since: since, Events: 4, Streams: 2,
+				}},
+				{Connection: "b", Watch: configmapstore.WatchStatus{
+					State: configmapstore.WatchPollingOnly, Reason: configmapstore.WatchReasonForbidden, Since: since,
+				}},
+			},
+			want: []model.KubernetesWatchInfo{
+				{Connection: "a", State: "watching", Since: since, Events: 4, Streams: 2},
+				{Connection: "b", State: "polling-only", Reason: "forbidden", Since: since},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := infoOfStatus(t, &relaycore.Status{KubernetesWatches: tt.watches})
+			assert.Equal(t, tt.want, got.KubernetesWatches)
 		})
 	}
 }

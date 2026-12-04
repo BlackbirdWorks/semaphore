@@ -55,6 +55,23 @@ type RequestLimitInfo struct {
 	Refused uint64 `json:"refused"`
 }
 
+// KubernetesWatchInfo is the watch of one kubernetesConfigMap connection. A watch that fails never takes a flag away:
+// the polling goes on and the last good state is kept.
+type KubernetesWatchInfo struct {
+	// Since is the time of the last change of State.
+	Since time.Time `json:"since,omitzero"`
+	// Connection is the name of the connection.
+	Connection string `json:"connection"`
+	// State is starting, watching, retrying, polling-only (the API server refuses the watch) or stopped.
+	State string `json:"state"`
+	// Reason says why the watch does not watch: forbidden, unauthorized or unavailable; empty while it watches.
+	Reason string `json:"reason,omitempty"`
+	// Events counts the changes that asked for a pass of the polling.
+	Events uint64 `json:"events"`
+	// Streams counts the streams that were opened, the first one included.
+	Streams uint64 `json:"streams"`
+}
+
 // FlagSourceObjectInfo is one object of the computed content.
 type FlagSourceObjectInfo struct {
 	Name       string `json:"name"`
