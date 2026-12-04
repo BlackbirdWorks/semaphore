@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"reflect"
+	"regexp"
 	"runtime"
 	"runtime/pprof"
 	"slices"
@@ -1005,7 +1006,9 @@ func (group *watchers) check(ctx context.Context, t *testing.T, base string) {
 			require.NoError(t, event.Error, name)
 			assert.Equal(t, eventRefetch, event.Type, name+": event type")
 			assert.NotEmpty(t, event.ETag, name+": the event names the configuration")
-			assert.Equal(t, event.ETag, event.ID, name+": the id of the event is the version of the configuration")
+			// the id is the version of the configuration, and the stamp of the dates that passed when the flag set has some
+			assert.Regexp(t, "^"+regexp.QuoteMeta(event.ETag)+"(~[0-9a-z]+)?$", event.ID,
+				name+": the id of the event is the version of the configuration")
 			assert.Regexp(t, `^[0-9a-f]+$`, event.ETag, name+": the version is the hash of the flag set")
 
 			current, err := configure(ctx, group.client, base, w.set, w.configETag)
