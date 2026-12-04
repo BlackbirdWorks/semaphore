@@ -613,7 +613,8 @@ func (e *Engine) planBootstrap(cfg *bootstrap.Config) bootPlan {
 	admin, err := ResolveAdminKeys(cfg, e.secrets)
 	if err != nil {
 		res := Reload{
-			Outcome: OutcomeRejected, Code: CodeInvalidBootstrap, Generation: e.cur.Generation, Detail: urlredact.ErrorText(err),
+			Outcome: OutcomeRejected, Code: CodeInvalidBootstrap, Generation: e.cur.Generation,
+			Detail: urlredact.ErrorText(err),
 		}
 		e.noteRejected(res)
 

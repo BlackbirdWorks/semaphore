@@ -28,8 +28,10 @@ func TestTransportFailure_NoURLSecrets(t *testing.T) {
 		wantDenied bool
 	}{
 		{
-			name:     "a url.Error whose cause quotes a URL",
-			err:      &url.Error{Op: "Get", URL: quoted, Err: fmt.Errorf("redirect to %s: %w", quoted, errTransportDown)},
+			name: "a url.Error whose cause quotes a URL",
+			err: &url.Error{
+				Op: "Get", URL: quoted, Err: fmt.Errorf("redirect to %s: %w", quoted, errTransportDown),
+			},
 			wantText: "redirect to https://h.example/x: connection reset",
 		},
 		{

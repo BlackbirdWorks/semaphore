@@ -132,7 +132,9 @@ func (s *spanSink) passSpans() map[trace.SpanID]sdktrace.ReadOnlySpan {
 // splitClientSpans separates the client spans that are a child of a pass from the other client spans.
 func (s *spanSink) splitClientSpans(
 	passes map[trace.SpanID]sdktrace.ReadOnlySpan,
-) (clients, others []sdktrace.ReadOnlySpan) {
+) ([]sdktrace.ReadOnlySpan, []sdktrace.ReadOnlySpan) {
+	var clients, others []sdktrace.ReadOnlySpan
+
 	for _, span := range s.Ended() {
 		if span.SpanKind() != trace.SpanKindClient {
 			continue

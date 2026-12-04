@@ -84,7 +84,10 @@ func TestErrorTextArgs(t *testing.T) {
 		src  string
 		want int
 	}{
-		{name: "an attribute of the text", src: `logger.LogAttrs(ctx, 0, "m", slog.String("error", err.Error()))`, want: 1},
+		{
+			name: "an attribute of the text",
+			src:  `logger.LogAttrs(ctx, 0, "m", slog.String("error", err.Error()))`, want: 1,
+		},
 		{name: "a message with the text", src: `logger.Warn("failed: " + err.Error())`, want: 1},
 		{name: "the error value", src: `logger.LogAttrs(ctx, 0, "m", slogkit.Err(err))`, want: 0},
 		{name: "a call that is not a log call", src: `build("x", err.Error())`, want: 0},

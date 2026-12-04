@@ -533,7 +533,9 @@ func unreadable(err error, limit int64) (*entry, error) {
 	}
 
 	if errors.Is(err, ratelimit.ErrRateLimited) {
-		return &entry{problem: problemf(flagsource.ReasonUnavailable, "%s", urlredact.ErrorText(err)), transient: true}, nil
+		problem := problemf(flagsource.ReasonUnavailable, "%s", urlredact.ErrorText(err))
+
+		return &entry{problem: problem, transient: true}, nil
 	}
 
 	fetch, ok := errors.AsType[*objectstore.FetchError](err)

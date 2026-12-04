@@ -408,7 +408,8 @@ func TestProviders_Transport_PropagationHeaders(t *testing.T) {
 			bag, err := baggage.New(member)
 			require.NoError(t, err)
 
-			ctx, span := providers.Start(baggage.ContextWithBaggage(t.Context(), bag), "test", "request", trace.SpanKindServer)
+			withBaggage := baggage.ContextWithBaggage(t.Context(), bag)
+			ctx, span := providers.Start(withBaggage, "test", "request", trace.SpanKindServer)
 			defer span.End()
 
 			client := &http.Client{Transport: providers.Transport(server.Client().Transport, tt.opts...)}
