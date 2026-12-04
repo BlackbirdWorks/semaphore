@@ -48,6 +48,14 @@ func TestMongoStore_Get(t *testing.T) {
 	}{
 		{name: "goff-shaped collection", docs: goffDocs(), wantBody: goffWant},
 		{
+			name: "the keys of nested documents come out sorted, whatever their order in the collection",
+			docs: []bson.D{flagDoc(1, "a",
+				bson.E{Key: fieldVariations, Value: bson.D{{Key: "z", Value: true}, {Key: "b", Value: bson.D{
+					{Key: "y", Value: int32(2)}, {Key: "x", Value: int32(1)}}}, {Key: "a", Value: false}}},
+				bson.E{Key: "list", Value: bson.A{bson.D{{Key: "n", Value: 2}, {Key: "m", Value: 1}}}})},
+			wantBody: `{"a":{"list":[{"m":1,"n":2}],"variations":{"a":false,"b":{"x":1,"y":2},"z":true}}}`,
+		},
+		{
 			name: "_id is not part of the flag and an id of any type is read",
 			docs: []bson.D{flagDoc("text-id", "a"), flagDoc(int32(7), "b")}, wantBody: `{"a":{},"b":{}}`,
 		},

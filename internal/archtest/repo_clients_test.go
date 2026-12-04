@@ -188,7 +188,6 @@ func clientRules() []clientRule {
 		{pkg: "cloud.google.com/go/storage", name: funcNewClient, kind: clientGCS},
 		{pkg: "cloud.google.com/go/pubsub/v2", name: funcNewClient, kind: clientPubSub},
 		{pkg: "go.mongodb.org/mongo-driver/v2/mongo", name: "Connect", kind: clientMongo},
-		{pkg: "go.mongodb.org/mongo-driver/v2/v2/mongo", name: "Connect", kind: clientMongo},
 		{pkg: "github.com/jackc/pgx/v5/pgxpool", name: "New", kind: clientPostgres},
 		{pkg: "github.com/jackc/pgx/v5/pgxpool", name: "NewWithConfig", kind: clientPostgres},
 		{pkg: "k8s.io/client-go/kubernetes", name: "NewForConfig", kind: clientKubernete},
@@ -211,12 +210,11 @@ func clientRules() []clientRule {
 // clientPackageNames are the packages whose name is not the last element of their import path.
 func clientPackageNames() map[string]string {
 	return map[string]string{
-		pkgValkeyGo:                               "valkey",
-		"github.com/redis/go-redis/v9":            "redis",
-		"go.mongodb.org/mongo-driver/v2/mongo":    "mongo",
-		"go.mongodb.org/mongo-driver/v2/v2/mongo": "mongo",
-		"k8s.io/client-go/kubernetes":             "kubernetes",
-		pkgAzblob:                                 "azblob",
+		pkgValkeyGo:                            "valkey",
+		"github.com/redis/go-redis/v9":         "redis",
+		"go.mongodb.org/mongo-driver/v2/mongo": "mongo",
+		"k8s.io/client-go/kubernetes":          "kubernetes",
+		pkgAzblob:                              "azblob",
 	}
 }
 

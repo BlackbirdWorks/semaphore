@@ -26,6 +26,9 @@ jobs:
       # and an unknown or missing type is no auto-merge (.github/ci-scripts/automerge-safe.py).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # the gate script of the base branch, never the one of the pull request: the job runs for every push to a
+          # dependabot branch, also one by a person
+          ref: ${{ github.event.pull_request.base.sha }}
           sparse-checkout: .github/ci-scripts/automerge-safe.py
           sparse-checkout-cone-mode: false
           persist-credentials: false
