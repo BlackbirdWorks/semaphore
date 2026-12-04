@@ -46,7 +46,7 @@ connections:
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			facts, found := table.SegmentStore(tt.conn)
+			facts, found := table.Store(tt.conn)
 			require.True(t, found)
 			assert.Equal(t, tt.wantKind, facts.Kind)
 			assert.Equal(t, tt.wantNoStore, !facts.Capabilities.Serves())
@@ -55,7 +55,7 @@ connections:
 		})
 	}
 
-	_, found := table.SegmentStore("nowhere")
+	_, found := table.Store("nowhere")
 	assert.False(t, found, "a name that the file does not have")
 }
 
@@ -95,7 +95,7 @@ connections:
 			table := segmentstore.New(cfg, tt.kinds)
 
 			for conn, wantServes := range tt.wantServes {
-				facts, found := table.SegmentStore(conn)
+				facts, found := table.Store(conn)
 				require.True(t, found)
 				assert.Equal(t, map[string]string{connCache: kindRedis, connFast: kindValkey}[conn], facts.Kind)
 				assert.Equal(t, wantServes, facts.Capabilities.Serves(), conn)

@@ -14,7 +14,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
@@ -48,7 +48,7 @@ func TestConnectionsValkeyServes(t *testing.T) {
 		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick,
 	})
 
-	binding, err := conns.Bind("store", segment.MissingNotMember, []flagruntime.BoundDefinition{
+	binding, err := conns.Bind("store", segment.MissingNotMember, []segmentruntime.BoundDefinition{
 		{Name: segAudience, Key: segKey, VersionKey: segVersion, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)

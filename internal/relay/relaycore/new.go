@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore/internal/statewriter"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
@@ -167,7 +168,7 @@ func (c *Core) newEngine(
 		c.segWait = ctxwait.Sleep
 	}
 
-	c.segJitter = flagruntime.RandomSpread
+	c.segJitter = segmentruntime.RandomSpread
 	if c.jitter != nil {
 		c.segJitter = func(limit time.Duration) time.Duration { return time.Duration(c.jitter() * float64(limit)) }
 	}
@@ -201,7 +202,7 @@ func (c *Core) newEngine(
 	return flagruntime.NewEngine(c.log, c.svc, c.holder,
 		flagruntime.WithHooks(hooks),
 		flagruntime.WithSegmentStores(c.segs),
-		flagruntime.WithSegments(&flagruntime.SegmentEnv{
+		flagruntime.WithSegments(&segmentruntime.Env{
 			Binder:      c.segs,
 			ObserverFor: func(connection string) resolver.Observer { return c.segObs.For(connection) },
 			Resolver:    resolverSettings(cfg),

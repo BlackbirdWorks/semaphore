@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -620,7 +621,7 @@ negated-flag:
 func policyRuntime(t *testing.T, connection string) *flagruntime.Runtime {
 	t.Helper()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	doc := strings.ReplaceAll(policySegments, "connection: audiences", "connection: "+connection)
 
@@ -689,7 +690,7 @@ func TestManyRejectedDefinitionsAreAllCounted(t *testing.T) {
 		doc.WriteString("  - name: seg-" + strconv.Itoa(i) + "\n    connection: nowhere\n")
 	}
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	built := buildAndCommit(t, builder, content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
@@ -720,7 +721,7 @@ func BenchmarkBuildRejectedDefinitions(b *testing.B) {
 			doc.WriteString("  - name: seg-" + strconv.Itoa(i) + "\n    connection: nowhere\n")
 		}
 
-		stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+		stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 		input := content(1, objs{
 			"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
 			segObject: segObj(doc.String()),
@@ -819,7 +820,7 @@ func checkSpan(t *testing.T, tt *spanCase) {
 	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	source.Fail(segmenttest.OpContains, tt.fail)
 
-	builder := viewBuilderWith(t, &flagruntime.SegmentEnv{Binder: &memBinder{source: source}, Traced: tt.traced})
+	builder := viewBuilderWith(t, &segmentruntime.Env{Binder: &memBinder{source: source}, Traced: tt.traced})
 	built, err := builder.Build(t.Context(), viewContent(t, lookupDoc))
 	require.NoError(t, err, tt.name)
 
@@ -864,7 +865,7 @@ func TestSegmentBindingsCountOpenBreakers(t *testing.T) {
 	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	source.Fail(segmenttest.OpContains, errStoreDown)
 
-	builder := viewBuilderWith(t, &flagruntime.SegmentEnv{
+	builder := viewBuilderWith(t, &segmentruntime.Env{
 		Binder:   &memBinder{source: source},
 		Resolver: &bootstrap.SegmentResolver{Default: bootstrap.SegmentTuning{BreakerFailures: &failures}},
 	})
@@ -875,7 +876,7 @@ func TestSegmentBindingsCountOpenBreakers(t *testing.T) {
 
 	assert.Equal(
 		t,
-		[]flagruntime.ConnectionBreakers{{Connection: connAudiences}},
+		[]segmentruntime.ConnectionBreakers{{Connection: connAudiences}},
 		built.Runtime.SegmentBindings().Breakers,
 	)
 
@@ -886,7 +887,7 @@ func TestSegmentBindingsCountOpenBreakers(t *testing.T) {
 
 	assert.Equal(
 		t,
-		[]flagruntime.ConnectionBreakers{
+		[]segmentruntime.ConnectionBreakers{
 			{Connection: connAudiences, Open: 1},
 		},
 		built.Runtime.SegmentBindings().Breakers,

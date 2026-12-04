@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 )
 
 // ErrDuplicateKind is returned by [NewKinds] for two kinds of the same type: the list of kinds is written once, by
@@ -34,13 +34,13 @@ func NewKinds(kinds ...Kind) (Kinds, error) {
 // New describes the connections of a bootstrap configuration: every connection by name, with its kind and, for a kind
 // that serves segments (one of kinds), the type that serves it. A configuration without connections gives an empty
 // table.
-func New(cfg *bootstrap.Config, kinds Kinds) flagruntime.StoreTable {
-	table := make(flagruntime.StoreTable, len(cfg.Connections))
+func New(cfg *bootstrap.Config, kinds Kinds) segmentruntime.StoreTable {
+	table := make(segmentruntime.StoreTable, len(cfg.Connections))
 
 	for name := range cfg.Connections {
 		conn := cfg.Connections[name]
 		kind := conn.Type()
-		entry := flagruntime.SegmentStore{Kind: kind}
+		entry := segmentruntime.Store{Kind: kind}
 
 		if k, ok := kinds[kind]; ok {
 			entry.Capabilities = k.Capabilities()

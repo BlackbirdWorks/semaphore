@@ -11,6 +11,14 @@ For people who work on the relay proxy. These details were removed from the user
 
 - An object whose version marker did not move is not read again, and a look whose content did not change builds nothing.
 
+## Dynamic segments
+
+- `internal/relay/flagruntime` holds the flags, the reconcile engine and the evaluator, and builds the catalog of the
+  segments of each flag set. The dynamic segments themselves (the bindings to the stores, the view a flag set serves
+  from, the version poll and the lookup batch) are `internal/relay/segmentruntime`; `flagruntime` imports it (the builder
+  makes the views, the runtime hands them to the poll loop) and it never imports `flagruntime`. The stores reach it
+  through its `Binder` and `Stores` interfaces.
+
 ## OFREP bulk evaluation
 
 - The relay remembers the last 8192 answers, so a revalidation of a remembered request evaluates no flag. Flags with a

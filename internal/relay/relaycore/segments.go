@@ -3,7 +3,7 @@ package relaycore
 import (
 	"slices"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
@@ -16,7 +16,7 @@ type SegmentsStatus struct {
 	Stores []segmentstore.ConnectionState `json:"stores,omitempty"`
 	// Bindings is the number of shared bindings that the served runtime uses (one for each segments object, connection
 	// and reading of a missing key), and the state of the held sets of each connection.
-	Bindings flagruntime.SegmentBindingsStatus `json:"bindings"`
+	Bindings segmentruntime.BindingsStatus `json:"bindings"`
 	// Resolver sums what the resolvers of every generation did since the start.
 	Resolver resolver.Stats `json:"resolver"`
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -80,13 +81,13 @@ func (g *holdStore) open() { g.once.Do(func() { close(g.release) }) }
 type holdBinder struct{ store *holdStore }
 
 func (b holdBinder) Bind(
-	connection string, _ segment.MissingKey, _ []flagruntime.BoundDefinition,
-) (*flagruntime.Binding, error) {
+	connection string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
 	if connection != connAudiences {
 		return nil, errNoConnection
 	}
 
-	return &flagruntime.Binding{Provider: b.store, Versioner: b.store.inner, Source: b.store.inner}, nil
+	return &segmentruntime.Binding{Provider: b.store, Versioner: b.store.inner, Source: b.store.inner}, nil
 }
 
 // ctxRig is a flag set whose dynamic segment is served by a gated store.
@@ -149,7 +150,7 @@ func newCtxRigWith(t *testing.T, traced bool, after func()) *ctxRig {
 	failures := 1
 	callTimeout := bootstrap.Duration(longCall)
 	rig := &ctxRig{store: newHoldStore(t), counters: &resolver.Counters{}, logs: &syncLog{}}
-	builder := viewBuilderWith(t, &flagruntime.SegmentEnv{
+	builder := viewBuilderWith(t, &segmentruntime.Env{
 		Binder:   holdBinder{store: rig.store},
 		Observer: &callObserver{Counters: rig.counters, after: after},
 		Traced:   traced,
@@ -344,7 +345,7 @@ func TestCancelledRequestsAreNotStoreFailures(t *testing.T) {
 
 			healthy, failing := rig.set.Segments.View.Health()
 
-			assert.Equal(t, []flagruntime.ConnectionBreakers{{Connection: connAudiences}},
+			assert.Equal(t, []segmentruntime.ConnectionBreakers{{Connection: connAudiences}},
 				rig.built.Runtime.SegmentBindings().Breakers)
 			assert.Equal(t, 1, healthy)
 			assert.Equal(t, 0, failing)
