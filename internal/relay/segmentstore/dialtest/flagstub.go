@@ -1,9 +1,8 @@
 package dialtest
 
 import (
-	"bufio"
 	"context"
-	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -48,8 +47,8 @@ type extras struct {
 
 // session is the state of one connection.
 type session struct {
-	// reader is the buffer that the commands of the connection are read through.
-	reader *bufio.Reader
+	// held is the connection that the commands are read through: it keeps what the watcher of a hold read.
+	held   *stashConn
 	authed bool
 }
 
@@ -161,9 +160,7 @@ func (s *Stub) StallKey(key string, stall func(ctx context.Context)) {
 }
 
 // stalledReply answers a GET in two parts, with the hold between them, so that a read that is released gets the value.
-func stalledReply(
-	conn net.Conn, reader *bufio.Reader, read stalledRead, stall func(context.Context),
-) (string, bool) {
+func stalledReply(conn *stashConn, read stalledRead, stall func(context.Context)) (string, bool) {
 	value := read.value
 
 	if !read.found {
@@ -175,7 +172,7 @@ func stalledReply(
 	// a client that has gone fails the write, and the hold ends at once with the context of the connection
 	_, _ = io.WriteString(conn, "$"+strconv.Itoa(len(value))+"\r\n"+value[:half])
 
-	waitHeld(conn, reader, stall)
+	waitHeld(conn, stall)
 
 	return value[half:] + "\r\n", true
 }
@@ -199,12 +196,77 @@ func (s *Stub) readOf(name string, args []string) stalledRead {
 	return stalledRead{value: value, found: found}
 }
 
-// waitHeld calls the hold of the key of a GET, while a watcher ends its context when the client closes the connection.
-// A client that pipelines sends more commands, or a ping, while it waits for an answer: the watcher peeks at the
-// reader of the connection, so that such a command stays where the next read finds it, and only a failed read (the
-// client has gone) ends the context. The deadline in the past ends the watcher before the next command is read. A
-// client that has more than the buffer of the reader waiting cannot be watched: the hold goes on until it returns.
-func waitHeld(conn net.Conn, reader *bufio.Reader, hold func(context.Context)) {
+// stashConn is a connection that hands back first what [stashConn.watch] read while a hold was waiting.
+type stashConn struct {
+	net.Conn
+
+	// pipelined gets the size of each read of the watcher.
+	pipelined chan<- int
+	stash     []byte
+	mu        sync.Mutex
+}
+
+func (c *stashConn) Read(buf []byte) (int, error) {
+	c.mu.Lock()
+
+	if len(c.stash) > 0 {
+		n := copy(buf, c.stash)
+		c.stash = c.stash[n:]
+
+		c.mu.Unlock()
+
+		return n, nil
+	}
+
+	c.mu.Unlock()
+
+	n, err := c.Conn.Read(buf)
+	if err != nil {
+		return n, fmt.Errorf("stub connection: %w", err)
+	}
+
+	return n, nil
+}
+
+// watch reads the connection until it fails, and keeps what it reads: a client that pipelines sends more commands, or
+// a ping, while it waits for an answer, and they are read, whole, after the answer. A failed read (the client has
+// gone, or the stub closed the connection, or the deadline of [waitHeld]) ends it.
+func (c *stashConn) watch() {
+	buf := make([]byte, readChunk)
+	read := 0
+
+	for {
+		// the watcher reports what it read once it goes on to wait for more: the hold has not ended by it
+		if read > 0 {
+			select {
+			case c.pipelined <- read:
+			default:
+			}
+
+			read = 0
+		}
+
+		got, err := c.Conn.Read(buf)
+		if got > 0 {
+			c.mu.Lock()
+			c.stash = append(c.stash, buf[:got]...)
+			c.mu.Unlock()
+
+			read = got
+		}
+
+		if err != nil {
+			return
+		}
+	}
+}
+
+// readChunk is the size of one read of the watcher.
+const readChunk = 4096
+
+// waitHeld calls the hold of the key of a GET, while a watcher ends its context when the client closes the connection
+// (or the stub does). The deadline in the past ends the watcher before the next command is read.
+func waitHeld(conn *stashConn, hold func(context.Context)) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -213,18 +275,8 @@ func waitHeld(conn net.Conn, reader *bufio.Reader, hold func(context.Context)) {
 	go func() {
 		defer close(watched)
 
-		for {
-			_, err := reader.Peek(reader.Buffered() + 1)
-			if err == nil {
-				continue
-			}
-
-			if !errors.Is(err, bufio.ErrBufferFull) {
-				cancel()
-			}
-
-			return
-		}
+		conn.watch()
+		cancel()
 	}()
 
 	hold(ctx)
@@ -295,7 +347,7 @@ func (s *Stub) take(name string, args []string) intake {
 func isRead(name string) bool { return name == cmdGet || name == cmdGetRange }
 
 // dispatch answers one command: the login rules and the faults first, then SCAN, then what the segment providers use.
-func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bool) {
+func (s *Stub) dispatch(sess *session, args []string) (string, bool) {
 	name := strings.ToUpper(args[0])
 	plan := s.take(name, args)
 
@@ -314,11 +366,11 @@ func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bo
 	}
 
 	if plan.hold != nil {
-		waitHeld(conn, sess.reader, plan.hold)
+		waitHeld(sess.held, plan.hold)
 	}
 
 	if plan.stall != nil {
-		return stalledReply(conn, sess.reader, s.readOf(name, args), plan.stall)
+		return stalledReply(sess.held, s.readOf(name, args), plan.stall)
 	}
 
 	return s.serveCommand(name, args)

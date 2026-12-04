@@ -44,6 +44,10 @@ const (
 const (
 	replyNoPerm  = "-NOPERM this user has no permissions to run the 'get' command\r\n"
 	replyLoading = "-LOADING Redis is loading the dataset in memory\r\n"
+	// replyReadOnly is a server error that valkey-go does not retry: the conformance transient fault. A LOADING reply is
+	// retried until the deadline of the read, so whether the case ends in a server error or in a timeout depends on
+	// which of the retry delay and the deadline comes first, and a loaded machine decides it.
+	replyReadOnly = "-READONLY You can't write against a read only replica.\r\n"
 )
 
 // read is one Get at the size limit of the tests.
@@ -78,7 +82,7 @@ func (b backend) Fail(key string, fault storetest.Fault) error {
 	case storetest.FaultDenied:
 		b.stub.FailKey(key, replyNoPerm)
 	case storetest.FaultTransient:
-		b.stub.FailKey(key, replyLoading)
+		b.stub.FailKey(key, replyReadOnly)
 	case storetest.FaultNone:
 		b.stub.FailKey(key, "")
 	case storetest.FaultThrottled:

@@ -74,6 +74,8 @@ A URL in a log line, an error, a status or a trace span is shown with its scheme
 - The webhook kinds show the scheme and the host only: the Slack, Discord and Microsoft Teams notifiers, the webhook
   notifier and the webhook exporter. Their path is the secret.
 - A URL that cannot be parsed shows as `[REDACTED]`.
+- A URL inside the query or the fragment of another URL (a redirect target) goes with it. In free text, a second URL that
+  follows a first one that has a query, with no space between them, is dropped with that query.
 - Inside free text (an error message) only a URL that has a scheme (`https://...`) is recognised; `host:443/path?sig=x` written without one is not.
 - Warning: for every other kind (an HTTP flag source, an object store endpoint) the path is shown. Do not put a secret
   in the path of such a URL: send it as a header (the `headers` setting of an HTTP connection).
@@ -84,8 +86,8 @@ What the reduction does not cover:
 
 - Credentials that are not inside a `scheme://` URL: a DSN such as `user:pass@tcp(host)/db`, a key/value DSN such as
   `password=...`, `host:443/path?sig=...` written without a scheme, and any secret in free text.
-- Do not put a secret in such a place. Typed settings take secrets by reference (`fromEnv`, `fromFile`), never as a
-  value.
+- Do not put a secret in such a place. Where a setting can take a secret, prefer a reference (`fromEnv`, `fromFile`):
+  the secret then stays out of the file and out of whatever else the relay prints.
 
 ## Cache directory
 
