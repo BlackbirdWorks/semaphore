@@ -191,8 +191,8 @@ func awaitEvent(t *testing.T, events <-chan struct{}) {
 
 // TestConfigMapStore_RealCluster runs the store against a real API server (k3s), one ConfigMap for each row: the
 // kubeconfig access, a change told by the watch (the test waits for the event, never for a time), a deleted key and a
-// deleted ConfigMap gone at once, and the RBAC of the docs: a role with get and watch (and no list) watches, one with
-// get only is refused the watch with one warning and still reads.
+// deleted ConfigMap seen at once (as a missing container), and the RBAC of the docs: a role with get and watch (and no
+// list) watches, one with get only is refused the watch with one warning and still reads.
 func TestConfigMapStore_RealCluster(t *testing.T) {
 	t.Parallel()
 
@@ -227,13 +227,13 @@ func TestConfigMapStore_RealCluster(t *testing.T) {
 		awaitEvent(t, events)
 
 		_, err = read(t.Context(), store, keyFlags, "")
-		require.ErrorIs(t, err, objectstore.ErrNotFound, "a deleted key is gone at once")
+		require.ErrorIs(t, err, objectstore.ErrNotFound, "a deleted key is a missing object at once")
 
 		kube.kubectl(t, "-n", nsName, "delete", "configmap", name)
 		awaitEvent(t, events)
 
 		_, err = read(t.Context(), store, "other.yaml", "")
-		require.ErrorIs(t, err, objectstore.ErrNotFound, "a deleted ConfigMap is gone at once")
+		require.ErrorIs(t, err, configmapstore.ErrConfigMapMissing, "a deleted ConfigMap is a missing container, a failure")
 
 		kube.configMap(t, name, "again\n")
 		awaitEvent(t, events)
