@@ -54,8 +54,8 @@ type Notifications struct {
 	done  chan struct{}
 	// unwatch removes the shutdown that the end of the context of Start would run.
 	unwatch  func() bool
-	cfg      NotificationsConfig
 	consumer ctxwait.Group
+	cfg      NotificationsConfig
 	// mu guards the offer of a change (read) against the swap of the set (write).
 	mu sync.RWMutex
 	// lifecycle serialises Start, the swap of Apply and Shutdown. It is not held while waiting for a drain.
@@ -198,9 +198,10 @@ func (n *Notifications) Shutdown(ctx context.Context) error {
 	close(n.stop)
 
 	// a hook that never returns (the broadcast) must not hold the shutdown past its deadline
-	if err := n.consumer.Wait(ctx); err != nil {
+	waitErr := n.consumer.Wait(ctx)
+	if waitErr != nil {
 		n.cfg.Logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelWarn,
-			"the consumer of the changes did not stop before the end of the drain window", slogkit.Err(err))
+			"the consumer of the changes did not stop before the end of the drain window", slogkit.Err(waitErr))
 	}
 
 	snap := n.state.Load()

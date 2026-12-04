@@ -267,10 +267,10 @@ func TestDefinitionMissingKeyAndLayout(t *testing.T) {
 		{
 			name: "keys layout, lookup",
 			def: segment.Definition{
-				Name:   segAlpha,
+				Name:    segAlpha,
 				Dynamic: true,
-				Layout: segment.LayoutKeys,
-				Mode:   segment.ModeLookup,
+				Layout:  segment.LayoutKeys,
+				Mode:    segment.ModeLookup,
 			},
 		},
 		{

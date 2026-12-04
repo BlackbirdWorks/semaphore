@@ -203,7 +203,8 @@ func TestGlobalTracer_Repository(t *testing.T) {
 
 const otelhttpPath = "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
-// TestOtelhttp_Repository fails when non-test code outside pkgs/tracing builds an otelhttp transport, handler or middleware. The
+// TestOtelhttp_Repository fails when non-test code outside pkgs/tracing builds an otelhttp transport, handler or
+// middleware. The
 // client instrumentation records the URL of the request, query included, and the text of its errors in a span: only
 // tracing.Providers.Transport hides the secrets of the URL (a signed query, the user info), so every client goes
 // through it. There is no allow-list.

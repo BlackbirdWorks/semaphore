@@ -125,9 +125,6 @@ type Definition struct {
 	Version *VersionSpec
 	// Name is the name that the rules use: segment("name").
 	Name string
-	// Dynamic is true for a segment whose members live in a store and are looked up there (see Mode), false for a
-	// segment whose members are loaded in memory from a file.
-	Dynamic bool
 	// OnError is what a lookup that the provider could not answer becomes. Empty means OnErrorNotMember.
 	OnError OnError
 	// Mode is how a segment that lives in a store is served. Empty means ModeSnapshot.
@@ -136,6 +133,9 @@ type Definition struct {
 	MissingKey MissingKey
 	// Layout is how a store of keys holds the members. Empty means LayoutSet; LayoutKeys is lookup-only.
 	Layout Layout
+	// Dynamic is true for a segment whose members live in a store and are looked up there (see Mode), false for a
+	// segment whose members are loaded in memory from a file.
+	Dynamic bool
 }
 
 // Validate returns an error that wraps ErrInvalidDefinition when the definition is not valid.

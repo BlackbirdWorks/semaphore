@@ -17,8 +17,8 @@ import (
 // request, with no enrichment in the [Context] (it is merged already). The evaluation recognises it and reads its map.
 //
 // The prepared data is IMMUTABLE: the context of the caller, the enrichment and the map of the queries are only read
-// (the query engines never write, which TestPreparedContext_FlagsDoNotWriteTheSharedMap pins), so the flags of a request
-// may be evaluated one after the other or at the same time. Nothing here is pooled or reused by another request: the
+// (the query engines never write, which TestPreparedContext_FlagsDoNotWriteTheSharedMap pins), so the flags of a
+// request may be evaluated one after the other or at the same time. Nothing here is pooled or reused by another request: the
 // value is garbage when the request ends. What a flag needs for itself (the bucketing key, the evaluation date, the
 // typed objects it decoded) lives in its own query context, never in this value.
 //

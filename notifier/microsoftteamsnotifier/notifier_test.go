@@ -253,7 +253,8 @@ func (failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) { re
 func TestNotifier_Notify_NoSecretPathInErrors(t *testing.T) {
 	t.Parallel()
 
-	const hook = "https://user:SECRETMARKER-pw@hooks.webhook.office.com/workflows/SECRETMARKER-id/invoke?sig=SECRETMARKER-q#f"
+	const hook = "https://user:SECRETMARKER-pw@hooks.webhook.office.com/workflows/SECRETMARKER-id/invoke" +
+		"?sig=SECRETMARKER-q#f"
 
 	n := &microsoftteamsnotifier.Notifier{
 		MicrosoftTeamsWebhookURL: hook,

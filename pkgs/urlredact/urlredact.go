@@ -49,7 +49,7 @@ func redactError(err error, hostOnly bool) error {
 	}
 
 	if urlErr, ok := errors.AsType[*url.Error](err); ok {
-		redacted := redactURLError(urlErr, hostOnly)
+		redacted := reduceURLError(urlErr, hostOnly)
 
 		msg := err.Error()
 		if msg == urlErr.Error() {
@@ -71,7 +71,7 @@ func redactError(err error, hostOnly bool) error {
 	return err
 }
 
-func redactURLError(urlErr *url.Error, hostOnly bool) error {
+func reduceURLError(urlErr *url.Error, hostOnly bool) error {
 	if urlErr.Op == "parse" {
 		// The causes of url.Parse quote a part of the raw input (for example `invalid port ":secret" after
 		// host` when the password of "https://user:secret" is read as a port), and the input can not be
@@ -80,7 +80,6 @@ func redactURLError(urlErr *url.Error, hostOnly bool) error {
 	}
 
 	cause := urlErr.Err
-
 	if cause != nil {
 		msg := cause.Error()
 

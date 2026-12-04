@@ -13,10 +13,11 @@ import (
 const (
 	addedAttr = "added"
 	addedVal  = "late"
+	devEnv    = "dev"
 )
 
 // newRequest is a request context with a plan, an enrichment with an environment, and the prepared value of both.
-func newRequest() (ffcontext.Context, *flagdef.PreparedContext) {
+func newRequest() (ffcontext.EvaluationContext, *flagdef.PreparedContext) {
 	request := ffcontext.NewEvaluationContextBuilder("user-1").AddCustom(planAttr, proPlan).Build()
 
 	return request, flagdef.PrepareContext(request, map[string]any{envAttr: prodEnv})
@@ -38,26 +39,48 @@ func TestPreparedContext_AddCustomAttribute(t *testing.T) {
 		wantMatch     bool
 		wantReserved  bool
 	}{
-		{name: "an attribute no rule reads", write: map[string]any{addedAttr: addedVal}, query: `plan eq "pro"`, wantMatch: true},
-		{name: "an attribute that a rule reads", write: map[string]any{addedAttr: addedVal}, query: addedAttr + ` eq "late"`, wantMatch: true},
-		{name: "the write wins over the request", write: map[string]any{planAttr: "free"}, query: `plan eq "free"`, wantMatch: true},
-		{name: "the write wins over the enrichment", write: map[string]any{envAttr: "dev"}, query: `env eq "dev"`, wantMatch: true},
 		{
-			name: "the old value is gone", write: map[string]any{planAttr: "free"}, query: `plan eq "pro"`,
+			name:      "an attribute no rule reads",
+			write:     map[string]any{addedAttr: addedVal},
+			query:     nikunjyPlanPro,
+			wantMatch: true,
+		},
+		{
+			name:      "an attribute that a rule reads",
+			write:     map[string]any{addedAttr: addedVal},
+			query:     addedAttr + ` eq "late"`,
+			wantMatch: true,
+		},
+		{
+			name:      "the write wins over the request",
+			write:     map[string]any{planAttr: "free"},
+			query:     nikunjyPlanFree,
+			wantMatch: true,
+		},
+		{
+			name:      "the write wins over the enrichment",
+			write:     map[string]any{envAttr: devEnv},
+			query:     `env eq "dev"`,
+			wantMatch: true,
+		},
+		{
+			name: "the old value is gone", write: map[string]any{planAttr: "free"}, query: nikunjyPlanPro,
 		},
 		{
 			name: "two writes", write: map[string]any{addedAttr: addedVal, "second": 2},
 			query: addedAttr + ` eq "late" and second eq 2`, wantMatch: true,
 		},
-		{name: "an empty name is ignored", write: map[string]any{"": "x"}, query: `plan eq "pro"`, wantMatch: true},
+		{name: "an empty name is ignored", write: map[string]any{"": "x"}, query: nikunjyPlanPro, wantMatch: true},
 		{
 			name: "the anonymous attribute", write: map[string]any{"anonymous": true}, query: `anonymous eq true`,
 			wantAnonymous: true, wantMatch: true,
 		},
 		{
-			name:         "the reserved attribute",
-			write:        map[string]any{ffcontext.ReservedKey: map[string]any{"currentDateTime": "2026-01-02T03:04:05Z"}},
-			query:        `plan eq "pro"`,
+			name: "the reserved attribute",
+			write: map[string]any{
+				ffcontext.ReservedKey: map[string]any{"currentDateTime": "2026-01-02T03:04:05Z"},
+			},
+			query:        nikunjyPlanPro,
 			wantReserved: true, wantMatch: true,
 		},
 	}
@@ -111,12 +134,14 @@ func TestPreparedContext_Fork(t *testing.T) {
 	jsonLogic := queryFlag(t, svc, `{"==": [{"var": "`+addedAttr+`"}, "late"]}`)
 
 	tests := []struct {
-		name string
-		// prepare changes the value that is forked
 		prepare func(*flagdef.PreparedContext)
+		name    string
 	}{
 		{name: "from a value with no write", prepare: func(*flagdef.PreparedContext) {}},
-		{name: "from a value with a write", prepare: func(p *flagdef.PreparedContext) { p.AddCustomAttribute("before", 1) }},
+		{
+			name:    "from a value with a write",
+			prepare: func(p *flagdef.PreparedContext) { p.AddCustomAttribute("before", 1) },
+		},
 	}
 
 	for _, tt := range tests {
@@ -160,7 +185,7 @@ func TestPreparedContext_ConcurrentWrites(t *testing.T) {
 
 	_, shared := newRequest()
 	flags := []*flagdef.InternalFlag{
-		queryFlag(t, svc, `plan eq "pro"`),
+		queryFlag(t, svc, nikunjyPlanPro),
 		queryFlag(t, svc, `{"==": [{"var": "env"}, "prod"]}`),
 	}
 
@@ -199,10 +224,10 @@ func TestPrepareContext_KeepsTheWrites(t *testing.T) {
 	_, shared := newRequest()
 	shared.AddCustomAttribute(addedAttr, addedVal)
 
-	again := flagdef.PrepareContext(shared, map[string]any{envAttr: "dev"})
+	again := flagdef.PrepareContext(shared, map[string]any{envAttr: devEnv})
 
 	assert.Equal(t, addedVal, again.GetCustom()[addedAttr])
-	assert.Equal(t, "dev", again.GetCustom()[envAttr])
+	assert.Equal(t, devEnv, again.GetCustom()[envAttr])
 	assert.Equal(t, prodEnv, shared.GetCustom()[envAttr])
 
 	require.NotSame(t, shared, again)

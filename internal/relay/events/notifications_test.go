@@ -1193,5 +1193,6 @@ func TestNotifications_Shutdown_BoundedByContext(t *testing.T) {
 	cancel()
 
 	require.NoError(t, notes.Shutdown(expired))
-	assert.Contains(t, strings.Join(lines(), "\n"), "the consumer of the changes did not stop before the end of the drain window")
+	assert.Contains(t, strings.Join(lines(), "\n"),
+		"the consumer of the changes did not stop before the end of the drain window")
 }

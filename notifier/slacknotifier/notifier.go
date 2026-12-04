@@ -84,7 +84,10 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	response, err := c.httpClient.Do(request)
 	if err != nil {
-		return fmt.Errorf("error: (Slack Notifier) error: while calling webhook: %w", urlredact.RedactSecretPathError(err))
+		return fmt.Errorf(
+			"error: (Slack Notifier) error: while calling webhook: %w",
+			urlredact.RedactSecretPathError(err),
+		)
 	}
 
 	defer func() { _ = response.Body.Close() }()

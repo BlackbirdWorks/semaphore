@@ -18,6 +18,7 @@ import (
 const (
 	plainURL                = "https://h.example/a"
 	get                     = "Get"
+	post                    = "Post"
 	parseREDACTEDInvalidURL = `parse "[REDACTED]": invalid URL`
 	secretmarker            = "SECRETMARKER"
 )
@@ -60,7 +61,7 @@ func TestRedactURLError(t *testing.T) {
 		{name: "http client error", err: doErr, wantMessage: `Get "` + closedURL + `/path": dial tcp`},
 		{
 			name: "url.Error from a custom client", wantMessage: `Post "https://hooks.example.com/services/token": boom`,
-			err: &url.Error{Op: "Post", URL: secretURL, Err: errBoom},
+			err: &url.Error{Op: post, URL: secretURL, Err: errBoom},
 		},
 		{
 			name: "wrapped url.Error", wantMessage: `wrapped: Get "https://hooks.example.com/services/token": EOF`,
@@ -135,13 +136,13 @@ func TestRedactSecretPathError(t *testing.T) {
 	const hook = "https://hooks.example.com/services/SECRETMARKER-token?key=q"
 
 	tests := []struct {
-		name        string
 		err         error
-		wantMessage string
 		wantIs      error
+		name        string
+		wantMessage string
 	}{
 		{
-			name: "url.Error", err: &url.Error{Op: "Post", URL: hook, Err: errBoom},
+			name: "url.Error", err: &url.Error{Op: post, URL: hook, Err: errBoom},
 			wantMessage: `Post "https://hooks.example.com": boom`, wantIs: errBoom,
 		},
 		{
@@ -149,7 +150,7 @@ func TestRedactSecretPathError(t *testing.T) {
 			wantMessage: "send: boom: https://hooks.example.com", wantIs: errBoom,
 		},
 		{
-			name: "a wrapped url.Error", err: fmt.Errorf("send: %w", &url.Error{Op: "Post", URL: hook, Err: io.EOF}),
+			name: "a wrapped url.Error", err: fmt.Errorf("send: %w", &url.Error{Op: post, URL: hook, Err: io.EOF}),
 			wantMessage: `send: Post "https://hooks.example.com": EOF`, wantIs: io.EOF,
 		},
 	}
