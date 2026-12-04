@@ -59,6 +59,32 @@ func spansOf(exporter *tracetest.InMemoryExporter) []*tracetest.SpanStub {
 	return out
 }
 
+// spansNamed are the spans of the exporter with the name.
+func spansNamed(exporter *tracetest.InMemoryExporter, name string) []*tracetest.SpanStub {
+	var found []*tracetest.SpanStub
+
+	for _, span := range spansOf(exporter) {
+		if span.Name == name {
+			found = append(found, span)
+		}
+	}
+
+	return found
+}
+
+// assertNoSpanText checks that no span of the exporter holds any of the forbidden texts.
+func assertNoSpanText(t *testing.T, exporter *tracetest.InMemoryExporter, forbidden ...string) {
+	t.Helper()
+
+	for _, span := range spansOf(exporter) {
+		text := everyText(span)
+
+		for _, f := range forbidden {
+			assert.NotContains(t, text, f, "span %q", span.Name)
+		}
+	}
+}
+
 func TestPostgresStore_Tracing(t *testing.T) {
 	t.Parallel()
 
@@ -103,13 +129,7 @@ func TestPostgresStore_Tracing(t *testing.T) {
 
 			parent.End()
 
-			var found []*tracetest.SpanStub
-
-			for _, span := range spansOf(exporter) {
-				if span.Name == spanSelect {
-					found = append(found, span)
-				}
-			}
+			found := spansNamed(exporter, spanSelect)
 
 			require.Len(t, found, 1, "one client span for the statement")
 
@@ -131,15 +151,7 @@ func TestPostgresStore_Tracing(t *testing.T) {
 				assert.NotContains(t, attrs, key, "the statement, its parameters and the user are not recorded")
 			}
 
-			for _, span := range spansOf(exporter) {
-				text := everyText(span)
-
-				for _, forbidden := range []string{
-					secretMarker, password, "permission denied", "postgres://", "reader", "flag_name",
-				} {
-					assert.NotContains(t, text, forbidden, "span %q", span.Name)
-				}
-			}
+			assertNoSpanText(t, exporter, secretMarker, password, "permission denied", "postgres://", "reader", "flag_name")
 		})
 	}
 

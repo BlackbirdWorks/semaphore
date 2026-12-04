@@ -304,6 +304,19 @@ func TestService_Stats_Reloads(t *testing.T) {
 	}
 }
 
+// evaluateBesideClose evaluates every flag for the rounds, and closes the service now and then.
+func evaluateBesideClose(svc *flagdef.Service, flags []*flagdef.InternalFlag, at time.Time, worker, rounds int) {
+	for round := range rounds {
+		for i, flag := range flags {
+			evaluate(svc, flag, at)
+
+			if (i+round+worker)%len(flags) == 0 {
+				svc.Close()
+			}
+		}
+	}
+}
+
 // The numbers of Stats are exact: after evaluations that ran beside Close calls, what Stats counts is what is held.
 // Evaluating every flag again compiles, parses or builds what Close dropped, so each number then is the number of
 // flags.
@@ -358,17 +371,7 @@ func TestService_Stats_ExactAfterConcurrentClose(t *testing.T) {
 			var wg sync.WaitGroup
 
 			for worker := range workers {
-				wg.Go(func() {
-					for round := range rounds {
-						for i, flag := range flags {
-							evaluate(svc, flag, date.Add(3*time.Hour))
-
-							if (i+round+worker)%flagCount == 0 {
-								svc.Close()
-							}
-						}
-					}
-				})
+				wg.Go(func() { evaluateBesideClose(svc, flags, date.Add(3*time.Hour), worker, rounds) })
 			}
 
 			wg.Wait()

@@ -647,16 +647,7 @@ func BenchmarkScenarios(b *testing.B) {
 
 				key := loadtest.FlagKey(scenario, typ, track)
 				name := fmt.Sprintf("%s/%s/track=%t", scenario, typ, track)
-				b.Run(name, func(b *testing.B) {
-					b.ReportAllocs()
-
-					for i := range b.N {
-						err := evalOne(client, key, typ, benchContext(i))
-						if err != nil {
-							require.NoError(b, err)
-						}
-					}
-				})
+				b.Run(name, func(b *testing.B) { benchFreshContext(b, client, key, typ) })
 			}
 		}
 	}
@@ -725,29 +716,50 @@ func BenchmarkScenariosPrebuiltContext(b *testing.B) {
 		for _, track := range []bool{false, true} {
 			key := loadtest.FlagKey(sc, fixtures.BoolType, track)
 			name := fmt.Sprintf("%s/track=%t", sc, track)
-			b.Run(name, func(b *testing.B) {
-				b.ReportAllocs()
+			b.Run(name, func(b *testing.B) { benchEvalSerial(b, client, key, ctx) })
+			b.Run(name+"/parallel", func(b *testing.B) { benchEvalParallel(b, client, key, ctx) })
+		}
+	}
+}
 
-				for range b.N {
-					err := evalOne(client, key, fixtures.BoolType, ctx)
-					if err != nil {
-						require.NoError(b, err)
-					}
-				}
-			})
-			b.Run(name+"/parallel", func(b *testing.B) {
-				b.ReportAllocs()
-				b.RunParallel(func(pb *testing.PB) {
-					for pb.Next() {
-						err := evalOne(client, key, fixtures.BoolType, ctx)
-						if err != nil {
-							assert.NoError(b, err)
+// benchEvalSerial evaluates the bool flag again and again with the context.
+func benchEvalSerial(b *testing.B, client *semaphore.Client, key string, ctx ffcontext.Context) {
+	b.Helper()
+	b.ReportAllocs()
 
-							return
-						}
-					}
-				})
-			})
+	for range b.N {
+		err := evalOne(client, key, fixtures.BoolType, ctx)
+		if err != nil {
+			require.NoError(b, err)
+		}
+	}
+}
+
+// benchEvalParallel evaluates the bool flag again and again with the context, from all the cores.
+func benchEvalParallel(b *testing.B, client *semaphore.Client, key string, ctx ffcontext.Context) {
+	b.Helper()
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			err := evalOne(client, key, fixtures.BoolType, ctx)
+			if err != nil {
+				assert.NoError(b, err)
+
+				return
+			}
+		}
+	})
+}
+
+// benchFreshContext evaluates the flag again and again, with a new context for each evaluation.
+func benchFreshContext(b *testing.B, client *semaphore.Client, key, typ string) {
+	b.Helper()
+	b.ReportAllocs()
+
+	for i := range b.N {
+		err := evalOne(client, key, typ, benchContext(i))
+		if err != nil {
+			require.NoError(b, err)
 		}
 	}
 }
@@ -777,29 +789,8 @@ func BenchmarkVariationFlagSetSize(b *testing.B) {
 
 			name := fmt.Sprintf("flags=%d/%s", numFlags, flag.name)
 
-			b.Run(name+"/serial", func(b *testing.B) {
-				b.ReportAllocs()
-
-				for b.Loop() {
-					err := evalOne(client, flag.key, fixtures.BoolType, ctx)
-					if err != nil {
-						require.NoError(b, err)
-					}
-				}
-			})
-			b.Run(name+"/parallel", func(b *testing.B) {
-				b.ReportAllocs()
-				b.RunParallel(func(pb *testing.PB) {
-					for pb.Next() {
-						err := evalOne(client, flag.key, fixtures.BoolType, ctx)
-						if err != nil {
-							assert.NoError(b, err)
-
-							return
-						}
-					}
-				})
-			})
+			b.Run(name+"/serial", func(b *testing.B) { benchEvalSerial(b, client, flag.key, ctx) })
+			b.Run(name+"/parallel", func(b *testing.B) { benchEvalParallel(b, client, flag.key, ctx) })
 		}
 
 		client.Close()

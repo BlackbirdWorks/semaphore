@@ -239,6 +239,34 @@ func e2eEncoding(t *testing.T, back *backend) {
 	assert.Zero(t, left, "no key of the run (lock, temporary keys) is left")
 }
 
+// pingUntil pings the store until stop is closed or a ping fails, and records the longest wait of a ping.
+func pingUntil(
+	ctx context.Context, store segmentadmin.Store, stop <-chan struct{}, pings, slowest *atomic.Int64, failed *firstError,
+) {
+	for {
+		select {
+		case <-stop:
+			return
+		default:
+		}
+
+		begin := time.Now()
+
+		pingErr := store.Ping(ctx)
+		if pingErr != nil {
+			failed.set(pingErr)
+
+			return
+		}
+
+		pings.Add(1)
+
+		if took := time.Since(begin).Nanoseconds(); took > slowest.Load() {
+			slowest.Store(took)
+		}
+	}
+}
+
 // e2eAtomic replaces a set of e2eIDs ids by another while readers ask for ids of both, and a pinger measures the
 // longest wait of a command.
 func e2eAtomic(t *testing.T, back *backend) {
@@ -294,30 +322,7 @@ func e2eAtomic(t *testing.T, back *backend) {
 		})
 	}
 
-	wg.Go(func() {
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-
-			begin := time.Now()
-
-			pingErr := back.store.Ping(ctx)
-			if pingErr != nil {
-				failed.set(pingErr)
-
-				return
-			}
-
-			pings.Add(1)
-
-			if took := time.Since(begin).Nanoseconds(); took > slowest.Load() {
-				slowest.Store(took)
-			}
-		}
-	})
+	wg.Go(func() { pingUntil(ctx, back.store, stop, &pings, &slowest, &failed) })
 
 	rep, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixNew, n: e2eIDs}),
 		segmentadmin.ImportOptions{})

@@ -367,6 +367,22 @@ type setStep struct {
 	exists bool
 }
 
+// changesOfTmpUntilEnd reads the changes up to the one of the end flag set, and returns those of the flag set tmp.
+func changesOfTmpUntilEnd(harness *rig) []flagruntime.Change {
+	var tmp []flagruntime.Change
+
+	for {
+		change := harness.nextChange()
+		if change.FlagSet == endSet {
+			return tmp
+		}
+
+		if change.FlagSet == "tmp" {
+			tmp = append(tmp, change)
+		}
+	}
+}
+
 func TestEngineSetLevelComposition(t *testing.T) {
 	t.Parallel()
 
@@ -459,18 +475,7 @@ func TestEngineSetLevelComposition(t *testing.T) {
 
 			harness.feed(generation(len(tt.steps)+2, tt.steps[len(tt.steps)-1], 2))
 
-			var tmp []flagruntime.Change
-
-			for {
-				change := harness.nextChange()
-				if change.FlagSet == endSet {
-					break
-				}
-
-				if change.FlagSet == "tmp" {
-					tmp = append(tmp, change)
-				}
-			}
+			tmp := changesOfTmpUntilEnd(harness)
 
 			if tt.wantNone {
 				assert.Empty(t, tmp, "no event for the flag set tmp")

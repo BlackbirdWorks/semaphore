@@ -846,22 +846,50 @@ func entries(t *testing.T, dir string) []string {
 	return names
 }
 
+// listenCase is a row of TestListenUnix: what is on the path before, and what the listener must be after.
+type listenCase struct {
+	wantErr     error
+	prepare     func(t *testing.T, dir, path string)
+	name        string
+	wantErrText string
+	wantFile    string
+	wantEntries []string
+	wantMode    fs.FileMode
+	mode        fs.FileMode
+	wantServed  bool
+}
+
+// assertRefused checks the refusal: the listener is nil, the error is the one that the case wants, no staging
+// directory is left, and the file on the path is kept.
+func (tt *listenCase) assertRefused(t *testing.T, listener net.Listener, err error, dir, path string) {
+	t.Helper()
+
+	require.Error(t, err)
+	assert.Nil(t, listener)
+
+	if tt.wantErr != nil {
+		require.ErrorIs(t, err, tt.wantErr)
+	}
+
+	if tt.wantErrText != "" {
+		require.ErrorContains(t, err, tt.wantErrText)
+	}
+
+	assert.ElementsMatch(t, tt.wantEntries, entries(t, dir), "no staging directory is left")
+
+	if tt.wantFile != "" {
+		got, readErr := os.ReadFile(path)
+		require.NoError(t, readErr)
+		assert.Equal(t, tt.wantFile, string(got))
+	}
+}
+
 func TestListenUnix(t *testing.T) {
 	t.Parallel()
 
 	skipUnixSocketOnWindows(t)
 
-	tests := []struct {
-		wantErr     error
-		prepare     func(t *testing.T, dir, path string)
-		name        string
-		wantErrText string
-		wantFile    string
-		wantEntries []string
-		wantMode    fs.FileMode
-		mode        fs.FileMode
-		wantServed  bool
-	}{
+	tests := []listenCase{
 		{
 			name: "a free path", mode: 0o660, wantMode: 0o660, wantServed: true,
 			wantEntries: []string{socketName},
@@ -954,24 +982,7 @@ func TestListenUnix(t *testing.T) {
 			listener, err := api.ListenUnix(t.Context(), path, tt.mode)
 
 			if tt.wantErr != nil || tt.wantErrText != "" {
-				require.Error(t, err)
-				assert.Nil(t, listener)
-
-				if tt.wantErr != nil {
-					require.ErrorIs(t, err, tt.wantErr)
-				}
-
-				if tt.wantErrText != "" {
-					require.ErrorContains(t, err, tt.wantErrText)
-				}
-
-				assert.ElementsMatch(t, tt.wantEntries, entries(t, dir), "no staging directory is left")
-
-				if tt.wantFile != "" {
-					got, readErr := os.ReadFile(path)
-					require.NoError(t, readErr)
-					assert.Equal(t, tt.wantFile, string(got))
-				}
+				tt.assertRefused(t, listener, err, dir, path)
 
 				return
 			}

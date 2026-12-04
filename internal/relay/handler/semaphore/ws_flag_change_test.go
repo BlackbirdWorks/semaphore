@@ -472,19 +472,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 
 			defer func() { _ = wsConn.Close() }()
 
-			msgs := make(chan string, 64)
-			go func() {
-				defer close(msgs)
-
-				for {
-					_, msg, readMessageErr := wsConn.ReadMessage()
-					if readMessageErr != nil {
-						return
-					}
-
-					msgs <- string(msg)
-				}
-			}()
+			msgs := pumpMessages(wsConn)
 
 			diff := func(flagName string) notifier.DiffCache {
 				return notifier.DiffCache{Added: map[string]flagdef.Flag{flagName: &flagdef.InternalFlag{}}}
@@ -511,20 +499,47 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			websocketService.BroadcastFlagChanges("flagsetB", diff(tt.wantAbsentFlag))
 			websocketService.BroadcastFlagChanges(fixtures.FlagsetCamel, diff(tt.wantFlag))
 
-			for {
-				select {
-				case msg, ok := <-msgs:
-					require.True(t, ok, "websocket connection closed before receiving the flag change")
-					require.NotContains(t, msg, tt.wantAbsentFlag)
-
-					if strings.Contains(msg, tt.wantFlag) {
-						return
-					}
-				case <-waitCtx.Done():
-					require.Fail(t, "the flagsetA broadcast never reached the client")
-				}
-			}
+			awaitFlagMessage(t, waitCtx, msgs, tt.wantFlag, tt.wantAbsentFlag)
 		})
+	}
+}
+
+// pumpMessages reads the messages of the connection into a channel that is closed when the connection ends.
+func pumpMessages(wsConn *websocket.Conn) <-chan string {
+	msgs := make(chan string, 64)
+
+	go func() {
+		defer close(msgs)
+
+		for {
+			_, msg, readMessageErr := wsConn.ReadMessage()
+			if readMessageErr != nil {
+				return
+			}
+
+			msgs <- string(msg)
+		}
+	}()
+
+	return msgs
+}
+
+// awaitFlagMessage reads messages until one names the wanted flag. No message may name the absent flag.
+func awaitFlagMessage(t *testing.T, ctx context.Context, msgs <-chan string, wantFlag, absentFlag string) {
+	t.Helper()
+
+	for {
+		select {
+		case msg, ok := <-msgs:
+			require.True(t, ok, "websocket connection closed before receiving the flag change")
+			require.NotContains(t, msg, absentFlag)
+
+			if strings.Contains(msg, wantFlag) {
+				return
+			}
+		case <-ctx.Done():
+			require.Fail(t, "the flagsetA broadcast never reached the client")
+		}
 	}
 }
 

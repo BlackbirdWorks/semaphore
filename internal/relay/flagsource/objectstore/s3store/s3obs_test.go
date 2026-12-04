@@ -57,6 +57,33 @@ func spanText(span sdktrace.ReadOnlySpan) string {
 	return out.String()
 }
 
+func callGet(ctx context.Context, _ *testing.T, s *s3store.Store) error {
+	_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
+	if err != nil {
+		return fmt.Errorf("get: %w", err)
+	}
+
+	return nil
+}
+
+func callList(ctx context.Context, _ *testing.T, s *s3store.Store) error {
+	_, err := s.List(ctx, objectstore.ListRequest{})
+	if err != nil {
+		return fmt.Errorf("list: %w", err)
+	}
+
+	return nil
+}
+
+func callHead(ctx context.Context, _ *testing.T, s *s3store.Store) error {
+	_, err := s.Head(ctx, "k")
+	if err != nil {
+		return fmt.Errorf("head: %w", err)
+	}
+
+	return nil
+}
+
 // TestS3Store_Spans: every request of the store is one client span of the AWS SDK (S3.<Operation>) under the span of
 // the caller, however many attempts it took, and the span of a failed request carries the error status.
 func TestS3Store_Spans(t *testing.T) {
@@ -71,61 +98,26 @@ func TestS3Store_Spans(t *testing.T) {
 	}{
 		{
 			name: "GetObject", wantSpan: spanGet, steps: []httpStep{okAnswer(flagContent)},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
-				if err != nil {
-					return fmt.Errorf("get: %w", err)
-				}
-
-				return nil
-			},
+			call: callGet,
 		},
 		{
 			name: "GetObject retried once is still one span", wantSpan: spanGet,
 			steps: []httpStep{{status: 500, body: internalXML}, okAnswer(flagContent)},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
-				if err != nil {
-					return fmt.Errorf("get: %w", err)
-				}
-
-				return nil
-			},
+			call: callGet,
 		},
 		{
 			name: "ListObjectsV2", wantSpan: "S3.ListObjectsV2",
 			steps: []httpStep{{status: 200, body: xmlHead + `<ListBucketResult></ListBucketResult>`}},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.List(ctx, objectstore.ListRequest{})
-				if err != nil {
-					return fmt.Errorf("list: %w", err)
-				}
-
-				return nil
-			},
+			call: callList,
 		},
 		{
 			name: "HeadObject", wantSpan: "S3.HeadObject", steps: []httpStep{okAnswer("")},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.Head(ctx, "k")
-				if err != nil {
-					return fmt.Errorf("head: %w", err)
-				}
-
-				return nil
-			},
+			call: callHead,
 		},
 		{
 			name: "a denied request ends its span with an error", wantSpan: spanGet, wantErr: true,
 			steps: []httpStep{{status: 403, body: deniedXML}},
-			call: func(ctx context.Context, _ *testing.T, s *s3store.Store) error {
-				_, err := s.Get(ctx, objectstore.GetRequest{Key: "k", Limit: 100})
-				if err != nil {
-					return fmt.Errorf("get: %w", err)
-				}
-
-				return nil
-			},
+			call: callGet,
 		},
 	}
 
