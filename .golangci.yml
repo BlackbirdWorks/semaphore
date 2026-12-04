@@ -659,8 +659,7 @@ linters:
     rules:
       - path: '_test\.go'
         # Owner's decision of 2026-12-05. gosec: findings in tests have no honest fix (test credentials, weak random
-        # for fixtures). funlen: table tests are long by nature. dupl: tests of the same behaviour over two kinds
-        # read better duplicated. gocognit is enforced in tests.
+        # for fixtures). funlen: table tests are long by nature. gocognit and dupl are enforced in tests.
         linters:
           - funlen
           - gosec

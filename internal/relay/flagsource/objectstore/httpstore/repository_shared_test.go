@@ -106,14 +106,14 @@ func assertRateLimitHoldsTheStore(
 
 	_, err = read(t, store, "")
 	assertThrottled(t, err, "no request before "+reset.Format(time.RFC3339))
-	require.Equal(t, 1, requests())
+	require.Equal(t, 1, requests(), "one request reached the fake: none after the throttle")
 
 	clk.Advance(time.Hour)
 
 	obj, err := read(t, store, "")
 	require.NoError(t, err)
 	assert.Equal(t, "x", string(obj.Bytes))
-	assert.Equal(t, 2, requests())
+	assert.Equal(t, 2, requests(), "the read after the reset time went out")
 }
 
 // statusGateRow is one answer of a server that does not serve files, and how long the store keeps closed after it.

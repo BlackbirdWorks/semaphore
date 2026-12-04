@@ -24,7 +24,7 @@ type redisLike struct {
 	doc         func(address, extra string) string
 	connection  func(cfg *bootstrap.Config) bootstrap.Connection
 	build       func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (objectstore.ObjectStore, error)
-	segmentDial func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error)
+	segmentDial func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error)
 	name        string
 	// oneConnectionExtra is the part of the connection that the one-connection row adds.
 	oneConnectionExtra string
@@ -45,8 +45,8 @@ func redisLikeKinds() []redisLike {
 
 				return store, nil
 			},
-			segmentDial: func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error) {
-				return redisdial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(context.Background())
+			segmentDial: func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error) {
+				return redisdial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(ctx)
 			},
 		},
 		{
@@ -62,8 +62,8 @@ func redisLikeKinds() []redisLike {
 
 				return store, nil
 			},
-			segmentDial: func(conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error) {
-				return valkeydial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(context.Background())
+			segmentDial: func(ctx context.Context, conn *bootstrap.Connection, opts bootstrap.LoadOptions) (segmentstore.Handle, error) {
+				return valkeydial.New().Plan(conn, segmentstore.Env{Secrets: opts}).Dial(ctx)
 			},
 		},
 	}
@@ -127,7 +127,7 @@ func TestRedisLike_OneConnectionForSegmentsAndFlags(t *testing.T) {
 
 			conn := kind.connection(cfg)
 
-			handle, err := kind.segmentDial(&conn, opts)
+			handle, err := kind.segmentDial(t.Context(), &conn, opts)
 			require.NoError(t, err)
 			require.NoError(t, handle.Close())
 
