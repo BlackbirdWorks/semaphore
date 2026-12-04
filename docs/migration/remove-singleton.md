@@ -34,11 +34,11 @@ Nothing exposed by the relay proxy HTTP API, configuration keys, metrics, or CLI
 
 | Before | After |
 |---|---|
-| Process-wide caches of rule evaluation (parsed queries, scheduled rollouts, compiled JsonLogic, pools) | Owned by a `flag.Service`, created by each client (`Client.EvaluationService()`), passed to evaluations in `flag.Context.Service` |
-| `InternalFlag.IsValid()`, `Rule.IsValid(defaultRule, variations)`, `Rule.Evaluate(key, ctx, name, isDefault)` | Same signatures with `*flag.Service` as the first argument |
+| Process-wide caches of rule evaluation (parsed queries, scheduled rollouts, compiled JsonLogic, pools) | Owned by a `flagdef.Service`, created by each client (`Client.EvaluationService()`), passed to evaluations in `flagdef.Context.Service` |
+| `InternalFlag.IsValid()`, `Rule.IsValid(defaultRule, variations)`, `Rule.Evaluate(key, ctx, name, isDefault)` | Same signatures with `*flagdef.Service` as the first argument |
 | `cache.New(notifications, file, logger)`, `cache.NewInMemoryCache(logger)` | `cache.New(..., cache.WithService(svc))` (own `Service` by default), `cache.NewInMemoryCache(svc, logger)` |
-| `legacy.Default`, `Warner.SetLogFunc` | `legacy.Warner` owned by the relay config loader, CLI command, or `flag.Service`; `legacy.NewWarner(nil)` drops warnings |
-| `ffcontext.GoffContextSpecifics` | New field `UsedLegacyKey` (`true` when the `gofeatureflag` attribute was used) |
+| `legacy.Default`, `Warner.SetLogFunc` | `legacy.Warner` owned by the relay config loader, CLI command, or `flagdef.Service`; `legacy.NewWarner(nil)` drops warnings |
+| `ffcontext.ContextSpecifics` (was `GoffContextSpecifics`) | New field `UsedLegacyKey` (`true` when the `gofeatureflag` attribute was used) |
 | Evaluation errors logged through the global `slog` logger | Logged through `Config.LeveledLogger` (nothing is logged when the client has no logger) |
 | `configfile.ConfigFileDefaultLocations` (variable), `configfile.LoadConfigFile(path, format, locations)` | `ConfigFileDefaultLocations()` (function), `LoadConfigFile(path, format, locations, warner)` |
 | `retrieverconf.DefaultRetrieverConfig.{Timeout,HTTPMethod,GitBranch}` | Constants `DefaultTimeout`, `DefaultHTTPMethod`, `DefaultGitBranch` |

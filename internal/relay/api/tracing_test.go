@@ -475,10 +475,11 @@ func TestWithGlobalTelemetry(t *testing.T) {
 func TestWithGlobalTelemetry_ErrorHandlerLogsThroughTheServerLogger(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://example.com:4318")
 
-	before := otel.GetTracerProvider()
+	before, beforePropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
 
 	t.Cleanup(func() {
 		otel.SetTracerProvider(before)
+		otel.SetTextMapPropagator(beforePropagator)
 		otel.SetErrorHandler(otel.ErrorHandlerFunc(func(error) {}))
 	})
 
