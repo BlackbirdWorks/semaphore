@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // SSEService is the service interface that handles SSE connections.
@@ -47,8 +48,9 @@ type SSEService interface {
 	// SetOnSubscribe registers a callback invoked when a client subscribes to
 	// any stream. The streamID matches the flagset name used in BroadcastFlagChanges.
 	SetOnSubscribe(fn func(streamID string))
-	// Close shuts down the SSE server and disconnects all clients.
-	Close()
+	// Close shuts down the SSE server and disconnects all clients. It waits for the heartbeats and the subscribe
+	// callbacks to end, within ctx: the error wraps the cause of ctx when it ends first.
+	Close(ctx context.Context) error
 }
 
 // AnonymousStreamPrefix starts the stream ID of the clients that have no API key: they have a stream of their own
@@ -72,11 +74,13 @@ type SSEServiceImpl struct {
 	hub           *sseHub
 	onSubscribe   atomic.Pointer[func(streamID string)]
 	limiter       *Limiter
-	heartbeats    sync.WaitGroup
-	writeTimeout  time.Duration
-	reconnectMax  time.Duration
-	reconnectMin  time.Duration
-	hasher        keyHasher
+	// heartbeats and callbacks are the goroutines of the service, apart from the requests (the server waits for them)
+	heartbeats   ctxwait.Group
+	callbacks    ctxwait.Group
+	writeTimeout time.Duration
+	reconnectMax time.Duration
+	reconnectMin time.Duration
+	hasher       keyHasher
 	// resumeLine is the pace of the line about resumed streams whose state could not be read.
 	resumeLine      logPace
 	closeOnce       sync.Once
@@ -368,10 +372,20 @@ func (s *SSEServiceImpl) SetOnSubscribe(fn func(streamID string)) {
 }
 
 // Close closes all the SSE streams.
-func (s *SSEServiceImpl) Close() {
+func (s *SSEServiceImpl) Close(ctx context.Context) error {
 	s.closeOnce.Do(func() { close(s.done) })
-	s.heartbeats.Wait()
 	s.hub.close()
+
+	err := s.heartbeats.Wait(ctx)
+	if err == nil {
+		err = s.callbacks.Wait(ctx)
+	}
+
+	if err != nil {
+		return fmt.Errorf("closing the SSE service: %w", err)
+	}
+
+	return nil
 }
 
 // resumeStateFailed records that the state of the flag set of a stream could not be read when its client resumed: the
@@ -461,7 +475,7 @@ func (s *SSEServiceImpl) stream(w frameSink, r *http.Request, streamID string, s
 	defer s.hub.unsubscribe(streamID, observer)
 
 	if callback := s.onSubscribe.Load(); callback != nil {
-		go (*callback)(streamID)
+		s.callbacks.Go(func() { (*callback)(streamID) })
 	}
 
 	ctx := r.Context()

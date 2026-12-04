@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -88,8 +89,11 @@ type Connections struct {
 	// not left to wait for the next tick, which would answer STORE_ERROR to the first requests of a healthy store.
 	wake chan struct{}
 	// stopped is closed when Run ends: a lookup that waits for a first dial stops waiting then.
-	stopped  chan struct{}
-	timer    func(time.Duration) <-chan time.Time
+	stopped chan struct{}
+	timer   func(time.Duration) <-chan time.Time
+	// dialers are the goroutines of the dialer calls, which may ignore their context (see dialUntil): a call that
+	// outlives its dial is closed by its own goroutine, and Shutdown waits for them within its context.
+	dialers  ctxwait.Group
 	retry    time.Duration
 	stopOnce sync.Once
 }
@@ -280,8 +284,10 @@ func (c *Connections) States() []ConnectionState {
 }
 
 // Shutdown closes the clients. It is called with a fresh context, after the loops ended; a connection that is
-// being dialled when it is called is closed as soon as the dial returns.
-func (c *Connections) Shutdown(_ context.Context) error {
+// being dialled when it is called is closed as soon as the dial returns. It waits for the dialer calls that are still
+// running within ctx (a dialer that ignores its context and does not return keeps its goroutine, and the error says
+// how many).
+func (c *Connections) Shutdown(ctx context.Context) error {
 	var errs []error
 
 	for _, name := range c.names() {
@@ -298,6 +304,11 @@ func (c *Connections) Shutdown(_ context.Context) error {
 				errs = append(errs, fmt.Errorf("close the connection %q: %w", name, err))
 			}
 		}
+	}
+
+	err := c.dialers.Wait(ctx)
+	if err != nil {
+		errs = append(errs, fmt.Errorf("the dialer calls did not return: %w", err))
 	}
 
 	return errors.Join(errs...)
@@ -491,21 +502,21 @@ func dialUntil(ctx context.Context, conn *connection) dialed {
 
 	result := make(chan dialed, 1)
 
-	go func() {
+	conn.owner.dialers.Go(func() {
 		defer conn.calling.Store(false)
 
 		handle, err := conn.dial(ctx)
 		result <- dialed{handle: handle, err: err}
-	}()
+	})
 
 	select {
 	case <-ctx.Done():
 		// whatever the dial gives, now or later, is closed: nothing is left open
-		go func() {
+		conn.owner.dialers.Go(func() {
 			if res := <-result; res.handle != nil {
 				_ = res.handle.Close()
 			}
-		}()
+		})
 
 		return dialed{err: fmt.Errorf("dial: %w", context.Cause(ctx))}
 	case res := <-result:

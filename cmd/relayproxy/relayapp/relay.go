@@ -39,7 +39,7 @@ const logFormatText = "text"
 const exitUsage = 2
 
 // stopSteps is the number of steps of the shutdown that can fail.
-const stopSteps = 4
+const stopSteps = 5
 
 // errLoopsNotStopped is wrapped by the error of a shutdown whose loops outlived its deadline.
 var errLoopsNotStopped = errors.New("the loops of the relay did not stop")
@@ -66,6 +66,10 @@ type Options struct {
 	// WithTimeout bounds the stop that follows the drain delay, like [context.WithTimeout]; a test replaces it
 	// with a context that it ends itself.
 	WithTimeout func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
+	// WithExporterWindow bounds the drain of the exporters, like [context.WithTimeout]: its timeout is the longest
+	// drain deadline of the exporters, and its parent is not the stop context of the servers. A test replaces it
+	// with a context that it ends itself.
+	WithExporterWindow func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
 	// Reload asks for a reload of the bootstrap file (SIGHUP).
 	Reload <-chan struct{}
 	// Load reads the file and the environment.
@@ -288,13 +292,13 @@ type relay struct {
 	server    *api.Server
 	otel      *opentelemetry.OtelService
 	runCancel context.CancelFunc
-	loopsDone chan struct{}
 	// failedCtx ends when the core or a listener failed after the start; fail ends it.
 	failedCtx   context.Context //nolint:containedctx // the failure of the relay, read by wait
 	fail        context.CancelFunc
 	onDraining  func(ctx context.Context)
 	withTimeout func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
-	loops       sync.WaitGroup
+	withWindow  func(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc)
+	loops       ctxwait.Group
 	timeout     time.Duration
 	drainDelay  time.Duration
 }
@@ -350,6 +354,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 		runCancel:   cancel,
 		drainWait:   opts.DrainWait,
 		withTimeout: opts.WithTimeout,
+		withWindow:  opts.WithExporterWindow,
 		onDraining:  opts.OnDraining,
 		// the loader fills both with their defaults
 		drainDelay: time.Duration(*cfg.Server.Shutdown.DrainDelay),
@@ -385,13 +390,6 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 	})
 	rel.loops.Go(func() { server.StartWithContext(runCtx) })
 
-	rel.loopsDone = make(chan struct{})
-
-	go func() {
-		rel.loops.Wait()
-		close(rel.loopsDone)
-	}()
-
 	return rel, nil
 }
 
@@ -400,12 +398,17 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 //
 //  1. the readiness answers 503 shutting-down while the listeners stay open;
 //  2. the drain delay: the relay keeps serving, so that the load balancers stop sending traffic;
-//  3. from here the timeout bounds the rest: the change streams close, so that their clients let the server drain;
-//  4. the HTTP servers stop gracefully, the requests in flight finish;
-//  5. the core stops: the event queues are flushed and the state is written;
-//  6. OpenTelemetry stops last, so that the spans of the steps above are exported, with a bound of its own (3 s, not
-//     taken from the timeout): the shutdown takes up to that long more when a collector does not answer.
+//  3. from here the timeout bounds the traffic: the change streams close, so that their clients let the server drain;
+//  4. the HTTP servers stop gracefully, the requests in flight finish (the timeout bounds this step);
+//  5. the exporters drain what they hold, in a window of their own (the longest drain deadline of the exporters, not
+//     what is left of the timeout): a healthy exporter is never cut while its window is open, and a second signal
+//     ends it at once;
+//  6. the core stops: the loops end, the notifiers drain, the state is written, the stores are released, within what
+//     was left of the timeout when the servers stopped (the window of the exporters does not use any of it);
+//  7. OpenTelemetry stops last, so that the spans of the steps above are exported, with a bound of its own (3 s, not
+//     taken from the timeout); a second signal ends it at once.
 //
+// The longest shutdown is the drain delay, plus the timeout, plus the longest exporter drain deadline, plus 3 s.
 // When the timeout ends first the servers close, the requests still in flight are cut and the error says so.
 func (r *relay) Shutdown(ctx context.Context) error {
 	r.ready.BeginShutdown()
@@ -439,11 +442,24 @@ func (r *relay) Shutdown(ctx context.Context) error {
 		)
 	}
 
-	errs = append(errs, r.stopCore(stopCtx))
+	// the servers are stopped: the events of the last requests are in, and the exporters drain in a window of their own
+	// what is left of the timeout now: the clock of the timeout does not run during the window of the exporters
+	remaining := r.timeout
+	if deadline, bounded := stopCtx.Deadline(); bounded {
+		remaining = max(time.Until(deadline), 0)
+	}
+
+	errs = append(errs, r.drainExporters(ctx))
+
+	// stage 3 gets that, from now: a fresh context of the shutdown, so that the exporters took nothing from it
+	restCtx, endRest := withTimeout(ctx, remaining)
+	defer endRest()
+
+	errs = append(errs, r.stopCore(restCtx))
 
 	r.runCancel()
 
-	errs = append(errs, r.joinLoops(stopCtx))
+	errs = append(errs, r.joinLoops(restCtx))
 
 	// last, with a fresh bound: a collector that does not answer takes nothing from the steps above
 	stopTelemetry(ctx, r.otel, r.log)
@@ -623,6 +639,48 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 	return nil
 }
 
+// errExportersNotDrained is wrapped by the error of a shutdown whose exporter drain passed its window.
+var errExportersNotDrained = errors.New("an exporter did not drain within its window")
+
+// drainExporters is the step that flushes the exporters. Its window is the longest drain deadline of the exporters,
+// from the end of the servers, whatever is left of the timeout; ctx is the shutdown context, so the second signal ends
+// it. An exporter that is cut is named with the number of its events that were not confirmed delivered.
+func (r *relay) drainExporters(ctx context.Context) error {
+	withWindow := r.withWindow
+	if withWindow == nil {
+		withWindow = context.WithTimeout
+	}
+
+	window, cancel := withWindow(ctx, r.core.ExporterDrainWindow())
+	defer cancel()
+
+	report, err := r.core.DrainExporters(window)
+	if err != nil {
+		return fmt.Errorf("exporters: %w", err)
+	}
+
+	cut := 0
+
+	for _, drained := range report.Drained {
+		if drained.Cut {
+			cut++
+		}
+	}
+
+	if cut > 0 {
+		r.log.LogAttrs(
+			context.WithoutCancel(ctx), slog.LevelError, "shutdown: exporters were cut at the end of their window",
+			slog.Int("exporters", cut), slog.Int64("notConfirmedDelivered", report.Undelivered))
+
+		return fmt.Errorf("%w: %d exporter(s), %d event(s) not confirmed delivered", errExportersNotDrained, cut,
+			report.Undelivered)
+	}
+
+	r.log.LogAttrs(ctx, slog.LevelInfo, "shutdown: exporters drained")
+
+	return nil
+}
+
 // closeStreams is the step that closes the change streams.
 func (r *relay) closeStreams(ctx context.Context) error {
 	err := r.streams.Close(ctx)
@@ -680,19 +738,15 @@ func (r *relay) stopCore(ctx context.Context) error {
 // writer, and a write that the disk does not finish must not keep the process from exiting. What did not stop ends
 // with the process.
 func (r *relay) joinLoops(ctx context.Context) error {
-	if r.loopsDone == nil {
-		return nil // nothing was started
+	err := r.loops.Wait(ctx)
+	if err == nil {
+		return nil // nothing was started, or every loop returned
 	}
 
-	select {
-	case <-r.loopsDone:
-		return nil
-	case <-ctx.Done():
-		r.log.LogAttrs(context.WithoutCancel(ctx), slog.LevelError,
-			"the loops of the relay did not stop within the shutdown deadline, the process exits without them")
+	r.log.LogAttrs(context.WithoutCancel(ctx), slog.LevelError,
+		"the loops of the relay did not stop within the shutdown deadline, the process exits without them")
 
-		return fmt.Errorf("%w: %w", errLoopsNotStopped, ctx.Err())
-	}
+	return fmt.Errorf("%w: %w", errLoopsNotStopped, err)
 }
 
 // wireStreams makes the core feed the streams: it broadcasts the changes, and after every swap it closes the streams of
@@ -771,8 +825,9 @@ const stopTelemetryBound = 3 * time.Second
 // stopTelemetry flushes and stops OpenTelemetry within its own bound. A stop that gives up is one warning (spans may
 // be lost), never a failure of the shutdown.
 func stopTelemetry(ctx context.Context, service *opentelemetry.OtelService, logger *slog.Logger) {
-	// a context that ended (the budget of the shutdown is spent) must not skip the flush
-	bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTelemetryBound)
+	// derived from the shutdown context: the timeout of the servers does not end it, so a spent budget does not skip the
+	// flush, but the second signal does
+	bounded, cancel := context.WithTimeout(ctx, stopTelemetryBound)
 	defer cancel()
 
 	err := service.Stop(bounded)

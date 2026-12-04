@@ -103,7 +103,8 @@ func closeBounded(tb testing.TB, svc *stream.WebsocketServiceImpl, release func(
 	done := make(chan struct{})
 
 	go func() {
-		svc.Close()
+		_ = svc.Close(context.Background())
+
 		close(done)
 	}()
 
@@ -277,7 +278,8 @@ func TestBroadcastFlagChangesPayload(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketService(tt.options...)
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conn := dial(t)
 			svc.Register(conn, fixtures.FlagsetDefault)
@@ -308,7 +310,8 @@ func TestBroadcastFlagChangesOrderAndIsolation(t *testing.T) {
 	)
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	mine := make([]*liveConn, clients)
 	for i := range mine {
@@ -371,7 +374,8 @@ func TestBroadcastFlagChangesPerFlagset(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketService()
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conns := map[string]*mockConn{"a1": newMockConn(), "a2": newMockConn(), "b1": newMockConn()}
 			svc.Register(conns["a1"], fixtures.FlagsetLower)
@@ -395,7 +399,8 @@ func TestDeregister(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conn := newMockConn()
 	svc.Register(conn, fixtures.FlagsetDefault)
@@ -433,7 +438,7 @@ func TestClose(t *testing.T) {
 	assert.Equal(t, int64(1), conn2.closes.Load(), "the connection is closed once")
 	assert.Zero(t, svc.Connections())
 	assert.Zero(t, svc.Stats().Writers, "the writers ended")
-	require.NoError(t, svc.WaitForCleanup(anonBound))
+	require.NoError(t, svc.WaitForCleanup(boundedContext(t, anonBound)))
 }
 
 // A client whose write fails is closed and removed; the others still get the change and nothing deadlocks (see
@@ -442,7 +447,8 @@ func TestBroadcastFlagChangesDeadLock(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	good, bad := newMockConn(), newMockConn()
 	bad.failWith = errErrorWebsocketConnection
@@ -544,7 +550,8 @@ func TestWebsocketQueueFullCloseNeverBlocksTheBroadcast(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketService(stream.WithWebsocketWriters(8))
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			writeGate, closeGate := make(chan struct{}), make(chan struct{})
 
@@ -664,7 +671,8 @@ func TestWebsocketFlagsetCapKeepsFlagsetsApart(t *testing.T) {
 	)
 
 	svc := stream.NewWebsocketService(stream.WithWebsocketWriters(writers))
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	expire := make(chan struct{})
 
@@ -761,7 +769,8 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 	)
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	registered := make(chan struct{}, clients)
 	upgrader := websocket.Upgrader{}
@@ -995,7 +1004,8 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewSSEService()
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			subscribed := make(chan string, 3)
 
@@ -1120,7 +1130,7 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 
 	srv.CloseClientConnections()
 	srv.Close()
-	svc.Close()
+	_ = svc.Close(context.Background())
 
 	assert.Eventually(t, func() bool { return libraryGoroutines() <= baseline }, anonBound, 10*time.Millisecond,
 		"goroutines of the SSE library are left after the revocation")

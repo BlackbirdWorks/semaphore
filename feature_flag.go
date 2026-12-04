@@ -226,11 +226,11 @@ func (g *GoFeatureFlag) CloseWithContext(ctx context.Context) {
 	g.evalExporterWg.Wait()
 
 	if g.featureEventDataExporter != nil {
-		g.featureEventDataExporter.Stop()
+		g.stopExporter(ctx, g.featureEventDataExporter)
 	}
 
 	if g.trackingEventDataExporter != nil {
-		g.trackingEventDataExporter.Stop()
+		g.stopExporter(ctx, g.trackingEventDataExporter)
 	}
 
 	g.evaluationService.Close()
@@ -307,4 +307,13 @@ func (g *GoFeatureFlag) IsOffline() bool {
 // GetPollingInterval is the polling interval between two refreshes of the cache.
 func (g *GoFeatureFlag) GetPollingInterval() int64 {
 	return g.config.PollingInterval.Milliseconds()
+}
+
+// stopExporter stops the manager of an exporter within ctx; what it could not flush is logged with its count.
+func (g *GoFeatureFlag) stopExporter(ctx context.Context, manager interface{ Stop(context.Context) error }) {
+	err := manager.Stop(ctx)
+	if err != nil {
+		g.config.internalLogger.LogAttrs(ctx, slog.LevelError, "the exporter did not flush all its events",
+			slog.Any("error", err))
+	}
 }

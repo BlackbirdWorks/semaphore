@@ -81,7 +81,7 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 			)
 
 			go mgr.Start()
-			defer mgr.Stop()
+			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
 			inputEvents := []*exporter.FeatureEvent{
@@ -158,7 +158,7 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 			)
 
 			go mgr.Start()
-			defer mgr.Stop()
+			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
 			inputEvents := make([]*exporter.FeatureEvent, 0, 101)
@@ -230,7 +230,7 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 				dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 			go mgr.Start()
-			defer mgr.Stop()
+			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
 			inputEvents := make([]*exporter.FeatureEvent, 0, 100001)
@@ -284,7 +284,7 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 		exporter.DefaultExporterCleanQueueInterval, logger)
 
 	go mgr.Start()
-	defer mgr.Stop()
+	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	// Initialize inputEvents slice
 	inputEvents := make([]*exporter.FeatureEvent, 0, 201)
@@ -323,7 +323,7 @@ func TestDataExporterManager_nonBulkExporter(t *testing.T) {
 
 	mgr := exporter.NewManager[*exporter.FeatureEvent](
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
-	defer mgr.Stop()
+	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	// Initialize inputEvents slice
 	inputEvents := make([]*exporter.FeatureEvent, 0, 100)
@@ -443,7 +443,7 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
-	defer mgr.Stop()
+	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	events := make([]*exporter.FeatureEvent, bulkSize)
 	for i := range events {
@@ -532,7 +532,7 @@ func TestDataExporterManagerMultipleExportersWithDifferentFlushInterval(t *testi
 		}, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
-	defer mgr.Stop()
+	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	assert.Empty(t, timed.sizes())
 	assert.Empty(t, counted.sizes())
@@ -668,7 +668,7 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 			label := t.Name()
 			started := 0
 
-			pprof.Do(t.Context(), pprof.Labels(leakcheck, label), func(context.Context) {
+			pprof.Do(t.Context(), pprof.Labels(leakcheck, label), func(ctx context.Context) {
 				for range tt.nbManagers {
 					mgr := exporter.NewManager[*exporter.FeatureEvent](
 						[]exporter.Config{
@@ -688,11 +688,11 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 
 					started = max(started, goroutinesLabeled(leakcheck, label))
 
-					mgr.Stop()
+					_ = mgr.Stop(ctx)
 					// Close() can legitimately be called twice, and Stop() used to panic with
 					// "close of closed channel" on the second call.
 					if tt.wantStopTwice {
-						assert.NotPanics(t, mgr.Stop)
+						assert.NotPanics(t, func() { _ = mgr.Stop(ctx) })
 					}
 				}
 			})
@@ -847,7 +847,7 @@ func Test_Manager_QueueEvents(t *testing.T) {
 				total += tt.batchSize
 			}
 
-			mgr.Stop()
+			_ = mgr.Stop(context.Background())
 
 			if tt.wantAll {
 				assert.Equal(t, int64(total), tt.exp.events.Load())
@@ -964,7 +964,8 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 			exp.mu.Unlock()
 			assert.GreaterOrEqual(t, gap, tt.wantMinGap,
 				"the retry of a failed export must wait for the backoff")
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
 		})
 	}
 }
@@ -1055,7 +1056,8 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 			}
 
 			sink.Release()
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
 		})
 	}
 }
@@ -1127,7 +1129,8 @@ func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
 				Exporter: sink, FlushInterval: time.Hour, MaxEventInMemory: 1,
 				MaxFlushBackoff: tt.maxBackoff, Now: clk.now,
 			}}, time.Hour, nil)
-			t.Cleanup(mgr.Stop)
+
+			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
 
 			for range 60 {
 				mgr.AddEvent(&exporter.FeatureEvent{})
@@ -1192,7 +1195,7 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				total += n
 			}
 
-			mgr.Stop()
+			_ = mgr.Stop(context.Background())
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
 

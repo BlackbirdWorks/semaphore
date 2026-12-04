@@ -250,7 +250,7 @@ func TestRedisStore_Close_Failure(t *testing.T) {
 
 			store.CloseIdleConnections()
 
-			err = store.Close()
+			err = store.Close(context.Background())
 			if tt.wantErr == nil {
 				require.NoError(t, err)
 			} else {

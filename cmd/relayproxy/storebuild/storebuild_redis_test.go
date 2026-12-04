@@ -1,6 +1,7 @@
 package storebuild_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,7 +49,7 @@ func TestRedis_Store(t *testing.T) {
 
 	store, err := storebuild.Redis(cfg.Connections["r"].Redis, opts, tracing.Providers{})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)
@@ -152,7 +153,7 @@ func TestRedis_Tracing(t *testing.T) {
 	require.NoError(t, err)
 
 	parent.End()
-	require.NoError(t, store.Close())
+	require.NoError(t, store.Close(context.Background()))
 
 	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), redisPassword, redisUser, redisContent, redisSetKey)
 
@@ -196,7 +197,7 @@ func TestRedis_OneConnectionForSegmentsAndFlags(t *testing.T) {
 
 	store, err := storebuild.Redis(conn.Redis, opts, tracing.Providers{})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)

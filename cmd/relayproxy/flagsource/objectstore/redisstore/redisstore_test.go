@@ -1,6 +1,7 @@
 package redisstore_test
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -231,8 +232,8 @@ func TestRedisStore_Close(t *testing.T) {
 	require.NoError(t, err)
 
 	store.CloseIdleConnections()
-	require.NoError(t, store.Close())
-	require.NoError(t, store.Close(), "a second Close is no error")
+	require.NoError(t, store.Close(context.Background()))
+	require.NoError(t, store.Close(context.Background()), "a second Close is no error")
 
 	_, err = read(t.Context(), store, "a.yaml", "")
 

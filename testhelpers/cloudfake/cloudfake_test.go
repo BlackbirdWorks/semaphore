@@ -1,6 +1,7 @@
 package cloudfake_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -52,7 +53,7 @@ func gcsFixture(prefix string) func(*testing.T) storetest.Fixture {
 		require.NoError(t, err)
 
 		t.Cleanup(func() {
-			require.NoError(t, store.Close())
+			require.NoError(t, store.Close(context.Background()))
 			srv.Close()
 		})
 

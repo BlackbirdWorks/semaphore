@@ -1,6 +1,7 @@
 package mongostore_test
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -103,7 +104,7 @@ func TestMongoStore_New(t *testing.T) {
 			store, err := mongostore.New(t.Context(), &tcase.cfg)
 			if tcase.wantErr == nil {
 				require.NoError(t, err)
-				require.NoError(t, store.Close())
+				require.NoError(t, store.Close(context.Background()))
 
 				return
 			}
@@ -124,7 +125,7 @@ func TestMongoStore_Format(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {
 		assert.Equal(t, "MongoStore{flags}", sprintf(verb, store), verb)

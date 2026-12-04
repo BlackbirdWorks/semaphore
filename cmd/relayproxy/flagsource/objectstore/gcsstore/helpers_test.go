@@ -1,6 +1,7 @@
 package gcsstore_test
 
 import (
+	"context"
 	"net/http/httptest"
 	"testing"
 
@@ -38,7 +39,7 @@ func gcsFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 		require.NoError(t, err)
 
 		t.Cleanup(func() {
-			require.NoError(t, store.Close())
+			require.NoError(t, store.Close(context.Background()))
 			srv.Close()
 		})
 

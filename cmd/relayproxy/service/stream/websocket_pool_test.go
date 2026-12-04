@@ -66,7 +66,8 @@ func TestWebsocketSlowClientDoesNotDelayTheOthers(t *testing.T) {
 	const fast = 20
 
 	svc := stream.NewWebsocketService(stream.WithWebsocketWriters(8))
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stalled := newStalledConn()
 	svc.Register(stalled, setA)
@@ -138,7 +139,8 @@ func TestWebsocketQueueFullClosesTheClient(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketService()
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			stalled, other := newStalledConn(), newMockConn()
 			svc.Register(stalled, setA)
@@ -256,7 +258,8 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 			// on a failure the writers are released before the service closes
 			t.Cleanup(func() {
 				release()
-				svc.Close()
+
+				_ = svc.Close(context.Background())
 			})
 
 			// one flag set for each writer: the pool is the limit, not the share of a flag set
@@ -311,7 +314,8 @@ func TestWebsocketClientLeavesMidBroadcast(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService(stream.WithWebsocketWriters(1))
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stalled, leaving, staying := newStalledConn(), newMockConn(), newMockConn()
 	svc.Register(stalled, setA)
@@ -355,7 +359,7 @@ func TestWebsocketCloseMidBroadcast(t *testing.T) {
 
 	closeBounded(t, svc, func() { _ = stalled.Close() })
 
-	require.NoError(t, svc.WaitForCleanup(anonBound))
+	require.NoError(t, svc.WaitForCleanup(boundedContext(t, anonBound)))
 
 	select {
 	case <-stalled.closed:
@@ -404,7 +408,8 @@ func TestWebsocketWaitIdle(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	require.NoError(t, svc.WaitIdle(t.Context()), "an idle service returns at once")
 
@@ -446,7 +451,8 @@ func TestWebsocketEncodesOncePerBroadcast(t *testing.T) {
 	)
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	for range clients {
 		svc.Register(newMockConn(), setA)

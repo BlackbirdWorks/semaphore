@@ -330,8 +330,11 @@ type relayRig struct {
 	stdout     *bytes.Buffer
 	stderr     *syncBuffer
 	timeoutFor chan time.Duration
-	label      string
-	url        string
+	// windowFor and windowEnd are the window of the exporter drain when the rig takes it over (exporterWindow).
+	windowFor chan time.Duration
+	windowEnd chan context.CancelFunc
+	label     string
+	url       string
 	// opsURL is the base URL of the ops listener: probes, info, metrics and the admin API.
 	opsURL    string
 	cfgPath   string
@@ -383,6 +386,8 @@ type rigOptions struct {
 	// noOps starts the relay without an ops listener (the rig opens one otherwise).
 	noOps      bool
 	watchDrain bool
+	// exporterWindow makes the window of the exporter drain a context that the test ends (rig.windowEnd).
+	exporterWindow bool
 }
 
 func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
@@ -406,8 +411,9 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		cfgPath:  filepath.Join(t.TempDir(), "bootstrap.yaml"),
 		draining: make(chan struct{}),
 		// the shutdown timeout never ends by itself: the test ends it through the cancel function it receives
-		timeoutEnd: make(chan context.CancelFunc, 1), timeoutFor: make(chan time.Duration, 1),
+		timeoutEnd: make(chan context.CancelFunc, 2), timeoutFor: make(chan time.Duration, 2),
 		hardStop: make(chan context.CancelFunc, 1), label: t.Name(),
+		windowFor: make(chan time.Duration, 1), windowEnd: make(chan context.CancelFunc, 1),
 	}
 
 	rig.store.remote = ropts.remote
@@ -496,6 +502,18 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		},
 		OnDraining: ropts.onDraining,
 	}
+	if ropts.exporterWindow {
+		seams.WithExporterWindow = func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+			bounded, endWindow := context.WithCancel(parent)
+
+			rig.windowFor <- d
+
+			rig.windowEnd <- endWindow
+
+			return bounded, endWindow
+		}
+	}
+
 	if ropts.watchDrain {
 		seams.OnDraining = rig.onDraining
 	}
@@ -1196,6 +1214,8 @@ func TestRunExitsWhenAStateWriteHoldsTheShutdown(t *testing.T) {
 
 	// the timeout of the shutdown is the one of the file, and it ends when the test says so
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+	(<-rig.timeoutEnd)()
+	// the rest of the shutdown has a context of its own, made when the servers stopped: ended too
 	(<-rig.timeoutEnd)()
 
 	select {

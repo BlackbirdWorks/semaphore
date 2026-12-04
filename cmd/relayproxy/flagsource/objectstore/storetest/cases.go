@@ -474,7 +474,7 @@ func caseLifecycle(t TB, fixture Fixture) {
 	assert.Equal(t, before.Bytes, after.Bytes, "a read after CloseIdleConnections returns the same bytes")
 	assert.Equal(t, before.ETag, after.ETag, "a read after CloseIdleConnections returns the same ETag")
 
-	require.NoError(t, fixture.Store.Close(), "[lifecycle-close] the first Close of a store returns nil")
+	require.NoError(t, fixture.Store.Close(t.Context()), "[lifecycle-close] the first Close of a store returns nil")
 }
 
 func caseEmptyObject(t TB, fixture Fixture) {

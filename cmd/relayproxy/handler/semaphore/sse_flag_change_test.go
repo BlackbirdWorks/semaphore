@@ -136,7 +136,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEService()
-			defer sseService.Close()
+			defer func() { _ = sseService.Close(context.Background()) }()
 
 			subscribed := make(chan struct{}, 1)
 
@@ -217,7 +217,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEService()
-			defer sseService.Close()
+			defer func() { _ = sseService.Close(context.Background()) }()
 
 			subscribed := make(chan struct{}, 1)
 
@@ -343,7 +343,7 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 			t.Parallel()
 
 			sseService := stream.NewSSEService()
-			defer sseService.Close()
+			defer func() { _ = sseService.Close(context.Background()) }()
 
 			ctrl := controller.NewSSEFlagChange(sseService, tt.flagsetMgr)
 			e := http.NewServeMux()
@@ -482,7 +482,8 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 
 			limiter := stream.NewLimiter()
 			sseService := stream.NewSSEService(stream.WithLimiter(limiter))
-			t.Cleanup(sseService.Close)
+
+			t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
 			mux := http.NewServeMux()
 			mux.Handle(
@@ -559,7 +560,8 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 
 		limiter := stream.NewLimiter()
 		sseService := stream.NewSSEService(stream.WithLimiter(limiter))
-		t.Cleanup(sseService.Close)
+
+		t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
 		mux := http.NewServeMux()
 		mux.Handle(
@@ -602,7 +604,8 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		t.Parallel()
 
 		websocketService := stream.NewWebsocketService()
-		t.Cleanup(websocketService.Close)
+
+		t.Cleanup(func() { _ = websocketService.Close(context.Background()) })
 
 		mux := http.NewServeMux()
 		mux.Handle(

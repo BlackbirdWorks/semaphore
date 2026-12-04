@@ -252,7 +252,7 @@ func loopbackHost(host string) bool {
 func (s *Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("GCSStore{" + s.name + "}")) }
 
 // Close releases the client and closes the idle connections of its transport.
-func (s *Store) Close() error {
+func (s *Store) Close(context.Context) error {
 	s.transport.CloseIdleConnections()
 
 	err := s.client.Close()

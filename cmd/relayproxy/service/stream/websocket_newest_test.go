@@ -1,6 +1,7 @@
 package stream_test
 
 import (
+	"context"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -78,7 +79,8 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 
 			limiter := stream.NewLimiter()
 			svc := stream.NewWebsocketService(stream.WithLimiter(limiter))
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			client := dial(t)
 			svc.Register(client, "set")
@@ -106,7 +108,8 @@ func TestWebsocketBaselineAfterTheMessagesWereQueued(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	client := newHeldConn()
 	svc.Register(client, "set")
@@ -137,7 +140,8 @@ func TestWebsocketStalledFlagSetDoesNotDelayTheNewestOfAnother(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stalled := newHeldConn()
 	svc.Register(stalled, "one")
@@ -164,7 +168,8 @@ func TestWebsocketKeyedConnectionBaseline(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	client := dial(t)
 	svc.RegisterKeyed(client, "set", "key")

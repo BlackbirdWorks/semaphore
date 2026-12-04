@@ -230,7 +230,7 @@ func (*stopGateManager) AddEvent(events.Event)      {}
 func (*stopGateManager) QueueEvents([]events.Event) {}
 func (*stopGateManager) Start()                     {}
 
-func (s *stopGateManager) Stop() {
+func (s *stopGateManager) Stop(context.Context) error {
 	if s.entered != nil {
 		s.entered <- struct{}{}
 	}
@@ -238,6 +238,8 @@ func (s *stopGateManager) Stop() {
 	if s.gate != nil {
 		<-s.gate
 	}
+
+	return nil
 }
 
 // managerSequence builds a manager per exporter instance: the first one has a Stop that waits for the gate, the others

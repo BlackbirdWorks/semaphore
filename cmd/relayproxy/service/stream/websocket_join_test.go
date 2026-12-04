@@ -1,6 +1,7 @@
 package stream_test
 
 import (
+	"context"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -120,7 +121,8 @@ func TestWebsocketJoinInterleavings(t *testing.T) {
 
 			limiter := stream.NewLimiter()
 			svc := stream.NewWebsocketService(stream.WithLimiter(limiter))
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			client := dial(t)
 
@@ -180,7 +182,8 @@ func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketService()
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conn := newMockConn()
 			tt.register(svc, conn)
@@ -298,7 +301,8 @@ func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	rig := &hammer{
 		svc: svc, conns: make([]*liveConn, hammerSockets), baselines: make([]uint64, hammerSockets),
@@ -352,7 +356,8 @@ func TestWebsocketHeldConnectionWithAFullQueueIsClosed(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conn := newMockConn()
 	svc.RegisterAnonymous(conn, "set")
@@ -372,11 +377,11 @@ func TestWebsocketWaitForCleanup(t *testing.T) {
 
 	svc := stream.NewWebsocketService()
 
-	require.Error(t, svc.WaitForCleanup(time.Nanosecond), "the service is open")
+	require.Error(t, svc.WaitForCleanup(endedContext()), "the service is open")
 
-	svc.Close()
+	_ = svc.Close(context.Background())
 
-	require.NoError(t, svc.WaitForCleanup(anonBound))
+	require.NoError(t, svc.WaitForCleanup(boundedContext(t, anonBound)))
 }
 
 // The messages that are older than the baseline leave the queue of a held connection when the baseline comes: they do
@@ -385,7 +390,8 @@ func TestWebsocketBaselineDropsTheOlderMessagesAtOnce(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewWebsocketService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	conn := newMockConn()
 	svc.RegisterAnonymous(conn, "set")
