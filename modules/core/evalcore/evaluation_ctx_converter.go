@@ -8,7 +8,7 @@ func ConvertEvaluationCtxFromRequest(
 	targetingKey string,
 	custom map[string]any,
 ) ffcontext.EvaluationContext {
-	evalCtx := ffcontext.NewEvaluationContextBuilder(targetingKey)
+	evalCtx := ffcontext.NewSizedEvaluationContextBuilder(targetingKey, len(custom))
 
 	for key, rawVal := range custom {
 		switch val := rawVal.(type) {

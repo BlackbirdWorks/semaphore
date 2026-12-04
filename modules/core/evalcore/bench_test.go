@@ -77,6 +77,25 @@ func BenchmarkContextToMap(b *testing.B) {
 	}
 }
 
+// BenchmarkConvertEvaluationCtxFromRequest is the conversion of the context of a request (the map the handler
+// decoded) to an evaluation context.
+func BenchmarkConvertEvaluationCtxFromRequest(b *testing.B) {
+	for _, count := range []int{5, 21} {
+		custom := make(map[string]any, count)
+		for i := range count {
+			custom[fmt.Sprintf("attr%d", i)] = float64(i)
+		}
+
+		b.Run(fmt.Sprintf("%d custom attributes", count), func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_ = evalcore.ConvertEvaluationCtxFromRequest("user-1", custom)
+			}
+		})
+	}
+}
+
 func BenchmarkStrTrim(b *testing.B) {
 	tests := []struct {
 		name  string
