@@ -73,7 +73,42 @@ func isSelector(expr ast.Expr, pkg, name string) bool {
 	return ok && ident.Name == pkg
 }
 
-// loggerParamFuncs names the functions and methods of one source that take a context and a logger.
+// loggerParamTypes names the methods of the interfaces and the function types of one declaration list that take a
+// context and a logger: the contract of an implementation is the place where the parameter would come from.
+func loggerParamTypes(decl ast.Decl, names map[string]string) []string {
+	gen, ok := decl.(*ast.GenDecl)
+	if !ok {
+		return nil
+	}
+
+	var found []string
+
+	for _, spec := range gen.Specs {
+		typeSpec, isType := spec.(*ast.TypeSpec)
+		if !isType {
+			continue
+		}
+
+		switch typed := typeSpec.Type.(type) {
+		case *ast.FuncType:
+			if loggerAndContext(typed.Params, names) {
+				found = append(found, typeSpec.Name.Name)
+			}
+		case *ast.InterfaceType:
+			for _, method := range typed.Methods.List {
+				sig, isFunc := method.Type.(*ast.FuncType)
+				if isFunc && len(method.Names) > 0 && loggerAndContext(sig.Params, names) {
+					found = append(found, typeSpec.Name.Name+"."+method.Names[0].Name)
+				}
+			}
+		}
+	}
+
+	return found
+}
+
+// loggerParamFuncs names the functions and methods of one source that take a context and a logger, and the interface
+// methods and function types that declare them.
 func loggerParamFuncs(t *testing.T, path string, src any) []string {
 	t.Helper()
 
@@ -89,6 +124,8 @@ func loggerParamFuncs(t *testing.T, path string, src any) []string {
 		if ok && loggerAndContext(fn.Type.Params, names) {
 			found = append(found, fn.Name.Name)
 		}
+
+		found = append(found, loggerParamTypes(decl, names)...)
 	}
 
 	return found
@@ -111,6 +148,17 @@ func TestLoggerParam_Detects(t *testing.T) {
 			src:  "type T struct{}\nfunc (T) M(l *slog.Logger, n int, ctx context.Context) {}",
 			want: []string{"M"},
 		},
+		{
+			name: "an interface method",
+			src:  "type I interface{ M(ctx context.Context, l *slog.Logger) }",
+			want: []string{"I.M"},
+		},
+		{
+			name: "a function type",
+			src:  "type F func(ctx context.Context, l *slog.Logger)",
+			want: []string{"F"},
+		},
+		{name: "an interface method with a context only", src: "type I interface{ M(ctx context.Context) }"},
 		{name: "a logger with no context", src: "func A(l *slog.Logger) {}"},
 		{name: "a context with no logger", src: "func A(ctx context.Context) {}"},
 		{name: "a logger value is no pointer", src: "func A(ctx context.Context, l slog.Logger) {}"},
