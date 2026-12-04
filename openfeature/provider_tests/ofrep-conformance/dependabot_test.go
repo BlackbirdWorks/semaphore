@@ -14,7 +14,10 @@ import (
 // matrixPackages are the packages the table of the client compatibility page reads (see ofrepRows and goffRows in
 // docs_test.go), per Dependabot ecosystem and directory.
 func matrixPackages() map[string]map[string][]string {
-	const providerTests = "/openfeature/provider_tests/"
+	const (
+		providerTests = "/openfeature/provider_tests/"
+		nugetSDK      = "OpenFeature"
+	)
 
 	return map[string]map[string][]string{
 		"gomod": {
@@ -45,14 +48,14 @@ func matrixPackages() map[string]map[string][]string {
 		},
 		"nuget": {
 			providerTests + "dotnet-integration-tests/ProviderTests": {
-				"OpenFeature",
+				nugetSDK,
 				"OpenFeature.Contrib.GOFeatureFlag",
 			},
 			providerTests + "dotnet-integration-tests/ExtrasTests": {
-				"OpenFeature",
+				nugetSDK,
 				"OpenFeature.Providers.GOFeatureFlag",
 			},
-			providerTests + "ofrep-dotnet-tests": {"OpenFeature", "OpenFeature.Providers.Ofrep"},
+			providerTests + "ofrep-dotnet-tests": {nugetSDK, "OpenFeature.Providers.Ofrep"},
 		},
 		"pip": {
 			providerTests + "ofrep-python": {"openfeature-sdk", "openfeature-provider-ofrep"},
