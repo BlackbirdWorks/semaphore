@@ -3,13 +3,11 @@ package segmentruntime
 import (
 	"context"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Fetch answers the lookups in one batch like [View.Contains]. When the relay exports traces the batch runs inside a
@@ -19,14 +17,7 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 		return v.Contains(ctx, lookups)
 	}
 
-	var span trace.Span
-
-	if v.tracing.Enabled() {
-		ctx, span = v.tracing.TracerProvider.Tracer(tracing.ScopeName).Start(ctx, spanName)
-	} else {
-		ctx, span = otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, spanName)
-	}
-
+	ctx, span := v.tracing.Tracer().Start(ctx, spanName)
 	defer span.End()
 
 	err := v.Contains(ctx, lookups)

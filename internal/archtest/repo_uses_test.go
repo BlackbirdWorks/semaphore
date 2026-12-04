@@ -18,8 +18,11 @@ const (
 	// poolDir is the one package of non-test code that may use a sync.Pool: the log handler keeps a bounded line buffer
 	// that it takes and returns inside one call.
 	poolDir = "pkgs/slogkit"
+	// tracingDir is the one package of non-test code that may ask OpenTelemetry for the global tracer provider.
+	tracingDir = "pkgs/tracing"
 
 	syncPath = "sync"
+	otelPath = "go.opentelemetry.io/otel"
 )
 
 // importedUses lists the uses of the names of the package importPath (pkg.Name) in the source of one file.
@@ -132,5 +135,18 @@ func TestSyncPool_Repository(t *testing.T) {
 
 	for _, problem := range repositoryUses(t, poolDir, syncPath, "Pool") {
 		assert.Fail(t, problem+": request data is plain memory, never kept in a sync.Pool (docs/dev/logging.md)")
+	}
+}
+
+// TestGlobalTracer_Repository fails when non-test code outside pkgs/tracing asks OpenTelemetry for the global tracer
+// provider (otel.GetTracerProvider, otel.Tracer). A span is started from the tracing.Providers that the wiring
+// injects, so that a test and a second server in one process see their own spans and never the global state.
+// SetTracerProvider is another call, which the telemetry install code needs for third-party instrumentation. There is
+// no allow-list.
+func TestGlobalTracer_Repository(t *testing.T) {
+	t.Parallel()
+
+	for _, problem := range repositoryUses(t, tracingDir, otelPath, "GetTracerProvider", "Tracer") {
+		assert.Fail(t, problem+": start spans from the injected tracing.Providers (docs/dev/telemetry.md)")
 	}
 }

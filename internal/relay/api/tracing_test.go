@@ -105,7 +105,7 @@ func Test_Tracing(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			conf := testConfig(t)
 			// a successful request is not logged at the default level: the debug level logs everything.
@@ -133,7 +133,8 @@ func Test_Tracing(t *testing.T) {
 			srv.Handler().ServeHTTP(rec, req)
 			assert.Equal(t, tt.wantStatus, rec.Code)
 
-			spans := recorder.Ended()
+			// the handlers start their spans from the same provider: the span of the request is the server one
+			spans := serverSpans(recorder)
 			require.Len(t, spans, 1)
 			span := spans[0]
 			assert.Equal(t, tt.wantName, span.Name())
@@ -200,7 +201,7 @@ func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-	t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+	t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 	conf := testConfig(t)
 	conf.settings.Debug = true
@@ -277,7 +278,7 @@ func Test_TracingOps(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			srv := listenerServerTraced(t, provider)
 
@@ -288,7 +289,7 @@ func Test_TracingOps(t *testing.T) {
 
 			srv.OpsHandler().ServeHTTP(httptest.NewRecorder(), req)
 
-			spans := recorder.Ended()
+			spans := serverSpans(recorder)
 			require.Len(t, spans, tt.wantSpans)
 
 			if tt.wantSpans == 0 {
@@ -336,7 +337,7 @@ func Test_TracingMainHealth(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(t.Context()) })
+			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			srv := listenerServerTraced(t, provider)
 
@@ -533,4 +534,83 @@ func TestWithGlobalTelemetry_ErrorHandlerLogsThroughTheServerLogger(t *testing.T
 	}
 
 	assert.Equal(t, 1, lines)
+}
+
+// serverSpans are the ended spans of the requests: the handlers add spans of their own, as children, to the same
+// recorder.
+func serverSpans(recorder *tracetest.SpanRecorder) []sdktrace.ReadOnlySpan {
+	var spans []sdktrace.ReadOnlySpan
+
+	for _, span := range recorder.Ended() {
+		if span.SpanKind() == trace.SpanKindServer {
+			spans = append(spans, span)
+		}
+	}
+
+	return spans
+}
+
+// Test_TracingHandlerSpans checks that the spans the handlers start themselves (below the server span) go to the tracer
+// provider the server was given, one case for each handler: a handler never reads the global provider, so the test
+// sets none and the spans are in the recorder of the provider that was injected.
+func Test_TracingHandlerSpans(t *testing.T) {
+	t.Parallel()
+
+	const evalBody = `{"evaluationContext":{"key":"u"}}`
+
+	tests := []struct {
+		name     string
+		path     string
+		body     string
+		wantSpan string
+		ops      bool
+	}{
+		{name: "all flags", path: v1Allflags, body: evalBody, wantSpan: "AllFlagsState"},
+		{name: "flag evaluation", path: v1FeatureTest, body: evalBody, wantSpan: "flagEvaluation"},
+		{name: "collector", path: v1DataCollector, body: `{"events":[]}`, wantSpan: "collectEventData"},
+		{name: "configuration", path: v1FlagConfiguration, body: `{"flags":["test-flag"]}`, wantSpan: "flagConfiguration"},
+		{name: "OFREP evaluation", path: ofrepEvaluateTestFlag, body: `{"context":{"targetingKey":"u"}}`, wantSpan: "flagEvaluation"},
+		{name: "OFREP bulk", path: "/ofrep/v1/evaluate/flags", body: `{"context":{"targetingKey":"u"}}`, wantSpan: "AllFlagsState"},
+		{name: "validate flags", path: adminV1Flags, body: `{"test-flag":{"variations":{"a":1},"defaultRule":{"variation":"a"}}}`, wantSpan: "validateFlags", ops: true},
+		{name: "manifest", path: openfeatureV0Manifest, wantSpan: "getManifest", ops: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+
+			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+
+			srv := listenerServerTraced(t, provider)
+			handler, key := srv.Handler(), "eval-key"
+
+			if tt.ops {
+				handler, key = srv.OpsHandler(), "admin-key"
+			}
+
+			method := http.MethodPost
+			if tt.path == openfeatureV0Manifest {
+				method = http.MethodGet
+			}
+
+			req := httptest.NewRequestWithContext(t.Context(), method, tt.path, strings.NewReader(tt.body))
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			req.Header.Set("X-Api-Key", key)
+
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			require.Less(t, rec.Code, http.StatusInternalServerError, rec.Body.String())
+
+			var names []string
+
+			for _, span := range recorder.Ended() {
+				names = append(names, span.Name())
+			}
+
+			assert.Contains(t, names, tt.wantSpan, "the span of the handler is in the injected provider")
+		})
+	}
 }

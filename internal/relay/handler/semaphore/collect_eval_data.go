@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 
@@ -32,6 +31,7 @@ type CollectEvalData struct {
 	metrics        *metric.Metrics
 	// maxEvents is the largest number of events in one request.
 	maxEvents int
+	tracing   tracing.Providers
 }
 
 // NewCollectEvalData initialize the controller for the /data/collector endpoint. A request of more than maxEvents
@@ -40,6 +40,7 @@ func NewCollectEvalData(
 	flagsetManager service.FlagSetResolver,
 	metrics *metric.Metrics,
 	maxEvents int,
+	opts ...Option,
 ) *CollectEvalData {
 	if maxEvents <= 0 {
 		maxEvents = DefaultCollectorMaxEvents
@@ -49,6 +50,7 @@ func NewCollectEvalData(
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
 		maxEvents:      maxEvents,
+		tracing:        TracingOf(opts),
 	}
 }
 
@@ -67,7 +69,7 @@ type CollectEvalDataOutput struct {
 
 // Handle is the entry point for the data/collector endpoint.
 func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInput) (*CollectEvalDataOutput, error) {
-	ctx, span := otel.Tracer(tracing.ScopeName).Start(ctx, "collectEventData")
+	ctx, span := h.tracing.Tracer().Start(ctx, "collectEventData")
 	defer span.End()
 
 	decoded := CollectEvalDataRequest{Events: Events{limit: h.maxEvents}}

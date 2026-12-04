@@ -8,10 +8,10 @@ import (
 	"sync"
 	"time"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -32,7 +32,8 @@ const (
 
 // Exporter sends evaluation events as OpenTelemetry logs.
 type Exporter struct {
-	// TracerProvider is where the tracer comes from. Default: the global OpenTelemetry provider.
+	// TracerProvider is where the tracer comes from: the relay gives it the one of its OpenTelemetry service. Without
+	// one the exporter records nothing; it never reads the global provider.
 	TracerProvider trace.TracerProvider
 	tracer         trace.Tracer
 	// TracerName allows overriding the OpenTelemetry tracer name.
@@ -78,7 +79,7 @@ func (e *Exporter) init() {
 			return
 		}
 
-		e.tracer = otel.Tracer(e.TracerName)
+		e.tracer = noop.NewTracerProvider().Tracer(e.TracerName)
 	})
 }
 

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
@@ -27,13 +26,15 @@ var (
 type FlagEval struct {
 	flagsetMngr service.FlagSetResolver
 	metrics     *metric.Metrics
+	tracing     tracing.Providers
 }
 
 // NewFlagEval initializes the controller for the /v1/feature/{flagKey}/eval endpoint.
-func NewFlagEval(flagsetMngr service.FlagSetResolver, metrics *metric.Metrics) *FlagEval {
+func NewFlagEval(flagsetMngr service.FlagSetResolver, metrics *metric.Metrics, opts ...Option) *FlagEval {
 	return &FlagEval{
 		flagsetMngr: flagsetMngr,
 		metrics:     metrics,
+		tracing:     TracingOf(opts),
 	}
 }
 
@@ -62,9 +63,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	tracer := otel.GetTracerProvider().Tracer(tracing.ScopeName)
-
-	ctx, span := tracer.Start(r.Context(), "flagEvaluation")
+	ctx, span := h.tracing.Tracer().Start(r.Context(), "flagEvaluation")
 	defer span.End()
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetMngr, helper.APIKey(r))

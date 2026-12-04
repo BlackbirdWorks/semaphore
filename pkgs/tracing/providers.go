@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // Providers are the tracer provider, the meter provider and the propagator of the relay, given as values to whoever
@@ -40,6 +41,17 @@ func New(tracer trace.TracerProvider, meter metric.MeterProvider, propagator pro
 
 // Enabled reports whether tracing is configured: the clients are instrumented only then.
 func (p Providers) Enabled() bool { return p.TracerProvider != nil }
+
+// Tracer returns the tracer of the relay (scope [ScopeName]) for the spans that a handler starts as children of the span
+// of its request, with the whole span API of OpenTelemetry. When tracing is off it is a tracer that records nothing.
+// It reads the providers that were injected, never the global one.
+func (p Providers) Tracer() trace.Tracer {
+	if p.TracerProvider == nil {
+		return noop.NewTracerProvider().Tracer(ScopeName)
+	}
+
+	return p.TracerProvider.Tracer(ScopeName)
+}
 
 // Span is a span that does nothing when tracing is off: the zero value is such a span, and calling it costs nothing
 // and allocates nothing. It is the plain tracer API of OpenTelemetry for the spans that the relay starts itself (the

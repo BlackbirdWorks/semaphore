@@ -8,12 +8,15 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 func Test_retriever_refresh_Handler_no_goff(t *testing.T) {
@@ -45,6 +48,26 @@ func Test_retriever_refresh_Handler_valid(t *testing.T) {
 	require.NoError(t, handlerErr)
 
 	assert.NotEqual(t, previousRefresh, defaultFlagset.GetCacheRefreshDate())
+}
+
+// The span of the refresh goes to the provider the controller was given.
+func Test_retriever_refresh_Handler_span(t *testing.T) {
+	t.Parallel()
+
+	cfg := mock.FileConfig("../../../../testdata/flag-config.yaml")
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+
+	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+	ctrl := controller.NewForceFlagsRefresh(
+		mock.NewDefault(t, &cfg), &metric.Metrics{}, controller.WithTracing(tracing.New(provider, nil, nil)))
+	_, err := ctrl.Handle(t.Context(), &controller.RetrieverRefreshInput{})
+	require.NoError(t, err)
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	assert.Equal(t, "retrieverRefresh", spans[0].Name())
 }
 
 const codeBuildFailed = "build-failed"

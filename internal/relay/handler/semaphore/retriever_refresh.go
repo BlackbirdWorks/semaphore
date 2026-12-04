@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -19,6 +18,7 @@ import (
 type ForceFlagsRefresh struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
+	tracing        tracing.Providers
 }
 
 // RetrieverRefreshResponse is the response of the refresh endpoint.
@@ -44,8 +44,10 @@ type RetrieverRefreshOutput struct {
 }
 
 // NewForceFlagsRefresh initialize the controller for the refresh endpoint.
-func NewForceFlagsRefresh(flagsetManager service.FlagSetResolver, metrics *metric.Metrics) *ForceFlagsRefresh {
-	return &ForceFlagsRefresh{flagsetManager: flagsetManager, metrics: metrics}
+func NewForceFlagsRefresh(
+	flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...Option,
+) *ForceFlagsRefresh {
+	return &ForceFlagsRefresh{flagsetManager: flagsetManager, metrics: metrics, tracing: TracingOf(opts)}
 }
 
 // Handle forces the refresh of the flags in the cache: it triggers the retrievers to get the latest version of the
@@ -72,7 +74,7 @@ func (h *ForceFlagsRefresh) Handle(ctx context.Context, input *RetrieverRefreshI
 		return nil, fmt.Errorf("getting the flag set of the refresh: %w", httpErr)
 	}
 
-	_, span := otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, "retrieverRefresh")
+	_, span := h.tracing.Tracer().Start(ctx, "retrieverRefresh")
 	defer span.End()
 
 	forceRefreshStatus := flagset.ForceRefresh()
