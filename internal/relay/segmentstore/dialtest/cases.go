@@ -150,9 +150,8 @@ func serve(t *testing.T, suite Suite, providers tracing.Providers) served {
 	t.Helper()
 
 	stub := StartStub(t, map[string][]string{segKey: {memberAlice}}, map[string]string{segVersion: "7"})
-	// these tests prove that a dialled store serves and is traced, not the bound of a lookup (runPlan owns it): the bound
-	// is wide, so that the first command on a loaded runner is not cut at the default 100ms
-	conn := Connection(t, suite, stub.Address(), "password: {fromEnv: SEGPASS}, lookupTimeout: 10s")
+	// these tests prove that a dialled store serves and is traced, not the bound of a lookup (runPlan owns it)
+	conn := ServedConnection(t, suite, stub.Address(), "password: {fromEnv: SEGPASS}")
 
 	handle, err := plan(t, suite, conn, providers).Dial(t.Context())
 	require.NoError(t, err)
@@ -302,7 +301,7 @@ func runTLS(t *testing.T, suite Suite) {
 				},
 			}
 
-			conn := Connection(
+			conn := ServedConnection(
 				t,
 				suite,
 				stub.Address(),
