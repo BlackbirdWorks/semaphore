@@ -134,7 +134,11 @@ func (k *KubernetesConfigMapConnection) withoutEndpoint(val *validator, path str
 func (k *KubernetesConfigMapConnection) withKubeconfig(val *validator, path string) {
 	switch {
 	case k.Endpoint != "":
-		val.failf(path+cmFieldEndpoint, ErrNotAllowed, "the kubeconfig file names the API server: set endpoint or kubeconfig")
+		val.failf(
+			path+cmFieldEndpoint,
+			ErrNotAllowed,
+			"the kubeconfig file names the API server: set endpoint or kubeconfig",
+		)
 	case k.TokenFile != "":
 		val.failf(path+".tokenFile", ErrNotAllowed, "the kubeconfig file brings its own credentials")
 	}

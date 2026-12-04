@@ -139,7 +139,11 @@ func (kube *cluster) grant(t *testing.T, name, configMap, verbs string) string {
 }
 
 // storeOf is a store of the ConfigMap on the cluster, with the token of a token file.
-func (kube *cluster) storeOf(t *testing.T, configMap, tokenFile string, mod func(*configmapstore.Config)) *configmapstore.Store {
+func (kube *cluster) storeOf(
+	t *testing.T,
+	configMap, tokenFile string,
+	mod func(*configmapstore.Config),
+) *configmapstore.Store {
 	t.Helper()
 
 	return storeOn(t, kube.server, func(cfg *configmapstore.Config) {

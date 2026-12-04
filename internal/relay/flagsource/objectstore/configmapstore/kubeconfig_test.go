@@ -21,8 +21,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
-	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // clusterOf is the cluster entry of a kubeconfig for a test server; authority is its CA, base64, when it has TLS.
@@ -57,7 +57,9 @@ func kubeconfigOf(t *testing.T, current, clusters, users string, contexts ...[3]
 
 	var text bytes.Buffer
 
-	text.WriteString("apiVersion: v1\nkind: Config\ncurrent-context: " + current + "\nclusters:\n" + clusters + "users:\n" + users)
+	text.WriteString(
+		"apiVersion: v1\nkind: Config\ncurrent-context: " + current + "\nclusters:\n" + clusters + "users:\n" + users,
+	)
 	text.WriteString("contexts:\n")
 
 	for _, c := range contexts {
@@ -68,7 +70,11 @@ func kubeconfigOf(t *testing.T, current, clusters, users string, contexts ...[3]
 }
 
 // onKubeconfig builds a store from a kubeconfig.
-func onKubeconfig(t *testing.T, path, kubeContext string, mod func(*configmapstore.Config)) (*configmapstore.Store, error) {
+func onKubeconfig(
+	t *testing.T,
+	path, kubeContext string,
+	mod func(*configmapstore.Config),
+) (*configmapstore.Store, error) {
 	t.Helper()
 
 	cfg := &configmapstore.Config{Namespace: nsName, ConfigMap: cmName, Kubeconfig: path, KubeContext: kubeContext}
@@ -109,7 +115,12 @@ func TestNewConfigMapStore_Kubeconfig_Contexts(t *testing.T) {
 	}{
 		{name: "the current context", want: valueOne, wantToken: "Bearer token-one"},
 		{name: "the named context", kubeContext: "second", want: valueTwo, wantToken: "Bearer token-two"},
-		{name: "the named context that is the current one", kubeContext: "first", want: valueOne, wantToken: "Bearer token-one"},
+		{
+			name:        "the named context that is the current one",
+			kubeContext: "first",
+			want:        valueOne,
+			wantToken:   "Bearer token-one",
+		},
 	}
 
 	for _, tt := range tests {
@@ -153,7 +164,11 @@ func TestNewConfigMapStore_Kubeconfig_Errors(t *testing.T) {
 		path        string
 		kubeContext string
 	}{
-		{name: "a missing file", path: filepath.Join(t.TempDir(), "nothing"), wantErr: configmapstore.ErrKubeconfigMissing},
+		{
+			name:    "a missing file",
+			path:    filepath.Join(t.TempDir(), "nothing"),
+			wantErr: configmapstore.ErrKubeconfigMissing,
+		},
 		{name: "a file that cannot be read", path: locked, wantErr: configmapstore.ErrKubeconfigUnreadable},
 		{name: "a file that is no kubeconfig", path: broken, wantErr: configmapstore.ErrKubeconfigInvalid},
 		{name: "an empty file", path: empty, wantErr: configmapstore.ErrKubeconfigContext},
@@ -272,7 +287,11 @@ func TestConfigMapStore_Kubeconfig_ExecPlugin(t *testing.T) {
 echo '{"apiVersion":"client.authentication.k8s.io/v1","kind":"ExecCredential","status":{"token":"from-the-plugin"}}'
 `), 0o700))
 
-	text := "apiVersion: v1\nkind: Config\ncurrent-context: ctx\nclusters:\n" + clusterOf("c", srv.URL, encode(authority)) +
+	text := "apiVersion: v1\nkind: Config\ncurrent-context: ctx\nclusters:\n" + clusterOf(
+		"c",
+		srv.URL,
+		encode(authority),
+	) +
 		"users:\n- name: u\n  user:\n    exec:\n      apiVersion: client.authentication.k8s.io/v1\n" +
 		"      command: " + script + "\n      interactiveMode: Never\n" +
 		"contexts:\n- name: ctx\n  context:\n    cluster: c\n    user: u\n"
@@ -358,7 +377,12 @@ func TestConfigMapStore_Kubeconfig_Traced(t *testing.T) {
 	assert.NotContains(t, attrOf(gets[0], "url.full"), "?")
 
 	require.Len(t, watches, 1, "the stream is one client span")
-	assert.NotContains(t, attrOf(watches[0], "url.full"), "?", "no query in the attributes: no field selector, no version")
+	assert.NotContains(
+		t,
+		attrOf(watches[0], "url.full"),
+		"?",
+		"no query in the attributes: no field selector, no version",
+	)
 	assert.Contains(t, attrOf(watches[0], "url.full"), "/api/v1/namespaces/"+nsName+"/configmaps")
 
 	var root sdktrace.ReadOnlySpan

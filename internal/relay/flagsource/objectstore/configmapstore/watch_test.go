@@ -14,8 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/kubefake"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // halfJitter makes the pauses 3/4 of their base: delay times (0.5 + 0.5 * 0.5). The length of a stream is then fixed too.
@@ -291,7 +291,13 @@ func TestConfigMapStore_Watch_NewestWins(t *testing.T) {
 
 	// events that arrive late, in the order of the stream, with the data of an older state
 	r.api.Emit(nsName, cmName, "MODIFIED", "1", map[string]string{keyFlags: "flags: [old]\n"})
-	r.api.Emit(nsName, cmName, "ADDED", r.api.ResourceVersion(nsName, cmName), map[string]string{keyFlags: "flags: [same]\n"})
+	r.api.Emit(
+		nsName,
+		cmName,
+		"ADDED",
+		r.api.ResourceVersion(nsName, cmName),
+		map[string]string{keyFlags: "flags: [same]\n"},
+	)
 	r.api.SetKey(nsName, cmName, keyFlags, []byte("flags: [newest]\n"))
 	r.event(t) // the stream is in order: the two late events were read before this one
 
@@ -299,7 +305,12 @@ func TestConfigMapStore_Watch_NewestWins(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "flags: [newest]\n", string(got.Bytes))
-	assert.Equal(t, uint64(3), r.store.WatchStatus().Events, "the first state, the write and the newest: no late event counts")
+	assert.Equal(
+		t,
+		uint64(3),
+		r.store.WatchStatus().Events,
+		"the first state, the write and the newest: no late event counts",
+	)
 }
 
 func TestConfigMapStore_Watch_Reconnect(t *testing.T) {

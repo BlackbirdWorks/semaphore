@@ -120,7 +120,11 @@ func TestConfigMap_StoreKubeconfig(t *testing.T) {
 		bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	store, err := storebuild.ConfigMap(cfg.Connections["cm"].Cloud.ConfigMap, bootstrap.LoadOptions{}, tracing.Providers{})
+	store, err := storebuild.ConfigMap(
+		cfg.Connections["cm"].Cloud.ConfigMap,
+		bootstrap.LoadOptions{},
+		tracing.Providers{},
+	)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 

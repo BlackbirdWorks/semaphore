@@ -15,13 +15,13 @@ import (
 )
 
 const (
-	cmDocHead  = "version: 2\nconnections:\n  cm:\n    type: kubernetesConfigMap\n"
-	cmNames    = "    namespace: flags\n    configMap: flag-sets\n"
-	cmPathNS   = "connections.cm.namespace"
-	cmPathName = "connections.cm.configMap"
-	cmPathTok  = "connections.cm.tokenFile"
+	cmDocHead      = "version: 2\nconnections:\n  cm:\n    type: kubernetesConfigMap\n"
+	cmNames        = "    namespace: flags\n    configMap: flag-sets\n"
+	cmPathNS       = "connections.cm.namespace"
+	cmPathName     = "connections.cm.configMap"
+	cmPathTok      = "connections.cm.tokenFile"
 	cmPathEndpoint = "connections.cm.endpoint"
-	cmPathCA   = "connections.cm.tls.caBundleFile"
+	cmPathCA       = "connections.cm.tls.caBundleFile"
 )
 
 func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
