@@ -262,11 +262,11 @@ f:
 	}
 
 	tests := []struct {
-		name string
-		now  time.Time
-		body string
-		// want is the date of the latest boundary that is not after now, "" for none
+		// want is the date of the latest boundary that is not after now, zero for none
 		want time.Time
+		now  time.Time
+		name string
+		body string
 	}{
 		{name: "no date has passed", now: at(11, 0), body: twoSteps},
 		{name: "one step has passed", now: at(13, 0), body: twoSteps, want: at(12, 0)},
