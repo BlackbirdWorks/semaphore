@@ -10,7 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
@@ -89,7 +89,7 @@ connections:
 			binding, err := conns.Bind(
 				tt.conn,
 				segment.MissingNotMember,
-				[]flagruntime.BoundDefinition{{Name: segAudience}},
+				[]segmentruntime.BoundDefinition{{Name: segAudience}},
 			)
 			require.NoError(t, err)
 
@@ -124,7 +124,7 @@ func TestConnectionsRedisProbe(t *testing.T) {
 		Kinds: dialtest.Kinds(t, redisdial.New()), RetryInterval: dialtest.Tick,
 	})
 
-	binding, err := conns.Bind("probe", segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	binding, err := conns.Bind("probe", segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	stop := runLoop(t, conns)
@@ -172,7 +172,7 @@ func TestConnectionsRedisTracing(t *testing.T) {
 		Secrets: secrets,
 	})
 
-	binding, err := conns.Bind("probe", segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	binding, err := conns.Bind("probe", segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	stop := runLoop(t, conns)

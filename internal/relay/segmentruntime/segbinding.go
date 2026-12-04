@@ -1,4 +1,4 @@
-package flagruntime
+package segmentruntime
 
 import (
 	"cmp"
@@ -75,10 +75,10 @@ type segBinding struct {
 	versioned   bool
 }
 
-// bindCache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
+// Cache builds the bindings of one segments object when a flag set first uses them, and keeps them for the life
 // of the object.
-type bindCache struct {
-	env   *SegmentEnv
+type Cache struct {
+	env   *Env
 	defs  map[bindKey][]*flagspec.SegmentDefinition
 	keyOf map[string]bindKey
 	built map[bindKey]bound
@@ -142,7 +142,7 @@ func defIdentity(def *flagspec.SegmentDefinition) string {
 // is still a snapshot definition with the same identity, or a connection that still has definitions. What nobody
 // references is not kept: a set that was not refreshed for a while must not come back as it was. It keeps no reference
 // to the previous cache.
-func carryOf(prev *bindCache, snapshots map[string]string, keys map[bindKey]struct{}) *carry {
+func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}) *carry {
 	out := &carry{holders: map[string]carriedHolder{}, lookups: map[bindKey]carriedLookup{}}
 	if prev == nil {
 		return out
@@ -177,15 +177,15 @@ type bound struct {
 	err error
 }
 
-// newBindCache groups the definitions of a document that the relay can serve. It binds nothing.
-func newBindCache(
-	env *SegmentEnv, doc *flagspec.SegmentsDocument, rejected map[string]struct{}, prev *bindCache,
-) *bindCache {
-	if !env.enabled() {
+// NewCache groups the definitions of a document that the relay can serve. It binds nothing.
+func NewCache(
+	env *Env, doc *flagspec.SegmentsDocument, rejected map[string]struct{}, prev *Cache,
+) *Cache {
+	if !env.Enabled() {
 		return nil
 	}
 
-	cache := &bindCache{
+	cache := &Cache{
 		env: env, defs: map[bindKey][]*flagspec.SegmentDefinition{}, keyOf: map[string]bindKey{},
 		built: map[bindKey]bound{},
 	}
@@ -230,7 +230,7 @@ func newBindCache(
 
 // binding returns the binding that serves the segment, built on first use. The segment is a served dynamic definition
 // of the object that the cache was made for.
-func (c *bindCache) binding(name string) (*segBinding, error) {
+func (c *Cache) binding(name string) (*segBinding, error) {
 	key := c.keyOf[name] // the caller asks for a served dynamic definition of the object: it is there
 
 	c.mu.Lock()
@@ -259,7 +259,7 @@ func isSnapshot(def *flagspec.SegmentDefinition) bool {
 	return segment.Mode(def.Mode).Effective() == segment.ModeSnapshot
 }
 
-func (e *SegmentEnv) bindObject(
+func (e *Env) bindObject(
 	key bindKey, defs []*flagspec.SegmentDefinition, carried *carry,
 ) (*segBinding, error) {
 	bounds := make([]BoundDefinition, 0, len(defs))
@@ -341,7 +341,7 @@ type buildCarry struct {
 }
 
 func (b *segBinding) build(
-	env *SegmentEnv, binding *Binding, key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string,
+	env *Env, binding *Binding, key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string,
 	take *buildCarry,
 ) {
 	if len(segs) > 0 && take.lookup.res != nil && take.lookup.id == b.lookupID {

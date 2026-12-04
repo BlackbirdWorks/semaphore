@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -321,8 +322,8 @@ var errRefused = errors.New("dial refused")
 // storeHandle is a connected store that serves nothing.
 type storeHandle struct{}
 
-func (storeHandle) Bind(segment.MissingKey, []flagruntime.BoundDefinition) (*flagruntime.Binding, error) {
-	return &flagruntime.Binding{}, nil
+func (storeHandle) Bind(segment.MissingKey, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
+	return &segmentruntime.Binding{}, nil
 }
 
 func (storeHandle) Close() error { return nil }

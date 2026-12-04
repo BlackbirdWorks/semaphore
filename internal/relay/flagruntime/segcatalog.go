@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -23,7 +24,7 @@ type SetSegments struct {
 	Catalog *segment.Catalog
 	// View binds the served dynamic definitions of the catalog to the providers of the process, nil when none is
 	// served. It is built with the catalog and carried over with it.
-	View *SegmentView
+	View *segmentruntime.View
 	// hashes is the content hash of each segment of the catalog, members included: what a flag that uses the segment
 	// depends on, see [FlagSet.flagSigs].
 	hashes map[string]uint64
@@ -402,47 +403,34 @@ func (st *stage) bindView(
 	defs map[string]*flagspec.SegmentDefinition,
 	rejected map[string]struct{},
 	owner map[string]*segState,
-) (*SegmentView, map[string]segment.Live, []Problem) {
-	if !st.b.opts.Segments.enabled() || out.Dynamic == out.RejectedDefinitions {
+) (*segmentruntime.View, map[string]segment.Live, []Problem) {
+	env := st.b.opts.Segments
+	if !env.Enabled() || out.Dynamic == out.RejectedDefinitions {
 		return nil, nil, nil
 	}
 
-	var problems []Problem
+	var names []string
 
-	bindings := map[string]*segBinding{}
+	caches := map[string]*segmentruntime.Cache{}
 
 	for _, name := range sortedNames(defs) {
-		def := defs[name]
-		if _, bad := rejected[name]; bad || def.Connection == "" {
+		if _, bad := rejected[name]; bad || defs[name].Connection == "" {
 			continue
 		}
 
-		b, err := owner[name].binds.binding(name)
-		if err != nil {
-			problems = append(problems, Problem{
-				Code: flagspec.CodeUnresolvedSource, Subject: name,
-				Reason: fmt.Sprintf("the dynamic segment %q is not served: %v", name, err),
-			})
-
-			continue
-		}
-
-		if refusal, refused := b.refused[name]; refused {
-			problems = append(problems, Problem{
-				Code: flagspec.CodeUnresolvedSource, Subject: name,
-				Reason: fmt.Sprintf("the dynamic segment %q is not served: %v", name, refusal),
-			})
-
-			continue
-		}
-
-		bindings[name] = b
+		names = append(names, name)
+		caches[name] = owner[name].binds
 	}
 
-	view, live := newSegmentView(bindings)
-	if view != nil {
-		view.traced = st.b.opts.Segments.Traced
-		view.tracing = st.b.opts.Segments.Tracing
+	view, live, failures := env.NewView(names, caches)
+
+	var problems []Problem
+
+	for _, failure := range failures {
+		problems = append(problems, Problem{
+			Code: flagspec.CodeUnresolvedSource, Subject: failure.Name,
+			Reason: fmt.Sprintf("the dynamic segment %q is not served: %v", failure.Name, failure.Err),
+		})
 	}
 
 	return view, live, problems

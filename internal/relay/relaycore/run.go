@@ -10,8 +10,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 )
 
 // Run starts the loops (the reader, the source, the engine, the notification worker and the cache directory
@@ -57,7 +57,9 @@ func (c *Core) Run(ctx context.Context) error {
 	loops.Go(func() { _ = c.data.Run(runCtx, c.feed) })
 	loops.Go(func() { c.segs.Run(runCtx) })
 	loops.Go(func() {
-		flagruntime.RunSegmentVersions(runCtx, c.holder, &flagruntime.SegmentPoll{
+		views := func() []*segmentruntime.View { return c.holder.Load().SegmentViews() }
+
+		segmentruntime.RunVersions(runCtx, views, &segmentruntime.Poll{
 			Wait: c.segWait, Tick: segmentVersionTick, Jitter: c.segJitter, Logger: c.log,
 		})
 	})
