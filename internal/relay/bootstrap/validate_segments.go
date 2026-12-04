@@ -65,10 +65,12 @@ func (v *validator) storeConnection(path string, conn Connection) {
 // sentinel checks the Sentinel setting of a connection: a master name, at least one sentinel address, and no inline
 // secret.
 func (v *validator) sentinel(path string, sentinel *StoreSentinel) {
+	unprintable := func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }
+
 	switch {
 	case sentinel.MasterName == "":
 		v.fail(path+".masterName", ErrMissingValue)
-	case strings.ContainsFunc(sentinel.MasterName, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }):
+	case strings.ContainsFunc(sentinel.MasterName, unprintable):
 		v.failf(path+".masterName", ErrInvalidValue, "expected a name without white space")
 	}
 
