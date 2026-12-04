@@ -50,7 +50,7 @@ type deletionRecorder struct {
 	mu      sync.Mutex
 }
 
-func (n *deletionRecorder) Notify(diff notifier.DiffCache) error {
+func (n *deletionRecorder) Notify(_ context.Context, diff notifier.DiffCache) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 

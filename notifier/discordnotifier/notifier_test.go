@@ -79,7 +79,7 @@ func runDiscordNotifyCases(t *testing.T, tests []discordNotifyCase) {
 
 			c := discordnotifier.Notifier{DiscordWebhookURL: target}
 
-			err := c.Notify(tt.args.diff)
+			err := c.Notify(t.Context(), tt.args.diff)
 
 			if tt.expected.err {
 				require.Error(t, err)

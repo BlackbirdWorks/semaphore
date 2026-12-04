@@ -36,8 +36,8 @@ type NotificationsConfig struct {
 // notifiers.
 //
 // There is no per-call timeout: the notifiers bound their own HTTP calls (the Teams notifier 5 seconds, the
-// others the timeout of the HTTP client of the engine), and a call that never returns holds only the goroutine
-// of its notifier.
+// others the timeout of the HTTP client of the engine). A call that never returns holds only the goroutine of its
+// notifier, until the drain deadline of a shutdown or a reload: then the context of the call is cancelled.
 //
 // The order is per notifier name. A reload that replaces or removes a notifier keeps it: a new instance of the name
 // accepts changes at once, but calls its notifier only after every older instance of that name delivered what its
@@ -205,7 +205,12 @@ func (n *Notifications) Shutdown(ctx context.Context) error {
 		run.close()
 	}
 
-	closeRuns(ctx, slices.Concat(snap.active, snap.retired))
+	cut := closeRuns(ctx, slices.Concat(snap.active, snap.retired))
+	if len(cut) > 0 {
+		n.cfg.Logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelWarn,
+			"the notifiers were cut at the end of the drain window: their calls in progress were cancelled and their "+
+				"queued changes dropped", slog.Any("notifiers", cut))
+	}
 
 	return nil
 }

@@ -2,10 +2,10 @@ package webhooknotifier
 
 import (
 	"bytes"
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -98,7 +98,7 @@ type Notifier struct {
 }
 
 // Notify is the notifying all the changes to the notifier.
-func (c *Notifier) Notify(diff notifier.DiffCache) error {
+func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	if c.EndpointURL == "" {
 		return errInvalidNotifierConfigurationNo
 	}
@@ -122,13 +122,14 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 		return fmt.Errorf("error: (Webhook Notifier) impossible to read differences; %w", err)
 	}
 
-	request := http.Request{
-		Method: http.MethodPost,
-		URL:    endpointURL,
-		Header: c.requestHeaders(payload),
-		Body:   io.NopCloser(bytes.NewReader(payload)),
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL.String(), bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("error: (Webhook Notifier) create request: %w", urlredact.RedactURLError(err))
 	}
-	response, err := c.httpClient.Do(&request)
+
+	request.Header = c.requestHeaders(payload)
+
+	response, err := c.httpClient.Do(request)
 	// Log if something went wrong while calling the webhook.
 	if err != nil {
 		return fmt.Errorf("error: while calling webhook: %w", urlredact.RedactURLError(err))

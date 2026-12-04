@@ -1,6 +1,7 @@
 package notification_test
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 	"testing"
@@ -107,7 +108,7 @@ type recordingNotifier struct {
 	mu  sync.Mutex
 }
 
-func (r *recordingNotifier) Notify(diff notifier.DiffCache) error {
+func (r *recordingNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 

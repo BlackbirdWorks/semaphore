@@ -1,6 +1,8 @@
 package metric
 
 import (
+	"context"
+
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
@@ -17,7 +19,7 @@ func NewPrometheusNotifier(metricsService *Metrics) *NotifierPrometheus {
 }
 
 // Notify records the flag changes of diff in the metrics.
-func (n *NotifierPrometheus) Notify(diff notifier.DiffCache) error {
+func (n *NotifierPrometheus) Notify(_ context.Context, diff notifier.DiffCache) error {
 	if !diff.HasDiff() {
 		return nil
 	}

@@ -557,7 +557,7 @@ type wsNotifier struct {
 	flagset string
 }
 
-func (n wsNotifier) Notify(diff notifier.DiffCache) error {
+func (n wsNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
 	n.service.BroadcastFlagChanges(n.flagset, diff)
 
 	return nil

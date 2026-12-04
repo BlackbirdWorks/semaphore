@@ -2,7 +2,7 @@
   "config": {
     "flagSources": {
       "lastPass": "2025-06-15T12:00:00Z",
-      "contentChecksum": "a46e379570da3bce7e42b3dc673db4986c21a64eb073eeac7ea8335cc447ee34",
+      "contentChecksum": "7683f8027927bb954956f540448191d40387f4b3cc1ba7dfc995ae64346d2d76",
       "objects": [
         {
           "name": "f-a9205cdb7270-ba8f3b9f",
@@ -23,7 +23,7 @@
         {
           "name": "s-827b993fd9e2",
           "kind": "flagSets",
-          "connection": "$flagsets",
+          "connection": "control",
           "key": "flagsets/827b993fd9e2.yaml",
           "checksum": "2c93b64c8a7f5bb20b7ab1f3df4f2afe8e1e2b31f0def1ed97ffd82072c1961f",
           "size": 143
@@ -31,7 +31,7 @@
         {
           "name": "s-d38929148ca5",
           "kind": "flagSets",
-          "connection": "$flagsets",
+          "connection": "control",
           "key": "flagsets/d38929148ca5.yaml",
           "checksum": "66f8a67b33eb61916bcf1386d453f8b9422b6b0a6f5a4910fb1d6fcc9fa51579",
           "size": 141

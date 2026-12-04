@@ -396,7 +396,7 @@ type recordingNotifier struct {
 	mu      sync.Mutex
 }
 
-func (r *recordingNotifier) Notify(diff notifier.DiffCache) error {
+func (r *recordingNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
 	r.calls.Add(1)
 
 	if r.entered != nil {

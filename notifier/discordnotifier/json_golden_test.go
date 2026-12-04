@@ -58,7 +58,7 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 
 	c := discordnotifier.Notifier{DiscordWebhookURL: sink.URL}
 
-	require.NoError(t, c.Notify(diff))
+	require.NoError(t, c.Notify(t.Context(), diff))
 
 	reqs := sink.Requests()
 	require.Len(t, reqs, 1)

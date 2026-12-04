@@ -160,7 +160,7 @@ type leakProbeNotifier struct {
 	entered chan struct{}
 }
 
-func (p *leakProbeNotifier) Notify(notifier.DiffCache) error {
+func (p *leakProbeNotifier) Notify(context.Context, notifier.DiffCache) error {
 	select {
 	case p.entered <- struct{}{}:
 	default:

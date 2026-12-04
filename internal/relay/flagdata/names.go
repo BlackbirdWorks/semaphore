@@ -8,9 +8,9 @@ import (
 
 // Names of the virtual connection and of the channel of the objects of a generation.
 const (
-	// VirtualConnection is the connection name of the objects that exist only in memory (the flag set documents the
-	// consumer builds from flag set files). It cannot clash with a connection of the bootstrap file: their names start
-	// with a letter.
+	// VirtualConnection is the connection name that the flag set documents had in the cache record of an older run (they
+	// exist only in memory; a record now holds the connection of the flag set file there). It cannot clash with a
+	// connection of the bootstrap file: their names start with a letter. A record that has it is read as before.
 	VirtualConnection = "$flagsets"
 	// Channel is the channel of every generation.
 	Channel = "computed"

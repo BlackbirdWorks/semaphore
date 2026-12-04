@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // notifierName is the notifier name: the counters that survive the reloads, and its latest instance.
@@ -67,6 +68,8 @@ type notifierRun struct {
 	// abandon is closed when the drain deadline passed: the goroutine drops what is left in the queue, and the
 	// instance that follows it stops waiting for it.
 	abandon chan struct{}
+	// cancelCalls cancels the context of the calls: the call in progress ends when the drain deadline passed.
+	cancelCalls context.CancelFunc
 	// prev is the instance this one replaces: this one calls its notifier after prev delivered its queue.
 	prev        *notifierRun
 	name        *notifierName
@@ -79,17 +82,21 @@ type notifierRun struct {
 func newNotifierRun(
 	ctx context.Context, def NotifierDef, name *notifierName, prev *notifierRun, cfg *NotificationsConfig,
 ) *notifierRun {
+	// the calls are background work of the run: its logger, no cancel of the caller, one cancel of their own
+	callCtx, cancelCalls := context.WithCancel(context.WithoutCancel(ctx))
+
 	run := &notifierRun{
-		def:      def,
-		name:     name,
-		prev:     prev,
-		queue:    make(chan flagruntime.Change, cfg.QueueSize),
-		finished: make(chan struct{}),
-		abandon:  make(chan struct{}),
-		logger:   cfg.Logger.With(slog.String("notifier", def.Name), slog.String("kind", def.Kind)),
+		cancelCalls: cancelCalls,
+		def:         def,
+		name:        name,
+		prev:        prev,
+		queue:       make(chan flagruntime.Change, cfg.QueueSize),
+		finished:    make(chan struct{}),
+		abandon:     make(chan struct{}),
+		logger:      cfg.Logger.With(slog.String("notifier", def.Name), slog.String("kind", def.Kind)),
 	}
 
-	go run.loop(context.WithoutCancel(ctx))
+	go run.loop(logctx.With(callCtx, run.logger))
 
 	return run
 }
@@ -109,6 +116,7 @@ func (r *notifierRun) offer(change flagruntime.Change) {
 // instance it replaces, so that the changes of a flag set reach the notifier in order across a reload.
 func (r *notifierRun) loop(ctx context.Context) {
 	defer close(r.finished)
+	defer r.cancelCalls()
 	// a run that was cut and finishes later is stopped, whoever waited for it
 	defer r.state.Store(stateStopped)
 
@@ -149,7 +157,7 @@ func (r *notifierRun) call(ctx context.Context, change flagruntime.Change) {
 		}
 	}()
 
-	err := r.def.Notifier.Unseal().Notify(change.Diff)
+	err := r.def.Notifier.Unseal().Notify(ctx, change.Diff)
 	if err != nil {
 		r.name.errors.Add(1)
 		r.name.last.set(classify(err))
@@ -184,7 +192,8 @@ func (r *notifierRun) isFinished() bool {
 }
 
 // wait waits for the goroutine until the deadline of ctx. On the deadline the changes still queued are dropped and
-// counted at once; a call in progress cannot be cancelled, it stays in flight and ends by itself.
+// counted at once, and the call in progress is cancelled through its context: it ends with an error, as soon as the
+// notifier honours the context.
 func (r *notifierRun) wait(ctx context.Context) bool {
 	// a run that finished is not cut, whatever the deadline: with both ready, select would pick at random
 	if r.isFinished() {
@@ -200,6 +209,7 @@ func (r *notifierRun) wait(ctx context.Context) bool {
 		return true
 	case <-ctx.Done():
 		r.abandonOnce.Do(func() { close(r.abandon) })
+		r.cancelCalls()
 		r.state.Store(stateCut)
 		r.dropQueued()
 

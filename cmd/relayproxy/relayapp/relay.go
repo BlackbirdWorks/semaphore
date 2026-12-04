@@ -406,15 +406,16 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 //  2. the drain delay: the relay keeps serving, so that the load balancers stop sending traffic;
 //  3. from here the timeout bounds the traffic: the change streams close, so that their clients let the server drain;
 //  4. the HTTP servers stop gracefully, the requests in flight finish (the timeout bounds this step);
-//  5. the exporters drain what they hold, in a window of their own (the longest drain deadline of the exporters, not
-//     what is left of the timeout): a healthy exporter is never cut while its window is open, and a second signal
-//     ends it at once;
-//  6. the core stops: the loops end, the notifiers drain, the state is written, the stores are released, within what
-//     was left of the timeout when the servers stopped (the window of the exporters does not use any of it);
+//  5. the exporters and the notifiers drain what they hold, side by side in a window of their own (the longest drain
+//     deadline of the exporters, or the drain timeout of the notifiers when that is longer, not what is left of the
+//     timeout): a healthy exporter is never cut while its window is open, a notification call that is still running
+//     when the window ends is cancelled, and a second signal ends it at once;
+//  6. the core stops: the loops end, the state is written, the stores are released, within what was left of the
+//     timeout when the servers stopped (the window of the exporters and notifiers does not use any of it);
 //  7. OpenTelemetry stops last, so that the spans of the steps above are exported, with a bound of its own (3 s, not
 //     taken from the timeout); a second signal ends it at once.
 //
-// The longest shutdown is the drain delay, plus the timeout, plus the longest exporter drain deadline, plus 3 s.
+// The longest shutdown is the drain delay, plus the timeout, plus the drain window, plus 3 s.
 // When the timeout ends first the servers close, the requests still in flight are cut and the error says so.
 func (r *relay) Shutdown(ctx context.Context) error {
 	r.ready.BeginShutdown()
@@ -455,7 +456,7 @@ func (r *relay) Shutdown(ctx context.Context) error {
 		remaining = max(time.Until(deadline), 0)
 	}
 
-	errs = append(errs, r.drainExporters(ctx))
+	errs = append(errs, r.drainEvents(ctx))
 
 	// stage 3 gets that, from now: a fresh context of the shutdown, so that the exporters took nothing from it
 	restCtx, endRest := withTimeout(ctx, remaining)
@@ -648,19 +649,20 @@ func sleepContext(ctx context.Context, d time.Duration) error {
 // errExportersNotDrained is wrapped by the error of a shutdown whose exporter drain passed its window.
 var errExportersNotDrained = errors.New("an exporter did not drain within its window")
 
-// drainExporters is the step that flushes the exporters. Its window is the longest drain deadline of the exporters,
-// from the end of the servers, whatever is left of the timeout; ctx is the shutdown context, so the second signal ends
-// it. An exporter that is cut is named with the number of its events that were not confirmed delivered.
-func (r *relay) drainExporters(ctx context.Context) error {
+// drainEvents is the step that flushes the exporters and the notifiers, side by side. Its window is the longest drain
+// deadline of the exporters (or the drain timeout of the notifiers, when longer), from the end of the servers,
+// whatever is left of the timeout; ctx is the shutdown context, so the second signal ends it. An exporter that is cut
+// is named with the number of its events that were not confirmed delivered.
+func (r *relay) drainEvents(ctx context.Context) error {
 	withWindow := r.withWindow
 	if withWindow == nil {
 		withWindow = context.WithTimeout
 	}
 
-	window, cancel := withWindow(ctx, r.core.ExporterDrainWindow())
+	window, cancel := withWindow(ctx, r.core.DrainWindow())
 	defer cancel()
 
-	report, err := r.core.DrainExporters(window)
+	report, err := r.core.DrainEvents(window)
 	if err != nil {
 		return fmt.Errorf("exporters: %w", err)
 	}

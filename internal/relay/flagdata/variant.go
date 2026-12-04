@@ -367,7 +367,8 @@ func (*Consumer) finish(
 	key := "flagsets/" + strings.TrimPrefix(id, "s-") + ".yaml"
 	vari.objs = append(vari.objs, builtObj{
 		obj: flagspec.Object{
-			Name: id, Kind: flagspec.KindFlagSets, Connection: VirtualConnection, Key: key,
+			// the connection of the flag set file, saved in the cache record so that a restart knows which place holds it
+			Name: id, Kind: flagspec.KindFlagSets, Connection: origin.Connection, Key: key,
 			Format: flagspec.FormatYAML, Checksum: sum, Size: int64(len(body)), Modified: timePtr(modified),
 		},
 		body: body,

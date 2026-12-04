@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -237,14 +238,22 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	// Create context for cancellation
 	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
 
 	// the end of the request (the drain of the shutdown, a revocation) ends the read below
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
-	// Start the ping pong loop
-	go f.pingPongLoop(ctx, safeConn)
+	// the ping loop belongs to the connection: the handler ends it and waits for it before it deregisters and releases
+	// the connection, so no goroutine outlives its connection. The wait is bounded: the cancel closes the connection,
+	// which fails a ping at once, and a ping has a write deadline anyway.
+	var pings sync.WaitGroup
+
+	defer func() {
+		cancel()
+		pings.Wait()
+	}()
+
+	pings.Go(func() { f.pingPongLoop(ctx, safeConn) })
 
 	const readDeadline = 60 * time.Second
 
