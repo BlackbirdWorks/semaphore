@@ -1,4 +1,4 @@
-package manifest_test
+package flagmanifest_test
 
 import (
 	"embed"
@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest"
+	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -98,7 +98,7 @@ func runGenerateDefinitionTests(t *testing.T, tests []generateDefinitionCase) {
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 
-			got, err := manifest.GenerateDefinitionFromInternalFlags(tt.flags, manifest.WithLogger(logger))
+			got, err := flagmanifest.GenerateDefinitionFromInternalFlags(tt.flags, flagmanifest.WithLogger(logger))
 
 			if tt.wantErr != "" {
 				require.Error(t, err)

@@ -7,7 +7,7 @@ picks an adapter and gives it to the core.
 
 ```mermaid
 flowchart TB
-    subgraph app["app: cmd/..., cmdhelpers/... (wires the core to the adapters)"]
+    subgraph app["app: cmd/... (wires the core to the adapters)"]
         direction LR
         wiring["relay proxy, CLI, builders"]
     end

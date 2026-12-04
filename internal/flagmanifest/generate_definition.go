@@ -1,10 +1,10 @@
-package manifest
+package flagmanifest
 
 import (
 	"fmt"
 	"log/slog"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest/model"
+	"github.com/blackbirdworks/semaphore/internal/flagmanifest/model"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )

@@ -197,10 +197,9 @@ func repositoryRules() []archtest.LayerRule {
 		// the connections of the segment stores: a core that knows no client library, one adapter package per kind
 		{Path: pkgSegStore, Layer: layerCore},
 		{Path: pkgSegStore + "/dialkit", Layer: layerCore},
-		{Path: "cmdhelpers/manifest/...", Layer: layerCore},
+		{Path: "internal/flagmanifest/...", Layer: layerCore},
 
 		{Path: "cmd/...", Layer: layerApp},
-		{Path: "cmdhelpers/...", Layer: layerApp},
 	}
 }
 

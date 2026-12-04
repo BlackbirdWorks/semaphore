@@ -1,4 +1,4 @@
-package manifest
+package flagmanifest
 
 import (
 	"errors"
@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest/model"
+	"github.com/blackbirdworks/semaphore/internal/flagmanifest/model"
 )
 
 var (
