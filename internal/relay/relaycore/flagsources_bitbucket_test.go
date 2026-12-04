@@ -24,8 +24,8 @@ const (
 )
 
 // bitbucketConn is the body of a bitbucket connection named by the tests, on an address with a path prefix.
-func bitbucketConn(url string) string {
-	return "    type: bitbucket\n    repositorySlug: acme/flags\n    endpoint: " + url + "/bb\n" +
+func bitbucketConn(address string) string {
+	return "    type: bitbucket\n    repositorySlug: acme/flags\n    endpoint: " + address + "/bb\n" +
 		"    bitbucketToken: {fromEnv: " + bitbucketTokenEnv + "}\n"
 }
 
@@ -124,15 +124,15 @@ func assertBitbucketURLs(t *testing.T, sink *spanSink, origin string) {
 
 	seen := 0
 
-	for _, span := range sink.Ended() {
+	for _, span := range sink.sourceClientSpans() {
 		for _, attr := range span.Attributes() {
 			if string(attr.Key) != string(semconv.URLFullKey) {
 				continue
 			}
 
+			full := attr.Value.AsString()
 			seen++
 
-			full := attr.Value.AsString()
 			assert.True(t, strings.HasPrefix(full, origin+"/bb/2.0/repositories/acme/flags/src/main/"), full)
 			assert.True(t, strings.HasSuffix(full, ".yaml"), full)
 			assert.NotContains(t, full, "?")

@@ -224,6 +224,7 @@ const (
 	adminValidatePath = "/admin/v1/flags/validate"
 	infoPath          = "/info"
 	bannerText        = "Semaphore Relay Proxy"
+	bannerArt         = "█▀ █▀▀ █▀▄▀█ ▄▀█ █▀█ █ █ █▀█ █▀█ █▀▀\n▄█ ██▄ █ ▀ █ █▀█ █▀▀ █▀█ █▄█ █▀▄ ██▄\n"
 	bulkBody          = `{"context":{"targetingKey":"u"}}`
 	headerAPIKey      = "X-Api-Key"
 	headerAccept      = "Accept"
@@ -397,6 +398,7 @@ func TestRunHideBanner(t *testing.T) {
 			rig.awaitGeneration(1)
 
 			assert.Equal(t, tt.wantBanner, strings.Contains(rig.stdout.String(), bannerText))
+			assert.Equal(t, tt.wantBanner, strings.Contains(rig.stdout.String(), bannerArt), "the SEMAPHORE art")
 		})
 	}
 }

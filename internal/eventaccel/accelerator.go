@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -449,7 +450,7 @@ func (a *Accelerator) setState(ctx context.Context, state string, cause error) {
 	if cause != nil {
 		level = slog.LevelWarn
 
-		attrs = append(attrs, slog.String("error", cause.Error()))
+		attrs = append(attrs, slogkit.Err(cause))
 	}
 
 	a.cfg.Logger.LogAttrs(ctx, level, "event accelerator: the queue changed state, polling goes on as it is", attrs...)

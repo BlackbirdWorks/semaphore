@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net/url"
 	"regexp"
 	"runtime"
 	"strings"
@@ -553,3 +554,61 @@ func TestConcurrentUse(t *testing.T) {
 func nan() float64 { return math.NaN() }
 
 func inf(sign int) float64 { return math.Inf(sign) }
+
+func TestLogger_URLs(t *testing.T) {
+	t.Parallel()
+
+	const (
+		raw   = "https://user:SECRETMARKER@host.example/p/a?sig=SECRETMARKER#SECRETMARKER"
+		clean = "https://host.example/p/a"
+	)
+
+	parsed, err := url.Parse(raw)
+	require.NoError(t, err)
+
+	var nilURL *url.URL
+
+	tests := []struct {
+		name string
+		attr slog.Attr
+		want string
+	}{
+		{name: "a *url.URL", attr: slog.Any("u", parsed), want: `"u":"` + clean + `"`},
+		{name: "a url.URL", attr: slog.Any("u", *parsed), want: `"u":"` + clean + `"`},
+		{name: "a nil *url.URL", attr: slog.Any("u", nilURL), want: `"u":null`},
+		{
+			name: "an error with the URL in a wrapped chain",
+			attr: slogkit.Err(fmt.Errorf("fetch %s: %w", raw, errBoom)),
+			want: `"error":"fetch ` + clean + `: boom"`,
+		},
+		{
+			name: "a url.Error",
+			attr: slogkit.Err(&url.Error{Op: "Get", URL: raw, Err: errBoom}),
+			want: `"error":"Get \"` + clean + `\": boom"`,
+		},
+		{name: "an error with no URL", attr: slogkit.Err(errBoom), want: `"error":"boom"`},
+		{
+			name: "a URL in a struct", attr: slog.Any("detail", struct{ Target *url.URL }{Target: parsed}),
+			want: `"detail":{"Target":"` + clean + `"}`,
+		},
+		{
+			name: "URLs in a map and a slice",
+			attr: slog.Any("detail", map[string][]url.URL{"all": {*parsed}}),
+			want: `"detail":{"all":["` + clean + `"]}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			logger := slogkit.NewDefault(slogkit.WithWriter(&out))
+			logger.Slog.LogAttrs(t.Context(), slog.LevelInfo, "msg", tt.attr)
+
+			assert.Contains(t, out.String(), tt.want)
+			assert.NotContains(t, out.String(), "SECRETMARKER")
+		})
+	}
+}

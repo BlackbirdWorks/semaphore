@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // located is an object a flag set file names: where it is, and what the listing said of it when it came from one.
@@ -828,7 +829,7 @@ func failPrefix(unt *unit, kind string, err error, where string) error {
 
 	switch {
 	case errors.Is(err, ratelimit.ErrRateLimited):
-		unt.failf("%s: %s", kind, err.Error())
+		unt.failf("%s: %s", kind, urlredact.ErrorText(err))
 	case errors.Is(err, ErrTooManyKeys):
 		unt.failf("%s: a prefix holds more than %d keys", kind, MaxEntries)
 	case isFetch && !fetch.Retryable:

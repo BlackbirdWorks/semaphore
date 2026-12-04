@@ -29,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // New builds the core of a validated bootstrap file. The context bounds the build (the exporters and notifiers); it
@@ -303,7 +304,7 @@ func (c *Core) registerSegmentSeries(ctx context.Context) {
 
 	err := c.registry.Register(c.segObs)
 	if err != nil {
-		c.log.LogAttrs(ctx, slog.LevelWarn, "the segment series are not registered", slog.String("error", err.Error()))
+		c.log.LogAttrs(ctx, slog.LevelWarn, "the segment series are not registered", slogkit.Err(err))
 
 		return
 	}

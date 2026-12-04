@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // WebsocketQueueDepth is the number of broadcasts that may wait for one websocket client. A message is a diff, so it
@@ -268,7 +269,7 @@ func (w *WebsocketBroker) BroadcastChange(flagsetName string, snapshot uint64, d
 	msg, err := prepare(flagChangePayload(diff, w.includeFlagDetails))
 	if err != nil {
 		w.log.LogAttrs(context.Background(), slog.LevelError, "encoding a flag change for the websocket clients",
-			slog.String("error", err.Error()))
+			slogkit.Err(err))
 
 		return
 	}

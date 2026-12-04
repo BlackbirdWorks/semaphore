@@ -16,8 +16,8 @@ func TestCatalogMember(t *testing.T) {
 
 	catalog, err := segment.NewCatalogWithSets(
 		map[string]*segment.MemberSet{segBeta: segment.NewMemberSet([]string{memberAlice})},
-		segment.Definition{Name: segBeta, Type: segment.TypeFile},
-		segment.Definition{Name: "audience", Type: segment.TypeRedis},
+		segment.Definition{Name: segBeta},
+		segment.Definition{Name: "audience", Dynamic: true},
 	)
 	require.NoError(t, err)
 
@@ -67,11 +67,11 @@ func TestCatalogWithSetsRejectsMembersOfAnUndefinedSegment(t *testing.T) {
 
 	_, err := segment.NewCatalogWithSets(
 		map[string]*segment.MemberSet{"ghost": segment.NewMemberSet(nil)},
-		segment.Definition{Name: segBeta, Type: segment.TypeFile},
+		segment.Definition{Name: segBeta},
 	)
 
 	require.ErrorIs(t, err, segment.ErrInvalidDefinition)
 
-	_, err = segment.NewCatalogWithSets(nil, segment.Definition{Name: "bad name", Type: segment.TypeFile})
+	_, err = segment.NewCatalogWithSets(nil, segment.Definition{Name: "bad name"})
 	require.ErrorIs(t, err, segment.ErrInvalidDefinition)
 }

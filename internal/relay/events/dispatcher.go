@@ -50,7 +50,9 @@ type DispatcherConfig struct {
 	Logger     *slog.Logger
 	NewManager NewManagerFunc
 	// DrainContext makes the context that bounds the drain of what a reload replaces or removes. The default is
-	// the drain timeout, counted from the call; the context of the reload does not cancel it.
+	// the drain timeout, counted from the call; the context of the reload does not cancel it. The function is called
+	// with the lifecycle lock held (the deadline starts with the closing of what left): it must return at once and
+	// must not call back into the dispatcher (Apply, Reload, Shutdown would wait for the lock it holds).
 	DrainContext DrainContextFunc
 	// After is the timer of the block deadline and of the retry waits, Now the clock of the time budget of a retry
 	// and Rand the source of the jitter of the waits (a value in [0, 1)). The defaults are [time.After],

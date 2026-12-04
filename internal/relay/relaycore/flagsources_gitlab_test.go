@@ -24,8 +24,8 @@ const (
 )
 
 // gitlabConn is the body of a gitlab connection named by the tests, on a self-managed address with a path prefix.
-func gitlabConn(url string) string {
-	return "    type: gitlab\n    repositorySlug: acme/team/flags\n    endpoint: " + url + "/gitlab\n" +
+func gitlabConn(address string) string {
+	return "    type: gitlab\n    repositorySlug: acme/team/flags\n    endpoint: " + address + "/gitlab\n" +
 		"    gitlabToken: {fromEnv: " + gitlabTokenEnv + "}\n"
 }
 
@@ -124,15 +124,15 @@ func assertGitLabURLs(t *testing.T, sink *spanSink, origin string) {
 
 	seen := 0
 
-	for _, span := range sink.Ended() {
+	for _, span := range sink.sourceClientSpans() {
 		for _, attr := range span.Attributes() {
 			if string(attr.Key) != string(semconv.URLFullKey) {
 				continue
 			}
 
+			full := attr.Value.AsString()
 			seen++
 
-			full := attr.Value.AsString()
 			assert.True(
 				t,
 				strings.HasPrefix(full, origin+"/gitlab/api/v4/projects/acme%2Fteam%2Fflags/repository/files/"),

@@ -132,7 +132,7 @@ const (
 )
 
 // ErrRunTwice is returned by [Gate.Run] when the gate was run before: a gate runs once.
-var ErrRunTwice = errors.New("the control plane gate was already run")
+var ErrRunTwice = errors.New("the flag sources gate was already run")
 
 // job is a claimed round, with what its check needs.
 type job struct {

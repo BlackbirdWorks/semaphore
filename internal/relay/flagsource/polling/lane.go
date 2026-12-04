@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // The span of a pass, and its attributes. The attributes name places that the operator configured (a connection of
@@ -390,7 +391,7 @@ func (s *lane) failed(ctx context.Context, err error, partial bool) {
 		return
 	}
 
-	msg := err.Error()
+	msg := urlredact.ErrorText(err)
 
 	s.mu.Lock()
 	s.stats.Failures++

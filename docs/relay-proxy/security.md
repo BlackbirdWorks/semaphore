@@ -64,6 +64,29 @@ by a client of that flag set. Treat the admin keys as secrets.
 - A validation error of a flag-set document never prints a key; a duplicate names the path of the first use.
 - A URL that is printed must not carry credentials; the file is refused when it does.
 
+## URLs in logs, errors and traces
+
+A URL in a log line, an error, a status or a trace span is shown with its scheme, host and path only.
+
+- The user info, the query string and the fragment are never shown: `https://user:pw@host/p?sig=abc#f` is written
+  `https://host/p`. The log handler applies this to every error and every URL value that is logged, and the clients do
+  the same for the spans (`url.full`) and the status of a failed call.
+- The webhook kinds show the scheme and the host only: the Slack, Discord and Microsoft Teams notifiers, the webhook
+  notifier and the webhook exporter. Their path is the secret.
+- A URL that cannot be parsed shows as `[REDACTED]`.
+- Inside free text (an error message) only a URL that has a scheme (`https://...`) is recognised; `host:443/path?sig=x` written without one is not.
+- Warning: for every other kind (an HTTP flag source, an object store endpoint) the path is shown. Do not put a secret
+  in the path of such a URL: send it as a header (the `headers` setting of an HTTP connection).
+- Text that is not a URL (a token that sits in a plain string) is not recognised. A secret in a log message you write
+  yourself is not removed.
+
+What the reduction does not cover:
+
+- Credentials that are not inside a `scheme://` URL: a DSN such as `user:pass@tcp(host)/db`, a key/value DSN such as
+  `password=...`, `host:443/path?sig=...` written without a scheme, and any secret in free text.
+- Do not put a secret in such a place. Typed settings take secrets by reference (`fromEnv`, `fromFile`), never as a
+  value.
+
 ## Cache directory
 
 `cacheDir` holds a copy of what the relay serves, including the flag set files with their plain API

@@ -61,9 +61,9 @@ func TestFetch(t *testing.T) {
 			want: "GET  ",
 		},
 		{
-			name:    "error status names the host only",
+			name:    "error status names the URL without its secrets",
 			req:     shared.Request{URL: server.URL + "/missing?token=SECRETMARKER"},
-			wantErr: "request to " + server.URL + " failed with code 404",
+			wantErr: "request to " + server.URL + "/missing failed with code 404",
 		},
 		{
 			name:    "no url",
@@ -73,7 +73,7 @@ func TestFetch(t *testing.T) {
 		{
 			name:    "call error",
 			req:     shared.Request{URL: "https://flags.example.com/f", Client: failingClient{}},
-			wantErr: `fetch HTTP flag file: calling the HTTP API: Get "[REDACTED]": connection refused`,
+			wantErr: `fetch HTTP flag file: calling the HTTP API: Get "https://flags.example.com/f": connection refused`,
 		},
 		{
 			name:    "body that cannot be read",
