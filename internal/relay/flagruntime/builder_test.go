@@ -3,8 +3,8 @@ package flagruntime_test
 import (
 	"bytes"
 	"context"
-	"log/slog"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -899,10 +899,10 @@ func buildAndCommitStatus(t *testing.T, builder *flagruntime.Builder, in objs) m
 	return buildAndCommit(t, builder, content(1, in)).Runtime.Status.Objects
 }
 
-// TestBuilder_FlagWarnings checks what a flag with a time setting that cannot work does to its flags object: the flag is
-// served as GO Feature Flag serves it (see TestInternalFlag_Value_ExperimentationBoundary in the flag definitions), the
-// status of the object lists one warning for it, and nothing is logged, at the first load or at a reload of the same
-// content.
+// TestBuilder_FlagWarnings checks what a flag with a time setting that cannot work does to its flags object: the flag
+// is served as GO Feature Flag serves it (see TestInternalFlag_Value_ExperimentationBoundary in the flag definitions),
+// the status of the object lists one warning for it, and nothing is logged, at the first load or at a reload of the
+// same content.
 func TestBuilder_FlagWarnings(t *testing.T) {
 	t.Parallel()
 
@@ -917,10 +917,14 @@ func TestBuilder_FlagWarnings(t *testing.T) {
 		experiment   string
 		wantWarnings []flagruntime.FlagWarning
 	}{
-		{name: "end before start", experiment: "start: " + late + ", end: " + early, wantWarnings: []flagruntime.FlagWarning{{
-			Flag: "f", Reason: "experimentation: the experimentation ends (" + early + ") before it starts (" + late +
-				"): no instant is inside the window",
-		}}},
+		{
+			name: "end before start", experiment: "start: " + late + ", end: " + early,
+			wantWarnings: []flagruntime.FlagWarning{{
+				Flag: "f",
+				Reason: "experimentation: the experimentation ends (" + early + ") before it starts (" + late +
+					"): no instant is inside the window",
+			}},
+		},
 		{name: "start equal to end", experiment: "start: " + early + ", end: " + early},
 		{name: "only a start", experiment: "start: " + early},
 		{name: "only an end", experiment: "end: " + early},
@@ -935,12 +939,12 @@ func TestBuilder_FlagWarnings(t *testing.T) {
 
 			svc := flagdef.NewService(flagdef.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
 			builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
-			in := objs{
+			files := objs{
 				"f1":     obj(flagruntime.KindFlags, []byte(head+"  experimentation: {"+tt.experiment+"}\n")),
 				setsName: setsObj(t, fset("a", src("f1"), keyA)),
 			}
 
-			built := buildAndCommit(t, builder, content(1, in))
+			built := buildAndCommit(t, builder, content(1, files))
 			status := built.Runtime.Status.Objects["f1"]
 
 			assert.Equal(t, flagruntime.ObjectOK, status.State)
@@ -948,7 +952,8 @@ func TestBuilder_FlagWarnings(t *testing.T) {
 			assert.Empty(t, status.Rejected, "the flag is accepted")
 
 			// a reload of other content (a second object changes) does not report or log the flag again
-			again := buildAndCommit(t, builder, content(2, in.with(objs{"f2": obj(flagruntime.KindFlags, []byte(head))})))
+			other := objs{"f2": obj(flagruntime.KindFlags, []byte(head))}
+			again := buildAndCommit(t, builder, content(2, files.with(other)))
 			assert.Equal(t, tt.wantWarnings, again.Runtime.Status.Objects["f1"].Warnings)
 			assert.Empty(t, logs.String(), "the warning is in the status, never in the log")
 		})

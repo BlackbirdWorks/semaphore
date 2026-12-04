@@ -185,7 +185,7 @@ func flagsStatus(held *objState) *ObjectStatus {
 	}
 }
 
-// flagWarnings lists the warnings of the flags, in the order of the flag keys (the few that there are are sorted, not
+// flagWarnings lists the warnings of the flags, in the order of the flag keys (only the warnings are sorted, not
 // the flags).
 func flagWarnings(flags map[string]*flagdef.InternalFlag) []FlagWarning {
 	var out []FlagWarning

@@ -17,7 +17,8 @@ type ExperimentationRollout struct {
 }
 
 // endsBeforeItStarts reports a window that no instant is inside of: the end is before the start. GO Feature Flag
-// accepts such a window (it has no check of it) and never has the flag active inside it, so it is a warning, never a refusal.
+// accepts such a window (it has no check of it) and never has the flag active inside it, so it is a warning, never a
+// refusal.
 func (e *ExperimentationRollout) endsBeforeItStarts() bool {
 	return e != nil && e.Start != nil && e.End != nil && e.End.Before(*e.Start)
 }
