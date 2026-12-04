@@ -147,21 +147,43 @@ func TestStore_Get_PageOverTheTimeout(t *testing.T) {
 	assert.Len(t, srv.Requests(), 3, "the read stops at the page that was held")
 }
 
-// A table that never ends (pages with no item and a cursor) ends with the deadline of the whole read.
+// deadlineOnSignal is a context whose deadline passes when its channel is closed: Err is then
+// [context.DeadlineExceeded], as for a timer, but the moment is the test's, not the wall clock's.
+type deadlineOnSignal struct {
+	passed <-chan struct{}
+}
+
+func (deadlineOnSignal) Deadline() (time.Time, bool) { return time.Time{}, false }
+
+func (d deadlineOnSignal) Done() <-chan struct{} { return d.passed }
+
+func (deadlineOnSignal) Value(any) any { return nil }
+
+func (d deadlineOnSignal) Err() error {
+	select {
+	case <-d.passed:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+// A table that never ends (pages with no item and a cursor) ends with the deadline of the whole read. The deadline
+// passes when the fake has seen the second page request, so the pages did go on until it.
 func TestStore_Get_EndlessPages(t *testing.T) {
 	t.Parallel()
 
-	srv, store := fakeStoreWith(t, dynamostore.WithRequestTimeout(100*time.Millisecond))
+	srv, store := fakeStore(t)
 	srv.SetTable(table)
 	srv.SetEndless(table)
 
-	_, err := read(t.Context(), store, keyFlags, "")
+	_, err := read(deadlineOnSignal{passed: srv.Reached(2)}, store, keyFlags, "")
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 
 	fetch, isFetch := errAsFetch(err)
 	require.True(t, isFetch)
 	assert.True(t, fetch.Retryable)
-	assert.Greater(t, len(srv.Requests()), 1, "the pages went on until the deadline of the whole read")
+	assert.GreaterOrEqual(t, len(srv.Requests()), 2, "the pages went on until the deadline of the whole read")
 }
 
 // The items that are left out count toward the size limit.
