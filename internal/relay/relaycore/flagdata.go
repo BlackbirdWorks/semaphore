@@ -111,6 +111,7 @@ func (c *Core) assembleFlagData(
 
 	pcfg := pollingConfig(cfg, deps, backends)
 	pcfg.Logger, pcfg.Jitter = c.log, c.jitter
+	pcfg.StartDeadline = c.startDeadline
 
 	if deps.TunePolling != nil {
 		deps.TunePolling(pcfg)
@@ -136,15 +137,11 @@ func (c *Core) assembleData(cfg *bootstrap.Config) {
 	sources := (len(sets.Sources) + 1) * generationFactor
 
 	dcfg := &flagdata.Config{
+		StartDeadline: c.startDeadline,
 		Applier:       c.engine,
 		Logger:        c.log,
 		MaxObjects:    cmp.Or(pollingMaxObjects(sets), flagspec.DefaultMaxObjects) * sources,
 		MaxTotalBytes: flagspec.DefaultMaxTotalBytes * int64(sources),
-	}
-
-	dcfg.StartTimeout = bootstrap.DefaultStartTimeout
-	if sets.StartTimeout != nil {
-		dcfg.StartTimeout = time.Duration(*sets.StartTimeout)
 	}
 
 	for _, spec := range sourcesOf(cfg) {

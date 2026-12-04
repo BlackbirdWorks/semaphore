@@ -275,6 +275,18 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 			continue
 		}
 
+		if !ok && path == "flagSets" && keyNode.Value == "startTimeout" {
+			w.failf(
+				child,
+				keyNode.Line,
+				ErrUnknownKey,
+				"%q is gone: the one top-level key \"startTimeout\" bounds the start of every flag source and segment store",
+				keyNode.Value,
+			)
+
+			continue
+		}
+
 		w.pos[child] = keyNode.Line
 
 		if seen[keyNode.Value] {

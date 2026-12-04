@@ -21,7 +21,7 @@ const (
 	SettingFlagSetsPolling    = "flagSets.pollInterval"
 	SettingFlagSetsJitter     = "flagSets.jitter"
 	SettingFlagSetsMaxObjects = "flagSets.maxObjects"
-	SettingFlagSetsStartTime  = "flagSets.startTimeout"
+	SettingStartTimeout       = "startTimeout"
 	SettingFlagSetsAccel      = "flagSets.eventAccelerator"
 	SettingExporters          = "exporters"
 	SettingNotifiers          = "notifiers"
@@ -111,14 +111,14 @@ func rules() []rule {
 			differs(func(c *bootstrap.Config) any { return c.Server.HideBanner })),
 		restartRule("connections", SettingConnections, differs(func(c *bootstrap.Config) any { return c.Connections })),
 		restartRule("cacheDir", SettingCacheDir, differs(func(c *bootstrap.Config) string { return c.CacheDir })),
+		restartRule("startTimeout", SettingStartTimeout,
+			differs(func(c *bootstrap.Config) any { return c.StartTimeout })),
 		restartRule("flagSets.pollInterval", SettingFlagSetsPolling,
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.PollInterval })),
 		restartRule("flagSets.jitter", SettingFlagSetsJitter,
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.Jitter })),
 		restartRule("flagSets.maxObjects", SettingFlagSetsMaxObjects,
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.MaxObjects })),
-		restartRule("flagSets.startTimeout", SettingFlagSetsStartTime,
-			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.StartTimeout })),
 		restartRule("flagSets.eventAccelerator", SettingFlagSetsAccel,
 			flagSetsChanged(func(f *bootstrap.FlagSets) any { return f.EventAccelerator })),
 		restartRule("exporters", SettingExporters, differs(func(c *bootstrap.Config) any { return c.Exporters })),

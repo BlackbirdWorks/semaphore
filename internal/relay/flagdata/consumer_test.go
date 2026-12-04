@@ -909,6 +909,15 @@ func passWaiting(keys ...string) flagsource.Event {
 	return event
 }
 
+// deadlineIn is the start deadline after the timeout; no timeout is no deadline.
+func deadlineIn(timeout time.Duration) time.Time {
+	if timeout <= 0 {
+		return time.Time{}
+	}
+
+	return time.Now().Add(timeout)
+}
+
 func newBoundRig(t *testing.T, timeout time.Duration) (*rig, *bytes.Buffer) {
 	t.Helper()
 
@@ -918,11 +927,11 @@ func newBoundRig(t *testing.T, timeout time.Duration) (*rig, *bytes.Buffer) {
 
 	return &rig{
 		cons: flagdata.New(&flagdata.Config{
-			Applier:      rec,
-			Now:          clk.Now,
-			StartTimeout: timeout,
-			Expected:     []flagsource.Scope{downScope()},
-			Logger:       slog.New(slog.NewJSONHandler(logs, nil)),
+			Applier:       rec,
+			Now:           clk.Now,
+			StartDeadline: deadlineIn(timeout),
+			Expected:      []flagsource.Scope{downScope()},
+			Logger:        slog.New(slog.NewJSONHandler(logs, nil)),
 		}),
 		rec: rec, clk: clk,
 	}, logs
@@ -1072,7 +1081,7 @@ func TestConsumer_Run_StartBound(t *testing.T) {
 
 					status = rig.cons.Status()
 					assert.True(t, status.Ready)
-					assert.False(t, status.StartTimedOut)
+					assert.True(t, status.StartTimedOut, "sticky: the start deadline passed in this process")
 					assert.Empty(t, status.Incomplete)
 					assert.Empty(t, status.Waiting)
 				}

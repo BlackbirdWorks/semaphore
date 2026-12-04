@@ -1112,7 +1112,7 @@ func TestNewBuildsEveryAcceptedFlagSetsSetting(t *testing.T) {
 		{name: "jitter zero", settings: "  jitter: 0\n"},
 		{name: "jitter just below one", settings: "  jitter: 0.99\n"},
 		{name: "a limit of objects", settings: "  maxObjects: 50\n"},
-		{name: "a start timeout", settings: "  startTimeout: 1s\n"},
+		{name: "a start timeout", settings: "startTimeout: 1s\n"},
 		{name: "defaults", settings: ""},
 	}
 

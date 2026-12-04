@@ -23,13 +23,13 @@ curl -s http://localhost:1031/readyz
 
 - The relay is not ready until the first round of the engine has ended (`starting`) and the first pull of the flag set
   files is complete (reason `waiting-for-flag-sets`): every source has reported once, listed or failed (a source with
-  no file counts), or `flagSets.startTimeout` has passed. A copy in the cache directory is served at once but does not
+  no file counts), or `startTimeout` has passed. A copy in the cache directory is served at once but does not
   make the relay ready: it may be partial. The relay retries with backoff and stays up.
   - **Serving and readiness are separate.** Each flag set is served as soon as its own source has loaded, also while
     `/readyz` says `503`: a client with its API key gets an answer.
   - A source that fails its first look has reported: it is a problem in `/info`, and it does not keep the relay waiting.
   - A bad flag set file (a missing or invalid flag file, an invalid name) never keeps it waiting.
-- A source that does not answer is bounded by `flagSets.startTimeout` (a duration, `1m` by default, positive). When it
+- A source that does not answer is bounded by `startTimeout` (a duration, `1m` by default, positive). When it
   passes, the relay is ready, the sources that have not answered show as problems, and their flag sets appear when they
   load, with no restart.
   - The body of `/readyz` and `/startupz` holds only `ready`, `state` and `reason`, fixed words, so that an
@@ -37,9 +37,9 @@ curl -s http://localhost:1031/readyz
     most ten), read `waitingFor` and `incompleteSources` in `/info` on the `ops` listener.
   - Until the source answers, the clients of its flag sets get `401` from this replica, as for an unknown key, unless the
     cache directory restored the flag set: it is served as it was saved.
-  - A `WARN` log names the sources once, and `/info` shows `startTimedOut` until they have reported.
+  - A `WARN` log names the sources once, and `/info` shows `startTimedOut: true` from the moment the start deadline cut or ended the wait, for the rest of the life of the process (it does not clear when the sources come up; `incompleteSources` does).
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
-  at most `timeouts.connect` of the connection (5 seconds when unset). A store that is down counts as an outcome: it
+  at most `timeouts.connect` of the connection (5 seconds when unset), and never beyond `startTimeout`. A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
   `segments.waitForStores: false` in the [bootstrap file](bootstrap-config.md#segments) to skip the wait.
 - Once ready the relay stays ready through any later bucket outage and serves the last known good content.
@@ -174,7 +174,9 @@ What each probe is for:
 - `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied. It does not wait for the sources, so a
   source that hangs never makes the kubelet restart the pod.
 - `readinessProbe` on `/readyz` keeps a pod out of the Service until the first pull is complete, or until
-  `flagSets.startTimeout` (`1m`) has passed. The wait for the sources is bounded by that time; the first dial of a segment store and the engine can add to it.
+  `startTimeout` (`1m`) has passed, counted from the moment the relay is built (after the bootstrap file is loaded, so the
+  time to load it is not in it). The first dial of a segment store is bound by the same deadline; one that starts after
+  it does not hold `/readyz`. The engine's first round can add a little.
 - `livenessProbe` on `/livez` never depends on a source.
 
 To keep the probes off the client port, define an `ops` listener and use its port (1032 here) in the same places.
