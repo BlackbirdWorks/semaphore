@@ -1,0 +1,94 @@
+package valkeydial_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+)
+
+// Dialer is the one way the relay makes the client of a valkey connection: it connects when it is made, closes with
+// its owner, and a failure is the class of the failure, never an address or a secret.
+func TestDialer_Client(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr error
+		name    string
+		body    string
+		login   bool
+	}{
+		{name: "a server that answers", body: suiteSettings},
+		{
+			name: "a login that the server refuses", login: true,
+			body:    suiteSettings + ", username: u, password: {fromEnv: SEGPASS}",
+			wantErr: dialkit.ErrCredentials,
+		},
+		{name: "a password that is not set", body: suiteSettings + ", password: {fromEnv: MISSING}", wantErr: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, nil)
+			if tt.login {
+				stub.RequireAuth("u", "not-the-password")
+			}
+
+			conn := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+tt.body)
+			secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv}
+
+			client, err := valkeydial.Dialer(conn.Valkey, secrets, tracing.Providers{})()
+
+			switch {
+			case tt.wantErr != nil:
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), stub.Address())
+			case tt.name == "a password that is not set":
+				require.Error(t, err)
+			default:
+				require.NoError(t, err)
+				client.Close()
+			}
+		})
+	}
+
+	t.Run("a server that cannot be reached", func(t *testing.T) {
+		t.Parallel()
+
+		conn := valkeyConn(t, "addresses: [\"127.0.0.1:1\"], "+suiteSettings+", timeouts: {connect: 1s}")
+
+		_, err := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
+		require.ErrorIs(t, err, valkeysegment.ErrUnavailable)
+	})
+}
+
+// Dialer makes the client when it is called, not before.
+func TestDialer_Lazy(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	conn := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+suiteSettings)
+
+	dial := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})
+
+	assert.Empty(t, stub.Commands(), "nothing is sent before the call")
+
+	client, err := dial()
+	require.NoError(t, err)
+	client.Close()
+	assert.NotEmpty(t, stub.Commands())
+
+	bad := valkeydial.Dialer(valkeyConn(t, "addresses: [\"127.0.0.1:1\"], "+suiteSettings).Valkey,
+		bootstrap.LoadOptions{}, tracing.Providers{})
+	_, err = bad()
+	require.Error(t, err)
+}

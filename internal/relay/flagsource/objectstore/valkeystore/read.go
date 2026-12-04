@@ -1,0 +1,230 @@
+package valkeystore
+
+import (
+	"context"
+	"errors"
+
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+)
+
+// batchSize is the most keys that one batch asks for.
+const batchSize = 1000
+
+// notString marks the planned length of a key that holds no string.
+const notString = -1
+
+// maxAttempts is how many times a batch is read again when a value grew while it was read. Each attempt receives at
+// most the limit plus one byte for each key.
+const maxAttempts = 5
+
+// values reads the string values of keys, in order, and hands each one that exists to visit. A key that is gone, or
+// that holds no string, is left out. For each batch of keys (at most 1000, one DoMulti each) the lengths are asked
+// first (STRLEN) and added to a running total: when the total passes limit the read is [objectstore.ErrTooLarge], and
+// no value of that batch is read. The values are then read with GETRANGE key 0 <planned length>, so the server sends at
+// most one byte more than planned for a key, whatever happens to the value in between: one that is longer is
+// [ErrChanged], to be read again at the next poll. The bytes received by a read are therefore at most limit plus one
+// byte for each key, and one batch holds no more. The client sends a batch pipelined or not, as the connection says.
+func (s *Store) values(
+	ctx context.Context, keys []string, limit int64, visit func(key string, value []byte) error,
+) error {
+	if len(keys) == 0 {
+		return nil
+	}
+
+	client, err := s.conn(ctx)
+	if err != nil {
+		return err
+	}
+
+	limit = max(limit, 0)
+	total := int64(0)
+
+	for start := 0; start < len(keys); start += batchSize {
+		batch := keys[start:min(start+batchSize, len(keys))]
+
+		var taken int64
+
+		// a value that grew between its length and its read: ask for the lengths again, a few times
+		for range maxAttempts {
+			taken, err = readBatch(ctx, client, batch, limit-total, visit)
+			if !errors.Is(err, ErrChanged) {
+				break
+			}
+		}
+
+		if err != nil {
+			return err
+		}
+
+		total += taken
+	}
+
+	return nil
+}
+
+// readBatch is the lengths of a batch, and then its values when the lengths fit in room bytes; it returns the bytes
+// that the values took, which are charged to the next batch.
+func readBatch(
+	ctx context.Context, client valkey.Client, batch []string, room int64, visit func(key string, value []byte) error,
+) (int64, error) {
+	sizes, err := lengths(ctx, client, batch)
+	if err != nil {
+		return 0, err
+	}
+
+	planned, held := int64(0), 0
+
+	for _, size := range sizes {
+		planned += max(size, 0)
+
+		if size != notString {
+			held++
+		}
+	}
+
+	if planned > room {
+		return 0, objectstore.ErrTooLarge
+	}
+
+	if held == 0 {
+		return 0, nil
+	}
+
+	// a value may be longer than planned by its share of the room that the lengths left: the bytes of a read stay
+	// within the limit, and a value that changed a little is read whole
+	return fetch(ctx, client, batch, sizes, (room-planned)/int64(held), visit)
+}
+
+// lengths is the STRLEN of each key in one batch; [notString] for a key that holds no string.
+func lengths(ctx context.Context, client valkey.Client, keys []string) ([]int64, error) {
+	cmds := make(valkey.Commands, len(keys))
+	for i, key := range keys {
+		cmds[i] = client.B().Strlen().Key(key).Build()
+	}
+
+	sizes := make([]int64, len(keys))
+
+	for i, res := range client.DoMulti(ctx, cmds...) {
+		size, err := res.AsInt64()
+
+		switch {
+		case err == nil:
+			sizes[i] = size
+		case isWrongType(err):
+			sizes[i] = notString
+		default:
+			return nil, classify(ctx, err)
+		}
+	}
+
+	return sizes, nil
+}
+
+// answer is what a key gave: its value, or nothing when it is gone or holds no string.
+type answer struct {
+	key   string
+	value []byte
+	ok    bool
+}
+
+// fetch is the GETRANGE of each key that holds a string, in one batch; the values that exist go to visit in the order
+// of the keys, after every answer was checked. An empty reply is a key that is gone or a value that is empty: one more
+// batch (EXISTS) tells which.
+func fetch(
+	ctx context.Context, client valkey.Client, keys []string, sizes []int64, share int64,
+	visit func(key string, value []byte) error,
+) (int64, error) {
+	var (
+		asked []string
+		ends  []int64
+		cmds  valkey.Commands
+	)
+
+	for i, key := range keys {
+		if sizes[i] == notString {
+			continue
+		}
+
+		end := sizes[i] + share
+
+		asked, ends = append(asked, key), append(ends, end)
+		cmds = append(cmds, client.B().Getrange().Key(key).Start(0).End(end).Build())
+	}
+
+	answers := make([]answer, 0, len(asked))
+
+	for i, res := range client.DoMulti(ctx, cmds...) {
+		value, err := res.AsBytes()
+
+		switch {
+		case err == nil && int64(len(value)) > ends[i]:
+			return 0, errChanged() // nothing was handed to visit: the batch is read again
+		case err == nil:
+			answers = append(answers, answer{key: asked[i], value: value, ok: true})
+		case valkey.IsValkeyNil(err), isWrongType(err):
+			answers = append(answers, answer{key: asked[i]}) // gone, or no string
+		default:
+			return 0, classify(ctx, err)
+		}
+	}
+
+	err := checkEmpty(ctx, client, answers)
+	if err != nil {
+		return 0, err
+	}
+
+	taken := int64(0)
+
+	for _, one := range answers {
+		if !one.ok {
+			continue
+		}
+
+		visitErr := visit(one.key, one.value)
+		if visitErr != nil {
+			return 0, visitErr
+		}
+
+		taken += int64(len(one.value))
+	}
+
+	return taken, nil
+}
+
+// checkEmpty tells, for the answers with an empty value, whether the key is there (an empty value) or gone: one batch
+// of EXISTS for all of them, and none when no answer is empty.
+func checkEmpty(ctx context.Context, client valkey.Client, answers []answer) error {
+	var (
+		index []int
+		cmds  valkey.Commands
+	)
+
+	for i, one := range answers {
+		if one.ok && len(one.value) == 0 {
+			index = append(index, i)
+			cmds = append(cmds, client.B().Exists().Key(one.key).Build())
+		}
+	}
+
+	if len(cmds) == 0 {
+		return nil
+	}
+
+	for i, res := range client.DoMulti(ctx, cmds...) {
+		count, err := res.AsInt64()
+		if err != nil {
+			return classify(ctx, err)
+		}
+
+		answers[index[i]].ok = count > 0
+	}
+
+	return nil
+}
+
+// errChanged is the failure of a value that grew between the question of its length and its read.
+func errChanged() error {
+	return &objectstore.FetchError{Err: ErrChanged, Reason: objectstore.ReasonError, Retryable: true}
+}
