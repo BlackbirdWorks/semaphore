@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
@@ -177,10 +178,12 @@ type Server struct {
 	stopped            chan struct{}
 	exit               func()
 	// stopCtx ends when Stop or Shutdown ran, stop ends it.
-	stopCtx                context.Context //nolint:containedctx // the stop request, read by the start and the servers
-	shutdown               *shutdownState
-	certs                  *certRegistry
-	startupStep            func(ctx context.Context)
+	stopCtx     context.Context //nolint:containedctx // the stop request, read by the start and the servers
+	shutdown    *shutdownState
+	certs       *certRegistry
+	startupStep func(ctx context.Context)
+	// configGate starts the control plane checks that requests ask for; StartWithContext runs it.
+	configGate             *configsync.Gate
 	keys                   service.APIKeys
 	settings               Settings
 	readTimeout            time.Duration

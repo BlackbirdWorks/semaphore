@@ -223,12 +223,13 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	// the controllers
 	cAllFlags := controller.NewAllFlags(s.flagSets(), s.services.Metrics)
 	cFlagEval := controller.NewFlagEval(s.flagSets(), s.services.Metrics)
+	s.configGate = configsync.NewGate().WithTelemetry(s.logger, s.tracingProviders())
 	cFlagEvalOFREP := ofrep.NewOFREPEvaluate(
 		s.flagSets(),
 		s.services.Metrics,
 		s.settings.OfrepEventStream,
 		ofrep.WithLegacyMetadataOnly(s.settings.DisableSemaphoreMetadata),
-		ofrep.WithConfigGate(configsync.NewGate().WithTelemetry(s.logger, s.tracingProviders())),
+		ofrep.WithConfigGate(s.configGate),
 	)
 	cEvalDataCollector := controller.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents))

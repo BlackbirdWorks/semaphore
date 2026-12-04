@@ -118,8 +118,32 @@ func (t *timers) after(d time.Duration) <-chan time.Time {
 // fire fires the oldest timer that is armed.
 func (t *timers) fire() { (<-t.fired) <- time.Time{} }
 
-func newGate(clk *manualClock, slots *timers) *configsync.Gate {
-	return configsync.NewGateWith(clk.Now, slots.after)
+// startGate runs the gate for the test, as the server does, and stops it with the test: Run returns before the test
+// ends, with no check left.
+func startGate(t *testing.T, gate *configsync.Gate) *configsync.Gate {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		gate.Run(ctx)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	return gate
+}
+
+func newGate(t *testing.T, clk *manualClock, slots *timers) *configsync.Gate {
+	t.Helper()
+
+	return startGate(t, configsync.NewGateWith(clk.Now, slots.after))
 }
 
 func TestGateChecksAtOnceWhenASlotIsFree(t *testing.T) {
@@ -131,7 +155,7 @@ func TestGateChecksAtOnceWhenASlotIsFree(t *testing.T) {
 	)
 
 	slots := newTimers()
-	gate := newGate(&clk, slots)
+	gate := newGate(t, &clk, slots)
 
 	assert.True(t, gate.CheckNow(t.Context(), &refresher))
 	assert.EqualValues(t, 1, refresher.calls.Load())
@@ -146,7 +170,7 @@ func TestGateBoundsTheWait(t *testing.T) {
 		refresher countingRefresher
 	)
 
-	gate := newGate(&clk, newTimers())
+	gate := newGate(t, &clk, newTimers())
 
 	require.True(t, gate.CheckNow(t.Context(), &refresher))
 
@@ -167,7 +191,7 @@ func TestGateWaitsForTheNextSlot(t *testing.T) {
 	)
 
 	slots := newTimers()
-	gate := newGate(&clk, slots)
+	gate := newGate(t, &clk, slots)
 
 	require.True(t, gate.CheckNow(t.Context(), &refresher))
 
@@ -200,7 +224,7 @@ func TestGateSharesTheCheckThatHasNotStarted(t *testing.T) {
 	)
 
 	slots := newTimers()
-	gate := newGate(&clk, slots)
+	gate := newGate(t, &clk, slots)
 
 	// the first request starts a check at once and waits for it
 	wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher) })
@@ -244,14 +268,14 @@ func TestGateHostileClientBudget(t *testing.T) {
 	)
 
 	// simulated time: a slot timer moves the clock to the slot and fires at once
-	gate := configsync.NewGateWith(clk.Now, func(d time.Duration) <-chan time.Time {
+	gate := startGate(t, configsync.NewGateWith(clk.Now, func(d time.Duration) <-chan time.Time {
 		clk.advance(d)
 
 		ch := make(chan time.Time, 1)
 		ch <- time.Time{}
 
 		return ch
-	})
+	}))
 
 	for range requests {
 		assert.True(t, gate.CheckNow(t.Context(), &refresher))
@@ -273,7 +297,7 @@ func TestGateWaiterEndsWithItsContext(t *testing.T) {
 	)
 
 	slots := newTimers()
-	gate := newGate(&clk, slots)
+	gate := newGate(t, &clk, slots)
 
 	require.True(t, gate.CheckNow(t.Context(), &refresher))
 
@@ -305,7 +329,7 @@ func TestGateWaitersAreBoundedByTheirOwnContext(t *testing.T) {
 	)
 
 	// the first slot timer is the one of the claimant: only that one fires
-	gate := configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
+	gate := startGate(t, configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
 		// count before the signal: the follower starts after the signal, so it always counts later
 		isClaimant := calls.Add(1) == 1
 
@@ -316,7 +340,7 @@ func TestGateWaitersAreBoundedByTheirOwnContext(t *testing.T) {
 		}
 
 		return follower
-	})
+	}))
 
 	require.True(t, gate.CheckNow(t.Context(), &counting))
 	clk.advance(100 * time.Millisecond)
@@ -356,7 +380,7 @@ func TestGateReportsAFailedCheck(t *testing.T) {
 
 	var clk manualClock
 
-	gate := newGate(&clk, newTimers())
+	gate := newGate(t, &clk, newTimers())
 
 	assert.False(t, gate.CheckNow(t.Context(), failingRefresher{err: service.ErrNotPolling}))
 }

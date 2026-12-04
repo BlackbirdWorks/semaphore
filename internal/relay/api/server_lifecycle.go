@@ -45,6 +45,21 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	stopWatching := context.AfterFunc(s.stopCtx, cancel) //nolint:contextcheck // the stop request is the server's own
 	defer stopWatching()
 
+	// the control plane checks that requests ask for run on the context of this run, not on that of a request: they
+	// end when the run ends, and the start waits for them
+	gateDone := make(chan struct{})
+
+	go func() {
+		defer close(gateDone)
+
+		s.configGate.Run(ctx)
+	}()
+
+	defer func() {
+		cancel()
+		<-gateDone
+	}()
+
 	// start the OpenTelemetry tracing service, unless its owner did
 	if !s.otelHandedIn {
 		err := s.otelService.Init(ctx, &s.settings.Telemetry)

@@ -44,7 +44,8 @@ type EvaluateCtrl struct {
 type Option func(*EvaluateCtrl)
 
 // WithConfigGate sets the gate that starts the control plane checks of the bulk evaluations that name a newer
-// configuration; the default is a gate on the clock of the process.
+// configuration. Without it a bulk evaluation never waits for a check (the gate runs under the server, see
+// [configsync.Gate.Run]).
 func WithConfigGate(gate *configsync.Gate) Option {
 	return func(h *EvaluateCtrl) { h.configGate = gate }
 }
@@ -73,7 +74,6 @@ func NewOFREPEvaluate(
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
 		eventStream:    eventStream,
-		configGate:     configsync.NewGate(),
 		memo:           newTagMemo(DefaultBulkTagMemo),
 	}
 	for _, opt := range opts {
@@ -387,7 +387,7 @@ func (*EvaluateCtrl) behind(flagset service.FlagSet, target configsync.Target) b
 func (h *EvaluateCtrl) checkFlagSources(ctx context.Context) bool {
 	refresher := h.flagsetManager.Capabilities().Refresher
 
-	return refresher != nil && h.configGate.CheckNow(ctx, refresher)
+	return refresher != nil && h.configGate != nil && h.configGate.CheckNow(ctx, refresher)
 }
 
 // ofrepSSEPath is the path of the relay proxy endpoint streaming flag changes over SSE.

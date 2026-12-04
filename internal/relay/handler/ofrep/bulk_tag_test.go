@@ -774,7 +774,7 @@ func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
 			t.Parallel()
 
 			resolver := newBehindResolver(t)
-			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, runningGate(t))
 
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
@@ -799,7 +799,9 @@ func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
 }
 
 // simulatedGate is a gate whose clock moves when a request waits for its slot: the slot comes at once.
-func simulatedGate() (*configsync.Gate, func() time.Duration) {
+func simulatedGate(t *testing.T) (*configsync.Gate, func() time.Duration) {
+	t.Helper()
+
 	var nanos atomic.Int64
 
 	now := func() time.Time { return time.Unix(0, nanos.Load()) }
@@ -812,7 +814,35 @@ func simulatedGate() (*configsync.Gate, func() time.Duration) {
 		return ch
 	})
 
-	return gate, func() time.Duration { return time.Duration(nanos.Load()) }
+	return startGate(t, gate), func() time.Duration { return time.Duration(nanos.Load()) }
+}
+
+// startGate runs the gate under the test, as the server does: it stops, with no check left, before the test ends.
+func startGate(t *testing.T, gate *configsync.Gate) *configsync.Gate {
+	t.Helper()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		gate.Run(ctx)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+
+	return gate
+}
+
+// runningGate is the option of a controller that checks the control plane on the clock of the process.
+func runningGate(t *testing.T) ofrep.Option {
+	t.Helper()
+
+	return ofrep.WithConfigGate(startGate(t, configsync.NewGate()))
 }
 
 func bulkRequest(t *testing.T, ctrl *ofrep.EvaluateCtrl, query string) (*httptest.ResponseRecorder, error) {
@@ -836,7 +866,7 @@ func TestBulkEvaluationHostileClientBudget(t *testing.T) {
 	const requests = 40
 
 	resolver := newBehindResolver(t)
-	gate, elapsed := simulatedGate()
+	gate, elapsed := simulatedGate(t)
 	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithConfigGate(gate))
 
 	for range requests {
@@ -855,7 +885,7 @@ func TestBulkEvaluationAfterAPublishBetweenTwoRequests(t *testing.T) {
 	t.Parallel()
 
 	resolver := newBehindResolver(t)
-	gate, _ := simulatedGate()
+	gate, _ := simulatedGate(t)
 	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithConfigGate(gate))
 
 	first, err := bulkRequest(t, &ctrl, "?flagConfigEtag="+loadedETag)
@@ -877,7 +907,7 @@ func TestBulkEvaluationKeyRemovedByTheCheck(t *testing.T) {
 
 	resolver := newBehindResolver(t)
 	resolver.removed = true
-	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, runningGate(t))
 
 	_, fresh := bulkRequest(t, &ctrl, "")
 	require.NoError(t, fresh, "the key is granted before the check")
@@ -918,7 +948,7 @@ func TestSingleEvaluationIgnoresTheConfigurationParameters(t *testing.T) {
 
 			resolver := newBehindResolver(t)
 			resolver.removed = tt.removed
-			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
+			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, runningGate(t))
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
 				"/ofrep/v1/evaluate/flags/f?flagConfigEtag="+loadedETag,
@@ -966,7 +996,7 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errClientGone }
 func TestBulkEvaluationWriteFailure(t *testing.T) {
 	t.Parallel()
 
-	ctrl := ofrep.NewOFREPEvaluate(newBehindResolver(t), &metric.Metrics{}, ofrep.EventStream{})
+	ctrl := ofrep.NewOFREPEvaluate(newBehindResolver(t), &metric.Metrics{}, ofrep.EventStream{}, runningGate(t))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags",
 		strings.NewReader(`{"context":{"targetingKey":"u"}}`))
