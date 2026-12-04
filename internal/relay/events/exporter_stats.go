@@ -174,7 +174,7 @@ func (c *countingExporter) Export(ctx context.Context, events []exporter.Exporta
 	ctx, span := c.startFlush(ctx, events)
 	err := c.exportBatch(ctx, events)
 
-	span.end(err)
+	span.end(ctx, err)
 
 	return err
 }

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,11 +19,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// The span of a pass, and its attributes. The attributes name places that the operator configured and counts: no key of
-// an object, no content.
+// The span of a pass, and its attributes. The attributes name places that the operator configured (a connection of
+// the bootstrap file, the prefix or the key of a flag set file, which is configuration) and counts: no content, no key
+// of an object that the pass found, and never a query string.
 const (
-	tracingScope     = "github.com/blackbirdworks/semaphore/cmd/relayproxy/flagsource/polling"
-	passSpanName     = "flagsource.pass"
+	passOperation    = "poll"
 	attrConnections  = "semaphore.flagsource.connections"
 	attrPrefixes     = "semaphore.flagsource.prefixes"
 	attrListed       = "semaphore.flagsource.listed"
@@ -32,7 +33,12 @@ const (
 	resultOK         = "ok"
 	resultIncomplete = "incomplete"
 	resultFailed     = "failed"
+	// resultCancelled is a pass that ended because its context did (the relay stops): it is not an error.
+	resultCancelled = "cancelled"
 )
+
+// maxCauseLinks is how many requests a pass links to: the first ones that asked for it since the last pass started.
+const maxCauseLinks = 8
 
 // resultsKept is how many finished passes a lane remembers the result of.
 const resultsKept = 64
@@ -48,7 +54,10 @@ type lane struct {
 	errAt        time.Time
 	runningSince time.Time
 	lastErr      error
-	slot         chan struct{} // taken by the pass that runs: one pass at a time
+	// causes are the span contexts of the requests that asked for the next pass (a refresh): the pass links to them, it
+	// is never their child. At most [maxCauseLinks].
+	causes []trace.Link
+	slot   chan struct{} // taken by the pass that runs: one pass at a time
 	// perKeyFolders are the folders (connection and folder) whose wanted keys were not all in the pages of their listing,
 	// with the pass that found it: they are asked for one by one while a flag set file names a key in them, and listed
 	// again after perKeyRetryPasses passes. Nothing is shared.
@@ -86,6 +95,7 @@ type lane struct {
 	// context, not with a read that hangs.
 	delivering uint64
 	backing    atomic.Bool
+	causesMu   sync.Mutex
 	// whole makes the lane look at every source and at the flag set of the bootstrap file; withDefault, at the flag set
 	// of the bootstrap file only.
 	whole       bool
@@ -122,6 +132,30 @@ func (s *lane) wake() {
 	case s.nudge <- struct{}{}:
 	default:
 	}
+}
+
+// wakeFor asks for a pass now on behalf of a request: the pass that answers it links to the span of ctx.
+func (s *lane) wakeFor(ctx context.Context) {
+	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
+		s.causesMu.Lock()
+		if len(s.causes) < maxCauseLinks {
+			s.causes = append(s.causes, trace.Link{SpanContext: sc})
+		}
+		s.causesMu.Unlock()
+	}
+
+	s.wake()
+}
+
+// takeCauses returns the requests that asked for the pass that starts, and forgets them.
+func (s *lane) takeCauses() []trace.Link {
+	s.causesMu.Lock()
+	defer s.causesMu.Unlock()
+
+	links := s.causes
+	s.causes = nil
+
+	return links
 }
 
 // places are every source (for the rank of a flag set file) and the ones this lane looks at.
@@ -199,6 +233,8 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.mu.Lock()
 	s.started++
 	s.runningSince = s.now()
+	// the requests that asked for a pass before this one starts: it answers them, so it links to them
+	causes := s.takeCauses()
 	// a request for a pass that came before this one starts is answered by it: it must not leave a second pass behind
 	select {
 	case <-s.nudge:
@@ -206,7 +242,7 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	}
 	s.mu.Unlock()
 
-	err := s.pass(ctx, out)
+	err := s.pass(ctx, out, causes)
 
 	s.mu.Lock()
 	s.ended = s.started
@@ -221,14 +257,15 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	return err
 }
 
-func (s *lane) pass(ctx context.Context, out outlet) error {
-	ctx, span := s.cfg.Tracing.Start(ctx, tracingScope, passSpanName, trace.SpanKindInternal)
+func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error {
+	// a pass is a root span of its own, whatever the context it runs in; a request that asked for it is a link
+	ctx, span := s.cfg.Tracing.Background(ctx, tracing.ComponentFlagSource, passOperation, trace.WithLinks(causes...))
 	defer span.End()
 
 	res, err := s.compute(ctx)
 	if err != nil {
 		s.failed(ctx, err, false)
-		s.endPass(span, nil, err)
+		s.endPass(ctx, span, nil, err)
 
 		if ctx.Err() == nil {
 			out.failed(ctx, s)
@@ -244,7 +281,7 @@ func (s *lane) pass(ctx context.Context, out outlet) error {
 	err = out.send(ctx, s, res)
 	if err != nil {
 		err = fmt.Errorf("polling: %w", err)
-		s.endPass(span, res, err)
+		s.endPass(ctx, span, res, err)
 
 		return err
 	}
@@ -258,12 +295,12 @@ func (s *lane) pass(ctx context.Context, out outlet) error {
 		// the pass delivered what it could: the places that failed stay as they were, and the failure is recorded
 		err = fmt.Errorf("%w: %s", ErrPass, strings.Join(res.trouble, "; "))
 		s.failed(ctx, err, true)
-		s.endPass(span, res, err)
+		s.endPass(ctx, span, res, err)
 
 		return err
 	}
 
-	s.endPass(span, res, nil)
+	s.endPass(ctx, span, res, nil)
 
 	s.mu.Lock()
 	s.errMsg, s.errAt = "", time.Time{}
@@ -278,10 +315,21 @@ func (s *lane) pass(ctx context.Context, out outlet) error {
 	return nil
 }
 
+// place is the configured place of a source for a span: its prefix or its key, with no query string or fragment (a key
+// that is a path of a URL could carry a signed query).
+func place(src SourceSpec) string {
+	text := src.Prefix + src.Key
+	if cut := strings.IndexAny(text, "?#"); cut >= 0 {
+		text = text[:cut]
+	}
+
+	return text
+}
+
 // endPass puts the outcome of a pass on its span: where it looked, what it listed, what changed, and the result. A
 // pass that failed, or that delivered only in part, has the error status; the description is the class of the failure,
 // never its text. It builds nothing when the span records nothing.
-func (s *lane) endPass(span tracing.Span, res *passResult, err error) {
+func (s *lane) endPass(ctx context.Context, span tracing.Span, res *passResult, err error) {
 	if !span.IsRecording() {
 		return
 	}
@@ -296,7 +344,7 @@ func (s *lane) endPass(span tracing.Span, res *passResult, err error) {
 			connections = append(connections, src.Connection)
 		}
 
-		prefixes = append(prefixes, src.Prefix+src.Key)
+		prefixes = append(prefixes, place(src))
 	}
 
 	attrs := []attribute.KeyValue{
@@ -307,6 +355,9 @@ func (s *lane) endPass(span tracing.Span, res *passResult, err error) {
 
 	switch {
 	case err == nil:
+	case ctx.Err() != nil:
+		// the relay is stopping: the pass was cut, which is not an error
+		attrs[2] = attribute.String(attrResult, resultCancelled)
 	case res == nil:
 		attrs[2] = attribute.String(attrResult, resultFailed)
 

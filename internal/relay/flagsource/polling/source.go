@@ -15,8 +15,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Source is the polling change source. It implements [flagsource.Source].
@@ -69,7 +71,8 @@ func New(cfg *Config) (*Source, error) {
 		return nil, err
 	}
 
-	logger := nilguard.LoggerOrDiscard(conf.Logger)
+	// the lines of the passes carry component=flagsource, the word of the span of a pass
+	logger := logctx.Component(nilguard.LoggerOrDiscard(conf.Logger), tracing.ComponentFlagSource)
 
 	nowFn := conf.Now
 	if nowFn == nil {
@@ -190,7 +193,7 @@ func (s *Source) Refresh(ctx context.Context) error {
 	for i, one := range targets {
 		need[i] = one.started + 1
 
-		one.wake()
+		one.wakeFor(ctx)
 	}
 
 	ready := s.lanesUp

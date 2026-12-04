@@ -2,14 +2,22 @@ package configsync
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -93,15 +101,22 @@ type Gate struct {
 	next    *round
 	now     func() time.Time
 	after   func(time.Duration) <-chan time.Time
+	log     *slog.Logger
+	tracing tracing.Providers
 	mu      sync.Mutex
 	started bool
 }
+
+// maxCauseLinks is how many requests the span of a check links to.
+const maxCauseLinks = 8
 
 // round is one check that waits for its slot, or runs.
 type round struct {
 	at   time.Time
 	done chan struct{}
 	// ok is set before done closes: the check finished within its bound.
+	// causes are the span contexts of the requests that joined the round, for the links of its span.
+	causes  []trace.Link
 	ok      bool
 	claimed bool
 }
@@ -115,6 +130,15 @@ func NewGateWith(now func() time.Time, after func(time.Duration) <-chan time.Tim
 	return &Gate{now: now, after: after}
 }
 
+// WithTelemetry gives the gate the service logger and the tracing providers: the checks it starts run apart from the
+// requests that asked for them, with the logger of the component (component=configsync) and a span of their own. It
+// returns the gate.
+func (g *Gate) WithTelemetry(logger *slog.Logger, providers tracing.Providers) *Gate {
+	g.log, g.tracing = logger, providers
+
+	return g
+}
+
 // CheckNow asks the control plane for the latest configuration for a request that is behind, and waits for the
 // answer: for the slot of its check (at most one check starts per [MinInterval]) and for the check itself, in all at
 // most [Wait] and never longer than ctx. It reports whether a check that started after the request arrived finished;
@@ -124,6 +148,7 @@ func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher) bool {
 	defer cancel()
 
 	rnd, delay := g.join()
+	g.cause(ctx, rnd)
 
 	if delay > 0 {
 		select {
@@ -138,8 +163,9 @@ func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher) bool {
 	if g.claim(rnd) {
 		// the check runs in the poll loop of the relay and is shared with every request that joined the round: it is
 		// bounded by [Wait] from its start, not by the context of the request that started it, so the end of that
-		// request's wait does not end the wait of the others
-		go g.run(context.WithoutCancel(ctx), refresher, rnd)
+		// request's wait does not end the wait of the others. It keeps nothing of the request (its logger with the
+		// request id, its span, its baggage): the requests are links of the span of the check.
+		go g.run(context.WithoutCancel(ctx), refresher, rnd, g.takeCauses(rnd))
 	}
 
 	select {
@@ -150,15 +176,55 @@ func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher) bool {
 	}
 }
 
-// run is the check of a round: it ends the wait of every request that joined it.
-func (*Gate) run(ctx context.Context, refresher service.Refresher, rnd *round) {
-	ctx, cancel := context.WithTimeout(ctx, Wait)
+// cause remembers the span of a request that joined the round, as a link of the check, unless the check started.
+func (g *Gate) cause(ctx context.Context, rnd *round) {
+	spanCtx := trace.SpanContextFromContext(ctx)
+	if !spanCtx.IsValid() {
+		return
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if !rnd.claimed && len(rnd.causes) < maxCauseLinks {
+		rnd.causes = append(rnd.causes, trace.Link{SpanContext: spanCtx})
+	}
+}
+
+// takeCauses returns the requests that joined the round.
+func (g *Gate) takeCauses(rnd *round) []trace.Link {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return slices.Clone(rnd.causes)
+}
+
+// run is the check of a round: it ends the wait of every request that joined it. Its logger is the one of the
+// component, its span a root that links the requests, and its bound is [Wait].
+func (g *Gate) run(ctx context.Context, refresher service.Refresher, rnd *round, causes []trace.Link) {
+	// what is left of the request in the context is its values other than the logger and the span, which are
+	// replaced here (the baggage, which is for tracing only): the deadline and the cancellation are dropped
+	ctx, cancel := context.WithTimeout(logctx.With(ctx, g.logger()), Wait)
 	defer cancel()
+
+	ctx, span := g.tracing.Background(ctx, tracing.ComponentConfigSync, "check", trace.WithLinks(causes...))
 
 	_, err := refresher.Refresh(ctx)
 	rnd.ok = err == nil
 
+	if err != nil {
+		span.SetStatus(codes.Error, "check failed")
+	}
+
+	// the span ends before the requests are told: a request that returns finds it ended
+	span.End()
+
 	close(rnd.done)
+}
+
+// logger is the logger of the checks: the child of the component, or the logger that discards.
+func (g *Gate) logger() *slog.Logger {
+	return logctx.Component(nilguard.LoggerOrDiscard(g.log), tracing.ComponentConfigSync)
 }
 
 // join returns the check the request waits for, and how long until its slot. A check that has not started yet is

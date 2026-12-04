@@ -3,6 +3,7 @@
 package events_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/md5"
 	"encoding/hex"
@@ -32,11 +33,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
-	spanFlush    = "exporter.flush"
+	spanFlush    = "exporter flush"
 	spanSQSSend  = "SQS.SendMessage"
 	tracedQueue  = "queue"
 	tracedSecret = "wJalrXUtnFEMI-secret-key"
@@ -138,7 +140,13 @@ func TestExporterFlushSpan(t *testing.T) {
 
 			exp := built[0].Config.Exporter
 
-			err = exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
+			// the flush runs in the context of a request that kept it (as a goroutine that captured one would): it is
+			// still a root of its own
+			ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+			err = exp.Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
+
+			request.End()
+
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
 			} else {
@@ -156,6 +164,9 @@ func TestExporterFlushSpan(t *testing.T) {
 			require.NotNil(t, send, "the SQS call has a span")
 
 			assert.Equal(t, trace.SpanKindInternal, flush.SpanKind())
+			assert.False(t, flush.Parent().IsValid(), "a flush is a root, not a child of a request")
+			assert.NotEqual(t, request.SpanContext().TraceID(), flush.SpanContext().TraceID())
+			assert.Empty(t, flush.Links(), "a flush of a batch links to no request")
 			assert.Equal(t, trace.SpanKindClient, send.SpanKind())
 			assert.Equal(t, flush.SpanContext().SpanID(), send.Parent().SpanID(), "the call is a child of the flush")
 			assert.Equal(t, tt.wantStatus, flush.Status().Code)
@@ -169,6 +180,7 @@ func TestExporterFlushSpan(t *testing.T) {
 			assert.Equal(t, map[string]string{
 				"semaphore.exporter.name": exporterTrace, "semaphore.exporter.kind": bootstrap.ExporterSQS,
 				"semaphore.exporter.events": "1",
+				tracing.AttrWork:            tracing.WorkBackground, tracing.AttrComponent: tracing.ComponentExporter,
 			}, attrs)
 			assertNoSecretInSpans(t, sink, tracedSecret, tracedKeyID)
 		})
@@ -338,7 +350,13 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 
 			exp := built[0].Config.Exporter
 
-			err = exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
+			// the flush runs in the context of a request that kept it (as a goroutine that captured one would): it is
+			// still a root of its own
+			ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+			err = exp.Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
+
+			request.End()
+
 			if tt.wantStatus == codes.Error {
 				require.Error(t, err)
 			} else {
@@ -371,4 +389,92 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 			assertNoSecretInSpans(t, sink, tracedAzureKey)
 		})
 	}
+}
+
+// The log line of a flush has the component of the exporter and the IDs of the span of the flush, once each, and a
+// flush that is cut because the relay stops is not an error.
+func TestExporterFlush_LogLineAndCancel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+	}{
+		{name: "a flush that fails and is dropped logs with the IDs"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"__type":"InvalidParameterValue","message":"bad"}`))
+			}))
+			t.Cleanup(server.Close)
+
+			providers, sink := tracedProviders(t)
+			specs, conns := sqsSpecs(server.URL)
+
+			fac := connection.New(connection.WithTracing(providers))
+			require.NoError(t, fac.Replace(conns))
+
+			built, err := events.Builder{Factory: fac}.Exporters(t.Context(), specs)
+			require.NoError(t, err)
+			require.Len(t, built, 1)
+
+			built[0].Pipeline = events.Pipeline{Retry: events.RetryPolicy{Drop: true, MaxAttempts: 1}}
+
+			var logged bytes.Buffer
+
+			service, err := slogkit.New("json", "debug", slogkit.WithWriter(&logged))
+			require.NoError(t, err)
+
+			disp := newDispatcher(t, &events.DispatcherConfig{Logger: service.Slog})
+			require.NoError(t, disp.Start(t.Context()))
+
+			_, err = disp.Apply(t.Context(), built)
+			require.NoError(t, err)
+			require.True(t, disp.Collect(ev(1)))
+
+			_, _ = disp.Shutdown(bounded(t))
+
+			flush, _ := findSpans(sink)
+			require.NotNil(t, flush)
+
+			line := logged.String()
+			assert.Contains(t, line, `"component":"exporter"`)
+			assert.Contains(t, line, `"trace_id":"`+flush.SpanContext().TraceID().String()+`"`)
+			assert.Contains(t, line, `"span_id":"`+flush.SpanContext().SpanID().String()+`"`)
+		})
+	}
+}
+
+// A flush that is cut because the relay stops (its context ends) is not an error.
+func TestExporterFlush_CutIsNoError(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+
+	providers, sink := tracedProviders(t)
+	specs, conns := sqsSpecs(server.URL)
+
+	fac := connection.New(connection.WithTracing(providers))
+	require.NoError(t, fac.Replace(conns))
+
+	built, err := events.Builder{Factory: fac}.Exporters(t.Context(), specs)
+	require.NoError(t, err)
+	require.Len(t, built, 1)
+
+	ctx, cancel := context.WithCancel(logctx.With(t.Context(), slog.New(slog.DiscardHandler)))
+	cancel()
+
+	require.Error(t, built[0].Config.Exporter.Export(ctx, []exporter.ExportableEvent{ev(1)}))
+
+	flush, _ := findSpans(sink)
+	require.NotNil(t, flush)
+	assert.Equal(t, codes.Unset, flush.Status().Code)
 }

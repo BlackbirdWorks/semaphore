@@ -15,8 +15,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Poll configures [RunVersions].
@@ -78,6 +80,13 @@ const DefaultJoinTimeout = 5 * time.Second
 // drives Wait drives the polls. The loop is owned by the run context of the relay; the passes end with it, and it
 // returns after them, or after [Poll.JoinTimeout] for a pass that does not end.
 func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
+	if poll.Logger != nil {
+		// the lines of the loop carry component=segments, the word of the spans of its passes
+		own := *poll
+		own.Logger = logctx.Component(poll.Logger, tracing.ComponentSegments)
+		poll = &own
+	}
+
 	run := &passRunner{poll: poll, running: map[string]*passState{}, hung: map[string]bool{}, down: map[string]bool{}}
 	known := map[*segBinding]struct{}{}
 	now := time.Unix(0, 0)
