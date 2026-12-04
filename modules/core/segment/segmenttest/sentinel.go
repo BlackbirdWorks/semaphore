@@ -88,6 +88,16 @@ func StartSentinel(tb testing.TB, opts SentinelOptions) *Sentinel {
 
 	dep.container = node
 
+	tb.Cleanup(func() {
+		if tb.Failed() {
+			logs, logErr := node.Logs(context.Background())
+			if logErr == nil {
+				body, _ := io.ReadAll(logs)
+				tb.Logf("the logs of the deployment:\n%s", body)
+			}
+		}
+	})
+
 	dep.awaitReady(tb)
 
 	return dep
@@ -253,11 +263,11 @@ func (s *Sentinel) StopMaster(tb testing.TB) {
 		cmd = append(cmd, "-a", s.opts.DataPassword, "--no-auth-warning")
 	}
 
-	_, out, err := s.container.Exec(context.Background(), append(cmd, "shutdown", "nosave"))
+	code, out, err := s.container.Exec(context.Background(), append(cmd, "shutdown", "nosave"))
 	require.NoError(tb, err)
 
 	body, _ := io.ReadAll(out)
-	tb.Logf("shutdown of the master: %s", strings.TrimSpace(string(body)))
+	tb.Logf("shutdown of the master: exit %d %s", code, strings.TrimSpace(string(body)))
 }
 
 // AwaitNewMaster waits until the sentinels hand out an address other than old, and returns it. A sentinel that says
