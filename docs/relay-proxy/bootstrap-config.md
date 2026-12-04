@@ -410,10 +410,10 @@ in every stage below. The shutdown has three stages, in this order:
    whole. An exporter is stopped only when its window has passed: the call to its destination is cancelled, the
    events it did not confirm are counted as `drain` drops in the exporter status, there is one `warn` line with their
    number (never the events or the error of the destination), and the exit status is 1. The window of the stage is the
-   longest `drainTimeout`.
+   longest exporter `drainTimeout`, or `10s` when that is shorter (the window of the notifiers, which has no setting).
    The notifiers drain in the same window, side by side with the exporters: each sends the changes it holds, and when
-   the window ends a call still running is cancelled and what is queued is dropped and counted. No change is taken
-   after this stage.
+   the window ends the context of a call still running is cancelled and what is queued is dropped and counted. No
+   change is taken after this stage.
 3. **Everything else stops.** The loops end, the cache directory is written, the connections and the clients of the stores are released, and OpenTelemetry stops
    last, so that the spans of the steps above are exported: it flushes within its own 3 seconds.
 
@@ -421,11 +421,12 @@ The timeout covers stages 1 and 3 together: the clock of the timeout does not ru
 was left of the timeout when the servers stopped (nothing, if stage 1 used all of it). The window of stage 2 is on top of
 the timeout.
 
-The longest a shutdown takes is therefore `drainDelay + timeout + the longest exporter drainTimeout + 3 seconds`; with
+The longest a shutdown takes is therefore `drainDelay + timeout + the stage 2 window (the longest exporter drainTimeout, at least 10 seconds) + 3 seconds`; with
 `SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults it is 10 + 15 + 10 + 3 = 38 seconds. A clean shutdown exits with 0;
 one that cut a request or an exporter, or stopped a part that did not answer, logs `shutdown: stopped hard` with what was
-cut and exits with 1. Nothing waits for ever: a call to a store that ignores its context, or a notifier call in progress,
-cannot be cancelled, so the relay stops waiting for it at its deadline and the process exit ends it.
+cut and exits with 1. Nothing waits for ever: the context of a notifier call in progress is cancelled at the end of stage 2,
+and a call to a store or a notifier that ignores its context cannot be cancelled, so the relay stops waiting for it at its
+deadline and the process exit ends it.
 
 Both settings are read at the start (a reload does not change them), are durations of at most `10m` (the timeout is positive, the drain delay may be `0s`), and the variable wins over the file, and a value that does not parse
 stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for Kubernetes.

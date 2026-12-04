@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"runtime/pprof"
 	"strings"
 	"sync"
 	"testing"
@@ -73,13 +74,19 @@ func (l holdListener) Accept() (net.Conn, error) {
 	return holdConn{Conn: conn, hold: l.hold}, nil
 }
 
-// handlerWaits tells whether a goroutine is in the handler of the websocket, waiting for a group of goroutines.
-func handlerWaits() bool {
-	buf := make([]byte, 1<<20)
-	dump := string(buf[:runtime.Stack(buf, true)])
+// labelKey is the profiler label that tells the goroutines of one row of the test from the ones of another.
+const labelKey = "wsrow"
 
-	for stack := range strings.SplitSeq(dump, "\n\n") {
-		if strings.Contains(stack, "(*WSFlagChange).Handler") && strings.Contains(stack, "(*WaitGroup).Wait") {
+// handlerWaits tells whether the handler of the row (its goroutines carry the label of the row) is waiting for a group
+// of goroutines. The dump of the goroutines lists the labels, so one row never sees the handler of another.
+func handlerWaits(row string) bool {
+	var dump strings.Builder
+
+	_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
+
+	for stack := range strings.SplitSeq(dump.String(), "\n\n") {
+		if strings.Contains(stack, `"`+labelKey+`":"`+row+`"`) &&
+			strings.Contains(stack, "(*WSFlagChange).Handler") && strings.Contains(stack, "(*WaitGroup).Wait") {
 			return true
 		}
 	}
@@ -125,7 +132,9 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 			mux.HandleFunc(getWsV1Route, func(w http.ResponseWriter, r *http.Request) {
 				defer close(finished)
 
-				handle.ServeHTTP(w, r.WithContext(requestCtx))
+				pprof.Do(requestCtx, pprof.Labels(labelKey, tt.name), func(ctx context.Context) {
+					handle.ServeHTTP(w, r.WithContext(ctx))
+				})
 			})
 
 			srv := httptest.NewUnstartedServer(mux)
@@ -153,7 +162,7 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 			// return.
 			<-hold.closed
 
-			for !handlerWaits() {
+			for !handlerWaits(tt.name) {
 				select {
 				case <-finished:
 					require.FailNow(t, "the handler returned while the ping loop was still running")

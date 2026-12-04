@@ -126,7 +126,7 @@ no label per flag, flag set or event value, and counters do not reset on a reloa
 A notifier counts a change after its call returns, so a receiver can hold it a moment before the counter shows it.
 Order is kept per notifier name, also across a reload or a remove and add of the name.
 The status of a name adds the changes waiting in all its instances (`queued`) and the calls in progress (`inFlight`).
-When a drain is cut, what still waits is counted as dropped at once; the call in progress is cancelled and ends with an error.
+When a drain is cut, what still waits is counted as dropped at once; the context of the call in progress is cancelled; the result is counted when the call returns.
 
 | Metric | Labels |
 | --- | --- |

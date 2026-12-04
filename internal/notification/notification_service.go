@@ -72,8 +72,10 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 
 // Close stops the notification service.
 func (c *Dispatcher) Close() {
-	c.waitGroup.Wait()
+	// the sends that are still running are cancelled, so that a notifier that waits for its context does not hold the
+	// close; they are waited for, the goroutines are not left behind
 	c.cancel()
+	c.waitGroup.Wait()
 }
 
 // getDifferences is checking what are the difference in the updated cache.
