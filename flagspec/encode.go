@@ -66,6 +66,11 @@ func (e encoder) encodeStruct(path string, value reflect.Value) (*yaml.Node, err
 			continue
 		}
 
+		// a field with no name would be written under an empty key: a new field must say its yaml name
+		if name == "" {
+			return nil, fmt.Errorf("%w: %s: field %s has no yaml name", ErrUnsupportedValue, pathOrRoot(path), field.Name)
+		}
+
 		fieldValue := value.Field(i)
 		if strings.Contains(opts, "omitempty") && omitted(fieldValue) {
 			continue
