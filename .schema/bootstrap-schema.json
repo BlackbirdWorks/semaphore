@@ -1551,6 +1551,15 @@
                 },
                 "githubToken": {
                     "$ref": "#/$defs/Secret"
+                },
+                "appPrivateKey": {
+                    "$ref": "#/$defs/Secret"
+                },
+                "appId": {
+                    "type": "integer"
+                },
+                "installationId": {
+                    "type": "integer"
                 }
             },
             "additionalProperties": false,
