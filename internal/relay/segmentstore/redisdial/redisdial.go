@@ -137,7 +137,7 @@ const (
 	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
 	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
 	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
-	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest one"
+	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest"
 	reasonSizes    = "its sizes are not bounded for the relay: use the typed settings and the other keys of the section"
 )
 
