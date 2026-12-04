@@ -74,7 +74,7 @@ func (h *ForceFlagsRefresh) Handle(ctx context.Context, input *RetrieverRefreshI
 		return nil, fmt.Errorf("getting the flag set of the refresh: %w", httpErr)
 	}
 
-	_, span := h.tracing.Tracer().Start(ctx, "retrieverRefresh")
+	_, span := h.tracing.StartSpan(ctx, "retrieverRefresh")
 	defer span.End()
 
 	forceRefreshStatus := flagset.ForceRefresh()

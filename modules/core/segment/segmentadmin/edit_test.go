@@ -763,17 +763,20 @@ func TestEdit_bumpPauses(t *testing.T) {
 	assert.Equal(t, []time.Duration{100 * time.Millisecond, 200 * time.Millisecond}, delays)
 }
 
+// opLock is the operation of the lock in the fake store.
+const opLock = "LOCK"
+
 // TestImport_retryPauses checks the whole sequence of pauses of each step that is tried three times when its reply may
 // be lost (the lock, a staged batch, the bump of the version): 100 ms, then 200 ms, and none after the last try.
 func TestImport_retryPauses(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr error
 		name    string
 		failOp  string
-		wantErr error
 	}{
-		{name: "the lock", failOp: "LOCK"},
+		{name: "the lock", failOp: opLock},
 		{name: "a staged batch", failOp: "SADD"},
 		{name: "the bump of the version", failOp: "SET", wantErr: segmentadmin.ErrNotBumped},
 	}

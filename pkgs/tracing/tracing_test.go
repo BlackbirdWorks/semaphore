@@ -297,13 +297,13 @@ func TestProviders_Start(t *testing.T) {
 	})
 }
 
-func TestProviders_Tracer(t *testing.T) {
+func TestProviders_StartSpan(t *testing.T) {
 	t.Parallel()
 
 	t.Run("off starts spans that record nothing", func(t *testing.T) {
 		t.Parallel()
 
-		_, span := tracing.Providers{}.Tracer().Start(t.Context(), "name")
+		_, span := tracing.Providers{}.StartSpan(t.Context(), "name")
 		defer span.End()
 
 		assert.False(t, span.IsRecording())
@@ -314,12 +314,13 @@ func TestProviders_Tracer(t *testing.T) {
 
 		providers, sink, _ := newProviders(t)
 
-		_, span := providers.Tracer().Start(t.Context(), "name")
+		_, span := providers.StartSpan(t.Context(), "name")
 		span.End()
 
 		ended := sink.Ended()
 		require.Len(t, ended, 1)
 		assert.Equal(t, "name", ended[0].Name())
+		assert.Equal(t, trace.SpanKindInternal, ended[0].SpanKind())
 		assert.Equal(t, tracing.ScopeName, ended[0].InstrumentationScope().Name)
 	})
 }

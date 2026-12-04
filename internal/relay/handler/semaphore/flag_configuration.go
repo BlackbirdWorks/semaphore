@@ -224,7 +224,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 ) (*FlagConfigurationOutput, error) {
 	h.metrics.IncFlagConfigurationCall()
 
-	ctx, span := h.tracing.Tracer().Start(ctx, "flagConfiguration")
+	ctx, span := h.tracing.StartSpan(ctx, "flagConfiguration")
 	defer span.End()
 
 	reqBody := new(FlagConfigurationRequest)

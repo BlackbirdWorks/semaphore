@@ -63,7 +63,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	ctx, span := h.tracing.Tracer().Start(r.Context(), "flagEvaluation")
+	ctx, span := h.tracing.StartSpan(r.Context(), "flagEvaluation")
 	defer span.End()
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetMngr, helper.APIKey(r))

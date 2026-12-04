@@ -162,7 +162,7 @@ func (g *Gate) Run(ctx context.Context) {
 	for {
 		select {
 		case next := <-g.jobs:
-			checks.Go(func() { g.run(ctx, next) })
+			checks.Go(func() { g.check(ctx, next) })
 		case <-ctx.Done():
 			return
 		}
@@ -246,9 +246,9 @@ func (g *Gate) takeCauses(rnd *round) []trace.Link {
 	return slices.Clone(rnd.causes)
 }
 
-// run is the check of a round: it ends the wait of every request that joined it. Its logger is the one of the
+// check is the check of a round: it ends the wait of every request that joined it. Its logger is the one of the
 // component, its span a root that links the requests, and its bound is [Wait].
-func (g *Gate) run(ctx context.Context, next job) {
+func (g *Gate) check(ctx context.Context, next job) {
 	// ctx is the run context of the server: it holds no value of a request
 	ctx, cancel := context.WithTimeout(logctx.With(ctx, g.logger()), Wait)
 	defer cancel()

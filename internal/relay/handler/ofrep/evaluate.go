@@ -10,7 +10,6 @@ import (
 	"slices"
 
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
@@ -121,7 +120,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, http.StatusBadRequest, err)
 	}
 
-	ctx, span := h.tracing.Tracer().Start(r.Context(), "flagEvaluation")
+	ctx, span := h.tracing.StartSpan(r.Context(), "flagEvaluation")
 	defer span.End()
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
@@ -199,7 +198,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	// if no flag is not provided, we evaluate all available flags
 	var response model.OFREPBulkEvaluateSuccessResponse
 
-	ctx, span := h.tracing.Tracer().Start(r.Context(), "AllFlagsState")
+	ctx, span := h.tracing.StartSpan(r.Context(), "AllFlagsState")
 	defer span.End()
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
@@ -262,7 +261,7 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[str
 
 // noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.
 func (h *EvaluateCtrl) noteBulk(
-	ctx context.Context, span trace.Span, r *http.Request, response *model.OFREPBulkEvaluateSuccessResponse,
+	ctx context.Context, span tracing.Span, r *http.Request, response *model.OFREPBulkEvaluateSuccessResponse,
 ) {
 	if ctx.Err() == nil {
 		h.metrics.IncAllFlag(h.countedNames(response.Flags)...)

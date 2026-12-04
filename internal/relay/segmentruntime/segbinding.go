@@ -449,9 +449,9 @@ func (b *segBinding) due(now time.Time, jitter func(time.Duration) time.Duration
 	return now.UnixNano() >= b.next.Load()
 }
 
-// passError is a failure of a pass with the span context of the pass step that failed: the loop logs the failure after
-// the pass has ended its span, and gives the line the IDs of that span (the handler of the service logger reads them from
-// the context). The text is the one of the failure.
+// passError is a failure of a pass with the span context of the pass step that failed: the loop logs the failure
+// after the pass has ended its span, and gives the line the IDs of that span (the handler of the service logger reads
+// them from the context). The text is the one of the failure.
 type passError struct {
 	err  error
 	span trace.SpanContext

@@ -558,6 +558,11 @@ func Test_TracingHandlerSpans(t *testing.T) {
 
 	const evalBody = `{"evaluationContext":{"key":"u"}}`
 
+	const (
+		ofrepBody    = `{"context":{"targetingKey":"u"}}`
+		validateBody = `{"test-flag":{"variations":{"a":1},"defaultRule":{"variation":"a"}}}`
+	)
+
 	tests := []struct {
 		name     string
 		path     string
@@ -568,10 +573,13 @@ func Test_TracingHandlerSpans(t *testing.T) {
 		{name: "all flags", path: v1Allflags, body: evalBody, wantSpan: "AllFlagsState"},
 		{name: "flag evaluation", path: v1FeatureTest, body: evalBody, wantSpan: "flagEvaluation"},
 		{name: "collector", path: v1DataCollector, body: `{"events":[]}`, wantSpan: "collectEventData"},
-		{name: "configuration", path: v1FlagConfiguration, body: `{"flags":["test-flag"]}`, wantSpan: "flagConfiguration"},
-		{name: "OFREP evaluation", path: ofrepEvaluateTestFlag, body: `{"context":{"targetingKey":"u"}}`, wantSpan: "flagEvaluation"},
-		{name: "OFREP bulk", path: "/ofrep/v1/evaluate/flags", body: `{"context":{"targetingKey":"u"}}`, wantSpan: "AllFlagsState"},
-		{name: "validate flags", path: adminV1Flags, body: `{"test-flag":{"variations":{"a":1},"defaultRule":{"variation":"a"}}}`, wantSpan: "validateFlags", ops: true},
+		{
+			name: "configuration", path: v1FlagConfiguration, body: `{"flags":["test-flag"]}`,
+			wantSpan: "flagConfiguration",
+		},
+		{name: "OFREP evaluation", path: ofrepEvaluateTestFlag, body: ofrepBody, wantSpan: "flagEvaluation"},
+		{name: "OFREP bulk", path: "/ofrep/v1/evaluate/flags", body: ofrepBody, wantSpan: "AllFlagsState"},
+		{name: "validate flags", path: adminV1Flags, body: validateBody, wantSpan: "validateFlags", ops: true},
 		{name: "manifest", path: openfeatureV0Manifest, wantSpan: "getManifest", ops: true},
 	}
 
@@ -585,10 +593,10 @@ func Test_TracingHandlerSpans(t *testing.T) {
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			srv := listenerServerTraced(t, provider)
-			handler, key := srv.Handler(), "eval-key"
+			handler, key := srv.Handler(), evalKey
 
 			if tt.ops {
-				handler, key = srv.OpsHandler(), "admin-key"
+				handler, key = srv.OpsHandler(), adminKey
 			}
 
 			method := http.MethodPost
@@ -604,9 +612,10 @@ func Test_TracingHandlerSpans(t *testing.T) {
 			handler.ServeHTTP(rec, req)
 			require.Less(t, rec.Code, http.StatusInternalServerError, rec.Body.String())
 
-			var names []string
+			ended := recorder.Ended()
+			names := make([]string, 0, len(ended))
 
-			for _, span := range recorder.Ended() {
+			for _, span := range ended {
 				names = append(names, span.Name())
 			}
 

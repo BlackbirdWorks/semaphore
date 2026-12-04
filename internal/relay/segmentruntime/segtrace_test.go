@@ -92,8 +92,8 @@ func TestRunVersions_BackgroundSpans(t *testing.T) {
 	assert.Positive(t, failed, "a failed refresh has the error status")
 }
 
-// The line of a failed pass has the component of the loop and the IDs of the span of the pass that failed, once each; it
-// is not the line of the request that the loop was started under.
+// The line of a failed pass has the component of the loop and the IDs of the span of the pass that failed, once each;
+// it is not the line of the request that the loop was started under.
 func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
 	t.Parallel()
 
@@ -134,7 +134,7 @@ func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
 
 	var refreshLines int
 
-	for _, line := range strings.Split(strings.TrimSpace(text), "\n") {
+	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
 		var fields map[string]any
 
 		require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)

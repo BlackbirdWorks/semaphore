@@ -15,7 +15,9 @@ import (
 )
 
 const (
-	// poolDir is the one package of non-test code that may use a sync.Pool: the log handler keeps a bounded line buffer
+	// repoRoot is the root of the repository, seen from this package.
+	repoRoot = "../.."
+	// poolDir is the one package of non-test code that may use a [sync.Pool]: the log handler keeps a bounded line buffer
 	// that it takes and returns inside one call.
 	poolDir = "pkgs/slogkit"
 	// tracingDir is the one package of non-test code that may ask OpenTelemetry for the global tracer provider.
@@ -59,7 +61,7 @@ func importedUses(t *testing.T, path string, src any, importPath string, names .
 func repositoryUses(t *testing.T, skipDir, importPath string, names ...string) []string {
 	t.Helper()
 
-	root := "../.."
+	root := repoRoot
 
 	var problems []string
 
@@ -110,7 +112,7 @@ func TestImportedUses(t *testing.T) {
 	}{
 		{name: "a type", src: "package p\nimport \"sync\"\nvar x sync.Pool", want: []string{"sync.Pool"}},
 		{name: "a literal", src: "package p\nimport \"sync\"\nvar x = sync.Pool{}", want: []string{"sync.Pool"}},
-		{name: "renamed import", src: "package p\nimport s \"sync\"\nvar x s.Pool", want: []string{"s.Pool"}},
+		{name: "a renamed import", src: "package p\nimport s \"sync\"\nvar x s.Pool", want: []string{"s.Pool"}},
 		{name: "another name", src: "package p\nimport \"sync\"\nvar x sync.Map"},
 		{name: "another package", src: "package p\nimport \"y/sync\"\nvar x sync.Pool"},
 		{name: "a field of a value", src: "package p\nfunc f(v T) { _ = v.Pool }"},
@@ -125,7 +127,7 @@ func TestImportedUses(t *testing.T) {
 	}
 }
 
-// TestSyncPool_Repository fails when non-test code outside pkgs/slogkit uses a sync.Pool. A pool keeps what it was
+// TestSyncPool_Repository fails when non-test code outside pkgs/slogkit uses a [sync.Pool]. A pool keeps what it was
 // last given until a collection, so request content (an evaluation context, a member id, a body) must never sit in
 // one: such data is plain memory that the garbage collector takes. The log handler is the one exception: its buffer
 // holds one bounded log line, is taken and returned inside a single call, and has no request content outside it.

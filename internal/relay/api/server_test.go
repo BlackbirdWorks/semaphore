@@ -37,6 +37,7 @@ import (
 
 const (
 	adminKey                          = "admin-key"
+	evalKey                           = "eval-key"
 	bearerAdminKey                    = "Bearer " + adminKey
 	opsValidateURL                    = "http://ops/admin/v1/flags/validate"
 	contextTargetingKeyUserOne        = `{"context":{"targetingKey":"user-1"}}`

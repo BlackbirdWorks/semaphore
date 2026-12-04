@@ -29,9 +29,9 @@ const (
 type CollectEvalData struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
+	tracing        tracing.Providers
 	// maxEvents is the largest number of events in one request.
 	maxEvents int
-	tracing   tracing.Providers
 }
 
 // NewCollectEvalData initialize the controller for the /data/collector endpoint. A request of more than maxEvents
@@ -69,7 +69,7 @@ type CollectEvalDataOutput struct {
 
 // Handle is the entry point for the data/collector endpoint.
 func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInput) (*CollectEvalDataOutput, error) {
-	ctx, span := h.tracing.Tracer().Start(ctx, "collectEventData")
+	ctx, span := h.tracing.StartSpan(ctx, "collectEventData")
 	defer span.End()
 
 	decoded := CollectEvalDataRequest{Events: Events{limit: h.maxEvents}}

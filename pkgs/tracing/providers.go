@@ -8,7 +8,6 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
-	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // Providers are the tracer provider, the meter provider and the propagator of the relay, given as values to whoever
@@ -42,15 +41,11 @@ func New(tracer trace.TracerProvider, meter metric.MeterProvider, propagator pro
 // Enabled reports whether tracing is configured: the clients are instrumented only then.
 func (p Providers) Enabled() bool { return p.TracerProvider != nil }
 
-// Tracer returns the tracer of the relay (scope [ScopeName]) for the spans that a handler starts as children of the span
-// of its request, with the whole span API of OpenTelemetry. When tracing is off it is a tracer that records nothing.
-// It reads the providers that were injected, never the global one.
-func (p Providers) Tracer() trace.Tracer {
-	if p.TracerProvider == nil {
-		return noop.NewTracerProvider().Tracer(ScopeName)
-	}
-
-	return p.TracerProvider.Tracer(ScopeName)
+// StartSpan starts a span named name, kind internal, scope [ScopeName], a child of the span of ctx: the span of a
+// handler below the server span of its request. It reads the providers that were injected, never the global one. When
+// tracing is off it returns ctx and a span that does nothing, without allocating.
+func (p Providers) StartSpan(ctx context.Context, name string) (context.Context, Span) {
+	return p.Start(ctx, ScopeName, name, trace.SpanKindInternal)
 }
 
 // Span is a span that does nothing when tracing is off: the zero value is such a span, and calling it costs nothing
@@ -74,6 +69,13 @@ func (s Span) IsRecording() bool { return s.span != nil && s.span.IsRecording() 
 func (s Span) SetAttributes(attrs ...attribute.KeyValue) {
 	if s.span != nil {
 		s.span.SetAttributes(attrs...)
+	}
+}
+
+// RecordError records err as an event of the span.
+func (s Span) RecordError(err error) {
+	if s.span != nil {
+		s.span.RecordError(err)
 	}
 }
 

@@ -205,7 +205,7 @@ func TestGate_Run_EndsTheCheckAtShutdown(t *testing.T) {
 	stop()
 
 	assert.False(t, <-answered, "the request is answered without a finished check")
-	assert.ErrorIs(t, <-refresher.ended, context.Canceled, "the check was cancelled by the shutdown")
+	require.ErrorIs(t, <-refresher.ended, context.Canceled, "the check was cancelled by the shutdown")
 
 	<-done
 	clk.advance(configsync.MinInterval) // a slot is free: the request is not held back by the rate limit
