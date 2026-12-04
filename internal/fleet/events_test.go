@@ -467,7 +467,7 @@ func (d *eventDriver) keyless(ctx context.Context, other string) ([]string, erro
 func queuedOf(st *events.Status, name string) int64 {
 	for i := range st.Exporters {
 		if st.Exporters[i].Name == name {
-			return st.Exporters[i].Queued
+			return int64(st.Exporters[i].Queued)
 		}
 	}
 
@@ -1048,7 +1048,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 
 	assert.EqualValues(t, offered, before.Handed, "handed before the outage")
 	assert.Zero(t, before.FlushFailures, "no failed flush before the outage")
-	assert.Less(t, before.Queued, int64(batchSize), "the flaky exporter flushed every full batch")
+	assert.Less(t, int64(before.Queued), int64(batchSize), "the flaky exporter flushed every full batch")
 
 	// the outage
 	flaky.mode.Store(tt.mode)
@@ -1071,12 +1071,12 @@ func runOutage(t *testing.T, tt *outageRow) {
 
 	// the flaky exporter keeps what it had and what came during the outage, up to the limit of its queue, and drops
 	// the rest; it tried once, and its pause ends only when the step clock moves
-	wantKept := before.Queued + int64(outage)
+	wantKept := int64(before.Queued) + int64(outage)
 	wantDropped := uint64(0)
 
 	if tt.queueLimit > 0 {
 		wantKept = tt.queueLimit
-		wantDropped = uint64(max(before.Queued+int64(outage)-tt.queueLimit, 0))
+		wantDropped = uint64(max(int64(before.Queued)+int64(outage)-tt.queueLimit, 0))
 	}
 
 	assert.EqualValues(t, offered, flakyStatus.Handed, "handed to the flaky exporter")
@@ -1097,8 +1097,8 @@ func runOutage(t *testing.T, tt *outageRow) {
 		assert.EqualValues(t, exp.Handed, offered, name+" handed")
 		assert.Zero(t, exp.Dropped.Total(), name+" dropped")
 		assert.Zero(t, exp.FlushFailures, name+" failed flushes")
-		assert.Less(t, exp.Queued, int64(batchSize), name+" holds less than a batch: every full batch was flushed")
-		assert.EqualValues(t, exp.Exported, int64(offered)-exp.Queued, name+" exported")
+		assert.Less(t, int64(exp.Queued), int64(batchSize), name+" holds less than a batch: every full batch was flushed")
+		assert.EqualValues(t, exp.Exported, int64(offered)-int64(exp.Queued), name+" exported")
 	}
 
 	// the peak: during the outage the heap holds the events that the exporter kept, up to its limit, and a fixed
@@ -1143,7 +1143,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 
 	assert.EqualValues(
 		t,
-		int64(offered)-int64(min(flakyStatus.Dropped.Total(), math.MaxInt64))-flakyStatus.Queued,
+		int64(offered)-int64(min(flakyStatus.Dropped.Total(), math.MaxInt64))-int64(flakyStatus.Queued),
 		flakyStatus.Exported,
 		"handed = exported + dropped + queued",
 	)

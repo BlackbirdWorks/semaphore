@@ -216,7 +216,7 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 		handoff      int
 		sent         int
 		wantOverflow uint64
-		wantQueued   int64
+		wantQueued   uint64
 	}{
 		// the manager holds the first event (BatchSize 1) and the hand-off the next ones
 		{
