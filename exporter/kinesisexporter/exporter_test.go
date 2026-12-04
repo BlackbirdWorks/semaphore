@@ -189,7 +189,7 @@ func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	exp := kinesisexporter.Exporter{}
-	assert.False(t, exp.IsBulk(), "DeprecatedExporterV1 is not a bulk exporter")
+	assert.False(t, exp.IsBulk(), "the exporter is not a bulk exporter")
 }
 
 func TestNewSettings(t *testing.T) {

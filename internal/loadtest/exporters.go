@@ -57,7 +57,7 @@ func NewExporter(mode ExporterMode) *Exporter {
 	return &Exporter{Mode: mode, Delay: SlowDelay}
 }
 
-// IsBulk implements exporter.CommonExporter.
+// IsBulk implements exporter.Exporter.
 func (*Exporter) IsBulk() bool { return true }
 
 // Export implements exporter.Exporter.

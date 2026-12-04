@@ -208,10 +208,8 @@ func (f *factory) build( //nolint:ireturn // it implements events.NewManagerFunc
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	exp, _ := cfg.Exporter.(exporter.Exporter)
-
 	mgr := &fakeManager{
-		exp:         exp,
+		exp:         cfg.Exporter,
 		name:        name,
 		gate:        f.gate,
 		stopGate:    f.stopGate,

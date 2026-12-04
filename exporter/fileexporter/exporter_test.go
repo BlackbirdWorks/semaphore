@@ -985,7 +985,7 @@ func TestFile_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	e := fileexporter.Exporter{}
-	assert.True(t, e.IsBulk(), "DeprecatedExporterV1 is a bulk exporter")
+	assert.True(t, e.IsBulk(), "the exporter is a bulk exporter")
 }
 
 func TestExportWithoutOutputDir(t *testing.T) {

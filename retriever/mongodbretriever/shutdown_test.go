@@ -30,7 +30,7 @@ func TestMongoDBRetriever_ShutdownWithoutInit(t *testing.T) {
 			t.Parallel()
 
 			if tt.r.URI != "" {
-				require.NoError(t, tt.r.Init(t.Context(), slog.New(slog.DiscardHandler)))
+				require.NoError(t, tt.r.Init(t.Context(), slog.New(slog.DiscardHandler), nil))
 				require.Equal(t, retriever.RetrieverReady, tt.r.Status())
 			}
 

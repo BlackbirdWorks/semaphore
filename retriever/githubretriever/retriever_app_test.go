@@ -252,7 +252,7 @@ func TestGitHubAppAuth_Success(t *testing.T) {
 			mock := &appMockHTTP{}
 			r := newAppRetriever(pemStr, mock)
 			tt.configure(t, r)
-			require.NoError(t, r.Init(context.Background(), slog.New(slog.DiscardHandler)))
+			require.NoError(t, r.Init(context.Background(), slog.New(slog.DiscardHandler), nil))
 
 			got, err := r.Retrieve(context.Background())
 			require.NoError(t, err)
@@ -551,7 +551,7 @@ func TestGitHubAppAuth_Init(t *testing.T) {
 			r := tt.retriever
 			assert.Equal(t, retriever.RetrieverNotReady, r.Status())
 
-			err := r.Init(context.Background(), slog.New(slog.DiscardHandler))
+			err := r.Init(context.Background(), slog.New(slog.DiscardHandler), nil)
 			if tt.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.wantErr)

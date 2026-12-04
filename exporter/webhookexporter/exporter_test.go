@@ -116,7 +116,7 @@ func TestExporter_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	exp := webhookexporter.Exporter{}
-	assert.True(t, exp.IsBulk(), "DeprecatedExporterV1 is a bulk exporter")
+	assert.True(t, exp.IsBulk(), "the exporter is a bulk exporter")
 }
 
 func TestExporter_Export(t *testing.T) {

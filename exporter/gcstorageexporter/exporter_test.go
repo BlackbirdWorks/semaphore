@@ -271,7 +271,7 @@ func runExportCase(t *testing.T, tt *exportCase) {
 		},
 	}
 
-	// init DeprecatedExporterV1
+	// init the exporter
 	gcsExp := gcstorageexporter.Exporter{
 		Bucket: tt.fields.Bucket,
 		Options: []option.ClientOption{

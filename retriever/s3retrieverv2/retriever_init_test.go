@@ -119,7 +119,7 @@ func TestRetriever_Init_defaultClients(t *testing.T) {
 				ctx = nil
 			}
 
-			err := r.Init(ctx, slog.New(slog.DiscardHandler))
+			err := r.Init(ctx, slog.New(slog.DiscardHandler), nil)
 			if tt.wantErr {
 				require.Error(t, err)
 				assert.Equal(t, retriever.RetrieverError, r.Status())

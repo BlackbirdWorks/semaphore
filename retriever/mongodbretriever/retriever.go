@@ -37,7 +37,7 @@ type Retriever struct {
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
-func (r *Retriever) Init(ctx context.Context, logger *slog.Logger) error {
+func (r *Retriever) Init(ctx context.Context, logger *slog.Logger, _ *string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 

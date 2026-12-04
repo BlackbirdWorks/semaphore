@@ -59,7 +59,7 @@ func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
-func (r *Retriever) Init(_ context.Context, _ *slog.Logger) error {
+func (r *Retriever) Init(_ context.Context, _ *slog.Logger, _ *string) error {
 	r.status = retriever.RetrieverNotReady
 
 	err := r.ensureHTTPClient()

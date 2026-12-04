@@ -107,9 +107,7 @@ func (m *storeManager) Stop(context.Context) error {
 	m.mu.Unlock()
 
 	export := func(ctx context.Context, batch []exporter.ExportableEvent) error {
-		exp, _ := m.cfg.Exporter.(exporter.Exporter)
-
-		return exp.Export(ctx, nil, batch)
+		return m.cfg.Exporter.Export(ctx, nil, batch)
 	}
 
 	batches, ok := store.(batchStore)

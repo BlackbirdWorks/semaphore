@@ -16,15 +16,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
-	deprecatedExporter = "deprecated exporter"
-	slowConsumer       = "slow-consumer"
+	slowConsumer = "slow-consumer"
 )
 
 var errError = errors.New("error")
@@ -76,59 +74,6 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 	assert.Equal(t, "error while exporting the pending events error=error\n", string(logContent))
 }
 
-func TestDataExporterFlush_TriggerErrorIfNotKnowType(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name        string
-		exporter    mock.ExporterMock
-		expectedLog string
-	}{
-		{
-			name:     deprecatedExporter,
-			exporter: &mock.ExporterDeprecated{},
-			expectedLog: "error while exporting the pending events error=trying to send unknown object to the exporter " +
-				"(deprecated)\n",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			evStore := mock.NewEventStore[testhelpers.ExportableMockEvent]()
-			for range 100 {
-				evStore.Add(testhelpers.NewExportableMockEvent(fixtures.KindFeature))
-			}
-
-			logFile, _ := os.CreateTemp(t.TempDir(), "")
-			textHandler := slogutil.PlainHandler{Writer: logFile}
-			logger := slog.New(&textHandler)
-
-			defer func() { _ = os.Remove(logFile.Name()) }()
-
-			exporterMock := tt.exporter
-			exp := exporter.NewDataExporter[testhelpers.ExportableMockEvent](
-				exporter.Config{
-					Exporter:         exporterMock,
-					FlushInterval:    0,
-					MaxEventInMemory: 0,
-				},
-				"id-consumer",
-				evStore,
-				logger,
-			)
-
-			exp.Flush(context.Background())
-			// flush should error and not return any event
-			assert.Empty(t, exporterMock.GetExportedEvents())
-
-			logContent, _ := os.ReadFile(logFile.Name())
-			assert.Equal(t, tt.expectedLog, string(logContent))
-		})
-	}
-}
-
 func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 	t.Parallel()
 
@@ -141,13 +86,6 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 			name:        "classic exporter",
 			exporter:    &mock.Exporter{Err: errError, ExpectedNumberErr: 1},
 			expectedLog: "error while exporting the pending events error=error while exporting data: error\n",
-		},
-		{
-			name:     deprecatedExporter,
-			exporter: &mock.ExporterDeprecated{Err: errError, ExpectedNumberErr: 1},
-			expectedLog: "You are using an exporter with the old logger.Please update your custom exporter to comply to th" +
-				"e new Exporter interface.\nerror while exporting the pending events " +
-				"error=error while exporting data (deprecated): error\n",
 		},
 	}
 

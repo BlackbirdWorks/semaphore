@@ -155,7 +155,7 @@ type countingExporter struct {
 	panicLogged  atomic.Bool
 }
 
-// IsBulk implements [exporter.CommonExporter].
+// IsBulk implements [exporter.Exporter].
 func (c *countingExporter) IsBulk() bool { return c.inner.IsBulk() }
 
 // String implements [fmt.Stringer]: the wrapper holds an exporter and secrets, it prints neither.

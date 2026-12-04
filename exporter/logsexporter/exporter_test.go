@@ -132,7 +132,7 @@ func TestLog_Export(t *testing.T) {
 				return
 			}
 
-			require.NoError(t, err, "DeprecatedExporterV1 should not throw errors")
+			require.NoError(t, err, "the exporter should not throw errors")
 
 			logContent, _ := os.ReadFile(logFile.Name())
 			assert.Regexp(t, tt.expectedLog, string(logContent))

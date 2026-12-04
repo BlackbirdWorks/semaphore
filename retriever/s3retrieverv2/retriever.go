@@ -85,7 +85,7 @@ type Retriever struct {
 // Pattern, Recursive) and the logger are unchanged, otherwise it starts clean.
 // The S3 clients are only built once: AwsConfig and S3ClientOptions changed after a first Init
 // are ignored until Shutdown.
-func (s *Retriever) Init(ctx context.Context, logger *slog.Logger) error {
+func (s *Retriever) Init(ctx context.Context, logger *slog.Logger, _ *string) error {
 	ctx = nilguard.ContextOrBackground(ctx)
 
 	s.status = retriever.RetrieverNotReady

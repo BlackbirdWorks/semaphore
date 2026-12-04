@@ -51,16 +51,6 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 			mockExporter: &mock.Exporter{Bulk: true},
 			wantExported: 1,
 		},
-		{
-			name:         "flushTime: deprecated exporter",
-			mockExporter: &mock.ExporterDeprecated{Bulk: true},
-			wantExported: 1,
-		},
-		{
-			name:         "flushTime: deprecated exporter v2",
-			mockExporter: &mock.ExporterDeprecatedV2{Bulk: true},
-			wantExported: 1,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -128,16 +118,6 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 			mockExporter: &mock.Exporter{Bulk: true},
 			wantExported: 100,
 		},
-		{
-			name:         "flushWithNumberOfEvents: deprecated exporter",
-			mockExporter: &mock.ExporterDeprecated{Bulk: true},
-			wantExported: 100,
-		},
-		{
-			name:         "flushWithNumberOfEvents: deprecated exporter v2",
-			mockExporter: &mock.ExporterDeprecatedV2{Bulk: true},
-			wantExported: 100,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -200,16 +180,6 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 		{
 			name:         "classic exporter",
 			mockExporter: &mock.Exporter{Bulk: true},
-			wantExported: 100000,
-		},
-		{
-			name:         deprecatedExporter,
-			mockExporter: &mock.ExporterDeprecated{Bulk: true},
-			wantExported: 100000,
-		},
-		{
-			name:         "deprecated exporter v2",
-			mockExporter: &mock.ExporterDeprecatedV2{Bulk: true},
 			wantExported: 100000,
 		},
 	}

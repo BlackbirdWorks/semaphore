@@ -532,10 +532,9 @@ Pick the form that reads best for the port.
   implementation has it (an absent check is not the same as a check that does nothing).
   - Example: `segment.Provider` has `Capabilities() segment.Capabilities`; a provider with none embeds
     `segment.NoCapabilities`. `service.FlagSet`, `service.FlagSetResolver` and `service.Monitoring` do the same.
-- A dispatch on the generation of a contract that user code implements (the three `Init` signatures of a retriever,
-  the three generations of an exporter) is made in one place (`retriever.Adapt`) and is in the kept list. So are the
-  two optional capabilities of the one-method retriever port (`CommonInitializableRetriever`, `FormatHinter`): user
-  code implements the port, so it cannot gain a method or a capabilities struct.
+- The two optional capabilities of the one-method retriever port (the lifecycle `InitializableRetriever`,
+  `FormatHinter`) are looked up in one place (`retriever.Adapt`) and are in the kept list: user code implements the
+  port, so it cannot gain a method or a capabilities struct. Each port has one interface and no versions of it.
 - Add `var _ Port = (*Impl)(nil)` next to every implementation.
 - No reflection and no `any` to look for the capability.
 
@@ -607,9 +606,6 @@ standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not fl
 - The allow-list names a type by package name and type name (`capabilities.Cap`). Two interfaces with the same package
   name and type name asserted in one function of one file cannot be told apart. This needs a contrived layout.
 - A file with `import "C"` is not listed with `CGO_ENABLED=0` and so is not scanned. The module has none; keep it so.
-- Version dispatch is a kept exception: the type switch of `dataExporterImpl.sendEvents` on the union type
-  `CommonExporter` chooses between three generations of the exporter contract. It is not an optional capability, and
-  has an allow-list entry with that reason.
 - Type switches and assertions in test files are not checked: tests may use them.
 
 #### The `flagspec` package after publishing went away

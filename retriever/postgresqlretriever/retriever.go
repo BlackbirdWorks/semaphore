@@ -235,4 +235,4 @@ func (r *Retriever) getFlagset() string {
 }
 
 // compile-time check of the interface implemented by the type.
-var _ retriever.InitializableRetrieverWithFlagset = (*Retriever)(nil)
+var _ retriever.InitializableRetriever = (*Retriever)(nil)

@@ -81,7 +81,7 @@ func scenarioGoff(t *testing.T, server *realMongo, reader string) {
 
 	// the retriever of GO Feature Flag gives the same flags, with the _id of each document in the definition
 	old := &mongodbretriever.Retriever{URI: reader, Database: database, Collection: "goff"}
-	require.NoError(t, old.Init(t.Context(), nilguard.Discard()))
+	require.NoError(t, old.Init(t.Context(), nilguard.Discard(), nil))
 
 	t.Cleanup(func() { _ = old.Shutdown(t.Context()) })
 

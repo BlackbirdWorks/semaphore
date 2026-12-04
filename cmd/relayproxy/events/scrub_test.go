@@ -158,10 +158,7 @@ func TestNewExporterDef(t *testing.T) {
 				exporter.Config{},
 				secrets...)
 
-			wrapper, ok := def.Config.Exporter.(exporter.Exporter)
-			require.True(t, ok)
-
-			err := wrapper.Export(context.Background(), nil, nil)
+			err := def.Config.Exporter.Export(context.Background(), nil, nil)
 			require.Error(t, err)
 			assert.Equal(t, tt.want, err.Error())
 			require.ErrorIs(t, err, errRemote, "the cause is still reachable")

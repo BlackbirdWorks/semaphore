@@ -52,7 +52,7 @@ func (r *contextRecordingRetriever) Retrieve(ctx context.Context) ([]byte, error
 	return []byte("flag:\n  variations:\n    on: true\n    off: false\n  defaultRule:\n    variation: on\n"), nil
 }
 
-func (r *contextRecordingRetriever) Init(ctx context.Context, _ *slog.Logger) error {
+func (r *contextRecordingRetriever) Init(ctx context.Context, _ *slog.Logger, _ *string) error {
 	r.initNonNil = ctx != nil
 	if ctx != nil {
 		r.initVal = ctx.Value(r.key)

@@ -135,8 +135,7 @@ func TestExporterFlushSpan(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, built, 1)
 
-			exp, ok := built[0].Config.Exporter.(exporter.Exporter)
-			require.True(t, ok)
+			exp := built[0].Config.Exporter
 
 			err = exp.Export(t.Context(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{ev(1)})
 			if tt.wantStatus == codes.Error {
@@ -336,8 +335,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 
 			inner[*azureexporter.Exporter](t, &built[0]).ServiceURL = server.URL + "/acct"
 
-			exp, ok := built[0].Config.Exporter.(exporter.Exporter)
-			require.True(t, ok)
+			exp := built[0].Config.Exporter
 
 			err = exp.Export(t.Context(), slog.New(slog.DiscardHandler), []exporter.ExportableEvent{ev(1)})
 			if tt.wantStatus == codes.Error {

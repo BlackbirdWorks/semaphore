@@ -3,7 +3,6 @@ package retriever
 import (
 	"context"
 	"errors"
-	"log"
 	"log/slog"
 )
 
@@ -32,30 +31,17 @@ type FormatHinter interface {
 	OutputFormat() string
 }
 
-// InitializableRetrieverLegacy is an extended version of the retriever that can be initialized and shutdown.
-type InitializableRetrieverLegacy interface {
-	CommonInitializableRetriever
-	Init(ctx context.Context, logger *log.Logger) error
-}
-
-// InitializableRetriever is an extended version of the retriever that can be initialized and shutdown.
+// InitializableRetriever is the one interface of a retriever that has a lifecycle: it is initialised before its first
+// Retrieve, reports whether it may be used and is shut down at the end. A retriever that needs none of this
+// implements [Retriever] only; it is then initialised and shut down by doing nothing, and is always ready.
 type InitializableRetriever interface {
-	CommonInitializableRetriever
-	Init(ctx context.Context, logger *slog.Logger) error
-}
-
-// InitializableRetrieverWithFlagset is an extended version of the retriever that can be initialized and shutdown.
-// It is used to initialize the retriever with a specific flagset.
-type InitializableRetrieverWithFlagset interface {
-	CommonInitializableRetriever
-	Init(ctx context.Context, logger *slog.Logger, flagset *string) error
-}
-
-// CommonInitializableRetriever is the common interface for all versions of
-// retrievers that can be initialized and shutdown.
-type CommonInitializableRetriever interface {
 	Retriever
+	// Init prepares the retriever. It logs through logger. The flagset is the name of the flag set that the retriever
+	// loads for, or nil when it has none; a retriever that does not use it ignores it.
+	Init(ctx context.Context, logger *slog.Logger, flagset *string) error
+	// Shutdown releases what Init acquired.
 	Shutdown(ctx context.Context) error
+	// Status tells whether the retriever may be used: a retriever that is not ready is skipped.
 	Status() Status
 }
 

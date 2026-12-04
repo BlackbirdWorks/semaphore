@@ -85,7 +85,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 			require.NoError(t, err)
 
 			tt.retriever.ServiceURL = fmt.Sprintf("%s/%s", blobURL, azurite.AccountName)
-			err = tt.retriever.Init(context.Background(), slog.Default())
+			err = tt.retriever.Init(context.Background(), slog.Default(), nil)
 			require.NoError(t, err)
 
 			defer func() {
@@ -116,7 +116,7 @@ func TestInit(t *testing.T) {
 			AccountKey: azurite.AccountKey,
 			Object:     fixtures.FlagConfigFile,
 		}
-		err := retriever.Init(context.Background(), slog.Default())
+		err := retriever.Init(context.Background(), slog.Default(), nil)
 		assert.EqualError(t, err, "unable to connect to Azure Blob Storage, \"AccountName\" cannot be empty")
 	})
 

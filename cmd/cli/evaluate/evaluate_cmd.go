@@ -322,21 +322,15 @@ func runCheck(streams *helper.Streams, retrieverConf *retrieverconf.RetrieverCon
 	return nil
 }
 
-// initialize initialises the retriever, with the default flagset when it takes one. A retriever that cannot be
+// initialize initialises the retriever with the default flagset. A retriever that cannot be
 // initialised is left as it is.
 func initialize(ctx context.Context, r retriever.Retriever, logger *slog.Logger, flagset string) error {
-	managed := retriever.Adapt(r)
-
-	err := managed.Init(ctx, logger, &flagset)
-	if err == nil {
-		return nil
+	err := retriever.Adapt(r).Init(ctx, logger, &flagset)
+	if err != nil {
+		return fmt.Errorf("impossible to init retriever: %w", err)
 	}
 
-	if managed.TakesFlagset() {
-		return fmt.Errorf("impossible to init flagset retriever: %w", err)
-	}
-
-	return fmt.Errorf("impossible to init retriever: %w", err)
+	return nil
 }
 
 func parseHTTPHeaders(headers []string) map[string][]string {

@@ -64,7 +64,7 @@ func Test_Redis_Retrieve(t *testing.T) {
 				Prefix:  tt.prefix,
 			}
 
-			err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler))
+			err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler), nil)
 			require.NoError(t, err)
 
 			defer func() {
@@ -140,7 +140,7 @@ func Test_Redis_Retrieve_ScanError(t *testing.T) {
 
 	retriever := redisretriever.Retriever{Options: options}
 
-	err := retriever.Init(context.Background(), slog.New(slog.DiscardHandler))
+	err := retriever.Init(context.Background(), slog.New(slog.DiscardHandler), nil)
 	require.NoError(t, err)
 
 	defer func() {
@@ -185,7 +185,7 @@ func TestRedisShutdown(t *testing.T) {
 			Options: options,
 		}
 
-		err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler))
+		err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler), nil)
 		require.NoError(t, err)
 		assert.Equal(t, ret.RetrieverReady, retriever.Status())
 
@@ -213,7 +213,7 @@ func TestRedisShutdown(t *testing.T) {
 			Options: options,
 		}
 
-		err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler))
+		err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler), nil)
 		require.NoError(t, err)
 		assert.Equal(t, ret.RetrieverReady, retriever.Status())
 
@@ -262,7 +262,7 @@ func TestRedisShutdown(t *testing.T) {
 		}
 
 		// Init should fail and set error status
-		err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler))
+		err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler), nil)
 		require.Error(t, err)
 		assert.Equal(t, ret.RetrieverError, retriever.Status())
 
@@ -279,7 +279,7 @@ func TestRedisShutdown(t *testing.T) {
 			Options: options,
 		}
 
-		err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler))
+		err := retriever.Init(context.TODO(), slog.New(slog.DiscardHandler), nil)
 		require.NoError(t, err)
 		assert.Equal(t, ret.RetrieverReady, retriever.Status())
 

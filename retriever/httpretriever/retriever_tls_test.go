@@ -231,7 +231,7 @@ func TestRetriever_TLS(t *testing.T) {
 
 			var err error
 			if !tt.noInit {
-				err = r.Init(t.Context(), slog.New(slog.DiscardHandler))
+				err = r.Init(t.Context(), slog.New(slog.DiscardHandler), nil)
 			}
 
 			switch {

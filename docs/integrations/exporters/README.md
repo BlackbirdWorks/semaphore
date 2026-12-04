@@ -25,16 +25,30 @@ Every integration page below includes examples for both the **Relay Proxy** and 
 
 ## Custom exporter
 
-Implement `exporter.Exporter` to send events to a custom destination:
+Implement `exporter.Exporter`, the one interface of an exporter, to send events to a custom destination. `IsBulk` returns false to send each event as soon as it is produced, or true to batch events. `Export` receives the events and logs through the `*slog.Logger` it is given. A complete example:
 
 ```go
-type Exporter interface {
-  // Export sends collected events to the destination.
-  Export(context.Context, *slog.Logger, []ExportableEvent) error
-
-  // IsBulk returns false to stream each event immediately, or true to batch events.
-  IsBulk() bool
+// countExporter counts the events that it receives.
+type countExporter struct {
+	count atomic.Int64
 }
+
+// IsBulk is false: each event is sent as soon as it is produced.
+func (*countExporter) IsBulk() bool { return false }
+
+// Export receives the events. It logs through logger.
+func (e *countExporter) Export(ctx context.Context, logger *slog.Logger, events []exporter.ExportableEvent) error {
+	logger.InfoContext(ctx, "events received", slog.Int("events", len(events)))
+	e.count.Add(int64(len(events)))
+
+	return nil
+}
+```
+
+Pass it to the client in `Config.DataExporters`:
+
+```go
+ffclient.DataExporter{Exporter: &countExporter{}, FlushInterval: time.Minute}
 ```
 
 - `Export(...)` runs on the `AddEvent` caller's goroutine whenever `AddEvent` triggers a flush (immediately for non-bulk exporters, or when a bulk exporter hits its flush threshold—so a slow exporter can delay that caller), and in a background goroutine for `QueueEvents` or timer-triggered flushes.
