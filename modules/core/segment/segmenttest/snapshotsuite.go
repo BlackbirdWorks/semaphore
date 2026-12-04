@@ -63,7 +63,7 @@ const (
 	CaseSnapMemoryGuard     = "the-memory-guard-refuses-and-keeps-the-last-known-good"
 	CaseSnapGone            = "a-segment-gone-from-the-store-is-unknown-not-last-known-good"
 	CaseSnapNeverLoaded     = "a-holder-that-never-loaded-answers-unknown"
-	CaseSnapLargePulled   = "a-large-set-is-pulled-whole"
+	CaseSnapLargePulled     = "a-large-set-is-pulled-whole"
 )
 
 var (

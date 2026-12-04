@@ -20,16 +20,11 @@ const (
 )
 
 // Clock is the time source of the delay: a test drives it by hand to pin when a chunk is released.
-type Clock interface {
-	Now() time.Time
-	// NewTimer returns a timer that fires after d.
-	NewTimer(d time.Duration) Timer
-}
-
-// Timer is the part of [time.Timer] that the proxy uses.
-type Timer interface {
-	C() <-chan time.Time
-	Stop() bool
+type Clock struct {
+	// Now is the time at which a chunk is read and the one it is compared with.
+	Now func() time.Time
+	// After returns a channel that receives after d, and the function that stops the wait.
+	After func(d time.Duration) (<-chan time.Time, func() bool)
 }
 
 // Option changes how [Start] builds the proxy.
@@ -40,15 +35,16 @@ func WithClock(clock Clock) Option {
 	return func(p *Proxy) { p.clock = clock }
 }
 
-type realClock struct{}
+func realClock() Clock {
+	return Clock{
+		Now: time.Now,
+		After: func(d time.Duration) (<-chan time.Time, func() bool) {
+			timer := time.NewTimer(d)
 
-func (realClock) Now() time.Time { return time.Now() }
-
-func (realClock) NewTimer(d time.Duration) Timer { return realTimer{time.NewTimer(d)} }
-
-type realTimer struct{ *time.Timer }
-
-func (t realTimer) C() <-chan time.Time { return t.Timer.C }
+			return timer.C, timer.Stop
+		},
+	}
+}
 
 // Proxy forwards the connections that reach Addr to the target.
 type Proxy struct {
@@ -71,16 +67,16 @@ func Start(target string, opts ...Option) (*Proxy, error) {
 		return nil, fmt.Errorf("listen: %w", err)
 	}
 
-	p := &Proxy{listener: listener, conns: map[net.Conn]struct{}{}, done: make(chan struct{}), clock: realClock{}}
+	proxy := &Proxy{listener: listener, conns: map[net.Conn]struct{}{}, done: make(chan struct{}), clock: realClock()}
 
 	for _, opt := range opts {
-		opt(p)
+		opt(proxy)
 	}
 
-	p.target = target
-	p.wg.Go(p.accept)
+	proxy.target = target
+	proxy.wg.Go(proxy.accept)
 
-	return p, nil
+	return proxy, nil
 }
 
 // SetTarget changes the address that new connections are forwarded to (a server that came back on another port).
@@ -267,12 +263,12 @@ func (p *Proxy) pump(dst, src net.Conn) {
 func (p *Proxy) forward(dst net.Conn, queue <-chan held) {
 	for chunk := range queue {
 		if wait := chunk.due.Sub(p.clock.Now()); !chunk.due.IsZero() && wait > 0 {
-			timer := p.clock.NewTimer(wait)
+			fired, stop := p.clock.After(wait)
 
 			select {
-			case <-timer.C():
+			case <-fired:
 			case <-p.done:
-				timer.Stop()
+				stop()
 
 				return
 			}

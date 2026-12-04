@@ -97,24 +97,20 @@ func TestProxy_ForwardsBothWays(t *testing.T) {
 	assert.Equal(t, "ping\n", got)
 }
 
-// manualClock is a clock that only moves when the test advances it. It reports every read of the time and every timer
+// manualClock is a clock that only moves when the test advances it. It reports every read of the time and every wait
 // that was asked for, so a test waits for what the proxy did instead of for the wall clock.
 type manualClock struct {
-	reads  chan struct{}
-	asked  chan time.Duration
-	timers []*manualTimer
-	now    time.Time
-	mu     sync.Mutex
+	reads   chan struct{}
+	asked   chan time.Duration
+	now     time.Time
+	waiters []*manualWait
+	mu      sync.Mutex
 }
 
-type manualTimer struct {
+type manualWait struct {
 	fire chan time.Time
 	due  time.Time
 }
-
-func (m *manualTimer) C() <-chan time.Time { return m.fire }
-
-func (m *manualTimer) Stop() bool { return true }
 
 func newManualClock() *manualClock {
 	return &manualClock{
@@ -124,56 +120,88 @@ func newManualClock() *manualClock {
 	}
 }
 
-func (c *manualClock) Now() time.Time {
-	c.mu.Lock()
-	now := c.now
-	c.mu.Unlock()
+func (c *manualClock) clock() testproxy.Clock {
+	return testproxy.Clock{
+		Now: func() time.Time {
+			c.mu.Lock()
+			now := c.now
+			c.mu.Unlock()
 
-	c.reads <- struct{}{}
+			c.reads <- struct{}{}
 
-	return now
+			return now
+		},
+		After: func(length time.Duration) (<-chan time.Time, func() bool) {
+			c.mu.Lock()
+			wait := &manualWait{fire: make(chan time.Time, 1), due: c.now.Add(length)}
+			c.waiters = append(c.waiters, wait)
+			c.mu.Unlock()
+
+			c.asked <- length
+
+			return wait.fire, func() bool { return true }
+		},
+	}
 }
 
-func (c *manualClock) NewTimer(d time.Duration) testproxy.Timer {
-	c.mu.Lock()
-	timer := &manualTimer{fire: make(chan time.Time, 1), due: c.now.Add(d)}
-	c.timers = append(c.timers, timer)
-	c.mu.Unlock()
-
-	c.asked <- d
-
-	return timer
-}
-
-// advance moves the clock and fires the timers that are due.
+// advance moves the clock and fires the waits that are due.
 func (c *manualClock) advance(d time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	c.now = c.now.Add(d)
 
-	for _, timer := range c.timers {
-		if !timer.due.After(c.now) {
+	for _, wait := range c.waiters {
+		if !wait.due.After(c.now) {
 			select {
-			case timer.fire <- c.now:
+			case wait.fire <- c.now:
 			default:
 			}
 		}
 	}
 }
 
-// await receives from the channel; the bound only ends a hang, it is never what a passing run waits for.
-func await[T any](t *testing.T, ch <-chan T, what string) T {
+// The bound of a wait only ends a hang: it is never what a passing run waits for.
+func awaitBound(t *testing.T) <-chan time.Time {
+	t.Helper()
+
+	return time.After(ioBound * 4)
+}
+
+func (c *manualClock) awaitRead(t *testing.T) {
 	t.Helper()
 
 	select {
-	case got := <-ch:
-		return got
-	case <-time.After(ioBound * 4):
+	case <-c.reads:
+	case <-awaitBound(t):
+		require.FailNow(t, "the proxy never read the clock")
+	}
+}
+
+func (c *manualClock) awaitWait(t *testing.T, what string) time.Duration {
+	t.Helper()
+
+	select {
+	case d := <-c.asked:
+		return d
+	case <-awaitBound(t):
 		require.FailNow(t, "the proxy never did: "+what)
 	}
 
-	panic("unreachable")
+	return 0
+}
+
+func awaitLine(t *testing.T, lines <-chan string, what string) string {
+	t.Helper()
+
+	select {
+	case line := <-lines:
+		return line
+	case <-awaitBound(t):
+		require.FailNow(t, "the proxy never did: "+what)
+	}
+
+	return ""
 }
 
 // A delay is latency, not a rate: a chunk is due its delay after it was READ, also when another chunk is held at that
@@ -213,7 +241,7 @@ func TestProxy_DelayIsLatencyNotARate(t *testing.T) {
 
 	clock := newManualClock()
 
-	proxy, err := testproxy.Start(sink.Addr().String(), testproxy.WithClock(clock))
+	proxy, err := testproxy.Start(sink.Addr().String(), testproxy.WithClock(clock.clock()))
 	require.NoError(t, err)
 	t.Cleanup(proxy.Close)
 
@@ -223,7 +251,7 @@ func TestProxy_DelayIsLatencyNotARate(t *testing.T) {
 
 	_, err = conn.Write([]byte("a\n"))
 	require.NoError(t, err)
-	assert.Equal(t, delay, await(t, clock.asked, "hold chunk a"), "a is due its whole delay after it was read")
+	assert.Equal(t, delay, clock.awaitWait(t, "hold chunk a"), "a is due its whole delay after it was read")
 
 	clock.advance(delay / 2)
 
@@ -232,16 +260,16 @@ func TestProxy_DelayIsLatencyNotARate(t *testing.T) {
 
 	// reads of the clock: a stamped and checked by the forwarder (2), then b stamped on its arrival (the third)
 	for range 3 {
-		await(t, clock.reads, "read the clock")
+		clock.awaitRead(t)
 	}
 
 	clock.advance(delay / 2)
-	assert.Equal(t, "a\n", await(t, lines, "deliver a at T+delay"))
+	assert.Equal(t, "a\n", awaitLine(t, lines, "deliver a at T+delay"))
 
-	assert.Equal(t, delay/2, await(t, clock.asked, "hold chunk b"), "b is due T+50ms+delay: 50ms after a, not a delay")
+	assert.Equal(t, delay/2, clock.awaitWait(t, "hold chunk b"), "b is due T+50ms+delay: 50ms after a, not a delay")
 
 	clock.advance(delay / 2)
-	assert.Equal(t, "b\n", await(t, lines, "deliver b at T+150ms"))
+	assert.Equal(t, "b\n", awaitLine(t, lines, "deliver b at T+150ms"))
 }
 
 // Close does not wait for the chunks that are held: they are dropped, and the client sees the connection end.
