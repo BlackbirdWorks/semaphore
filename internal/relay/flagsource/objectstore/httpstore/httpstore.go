@@ -178,8 +178,8 @@ type Config struct {
 	KeyAsSegment bool
 }
 
-// tlsConfig is the TLS setting of the transport: TLS 1.2 or the version of the setting, and the system roots with the CA
-// bundle of the setting added.
+// tlsConfig is the TLS setting of the transport: TLS 1.2 or the version of the setting, and the system roots with
+// the CA bundle of the setting added.
 func tlsConfig(cfg *Config) (*tls.Config, error) {
 	tlsCfg := &tls.Config{MinVersion: max(cfg.MinTLSVersion, tls.VersionTLS12)}
 

@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,7 +55,7 @@ func allowedRuntimeParams() map[string]*regexp.Regexp {
 
 	return map[string]*regexp.Regexp{
 		"application_name": regexp.MustCompile(
-			`^[\x20-\x7e]{1,` + fmt.Sprint(applicationMax) + `}$`,
+			`^[\x20-\x7e]{1,` + strconv.Itoa(applicationMax) + `}$`,
 		),
 		"statement_timeout":                   timeout,
 		"lock_timeout":                        timeout,

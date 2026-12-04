@@ -30,6 +30,7 @@ const (
 	keyHandshake   = "tlsHandshakeTimeout"
 	keyReadBuffer  = "readBufferSize"
 	keyMaxConns    = "maxConnsPerHost"
+	keyMaxIdle     = "maxIdleConns"
 	keyWriteBuffer = "writeBufferSize"
 	bucketHost     = "bucket.s3.us-east-1.amazonaws.com"
 )
@@ -237,7 +238,7 @@ func TestFactory_ClientSectionKeepsTheGuards(t *testing.T) {
 	spec := testS3()
 	spec.Endpoint = srv.URL
 	spec.Client = map[string]any{keyHTTP: map[string]any{
-		"maxIdleConns": 1, "maxIdleConnsPerHost": 1, keyMaxConns: 1, keyIdle: "1s",
+		keyMaxIdle: 1, "maxIdleConnsPerHost": 1, keyMaxConns: 1, keyIdle: "1s",
 		keyHandshake: "1s", "expectContinueTimeout": "1s", keyKeepAlive: true,
 		"forceAttemptHTTP2": true, keyReadBuffer: 4096, keyWriteBuffer: 4096,
 	}}
@@ -269,7 +270,7 @@ func TestFactory_ClientSectionHTTPReachesTheTransport(t *testing.T) {
 	}{
 		{name: "default", wantConns: 1},
 		{name: "keep alives off", client: httpSection(map[string]any{keyKeepAlive: true}), wantConns: 3},
-		{name: "pool", client: httpSection(map[string]any{"maxIdleConns": 4, keyIdle: "1m"}), wantConns: 1},
+		{name: "pool", client: httpSection(map[string]any{keyMaxIdle: 4, keyIdle: "1m"}), wantConns: 1},
 	}
 
 	for _, tt := range tests {
@@ -303,6 +304,7 @@ func TestFactory_ClientSectionHTTPReachesTheTransport(t *testing.T) {
 					&s3.GetObjectInput{Bucket: aws.String("bucket"), Key: aws.String("k")},
 				)
 				require.NoError(t, getErr)
+
 				_, _ = io.Copy(io.Discard, out.Body)
 				require.NoError(t, out.Body.Close())
 			}
