@@ -172,3 +172,30 @@ func TestServer_Requests(t *testing.T) {
 	assert.EqualValues(t, 1, fake.Counts().Bodies)
 	assert.EqualValues(t, 1, fake.Counts().NotModified)
 }
+
+func TestServer_Installation(t *testing.T) {
+	t.Parallel()
+
+	fake := githubfake.New("/api/v3", "acme/flags", "main")
+	fake.Installation(7, func(jwt string) (int, string) { return http.StatusCreated, `{"jwt":"` + jwt + `"}` })
+
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+
+	post := func(path, auth string) int {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+path, http.NoBody)
+		require.NoError(t, err)
+
+		req.Header.Set("Authorization", auth)
+
+		resp, err := testclient.New(t).Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+
+		return resp.StatusCode
+	}
+
+	assert.Equal(t, http.StatusCreated, post("/api/v3/app/installations/7/access_tokens", "Bearer the-jwt"))
+	assert.Equal(t, http.StatusNotFound, post("/api/v3/app/installations/8/access_tokens", "Bearer other"))
+	assert.Equal(t, []string{"the-jwt"}, fake.Exchanges(), "only the exchange of the installation is recorded")
+}

@@ -10,9 +10,13 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"log/slog"
+	"maps"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -80,26 +84,28 @@ type appEnv struct {
 	store     *httpstore.Store
 	fake      *githubfake.Server
 	key       *rsa.PrivateKey
-	pem       string
 	clock     *appClock
+	pem       string
 	exchanged atomic.Int64
 	fail      atomic.Int64
 	lifetime  time.Duration
 }
 
-func (e *appEnv) token(n int64) string { return appTokenMarker + strconv.FormatInt(n, 10) }
+func appToken(n int64) string { return appTokenMarker + strconv.FormatInt(n, 10) }
 
 // issue is the fake GitHub: a token per exchange, or the failing status while fail is set.
 func (e *appEnv) issue(string) (int, string) {
-	n := e.exchanged.Add(1)
+	count := e.exchanged.Add(1)
 
 	if status := e.fail.Load(); status != 0 {
 		return int(status), `{"message":"` + appBodyMarker + `"}`
 	}
 
-	e.fake.RequireToken(e.token(n))
+	e.fake.RequireToken(appToken(count))
 
-	return 201, fmt.Sprintf(`{"token":%q,"expires_at":%q}`, e.token(n), e.clock.Now().Add(e.lifetime).Format(time.RFC3339))
+	expires := e.clock.Now().Add(e.lifetime).Format(time.RFC3339)
+
+	return 201, fmt.Sprintf(`{"token":%q,"expires_at":%q}`, appToken(count), expires)
 }
 
 func startApp(t *testing.T, prefix string, mod func(*httpstore.GitHubConfig)) *appEnv {
@@ -159,7 +165,7 @@ func TestGitHubApp_ExchangesOnceAndReuses(t *testing.T) {
 			require.Len(t, env.fake.Exchanges(), 1, "one exchange for three reads")
 
 			for _, req := range env.fake.Requests() {
-				assert.Equal(t, "Bearer "+env.token(1), req.Authorization)
+				assert.Equal(t, "Bearer "+appToken(1), req.Authorization)
 			}
 		})
 	}
@@ -190,13 +196,28 @@ func TestGitHubApp_JWT(t *testing.T) {
 
 			var claims jwt.RegisteredClaims
 
-			parsed, err := jwt.ParseWithClaims(sent[0], &claims, func(*jwt.Token) (any, error) { return &key.PublicKey, nil },
-				jwt.WithValidMethods([]string{"RS256"}), jwt.WithTimeFunc(env.clock.Now))
+			parsed, err := jwt.ParseWithClaims(
+				sent[0],
+				&claims,
+				func(*jwt.Token) (any, error) { return &key.PublicKey, nil },
+				jwt.WithValidMethods([]string{"RS256"}),
+				jwt.WithTimeFunc(env.clock.Now),
+			)
 			require.NoError(t, err)
 			assert.True(t, parsed.Valid)
 			assert.Equal(t, strconv.FormatInt(appID, 10), claims.Issuer)
-			assert.Equal(t, env.clock.Now().Add(-time.Minute).Unix(), claims.IssuedAt.Unix(), "iat is backdated by a minute")
-			assert.Equal(t, env.clock.Now().Add(9*time.Minute).Unix(), claims.ExpiresAt.Unix(), "exp is within 10 minutes")
+			assert.Equal(
+				t,
+				env.clock.Now().Add(-time.Minute).Unix(),
+				claims.IssuedAt.Unix(),
+				"iat is backdated by a minute",
+			)
+			assert.Equal(
+				t,
+				env.clock.Now().Add(9*time.Minute).Unix(),
+				claims.ExpiresAt.Unix(),
+				"exp is within 10 minutes",
+			)
 		})
 	}
 }
@@ -222,7 +243,7 @@ func TestGitHubApp_RefreshesBeforeExpiry(t *testing.T) {
 	require.Len(t, env.fake.Exchanges(), 2, "the token is renewed in the margin before it expires")
 
 	reqs := env.fake.Requests()
-	assert.Equal(t, "Bearer "+env.token(2), reqs[len(reqs)-1].Authorization)
+	assert.Equal(t, "Bearer "+appToken(2), reqs[len(reqs)-1].Authorization)
 }
 
 func TestGitHubApp_SingleFlight(t *testing.T) {
@@ -314,8 +335,8 @@ func TestGitHubApp_ExchangeErrors(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		status     int
 		wantReason string
+		status     int
 		retryable  bool
 	}{
 		{name: "401", status: 401, wantReason: objectstore.ReasonDenied},
@@ -350,6 +371,7 @@ func TestGitHubApp_ExchangeAnswerNotAToken(t *testing.T) {
 	t.Parallel()
 
 	bodies := map[string]string{
+		"too large":         `{"token":"` + strings.Repeat("a", 70<<10) + `"}`,
 		"not json":          "<html>" + appBodyMarker + "</html>",
 		"no token":          `{"expires_at":"2099-01-01T00:00:00Z"}`,
 		"no expiry":         `{"token":"x"}`,
@@ -395,19 +417,33 @@ func TestGitHubConfig_StoreConfig_App(t *testing.T) {
 				AppID: 1, InstallationID: 2, AppPrivateKey: secret, Token: storekit.NewSecret("t"),
 			},
 		},
-		{name: "no app id", wantErr: httpstore.ErrGitHubAuth, cfg: httpstore.GitHubConfig{InstallationID: 2, AppPrivateKey: secret}},
-		{name: "no installation", wantErr: httpstore.ErrGitHubAuth, cfg: httpstore.GitHubConfig{AppID: 1, AppPrivateKey: secret}},
+		{
+			name: "no app id", wantErr: httpstore.ErrGitHubAuth,
+			cfg: httpstore.GitHubConfig{InstallationID: 2, AppPrivateKey: secret},
+		},
+		{
+			name: "no installation", wantErr: httpstore.ErrGitHubAuth,
+			cfg: httpstore.GitHubConfig{AppID: 1, AppPrivateKey: secret},
+		},
 		{name: "no key", wantErr: httpstore.ErrGitHubAuth, cfg: httpstore.GitHubConfig{AppID: 1, InstallationID: 2}},
 		{name: "only a key", wantErr: httpstore.ErrGitHubAuth, cfg: httpstore.GitHubConfig{AppPrivateKey: secret}},
 		{
-			name: "a key that is no PEM", wantErr: httpstore.ErrGitHubAppKey,
-			cfg: httpstore.GitHubConfig{AppID: 1, InstallationID: 2, AppPrivateKey: storekit.NewSecret("PLANTED-NOT-A-KEY")},
+			name:    "a key that is no PEM",
+			wantErr: httpstore.ErrGitHubAppKey,
+			cfg: httpstore.GitHubConfig{
+				AppID:          1,
+				InstallationID: 2,
+				AppPrivateKey:  storekit.NewSecret("PLANTED-NOT-A-KEY"),
+			},
 		},
 		{
 			name: "a PEM that is no key", wantErr: httpstore.ErrGitHubAppKey,
 			cfg: httpstore.GitHubConfig{
-				AppID: 1, InstallationID: 2,
-				AppPrivateKey: storekit.NewSecret(string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")}))),
+				AppID:          1,
+				InstallationID: 2,
+				AppPrivateKey: storekit.NewSecret(
+					string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("x")})),
+				),
 			},
 		},
 	}
@@ -459,8 +495,8 @@ func TestGitHubApp_NeverShowsSecrets(t *testing.T) {
 
 	tests := []struct {
 		setup func(env *appEnv)
-		name  string
 		step  func(env *appEnv)
+		name  string
 	}{
 		{name: "a good exchange", setup: func(*appEnv) {}},
 		{name: "401 at the exchange", setup: func(e *appEnv) { e.fail.Store(401) }},
@@ -468,7 +504,10 @@ func TestGitHubApp_NeverShowsSecrets(t *testing.T) {
 		{
 			name: "malformed answer",
 			setup: func(e *appEnv) {
-				e.fake.Installation(appInstall, func(string) (int, string) { return 201, appTokenMarker + "{" + appBodyMarker })
+				e.fake.Installation(
+					appInstall,
+					func(string) (int, string) { return 201, appTokenMarker + "{" + appBodyMarker },
+				)
 			},
 		},
 		{
@@ -501,71 +540,23 @@ func TestGitHubApp_NeverShowsSecrets(t *testing.T) {
 
 			tt.setup(env)
 
-			var errs []error
-
-			_, err := env.get(ctx)
-			errs = append(errs, err)
+			errs := []error{getErr(ctx, env)}
 
 			if tt.step != nil {
 				// the first read took a token; the step breaks the refresh
 				tt.step(env)
 
-				_, err = env.get(ctx)
-				errs = append(errs, err)
+				errs = append(errs, getErr(ctx, env))
 			}
 
 			pass.End()
 
-			var logged bytes.Buffer
+			outputs := printedOutputs(ctx, env, cfg, errs)
 
-			logger := slog.New(slog.NewJSONHandler(&logged, nil))
-			outputs := map[string]string{
-				"store": fmt.Sprintf("%v %+v %#v %s", env.store, env.store, env.store, env.store),
-				"cfg":   fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg),
-			}
-
-			for i, e := range errs {
-				if e != nil {
-					logger.LogAttrs(ctx, slog.LevelWarn, "the pass failed", slog.Any("err", e))
-
-					outputs["error"+strconv.Itoa(i)] = e.Error() + fmt.Sprintf("%+v", e)
-				}
-			}
-
-			logger.LogAttrs(ctx, slog.LevelInfo, "cfg", slog.Any("cfg", cfg), slog.Any("store", env.store))
-
-			outputs["log"] = logged.String()
-
-			for _, span := range sink.Ended() {
-				for _, kv := range span.Attributes() {
-					outputs["span "+span.Name()+" "+string(kv.Key)] = kv.Value.Emit()
-				}
-
-				for _, ev := range span.Events() {
-					outputs["event "+ev.Name] = ev.Name
-
-					for _, kv := range ev.Attributes {
-						outputs["event "+string(kv.Key)] = kv.Value.Emit()
-					}
-				}
-
-				outputs["status "+span.Name()] = span.Status().Description
-			}
-
-			markers := map[string]string{"token": appTokenMarker, "body": appBodyMarker}
-
-			for _, j := range env.fake.Exchanges() {
-				markers["jwt "+j[:12]] = j
-			}
-
-			for i, line := range bytes.Split([]byte(env.pem), []byte("\n")) {
-				if len(line) > 20 && !bytes.HasPrefix(line, []byte("-----")) {
-					markers["key line "+strconv.Itoa(i)] = string(line)
-				}
-			}
+			maps.Copy(outputs, spanTexts(sink))
 
 			for name, out := range outputs {
-				for marker, value := range markers {
+				for marker, value := range secretMarkers(env) {
 					assert.NotContains(t, out, value, name+" holds the "+marker)
 				}
 			}
@@ -573,6 +564,77 @@ func TestGitHubApp_NeverShowsSecrets(t *testing.T) {
 			assertExchangeSpanUnderPass(t, sink)
 		})
 	}
+}
+
+func getErr(ctx context.Context, env *appEnv) error {
+	_, err := env.get(ctx)
+
+	return err
+}
+
+// printedOutputs is every text the store, its setting and the errors print, and a log line that holds them.
+func printedOutputs(ctx context.Context, env *appEnv, cfg *httpstore.GitHubConfig, errs []error) map[string]string {
+	var logged bytes.Buffer
+
+	logger := slog.New(slog.NewJSONHandler(&logged, nil))
+	outputs := map[string]string{
+		"store dump": fmt.Sprintf("%v %+v %#v %s", env.store, env.store, env.store, env.store),
+		"cfg dump":   fmt.Sprintf("%v %+v %#v", cfg, cfg, cfg),
+	}
+
+	for i, err := range errs {
+		if err != nil {
+			logger.LogAttrs(ctx, slog.LevelWarn, "the pass failed", slog.Any("err", err))
+
+			outputs["error "+strconv.Itoa(i)] = err.Error() + fmt.Sprintf("%+v", err)
+		}
+	}
+
+	logger.LogAttrs(ctx, slog.LevelInfo, "setting", slog.Any("cfg", cfg), slog.Any("store", env.store))
+
+	outputs["log"] = logged.String()
+
+	return outputs
+}
+
+// spanTexts is every attribute, event and status text of the recorded spans.
+func spanTexts(sink *tracetest.SpanRecorder) map[string]string {
+	outputs := map[string]string{}
+
+	for _, span := range sink.Ended() {
+		for _, kv := range span.Attributes() {
+			outputs["span "+span.Name()+" "+string(kv.Key)] = kv.Value.String()
+		}
+
+		for _, ev := range span.Events() {
+			outputs["event "+ev.Name] = ev.Name
+
+			for _, kv := range ev.Attributes {
+				outputs["event "+string(kv.Key)] = kv.Value.String()
+			}
+		}
+
+		outputs["status "+span.Name()] = span.Status().Description
+	}
+
+	return outputs
+}
+
+// secretMarkers are the literal texts that must never appear: the token, the JWTs sent and each line of the key.
+func secretMarkers(env *appEnv) map[string]string {
+	markers := map[string]string{"token": appTokenMarker, "body": appBodyMarker}
+
+	for i, jwtText := range env.fake.Exchanges() {
+		markers["jwt "+strconv.Itoa(i)] = jwtText
+	}
+
+	for i, line := range strings.Split(env.pem, "\n") {
+		if len(line) > 20 && !strings.HasPrefix(line, "-----") {
+			markers["key line "+strconv.Itoa(i)] = line
+		}
+	}
+
+	return markers
 }
 
 // assertExchangeSpanUnderPass checks that the span of the exchange request has the pass span as its parent.
@@ -608,4 +670,142 @@ func assertExchangeSpanUnderPass(t *testing.T, sink *tracetest.SpanRecorder) {
 	}
 
 	assert.NotZero(t, posts, "the exchange has a client span, got %v", names)
+}
+
+// A failed first exchange is answered again at once, without a new exchange, until the wait is over.
+func TestGitHubApp_FailedFirstExchangeIsNotRepeatedAtOnce(t *testing.T) {
+	t.Parallel()
+
+	env := startApp(t, "", nil)
+	env.fail.Store(401)
+
+	_, first := env.get(t.Context())
+	require.ErrorIs(t, first, httpstore.ErrGitHubAppExchange)
+
+	_, second := env.get(t.Context())
+	require.ErrorIs(t, second, httpstore.ErrGitHubAppExchange)
+	assert.Len(t, env.fake.Exchanges(), 1, "one exchange for two reads")
+
+	env.clock.Advance(11 * time.Second)
+	env.fail.Store(0)
+
+	_, err := env.get(t.Context())
+	require.NoError(t, err)
+	assert.Len(t, env.fake.Exchanges(), 2)
+}
+
+// A read whose context ends during the exchange is interrupted, and the exchange is not held against the next read.
+func TestGitHubApp_InterruptedExchange(t *testing.T) {
+	t.Parallel()
+
+	env := startApp(t, "", nil)
+	entered, release := make(chan struct{}), make(chan struct{})
+
+	env.fake.Installation(appInstall, func(string) (int, string) {
+		close(entered)
+		<-release
+
+		return 500, ""
+	})
+	t.Cleanup(func() { close(release) })
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	go func() {
+		<-entered
+		cancel()
+	}()
+
+	_, err := env.get(ctx)
+
+	var fetch *objectstore.FetchError
+
+	require.ErrorAs(t, err, &fetch)
+	assert.True(t, fetch.Retryable)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+// The exchange of a GitHub that cannot be reached is a retryable transport error.
+func TestGitHubApp_ExchangeUnreachable(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(githubfake.New("", ghSlug, ghBranchMain))
+	endpoint := srv.URL
+
+	srv.Close()
+
+	_, key := appKey(t, false)
+	store, err := newGitHubStore(&httpstore.GitHubConfig{
+		RepositorySlug: ghSlug, Endpoint: endpoint, AppID: appID, InstallationID: appInstall,
+		AppPrivateKey: storekit.NewSecret(key),
+	})
+	require.NoError(t, err)
+
+	t.Cleanup(store.CloseIdleConnections)
+
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: appFile, Limit: httpLimit})
+
+	var fetch *objectstore.FetchError
+
+	require.ErrorAs(t, err, &fetch)
+	assert.True(t, fetch.Retryable)
+}
+
+// A caller that owns the credential sets Config.Authorize: its value is sent, and an error that is no fetch error is a
+// retryable one.
+func TestStore_Authorize(t *testing.T) {
+	t.Parallel()
+
+	log := &httpLog{}
+	srv := httptest.NewServer(logged(log, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("x"))
+	})))
+	t.Cleanup(srv.Close)
+
+	fail := &atomic.Bool{}
+	errPlanned := io.ErrUnexpectedEOF
+
+	store, err := httpstore.New(&httpstore.Config{
+		BaseURL: srv.URL,
+		Authorize: func(context.Context, *http.Client) (string, error) {
+			if fail.Load() {
+				return "", errPlanned
+			}
+
+			return "Bearer planned", nil
+		},
+	})
+	require.NoError(t, err)
+
+	t.Cleanup(store.CloseIdleConnections)
+
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "a", Limit: httpLimit})
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer planned", log.all()[0].header.Get("Authorization"))
+
+	fail.Store(true)
+
+	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "a", Limit: httpLimit})
+
+	var fetch *objectstore.FetchError
+
+	require.ErrorAs(t, err, &fetch)
+	require.ErrorIs(t, err, errPlanned)
+	assert.True(t, fetch.Retryable)
+	assert.Equal(t, 1, log.count(), "no request without the credential")
+}
+
+// The headers of a store, which carry the credential, print as a count in a log record.
+func TestHTTPHeaders_LogValue(t *testing.T) {
+	t.Parallel()
+
+	var logged bytes.Buffer
+
+	slog.New(slog.NewJSONHandler(&logged, nil)).LogAttrs(
+		t.Context(),
+		slog.LevelInfo, "setting", slog.Any("headers", httpstore.HTTPHeaders{"Authorization": "Bearer " + appTokenMarker}),
+	)
+
+	assert.NotContains(t, logged.String(), appTokenMarker)
+	assert.Contains(t, logged.String(), "headers")
 }

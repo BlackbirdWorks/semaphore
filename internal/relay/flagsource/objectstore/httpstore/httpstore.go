@@ -476,8 +476,8 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 // asFetchError keeps a fetch error and makes a retryable one of any other error.
 func asFetchError(err error) error {
-	var fetch *objectstore.FetchError
-	if errors.As(err, &fetch) {
+	_, ok := errors.AsType[*objectstore.FetchError](err)
+	if ok {
 		return err
 	}
 

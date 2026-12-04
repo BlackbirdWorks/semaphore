@@ -127,7 +127,7 @@ func TestGitHub_StoreApp(t *testing.T) {
 	const installToken = "ghs_APP-TOKEN"
 
 	fake := githubfake.New("", "acme/flags", "main")
-	fake.Put("sets/a.yaml", []byte("name: a\n"))
+	fake.Put(redisSetKey, []byte("name: a\n"))
 	fake.Installation(2, func(string) (int, string) {
 		fake.RequireToken(installToken)
 
@@ -138,7 +138,8 @@ func TestGitHub_StoreApp(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	opts := options(envMap{"KEY": keyPEM}, fileMap{})
-	doc := ghDocHead + "    endpoint: " + srv.URL + "\n    appId: 1\n    installationId: 2\n    appPrivateKey: {fromEnv: KEY}\n"
+	doc := ghDocHead + "    endpoint: " + srv.URL +
+		"\n    appId: 1\n    installationId: 2\n    appPrivateKey: {fromEnv: KEY}\n"
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
@@ -147,13 +148,15 @@ func TestGitHub_StoreApp(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "sets/a.yaml", Limit: 1 << 20})
+	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)
 	assert.Equal(t, "name: a\n", string(obj.Bytes))
 
 	// the key reference that does not resolve, and a key that is not a key, name the setting and never the value
 	for name, env := range map[string]envMap{"unset": {}, "not a key": {"KEY": "CANARY-NOT-A-KEY"}} {
-		_, err = storebuild.GitHub(cfg.Connections["gh"].Cloud.GitHub, options(env, fileMap{}), tracing.Providers{}, nil)
+		conn := cfg.Connections["gh"].Cloud.GitHub
+
+		_, err = storebuild.GitHub(conn, options(env, fileMap{}), tracing.Providers{}, nil)
 		require.Error(t, err, name)
 		assert.NotContains(t, err.Error(), "CANARY", name)
 	}

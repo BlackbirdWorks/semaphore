@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -20,6 +19,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 const (
@@ -32,6 +33,8 @@ const (
 	appRefreshMargin = 5 * time.Minute
 	// appRetryDelay is how long after a failed exchange no new exchange is tried: the failure is answered at once.
 	appRetryDelay = 10 * time.Second
+	// appMarginDivisor keeps the margin below half of the lifetime of a token that lives only a short time.
+	appMarginDivisor = 2
 	// appMaxBody bounds the body of an answer of the exchange.
 	appMaxBody = 64 << 10
 )
@@ -72,7 +75,8 @@ func parseAppKey(pemText string) (*rsa.PrivateKey, error) {
 		return nil, ErrGitHubAppKey
 	}
 
-	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	if err == nil {
 		return key, nil
 	}
 
@@ -81,8 +85,9 @@ func parseAppKey(pemText string) (*rsa.PrivateKey, error) {
 		return nil, ErrGitHubAppKey
 	}
 
-	if key, ok := parsed.(*rsa.PrivateKey); ok {
-		return key, nil
+	rsaKey, ok := parsed.(*rsa.PrivateKey)
+	if ok {
+		return rsaKey, nil
 	}
 
 	return nil, ErrGitHubAppKey
@@ -114,7 +119,7 @@ func (t *installationTokens) authorize(ctx context.Context, client *http.Client)
 	}
 
 	if ctx.Err() != nil {
-		return "", storekit.Interrupted(ctx.Err())
+		return "", fmt.Errorf("%w", storekit.Interrupted(ctx.Err()))
 	}
 
 	t.retryAt, t.lastErr = now.Add(appRetryDelay), err
@@ -148,7 +153,7 @@ func (t *installationTokens) exchange(ctx context.Context, client *http.Client, 
 
 	req.Header.Set("Authorization", "Bearer "+signed)
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", ghAPIVersion)
+	req.Header.Set("X-Github-Api-Version", ghAPIVersion)
 	req.Header.Set("User-Agent", storekit.UserAgent)
 
 	resp, err := client.Do(req)
@@ -181,27 +186,36 @@ func exchangeStatus(status int, hadToken bool) error {
 	}
 }
 
-// accept reads the answer of the exchange and holds the token. The error text never holds the body.
-func (t *installationTokens) accept(body io.Reader, now time.Time) error {
-	var answer struct {
-		Token     string    `json:"token"`
-		ExpiresAt time.Time `json:"expires_at"`
-	}
-
-	malformed := &objectstore.FetchError{
+// notAToken is the error of an answer that holds no usable installation token. It never holds the body.
+func notAToken() error {
+	return &objectstore.FetchError{
 		Err:    fmt.Errorf("%w: the answer is not an installation token", ErrGitHubAppExchange),
 		Reason: objectstore.ReasonError, Retryable: true,
 	}
+}
 
-	err := json.NewDecoder(io.LimitReader(body, appMaxBody)).Decode(&answer)
-	if err != nil || answer.Token == "" || !answer.ExpiresAt.After(now) ||
-		storekit.CheckHTTPHeaderValue(answer.Token) != nil || strings.TrimSpace(answer.Token) != answer.Token {
-		return malformed
+// accept reads the answer of the exchange and holds the token. The error text never holds the body.
+func (t *installationTokens) accept(body io.Reader, now time.Time) error {
+	var answer map[string]any
+
+	raw, err := boundedio.Read(body, appMaxBody)
+	if err != nil || jsonkit.Unmarshal(raw, &answer) != nil {
+		return notAToken()
 	}
 
-	life := answer.ExpiresAt.Sub(now)
-	t.token, t.expires = answer.Token, answer.ExpiresAt
-	t.refresh = answer.ExpiresAt.Add(-min(appRefreshMargin, life/2))
+	// the keys are the ones of the GitHub answer
+	token, _ := answer["token"].(string)
+	expiresText, _ := answer["expires_at"].(string)
+
+	expires, err := time.Parse(time.RFC3339, expiresText)
+	if err != nil || token == "" || !expires.After(now) || storekit.CheckHTTPHeaderValue(token) != nil ||
+		strings.TrimSpace(token) != token {
+		return notAToken()
+	}
+
+	life := expires.Sub(now)
+	t.token, t.expires = token, expires
+	t.refresh = expires.Add(-min(appRefreshMargin, life/appMarginDivisor))
 	t.retryAt, t.lastErr = time.Time{}, nil
 
 	return nil

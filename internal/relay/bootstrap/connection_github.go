@@ -29,13 +29,15 @@ type GitHubConnection struct {
 	// GithubToken is the access token, as a secret reference: a fine-grained personal access token with read access
 	// to Contents is enough. Without it only public repositories can be read.
 	GithubToken Secret `json:"githubToken,omitzero" yaml:"githubToken,omitempty"`
-	// AppID, InstallationID and AppPrivateKey are GitHub App authentication, instead of githubToken: set all three or
-	// none. The relay signs a JWT with the private key (PEM, as a secret reference: never inline in a flag set file),
-	// exchanges it for an installation token with read access to Contents, and renews that token in memory before it
-	// expires.
-	AppID          int64  `json:"appId,omitempty"          yaml:"appId,omitempty"`
-	InstallationID int64  `json:"installationId,omitempty" yaml:"installationId,omitempty"`
-	AppPrivateKey  Secret `json:"appPrivateKey,omitzero"   yaml:"appPrivateKey,omitempty"`
+	// AppPrivateKey is the private key of the GitHub App (PEM), as a secret reference: never inline in a flag set file.
+	// With AppID and InstallationID it is GitHub App authentication, instead of githubToken: set all three or none.
+	// The relay signs a JWT with the key, exchanges it for an installation token with read access to Contents, and
+	// renews that token in memory before it expires.
+	AppPrivateKey Secret `json:"appPrivateKey,omitzero" yaml:"appPrivateKey,omitempty"`
+	// AppID is the ID of the GitHub App.
+	AppID int64 `json:"appId,omitempty" yaml:"appId,omitempty"`
+	// InstallationID is the ID of the installation of the App on the repository.
+	InstallationID int64 `json:"installationId,omitempty" yaml:"installationId,omitempty"`
 }
 
 func (g *GitHubConnection) applyDefaults() {
@@ -81,6 +83,7 @@ func (g *GitHubConnection) validate(val *validator, path string) {
 // settings.
 func (g *GitHubConnection) validateAuth(val *validator, path string) {
 	set := 0
+
 	for _, given := range []bool{g.AppID != 0, g.InstallationID != 0, g.AppPrivateKey.IsSet()} {
 		if given {
 			set++
@@ -90,7 +93,8 @@ func (g *GitHubConnection) validateAuth(val *validator, path string) {
 	switch {
 	case set == 0:
 	case g.GithubToken.IsSet():
-		val.failf(path, ErrInvalidValue, "githubToken and the App settings (appId, installationId, appPrivateKey) are exclusive")
+		val.failf(path, ErrInvalidValue,
+			"githubToken and the App settings (appId, installationId, appPrivateKey) are exclusive")
 	case set < 3 || g.AppID < 0 || g.InstallationID < 0:
 		val.failf(path, ErrInvalidValue, "appId, installationId and appPrivateKey must all be set, with positive ids")
 	}

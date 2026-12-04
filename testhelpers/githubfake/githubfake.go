@@ -32,15 +32,15 @@ type Request struct {
 type Server struct {
 	files   *httpfake.Server
 	dirs    map[string]bool
+	issue   func(jwt string) (int, string)
 	root    string
 	apiURL  string
 	appBase string
-	issue   func(jwt string) (int, string)
-	jwts    []string
-	appMu   sync.Mutex
 	branch  string
-	seen    apifake.Journal[Request]
+	jwts    []string
 	gate    apifake.Gate
+	seen    apifake.Journal[Request]
+	appMu   sync.Mutex
 	dirMu   sync.Mutex
 }
 
@@ -111,21 +111,6 @@ func (s *Server) Exchanges() []string {
 	return append([]string(nil), s.jwts...)
 }
 
-func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
-	jwt, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-
-	s.appMu.Lock()
-	s.jwts = append(s.jwts, jwt)
-	issue := s.issue
-	s.appMu.Unlock()
-
-	status, body := issue(jwt)
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(body))
-}
-
 // Requests returns what the requests carried, in order.
 func (s *Server) Requests() []Request { return s.seen.All() }
 
@@ -176,4 +161,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		inner.URL.Path = "/" + path
 		s.files.ServeHTTP(w, inner)
 	}
+}
+
+func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
+	jwt, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+
+	s.appMu.Lock()
+	s.jwts = append(s.jwts, jwt)
+	issue := s.issue
+	s.appMu.Unlock()
+
+	status, body := issue(jwt)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(body))
 }
