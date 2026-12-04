@@ -2,6 +2,7 @@ package flagdef_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -90,6 +91,37 @@ type internalFlagValidCase struct {
 	fields   internalFlagValidFields
 	wantErr  assert.ErrorAssertionFunc
 	errorMsg string
+}
+
+// queryDialect is one of the two query languages of a rule, and the queries of the rows of the tests in it.
+type queryDialect struct {
+	nameSuffix string
+	userKey    string
+	notUser    string
+	company    string
+}
+
+func queryDialects() []queryDialect {
+	return []queryDialect{
+		{nameSuffix: "", userKey: keyEqUserKey, notUser: keyEqNotUser, company: "company eq \"semaphore\""},
+		{
+			nameSuffix: " (jsonLogic)", userKey: varKeyUserKey, notUser: varKeyNotUser,
+			company: `{"==":[{"var":"company"},"semaphore"]}`,
+		},
+	}
+}
+
+// forQueryDialects builds the row of one test in each query language: the row of the second is named like the first,
+// with " (jsonLogic)" after it.
+func forQueryDialects(build func(d queryDialect) internalFlagValueCase) []internalFlagValueCase {
+	dialects := queryDialects()
+	cases := make([]internalFlagValueCase, 0, len(dialects))
+
+	for _, d := range dialects {
+		cases = append(cases, build(d))
+	}
+
+	return cases
 }
 
 func runInternalFlagValueTests(t *testing.T, tests []internalFlagValueCase) {
@@ -343,623 +375,398 @@ func TestInternalFlag_Value(t *testing.T) {
 func TestInternalFlag_Value_Targeting(t *testing.T) {
 	t.Parallel()
 
-	runInternalFlagValueTests(t, []internalFlagValueCase{
-		{
-			name: "Should return the variation specified in the rule if rule match",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(true)),
-					variationB: new(any(false)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Name:            new(fixtures.RuleOne),
-						Query:           new(keyEqUserKey),
-						VariationResult: new(variationB),
+	runInternalFlagValueTests(t, slices.Concat(
+		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+			return internalFlagValueCase{
+				name: "Should return the variation specified in the rule if rule match" + d.nameSuffix,
+				flag: flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						variationA: new(any(true)),
+						variationB: new(any(false)),
+					},
+					Rules: &[]flagdef.Rule{
+						{
+							Name:            new(fixtures.RuleOne),
+							Query:           new(d.userKey),
+							VariationResult: new(variationB),
+						},
+					},
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new(variationA),
+					},
+					Metadata: &map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
 					},
 				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: false,
-				},
-			},
-			want: false,
-			want1: flagdef.ResolutionDetails{
-				Variant:   variationB,
-				Reason:    flagdef.ReasonTargetingMatch,
-				RuleIndex: new(0),
-				RuleName:  new(fixtures.RuleOne),
-				Cacheable: true,
-				Metadata: map[string]any{
-					fixtures.DescriptionField:  thisIsAFlag,
-					fixtures.IssueLink:         httpsIssueLinkGOFF,
-					fixtures.EvaluatedRuleName: fixtures.RuleOne,
-				},
-			},
-		},
-		{
-			name: "Should return the variation specified in the rule if rule match (jsonLogic)",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(true)),
-					variationB: new(any(false)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Name:            new(fixtures.RuleOne),
-						Query:           new(varKeyUserKey),
-						VariationResult: new(variationB),
+				args: internalFlagValueArgs{
+					flagName: fixtures.FlagKeyMy,
+					user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
+					flagContext: flagdef.Context{Service: flagdef.NewService(),
+						DefaultSdkValue: false,
 					},
 				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: false,
-				},
-			},
-			want: false,
-			want1: flagdef.ResolutionDetails{
-				Variant:   variationB,
-				Reason:    flagdef.ReasonTargetingMatch,
-				RuleIndex: new(0),
-				RuleName:  new(fixtures.RuleOne),
-				Cacheable: true,
-				Metadata: map[string]any{
-					fixtures.DescriptionField:  thisIsAFlag,
-					fixtures.IssueLink:         httpsIssueLinkGOFF,
-					fixtures.EvaluatedRuleName: fixtures.RuleOne,
-				},
-			},
-		},
-		{
-			name: "Should match the 2nd rule",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Name:            new(fixtures.RuleOne),
-						Query:           new(keyEqNotUser),
-						VariationResult: new(variationC),
-					},
-					{
-						Name:            new(fixtures.RuleTwo),
-						Query:           new(keyEqUserKey),
-						VariationResult: new(variationC),
+				want: false,
+				want1: flagdef.ResolutionDetails{
+					Variant:   variationB,
+					Reason:    flagdef.ReasonTargetingMatch,
+					RuleIndex: new(0),
+					RuleName:  new(fixtures.RuleOne),
+					Cacheable: true,
+					Metadata: map[string]any{
+						fixtures.DescriptionField:  thisIsAFlag,
+						fixtures.IssueLink:         httpsIssueLinkGOFF,
+						fixtures.EvaluatedRuleName: fixtures.RuleOne,
 					},
 				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueC,
-			want1: flagdef.ResolutionDetails{
-				Variant:   variationC,
-				Reason:    flagdef.ReasonTargetingMatch,
-				RuleIndex: new(1),
-				RuleName:  new(fixtures.RuleTwo),
-				Cacheable: true,
-				Metadata: map[string]any{
-					fixtures.DescriptionField:  thisIsAFlag,
-					fixtures.IssueLink:         httpsIssueLinkGOFF,
-					fixtures.EvaluatedRuleName: fixtures.RuleTwo,
-				},
-			},
-		},
-		{
-			name: "Should match the 2nd rule (jsonLogic)",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Name: new(fixtures.RuleOne),
-						Query: new(
-							varKeyNotUser,
-						),
-						VariationResult: new(variationC),
+			}
+		}),
+		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+			return internalFlagValueCase{
+				name: "Should match the 2nd rule" + d.nameSuffix,
+				flag: flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						variationA: new(any(valueAUnderscore)),
+						variationB: new(any(valueBUnderscore)),
+						variationC: new(any(valueC)),
 					},
-					{
-						Name:            new(fixtures.RuleTwo),
-						Query:           new(varKeyUserKey),
-						VariationResult: new(variationC),
+					Rules: &[]flagdef.Rule{
+						{
+							Name:            new(fixtures.RuleOne),
+							Query:           new(d.notUser),
+							VariationResult: new(variationC),
+						},
+						{
+							Name:            new(fixtures.RuleTwo),
+							Query:           new(d.userKey),
+							VariationResult: new(variationC),
+						},
+					},
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new(variationA),
+					},
+					Metadata: &map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
 					},
 				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
+				args: internalFlagValueArgs{
+					flagName: fixtures.FlagKeyMy,
+					user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
+					flagContext: flagdef.Context{Service: flagdef.NewService(),
+						DefaultSdkValue: valueDefault,
+					},
 				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
+				want: valueC,
+				want1: flagdef.ResolutionDetails{
+					Variant:   variationC,
+					Reason:    flagdef.ReasonTargetingMatch,
+					RuleIndex: new(1),
+					RuleName:  new(fixtures.RuleTwo),
+					Cacheable: true,
+					Metadata: map[string]any{
+						fixtures.DescriptionField:  thisIsAFlag,
+						fixtures.IssueLink:         httpsIssueLinkGOFF,
+						fixtures.EvaluatedRuleName: fixtures.RuleTwo,
+					},
 				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueC,
-			want1: flagdef.ResolutionDetails{
-				Variant:   variationC,
-				Reason:    flagdef.ReasonTargetingMatch,
-				RuleIndex: new(1),
-				RuleName:  new(fixtures.RuleTwo),
-				Cacheable: true,
-				Metadata: map[string]any{
-					fixtures.DescriptionField:  thisIsAFlag,
-					fixtures.IssueLink:         httpsIssueLinkGOFF,
-					fixtures.EvaluatedRuleName: fixtures.RuleTwo,
-				},
-			},
-		},
-	})
+			}
+		}),
+	))
 }
 
 func TestInternalFlag_Value_UnnamedAndFirstRule(t *testing.T) {
 	t.Parallel()
 
-	runInternalFlagValueTests(t, []internalFlagValueCase{
-		{
-			name: "Should match a rule with no name",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Query:           new(keyEqNotUser),
-						VariationResult: new(variationC),
+	runInternalFlagValueTests(t, slices.Concat(
+		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+			return internalFlagValueCase{
+				name: "Should match a rule with no name" + d.nameSuffix,
+				flag: flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						variationA: new(any(valueAUnderscore)),
+						variationB: new(any(valueBUnderscore)),
+						variationC: new(any(valueC)),
 					},
-					{
-						Query:           new(keyEqUserKey),
-						VariationResult: new(variationC),
+					Rules: &[]flagdef.Rule{
+						{
+							Query:           new(d.notUser),
+							VariationResult: new(variationC),
+						},
+						{
+							Query:           new(d.userKey),
+							VariationResult: new(variationC),
+						},
 					},
-				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueC,
-			want1: flagdef.ResolutionDetails{
-				Variant:   variationC,
-				Reason:    flagdef.ReasonTargetingMatch,
-				RuleIndex: new(1),
-				Cacheable: true,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-		},
-		{
-			name: "Should match a rule with no name (jsonLogic)",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Query: new(
-							varKeyNotUser,
-						),
-						VariationResult: new(variationC),
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new(variationA),
 					},
-					{
-						Query:           new(varKeyUserKey),
-						VariationResult: new(variationC),
+					Metadata: &map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
 					},
 				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueC,
-			want1: flagdef.ResolutionDetails{
-				Variant:   variationC,
-				Reason:    flagdef.ReasonTargetingMatch,
-				RuleIndex: new(1),
-				Cacheable: true,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-		},
-		{
-			name: "Should match only the first rule that apply (even if more than one can apply)",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-					variationD: new(any(valueD)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Query:           new(keyEqNotUser),
-						VariationResult: new(variationC),
-					},
-					{
-						Query:           new("company eq \"semaphore\""),
-						VariationResult: new(variationD),
-					},
-					{
-						Query:           new(keyEqUserKey),
-						VariationResult: new(variationC),
+				args: internalFlagValueArgs{
+					flagName: fixtures.FlagKeyMy,
+					user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
+					flagContext: flagdef.Context{Service: flagdef.NewService(),
+						DefaultSdkValue: valueDefault,
 					},
 				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
-					AddCustom(fixtures.UserCompany, semaphore).
-					Build(),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueD,
-			want1: flagdef.ResolutionDetails{
-				Variant:   variationD,
-				Reason:    flagdef.ReasonTargetingMatch,
-				RuleIndex: new(1),
-				Cacheable: true,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-		},
-		{
-			name: "Should match only the first rule that apply (even if more than one can apply) (jsonLogic)",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-					variationD: new(any(valueD)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Query: new(
-							varKeyNotUser,
-						),
-						VariationResult: new(variationC),
-					},
-					{
-						Query: new(
-							`{"==":[{"var":"company"},"semaphore"]}`,
-						),
-						VariationResult: new(variationD),
-					},
-					{
-						Query:           new(varKeyUserKey),
-						VariationResult: new(variationC),
+				want: valueC,
+				want1: flagdef.ResolutionDetails{
+					Variant:   variationC,
+					Reason:    flagdef.ReasonTargetingMatch,
+					RuleIndex: new(1),
+					Cacheable: true,
+					Metadata: map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
 					},
 				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
+			}
+		}),
+		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+			return internalFlagValueCase{
+				name: "Should match only the first rule that apply (even if more than one can apply)" + d.nameSuffix,
+				flag: flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						variationA: new(any(valueAUnderscore)),
+						variationB: new(any(valueBUnderscore)),
+						variationC: new(any(valueC)),
+						variationD: new(any(valueD)),
+					},
+					Rules: &[]flagdef.Rule{
+						{
+							Query:           new(d.notUser),
+							VariationResult: new(variationC),
+						},
+						{
+							Query:           new(d.company),
+							VariationResult: new(variationD),
+						},
+						{
+							Query:           new(d.userKey),
+							VariationResult: new(variationC),
+						},
+					},
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new(variationA),
+					},
+					Metadata: &map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
 				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
+				args: internalFlagValueArgs{
+					flagName: fixtures.FlagKeyMy,
+					user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
+						AddCustom(fixtures.UserCompany, semaphore).
+						Build(),
+					flagContext: flagdef.Context{Service: flagdef.NewService(),
+						DefaultSdkValue: valueDefault,
+					},
 				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
-					AddCustom(fixtures.UserCompany, semaphore).
-					Build(),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
+				want: valueD,
+				want1: flagdef.ResolutionDetails{
+					Variant:   variationD,
+					Reason:    flagdef.ReasonTargetingMatch,
+					RuleIndex: new(1),
+					Cacheable: true,
+					Metadata: map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
 				},
-			},
-			want: valueD,
-			want1: flagdef.ResolutionDetails{
-				Variant:   variationD,
-				Reason:    flagdef.ReasonTargetingMatch,
-				RuleIndex: new(1),
-				Cacheable: true,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-		},
-	})
+			}
+		}),
+	))
 }
 
 func TestInternalFlag_Value_DisabledAndInvalidRules(t *testing.T) {
 	t.Parallel()
 
-	runInternalFlagValueTests(t, []internalFlagValueCase{
-		{
-			name: "Should ignore a rule that is disabled",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-					variationD: new(any(valueD)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Query:           new(keyEqNotUser),
-						VariationResult: new(variationC),
+	runInternalFlagValueTests(t, slices.Concat(
+		[]internalFlagValueCase{
+			{
+				name: "Should ignore a rule that is disabled",
+				flag: flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						variationA: new(any(valueAUnderscore)),
+						variationB: new(any(valueBUnderscore)),
+						variationC: new(any(valueC)),
+						variationD: new(any(valueD)),
 					},
-					{
-						Query:           new("company eq \"semaphore\""),
-						VariationResult: new(variationD),
-						Disable:         new(true),
-					},
-					{
-						Query:           new(keyEqUserKey),
-						VariationResult: new(variationC),
-					},
-				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
-					AddCustom(fixtures.UserCompany, semaphore).
-					Build(),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueC,
-			want1: flagdef.ResolutionDetails{
-				Variant:   variationC,
-				Reason:    flagdef.ReasonTargetingMatch,
-				RuleIndex: new(2),
-				Cacheable: true,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-		},
-		{
-			name: "Should return an error if rule is invalid",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-					variationD: new(any(valueD)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Query:       new(keyEqUserKey),
-						Percentages: &map[string]float64{},
-					},
-				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueDefault,
-			want1: flagdef.ResolutionDetails{
-				Variant:   flagdef.VariationSDKDefault,
-				Reason:    flagdef.ReasonError,
-				ErrorCode: flagdef.ErrorFlagConfiguration,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-				ErrorMessage: errorInTheConfiguration,
-			},
-		},
-		{
-			name: "Should return an error if rule is invalid (jsonLogic)",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-					variationD: new(any(valueD)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Query:       new(varKeyUserKey),
-						Percentages: &map[string]float64{},
-					},
-				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueDefault,
-			want1: flagdef.ResolutionDetails{
-				Variant:   flagdef.VariationSDKDefault,
-				Reason:    flagdef.ReasonError,
-				ErrorCode: flagdef.ErrorFlagConfiguration,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-				ErrorMessage: errorInTheConfiguration,
-			},
-		},
-		{
-			name: "Should return an error if no targeting match and we have no default rule",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-					variationD: new(any(valueD)),
-				},
-				Rules: &[]flagdef.Rule{
-					{
-						Query: new(keyEqNotUser),
-						Percentages: &map[string]float64{
-							variationA: 10,
-							variationB: 100,
+					Rules: &[]flagdef.Rule{
+						{
+							Query:           new(keyEqNotUser),
+							VariationResult: new(variationC),
+						},
+						{
+							Query:           new("company eq \"semaphore\""),
+							VariationResult: new(variationD),
+							Disable:         new(true),
+						},
+						{
+							Query:           new(keyEqUserKey),
+							VariationResult: new(variationC),
 						},
 					},
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new(variationA),
+					},
+					Metadata: &map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
 				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
+				args: internalFlagValueArgs{
+					flagName: fixtures.FlagKeyMy,
+					user: ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).
+						AddCustom(fixtures.UserCompany, semaphore).
+						Build(),
+					flagContext: flagdef.Context{Service: flagdef.NewService(),
+						DefaultSdkValue: valueDefault,
+					},
 				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
+				want: valueC,
+				want1: flagdef.ResolutionDetails{
+					Variant:   variationC,
+					Reason:    flagdef.ReasonTargetingMatch,
+					RuleIndex: new(2),
+					Cacheable: true,
+					Metadata: map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
 				},
-			},
-			want: valueDefault,
-			want1: flagdef.ResolutionDetails{
-				Variant:   flagdef.VariationSDKDefault,
-				Reason:    flagdef.ReasonError,
-				ErrorCode: flagdef.ErrorFlagConfiguration,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-				ErrorMessage: "no default targeting for the flag",
 			},
 		},
-		{
-			name: "Should return an error if default rule is invalid",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-					variationC: new(any(valueC)),
-					variationD: new(any(valueD)),
+		forQueryDialects(func(d queryDialect) internalFlagValueCase {
+			return internalFlagValueCase{
+				name: "Should return an error if rule is invalid" + d.nameSuffix,
+				flag: flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						variationA: new(any(valueAUnderscore)),
+						variationB: new(any(valueBUnderscore)),
+						variationC: new(any(valueC)),
+						variationD: new(any(valueD)),
+					},
+					Rules: &[]flagdef.Rule{
+						{
+							Query:       new(d.userKey),
+							Percentages: &map[string]float64{},
+						},
+					},
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new(variationA),
+					},
+					Metadata: &map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
 				},
-				DefaultRule: &flagdef.Rule{
-					Percentages: &map[string]float64{},
+				args: internalFlagValueArgs{
+					flagName: fixtures.FlagKeyMy,
+					user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
+					flagContext: flagdef.Context{Service: flagdef.NewService(),
+						DefaultSdkValue: valueDefault,
+					},
 				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
+				want: valueDefault,
+				want1: flagdef.ResolutionDetails{
+					Variant:   flagdef.VariationSDKDefault,
+					Reason:    flagdef.ReasonError,
+					ErrorCode: flagdef.ErrorFlagConfiguration,
+					Metadata: map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
+					ErrorMessage: errorInTheConfiguration,
+				},
+			}
+		}),
+		[]internalFlagValueCase{
+			{
+				name: "Should return an error if no targeting match and we have no default rule",
+				flag: flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						variationA: new(any(valueAUnderscore)),
+						variationB: new(any(valueBUnderscore)),
+						variationC: new(any(valueC)),
+						variationD: new(any(valueD)),
+					},
+					Rules: &[]flagdef.Rule{
+						{
+							Query: new(keyEqNotUser),
+							Percentages: &map[string]float64{
+								variationA: 10,
+								variationB: 100,
+							},
+						},
+					},
+					Metadata: &map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
+				},
+				args: internalFlagValueArgs{
+					flagName: fixtures.FlagKeyMy,
+					user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
+					flagContext: flagdef.Context{Service: flagdef.NewService(),
+						DefaultSdkValue: valueDefault,
+					},
+				},
+				want: valueDefault,
+				want1: flagdef.ResolutionDetails{
+					Variant:   flagdef.VariationSDKDefault,
+					Reason:    flagdef.ReasonError,
+					ErrorCode: flagdef.ErrorFlagConfiguration,
+					Metadata: map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
+					ErrorMessage: "no default targeting for the flag",
 				},
 			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
+			{
+				name: "Should return an error if default rule is invalid",
+				flag: flagdef.InternalFlag{
+					Variations: &map[string]*any{
+						variationA: new(any(valueAUnderscore)),
+						variationB: new(any(valueBUnderscore)),
+						variationC: new(any(valueC)),
+						variationD: new(any(valueD)),
+					},
+					DefaultRule: &flagdef.Rule{
+						Percentages: &map[string]float64{},
+					},
+					Metadata: &map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
 				},
-			},
-			want: valueDefault,
-			want1: flagdef.ResolutionDetails{
-				Variant:   flagdef.VariationSDKDefault,
-				Reason:    flagdef.ReasonError,
-				ErrorCode: flagdef.ErrorFlagConfiguration,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
+				args: internalFlagValueArgs{
+					flagName: fixtures.FlagKeyMy,
+					user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
+					flagContext: flagdef.Context{Service: flagdef.NewService(),
+						DefaultSdkValue: valueDefault,
+					},
 				},
-				ErrorMessage: errorInTheConfiguration,
+				want: valueDefault,
+				want1: flagdef.ResolutionDetails{
+					Variant:   flagdef.VariationSDKDefault,
+					Reason:    flagdef.ReasonError,
+					ErrorCode: flagdef.ErrorFlagConfiguration,
+					Metadata: map[string]any{
+						fixtures.DescriptionField: thisIsAFlag,
+						fixtures.IssueLink:        httpsIssueLinkGOFF,
+					},
+					ErrorMessage: errorInTheConfiguration,
+				},
 			},
 		},
-	})
+	))
 }
 
 func TestInternalFlag_Value_FutureAndSingleScheduled(t *testing.T) {
@@ -1167,52 +974,7 @@ func TestInternalFlag_Value_MultiScheduledOrdering(t *testing.T) {
 	t.Parallel()
 
 	runInternalFlagValueTests(t, []internalFlagValueCase{
-		{
-			name: "Should apply all scheduled steps in the past",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-				Scheduled: &[]flagdef.ScheduledStep{
-					{
-						DefaultRule: &flagdef.Rule{
-							VariationResult: new(variationB),
-						},
-						Date: new(fixedNow().Add(-2 * time.Second)),
-					},
-					{
-						Variations: &map[string]*any{
-							variationB: new(any(valueQWERTY)),
-						},
-						Date: new(fixedNow().Add(-1 * time.Second)),
-					},
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueQWERTY,
-			want1: flagdef.ResolutionDetails{
-				Variant: variationB,
-				Reason:  flagdef.ReasonStatic,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-		},
+		scheduledAllInThePastCase("Should apply all scheduled steps in the past"),
 		{
 			name: "Should apply the most recent scheduled step when two steps edit the same rule name (newest date wins)",
 			flag: flagdef.InternalFlag{
@@ -1569,52 +1331,7 @@ func TestInternalFlag_Value_ScheduledRolloutsAndExperimentation(t *testing.T) {
 	t.Parallel()
 
 	runInternalFlagValueTests(t, []internalFlagValueCase{
-		{
-			name: "Should apply all the changes if all scheduled steps are in the past",
-			flag: flagdef.InternalFlag{
-				Variations: &map[string]*any{
-					variationA: new(any(valueAUnderscore)),
-					variationB: new(any(valueBUnderscore)),
-				},
-				DefaultRule: &flagdef.Rule{
-					VariationResult: new(variationA),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-				Scheduled: &[]flagdef.ScheduledStep{
-					{
-						DefaultRule: &flagdef.Rule{
-							VariationResult: new(variationB),
-						},
-						Date: new(fixedNow().Add(-2 * time.Second)),
-					},
-					{
-						Variations: &map[string]*any{
-							variationB: new(any(valueQWERTY)),
-						},
-						Date: new(fixedNow().Add(-1 * time.Second)),
-					},
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: valueDefault,
-				},
-			},
-			want: valueQWERTY,
-			want1: flagdef.ResolutionDetails{
-				Variant: variationB,
-				Reason:  flagdef.ReasonStatic,
-				Metadata: map[string]any{
-					fixtures.DescriptionField: thisIsAFlag,
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-			},
-		},
+		scheduledAllInThePastCase("Should apply all the changes if all scheduled steps are in the past"),
 		{
 			name: "Should disable the flag with a scheduled step",
 			flag: flagdef.InternalFlag{
@@ -3472,5 +3189,55 @@ func TestInternalFlag_IsValid_DeterministicError(t *testing.T) {
 				assert.EqualError(t, f.IsValid(flagdef.NewService()), tt.wantErr)
 			}
 		})
+	}
+}
+
+// scheduledAllInThePastCase is the row of a flag whose scheduled steps are all in the past, named by the caller.
+func scheduledAllInThePastCase(name string) internalFlagValueCase {
+	return internalFlagValueCase{
+		name: name,
+		flag: flagdef.InternalFlag{
+			Variations: &map[string]*any{
+				variationA: new(any(valueAUnderscore)),
+				variationB: new(any(valueBUnderscore)),
+			},
+			DefaultRule: &flagdef.Rule{
+				VariationResult: new(variationA),
+			},
+			Metadata: &map[string]any{
+				fixtures.DescriptionField: thisIsAFlag,
+				fixtures.IssueLink:        httpsIssueLinkGOFF,
+			},
+			Scheduled: &[]flagdef.ScheduledStep{
+				{
+					DefaultRule: &flagdef.Rule{
+						VariationResult: new(variationB),
+					},
+					Date: new(fixedNow().Add(-2 * time.Second)),
+				},
+				{
+					Variations: &map[string]*any{
+						variationB: new(any(valueQWERTY)),
+					},
+					Date: new(fixedNow().Add(-1 * time.Second)),
+				},
+			},
+		},
+		args: internalFlagValueArgs{
+			flagName: fixtures.FlagKeyMy,
+			user:     ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyUser).Build(),
+			flagContext: flagdef.Context{Service: flagdef.NewService(),
+				DefaultSdkValue: valueDefault,
+			},
+		},
+		want: valueQWERTY,
+		want1: flagdef.ResolutionDetails{
+			Variant: variationB,
+			Reason:  flagdef.ReasonStatic,
+			Metadata: map[string]any{
+				fixtures.DescriptionField: thisIsAFlag,
+				fixtures.IssueLink:        httpsIssueLinkGOFF,
+			},
+		},
 	}
 }
