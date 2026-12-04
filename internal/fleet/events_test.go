@@ -1081,7 +1081,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 
 	assert.EqualValues(t, offered, flakyStatus.Handed, "handed to the flaky exporter")
 	assert.Equal(t, before.Exported, flakyStatus.Exported, "nothing is exported during the outage")
-	assert.Equal(t, wantKept, flakyStatus.Queued, "events kept by the flaky exporter")
+	assert.EqualValues(t, wantKept, flakyStatus.Queued, "events kept by the flaky exporter")
 	assert.Equal(t, wantDropped, flakyStatus.Dropped.Overflow, "events dropped by overflow during the outage")
 	assert.Equal(t, wantDropped, flakyStatus.Dropped.Total(), "no other drop")
 	assert.EqualValues(t, 1, flakyStatus.FlushFailures, "one failed flush: the pause has not ended")

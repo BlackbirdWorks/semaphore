@@ -1,18 +1,18 @@
 package helper
 
 import (
-	"bytes"
 	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
-// maxPresizedBody is the largest announced Content-Length that the buffer of a request body is sized for up front: a
-// larger or unknown length grows the buffer while the body is read, within the bound of the body reader.
-const maxPresizedBody = 64 << 10
+// MaxBodyBytes is the largest request body that [BindBody] reads: an evaluation context is a few hundred bytes and a
+// bulk request with a list of flag keys a few kilobytes. A larger body is refused with 413.
+const MaxBodyBytes = 1 << 20
 
 // IsJSON reports whether the content type is application/json, whatever its parameters.
 func IsJSON(contentType string) bool {
@@ -22,7 +22,8 @@ func IsJSON(contentType string) bool {
 }
 
 // BindBody decodes the JSON body of the request in target. An empty body leaves target untouched, another
-// content type than JSON is refused with 415, and a body that can not be read or decoded with 400.
+// content type than JSON is refused with 415, a body of more than [MaxBodyBytes] with 413, and a body that can not be
+// read or decoded with 400.
 func BindBody(r *http.Request, target any) error {
 	if r.ContentLength == 0 {
 		return nil
@@ -32,19 +33,22 @@ func BindBody(r *http.Request, target any) error {
 		return NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType))
 	}
 
-	// the body is user content: it is read into memory of this request only, never into a buffer that is reused
-	var buf bytes.Buffer
-
-	if n := r.ContentLength; n > 0 && n <= maxPresizedBody {
-		buf.Grow(int(n))
+	if r.ContentLength > MaxBodyBytes {
+		return WrapHTTPError(http.StatusRequestEntityTooLarge, &boundedio.LimitError{Limit: MaxBodyBytes})
 	}
 
-	_, err := buf.ReadFrom(r.Body)
+	// the body is user content: it is read into memory of this request only, never into a buffer that is reused, and
+	// never more than MaxBodyBytes of it: a body of unknown length is cut at the limit
+	data, err := boundedio.Read(r.Body, MaxBodyBytes)
 	if err != nil {
+		if boundedio.TooLarge(err) {
+			return WrapHTTPError(http.StatusRequestEntityTooLarge, err)
+		}
+
 		return wrapBindError(err)
 	}
 
-	return DecodeJSON(buf.Bytes(), target)
+	return DecodeJSON(data, target)
 }
 
 // DecodeJSON decodes a JSON document in target. A failure is a 400.
