@@ -107,6 +107,12 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 
 const caBundleKey = "tls.caBundleFile"
 
+// The names of the rows that the failure tests of several kinds have in common.
+const (
+	rowSecretUnset      = "a variable that is not set"
+	rowBundleUnreadable = "a bundle that cannot be read"
+)
+
 func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 	t.Parallel()
 
@@ -120,11 +126,11 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 		wantContain string
 	}{
 		{
-			name: "a variable that is not set", opts: options(envMap{}, fileMap{caPath: pemText}),
+			name: rowSecretUnset, opts: options(envMap{}, fileMap{caPath: pemText}),
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "headers.Authorization",
 		},
 		{
-			name: "a bundle that cannot be read", opts: options(envMap{envToken: canaryToken}, fileMap{}),
+			name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken}, fileMap{}),
 			wantContain: caBundleKey,
 		},
 		{

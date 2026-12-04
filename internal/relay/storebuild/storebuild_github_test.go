@@ -69,7 +69,7 @@ func TestGitHub_StoreFailures(t *testing.T) {
 		wantContain string
 	}{
 		{
-			name: "a variable that is not set", opts: options(envMap{}, fileMap{caPath: pemText}),
+			name: rowSecretUnset, opts: options(envMap{}, fileMap{caPath: pemText}),
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "githubToken",
 		},
 		{
@@ -77,7 +77,7 @@ func TestGitHub_StoreFailures(t *testing.T) {
 			wantErr: bootstrap.ErrSecretUnresolved, wantContain: "githubToken",
 		},
 		{
-			name: "a bundle that cannot be read", opts: options(envMap{envToken: canaryToken}, fileMap{}),
+			name: rowBundleUnreadable, opts: options(envMap{envToken: canaryToken}, fileMap{}),
 			wantContain: caBundleKey,
 		},
 		{
