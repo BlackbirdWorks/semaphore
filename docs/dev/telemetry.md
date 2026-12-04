@@ -2,7 +2,7 @@
 
 ## Instrumented clients
 
-Every outgoing client of the relay is built through its seam, and the seam gives it the OpenTelemetry providers. The providers are plain values, `tracing.Providers` of `pkgs/tracing` (a tracer provider, a meter provider and a propagator), that the startup wiring (`cmd/relayproxy/relayapp`) takes from the OpenTelemetry service and puts in `relaycore.Deps.Tracing`. Nothing is process-wide for them: a client never reads the global provider. With OpenTelemetry off the value is zero, `Enabled()` is false, and a client is built without any instrumentation: nothing wraps it and no call costs anything.
+Every outgoing client of the relay is built through its seam, and the seam gives it the OpenTelemetry providers. The providers are plain values, `tracing.Providers` of `pkgs/tracing` (a tracer provider, a meter provider and a propagator), that the startup wiring (`cmd/relayproxy/relayapp`) takes from the OpenTelemetry service and puts in `relaycore.Deps.Tracing`. Nothing is process-wide for them: a client built through a seam never reads the global provider (the Google Cloud exporters below are the exception). With OpenTelemetry off the value is zero, `Enabled()` is false, and a client is built without any instrumentation: nothing wraps it and no call costs anything.
 
 | Family | Seam | Instrumentation (stock, with the options of the library) |
 |---|---|---|
@@ -20,7 +20,7 @@ Every outgoing client of the relay is built through its seam, and the seam gives
 | Google Cloud exporters (Storage, Pub/Sub, BigQuery) | the Google API transport | the library's own `otelhttp` and `otelgrpc` with the global providers that the relay installs |
 | exporter flush | `countingExporter.Export` (`cmd/relayproxy/events`) | one `exporter.flush` span with the plain tracer API: the parent of the calls of the flush |
 
-The relay adds no span processor, sampler, propagator, exporter wrapper or attribute rewriting: what a library records is what the backend gets. Background work (a poll pass, the refresh of a segment set, a batch of queue messages) starts a span with the plain tracer API (`Providers.Start`), so that the requests it makes are children and not loose spans. Work for a request uses the context of the request, so its calls are children of the server span.
+The relay adds no span processor, sampler, propagator or exporter wrapper, and it rewrites no attribute except to remove secrets (the MongoDB and PostgreSQL rows above): what a library records is what the backend gets. Background work (a poll pass, the refresh of a segment set, a batch of queue messages) starts a span with the plain tracer API (`Providers.Start`), so that the requests it makes are children and not loose spans. Work for a request uses the context of the request, so its calls are children of the server span.
 
 `internal/archtest` (`TestClients_Repository`) fails when non-test code builds an HTTP client or transport, an AWS, Redis, Valkey, Google Cloud, Azure, Kafka, Pub/Sub, MongoDB, PostgreSQL or Kubernetes client outside its seam. The clients that have no seam yet are in the allow-list of that test, each with its reason (a client that is built by a library package for an embedding program, a client of the CLI, which runs no OpenTelemetry, or one left untraced by decision); the list only shrinks (an entry for a client that is gone fails too).
 

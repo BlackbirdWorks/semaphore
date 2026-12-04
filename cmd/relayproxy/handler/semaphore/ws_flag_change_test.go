@@ -149,9 +149,9 @@ func Test_websocket_flag_change(t *testing.T) {
 
 			websocketService := stream.NewWebsocketService()
 			defer func() {
-				websocketService.Close()
+				_ = websocketService.Close(context.Background())
 				// Wait for cleanup to complete to avoid leaking goroutines in tests.
-				cleanupErr := websocketService.WaitForCleanup(5 * time.Second)
+				cleanupErr := websocketService.WaitForCleanup(cleanupContext(t))
 				if cleanupErr != nil {
 					assert.NoError(t, cleanupErr, websocketServiceCleanupFailed)
 				}
@@ -264,9 +264,9 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 
 	websocketService := stream.NewWebsocketService()
 	defer func() {
-		websocketService.Close()
+		_ = websocketService.Close(context.Background())
 
-		cleanupErr := websocketService.WaitForCleanup(5 * time.Second)
+		cleanupErr := websocketService.WaitForCleanup(cleanupContext(t))
 		if cleanupErr != nil {
 			assert.NoError(t, cleanupErr, websocketServiceCleanupFailed)
 		}
@@ -374,9 +374,9 @@ func Test_websocket_legacy_handler(t *testing.T) {
 
 	websocketService := stream.NewWebsocketService()
 	defer func() {
-		websocketService.Close()
+		_ = websocketService.Close(context.Background())
 
-		cleanupErr := websocketService.WaitForCleanup(5 * time.Second)
+		cleanupErr := websocketService.WaitForCleanup(cleanupContext(t))
 		if cleanupErr != nil {
 			assert.NoError(t, cleanupErr, websocketServiceCleanupFailed)
 		}
@@ -454,7 +454,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			defer cancel()
 
 			websocketService := stream.NewWebsocketService()
-			defer websocketService.Close()
+			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
 			ctrl := controller.NewWsFlagChange(websocketService, flagsetMgr)
@@ -570,7 +570,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 			t.Parallel()
 
 			websocketService := stream.NewWebsocketService()
-			defer websocketService.Close()
+			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{
 				isDefault: false,
@@ -607,7 +607,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 	const bound = 10 * time.Second
 
 	websocketService := stream.NewWebsocketService()
-	defer websocketService.Close()
+	defer func() { _ = websocketService.Close(context.Background()) }()
 
 	flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
 	ctrl := controller.NewWsFlagChange(websocketService, flagsetMgr)
@@ -703,7 +703,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 			t.Parallel()
 
 			websocketService := stream.NewWebsocketService()
-			defer websocketService.Close()
+			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, wantKey: knownKey}
 			ctrl := controller.NewWsFlagChange(websocketService, flagsetMgr)
@@ -904,7 +904,8 @@ func TestWSFlagChange_Handler_deadlines(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketService()
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			recorder := &deadlineRecorder{reached: make(chan struct{}), want: tt.wantCount}
 			conn, _ := wsServer(t, svc, recorder, controller.WithPingInterval(tt.interval))
@@ -948,7 +949,8 @@ func TestWSFlagChange_Handler_ends(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewWebsocketService()
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			recorder := &deadlineRecorder{reached: make(chan struct{}), want: -1, failWrites: tt.failWrites}
 			conn, finished := wsServer(t, svc, recorder, controller.WithPingInterval(tt.interval))
@@ -957,4 +959,14 @@ func TestWSFlagChange_Handler_ends(t *testing.T) {
 			<-finished
 		})
 	}
+}
+
+// cleanupContext is the bound of the wait for the connections to close.
+func cleanupContext(tb testing.TB) context.Context {
+	tb.Helper()
+
+	ctx, cancel := context.WithTimeout(tb.Context(), 5*time.Second)
+	tb.Cleanup(cancel)
+
+	return ctx
 }

@@ -79,9 +79,10 @@ type ObjectStore interface {
 	// [ErrNotFound], a larger one [ErrTooLarge]. Any other failure is a [*FetchError]. Get honours ctx.
 	Get(ctx context.Context, req GetRequest) (Object, error)
 
-	// Close releases the client the store holds. A store that holds none returns nil (embed [NoLifecycle]). The
-	// owner of the store calls it once, when it stops using the store; a Get after it may fail.
-	Close() error
+	// Close releases the client the store holds, within ctx: when ctx ends first it gives up waiting and the error
+	// wraps the cause of ctx. A store that holds none returns nil (embed [NoLifecycle]). The owner of the store calls
+	// it once, when it stops using the store; a Get after it may fail.
+	Close(ctx context.Context) error
 
 	// CloseIdleConnections closes the idle connections of the pool the store keeps, and does nothing for a store
 	// without one (embed [NoLifecycle]). The owner calls it when it releases the store, before Close.

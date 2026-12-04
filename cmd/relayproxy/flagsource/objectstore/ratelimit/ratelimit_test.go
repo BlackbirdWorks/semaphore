@@ -171,7 +171,7 @@ type closing struct {
 	closed, idled atomic.Bool
 }
 
-func (c *closing) Close() error {
+func (c *closing) Close(context.Context) error {
 	c.closed.Store(true)
 
 	return errClose
@@ -197,7 +197,7 @@ func TestStore_Close(t *testing.T) {
 
 			limited, lister := ratelimit.Wrap("c", 5, tt.inner, nil, func() time.Time { return time.Unix(0, 0) })
 
-			err := limited.Close()
+			err := limited.Close(context.Background())
 			limited.CloseIdleConnections()
 
 			assert.Nil(t, lister)

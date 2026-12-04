@@ -68,7 +68,7 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 		MaxEventInMemory: 0,
 	}, "error", evStore, logger)
 
-	exp.Flush()
+	exp.Flush(context.Background())
 	// flush should error and not return any event
 	assert.Empty(t, exporterMock.GetExportedEvents())
 
@@ -119,7 +119,7 @@ func TestDataExporterFlush_TriggerErrorIfNotKnowType(t *testing.T) {
 				logger,
 			)
 
-			exp.Flush()
+			exp.Flush(context.Background())
 			// flush should error and not return any event
 			assert.Empty(t, exporterMock.GetExportedEvents())
 
@@ -174,7 +174,7 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 					MaxEventInMemory: 0,
 				}, "id-consumer", evStore, logger)
 
-			exp.Flush()
+			exp.Flush(context.Background())
 			// flush should error and not return any event
 			assert.Len(t, exporterMock.GetExportedEvents(), 100)
 
@@ -206,13 +206,13 @@ func TestDataExporterFlush_ConcurrentFlushNoDuplicate(t *testing.T) {
 	var wg sync.WaitGroup
 
 	wg.Go(func() {
-		exp.Flush()
+		exp.Flush(context.Background())
 	})
 
 	time.Sleep(10 * time.Millisecond)
 
 	wg.Go(func() {
-		exp.Flush()
+		exp.Flush(context.Background())
 	})
 
 	wg.Wait()
@@ -349,7 +349,8 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	// failed wait cannot leave the ticker and the worker running; Stop is safe to call again
 	t.Cleanup(func() {
 		openGate()
-		consumer.Stop()
+
+		_ = consumer.Stop(context.Background())
 	})
 
 	workerDone := make(chan struct{})
@@ -372,7 +373,7 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	go func() {
 		defer close(stopped)
 
-		consumer.Stop()
+		_ = consumer.Stop(context.Background())
 	}()
 
 	// Stop says it waits for the worker, and it has not returned: the worker is still held

@@ -913,8 +913,8 @@ func startWrappedServer(
 
 	t.Cleanup(func() { srv.Stop(context.Background()) })
 	// cleanups run last in, first out: the streams end first, so the graceful shutdown has nothing to wait for.
-	t.Cleanup(wsService.Close)
-	t.Cleanup(sseService.Close)
+	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
+	t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
 	baseURL := fmt.Sprintf(httpLocalhostD, port)
 	// both listeners are bound and open: a request to the main one waits in its backlog until it serves. Waiting on

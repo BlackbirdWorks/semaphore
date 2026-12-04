@@ -1,9 +1,11 @@
 package postgresstore_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -484,7 +486,7 @@ func TestPostgresStore_Get_Failures(t *testing.T) {
 		srv, store := fakeStore(t, nil)
 		srv.Set("", table, goffRows()...)
 
-		require.NoError(t, store.Close())
+		require.NoError(t, store.Close(context.Background()))
 
 		_, err := read(t.Context(), store, keyFlags, "")
 		require.ErrorIs(t, err, postgresstore.ErrUnavailable)
@@ -510,9 +512,53 @@ func TestPostgresStore_Close(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, srv.Connections())
 
-	require.NoError(t, store.Close())
+	require.NoError(t, store.Close(context.Background()))
 	require.NoError(t, srv.AwaitNoConnections(t.Context()), "the pool closes its connections")
-	require.NoError(t, store.Close(), "a second close is harmless")
+	require.NoError(t, store.Close(context.Background()), "a second close is harmless")
+}
+
+// Close stops waiting for a pool whose connection is in use when its context ends, and the pool finishes closing when
+// the request returns.
+func TestPostgresStore_Close_IsBoundedByItsContext(t *testing.T) {
+	t.Parallel()
+
+	srv, store := fakeStore(t, nil)
+	srv.Set("", table, goffRows()...)
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+
+	var once sync.Once
+
+	srv.Hold(func(ctx context.Context) error {
+		once.Do(func() { close(entered) })
+
+		select {
+		case <-release:
+		case <-ctx.Done():
+		}
+
+		return nil
+	})
+
+	got := make(chan error, 1)
+
+	go func() {
+		_, err := read(t.Context(), store, keyFlags, "")
+		got <- err
+	}()
+
+	<-entered
+
+	ended, end := context.WithCancel(t.Context())
+	end()
+
+	require.ErrorIs(t, store.Close(ended), context.Canceled)
+
+	close(release)
+	require.NoError(t, <-got)
+	require.NoError(t, store.Close(t.Context()), "the pool closes once its connection is back")
+	require.NoError(t, srv.AwaitNoConnections(t.Context()))
 }
 
 func TestPostgresStore_Get_Limit(t *testing.T) {

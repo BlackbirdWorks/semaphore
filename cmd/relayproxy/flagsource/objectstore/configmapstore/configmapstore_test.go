@@ -132,7 +132,7 @@ func TestNewConfigMapStore(t *testing.T) {
 				assert.Nil(t, store)
 			} else {
 				require.NoError(t, err)
-				require.NoError(t, store.Close())
+				require.NoError(t, store.Close(context.Background()))
 			}
 
 			assert.Empty(t, api.Requests(), "no request is sent by the constructor")

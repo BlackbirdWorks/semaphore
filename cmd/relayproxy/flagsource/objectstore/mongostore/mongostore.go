@@ -162,8 +162,8 @@ func (s *Store) Format(f fmt.State, _ rune) {
 }
 
 // Close disconnects from the servers.
-func (s *Store) Close() error {
-	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+func (s *Store) Close(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, closeTimeout)
 	defer cancel()
 
 	err := s.client.Disconnect(ctx)

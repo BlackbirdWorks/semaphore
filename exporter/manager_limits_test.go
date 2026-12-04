@@ -93,7 +93,8 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 			dropped := dc.DroppedEvents()
 
 			small.recovered.Store(true)
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
 			// The limit is on the backlog, not on the total delivered: a flush that was running when the exporter
 			// recovered delivers the backlog it had read, and the final flush the events that came after it.
 			// Every batch is the backlog at the moment it was read, so none may be above the limit.
@@ -204,7 +205,7 @@ func TestNewManager_MaxBytes(t *testing.T) {
 
 			assert.Equal(t, tt.wantFlush, flushed)
 
-			mgr.Stop()
+			_ = mgr.Stop(context.Background())
 
 			sink.mu.Lock()
 			defer sink.mu.Unlock()
@@ -413,7 +414,7 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 				mgr.AddEvent(event)
 			}
 
-			mgr.Stop()
+			_ = mgr.Stop(context.Background())
 
 			sink.mu.Lock()
 			defer sink.mu.Unlock()
@@ -529,7 +530,9 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 			}
 
 			release()
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
+
 			assert.Equal(t, tt.wantHealthy, healthy.events.Load(), "the healthy exporter receives everything")
 
 			dc := mgr
@@ -571,7 +574,8 @@ func Test_Manager_QueueLimitBelowFlushThreshold(t *testing.T) {
 
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
-			mgr.Stop()
+
+			_ = mgr.Stop(context.Background())
 		})
 	}
 }
@@ -590,7 +594,7 @@ func Test_Manager_SuccessfulFlushDoesNotBackOff(t *testing.T) {
 		m := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 			Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: threshold,
 		}}, time.Hour, nil)
-		defer m.Stop() // also when an assertion fails: the bubble waits for the workers
+		defer func() { _ = m.Stop(context.Background()) }() // also when an assertion fails: the bubble waits for the workers
 
 		asyncMgr := m
 		asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
@@ -621,7 +625,7 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 		mgr := exporter.NewManager[*exporter.FeatureEvent]([]exporter.Config{{
 			Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: threshold, MaxQueuedEvents: limit,
 		}}, time.Hour, nil, exporter.WithFlushWaitBudget(time.Hour))
-		defer mgr.Stop()
+		defer func() { _ = mgr.Stop(context.Background()) }()
 
 		mgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
 		<-exp.started
@@ -635,7 +639,8 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 
 		close(exp.gate)
 		handed.Wait()
-		mgr.Stop()
+
+		_ = mgr.Stop(context.Background())
 
 		assert.Zero(t, mgr.DroppedEvents(), "the event waited for the flush instead of being dropped")
 		assert.EqualValues(t, limit+1, exp.events.Load(), "every event is delivered")

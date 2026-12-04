@@ -192,7 +192,8 @@ func TestSSEDisconnectRevoked(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewSSEService()
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			subscribed := make(chan string, 8)
 
@@ -310,7 +311,8 @@ func TestSSEServeKeyedRefusesAKeyRevokedWhileItRegisters(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewSSEService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?stream="+setOne, http.NoBody)
@@ -448,7 +450,8 @@ func TestSSEBlockedWriteEndsAtRevocation(t *testing.T) {
 	t.Parallel()
 
 	svc := stream.NewSSEService()
-	t.Cleanup(svc.Close)
+
+	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	subscribed := make(chan string, 1)
 
@@ -575,7 +578,8 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 				stream.WithSSEHeartbeatInterval(0), stream.WithWriteTimeout(timeout),
 				stream.WithClock(func() time.Time { return now }),
 			)
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			subscribed := make(chan string, 1)
 
@@ -677,7 +681,8 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 			t.Parallel()
 
 			svc := stream.NewSSEService(stream.WithWriteTimeout(time.Minute), stream.WithSSEHeartbeatInterval(0))
-			t.Cleanup(svc.Close)
+
+			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			subscribed := make(chan string, 1)
 			finished := make(chan struct{})

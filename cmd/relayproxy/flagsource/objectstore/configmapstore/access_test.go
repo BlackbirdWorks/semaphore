@@ -1,6 +1,7 @@
 package configmapstore_test
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/pem"
 	"net"
@@ -212,7 +213,7 @@ func TestNewConfigMapStore_InCluster(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			t.Cleanup(func() { require.NoError(t, store.Close()) })
+			t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 			_, err = read(t.Context(), store, keyFlags, "")
 			require.NoError(t, err)
@@ -234,7 +235,7 @@ func TestNewConfigMapStore_InClusterWrongCA(t *testing.T) {
 		ServiceAccountDir: serviceAccount(t, tokenOld, string(tlstest.NewPair(t, 8).CertPEM)),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	_, err = read(t.Context(), store, keyFlags, "")
 

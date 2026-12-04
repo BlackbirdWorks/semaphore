@@ -286,7 +286,13 @@ func TestConnectionsDialThatBlocks(t *testing.T) {
 		{
 			name:      "shutdown",
 			wantState: "closed",
-			stop:      func(_ context.CancelFunc, conns *segmentstore.Connections) { _ = conns.Shutdown(context.Background()) },
+			stop: func(_ context.CancelFunc, conns *segmentstore.Connections) {
+				// the dial has not returned and the shutdown has no time to wait for it: it says so
+				ended, end := context.WithCancel(context.Background())
+				end()
+
+				assert.ErrorIs(t, conns.Shutdown(ended), context.Canceled)
+			},
 		},
 	}
 

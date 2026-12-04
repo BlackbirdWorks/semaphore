@@ -206,7 +206,12 @@ func (c *Core) stopAll(ctx context.Context) error {
 	// runDone, and it was called, since the loops are not done.
 	go func() {
 		<-c.runDone
-		c.release(context.WithoutCancel(ctx))
+
+		// the deadline of the shutdown has passed: the cleanup has a bound of its own
+		late, endLate := context.WithTimeout(context.WithoutCancel(ctx), lateReleaseBound)
+		defer endLate()
+
+		c.release(late)
 	}()
 
 	return errors.Join(errs...)
@@ -254,13 +259,6 @@ func (c *Core) releaseAll(ctx context.Context) {
 		}
 	}
 
-	if c.segs != nil {
-		err := c.segs.Shutdown(ctx)
-		if err != nil {
-			c.log.LogAttrs(ctx, slog.LevelError, "close the segment stores", slog.Any("error", err))
-		}
-	}
-
 	c.closeStores(ctx)
 
 	_ = c.factory.Replace(map[string]connection.Spec{})
@@ -268,14 +266,26 @@ func (c *Core) releaseAll(ctx context.Context) {
 	if c.svc != nil {
 		c.svc.Close()
 	}
+
+	// last: it waits for the dialer calls that ignore their context, and what it waits for takes the budget of the
+	// steps after it
+	if c.segs != nil {
+		err := c.segs.Shutdown(ctx)
+		if err != nil {
+			c.log.LogAttrs(ctx, slog.LevelError, "close the segment stores", slog.Any("error", err))
+		}
+	}
 }
 
 // closeStores releases the connections and the clients of the object stores.
 func (c *Core) closeStores(ctx context.Context) {
-	objectstore.ReleaseStores(c.stores, func(err error) {
+	objectstore.ReleaseStores(ctx, c.stores, func(err error) {
 		c.log.LogAttrs(ctx, slog.LevelError, "close an object store", slog.Any("error", err))
 	})
 }
+
+// lateReleaseBound bounds the cleanup that follows the loops of a shutdown that passed its deadline.
+const lateReleaseBound = 5 * time.Second
 
 // segmentVersionTick is the resolution of the watcher of the version keys of the segments: a key is read when its
 // own interval is due (100ms is the shortest interval of a definition).

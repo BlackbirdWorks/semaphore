@@ -3,7 +3,7 @@
 A **retriever** loads flag configuration into the Go module (`ffclient`) from a file, URL, bucket, Git repository,
 Kubernetes ConfigMap or database. The relay proxy does not run retrievers: it reads
 [flag set files](../relay-proxy/flag-sources.md) from a bucket, directory, server, repository, ConfigMap or database
-through a [connection](connections.md). Each retriever kind of the Go module has a flag source page there.
+through a [connection](connections.md).
 
 ## Example
 

@@ -48,7 +48,7 @@ func gcsStoreOn(t *testing.T, handler http.Handler) *gcsstore.Store {
 		Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/",
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	return store
 }
@@ -329,7 +329,7 @@ func TestNewGCSStore(t *testing.T) {
 			store, err := gcsstore.New(t.Context(), &tt.cfg)
 			if tt.want == "" {
 				require.NoError(t, err)
-				require.NoError(t, store.Close())
+				require.NoError(t, store.Close(context.Background()))
 
 				return
 			}
@@ -387,7 +387,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
@@ -463,7 +463,7 @@ func TestNewGCSStore_TokenURI(t *testing.T) {
 
 			if !tt.refused {
 				require.NoError(t, err)
-				require.NoError(t, store.Close())
+				require.NoError(t, store.Close(context.Background()))
 
 				return
 			}
@@ -526,7 +526,7 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 		return
 	}
 
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.Error(t, err)
@@ -695,7 +695,7 @@ func fakeGCSFixture(t *testing.T) storetest.Fixture {
 		Bucket: gcsBucket, Endpoint: server.URL() + "/storage/v1/",
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	const noArrange = "fake-gcs-server cannot be told to fail, throttle or stall: the hand-written fake covers it"
 
@@ -750,7 +750,7 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	const readers = 64
 
@@ -840,7 +840,7 @@ func TestStore_Tracing(t *testing.T) {
 				Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/", Tracing: providers,
 			})
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = store.Close() })
+			t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 			ctx, parent := tracing.New(provider, nil, nil).Start(t.Context(), "test", "parent", trace.SpanKindInternal)
 			_, err = store.Get(ctx, objectstore.GetRequest{Key: keyYAML, Limit: 100})
@@ -925,7 +925,7 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 				CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 			})
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = store.Close() })
+			t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 			ctx, parent := tracing.New(provider, nil, nil).Start(t.Context(), "test", "parent", trace.SpanKindInternal)
 			_, err = store.Get(ctx, objectstore.GetRequest{Key: keyYAML, Limit: 100})
@@ -992,7 +992,7 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close() })
+	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 100})
 
@@ -1074,7 +1074,7 @@ func TestGCSStore_CloseClosesTheConnections(t *testing.T) {
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
-	require.NoError(t, store.Close())
+	require.NoError(t, store.Close(context.Background()))
 
 	select {
 	case <-closed:

@@ -20,7 +20,9 @@ store (S3, directory) --> change source --events on a channel--> flag data --> e
 
 - `Run(ctx, out)`: send events on the channel, in order for each object, until the context ends. It blocks when the
   channel is full and never drops an event.
-- `Refresh(ctx)`: look for changes now and return when that pass has ended (the admin refresh call uses it).
+- `Refresh(ctx)`: look for changes now and return when that pass has ended (the admin refresh call uses it). It waits
+  for the sources that exist when it is called: a source that `SetSources` has just added is read by the next pass, and
+  a `Refresh` at once may return before it.
 - `Nudge()`: ask for a look now, never blocking; false when the source is waiting after failed passes.
 - `Stats()`: what the source did, for `/info` and the metrics.
 
@@ -141,8 +143,8 @@ Rules of the contract:
 | The request limit of a connection, one client for each | Coalesces a pass into the next generation |
 | Backoff after a failed pass and for a missing flag file | Readiness after the first full pass, `Seed` from the cache directory |
 
-A pass in which no place could be listed sends no event; objects that it did read are kept, so the next pass does not
-read them again. A place that could not be listed is named in the `Pass` event and left as it was. An unchanged object
+A pass in which no place could be listed sends no `Set` or `Gone`, only an end of a pass that names the place in
+`Incomplete` (once, while it keeps failing); objects that it did read are kept, so the next pass does not read them again. A place that could not be listed is named in the `Pass` event and left as it was. An unchanged object
 is not sent again.
 
 The consumer validates a flag file once for its content (the SHA-256 of the bytes): an object whose bytes did not change
@@ -222,8 +224,8 @@ replica that reads the same store gives the same date, the same event bytes and 
   missing bucket from a missing key). A folder that needed a request for each key is remembered in memory only while a
   flag set file names a key in it (one waiting in the missing-file backoff counts), and its keys are asked for one by
   one in later passes. After `perKeyRetryPasses` (10) passes the folder is listed again. The answers are memoised for
-  the pass. A store that cannot list (http, Azure, Google) gives the time with
-  the read (`Last-Modified`, the properties of the blob), and its `ETag` moves with a rewrite.
+  the pass. A store that cannot list, such as `httpstore`, gives the time with
+  the read (`Last-Modified`), and its `ETag` moves with a rewrite.
 - **A rewrite with the same bytes** (`aws s3 sync`, a redeploy) is no new generation and no change event. The source
   puts the times in the signature of its events, the consumer submits the same generation with the new dates, and the
   builder gives the flag sets that it did not rebuild a copy with the new date and the same flags (same pointers). The

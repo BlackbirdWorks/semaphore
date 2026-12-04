@@ -75,7 +75,7 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEService()
-			defer sseService.Close()
+			defer func() { _ = sseService.Close(context.Background()) }()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))
 			defer srv.Close()
@@ -210,10 +210,10 @@ func TestSSEService_Close(t *testing.T) {
 				}
 			}
 
-			sseService.Close()
+			_ = sseService.Close(context.Background())
 
 			if tt.closeTwice {
-				sseService.Close()
+				_ = sseService.Close(context.Background())
 			}
 
 			got, err := io.ReadAll(body)
@@ -302,7 +302,7 @@ func TestSSEService_Comments(t *testing.T) {
 				stream.WithReconnectWindow(tt.reconnectMin, tt.reconnectMax),
 				stream.WithJitter(func() float64 { return tt.jitter }),
 			)
-			defer sseService.Close()
+			defer func() { _ = sseService.Close(context.Background()) }()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))
 			defer srv.Close()
@@ -422,7 +422,7 @@ func TestSSEService_BroadcastConfigChange(t *testing.T) {
 			t.Parallel()
 
 			sseService := stream.NewSSEService()
-			defer sseService.Close()
+			defer func() { _ = sseService.Close(context.Background()) }()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))
 			defer srv.Close()

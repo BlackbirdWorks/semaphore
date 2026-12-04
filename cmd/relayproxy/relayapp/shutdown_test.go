@@ -270,12 +270,64 @@ func TestShutdownKeepsServingDuringTheDrainDelay(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status, "the API answers during the drain delay")
 	assert.NotNil(t, value)
 
+	status, body = doRequest(t, http.MethodGet, rig.opsURL+"/livez", "", nil)
+	assert.Equal(t, http.StatusOK, status, "the liveness stays alive while the relay shuts down")
+	assert.JSONEq(t, `{"live":true}`, body)
+
 	assert.Empty(t, rig.timeoutFor, "the timeout of the stop has not started during the drain delay")
 
 	close(release)
 
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
 	assert.Equal(t, 0, rig.awaitCode())
+}
+
+// A request that is in flight when the shutdown starts finishes after the drain delay, not before: the drain delay does
+// not cut it, and the timeout of the stop only starts when the delay is over.
+func TestShutdownLetsARequestInFlightFinishAcrossTheDrainDelay(t *testing.T) {
+	t.Parallel()
+
+	delays := make(chan time.Duration, 1)
+	release := make(chan struct{})
+	reads := make(chan string, 64)
+	rig := startRelay(t, &rigOptions{
+		extra: drainExtra,
+		reads: reads,
+		drainWait: func(ctx context.Context, delay time.Duration) error {
+			delays <- delay
+
+			select {
+			case <-release:
+				return nil
+			case <-ctx.Done():
+				return fmt.Errorf("test gate: %w", ctx.Err())
+			}
+		},
+	})
+	rig.awaitGeneration(1)
+
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+
+	slow := startSlowRequest(t, rig, reads)
+
+	rig.cancel()
+	assert.Equal(t, 20*time.Second, <-delays)
+
+	// the drain delay is running: the request is still in flight, and it is served
+	assert.Empty(t, rig.timeoutFor, "the timeout of the stop has not started during the drain delay")
+	assert.Equal(t, http.StatusOK, slow.finish(t), "the request in flight was served during the drain delay")
+
+	close(release)
+
+	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+	assert.Equal(t, 0, rig.awaitCode())
+	assert.NotContains(t, rig.stderr.String(), "stopped hard")
 }
 
 // A start that failed (the port is in use) skips the drain delay: nothing serves, so there is nothing to drain.
@@ -320,6 +372,8 @@ func TestShutdownIsBoundedWhileTheStartIsHeld(t *testing.T) {
 
 	rig.cancel()
 	assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+	(<-rig.timeoutEnd)()
+	// the rest of the shutdown has its own context, from what was left when the servers stopped: ended too
 	(<-rig.timeoutEnd)()
 
 	assert.Equal(t, 1, rig.awaitCode())
@@ -585,7 +639,10 @@ func labelled(label string) string {
 	var out strings.Builder
 
 	for block := range strings.SplitSeq(dump.String(), "\n\n") {
-		if strings.Contains(block, fmt.Sprintf("%q:%q", rigLabel, label)) {
+		// the loop of os/signal is the runtime's, started by the first Notify of the process: it takes the labels of
+		// the goroutine that called it, whichever test that was, and it never ends
+		if strings.Contains(block, fmt.Sprintf("%q:%q", rigLabel, label)) &&
+			!strings.Contains(block, "os/signal.loop") {
 			out.WriteString(block + "\n\n")
 		}
 	}
@@ -753,7 +810,7 @@ func TestRealSignals(t *testing.T) {
 				requestReload(t, opsAddress, &stderr)
 			}
 
-			require.NoError(t, syscall.Kill(os.Getpid(), tt.signals[0]))
+			deliverSignal(t, tt.signals[0])
 
 			if tt.failStart {
 				// the run context ended: the signal was seen by the first watcher only
@@ -770,7 +827,7 @@ func TestRealSignals(t *testing.T) {
 				// the shutdown context watches signals before the hook runs
 				awaitSignal(t, draining, "the shutdown did not start", &stderr)
 
-				require.NoError(t, syscall.Kill(os.Getpid(), tt.signals[1]))
+				deliverSignal(t, tt.signals[1])
 			}
 
 			awaitExit(t, done, tt.wantCode, &stderr)
@@ -833,7 +890,7 @@ func assertSteps(t *testing.T, log string, steps []string) {
 func requestReload(t *testing.T, address string, stderr *syncBuffer) {
 	t.Helper()
 
-	require.NoError(t, syscall.Kill(os.Getpid(), syscall.SIGHUP))
+	deliverSignal(t, syscall.SIGHUP)
 	require.Eventually(t, func() bool { return strings.Contains(stderr.String(), "reload queued") },
 		waitBound, time.Millisecond, "the reload was not queued")
 	assert.True(t, ready(t, address), "the relay keeps serving after the reload")

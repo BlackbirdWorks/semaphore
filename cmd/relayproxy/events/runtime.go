@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -122,6 +123,23 @@ func (r *Runtime) Shutdown(
 
 	return report, errors.Join(notErr, dispErr)
 }
+
+// DrainExporters is the first part of [Runtime.Shutdown]: it stops taking events, delivers what the queue holds to the
+// exporters and closes each of them, every exporter within its own drain deadline and all of them within ctx. The
+// notifiers are not touched, so the change worker can go on feeding them. A later [Runtime.Shutdown] finds the
+// exporters closed and returns their report.
+func (r *Runtime) DrainExporters(ctx context.Context) (ShutdownReport, error) {
+	report, err := r.Dispatcher.Shutdown(ctx)
+	if err != nil {
+		return report, fmt.Errorf("drain the exporters: %w", err)
+	}
+
+	return report, nil
+}
+
+// ExporterDrainWindow is the longest drain deadline of the exporters that run or are closing: the window that
+// [Runtime.DrainExporters] needs.
+func (r *Runtime) ExporterDrainWindow() time.Duration { return r.Dispatcher.longestDrain() }
 
 // Status returns the snapshot of the dispatcher and the notifications.
 func (r *Runtime) Status() Status {

@@ -54,6 +54,9 @@ type eventStoreImpl[T ExportableEvent] struct {
 	// stopOnce guarantees that we close stopPeriodicCleaning only once, Stop() is reachable
 	// from the exporter manager and directly from the tests.
 	stopOnce sync.Once
+	// cleaner joins the goroutine of the periodic cleaning: it only takes the lock of the store, which nobody holds
+	// while an exporter runs, so Stop waits for it without a deadline.
+	cleaner sync.WaitGroup
 }
 
 // NewEventStore creates an event store without any limit on the number of events it keeps.
@@ -85,7 +88,7 @@ func NewEventStoreWithLimit[T ExportableEvent](
 		cleanQueueInterval:   cleanQueueInterval,
 		consumers:            make(map[string]*consumer),
 	}
-	go store.periodicCleanQueue()
+	store.cleaner.Go(store.periodicCleanQueue)
 
 	return store
 }
@@ -701,10 +704,12 @@ func (e *eventStoreImpl[T]) periodicCleanQueue() {
 	}
 }
 
-// Stop is closing the Event store and stop the periodic cleaning.
+// Stop is closing the Event store and stop the periodic cleaning; it returns when that goroutine ended.
 // It is safe to call it several times.
 func (e *eventStoreImpl[T]) Stop() {
 	e.stopOnce.Do(func() {
 		close(e.stopPeriodicCleaning)
 	})
+
+	e.cleaner.Wait()
 }

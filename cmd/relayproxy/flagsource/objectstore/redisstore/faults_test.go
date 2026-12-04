@@ -257,7 +257,7 @@ func TestRedisStore_Cluster(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { require.NoError(t, store.Close()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
 	require.NoError(t, err)

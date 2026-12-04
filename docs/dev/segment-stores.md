@@ -127,8 +127,8 @@ store is an adapter package that implements `segmentstore.Kind`: its bootstrap t
 `segment.StoreCapabilities` of its provider package, and a `Plan` for each connection (the dialer, the dial bound and
 the lookup bound). `redisdial` and `valkeydial` are the two kinds today.
 
-1. Make the package `segmentstore/<kind>dial`, with `New()` returning its `Kind`. It is the only place that imports the
-   client library, and it builds the client with the tracing hook. Share SDK-free code through `segmentstore/dialkit`,
+1. Make the package `segmentstore/<kind>dial`, with `New()` returning its `Kind`. It builds the client with the tracing hook,
+   and with its provider package (one adapter unit) it is the only place that imports the client library. Share SDK-free code through `segmentstore/dialkit`,
    never by importing a sibling kind.
 2. Give the bootstrap file the kind: a field of `bootstrap.Connection` for its settings and a case in
    `Connection.Type()` (`cmd/relayproxy/bootstrap`). `Plan` receives the `*bootstrap.Connection`, so this schema

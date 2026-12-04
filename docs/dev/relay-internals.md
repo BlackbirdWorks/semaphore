@@ -113,7 +113,7 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
 - **Flag sets do not stall each other.** The run queue is one FIFO per flag set, and a rotation lists the flag sets
   that have clients waiting. A writer takes the first flag set of the rotation, serves the oldest client of it, and the
   flag set goes to the back of the rotation if it still has clients waiting. A flag set holds at most a quarter of the
-  pool in flight (`maxWriters/4`, 16 of 64): at its cap it leaves the rotation, and re-enters when one of its writers
+  pool in flight (`max(1, maxWriters/4)`: 16 of 64, and 1 for a pool below 4): at its cap it leaves the rotation, and re-enters when one of its writers
   ends. So stalled clients of one flag set cannot pin every writer, a flag set under its cap with work always gets the
   next free writer, and the order of one client and of one flag set does not change. The cap holds when only one flag
   set has work. `Stats().CapDeferred` counts the clients that waited for it.
@@ -133,7 +133,7 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
   held from `RegisterKeyed`, not from the check of its key: a change that comes between the two waits for it, and a
   key that was revoked by then ends the connection before anything is written. The change worker merges the changes
   of one flag set that wait together, so a client can get two swaps as one message; the service itself never merges,
-  reorders, drops (but for the older swaps above) or repeats a message. A burst of `WebsocketQueueDepth` swaps while
+  reorders, drops (but for the older swaps above) or repeats a message. A burst of more than `WebsocketQueueDepth` swaps while
   a connection is held closes it like any slow client.
 - **Order and one writer per connection.** A client is in the run queue once, so its writes are serial and in the order
   of the broadcasts. The ping loop shares the connection mutex of `threadSafeConn`, so a ping and a broadcast never
@@ -141,11 +141,16 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
 - **The write deadline.** Each write runs under the write timeout (`stream.WithWriteTimeout`, ten seconds by default,
   set on the connection as a deadline).
 - **The slow client rule.** A message is a diff: it can be neither merged with the next one nor dropped. A client whose
-  write fails or times out, or that has `WebsocketQueueDepth` messages waiting, is closed and removed. It reconnects and
+  write fails or times out, or that has `WebsocketQueueDepth` messages waiting when another arrives, is closed and removed. It reconnects and
   fetches the state again, which is the recovery of the protocol. The others are not delayed by it, except that a stalled client holds a
   writer until its write times out: the clients of its own flag set wait if the flag set's share of the writers is
   stalled, the other flag sets do not.
 - **Observable.** `WebsocketServiceImpl.Stats` counts the writes, the timeouts, the write errors, the clients closed
   for a full queue, the messages pending and the live writers; the `semaphore_streams_websocket_*` metrics expose them.
   `WaitIdle` waits until nothing is queued.
-- **Shutdown.** See [Shutdown](../relay-proxy/bootstrap-config.md#shutdown) for the order in which the relay stops.
+- **Shutdown.** `Streams.Close(ctx)` stops the change workers, waits (within ctx) for the writers to take what was
+  queued, then closes the SSE service and the websocket service, each with `Close(ctx)`: it removes the clients, closes
+  the connection of a client that is being written to (which ends its write) and lets the writers close the others,
+  each with a close frame when no write is in progress on it; queued messages are dropped; it returns when the
+  writers and the closes ended, or with an error at the end of ctx. A connection that registers after the close is
+  closed at once.
