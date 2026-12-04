@@ -157,7 +157,7 @@ func (s *Stub) serve(conn net.Conn) {
 			return
 		}
 
-		reply, ok := s.dispatch(conn, &sess, args)
+		reply, ok := s.dispatch(&sess, args)
 		if !ok {
 			return
 		}

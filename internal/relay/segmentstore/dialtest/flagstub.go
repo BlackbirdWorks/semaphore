@@ -2,6 +2,7 @@ package dialtest
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -203,11 +204,11 @@ type stashConn struct {
 	mu    sync.Mutex
 }
 
-func (c *stashConn) Read(p []byte) (int, error) {
+func (c *stashConn) Read(buf []byte) (int, error) {
 	c.mu.Lock()
 
 	if len(c.stash) > 0 {
-		n := copy(p, c.stash)
+		n := copy(buf, c.stash)
 		c.stash = c.stash[n:]
 
 		c.mu.Unlock()
@@ -217,7 +218,12 @@ func (c *stashConn) Read(p []byte) (int, error) {
 
 	c.mu.Unlock()
 
-	return c.Conn.Read(p)
+	n, err := c.Conn.Read(buf)
+	if err != nil {
+		return n, fmt.Errorf("stub connection: %w", err)
+	}
+
+	return n, nil
 }
 
 // watch reads the connection until it fails, and keeps what it reads: a client that pipelines sends more commands, or
@@ -326,7 +332,7 @@ func (s *Stub) take(name string, args []string) intake {
 func isRead(name string) bool { return name == cmdGet || name == cmdGetRange }
 
 // dispatch answers one command: the login rules and the faults first, then SCAN, then what the segment providers use.
-func (s *Stub) dispatch(conn net.Conn, sess *session, args []string) (string, bool) {
+func (s *Stub) dispatch(sess *session, args []string) (string, bool) {
 	name := strings.ToUpper(args[0])
 	plan := s.take(name, args)
 

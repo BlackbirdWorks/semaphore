@@ -83,64 +83,74 @@ func (p *plainValue) UnmarshalJSON(data []byte) error {
 
 // readPlain reads the next value of the decoder as plainValue defines it. A scalar is read by the stock decoder.
 func readPlain(dec *jsontext.Decoder) (any, error) {
-	switch dec.PeekKind() {
-	case '{':
-		_, _ = dec.ReadToken()
-
-		object := map[string]any{}
-
-		for dec.PeekKind() != '}' {
-			name, err := dec.ReadToken()
-			if err != nil {
-				return nil, fmt.Errorf("read value: %w", err)
-			}
-
-			// the token is valid until the next read
-			key := name.String()
-
-			member, err := readPlain(dec)
-			if err != nil {
-				return nil, err
-			}
-
-			object[key] = member
-		}
-
-		_, _ = dec.ReadToken()
-
-		return object, nil
-	case '[':
-		_, _ = dec.ReadToken()
-
-		list := []any{}
-
-		for dec.PeekKind() != ']' {
-			elem, err := readPlain(dec)
-			if err != nil {
-				return nil, err
-			}
-
-			list = append(list, elem)
-		}
-
-		_, _ = dec.ReadToken()
-
-		return list, nil
-	default:
-		raw, err := dec.ReadValue()
-		if err != nil {
-			return nil, fmt.Errorf("read value: %w", err)
-		}
-
-		var scalar any
-
-		err = jsonkit.Unmarshal(raw, &scalar)
-		if err != nil {
-			return nil, fmt.Errorf("read value: %w", err)
-		}
-
-		return scalar, nil
+	kind := dec.PeekKind()
+	if kind == jsontext.KindBeginObject {
+		return readPlainObject(dec)
 	}
+
+	if kind == jsontext.KindBeginArray {
+		return readPlainList(dec)
+	}
+
+	raw, err := dec.ReadValue()
+	if err != nil {
+		return nil, fmt.Errorf("read value: %w", err)
+	}
+
+	var scalar any
+
+	err = jsonkit.Unmarshal(raw, &scalar)
+	if err != nil {
+		return nil, fmt.Errorf("read value: %w", err)
+	}
+
+	return scalar, nil
+}
+
+func readPlainObject(dec *jsontext.Decoder) (any, error) {
+	_, _ = dec.ReadToken()
+
+	object := map[string]any{}
+
+	for dec.PeekKind() != jsontext.KindEndObject {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return nil, fmt.Errorf("read value: %w", err)
+		}
+
+		// the token is valid until the next read
+		key := name.String()
+
+		member, err := readPlain(dec)
+		if err != nil {
+			return nil, err
+		}
+
+		object[key] = member
+	}
+
+	_, _ = dec.ReadToken()
+
+	return object, nil
+}
+
+func readPlainList(dec *jsontext.Decoder) (any, error) {
+	_, _ = dec.ReadToken()
+
+	list := []any{}
+
+	for dec.PeekKind() != jsontext.KindEndArray {
+		elem, err := readPlain(dec)
+		if err != nil {
+			return nil, err
+		}
+
+		list = append(list, elem)
+	}
+
+	_, _ = dec.ReadToken()
+
+	return list, nil
 }
 
 func (r *Events) UnmarshalJSON(data []byte) error {
