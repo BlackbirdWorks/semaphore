@@ -10,8 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/internal/logcapture"
 	"github.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/model"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
-	confighelper "github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/manifest"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -33,10 +33,10 @@ func NewManifest(configFile, configFormat, flagManifestDestination string) (Mani
 		return Manifest{}, errFlagManifestDestinationIs
 	}
 
-	flagDTOs, err := confighelper.LoadConfigFile(
+	flagDTOs, err := flagfile.LoadConfigFile(
 		configFile,
 		configFormat,
-		confighelper.DefaultLocations(),
+		flagfile.DefaultLocations(),
 		helper.LegacyWarner(),
 	)
 	if err != nil {

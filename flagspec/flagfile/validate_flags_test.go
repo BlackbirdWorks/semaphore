@@ -1,4 +1,4 @@
-package configfile_test
+package flagfile_test
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -34,14 +34,14 @@ func TestValidateFlags(t *testing.T) {
 	tests := []struct {
 		name  string
 		flags map[string]dto.DTO
-		want  []configfile.FlagError
+		want  []flagfile.FlagError
 	}{
 		{name: "nil flags", flags: nil, want: nil},
 		{name: "all valid", flags: map[string]dto.DTO{"a": valid}, want: nil},
 		{
 			name:  "invalid flags sorted by key",
 			flags: map[string]dto.DTO{"z": invalid, "ok": valid, "b": invalid},
-			want: []configfile.FlagError{
+			want: []flagfile.FlagError{
 				{Flag: "b", Err: errMissingDefaultRule},
 				{Flag: "z", Err: errMissingDefaultRule},
 			},
@@ -49,7 +49,7 @@ func TestValidateFlags(t *testing.T) {
 		{
 			name:  "panicking validation is reported with a generic message",
 			flags: map[string]dto.DTO{"p": panicking, "ok": valid},
-			want: []configfile.FlagError{
+			want: []flagfile.FlagError{
 				{
 					Flag: "p",
 					Err:  errInternalValidationErrorFlag,
@@ -61,7 +61,7 @@ func TestValidateFlags(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := configfile.ValidateFlags(tt.flags)
+			got := flagfile.ValidateFlags(tt.flags)
 			assert.Len(t, got, len(tt.want))
 
 			for i, w := range tt.want {
@@ -110,7 +110,7 @@ func TestFlagError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var err error = configfile.FlagError{Flag: fixtures.FlagKeyMy, Err: tt.err}
+			var err error = flagfile.FlagError{Flag: fixtures.FlagKeyMy, Err: tt.err}
 			assert.Equal(t, tt.wantMsg, err.Error())
 			assert.Equal(t, tt.err, errors.Unwrap(err))
 
@@ -145,7 +145,7 @@ func TestValidateFlagsReportsASegmentTerm(t *testing.T) {
 		},
 	}
 
-	got := configfile.ValidateFlags(flags)
+	got := flagfile.ValidateFlags(flags)
 
 	require.Len(t, got, 1)
 	assert.Equal(t, "bad", got[0].Flag)

@@ -20,7 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -120,7 +120,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 		return writeJSON(w, http.StatusBadRequest, err)
 	}
 
-	tracer := otel.GetTracerProvider().Tracer(configfile.OtelTracerName)
+	tracer := otel.GetTracerProvider().Tracer(flagfile.OtelTracerName)
 
 	ctx, span := tracer.Start(r.Context(), "flagEvaluation")
 	defer span.End()
@@ -200,7 +200,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	// if no flag is not provided, we evaluate all available flags
 	var response model.OFREPBulkEvaluateSuccessResponse
 
-	tracer := otel.GetTracerProvider().Tracer(configfile.OtelTracerName)
+	tracer := otel.GetTracerProvider().Tracer(flagfile.OtelTracerName)
 
 	ctx, span := tracer.Start(r.Context(), "AllFlagsState")
 	defer span.End()

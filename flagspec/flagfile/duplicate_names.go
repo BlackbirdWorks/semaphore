@@ -1,4 +1,4 @@
-package configfile
+package flagfile
 
 import (
 	"encoding/json/jsontext"

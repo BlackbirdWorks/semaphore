@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -223,7 +223,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 ) (*FlagConfigurationOutput, error) {
 	h.metrics.IncFlagConfigurationCall()
 
-	ctx, span := otel.GetTracerProvider().Tracer(configfile.OtelTracerName).Start(ctx, "flagConfiguration")
+	ctx, span := otel.GetTracerProvider().Tracer(flagfile.OtelTracerName).Start(ctx, "flagConfiguration")
 	defer span.End()
 
 	reqBody := new(FlagConfigurationRequest)

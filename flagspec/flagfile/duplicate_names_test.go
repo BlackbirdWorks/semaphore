@@ -1,4 +1,4 @@
-package configfile_test
+package flagfile_test
 
 import (
 	"os"
@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 )
 
 const (
@@ -230,7 +230,7 @@ func TestDuplicateNames(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			errs := configfile.DuplicateNames([]byte(tt.body), tt.format)
+			errs := flagfile.DuplicateNames([]byte(tt.body), tt.format)
 
 			var got []wantDuplicate
 			for _, flagErr := range errs {
@@ -249,7 +249,7 @@ func TestDuplicateNames_NamesAreCleaned(t *testing.T) {
 
 	body := `{"` + dirty + `":{"x":1,"x":2}}`
 
-	errs := configfile.DuplicateNames([]byte(body), formatJSON)
+	errs := flagfile.DuplicateNames([]byte(body), formatJSON)
 	require.Len(t, errs, 1)
 	assert.Equal(t, "a b c", errs[0].Flag)
 	assert.Equal(t, "duplicate name in field a b c.x (repeated at byte offset 22)", errs[0].Err.Error())
@@ -266,7 +266,7 @@ func TestDuplicateNames_LongPathIsCut(t *testing.T) {
 
 	body := `{"f":{"` + string(long) + `":{"x":1,"x":2}}}`
 
-	errs := configfile.DuplicateNames([]byte(body), formatJSON)
+	errs := flagfile.DuplicateNames([]byte(body), formatJSON)
 	require.Len(t, errs, 1)
 
 	message := errs[0].Err.Error()
@@ -280,10 +280,10 @@ func TestDuplicateNameError_Error(t *testing.T) {
 	tests := []struct {
 		name string
 		want string
-		err  configfile.DuplicateNameError
+		err  flagfile.DuplicateNameError
 	}{
-		{"no position", "duplicate name in field f.a", configfile.DuplicateNameError{Path: []string{"f", "a"}}},
-		{"no path", "duplicate flag name, the flag is written twice", configfile.DuplicateNameError{}},
+		{"no position", "duplicate name in field f.a", flagfile.DuplicateNameError{Path: []string{"f", "a"}}},
+		{"no path", "duplicate flag name, the flag is written twice", flagfile.DuplicateNameError{}},
 	}
 
 	for _, tt := range tests {
@@ -336,11 +336,11 @@ func TestParseProblem(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, parseErr := configfile.ParseConfig([]byte(tt.body), tt.format)
-			duplicates := configfile.DuplicateNames([]byte(tt.body), tt.format)
+			_, parseErr := flagfile.ParseConfig([]byte(tt.body), tt.format)
+			duplicates := flagfile.DuplicateNames([]byte(tt.body), tt.format)
 			assert.Len(t, duplicates, tt.wantRepeat)
 
-			got := configfile.ParseProblem(parseErr, tt.format, duplicates)
+			got := flagfile.ParseProblem(parseErr, tt.format, duplicates)
 			if tt.wantErr == "" {
 				assert.NoError(t, got)
 
@@ -384,7 +384,7 @@ func TestDuplicateNames_TOMLRefusalWording(t *testing.T) {
 			err := toml.Unmarshal([]byte(tt.body), &out)
 			require.Error(t, err)
 			assert.Equal(t, tt.wantText, err.Error())
-			assert.Len(t, configfile.DuplicateNames([]byte(tt.body), formatTOML), 1)
+			assert.Len(t, flagfile.DuplicateNames([]byte(tt.body), formatTOML), 1)
 		})
 	}
 }
@@ -413,7 +413,7 @@ func TestDuplicateNames_ValidFixtures(t *testing.T) {
 			data, err := os.ReadFile(file)
 			require.NoError(t, err)
 
-			assert.Empty(t, configfile.DuplicateNames(data, formats[filepath.Ext(file)]))
+			assert.Empty(t, flagfile.DuplicateNames(data, formats[filepath.Ext(file)]))
 		})
 	}
 }

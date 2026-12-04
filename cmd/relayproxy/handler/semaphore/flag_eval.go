@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
@@ -62,7 +62,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	tracer := otel.GetTracerProvider().Tracer(configfile.OtelTracerName)
+	tracer := otel.GetTracerProvider().Tracer(flagfile.OtelTracerName)
 
 	ctx, span := tracer.Start(r.Context(), "flagEvaluation")
 	defer span.End()

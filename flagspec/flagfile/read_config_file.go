@@ -1,4 +1,4 @@
-package configfile
+package flagfile
 
 import (
 	"errors"
@@ -32,8 +32,8 @@ func flagFileNames() []string {
 	return []string{"flags.semaphore", "flags.goff"}
 }
 
-// FlagFile is the content of a flag file and the format to read it in.
-type FlagFile struct {
+// File is the content of a flag file and the format to read it in.
+type File struct {
 	// Path is the file that was read.
 	Path string
 	// Format is the format to give to [ParseConfig].
@@ -49,7 +49,7 @@ func LoadConfigFile(
 	defaultLocations []string,
 	warner *legacy.Warner,
 ) (map[string]dto.DTO, error) {
-	file, err := ReadFlagFile(inputFilePath, configFormat, defaultLocations, warner)
+	file, err := Read(inputFilePath, configFormat, defaultLocations, warner)
 	if err != nil {
 		return nil, err
 	}
@@ -62,13 +62,13 @@ func LoadConfigFile(
 	return flags, nil
 }
 
-// ReadFlagFile reads the flag file at inputFilePath, or the first one found in defaultLocations (the default
+// Read reads the flag file at inputFilePath, or the first one found in defaultLocations (the default
 // locations when nil), and does not parse it. The use of the legacy file name is reported through warner.
-func ReadFlagFile(
+func Read(
 	inputFilePath, configFormat string,
 	defaultLocations []string,
 	warner *legacy.Warner,
-) (FlagFile, error) {
+) (File, error) {
 	if defaultLocations == nil {
 		defaultLocations = DefaultLocations()
 	}
@@ -84,7 +84,7 @@ func ReadFlagFile(
 	if inputFilePath != "" {
 		_, err := os.Stat(inputFilePath)
 		if err != nil {
-			return FlagFile{}, fmt.Errorf("%w %s", errImpossibleToFindConfig, inputFilePath)
+			return File{}, fmt.Errorf("%w %s", errImpossibleToFindConfig, inputFilePath)
 		}
 
 		return readConfigFile(inputFilePath, configFormat)
@@ -111,18 +111,18 @@ func ReadFlagFile(
 		}
 	}
 
-	return FlagFile{}, fmt.Errorf("%w [%s]", errImpossibleToFindConfigFile,
+	return File{}, fmt.Errorf("%w [%s]", errImpossibleToFindConfigFile,
 		strings.Join(defaultLocations, ","),
 	)
 }
 
-func readConfigFile(configFile, configFormat string) (FlagFile, error) {
+func readConfigFile(configFile, configFormat string) (File, error) {
 	dat, err := os.ReadFile(configFile)
 	if err != nil {
-		return FlagFile{}, fmt.Errorf("read config file %s: %w", configFile, err)
+		return File{}, fmt.Errorf("read config file %s: %w", configFile, err)
 	}
 
-	return FlagFile{Path: configFile, Format: configFormat, Data: dat}, nil
+	return File{Path: configFile, Format: configFormat, Data: dat}, nil
 }
 
 // ParseConfig parses the content of a flag file in the given format (toml, json or yaml).

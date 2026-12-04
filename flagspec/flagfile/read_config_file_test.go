@@ -1,4 +1,4 @@
-package configfile_test
+package flagfile_test
 
 import (
 	"os"
@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -247,7 +247,7 @@ func TestLoadConfigFile(t *testing.T) {
 				tt.defaultLocations = []string{dir + "/"}
 			}
 
-			result, err := configfile.LoadConfigFile(
+			result, err := flagfile.LoadConfigFile(
 				tt.inputFilePath,
 				tt.configFormat,
 				tt.defaultLocations,
@@ -300,7 +300,7 @@ func TestParseConfig(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := configfile.ParseConfig([]byte(tt.data), tt.format)
+			got, err := flagfile.ParseConfig([]byte(tt.data), tt.format)
 			if tt.wantErr != "" {
 				assert.ErrorContains(t, err, tt.wantErr)
 
@@ -342,7 +342,7 @@ func TestLoadConfigFileDefaultNames(t *testing.T) {
 				require.NoError(t, os.WriteFile(dir+f, []byte(content), 0o600))
 			}
 
-			got, err := configfile.LoadConfigFile("", protocol.FormatYAML, []string{dir}, nil)
+			got, err := flagfile.LoadConfigFile("", protocol.FormatYAML, []string{dir}, nil)
 			if tt.wantError {
 				assert.Error(t, err)
 
@@ -359,10 +359,10 @@ func TestConfigFileDefaultLocations(t *testing.T) {
 	t.Parallel()
 	assert.Equal(t,
 		[]string{"./", "/semaphore/", "/etc/opt/semaphore/", "/goff/", "/etc/opt/goff/"},
-		configfile.DefaultLocations())
+		flagfile.DefaultLocations())
 }
 
-func TestReadFlagFile(t *testing.T) {
+func TestRead(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir() + "/"
@@ -376,35 +376,35 @@ func TestReadFlagFile(t *testing.T) {
 		name     string
 		path     string
 		format   string
-		wantFile configfile.FlagFile
+		wantFile flagfile.File
 	}{
 		{
 			name: "given path keeps the given format", path: explicit, format: "JSON",
-			wantFile: configfile.FlagFile{Path: explicit, Format: "JSON", Data: []byte("{}")},
+			wantFile: flagfile.File{Path: explicit, Format: "JSON", Data: []byte("{}")},
 		},
 		{
 			name: "default location takes the format from the extension", format: "toml",
-			wantFile: configfile.FlagFile{Path: dir + "flags.semaphore.yml", Format: "yml", Data: content},
+			wantFile: flagfile.File{Path: dir + "flags.semaphore.yml", Format: "yml", Data: content},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := configfile.ReadFlagFile(tt.path, tt.format, []string{dir}, nil)
+			got, err := flagfile.Read(tt.path, tt.format, []string{dir}, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantFile, got)
 		})
 	}
 }
 
-func TestReadFlagFile_Unreadable(t *testing.T) {
+func TestRead_Unreadable(t *testing.T) {
 	t.Parallel()
 
 	// a directory exists, and cannot be read as a file
 	dir := t.TempDir()
 
-	_, err := configfile.ReadFlagFile(dir, "yaml", nil, nil)
+	_, err := flagfile.Read(dir, "yaml", nil, nil)
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "read config file "+dir)
 }

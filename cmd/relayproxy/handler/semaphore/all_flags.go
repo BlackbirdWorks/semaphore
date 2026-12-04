@@ -11,7 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 )
 
@@ -48,7 +48,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	tracer := otel.GetTracerProvider().Tracer(configfile.OtelTracerName)
+	tracer := otel.GetTracerProvider().Tracer(flagfile.OtelTracerName)
 
 	ctx, span := tracer.Start(r.Context(), "AllFlagsState")
 	defer span.End()

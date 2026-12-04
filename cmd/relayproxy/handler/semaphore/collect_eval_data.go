@@ -17,8 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 )
 
 const (
@@ -67,7 +67,7 @@ type CollectEvalDataOutput struct {
 
 // Handle is the entry point for the data/collector endpoint.
 func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInput) (*CollectEvalDataOutput, error) {
-	ctx, span := otel.Tracer(configfile.OtelTracerName).Start(ctx, "collectEventData")
+	ctx, span := otel.Tracer(flagfile.OtelTracerName).Start(ctx, "collectEventData")
 	defer span.End()
 
 	decoded := CollectEvalDataRequest{Events: Events{limit: h.maxEvents}}
