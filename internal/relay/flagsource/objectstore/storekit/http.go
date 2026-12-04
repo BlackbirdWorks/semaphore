@@ -272,17 +272,16 @@ func RetryAfterAt(value string, bound time.Duration, now time.Time) time.Duratio
 // TransportFailure maps an error of the client: a refused redirect is final, the rest (network, timeout, TLS,
 // cancellation) is retryable. The address is dropped from the cause: the error then holds no part of the request.
 func TransportFailure(err error) error {
-	// what is kept holds no URL with a secret: the URLs in the text of the cause (a redirect target) are reduced
-	reduced := urlredact.RedactURLError(err)
-
-	cause := reduced
-	if urlErr, ok := errors.AsType[*url.Error](reduced); ok && urlErr.Error() == reduced.Error() {
-		// the error is itself the *url.Error (already reduced): its cause is kept without the request. An error that
-		// only wraps one is kept whole, with its reduced text: its chain would lead to the original, unreduced cause.
+	// the address is dropped (the cause of the *url.Error is kept), and the URLs in the text of what is kept (a redirect
+	// target that the cause quotes) are reduced
+	cause := err
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
 		cause = urlErr.Err
 	}
 
-	if errors.Is(reduced, ErrHTTPRedirectRefused) || errors.Is(reduced, ErrHTTPCleartextRefused) {
+	cause = urlredact.RedactURLError(cause)
+
+	if errors.Is(err, ErrHTTPRedirectRefused) || errors.Is(err, ErrHTTPCleartextRefused) {
 		return &objectstore.FetchError{Err: cause, Reason: objectstore.ReasonDenied}
 	}
 

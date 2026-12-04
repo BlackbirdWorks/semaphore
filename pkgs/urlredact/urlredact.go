@@ -18,8 +18,8 @@ const RedactedURL = "[REDACTED]"
 // trailingPunctuation ends a URL that sits in a sentence: it is not part of the URL.
 const trailingPunctuation = ".,;:!)]}>"
 
-// embeddedURL finds a URL in a text: from its scheme to the next space or double quote. A single quote is a character of
-// a URL (RFC 3986), so it ends the match only when the URL was opened by one, see reduceText.
+// embeddedURL finds a URL in a text: from its scheme to the next space or double quote. A single quote is a character
+// of a URL (RFC 3986), so it ends the match only when the URL was opened by one, see reduceText.
 var embeddedURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"]*`)
 
 // RedactURLError reduces every URL in the text of err by the rule of the package (scheme, host and path stay): the URL

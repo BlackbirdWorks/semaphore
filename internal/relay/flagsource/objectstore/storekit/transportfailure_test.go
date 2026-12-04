@@ -13,6 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
+const opGet = "Get"
+
 var errTransportDown = errors.New("connection reset")
 
 // The error that TransportFailure keeps holds no URL with a secret, also when the cause quotes one (a redirect target).
@@ -30,14 +32,14 @@ func TestTransportFailure_NoURLSecrets(t *testing.T) {
 		{
 			name: "a url.Error whose cause quotes a URL",
 			err: &url.Error{
-				Op: "Get", URL: quoted, Err: fmt.Errorf("redirect to %s: %w", quoted, errTransportDown),
+				Op: opGet, URL: quoted, Err: fmt.Errorf("redirect to %s: %w", quoted, errTransportDown),
 			},
 			wantText: "redirect to https://h.example/x: connection reset",
 		},
 		{
 			name: "a wrapped url.Error whose cause quotes a URL",
 			err: fmt.Errorf("do: %w", &url.Error{
-				Op: "Get", URL: quoted, Err: fmt.Errorf("redirect to %s: %w", quoted, errTransportDown),
+				Op: opGet, URL: quoted, Err: fmt.Errorf("redirect to %s: %w", quoted, errTransportDown),
 			}),
 			wantText: "redirect to https://h.example/x: connection reset",
 		},
@@ -49,7 +51,7 @@ func TestTransportFailure_NoURLSecrets(t *testing.T) {
 		{
 			name: "a refused redirect",
 			err: &url.Error{
-				Op: "Get", URL: quoted, Err: fmt.Errorf("%w: %s", storekit.ErrHTTPRedirectRefused, quoted),
+				Op: opGet, URL: quoted, Err: fmt.Errorf("%w: %s", storekit.ErrHTTPRedirectRefused, quoted),
 			},
 			wantText:   "https://h.example/x",
 			wantDenied: true,
