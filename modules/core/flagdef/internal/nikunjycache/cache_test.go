@@ -305,10 +305,10 @@ func TestCache_Validate(t *testing.T) {
 	}
 }
 
-// cachedAs reports whether every query of want is cached exactly as want says.
-func cachedAs(count *counter, cache *nikunjycache.Cache, want map[string]bool) bool {
-	for query, cached := range want {
-		if count.cached(cache, query) != cached {
+// cachedAs reports whether every query of queries is cached as want says (not cached when want has no entry).
+func cachedAs(count *counter, cache *nikunjycache.Cache, queries, want map[string]bool) bool {
+	for query := range queries {
+		if count.cached(cache, query) != want[query] {
 			return false
 		}
 	}
@@ -361,14 +361,14 @@ func TestRetain_ReleasesWithItsRules(t *testing.T) {
 
 			oldRules = nil
 
-			eventually(t, func() bool { return cachedAs(&count, cache, tt.wantCached) },
+			eventually(t, func() bool { return cachedAs(&count, cache, tt.wantCached, tt.wantCached) },
 				"the old rules must release their queries once collected")
 
 			runtime.KeepAlive(newRules)
 
 			newRules = nil
 
-			eventually(t, func() bool { return cachedAs(&count, cache, tt.wantCachedAtEnd) },
+			eventually(t, func() bool { return cachedAs(&count, cache, tt.wantCached, tt.wantCachedAtEnd) },
 				"the last rules that use a query must evict it once collected")
 
 			runtime.KeepAlive(oldRules)

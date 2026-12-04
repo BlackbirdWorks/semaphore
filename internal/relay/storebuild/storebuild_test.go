@@ -58,8 +58,6 @@ func options(env envMap, files fileMap) bootstrap.LoadOptions {
 	return bootstrap.LoadOptions{LookupEnv: env.lookup, ReadFile: files.read}
 }
 
-// TestHTTPConnection_StoreConfig: the secrets are read where the file says, the CA bundle through the injected file
-// reader, and every setting reaches the store.
 // assertStoreRefused checks that the build of a store was refused: no store, an error that says wantContain and holds
 // no secret (the canary), and the error wantErr when there is one.
 func assertStoreRefused(t *testing.T, store any, err error, wantContain string, wantErr error) {
@@ -75,6 +73,8 @@ func assertStoreRefused(t *testing.T, store any, err error, wantContain string, 
 	}
 }
 
+// TestHTTPConnection_StoreConfig: the secrets are read where the file says, the CA bundle through the injected file
+// reader, and every setting reaches the store.
 func TestHTTPConnection_StoreConfig(t *testing.T) {
 	t.Parallel()
 

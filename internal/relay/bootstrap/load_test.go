@@ -14,8 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// runRequestLimitDocs parses every document and checks that the connection takes the request limit of 3.
-func runRequestLimitDocs(t *testing.T, docs map[string]string, connName string) {
+// runRequestLimitDocs parses every document and checks that the connection takes the request limit want.
+func runRequestLimitDocs(t *testing.T, docs map[string]string, connName string, want float64) {
 	t.Helper()
 
 	for name, doc := range docs {
@@ -24,7 +24,7 @@ func runRequestLimitDocs(t *testing.T, docs map[string]string, connName string) 
 
 			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 			require.NoError(t, err)
-			assert.InDelta(t, 3, cfg.Connections[connName].MaxRequestsPerSecond(), 0)
+			assert.InDelta(t, want, cfg.Connections[connName].MaxRequestsPerSecond(), 0)
 		})
 	}
 }

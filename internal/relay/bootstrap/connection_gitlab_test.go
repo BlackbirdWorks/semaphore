@@ -156,7 +156,7 @@ func TestFlagSources_GitLabConnections(t *testing.T) {
 	runRequestLimitDocs(t, map[string]string{
 		"gitlab flag set files": head + repo + "flagSets:\n  sources:\n    - {connection: gl, key: sets/a.yaml}\n",
 		"gitlab flag files":     head + repo + "flags:\n  sources:\n    - {connection: gl, key: flags/a.toml}\n",
-	}, "gl")
+	}, "gl", 3)
 
 	runParseErrors(t, []parseErrorCase{
 		{

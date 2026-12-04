@@ -59,6 +59,7 @@ func BenchmarkGetFlag(b *testing.B) {
 	}
 }
 
+// benchGetFlagSerial looks the flag up again and again on one goroutine.
 func benchGetFlagSerial(b *testing.B, flags map[string]dto.DTO) {
 	b.Helper()
 
@@ -76,6 +77,7 @@ func benchGetFlagSerial(b *testing.B, flags map[string]dto.DTO) {
 	}
 }
 
+// benchGetFlagParallel looks the flag up from all the cores.
 func benchGetFlagParallel(b *testing.B, flags map[string]dto.DTO) {
 	b.Helper()
 
@@ -96,6 +98,7 @@ func benchGetFlagParallel(b *testing.B, flags map[string]dto.DTO) {
 	})
 }
 
+// benchGetFlagParallelWithUpdates looks the flag up from all the cores while another goroutine replaces the cache.
 func benchGetFlagParallelWithUpdates(b *testing.B, flags map[string]dto.DTO) {
 	b.Helper()
 

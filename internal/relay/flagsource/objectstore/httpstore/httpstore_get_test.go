@@ -517,8 +517,6 @@ func TestHTTPStore_Compression(t *testing.T) {
 	}
 }
 
-// TestHTTPStore_Validators: what the store sends and what tag it returns, for a server with an ETag, one with only
-// a modification date, and one with neither.
 // reply is what the server answers to a request of a validator case.
 type reply struct {
 	headers map[string]string
@@ -570,6 +568,8 @@ func runValidatorCase(t *testing.T, tt *validatorCase) {
 	assert.Equal(t, tt.wantIfModifiedSince, seen[0].header.Get("If-Modified-Since"))
 }
 
+// TestHTTPStore_Validators: what the store sends and what tag it returns, for a server with an ETag, one with only
+// a modification date, and one with neither.
 func TestHTTPStore_Validators(t *testing.T) {
 	t.Parallel()
 

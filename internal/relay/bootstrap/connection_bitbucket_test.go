@@ -161,7 +161,7 @@ func TestFlagSources_BitbucketConnections(t *testing.T) {
 	runRequestLimitDocs(t, map[string]string{
 		"bitbucket flag set files": head + repo + "flagSets:\n  sources:\n    - {connection: bb, key: sets/a.yaml}\n",
 		"bitbucket flag files":     head + repo + "flags:\n  sources:\n    - {connection: bb, key: flags/a.toml}\n",
-	}, "bb")
+	}, "bb", 3)
 
 	runParseErrors(t, []parseErrorCase{
 		{

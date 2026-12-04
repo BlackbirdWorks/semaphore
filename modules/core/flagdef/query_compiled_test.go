@@ -1213,8 +1213,19 @@ func TestRule_Evaluate_NearIdenticalLongQueries(t *testing.T) {
 			for range 8 {
 				wg.Go(func() {
 					for range 3 {
-						assertListRules(t, svc, rulesA, tt.wantOnlyA, tt.wantOnlyB, "A", "B")
-						assertListRules(t, svc, rulesB, tt.wantOnlyB, tt.wantOnlyA, "B", "A")
+						for _, r := range rulesA {
+							assert.True(t, applies(svc, r, tt.wantOnlyA), "the id of list A must match list A")
+							assert.False(t, applies(svc, r, tt.wantOnlyB), "the id of list B must not match list A")
+							assert.True(t, applies(svc, r, user0000001))
+							assert.False(t, applies(svc, r, nobody))
+						}
+
+						for _, r := range rulesB {
+							assert.True(t, applies(svc, r, tt.wantOnlyB), "the id of list B must match list B")
+							assert.False(t, applies(svc, r, tt.wantOnlyA), "the id of list A must not match list B")
+							assert.True(t, applies(svc, r, user0000001))
+							assert.False(t, applies(svc, r, nobody))
+						}
 					}
 				})
 			}
@@ -1241,21 +1252,6 @@ func splitRulesByQuery(flags []*flagdef.InternalFlag, listA string) ([]*flagdef.
 	}
 
 	return rulesA, rulesB
-}
-
-// assertListRules checks that every rule of list own matches the id only in its list and not the id only in the
-// other list.
-func assertListRules(
-	t *testing.T, svc *flagdef.Service, rules []*flagdef.Rule, own, other, ownName, otherName string,
-) {
-	t.Helper()
-
-	for _, r := range rules {
-		assert.True(t, applies(svc, r, own), "the id of list "+ownName+" must match list "+ownName)
-		assert.False(t, applies(svc, r, other), "the id of list "+otherName+" must not match list "+ownName)
-		assert.True(t, applies(svc, r, user0000001))
-		assert.False(t, applies(svc, r, nobody))
-	}
 }
 
 // Every reload changes some queries or keeps them: each flag is evaluated with the query of its own load.

@@ -848,19 +848,14 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 // flagSetKey is the key of the flag set of the tests.
 const flagSetKey = "flagset-key"
 
-// withQueryKey adds the key to the target as the apiKey query parameter, for the endpoints that read it from there.
-func withQueryKey(target, key string, keyInQuery bool) string {
-	if keyInQuery {
-		return target + apiKeyQuery + url.QueryEscape(key)
-	}
-
-	return target
-}
-
 // sendWithKey sends the request with the key in the header, or in the target when the endpoint reads it from the
 // query, and returns the status and the body.
 func sendWithKey(t *testing.T, method, target, body, key string, keyInQuery bool) (int, string) {
 	t.Helper()
+
+	if keyInQuery {
+		target += apiKeyQuery + url.QueryEscape(key)
+	}
 
 	req, requestWithContextErr := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(body))
 	require.NoError(t, requestWithContextErr)
@@ -988,9 +983,9 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 					origin = opsURL
 				}
 
-				target := withQueryKey(origin+endpoint.path, keyCase.key, endpoint.keyInQuery)
-
-				status, body := sendWithKey(t, endpoint.method, target, endpoint.body, keyCase.key, endpoint.keyInQuery)
+				status, body := sendWithKey(
+					t, endpoint.method, origin+endpoint.path, endpoint.body, keyCase.key, endpoint.keyInQuery,
+				)
 
 				want := keyCase.want
 				if keyCase.key == adminKey && endpoint.wantAdmin != 0 {

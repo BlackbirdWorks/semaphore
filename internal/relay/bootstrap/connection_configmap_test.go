@@ -182,7 +182,7 @@ func TestFlagSources_KubernetesConfigMapConnections(t *testing.T) {
 			"flagSets:\n  sources:\n    - {connection: cm, key: team-a.yaml}\n",
 		"kubernetesConfigMap flag files": head + conn +
 			"flags:\n  sources:\n    - {connection: cm, key: flags-a.toml}\n",
-	}, "cm")
+	}, "cm", 3)
 
 	runParseErrors(t, []parseErrorCase{
 		{

@@ -727,7 +727,7 @@ func benchEvalSerial(b *testing.B, client *semaphore.Client, key string, ctx ffc
 	b.Helper()
 	b.ReportAllocs()
 
-	for range b.N {
+	for b.Loop() {
 		err := evalOne(client, key, fixtures.BoolType, ctx)
 		if err != nil {
 			require.NoError(b, err)
