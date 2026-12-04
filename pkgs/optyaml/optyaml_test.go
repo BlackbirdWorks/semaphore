@@ -13,42 +13,52 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 )
 
+const (
+	keyPassword = "Password"
+	keyDelay    = "delay"
+	keyNested   = "nested"
+	keyPlain    = "plain"
+	keySize     = "size"
+	keyNames    = "names"
+	keyLimits   = "limits"
+)
+
 type inner struct {
+	Label   string
 	Depth   int
 	Timeout time.Duration
-	Label   string
 }
 
 type options struct {
 	Hook     func()
 	Config   *tls.Config
 	Nested   *inner
-	Plain    inner
-	Limits   map[string]int
-	Names    []string
-	Count    int8
-	Size     uint16
-	Ratio    float64
-	Delay    time.Duration
-	Password string
-	DB       int
-	Enabled  bool
-	SelectDB int
-	Name     string
 	Port     *int
 	Flag     *bool
+	Limits   map[string]int
+	Password string
+	Name     string
+	Names    []string
+	Plain    inner
+	Ratio    float64
+	Delay    time.Duration
+	DB       int
+	SelectDB int
+	Count    int8
+	Enabled  bool
+	Size     uint16
 }
 
 func TestDecode(t *testing.T) {
 	t.Parallel()
 
-	policy := optyaml.Policy{Refused: map[string]string{"Password": "use password", "Plain.Label": "use label"}}
+	policy := optyaml.Policy{Refused: map[string]string{keyPassword: "use password", "Plain.Label": "use label"}}
 
 	tests := []struct {
 		raw     map[string]any
-		want    options
 		name    string
 		wantErr string
+		want    options
 	}{
 		{name: "empty", raw: nil},
 		{
@@ -59,9 +69,9 @@ func TestDecode(t *testing.T) {
 		{
 			name: "durations, lists, maps, pointers and nested structs",
 			raw: map[string]any{
-				"delay": "1m30s", "names": []any{"a", "b"}, "limits": map[string]any{"x": 1}, "size": 65535,
-				"port": 6379, "flag": false, "nested": map[string]any{"depth": 4, "timeout": "5s"},
-				"plain": map[string]any{"Depth": 1},
+				keyDelay: "1m30s", keyNames: []any{"a", "b"}, keyLimits: map[string]any{"x": 1}, keySize: 65535,
+				"port": 6379, "flag": false, keyNested: map[string]any{"depth": 4, "timeout": "5s"},
+				keyPlain: map[string]any{"Depth": 1},
 			},
 			want: options{
 				Delay: 90 * time.Second, Names: []string{"a", "b"}, Limits: map[string]int{"x": 1}, Size: 65535,
@@ -74,33 +84,81 @@ func TestDecode(t *testing.T) {
 			wantErr: "client.selectdb2: invalid client setting: unknown key; the nearest names are selectDB",
 		},
 		{
-			name: "nested unknown key", raw: map[string]any{"nested": map[string]any{"deph": 1}},
+			name: "nested unknown key", raw: map[string]any{keyNested: map[string]any{"deph": 1}},
 			wantErr: "client.nested.deph: invalid client setting: unknown key; the nearest names are depth",
 		},
-		{name: "refused", raw: map[string]any{"Password": "x"}, wantErr: "client.Password: invalid client setting: refused: use password"},
 		{
-			name: "refused nested", raw: map[string]any{"plain": map[string]any{"label": "x"}},
+			name:    "refused",
+			raw:     map[string]any{keyPassword: "x"},
+			wantErr: "client.Password: invalid client setting: refused: use password",
+		},
+		{
+			name: "refused nested", raw: map[string]any{keyPlain: map[string]any{"label": "x"}},
 			wantErr: "client.plain.label: invalid client setting: refused: use label",
 		},
-		{name: "func", raw: map[string]any{"hook": "x"}, wantErr: "client.hook: invalid client setting: cannot be set from YAML (func)"},
-		{name: "tls", raw: map[string]any{"config": map[string]any{}}, wantErr: "cannot be set from YAML (TLS material: use the tls section)"},
-		{name: "string for int", raw: map[string]any{"db": "2"}, wantErr: "client.db: invalid client setting: expected an integer"},
-		{name: "int for bool", raw: map[string]any{"enabled": 1}, wantErr: "client.enabled: invalid client setting: expected a boolean"},
-		{name: "int for string", raw: map[string]any{"name": 3}, wantErr: "client.name: invalid client setting: expected a string"},
-		{name: "overflow", raw: map[string]any{"count": 300}, wantErr: "client.count: invalid client setting: expected an integer"},
-		{name: "negative unsigned", raw: map[string]any{"size": -1}, wantErr: "expected a non-negative integer"},
-		{name: "huge unsigned", raw: map[string]any{"size": uint64(1 << 40)}, wantErr: "expected a non-negative integer"},
+		{
+			name:    "func",
+			raw:     map[string]any{"hook": "x"},
+			wantErr: "client.hook: invalid client setting: cannot be set from YAML (func)",
+		},
+		{
+			name:    "tls",
+			raw:     map[string]any{"config": map[string]any{}},
+			wantErr: "cannot be set from YAML (TLS material: use the tls section)",
+		},
+		{
+			name:    "string for int",
+			raw:     map[string]any{"db": "2"},
+			wantErr: "client.db: invalid client setting: expected an integer",
+		},
+		{
+			name:    "int for bool",
+			raw:     map[string]any{"enabled": 1},
+			wantErr: "client.enabled: invalid client setting: expected a boolean",
+		},
+		{
+			name:    "int for string",
+			raw:     map[string]any{"name": 3},
+			wantErr: "client.name: invalid client setting: expected a string",
+		},
+		{
+			name:    "overflow",
+			raw:     map[string]any{"count": 300},
+			wantErr: "client.count: invalid client setting: expected an integer",
+		},
+		{name: "negative unsigned", raw: map[string]any{keySize: -1}, wantErr: "expected a non-negative integer"},
+		{
+			name:    "huge unsigned",
+			raw:     map[string]any{keySize: uint64(1 << 40)},
+			wantErr: "expected a non-negative integer",
+		},
 		{name: "float for int", raw: map[string]any{"db": 1.5}, wantErr: "expected an integer"},
 		{name: "string for float", raw: map[string]any{"ratio": "1"}, wantErr: "expected a number"},
-		{name: "bare number duration", raw: map[string]any{"delay": 5}, wantErr: "expected a duration written as a string such as 5s"},
-		{name: "bad duration", raw: map[string]any{"delay": "soon"}, wantErr: "expected a duration such as 5s"},
+		{
+			name:    "bare number duration",
+			raw:     map[string]any{keyDelay: 5},
+			wantErr: "expected a duration written as a string such as 5s",
+		},
+		{name: "bad duration", raw: map[string]any{keyDelay: "soon"}, wantErr: "expected a duration such as 5s"},
 		{name: "null", raw: map[string]any{"db": nil}, wantErr: "expected an integer, got null"},
-		{name: "scalar for list", raw: map[string]any{"names": "a"}, wantErr: "expected a list"},
-		{name: "bad list item", raw: map[string]any{"names": []any{1}}, wantErr: "client.names[0]: invalid client setting: expected a string"},
-		{name: "scalar for map", raw: map[string]any{"limits": 1}, wantErr: "expected a mapping with string keys"},
-		{name: "bad map value", raw: map[string]any{"limits": map[string]any{"x": "y"}}, wantErr: "client.limits.x: invalid client setting: expected an integer"},
-		{name: "scalar for struct", raw: map[string]any{"plain": 1}, wantErr: "client.plain: invalid client setting: expected a mapping"},
-		{name: "scalar for struct pointer", raw: map[string]any{"nested": 1}, wantErr: "expected a mapping"},
+		{name: "scalar for list", raw: map[string]any{keyNames: "a"}, wantErr: "expected a list"},
+		{
+			name:    "bad list item",
+			raw:     map[string]any{keyNames: []any{1}},
+			wantErr: "client.names[0]: invalid client setting: expected a string",
+		},
+		{name: "scalar for map", raw: map[string]any{keyLimits: 1}, wantErr: "expected a mapping with string keys"},
+		{
+			name:    "bad map value",
+			raw:     map[string]any{keyLimits: map[string]any{"x": "y"}},
+			wantErr: "client.limits.x: invalid client setting: expected an integer",
+		},
+		{
+			name:    "scalar for struct",
+			raw:     map[string]any{keyPlain: 1},
+			wantErr: "client.plain: invalid client setting: expected a mapping",
+		},
+		{name: "scalar for struct pointer", raw: map[string]any{keyNested: 1}, wantErr: "expected a mapping"},
 		{name: "scalar for bool pointer", raw: map[string]any{"flag": "no"}, wantErr: "expected a boolean"},
 	}
 
@@ -113,7 +171,7 @@ func TestDecode(t *testing.T) {
 			err := optyaml.Decode(&got, tt.raw, policy)
 			if tt.wantErr != "" {
 				require.ErrorIs(t, err, optyaml.ErrSetting)
-				assert.ErrorContains(t, err, tt.wantErr)
+				require.ErrorContains(t, err, tt.wantErr)
 
 				return
 			}
@@ -131,7 +189,7 @@ func TestDecode_AllErrorsNoValues(t *testing.T) {
 	var got options
 
 	err := optyaml.Decode(&got, map[string]any{"db": "hunter2", "password": "hunter2", "zzz": 1}, optyaml.Policy{
-		Refused: map[string]string{"Password": "use password"},
+		Refused: map[string]string{keyPassword: "use password"},
 	})
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "hunter2")
@@ -162,22 +220,36 @@ func TestDecode_Target(t *testing.T) {
 	}
 }
 
-// The standard library net.Dialer is a struct that the libraries embed: its funcs and interfaces are refused, its
+// The standard library [net.Dialer] is a struct that the libraries embed: its funcs and interfaces are refused, its
 // plain fields are set.
 func TestDecode_Dialer(t *testing.T) {
 	t.Parallel()
 
 	var got struct{ Dialer net.Dialer }
 
-	require.NoError(t, optyaml.Decode(&got, map[string]any{"dialer": map[string]any{"keepAlive": "7s"}}, optyaml.Policy{}))
+	require.NoError(
+		t,
+		optyaml.Decode(&got, map[string]any{"dialer": map[string]any{"keepAlive": "7s"}}, optyaml.Policy{}),
+	)
 	assert.Equal(t, 7*time.Second, got.Dialer.KeepAlive)
 
-	err := optyaml.Decode(&got, map[string]any{"dialer": map[string]any{"control": "x", "deadline": "x", "localAddr": "x"}},
-		optyaml.Policy{})
+	err := optyaml.Decode(
+		&got,
+		map[string]any{"dialer": map[string]any{"control": "x", "deadline": "x", "localAddr": "x"}},
+		optyaml.Policy{},
+	)
 	require.ErrorIs(t, err, optyaml.ErrSetting)
-	assert.ErrorContains(t, err, "client.dialer.control: invalid client setting: cannot be set from YAML (func)")
-	assert.ErrorContains(t, err, "client.dialer.deadline: invalid client setting: cannot be set from YAML (a point in time)")
-	assert.ErrorContains(t, err, "client.dialer.localAddr: invalid client setting: cannot be set from YAML (interface)")
+	require.ErrorContains(t, err, "client.dialer.control: invalid client setting: cannot be set from YAML (func)")
+	require.ErrorContains(
+		t,
+		err,
+		"client.dialer.deadline: invalid client setting: cannot be set from YAML (a point in time)",
+	)
+	require.ErrorContains(
+		t,
+		err,
+		"client.dialer.localAddr: invalid client setting: cannot be set from YAML (interface)",
+	)
 }
 
 func TestSettable(t *testing.T) {
@@ -185,7 +257,7 @@ func TestSettable(t *testing.T) {
 
 	want := []string{
 		"Count", "DB", "Delay", "Enabled", "Flag", "Limits", "Name", "Names", "Nested", "Nested.Depth", "Nested.Label",
-		"Nested.Timeout", "Password", "Plain", "Plain.Depth", "Plain.Label", "Plain.Timeout", "Port", "Ratio",
+		"Nested.Timeout", keyPassword, "Plain", "Plain.Depth", "Plain.Label", "Plain.Timeout", "Port", "Ratio",
 		"SelectDB", "Size",
 	}
 
@@ -201,13 +273,13 @@ func TestUnclassified(t *testing.T) {
 		wantUnclassified []string
 		wantStale        []string
 	}{
-		{name: "password not classified", policy: optyaml.Policy{}, wantUnclassified: []string{"Password"}},
-		{name: "refused", policy: optyaml.Policy{Refused: map[string]string{"Password": "x"}}},
-		{name: "reviewed", policy: optyaml.Policy{ReviewedSafe: map[string]string{"Password": "x"}}},
+		{name: "password not classified", policy: optyaml.Policy{}, wantUnclassified: []string{keyPassword}},
+		{name: "refused", policy: optyaml.Policy{Refused: map[string]string{keyPassword: "x"}}},
+		{name: "reviewed", policy: optyaml.Policy{ReviewedSafe: map[string]string{keyPassword: "x"}}},
 		{
 			name: "stale entries",
 			policy: optyaml.Policy{
-				Refused:      map[string]string{"Password": "x", "Gone": "x", "Plain.Gone": "x"},
+				Refused:      map[string]string{keyPassword: "x", "Gone": "x", "Plain.Gone": "x"},
 				ReviewedSafe: map[string]string{"Hook": "a func is still a field", "Missing": "x"},
 			},
 			wantStale: []string{"Gone", "Missing", "Plain.Gone"},

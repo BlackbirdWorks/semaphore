@@ -82,6 +82,9 @@ connections:
       connect: 2s
       read: 1s
       write: 1s
+    client:
+      minIdleConns: 2
+      routeByLatency: true
     atomic: true
     maxRetries: 2
     poolSize: 20
@@ -91,9 +94,6 @@ connections:
     addresses:
       - redis:6379
     db: 2
-    client:
-      minIdleConns: 2
-      routeByLatency: true
   segments-valkey:
     tls:
       serverName: valkey.internal
@@ -102,6 +102,9 @@ connections:
     timeouts:
       connect: 2s
       io: 1s
+    client:
+      blockingPoolSize: 32
+      maxFlushDelay: 20us
     atomic: true
     lookupTimeout: 150ms
     type: valkey
@@ -114,9 +117,6 @@ connections:
       - valkey-1:6379
       - valkey-2:6379
     blockingPipeline: 64
-    client:
-      blockingPoolSize: 32
-      maxFlushDelay: 20us
   warehouse:
     credentials:
       type: chain

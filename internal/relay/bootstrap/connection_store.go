@@ -36,6 +36,11 @@ type RedisConnection struct {
 
 	TLS      *StoreTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *RedisTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
+	// Client sets any other option of the go-redis client (`UniversalOptions`) of this connection, by the name go-redis
+	// gives it (MinIdleConns or minIdleConns). The decoding is strict and typed. A key that has a setting of its own
+	// above (addresses, db, cluster, username, password, tls, poolSize, maxRetries, timeouts) is refused, and so is
+	// every credential. A different client behaviour is a second connection.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
 	// matters with segments.missingKey unknown. On a cluster each set is a transaction of its own.
 	Atomic *bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
@@ -61,11 +66,6 @@ type RedisConnection struct {
 	Cluster bool `json:"cluster,omitzero" yaml:"cluster,omitempty"`
 	// Script makes the atomic check one Lua script instead of MULTI/EXEC. It has no effect with atomic false.
 	Script bool `json:"script,omitzero" yaml:"script,omitempty"`
-	// Client sets any other option of the go-redis client (`UniversalOptions`) of this connection, by the name go-redis
-	// gives it (MinIdleConns or minIdleConns). The decoding is strict and typed. A key that has a setting of its own
-	// above (addresses, db, cluster, username, password, tls, poolSize, maxRetries, timeouts) is refused, and so is
-	// every credential. A different client behaviour is a second connection.
-	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 }
 
 // Pipelining modes of a valkey connection.
@@ -82,6 +82,11 @@ type ValkeyConnection struct {
 
 	TLS      *StoreTLS       `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *ValkeyTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
+	// Client sets any other option of the valkey-go client (`ClientOption`) of this connection, by the name valkey-go
+	// gives it (MaxFlushDelay or maxFlushDelay). The decoding is strict and typed. A key that has a setting of its own
+	// above (addresses, username, password, tls, pipelining, blockingPipeline, retry, forceSingleClient, timeouts)
+	// is refused, and so is every credential. A different client behaviour is a second connection.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
 	// matters with segments.missingKey unknown. The transaction goes to the primary.
 	Atomic *bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
@@ -109,9 +114,4 @@ type ValkeyConnection struct {
 	// Retry lets valkey-go send a read again after a network error (and keep trying while a server is loading, until the
 	// deadline of the read). Default false.
 	Retry bool `json:"retry,omitzero" yaml:"retry,omitempty"`
-	// Client sets any other option of the valkey-go client (`ClientOption`) of this connection, by the name valkey-go
-	// gives it (MaxFlushDelay or maxFlushDelay). The decoding is strict and typed. A key that has a setting of its own
-	// above (addresses, username, password, tls, pipelining, blockingPipeline, retry, forceSingleClient, timeouts)
-	// is refused, and so is every credential. A different client behaviour is a second connection.
-	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 }

@@ -52,9 +52,17 @@ func TestOptions_ClientSectionRefused(t *testing.T) {
 		{"db", `DB: 1`, "refused: use db"},
 		{"cluster", `isClusterMode: true`, "refused: use cluster"},
 		{"username", `username: u`, "refused: use username"},
-		{"password", `password: hunter2`, "client.password: invalid client setting: refused: a secret is never written inline"},
+		{
+			"password",
+			`password: hunter2`,
+			"client.password: invalid client setting: refused: a secret is never written inline",
+		},
 		{"sentinel password", `sentinelPassword: hunter2`, "refused: sentinel credentials are not supported"},
-		{"credentials provider", `credentialsProvider: x`, "client.credentialsProvider: invalid client setting: refused"},
+		{
+			"credentials provider",
+			`credentialsProvider: x`,
+			"client.credentialsProvider: invalid client setting: refused",
+		},
 		{"tls", `tlsConfig: {}`, "refused: use tls"},
 		{"pool size", `poolSize: 3`, "refused: use poolSize"},
 		{"max retries", `maxRetries: 3`, "refused: use maxRetries"},
@@ -73,7 +81,7 @@ func TestOptions_ClientSectionRefused(t *testing.T) {
 				redisConn(t, `addresses: ["a:1"], client: {`+tt.client+`}`).Redis, bootstrap.LoadOptions{},
 			)
 			require.ErrorIs(t, err, optyaml.ErrSetting)
-			assert.ErrorContains(t, err, tt.wantErr)
+			require.ErrorContains(t, err, tt.wantErr)
 			assert.NotContains(t, err.Error(), "hunter2")
 			assert.Nil(t, opts)
 		})
@@ -102,17 +110,17 @@ connections:
 `), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	a, err := redisdial.Options(cfg.Connections["a"].Redis, bootstrap.LoadOptions{})
+	one, err := redisdial.Options(cfg.Connections["a"].Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	b, err := redisdial.Options(cfg.Connections["b"].Redis, bootstrap.LoadOptions{})
+	two, err := redisdial.Options(cfg.Connections["b"].Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	c, err := redisdial.Options(cfg.Connections["c"].Redis, bootstrap.LoadOptions{})
+	none, err := redisdial.Options(cfg.Connections["c"].Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	assert.Equal(t, []int{2, 7, 0}, []int{a.MinIdleConns, b.MinIdleConns, c.MinIdleConns})
-	assert.Equal(t, []bool{true, false, false}, []bool{a.ReadOnly, b.ReadOnly, c.ReadOnly})
+	assert.Equal(t, []int{2, 7, 0}, []int{one.MinIdleConns, two.MinIdleConns, none.MinIdleConns})
+	assert.Equal(t, []bool{true, false, false}, []bool{one.ReadOnly, two.ReadOnly, none.ReadOnly})
 }
 
 // NewClient and the plan dial through the same options, so a bad client section stops both, with its path.
@@ -123,7 +131,7 @@ func TestNewClient_ClientSectionError(t *testing.T) {
 
 	_, err := redisdial.NewClient(conn.Redis, bootstrap.LoadOptions{}, tracing.Providers{})
 	require.ErrorIs(t, err, optyaml.ErrSetting)
-	assert.ErrorContains(t, err, "client.bogus")
+	require.ErrorContains(t, err, "client.bogus")
 
 	_, err = redisdial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
 	require.ErrorIs(t, err, optyaml.ErrSetting)

@@ -16,20 +16,23 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 )
 
-// The client section reaches the valkey-go options that the dialer builds, next to the typed settings of the connection.
+// oneAddress is the address of the connections of these tests.
+const oneAddress = `addresses: ["a:1"]`
+
+// The client section reaches the valkey-go options that the dialer builds, next to the typed settings.
 func TestClientOption_ClientSection(t *testing.T) {
 	t.Parallel()
 
 	secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv}
 
 	tests := []struct {
+		want func(t *testing.T, opt *valkey.ClientOption)
 		name string
 		body string
-		want func(t *testing.T, opt *valkey.ClientOption)
 	}{
 		{
 			name: "the settings of the section, in both spellings",
-			body: `addresses: ["a:1"], client: {DisableCache: false, blockingPoolSize: 9, MaxFlushDelay: 20us, ` +
+			body: oneAddress + `, client: {DisableCache: false, blockingPoolSize: 9, MaxFlushDelay: 20us, ` +
 				`ringScaleEachConn: 3, selectDB: 4, clientName: sem, dialer: {keepAlive: 7s}, ` +
 				`standalone: {replicaAddress: ["r:1"]}, clientSetInfo: [a, b]}`,
 			want: func(t *testing.T, opt *valkey.ClientOption) {
@@ -49,7 +52,7 @@ func TestClientOption_ClientSection(t *testing.T) {
 		},
 		{
 			name: "no client section keeps the defaults",
-			body: `addresses: ["a:1"]`,
+			body: oneAddress,
 			want: func(t *testing.T, opt *valkey.ClientOption) {
 				t.Helper()
 				assert.True(t, opt.DisableCache)
@@ -58,7 +61,7 @@ func TestClientOption_ClientSection(t *testing.T) {
 		},
 		{
 			name: "pipelining always beside a client setting",
-			body: `addresses: ["a:1"], pipelining: always, client: {disableAutoPipelining: true}`,
+			body: oneAddress + `, pipelining: always, client: {disableAutoPipelining: true}`,
 			want: func(t *testing.T, opt *valkey.ClientOption) {
 				t.Helper()
 				assert.True(t, opt.AlwaysPipelining)
@@ -90,7 +93,11 @@ func TestClientOption_ClientSectionRefused(t *testing.T) {
 	}{
 		{"address", `InitAddress: ["x:1"]`, "client.InitAddress: invalid client setting: refused: use addresses"},
 		{"username", `username: u`, "client.username: invalid client setting: refused: use username"},
-		{"password", `Password: hunter2`, "client.Password: invalid client setting: refused: a secret is never written inline"},
+		{
+			"password",
+			`Password: hunter2`,
+			"client.Password: invalid client setting: refused: a secret is never written inline",
+		},
 		{"credentials function", `authCredentialsFn: x`, "client.authCredentialsFn: invalid client setting: refused"},
 		{"tls", `tlsConfig: {}`, "client.tlsConfig: invalid client setting: refused: use tls"},
 		{"pipelining", `alwaysPipelining: true`, "refused: use pipelining"},
@@ -98,8 +105,16 @@ func TestClientOption_ClientSectionRefused(t *testing.T) {
 		{"retry", `disableRetry: false`, "refused: use retry"},
 		{"single client", `forceSingleClient: true`, "refused: use forceSingleClient"},
 		{"io timeout", `connWriteTimeout: 2s`, "refused: use timeouts.io"},
-		{"connect timeout", `dialer: {timeout: 2s}`, "client.dialer.timeout: invalid client setting: refused: use timeouts.connect"},
-		{"sentinel password", `sentinel: {password: x}`, "client.sentinel.password: invalid client setting: refused: sentinel"},
+		{
+			"connect timeout",
+			`dialer: {timeout: 2s}`,
+			"client.dialer.timeout: invalid client setting: refused: use timeouts.connect",
+		},
+		{
+			"sentinel password",
+			`sentinel: {password: x}`,
+			"client.sentinel.password: invalid client setting: refused: sentinel",
+		},
 		{"function", `sendToReplicas: x`, "cannot be set from YAML (func)"},
 		{"unknown key", `maxFlushDelayy: 1s`, "unknown key; the nearest names are maxFlushDelay"},
 		{"wrong type", `maxFlushDelay: 5`, "client.maxFlushDelay: invalid client setting: expected a duration"},
@@ -110,10 +125,10 @@ func TestClientOption_ClientSectionRefused(t *testing.T) {
 			t.Parallel()
 
 			_, _, err := valkeydial.ClientOption(
-				valkeyConn(t, `addresses: ["a:1"], client: {`+tt.client+`}`).Valkey, bootstrap.LoadOptions{},
+				valkeyConn(t, oneAddress+`, client: {`+tt.client+`}`).Valkey, bootstrap.LoadOptions{},
 			)
 			require.ErrorIs(t, err, optyaml.ErrSetting)
-			assert.ErrorContains(t, err, tt.wantErr)
+			require.ErrorContains(t, err, tt.wantErr)
 			assert.NotContains(t, err.Error(), "hunter2")
 		})
 	}
@@ -171,6 +186,6 @@ func TestPlan_ClientSectionError(t *testing.T) {
 
 	_, err := plan.Dial(t.Context())
 	require.ErrorIs(t, err, optyaml.ErrSetting)
-	assert.ErrorContains(t, err, "client.bogus")
+	require.ErrorContains(t, err, "client.bogus")
 	assert.NotContains(t, err.Error(), "secret-host")
 }

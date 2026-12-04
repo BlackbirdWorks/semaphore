@@ -15,7 +15,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -26,6 +25,9 @@ var ErrSetting = errors.New("invalid client setting")
 
 // maxDepth bounds the nesting of structs: the option structs of the libraries are shallow.
 const maxDepth = 8
+
+// spellings is the number of names a field answers to: its Go name and its lowerCamel form.
+const spellings = 2
 
 // maxSuggestions is the number of names an unknown key is offered.
 const maxSuggestions = 3
@@ -62,56 +64,56 @@ type decoder struct {
 	errs   []error
 }
 
-func (d *decoder) fail(path, format string, args ...any) {
+func (d *decoder) failf(path, format string, args ...any) {
 	d.errs = append(d.errs, fmt.Errorf("%s: %w: %s", path, ErrSetting, fmt.Sprintf(format, args...)))
 }
 
-// structValue sets the fields of v from the mapping raw. path is the path in messages, goPath the dotted Go name that
-// the policy knows the field by.
-func (d *decoder) structValue(v reflect.Value, raw map[string]any, path, goPath string, depth int) {
+// structValue sets the fields of target from the mapping raw. path is the path in messages, goPath the dotted Go
+// name that the policy knows the field by.
+func (d *decoder) structValue(target reflect.Value, raw map[string]any, path, goPath string, depth int) {
 	if depth > maxDepth {
-		d.fail(path, "nested too deep")
+		d.failf(path, "nested too deep")
 
 		return
 	}
 
-	index := fieldIndex(v.Type())
+	index := fieldIndex(target.Type())
 
 	for _, key := range sortedKeys(raw) {
 		keyPath := path + "." + key
 
 		pos, ok := index[key]
 		if !ok {
-			d.fail(keyPath, "unknown key; the nearest names are %s", strings.Join(nearest(key, index), ", "))
+			d.failf(keyPath, "unknown key; the nearest names are %s", strings.Join(nearest(key, index), ", "))
 
 			continue
 		}
 
-		field := v.Type().Field(pos)
+		field := target.Type().Field(pos)
 		fieldPath := join(goPath, field.Name)
 
 		if hint, refused := d.policy.Refused[fieldPath]; refused {
-			d.fail(keyPath, "refused: %s", hint)
+			d.failf(keyPath, "refused: %s", hint)
 
 			continue
 		}
 
-		d.value(v.Field(pos), raw[key], keyPath, fieldPath, depth)
+		d.value(target.Field(pos), raw[key], keyPath, fieldPath, depth)
 	}
 }
 
-// value sets one field from the decoded YAML value x.
-func (d *decoder) value(v reflect.Value, x any, path, goPath string, depth int) {
-	t := v.Type()
+// value sets one field from the decoded YAML value given.
+func (d *decoder) value(target reflect.Value, given any, path, goPath string, depth int) {
+	t := target.Type()
 
 	if why := unsettable(t); why != "" {
-		d.fail(path, "cannot be set from YAML (%s)", why)
+		d.failf(path, "cannot be set from YAML (%s)", why)
 
 		return
 	}
 
-	if x == nil {
-		d.fail(path, "expected %s, got null", describe(t))
+	if given == nil {
+		d.failf(path, "expected %s, got null", describe(t))
 
 		return
 	}
@@ -119,175 +121,175 @@ func (d *decoder) value(v reflect.Value, x any, path, goPath string, depth int) 
 	switch {
 	case t.Kind() == reflect.Pointer:
 		elem := reflect.New(t.Elem())
-		d.value(elem.Elem(), x, path, goPath, depth)
-		v.Set(elem)
+		d.value(elem.Elem(), given, path, goPath, depth)
+		target.Set(elem)
 	case t == reflect.TypeFor[time.Duration]():
-		d.duration(v, x, path)
+		d.duration(target, given, path)
 	case t.Kind() == reflect.Struct:
-		mapping, ok := x.(map[string]any)
+		mapping, ok := given.(map[string]any)
 		if !ok {
-			d.fail(path, "expected a mapping")
+			d.failf(path, "expected a mapping")
 
 			return
 		}
 
-		d.structValue(v, mapping, path, goPath, depth+1)
+		d.structValue(target, mapping, path, goPath, depth+1)
 	case t.Kind() == reflect.Slice:
-		d.slice(v, x, path, goPath, depth)
+		d.slice(target, given, path, goPath, depth)
 	case t.Kind() == reflect.Map:
-		d.mapValue(v, x, path, goPath, depth)
+		d.mapValue(target, given, path, goPath, depth)
 	default:
-		d.scalar(v, x, path)
+		d.scalar(target, given, path)
 	}
 }
 
-func (d *decoder) duration(v reflect.Value, x any, path string) {
-	text, ok := x.(string)
+func (d *decoder) duration(target reflect.Value, given any, path string) {
+	text, ok := given.(string)
 	if !ok {
-		d.fail(path, "expected a duration written as a string such as 5s")
+		d.failf(path, "expected a duration written as a string such as 5s")
 
 		return
 	}
 
 	parsed, err := time.ParseDuration(text)
 	if err != nil {
-		d.fail(path, "expected a duration such as 5s or 1m30s")
+		d.failf(path, "expected a duration such as 5s or 1m30s")
 
 		return
 	}
 
-	v.SetInt(int64(parsed))
+	target.SetInt(int64(parsed))
 }
 
-func (d *decoder) slice(v reflect.Value, x any, path, goPath string, depth int) {
-	items, ok := x.([]any)
+func (d *decoder) slice(target reflect.Value, given any, path, goPath string, depth int) {
+	items, ok := given.([]any)
 	if !ok {
-		d.fail(path, "expected a list")
+		d.failf(path, "expected a list")
 
 		return
 	}
 
-	out := reflect.MakeSlice(v.Type(), len(items), len(items))
+	out := reflect.MakeSlice(target.Type(), len(items), len(items))
 
 	for i, item := range items {
 		d.value(out.Index(i), item, fmt.Sprintf("%s[%d]", path, i), goPath, depth)
 	}
 
-	v.Set(out)
+	target.Set(out)
 }
 
-func (d *decoder) mapValue(v reflect.Value, x any, path, goPath string, depth int) {
-	mapping, ok := x.(map[string]any)
-	if !ok || v.Type().Key().Kind() != reflect.String {
-		d.fail(path, "expected a mapping with string keys")
+func (d *decoder) mapValue(target reflect.Value, given any, path, goPath string, depth int) {
+	mapping, ok := given.(map[string]any)
+	if !ok || target.Type().Key().Kind() != reflect.String {
+		d.failf(path, "expected a mapping with string keys")
 
 		return
 	}
 
-	out := reflect.MakeMapWithSize(v.Type(), len(mapping))
+	out := reflect.MakeMapWithSize(target.Type(), len(mapping))
 
 	for _, key := range sortedKeys(mapping) {
-		elem := reflect.New(v.Type().Elem()).Elem()
+		elem := reflect.New(target.Type().Elem()).Elem()
 		d.value(elem, mapping[key], path+"."+key, goPath, depth)
-		out.SetMapIndex(reflect.ValueOf(key).Convert(v.Type().Key()), elem)
+		out.SetMapIndex(reflect.ValueOf(key).Convert(target.Type().Key()), elem)
 	}
 
-	v.Set(out)
+	target.Set(out)
 }
 
 // scalar sets a boolean, a number or a string. No coercion: 1 is no boolean and 3 is no string.
-func (d *decoder) scalar(v reflect.Value, x any, path string) {
-	t := v.Type()
+func (d *decoder) scalar(target reflect.Value, given any, path string) {
+	t := target.Type()
 
 	switch {
 	case t.Kind() == reflect.Bool:
-		if b, ok := x.(bool); ok {
-			v.SetBool(b)
+		if b, ok := given.(bool); ok {
+			target.SetBool(b)
 
 			return
 		}
 	case t.Kind() == reflect.String:
-		if s, ok := x.(string); ok {
-			v.SetString(s)
+		if s, ok := given.(string); ok {
+			target.SetString(s)
 
 			return
 		}
 	case isInt(t.Kind()):
-		d.integer(v, x, path)
+		d.integer(target, given, path)
 
 		return
 	case isUint(t.Kind()):
-		d.unsigned(v, x, path)
+		d.unsigned(target, given, path)
 
 		return
 	case t.Kind() == reflect.Float32 || t.Kind() == reflect.Float64:
-		if f, ok := asFloat(x); ok && !math.IsInf(f, 0) && !math.IsNaN(f) && !v.OverflowFloat(f) {
-			v.SetFloat(f)
+		if f, ok := asFloat(given); ok && !math.IsInf(f, 0) && !math.IsNaN(f) && !target.OverflowFloat(f) {
+			target.SetFloat(f)
 
 			return
 		}
 	}
 
-	d.fail(path, "expected %s", describe(t))
+	d.failf(path, "expected %s", describe(t))
 }
 
-func (d *decoder) integer(v reflect.Value, x any, path string) {
-	n, ok := asInt64(x)
-	if !ok || v.OverflowInt(n) {
-		d.fail(path, "expected %s", describe(v.Type()))
+func (d *decoder) integer(target reflect.Value, given any, path string) {
+	num, ok := asInt64(given)
+	if !ok || target.OverflowInt(num) {
+		d.failf(path, "expected %s", describe(target.Type()))
 
 		return
 	}
 
-	v.SetInt(n)
+	target.SetInt(num)
 }
 
-func (d *decoder) unsigned(v reflect.Value, x any, path string) {
-	n, ok := asInt64(x)
-	if big, isBig := x.(uint64); isBig {
-		if v.OverflowUint(big) {
-			d.fail(path, "expected %s", describe(v.Type()))
+func (d *decoder) unsigned(target reflect.Value, given any, path string) {
+	num, ok := asInt64(given)
+	if big, isBig := given.(uint64); isBig {
+		if target.OverflowUint(big) {
+			d.failf(path, "expected %s", describe(target.Type()))
 
 			return
 		}
 
-		v.SetUint(big)
+		target.SetUint(big)
 
 		return
 	}
 
-	if !ok || n < 0 || v.OverflowUint(uint64(n)) {
-		d.fail(path, "expected %s", describe(v.Type()))
+	if !ok || num < 0 || target.OverflowUint(uint64(num)) {
+		d.failf(path, "expected %s", describe(target.Type()))
 
 		return
 	}
 
-	v.SetUint(uint64(n))
+	target.SetUint(uint64(num))
 }
 
-func asInt64(x any) (int64, bool) {
-	switch n := x.(type) {
+func asInt64(given any) (int64, bool) {
+	switch num := given.(type) {
 	case int:
-		return int64(n), true
+		return int64(num), true
 	case int64:
-		return n, true
+		return num, true
 	case uint64:
-		if n <= math.MaxInt64 {
-			return int64(n), true
+		if num <= math.MaxInt64 {
+			return int64(num), true
 		}
 	}
 
 	return 0, false
 }
 
-func asFloat(x any) (float64, bool) {
-	if f, ok := x.(float64); ok {
+func asFloat(given any) (float64, bool) {
+	if f, ok := given.(float64); ok {
 		return f, true
 	}
 
-	n, ok := asInt64(x)
+	num, ok := asInt64(given)
 
-	return float64(n), ok
+	return float64(num), ok
 }
 
 func isInt(k reflect.Kind) bool {
@@ -299,18 +301,18 @@ func isUint(k reflect.Kind) bool {
 }
 
 func describe(t reflect.Type) string {
-	switch k := t.Kind(); {
-	case k == reflect.Bool:
+	switch kind := t.Kind(); {
+	case kind == reflect.Bool:
 		return "a boolean"
-	case k == reflect.String:
+	case kind == reflect.String:
 		return "a string"
-	case isInt(k):
+	case isInt(kind):
 		return "an integer"
-	case isUint(k):
+	case isUint(kind):
 		return "a non-negative integer"
-	case k == reflect.Float32 || k == reflect.Float64:
+	case kind == reflect.Float32 || kind == reflect.Float64:
 		return "a number"
-	case k == reflect.Pointer:
+	case kind == reflect.Pointer:
 		return describe(t.Elem())
 	}
 
@@ -325,23 +327,28 @@ func unsettable(t reflect.Type) string {
 		t = t.Elem()
 	}
 
-	switch t.Kind() {
-	case reflect.Func, reflect.Interface, reflect.Chan, reflect.UnsafePointer, reflect.Array, reflect.Complex64,
-		reflect.Complex128, reflect.Uintptr:
-		return t.Kind().String()
-	case reflect.Struct:
-		switch {
-		case t.PkgPath() == "crypto/tls" || t.PkgPath() == "crypto/x509":
-			return "TLS material: use the tls section"
-		case t == reflect.TypeFor[time.Time]():
-			return "a point in time"
-		}
-	case reflect.Slice, reflect.Map:
+	kind := t.Kind()
+
+	switch {
+	case slices.Contains(unsettableKinds(), kind):
+		return kind.String()
+	case kind == reflect.Struct && (t.PkgPath() == "crypto/tls" || t.PkgPath() == "crypto/x509"):
+		return "TLS material: use the tls section"
+	case t == reflect.TypeFor[time.Time]():
+		return "a point in time"
+	case kind == reflect.Slice || kind == reflect.Map:
 		return unsettable(t.Elem())
-	default:
 	}
 
 	return ""
+}
+
+// unsettableKinds are the kinds that YAML cannot carry.
+func unsettableKinds() []reflect.Kind {
+	return []reflect.Kind{
+		reflect.Func, reflect.Interface, reflect.Chan, reflect.UnsafePointer, reflect.Array, reflect.Complex64,
+		reflect.Complex128, reflect.Uintptr,
+	}
 }
 
 // lowerCamel is the other spelling of a field name: the leading run of capitals is lowered, except the last capital
@@ -368,7 +375,7 @@ func lowerCamel(name string) string {
 
 // fieldIndex maps both spellings of each exported field name to the position of the field.
 func fieldIndex(t reflect.Type) map[string]int {
-	index := make(map[string]int, 2*t.NumField())
+	index := make(map[string]int, spellings*t.NumField())
 
 	for i := range t.NumField() {
 		field := t.Field(i)
@@ -389,14 +396,14 @@ func sortedKeys(m map[string]any) []string {
 		keys = append(keys, key)
 	}
 
-	sort.Strings(keys)
+	slices.Sort(keys)
 
 	return keys
 }
 
 // nearest is the names closest to key, the lowerCamel spelling of each field, best first.
 func nearest(key string, index map[string]int) []string {
-	names := make([]string, 0, len(index)/2)
+	names := make([]string, 0, len(index)/spellings)
 
 	for name := range index {
 		if name == lowerCamel(name) {
@@ -404,7 +411,7 @@ func nearest(key string, index map[string]int) []string {
 		}
 	}
 
-	sort.Strings(names)
+	slices.Sort(names)
 
 	want := strings.ToLower(key)
 
@@ -419,29 +426,29 @@ func nearest(key string, index map[string]int) []string {
 	return names
 }
 
-func editDistance(a, b string) int {
-	prev := make([]int, len(b)+1)
-	for j := range prev {
-		prev[j] = j
+func editDistance(left, right string) int {
+	prev := make([]int, len(right)+1)
+	for col := range prev {
+		prev[col] = col
 	}
 
-	for i := 1; i <= len(a); i++ {
-		cur := make([]int, len(b)+1)
+	for i := 1; i <= len(left); i++ {
+		cur := make([]int, len(right)+1)
 		cur[0] = i
 
-		for j := 1; j <= len(b); j++ {
+		for col := 1; col <= len(right); col++ {
 			cost := 1
-			if a[i-1] == b[j-1] {
+			if left[i-1] == right[col-1] {
 				cost = 0
 			}
 
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+			cur[col] = min(prev[col]+1, cur[col-1]+1, prev[col-1]+cost)
 		}
 
 		prev = cur
 	}
 
-	return prev[len(b)]
+	return prev[len(right)]
 }
 
 func join(path, name string) string {
@@ -459,7 +466,7 @@ func Settable(t reflect.Type) []string {
 	var out []string
 
 	collect(t, "", 0, &out)
-	sort.Strings(out)
+	slices.Sort(out)
 
 	return out
 }
@@ -492,7 +499,9 @@ func collect(t reflect.Type, prefix string, depth int, out *[]string) {
 // username, auth, key, cert) that the policy neither refuses nor lists as reviewed safe, and the entries of the policy
 // that name no field of t. Both lists must be empty: a library upgrade that adds a field with such a name, or renames
 // one, then fails a test instead of opening a hole.
-func Unclassified(t reflect.Type, policy Policy) (unclassified, stale []string) {
+func Unclassified(t reflect.Type, policy Policy) ([]string, []string) {
+	var unclassified, stale []string
+
 	settable := Settable(t)
 
 	for _, path := range settable {
@@ -525,7 +534,7 @@ func Unclassified(t reflect.Type, policy Policy) (unclassified, stale []string) 
 		}
 	}
 
-	sort.Strings(stale)
+	slices.Sort(stale)
 
 	return unclassified, stale
 }

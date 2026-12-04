@@ -16,15 +16,16 @@ func TestConnectionClientSection(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantClient map[string]any
+		wantErr    error
 		name       string
 		doc        string
-		wantErr    error
 		wantPath   string
-		wantClient map[string]any
 		redis      bool
 	}{
 		{
-			name: "valkey", doc: "  v: {type: valkey, addresses: [\"h:1\"], client: {maxFlushDelay: 20us, selectDB: 2}}\n",
+			name:       "valkey",
+			doc:        "  v: {type: valkey, addresses: [\"h:1\"], client: {maxFlushDelay: 20us, selectDB: 2}}\n",
 			wantClient: map[string]any{"maxFlushDelay": "20us", "selectDB": 2},
 		},
 		{
