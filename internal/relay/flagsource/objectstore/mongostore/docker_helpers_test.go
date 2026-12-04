@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/mongodb"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 const (
@@ -38,7 +38,7 @@ func startMongo(t *testing.T) *realMongo {
 	host, err := ctr.Endpoint(t.Context(), "")
 	require.NoError(t, err)
 
-	admin, err := mongo.Connect(t.Context(), options.Client().ApplyURI(userURI(host, rootUser, rootPassword, "admin")))
+	admin, err := mongo.Connect(options.Client().ApplyURI(userURI(host, rootUser, rootPassword, "admin")))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
 

@@ -76,7 +76,7 @@ func sdkModules() []string {
 		"github.com/Azure/azure-sdk-for-go",
 		"github.com/IBM/sarama",
 		"github.com/jackc/pgx",
-		"go.mongodb.org/mongo-driver",
+		"go.mongodb.org/mongo-driver/v2",
 		"k8s.io/client-go",
 		"github.com/atc0005/go-teams-notify",
 	}

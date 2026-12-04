@@ -13,10 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/mongodb"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/integration/mtest"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -32,8 +31,6 @@ const (
 
 func Test_MongoDBRetriever_Retrieve(t *testing.T) {
 	t.Parallel()
-
-	mtDB := mtest.New(t, mtest.NewOptions().ClientType(mtest.Mock))
 
 	tests := []struct {
 		name string
@@ -61,7 +58,9 @@ func Test_MongoDBRetriever_Retrieve(t *testing.T) {
 		},
 	}
 	for _, tt := range tests {
-		mtDB.Run(tt.name, func(t *mtest.T) {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
 			mongodbContainer, err := mongodb.Run(context.TODO(), "mongo:9")
 			testcontainers.CleanupContainer(t, mongodbContainer)
 			require.NoError(t, err)
@@ -71,7 +70,7 @@ func Test_MongoDBRetriever_Retrieve(t *testing.T) {
 
 			if tt.data != "" {
 				// insert data
-				client, connectErr := mongo.Connect(context.TODO(), options.Client().ApplyURI(uri))
+				client, connectErr := mongo.Connect(options.Client().ApplyURI(uri))
 				require.NoError(t, connectErr)
 
 				coll := client.Database(database).Collection(collection)

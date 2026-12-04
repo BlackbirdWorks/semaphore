@@ -137,8 +137,8 @@ func clientAllowList() []clientAllowed {
 				"WrapTransport); the REST client is built over that HTTP client"),
 		reasoned("retriever/k8sretriever/retriever.go", clientKubernete, 1, reasonRetriever),
 		reasoned("internal/relay/flagsource/objectstore/mongostore/mongostore.go", clientMongo, 1,
-			"the store gives the driver the command monitor of the stock otelmongo instrumentation, built from its "+
-				"Tracing providers"),
+			"left untraced for now, by decision of the owner: the stock instrumentation of driver v2 is not released "+
+				"(opentelemetry-go-contrib#10497); the store keeps the seam where its monitor is attached"),
 		reasoned(
 			"internal/relay/flagsource/objectstore/postgresstore/postgresstore.go",
 			clientPostgres,
@@ -187,8 +187,8 @@ func clientRules() []clientRule {
 		{pkg: "github.com/valkey-io/valkey-go/valkeyotel", name: funcNewClient, kind: clientValkey},
 		{pkg: "cloud.google.com/go/storage", name: funcNewClient, kind: clientGCS},
 		{pkg: "cloud.google.com/go/pubsub/v2", name: funcNewClient, kind: clientPubSub},
-		{pkg: "go.mongodb.org/mongo-driver/mongo", name: "Connect", kind: clientMongo},
 		{pkg: "go.mongodb.org/mongo-driver/v2/mongo", name: "Connect", kind: clientMongo},
+		{pkg: "go.mongodb.org/mongo-driver/v2/v2/mongo", name: "Connect", kind: clientMongo},
 		{pkg: "github.com/jackc/pgx/v5/pgxpool", name: "New", kind: clientPostgres},
 		{pkg: "github.com/jackc/pgx/v5/pgxpool", name: "NewWithConfig", kind: clientPostgres},
 		{pkg: "k8s.io/client-go/kubernetes", name: "NewForConfig", kind: clientKubernete},
@@ -213,8 +213,8 @@ func clientPackageNames() map[string]string {
 	return map[string]string{
 		pkgValkeyGo:                            "valkey",
 		"github.com/redis/go-redis/v9":         "redis",
-		"go.mongodb.org/mongo-driver/mongo":    "mongo",
-		"go.mongodb.org/mongo-driver/v2/mongo": "mongo",
+		"go.mongodb.org/mongo-driver/v2/mongo":    "mongo",
+		"go.mongodb.org/mongo-driver/v2/v2/mongo": "mongo",
 		"k8s.io/client-go/kubernetes":          "kubernetes",
 		pkgAzblob:                              "azblob",
 	}

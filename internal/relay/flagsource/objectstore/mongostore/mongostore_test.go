@@ -14,8 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
@@ -26,9 +25,9 @@ import (
 // docs of the GOFF-shaped collection of the tests, and the flag set file they make.
 func goffDocs() []bson.D {
 	return []bson.D{
-		flagDoc(primitive.NewObjectID(), "zeta", bson.E{Key: fieldVariations, Value: bson.D{{Key: "on", Value: true}}},
+		flagDoc(bson.NewObjectID(), "zeta", bson.E{Key: fieldVariations, Value: bson.D{{Key: "on", Value: true}}},
 			bson.E{Key: "defaultRule", Value: bson.D{{Key: fieldVariation, Value: "on"}}}),
-		flagDoc(primitive.NewObjectID(), "alpha", bson.E{Key: "percentage", Value: 12.5},
+		flagDoc(bson.NewObjectID(), "alpha", bson.E{Key: "percentage", Value: 12.5},
 			bson.E{Key: "steps", Value: bson.A{int32(1), int64(2), "three", nil}},
 			bson.E{Key: "off", Value: false}),
 	}
@@ -175,7 +174,7 @@ func TestMongoStore_Get_Conditional(t *testing.T) {
 	srv.Set(database, collection, reverse(goffDocs()[0]), reverse(goffDocs()[1]))
 	srv.Set(database, collection, goffDocs()[0], goffDocs()[1])
 
-	changed := append(goffDocs(), flagDoc(primitive.NewObjectID(), "new"))
+	changed := append(goffDocs(), flagDoc(bson.NewObjectID(), "new"))
 	srv.Set(database, collection, changed...)
 
 	next, err := read(t.Context(), store, keyFlags, first.ETag)
@@ -613,9 +612,9 @@ func sha256Hex(text string) string {
 func TestMongoStore_Get_BSONTypes(t *testing.T) {
 	t.Parallel()
 
-	id := primitive.NewObjectID()
-	when := primitive.NewDateTimeFromTime(time.Date(2026, 12, 2, 10, 30, 0, 0, time.UTC))
-	big, err := primitive.ParseDecimal128("1.5")
+	id := bson.NewObjectID()
+	when := bson.NewDateTimeFromTime(time.Date(2026, 12, 2, 10, 30, 0, 0, time.UTC))
+	big, err := bson.ParseDecimal128("1.5")
 	require.NoError(t, err)
 
 	srv, store := fakeStore(t, nil)

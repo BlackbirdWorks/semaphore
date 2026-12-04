@@ -6,7 +6,7 @@ import (
 	"encoding/json/v2"
 	"log/slog"
 
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"

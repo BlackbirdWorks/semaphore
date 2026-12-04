@@ -8,9 +8,9 @@ import (
 	"log/slog"
 	"sync"
 
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -46,7 +46,7 @@ func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	if r.dbConnection == nil {
 		r.status = retriever.RetrieverNotReady
 
-		client, err := mongo.Connect(ctx, options.Client().ApplyURI(r.URI))
+		client, err := mongo.Connect(options.Client().ApplyURI(r.URI))
 		if err != nil {
 			r.status = retriever.RetrieverError
 
@@ -112,10 +112,9 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, errDatabaseConnectionIsNot
 	}
 
-	opt := options.CollectionOptions{}
-	opt.SetBSONOptions(&options.BSONOptions{OmitZeroStruct: true})
-
-	coll := dbConnection.Collection(r.Collection, &opt)
+	// DefaultDocumentM keeps the v1 decoding: a nested document is a bson.M, as the document itself.
+	coll := dbConnection.Collection(r.Collection,
+		options.Collection().SetBSONOptions(&options.BSONOptions{OmitZeroStruct: true, DefaultDocumentM: true}))
 
 	cursor, err := coll.Find(ctx, bson.D{})
 	if err != nil {
