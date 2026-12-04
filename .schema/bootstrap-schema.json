@@ -2951,9 +2951,6 @@
         },
         "StoreSentinel": {
             "properties": {
-                "password": {
-                    "$ref": "#/$defs/Secret"
-                },
                 "addresses": {
                     "items": {
                         "type": "string",
@@ -2968,6 +2965,9 @@
                 },
                 "username": {
                     "type": "string"
+                },
+                "password": {
+                    "$ref": "#/$defs/Secret"
                 }
             },
             "additionalProperties": false,
