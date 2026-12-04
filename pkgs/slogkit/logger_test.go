@@ -1,4 +1,4 @@
-package cmdlog_test
+package slogkit_test
 
 import (
 	"bytes"
@@ -18,8 +18,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -68,7 +68,7 @@ func loggedRecords() []struct {
 		{msg: "all types", level: slog.LevelInfo, attrs: []slog.Attr{
 			slog.String("s", "value"), slog.Int("i", -42), slog.Int64("i64", 1<<40), slog.Bool("b", true),
 			slog.Float64("f", 1.5), slog.Duration("d", 1500*time.Millisecond), slog.Time("t", recordTime()),
-			cmdlog.Err(errBoom), slog.String("str", stringer{}.String()),
+			slogkit.Err(errBoom), slog.String("str", stringer{}.String()),
 			slog.Any("list", []string{"a", "b c"}), slog.Any("bytes", []byte("raw body")),
 		}},
 		{msg: "special chars", level: slog.LevelInfo, attrs: []slog.Attr{
@@ -91,10 +91,10 @@ func loggedRecords() []struct {
 			slog.String("user_agent", "curl/8"),
 			slog.String("request_id", "abc"),
 		}},
-		{msg: "with error", level: slog.LevelError, attrs: []slog.Attr{cmdlog.Err(errFail)}},
+		{msg: "with error", level: slog.LevelError, attrs: []slog.Attr{slogkit.Err(errFail)}},
 		{msg: "any struct", level: slog.LevelInfo, attrs: []slog.Attr{slog.Any("connection", connection{"x", 2})}},
 		{msg: "any map", level: slog.LevelInfo, attrs: []slog.Attr{slog.Any("m", map[string]any{"k": 1})}},
-		{msg: "nil error", level: slog.LevelInfo, attrs: []slog.Attr{cmdlog.Err(nil)}},
+		{msg: "nil error", level: slog.LevelInfo, attrs: []slog.Attr{slogkit.Err(nil)}},
 	}
 }
 
@@ -150,7 +150,7 @@ func TestNew_Records(t *testing.T) {
 
 			var out bytes.Buffer
 
-			logger, err := cmdlog.New(tt.format, fixtures.LogLevelDebug, cmdlog.WithWriter(&out))
+			logger, err := slogkit.New(tt.format, fixtures.LogLevelDebug, slogkit.WithWriter(&out))
 			require.NoError(t, err)
 
 			records := loggedRecords()
@@ -222,8 +222,8 @@ func TestCallerField(t *testing.T) {
 		format     string
 		wantFormat string
 	}{
-		{name: protocol.FormatJSON, format: protocol.FormatJSON, wantFormat: `"caller":"cmdlog/logger_test.go:%d"`},
-		{name: logfmt, format: logfmt, wantFormat: `caller=cmdlog/logger_test.go:%d `},
+		{name: protocol.FormatJSON, format: protocol.FormatJSON, wantFormat: `"caller":"slogkit/logger_test.go:%d"`},
+		{name: logfmt, format: logfmt, wantFormat: `caller=slogkit/logger_test.go:%d `},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -231,7 +231,7 @@ func TestCallerField(t *testing.T) {
 
 			var out bytes.Buffer
 
-			logger, err := cmdlog.New(tt.format, fixtures.LogLevelInfo, cmdlog.WithWriter(&out))
+			logger, err := slogkit.New(tt.format, fixtures.LogLevelInfo, slogkit.WithWriter(&out))
 			require.NoError(t, err)
 
 			directLine := here() + 2 // skip the blank line before LogAttrs
@@ -282,10 +282,10 @@ func TestLevels(t *testing.T) {
 		{name: "warning alias", level: "warning", wantShown: []string{warn, fixtures.LogLevelError, fatal}},
 		{name: "upper warning alias", level: "WARNING", wantShown: []string{warn, fixtures.LogLevelError, fatal}},
 		{name: "mixed case panic", level: "PaNiC", wantShown: []string{fatal}},
-		{name: "unknown", level: "verbose", wantErr: cmdlog.ErrUnrecognizedLevel},
-		{name: "padded", level: " info", wantErr: cmdlog.ErrUnrecognizedLevel},
-		{name: "numeric", level: "1", wantErr: cmdlog.ErrUnrecognizedLevel},
-		{name: "warnings", level: "warnings", wantErr: cmdlog.ErrUnrecognizedLevel},
+		{name: "unknown", level: "verbose", wantErr: slogkit.ErrUnrecognizedLevel},
+		{name: "padded", level: " info", wantErr: slogkit.ErrUnrecognizedLevel},
+		{name: "numeric", level: "1", wantErr: slogkit.ErrUnrecognizedLevel},
+		{name: "warnings", level: "warnings", wantErr: slogkit.ErrUnrecognizedLevel},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -293,7 +293,7 @@ func TestLevels(t *testing.T) {
 
 			var out bytes.Buffer
 
-			logger, err := cmdlog.New(protocol.FormatJSON, tt.level, cmdlog.WithWriter(&out))
+			logger, err := slogkit.New(protocol.FormatJSON, tt.level, slogkit.WithWriter(&out))
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 
@@ -303,7 +303,7 @@ func TestLevels(t *testing.T) {
 			require.NoError(t, err)
 
 			ctx := context.Background()
-			for _, l := range []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError, cmdlog.LevelFatal} {
+			for _, l := range []slog.Level{slog.LevelDebug, slog.LevelInfo, slog.LevelWarn, slog.LevelError, slogkit.LevelFatal} {
 				logger.Slog.LogAttrs(ctx, l, "m")
 			}
 
@@ -325,8 +325,8 @@ func TestLevels(t *testing.T) {
 func TestNewErrors(t *testing.T) {
 	t.Parallel()
 
-	_, err := cmdlog.New("yaml", fixtures.LogLevelInfo)
-	require.ErrorIs(t, err, cmdlog.ErrUnknownFormat)
+	_, err := slogkit.New("yaml", fixtures.LogLevelInfo)
+	require.ErrorIs(t, err, slogkit.ErrUnknownFormat)
 }
 
 func TestUpdate(t *testing.T) {
@@ -347,9 +347,9 @@ func TestUpdate(t *testing.T) {
 		},
 		{
 			name: "unknown format keeps the logger", format: "xml", level: fixtures.LogLevelDebug,
-			wantErr: cmdlog.ErrUnknownFormat, wantOut: `"level":"info"`,
+			wantErr: slogkit.ErrUnknownFormat, wantOut: `"level":"info"`,
 		},
-		{name: "unknown level keeps the logger", format: logfmt, level: "x", wantErr: cmdlog.ErrUnrecognizedLevel,
+		{name: "unknown level keeps the logger", format: logfmt, level: "x", wantErr: slogkit.ErrUnrecognizedLevel,
 			wantOut: `"level":"info"`},
 	}
 	for _, tt := range tests {
@@ -358,7 +358,7 @@ func TestUpdate(t *testing.T) {
 
 			var out bytes.Buffer
 
-			logger, err := cmdlog.New(protocol.FormatJSON, fixtures.LogLevelInfo, cmdlog.WithWriter(&out))
+			logger, err := slogkit.New(protocol.FormatJSON, fixtures.LogLevelInfo, slogkit.WithWriter(&out))
 			require.NoError(t, err)
 			// a logger derived before the update follows it.
 			derived := logger.Slog.With(slog.String("flagset", "fs"))
@@ -420,7 +420,7 @@ func TestWithGroupAndGroupAttrs(t *testing.T) {
 
 			var out bytes.Buffer
 
-			logger, err := cmdlog.New(tt.format, fixtures.LogLevelInfo, cmdlog.WithWriter(&out))
+			logger, err := slogkit.New(tt.format, fixtures.LogLevelInfo, slogkit.WithWriter(&out))
 			require.NoError(t, err)
 
 			tt.logger(logger.Slog).LogAttrs(context.Background(), slog.LevelInfo, "m", tt.attrs...)
@@ -450,7 +450,7 @@ func TestValueKinds(t *testing.T) {
 		{name: "unsupported any", attr: slog.Any("k", make(chan int)), wantJSON: `"k":"unsupported value type"`,
 			wantLogf: `k="unsupported value type"`},
 		{name: "empty list", attr: slog.Any("k", []string{}), wantJSON: `"k":[]`, wantLogf: `k=`},
-		{name: "secret", attr: slog.Any("k", cmdlog.Secret("hunter2")), wantJSON: `"k":"[REDACTED]"`,
+		{name: "secret", attr: slog.Any("k", slogkit.Secret("hunter2")), wantJSON: `"k":"[REDACTED]"`,
 			wantLogf: `k=[REDACTED]`},
 	}
 	for _, tt := range tests {
@@ -460,7 +460,7 @@ func TestValueKinds(t *testing.T) {
 			for format, want := range map[string]string{protocol.FormatJSON: tt.wantJSON, logfmt: tt.wantLogf} {
 				var out bytes.Buffer
 
-				logger, err := cmdlog.New(format, fixtures.LogLevelInfo, cmdlog.WithWriter(&out))
+				logger, err := slogkit.New(format, fixtures.LogLevelInfo, slogkit.WithWriter(&out))
 				require.NoError(t, err)
 
 				logger.Slog.LogAttrs(context.Background(), slog.LevelInfo, "m", tt.attr)
@@ -480,7 +480,7 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 func TestWriteError(t *testing.T) {
 	t.Parallel()
 
-	logger, err := cmdlog.New(protocol.FormatJSON, fixtures.LogLevelInfo, cmdlog.WithWriter(failingWriter{}))
+	logger, err := slogkit.New(protocol.FormatJSON, fixtures.LogLevelInfo, slogkit.WithWriter(failingWriter{}))
 	require.NoError(t, err)
 
 	r := slog.NewRecord(recordTime(), slog.LevelInfo, "m", 0)
@@ -492,7 +492,7 @@ func TestNoCallerWithoutPC(t *testing.T) {
 
 	var out bytes.Buffer
 
-	logger, err := cmdlog.New(protocol.FormatJSON, fixtures.LogLevelInfo, cmdlog.WithWriter(&out))
+	logger, err := slogkit.New(protocol.FormatJSON, fixtures.LogLevelInfo, slogkit.WithWriter(&out))
 	require.NoError(t, err)
 
 	r := slog.NewRecord(recordTime(), slog.LevelInfo, "m", 0)
@@ -523,7 +523,7 @@ func TestConcurrentUse(t *testing.T) {
 	const goroutines, perGoroutine = 8, 200
 
 	w := &syncWriter{}
-	logger, err := cmdlog.New(protocol.FormatJSON, fixtures.LogLevelInfo, cmdlog.WithWriter(w))
+	logger, err := slogkit.New(protocol.FormatJSON, fixtures.LogLevelInfo, slogkit.WithWriter(w))
 	require.NoError(t, err)
 
 	var wg sync.WaitGroup

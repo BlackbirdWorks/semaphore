@@ -10,8 +10,8 @@ import (
 	"github.com/invopop/jsonschema"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 const (
@@ -21,7 +21,7 @@ const (
 )
 
 // RedactedValue is what every secret prints instead of its content.
-const RedactedValue = cmdlog.RedactedValue
+const RedactedValue = slogkit.RedactedValue
 
 type secretKind uint8
 

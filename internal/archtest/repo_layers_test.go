@@ -149,7 +149,6 @@ func repositoryRules() []archtest.LayerRule {
 
 		{Path: "retriever/shared", Layer: layerSupport},
 		{Path: "exporter/filebatch", Layer: layerSupport},
-		{Path: "cmdhelpers/cmdlog", Layer: layerSupport},
 		{Path: "cmdhelpers/err", Layer: layerSupport},
 		{Path: "cmdhelpers/api/middleware", Layer: layerSupport},
 		{Path: "internal/connection/internal/...", Layer: layerSupport},

@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // skipURL is what we use as a default.
@@ -148,7 +148,7 @@ func LogRequest(ctx context.Context, logger *slog.Logger, r *RequestRecord) {
 	}
 
 	attrs := []slog.Attr{
-		cmdlog.Err(r.Err),
+		slogkit.Err(r.Err),
 		slog.String("remote_ip", r.RemoteIP),
 		slog.String("latency", r.Latency.String()),
 		slog.String("host", r.Host),

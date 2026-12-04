@@ -1,4 +1,4 @@
-package cmdlog_test
+package slogkit_test
 
 import (
 	"context"
@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -33,7 +33,7 @@ func logFiveAttrs(ctx context.Context, l *slog.Logger, level slog.Level) {
 func newBenchLogger(tb testing.TB, format string) *slog.Logger {
 	tb.Helper()
 
-	l, err := cmdlog.New(format, fixtures.LogLevelInfo, cmdlog.WithWriter(sink{}))
+	l, err := slogkit.New(format, fixtures.LogLevelInfo, slogkit.WithWriter(sink{}))
 	require.NoError(tb, err)
 
 	return l.Slog
@@ -73,9 +73,9 @@ func BenchmarkLogger(b *testing.B) {
 func stdlibKeys(_ []string, attr slog.Attr) slog.Attr {
 	switch attr.Key {
 	case slog.TimeKey:
-		return slog.Float64(cmdlog.TimeKey, float64(attr.Value.Time().UnixNano())/1e9)
+		return slog.Float64(slogkit.TimeKey, float64(attr.Value.Time().UnixNano())/1e9)
 	case slog.LevelKey:
-		return slog.String(cmdlog.LevelKey, fixtures.LogLevelInfo)
+		return slog.String(slogkit.LevelKey, fixtures.LogLevelInfo)
 	}
 
 	return attr

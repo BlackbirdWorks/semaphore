@@ -1,4 +1,4 @@
-package cmdlog
+package slogkit
 
 import (
 	"errors"

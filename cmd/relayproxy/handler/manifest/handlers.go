@@ -16,9 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/model"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	manifesthelper "github.com/blackbirdworks/semaphore/cmdhelpers/manifest"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 const (
@@ -71,7 +71,7 @@ func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
 			ctx,
 			slog.LevelError,
 			"error while getting flags from cache",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 
 		return nil, fmt.Errorf(
@@ -82,7 +82,7 @@ func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
 
 	manifest, err := manifesthelper.GenerateDefinitionFromFlags(flags, manifesthelper.WithLogger(logger))
 	if err != nil {
-		logger.LogAttrs(ctx, slog.LevelError, "error while generating manifest", cmdlog.Err(err))
+		logger.LogAttrs(ctx, slog.LevelError, "error while generating manifest", slogkit.Err(err))
 
 		return nil, fmt.Errorf(
 			"generating the manifest: %w",

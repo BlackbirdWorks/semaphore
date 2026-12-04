@@ -1,4 +1,4 @@
-package cmdlog_test
+package slogkit_test
 
 import (
 	"bytes"
@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -21,10 +21,10 @@ const secretValue = "SECRETMARKER-hunter2"
 
 // settings is a configuration-like struct holding secrets, as the relay proxy configuration does.
 type settings struct {
-	Name    string        `json:"name"   yaml:"name"`
-	APIKey  cmdlog.Secret `json:"apiKey" yaml:"apiKey"`
+	Name    string         `json:"name"   yaml:"name"`
+	APIKey  slogkit.Secret `json:"apiKey" yaml:"apiKey"`
 	Backend struct {
-		URI cmdlog.Secret `json:"uri" yaml:"uri"`
+		URI slogkit.Secret `json:"uri" yaml:"uri"`
 	} `json:"backend" yaml:"backend"`
 }
 
@@ -83,19 +83,19 @@ func TestSecretInTheLogs(t *testing.T) {
 
 			var out bytes.Buffer
 
-			logger, err := cmdlog.New(format, fixtures.LogLevelDebug, cmdlog.WithWriter(&out))
+			logger, err := slogkit.New(format, fixtures.LogLevelDebug, slogkit.WithWriter(&out))
 			require.NoError(t, err)
 
 			// the three ways a secret reaches the logs: a secret attribute, a secret field of a struct, an
 			// error built from a secret.
 			logger.Slog.Debug("config",
-				cmdlog.SecretAttr("token", secretValue),
+				slogkit.SecretAttr("token", secretValue),
 				slog.Any("settings", newSettings()),
-				slog.Any("secret", cmdlog.Secret(secretValue)),
+				slog.Any("secret", slogkit.Secret(secretValue)),
 			)
 
 			assert.NotContains(t, out.String(), "SECRETMARKER")
-			assert.Contains(t, out.String(), cmdlog.RedactedValue)
+			assert.Contains(t, out.String(), slogkit.RedactedValue)
 			assert.Contains(t, out.String(), "visible-name")
 		})
 	}

@@ -275,9 +275,9 @@ linters:
             - "$all"
           deny:
             - pkg: go.uber.org/zap
-              desc: Use log/slog, the logger is built by cmdhelpers/cmdlog (zap was removed, see issue #36)
+              desc: Use log/slog, the logger is built by pkgs/slogkit (zap was removed, see issue #36)
             - pkg: github.com/jsternberg/zap-logfmt
-              desc: Use log/slog, cmdhelpers/cmdlog writes the logfmt format itself
+              desc: Use log/slog, pkgs/slogkit writes the logfmt format itself
             - pkg: github.com/samber/slog-zap
               desc: Use log/slog, there is no zap logger to bridge to
         "no echo, gin, swaggo":

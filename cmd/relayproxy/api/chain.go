@@ -20,7 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
 	reqlog "github.com/blackbirdworks/semaphore/cmdhelpers/api/middleware"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // This file is the one place where the middleware that wrap a whole listener are assembled. They are plain
@@ -174,7 +174,7 @@ func (s *Server) httpMetrics() middleware.Func {
 	})
 	if err != nil {
 		s.logger.LogAttrs(context.Background(), slog.LevelError, "impossible to register the HTTP metrics",
-			cmdlog.Err(err))
+			slogkit.Err(err))
 
 		return nil
 	}

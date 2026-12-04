@@ -27,9 +27,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/testdata/mock"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -60,10 +60,10 @@ const (
 // takes the test binary down and every remaining test in the package is silently skipped. The servers of these
 // tests are built with newTestServer, whose exit function fails the test and ends the server goroutine; the
 // fatal error is still logged.
-func newTestLogger(t *testing.T) *cmdlog.Logger {
+func newTestLogger(t *testing.T) *slogkit.Logger {
 	t.Helper()
 
-	return cmdlog.NewDefault()
+	return slogkit.NewDefault()
 }
 
 // testConf is what a server test configures: the settings of the HTTP layer, the API keys and the flag sets.
@@ -195,7 +195,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 			context.Background(),
 			slog.LevelError,
 			impossibleToInitializePrometheus,
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 	}
 
@@ -305,7 +305,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 			context.Background(),
 			slog.LevelError,
 			impossibleToInitializePrometheus,
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 	}
 
@@ -665,7 +665,7 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 			context.Background(),
 			slog.LevelError,
 			impossibleToInitializePrometheus,
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 	}
 
@@ -746,7 +746,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 			context.Background(),
 			slog.LevelError,
 			impossibleToInitializePrometheus,
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 	}
 
@@ -844,7 +844,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 			context.Background(),
 			slog.LevelError,
 			impossibleToInitializePrometheus,
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 	}
 

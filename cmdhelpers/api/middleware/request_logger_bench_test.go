@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 func BenchmarkRequestLogger(b *testing.B) {
@@ -21,7 +21,7 @@ func BenchmarkRequestLogger(b *testing.B) {
 		{"debug/200", "debug", http.StatusOK},
 	} {
 		b.Run(testCase.name, func(b *testing.B) {
-			l, err := cmdlog.New("json", testCase.level, cmdlog.WithWriter(discard{}))
+			l, err := slogkit.New("json", testCase.level, slogkit.WithWriter(discard{}))
 			require.NoError(b, err)
 
 			handler := requestLogger(l.Slog, true)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
