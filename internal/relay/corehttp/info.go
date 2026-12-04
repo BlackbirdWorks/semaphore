@@ -358,7 +358,7 @@ func objectInfo(obj *flagruntime.ObjectStatus) model.ObjectInfo {
 	return model.ObjectInfo{
 		Name: obj.Name, Kind: obj.Kind, State: string(obj.State), Reason: "",
 		ChecksumHeld: obj.Checksum, ChecksumListed: want, Flags: obj.Flags, Rejected: len(obj.Rejected),
-		Kept: keptFlags(obj),
+		Kept: keptFlags(obj), Warnings: len(obj.Warnings),
 	}
 }
 

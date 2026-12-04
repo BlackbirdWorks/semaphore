@@ -387,9 +387,11 @@ func TestInternalFlag_Value_LateEarlyLate(t *testing.T) {
 	}
 }
 
-// A flag that is validated with an experimentation that ends before it starts is accepted, as GO Feature Flag
-// accepts it, and a warning says that no instant is inside the window.
-func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
+// A flag with an experimentation that ends before it starts is valid, as GO Feature Flag accepts it (it has no check of
+// the window, rollout_experimentation.go:7-13 there, and serves the default value at every instant: see
+// TestInternalFlag_Value_ExperimentationBoundary), and Warnings says that no instant is inside the window. Validating
+// it logs nothing: the warning is reported once, with the status of the flag file, not at each reload.
+func TestInternalFlag_Warnings_ExperimentationEndsBeforeItStarts(t *testing.T) {
 	t.Parallel()
 
 	start := clocktest.Instant()
@@ -408,19 +410,19 @@ func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
 		{name: "the same instant", experiment: &flagdef.ExperimentationRollout{Start: &start, End: &start}},
 		{
 			name: "end before start", experiment: &flagdef.ExperimentationRollout{Start: &start, End: &end},
-			wantWarnings: 1, wantWhere: "where=experimentation",
+			wantWarnings: 1, wantWhere: "experimentation: ",
 		},
 		{
 			name:         "a step sets a start after the end it inherits",
 			experiment:   &flagdef.ExperimentationRollout{Start: &end, End: &start},
 			step:         &flagdef.ExperimentationRollout{Start: new(start.Add(time.Hour))},
-			wantWarnings: 1, wantWhere: "where=scheduledRollout[0].experimentation",
+			wantWarnings: 1, wantWhere: "scheduledRollout[0].experimentation: ",
 		},
 		{
 			name:         "a step sets an end that orders the window it inherits",
 			experiment:   &flagdef.ExperimentationRollout{Start: &start, End: &end},
 			step:         &flagdef.ExperimentationRollout{End: new(start.Add(time.Hour))},
-			wantWarnings: 1, wantWhere: "where=experimentation",
+			wantWarnings: 1, wantWhere: "experimentation: ",
 		},
 		{
 			name:       "two steps at one instant: the second repairs the first",
@@ -430,7 +432,7 @@ func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
 		},
 		{
 			name: "end before start in a step", step: &flagdef.ExperimentationRollout{Start: &start, End: &end},
-			wantWarnings: 1, wantWhere: "where=scheduledRollout[0].experimentation",
+			wantWarnings: 1, wantWhere: "scheduledRollout[0].experimentation: ",
 		},
 	}
 
@@ -456,19 +458,22 @@ func TestInternalFlag_IsValid_ExperimentationEndsBeforeItStarts(t *testing.T) {
 			}
 
 			require.NoError(t, flg.IsValid(svc), "the flag is accepted")
-			assert.Equal(t, tt.wantWarnings, bytes.Count(logs.Bytes(), []byte("level=WARN")))
+			assert.Empty(t, logs.String(), "validation logs nothing")
+
+			warnings := flg.Warnings()
+			require.Len(t, warnings, tt.wantWarnings)
 
 			if tt.wantWarnings > 0 {
-				assert.Contains(t, logs.String(), "the experimentation ends before it starts")
-				assert.Contains(t, logs.String(), tt.wantWhere)
+				assert.Contains(t, warnings[0], tt.wantWhere+"the experimentation ends (")
+				assert.Contains(t, warnings[0], "no instant is inside the window")
 			}
 		})
 	}
 }
 
-// A scheduled step without a date is accepted, as GO Feature Flag accepts it: it never applies, at any date. A warning
+// A scheduled step without a date is accepted, as GO Feature Flag accepts it: it never applies, at any date. Warnings
 // says so.
-func TestInternalFlag_IsValid_StepWithoutADate(t *testing.T) {
+func TestInternalFlag_Warnings_StepWithoutADate(t *testing.T) {
 	t.Parallel()
 
 	var logs bytes.Buffer
@@ -480,8 +485,8 @@ func TestInternalFlag_IsValid_StepWithoutADate(t *testing.T) {
 	}
 
 	require.NoError(t, flg.IsValid(svc))
-	assert.Contains(t, logs.String(), "the scheduled step has no date: it never applies")
-	assert.Contains(t, logs.String(), "where=scheduledRollout[0]")
+	assert.Empty(t, logs.String())
+	assert.Equal(t, []string{"scheduledRollout[0]: the step has no date: it never applies"}, flg.Warnings())
 
 	for _, at := range []time.Duration{-1000 * time.Hour, 0, 1000 * time.Hour} {
 		value, _ := evaluateAt(svc, flg, "u", "", clocktest.Instant().Add(at))
