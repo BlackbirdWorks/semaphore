@@ -2,7 +2,6 @@ package exporter_test
 
 import (
 	"context"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -34,7 +33,7 @@ func newHungExporter(honour, hang bool) *hungExporter {
 
 func (*hungExporter) IsBulk() bool { return true }
 
-func (h *hungExporter) Export(ctx context.Context, _ *slog.Logger, events []exporter.ExportableEvent) error {
+func (h *hungExporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	h.calls.Add(1)
 	h.once.Do(func() { close(h.started) })
 

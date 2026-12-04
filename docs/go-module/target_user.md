@@ -27,15 +27,17 @@ user2 := ffcontext.NewEvaluationContextBuilder("user2-key").
 
 ## Anonymous users
 
-Mark anonymous users with `NewAnonymousEvaluationContext` or `.Anonymous(true)`:
+Mark anonymous users with the `anonymous` attribute:
 
 ```go
 // Anonymous user with only a key
-user1 := ffcontext.NewAnonymousEvaluationContext("user1-key")
+user1 := ffcontext.NewEvaluationContextBuilder("user1-key").
+    AddCustom("anonymous", true).
+    Build()
 
 // Anonymous user with custom attributes
 user2 := ffcontext.NewEvaluationContextBuilder("user2-key").
-    Anonymous(true).
+    AddCustom("anonymous", true).
     AddCustom("firstname", "John").
     AddCustom("lastname", "Doe").
     AddCustom("email", "john.doe@example.com").

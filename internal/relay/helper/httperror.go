@@ -1,14 +1,12 @@
 package helper
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"reflect"
-	"sync"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -136,17 +134,6 @@ func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 	return code, body
 }
 
-// maxPooledResponse is the largest response buffer that goes back to the pool: a bigger one would pin its memory.
-const maxPooledResponse = 64 << 10
-
-// responseBuffers holds the buffers in which WriteJSON builds a response. Only WriteJSON takes from it and puts back
-// to it, inside one call, and nothing reads a request into it.
-//
-//nolint:gochecknoglobals // a buffer pool is stateless
-var responseBuffers = sync.Pool{
-	New: func() any { return new(bytes.Buffer) },
-}
-
 // WriteJSON sends v as the JSON body of the response, with the status code.
 func WriteJSON(w http.ResponseWriter, code int, body any) error {
 	h := w.Header()
@@ -154,24 +141,13 @@ func WriteJSON(w http.ResponseWriter, code int, body any) error {
 	h.Set(protocol.HeaderContentTypeOptions, protocol.NoSniff)
 	w.WriteHeader(code)
 
-	// the body is complete before the first byte is sent, in a buffer that goes back to the pool: no copy of it is kept
-	buf, _ := responseBuffers.Get().(*bytes.Buffer)
-
-	buf.Reset()
-	defer func() {
-		if buf.Cap() <= maxPooledResponse {
-			responseBuffers.Put(buf)
-		}
-	}()
-
-	err := jsonkit.MarshalWrite(buf, body)
+	// the body is complete before the first byte is sent, in memory of this request
+	data, err := jsonkit.MarshalWireLine(body)
 	if err != nil {
 		return fmt.Errorf("encoding the JSON response: %w", err)
 	}
 
-	buf.WriteByte('\n')
-
-	_, err = w.Write(buf.Bytes())
+	_, err = w.Write(data)
 	if err != nil {
 		return fmt.Errorf("writing the JSON response: %w", err)
 	}

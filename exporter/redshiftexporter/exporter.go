@@ -23,6 +23,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -222,9 +223,10 @@ type batch struct {
 // Each group of INSERT statements (one BatchExecuteStatement call) runs in a single transaction.
 func (e *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
+	logger := logctx.From(ctx)
+
 	rows, eventType, err := buildRows(ctx, logger, events)
 	if err != nil {
 		return err

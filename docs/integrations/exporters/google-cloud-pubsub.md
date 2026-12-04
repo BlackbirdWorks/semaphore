@@ -29,9 +29,6 @@ The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `ev
 
 Add the following configuration to your `ffclient.Config{}` object:
 
-> [!NOTE]
-> **Migration from v1**: If you are migrating from the legacy `pubsubexporter` (v1), change the import and struct name from `pubsubexporter.Exporter` to `pubsubexporterv2.Exporter`. The v2 exporter uses `cloud.google.com/go/pubsub/v2` for improved performance and additional features.
-
 ```go
 ffConfig := ffclient.Config{
     // ...

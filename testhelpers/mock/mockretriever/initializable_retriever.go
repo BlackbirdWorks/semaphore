@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
@@ -14,13 +15,16 @@ var (
 
 // InitializableRetriever implements the standard InitializableRetriever interface.
 type InitializableRetriever struct {
-	ReceivedLogger *slog.Logger
-	Name           string
-	InitShouldFail bool
-	RetrieveCalled bool
-	InitCalled     bool
-	ShutdownCalled bool
-	StatusCalled   bool
+	// ReceivedLogger is the logger that Init found in its context, ShutdownLogger the one of Shutdown.
+	ReceivedLogger  *slog.Logger
+	ShutdownLogger  *slog.Logger
+	ReceivedFlagset *string
+	Name            string
+	InitShouldFail  bool
+	RetrieveCalled  bool
+	InitCalled      bool
+	ShutdownCalled  bool
+	StatusCalled    bool
 }
 
 // NewInitializableRetriever returns a mock retriever with the given name.
@@ -35,11 +39,12 @@ func (m *InitializableRetriever) Retrieve(_ context.Context) ([]byte, error) {
 	return []byte(defaultFlagConfig), nil
 }
 
-// Init initializes the mock retriever.
-func (m *InitializableRetriever) Init(_ context.Context, logger *slog.Logger) error {
+// Init initializes the mock retriever and records the logger and the flagset it received.
+func (m *InitializableRetriever) Init(ctx context.Context, flagset *string) error {
 	m.InitCalled = true
+	m.ReceivedLogger = logctx.From(ctx)
+	m.ReceivedFlagset = flagset
 
-	m.ReceivedLogger = logger
 	if m.InitShouldFail {
 		return errInitializationFailed
 	}
@@ -48,8 +53,9 @@ func (m *InitializableRetriever) Init(_ context.Context, logger *slog.Logger) er
 }
 
 // Shutdown stops the mock retriever.
-func (m *InitializableRetriever) Shutdown(_ context.Context) error {
+func (m *InitializableRetriever) Shutdown(ctx context.Context) error {
 	m.ShutdownCalled = true
+	m.ShutdownLogger = logctx.From(ctx)
 
 	return nil
 }

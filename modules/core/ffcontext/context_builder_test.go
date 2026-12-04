@@ -60,7 +60,7 @@ func TestNewEvaluationContextBuilder(t *testing.T) {
 			name: "anonymous and custom attribute",
 			build: func() ffcontext.EvaluationContext {
 				return ffcontext.NewEvaluationContextBuilder(randomTargetingKey).
-					Anonymous(true).
+					AddCustom(anonymousAttribute, true).
 					AddCustom(fixtures.PlaceholderTest, attributesKey).
 					Build()
 			},
@@ -116,38 +116,6 @@ func TestNewEvaluationContext(t *testing.T) {
 			t.Parallel()
 
 			assertContext(t, tt.want, ffcontext.NewEvaluationContext(tt.key))
-		})
-	}
-}
-
-func TestNewAnonymousEvaluationContext(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		key  string
-		want contextWant
-	}{
-		{
-			name: "with key",
-			key:  randomTargetingKey,
-			want: contextWant{
-				wantKey:       randomTargetingKey,
-				wantAnonymous: true,
-				wantCustom:    map[string]any{anonymousAttribute: true},
-			},
-		},
-		{
-			name: "without key",
-			key:  "",
-			want: contextWant{wantAnonymous: true, wantCustom: map[string]any{anonymousAttribute: true}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assertContext(t, tt.want, ffcontext.NewAnonymousEvaluationContext(tt.key))
 		})
 	}
 }

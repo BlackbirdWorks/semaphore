@@ -3,7 +3,6 @@ package fileexporter
 import (
 	"context"
 	"fmt"
-	"log/slog"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
@@ -45,7 +44,6 @@ type Exporter struct {
 // Export is saving a collection of events in a file.
 func (f *Exporter) Export(
 	_ context.Context,
-	_ *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
 	// The writer parses the templates on its first batch only, as the exporter always did.

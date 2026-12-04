@@ -123,8 +123,6 @@ func clientAllowList() []clientAllowed {
 		reasoned("exporter/azureexporter/exporter.go", clientAzure, 2, reasonAzureExporter),
 		reasoned("exporter/gcstorageexporter/exporter.go", clientGCS, 1, reasonGoogle),
 		reasoned("exporter/kinesisexporter/exporter.go", clientAWS, 2, reasonAWSFallback),
-		reasoned("exporter/pubsubexporter/exporter.go", clientPubSub, 1, "the v1 exporter, which the relay does not "+
-			"build (it builds pubsubexporterv2)"),
 		reasoned("exporter/pubsubexporterv2/exporter.go", clientPubSub, 1, reasonGoogle),
 		reasoned("exporter/redshiftexporter/exporter.go", clientAWS, 2, reasonAWSFallback),
 		reasoned("exporter/s3exporterv2/exporter.go", clientAWS, 2, reasonAWSFallback),
@@ -187,7 +185,6 @@ func clientRules() []clientRule {
 		{pkg: pkgValkeyGo, name: funcNewClient, kind: clientValkey},
 		{pkg: "github.com/valkey-io/valkey-go/valkeyotel", name: funcNewClient, kind: clientValkey},
 		{pkg: "cloud.google.com/go/storage", name: funcNewClient, kind: clientGCS},
-		{pkg: "cloud.google.com/go/pubsub", name: funcNewClient, kind: clientPubSub},
 		{pkg: "cloud.google.com/go/pubsub/v2", name: funcNewClient, kind: clientPubSub},
 		{pkg: "go.mongodb.org/mongo-driver/mongo", name: "Connect", kind: clientMongo},
 		{pkg: "go.mongodb.org/mongo-driver/v2/mongo", name: "Connect", kind: clientMongo},

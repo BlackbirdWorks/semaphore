@@ -63,7 +63,6 @@ func TestSerializableRedisOptions_ToRedisOptions(t *testing.T) {
 				ConnMaxLifetimeMs:     600000,
 				PoolFIFO:              true,
 				ContextTimeoutEnabled: true,
-				DisableIndentity:      false,
 				IdentitySuffix:        fixtures.PlaceholderTest,
 			},
 			want: &redis.Options{
@@ -147,7 +146,6 @@ func TestSerializableRedisOptions_JSONSerialization(t *testing.T) {
 		TLSEnabled:            true,
 		PoolFIFO:              true,
 		ContextTimeoutEnabled: true,
-		DisableIndentity:      false,
 		IdentitySuffix:        fixtures.PlaceholderTest,
 	}
 

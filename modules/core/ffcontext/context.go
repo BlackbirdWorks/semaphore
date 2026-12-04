@@ -49,19 +49,6 @@ func NewEvaluationContext(key string) EvaluationContext {
 	return EvaluationContext{targetingKey: key, attributes: map[string]any{}}
 }
 
-// NewAnonymousEvaluationContext returns an anonymous evaluation context with the given key.
-//
-// Deprecated: NewAnonymousEvaluationContext is here for compatibility reason.
-// Please use NewEvaluationContext instead and add a attributes attribute to know that it is an anonymous user.
-//
-// ctx := NewEvaluationContext("my-targetingKey")
-// ctx.AddCustomAttribute("anonymous", true).
-func NewAnonymousEvaluationContext(key string) EvaluationContext {
-	return EvaluationContext{targetingKey: key, attributes: map[string]any{
-		anonymousAttribute: true,
-	}}
-}
-
 // MarshalJSON is a custom JSON marshaller for EvaluationContext.
 // It will only marshal the targetingKey and the attributes of the context and avoid to expose the internal structure.
 func (u EvaluationContext) MarshalJSON() ([]byte, error) {

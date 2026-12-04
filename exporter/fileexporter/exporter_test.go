@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -103,7 +104,7 @@ func runFileExportTests(t *testing.T, tests []fileExportCase) {
 			var err error
 
 			for _, events := range batches {
-				err = fileExp.Export(context.Background(), tt.args.logger, events)
+				err = fileExp.Export(logctx.With(context.Background(), tt.args.logger), events)
 				if err != nil {
 					break
 				}
@@ -985,7 +986,7 @@ func TestFile_IsBulk(t *testing.T) {
 	t.Parallel()
 
 	e := fileexporter.Exporter{}
-	assert.True(t, e.IsBulk(), "DeprecatedExporterV1 is a bulk exporter")
+	assert.True(t, e.IsBulk(), "the exporter is a bulk exporter")
 }
 
 func TestExportWithoutOutputDir(t *testing.T) {
@@ -1010,7 +1011,7 @@ func TestExportWithoutOutputDir(t *testing.T) {
 		Format:   protocol.FormatJSON,
 		Filename: filePrefix + "{{ .Timestamp}}.{{ .Format}}",
 	}
-	err := e.Export(context.Background(), slog.New(slog.DiscardHandler), featureEvents)
+	err := e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), featureEvents)
 	require.NoError(t, err)
 
 	// check that a file exist

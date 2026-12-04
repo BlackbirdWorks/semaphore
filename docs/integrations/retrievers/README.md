@@ -24,18 +24,57 @@ The pages below are about the retrievers of the **Go module**. The relay proxy d
 
 ## Custom retriever
 
-Implement [`InitializableRetrieverWithFlagset`](https://pkg.go.dev/github.com/blackbirdworks/semaphore/retriever/#InitializableRetrieverWithFlagset) to load flags from a custom source:
+A retriever is any value that implements [`retriever.Retriever`](https://pkg.go.dev/github.com/blackbirdworks/semaphore/retriever/#Retriever), the one method `Retrieve(ctx context.Context) ([]byte, error)` that returns the flag file. Add the lifecycle of [`retriever.InitializableRetriever`](https://pkg.go.dev/github.com/blackbirdworks/semaphore/retriever/#InitializableRetriever) when the source needs a connection:
 
 ```go
-type InitializableRetrieverWithFlagset interface {
-  Retrieve(ctx context.Context) ([]byte, error)
-  Init(ctx context.Context, logger *slog.Logger, flagset *string) error
+type InitializableRetriever interface {
+  Retriever
+  Init(ctx context.Context, flagset *string) error
   Shutdown(ctx context.Context) error
   Status() retriever.Status
 }
 ```
 
-Semaphore calls `Retrieve` only when `Status()` returns `retriever.RetrieverReady`.
+Semaphore calls `Init` once before the first `Retrieve`, `Shutdown` when the client closes, and `Retrieve` only while `Status()` returns `retriever.RetrieverReady`. `logctx.From(ctx)` (package `pkgs/logctx`) gives you the logger of this retriever, already carrying its type (`component=retriever`): log with it, do not take a logger as a parameter. `flagset` is the name of the flag set the retriever loads for, or `nil`; ignore it when the source has no flag sets. A complete example:
+
+```go
+// stringRetriever serves a flag file that it holds in memory.
+type stringRetriever struct {
+	flags string
+	ready atomic.Bool
+}
+
+// Init prepares the retriever. The flagset is nil when the retriever has none.
+func (r *stringRetriever) Init(ctx context.Context, _ *string) error {
+	logctx.From(ctx).InfoContext(ctx, "string retriever ready")
+	r.ready.Store(true)
+
+	return nil
+}
+
+// Retrieve returns the content of the flag file.
+func (r *stringRetriever) Retrieve(context.Context) ([]byte, error) {
+	return []byte(r.flags), nil
+}
+
+// Shutdown releases what Init acquired.
+func (r *stringRetriever) Shutdown(context.Context) error {
+	r.ready.Store(false)
+
+	return nil
+}
+
+// Status tells whether the retriever may be used.
+func (r *stringRetriever) Status() retriever.Status {
+	if r.ready.Load() {
+		return retriever.RetrieverReady
+	}
+
+	return retriever.RetrieverNotReady
+}
+```
+
+Pass it to the client with `Config.Retriever` or `Config.Retrievers`.
 
 > [!NOTE]
 > Want to contribute a retriever? Open a [pull request](https://github.com/BlackbirdWorks/semaphore/pulls).

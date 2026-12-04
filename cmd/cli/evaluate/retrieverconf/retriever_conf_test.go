@@ -328,7 +328,7 @@ func TestRetrieverConf_IsValid_CloudAndHTTP(t *testing.T) {
 				RepositorySlug: "thomaspoignant/go-feature-flag",
 				Branch:         "main",
 				Path:           "testdata/config.yaml",
-				GithubToken:    xxxUpper,
+				AuthToken:      xxxUpper,
 				Timeout:        5000,
 			},
 		},

@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -183,7 +184,10 @@ func TestE2E_Export(t *testing.T) {
 			for i := 0; i < len(all); i += per {
 				require.NoError(
 					t,
-					exp.Export(context.Background(), slog.New(slog.DiscardHandler), all[i:min(i+per, len(all))]),
+					exp.Export(
+						logctx.With(context.Background(), slog.New(slog.DiscardHandler)),
+						all[i:min(i+per, len(all))],
+					),
 				)
 			}
 
@@ -233,7 +237,7 @@ func TestE2E_Export_Errors(t *testing.T) {
 			e := &sqsexporter.Exporter{QueueURL: tt.queueURL(t), AwsConfig: &cfg}
 			require.ErrorContains(
 				t,
-				e.Export(context.Background(), slog.New(slog.DiscardHandler), events(1)),
+				e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events(1)),
 				tt.wantErr,
 			)
 		})
@@ -253,6 +257,6 @@ func TestE2E_Export_FifoQueue(t *testing.T) {
 	// The exporter sets neither MessageGroupId nor deduplication id: AWS rejects such messages on a
 	// FIFO queue (MissingParameter), so FIFO queues are not supported by this exporter.
 	e := &sqsexporter.Exporter{QueueURL: aws.ToString(out.QueueUrl), AwsConfig: &cfg}
-	require.ErrorContains(t, e.Export(context.Background(), slog.New(slog.DiscardHandler), events(1)),
+	require.ErrorContains(t, e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events(1)),
 		"InvalidParameterValue: The request must contain the parameter MessageGroupId.")
 }

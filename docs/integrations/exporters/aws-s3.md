@@ -36,11 +36,6 @@ The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `ev
 
 Add the following configuration to your `ffclient.Config{}` object:
 
-> [!NOTE]
-> - [**S3 Exporter v2**](https://pkg.go.dev/github.com/blackbirdworks/semaphore/exporter/s3exporterv2) uses [`aws-sdk-go-v2`](https://github.com/aws/aws-sdk-go-v2) to store evaluation data in S3.
-> - [**S3 Exporter v1**](https://pkg.go.dev/github.com/blackbirdworks/semaphore/exporter/s3exporter) uses the deprecated [`aws-sdk-go`](https://github.com/aws/aws-sdk-go) v1 SDK.
-> - [AWS ended support for AWS SDK for Go v1 on July 31, 2025](https://aws.amazon.com/blogs/developer/announcing-end-of-support-for-aws-sdk-for-go-v1-on-july-31-2025/), so migrate from S3 Exporter v1 to v2.
-
 ```go
 awsConfig, _ := config.LoadDefaultConfig(context.Background())
 ffConfig := ffclient.Config{

@@ -15,6 +15,7 @@ import (
 	retrieverinit "github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf/init"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
@@ -25,10 +26,7 @@ const (
 
 	evaluateCmdExample = `Examples:
 
-# Evaluate a specific flag using deprecated flag --config
-evaluate --config ./config.yaml --flag flag1 --ctx '{"targetingKey": "user-123"}'
-
-# Evaluate a specific flag using new flag --path
+# Evaluate a specific flag from a file
 evaluate --kind file --path ./config.yaml --flag flag1 --ctx '{"targetingKey": "user-123"}'
 
 # Evaluate a specific flag using http retriever
@@ -76,10 +74,8 @@ func HelpVars() kong.Vars {
 	return kong.Vars{
 		"helpEvalFormat":  "Format of your input file (YAML, JSON or TOML)",
 		"helpEvalKind":    "Kind of the configuration file (file, http, redis, gitlab, k8s, ...)",
-		"helpEvalConfig":  "Location of your Semaphore local configuration file",
 		"helpEvalPath":    "Path to your Semaphore configuration file (local or remote)",
 		"helpEvalAuth":    "Authentication token to access your configuration file",
-		"helpEvalGHToken": "Authentication token to access your configuration file on GitHub",
 		"helpEvalRepo":    "Repository slug to access your configuration file on GitHub",
 		"helpEvalBranch":  "Branch to access your configuration file on GitHub",
 		"helpEvalBaseURL": "Base URL of your configuration file on Gitlab",
@@ -114,12 +110,10 @@ func HelpVars() kong.Vars {
 type Cmd struct {
 	Headers        []string `help:"${helpEvalHeader}"  name:"header"             sep:"none"`
 	Columns        []string `help:"${helpEvalColumn}"  name:"column"             sep:"none"`
-	Format         string   `default:"yaml"            help:"${helpEvalFormat}"  name:"format"       short:"f"`
-	Kind           string   `default:"file"            help:"${helpEvalKind}"    name:"kind"         short:"k"`
-	Config         string   `help:"${helpEvalConfig}"  hidden:""                 name:"config"       short:"c"`
+	Format         string   `default:"yaml"            help:"${helpEvalFormat}"  name:"format"    short:"f"`
+	Kind           string   `default:"file"            help:"${helpEvalKind}"    name:"kind"      short:"k"`
 	Path           string   `help:"${helpEvalPath}"    name:"path"               short:"p"`
 	AuthToken      string   `help:"${helpEvalAuth}"    name:"auth-token"`
-	GithubToken    string   `help:"${helpEvalGHToken}" hidden:""                 name:"github-token"`
 	RepositorySlug string   `help:"${helpEvalRepo}"    name:"repository-slug"`
 	Branch         string   `help:"${helpEvalBranch}"  name:"branch"`
 	BaseURL        string   `help:"${helpEvalBaseURL}" name:"base-url"`
@@ -153,14 +147,6 @@ func (*Cmd) Help() string {
 
 // Run executes the evaluate command with injected context and output streams.
 func (c *Cmd) Run(ctx context.Context, streams *helper.Streams) error {
-	if c.Config != "" {
-		_, _ = fmt.Fprintln(streams.Stderr, "Flag --config has been deprecated, Use path instead")
-	}
-
-	if c.GithubToken != "" {
-		_, _ = fmt.Fprintln(streams.Stderr, "Flag --github-token has been deprecated, Use auth-token instead")
-	}
-
 	return runEvaluateCmd(ctx, streams, c)
 }
 
@@ -203,17 +189,11 @@ func runEvaluateCmd(ctx context.Context, streams *helper.Streams, flags *Cmd) er
 	parsedHeaders := parseHTTPHeaders(flags.Headers)
 	parsedColumns := parsePostgresColumns(flags.Columns)
 
-	retrieverPath := flags.Path
-	if retrieverPath == "" {
-		retrieverPath = flags.Config
-	}
-
 	retrieverConf := retrieverconf.RetrieverConf{
 		Kind:           retrieverconf.RetrieverKind(flags.Kind),
 		RepositorySlug: flags.RepositorySlug,
 		Branch:         flags.Branch,
-		Path:           retrieverPath,
-		GithubToken:    flags.GithubToken, //nolint:staticcheck // backward compatibility for deprecated --github-token flag
+		Path:           flags.Path,
 		AuthToken:      flags.AuthToken,
 		BaseURL:        flags.BaseURL,
 		Bucket:         flags.Bucket,
@@ -269,9 +249,10 @@ func runEvaluate(
 	}
 
 	r := built.Retriever
-	logger := slog.Default()
+	// the logger of the command goes into the context once: the retriever pulls it from there
+	ctx = logctx.With(ctx, slog.Default())
 
-	initErr := initialize(ctx, r, logger, stringsx.DefaultFlagSetName)
+	initErr := initialize(ctx, r, stringsx.DefaultFlagSetName)
 	if initErr != nil {
 		return initErr
 	}
@@ -321,21 +302,15 @@ func runCheck(streams *helper.Streams, retrieverConf *retrieverconf.RetrieverCon
 	return nil
 }
 
-// initialize initialises the retriever, with the default flagset when it takes one. A retriever that cannot be
+// initialize initialises the retriever with the default flagset. A retriever that cannot be
 // initialised is left as it is.
-func initialize(ctx context.Context, r retriever.Retriever, logger *slog.Logger, flagset string) error {
-	managed := retriever.Adapt(r)
-
-	err := managed.Init(ctx, logger, &flagset)
-	if err == nil {
-		return nil
+func initialize(ctx context.Context, r retriever.Retriever, flagset string) error {
+	err := retriever.Adapt(r).Init(ctx, &flagset)
+	if err != nil {
+		return fmt.Errorf("impossible to init retriever: %w", err)
 	}
 
-	if managed.TakesFlagset() {
-		return fmt.Errorf("impossible to init flagset retriever: %w", err)
-	}
-
-	return fmt.Errorf("impossible to init retriever: %w", err)
+	return nil
 }
 
 func parseHTTPHeaders(headers []string) map[string][]string {

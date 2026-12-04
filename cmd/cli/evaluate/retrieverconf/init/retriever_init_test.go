@@ -191,25 +191,6 @@ func sourceControlCases() []initRetrieverCase {
 			wantType: &githubretriever.Retriever{},
 		},
 		{
-			name:    "Convert Github Retriever with deprecated token",
-			wantErr: assert.NoError,
-			conf: &retrieverconf.RetrieverConf{
-				Kind:           fixtures.KindGitHub,
-				RepositorySlug: fixtures.RepoGoFeatureFlag,
-				Path:           fixtures.FlagConfigYAMLPath,
-				Timeout:        20,
-				GithubToken:    fixtures.PlaceholderXxx, //nolint:staticcheck // SA1019: the test covers the deprecated setting
-			},
-			want: &githubretriever.Retriever{
-				RepositorySlug: fixtures.RepoGoFeatureFlag,
-				Branch:         main,
-				FilePath:       fixtures.FlagConfigYAMLPath,
-				GithubToken:    fixtures.PlaceholderXxx,
-				Timeout:        20 * time.Millisecond,
-			},
-			wantType: &githubretriever.Retriever{},
-		},
-		{
 			name:    "Convert Github Retriever with BaseURL",
 			wantErr: assert.NoError,
 			conf: &retrieverconf.RetrieverConf{

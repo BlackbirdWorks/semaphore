@@ -15,7 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const (
@@ -44,10 +44,9 @@ type Exporter struct {
 // Export sends the events as OpenTelemetry logs.
 func (e *Exporter) Export(
 	ctx context.Context,
-	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
-	logger = nilguard.LoggerOrDiscard(logger)
+	logger := logctx.From(ctx)
 
 	e.init()
 

@@ -2,22 +2,22 @@ package exporter
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"log"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
-var (
-	errTryingToSendUnknown       = errors.New("trying to send unknown object to the exporter (deprecated)")
-	errTryingToSendUnknownObject = errors.New("trying to send unknown object to the exporter")
-	errThisIsNotA                = errors.New("this is not a valid exporter")
+const (
+	// componentKey is the attribute that names the kind of background process that logs.
+	componentKey = "component"
+	// componentExporter is the value of componentKey for the exporter.
+	componentExporter = "exporter"
 )
 
 const (
@@ -50,7 +50,7 @@ var _ DataExporter[*FeatureEvent] = (*dataExporterImpl[*FeatureEvent])(nil)
 
 // Config is the configuration of an exporter.
 type Config struct {
-	Exporter CommonExporter
+	Exporter Exporter
 	// Now is the clock of the pause after a failed flush (see MaxFlushBackoff); nil is [time.Now]. A test injects it.
 	Now              func() time.Time
 	FlushInterval    time.Duration
@@ -112,7 +112,7 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 	return &dataExporterImpl[T]{
 		consumerID: consumerID,
 		eventStore: eventStore,
-		logger:     nilguard.LoggerOrDiscard(logger),
+		logger:     nilguard.LoggerOrDiscard(logger).With(slog.String(componentKey, componentExporter)),
 		exporter:   exporter,
 		daemonChan: make(chan struct{}),
 		ticker:     time.NewTicker(exporter.FlushInterval),
@@ -300,60 +300,13 @@ func (d *dataExporterImpl[T]) sendEvents(ctx context.Context, events []T) error 
 		return nil
 	}
 
-	switch exp := d.exporter.Exporter.(type) {
-	case DeprecatedExporterV1:
-		return d.sendEventsV1(ctx, exp, events)
-	case DeprecatedExporterV2:
-		return d.sendEventsV2(ctx, exp, events)
-	case Exporter:
-		exportableEvents := make([]ExportableEvent, len(events))
-		for i, event := range events {
-			exportableEvents[i] = ExportableEvent(event)
-		}
-
-		err := exp.Export(ctx, d.logger, exportableEvents)
-		if err != nil {
-			return fmt.Errorf("error while exporting data: %w", err)
-		}
-
-		return nil
-	default:
-		return errThisIsNotA
-	}
-}
-
-// sendEventsV1 sends the events to an exporter using the legacy logger.
-func (d *dataExporterImpl[T]) sendEventsV1(ctx context.Context, exp DeprecatedExporterV1, events []T) error {
-	var legacyLogger *log.Logger
-	if d.logger != nil {
-		legacyLogger = slog.NewLogLogger(d.logger.Handler(), slog.LevelError)
+	exportableEvents := make([]ExportableEvent, len(events))
+	for i, event := range events {
+		exportableEvents[i] = ExportableEvent(event)
 	}
 
-	featureEvents, ok := any(events).([]*FeatureEvent)
-	if !ok {
-		return errTryingToSendUnknown
-	}
-
-	// use dc exporter as a DeprecatedExporterV1
-	err := exp.Export(ctx, legacyLogger, featureEvents)
-	d.logger.WarnContext(ctx, "You are using an exporter with the old logger."+
-		"Please update your custom exporter to comply to the new Exporter interface.")
-
-	if err != nil {
-		return fmt.Errorf("error while exporting data (deprecated): %w", err)
-	}
-
-	return nil
-}
-
-// sendEventsV2 sends the events to an exporter of the deprecated v2 interface.
-func (d *dataExporterImpl[T]) sendEventsV2(ctx context.Context, exp DeprecatedExporterV2, events []T) error {
-	featureEvents, ok := any(events).([]*FeatureEvent)
-	if !ok {
-		return errTryingToSendUnknownObject
-	}
-
-	err := exp.Export(ctx, d.logger, featureEvents)
+	// the exporter logs through the logger of its own process, which carries its type
+	err := d.exporter.Exporter.Export(logctx.With(ctx, d.logger), exportableEvents)
 	if err != nil {
 		return fmt.Errorf("error while exporting data: %w", err)
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/internal/latency"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const mib = 1 << 20
@@ -201,7 +202,7 @@ func TestExporter_Export(t *testing.T) {
 			exp := loadtest.NewExporter(tt.mode)
 			exp.Delay = time.Millisecond
 			assert.True(t, exp.IsBulk())
-			err := exp.Export(t.Context(), slog.New(slog.DiscardHandler), events)
+			err := exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), events)
 			assert.Equal(t, tt.wantErr, err != nil)
 			assert.Equal(t, tt.wantBatches, exp.Batches.Load())
 			assert.Equal(t, tt.wantEvents, exp.Events.Load())
@@ -215,7 +216,7 @@ func TestExporter_Export(t *testing.T) {
 		e := loadtest.NewExporter(loadtest.ExporterSlow)
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		require.ErrorIs(t, e.Export(ctx, slog.New(slog.DiscardHandler), events), context.Canceled)
+		require.ErrorIs(t, e.Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), events), context.Canceled)
 		assert.Zero(t, e.Batches.Load())
 	})
 }

@@ -20,7 +20,7 @@ const (
 type DataExporter struct {
 	// Exporter is the configuration of your exporter.
 	// You can see all available exporter in the exporter package.
-	Exporter exporter.CommonExporter
+	Exporter exporter.Exporter
 	// ExporterEventType is the type of event the exporter is expecting.
 	// The default type if not set is FeatureEventExporter.
 	ExporterEventType ExporterEventType

@@ -28,6 +28,7 @@ import (
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -51,7 +52,7 @@ func requestContext(t *testing.T, logger *slog.Logger, requestID string) context
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
 	req.Header.Set("X-Request-ID", requestID)
-	logging.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r }),
+	logging.Handler(requestlog.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r })),
 		logging.WithLogger(logger)).ServeHTTP(httptest.NewRecorder(), req)
 
 	return served.Context()

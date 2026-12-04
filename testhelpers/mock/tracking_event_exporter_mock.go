@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -26,7 +25,6 @@ type TrackingEventExporter struct {
 // Export records the tracking events it receives.
 func (m *TrackingEventExporter) Export(
 	_ context.Context,
-	_ *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
 	m.once.Do(m.initMutex)

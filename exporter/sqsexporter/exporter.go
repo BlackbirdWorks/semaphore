@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -43,7 +42,6 @@ type Exporter struct {
 // Export is sending SQS event for each events received.
 func (f *Exporter) Export(
 	ctx context.Context,
-	_ *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
 	initErr := f.initialize(ctx)

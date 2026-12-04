@@ -148,7 +148,7 @@ func TestCmdEvaluate(t *testing.T) {
 		{
 			name: "should return an error if configuration file does not exist",
 			args: []string{
-				"--config",
+				pathFlag,
 				"testdata/does-not-exist.yaml",
 				flagFlag,
 				fixtures.FlagKeyTest,
@@ -478,7 +478,7 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 				protocol.FormatYAML,
 			},
 			wantErr: assert.Error,
-			expectedErr: "impossible to init flagset retriever: creating the PostgreSQL pool: cannot parse `inv4lid`: " +
+			expectedErr: "impossible to init retriever: creating the PostgreSQL pool: cannot parse `inv4lid`: " +
 				"failed to parse as keyword/value (invalid keyword/value)",
 		},
 		{
@@ -551,11 +551,10 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 			expectedErr: "usage: unknown flag --nope",
 		},
 		{
-			name: "deprecated --github-token and malformed headers and columns are handled",
+			name: "malformed headers and columns are handled",
 			args: []string{
 				kindFlag, fixtures.KindFile,
 				pathFlag, fixtures.FlagGoffYAMLPath,
-				"--github-token", "tok",
 				headerFlag, "malformed",
 				columnFlag, "malformed",
 				ctxFlag, targetingKeyUser123,
@@ -567,4 +566,48 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 	})
 
 	assert.NotEmpty(t, (&evaluate.Cmd{}).Help())
+}
+
+// failingWriter is a stdout that cannot be written to.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, assert.AnError }
+
+func TestCmdEvaluate_StdoutWriteFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		wantErr string
+		args    []string
+	}{
+		{
+			name: "check mode",
+			args: []string{
+				kindFlag, fixtures.KindFile, pathFlag, fixtures.FlagGoffYAMLPath, ctxFlag, targetingKeyUser123,
+				formatFlag, protocol.FormatYAML, checkModeFlag,
+			},
+			wantErr: "print check output: write output: assert.AnError general error for testing",
+		},
+		{
+			name: "evaluation",
+			args: []string{
+				kindFlag, fixtures.KindFile, pathFlag, fixtures.FlagGoffYAMLPath, flagFlag, fixtures.FlagKeyTest,
+				ctxFlag, targetingKeyUser123, formatFlag, protocol.FormatYAML,
+			},
+			wantErr: "print evaluation output: write output: assert.AnError general error for testing",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var stdErr bytes.Buffer
+
+			err := evaluate.Run(t.Context(), tt.args, &helper.Streams{Stdout: failingWriter{}, Stderr: &stdErr})
+			require.ErrorIs(t, err, assert.AnError)
+			assert.EqualError(t, err, tt.wantErr)
+		})
+	}
 }
