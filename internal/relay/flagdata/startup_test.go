@@ -740,3 +740,28 @@ func TestStartup_SilentSourceKeepsItsCachedPart(t *testing.T) {
 		third.stop()
 	})
 }
+
+// A window that is released while the consumer waits for the start (the core is released) ends the run at once, and is
+// no start timeout: the relay is not made ready by it.
+func TestStartup_ReleasedWindowEndsTheRun(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		win := startbound.New(context.Background(), startBound)
+		cons := flagdata.New(&flagdata.Config{
+			Applier: &recorder{}, Expected: []flagsource.Scope{downScope()}, Start: win,
+		})
+
+		done := make(chan error, 1)
+
+		go func() { done <- cons.Run(context.Background(), make(chan flagsource.Event)) }()
+
+		synctest.Wait()
+		win.Release()
+		synctest.Wait()
+
+		require.NoError(t, <-done)
+		assert.False(t, cons.Status().Ready)
+		assert.False(t, cons.Status().StartTimedOut)
+	})
+}

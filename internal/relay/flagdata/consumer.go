@@ -206,11 +206,6 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 
 	defer c.running.Store(false)
 
-	// a restored state has pulled already: the requests are not bound by the start then
-	if c.pulled {
-		c.cfg.Start.End()
-	}
-
 	for {
 		select {
 		case <-ctx.Done():
