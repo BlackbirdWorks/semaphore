@@ -411,12 +411,15 @@ func versioned() map[string]service.FlagSet {
 type versionedSet struct {
 	service.FlagSet
 
-	etag string
+	etag  string
+	stamp string
 	// snapshot is the order of the configuration, zero when unknown
 	snapshot uint64
 }
 
 func (v versionedSet) ConfigSnapshot() uint64 { return v.snapshot }
+
+func (v versionedSet) ConfigStamp() string { return v.stamp }
 
 func (v versionedSet) ConfigETag() string { return v.etag }
 

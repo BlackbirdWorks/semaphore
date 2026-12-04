@@ -1,6 +1,10 @@
 package flagruntime_test
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -55,6 +59,8 @@ func TestEngine_ScheduleTick(t *testing.T) {
 	}))
 	require.Equal(t, "a", r.nextChange().FlagSet)
 
+	nano := time.Nanosecond
+
 	steps := []struct {
 		name        string
 		now         time.Time
@@ -62,12 +68,16 @@ func TestEngine_ScheduleTick(t *testing.T) {
 		wantSets    int
 	}{
 		{name: "the first tick only records its time", now: at(10, 0)},
-		{name: "the window opens", now: at(11, 30), wantSets: 1, wantUpdated: []string{"e"}},
+		{name: "one nanosecond before the start of the window", now: at(11, 0).Add(-nano)},
+		{name: "exactly at the start: the window is open", now: at(11, 0), wantSets: 1, wantUpdated: []string{"e"}},
 		{name: "nothing is due between the ticks", now: at(11, 45)},
 		{name: "the step takes effect", now: at(12, 0), wantSets: 1, wantUpdated: []string{"s"}},
-		{name: "a tick that moves back is no change", now: at(11, 0)},
-		{name: "the window closes", now: at(13, 30), wantSets: 1, wantUpdated: []string{"e", "s"}},
-		{name: "the same instant again", now: at(13, 30)},
+		{name: "a tick that moves back does nothing", now: at(11, 0)},
+		{name: "the clock forward again: the step is not news again", now: at(12, 30)},
+		{name: "exactly at the end: the flag is still served", now: at(13, 0)},
+		{name: "one nanosecond after the end: closed", now: at(13, 0).Add(nano), wantSets: 1, wantUpdated: []string{"e"}},
+		{name: "the same instant again", now: at(13, 0).Add(nano)},
+		{name: "later, nothing is due", now: at(14, 0)},
 	}
 
 	for _, step := range steps {
@@ -86,5 +96,124 @@ func TestEngine_ScheduleTick(t *testing.T) {
 		assert.Empty(t, change.Diff.Deleted, step.name)
 		assert.Equal(t, uint64(1), change.Snapshot, step.name)
 		assert.NotEmpty(t, change.Config.ETag, step.name)
+	}
+}
+
+// A tick that finds a step while a swap is on its way is not lost: the change is computed again on the flag set of the
+// swap for the same window, and merged with the change of the swap, so that one change names the flag whose step fell
+// in the window although its definition did not change.
+func TestEngine_ScheduleTick_SwapInTheWindow(t *testing.T) {
+	t.Parallel()
+
+	var (
+		armed atomic.Bool
+		rg    atomic.Pointer[rig]
+	)
+
+	r := newRig(t, flagruntime.Hooks{BeforeSwap: func(*flagruntime.Runtime) error {
+		// the tick finds the step on the flag set that the swap replaces
+		if armed.CompareAndSwap(true, false) {
+			rg.Load().eng.ScheduleTick(at(12, 30))
+		}
+
+		return nil
+	}})
+	rg.Store(r)
+	r.start()
+
+	objects := objs{
+		"f":      obj(flagruntime.KindFlags, []byte(scheduleFlags)),
+		setsName: setsObj(t, fset("a", src("f"), keyA)),
+	}
+
+	r.feed(content(1, objects))
+	require.Equal(t, "a", r.nextChange().FlagSet)
+	require.Zero(t, r.eng.ScheduleTick(at(11, 59)))
+
+	armed.Store(true)
+	r.feed(content(2, objects.with(objs{
+		"f": obj(flagruntime.KindFlags, []byte(scheduleFlags+"extra:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n")),
+	})))
+
+	change := r.nextChange()
+	assert.Equal(t, "a", change.FlagSet)
+	assert.Equal(t, []string{"extra"}, sortedKeys(change.Diff.Added), "the swap")
+	assert.Equal(t, []string{"s"}, sortedKeys(change.Diff.Updated), "the step of the window, unchanged definition")
+	assert.Empty(t, r.eng.Changes(), "one change, not two")
+}
+
+// The stamp of a flag set names the dates that have passed: empty before the first, another text after each, and the
+// same for every flag set with the same dates.
+func TestFlagSet_Stamp(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t, flagruntime.Hooks{})
+	r.start()
+	r.feed(content(1, objs{
+		"f":      obj(flagruntime.KindFlags, []byte(scheduleFlags)),
+		setsName: setsObj(t, fset("a", src("f"), keyA)),
+	}))
+	r.nextChange()
+
+	set, ok := r.holder.Load().FlagSetByName("a")
+	require.True(t, ok)
+
+	tests := []struct {
+		name string
+		now  time.Time
+	}{
+		{name: "before every date", now: at(10, 0)},
+		{name: "at the start of the window", now: at(11, 0)},
+		{name: "between", now: at(11, 30)},
+		{name: "at the step", now: at(12, 0)},
+		{name: "after the end", now: at(14, 0)},
+	}
+
+	seen := map[string]string{}
+
+	for _, tt := range tests {
+		stamp := set.Stamp(tt.now)
+		assert.Equal(t, stamp, set.Stamp(tt.now), tt.name)
+
+		seen[tt.name] = stamp
+	}
+
+	assert.Empty(t, seen["before every date"])
+	assert.NotEmpty(t, seen["at the start of the window"])
+	assert.Equal(t, seen["at the start of the window"], seen["between"], "no date passed in between")
+	assert.NotEqual(t, seen["between"], seen["at the step"])
+	assert.NotEqual(t, seen["at the step"], seen["after the end"])
+}
+
+// BenchmarkEngine_ScheduleTick reports the cost of a tick with nothing due, for flag sets with many scheduled flags:
+// it does not depend on their number.
+func BenchmarkEngine_ScheduleTick(b *testing.B) {
+	for _, flags := range []int{10_000, 100_000} {
+		b.Run(strconv.Itoa(flags), func(b *testing.B) {
+			var body strings.Builder
+
+			for i := range flags {
+				fmt.Fprintf(&body, "f%d:\n  variations: {a: 1, b: 2}\n  defaultRule: {variation: a}\n"+
+					"  scheduledRollout:\n    - date: 2040-01-01T12:00:00Z\n      defaultRule: {variation: b}\n", i)
+			}
+
+			r := newRig(b, flagruntime.Hooks{})
+			r.start()
+			r.feed(content(1, objs{
+				"f":      obj(flagruntime.KindFlags, []byte(body.String())),
+				setsName: setsObj(b, fset("a", src("f"), keyA)),
+			}))
+			r.nextChange()
+
+			now := at(10, 0)
+			r.eng.ScheduleTick(now)
+
+			b.ResetTimer()
+
+			for range b.N {
+				now = now.Add(time.Second)
+				r.eng.ScheduleTick(now)
+			}
+		})
 	}
 }

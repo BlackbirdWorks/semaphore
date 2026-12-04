@@ -28,7 +28,7 @@ const waitBound = 30 * time.Second
 // with a signal on emitted, so a test waits for the engine's own signals, bounded by waitBound and by the end of
 // the engine goroutine.
 type rig struct {
-	t       *testing.T
+	t       testing.TB
 	holder  *flagruntime.Holder
 	eng     *flagruntime.Engine
 	rounds  chan flagruntime.RoundResult
@@ -41,13 +41,13 @@ type rig struct {
 	once   sync.Once
 }
 
-func newRig(t *testing.T, hooks flagruntime.Hooks, opts ...flagruntime.Option) *rig {
+func newRig(t testing.TB, hooks flagruntime.Hooks, opts ...flagruntime.Option) *rig {
 	t.Helper()
 
 	return newRigLogger(t, nil, hooks, opts...)
 }
 
-func newRigLogger(t *testing.T, logger *slog.Logger, hooks flagruntime.Hooks, opts ...flagruntime.Option) *rig {
+func newRigLogger(t testing.TB, logger *slog.Logger, hooks flagruntime.Hooks, opts ...flagruntime.Option) *rig {
 	t.Helper()
 
 	harness := &rig{

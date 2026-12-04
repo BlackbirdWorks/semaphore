@@ -94,7 +94,7 @@ One connection serves many tables. The `key` names one of them:
 - One row is one flag. The column `flag_name` is its name. The column `config` is its definition, as in
   [create flags](../configure-flags/create-flags.md). It must be a JSON object. A `JSONB` and a `TEXT` column were tested.
 - A row with no name, or with a `config` that is NULL, not valid JSON or not an object, is left out. The relay logs it
-  once when it appears and again when the number of rows changes, not at every poll (see
+  once when it appears and again when the number of rows changes (also when none is left out any more), not at every poll (see
   [If it does not work](#if-it-does-not-work)); the other flags are served.
 - Two rows with the same flag name: the definition that sorts last (compared as text, after the relay writes it in
   its canonical form) is used, and the relay logs it. The order the database returns the rows in does not matter.

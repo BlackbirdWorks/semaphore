@@ -188,30 +188,31 @@ func TestCheckSlotCoverage(t *testing.T) {
 	}
 }
 
-func TestLeftOut_Changed(t *testing.T) {
+func TestLeftOut_Observe(t *testing.T) {
 	t.Parallel()
 
 	type read struct {
 		table             string
 		notFlag, replaced int
-		want              bool
+		want              storekit.LeftOutChange
 	}
 
 	reads := []read{
 		{table: "a"},
-		{table: "a", notFlag: 2, want: true},
+		{table: "a", notFlag: 2, want: storekit.LeftOutChanged},
 		{table: "a", notFlag: 2},
-		{table: "b", notFlag: 2, want: true},
-		{table: "a", notFlag: 3, want: true},
-		{table: "a", notFlag: 3, replaced: 1, want: true},
+		{table: "b", notFlag: 2, want: storekit.LeftOutChanged},
+		{table: "a", notFlag: 3, want: storekit.LeftOutChanged},
+		{table: "a", notFlag: 3, replaced: 1, want: storekit.LeftOutChanged},
+		{table: "a", want: storekit.LeftOutCleared},
 		{table: "a"},
-		{table: "a", notFlag: 3, replaced: 1, want: true},
-		{table: "b", notFlag: 2},
+		{table: "a", notFlag: 3, replaced: 1, want: storekit.LeftOutChanged},
+		{table: "b", want: storekit.LeftOutCleared},
 	}
 
 	var seen storekit.LeftOut
 
 	for i, step := range reads {
-		assert.Equal(t, step.want, seen.Changed(step.table, step.notFlag, step.replaced), "read %d", i)
+		assert.Equal(t, step.want, seen.Observe(step.table, step.notFlag, step.replaced), "read %d", i)
 	}
 }

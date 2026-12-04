@@ -1203,3 +1203,50 @@ func TestConsumer_Handle_OneBrokenFileOfSeveral(t *testing.T) {
 	assert.Equal(t, uint64(2), status.Generation)
 	assert.Empty(t, status.Invalid)
 }
+
+// A flag set whose file cannot be read now (a store that is down, a missing or unreadable file) is aborted as a whole
+// and keeps its last good version, as one broken file does; a flag set of another source is not held back by it: it
+// goes on with its new content, in the same generation.
+func TestConsumer_Handle_UnreadableFileOfOneFlagSet(t *testing.T) {
+	t.Parallel()
+
+	const (
+		twoFiles = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n  - {key: flags/b.yaml}\n"
+		other    = "apiKeys: [key-b]\nflags:\n  - {key: flags/c.yaml}\n"
+		fileC    = "flags/c.yaml"
+	)
+
+	rig := newRig(t)
+
+	rig.feed(
+		setEvent(setOne, twoFiles, map[string]string{fileA: flagFile(1), fileB: flagFile(1)}),
+		setEvent(setTwo, other, map[string]string{fileC: flagFile(1)}),
+		pass(setOne, setTwo),
+	)
+	require.Equal(t, uint64(1), rig.cons.Status().Generation)
+	require.Equal(t, 2, rig.cons.Status().FlagSets)
+
+	// the store of the first flag set is down; the second flag set changed
+	rig.feed(
+		unreadable("the store could not be read now"),
+		setEvent(setTwo, other, map[string]string{fileC: flagFile(2)}),
+		pass(setOne, setTwo),
+	)
+
+	status := rig.cons.Status()
+	assert.Equal(t, uint64(2), status.Generation, "the flag set of the other source went on")
+	assert.Equal(t, 2, status.FlagSets, "the flag set that cannot be read is still served")
+	assert.True(t, invalid(t, &status, setOne).KeptPrevious)
+	assert.Len(t, status.Invalid, 1)
+
+	// the store is back
+	rig.feed(
+		setEvent(setOne, twoFiles, map[string]string{fileA: flagFile(3), fileB: flagFile(3)}),
+		setEvent(setTwo, other, map[string]string{fileC: flagFile(2)}),
+		pass(setOne, setTwo),
+	)
+
+	status = rig.cons.Status()
+	assert.Equal(t, uint64(3), status.Generation)
+	assert.Empty(t, status.Invalid)
+}

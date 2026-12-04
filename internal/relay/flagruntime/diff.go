@@ -34,6 +34,8 @@ type ConfigIdentity struct {
 	ModifiedAt time.Time
 	// ETag is the identity of the content of the flag set ([FlagSet.ConfigETag]).
 	ETag string
+	// Stamp names the scheduled steps that had taken effect when the change was made ([FlagSet.Stamp]), empty for none.
+	Stamp string
 }
 
 // Rebuilt is a flag set that has a new pointer in a [Built]. Old is nil for a new flag set, and New is a

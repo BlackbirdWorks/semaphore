@@ -820,6 +820,9 @@ func validateObject(name string, obj *Object) error {
 // Every step is O(1) besides the diff of the flag set. It returns the number of flag sets whose change is left
 // waiting (see [RoundResult.Events]).
 func (e *Engine) enqueue(built *Built, next *Runtime) (int, reloadStats) {
+	// the steps that fell in the window of this round go first: the change of the swap merges into them
+	e.takeScheduled()
+
 	queuedEvents := 0
 
 	var stats reloadStats
@@ -830,7 +833,9 @@ func (e *Engine) enqueue(built *Built, next *Runtime) (int, reloadStats) {
 		change := Change{
 			FlagSet: item.Name, Diff: diffFlagSets(item.Old, item.New), Removed: item.New.State == StateWithdrawn,
 			Generation: next.Generation, Snapshot: next.Snapshot,
-			Config: &ConfigIdentity{ModifiedAt: item.New.ModifiedAt, ETag: item.New.ConfigETag()},
+			Config: &ConfigIdentity{
+				ModifiedAt: item.New.ModifiedAt, ETag: item.New.ConfigETag(), Stamp: item.New.Stamp(clock.Now()),
+			},
 		}
 
 		stats.tally(item, &change.Diff)

@@ -11,36 +11,58 @@ func (f *InternalFlag) DependsOnDate() bool {
 	return f.Scheduled != nil || f.Experimentation != nil
 }
 
-// CrossesBoundary reports whether a date of the flag lies in (from, to]: the date of a scheduled step, or the start or
-// the end of an experimentation window (the flag's own or the one of a step). It reads dates only, so it is cheap
-// enough to ask for every flag at every tick.
+// CrossesBoundary reports whether a date of the flag lies in [from, to]: the date of a scheduled step, or the start or
+// the end of an experimentation window (the flag's own or the one of a step). Both ends count: a step is due at its
+// date, so it is in effect at "from" when its date is "from", and an experimentation window that ends at "from" is
+// still open at "from" and closed just after; whether the flag is served differently is for [InternalFlag.ChangedBetween].
+// It reads dates only, so it is cheap.
 func (f *InternalFlag) CrossesBoundary(from, to time.Time) bool {
-	if !to.After(from) {
+	if to.Before(from) {
 		return false
 	}
 
-	inside := func(date *time.Time) bool { return date != nil && date.After(from) && !date.After(to) }
+	found := false
 
-	if f.Experimentation != nil && (inside(f.Experimentation.Start) || inside(f.Experimentation.End)) {
-		return true
+	f.Boundaries(func(date time.Time) {
+		if !date.Before(from) && !date.After(to) {
+			found = true
+		}
+	})
+
+	return found
+}
+
+// Boundaries calls add with each date at which the flag may be served differently: the date of each scheduled step, and
+// the start and the end of the experimentation window of the flag and of its steps.
+func (f *InternalFlag) Boundaries(add func(time.Time)) {
+	each := func(window *ExperimentationRollout) {
+		if window == nil {
+			return
+		}
+
+		if window.Start != nil {
+			add(*window.Start)
+		}
+
+		if window.End != nil {
+			add(*window.End)
+		}
 	}
+
+	each(f.Experimentation)
 
 	if f.Scheduled == nil {
-		return false
+		return
 	}
 
 	for i := range *f.Scheduled {
 		step := &(*f.Scheduled)[i]
-		if inside(step.Date) {
-			return true
+		if step.Date != nil {
+			add(*step.Date)
 		}
 
-		if step.Experimentation != nil && (inside(step.Experimentation.Start) || inside(step.Experimentation.End)) {
-			return true
-		}
+		each(step.Experimentation)
 	}
-
-	return false
 }
 
 // EffectiveAt is the flag as it is served at the date: with the scheduled steps that are due applied (the flag itself

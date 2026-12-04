@@ -58,12 +58,25 @@ func TestInternalFlag_ChangedBetween(t *testing.T) {
 		},
 		{
 			name: "the step date is the start of the interval", from: noon, to: after, wantDated: true,
+			wantCrossing: true,
 			build: func(flg *flagdef.InternalFlag) { flg.Scheduled = &[]flagdef.ScheduledStep{step("B")} },
 		},
 		{
 			name: "the experimentation window opens", from: before, to: after, wantDated: true, wantCrossing: true,
 			wantChanged: true, build: func(flg *flagdef.InternalFlag) {
 				flg.Experimentation = &flagdef.ExperimentationRollout{Start: &noon}
+			},
+		},
+		{
+			name: "the window ends exactly at the start of the interval: it closes just after", from: noon, to: after,
+			wantDated: true, wantCrossing: true, wantChanged: true, build: func(flg *flagdef.InternalFlag) {
+				flg.Experimentation = &flagdef.ExperimentationRollout{End: &noon}
+			},
+		},
+		{
+			name: "the window ends exactly at the end of the interval: still open", from: before, to: noon,
+			wantDated: true, wantCrossing: true, build: func(flg *flagdef.InternalFlag) {
+				flg.Experimentation = &flagdef.ExperimentationRollout{End: &noon}
 			},
 		},
 		{

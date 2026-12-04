@@ -218,8 +218,8 @@ func TestStore_Logging_OnChange(t *testing.T) {
 		{name: "one item left out", items: []string{itemA, bad}, wantLines: 1},
 		{name: "the same state", items: []string{itemA, bad}, wantLines: 1},
 		{name: "two items left out", items: []string{itemA, bad, `{"y":{"N":"1"}}`}, wantLines: 2},
-		{name: "clean again", items: []string{itemA}, wantLines: 2},
-		{name: "one item left out again", items: []string{itemA, bad}, wantLines: 3},
+		{name: "clean again", items: []string{itemA}, wantLines: 3},
+		{name: "one item left out again", items: []string{itemA, bad}, wantLines: 4},
 	}
 
 	for _, step := range steps {

@@ -74,8 +74,12 @@ Nothing is edited and nothing is reloaded.
 - **Stream clients** are told within about a second after a scheduled step takes effect, or an experimentation window opens
   or closes: the change streams (SSE and websocket) send the same change event as for an edit of the flag file, and the
   client fetches the new value. Nothing is sent when a step sets what the flag already was.
-  - GO Feature Flag sends no such event: its streams move only when a flag file changes.
-  - The notifiers (webhook, Slack and the others) receive the same change.
+  - GO Feature Flag sends no such event: its streams and its notifiers move only when a flag file changes.
+  - The notifiers of Semaphore (webhook, Slack and the others) receive the same change, for each flag that a step or a
+    window changes, with the flag as it was served before and after.
+  - The event of a step has its own `id` (the ETag of the flag set, `~`, and a text that names the date that passed). A
+    client that reconnects with the `Last-Event-ID` of an older event is told of the step at once; one that already
+    holds the id of the step is not told of it again. Treat the id as opaque.
   - A progressive rollout moves continuously and is not announced.
   - The date is the clock of the relay, not the `currentDateTime` that a client sends.
 - **In-process SDKs** can evaluate the schedule themselves: `POST /v1/flag/configuration` serves `scheduledRollout`,

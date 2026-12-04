@@ -98,6 +98,7 @@ func (h *SSEFlagChange) state(apiKey string) stream.State {
 
 		return stream.ConfigIdentity{
 			ETag: versioned.ConfigETag(), ModifiedAt: versioned.ConfigModified(), Snapshot: versioned.ConfigSnapshot(),
+			Stamp: versioned.ConfigStamp(),
 		}, nil
 	}
 }
