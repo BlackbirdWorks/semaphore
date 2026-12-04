@@ -21,7 +21,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-const keyMaxIdleConns = "maxIdleConns"
+const (
+	keyMaxIdleConns = "maxIdleConns"
+	keyKeepAlives   = "disableKeepAlives"
+	keyIdleTimeout  = "idleConnTimeout"
+)
 
 // A client section that the policy refuses stops the store at its construction, with the path of the key and no value.
 func TestNew_ClientSectionRefused(t *testing.T) {
@@ -101,10 +105,10 @@ func TestNew_ClientSectionReachesTransport(t *testing.T) {
 		wantConns int64
 	}{
 		{name: "default", wantConns: 1},
-		{name: "keep alives off", client: map[string]any{"disableKeepAlives": true}, wantConns: 3},
+		{name: "keep alives off", client: map[string]any{keyKeepAlives: true}, wantConns: 3},
 		{
 			name:      "pool section",
-			client:    map[string]any{keyMaxIdleConns: 4, "maxConnsPerHost": 2, "idleConnTimeout": "1m"},
+			client:    map[string]any{keyMaxIdleConns: 4, "maxConnsPerHost": 2, keyIdleTimeout: "1m"},
 			wantConns: 1,
 		},
 	}
@@ -156,8 +160,8 @@ func TestNew_ClientSectionKeepsTheGuards(t *testing.T) {
 	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
 		cfg.Tracing = tracing.New(provider, nil, nil)
 		cfg.Client = map[string]any{
-			keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, "idleConnTimeout": "1s",
-			"expectContinueTimeout": "1s", "disableKeepAlives": true, "forceAttemptHTTP2": true,
+			keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, keyIdleTimeout: "1s",
+			"expectContinueTimeout": "1s", keyKeepAlives: true, "forceAttemptHTTP2": true,
 			"readBufferSize": 4096, "writeBufferSize": 4096,
 		}
 	})
@@ -179,8 +183,8 @@ func TestNew_ClientSectionKeepsTheCleartextRule(t *testing.T) {
 	t.Parallel()
 
 	section := map[string]any{
-		keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, "idleConnTimeout": "1s",
-		"disableKeepAlives": true, "forceAttemptHTTP2": true, "readBufferSize": 4096, "writeBufferSize": 4096,
+		keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, keyIdleTimeout: "1s",
+		keyKeepAlives: true, "forceAttemptHTTP2": true, "readBufferSize": 4096, "writeBufferSize": 4096,
 	}
 
 	for name, client := range map[string]map[string]any{"no section": nil, "full section": section} {
@@ -192,7 +196,7 @@ func TestNew_ClientSectionKeepsTheCleartextRule(t *testing.T) {
 			})
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
-			assert.NotErrorIs(t, err, optyaml.ErrSetting)
+			require.NotErrorIs(t, err, optyaml.ErrSetting)
 			assert.Nil(t, store)
 		})
 	}

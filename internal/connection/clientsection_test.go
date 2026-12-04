@@ -403,7 +403,8 @@ func TestFactory_Set_ClientSectionWithEndpoint(t *testing.T) {
 
 				err := connection.New().Set("c", specOf(named))
 				require.ErrorIs(t, err, optyaml.ErrSetting)
-				require.ErrorContains(t, err, "client."+key+": invalid client setting: cannot be combined with endpoint")
+				require.ErrorContains(t, err,
+					"client."+key+": invalid client setting: cannot be combined with endpoint")
 
 				require.NoError(t, connection.New().Set("c", specOf(bare)))
 			})
