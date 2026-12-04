@@ -139,26 +139,8 @@ func TestServerTLS(t *testing.T) {
 
 			address := fmt.Sprintf("https://localhost:%d%s", target, probe)
 
-			// the server is up when a client that it accepts gets through
-			ready := &http.Client{Transport: &http.Transport{TLSClientConfig: tlstest.ClientConfig(pair)}}
-			defer ready.CloseIdleConnections()
-
-			require.Eventually(t, func() bool {
-				req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, address, http.NoBody)
-				if reqErr != nil {
-					return false
-				}
-
-				resp, doErr := ready.Do(req)
-				if doErr != nil {
-					return false
-				}
-
-				_ = resp.Body.Close()
-
-				return true
-			}, 10*time.Second, 20*time.Millisecond)
-
+			// the listener is bound before the server starts: a client that connects first waits in its backlog, so no
+			// poll for readiness is needed
 			clientTLS := tlstest.ClientConfig(pair)
 			clientTLS.MaxVersion = tt.clientMax
 			client := &http.Client{Transport: &http.Transport{
