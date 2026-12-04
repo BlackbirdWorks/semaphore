@@ -3,6 +3,8 @@ package dialtest_test
 import (
 	"context"
 	"errors"
+	"io"
+	"net"
 	"testing"
 	"time"
 
@@ -436,4 +438,54 @@ func TestCluster(t *testing.T) {
 	}
 
 	assert.Positive(t, moved)
+}
+
+// A client that pipelines a command behind a held read has not gone: the hold goes on, and the command is read, whole,
+// after the answer to the held one.
+func TestStub_HoldKeepsAPipelinedCommand(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put("a", "value-of-a")
+
+	entered, release, ended := make(chan struct{}, 1), make(chan struct{}), make(chan bool, 1)
+
+	stub.HoldKey("a", func(ctx context.Context) {
+		entered <- struct{}{}
+
+		select {
+		case <-ctx.Done():
+			ended <- true
+		case <-release:
+			ended <- false
+		}
+	})
+
+	var dialer net.Dialer
+
+	conn, err := dialer.DialContext(t.Context(), "tcp", stub.Address())
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = conn.Close() })
+
+	_, err = io.WriteString(conn, "*2\r\n$3\r\nGET\r\n$1\r\na\r\n")
+	require.NoError(t, err)
+
+	<-entered
+
+	// the client sends the next command while it waits; a round trip on another connection lets the stub see it
+	_, err = io.WriteString(conn, "*1\r\n$4\r\nPING\r\n")
+	require.NoError(t, err)
+
+	other := clientOf(t, stub.Address(), nil)
+	require.NoError(t, other.Ping(t.Context()).Err())
+
+	close(release)
+	assert.False(t, <-ended, "the hold ended by the release, not by the command that the client sent")
+
+	replies := make([]byte, len("$10\r\nvalue-of-a\r\n+PONG\r\n"))
+
+	_, err = io.ReadFull(conn, replies)
+	require.NoError(t, err)
+	assert.Equal(t, "$10\r\nvalue-of-a\r\n+PONG\r\n", string(replies))
 }
