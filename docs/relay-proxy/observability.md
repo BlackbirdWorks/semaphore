@@ -54,7 +54,7 @@ Precedence: a value set in the bootstrap file wins, then the `OTEL_*` variable, 
 - **Sampler**: `observability.tracing.sampler`, then `OTEL_TRACES_SAMPLER` (with `OTEL_TRACES_SAMPLER_ARG`), then `parentbased_always_on`.
 - Why: the file has no default for the service name and the sampler. A default would always beat the variables, and `parentbased_always_off` would drop every trace of a relay that is set up with variables only.
 
-See the [OpenTelemetry SDK environment variables docs](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/) for the options. The OpenTelemetry [example](https://github.com/BlackbirdWorks/semaphore/tree/main/cmd/relayproxy/testdata/opentelemetry) runs Jaeger locally.
+See the [OpenTelemetry SDK environment variables docs](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/) for the options. The OpenTelemetry [example](https://github.com/BlackbirdWorks/semaphore/tree/main/internal/relay/testdata/opentelemetry) runs Jaeger locally.
 
 ### What is traced
 

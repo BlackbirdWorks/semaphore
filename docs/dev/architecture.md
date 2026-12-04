@@ -47,7 +47,7 @@ domain; the `support` layer of shared helpers sits between ports and core). Noth
 | `pkgs` | Small shared helpers (context waits, jitter, HTTP clients, URL redaction) that know nothing of the application. |
 | `domain` | The flag model, the evaluation, the rules engine, the segment model and the flagspec documents. |
 | `ports` | The interfaces the core owns: `retriever`, `exporter`, `notifier`, the change source `flagsource`, the object store. |
-| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, the segment admin package `segmentadmin` (its `Store` interface, the import and the edits), and `cmd/relayproxy/segmentstore` (the connections of the segment stores and the `Kind` port, with `dialkit`, the SDK-free helpers the kinds share). |
+| `core` | What the engine and the relay do with the domain and the ports: cache, flag state, flag data, services, the segment admin package `segmentadmin` (its `Store` interface, the import and the edits), and `internal/relay/segmentstore` (the connections of the segment stores and the `Kind` port, with `dialkit`, the SDK-free helpers the kinds share). |
 | `adapters` | One implementation of a port on one client library or protocol, one package each. |
 | `app` | The binaries and the builders that choose an adapter for a connection. |
 | `testsupport` | Doubles, conformance suites (`storetest`, `segmenttest`, `admintest`) and tools that run the whole system. |
@@ -72,7 +72,7 @@ Four rules are enforced by tests in `internal/archtest`, and they run with `go t
 
 ### Adding a segment store kind
 
-The connections of the segment stores (`cmd/relayproxy/segmentstore`) are core and know no client library. A kind of
+The connections of the segment stores (`internal/relay/segmentstore`) are core and know no client library. A kind of
 store is an adapter package that implements `segmentstore.Kind`: its bootstrap type, the
 `segment.StoreCapabilities` of its provider package, and a `Plan` for each connection (the dialer, the dial bound and
 the lookup bound). `redisdial` and `valkeydial` are the two kinds today.
@@ -81,7 +81,7 @@ the lookup bound). `redisdial` and `valkeydial` are the two kinds today.
    client library, and it builds the client with the tracing hook. Share SDK-free code through `segmentstore/dialkit`,
    never by importing a sibling kind.
 2. Give the bootstrap file the kind: a field of `bootstrap.Connection` for its settings and a case in
-   `Connection.Type()` (`cmd/relayproxy/bootstrap`). `Plan` receives the `*bootstrap.Connection`, so this schema
+   `Connection.Type()` (`internal/relay/bootstrap`). `Plan` receives the `*bootstrap.Connection`, so this schema
    step is needed, and it is outside the segment store packages.
 3. Add the package to the layer table in `internal/archtest/repo_layers_test.go` (adapter, in the unit of its
    provider package when it imports it), and its client construction to the client allow-list in
@@ -89,7 +89,7 @@ the lookup bound). `redisdial` and `valkeydial` are the two kinds today.
 4. Run `dialtest.Run` in the tests of the package (the shared cases: capabilities, plan, refused and served dials,
    tracing, TLS) and add the cases of the kind.
 5. Register it: one more argument to `segmentstore.NewKinds` where the relay builds its stores
-   (`cmd/relayproxy/relaycore/new.go`). Two kinds of one type are an error (`ErrDuplicateKind`). Nothing in the core
+   (`internal/relay/relaycore/new.go`). Two kinds of one type are an error (`ErrDuplicateKind`). Nothing in the core
    changes.
 
 The catalog of the segment definitions (`flagruntime/segcatalog.go`) still gives a dynamic segment the domain type
@@ -111,7 +111,7 @@ fails the test.
    `pkgs/` when it has no application type in its signature.
 3. Add the path to the layer table in `internal/archtest/repo_layers_test.go` as an adapter, and a conformance suite
    run if the port has one.
-4. Wire it in the builder of the binary (`cmd/relayproxy/events`, `cmd/relayproxy/bootstrap`, `cmd/cli/segment`). The
+4. Wire it in the builder of the binary (`internal/relay/events`, `internal/relay/bootstrap`, `cmd/cli/segment`). The
    core never names it.
 5. Run `go test ./internal/archtest/`.
 
@@ -130,9 +130,9 @@ store (S3, directory) --> change source --events on a channel--> flag data --> e
   knows the store           polling             plain data         knows the meaning
 ```
 
-- Package `cmd/relayproxy/flagsource` is the contract: the port `Source` and the event types.
-- Package `cmd/relayproxy/flagsource/polling` is the one source today. It knows the store.
-- Package `cmd/relayproxy/flagdata` is the consumer. It knows nothing about stores.
+- Package `internal/relay/flagsource` is the contract: the port `Source` and the event types.
+- Package `internal/relay/flagsource/polling` is the one source today. It knows the store.
+- Package `internal/relay/flagdata` is the consumer. It knows nothing about stores.
 
 #### The port
 
@@ -471,7 +471,7 @@ that each one may import.
 1. Make a package for it below the port (`exporter/fooexporter`). It imports the port and `pkgs/`, never a sibling.
 2. If it needs something that a sibling has, move that to `pkgs/` (no application type) or to a `support` package, and
    add the rule to the table.
-3. Wire it in the builder of the binary (`cmd/relayproxy/events`, `cmd/relayproxy/bootstrap`). The core does not name it.
+3. Wire it in the builder of the binary (`internal/relay/events`, `internal/relay/bootstrap`). The core does not name it.
 4. Run `go test ./internal/archtest/`.
 
 #### The allow-list
@@ -489,10 +489,10 @@ the retrievers that fetch over HTTP share `retriever/shared`, and the object sto
 
 #### The object store port and its stores
 
-The polling flag source (`cmd/relayproxy/flagsource/polling`) is the code that calls the read port of the object
+The polling flag source (`internal/relay/flagsource/polling`) is the code that calls the read port of the object
 stores, so the port lives under `flagsource`, next to the change source it serves, and the stores are its adapters.
 
-| Package (below `cmd/relayproxy/flagsource/objectstore`) | Layer | What it is |
+| Package (below `internal/relay/flagsource/objectstore`) | Layer | What it is |
 |---|---|---|
 | `objectstore` | port | `ObjectStore`, `Lister` (`ListRequest`, `ListEntry`, `CanHead`, `Head`), `FetchError`, the sentinel errors, `NoLifecycle`, `NoHead`, `ReleaseStores`. It imports no SDK. |
 | `s3store`, `filestore`, `httpstore`, `gcsstore`, `azurestore`, `configmapstore`, `mongostore`, `postgresstore`, `redisstore` | adapters | One store each, on its SDK or the standard library. S3, file, GCS and Azure are flag sources that list (each an `objectstore.Lister`; the paging helpers they share are in `storekit`); `configmapstore` (client-go; one request for the whole ConfigMap) and `httpstore` are flag sources that cannot list, so they have no Lister and their sources name a flag set file with `polling.SourceSpec.Key`. `redisstore` lists with `SCAN` and reads with `GET` through the go-redis client that `segmentstore/redisdial.NewClient` builds from the same connection as the segment store (the app layer hands it over, so the two adapters never import each other), and its marker is a SHA-256 of the value, because Redis keeps no version or time. `httpstore.GitHubConfig` makes the same store read the contents API of GitHub (the address, the raw media type, the `ref` query and the rate limit answers are `httpstore.Config` settings, and an adapter may not import another adapter), so it cannot list either; `httpstore.GitLabConfig` does the same for the repository files API of GitLab (`Config.KeyAsSegment` sends a key as one path segment, `KeySuffix` adds `/raw`, `RateLimitPrefix` names the `RateLimit-*` headers); `httpstore.BitbucketConfig` does the same for the source API of Bitbucket Cloud (the branch is a path segment of `BaseURL`, so no new `Config` field was needed, and the fakes of the three APIs share `testhelpers/apifake`). `s3store` asks the connection factory (`internal/connection`) for the client through its own `S3Provider` port, so the two are separate units; the one helper they share, the 304 test of the SDK, is `pkgs/awsnotmodified`. |
@@ -501,8 +501,8 @@ stores, so the port lives under `flagsource`, next to the change source it serve
 | `storetest` | testsupport | The conformance suites every store passes: `Run` for reads, `RunLister` for the stores that list. |
 
 The cache directory has its own packages: `internal/cachestate` (core) holds what it saves and restores and its status,
-and `internal/statedir` (adapter) is the implementation. `cmd/relayproxy/storebuild` (app) turns a connection of the
-bootstrap file into a store or a connection spec; `cmd/relayproxy/adaptermetric` (app) holds the series that read the
+and `internal/statedir` (adapter) is the implementation. `internal/relay/storebuild` (app) turns a connection of the
+bootstrap file into a store or a connection spec; `internal/relay/adaptermetric` (app) holds the series that read the
 counters of the adapters. The retriever manager is `internal/retrievermanager` (core): the `retriever` package is the
 port only.
 
@@ -640,9 +640,9 @@ Every outgoing client of the relay is built through its seam, and the seam gives
 |---|---|---|
 | `net/http` | `tracing.Providers.Transport` and `HTTPClient`, over `pkgs/httpclient` | `otelhttp.NewTransport`: client span and `traceparent` and `baggage` headers |
 | S3, SQS, STS | `internal/connection` (`Factory`, `WithTracing`) | the tracing of the AWS SDK: `smithyoteltracing.Adapt(tracerProvider)` in the options of the client |
-| Redis | `cmd/relayproxy/segmentstore/redisdial` | `redisotel.InstrumentTracing`, the statement is not recorded |
-| Valkey | `cmd/relayproxy/segmentstore/valkeydial` | `valkeyotel.NewClient` |
-| SQS, Kinesis, Redshift exporters | `cmd/relayproxy/events` (`Builder`), with `connection.Factory.SQSOptions`, `KinesisOptions` and `RedshiftOptions` | the same tracing of the AWS SDK, given as the option of the client; the exporter packages take `[]func(*Options)` and import no instrumentation |
+| Redis | `internal/relay/segmentstore/redisdial` | `redisotel.InstrumentTracing`, the statement is not recorded |
+| Valkey | `internal/relay/segmentstore/valkeydial` | `valkeyotel.NewClient` |
+| SQS, Kinesis, Redshift exporters | `internal/relay/events` (`Builder`), with `connection.Factory.SQSOptions`, `KinesisOptions` and `RedshiftOptions` | the same tracing of the AWS SDK, given as the option of the client; the exporter packages take `[]func(*Options)` and import no instrumentation |
 | Google Cloud Storage and Azure Blob Storage flag stores | `gcsstore.Config.Tracing`, `azurestore.Config.Tracing` | `otelhttp` on the transport the store gives the client (`azblob` starts no span, so `azotel` would record nothing) |
 | Redis flag store | `redisdial.NewClient` (the `redisotel` hook; the statement is not recorded, so no key or value is in a span) | one client span for each command |
 | MongoDB flag store | `mongostore.Config.Tracing` | `otelmongo`, the stock monitor of the driver, with the command attribute off; the message of a failed command is replaced, so no span holds a filter, a document or the URI |
@@ -650,7 +650,7 @@ Every outgoing client of the relay is built through its seam, and the seam gives
 | Kubernetes ConfigMap flag store | `configmapstore.Config.Tracing` | `otelhttp` as the `WrapTransport` of the client-go setting; the token is added outside it, so no span holds it |
 | Azure exporter | `events.Builder` (`azureOptions`) | `otelhttp` on the transport, through `azblob.ClientOptions` |
 | Google Cloud exporters (Storage, Pub/Sub, BigQuery) | the Google API transport | the library's own `otelhttp` and `otelgrpc` with the global providers that the relay installs |
-| exporter flush | `countingExporter.Export` (`cmd/relayproxy/events`) | one `exporter.flush` span with the plain tracer API: the parent of the calls of the flush |
+| exporter flush | `countingExporter.Export` (`internal/relay/events`) | one `exporter.flush` span with the plain tracer API: the parent of the calls of the flush |
 
 The relay adds no span processor, sampler, propagator, exporter wrapper or attribute rewriting: what a library records is what the backend gets. Background work (a poll pass, the refresh of a segment set, a batch of queue messages) starts a span with the plain tracer API (`Providers.Start`), so that the requests it makes are children and not loose spans. Work for a request uses the context of the request, so its calls are children of the server span.
 
