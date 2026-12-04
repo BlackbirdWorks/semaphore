@@ -42,6 +42,19 @@ func importedUses(t *testing.T, path string, src any, importPath string, names .
 
 	var found []string
 
+	if pkg == "." {
+		// a dot import: the names are used bare
+		ast.Inspect(file, func(node ast.Node) bool {
+			if ident, ok := node.(*ast.Ident); ok && slices.Contains(names, ident.Name) {
+				found = append(found, "."+ident.Name)
+			}
+
+			return true
+		})
+
+		return found
+	}
+
 	ast.Inspect(file, func(node ast.Node) bool {
 		sel, ok := node.(*ast.SelectorExpr)
 		if !ok || !slices.Contains(names, sel.Sel.Name) {
@@ -103,6 +116,39 @@ func repositoryUses(t *testing.T, skipDir, importPath string, names ...string) [
 	return problems
 }
 
+func TestImportedUses_Otel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{
+			name: "the global provider",
+			src:  "package p\nimport \"go.opentelemetry.io/otel\"\nvar x = otel.GetTracerProvider()",
+			want: []string{"otel.GetTracerProvider"},
+		},
+		{
+			name: "a dot import of otel",
+			src:  "package p\nimport . \"go.opentelemetry.io/otel\"\nvar x = GetTracerProvider()",
+			want: []string{".GetTracerProvider"},
+		},
+		{
+			name: "setting it is another call",
+			src:  "package p\nimport \"go.opentelemetry.io/otel\"\nfunc f() { otel.SetTracerProvider(nil) }",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, importedUses(t, "p.go", tt.src, otelPath, "GetTracerProvider", "Tracer"))
+		})
+	}
+}
+
 func TestImportedUses(t *testing.T) {
 	t.Parallel()
 
@@ -114,6 +160,7 @@ func TestImportedUses(t *testing.T) {
 		{name: "a type", src: "package p\nimport \"sync\"\nvar x sync.Pool", want: []string{"sync.Pool"}},
 		{name: "a literal", src: "package p\nimport \"sync\"\nvar x = sync.Pool{}", want: []string{"sync.Pool"}},
 		{name: "a renamed import", src: "package p\nimport s \"sync\"\nvar x s.Pool", want: []string{"s.Pool"}},
+		{name: "a dot import of sync", src: "package p\nimport . \"sync\"\nvar x Pool", want: []string{".Pool"}},
 		{name: "another name", src: "package p\nimport \"sync\"\nvar x sync.Map"},
 		{name: "another package", src: "package p\nimport \"y/sync\"\nvar x sync.Pool"},
 		{name: "a field of a value", src: "package p\nfunc f(v T) { _ = v.Pool }"},

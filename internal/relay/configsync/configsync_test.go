@@ -129,7 +129,7 @@ func startGate(t *testing.T, gate *configsync.Gate) *configsync.Gate {
 	go func() {
 		defer close(done)
 
-		gate.Run(ctx)
+		assert.NoError(t, gate.Run(ctx))
 	}()
 
 	t.Cleanup(func() {
@@ -417,9 +417,72 @@ func TestNewGate_ChecksAtOnce(t *testing.T) {
 	assert.EqualValues(t, 1, refresher.calls.Load())
 }
 
-// A gate that does not run answers false when the wait of the request ends: no check starts, and nothing of the request
-// is left behind.
-func TestGate_CheckNow_NotRunning(t *testing.T) {
+// A round that is claimed is checked whatever becomes of the request that claimed it, and the request that joined the
+// round gets the result: the claimer leaves as soon as the check has started.
+func TestGate_CheckNow_ClaimerLeavesJoinerKeepsTheResult(t *testing.T) {
+	t.Parallel()
+
+	var clk manualClock
+
+	slots := newTimers()
+	gate := newGate(t, &clk, slots)
+	refresher := &blockingRefresher{release: make(chan struct{}), entered: make(chan struct{}, 1)}
+
+	// a first check, so that the next round waits for its slot
+	first := &countingRefresher{}
+	require.True(t, gate.CheckNow(t.Context(), first))
+
+	claimerCtx, leave := context.WithCancel(t.Context())
+	defer leave()
+
+	claimer := make(chan bool, 1)
+	joiner := make(chan bool, 1)
+
+	go func() { claimer <- gate.CheckNow(claimerCtx, refresher) }()
+
+	<-slots.armed
+
+	go func() { joiner <- gate.CheckNow(t.Context(), refresher) }()
+
+	<-slots.armed
+
+	slots.fire() // the oldest timer is the claimer's: it claims
+
+	<-refresher.entered
+	leave()
+
+	assert.False(t, <-claimer, "the claimer left")
+
+	close(refresher.release)
+
+	assert.True(t, <-joiner, "the joiner gets the result of the check")
+	assert.EqualValues(t, 1, refresher.calls.Load(), "one check for both")
+}
+
+// A claim that is made before Run starts is kept: the check runs when Run starts, though the claimer is gone.
+func TestGate_Run_StartsTheCheckClaimedBefore(t *testing.T) {
+	t.Parallel()
+
+	var clk manualClock
+
+	gate := configsync.NewGateWith(clk.Now, newTimers().after)
+	refresher := &blockingRefresher{release: make(chan struct{}), entered: make(chan struct{}, 1)}
+
+	gone, leave := context.WithCancel(t.Context())
+	leave()
+
+	assert.False(t, gate.CheckNow(gone, refresher), "the claimer left")
+	assert.Zero(t, refresher.calls.Load(), "no check runs before Run")
+
+	close(refresher.release)
+	startGate(t, gate)
+
+	<-refresher.entered
+	assert.EqualValues(t, 1, refresher.calls.Load())
+}
+
+// A gate that has not started does not consume the interval of the checks: the next request is not held back.
+func TestGate_CheckNow_NotRunningKeepsTheInterval(t *testing.T) {
 	t.Parallel()
 
 	var (
@@ -427,11 +490,60 @@ func TestGate_CheckNow_NotRunning(t *testing.T) {
 		refresher countingRefresher
 	)
 
-	gate := configsync.NewGateWith(clk.Now, newTimers().after)
+	slots := newTimers()
+	gate := configsync.NewGateWith(clk.Now, slots.after)
 
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	gone, leave := context.WithCancel(t.Context())
+	leave()
 
-	assert.False(t, gate.CheckNow(ctx, &refresher))
+	for range 2 {
+		assert.False(t, gate.CheckNow(gone, &refresher))
+	}
+
+	assert.Empty(t, slots.armed, "no request waited for a slot")
 	assert.Zero(t, refresher.calls.Load())
+}
+
+// A gate that has stopped answers false at once, whatever the request, and starts nothing.
+func TestGate_CheckNow_Stopped(t *testing.T) {
+	t.Parallel()
+
+	var (
+		clk       manualClock
+		refresher countingRefresher
+	)
+
+	slots := newTimers()
+	gate := configsync.NewGateWith(clk.Now, slots.after)
+
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+
+	go func() { done <- gate.Run(ctx) }()
+
+	require.True(t, gate.CheckNow(t.Context(), &refresher)) // running: a check
+	stop()
+	require.NoError(t, <-done)
+
+	assert.False(t, gate.CheckNow(t.Context(), &refresher), "a live request does not wait for a gate that stopped")
+	assert.EqualValues(t, 1, refresher.calls.Load())
+	assert.Empty(t, slots.armed)
+}
+
+// A gate runs once: a second Run is an error, not a panic, and the first keeps running.
+func TestGate_Run_Twice(t *testing.T) {
+	t.Parallel()
+
+	var (
+		clk       manualClock
+		refresher countingRefresher
+	)
+
+	gate := startGate(t, configsync.NewGateWith(clk.Now, newTimers().after))
+
+	require.True(t, gate.CheckNow(t.Context(), &refresher)) // the first Run is running
+
+	require.ErrorIs(t, gate.Run(t.Context()), configsync.ErrRunTwice)
+	clk.advance(configsync.MinInterval)
+	assert.True(t, gate.CheckNow(t.Context(), &refresher), "the first one keeps running")
 }

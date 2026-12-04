@@ -834,7 +834,7 @@ func startGate(t *testing.T, gate *configsync.Gate) *configsync.Gate {
 	go func() {
 		defer close(done)
 
-		gate.Run(ctx)
+		assert.NoError(t, gate.Run(ctx))
 	}()
 
 	t.Cleanup(func() {

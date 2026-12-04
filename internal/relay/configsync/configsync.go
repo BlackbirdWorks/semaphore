@@ -2,6 +2,7 @@ package configsync
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -99,23 +100,39 @@ func (t Target) Behind(set service.ConfigVersioned) bool {
 //
 // The checks run in the goroutines of [Gate.Run], which the server starts with its own run context: a check never
 // runs on the context of a request, so nothing of the request (its values, its logger, its cancellation) is reachable
-// from it, and it ends when the server stops. A gate that is not running answers every request with false once its
-// wait ends.
+// from it, and it ends when the server stops. Once a round is claimed its check runs whatever happens to the request
+// that claimed it: the claim queues the check, and Run starts it. A gate whose Run has stopped answers every request
+// with false at once; one whose Run has not started yet keeps the check queued for it.
 type Gate struct {
-	last time.Time
-	next *round
-	now  func() time.Time
+	now func() time.Time
 	// after is the timer of a slot, see [NewGateWith].
 	after func(time.Duration) <-chan time.Time
 	log   *slog.Logger
-	// jobs carries a claimed round from the request that claimed it to [Gate.Run].
-	jobs chan job
+	// wake tells Run that the queue has a check (a buffer of one: a signal is never lost).
+	wake chan struct{}
 	// stopped is closed when Run returns.
 	stopped chan struct{}
+	next    *round
 	tracing tracing.Providers
+	last    time.Time
+	// queue holds the claimed rounds that Run has not started yet, under mu.
+	queue   []job
 	mu      sync.Mutex
+	state   runState
 	started bool
 }
+
+// runState is where the gate is in its life: not run yet, running, stopped.
+type runState int
+
+const (
+	stateIdle runState = iota
+	stateRunning
+	stateStopped
+)
+
+// ErrRunTwice is returned by [Gate.Run] when the gate was run before: a gate runs once.
+var ErrRunTwice = errors.New("the control plane gate was already run")
 
 // job is a claimed round, with what its check needs.
 type job struct {
@@ -144,27 +161,52 @@ func NewGate() *Gate { return NewGateWith(clock.Now, time.After) }
 // NewGateWith returns a gate that reads the time from now and waits for a slot with after (a timer that fires once
 // after the duration): tests give it a clock and timers they drive.
 func NewGateWith(now func() time.Time, after func(time.Duration) <-chan time.Time) *Gate {
-	return &Gate{now: now, after: after, jobs: make(chan job), stopped: make(chan struct{})}
+	return &Gate{now: now, after: after, wake: make(chan struct{}, 1), stopped: make(chan struct{})}
 }
 
-// Run runs the checks that requests start, until ctx is done, and returns when the checks in flight have returned. The
-// checks derive from ctx (the run context of the server): they end at shutdown, whatever the requests that asked for
-// them did. Call it once, in its own goroutine.
-func (g *Gate) Run(ctx context.Context) {
+// Run runs the checks that requests claim, until ctx is done, and returns when the checks in flight have returned. The
+// checks derive from ctx (the run context of the server): they end when it ends, whatever the requests that asked for
+// them did. It returns [ErrRunTwice] (and does nothing) for a gate that was run before.
+func (g *Gate) Run(ctx context.Context) error {
+	g.mu.Lock()
+
+	if g.state != stateIdle {
+		g.mu.Unlock()
+
+		return ErrRunTwice
+	}
+
+	g.state = stateRunning
+	g.mu.Unlock()
+
 	var checks sync.WaitGroup
 
 	defer func() {
-		// the requests that still wait are told first, then the checks in flight are waited for
+		g.mu.Lock()
+		g.state = stateStopped
+		left := g.queue
+		g.queue = nil
+		g.mu.Unlock()
+
+		// the requests that still wait are told first (a check that never started is a check that did not finish),
+		// then the checks in flight are waited for
+		for i := range left {
+			close(left[i].rnd.done)
+		}
+
 		close(g.stopped)
 		checks.Wait()
 	}()
 
 	for {
-		select {
-		case next := <-g.jobs:
+		for _, next := range g.takeQueue() {
 			checks.Go(func() { g.check(ctx, next) })
+		}
+
+		select {
+		case <-g.wake:
 		case <-ctx.Done():
-			return
+			return nil
 		}
 	}
 }
@@ -183,6 +225,12 @@ func (g *Gate) WithTelemetry(logger *slog.Logger, providers tracing.Providers) *
 // most [Wait] and never longer than ctx. It reports whether a check that started after the request arrived finished;
 // false means the wait ended first, and the caller answers with what the relay has.
 func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher) bool {
+	select {
+	case <-g.stopped:
+		return false
+	default:
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, Wait)
 	defer cancel()
 
@@ -194,24 +242,18 @@ func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher) bool {
 		case <-g.after(delay):
 		case <-rnd.done:
 			return rnd.ok
-		case <-ctx.Done():
-			return false
-		}
-	}
-
-	if g.claim(rnd) {
-		// the check is shared with every request that joined the round: it runs in [Gate.Run], on the context of the
-		// server, bounded by [Wait] from its start, so the end of the wait of the request that started it does not
-		// end the wait of the others. It keeps nothing of the request (its values, its logger with the request id,
-		// its span, its baggage): the requests are links of the span of the check.
-		select {
-		case g.jobs <- job{refresher: refresher, rnd: rnd, causes: g.takeCauses(rnd)}:
 		case <-g.stopped:
 			return false
 		case <-ctx.Done():
 			return false
 		}
 	}
+
+	// the check is shared with every request that joined the round: the claim hands it to [Gate.Run] in one step, so
+	// it runs whatever becomes of this request, on the context of the server, bounded by [Wait] from its start. It
+	// keeps nothing of the request (its values, its logger with the request id, its span, its baggage): the requests
+	// are links of the span of the check. This request then only waits, like the others.
+	g.claim(rnd, refresher)
 
 	select {
 	case <-rnd.done:
@@ -221,6 +263,21 @@ func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher) bool {
 	case <-ctx.Done():
 		return false
 	}
+}
+
+// takeQueue returns the claimed rounds that wait for Run, and starts the interval of the next check when there are.
+func (g *Gate) takeQueue() []job {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	queued := g.queue
+	g.queue = nil
+
+	if len(queued) > 0 {
+		g.last, g.started = g.now(), true
+	}
+
+	return queued
 }
 
 // cause remembers the span of a request that joined the round, as a link of the check, unless the check started.
@@ -236,14 +293,6 @@ func (g *Gate) cause(ctx context.Context, rnd *round) {
 	if !rnd.claimed && len(rnd.causes) < maxCauseLinks {
 		rnd.causes = append(rnd.causes, trace.Link{SpanContext: spanCtx})
 	}
-}
-
-// takeCauses returns the requests that joined the round.
-func (g *Gate) takeCauses(rnd *round) []trace.Link {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-
-	return slices.Clone(rnd.causes)
 }
 
 // check is the check of a round: it ends the wait of every request that joined it. Its logger is the one of the
@@ -297,13 +346,15 @@ func (g *Gate) join() (*round, time.Duration) {
 	return g.next, slot.Sub(now)
 }
 
-// claim makes the caller the one that runs the round, and starts the interval of the next one.
-func (g *Gate) claim(rnd *round) bool {
+// claim queues the check of the round, unless another request did: it is one step under the mutex, so a request that
+// leaves right after cannot take the check with it. A running gate starts the interval of the next check now; a gate
+// that has stopped answers the round at once, and one that has not started keeps the check for its Run.
+func (g *Gate) claim(rnd *round, refresher service.Refresher) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	if rnd.claimed {
-		return false
+		return
 	}
 
 	rnd.claimed = true
@@ -312,7 +363,19 @@ func (g *Gate) claim(rnd *round) bool {
 		g.next = nil
 	}
 
-	g.last, g.started = g.now(), true
+	switch g.state {
+	case stateStopped:
+		close(rnd.done)
+	case stateRunning:
+		g.last, g.started = g.now(), true
 
-	return true
+		fallthrough
+	case stateIdle:
+		g.queue = append(g.queue, job{refresher: refresher, rnd: rnd, causes: slices.Clone(rnd.causes)})
+
+		select {
+		case g.wake <- struct{}{}:
+		default:
+		}
+	}
 }

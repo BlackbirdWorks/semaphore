@@ -146,7 +146,7 @@ func TestGate_CheckNow_SeesNothingOfTheRequest(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		gate.Run(runCtx)
+		assert.NoError(t, gate.Run(runCtx))
 	}()
 
 	t.Cleanup(func() {
@@ -195,7 +195,7 @@ func TestGate_Run_EndsTheCheckAtShutdown(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		gate.Run(runCtx)
+		assert.NoError(t, gate.Run(runCtx))
 	}()
 
 	answered := make(chan bool, 1)
