@@ -115,11 +115,11 @@ func Connection(t *testing.T, suite Suite, address, extra string) *bootstrap.Con
 	return &conn
 }
 
-// servedBound is the lookupTimeout of every connection that a case dials to be served by a stub. Those cases prove that a
-// dialled store answers (and what it reports), not the bound of a lookup, so the bound is wide: on a loaded race runner
-// the first command after a (TLS) handshake is cut at the default 100ms, because the dial of a cold connection is
-// part of the lookup that waits for it. Only the cases that assert the bound (runPlan, and the 10ms and 50ms rows of
-// the connection tests) use [Connection] and keep their own.
+// servedBound is the lookupTimeout of every connection that a case dials to be served by a stub. Those cases prove
+// that a dialled store answers (and what it reports), not the bound of a lookup, so the bound is wide: on a loaded race
+// runner the first command after a (TLS) handshake is cut at the default 100ms, because the handshake of a cold
+// connection runs inside the deadline of that command. Only the cases that assert the bound (runPlan, and the 10ms and
+// 50ms rows of the connection tests) use [Connection] and keep their own.
 const servedBound = "lookupTimeout: 10s"
 
 // ServedConnection is [Connection] with the wide bound of the cases that serve lookups.
