@@ -931,6 +931,51 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	assert.Equal(t, http.StatusOK, response.StatusCode)
 }
 
+// awaitUnixSocket waits until the socket of the server accepts a connection.
+func awaitUnixSocket(t *testing.T, socketPath string) {
+	t.Helper()
+
+	require.Eventually(t, func() bool {
+		// The socket file exists as soon as the server binds, before it listens: dial it.
+		conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), unix, socketPath)
+		if dialErr != nil {
+			return false
+		}
+
+		_ = conn.Close()
+
+		return true
+	}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
+}
+
+// newSocketRequest builds the request of a case: a JSON body when there is one, and the authorization when set.
+func newSocketRequest(t *testing.T, method, endpoint, body, authHeader string) *http.Request {
+	t.Helper()
+
+	var (
+		req *http.Request
+		err error
+	)
+
+	if body != "" {
+		req, err = http.NewRequestWithContext(t.Context(), method, endpoint, strings.NewReader(body))
+	} else {
+		req, err = http.NewRequestWithContext(t.Context(), method, endpoint, http.NoBody)
+	}
+
+	require.NoError(t, err)
+
+	if authHeader != "" {
+		req.Header.Add(protocol.HeaderAuthorization, authHeader)
+	}
+
+	if body != "" {
+		req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	}
+
+	return req
+}
+
 func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 	t.Parallel()
 
@@ -1058,17 +1103,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			defer s.Stop(context.Background())
 
 			// Wait for the socket to be created
-			require.Eventually(t, func() bool {
-				// The socket file exists as soon as the server binds, before it listens: dial it.
-				conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), unix, socketPath)
-				if dialErr != nil {
-					return false
-				}
-
-				_ = conn.Close()
-
-				return true
-			}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
+			awaitUnixSocket(t, socketPath)
 
 			// the admin API is served by the ops listener (TCP), the rest by the socket
 			client := newUnixSocketHTTPClient(socketPath)
@@ -1082,22 +1117,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			}
 
 			// Create and execute request
-			var req *http.Request
-			if tt.body != "" {
-				req, err = http.NewRequestWithContext(t.Context(), tt.method, endpoint, strings.NewReader(tt.body))
-			} else {
-				req, err = http.NewRequestWithContext(t.Context(), tt.method, endpoint, http.NoBody)
-			}
-
-			require.NoError(t, err)
-
-			if tt.authHeader != "" {
-				req.Header.Add(protocol.HeaderAuthorization, tt.authHeader)
-			}
-
-			if tt.body != "" {
-				req.Header.Add(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-			}
+			req := newSocketRequest(t, tt.method, endpoint, tt.body, tt.authHeader)
 
 			response, err := client.Do(req)
 			require.NoError(t, err)

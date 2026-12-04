@@ -185,27 +185,7 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 
 			counters := make([]atomic.Int64, tt.evaluators)
 			stop := make(chan struct{})
-
-			var wg sync.WaitGroup
-			for i := range counters {
-				wg.Go(func() {
-					for {
-						select {
-						case <-stop:
-							return
-						default:
-						}
-
-						_, _ = client.BoolVariation(
-							fixtures.FlagKeyTest,
-							ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
-							false,
-						)
-
-						counters[i].Add(1)
-					}
-				})
-			}
+			wg := startEvaluators(client, counters, stop)
 
 			defer func() {
 				close(stop)
@@ -223,13 +203,7 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 			}
 			// every evaluator keeps evaluating while the sink is blocked.
 			progressed := assert.Eventually(t, func() bool {
-				for i := range counters {
-					if counters[i].Load() < before[i]+1000 {
-						return false
-					}
-				}
-
-				return true
+				return allAdvanced(counters, before, 1000)
 			}, time.Minute, time.Millisecond, "an evaluation is blocked by the log sink")
 			assert.Equal(t, tt.wantProgress, progressed)
 			// and the warning is written by someone else.
@@ -240,6 +214,44 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 			}
 		})
 	}
+}
+
+// startEvaluators runs one evaluating goroutine per counter until stop is closed, and counts the evaluations.
+func startEvaluators(client *semaphore.Client, counters []atomic.Int64, stop <-chan struct{}) *sync.WaitGroup {
+	var wg sync.WaitGroup
+
+	for i := range counters {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				_, _ = client.BoolVariation(
+					fixtures.FlagKeyTest,
+					ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
+					false,
+				)
+
+				counters[i].Add(1)
+			}
+		})
+	}
+
+	return &wg
+}
+
+// allAdvanced reports whether every counter is at least by above its value before.
+func allAdvanced(counters []atomic.Int64, before []int64, by int64) bool {
+	for i := range counters {
+		if counters[i].Load() < before[i]+by {
+			return false
+		}
+	}
+
+	return true
 }
 
 const (
@@ -524,26 +536,9 @@ func Test_EvaluationEventsAreQueuedNotSpawned(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			var (
-				wg   sync.WaitGroup
-				maxG atomic.Int64
-			)
+			var maxG atomic.Int64
 
-			for range 4 {
-				wg.Go(func() {
-					for range tt.evals / 4 {
-						_, _ = client.BoolVariation(
-							fixtures.FlagKeyTest,
-							ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
-							false,
-						)
-
-						if g := int64(runtime.NumGoroutine()); g > maxG.Load() {
-							maxG.Store(g)
-						}
-					}
-				})
-			}
+			wg := evaluateConcurrently(client, tt.evals, &maxG)
 			// the evaluations must never wait for a blocked exporter.
 			done := make(chan struct{})
 
@@ -576,6 +571,29 @@ func Test_EvaluationEventsAreQueuedNotSpawned(t *testing.T) {
 			}
 		})
 	}
+}
+
+// evaluateConcurrently evaluates evals times from four goroutines and records the largest goroutine count seen.
+func evaluateConcurrently(client *semaphore.Client, evals int, maxG *atomic.Int64) *sync.WaitGroup {
+	var wg sync.WaitGroup
+
+	for range 4 {
+		wg.Go(func() {
+			for range evals / 4 {
+				_, _ = client.BoolVariation(
+					fixtures.FlagKeyTest,
+					ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
+					false,
+				)
+
+				if g := int64(runtime.NumGoroutine()); g > maxG.Load() {
+					maxG.Store(g)
+				}
+			}
+		})
+	}
+
+	return &wg
 }
 
 const ownedValueFlags = `

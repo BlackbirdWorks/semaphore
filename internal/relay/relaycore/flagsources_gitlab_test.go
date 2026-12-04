@@ -118,7 +118,7 @@ func TestE2E_FlagSourcesGitLab(t *testing.T) {
 }
 
 // assertGitLabURLs checks the url.full of every client span: the endpoint, the files path of the project (the slug
-// and the file each one segment), no user info, and a query that is the ref and nothing else.
+// and the file each one segment), no user info and no query (the ref is not recorded).
 func assertGitLabURLs(t *testing.T, sink *spanSink, origin string) {
 	t.Helper()
 
@@ -138,7 +138,8 @@ func assertGitLabURLs(t *testing.T, sink *spanSink, origin string) {
 				strings.HasPrefix(full, origin+"/gitlab/api/v4/projects/acme%2Fteam%2Fflags/repository/files/"),
 				full,
 			)
-			assert.True(t, strings.HasSuffix(full, "%2Eyaml/raw?ref=main"), full)
+			assert.True(t, strings.HasSuffix(full, "%2Eyaml/raw"), full)
+			assert.NotContains(t, full, "?")
 			assert.NotContains(t, full, "@")
 			assert.NotContains(t, full, gitlabToken)
 		}

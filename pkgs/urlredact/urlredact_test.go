@@ -16,6 +16,7 @@ import (
 )
 
 const (
+	plainURL                = "https://h.example/a"
 	get                     = "Get"
 	parseREDACTEDInvalidURL = `parse "[REDACTED]": invalid URL`
 	secretmarker            = "SECRETMARKER"
@@ -216,4 +217,34 @@ func TestRedactURLError_UnparsableURLs(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWithoutSecrets(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "the query is dropped", in: "https://h.example/a/b?sig=SECRET", want: "https://h.example/a/b"},
+		{name: "the user info is dropped", in: "https://u:SECRET@h.example/a", want: plainURL},
+		{name: "the fragment is dropped", in: "https://h.example/a#SECRET", want: plainURL},
+		{name: "an empty query mark is dropped", in: "https://h.example/a?", want: plainURL},
+		{name: "the path is kept", in: "https://h.example/a%2Fb", want: "https://h.example/a%2Fb"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			parsed, err := url.Parse(tt.in)
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, urlredact.WithoutSecrets(parsed).String())
+			assert.Equal(t, tt.in, parsed.String(), "the argument is not changed")
+		})
+	}
+
+	assert.Nil(t, urlredact.WithoutSecrets(nil))
 }

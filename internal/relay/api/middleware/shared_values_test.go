@@ -3,6 +3,7 @@ package middleware_test
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -268,24 +269,12 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 			for round := range perRoute {
 				path := paths[(worker+round)%len(paths)]
 
-				req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+path, http.NoBody)
-				if reqErr != nil {
-					failures[worker] = reqErr
+				getErr := getAndCheck(t, client, server.URL+path, wantStatus[path])
+				if getErr != nil {
+					failures[worker] = getErr
 
 					return
 				}
-
-				resp, doErr := client.Do(req)
-				if doErr != nil {
-					failures[worker] = doErr
-
-					return
-				}
-
-				assert.Equal(t, wantStatus[path], resp.StatusCode, path)
-
-				_, _ = bufio.NewReader(resp.Body).WriteTo(discard{})
-				_ = resp.Body.Close()
 			}
 		})
 	}
@@ -307,6 +296,29 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 	}
 
 	assert.Equal(t, counts, requestsOf(t, reg))
+}
+
+// getAndCheck sends a GET request, checks the status of the answer and reads the body to its end. It returns the
+// error of the request.
+func getAndCheck(t *testing.T, client *http.Client, target string, wantStatus int) error {
+	t.Helper()
+
+	req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, target, http.NoBody)
+	if reqErr != nil {
+		return fmt.Errorf("request: %w", reqErr)
+	}
+
+	resp, doErr := client.Do(req)
+	if doErr != nil {
+		return fmt.Errorf("send: %w", doErr)
+	}
+
+	assert.Equal(t, wantStatus, resp.StatusCode, target)
+
+	_, _ = bufio.NewReader(resp.Body).WriteTo(discard{})
+	_ = resp.Body.Close()
+
+	return nil
 }
 
 // discard is an [io.Writer] that takes everything.

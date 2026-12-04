@@ -96,6 +96,48 @@ func resp(args ...string) string {
 	return out.String()
 }
 
+// serveLoopbackConn refuses the HELLO of go-redis as an old store does, answers a first command when warm, reads the
+// request, hands it to received and writes the reply.
+func serveLoopbackConn(conn net.Conn, request, reply string, closeAfter, warm bool, received chan<- string) {
+	defer conn.Close()
+
+	// go-redis opens with HELLO: refuse it as an old store does, and it goes on without
+	hello := make([]byte, len(resp("hello", "2")))
+
+	_, helloErr := io.ReadFull(conn, hello)
+	if helloErr != nil {
+		return
+	}
+
+	_, _ = io.WriteString(conn, "-ERR unknown command 'hello'\r\n")
+
+	if warm { // a first command that the store answers, so the connection is set up and pooled
+		ping := make([]byte, len(resp("ping")))
+
+		_, pingErr := io.ReadFull(conn, ping)
+		if pingErr != nil {
+			return
+		}
+
+		_, _ = io.WriteString(conn, "+PONG\r\n")
+	}
+
+	buf := make([]byte, len(request))
+
+	n, readErr := io.ReadFull(conn, buf)
+	received <- string(buf[:n])
+
+	if readErr != nil {
+		return
+	}
+
+	_, _ = io.WriteString(conn, reply)
+
+	if !closeAfter {
+		_, _ = io.Copy(io.Discard, conn) // ends when the client closes the connection
+	}
+}
+
 // loopback is a store on a loopback port that refuses the HELLO of go-redis, reads exactly the request that the test
 // expects, hands the bytes it
 // got to the test, and then writes the reply (nothing when it is empty) and closes the connection when closeAfter is
@@ -117,45 +159,7 @@ func loopback(t *testing.T, request, reply string, closeAfter, warm bool) (strin
 				return
 			}
 
-			go func() {
-				defer conn.Close()
-
-				// go-redis opens with HELLO: refuse it as an old store does, and it goes on without
-				hello := make([]byte, len(resp("hello", "2")))
-
-				_, helloErr := io.ReadFull(conn, hello)
-				if helloErr != nil {
-					return
-				}
-
-				_, _ = io.WriteString(conn, "-ERR unknown command 'hello'\r\n")
-
-				if warm { // a first command that the store answers, so the connection is set up and pooled
-					ping := make([]byte, len(resp("ping")))
-
-					_, pingErr := io.ReadFull(conn, ping)
-					if pingErr != nil {
-						return
-					}
-
-					_, _ = io.WriteString(conn, "+PONG\r\n")
-				}
-
-				buf := make([]byte, len(request))
-
-				n, readErr := io.ReadFull(conn, buf)
-				received <- string(buf[:n])
-
-				if readErr != nil {
-					return
-				}
-
-				_, _ = io.WriteString(conn, reply)
-
-				if !closeAfter {
-					_, _ = io.Copy(io.Discard, conn) // ends when the client closes the connection
-				}
-			}()
+			go serveLoopbackConn(conn, request, reply, closeAfter, warm, received)
 		}
 	}()
 

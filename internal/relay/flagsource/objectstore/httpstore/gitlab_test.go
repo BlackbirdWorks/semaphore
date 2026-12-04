@@ -598,5 +598,5 @@ func TestGitLabStore_NeverShowsTheToken(t *testing.T) {
 		assert.NotContains(t, kv.Value.String(), glPlanted, string(kv.Key))
 	}
 
-	assert.Equal(t, base+glFilesPath+"a%2Eyaml/raw?ref=main", attrs["url.full"])
+	assert.Equal(t, base+glFilesPath+"a%2Eyaml/raw", attrs["url.full"])
 }

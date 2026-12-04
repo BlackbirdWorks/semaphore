@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -278,6 +279,18 @@ func awaitChange(t *testing.T, clients map[string]*sseClient, revoked []string) 
 type sseClient struct {
 	lines chan string
 	ended chan struct{}
+}
+
+// scanDataLines sends the data lines of the stream to the client, and ends the client when the stream ends.
+func scanDataLines(body io.Reader, client *sseClient) {
+	defer close(client.ended)
+
+	scanner := bufio.NewScanner(body)
+	for scanner.Scan() {
+		if line := scanner.Text(); strings.HasPrefix(line, "data:") {
+			client.lines <- line
+		}
+	}
 }
 
 func connectSSE(t *testing.T, base, key, set string) *sseClient {
@@ -724,16 +737,7 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 
 			client := &sseClient{lines: make(chan string, 8), ended: make(chan struct{})}
 
-			go func() {
-				defer close(client.ended)
-
-				scanner := bufio.NewScanner(resp.Body)
-				for scanner.Scan() {
-					if line := scanner.Text(); strings.HasPrefix(line, "data:") {
-						client.lines <- line
-					}
-				}
-			}()
+			go scanDataLines(resp.Body, client)
 
 			select {
 			case <-subscribed:
@@ -758,15 +762,22 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 			deadlines := log.log()
 			require.NotEmpty(t, deadlines)
 
-			for i, deadline := range deadlines {
-				if i%2 == 1 {
-					assert.True(t, deadline.IsZero(), "deadline %d clears the one before it", i)
-
-					continue
-				}
-
-				assert.False(t, deadline.IsZero(), "deadline %d is armed", i)
-			}
+			assertDeadlinesAlternate(t, deadlines)
 		})
+	}
+}
+
+// assertDeadlinesAlternate checks that the deadlines are armed and cleared in turn, the armed one first.
+func assertDeadlinesAlternate(t *testing.T, deadlines []time.Time) {
+	t.Helper()
+
+	for i, deadline := range deadlines {
+		if i%2 == 1 {
+			assert.True(t, deadline.IsZero(), "deadline %d clears the one before it", i)
+
+			continue
+		}
+
+		assert.False(t, deadline.IsZero(), "deadline %d is armed", i)
 	}
 }

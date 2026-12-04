@@ -69,3 +69,21 @@ func RedactURL(raw string) string {
 type redactedCauseError string
 
 func (e redactedCauseError) Error() string { return string(e) }
+
+// WithoutSecrets returns a copy of u that is safe to record: the user info, the query string and the fragment are
+// dropped, the scheme, the host and the path are kept. Unlike [RedactURL] it keeps the path, for a client span whose
+// URL must still say which object was asked for. The path of a client that carries a token in it must not use it.
+func WithoutSecrets(u *url.URL) *url.URL {
+	if u == nil {
+		return nil
+	}
+
+	clean := *u
+	clean.User = nil
+	clean.RawQuery = ""
+	clean.ForceQuery = false
+	clean.Fragment = ""
+	clean.RawFragment = ""
+
+	return &clean
+}

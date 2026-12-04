@@ -308,6 +308,29 @@ func TestObserver_RetryMaxAttemptsIsHonoured(t *testing.T) {
 	}
 }
 
+// dieOnSecondRequest answers every request of the connection with an empty 200, except the second one that the server
+// receives (hits counts them all): it dies without a response byte.
+func dieOnSecondRequest(conn net.Conn, hits *atomic.Int32) {
+	defer func() { _ = conn.Close() }()
+
+	reader := bufio.NewReader(conn)
+
+	for {
+		req, readErr := http.ReadRequest(reader)
+		if readErr != nil {
+			return
+		}
+
+		if hits.Add(1) == 2 {
+			return // the second request dies without a response byte
+		}
+
+		_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
+
+		_ = req.Body.Close()
+	}
+}
+
 // TestObserver_TransportReplayIsNotObserved measures what the observer counts. The server answers the first
 // request, then reads the second request on the kept-alive connection and closes it without a single response
 // byte. The Go transport replays an idempotent request in that case, on a new connection, and the SDK sees
@@ -338,26 +361,7 @@ func TestObserver_TransportReplayIsNotObserved(t *testing.T) {
 			open = append(open, conn)
 			mu.Unlock()
 
-			conns.Go(func() {
-				defer func() { _ = conn.Close() }()
-
-				reader := bufio.NewReader(conn)
-
-				for {
-					req, readErr := http.ReadRequest(reader)
-					if readErr != nil {
-						return
-					}
-
-					if hits.Add(1) == 2 {
-						return // the second request dies without a response byte
-					}
-
-					_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
-
-					_ = req.Body.Close()
-				}
-			})
+			conns.Go(func() { dieOnSecondRequest(conn, &hits) })
 		}
 	})
 

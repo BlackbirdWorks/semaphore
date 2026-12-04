@@ -62,7 +62,7 @@ func (NoWork) WorkStats() relaycore.WorkStats { return relaycore.WorkStats{} }
 // start bound passed, or the verified copy of the cache directory was restored), the generation of the first pull is
 // applied, and every segment store that the served generation needs has had the outcome of its first dial (connected
 // or failed, so a store that is down does not keep the relay out of rotation); from then on it stays ready whatever the
-// control plane does, until [Readiness.BeginShutdown] or [relaycore.Core.Shutdown].
+// flag sources do, until [Readiness.BeginShutdown] or [relaycore.Core.Shutdown].
 // Degraded and stale content never makes it unready. It owns no goroutine and reads the status on demand.
 type Readiness struct {
 	src       StatusSource
