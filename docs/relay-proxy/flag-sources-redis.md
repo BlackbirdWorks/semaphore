@@ -176,7 +176,7 @@ flagSets:
   connection make, by the same code that makes the client of its segments: `addresses`, `username`, `password`, `tls`,
   `timeouts`, `pipelining`, `blockingPipeline`, `forceSingleClient` and `retry` apply to the flags as they do to the
   segments. The flag source has no setting of its own: whether commands are pipelined is the connection's `pipelining`
-  (`always`, the default, or `auto`). A read of several keys is handed to the client as one batch. To read flags with
+  (`auto`, the default, or `always`). A read of several keys is handed to the client as one batch. To read flags with
   another client behaviour than the segments, define a second connection entry with those settings and point the flag
   source at it. The relay opens one client for the flag source and one for the segments of a connection, as it does for
   `redis`.
@@ -216,6 +216,85 @@ cluster of three primaries; TLS, a login that is refused and timeouts against a 
 | `NOAUTH`, `WRONGPASS`, `NOPERM` | Refused (`denied`): a flag set file that was served keeps its flags |
 | A certificate that is not trusted | Refused (`denied`) |
 | A timeout, a lost connection, `LOADING`, `READONLY`, `CLUSTERDOWN` | The flag sets keep what they served and the relay tries again at the next poll |
+
+## Client settings of a connection
+
+A `valkey` or `redis` connection takes any other option of its client library in a `client` section. The keys are the
+field names of the options struct of the library, written as the library spells them (`MaxFlushDelay`) or in lowerCamel
+form (`maxFlushDelay`; a leading run of capitals is lowered, so `SelectDB` is `selectDB` and `DB` is `db`).
+
+```yaml
+connections:
+  flags-valkey:
+    type: valkey
+    addresses: ["valkey.internal:6379"]
+    password: {fromEnv: VALKEY_PASSWORD}
+    pipelining: auto
+    client:
+      maxFlushDelay: 20us
+      blockingPoolSize: 32
+  segments-valkey:
+    type: valkey
+    addresses: ["valkey.internal:6379"]
+    password: {fromEnv: VALKEY_PASSWORD}
+    client:
+      connLifetime: 10m
+      clientName: semaphore-segments
+```
+
+The second entry is how a different behaviour is made: a second connection, never a setting of one store. Point a flag
+source or a segment at the entry by name.
+
+The rule: `client` tunes a connection. It never changes where the connection goes, how it logs in, the topology mode,
+or which node answers a read.
+
+- **Strict, typed and bounded.**
+  - An unknown key is an error that names the nearest keys you can set.
+  - A wrong type, a duplicate (`maxFlushDelay` and `MaxFlushDelay` name one field) and a number outside its range are
+    errors with the path (`client.ringScaleEachConn`); the message never shows the value.
+  - A duration is a string such as `5s`. A nested struct is a nested mapping.
+  - A field that YAML cannot carry (a function, an interface, a channel, TLS material, a point in time) is refused.
+  - Why bounded: a size that the library allocates up front (the ring of a connection, a buffer, the connections of
+    a multiplex) can run a process out of memory or make the library panic.
+- **Refused keys.** Each refusal names the reason and, where there is one, the setting to use.
+  - Duplicates a setting of the connection: `InitAddress` and `Addrs` (`addresses`), `SelectDB` and `DB` (`db`),
+    `Username`, `Password`, `TLSConfig` (`username`, `password`, `tls`), `IsClusterMode` (`cluster`), `MaxRetries`,
+    `PoolSize`, `DialTimeout`, `ReadTimeout` and `WriteTimeout` (`maxRetries`, `poolSize`, `timeouts.*`) for `redis`;
+    `AlwaysPipelining`, `BlockingPipeline`, `DisableRetry`, `ForceSingleClient`, `ConnWriteTimeout` and
+    `Dialer.Timeout` (`pipelining`, `blockingPipeline`, `retry`, `forceSingleClient`, `timeouts.io`,
+    `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` is fixed by the relay.
+  - Credentials: every key that carries one (`Password`, `Username`, `AuthCredentialsFn`, the credential providers,
+    sentinel credentials). An inline secret in the bootstrap file stays impossible: use `password`, a secret reference.
+  - Changes where or how it connects, or the topology: `Sentinel` and `Standalone` (valkey), `MasterName`,
+    `SentinelUsername`, `SentinelPassword` and `MaintNotificationsConfig` (redis; a server could hand the client
+    another endpoint).
+  - Replica reads: `ReplicaOnly`, `SendToReplicas`, `ReplicaSelector`, `ReadNodeSelector` (valkey), `ReadOnly`,
+    `RouteByLatency`, `RouteByLatencyTolerance` and `RouteRandomly` (redis). Why: a lagging replica serves an older flag
+    state, which the relay would deliver as a change, and the relay keeps the newest state.
+  - Client-side caches (redis `ClientSideCache*`): a cached read can be older than the server state.
+  - Unsafe sizes: `AutoPipelineOptions` and `CommandMetadata` (redis).
+- **Ranges** (the full tables are in `valkeydial.ClientPolicy` and `redisdial.ClientPolicy`), for example valkey
+  `RingScaleEachConn` 8 to 14 (the library default is 10), `PipelineMultiplex` 0 to 4, `ReadBufferEachConn` and
+  `WriteBufferEachConn` 1 KiB to 1 MiB, `BlockingPoolSize` 1 to 256; redis `MinIdleConns` 0 to 64,
+  `MaxIdleConns` and `MaxActiveConns` 0 to 256, `ReadBufferSize` and `WriteBufferSize` 1 KiB to 1 MiB. Why: the
+  buffers of the largest allowed pool stay at 512 MiB.
+- **Checked at start.** The relay builds the client of every `valkey` and `redis` connection when it starts, used or
+  not, so a bad `client` section stops the start with the path (`connections.<name>.client.<key>`). A changed section
+  needs a restart, like every connection setting.
+- **A bad value can still fail later.** The relay cannot tell what the server accepts: a client name with a space, a
+  `db` that the server does not have or `db` with a cluster endpoint fail when the client connects. The status then
+  reads "store unavailable", with the cause in the log.
+- **Pipelining.** `pipelining` is the setting for it. `disableAutoPipelining: true` is not "no pipelining": each call
+  takes a connection of its own from the pool and behaves like `auto` when a connection fails. No key gives a client
+  without background pipelining; `auto` is the least the library does.
+- **Client-side caching.** The relay turns the valkey-go cache off (`DisableCache: true`: the lookups are never
+  cached). `disableCache: false` needs a server with RESP3 and client tracking; with `alwaysRESP2` or without tracking
+  the client refuses it.
+- **The valid keys** are the fields of the pinned library version: [valkey-go v1.0.80 `ClientOption`](https://pkg.go.dev/github.com/valkey-io/valkey-go@v1.0.80#ClientOption)
+  and [go-redis v9.24.1 `UniversalOptions`](https://pkg.go.dev/github.com/redis/go-redis/v9@v9.24.1#UniversalOptions).
+  The schema describes the section as an open mapping; the decoder is the guard.
+- **Verified** against the options that the relay hands to the client, against a client dialled with the smallest and
+  the largest value of every range, and against a real Valkey and Redis in the integration tests.
 
 ## Connection settings
 

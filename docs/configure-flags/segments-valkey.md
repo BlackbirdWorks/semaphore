@@ -56,7 +56,9 @@ Connection settings are keys of the [bootstrap file](../relay-proxy/bootstrap-co
 
 | Setting | Values (default first) | What it does |
 |---|---|---|
-| `pipelining` | `always`, `auto` | `always` reads in the background even for a lone call; `auto` lets the client decide when to read in the background |
+| `pipelining` | `auto`, `always` | `auto` lets the client decide when to read in the background (a lone call is sent and read directly); `always` reads in the background even for a lone call |
+| `db` | `0` | The database number; not with a cluster |
+| `client` | none | Any other option of the valkey-go client, see [client settings](../relay-proxy/flag-sources-redis.md#client-settings-of-a-connection) |
 | `blockingPipeline` | `0` (never), or a number of commands | From this many commands in one call the call goes to a dedicated connection |
 | `retry` | `false`, `true` | `true` lets the client send a failed read again, so a lookup may be sent twice |
 | `timeouts.io` | ten `lookupTimeout`s, at least `1s`; `1s` to `1m` | Read and write timeout of a connection |

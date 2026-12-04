@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 )
 
 // A valkey connection is dialled by the loop, serves the lookups of a bound generation and the version of its key,
@@ -91,4 +92,40 @@ func TestConnectionsValkeyServes(t *testing.T) {
 
 	require.NoError(t, conns.Shutdown(t.Context()))
 	assert.Equal(t, "closed", dialtest.StateOf(conns, "store"), "the client is gone after Shutdown")
+}
+
+// A ring size that crashed valkey-go is a refused setting now, and the largest allowed one serves a real server.
+func TestRingScaleEachConn_RealServer(t *testing.T) {
+	t.Parallel()
+
+	container, err := testcontainerredis.Run(t.Context(), "docker.io/valkey/valkey:9-alpine")
+	testcontainers.CleanupContainer(t, container)
+	require.NoError(t, err)
+
+	address, err := container.Endpoint(t.Context(), "")
+	require.NoError(t, err)
+
+	for _, scale := range []string{"64", "40", "7"} {
+		conn := valkeyConn(
+			t,
+			`addresses: ["`+address+`"], forceSingleClient: true, client: {ringScaleEachConn: `+scale+`}`,
+		)
+
+		_, err = valkeydial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
+		require.ErrorIs(t, err, optyaml.ErrSetting, scale)
+		require.ErrorContains(
+			t,
+			err,
+			"client.ringScaleEachConn: invalid client setting: expected an integer from 8 to 14",
+		)
+	}
+
+	conn := valkeyConn(
+		t,
+		`addresses: ["`+address+`"], forceSingleClient: true, client: {ringScaleEachConn: 14, pipelineMultiplex: 4}`,
+	)
+
+	handle, err := valkeydial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
+	require.NoError(t, err)
+	require.NoError(t, handle.Close())
 }

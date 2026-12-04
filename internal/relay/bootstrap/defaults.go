@@ -178,7 +178,7 @@ func (c Connection) applyDefaults() {
 	c.Cloud.applyDefaults()
 
 	if k := c.Valkey; k != nil && k.Pipelining == "" {
-		k.Pipelining = PipeliningAlways
+		k.Pipelining = PipeliningAuto
 	}
 
 	if a := c.aws(); a != nil {

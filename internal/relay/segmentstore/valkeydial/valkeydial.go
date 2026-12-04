@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -67,7 +68,88 @@ type valkeyHandle struct {
 	timeout time.Duration
 }
 
-// ClientOption is the valkey-go option of a connection: the address, the credentials, TLS and the timeouts.
+// The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
+// connections, and the spans of time. A connection holds a read and a write buffer, so the most buffer memory that
+// the ranges allow is the largest count of connections (a pool of 256) times two buffers of 1 MiB: 512 MiB.
+const (
+	ringScaleMin   = 8
+	ringScaleMax   = 14
+	multiplexMax   = 4
+	bufferMin      = 1 << 10
+	bufferMax      = 1 << 20
+	cacheMax       = 1 << 30
+	poolMax        = 256
+	redirectsMax   = 100
+	second, minute = int64(time.Second), int64(time.Minute)
+	hour           = int64(time.Hour)
+	day            = 24 * hour
+)
+
+// The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
+// the connection goes, how it logs in, the topology mode, or which node answers a read.
+const (
+	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
+	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
+	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
+)
+
+// ClientPolicy classifies the fields of [valkey.ClientOption] for the client section of a connection: the ones the
+// connection has a setting of its own for, the credentials, the ones that change where or how the client connects or
+// which node answers a read, and every size that the library allocates or panics on get a refusal or a range. A test
+// walks the struct and fails when a field with a credential-like name is in neither list, or a numeric field has no
+// range.
+func ClientPolicy() optyaml.Policy {
+	return optyaml.Policy{
+		Refused: map[string]string{
+			"InitAddress":       "use addresses",
+			"Username":          "use username",
+			"Password":          reasonSecret,
+			"AuthCredentialsFn": reasonSecret,
+			"TLSConfig":         "use tls",
+			"ForceSingleClient": "use forceSingleClient",
+			"DisableRetry":      "use retry",
+			"AlwaysPipelining":  "use pipelining",
+			"BlockingPipeline":  "use blockingPipeline",
+			"ConnWriteTimeout":  "use timeouts.io",
+			"Dialer.Timeout":    "use timeouts.connect",
+			"SelectDB":          "use db",
+			"Sentinel":          reasonTopology,
+			"Standalone":        reasonTopology + " (and replica reads can deliver an older flag state)",
+			"ReplicaOnly":       reasonReplicas,
+			"SendToReplicas":    reasonReplicas,
+			"ReplicaSelector":   reasonReplicas,
+			"ReadNodeSelector":  reasonReplicas,
+		},
+		ReviewedSafe: map[string]string{},
+		// The ranges keep the library from allocating a huge ring or buffer up front (RingScaleEachConn is the exponent
+		// of a ring of 2^N nodes per connection: from 40 up it runs out of memory, from 64 up it panics inside the
+		// library), and keep the connection count and the buffers per connection at a size that a relay can hold.
+		Bounds: map[string]optyaml.Range{
+			// the library default is 10; below 8 it advises against
+			"RingScaleEachConn": {Min: ringScaleMin, Max: ringScaleMax},
+			// 2^N connections; the library allows 8 (256)
+			"PipelineMultiplex":                   {Min: 0, Max: multiplexMax},
+			"ReadBufferEachConn":                  {Min: bufferMin, Max: bufferMax},
+			"WriteBufferEachConn":                 {Min: bufferMin, Max: bufferMax},
+			"CacheSizeEachConn":                   {Min: bufferMin, Max: cacheMax},
+			"BlockingPoolSize":                    {Min: 1, Max: poolMax},
+			"BlockingPoolMinSize":                 {Min: 0, Max: poolMax},
+			"BlockingPoolCleanup":                 {Min: second, Max: day},
+			"ConnLifetime":                        {Min: second, Max: day},
+			"MaxFlushDelay":                       {Min: 0, Max: second},
+			"ClusterOption.ShardsRefreshInterval": {Min: second, Max: day},
+			"ClusterOption.MaxMovedRedirections":  {Min: 0, Max: redirectsMax},
+			"Dialer.FallbackDelay":                {Min: 0, Max: minute},
+			"Dialer.KeepAlive":                    {Min: second, Max: hour},
+			"Dialer.KeepAliveConfig.Idle":         {Min: second, Max: hour},
+			"Dialer.KeepAliveConfig.Interval":     {Min: second, Max: hour},
+			"Dialer.KeepAliveConfig.Count":        {Min: 1, Max: redirectsMax},
+		},
+	}
+}
+
+// ClientOption is the valkey-go option of a connection: the address, the credentials, TLS and the timeouts, then the
+// keys of its client section (strict, typed, see [optyaml.Decode]).
 // The relay and the segment tool of the CLI dial with it. The second result is the lookup timeout of the connection.
 func ClientOption(
 	conn *bootstrap.ValkeyConnection,
@@ -88,12 +170,16 @@ func ClientOption(
 	}
 
 	opt := valkey.ClientOption{
-		InitAddress: conn.Addresses, Username: conn.Username, Password: password.Reveal(), TLSConfig: tlsCfg,
+		InitAddress:       conn.Addresses,
+		SelectDB:          conn.DB,
+		Username:          conn.Username,
+		Password:          password.Reveal(),
+		TLSConfig:         tlsCfg,
 		ForceSingleClient: conn.ForceSingleClient,
 		// the lookups go through DoMulti, which is never cached: the resolver caches
 		DisableCache:     true,
 		DisableRetry:     !conn.Retry,
-		AlwaysPipelining: conn.Pipelining == "" || conn.Pipelining == bootstrap.PipeliningAlways,
+		AlwaysPipelining: conn.Pipelining == bootstrap.PipeliningAlways,
 		BlockingPipeline: conn.BlockingPipeline,
 	}
 	if opt.BlockingPipeline == 0 {
@@ -109,6 +195,12 @@ func ClientOption(
 		if io := dialkit.Duration(t.IO); io > 0 {
 			opt.ConnWriteTimeout = io
 		}
+	}
+
+	// the keys of the client section are the options that no setting above covers; those are refused
+	err = optyaml.Decode(&opt, conn.Client, ClientPolicy())
+	if err != nil {
+		return valkey.ClientOption{}, 0, fmt.Errorf("valkey client: %w", err)
 	}
 
 	return opt, timeout, nil

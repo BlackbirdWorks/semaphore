@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -66,7 +67,8 @@ type redisHandle struct {
 	script  bool
 }
 
-// Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts. The relay
+// Options is the go-redis option of a connection: the addresses, the credentials, TLS and the timeouts, then the keys
+// of its client section (strict, typed, see [optyaml.Decode]). The relay
 // and the segment tool of the CLI dial with it.
 func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*redis.UniversalOptions, error) {
 	password, err := conn.Password.Resolve(secrets)
@@ -100,7 +102,127 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 			dialkit.Duration(t.Write)
 	}
 
+	// the keys of the client section are the options that no setting above covers; those are refused
+	err = optyaml.Decode(opts, conn.Client, ClientPolicy())
+	if err != nil {
+		return nil, fmt.Errorf("redis client: %w", err)
+	}
+
 	return opts, nil
+}
+
+// The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
+// connections, and the spans of time. A connection holds a read and a write buffer, so the most buffer memory that
+// the ranges allow for MaxIdleConns and MaxActiveConns is 256 connections times two buffers of 1 MiB: 512 MiB.
+const (
+	protocolMin      = 2
+	protocolMax      = 3
+	dialerRetriesMax = 10
+	bufferMin        = 1 << 10
+	bufferMax        = 1 << 20
+	smallPoolMax     = 64
+	idleMax          = 64
+	connsMax         = 256
+	redirectsMax     = 100
+	failingMax       = 3600
+	milli            = int64(time.Millisecond)
+	second           = int64(time.Second)
+	minute           = int64(time.Minute)
+	hour             = int64(time.Hour)
+	day              = 24 * hour
+)
+
+// The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
+// the connection goes, how it logs in, the topology mode, or which node answers a read.
+const (
+	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
+	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
+	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
+	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest"
+	reasonSizes    = "its sizes are not bounded for the relay: use the typed settings and the other keys of the section"
+)
+
+// ClientPolicy classifies the fields of [redis.UniversalOptions] for the client section of a connection: the ones the
+// connection has a setting of its own for, the credentials, the ones that change where or how the client connects or
+// which node answers a read, and every size that the library allocates get a refusal or a range. A test walks the
+// struct and fails when a field with a credential-like name is in neither list, or a numeric field has no range.
+func ClientPolicy() optyaml.Policy {
+	const (
+		kb     = 1 << 10
+		mb     = 1 << 20
+		sec    = int64(time.Second)
+		hr     = int64(time.Hour)
+		ms     = int64(time.Millisecond)
+		minute = int64(time.Minute)
+	)
+
+	refused := map[string]string{
+		"Addrs":                        "use addresses",
+		"DB":                           "use db",
+		"IsClusterMode":                "use cluster",
+		"Username":                     "use username",
+		"Password":                     reasonSecret,
+		"CredentialsProvider":          reasonSecret,
+		"CredentialsProviderContext":   reasonSecret,
+		"StreamingCredentialsProvider": reasonSecret,
+		"SentinelUsername":             reasonTopology,
+		"SentinelPassword":             reasonTopology,
+		"MasterName":                   reasonTopology,
+		"MaintNotificationsConfig":     "the server could hand the client another endpoint: " + reasonTopology,
+		"TLSConfig":                    "use tls",
+		"MaxRetries":                   "use maxRetries",
+		"PoolSize":                     "use poolSize",
+		"DialTimeout":                  "use timeouts.connect",
+		"ReadTimeout":                  "use timeouts.read",
+		"WriteTimeout":                 "use timeouts.write",
+		"ContextTimeoutEnabled":        "fixed by the relay: a lookup ends at its timeout",
+		"ReadOnly":                     reasonReplicas,
+		"RouteByLatency":               reasonReplicas,
+		"RouteRandomly":                reasonReplicas,
+		"RouteByLatencyTolerance":      reasonReplicas,
+		"AutoPipelineOptions":          reasonSizes,
+		"CommandMetadata":              reasonSizes,
+	}
+
+	for _, name := range []string{
+		"ClientSideCache", "ClientSideCacheConfig", "ClientSideCacheTrackingMode", "ClientSideCacheable",
+		"ClientSideCacheStrategy", "ClientSideCacheRefreshOnInvalidate", "ClientSideCacheCoalesceMisses",
+		"ClientSideCacheInvalidationBatchWindow",
+	} {
+		refused[name] = reasonCache
+	}
+
+	return optyaml.Policy{
+		Refused: refused,
+		ReviewedSafe: map[string]string{
+			"AuthEmptyPassword":         "a flag that sends AUTH with an empty password: holds no secret",
+			"SentinelAuthEmptyPassword": "a flag that sends AUTH with an empty password: holds no secret",
+		},
+		Bounds: map[string]optyaml.Range{
+			"Protocol":                    {Min: protocolMin, Max: protocolMax},
+			"MinRetryBackoff":             {Min: milli, Max: minute},
+			"MaxRetryBackoff":             {Min: milli, Max: minute},
+			"DialerRetries":               {Min: 0, Max: dialerRetriesMax},
+			"DialerRetryTimeout":          {Min: milli, Max: minute},
+			"ReadBufferSize":              {Min: bufferMin, Max: bufferMax},
+			"WriteBufferSize":             {Min: bufferMin, Max: bufferMax},
+			"PipelineReadBufferSize":      {Min: bufferMin, Max: bufferMax},
+			"PipelineWriteBufferSize":     {Min: bufferMin, Max: bufferMax},
+			"PipelinePoolSize":            {Min: 1, Max: smallPoolMax},
+			"PipelineMinIdleConns":        {Min: 0, Max: idleMax},
+			"MaxConcurrentDials":          {Min: 1, Max: smallPoolMax},
+			"PoolTimeout":                 {Min: milli, Max: minute},
+			"MinIdleConns":                {Min: 0, Max: idleMax},
+			"MaxIdleConns":                {Min: 0, Max: connsMax},
+			"MaxActiveConns":              {Min: 0, Max: connsMax},
+			"ConnMaxIdleTime":             {Min: second, Max: day},
+			"ConnMaxLifetime":             {Min: second, Max: day},
+			"ConnMaxLifetimeJitter":       {Min: 0, Max: hour},
+			"ConnMaxLifetimeReapInterval": {Min: second, Max: hour},
+			"MaxRedirects":                {Min: 0, Max: redirectsMax},
+			"FailingTimeoutSeconds":       {Min: 1, Max: failingMax},
+		},
+	}
 }
 
 func dial(
