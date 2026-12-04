@@ -474,12 +474,15 @@ func TestStub_HoldKeepsAPipelinedCommand(t *testing.T) {
 
 	<-entered
 
-	// the client sends the next command while it waits; a round trip on another connection lets the stub see it
-	_, err = io.WriteString(conn, "*1\r\n$4\r\nPING\r\n")
+	// the client sends the next command while it waits, and the release comes after the watcher has read it
+	const ping = "*1\r\n$4\r\nPING\r\n"
+
+	_, err = io.WriteString(conn, ping)
 	require.NoError(t, err)
 
-	other := clientOf(t, stub.Address(), nil)
-	require.NoError(t, other.Ping(t.Context()).Err())
+	for seen := 0; seen < len(ping); {
+		seen += <-stub.Pipelined()
+	}
 
 	close(release)
 	assert.False(t, <-ended, "the hold ended by the release, not by the command that the client sent")

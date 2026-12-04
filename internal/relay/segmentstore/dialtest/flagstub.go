@@ -200,8 +200,10 @@ func (s *Stub) readOf(name string, args []string) stalledRead {
 type stashConn struct {
 	net.Conn
 
-	stash []byte
-	mu    sync.Mutex
+	// pipelined gets the size of each read of the watcher.
+	pipelined chan<- int
+	stash     []byte
+	mu        sync.Mutex
 }
 
 func (c *stashConn) Read(buf []byte) (int, error) {
@@ -231,13 +233,26 @@ func (c *stashConn) Read(buf []byte) (int, error) {
 // gone, or the stub closed the connection, or the deadline of [waitHeld]) ends it.
 func (c *stashConn) watch() {
 	buf := make([]byte, readChunk)
+	read := 0
 
 	for {
+		// the watcher reports what it read once it goes on to wait for more: the hold has not ended by it
+		if read > 0 {
+			select {
+			case c.pipelined <- read:
+			default:
+			}
+
+			read = 0
+		}
+
 		n, err := c.Conn.Read(buf)
 		if n > 0 {
 			c.mu.Lock()
 			c.stash = append(c.stash, buf[:n]...)
 			c.mu.Unlock()
+
+			read = n
 		}
 
 		if err != nil {

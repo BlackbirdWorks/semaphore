@@ -47,6 +47,8 @@ type Stub struct {
 	// extra is what the flag source tests arrange: faults, credentials, the log of commands, a cluster.
 	extra extras
 	wg    sync.WaitGroup
+	// pipelined gets the size of every read that the watcher of a hold made, once the hold has gone on after it.
+	pipelined chan int
 	// accepting is the accept loop, which ends when the listener is closed.
 	accepting sync.WaitGroup
 	mu        sync.Mutex
@@ -86,6 +88,7 @@ func listen(t *testing.T, sets map[string][]string, values map[string]string, tl
 
 	stub := &Stub{
 		ln: listener, sets: map[string]map[string]bool{}, values: values, conns: map[net.Conn]struct{}{},
+		pipelined: make(chan int, pipelinedBuffer),
 	}
 
 	if stub.values == nil {
@@ -121,6 +124,14 @@ func listen(t *testing.T, sets map[string][]string, values map[string]string, tl
 	return stub
 }
 
+// pipelinedBuffer is how many reads of the watchers [Stub.Pipelined] holds before it drops the news of one.
+const pipelinedBuffer = 64
+
+// Pipelined gets the number of bytes of each read that a hold made while the client sent more input behind the held
+// command: a test that pipelines waits on it until the stub has seen what it sent. A read that finds the channel full is
+// not reported.
+func (s *Stub) Pipelined() <-chan int { return s.pipelined }
+
 // Address is the host:port of the stub.
 func (s *Stub) Address() string { return s.ln.Addr().String() }
 
@@ -146,7 +157,7 @@ func (s *Stub) accept() {
 func (s *Stub) serve(conn net.Conn) {
 	defer conn.Close()
 
-	held := &stashConn{Conn: conn}
+	held := &stashConn{Conn: conn, pipelined: s.pipelined}
 	reader := bufio.NewReader(held)
 
 	sess := session{held: held}
