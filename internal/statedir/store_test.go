@@ -905,6 +905,47 @@ func TestStore_OwnershipIsCheckedAfterAReopenToo(t *testing.T) {
 	assert.Equal(t, before, image(disk), "nothing was added, changed or removed")
 }
 
+// A reopen by the writer that is refused logs through the logger of the writer, with the component of the store: the
+// line is written on the goroutine of Run, which carries the logger in its context.
+func TestStore_AReopenThatCannotRemoveItsLockFileIsLoggedByTheWriter(t *testing.T) {
+	t.Parallel()
+
+	disk := newMemDisk()
+	fault := &faults{}
+	fsys := &memFS{disk: disk, faults: fault, unlinkHeld: true}
+	logs := &logBuffer{}
+	run := openStore(t, fsys, statedir.Config{Logger: slog.New(slog.NewTextHandler(logs, nil))})
+	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
+
+	// a failed write: the next write opens the directory again
+	fault.reset()
+	fault.failAt, fault.err = 1, syscall.EIO
+
+	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
+	require.Equal(t, uint64(1), run.store.Hooks().StateStatus().SaveErrors)
+
+	// the directory turns foreign under the lock of the reopen, and its lock file cannot be removed
+	fsys.lockMu.Lock()
+	fsys.removeLockErr = syscall.EBUSY
+	fsys.afterLock = func() { disk.write(versionName, []byte(foreignLayout)) }
+	fsys.lockMu.Unlock()
+
+	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
+
+	assert.Equal(t, statedir.ReasonUnsafe, run.store.Hooks().StateStatus().LastSaveError)
+
+	var refused []string
+
+	for _, line := range nonEmpty(logs.lines()) {
+		if strings.Contains(line, "reason=lock-file") {
+			refused = append(refused, line)
+		}
+	}
+
+	require.Len(t, refused, 1)
+	assert.Contains(t, refused[0], "component=statedir")
+}
+
 // TestNew_ARefusalIsHandledInTheOrderOfTheSystem: nothing is created in a directory before it is known to be ours. A
 // directory that is foreign from the start is refused by the read-only inspection: no lock, no lock file, nothing to
 // remove. A directory that turns foreign between the two inspections (the second one is under the lock) is refused
@@ -1014,6 +1055,8 @@ func TestNew_ARefusalIsHandledInTheOrderOfTheSystem(t *testing.T) {
 
 			for _, want := range tt.wantLog {
 				assert.Contains(t, strings.Join(lines, "\n"), want)
+				assert.Contains(t, strings.Join(lines, "\n"), "component=statedir",
+					"the line is logged with the logger of the context, which carries the component")
 			}
 		})
 	}

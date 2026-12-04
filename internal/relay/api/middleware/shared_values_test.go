@@ -163,10 +163,10 @@ func requestsOf(t *testing.T, reg *prometheus.Registry) map[string]int {
 	return out
 }
 
-// The recorder of a request is taken from a pool and given back when the handler has returned. Requests of every kind
-// at once (an answer with a body, one without, a refusal, a stream that flushes in pieces, a connection that is
-// hijacked) are each counted with their own status: a recorder that kept the status or the writer of an earlier
-// request, or one that was given back while a request still used it, fails here, and under the race detector.
+// The recorder of a request is memory of that request alone. Requests of every kind at once (an answer with a body,
+// one without, a refusal, a stream that flushes in pieces, a connection that is hijacked) are each counted with their
+// own status: a recorder that is shared between requests and kept the status or the writer of an earlier one fails
+// here, and under the race detector.
 func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 	t.Parallel()
 

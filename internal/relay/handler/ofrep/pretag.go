@@ -103,14 +103,10 @@ func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, r *http.Request,
 	return true
 }
 
-// maxPooledBody is the largest buffer that goes back to the pool of the controller: a larger one is left to the
-// collector, so what the relay keeps between requests is bounded.
-const maxPooledBody = 1 << 20
-
 // writeTagged sends the answer with its ETag, the one of its body, and a 304 when the request holds it. The tag is a
 // hash of the body (a client keeps its cache when a change leaves the answer as it was), so the body is complete before
-// the header that carries the tag is sent: it is encoded once into a pooled buffer, tagged, and written with one call,
-// with no buffer of its own for the response and no second copy. When remember is set the tag is kept for the inputs of
+// the header that carries the tag is sent: it is encoded once into a buffer of the request, tagged, and written with one
+// call, with no second copy. The buffer is plain memory of the request: nothing of the answer is kept after it. When remember is set the tag is kept for the inputs of
 // the answer (see [tagMemo]).
 func (h *EvaluateCtrl) writeTagged(
 	w http.ResponseWriter,
@@ -119,14 +115,7 @@ func (h *EvaluateCtrl) writeTagged(
 	remember bool,
 	response *model.OFREPBulkEvaluateSuccessResponse,
 ) error {
-	buf, _ := h.bodies.Get().(*bytes.Buffer)
-	buf.Reset()
-
-	defer func() {
-		if buf.Cap() <= maxPooledBody {
-			h.bodies.Put(buf)
-		}
-	}()
+	buf := new(bytes.Buffer)
 
 	err := jsonkit.MarshalWrite(buf, response)
 	if err != nil {

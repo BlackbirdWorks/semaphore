@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 
@@ -101,3 +102,10 @@ func capturedLogger() (*slog.Logger, *lockedBuffer) {
 func urlUser(user, password string) string { return url.UserPassword(user, password).String() }
 
 func fmtSprintf(verb string, value any) string { return fmt.Sprintf(verb, value) }
+
+// lastLine is the last line of a log text.
+func lastLine(text string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+
+	return lines[len(lines)-1]
+}

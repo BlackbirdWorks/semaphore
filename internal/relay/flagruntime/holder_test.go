@@ -165,7 +165,8 @@ func TestHolder_OnStore_Panic(t *testing.T) {
 			t.Parallel()
 
 			handler := newRecordingHandler()
-			r := newRigLogger(t, slog.New(handler), flagruntime.Hooks{})
+			service := slog.New(handler)
+			r := newRigLogger(t, service, flagruntime.Hooks{})
 			log := &storedLog{}
 
 			for _, name := range tt.order {
@@ -208,10 +209,20 @@ func TestHolder_OnStore_Panic(t *testing.T) {
 					panics++
 
 					assert.Contains(t, line, "panic=the function of")
+					assert.Contains(t, line, "component=engine", "the line of the engine carries its component")
 				}
 			}
 
 			assert.Equal(t, 2, panics, "each panic is logged once")
+
+			// the service logger that the engine was given is not changed: its own lines carry no component
+			service.Info("service line")
+
+			handler.mu.Lock()
+			last := (*handler.records)[len(*handler.records)-1]
+			handler.mu.Unlock()
+
+			assert.Equal(t, "service line", last)
 		})
 	}
 }

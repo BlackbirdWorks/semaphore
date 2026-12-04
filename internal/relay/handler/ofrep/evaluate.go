@@ -1,7 +1,6 @@
 package ofrep
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -9,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"sync"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -37,8 +35,6 @@ type EvaluateCtrl struct {
 	metrics        *metric.Metrics
 	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
 	memo *tagMemo
-	// bodies holds the buffers that the bulk answers are encoded into.
-	bodies      *sync.Pool
 	eventStream EventStream
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
@@ -79,7 +75,6 @@ func NewOFREPEvaluate(
 		eventStream:    eventStream,
 		configGate:     configsync.NewGate(),
 		memo:           newTagMemo(DefaultBulkTagMemo),
-		bodies:         &sync.Pool{New: func() any { return new(bytes.Buffer) }},
 	}
 	for _, opt := range opts {
 		opt(&ctrl)
