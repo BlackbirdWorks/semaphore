@@ -47,7 +47,7 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
-// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, redis, mongodb, postgresql and dynamodb
+// bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, redis, valkey, mongodb, postgresql and dynamodb
 // connections: a flag set file may name any of them, so each has a store (the redis client sends no command before the
 // first read). now is the clock of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
@@ -84,6 +84,13 @@ func objectStores(
 			stores[name] = store
 		case conn.Redis != nil:
 			store, err := storebuild.Redis(conn.Redis, opts, providers)
+			if err != nil {
+				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
+			}
+
+			stores[name], listers[name] = store, store
+		case conn.Valkey != nil:
+			store, err := storebuild.Valkey(conn.Valkey, opts, providers)
 			if err != nil {
 				return nil, nil, &BuildError{Path: "connections." + name, Err: err}
 			}

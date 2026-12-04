@@ -428,6 +428,7 @@ func (v *validator) flagSets() {
 			TypeAzureBlobStorage,
 			TypeKubernetesConfigMap,
 			TypeRedis,
+			TypeValkey,
 			TypeHTTP,
 			TypeGitHub,
 			TypeGitLab,
@@ -469,7 +470,7 @@ func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, k
 		return
 	}
 
-	if conn.Redis != nil {
+	if conn.Redis != nil || conn.Valkey != nil {
 		if src.Key != "" && src.Prefix != "" {
 			v.failf(base, ErrInvalidValue, "set key or prefix, not both")
 		}

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/redis/go-redis/v9"
 
@@ -20,26 +20,6 @@ const (
 	// maxScanRounds ends a scan that never ends: the server would have to hold more than a billion keys.
 	maxScanRounds = 1 << 20
 )
-
-// globMeta are the characters of the pattern of MATCH that a prefix must not carry as they are.
-const globMeta = `\*?[]`
-
-// pattern is the MATCH of the keys that start with prefix: its glob characters are taken as they are.
-func pattern(prefix string) string {
-	var out strings.Builder
-
-	for i := range len(prefix) {
-		if strings.IndexByte(globMeta, prefix[i]) >= 0 {
-			out.WriteByte('\\')
-		}
-
-		out.WriteByte(prefix[i])
-	}
-
-	out.WriteByte('*')
-
-	return out.String()
-}
 
 // scan returns the keys that start with prefix, sorted. SCAN guarantees every key that exists for the whole scan, and
 // may return one more than once, or a key that was added or removed while it ran: the set is the keys the server named,
@@ -58,14 +38,23 @@ func (s *Store) scan(ctx context.Context, prefix string) ([]string, error) {
 		}
 	}
 
-	match := pattern(prefix)
+	match := storekit.KeyPattern(prefix)
 
 	var err error
 
 	if s.cluster != nil {
+		var masters atomic.Int64
+
 		err = s.cluster.ForEachMaster(ctx, func(ctx context.Context, node *redis.Client) error {
+			masters.Add(1)
+
 			return scanNode(ctx, node, match, add)
 		})
+
+		// a cluster with no master has no complete listing: an empty one would read as every object deleted
+		if err == nil && masters.Load() == 0 {
+			err = fmt.Errorf("scan: %w", storekit.NoPrimaryScanned())
+		}
 	} else {
 		err = scanNode(ctx, s.client, match, add)
 	}

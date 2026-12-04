@@ -30,6 +30,7 @@ func (v *validator) storeConnection(path string, conn Connection) {
 		addresses, tlsCfg, password, prefix = k.Addresses, k.TLS, k.Password, k.KeyPrefix
 
 		v.valkeySettings(path, k)
+		v.redisFlagFiles(path, k.FlagFiles)
 	}
 
 	if len(addresses) == 0 {
