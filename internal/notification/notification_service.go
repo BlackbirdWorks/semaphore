@@ -1,6 +1,7 @@
 package notification
 
 import (
+	"context"
 	"log/slog"
 	"sync"
 
@@ -8,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 var _ Service = (*Dispatcher)(nil)
@@ -20,14 +22,21 @@ type Service interface {
 
 // Dispatcher is the default Service implementation.
 type Dispatcher struct {
+	// ctx is the context of the sends: they are background work, ended by Close.
+	ctx       context.Context //nolint:containedctx // the sends outlive the call of Notify and end with Close
+	cancel    context.CancelFunc
 	waitGroup *sync.WaitGroup
 	Notifiers []notifier.Notifier
 }
 
 // NewDispatcher returns a notification service that sends flag changes to the notifiers.
 func NewDispatcher(notifiers []notifier.Notifier) *Dispatcher {
+	ctx, cancel := context.WithCancel(context.Background())
+
 	return &Dispatcher{
 		Notifiers: notifiers,
+		ctx:       ctx,
+		cancel:    cancel,
 		waitGroup: &sync.WaitGroup{},
 	}
 }
@@ -39,6 +48,9 @@ func NewDispatcher(notifiers []notifier.Notifier) *Dispatcher {
 func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slog.Logger) {
 	diff := c.getDifferences(oldCache, newCache)
 	if diff.HasDiff() {
+		// the sends are background work: the logger of the call is their logger, with the component
+		sendCtx := logctx.With(c.ctx, logctx.Component(log, "notification"))
+
 		for _, n := range c.Notifiers {
 			c.waitGroup.Add(1)
 
@@ -47,9 +59,9 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 			go func() {
 				defer c.waitGroup.Done()
 
-				err := notif.Notify(diff)
+				err := notif.Notify(sendCtx, diff)
 				if err != nil {
-					log.Error("error while calling the notifier", slog.Any("error", err))
+					logctx.From(sendCtx).ErrorContext(sendCtx, "error while calling the notifier", slog.Any("error", err))
 				}
 			}()
 		}
@@ -59,6 +71,7 @@ func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slo
 // Close stops the notification service.
 func (c *Dispatcher) Close() {
 	c.waitGroup.Wait()
+	c.cancel()
 }
 
 // getDifferences is checking what are the difference in the updated cache.

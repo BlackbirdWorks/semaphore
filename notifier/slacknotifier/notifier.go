@@ -2,10 +2,10 @@ package slacknotifier
 
 import (
 	"bytes"
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -50,7 +50,7 @@ type Notifier struct {
 }
 
 // Notify is the notifying all the changes to the notifier.
-func (c *Notifier) Notify(diff notifier.DiffCache) error {
+func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	if c.SlackWebhookURL == "" {
 		return errNoWebhookURL
 	}
@@ -75,14 +75,14 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 		return fmt.Errorf("error: (Slack Notifier) impossible to read differences; %w", err)
 	}
 
-	request := http.Request{
-		Method: http.MethodPost,
-		URL:    slackURL,
-		Body:   io.NopCloser(bytes.NewReader(payload)),
-		Header: map[string][]string{"Content-type": {"application/json"}},
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, slackURL.String(), bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("error: (Slack Notifier) create request: %w", urlredact.RedactURLError(err))
 	}
 
-	response, err := c.httpClient.Do(&request)
+	request.Header.Set("Content-type", "application/json")
+
+	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return fmt.Errorf("error: (Slack Notifier) error: while calling webhook: %w", urlredact.RedactURLError(err))
 	}

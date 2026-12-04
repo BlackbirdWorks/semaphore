@@ -68,7 +68,7 @@ type rxNotifier struct {
 	other bool
 }
 
-func (r *rxNotifier) Notify(diff notifier.DiffCache) error {
+func (r *rxNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
 	if r.log.active.Add(1) > 1 {
 		r.log.overlap.Store(true)
 	}

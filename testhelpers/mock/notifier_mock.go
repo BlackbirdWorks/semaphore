@@ -1,6 +1,7 @@
 package mock
 
 import (
+	"context"
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -13,7 +14,7 @@ type Notifier struct {
 }
 
 // Notify records a call to the notifier.
-func (n *Notifier) Notify(_ notifier.DiffCache) error {
+func (n *Notifier) Notify(_ context.Context, _ notifier.DiffCache) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 

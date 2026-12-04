@@ -54,7 +54,7 @@ func TestNotifier_Notify_concurrent(t *testing.T) {
 
 			for _, key := range []string{"first-flag", "second-flag"} {
 				go func() {
-					results <- whNotifier.Notify(notifier.DiffCache{Added: map[string]flagdef.Flag{key: &flagdef.InternalFlag{}}})
+					results <- whNotifier.Notify(t.Context(), notifier.DiffCache{Added: map[string]flagdef.Flag{key: &flagdef.InternalFlag{}}})
 				}()
 
 				captured = append(captured, <-endpoint.arrived)

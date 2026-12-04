@@ -2,11 +2,11 @@ package discordnotifier
 
 import (
 	"bytes"
+	"context"
 	"cmp"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -50,7 +50,7 @@ type Notifier struct {
 }
 
 // Notify is the notifying all the changes to the notifier.
-func (c *Notifier) Notify(diff notifier.DiffCache) error {
+func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	if c.DiscordWebhookURL == "" {
 		return errErrorDiscordNotifierInvalid
 	}
@@ -78,14 +78,14 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 		return fmt.Errorf("error: (Discord Notifier) failed to create message payload; %w", err)
 	}
 
-	request := http.Request{
-		Method: http.MethodPost,
-		URL:    discordURL,
-		Body:   io.NopCloser(bytes.NewReader(payload)),
-		Header: map[string][]string{"Content-Type": {"application/json"}},
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, discordURL.String(), bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("error: (Discord Notifier) create request: %w", urlredact.RedactURLError(err))
 	}
 
-	response, err := c.httpClient.Do(&request)
+	request.Header.Set("Content-Type", "application/json")
+
+	response, err := c.httpClient.Do(request)
 	if err != nil {
 		return fmt.Errorf("error: (Discord Notifier) error calling webhook: %w", urlredact.RedactURLError(err))
 	}
