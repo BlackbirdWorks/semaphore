@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -170,4 +171,79 @@ func TestNew_ClientSectionKeepsTheGuards(t *testing.T) {
 
 	assert.NotEmpty(t, log.all()[0].header.Get("Traceparent"), "the transport is still traced")
 	assert.NotEmpty(t, sink.Ended(), "a client span was recorded")
+}
+
+// A section does not lift the rule for cleartext: a non-loopback http address is refused at the construction exactly as
+// without a section, and nothing is dialled (the address is a documentation one).
+func TestNew_ClientSectionKeepsTheCleartextRule(t *testing.T) {
+	t.Parallel()
+
+	section := map[string]any{
+		keyMaxIdleConns: 1, "maxIdleConnsPerHost": 1, "maxConnsPerHost": 1, "idleConnTimeout": "1s",
+		"disableKeepAlives": true, "forceAttemptHTTP2": true, "readBufferSize": 4096, "writeBufferSize": 4096,
+	}
+
+	for name, client := range map[string]map[string]any{"no section": nil, "full section": section} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			store, err := httpstore.New(&httpstore.Config{
+				BaseURL: "http://203.0.113.9/flags", MaxRedirects: -1, Client: client,
+			})
+
+			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
+			assert.NotErrorIs(t, err, optyaml.ErrSetting)
+			assert.Nil(t, store)
+		})
+	}
+}
+
+// maxConnsPerHost: 1 with a server that holds the first request: the second request waits for the connection, ends at
+// the request timeout with a retryable error, and the store serves again once the server answers.
+func TestNew_ClientSectionOneConnectionStall(t *testing.T) {
+	t.Parallel()
+
+	var (
+		calls   atomic.Int64
+		started = make(chan struct{})
+		release = make(chan struct{})
+	)
+
+	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(started)
+
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+
+			return
+		}
+
+		_, _ = w.Write([]byte(helloBody))
+	}))
+
+	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
+		cfg.Client = map[string]any{"maxConnsPerHost": 1}
+		cfg.RequestTimeout = 300 * time.Millisecond
+	})
+
+	first := make(chan error, 1)
+
+	go func() {
+		_, err := getHTTP(context.WithoutCancel(t.Context()), store, "a.yaml", "")
+		first <- err
+	}()
+
+	<-started
+
+	obj, err := getHTTP(t.Context(), store, "b.yaml", "")
+	assertHTTP(t, &httpWant{fetchError: true, retryable: true, reason: objectstore.ReasonError}, &obj, err)
+
+	require.Error(t, <-first, "the held request ends at its timeout too")
+	close(release)
+
+	obj, err = getHTTP(t.Context(), store, "c.yaml", "")
+	assertHTTP(t, &httpWant{body: helloBody}, &obj, err)
 }

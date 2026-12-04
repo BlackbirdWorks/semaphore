@@ -369,3 +369,44 @@ func TestClientPolicy_BoundsAreSafe(t *testing.T) {
 		}
 	}
 }
+
+// The keys that pick another AWS endpoint of the service cannot be combined with an endpoint of the connection: the
+// spec is refused when it is accepted, and the same section is fine without an endpoint.
+func TestFactory_Set_ClientSectionWithEndpoint(t *testing.T) {
+	t.Parallel()
+
+	kinds := []string{
+		connection.KindS3, connection.KindKinesis, connection.KindSQS, connection.KindRedshift, connection.KindDynamoDB,
+	}
+
+	for _, kind := range kinds {
+		keys := []string{"useDualStackEndpoint", keyFIPS}
+		if kind == connection.KindS3 {
+			keys = append(keys, keyAccelerate)
+		}
+
+		for _, key := range keys {
+			t.Run(kind+" "+key, func(t *testing.T) {
+				t.Parallel()
+
+				bare := clientS3(map[string]any{key: true}).Common
+				named := bare
+				named.Endpoint = testEndpoint
+
+				specOf := func(common connection.Common) connection.Spec {
+					if kind == connection.KindS3 {
+						return &connection.S3Spec{Common: common}
+					}
+
+					return &connection.AWSSpec{Common: common, Type: kind}
+				}
+
+				err := connection.New().Set("c", specOf(named))
+				require.ErrorIs(t, err, optyaml.ErrSetting)
+				require.ErrorContains(t, err, "client."+key+": invalid client setting: cannot be combined with endpoint")
+
+				require.NoError(t, connection.New().Set("c", specOf(bare)))
+			})
+		}
+	}
+}

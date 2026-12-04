@@ -150,3 +150,26 @@ func (s clientSection) transport(transport *http.Transport) error {
 
 	return nil
 }
+
+// checkEndpoint refuses the settings that pick another AWS endpoint of the service when the connection names its own
+// endpoint: the SDK cannot resolve the two together and the first request would fail.
+func (s *ClientSettings) checkEndpoint(endpoint string) error {
+	if endpoint == "" {
+		return nil
+	}
+
+	for _, key := range []struct {
+		name string
+		on   bool
+	}{
+		{"useDualStackEndpoint", s.UseDualStackEndpoint},
+		{"useFIPSEndpoint", s.UseFIPSEndpoint},
+		{"useAccelerate", s.UseAccelerate},
+	} {
+		if key.on {
+			return fmt.Errorf("client.%s: %w: cannot be combined with endpoint", key.name, optyaml.ErrSetting)
+		}
+	}
+
+	return nil
+}

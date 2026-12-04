@@ -262,7 +262,12 @@ func (c *Common) validate(kind string) error {
 		return &SpecError{Field: "retry", Reason: "must not be negative"}
 	}
 
-	_, err = decodeClient(kind, c.Client)
+	section, err := decodeClient(kind, c.Client)
+	if err != nil {
+		return err
+	}
+
+	err = section.settings.checkEndpoint(c.Endpoint)
 	if err != nil {
 		return err
 	}

@@ -16,8 +16,8 @@ Which kinds take it:
 
 ## The rule
 
-`client` tunes a connection. It never changes where the connection goes, how it logs in, which certificates it
-trusts, or which node answers a read.
+`client` tunes a connection. It never changes the service, the account or the credentials, the region setting, a
+configured endpoint, how the connection logs in, which certificates it trusts, or which node answers a read.
 
 - **Strict.** An unknown key is an error that names the keys you can set. A wrong type is an error.
 - **Bounded.** Every number has a range. A number outside it is an error that names the range.
@@ -100,8 +100,11 @@ connections:
 - The `http` section takes the keys of the HTTP table above, plus `tlsHandshakeTimeout` (0 to 1m). It refuses
   `responseHeaderTimeout` (use `timeouts.request`) and `tlsClientConfig` (use `caBundleFile`) next to the refusals above.
 - `retry.maxAttempts` is the setting for the attempts (`retryMaxAttempts` is refused), and `pathStyle` for path style.
-- `useDualStackEndpoint` and `useFIPSEndpoint` pick another AWS endpoint of the same region. They do nothing when
-  `endpoint` is set.
+- `useDualStackEndpoint`, `useFIPSEndpoint` and `useAccelerate` pick another AWS endpoint of the same service. They
+  are refused together with `endpoint` (the start stops with `client.<key>`), because the SDK cannot resolve both.
+- `useARNRegion` lets a bucket ARN choose its region.
+- `retryMode: adaptive` adds the SDK's client-side rate limiting on top of the retry settings of the connection.
+  Requests stay bounded by the request timeout.
 - The `http` section is ignored when the relay is given an HTTP client of its own (tests): the keys are still checked.
 
 ## PostgreSQL
