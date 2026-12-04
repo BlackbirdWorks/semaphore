@@ -32,6 +32,24 @@ func NoPrimaryScanned() error {
 	return &objectstore.FetchError{Err: ErrNoPrimary, Reason: objectstore.ReasonError, Retryable: true}
 }
 
+// ErrSlotsUncovered is the cause of a scan of a cluster whose slot ranges do not cover every slot: the primaries that
+// the view names hold only part of the keys, and a short listing would read as the keys of the rest deleted.
+var ErrSlotsUncovered = errors.New("objectstore: the slot ranges of the cluster do not cover every slot")
+
+// ClusterSlots is the number of hash slots of a Redis or Valkey cluster.
+const ClusterSlots = 16384
+
+// CheckSlotCoverage fails the listing of a cluster whose ranges of slots cover covered slots, not all of them
+// (ClusterSlots): a cluster in a failover or a resharding, or a node that sees only part of it. The failure is
+// retryable, so that the last good state of the flag sets is kept.
+func CheckSlotCoverage(covered int64) error {
+	if covered == ClusterSlots {
+		return nil
+	}
+
+	return &objectstore.FetchError{Err: ErrSlotsUncovered, Reason: objectstore.ReasonError, Retryable: true}
+}
+
 // KeyFlagFile is a virtual flag file: the keys under Prefix are the flags of one flag file named Key, one flag for each
 // key, as GO Feature Flag lays them out in Redis.
 type KeyFlagFile struct {

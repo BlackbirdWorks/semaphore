@@ -43,6 +43,11 @@ func (s *Store) scan(ctx context.Context, prefix string) ([]string, error) {
 	var err error
 
 	if s.cluster != nil {
+		err = s.checkSlots(ctx)
+		if err != nil {
+			return nil, classify(ctx, err)
+		}
+
 		var masters atomic.Int64
 
 		err = s.cluster.ForEachMaster(ctx, func(ctx context.Context, node *redis.Client) error {
@@ -100,4 +105,28 @@ func scanNode(ctx context.Context, node redis.Cmdable, match string, add func([]
 	return fmt.Errorf("scan: %w", &objectstore.FetchError{
 		Err: storekit.ErrListLoop, Reason: objectstore.ReasonError, Retryable: true,
 	})
+}
+
+// checkSlots fails the listing of a cluster whose view leaves slots out: the masters it names hold only part of the
+// keys, and a short listing would read as the keys of the rest deleted.
+func (s *Store) checkSlots(ctx context.Context) error {
+	slots, err := s.cluster.ClusterSlots(ctx).Result()
+	if err != nil {
+		return fmt.Errorf("cluster slots: %w", err)
+	}
+
+	var covered int64
+
+	for _, slot := range slots {
+		if slot.End >= slot.Start {
+			covered += int64(slot.End-slot.Start) + 1
+		}
+	}
+
+	err = storekit.CheckSlotCoverage(covered)
+	if err != nil {
+		return fmt.Errorf("cluster slots: %w", err)
+	}
+
+	return nil
 }
