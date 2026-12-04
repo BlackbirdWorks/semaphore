@@ -68,10 +68,18 @@ func TestNew_ClientSectionIsCheckedAtStartForEveryConnection(t *testing.T) {
 		segments   string
 	}{
 		{name: "valkey, no flag source and no segments section", connection: valkeyConn + `{maxFlushDelayy: 1s}}`},
-		{name: "valkey, a segments section and no flag source", connection: valkeyConn + `{maxFlushDelayy: 1s}}`, segments: segments},
+		{
+			name:       "valkey, a segments section and no flag source",
+			connection: valkeyConn + `{maxFlushDelayy: 1s}}`,
+			segments:   segments,
+		},
 		{name: "valkey, a value out of range", connection: valkeyConn + `{ringScaleEachConn: 64}}`},
 		{name: "redis, no flag source and no segments section", connection: redisConn + `{minIdleConns: "2"}}`},
-		{name: "redis, a segments section and no flag source", connection: redisConn + `{minIdleConns: "2"}}`, segments: segments},
+		{
+			name:       "redis, a segments section and no flag source",
+			connection: redisConn + `{minIdleConns: "2"}}`,
+			segments:   segments,
+		},
 		{name: "redis, a refused key", connection: redisConn + `{readOnly: true}}`},
 	}
 
