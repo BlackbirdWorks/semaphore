@@ -1,4 +1,4 @@
-package ffclient_test
+package semaphore_test
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 	yamlv3 "gopkg.in/yaml.v3"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter/logsexporter"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -142,7 +142,7 @@ func newVariationTestClient(
 	flagKey string,
 	src flagSource,
 	offline bool,
-) (*ffclient.GoFeatureFlag, *slogutil.ObservedLogs) {
+) (*semaphore.Client, *slogutil.ObservedLogs) {
 	t.Helper()
 
 	flags := map[string]*flagdef.InternalFlag{}
@@ -155,13 +155,13 @@ func newVariationTestClient(
 
 	logger, logs := slogutil.NewObserver(slog.LevelInfo)
 
-	client, err := ffclient.New(&ffclient.Config{
+	client, err := semaphore.New(&semaphore.Config{
 		PollingInterval: time.Hour,
 		FileFormat:      yamlFormat,
 		Retriever:       staticRetriever{content: content},
 		LeveledLogger:   logger,
 		Offline:         offline,
-		DataExporter: ffclient.DataExporter{
+		DataExporter: semaphore.DataExporter{
 			Exporter:      &logsexporter.Exporter{LogFormat: userUserKeyFlagKey + valueValueVariationVariation},
 			FlushInterval: time.Hour,
 		},
@@ -174,7 +174,7 @@ func newVariationTestClient(
 func runVariationTests[T any, R any](
 	t *testing.T,
 	label string,
-	evalFn func(*ffclient.GoFeatureFlag, string, ffcontext.Context, T) (R, error),
+	evalFn func(*semaphore.Client, string, ffcontext.Context, T) (R, error),
 	tests []variationCase[T, R],
 ) {
 	t.Helper()
@@ -190,7 +190,7 @@ func runVariationTests[T any, R any](
 func runVariationWithCheck[T any, R any](
 	t *testing.T,
 	label string,
-	evalFn func(*ffclient.GoFeatureFlag, string, ffcontext.Context, T) (R, error),
+	evalFn func(*semaphore.Client, string, ffcontext.Context, T) (R, error),
 	assertGot func(t *testing.T, want, got R),
 	tests []variationCase[T, R],
 ) {
@@ -201,7 +201,7 @@ func runVariationWithCheck[T any, R any](
 			t.Parallel()
 
 			var (
-				client *ffclient.GoFeatureFlag
+				client *semaphore.Client
 				logs   *slogutil.ObservedLogs
 			)
 
@@ -227,12 +227,12 @@ func runVariationWithCheck[T any, R any](
 	}
 }
 
-func TestGoFeatureFlag_BoolVariation(t *testing.T) {
+func TestClient_BoolVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[bool]
 
-	runVariationTests(t, "BoolVariation", (*ffclient.GoFeatureFlag).BoolVariation, []variationCase[bool, bool]{
+	runVariationTests(t, "BoolVariation", (*semaphore.Client).BoolVariation, []variationCase[bool, bool]{
 		{
 			name: callVariationBeforeInit,
 			args: args{
@@ -910,13 +910,13 @@ func boolDetailsFallbackRows() []variationCase[bool, model.VariationResult[bool]
 	}
 }
 
-func TestGoFeatureFlag_BoolVariationDetails(t *testing.T) {
+func TestClient_BoolVariationDetails(t *testing.T) {
 	t.Parallel()
 
 	runVariationTests(
 		t,
 		boolVariationDetails,
-		(*ffclient.GoFeatureFlag).BoolVariationDetails,
+		(*semaphore.Client).BoolVariationDetails,
 		slices.Concat(
 			boolDetailsRows(),
 			boolDetailsRuleMetadataRows(),
@@ -925,7 +925,7 @@ func TestGoFeatureFlag_BoolVariationDetails(t *testing.T) {
 	)
 }
 
-func TestGoFeatureFlag_Float64Variation(t *testing.T) {
+func TestClient_Float64Variation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[float64]
@@ -937,7 +937,7 @@ func TestGoFeatureFlag_Float64Variation(t *testing.T) {
 	runVariationWithCheck(
 		t,
 		"Float64Variation",
-		(*ffclient.GoFeatureFlag).Float64Variation,
+		(*semaphore.Client).Float64Variation,
 		assertFloat64,
 		[]variationCase[float64, float64]{
 			{
@@ -1471,18 +1471,18 @@ func float64DetailsMoreRows() []variationCase[float64, model.VariationResult[flo
 	}
 }
 
-func TestGoFeatureFlag_Float64VariationDetails(t *testing.T) {
+func TestClient_Float64VariationDetails(t *testing.T) {
 	t.Parallel()
 
 	runVariationTests(
 		t,
 		"Float64VariationDetails",
-		(*ffclient.GoFeatureFlag).Float64VariationDetails,
+		(*semaphore.Client).Float64VariationDetails,
 		slices.Concat(float64DetailsRows(), float64DetailsMoreRows()),
 	)
 }
 
-func TestGoFeatureFlag_JSONArrayVariation(t *testing.T) {
+func TestClient_JSONArrayVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[[]any]
@@ -1494,7 +1494,7 @@ func TestGoFeatureFlag_JSONArrayVariation(t *testing.T) {
 	runVariationWithCheck(
 		t,
 		jsonArrayVariation,
-		(*ffclient.GoFeatureFlag).JSONArrayVariation,
+		(*semaphore.Client).JSONArrayVariation,
 		assertJSONArray,
 		[]variationCase[[]any, []any]{
 			{
@@ -2004,18 +2004,18 @@ func jsonArrayDetailsMoreRows() []variationCase[[]any, model.VariationResult[[]a
 	}
 }
 
-func TestGoFeatureFlag_JSONArrayVariationDetails(t *testing.T) {
+func TestClient_JSONArrayVariationDetails(t *testing.T) {
 	t.Parallel()
 
 	runVariationTests(
 		t,
 		jsonArrayVariation,
-		(*ffclient.GoFeatureFlag).JSONArrayVariationDetails,
+		(*semaphore.Client).JSONArrayVariationDetails,
 		slices.Concat(jsonArrayDetailsRows(), jsonArrayDetailsMoreRows()),
 	)
 }
 
-func TestGoFeatureFlag_JSONVariation(t *testing.T) {
+func TestClient_JSONVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[map[string]any]
@@ -2023,7 +2023,7 @@ func TestGoFeatureFlag_JSONVariation(t *testing.T) {
 	runVariationTests(
 		t,
 		"JSONVariation",
-		(*ffclient.GoFeatureFlag).JSONVariation,
+		(*semaphore.Client).JSONVariation,
 		[]variationCase[map[string]any, map[string]any]{
 			{
 				name: callVariationBeforeInit,
@@ -2235,7 +2235,7 @@ func TestGoFeatureFlag_JSONVariation(t *testing.T) {
 		})
 }
 
-func TestGoFeatureFlag_JSONVariationDetails(t *testing.T) {
+func TestClient_JSONVariationDetails(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
@@ -2421,7 +2421,7 @@ func TestGoFeatureFlag_JSONVariationDetails(t *testing.T) {
 			t.Parallel()
 
 			var (
-				client *ffclient.GoFeatureFlag
+				client *semaphore.Client
 				logs   *slogutil.ObservedLogs
 			)
 
@@ -2447,12 +2447,12 @@ func TestGoFeatureFlag_JSONVariationDetails(t *testing.T) {
 	}
 }
 
-func TestGoFeatureFlag_StringVariation(t *testing.T) {
+func TestClient_StringVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[string]
 
-	runVariationTests(t, "StringVariation", (*ffclient.GoFeatureFlag).StringVariation, []variationCase[string, string]{
+	runVariationTests(t, "StringVariation", (*semaphore.Client).StringVariation, []variationCase[string, string]{
 		{
 			name: callVariationBeforeInit,
 			args: args{
@@ -2694,7 +2694,7 @@ func TestGoFeatureFlag_StringVariation(t *testing.T) {
 	})
 }
 
-func TestGoFeatureFlag_StringVariationDetails(t *testing.T) {
+func TestClient_StringVariationDetails(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
@@ -2880,7 +2880,7 @@ func TestGoFeatureFlag_StringVariationDetails(t *testing.T) {
 			t.Parallel()
 
 			var (
-				client *ffclient.GoFeatureFlag
+				client *semaphore.Client
 				logs   *slogutil.ObservedLogs
 			)
 
@@ -2906,12 +2906,12 @@ func TestGoFeatureFlag_StringVariationDetails(t *testing.T) {
 	}
 }
 
-func TestGoFeatureFlag_IntVariation(t *testing.T) {
+func TestClient_IntVariation(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[int]
 
-	runVariationTests(t, intVariation, (*ffclient.GoFeatureFlag).IntVariation, []variationCase[int, int]{
+	runVariationTests(t, intVariation, (*semaphore.Client).IntVariation, []variationCase[int, int]{
 		{
 			name: callVariationBeforeInit,
 			args: args{
@@ -3154,7 +3154,7 @@ func TestGoFeatureFlag_IntVariation(t *testing.T) {
 	})
 }
 
-func TestGoFeatureFlag_IntVariationDetails(t *testing.T) {
+func TestClient_IntVariationDetails(t *testing.T) {
 	t.Parallel()
 
 	type args = variationArgs[int]
@@ -3162,7 +3162,7 @@ func TestGoFeatureFlag_IntVariationDetails(t *testing.T) {
 	runVariationTests(
 		t,
 		intVariation,
-		(*ffclient.GoFeatureFlag).IntVariationDetails,
+		(*semaphore.Client).IntVariationDetails,
 		[]variationCase[int, model.VariationResult[int]]{
 			{
 				name: getDefaultValueIf,
@@ -3688,7 +3688,7 @@ func rawVariationRuleRows() []variationCase[any, model.RawVarResult] {
 	}
 }
 
-func TestGoFeatureFlag_RawVariation(t *testing.T) {
+func TestClient_RawVariation(t *testing.T) {
 	t.Parallel()
 
 	assertRaw := func(t *testing.T, want, got model.RawVarResult) {
@@ -3698,7 +3698,7 @@ func TestGoFeatureFlag_RawVariation(t *testing.T) {
 	runVariationWithCheck(
 		t,
 		"RawVariation",
-		(*ffclient.GoFeatureFlag).RawVariation,
+		(*semaphore.Client).RawVariation,
 		assertRaw,
 		slices.Concat(
 			rawVariationRows(),
@@ -3748,7 +3748,7 @@ flag1:
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			goff, err := ffclient.New(&ffclient.Config{
+			goff, err := semaphore.New(&semaphore.Config{
 				PollingInterval:             500 * time.Millisecond,
 				Retriever:                   &fileretriever.Retriever{Path: path},
 				Environment:                 tt.environment,

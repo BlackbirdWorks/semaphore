@@ -1,4 +1,4 @@
-package ffclient_test
+package semaphore_test
 
 import (
 	"log/slog"
@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock/mockretriever"
@@ -26,10 +26,10 @@ func TestClient_PortLoggersCarryOnlyTheirOwnType(t *testing.T) {
 	source := mockretriever.NewInitializableRetriever("source")
 	sink := &mock.Exporter{}
 
-	client, err := ffclient.New(&ffclient.Config{
+	client, err := semaphore.New(&semaphore.Config{
 		Retriever:     source,
 		LeveledLogger: service,
-		DataExporters: []ffclient.DataExporter{{Exporter: sink}},
+		DataExporters: []semaphore.DataExporter{{Exporter: sink}},
 	})
 	require.NoError(t, err)
 

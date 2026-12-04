@@ -1,6 +1,6 @@
 # Export evaluation data
 
-Provide an [exporter](https://pkg.go.dev/github.com/blackbirdworks/semaphore/exporter/) in `ffclient.Config{}` during initialization to export flag evaluation data.
+Provide an [exporter](https://pkg.go.dev/github.com/blackbirdworks/semaphore/exporter/) in `semaphore.Config{}` during initialization to export flag evaluation data.
 
 ## Available exporters
 

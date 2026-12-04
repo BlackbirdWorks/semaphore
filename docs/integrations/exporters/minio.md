@@ -42,9 +42,9 @@ The Go module exposes `S3ClientOptions` to force path-style addressing. This wor
 awsConfig, _ := config.LoadDefaultConfig(context.Background(),
     config.WithBaseEndpoint("http://minio:9000"))
 
-ffConfig := ffclient.Config{
+ffConfig := semaphore.Config{
     // ...
-    DataExporter: ffclient.DataExporter{
+    DataExporter: semaphore.DataExporter{
         // ...
         Exporter: &s3exporterv2.Exporter{
             Format:    "json",
@@ -59,7 +59,7 @@ ffConfig := ffclient.Config{
     },
     // ...
 }
-client, err := ffclient.New(ffConfig)
+client, err := semaphore.New(ffConfig)
 defer client.Close()
 ```
 

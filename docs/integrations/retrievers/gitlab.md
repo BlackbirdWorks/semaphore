@@ -18,10 +18,10 @@ Fetch flag configurations from a file stored in a GitLab repository via the GitL
 
 ## Configure the Go module
 
-Add the retriever to `ffclient.Config{}`:
+Add the retriever to `semaphore.Config{}`:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &gitlabretriever.Retriever{
         RepositorySlug: "your-org/your-repo",

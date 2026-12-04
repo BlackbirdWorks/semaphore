@@ -19,7 +19,7 @@ kubectl create configmap semaphore --from-file=flags.yaml
 
 ## Configure the Go module
 
-Add the retriever to `ffclient.Config{}`:
+Add the retriever to `semaphore.Config{}`:
 
 ```go
 import (
@@ -27,7 +27,7 @@ import (
 )
 // ...
 k8sConfig, _ := restclient.InClusterConfig()
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &k8sretriever.Retriever{
         Namespace:     "default",

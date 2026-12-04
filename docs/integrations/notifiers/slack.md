@@ -38,10 +38,10 @@ notifiers:
 
 ## Configure the Go module
 
-Add `&slacknotifier.Notifier` to `ffclient.Config.Notifiers`:
+Add `&slacknotifier.Notifier` to `semaphore.Config.Notifiers`:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     // ...
     Notifiers: []notifier.Notifier{
         &slacknotifier.Notifier{

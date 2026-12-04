@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
@@ -133,7 +133,7 @@ func TestEquivalence_SingleEvaluation(t *testing.T) {
 
 // compareSingle evaluates one flag with every typed call and the raw call, through both, and compares.
 func compareSingle(
-	t *testing.T, legacy *ffclient.GoFeatureFlag, eval *flagruntime.Evaluator, set *flagruntime.FlagSet,
+	t *testing.T, legacy *semaphore.Client, eval *flagruntime.Evaluator, set *flagruntime.FlagSet,
 	name string, ctx ffcontext.Context,
 ) {
 	t.Helper()

@@ -25,17 +25,17 @@ import (
     "time"
 
     "github.com/blackbirdworks/semaphore/exporter/pubsubexporterv2"
-    "github.com/blackbirdworks/semaphore/ffclient"
+    "github.com/blackbirdworks/semaphore"
     "github.com/blackbirdworks/semaphore/retriever/httpretriever"
 )
 
 func main() {
-    config := ffclient.Config{
+    config := semaphore.Config{
         PollingInterval: 3 * time.Second,
         Retriever: &httpretriever.Retriever{
             URL: "https://example.com/flags.yaml",
         },
-        DataExporter: ffclient.DataExporter{
+        DataExporter: semaphore.DataExporter{
             FlushInterval:    10 * time.Second,
             MaxEventInMemory: 1000,
             Exporter: &pubsubexporterv2.Exporter{
@@ -45,7 +45,7 @@ func main() {
         },
     }
 
-    client, err := ffclient.New(config)
+    client, err := semaphore.New(config)
     if err != nil {
         log.Fatal(err)
     }
@@ -64,9 +64,9 @@ import (
     "google.golang.org/api/option"
 )
 
-config := ffclient.Config{
+config := semaphore.Config{
     // ... other config
-    DataExporter: ffclient.DataExporter{
+    DataExporter: semaphore.DataExporter{
         Exporter: &pubsubexporterv2.Exporter{
             ProjectID: "my-gcp-project-id",
             Topic:     "feature-flag-events",

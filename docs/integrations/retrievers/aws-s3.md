@@ -10,11 +10,11 @@ Load flag configurations from an AWS S3 bucket. Point to a single file with `ite
 
 ## Configure the Go module
 
-Add the retriever to `ffclient.Config{}` using [`s3retrieverv2`](https://pkg.go.dev/github.com/blackbirdworks/semaphore/retriever/s3retrieverv2) (`aws-sdk-go-v2`):
+Add the retriever to `semaphore.Config{}` using [`s3retrieverv2`](https://pkg.go.dev/github.com/blackbirdworks/semaphore/retriever/s3retrieverv2) (`aws-sdk-go-v2`):
 
 ```go
 awsConfig, _ := config.LoadDefaultConfig(context.Background())
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &s3retrieverv2.Retriever{
         Bucket:    "my-featureflag-bucket",
