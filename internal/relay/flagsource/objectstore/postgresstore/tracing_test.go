@@ -151,7 +151,16 @@ func TestPostgresStore_Tracing(t *testing.T) {
 				assert.NotContains(t, attrs, key, "the statement, its parameters and the user are not recorded")
 			}
 
-			assertNoSpanText(t, exporter, secretMarker, password, "permission denied", "postgres://", "reader", "flag_name")
+			assertNoSpanText(
+				t,
+				exporter,
+				secretMarker,
+				password,
+				"permission denied",
+				"postgres://",
+				"reader",
+				"flag_name",
+			)
 		})
 	}
 

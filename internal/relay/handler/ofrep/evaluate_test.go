@@ -1037,6 +1037,23 @@ type evaluateResponse struct {
 	Reason   string         `json:"reason"`
 }
 
+// requireRaceRunsClean checks that every worker ran every round, without an error, and that every evaluation was
+// answered with a 200.
+func requireRaceRunsClean(t *testing.T, evalResults [][]int, evalErrs, pollErrs [][]error) {
+	t.Helper()
+
+	for worker := range raceWorkers {
+		require.Len(t, evalResults[worker], raceRounds)
+		require.Len(t, pollErrs[worker], raceRounds)
+
+		for round := range raceRounds {
+			require.NoError(t, evalErrs[worker][round])
+			require.NoError(t, pollErrs[worker][round])
+			require.Equal(t, http.StatusOK, evalResults[worker][round])
+		}
+	}
+}
+
 func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 	t.Parallel()
 
@@ -1155,16 +1172,7 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 			close(start)
 			wg.Wait()
 
-			for worker := range raceWorkers {
-				require.Len(t, evalResults[worker], raceRounds)
-				require.Len(t, pollErrs[worker], raceRounds)
-
-				for round := range raceRounds {
-					require.NoError(t, evalErrs[worker][round])
-					require.NoError(t, pollErrs[worker][round])
-					require.Equal(t, http.StatusOK, evalResults[worker][round])
-				}
-			}
+			requireRaceRunsClean(t, evalResults, evalErrs, pollErrs)
 
 			// the provider-facing response is unchanged: the cacheable keys are in the metadata.
 			rec, err := evaluate()

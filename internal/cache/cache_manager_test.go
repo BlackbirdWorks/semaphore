@@ -836,15 +836,15 @@ func readCompleteCache(t *testing.T, mgr *cache.Manager, wantFlags int, mayFail 
 	f, err := mgr.GetFlag(flagOne)
 	if err == nil {
 		assert.NotNil(t, f)
-	} else if !mayFail && !assert.NoError(t, err) {
-		return
+	} else if !mayFail {
+		assert.Fail(t, "get the flag", "%v", err)
 	}
 
 	all, err := mgr.AllFlags()
 	if err == nil {
 		assert.Len(t, all, wantFlags)
 	} else if !mayFail {
-		assert.NoError(t, err)
+		assert.Fail(t, "get all the flags", "%v", err)
 	}
 }
 

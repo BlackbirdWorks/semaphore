@@ -864,19 +864,7 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 
 				rig.awaitReady(t)
 
-				// the user cannot write, and can read what the line says
-				for cmd, wantOK := range map[string][]string{
-					"SET aud x": nil, "SADD aud x": nil, "DEL aud": nil, "FLUSHALL": nil, "CONFIG GET *": nil,
-					"SMISMEMBER aud alice": {"OK"}, "GET snap-version": {"OK"},
-				} {
-					res := aclDryRun(t, store, "relay", cmd)
-
-					if wantOK != nil {
-						assert.Equal(t, "OK", res, cmd)
-					} else {
-						assert.Contains(t, res, "no permissions", cmd)
-					}
-				}
+				assertRelayCannotWrite(t, store)
 			})
 
 			for _, removed := range acl.line {
@@ -925,6 +913,24 @@ func grantACL(tb testing.TB, store *valkeyStore, user string, commands []string)
 	args := append([]string{user, "on", ">pw", "~*", "-@all"}, commands...)
 	cmd := store.client.B().Arbitrary("ACL", "SETUSER").Args(args...).Build()
 	require.NoError(tb, store.client.Do(tb.Context(), cmd).Error())
+}
+
+// assertRelayCannotWrite checks that the user cannot write, and can read what the line says.
+func assertRelayCannotWrite(t *testing.T, store *valkeyStore) {
+	t.Helper()
+
+	for cmd, wantOK := range map[string][]string{
+		"SET aud x": nil, "SADD aud x": nil, "DEL aud": nil, "FLUSHALL": nil, "CONFIG GET *": nil,
+		"SMISMEMBER aud alice": {"OK"}, "GET snap-version": {"OK"},
+	} {
+		res := aclDryRun(t, store, "relay", cmd)
+
+		if wantOK != nil {
+			assert.Equal(t, "OK", res, cmd)
+		} else {
+			assert.Contains(t, res, "no permissions", cmd)
+		}
+	}
 }
 
 // aclDryRun asks the store whether the user may run the command (ACL DRYRUN).

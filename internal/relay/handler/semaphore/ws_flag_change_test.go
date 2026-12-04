@@ -499,7 +499,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			websocketService.BroadcastFlagChanges("flagsetB", diff(tt.wantAbsentFlag))
 			websocketService.BroadcastFlagChanges(fixtures.FlagsetCamel, diff(tt.wantFlag))
 
-			awaitFlagMessage(t, waitCtx, msgs, tt.wantFlag, tt.wantAbsentFlag)
+			awaitFlagMessage(waitCtx, t, msgs, tt.wantFlag, tt.wantAbsentFlag)
 		})
 	}
 }
@@ -525,7 +525,7 @@ func pumpMessages(wsConn *websocket.Conn) <-chan string {
 }
 
 // awaitFlagMessage reads messages until one names the wanted flag. No message may name the absent flag.
-func awaitFlagMessage(t *testing.T, ctx context.Context, msgs <-chan string, wantFlag, absentFlag string) {
+func awaitFlagMessage(ctx context.Context, t *testing.T, msgs <-chan string, wantFlag, absentFlag string) {
 	t.Helper()
 
 	for {

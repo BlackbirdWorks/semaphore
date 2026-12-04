@@ -302,6 +302,16 @@ func defaultMatches(row *pageRow, key *schemadoc.Key) bool {
 	return strings.Contains(strings.ReplaceAll(row.def, "`", ""), key.Default)
 }
 
+// rowKeyPath is the path in the schema of a key of a row: below the prefix of the row when the schema has it there,
+// else the key as it is.
+func rowKeyPath(schema map[string]schemadoc.Key, prefix, token string) string {
+	if _, found := schema[prefix+"."+token]; prefix != "" && found {
+		return prefix + "." + token
+	}
+
+	return token
+}
+
 // Every key of the bootstrap schema is on the bootstrap reference page, and every key of the page is in the schema.
 // An object that has documented keys below it needs no row of its own. The type of a row is a type of the schema, and
 // the default of a row holds the default that the schema states.
@@ -322,10 +332,7 @@ func TestBootstrapPageListsEveryKey(t *testing.T) {
 
 	for _, row := range pageRows(string(read(t, bootstrapPage))) {
 		for _, token := range row.keys {
-			path := token
-			if _, found := schema[row.prefix+"."+token]; row.prefix != "" && found {
-				path = row.prefix + "." + token
-			}
+			path := rowKeyPath(schema, row.prefix, token)
 
 			key, found := schema[path]
 			if !found {

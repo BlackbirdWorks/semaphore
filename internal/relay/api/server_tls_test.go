@@ -848,6 +848,15 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 // flagSetKey is the key of the flag set of the tests.
 const flagSetKey = "flagset-key"
 
+// withQueryKey adds the key to the target as the apiKey query parameter, for the endpoints that read it from there.
+func withQueryKey(target, key string, keyInQuery bool) string {
+	if keyInQuery {
+		return target + apiKeyQuery + url.QueryEscape(key)
+	}
+
+	return target
+}
+
 // sendWithKey sends the request with the key in the header, or in the target when the endpoint reads it from the
 // query, and returns the status and the body.
 func sendWithKey(t *testing.T, method, target, body, key string, keyInQuery bool) (int, string) {
@@ -974,14 +983,12 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 					t.Skip("a stream stays open when the key is accepted")
 				}
 
-				target := baseURL + endpoint.path
+				origin := baseURL
 				if endpoint.ops {
-					target = opsURL + endpoint.path
+					origin = opsURL
 				}
 
-				if endpoint.keyInQuery {
-					target += apiKeyQuery + url.QueryEscape(keyCase.key)
-				}
+				target := withQueryKey(origin+endpoint.path, keyCase.key, endpoint.keyInQuery)
 
 				status, body := sendWithKey(t, endpoint.method, target, endpoint.body, keyCase.key, endpoint.keyInQuery)
 

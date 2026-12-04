@@ -267,6 +267,33 @@ func liveHeap() uint64 {
 	return stats.HeapAlloc
 }
 
+// sendRefused sends one request with the key to the endpoint, and returns the status.
+func sendRefused(
+	t *testing.T, handler http.Handler, sink *sinkWriter, endpoint *refusalEndpoint, key string, body []byte,
+) int {
+	t.Helper()
+
+	req := httptest.NewRequestWithContext(t.Context(), endpoint.method, endpoint.path, http.NoBody)
+	// the host is the client's too: every request has its own.
+	req.Host = "h" + key + ".example"
+	if endpoint.keyInQuery {
+		req.URL.RawQuery = "apiKey=" + key
+	} else {
+		req.Header.Set(xAPIKey, key)
+	}
+
+	if endpoint.method == http.MethodPost {
+		req.Header.Set("Content-Type", "application/json")
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		req.ContentLength = int64(len(body))
+	}
+
+	sink.reset()
+	handler.ServeHTTP(sink, req)
+
+	return sink.status
+}
+
 // A flood of requests with distinct wrong keys, some with a 1 MiB body, next to valid requests: the valid requests
 // are served, the number of series of the metrics does not grow, and the live heap after a collection stays within
 // maxGrowth of what it was after the warm-up. It is not parallel on purpose (t.Chdir): the heap is a process-wide
@@ -289,27 +316,7 @@ func TestBadKey_Flood(t *testing.T) {
 	endpoints := refusalEndpoints()
 
 	send := func(sink *sinkWriter, endpoint refusalEndpoint, key string, body []byte) int {
-		target := endpoint.path
-
-		req := httptest.NewRequestWithContext(t.Context(), endpoint.method, target, http.NoBody)
-		// the host is the client's too: every request has its own.
-		req.Host = "h" + key + ".example"
-		if endpoint.keyInQuery {
-			req.URL.RawQuery = "apiKey=" + key
-		} else {
-			req.Header.Set(xAPIKey, key)
-		}
-
-		if endpoint.method == http.MethodPost {
-			req.Header.Set("Content-Type", "application/json")
-			req.Body = io.NopCloser(bytes.NewReader(body))
-			req.ContentLength = int64(len(body))
-		}
-
-		sink.reset()
-		handler.ServeHTTP(sink, req)
-
-		return sink.status
+		return sendRefused(t, handler, sink, &endpoint, key, body)
 	}
 
 	flood := func(from, until int) {

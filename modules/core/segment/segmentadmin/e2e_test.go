@@ -241,7 +241,8 @@ func e2eEncoding(t *testing.T, back *backend) {
 
 // pingUntil pings the store until stop is closed or a ping fails, and records the longest wait of a ping.
 func pingUntil(
-	ctx context.Context, store segmentadmin.Store, stop <-chan struct{}, pings, slowest *atomic.Int64, failed *firstError,
+	ctx context.Context, store segmentadmin.Store, stop <-chan struct{},
+	pings, slowest *atomic.Int64, failed *firstError,
 ) {
 	for {
 		select {
@@ -448,6 +449,30 @@ const (
 	rowsTheir = memberTheirs
 )
 
+// importRows imports size rows with a batch of one and the token of the protocol; onLine runs for each line read.
+func importRows(
+	t *testing.T, store segmentadmin.Store, target *segmentadmin.Target, onLine func(line int), size int,
+	opts segmentadmin.ImportOptions,
+) error {
+	t.Helper()
+
+	opts.Token = rowsToken
+	opts.BatchSize = 1
+
+	_, err := segmentadmin.Import(
+		t.Context(),
+		store,
+		target,
+		newReader(t, &idSource{prefix: "row", n: size, onLine: onLine}),
+		opts,
+	)
+	if err != nil {
+		return fmt.Errorf("import: %w", err)
+	}
+
+	return nil
+}
+
 // e2eProtocol runs the rows of the protocol on the real store: the live set is never touched unless the swap condition
 // holds, and a run never removes the keys or the lock of another run.
 func e2eProtocol(t *testing.T, back *backend) {
@@ -479,21 +504,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 	}
 
 	run := func(onLine func(line int), size int, opts segmentadmin.ImportOptions) error {
-		opts.Token = rowsToken
-		opts.BatchSize = 1
-
-		_, err := segmentadmin.Import(
-			ctx,
-			back.store,
-			target,
-			newReader(t, &idSource{prefix: "row", n: size, onLine: onLine}),
-			opts,
-		)
-		if err != nil {
-			return fmt.Errorf("import: %w", err)
-		}
-
-		return nil
+		return importRows(t, back.store, target, onLine, size, opts)
 	}
 
 	t.Run("a temporary key that expires between batches is not swapped in", func(t *testing.T) {

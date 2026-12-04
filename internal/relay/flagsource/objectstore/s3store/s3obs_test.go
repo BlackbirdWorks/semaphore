@@ -103,12 +103,12 @@ func TestS3Store_Spans(t *testing.T) {
 		{
 			name: "GetObject retried once is still one span", wantSpan: spanGet,
 			steps: []httpStep{{status: 500, body: internalXML}, okAnswer(flagContent)},
-			call: callGet,
+			call:  callGet,
 		},
 		{
 			name: "ListObjectsV2", wantSpan: "S3.ListObjectsV2",
 			steps: []httpStep{{status: 200, body: xmlHead + `<ListBucketResult></ListBucketResult>`}},
-			call: callList,
+			call:  callList,
 		},
 		{
 			name: "HeadObject", wantSpan: "S3.HeadObject", steps: []httpStep{okAnswer("")},
@@ -117,7 +117,7 @@ func TestS3Store_Spans(t *testing.T) {
 		{
 			name: "a denied request ends its span with an error", wantSpan: spanGet, wantErr: true,
 			steps: []httpStep{{status: 403, body: deniedXML}},
-			call: callGet,
+			call:  callGet,
 		},
 	}
 

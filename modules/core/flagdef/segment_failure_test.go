@@ -110,6 +110,49 @@ func TestSegmentFailureMatrix(t *testing.T) {
 		},
 	}
 
+	for _, tt := range tests {
+		for _, cell := range matrixCells() {
+			name := tt.name + "/" + cell.format + "/rule " + cell.ruleMode + "/segment " + string(cell.policy)
+
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+
+				svc, flag := matrixFlag(t, cell.policy, cell.query, cell.onError)
+
+				var provider segment.Provider
+				if tt.provider != nil {
+					provider = &recordingProvider{inner: tt.provider}
+				}
+
+				_, details := flag.Value("f", ffcontext.NewEvaluationContext(keyAlice),
+					flagdef.Context{Service: svc, Segments: provider, RequestContext: tt.reqCtx})
+
+				wantVariant, wantReason := matrixWantOutcome(cell.policy, cell.onError)
+
+				assert.Equal(t, wantVariant, details.Variant)
+				assert.Equal(t, wantReason, details.Reason)
+				assert.Equal(t, tt.wantStatus, details.SegmentStatus)
+				assert.False(t, details.Cacheable, "a value that could not read the store is not cacheable")
+
+				if rec, ok := provider.(*recordingProvider); ok {
+					assert.Equal(t, tt.wantCalls, rec.calls)
+				}
+			})
+		}
+	}
+}
+
+// matrixCell is one cell of the matrix next to each provider failure: the query format, the on-error mode of the
+// rule (nil when unset) and the on-error policy of the segment.
+type matrixCell struct {
+	onError  *string
+	format   string
+	query    string
+	ruleMode string
+	policy   segment.OnError
+}
+
+func matrixCells() []matrixCell {
 	formats := map[string]string{formatNikunjy: nikunjyInclude, formatJSON: jsonInclude}
 	ruleModes := map[string]*string{
 		"unset":          nil,
@@ -118,40 +161,19 @@ func TestSegmentFailureMatrix(t *testing.T) {
 	}
 	policies := []segment.OnError{segment.OnErrorUnknown, segment.OnErrorNotMember, segment.OnErrorMember}
 
-	for _, tt := range tests {
-		for format, query := range formats {
-			for ruleMode, onError := range ruleModes {
-				for _, policy := range policies {
-					name := tt.name + "/" + format + "/rule " + ruleMode + "/segment " + string(policy)
+	cells := make([]matrixCell, 0, len(formats)*len(ruleModes)*len(policies))
 
-					t.Run(name, func(t *testing.T) {
-						t.Parallel()
-
-						svc, flag := matrixFlag(t, policy, query, onError)
-
-						var provider segment.Provider
-						if tt.provider != nil {
-							provider = &recordingProvider{inner: tt.provider}
-						}
-
-						_, details := flag.Value("f", ffcontext.NewEvaluationContext(keyAlice),
-							flagdef.Context{Service: svc, Segments: provider, RequestContext: tt.reqCtx})
-
-						wantVariant, wantReason := matrixWantOutcome(policy, onError)
-
-						assert.Equal(t, wantVariant, details.Variant)
-						assert.Equal(t, wantReason, details.Reason)
-						assert.Equal(t, tt.wantStatus, details.SegmentStatus)
-						assert.False(t, details.Cacheable, "a value that could not read the store is not cacheable")
-
-						if rec, ok := provider.(*recordingProvider); ok {
-							assert.Equal(t, tt.wantCalls, rec.calls)
-						}
-					})
-				}
+	for format, query := range formats {
+		for ruleMode, onError := range ruleModes {
+			for _, policy := range policies {
+				cells = append(cells, matrixCell{
+					onError: onError, format: format, query: query, ruleMode: ruleMode, policy: policy,
+				})
 			}
 		}
 	}
+
+	return cells
 }
 
 // matrixFlag builds the flag of the matrix: the rule with its own on-error mode over the segment with the policy.

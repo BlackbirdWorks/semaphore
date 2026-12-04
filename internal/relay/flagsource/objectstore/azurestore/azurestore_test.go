@@ -474,17 +474,17 @@ func (h *headerSink) all() []string {
 	return append([]string(nil), h.traceparent...)
 }
 
-// lastClientSpan is the last ended span of the client kind, nil when there is none.
-func lastClientSpan(sink *tracetest.SpanRecorder) sdktrace.ReadOnlySpan {
-	var client sdktrace.ReadOnlySpan
+// clientSpans are the ended spans of the client kind.
+func clientSpans(sink *tracetest.SpanRecorder) []sdktrace.ReadOnlySpan {
+	var clients []sdktrace.ReadOnlySpan
 
 	for _, span := range sink.Ended() {
 		if span.SpanKind() == trace.SpanKindClient {
-			client = span
+			clients = append(clients, span)
 		}
 	}
 
-	return client
+	return clients
 }
 
 // assertNoAttributeHolds checks that no attribute of any ended span contains the secret.
@@ -562,9 +562,11 @@ func TestAzureStore_Tracing(t *testing.T) {
 				return
 			}
 
-			client := lastClientSpan(sink)
+			clients := clientSpans(sink)
 
-			require.NotNil(t, client, "the request has a client span")
+			require.NotEmpty(t, clients, "the request has a client span")
+
+			client := clients[len(clients)-1]
 			assert.Equal(t, parent.SpanContext().SpanID(), client.Parent().SpanID())
 			assert.Equal(t, tt.wantStatus, client.Status().Code)
 

@@ -92,21 +92,26 @@ func (h *faultHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.Pr
 
 		err := next(ctx, cmds)
 
-		for _, cmd := range cmds {
-			args := cmd.Args()
-			if len(args) < 2 {
-				continue
-			}
-
-			key := keyOf(args)
-			for seg := range failSeg {
-				if strings.Contains(key, seg) {
-					cmd.SetErr(errInjected)
-				}
-			}
-		}
+		failCommands(cmds, failSeg)
 
 		return err
+	}
+}
+
+// failCommands fails the commands whose key names one of the segments.
+func failCommands(cmds []redis.Cmder, failSeg map[string]bool) {
+	for _, cmd := range cmds {
+		args := cmd.Args()
+		if len(args) < 2 {
+			continue
+		}
+
+		key := keyOf(args)
+		for seg := range failSeg {
+			if strings.Contains(key, seg) {
+				cmd.SetErr(errInjected)
+			}
+		}
 	}
 }
 

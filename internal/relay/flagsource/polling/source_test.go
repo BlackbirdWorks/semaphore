@@ -730,9 +730,11 @@ func TestSource_Poll_Tracing(t *testing.T) {
 
 			ended := sink.Ended()
 
-			parent := lastSpanNamed(ended, spanPoll)
+			passes := spansNamed(ended, spanPoll)
 
-			require.NotNil(t, parent, "a pass has a span")
+			require.NotEmpty(t, passes, "a pass has a span")
+
+			parent := passes[len(passes)-1]
 			assert.Equal(t, trace.SpanKindInternal, parent.SpanKind())
 			assert.False(t, parent.Parent().IsValid(), "the pass is the root of its trace")
 			assert.Equal(t, tt.wantStatus, parent.Status().Code)
@@ -751,13 +753,13 @@ func TestSource_Poll_Tracing(t *testing.T) {
 	}
 }
 
-// lastSpanNamed is the last of the spans with the name, nil when there is none.
-func lastSpanNamed(ended []sdktrace.ReadOnlySpan, name string) sdktrace.ReadOnlySpan {
-	var found sdktrace.ReadOnlySpan
+// spansNamed are the spans with the name.
+func spansNamed(ended []sdktrace.ReadOnlySpan, name string) []sdktrace.ReadOnlySpan {
+	var found []sdktrace.ReadOnlySpan
 
 	for _, span := range ended {
 		if span.Name() == name {
-			found = span
+			found = append(found, span)
 		}
 	}
 
