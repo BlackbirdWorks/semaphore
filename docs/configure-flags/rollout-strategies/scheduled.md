@@ -61,7 +61,7 @@ Write every date with a time zone, in RFC 3339 form: `2030-01-01T12:00:00Z` or `
 | Unquoted TOML | A TOML date-time. Without an offset it is read in the local time zone of the relay process: always give an offset. |
 
 - A date that is not read (for example `2030-01-01T12:00:00` in YAML or JSON, with no zone) makes the relay reject the whole flag set file.
-- Why: the date decoders are the ones of GO Feature Flag, so a date form that is read there is read here, in the same zone. A progressive rollout without dates, or whose end date is not after its initial date, loads in the relay and in GO Feature Flag alike, and each evaluation of that flag fails with `error in the progressive rollout, missing params`. `semaphore-cli lint` and the validate endpoint refuse such a rollout.
+- Why: the date decoders are the ones of GO Feature Flag, so a date form that is read there is read here, in the same zone. A progressive rollout without dates, or whose end date is not after its initial date, loads in the relay and in GO Feature Flag alike, and each evaluation of that flag fails with `error in the progressive rollout, missing params`. The relay does not refuse such a rollout either: it counts it in the `warnings` of the flag file in `/info`, so fix the dates when that count is not zero.
 - For a YAML file the rejection message of the relay gives the line of the problem. `semaphore-cli lint` shows the decoder error.
 
 ## When the change reaches your clients

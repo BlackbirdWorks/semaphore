@@ -1,6 +1,7 @@
 package flagdef
 
 import (
+	"strconv"
 	"time"
 )
 
@@ -55,4 +56,39 @@ func (p *ProgressiveRolloutStep) mergeStep(updatedStep *ProgressiveRolloutStep) 
 	if updatedStep.Percentage != nil {
 		p.Percentage = updatedStep.Percentage
 	}
+}
+
+// rulesWarnings lists the progressive rollouts of the default rule and of the targeting rules of the flag whose end date
+// is not after the initial date, with the path of the rule (prefix is the path of a scheduled step, with its dot).
+// GO Feature Flag accepts such a rollout, and each evaluation of the rule fails; the texts hold no flag content.
+func (f *InternalFlag) rulesWarnings(prefix string) []string {
+	var out []string
+
+	out = appendReversedRollout(out, prefix+"defaultRule", f.DefaultRule)
+
+	if f.Rules == nil {
+		return out
+	}
+
+	for i := range *f.Rules {
+		out = appendReversedRollout(out, prefix+"targeting["+strconv.Itoa(i)+"]", &(*f.Rules)[i])
+	}
+
+	return out
+}
+
+// appendReversedRollout adds the text of a progressive rollout whose end date is not after the initial date. A rollout
+// that leaves a date out is not judged: a scheduled step may inherit it from the rule it updates.
+func appendReversedRollout(out []string, where string, rule *Rule) []string {
+	if rule == nil || rule.ProgressiveRollout == nil {
+		return out
+	}
+
+	initial, end := rule.ProgressiveRollout.Initial, rule.ProgressiveRollout.End
+	if initial == nil || end == nil || initial.Date == nil || end.Date == nil || end.Date.After(*initial.Date) {
+		return out
+	}
+
+	return append(out, where+".progressiveRollout: the end date is not after the initial date: "+
+		"the rule has no rollout to follow and its evaluation fails")
 }

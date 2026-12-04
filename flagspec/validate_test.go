@@ -571,7 +571,7 @@ func TestValidateFlagsRollouts(t *testing.T) {
 			},
 		},
 		{
-			name: "progressive with reversed dates and undeclared variation",
+			name: "progressive with reversed percentages and an undeclared variation",
 			mutate: func(flags flagspec.Flags) {
 				edit(flags, func(x *flagspec.Flag) {
 					x.Targeting = []flagspec.Rule{
@@ -596,8 +596,30 @@ func TestValidateFlagsRollouts(t *testing.T) {
 					"f",
 					"f.targeting[0].progressiveRollout.end.variation",
 				),
-				flagProblem(flagspec.CodeInvalidValue, "f", "f.targeting[0].progressiveRollout.end.date"),
 				flagProblem(flagspec.CodeInvalidValue, "f", "f.targeting[0].progressiveRollout.end.percentage"),
+			},
+		},
+		{
+			// GO Feature Flag has no check of the order of the dates: the rule has no rollout to follow and an
+			// evaluation of it fails; the engine warns about it
+			name: "progressive with an end date that is not after the initial one is accepted",
+			mutate: func(flags flagspec.Flags) {
+				edit(flags, func(x *flagspec.Flag) {
+					x.Targeting = []flagspec.Rule{
+						{Query: new(queryXEq1), ProgressiveRollout: &flagspec.ProgressiveRollout{
+							Initial: &flagspec.ProgressiveRolloutStep{
+								Variation:  new("a"),
+								Date:       fixtureTime(2),
+								Percentage: new(10.0),
+							},
+							End: &flagspec.ProgressiveRolloutStep{
+								Variation:  new("b"),
+								Date:       fixtureTime(1),
+								Percentage: new(50.0),
+							},
+						}},
+					}
+				})
 			},
 		},
 		{

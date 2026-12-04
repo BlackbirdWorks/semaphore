@@ -344,9 +344,8 @@ func validateAPIKeys(probs *problems, owner entry, path string, set *FlagSet, ke
 // ValidateFlags checks a flag file with the structural rules of the engine's own validation, so that a flag
 // accepted here is not dropped when the relay loads it: variations present, not null and all of one type, a
 // default rule, enabled targeting rules with a query and an outcome, declared variations, valid percentages
-// (finite, not negative, a non-zero sum), complete progressive rollouts (both steps, variations, dates in
-// order), and the same checks on scheduled steps (whose rules may be partial updates of a named rule). A
-// disabled targeting rule is not checked. It does not compile queries; the engine does.
+// (finite, not negative, a non-zero sum), complete progressive rollouts (both steps, variations), and the same
+// checks on scheduled steps (whose rules may be partial updates of a named rule). A disabled targeting rule is not checked. It does not compile queries; the engine does.
 //
 // Problems have Kind EntryFlag and the flag name in Name, so a caller can keep the good flags.
 func ValidateFlags(flags Flags) error {
@@ -624,11 +623,9 @@ func (c *flagCheck) progressive(path string, rollout *ProgressiveRollout, partia
 	c.rolloutStep(path+".initial", rollout.Initial, partial)
 	c.rolloutStep(path+".end", rollout.End, partial)
 
+	// An end date that is not after the initial one is accepted, as GO Feature Flag accepts it: the rule then has no
+	// rollout to follow and an evaluation of it fails. The engine warns about it when it validates the flag.
 	initial, end := rollout.Initial, rollout.End
-	if initial.Date != nil && end.Date != nil && !end.Date.After(*initial.Date) {
-		c.probs.addf(c.owner, CodeInvalidValue, path+".end.date", "must be after the initial date")
-	}
-
 	if initial.Percentage != nil && end.Percentage != nil && *end.Percentage < *initial.Percentage {
 		c.probs.addf(c.owner, CodeInvalidValue, path+".end.percentage", "must not be lower than the initial percentage")
 	}
