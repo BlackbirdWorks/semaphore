@@ -489,12 +489,13 @@ func (c *Consumer) decide(ctx context.Context, event *flagsource.Event) {
 	c.apply(ctx, res, invalid, now)
 }
 
-// ghosts are the flag sets of a restored state that no source has confirmed yet, while a place that may hold them
+// ghosts are the flag sets of a restored state that no source has confirmed yet, while the place that may hold them
 // cannot be listed: the version that was restored stays as it is (it holds its claims after every file that is readable
-// now). The place of a flag set file is not saved, so a restored flag set belongs to the places of the connections of
-// its flag files (to every place when it has none). Once such a place is listed and the file is not in it, the restored
-// flag set is gone, whatever other place is down. Only restored flag sets are ghosts: a file that this process served
-// and that a place reports gone is gone at once.
+// now). The cache record holds the connection of the flag set file, so a restored flag set belongs to that place. A
+// record of an older run does not: its flag set belongs to the places of the connections of its flag files (to every
+// place when it has none). Once such a place is listed and the file is not in it, the restored flag set is gone,
+// whatever other place is down; while it cannot be listed, "cannot read" is not "removed". Only restored flag sets are
+// ghosts: a file that this process served and that a place reports gone is gone at once.
 func (c *Consumer) ghosts() []*unit {
 	var out []*unit
 
@@ -524,8 +525,14 @@ func (c *Consumer) placeIsDown(vari *variant) bool {
 	conns := map[string]struct{}{}
 
 	for i := range vari.objs {
-		if conn := vari.objs[i].obj.Connection; conn != VirtualConnection {
-			conns[conn] = struct{}{}
+		obj := &vari.objs[i].obj
+
+		switch {
+		case obj.Kind == flagspec.KindFlagSets && obj.Connection != VirtualConnection:
+			// the place of the flag set file itself: the only one that can say it is gone
+			return c.connIsDown(map[string]struct{}{obj.Connection: {}})
+		case obj.Connection != VirtualConnection:
+			conns[obj.Connection] = struct{}{}
 		}
 	}
 
@@ -533,6 +540,11 @@ func (c *Consumer) placeIsDown(vari *variant) bool {
 		return true
 	}
 
+	return c.connIsDown(conns)
+}
+
+// connIsDown tells whether a place of one of the connections cannot be listed now.
+func (c *Consumer) connIsDown(conns map[string]struct{}) bool {
 	return slices.ContainsFunc(c.downScopes, func(scope flagsource.Scope) bool {
 		_, ok := conns[scope.Connection]
 
