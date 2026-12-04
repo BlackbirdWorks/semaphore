@@ -23,6 +23,9 @@ const (
 	oidBool  = 16
 )
 
+// pingStatement is what a pgx pool sends to check a connection.
+const pingStatement = "-- ping"
+
 // The SQLSTATE codes the fake sends.
 const (
 	stateSyntax        = "42601"
@@ -45,7 +48,7 @@ const (
 
 var (
 	plainStatement = regexp.MustCompile(
-		`^SELECT ` + ident + `, ` + ident + ` FROM ` + rel + `(?: WHERE ` + ident + ` = \$1)?$`,
+		`^SELECT ` + ident + `, ` + ident + ` FROM ` + rel + `(?: WHERE ` + ident + ` = \$1)?(?: ORDER BY ` + ident + `)?$`,
 	)
 	guardedStatement = regexp.MustCompile(
 		`^SELECT ` + ident + `, CASE WHEN ` + size + ` THEN NULL ELSE ` + ident + ` END, ` +
@@ -352,6 +355,14 @@ func (s *Server) answer(backend *pgproto3.Backend, conn net.Conn, query string, 
 	if !simple {
 		backend.Send(&pgproto3.ParseComplete{})
 		backend.Send(&pgproto3.BindComplete{})
+	}
+
+	if strings.TrimSpace(query) == pingStatement {
+		// the ping of a connection pool: nothing to run, and it is a comment
+		backend.Send(&pgproto3.EmptyQueryResponse{})
+		backend.Send(&pgproto3.ReadyForQuery{TxStatus: 'I'})
+
+		return backend.Flush() == nil
 	}
 
 	req, rows, problem := s.run(query, args, fault)

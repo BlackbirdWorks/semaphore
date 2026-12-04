@@ -1,0 +1,224 @@
+package azureexporter_test
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/azureexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+)
+
+// blobSink is the Put Blob endpoint of the Blob service, in memory: it keeps what was uploaded and can refuse.
+type blobSink struct {
+	blobs  map[string]string
+	refuse int
+	mu     sync.Mutex
+}
+
+func (s *blobSink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+
+	if s.refuse != 0 {
+		w.Header().Set("X-Ms-Error-Code", "AuthorizationFailure")
+		w.WriteHeader(s.refuse)
+
+		return
+	}
+
+	s.mu.Lock()
+	s.blobs[strings.TrimPrefix(r.URL.Path, "/"+cloudfake.AzureAccount+"/")] = string(body)
+	s.mu.Unlock()
+
+	w.Header().Set("ETag", `"0x1"`)
+	w.Header().Set("Last-Modified", "Fri, 02 Jan 2026 03:04:05 GMT")
+	w.WriteHeader(http.StatusCreated)
+}
+
+func oneEvent() []exporter.ExportableEvent {
+	return []exporter.ExportableEvent{
+		&exporter.FeatureEvent{
+			Kind: fixtures.KindFeature, ContextKind: fixtures.UserKeyAnonymous, UserKey: fixtures.UserKeyABCD,
+			CreationDate: 1617970547, Key: fixtures.UserKeyRandom, Variation: fixtures.VariationDefault,
+			Value: "YO", Default: false, Version: "", Source: "", Metadata: nil,
+		},
+	}
+}
+
+func TestExporter_ExportFake(t *testing.T) {
+	t.Parallel()
+
+	hostname, _ := os.Hostname()
+
+	tests := []struct {
+		name          string
+		exporter      azureexporter.Exporter
+		refuse        int
+		wantBlobName  string
+		wantErr       bool
+		noAccount     bool
+		noKey         bool
+		wantBlobCount int
+	}{
+		{
+			name:          "a json blob lands in the root of the container",
+			exporter:      azureexporter.Exporter{Container: "c1"},
+			wantBlobName:  "^c1/flag-variation-" + hostname + "-[0-9]{25}\\.json$",
+			wantBlobCount: 1,
+		},
+		{
+			name:          "a path is prepended to the blob name",
+			exporter:      azureexporter.Exporter{Container: "c1", Path: "random/path"},
+			wantBlobName:  "^c1/random/path/flag-variation-" + hostname + "-[0-9]*\\.json$",
+			wantBlobCount: 1,
+		},
+		{
+			name:          "csv format gives a csv blob",
+			exporter:      azureexporter.Exporter{Container: "c1", Format: "csv"},
+			wantBlobName:  "^c1/flag-variation-" + hostname + "-[0-9]*\\.csv$",
+			wantBlobCount: 1,
+		},
+		{
+			name:          "a filename template names the blob",
+			exporter:      azureexporter.Exporter{Container: "c1", Filename: "t-{{ .Timestamp}}-{{ .Hostname}}.{{ .Format}}"},
+			wantBlobName:  "^c1/t-[0-9]*-" + hostname + "\\.json$",
+			wantBlobCount: 1,
+		},
+		{
+			name:      "an empty account name is refused before any request",
+			exporter:  azureexporter.Exporter{Container: "c1"},
+			noAccount: true,
+			wantErr:   true,
+		},
+		{
+			name:     "an empty container is refused before any request",
+			exporter: azureexporter.Exporter{},
+			wantErr:  true,
+		},
+		{
+			name:     "a bad filename template uploads nothing",
+			exporter: azureexporter.Exporter{Container: "c1", Filename: "{{ .InvalidField}}"},
+			wantErr:  true,
+		},
+		{
+			name:     "a bad csv template uploads nothing",
+			exporter: azureexporter.Exporter{Container: "c1", Format: "csv", CsvTemplate: "{{ .Foo}}"},
+			wantErr:  true,
+		},
+		{
+			name:     "a refused upload is an error",
+			exporter: azureexporter.Exporter{Container: "c1"},
+			refuse:   http.StatusForbidden,
+			wantErr:  true,
+		},
+		{
+			name:     "no key means the default credential, which the plain http fake refuses",
+			exporter: azureexporter.Exporter{Container: "c1"},
+			noKey:    true,
+			wantErr:  true,
+		},
+		{
+			name:     "an account key that is not base64 is an error",
+			exporter: azureexporter.Exporter{Container: "c1", AccountKey: "%%%not-base64"},
+			wantErr:  true,
+		},
+	}
+
+	for i := range tests {
+		tt := tests[i]
+
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := &blobSink{blobs: map[string]string{}, refuse: tt.refuse}
+			srv := httptest.NewServer(sink)
+			t.Cleanup(srv.Close)
+
+			exp := tt.exporter
+			exp.ServiceURL = (&cloudfake.Azure{}).Endpoint(srv.URL)
+
+			if !tt.noAccount {
+				exp.AccountName = cloudfake.AzureAccount
+			}
+
+			if exp.AccountKey == "" && !tt.noKey {
+				exp.AccountKey = cloudfake.AzureKey()
+			}
+
+			err := exp.Export(logctx.With(context.Background(), slog.Default()), oneEvent())
+
+			assert.Equal(t, tt.wantErr, err != nil, "error: %v", err)
+
+			sink.mu.Lock()
+			defer sink.mu.Unlock()
+
+			assert.Len(t, sink.blobs, tt.wantBlobCount)
+
+			for name, content := range sink.blobs {
+				assert.Regexp(t, tt.wantBlobName, name)
+				assert.Contains(t, content, fixtures.UserKeyABCD)
+			}
+		})
+	}
+}
+
+func TestExporter_ExportFakeFlushes(t *testing.T) {
+	t.Parallel()
+
+	sink := &blobSink{blobs: map[string]string{}}
+	srv := httptest.NewServer(sink)
+	t.Cleanup(srv.Close)
+
+	exp := azureexporter.Exporter{
+		Container: "c1", AccountName: cloudfake.AzureAccount, AccountKey: cloudfake.AzureKey(),
+		ServiceURL:    (&cloudfake.Azure{}).Endpoint(srv.URL),
+		ClientOptions: &azblob.ClientOptions{},
+	}
+
+	for range 3 {
+		require.NoError(t, exp.Export(logctx.With(context.Background(), slog.Default()), oneEvent()))
+	}
+
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+
+	assert.Len(t, sink.blobs, 3, "one blob per flush, none overwritten")
+}
+
+func TestExporter_IsBulk(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, (&azureexporter.Exporter{}).IsBulk(), "events are written in batches, one blob per flush")
+}
+
+// TestExporter_Export_Environment changes the process environment, so its rows cannot run in parallel.
+func TestExporter_Export_Environment(t *testing.T) {
+	sink := &blobSink{blobs: map[string]string{}}
+	srv := httptest.NewServer(sink)
+	t.Cleanup(srv.Close)
+
+	t.Setenv("TMPDIR", t.TempDir()+"/missing")
+
+	exp := azureexporter.Exporter{
+		Container: "c1", AccountName: cloudfake.AzureAccount, AccountKey: cloudfake.AzureKey(),
+		ServiceURL: (&cloudfake.Azure{}).Endpoint(srv.URL),
+	}
+
+	err := exp.Export(logctx.With(context.Background(), slog.Default()), oneEvent())
+
+	require.ErrorIs(t, err, os.ErrNotExist, "no temp dir, no export")
+	assert.Empty(t, sink.blobs, "nothing was uploaded")
+}
