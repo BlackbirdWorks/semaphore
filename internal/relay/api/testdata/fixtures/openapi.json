@@ -870,7 +870,7 @@
             "minimum": 0,
             "type": "integer"
           },
-          "insecureTLS": {
+          "insecureTls": {
             "type": "boolean"
           },
           "reason": {
@@ -900,7 +900,7 @@
           "events",
           "streams",
           "staleReads",
-          "insecureTLS"
+          "insecureTls"
         ],
         "type": "object"
       },

@@ -166,6 +166,18 @@ func watchTarget(r *http.Request) (string, string, bool) {
 	return parts[3], name, found
 }
 
+// watchRefusal is the status that a watch request is refused with, zero for none. The caller holds the lock.
+func (s *Server) watchRefusal(r *http.Request, watching bool) int {
+	switch {
+	case !watching:
+		return 0
+	case s.resumeFailing != 0 && r.URL.Query().Get("resourceVersion") != "":
+		return s.resumeFailing
+	}
+
+	return s.watchFailing
+}
+
 // serveWatch answers a watch request: it registers the stream, tells the test, and writes the events until the client
 // goes or the stream ends.
 func (s *Server) serveWatch(w http.ResponseWriter, r *http.Request, namespace, name string) {

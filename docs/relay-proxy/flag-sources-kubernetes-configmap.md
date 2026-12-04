@@ -148,7 +148,7 @@ A watch on the ConfigMap tells the relay of a change at once. It is a hint, neve
 `/info` shows each `kubernetesConfigMap` connection under `kubernetesWatches`: the connection, its `state` (`off` for
 `watch: false`, `starting`, `watching`, `retrying`, `polling-only`, `stopped`), the `reason` (`forbidden`, `unauthorized`,
 `unavailable`), the time of the last change of state (`since`), the counts of `events` (changes that asked for a pass),
-`streams` (streams opened) and `staleReads`, and `insecureTLS` (true when the kubeconfig file turns the certificate check
+`streams` (streams opened) and `staleReads`, and `insecureTls` (true when the kubeconfig file turns the certificate check
 off). A watch that
 does not work never makes the relay not ready.
 
@@ -203,7 +203,7 @@ flagSets:
   client certificate (and anything else in the file) is not: restart the relay after you change the file.
 - The stderr of an exec plugin goes to the stderr of the relay (client-go does that), not through the logger of the relay.
 - `insecure-skip-tls-verify: true` in the file is honoured. The relay writes one warning at the start that names the
-  connection, and `/info` shows `insecureTLS: true` for it. Prefer `certificate-authority` or `certificate-authority-data`.
+  connection, and `/info` shows `insecureTls: true` for it. Prefer `certificate-authority` or `certificate-authority-data`.
 - client-go sends the credentials of a kubeconfig to a server with `https` only: a cluster entry with a plain `http`
   server reads without credentials (and the relay allows `http` for a loopback address only).
 - The address, the token and the key of the file are never written to a log, an error, `/info`, `/readyz`, `/metrics` or

@@ -307,9 +307,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 
 	s.mu.Lock()
-	failing, watchFailing, resumeFailing := s.failing, s.watchFailing, s.resumeFailing
+	failing := s.failing
 	key := strings.TrimPrefix(r.URL.Path, "/")
 	namespace, name, watching := watchTarget(r)
+	refused := s.watchRefusal(r, watching)
 	known := s.maps[key] != nil
 	hold, stall, doc := s.hold, s.stall, s.docs[key]
 	s.mu.Unlock()
@@ -320,10 +321,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status(w, http.StatusUnauthorized, "Unauthorized", token)
 	case failing != 0:
 		status(w, failing, http.StatusText(failing), token)
-	case watching && resumeFailing != 0 && r.URL.Query().Get("resourceVersion") != "":
-		status(w, resumeFailing, http.StatusText(resumeFailing), token)
-	case watching && watchFailing != 0:
-		status(w, watchFailing, http.StatusText(watchFailing), token)
+	case refused != 0:
+		status(w, refused, http.StatusText(refused), token)
 	case watching:
 		s.serveWatch(w, r, namespace, name)
 	case r.Method != http.MethodGet:

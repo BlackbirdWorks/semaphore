@@ -91,7 +91,6 @@ type Store struct {
 	client    rest.Interface
 	closeIdle func()
 	watches   map[int]context.CancelFunc
-	insecure  bool
 	pause     poller.Waiter
 	jitter    func() float64
 	state     *watchState
@@ -101,6 +100,7 @@ type Store struct {
 	nextWatch int
 	mu        sync.Mutex
 	closed    bool
+	insecure  bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)

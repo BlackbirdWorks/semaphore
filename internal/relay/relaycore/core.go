@@ -301,7 +301,7 @@ type KubernetesWatchStatus struct {
 	// Watch is the state of its watch; the state is [configmapstore.WatchOff] when the watch is turned off.
 	Watch configmapstore.WatchStatus `json:"watch"`
 	// InsecureTLS is true when its kubeconfig file turns the verification of the API server certificate off.
-	InsecureTLS bool `json:"insecureTLS"`
+	InsecureTLS bool `json:"insecureTls"`
 }
 
 // kubernetesWatches reads the ConfigMap connections, in name order: their watch, or "off", and the TLS check.

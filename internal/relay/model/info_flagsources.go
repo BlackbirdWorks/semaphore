@@ -62,7 +62,7 @@ type KubernetesWatchInfo struct {
 	Since time.Time `json:"since,omitzero"`
 	// Connection is the name of the connection.
 	Connection string `json:"connection"`
-	// State is off (watch: false), starting, watching, retrying, polling-only (the API server refuses the watch) or stopped.
+	// State is off (watch: false), starting, watching, retrying, polling-only (the API server refuses it) or stopped.
 	State string `json:"state"`
 	// Reason says why the watch does not watch: forbidden, unauthorized or unavailable; empty while it watches.
 	Reason string `json:"reason,omitempty"`
@@ -75,7 +75,7 @@ type KubernetesWatchInfo struct {
 	StaleReads uint64 `json:"staleReads"`
 	// InsecureTLS is true when the kubeconfig file of the connection turns the verification of the API server
 	// certificate off (insecure-skip-tls-verify).
-	InsecureTLS bool `json:"insecureTLS"`
+	InsecureTLS bool `json:"insecureTls"`
 }
 
 // FlagSourceObjectInfo is one object of the computed content.

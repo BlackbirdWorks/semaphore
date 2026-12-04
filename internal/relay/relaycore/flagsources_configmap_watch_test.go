@@ -18,6 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// flagKey is the data key of the flag file of the rows.
+const flagKey = "flags/a.yaml"
+
 // The watch of a kubernetesConfigMap connection asks the change source for a pass at once: a change of the ConfigMap is
 // served without a tick of the reader. With the watch off, or refused by the API server, the change waits for the poll
 // and the flags stay served.
@@ -46,7 +49,7 @@ func TestE2E_FlagSourcesConfigMapWatch(t *testing.T) {
 
 			api := kubefake.New()
 			api.Create("flags", "sets", map[string]string{
-				"flags/a.yaml": string(flagsYAML(1)), "flagsets/one.yaml": setFileOne,
+				flagKey: string(flagsYAML(1)), "flagsets/one.yaml": setFileOne,
 			})
 
 			if tt.arrange != nil {
@@ -87,7 +90,7 @@ func TestE2E_FlagSourcesConfigMapWatch(t *testing.T) {
 				<-api.WatchOpened()
 			}
 
-			api.SetKey("flags", "sets", "flags/a.yaml", flagsYAML(10))
+			api.SetKey("flags", "sets", flagKey, flagsYAML(10))
 
 			if tt.wantTick {
 				harness.poll(t)
@@ -114,7 +117,7 @@ func TestE2E_FlagSourcesConfigMapWatchOutage(t *testing.T) {
 	t.Parallel()
 
 	api := kubefake.New()
-	api.Create("flags", "sets", map[string]string{"flags/a.yaml": string(flagsYAML(1)), "flagsets/one.yaml": setFileOne})
+	api.Create("flags", "sets", map[string]string{flagKey: string(flagsYAML(1)), "flagsets/one.yaml": setFileOne})
 
 	srv := httptest.NewServer(api)
 	t.Cleanup(srv.Close)
@@ -131,6 +134,7 @@ func TestE2E_FlagSourcesConfigMapWatchOutage(t *testing.T) {
 	harness.start(t, parse(t, doc, opts), deps)
 	harness.settle(t)
 	first := harness.awaitFirstPull(t)
+
 	<-api.WatchOpened()
 
 	// the API server goes away, and the stream that was open ends
@@ -166,7 +170,7 @@ func TestE2E_FlagSourcesConfigMapWatchOutage(t *testing.T) {
 	}, waitBound, time.Millisecond)
 
 	<-api.WatchOpened()
-	api.SetKey("flags", "sets", "flags/a.yaml", flagsYAML(7))
+	api.SetKey("flags", "sets", flagKey, flagsYAML(7))
 
 	// the lanes are in their backoff after the failed passes: a notification never makes them ask a store that was
 	// failing, so the change is read at the next scheduled pass
@@ -182,7 +186,7 @@ func TestE2E_FlagSourcesConfigMapInsecureKubeconfig(t *testing.T) {
 	t.Parallel()
 
 	api := kubefake.New()
-	api.Create("flags", "sets", map[string]string{"flags/a.yaml": string(flagsYAML(1)), "flagsets/one.yaml": setFileOne})
+	api.Create("flags", "sets", map[string]string{flagKey: string(flagsYAML(1)), "flagsets/one.yaml": setFileOne})
 
 	srv := httptest.NewTLSServer(api)
 	t.Cleanup(srv.Close)

@@ -278,7 +278,7 @@ func TestOFREPEvaluateSuccessResponse_WriteFails(t *testing.T) {
 	stored, err := flagstate.EncodeValue("value")
 	require.NoError(t, err)
 
-	resp := &model.OFREPEvaluateSuccessResponse{Key: "k", Value: stored, Reason: "STATIC", Variant: "A"}
+	resp := &model.OFREPEvaluateSuccessResponse{Key: "k", Value: stored, Reason: "STATIC", Variant: "A", Metadata: nil}
 
 	err = jsonv2.MarshalWrite(brokenWriter{}, resp, jsonkit.Wire())
 	require.ErrorIs(t, err, errBrokenWriter)

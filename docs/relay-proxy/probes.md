@@ -58,7 +58,7 @@ curl -s http://localhost:1031/readyz
 | `generation`, `snapshot` | Applied generation and the local swap counter |
 | `flagSources` | The flag set files: last look (`lastPass`), `passes`, `failures`, `lastError`, the `objects` served, the `invalid` files with their reason, the sources still waited for (`waitingFor`), the sources that could not be listed (`incompleteSources`), `startTimedOut`, the counts of flag sets and flags, see [flag sets from your buckets](flag-sources.md#see-what-the-relay-holds) |
 | `requestLimits`, `eventAccelerator` | Per connection request limit and its refused count; the [event accelerator](event-accelerator.md) state |
-| `kubernetesWatches` | Per `kubernetesConfigMap` connection with a watch: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `stopped`), the `reason` it does not watch, its counts (events, streams, stale reads) and `insecureTLS`, see [The watch](flag-sources-kubernetes-configmap.md#the-watch) |
+| `kubernetesWatches` | Per `kubernetesConfigMap` connection with a watch: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `stopped`), the `reason` it does not watch, its counts (events, streams, stale reads) and `insecureTls`, see [The watch](flag-sources-kubernetes-configmap.md#the-watch) |
 | `lastReload`, `lastApplied`, `lastRejected` | Rounds with outcome, code, generation and time. `lastRejected` stays until a later round is applied |
 | `reloads` | Rounds by outcome |
 | `staleness` | Last confirmation by the bucket, last successful reload, age in seconds |
