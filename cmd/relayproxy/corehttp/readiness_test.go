@@ -327,15 +327,14 @@ func (storeHandle) Bind(segment.MissingKey, []flagruntime.BoundDefinition) (*fla
 
 func (storeHandle) Close() error { return nil }
 
-// storeRig is a real set of connections whose dialers block on a channel until the test gives their outcome.
+// storeRig is a real set of connections whose dialers block on a channel until the test gives their outcome. The retry
+// is fast, so that a dial of a retry starts while the test ends: the cleanup must join it.
 type storeRig struct {
 	conns   *segmentstore.Connections
 	entered chan string
 	release map[string]chan error
 	ready   *corehttp.Readiness
 	src     *fakeStatus
-	// dialers counts the dialer calls that have not returned.
-	dialers sync.WaitGroup
 }
 
 func newStoreRig(t *testing.T, opts ...corehttp.ReadinessOption) *storeRig {
@@ -353,9 +352,6 @@ func newStoreRig(t *testing.T, opts ...corehttp.ReadinessOption) *storeRig {
 
 	for name, release := range rig.release {
 		dialers[name] = func(ctx context.Context) (segmentstore.Handle, error) {
-			rig.dialers.Add(1)
-			defer rig.dialers.Done()
-
 			rig.entered <- name
 
 			select {
@@ -371,7 +367,7 @@ func newStoreRig(t *testing.T, opts ...corehttp.ReadinessOption) *storeRig {
 		}
 	}
 
-	rig.conns = segmentstore.NewConnections(cfg, &segmentstore.Options{Dialers: dialers})
+	rig.conns = segmentstore.NewConnections(cfg, &segmentstore.Options{Dialers: dialers, RetryInterval: time.Millisecond})
 	rig.ready = corehttp.NewReadiness(rig.src, opts...)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -386,7 +382,13 @@ func newStoreRig(t *testing.T, opts ...corehttp.ReadinessOption) *storeRig {
 	t.Cleanup(func() {
 		cancel()
 		<-done
-		rig.dialers.Wait()
+
+		// the dialer calls that Run left behind (a retry that started as the test ended) are joined by the connections
+		// themselves: a count kept in the dialer would be raised by the goroutine that this wait is racing with
+		joined, endJoin := context.WithTimeout(context.WithoutCancel(t.Context()), waitBound)
+		defer endJoin()
+
+		assert.NoError(t, rig.conns.Shutdown(joined), "a dialer call did not return")
 	})
 
 	return rig
