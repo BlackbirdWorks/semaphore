@@ -562,3 +562,112 @@ func TestConfigMapStore_WatchStatus_Starting(t *testing.T) {
 
 	assert.Equal(t, configmapstore.WatchStatus{State: configmapstore.WatchStarting}, store.WatchStatus())
 }
+
+// TestConfigMapStore_Watch_DeniedEvent: the server may refuse in the stream, with an error event that carries the status.
+func TestConfigMapStore_Watch_DeniedEvent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		wantReason string
+		code       int
+	}{
+		{name: "forbidden", code: 403, wantReason: configmapstore.WatchReasonForbidden},
+		{name: "unauthorized", code: 401, wantReason: configmapstore.WatchReasonUnauthorized},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := startWatch(t, nil)
+			r.opened(t)
+			r.event(t)
+
+			r.api.EmitError(nsName, cmName, tt.code)
+
+			assert.Equal(t, 225*time.Second, r.pause(t), "the long pause of a refused watch")
+
+			status := r.store.WatchStatus()
+			assert.Equal(t, configmapstore.WatchPollingOnly, status.State)
+			assert.Equal(t, tt.wantReason, status.Reason)
+			assert.Len(t, warnings(r.logs), 1)
+		})
+	}
+}
+
+// TestConfigMapStore_Watch_GoneOnOpen: a 410 as the answer to the request starts the next stream at the current state.
+func TestConfigMapStore_Watch_GoneOnOpen(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, nil)
+	r.opened(t)
+	r.event(t)
+
+	r.api.CloseWatches()
+	r.pause(t)
+	r.api.FailWatch(410)
+	r.resume(t) // the stream that asks for the last version is answered 410
+
+	assert.Equal(t, 750*time.Millisecond, r.pause(t), "a failure: the first pause of the backoff")
+	r.api.FailWatch(0)
+	r.resume(t)
+	r.opened(t)
+
+	watches := requestsOf(r.api)
+	require.Len(t, watches, 3)
+	assert.Contains(t, watches[1], "resourceVersion=")
+	assert.NotContains(t, watches[2], "resourceVersion", "the expired version is not asked for again")
+}
+
+// TestConfigMapStore_Watch_OpaqueVersions: a version that is no number is later than any other value.
+func TestConfigMapStore_Watch_OpaqueVersions(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, nil)
+	r.opened(t)
+	r.event(t)
+
+	r.api.Emit(nsName, cmName, "MODIFIED", "opaque-a", nil)
+	r.event(t)
+
+	assert.Equal(t, uint64(2), r.store.WatchStatus().Events)
+}
+
+// TestConfigMapStore_Watch_Timer: without a Wait in the config the pause is a timer that ends with the context.
+func TestConfigMapStore_Watch_Timer(t *testing.T) {
+	t.Parallel()
+
+	api, srv := startAPI(t)
+	api.Create(nsName, cmName, map[string]string{keyFlags: bodyFlags})
+	api.FailWatch(503)
+
+	store := storeOn(t, srv.URL, nil)
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		store.Watch(ctx, func() {})
+	}()
+
+	require.Eventually(t, func() bool {
+		return store.WatchStatus().State == configmapstore.WatchRetrying
+	}, time.Minute, time.Millisecond)
+
+	stop()
+	<-done
+
+	assert.Equal(t, configmapstore.WatchStopped, store.WatchStatus().State)
+}
+
+func TestNewConfigMapStore_Kubeconfig_BareServer(t *testing.T) {
+	t.Parallel()
+
+	path := kubeconfigOf(t, kubeCtx, clusterOf("c", "kube.example.test:6443", ""), userOf("u", "t"),
+		[3]string{kubeCtx, "c", "u"})
+
+	_, err := onKubeconfig(t, path, "", nil)
+	require.NoError(t, err, "a server without a scheme is https, as for client-go")
+}
