@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
@@ -222,7 +222,7 @@ func TestConnectionsValkeyTracing(t *testing.T) {
 		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick, Tracing: &providers,
 	})
 
-	_, err = conns.Bind("fast", segment.MissingNotMember, []flagruntime.BoundDefinition{{Name: segAudience}})
+	_, err = conns.Bind("fast", segment.MissingNotMember, []segmentruntime.BoundDefinition{{Name: segAudience}})
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -260,7 +260,7 @@ func TestConnectionsValkeyServesStub(t *testing.T) {
 		Kinds: dialtest.Kinds(t, valkeydial.New()), RetryInterval: dialtest.Tick,
 	})
 
-	binding, err := conns.Bind("store", segment.MissingNotMember, []flagruntime.BoundDefinition{
+	binding, err := conns.Bind("store", segment.MissingNotMember, []segmentruntime.BoundDefinition{
 		{Name: segAudience, Key: segKey, VersionKey: segVersion, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)

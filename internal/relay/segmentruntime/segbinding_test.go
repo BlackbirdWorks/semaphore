@@ -1,4 +1,4 @@
-package flagruntime_test
+package segmentruntime_test
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
@@ -312,9 +313,9 @@ func startSnapshotRig(t *testing.T, doc string) *snapshotRig {
 		reports: make(chan string, 64), logs: &logLines{},
 	}
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	eng := flagruntime.NewEngine(nil, newService(t), rig.holder, flagruntime.WithSegmentStores(stores),
-		flagruntime.WithSegments(&flagruntime.SegmentEnv{Binder: &memBinder{source: rig.source}}))
+		flagruntime.WithSegments(&segmentruntime.Env{Binder: &memBinder{source: rig.source}}))
 
 	ctx, cancel := context.WithCancel(t.Context())
 
@@ -333,7 +334,7 @@ func startSnapshotRig(t *testing.T, doc string) *snapshotRig {
 	require.NoError(t, err)
 
 	loops.Go(func() {
-		flagruntime.RunSegmentVersions(ctx, rig.holder, &flagruntime.SegmentPoll{
+		segmentruntime.RunVersions(ctx, viewsOf(rig.holder), &segmentruntime.Poll{
 			Wait: rig.tick.wait, OnPass: rig.tick.onPass, OnIdle: rig.tick.onIdle, Tick: time.Second,
 			Logger:       slog.New(slog.NewJSONHandler(rig.logs, nil)),
 			OnError:      func(error) { rig.reports <- reportError },
@@ -375,7 +376,7 @@ func (r *snapshotRig) drained() []string {
 func TestRunSegmentVersionsSnapshot(t *testing.T) {
 	t.Parallel()
 
-	rig := startSnapshotRig(t, audienceDoc(connAudiences, ""))
+	rig := startSnapshotRig(t, audienceDoc())
 
 	steps := []struct {
 		act         func()
@@ -637,14 +638,14 @@ type twoBinder struct {
 }
 
 func (b *twoBinder) Bind(
-	connection string, _ segment.MissingKey, _ []flagruntime.BoundDefinition,
-) (*flagruntime.Binding, error) {
+	connection string, _ segment.MissingKey, _ []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
 	source, ok := b.sources[connection]
 	if !ok {
 		return nil, errNoConnection
 	}
 
-	return &flagruntime.Binding{Source: source}, nil
+	return &segmentruntime.Binding{Source: source}, nil
 }
 
 // pollRig is a runtime with the loop of the segments running on it.
@@ -669,11 +670,11 @@ func (r *pollRig) submit(t *testing.T, content *flagruntime.Content) {
 // startPoll builds a runtime on the doc and runs the loop on it; the cleanup stops both and joins them. A pull timeout
 // of zero is the default.
 func startPoll(
-	t *testing.T, binder flagruntime.SegmentBinder, doc string, poll *flagruntime.SegmentPoll, pull time.Duration,
+	t *testing.T, binder segmentruntime.Binder, doc string, poll *segmentruntime.Poll, pull time.Duration,
 ) *pollRig {
 	t.Helper()
 
-	stores := flagruntime.StoreTable{
+	stores := segmentruntime.StoreTable{
 		connAudiences: {
 			Kind:         kindRedis,
 			Capabilities: bothStore(),
@@ -682,7 +683,7 @@ func startPoll(
 	}
 	holder := flagruntime.NewHolder()
 	eng := flagruntime.NewEngine(nil, newService(t), holder, flagruntime.WithSegmentStores(stores),
-		flagruntime.WithSegments(&flagruntime.SegmentEnv{Binder: binder, PullTimeout: pull}))
+		flagruntime.WithSegments(&segmentruntime.Env{Binder: binder, PullTimeout: pull}))
 
 	ctx, cancel := context.WithCancel(t.Context())
 
@@ -698,7 +699,7 @@ func startPoll(
 	loops.Go(func() { eng.Run(ctx) })
 	rig.submit(t, viewContent(t, doc))
 
-	loops.Go(func() { flagruntime.RunSegmentVersions(ctx, holder, poll) })
+	loops.Go(func() { segmentruntime.RunVersions(ctx, viewsOf(holder), poll) })
 
 	return rig
 }
@@ -710,7 +711,7 @@ func TestSegmentPollPasses(t *testing.T) {
 
 	good := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	hung := newGateSource(segmenttest.NewMemorySource(map[string][]string{"stuck": {memberAlice}}), "stuck")
-	doc := audienceDoc(connAudiences, "") + "  - name: stuck\n    connection: other\n"
+	doc := audienceDoc() + "  - name: stuck\n    connection: other\n"
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: good, connOther: hung}}
 
 	var (
@@ -718,7 +719,7 @@ func TestSegmentPollPasses(t *testing.T) {
 		spreads atomic.Int32
 	)
 
-	rig := startPoll(t, binder, doc, &flagruntime.SegmentPoll{
+	rig := startPoll(t, binder, doc, &segmentruntime.Poll{
 		Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second,
 		Jitter: func(limit time.Duration) time.Duration {
 			spreads.Add(1)
@@ -766,14 +767,14 @@ func TestSegmentPullDeadlines(t *testing.T) {
 		audienceSegmentName: {memberAlice}, segTwo: {memberAlice},
 	}), audienceSegmentName)
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
-	doc := audienceDoc(connAudiences, "") + "  - name: second\n    connection: audiences\n"
+	doc := audienceDoc() + "  - name: second\n    connection: audiences\n"
 	tick := newTicker()
 
 	rig := startPoll(
 		t,
 		binder,
 		doc,
-		&flagruntime.SegmentPoll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second},
+		&segmentruntime.Poll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second},
 		0,
 	)
 
@@ -787,8 +788,8 @@ func TestSegmentPullDeadlines(t *testing.T) {
 	source.open(audienceSegmentName)
 	tick.awaitEnd(t)
 
-	assert.Equal(t, flagruntime.SegmentBindingsStatus{
-		Live: 1, Connections: []flagruntime.ConnectionSnapshots{{Connection: connAudiences, Loaded: 2, Members: 2}},
+	assert.Equal(t, segmentruntime.BindingsStatus{
+		Live: 1, Connections: []segmentruntime.ConnectionSnapshots{{Connection: connAudiences, Loaded: 2, Members: 2}},
 	}, rig.holder.Load().SegmentBindings())
 
 	assert.True(t, source.firstDeadline(segTwo).After(source.firstDeadline(audienceSegmentName)),
@@ -816,7 +817,7 @@ func TestRandomSpread(t *testing.T) {
 			distinct := map[int64]struct{}{}
 
 			for range 50 {
-				got := flagruntime.RandomSpread(tt.limit)
+				got := segmentruntime.RandomSpread(tt.limit)
 				distinct[got.Nanoseconds()] = struct{}{}
 
 				if tt.wantZero {
@@ -836,9 +837,9 @@ func TestRandomSpread(t *testing.T) {
 type noSourceBinder struct{ source *segmenttest.MemorySource }
 
 func (b *noSourceBinder) Bind(
-	string, segment.MissingKey, []flagruntime.BoundDefinition,
-) (*flagruntime.Binding, error) {
-	return &flagruntime.Binding{Provider: b.source}, nil
+	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	return &segmentruntime.Binding{Provider: b.source}, nil
 }
 
 // SegmentBindings counts the held sets of each connection by state and the members of all, the view counts them
@@ -850,32 +851,32 @@ func TestSegmentBindings(t *testing.T) {
 		setup          func(*segmenttest.MemorySource)
 		name           string
 		doc            string
-		wantStates     flagruntime.ConnectionSnapshots
+		wantStates     segmentruntime.ConnectionSnapshots
 		wantHealthy    int
 		wantStoreError int
 		poll2          bool
 	}{
 		{
 			name:        "loaded",
-			doc:         audienceDoc(connAudiences, ""),
+			doc:         audienceDoc(),
 			wantHealthy: 1,
 			setup:       func(s *segmenttest.MemorySource) { s.Set(audienceSegmentName, []string{memberAlice, memberBob}) },
-			wantStates:  flagruntime.ConnectionSnapshots{Connection: connAudiences, Loaded: 1, Members: 2},
+			wantStates:  segmentruntime.ConnectionSnapshots{Connection: connAudiences, Loaded: 1, Members: 2},
 		},
 		{
-			name: "never loaded", doc: audienceDoc(connAudiences, ""), wantStoreError: 1,
+			name: "never loaded", doc: audienceDoc(), wantStoreError: 1,
 			setup:      func(s *segmenttest.MemorySource) { s.Fail(segmenttest.OpVersion, errStoreDown) },
-			wantStates: flagruntime.ConnectionSnapshots{Connection: connAudiences, NeverLoaded: 1},
+			wantStates: segmentruntime.ConnectionSnapshots{Connection: connAudiences, NeverLoaded: 1},
 		},
 		{
-			name: "missing", doc: audienceDoc(connAudiences, ""), wantHealthy: 1,
+			name: "missing", doc: audienceDoc(), wantHealthy: 1,
 			setup:      func(*segmenttest.MemorySource) {},
-			wantStates: flagruntime.ConnectionSnapshots{Connection: connAudiences, Missing: 1},
+			wantStates: segmentruntime.ConnectionSnapshots{Connection: connAudiences, Missing: 1},
 		},
 		{
-			name: "stale", doc: audienceDoc(connAudiences, ""), wantStoreError: 1, poll2: true,
+			name: "stale", doc: audienceDoc(), wantStoreError: 1, poll2: true,
 			setup:      func(s *segmenttest.MemorySource) { s.Set(audienceSegmentName, []string{memberAlice}) },
-			wantStates: flagruntime.ConnectionSnapshots{Connection: connAudiences, Stale: 1, Members: 1},
+			wantStates: segmentruntime.ConnectionSnapshots{Connection: connAudiences, Stale: 1, Members: 1},
 		},
 	}
 
@@ -902,8 +903,8 @@ func TestSegmentBindings(t *testing.T) {
 			assert.Equal(t, tt.wantHealthy, healthy)
 			assert.Equal(t, tt.wantStoreError, failing)
 			assert.Equal(t, []string{connAudiences}, set.Segments.View.Connections())
-			assert.Equal(t, flagruntime.SegmentBindingsStatus{
-				Live: 1, Connections: []flagruntime.ConnectionSnapshots{tt.wantStates},
+			assert.Equal(t, segmentruntime.BindingsStatus{
+				Live: 1, Connections: []segmentruntime.ConnectionSnapshots{tt.wantStates},
 			}, built.Runtime.SegmentBindings())
 		})
 	}
@@ -913,9 +914,9 @@ func TestSegmentBindings(t *testing.T) {
 type sourceOnlyBinder struct{ source *segmenttest.MemorySource }
 
 func (b *sourceOnlyBinder) Bind(
-	string, segment.MissingKey, []flagruntime.BoundDefinition,
-) (*flagruntime.Binding, error) {
-	return &flagruntime.Binding{Source: b.source}, nil
+	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	return &segmentruntime.Binding{Source: b.source}, nil
 }
 
 // A definition is served only when its store gives what its mode needs: a snapshot a source of the members, a lookup a
@@ -926,13 +927,13 @@ func TestBindingNeedsWhatTheModeNeeds(t *testing.T) {
 	source := segmenttest.NewMemorySource(nil)
 
 	tests := []struct {
-		binder flagruntime.SegmentBinder
+		binder segmentruntime.Binder
 		name   string
 		doc    string
 	}{
 		{
 			name: "snapshot without a source", binder: &noSourceBinder{source: source},
-			doc: audienceDoc(connAudiences, ""),
+			doc: audienceDoc(),
 		},
 		{name: "lookup without a provider", binder: &sourceOnlyBinder{source: source}, doc: lookupDoc},
 	}
@@ -980,15 +981,15 @@ func TestRunSegmentVersionsLookupConnection(t *testing.T) {
 func TestMissingSegmentWithUnknownPolicyIsHealthy(t *testing.T) {
 	t.Parallel()
 
-	rig := startSnapshotRig(t, audienceDoc(connAudiences, "")+"    missingKey: unknown\n")
+	rig := startSnapshotRig(t, audienceDoc()+"    missingKey: unknown\n")
 
 	rig.tick.tick(t, 4)
 
 	member, status := rig.answer(t)
 	assert.False(t, member)
 	assert.Equal(t, segment.StatusHealthy, status)
-	assert.Equal(t, flagruntime.SegmentBindingsStatus{
-		Live: 1, Connections: []flagruntime.ConnectionSnapshots{{Connection: connAudiences, Missing: 1}},
+	assert.Equal(t, segmentruntime.BindingsStatus{
+		Live: 1, Connections: []segmentruntime.ConnectionSnapshots{{Connection: connAudiences, Missing: 1}},
 	}, rig.holder.Load().SegmentBindings())
 	assert.Equal(t, 1, rig.source.Calls(segmenttest.OpVersion), "polled at its interval, not every second")
 	assert.Empty(t, rig.drained())
@@ -1223,8 +1224,8 @@ func TestSegmentPassContinuesPastATimedOutHolder(t *testing.T) {
 	rig := startPoll(
 		t,
 		binder,
-		audienceDoc(connAudiences, "")+threeDoc,
-		&flagruntime.SegmentPoll{
+		audienceDoc()+threeDoc,
+		&segmentruntime.Poll{
 			Wait:   tick.wait,
 			OnPass: tick.onPass,
 			OnIdle: tick.onIdle,
@@ -1235,8 +1236,8 @@ func TestSegmentPassContinuesPastATimedOutHolder(t *testing.T) {
 
 	tick.joined(t, 1)
 
-	want := flagruntime.SegmentBindingsStatus{
-		Live: 1, Connections: []flagruntime.ConnectionSnapshots{
+	want := segmentruntime.BindingsStatus{
+		Live: 1, Connections: []segmentruntime.ConnectionSnapshots{
 			{Connection: connAudiences, Loaded: 2, NeverLoaded: 1, Members: 2},
 		},
 	}
@@ -1259,7 +1260,7 @@ func TestSegmentPassThatHangsIsReported(t *testing.T) {
 	logs := &logLines{}
 	reports := make(chan string, 16)
 	tick := newTicker()
-	rig := startPoll(t, binder, audienceDoc(connAudiences, ""), &flagruntime.SegmentPoll{
+	rig := startPoll(t, binder, audienceDoc(), &segmentruntime.Poll{
 		Wait:         tick.wait,
 		OnPass:       tick.onPass,
 		OnIdle:       tick.onIdle,
@@ -1292,8 +1293,8 @@ func TestSegmentPassThatHangsIsReported(t *testing.T) {
 
 	_, status, _ = catalog().Answer(audienceSegmentName, memberAlice)
 	assert.Equal(t, segment.StatusStale, status, "a set that nothing refreshes goes stale")
-	assert.Equal(t, flagruntime.SegmentBindingsStatus{
-		Live: 1, Connections: []flagruntime.ConnectionSnapshots{{Connection: connAudiences, Stale: 1, Members: 1}},
+	assert.Equal(t, segmentruntime.BindingsStatus{
+		Live: 1, Connections: []segmentruntime.ConnectionSnapshots{{Connection: connAudiences, Stale: 1, Members: 1}},
 	}, rig.holder.Load().SegmentBindings(), "/info and the metric count what the requests are told")
 	assert.Equal(t, []string{connAudiences + " down=true"}, drainLines(reports))
 
@@ -1339,13 +1340,13 @@ func TestSingleBrokenSetDoesNotFlipTheConnection(t *testing.T) {
 		doc            string
 		wantLines      []string
 		wantConn       []string
-		wantConnStates flagruntime.ConnectionSnapshots
+		wantConnStates segmentruntime.ConnectionSnapshots
 	}{
 		{
 			name:      "a key of the wrong type",
 			setup:     func(s *gateSource) { s.failMembers(segTwo, wrongType) },
 			wantLines: []string{failed},
-			wantConnStates: flagruntime.ConnectionSnapshots{
+			wantConnStates: segmentruntime.ConnectionSnapshots{
 				Connection:  connAudiences,
 				Loaded:      2,
 				NeverLoaded: 1,
@@ -1353,16 +1354,16 @@ func TestSingleBrokenSetDoesNotFlipTheConnection(t *testing.T) {
 			},
 		},
 		{
-			name: "the only set has a key of the wrong type", doc: audienceDoc(connAudiences, ""),
+			name: "the only set has a key of the wrong type", doc: audienceDoc(),
 			setup:          func(s *gateSource) { s.failMembers(audienceSegmentName, wrongType) },
 			wantLines:      []string{failed},
-			wantConnStates: flagruntime.ConnectionSnapshots{Connection: connAudiences, NeverLoaded: 1},
+			wantConnStates: segmentruntime.ConnectionSnapshots{Connection: connAudiences, NeverLoaded: 1},
 		},
 		{
 			name:      "one set cannot be read for a transport failure",
 			setup:     func(s *gateSource) { s.failVersion(segTwo, errStoreDown) },
 			wantLines: []string{failed},
-			wantConnStates: flagruntime.ConnectionSnapshots{
+			wantConnStates: segmentruntime.ConnectionSnapshots{
 				Connection:  connAudiences,
 				Loaded:      2,
 				NeverLoaded: 1,
@@ -1378,7 +1379,7 @@ func TestSingleBrokenSetDoesNotFlipTheConnection(t *testing.T) {
 			},
 			wantLines:      []string{down},
 			wantConn:       []string{connAudiences + " down=true"},
-			wantConnStates: flagruntime.ConnectionSnapshots{Connection: connAudiences, NeverLoaded: 3},
+			wantConnStates: segmentruntime.ConnectionSnapshots{Connection: connAudiences, NeverLoaded: 3},
 		},
 	}
 
@@ -1393,8 +1394,8 @@ func TestSingleBrokenSetDoesNotFlipTheConnection(t *testing.T) {
 			logs := &logLines{}
 			reports := make(chan string, 16)
 			tick := newTicker()
-			doc := cmp.Or(tt.doc, audienceDoc(connAudiences, "")+threeDoc)
-			rig := startPoll(t, binder, doc, &flagruntime.SegmentPoll{
+			doc := cmp.Or(tt.doc, audienceDoc()+threeDoc)
+			rig := startPoll(t, binder, doc, &segmentruntime.Poll{
 				Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second,
 				Logger:       slog.New(slog.NewJSONHandler(logs, nil)),
 				OnConnection: func(name string, down bool) { reports <- fmt.Sprintf("%s down=%t", name, down) },
@@ -1404,8 +1405,8 @@ func TestSingleBrokenSetDoesNotFlipTheConnection(t *testing.T) {
 
 			assert.Equal(t, tt.wantLines, logs.all(t))
 			assert.Equal(t, tt.wantConn, drainLines(reports))
-			assert.Equal(t, flagruntime.SegmentBindingsStatus{
-				Live: 1, Connections: []flagruntime.ConnectionSnapshots{tt.wantConnStates},
+			assert.Equal(t, segmentruntime.BindingsStatus{
+				Live: 1, Connections: []segmentruntime.ConnectionSnapshots{tt.wantConnStates},
 			}, rig.holder.Load().SegmentBindings())
 		})
 	}
@@ -1416,7 +1417,7 @@ func TestSingleBrokenSetDoesNotFlipTheConnection(t *testing.T) {
 func TestHeldSetsAreNotRevived(t *testing.T) {
 	t.Parallel()
 
-	snap := audienceDoc(connAudiences, "")
+	snap := audienceDoc()
 	moved := snap + "    key: moved\n"
 
 	tests := []struct {
@@ -1475,9 +1476,9 @@ func TestUnreferencedBindingGoesStale(t *testing.T) {
 
 	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	tick := newTicker()
-	slow := audienceDoc(connAudiences, "") + "    version: {key: v, interval: 30s}\n"
+	slow := audienceDoc() + "    version: {key: v, interval: 30s}\n"
 	rig := startPoll(t, &memBinder{source: source}, slow,
-		&flagruntime.SegmentPoll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
+		&segmentruntime.Poll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
 
 	answer := func() segment.Status {
 		_, status, _ := rig.holder.Load().FlagSets["a"].Segments.Catalog.Answer(audienceSegmentName, memberAlice)
@@ -1539,9 +1540,9 @@ func (answeredError) StoreAnswered() bool { return true }
 type lookupOnlyBinder struct{ source *segmenttest.MemorySource }
 
 func (b *lookupOnlyBinder) Bind(
-	string, segment.MissingKey, []flagruntime.BoundDefinition,
-) (*flagruntime.Binding, error) {
-	return &flagruntime.Binding{Provider: b.source, Versioner: b.source}, nil
+	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	return &segmentruntime.Binding{Provider: b.source, Versioner: b.source}, nil
 }
 
 // A snapshot definition that cannot be served is refused alone: the lookups of its connection keep working.
@@ -1591,7 +1592,7 @@ func TestLookupVersionBudgetIsItsOwnInterval(t *testing.T) {
 		t,
 		binder,
 		doc,
-		&flagruntime.SegmentPoll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second},
+		&segmentruntime.Poll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second},
 		3*time.Second,
 	)
 
@@ -1608,9 +1609,9 @@ func TestLookupVersionBudgetIsItsOwnInterval(t *testing.T) {
 type gateBinder struct{ source *gateSource }
 
 func (b *gateBinder) Bind(
-	string, segment.MissingKey, []flagruntime.BoundDefinition,
-) (*flagruntime.Binding, error) {
-	return &flagruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}, nil
+	string, segment.MissingKey, []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	return &segmentruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}, nil
 }
 
 // The end of a pass is told before the connection is free to start the next one: while the hook of the end of the first
@@ -1647,8 +1648,8 @@ func TestPassEndIsToldBeforeTheConnectionIsFree(t *testing.T) {
 		}
 	}
 
-	startPoll(t, &memBinder{source: source}, audienceDoc(connAudiences, ""),
-		&flagruntime.SegmentPoll{Wait: tick.wait, OnPass: record, OnIdle: tick.onIdle, Tick: time.Second}, 0)
+	startPoll(t, &memBinder{source: source}, audienceDoc(),
+		&segmentruntime.Poll{Wait: tick.wait, OnPass: record, OnIdle: tick.onIdle, Tick: time.Second}, 0)
 
 	tick.step(t, 1)
 
@@ -1671,9 +1672,9 @@ func TestCarriedHoldersStayHealthyAfterAStaticReload(t *testing.T) {
 
 	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	tick := newTicker()
-	first := audienceDoc(connAudiences, "") + "    version: {key: v, interval: 30s}\n"
+	first := audienceDoc() + "    version: {key: v, interval: 30s}\n"
 	rig := startPoll(t, &memBinder{source: source}, first,
-		&flagruntime.SegmentPoll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
+		&segmentruntime.Poll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
 
 	answer := func() (segment.State, segment.Status) {
 		state, status, _ := rig.holder.Load().FlagSets["a"].Segments.Catalog.Answer(audienceSegmentName, memberAlice)
@@ -1713,7 +1714,7 @@ func TestBindingWakesAtTheEarliestDeadline(t *testing.T) {
 	tick := newTicker()
 
 	startPoll(t, &gateBinder{source: source}, doc,
-		&flagruntime.SegmentPoll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
+		&segmentruntime.Poll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
 
 	snapReads := make([]int, 0, 7)
 
@@ -1734,8 +1735,8 @@ func TestFreshnessIsMeasuredFromTheHoldersOwnRefresh(t *testing.T) {
 	source := newGateSource(segmenttest.NewMemorySource(threeSets()), audienceSegmentName)
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
 	tick := newTicker()
-	rig := startPoll(t, binder, audienceDoc(connAudiences, "")+threeDoc,
-		&flagruntime.SegmentPoll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
+	rig := startPoll(t, binder, audienceDoc()+threeDoc,
+		&segmentruntime.Poll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
 
 	tick.step(t, 1)
 	source.awaitBlocked(t, audienceSegmentName)
@@ -1773,7 +1774,7 @@ func TestSerialPullsWithinTheirDeadlinesAreNotHung(t *testing.T) {
 	reports := make(chan string, 16)
 	tick := newTicker()
 
-	startPoll(t, binder, audienceDoc(connAudiences, "")+threeDoc, &flagruntime.SegmentPoll{
+	startPoll(t, binder, audienceDoc()+threeDoc, &segmentruntime.Poll{
 		Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second,
 		Logger:       slog.New(slog.NewJSONHandler(logs, nil)),
 		OnConnection: func(name string, down bool) { reports <- fmt.Sprintf("%s down=%t", name, down) },
@@ -1803,7 +1804,7 @@ func TestEachHungPassIsReported(t *testing.T) {
 	logs := &logLines{}
 	tick := newTicker()
 
-	startPoll(t, binder, audienceDoc(connAudiences, ""), &flagruntime.SegmentPoll{
+	startPoll(t, binder, audienceDoc(), &segmentruntime.Poll{
 		Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second,
 		Logger: slog.New(slog.NewJSONHandler(logs, nil)),
 	}, 0)
@@ -1841,10 +1842,10 @@ func TestRetiringBindingLeavesTheTakenOverHoldersAlone(t *testing.T) {
 
 	source := newGateSource(segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}}))
 	binder := &twoBinder{sources: map[string]segment.SnapshotSource{connAudiences: source}}
-	first := audienceDoc(connAudiences, "") + "    version: {key: v, interval: 30s}\n"
+	first := audienceDoc() + "    version: {key: v, interval: 30s}\n"
 	tick := newTicker()
 	rig := startPoll(t, binder, first,
-		&flagruntime.SegmentPoll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
+		&segmentruntime.Poll{Wait: tick.wait, OnPass: tick.onPass, OnIdle: tick.onIdle, Tick: time.Second}, 0)
 
 	tick.tick(t, 2)
 

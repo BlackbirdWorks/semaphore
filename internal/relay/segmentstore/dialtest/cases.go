@@ -11,7 +11,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -125,10 +125,10 @@ func runRefused(t *testing.T, suite Suite) {
 }
 
 // bind binds the one segment of the suite on the handle.
-func bind(t *testing.T, handle segmentstore.Handle) *flagruntime.Binding {
+func bind(t *testing.T, handle segmentstore.Handle) *segmentruntime.Binding {
 	t.Helper()
 
-	binding, err := handle.Bind(segment.MissingNotMember, []flagruntime.BoundDefinition{
+	binding, err := handle.Bind(segment.MissingNotMember, []segmentruntime.BoundDefinition{
 		{Name: segName, Key: segKey, VersionKey: segVersion, Layout: segment.LayoutSet},
 	})
 	require.NoError(t, err)
@@ -142,7 +142,7 @@ func bind(t *testing.T, handle segmentstore.Handle) *flagruntime.Binding {
 // served is a connection of the suite that is dialled and bound.
 type served struct {
 	handle  segmentstore.Handle
-	binding *flagruntime.Binding
+	binding *segmentruntime.Binding
 }
 
 // serve dials the stub through the plan of the kind and binds the segment.

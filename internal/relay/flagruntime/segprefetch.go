@@ -3,16 +3,11 @@ package flagruntime
 import (
 	"context"
 
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
-
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // lookupKey identifies one membership question.
@@ -21,7 +16,7 @@ type lookupKey struct{ segment, id string }
 // prefetched is the provider of one evaluation: the memberships that were fetched in one batch before the rules ran.
 // A question that was not fetched (an attribute that the batch could not read) goes to the view, as a lookup does.
 type prefetched struct {
-	view    *SegmentView
+	view    *segmentruntime.View
 	answers map[lookupKey]segment.State
 }
 
@@ -66,7 +61,7 @@ func (*prefetched) Capabilities() segment.Capabilities {
 
 // batch collects the memberships that the flags of an evaluation need.
 type batch struct {
-	view    *SegmentView
+	view    *segmentruntime.View
 	attrs   map[string]any
 	evalCtx ffcontext.Context
 	enrich  map[string]any
@@ -134,11 +129,7 @@ func (b *batch) provider(ctx context.Context) *prefetched {
 	}
 
 	// an error leaves the lookups Unknown, and so STORE_ERROR
-	if b.view.traced {
-		b.tracedLookups(ctx)
-	} else {
-		_ = b.view.Contains(ctx, b.lookups)
-	}
+	_ = b.view.Fetch(ctx, b.lookups)
 
 	answers := make(map[lookupKey]segment.State, len(b.lookups))
 	for i := range b.lookups {
@@ -203,57 +194,4 @@ func (f *FlagSet) usesServed(key string) bool {
 	_, ok := f.dynTerms[key]
 
 	return ok
-}
-
-// tracedLookups is the batch of the lookups inside its span, a child of the span of the request that ctx carries.
-func (b *batch) tracedLookups(ctx context.Context) {
-	var span trace.Span
-
-	if b.view.tracing.Enabled() {
-		ctx, span = b.view.tracing.TracerProvider.Tracer(tracing.ScopeName).Start(ctx, spanName)
-	} else {
-		ctx, span = otel.GetTracerProvider().Tracer(tracing.ScopeName).Start(ctx, spanName)
-	}
-
-	defer span.End()
-
-	err := b.view.Contains(ctx, b.lookups)
-	describeSpan(span, b.view, b.lookups, err)
-}
-
-// spanName is the span around the batch of the memberships of an evaluation.
-const spanName = "segmentLookups"
-
-// describeSpan describes the span of a batch. The attributes are the connections (names of the bootstrap file) and
-// counts, never a segment, an identifier or the text of an error.
-func describeSpan(span trace.Span, view *SegmentView, lookups []segment.Lookup, err error) {
-	if !span.IsRecording() {
-		return
-	}
-
-	unanswered := 0
-
-	for i := range lookups {
-		if lookups[i].State == segment.Unknown {
-			unanswered++
-		}
-	}
-
-	result := "answered"
-
-	switch {
-	case err != nil:
-		result = "failed"
-
-		span.SetStatus(codes.Error, "segment lookups failed")
-	case unanswered > 0:
-		result = "unanswered"
-	}
-
-	span.SetAttributes(
-		attribute.StringSlice("semaphore.segment.connections", view.Connections()),
-		attribute.Int("semaphore.segment.lookups", len(lookups)),
-		attribute.Int("semaphore.segment.unanswered", unanswered),
-		attribute.String("semaphore.segment.result", result),
-	)
 }

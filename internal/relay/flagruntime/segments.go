@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
@@ -22,7 +23,7 @@ type segState struct {
 	sets          map[string]*segment.MemberSet // the members of its static segments, built once and shared
 	hashes        map[string]uint64             // the content hash of each definition (members included), built once
 	rejected      map[string]struct{}           // the dynamic definitions that the connections cannot serve
-	binds         *bindCache                    // the bindings of the object, built once and shared by flag sets
+	binds         *segmentruntime.Cache         // the bindings of the object, built once and shared by flag sets
 	name          string
 	checksum      string
 	attempted     string
@@ -87,12 +88,12 @@ func (st *stage) segObject(name string, obj *Object, prev, donor *segState) *seg
 	next := &segState{
 		name: name, checksum: sum, state: ObjectOK, loaded: true, segments: len(doc.Segments),
 		unknownFields: CapUnknownFieldPaths(info.UnknownFields), unknownCount: len(info.UnknownFields),
-		doc: doc, sets: memberSets(doc), hashes: definitionHashes(doc), rejected: nameSet(check.names),
+		doc: doc, sets: memberSets(doc), hashes: definitionHashes(doc), rejected: nameSet(check.Names),
 		origin: obj.Origin,
 	}
 	// the bindings of the object that this one replaces (a source that names its objects by content gives a changed
 	// file a new name): what an unchanged definition built is taken over, so its held set stays
-	next.binds = newBindCache(st.b.opts.Segments, doc, next.rejected, prevBinds(cmp.Or(prev, donor)))
+	next.binds = segmentruntime.NewCache(st.b.opts.Segments, doc, next.rejected, prevBinds(cmp.Or(prev, donor)))
 	next.status = segStatus(next)
 
 	return next
@@ -100,13 +101,13 @@ func (st *stage) segObject(name string, obj *Object, prev, donor *segState) *seg
 
 // noteDynamic checks the dynamic definitions of an accepted document against the connections and lists the ones that
 // are rejected, once for this content.
-func (st *stage) noteDynamic(name, sum string, doc *flagspec.SegmentsDocument) dynamicCheck {
-	check := checkDynamic(doc, st.b.opts.SegmentStores)
-	if len(check.reasons) > 0 {
+func (st *stage) noteDynamic(name, sum string, doc *flagspec.SegmentsDocument) segmentruntime.DynamicCheck {
+	check := segmentruntime.CheckDynamic(doc, st.b.opts.SegmentStores)
+	if len(check.Reasons) > 0 {
 		st.built.SegmentRejections = append(st.built.SegmentRejections, SegmentRejection{
 			Object: name, Checksum: sum, Reason: "the dynamic definitions that the connections cannot serve are " +
-				"rejected, the others are applied: " + strings.Join(check.reasons, "; "),
-			Definitions: len(check.names),
+				"rejected, the others are applied: " + strings.Join(check.Reasons, "; "),
+			Definitions: len(check.Names),
 		})
 	}
 
@@ -188,7 +189,7 @@ func (st *stage) delSeg(name string) {
 func (st *stage) segNamesChanged(changed bool) bool { return changed || st.segGood }
 
 // prevBinds is the bindings of the last good content of the object, which the new content takes over from.
-func prevBinds(prev *segState) *bindCache {
+func prevBinds(prev *segState) *segmentruntime.Cache {
 	if prev == nil || !prev.loaded {
 		return nil
 	}
@@ -214,4 +215,19 @@ func (st *stage) segDonorOf(obj *Object, prev *segState) *segState {
 	}
 
 	return st.segByOrigin[obj.Origin]
+}
+
+// SegmentRejection is a segments object that the build met with a problem. It is reported once, for the build that
+// met the content, not for each build that finds the same content again.
+type SegmentRejection struct {
+	// Object is the name of the segments object.
+	Object string
+	// Checksum is the checksum of the content.
+	Checksum string
+	// Reason says what is wrong, with the path of each field: it quotes no value of the document.
+	Reason string
+	// Definitions is the number of dynamic definitions that the connections of the bootstrap file cannot serve and
+	// that were rejected alone: the object and its other definitions are applied. Zero means that the whole object was
+	// rejected and keeps its last good content.
+	Definitions int
 }

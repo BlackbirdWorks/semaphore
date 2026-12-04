@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
 
@@ -287,7 +288,7 @@ func withoutRule(metadata map[string]any) map[string]any {
 func TestPlaceholderReportsTheSegmentsOfItsSources(t *testing.T) {
 	t.Parallel()
 
-	stores := flagruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
+	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{SegmentStores: stores})
 	invalid := setsObj(t, flagspec.FlagSet{Name: "a", SegmentSources: []string{segObject}, APIKeys: []string{keyA}})
 	all := objs{"f1": flagsObj(1, "x"), setsName: invalid}
