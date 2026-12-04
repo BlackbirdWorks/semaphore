@@ -292,7 +292,9 @@ func storeRules(root *jsonschema.Schema) {
 
 		// the master is found through the addresses or through the sentinel setting: one of the two, never both
 		def.AllOf = append(def.AllOf,
-			&jsonschema.Schema{AnyOf: []*jsonschema.Schema{{Required: []string{"addresses"}}, {Required: []string{"sentinel"}}}},
+			&jsonschema.Schema{
+				AnyOf: []*jsonschema.Schema{{Required: []string{"addresses"}}, {Required: []string{"sentinel"}}},
+			},
 			&jsonschema.Schema{Not: &jsonschema.Schema{Required: []string{"addresses", "sentinel"}}},
 		)
 	}

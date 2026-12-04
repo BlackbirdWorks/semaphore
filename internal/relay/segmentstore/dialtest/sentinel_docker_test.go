@@ -4,6 +4,7 @@ package dialtest_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -37,8 +38,8 @@ type sentinelKind struct {
 
 func sentinelKinds() []sentinelKind {
 	return []sentinelKind{
-		{name: "valkey", kind: valkeydial.New(), image: segmenttest.ValkeyImage, server: "valkey-server"},
-		{name: "redis", kind: redisdial.New(), image: segmenttest.RedisImage, server: "redis-server"},
+		{name: bootstrap.TypeValkey, kind: valkeydial.New(), image: segmenttest.ValkeyImage, server: "valkey-server"},
+		{name: bootstrap.TypeRedis, kind: redisdial.New(), image: segmenttest.RedisImage, server: "redis-server"},
 	}
 }
 
@@ -48,7 +49,8 @@ func sentinelPlan(
 ) segmentstore.Plan {
 	t.Helper()
 
-	doc := "version: 2\nconnections:\n  c:\n    type: " + tt.name + "\n    password: {fromEnv: DATA}\n    lookupTimeout: 2s\n" +
+	doc := "version: 2\nconnections:\n  c:\n    type: " + tt.name + "\n    password: {fromEnv: DATA}\n" +
+		"    lookupTimeout: 2s\n" +
 		"    sentinel:\n      masterName: " + master + "\n      addresses: [\"" + dep.Addrs[0] + "\", \"" + dep.Addrs[1] +
 		"\", \"" + dep.Addrs[2] + "\"]\n      username: " + sentinelUser + "\n      password: {fromEnv: SENTINEL}\n"
 	env := map[string]string{"DATA": sentinelData, "SENTINEL": sentinelPass}
@@ -76,7 +78,7 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			dep := segmenttest.StartSentinel(t, segmenttest.SentinelOptions{
+			dep := segmenttest.StartSentinel(t, &segmenttest.SentinelOptions{
 				Image: tt.image, Server: tt.server, DataPassword: sentinelData,
 				SentinelUser: sentinelUser, SentinelPassword: sentinelPassword,
 			})
@@ -107,9 +109,12 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 
 				defer lookupCancel()
 
-				err := binding.Provider.Contains(lookupCtx, lookups)
+				lookupErr := binding.Provider.Contains(lookupCtx, lookups)
+				if lookupErr != nil {
+					return segment.NotMember, fmt.Errorf("contains: %w", lookupErr)
+				}
 
-				return lookups[0].State, err
+				return lookups[0].State, nil
 			}
 
 			state, err := member("alice")
@@ -164,7 +169,7 @@ func TestSentinel_DialFailures_Docker(t *testing.T) {
 	t.Parallel()
 
 	for _, tt := range sentinelKinds() {
-		dep := segmenttest.StartSentinel(t, segmenttest.SentinelOptions{
+		dep := segmenttest.StartSentinel(t, &segmenttest.SentinelOptions{
 			Image: tt.image, Server: tt.server, DataPassword: sentinelData,
 			SentinelUser: sentinelUser, SentinelPassword: sentinelPassword,
 		})

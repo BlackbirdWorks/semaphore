@@ -72,7 +72,7 @@ func TestOptions_Sentinel_UnresolvedPassword(t *testing.T) {
 	require.NoError(t, err)
 
 	conn := cfg.Connections["c"]
-	_, err = redisdial.Options(conn.Redis, bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }})
+	_, err = redisdial.Options(conn.Redis, noSecrets())
 	require.ErrorContains(t, err, "sentinel.password")
 }
 
@@ -89,4 +89,9 @@ func TestNewClient_Sentinel(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, client.Close())
 	assert.Nil(t, client.Cluster(), "a failover client is no cluster client")
+}
+
+// noSecrets resolves no variable.
+func noSecrets() bootstrap.LoadOptions {
+	return bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
@@ -30,8 +31,8 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 		server  string
 		secured bool
 	}{
-		{name: "valkey", kind: "valkey", image: segmenttest.ValkeyImage, server: "valkey-server", secured: true},
-		{name: "redis", kind: "redis", image: segmenttest.RedisImage, server: "redis-server"},
+		{name: bootstrap.TypeValkey, kind: bootstrap.TypeValkey, image: segmenttest.ValkeyImage, server: "valkey-server", secured: true},
+		{name: bootstrap.TypeRedis, kind: bootstrap.TypeRedis, image: segmenttest.RedisImage, server: "redis-server"},
 	}
 
 	for _, tt := range tests {
@@ -49,7 +50,7 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 				login = "    password: {fromEnv: DATA_PW}\n"
 			}
 
-			dep := segmenttest.StartSentinel(t, opts)
+			dep := segmenttest.StartSentinel(t, &opts)
 			admin := dep.Admin(t)
 			ctx := t.Context()
 

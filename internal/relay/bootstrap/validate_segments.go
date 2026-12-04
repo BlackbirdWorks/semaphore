@@ -31,13 +31,13 @@ func (v *validator) storeConnection(path string, conn Connection) {
 			v.failf(path+".cluster", ErrNotAllowed, "not with sentinel: sentinel mode is not a cluster")
 		}
 	case conn.Valkey != nil:
-		k := conn.Valkey
-		addresses, tlsCfg, password, prefix, sentinel = k.Addresses, k.TLS, k.Password, k.KeyPrefix, k.Sentinel
+		vk := conn.Valkey
+		addresses, tlsCfg, password, prefix, sentinel = vk.Addresses, vk.TLS, vk.Password, vk.KeyPrefix, vk.Sentinel
 
-		v.valkeySettings(path, k)
-		v.redisFlagFiles(path, k.FlagFiles)
+		v.valkeySettings(path, vk)
+		v.redisFlagFiles(path, vk.FlagFiles)
 
-		if sentinel.IsSet() && k.ForceSingleClient {
+		if sentinel.IsSet() && vk.ForceSingleClient {
 			v.failf(path+".forceSingleClient", ErrNotAllowed, "not with sentinel: the sentinels find the master")
 		}
 	}
@@ -63,20 +63,20 @@ func (v *validator) storeConnection(path string, conn Connection) {
 
 // sentinel checks the Sentinel setting of a connection: a master name, at least one sentinel address, and no inline
 // secret.
-func (v *validator) sentinel(path string, s *StoreSentinel) {
+func (v *validator) sentinel(path string, sentinel *StoreSentinel) {
 	switch {
-	case s.MasterName == "":
+	case sentinel.MasterName == "":
 		v.fail(path+".masterName", ErrMissingValue)
-	case strings.ContainsFunc(s.MasterName, unicode.IsSpace) || strings.ContainsFunc(s.MasterName, unicode.IsControl):
+	case strings.ContainsFunc(sentinel.MasterName, unicode.IsSpace) || strings.ContainsFunc(sentinel.MasterName, unicode.IsControl):
 		v.failf(path+".masterName", ErrInvalidValue, "expected a name without white space")
 	}
 
-	if len(s.Addresses) == 0 {
+	if len(sentinel.Addresses) == 0 {
 		v.fail(path+".addresses", ErrMissingValue)
 	}
 
-	v.hostPorts(path+".addresses", s.Addresses)
-	v.secret(path+".password", s.Password)
+	v.hostPorts(path+".addresses", sentinel.Addresses)
+	v.secret(path+".password", sentinel.Password)
 }
 
 // hostPorts checks a list of host:port addresses: each is well formed and none repeats.

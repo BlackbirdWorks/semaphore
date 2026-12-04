@@ -10,8 +10,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
-// sentinelBody is a valid sentinel setting.
-const sentinelBody = "sentinel: {masterName: mymaster, addresses: [\"s1:26379\", \"s2:26379\", \"s3:26379\"]}"
+const (
+	// sentinelBody is a valid sentinel setting.
+	pathSentinelAddress = "connections.c.sentinel.addresses[0]"
+	sentinelBody        = "sentinel: {masterName: mymaster, addresses: [\"s1:26379\", \"s2:26379\", \"s3:26379\"]}"
+)
 
 // The sentinel setting of a redis and a valkey connection: the rules of the typed setting, each with the path of the
 // key that breaks it.
@@ -24,7 +27,7 @@ func TestStoreSentinel_Validate(t *testing.T) {
 		body     string
 		wantPath string
 	}{
-		{name: "every setting", body: "db: 2, " + sentinelBody[:len(sentinelBody)-1] +
+		{name: "all the settings", body: "db: 2, " + sentinelBody[:len(sentinelBody)-1] +
 			", username: u, password: {fromEnv: SENTINEL_PASSWORD}}, password: {fromEnv: DATA_PASSWORD}, tls: {enable: true}"},
 		{name: "the master name and the addresses only", body: sentinelBody},
 		{name: "one sentinel", body: "sentinel: {masterName: m, addresses: [\"s:1\"]}"},
@@ -51,26 +54,28 @@ func TestStoreSentinel_Validate(t *testing.T) {
 		},
 		{
 			name: "a sentinel address without a port", body: "sentinel: {masterName: m, addresses: [\"s\"]}",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.sentinel.addresses[0]",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSentinelAddress,
 		},
 		{
 			name: "a sentinel address with a login", body: "sentinel: {masterName: m, addresses: [\"u:p@s:1\"]}",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.sentinel.addresses[0]",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSentinelAddress,
 		},
 		{
 			name: "a sentinel address with white space", body: "sentinel: {masterName: m, addresses: [\"s :1\"]}",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.sentinel.addresses[0]",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSentinelAddress,
 		},
 		{
 			name: "a sentinel port out of range", body: "sentinel: {masterName: m, addresses: [\"s:70000\"]}",
-			wantErr: bootstrap.ErrInvalidValue, wantPath: "connections.c.sentinel.addresses[0]",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: pathSentinelAddress,
 		},
 		{
-			name: "a sentinel address twice", body: "sentinel: {masterName: m, addresses: [\"s:1\", \"s:1\"]}",
+			name:    "a sentinel address twice",
+			body:    "sentinel: {masterName: m, addresses: [\"s:1\", \"s:1\"]}",
 			wantErr: bootstrap.ErrDuplicateName, wantPath: "connections.c.sentinel.addresses[1]",
 		},
 		{
-			name: "an inline sentinel password", body: "sentinel: {masterName: m, addresses: [\"s:1\"], password: hunter2}",
+			name:    "an inline sentinel password",
+			body:    "sentinel: {masterName: m, addresses: [\"s:1\"], password: hunter2}",
 			wantErr: bootstrap.ErrInlineSecret, wantPath: "connections.c.sentinel.password",
 		},
 		{
@@ -91,7 +96,7 @@ func TestStoreSentinel_Validate(t *testing.T) {
 		},
 	}
 
-	for _, kind := range []string{"redis", "valkey"} {
+	for _, kind := range []string{bootstrap.TypeRedis, bootstrap.TypeValkey} {
 		for _, tt := range tests {
 			t.Run(kind+"/"+tt.name, func(t *testing.T) {
 				t.Parallel()
@@ -157,7 +162,7 @@ func TestStoreSentinel_Print(t *testing.T) {
 
 	opts := options(envMap{"DATA": canary, "SENT": canary}, nil, false)
 
-	for _, kind := range []string{"redis", "valkey"} {
+	for _, kind := range []string{bootstrap.TypeRedis, bootstrap.TypeValkey} {
 		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 

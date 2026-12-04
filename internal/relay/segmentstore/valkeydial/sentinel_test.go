@@ -70,6 +70,11 @@ func TestClientOption_Sentinel_UnresolvedPassword(t *testing.T) {
 	require.NoError(t, err)
 
 	conn := cfg.Connections["c"]
-	_, _, err = valkeydial.ClientOption(conn.Valkey, bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }})
+	_, _, err = valkeydial.ClientOption(conn.Valkey, noSecrets())
 	require.ErrorContains(t, err, "sentinel.password")
+}
+
+// noSecrets resolves no variable.
+func noSecrets() bootstrap.LoadOptions {
+	return bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }}
 }

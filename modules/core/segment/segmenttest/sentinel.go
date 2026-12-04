@@ -26,6 +26,8 @@ const (
 	sentinelFailoverWithin = 60 * time.Second
 	sentinelPoll           = 100 * time.Millisecond
 	sentinelCount          = 3
+	dataNodes              = 2
+	replicaWaitMs          = 200
 	sentinelQuorum         = 2
 	sentinelDownAfterMs    = 1000
 	sentinelFailoverMs     = 3000
@@ -50,25 +52,25 @@ type Sentinel struct {
 	opts      SentinelOptions
 	// MasterName is the name that the sentinels monitor the master by.
 	MasterName string
-	// Addrs are the sentinels, host:port.
-	Addrs []string
 	// MasterPort is the port of the master at the start.
 	MasterPort string
 	// ReplicaPort is the port of the replica at the start.
 	ReplicaPort string
+	// Addrs are the sentinels, host:port.
+	Addrs []string
 }
 
 // StartSentinel starts a deployment and waits until the sentinels agree on one master, one replica and each other.
-func StartSentinel(tb testing.TB, opts SentinelOptions) *Sentinel {
+func StartSentinel(tb testing.TB, opts *SentinelOptions) *Sentinel {
 	tb.Helper()
 
 	ctx := context.Background()
-	ports := freePorts(tb, 2+sentinelCount)
+	ports := freePorts(tb, dataNodes+sentinelCount)
 	dep := &Sentinel{
-		opts: opts, MasterName: "mymaster", MasterPort: ports[0], ReplicaPort: ports[1],
+		opts: *opts, MasterName: "mymaster", MasterPort: ports[0], ReplicaPort: ports[1],
 	}
 
-	for _, port := range ports[2:] {
+	for _, port := range ports[dataNodes:] {
 		dep.Addrs = append(dep.Addrs, net.JoinHostPort("127.0.0.1", port))
 	}
 
@@ -77,10 +79,8 @@ func StartSentinel(tb testing.TB, opts SentinelOptions) *Sentinel {
 	require.NoError(tb, err)
 
 	node, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image: opts.Image, Name: "reme-sentinel-" + hex.EncodeToString(suffix),
-			Entrypoint: []string{"sh", "-c"}, Cmd: []string{dep.script(ports)}, NetworkMode: "host",
-		},
+		Image: opts.Image, Name: "reme-sentinel-" + hex.EncodeToString(suffix),
+		Entrypoint: []string{"sh", "-c"}, Cmd: []string{dep.script(ports)}, NetworkMode: "host",
 		Started: true,
 	})
 	testcontainers.CleanupContainer(tb, node)
@@ -103,54 +103,9 @@ func StartSentinel(tb testing.TB, opts SentinelOptions) *Sentinel {
 	return dep
 }
 
-// script is the shell script that starts the five processes.
-func (s *Sentinel) script(ports []string) string {
-	var out strings.Builder
-
-	data := ""
-	if s.opts.DataPassword != "" {
-		data = " --requirepass " + s.opts.DataPassword + " --masterauth " + s.opts.DataPassword
-	}
-
-	common := " --bind 127.0.0.1 --save '' --appendonly no --replica-announce-ip 127.0.0.1" + data
-
-	fmt.Fprintf(&out, "%s --port %s%s & ", s.opts.Server, ports[0], common)
-	fmt.Fprintf(&out, "%s --port %s --replicaof 127.0.0.1 %s%s & ", s.opts.Server, ports[1], ports[0], common)
-
-	for i, port := range ports[2:] {
-		conf := "/tmp/sentinel-" + strconv.Itoa(i) + ".conf"
-		lines := []string{
-			"port " + port, "bind 127.0.0.1",
-			fmt.Sprintf("sentinel monitor %s 127.0.0.1 %s %d", s.MasterName, ports[0], sentinelQuorum),
-			fmt.Sprintf("sentinel down-after-milliseconds %s %d", s.MasterName, sentinelDownAfterMs),
-			fmt.Sprintf("sentinel failover-timeout %s %d", s.MasterName, sentinelFailoverMs),
-			"sentinel parallel-syncs " + s.MasterName + " 1",
-		}
-
-		if s.opts.DataPassword != "" {
-			lines = append(lines, "sentinel auth-pass "+s.MasterName+" "+s.opts.DataPassword)
-		}
-
-		if s.opts.SentinelPassword != "" {
-			lines = append(lines,
-				"user default off",
-				"user "+s.opts.SentinelUser+" on >"+s.opts.SentinelPassword+" ~* &* +@all",
-				"sentinel sentinel-user "+s.opts.SentinelUser,
-				"sentinel sentinel-pass "+s.opts.SentinelPassword,
-			)
-		}
-
-		fmt.Fprintf(&out, "printf '%%s\\n' '%s' > %s && %s %s --sentinel & ",
-			strings.Join(lines, "' '"), conf, s.opts.Server, conf)
-	}
-
-	out.WriteString("wait")
-
-	return out.String()
-}
-
 // freePorts returns n ports that nothing listens on now. The container takes the ports as they are, so they must be
-// known before the container starts (it shares the network of the host); the window between the pick and the start is the only one of this helper.
+// known before the container starts (it shares the network of the host). The window between the pick and the start is
+// the only one of this helper.
 func freePorts(tb testing.TB, count int) []string {
 	tb.Helper()
 
@@ -204,27 +159,6 @@ func (s *Sentinel) MasterAddr(ctx context.Context) (string, error) {
 	return "", fmt.Errorf("no sentinel knows the master: %w", last)
 }
 
-// awaitReady waits until a sentinel sees the replica and the two other sentinels, and the replica has synced.
-func (s *Sentinel) awaitReady(tb testing.TB) {
-	tb.Helper()
-
-	require.Eventually(tb, func() bool {
-		for _, addr := range s.Addrs {
-			client := s.SentinelClient(addr)
-			got, err := client.Master(context.Background(), s.MasterName).Result()
-
-			_ = client.Close()
-
-			if err != nil || got["num-slaves"] != "1" || got["num-other-sentinels"] != strconv.Itoa(sentinelCount-1) ||
-				got["flags"] != "master" {
-				return false
-			}
-		}
-
-		return true
-	}, sentinelReadyWithin, sentinelPoll, "the sentinels did not agree on a master, a replica and each other")
-}
-
 // Admin is a go-redis client that finds the master through the sentinels: the writes of a test. It rides out a
 // failover by itself, within its retries.
 func (s *Sentinel) Admin(tb testing.TB) *redis.Client {
@@ -242,11 +176,11 @@ func (s *Sentinel) Admin(tb testing.TB) *redis.Client {
 }
 
 // AwaitReplicated waits until the replica has what the master holds, through the admin client of the deployment.
-func (s *Sentinel) AwaitReplicated(tb testing.TB, admin *redis.Client) {
+func (*Sentinel) AwaitReplicated(tb testing.TB, admin *redis.Client) {
 	tb.Helper()
 
 	require.Eventually(tb, func() bool {
-		acked, err := admin.Do(context.Background(), "WAIT", 1, 200).Int()
+		acked, err := admin.Do(context.Background(), "WAIT", 1, replicaWaitMs).Int()
 
 		return err == nil && acked >= 1
 	}, sentinelReadyWithin, sentinelPoll, "the replica did not get the writes")
@@ -289,4 +223,71 @@ func (s *Sentinel) AwaitNewMaster(tb testing.TB, old string) string {
 	}, sentinelFailoverWithin, sentinelPoll, "the sentinels did not promote a new master")
 
 	return got
+}
+
+// script is the shell script that starts the five processes.
+func (s *Sentinel) script(ports []string) string {
+	var out strings.Builder
+
+	data := ""
+	if s.opts.DataPassword != "" {
+		data = " --requirepass " + s.opts.DataPassword + " --masterauth " + s.opts.DataPassword
+	}
+
+	common := " --bind 127.0.0.1 --save '' --appendonly no --replica-announce-ip 127.0.0.1" + data
+
+	fmt.Fprintf(&out, "%s --port %s%s & ", s.opts.Server, ports[0], common)
+	fmt.Fprintf(&out, "%s --port %s --replicaof 127.0.0.1 %s%s & ", s.opts.Server, ports[1], ports[0], common)
+
+	for i, port := range ports[dataNodes:] {
+		conf := "/tmp/sentinel-" + strconv.Itoa(i) + ".conf"
+		lines := []string{
+			"port " + port, "bind 127.0.0.1",
+			fmt.Sprintf("sentinel monitor %s 127.0.0.1 %s %d", s.MasterName, ports[0], sentinelQuorum),
+			fmt.Sprintf("sentinel down-after-milliseconds %s %d", s.MasterName, sentinelDownAfterMs),
+			fmt.Sprintf("sentinel failover-timeout %s %d", s.MasterName, sentinelFailoverMs),
+			"sentinel parallel-syncs " + s.MasterName + " 1",
+		}
+
+		if s.opts.DataPassword != "" {
+			lines = append(lines, "sentinel auth-pass "+s.MasterName+" "+s.opts.DataPassword)
+		}
+
+		if s.opts.SentinelPassword != "" {
+			lines = append(lines,
+				"user default off",
+				"user "+s.opts.SentinelUser+" on >"+s.opts.SentinelPassword+" ~* &* +@all",
+				"sentinel sentinel-user "+s.opts.SentinelUser,
+				"sentinel sentinel-pass "+s.opts.SentinelPassword,
+			)
+		}
+
+		fmt.Fprintf(&out, "printf '%%s\\n' '%s' > %s && %s %s --sentinel & ",
+			strings.Join(lines, "' '"), conf, s.opts.Server, conf)
+	}
+
+	out.WriteString("wait")
+
+	return out.String()
+}
+
+// awaitReady waits until a sentinel sees the replica and the two other sentinels, and the replica has synced.
+func (s *Sentinel) awaitReady(tb testing.TB) {
+	tb.Helper()
+
+	require.Eventually(tb, func() bool {
+		for _, addr := range s.Addrs {
+			client := s.SentinelClient(addr)
+			got, err := client.Master(context.Background(), s.MasterName).Result()
+
+			_ = client.Close()
+
+			if err != nil || got["num-slaves"] != "1" || got["num-other-sentinels"] != strconv.Itoa(sentinelCount-1) ||
+				got["flags"] != "master" {
+				return false
+			}
+		}
+
+		return true
+	}, sentinelReadyWithin, sentinelPoll, "the sentinels did not agree on a master, a replica and each other")
 }
