@@ -1092,7 +1092,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 	// the peak: during the outage the heap holds the events that the exporter kept, up to its limit, and a fixed
 	// room. The lists of the keys are in files, so the test adds nothing that grows with the outage. This bound proves
 	// that the exporter does not keep the events that it dropped (a kilobyte each would exceed it at the full size).
-	peak := int64(min(heapNow(), math.MaxInt64)) - int64(heapBefore)
+	peak := int64(min(heapNow(), math.MaxInt64)) - int64(min(heapBefore, math.MaxInt64))
 	t.Logf("growth of the live heap during the outage: %d bytes", peak)
 	assert.Less(t, peak, int64(heapRoom)+wantKept*heapPerEvent, "growth of the live heap during the outage")
 
@@ -1112,7 +1112,7 @@ func runOutage(t *testing.T, tt *outageRow) {
 	// the end of the outage: what the exporter kept is delivered and freed. The heap is back to where it was before the
 	// outage within the fixed room, whatever the number of events of the outage: a leak of any size per event would
 	// show here.
-	remaining := int64(min(heapNow(), math.MaxInt64)) - int64(heapBefore)
+	remaining := int64(min(heapNow(), math.MaxInt64)) - int64(min(heapBefore, math.MaxInt64))
 	t.Logf("growth of the live heap after the recovery: %d bytes", remaining)
 	assert.Less(t, remaining, int64(heapRoom), "growth of the live heap after the recovery")
 

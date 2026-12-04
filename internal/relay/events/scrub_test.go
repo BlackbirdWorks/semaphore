@@ -155,7 +155,15 @@ func TestNewExporterDef(t *testing.T) {
 				"v1",
 				echoExporter{err: tt.err},
 				nil,
-				exporter.Config{},
+				exporter.Config{
+					Exporter:         nil,
+					Now:              nil,
+					FlushInterval:    0,
+					MaxEventInMemory: 0,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+				},
 				secrets...)
 
 			err := def.Config.Exporter.Export(context.Background(), nil)
@@ -170,7 +178,15 @@ func TestNewExporterDef(t *testing.T) {
 func TestNewExporterDef_PrintsNothing(t *testing.T) {
 	t.Parallel()
 
-	def := events.NewExporterDef("a", "file", "v1", echoExporter{}, nil, exporter.Config{}, "a-secret-of-some-length")
+	def := events.NewExporterDef("a", "file", "v1", echoExporter{}, nil, exporter.Config{
+		Exporter:         nil,
+		Now:              nil,
+		FlushInterval:    0,
+		MaxEventInMemory: 0,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
+	}, "a-secret-of-some-length")
 
 	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
 		assert.Equal(t, redacted, fmt.Sprintf(format, def.Config.Exporter), format)
@@ -267,7 +283,15 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{
 				events.NewExporterDef("a", "webhook", "v1", sink, nil,
-					exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 1}, tt.secrets...),
+					exporter.Config{
+						FlushInterval:    time.Hour,
+						MaxEventInMemory: 1,
+						Exporter:         nil,
+						Now:              nil,
+						MaxQueuedEvents:  0,
+						MaxBytes:         0,
+						MaxFlushBackoff:  0,
+					}, tt.secrets...),
 			})
 			require.NoError(t, err)
 

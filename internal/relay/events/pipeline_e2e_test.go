@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -154,10 +155,10 @@ func TestRuntime_PipelineFromYAML(t *testing.T) {
 				assert.LessOrEqual(t, fileSize, tt.wantMaxFile)
 			}
 
-			assert.Equal(t, uint64(tt.wantEvents), status.Exported)
+			assert.Equal(t, uint64(max(tt.wantEvents, 0)), status.Exported)
 			assert.Equal(t, tt.wantDropped, status.Dropped.RetryExhausted)
 			assert.Equal(t, tt.wantCalls, status.FlushFailures)
-			assert.Len(t, tim.recorded(), int(tt.wantRetried))
+			assert.Len(t, tim.recorded(), int(min(tt.wantRetried, math.MaxInt64)))
 			assert.Equal(t, tt.wantKept, report.Undelivered)
 
 			for _, drained := range report.Drained {

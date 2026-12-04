@@ -659,10 +659,8 @@ linters:
     rules:
       - path: '_test\.go'
         linters:
-          - exhaustruct_v5
           - cyclop
           - dupl
           - funlen
           - gocognit
           - gosec
-          - wrapcheck

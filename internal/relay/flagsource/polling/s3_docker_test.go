@@ -108,13 +108,23 @@ type countingLister struct {
 func (c *countingLister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	c.lists.Add(1)
 
-	return c.Store.List(ctx, req)
+	got, err := c.Store.List(ctx, req)
+	if err != nil {
+		return got, fmt.Errorf("list: %w", err)
+	}
+
+	return got, nil
 }
 
 func (c *countingLister) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
 	c.heads.Add(1)
 
-	return c.Store.Head(ctx, key)
+	got, err := c.Store.Head(ctx, key)
+	if err != nil {
+		return got, fmt.Errorf("head: %w", err)
+	}
+
+	return got, nil
 }
 
 // Flag files outside the prefix of the source, on a real S3 client: ten files in one folder are one listing, and

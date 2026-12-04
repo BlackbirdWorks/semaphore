@@ -36,7 +36,12 @@ type countingTransport struct {
 func (c *countingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	c.count.Add(1)
 
-	return c.next.RoundTrip(req)
+	got, err := c.next.RoundTrip(req)
+	if err != nil {
+		return got, fmt.Errorf("round trip: %w", err)
+	}
+
+	return got, nil
 }
 
 // TestE2E_S3ExporterThroughTheDispatcher builds an S3 exporter from a v2 bootstrap document and the connection

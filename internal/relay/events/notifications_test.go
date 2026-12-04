@@ -605,7 +605,7 @@ func TestNotifications_CountersAcrossReloads(t *testing.T) {
 
 			held := notes.Status().Notifiers[0]
 			assertAccounted(t, &held)
-			assert.Equal(t, uint64(tt.sent), held.Handed)
+			assert.Equal(t, uint64(max(tt.sent, 0)), held.Handed)
 			assert.Equal(t, uint64(1), held.InFlight, "the held call is still in flight after the swap")
 			assert.Equal(t, tt.wantQueued, held.Queued, "the status shows what the draining instance still queues")
 			assert.Equal(t, tt.wantDropped, held.Dropped)
@@ -628,7 +628,7 @@ func TestNotifications_CountersAcrossReloads(t *testing.T) {
 			assert.Equal(t, tt.wantErrors, status[0].Errors)
 			assert.Equal(t, tt.wantPanics, status[0].Panics)
 			assert.Equal(t, tt.wantDropped, status[0].Dropped)
-			assert.Equal(t, uint64(tt.sent), status[0].Handed)
+			assert.Equal(t, uint64(max(tt.sent, 0)), status[0].Handed)
 			assert.Zero(t, status[0].Queued+status[0].InFlight, "everything ended")
 		})
 	}

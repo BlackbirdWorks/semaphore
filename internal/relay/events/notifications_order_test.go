@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"math"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -294,7 +295,7 @@ func TestNotifications_OrderUnderRandomApplies(t *testing.T) {
 			for step := range 300 {
 				switch pick := rng.IntN(8); {
 				case pick < 4:
-					set := string(rune('A' + rng.IntN(3)))
+					set := string(rune(min(max('A'+rng.IntN(3), math.MinInt32), math.MaxInt32)))
 
 					changes <- setChange(set, seqs[set])
 

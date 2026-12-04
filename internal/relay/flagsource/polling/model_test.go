@@ -78,7 +78,7 @@ func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan s
 
 	select {
 	case <-ctx.Done():
-		return context.Cause(ctx)
+		return fmt.Errorf("context: %w", context.Cause(ctx))
 	case <-wake:
 		return nil
 	case <-tick:

@@ -3,6 +3,7 @@ package events_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -159,7 +160,19 @@ func TestDispatcher_ManagerShapes(t *testing.T) {
 			require.NoError(t, err)
 
 			for _, key := range []string{"1", "2", "3"} {
-				require.True(t, disp.Collect(&exporter.FeatureEvent{Key: key}))
+				require.True(t, disp.Collect(&exporter.FeatureEvent{
+					Key:          key,
+					Kind:         "",
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				}))
 			}
 
 			_, err = disp.Shutdown(context.Background())
@@ -224,7 +237,15 @@ func TestDispatcher_ExporterCloseFollowsTheFinalFlush(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			exp, closer := tt.exporter(log)
-			def := events.NewExporterDef("a", "file", "v1", exp, closer, exporter.Config{})
+			def := events.NewExporterDef("a", "file", "v1", exp, closer, exporter.Config{
+				Exporter:         nil,
+				Now:              nil,
+				FlushInterval:    0,
+				MaxEventInMemory: 0,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			})
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{def})
 			require.NoError(t, err)
@@ -278,7 +299,19 @@ func TestDispatcher_ShutdownAccountsForEveryCollect(t *testing.T) {
 					started <- struct{}{}
 				}
 
-				disp.Collect(&exporter.FeatureEvent{Key: "k"})
+				disp.Collect(&exporter.FeatureEvent{
+					Key:          "k",
+					Kind:         "",
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				})
 			}
 		})
 	}
@@ -309,7 +342,12 @@ func (s *syncBuffer) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.buf.Write(p)
+	got, err := s.buf.Write(p)
+	if err != nil {
+		return got, fmt.Errorf("write: %w", err)
+	}
+
+	return got, nil
 }
 
 func (s *syncBuffer) String() string {

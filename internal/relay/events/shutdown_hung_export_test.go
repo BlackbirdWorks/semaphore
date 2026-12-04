@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -33,7 +34,7 @@ func (c *ctxExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) 
 
 	defer close(c.returned)
 
-	return context.Cause(ctx)
+	return fmt.Errorf("context: %w", context.Cause(ctx))
 }
 
 // A shutdown whose deadline passes while an exporter hangs does not leave the exporter hanging: the Export call is
@@ -54,7 +55,15 @@ func TestDispatcher_ShutdownDeadlineCancelsAHungExport(t *testing.T) {
 			"v1",
 			hung,
 			nil,
-			exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 10},
+			exporter.Config{
+				FlushInterval:    time.Hour,
+				MaxEventInMemory: 10,
+				Exporter:         nil,
+				Now:              nil,
+				MaxQueuedEvents:  0,
+				MaxBytes:         0,
+				MaxFlushBackoff:  0,
+			},
 		),
 	})
 	require.NoError(t, err)

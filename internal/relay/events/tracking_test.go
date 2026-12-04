@@ -71,7 +71,19 @@ func keysOf(docs []map[string]any) []string {
 func TestRuntime_TrackingEvents(t *testing.T) {
 	t.Parallel()
 
-	feature := &exporter.FeatureEvent{Kind: events.EventTypeFeature, Key: featureKey, UserKey: "u1"}
+	feature := &exporter.FeatureEvent{
+		Kind:         events.EventTypeFeature,
+		Key:          featureKey,
+		UserKey:      "u1",
+		ContextKind:  "",
+		CreationDate: 0,
+		Variation:    "",
+		Value:        nil,
+		Default:      false,
+		Version:      "",
+		Source:       "",
+		Metadata:     nil,
+	}
 	tracking := &exporter.TrackingEvent{
 		Kind:              events.EventTypeTracking,
 		ContextKind:       contextUser,
@@ -176,14 +188,62 @@ func TestDispatcher_EventsWithoutExporterTakeNoPlace(t *testing.T) {
 	}{
 		{
 			name: "tracking flood, feature exporter", eventType: events.EventTypeFeature,
-			flood:      func() events.Event { return &exporter.TrackingEvent{Key: "t"} },
-			wantTaken:  func() events.Event { return &exporter.FeatureEvent{Key: "f"} },
+			flood: func() events.Event {
+				return &exporter.TrackingEvent{
+					Key:               "t",
+					Kind:              "",
+					ContextKind:       "",
+					UserKey:           "",
+					CreationDate:      0,
+					EvaluationContext: nil,
+					TrackingDetails:   nil,
+				}
+			},
+			wantTaken: func() events.Event {
+				return &exporter.FeatureEvent{
+					Key:          "f",
+					Kind:         "",
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				}
+			},
 			wantResult: []bool{true, true, false},
 		},
 		{
 			name: "feature flood, tracking exporter", eventType: events.EventTypeTracking,
-			flood:      func() events.Event { return &exporter.FeatureEvent{Key: "f"} },
-			wantTaken:  func() events.Event { return &exporter.TrackingEvent{Key: "t"} },
+			flood: func() events.Event {
+				return &exporter.FeatureEvent{
+					Key:          "f",
+					Kind:         "",
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				}
+			},
+			wantTaken: func() events.Event {
+				return &exporter.TrackingEvent{
+					Key:               "t",
+					Kind:              "",
+					ContextKind:       "",
+					UserKey:           "",
+					CreationDate:      0,
+					EvaluationContext: nil,
+					TrackingDetails:   nil,
+				}
+			},
 			wantResult: []bool{true, true, false},
 		},
 	}
@@ -200,7 +260,15 @@ func TestDispatcher_EventsWithoutExporterTakeNoPlace(t *testing.T) {
 				"v1",
 				&nopExporter{},
 				nil,
-				exporter.Config{FlushInterval: time.Hour},
+				exporter.Config{
+					FlushInterval:    time.Hour,
+					Exporter:         nil,
+					Now:              nil,
+					MaxEventInMemory: 0,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+				},
 			)
 			def.EventType = tt.eventType
 
@@ -242,13 +310,18 @@ func TestRuntime_DefaultTemplatesFitTheEventType(t *testing.T) {
 		Variation:    "on",
 		Value:        true,
 		Source:       "SERVER",
+		Default:      false,
+		Version:      "",
+		Metadata:     nil,
 	}
 	tracking := &exporter.TrackingEvent{
-		Kind:         events.EventTypeTracking,
-		ContextKind:  contextUser,
-		UserKey:      "u2",
-		CreationDate: 1618909178,
-		Key:          trackingKey,
+		Kind:              events.EventTypeTracking,
+		ContextKind:       contextUser,
+		UserKey:           "u2",
+		CreationDate:      1618909178,
+		Key:               trackingKey,
+		EvaluationContext: nil,
+		TrackingDetails:   nil,
 	}
 
 	tests := []struct {
