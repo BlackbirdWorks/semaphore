@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -153,6 +154,23 @@ func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
 	}
 
 	assert.Positive(t, refreshLines)
+}
+
+// The failure that RefreshVersions returns reads as the failure of the store: the span of the pass, which the loop logs
+// with, is not in its text.
+func TestView_RefreshVersions_Failure(t *testing.T) {
+	t.Parallel()
+
+	rig := startSnapshotRig(t, audienceDoc())
+	rig.source.Fail(segmenttest.OpVersion, errStoreDown)
+
+	views := viewsOf(rig.holder)()
+	require.NotEmpty(t, views)
+
+	err := views[0].RefreshVersions(t.Context(), time.Now().Add(time.Hour))
+
+	require.ErrorIs(t, err, errStoreDown)
+	assert.Equal(t, "memory source version: "+errStoreDown.Error(), err.Error())
 }
 
 func attributeString(key, value string) attribute.KeyValue { return attribute.String(key, value) }

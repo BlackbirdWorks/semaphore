@@ -404,3 +404,34 @@ func (b *blockingRefresher) Refresh(context.Context) (service.RefreshOutcome, er
 
 	return service.RefreshOutcome{}, nil
 }
+
+// A gate on the clock and the timers of the process checks at once when a slot is free.
+func TestNewGate_ChecksAtOnce(t *testing.T) {
+	t.Parallel()
+
+	var refresher countingRefresher
+
+	gate := startGate(t, configsync.NewGate())
+
+	assert.True(t, gate.CheckNow(t.Context(), &refresher))
+	assert.EqualValues(t, 1, refresher.calls.Load())
+}
+
+// A gate that does not run answers false when the wait of the request ends: no check starts, and nothing of the request
+// is left behind.
+func TestGate_CheckNow_NotRunning(t *testing.T) {
+	t.Parallel()
+
+	var (
+		clk       manualClock
+		refresher countingRefresher
+	)
+
+	gate := configsync.NewGateWith(clk.Now, newTimers().after)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	assert.False(t, gate.CheckNow(ctx, &refresher))
+	assert.Zero(t, refresher.calls.Load())
+}
