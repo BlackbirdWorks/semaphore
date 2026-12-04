@@ -28,10 +28,10 @@ func (e *ExperimentationRollout) endsBeforeItStarts() bool {
 // default value all the time), a scheduled step without a date (it never applies) and a progressive rollout whose end
 // date is not after its initial date (the rule has no rollout to follow, and GO Feature Flag fails each evaluation of
 // it the same way). The window is the one the flag has after the steps of each instant: the steps are merged in date
-// order, the way the engine applies them (steps with the same date apply together), so a step that sets only a start or only an end is checked against the ends it
-// inherits. The texts hold no flag content: only the settings of the time window. The list is empty for a flag with no
-// such problem; it is read when the status of a loaded flag file is built, so it is reported once for each change of
-// the file and never logged again at each reload.
+// order, the way the engine applies them (steps with the same date apply together), so a step that sets only a start
+// or only an end is checked against the ends it inherits. The texts hold no flag content: only the settings of the
+// time window. The list is empty for a flag with no such problem; it is read when the status of a loaded flag file is
+// built, so it is reported once for each change of the file and never logged again at each reload.
 func (f *InternalFlag) Warnings() []string {
 	var out []string
 
