@@ -484,6 +484,13 @@ func secretRules() map[string][]secretFixture {
 					value + "}\n"
 			},
 		}},
+		"GitHubConnection.AppPrivateKey": {{
+			name: "github app", writes: []string{"GitHubConnection.AppPrivateKey"},
+			build: func(resource, value string) string {
+				return "connections:\n  " + resource + ": {type: github, repositorySlug: acme/flags, appId: 1, " +
+					"installationId: 2, appPrivateKey: " + value + "}\n"
+			},
+		}},
 		"GitLabConnection.GitlabToken": {{
 			name: "gitlab", writes: []string{"GitLabConnection.GitlabToken"},
 			build: func(resource, value string) string {

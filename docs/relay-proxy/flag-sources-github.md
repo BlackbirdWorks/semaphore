@@ -47,8 +47,55 @@ flags:
 - Write the token as `{fromEnv: NAME}` or `{fromFile: PATH}`, never as text in the bootstrap file.
 - The token is sent to the GitHub address of the connection only. It is never written to a log, an error, `/info`,
   `/readyz`, `/metrics` or a trace.
-- GitHub App installation tokens are not minted by the relay. Create the installation token yourself and pass it in
-  the variable, or use a personal access token.
+- To use a GitHub App instead of a token, see [GitHub App authentication](#github-app-authentication).
+
+## GitHub App authentication
+
+A GitHub App has no personal token that expires with a person. The relay signs a short-lived JWT with the private key of
+the App, exchanges it for an installation token and renews that token in memory before it expires.
+
+1. In GitHub, create an App (Settings, Developer settings, GitHub Apps) with the repository permission **Contents:
+   read-only** and nothing else. Note the **App ID**.
+2. Generate a private key for the App and keep the `.pem` file.
+3. Install the App on the repository (or the organisation). The number at the end of the address of the installation
+   page is the **installation ID**.
+4. Set the three settings. Set either them or `githubToken`, never both: a connection with both, or with only some of
+   the three, is refused at start and the error names the connection.
+
+```yaml
+version: 2
+connections:
+  repo:
+    type: github
+    repositorySlug: acme/flags
+    appId: 123456
+    installationId: 7890123
+    appPrivateKey: {fromFile: /run/secrets/github-app.pem}   # or {fromEnv: NAME}; never text in the file
+flagSets:
+  sources:
+    - {connection: repo, key: flagsets/checkout.yaml}
+```
+
+- The key is a PEM file, as GitHub issues it (PKCS#1) or PKCS#8.
+- The JWT lives 9 minutes and is dated one minute back, for a clock that runs ahead of GitHub.
+- The installation token is asked for with the first read, kept in memory only and renewed 5 minutes before its
+  `expires_at`. Reads that come while it is renewed wait for one exchange, and a read whose context ends (a
+  shutdown, for example) stops waiting at once. GitHub issues tokens of one hour: a later expiry is taken as 70
+  minutes, and the relay never starts two exchanges less than 10 seconds apart.
+- When a renewal fails, the relay keeps using the token that is still valid and tries again after 10 seconds. When the
+  token has expired and the exchange still fails, the read fails like any other store outage: the flag sets keep the
+  flags they served and the relay tries again at the next poll.
+- A first exchange that GitHub answers with `403` and a rate limit (no request left, or a `Retry-After`) is a retryable
+  error, not a refusal.
+- A first exchange that GitHub refuses (`401`, `403`, `404` or `422`: a wrong key, App ID or installation ID) is
+  reported as a refused store, like a wrong token.
+- With `endpoint` set, the exchange goes to your GitHub Enterprise Server too.
+- The key, the JWT and the installation token are never written to disk, a log, an error, `/info`, `/readyz`,
+  `/metrics` or a trace. The exchange is a traced request like the others.
+- If the App loses access to the repository (or the installation is removed from it), GitHub answers `404` to a file
+  request, and the relay cannot tell that from a deleted file. The served flag sets keep their last flags and the
+  status shows the problem, as for any `404`. Check the installation when `404` appears for every file at once.
+- This was tested against a fake of the GitHub API only, never against a real GitHub App.
 
 ## GitHub Enterprise Server
 
@@ -72,6 +119,8 @@ flagSets:
 ## Explicit files only
 
 - Every flag set file and every flag file is one path in the repository. The relay reads exactly the keys you name.
+  A GitHub source has no directory setting, like the HTTP, GitLab and Bitbucket sources and like GO Feature Flag: it
+  names its files with `key`.
 - `flagSets.sources[].prefix` and a `prefix` entry in a flag set file are refused. The error names the setting.
 - To add a flag set, commit its file and add a `key` line to `flagSets.sources`, then send `SIGHUP`. A flag file needs
   no change to the bootstrap file: name it in its flag set file.
@@ -112,7 +161,9 @@ name.
 |---|---|---|
 | `repositorySlug` | required | `owner/repo` |
 | `branch` | `main` | The branch, tag or commit that is read |
-| `githubToken` | none | The access token, as a secret |
+| `githubToken` | none | The access token, as a secret. Not together with the App settings |
+| `appId`, `installationId` | none | The GitHub App and its installation: all three App settings or none |
+| `appPrivateKey` | none | The private key of the App (PEM), as a secret |
 | `endpoint` | `https://api.github.com` | The API address, for GitHub Enterprise Server: `https://host/api/v3` |
 | `tls.caBundleFile` | system roots | A PEM file of extra certificate authorities |
 | `tls.minVersion` | `1.2` | `1.2` or `1.3` |
@@ -128,7 +179,7 @@ file, so the relay shows nothing for it (no message, no entry in `/info`, and `/
 repository name, the branch, the `key` path, that the file is committed, and that the token can see a private
 repository (GitHub answers `404`, not `403`).
 
-A wrong token is reported: the relay logs `the pass failed` with a reason, keeps the last good flag sets and tries
+A wrong token or App setting is reported: the relay logs `the pass failed` with a reason, keeps the last good flag sets and tries
 again at the next poll.
 
 - `the store refuses the object (denied)`: GitHub answered `401` or `403`. Check the token, its expiry and that it can
