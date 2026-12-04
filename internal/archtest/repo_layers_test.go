@@ -149,10 +149,7 @@ func repositoryRules() []archtest.LayerRule {
 
 		{Path: "retriever/shared", Layer: layerSupport},
 		{Path: "exporter/filebatch", Layer: layerSupport},
-		{Path: "cmdhelpers/cmdlog", Layer: layerSupport},
-		{Path: "cmdhelpers/buildinfo", Layer: layerSupport},
-		{Path: "cmdhelpers/err", Layer: layerSupport},
-		{Path: "cmdhelpers/api/middleware", Layer: layerSupport},
+		{Path: "cmd/relayproxy/requestlog", Layer: layerSupport},
 		{Path: "internal/connection/internal/...", Layer: layerSupport},
 		{Path: pkgObjStore + "/storekit/...", Layer: layerSupport},
 		{Path: pkgObjStore + "/ratelimit", Layer: layerSupport},
@@ -200,11 +197,9 @@ func repositoryRules() []archtest.LayerRule {
 		// the connections of the segment stores: a core that knows no client library, one adapter package per kind
 		{Path: pkgSegStore, Layer: layerCore},
 		{Path: pkgSegStore + "/dialkit", Layer: layerCore},
-		{Path: "cmdhelpers/configfile", Layer: layerCore},
-		{Path: "cmdhelpers/manifest/...", Layer: layerCore},
+		{Path: "internal/flagmanifest/...", Layer: layerCore},
 
 		{Path: "cmd/...", Layer: layerApp},
-		{Path: "cmdhelpers/...", Layer: layerApp},
 	}
 }
 

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/flagruntime"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // result is what a pass computed.
@@ -306,7 +306,7 @@ func claimLabel(id string) string {
 	case "n":
 		return "the flag set name " + strconv.Quote(what)
 	case "k":
-		return "the API key " + cmdlog.RedactedValue + " (sha256 " + what[:8] + ")"
+		return "the API key " + slogkit.RedactedValue + " (sha256 " + what[:8] + ")"
 	default:
 		return "a flag key of the public flag sets"
 	}

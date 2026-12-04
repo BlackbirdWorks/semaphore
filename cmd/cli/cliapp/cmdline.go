@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/linter"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
+	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 )
 
 const (

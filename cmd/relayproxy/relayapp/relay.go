@@ -24,9 +24,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/cmdline"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relaycore"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service/stream"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/buildinfo"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/buildinfo"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // Build is what the linker stamps into the binary (-X main.version=...).
@@ -208,7 +208,7 @@ func forwardSignals(ctx context.Context, in <-chan os.Signal, out chan<- struct{
 // is the request to stop (SIGTERM): the readiness fails first, then the streams and the listeners close, then the
 // core drains. A file that is not valid, or is not version 2, starts nothing.
 func run(ctx context.Context, opts *Options) int {
-	logger := cmdlog.NewDefault(cmdlog.WithWriter(opts.Stderr))
+	logger := slogkit.NewDefault(slogkit.WithWriter(opts.Stderr))
 
 	// one strict parse decides: --version does not excuse an unknown flag, and --help wins over --version
 	line, err := cmdline.Parse(opts.Args)
@@ -234,14 +234,14 @@ func run(ctx context.Context, opts *Options) int {
 
 	cfg, err := bootstrap.Load(overrides, opts.Load)
 	if err != nil {
-		logFatal(ctx, logger.Slog, "configuration error", cmdlog.Err(err))
+		logFatal(ctx, logger.Slog, "configuration error", slogkit.Err(err))
 
 		return 1
 	}
 
 	err = logger.Update(logFormat(cfg.Observability.Logging.Format), cfg.Observability.Logging.Level)
 	if err != nil {
-		logFatal(ctx, logger.Slog, "configuration error", cmdlog.Err(err))
+		logFatal(ctx, logger.Slog, "configuration error", slogkit.Err(err))
 
 		return 1
 	}
@@ -254,7 +254,7 @@ func run(ctx context.Context, opts *Options) int {
 
 	rel, err := start(ctx, cfg, logger.Slog, opts)
 	if err != nil {
-		logFatal(ctx, logger.Slog, "impossible to start Semaphore", cmdlog.Err(err))
+		logFatal(ctx, logger.Slog, "impossible to start Semaphore", slogkit.Err(err))
 
 		return 1
 	}
@@ -278,7 +278,7 @@ func logFormat(format string) string {
 
 // logFatal logs the message at the fatal level.
 func logFatal(ctx context.Context, logger *slog.Logger, msg string, attrs ...slog.Attr) {
-	logger.LogAttrs(ctx, cmdlog.LevelFatal, "fatal error in relay proxy",
+	logger.LogAttrs(ctx, slogkit.LevelFatal, "fatal error in relay proxy",
 		append([]slog.Attr{slog.String("reason", msg)}, attrs...)...)
 }
 
@@ -384,7 +384,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, logger *slog.Logger, opts
 	rel.loops.Go(func() {
 		runErr := core.Run(runCtx)
 		if runErr != nil {
-			logger.LogAttrs(runCtx, slog.LevelError, "the core stopped", cmdlog.Err(runErr))
+			logger.LogAttrs(runCtx, slog.LevelError, "the core stopped", slogkit.Err(runErr))
 			rel.fail()
 		}
 	})
@@ -470,7 +470,7 @@ func (r *relay) Shutdown(ctx context.Context) error {
 			context.WithoutCancel(ctx),
 			slog.LevelError,
 			"shutdown: stopped hard, what was cut is listed above",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 	}
 
@@ -591,7 +591,7 @@ func (r *relay) reload(ctx context.Context, load func() (*bootstrap.Config, erro
 			ctx,
 			slog.LevelError,
 			"the reload of the bootstrap file was refused, the relay keeps its settings",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 
 		return
@@ -625,7 +625,7 @@ func (r *relay) drain(ctx context.Context) {
 			context.WithoutCancel(ctx),
 			slog.LevelWarn,
 			"shutdown: the drain delay was cut short",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 	}
 }
@@ -689,7 +689,7 @@ func (r *relay) closeStreams(ctx context.Context) error {
 			context.WithoutCancel(ctx),
 			slog.LevelError,
 			"shutdown: change streams did not close",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 
 		return fmt.Errorf("streams: %w", err)
@@ -705,7 +705,7 @@ func (r *relay) stopServer(ctx context.Context) error {
 	err := r.server.Shutdown(ctx)
 	if err != nil {
 		r.log.LogAttrs(context.WithoutCancel(ctx), slog.LevelError, "shutdown: API server did not stop gracefully",
-			cmdlog.Err(err))
+			slogkit.Err(err))
 
 		return fmt.Errorf("api server: %w", err)
 	}
@@ -723,7 +723,7 @@ func (r *relay) stopCore(ctx context.Context) error {
 			context.WithoutCancel(ctx),
 			slog.LevelError,
 			"shutdown: core did not stop cleanly",
-			cmdlog.Err(err),
+			slogkit.Err(err),
 		)
 
 		return fmt.Errorf("core: %w", err)
@@ -802,13 +802,13 @@ func startTelemetry(
 	err := service.InitMetrics(ctx, settings)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError,
-			"error while initializing OTel metrics, continuing without OTel metrics", cmdlog.Err(err))
+			"error while initializing OTel metrics, continuing without OTel metrics", slogkit.Err(err))
 	}
 
 	err = service.Init(ctx, settings)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError,
-			"error while initializing OTel, continuing without tracing enabled", cmdlog.Err(err))
+			"error while initializing OTel, continuing without tracing enabled", slogkit.Err(err))
 
 		return &service
 	}
@@ -838,10 +838,10 @@ func stopTelemetry(ctx context.Context, service *opentelemetry.OtelService, logg
 	if bounded.Err() != nil {
 		logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelWarn,
 			"OpenTelemetry did not stop in time: the spans and metrics that were not exported are lost",
-			slog.Duration("bound", stopTelemetryBound), cmdlog.Err(err))
+			slog.Duration("bound", stopTelemetryBound), slogkit.Err(err))
 
 		return
 	}
 
-	logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelError, "impossible to stop OpenTelemetry", cmdlog.Err(err))
+	logger.LogAttrs(context.WithoutCancel(ctx), slog.LevelError, "impossible to stop OpenTelemetry", slogkit.Err(err))
 }

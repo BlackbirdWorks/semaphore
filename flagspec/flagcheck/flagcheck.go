@@ -7,7 +7,7 @@
 //
 // It does not report a name that a file writes twice: the relay still loads such a file (a JSON file keeps the last
 // definition, as GO Feature Flag does) and only "semaphore-cli lint" and the validate endpoint report it, see
-// [configfile.DuplicateNames]. A YAML or TOML file that repeats a name does not decode, and is refused here.
+// [flagfile.DuplicateNames]. A YAML or TOML file that repeats a name does not decode, and is refused here.
 //
 // The package imports the engine, which is heavy. It is separate from flagspec on purpose: a program that
 // only needs the document format does not pull it in.
@@ -27,8 +27,8 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/rules/parser"
@@ -116,7 +116,7 @@ func (d *Decoded) Check() error { return problemsOf(d.flags) }
 
 // problemsOf validates every flag with the engine and gathers what it rejects.
 func problemsOf(flags map[string]dto.DTO) error {
-	flagErrors := configfile.ValidateFlags(flags)
+	flagErrors := flagfile.ValidateFlags(flags)
 	if len(flagErrors) == 0 {
 		return nil
 	}

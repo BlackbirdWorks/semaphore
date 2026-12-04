@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/model"
-	helpermodel "github.com/blackbirdworks/semaphore/cmdhelpers/manifest/model"
+	helpermodel "github.com/blackbirdworks/semaphore/internal/flagmanifest/model"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 

@@ -12,9 +12,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/helper"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/metric"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/configfile"
+	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -124,19 +125,19 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 		)
 	}
 
-	tracer := otel.GetTracerProvider().Tracer(configfile.OtelTracerName)
+	tracer := otel.GetTracerProvider().Tracer(tracing.ScopeName)
 
 	_, span := tracer.Start(r.Context(), "validateFlags")
 	defer span.End()
 
-	flags, err := configfile.ParseConfig(data, format)
+	flags, err := flagfile.ParseConfig(data, format)
 
 	// the names that the file writes twice come first, then what the engine rejects. A YAML or TOML file that repeats
 	// a name does not decode: it is reported by its repeats, and by what else is wrong with it, not as an unparseable
 	// body
-	duplicates := configfile.DuplicateNames(data, format)
-	problems := slices.Concat(duplicates, configfile.ValidateFlags(flags))
-	parseProblem := configfile.ParseProblem(err, format, duplicates)
+	duplicates := flagfile.DuplicateNames(data, format)
+	problems := slices.Concat(duplicates, flagfile.ValidateFlags(flags))
+	parseProblem := flagfile.ParseProblem(err, format, duplicates)
 
 	if err != nil && len(duplicates) == 0 {
 		return outcomeError, fmt.Errorf(

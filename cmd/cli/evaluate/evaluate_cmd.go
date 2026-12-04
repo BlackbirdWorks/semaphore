@@ -14,7 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf"
 	retrieverinit "github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf/init"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
-	rerr "github.com/blackbirdworks/semaphore/cmdhelpers/err"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -240,7 +239,7 @@ func runEvaluateCmd(ctx context.Context, streams *helper.Streams, flags *Cmd) er
 
 	err := retrieverConf.IsValid()
 	if err != nil {
-		rcErr := &rerr.RetrieverConfError{}
+		rcErr := &retrieverconf.Error{}
 		if errors.As(err, &rcErr) {
 			return cliMessageError(rcErr.CliErrorMessage())
 		}

@@ -13,7 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/service"
-	"github.com/blackbirdworks/semaphore/cmdhelpers/cmdlog"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // AuthMiddlewareType is the kind of authentication middleware of the API.
@@ -61,7 +61,7 @@ func New(settings *Settings,
 		err := srv.otelService.InitMetrics(context.Background(), &srv.settings.Telemetry)
 		if err != nil {
 			logger.LogAttrs(context.Background(), slog.LevelError,
-				"error while initializing OTel metrics, continuing without OTel metrics", cmdlog.Err(err))
+				"error while initializing OTel metrics, continuing without OTel metrics", slogkit.Err(err))
 		}
 	}
 
