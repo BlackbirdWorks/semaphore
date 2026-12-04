@@ -27,8 +27,8 @@ import (
 // The servers the rows run against: a real Redis, and a Valkey (the connection of type redis speaks to both).
 func serverImages() []struct{ name, image string } {
 	return []struct{ name, image string }{
-		{name: "redis", image: "docker.io/redis:7-alpine"},
-		{name: "valkey", image: "docker.io/valkey/valkey:8-alpine"},
+		{name: "redis", image: "docker.io/redis:8-alpine"},
+		{name: "valkey", image: "docker.io/valkey/valkey:9-alpine"},
 	}
 }
 

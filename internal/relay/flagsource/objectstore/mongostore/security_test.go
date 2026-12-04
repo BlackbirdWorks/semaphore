@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
@@ -43,7 +43,6 @@ func TestMongoStore_Security(t *testing.T) {
 			t.Parallel()
 
 			logger, logs := capturedLogger()
-			exporter, providers, _ := recorded()
 
 			srv := mongofake.New(t)
 			srv.Require(plantedUser, plantedPassword)
@@ -56,10 +55,10 @@ func TestMongoStore_Security(t *testing.T) {
 
 			uri := plainURI(srv.Host(), plantedUser, password)
 			cfg := &mongostore.Config{
-				URI: storekit.NewSecret(uri), Database: database, Logger: logger, Tracing: providers,
+				URI: storekit.NewSecret(uri), Database: database, Logger: logger,
 			}
 
-			store, err := mongostore.New(t.Context(), cfg)
+			store, err := mongostore.New(cfg)
 			require.NoError(t, err)
 
 			srv.Inject(tcase.fault)
@@ -86,20 +85,13 @@ func TestMongoStore_Security(t *testing.T) {
 			for _, planted := range []string{plantedPassword, plantedUser, "Pa55", srv.Host(), "authMechanism"} {
 				assert.NotContains(t, text, planted)
 			}
-
-			// a span names the server it talked to: that is the one thing of the address that it carries
-			for _, span := range spansOf(exporter) {
-				for _, planted := range []string{plantedPassword, plantedUser, "Pa55", "authMechanism"} {
-					assert.NotContains(t, everyText(span), planted)
-				}
-			}
 		})
 	}
 
 	t.Run("a setting that cannot be used", func(t *testing.T) {
 		t.Parallel()
 
-		_, err := mongostore.New(t.Context(), &mongostore.Config{
+		_, err := mongostore.New(&mongostore.Config{
 			URI: storekit.NewSecret(
 				"mongodb://" + plantedUser + ":" + plantedPassword + "@h:1/?maxPoolSize=-1",
 			),

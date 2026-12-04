@@ -101,7 +101,7 @@ func TestMongoStore_New(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := mongostore.New(t.Context(), &tcase.cfg)
+			store, err := mongostore.New(&tcase.cfg)
 			if tcase.wantErr == nil {
 				require.NoError(t, err)
 				require.NoError(t, store.Close(context.Background()))
@@ -120,7 +120,7 @@ func TestMongoStore_New(t *testing.T) {
 func TestMongoStore_Format(t *testing.T) {
 	t.Parallel()
 
-	store, err := mongostore.New(t.Context(), &mongostore.Config{
+	store, err := mongostore.New(&mongostore.Config{
 		URI: storekit.NewSecret("mongodb://user:planted@127.0.0.1:1"), Database: database,
 	})
 	require.NoError(t, err)

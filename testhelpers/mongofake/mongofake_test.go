@@ -18,9 +18,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/bson"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
@@ -39,7 +39,7 @@ func connect(t *testing.T, uri string, mod func(*options.ClientOptions)) *mongo.
 		mod(opts)
 	}
 
-	client, err := mongo.Connect(t.Context(), opts)
+	client, err := mongo.Connect(opts)
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = client.Disconnect(context.WithoutCancel(t.Context())) })
