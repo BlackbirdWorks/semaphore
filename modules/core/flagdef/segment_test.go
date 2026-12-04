@@ -118,7 +118,7 @@ func optInCatalog(t *testing.T, names ...string) *segment.Catalog {
 
 	defs := make([]segment.Definition, 0, len(names))
 	for _, name := range names {
-		defs = append(defs, segment.Definition{Name: name, Type: segment.TypeFile, OnError: segment.OnErrorUnknown})
+		defs = append(defs, segment.Definition{Name: name, OnError: segment.OnErrorUnknown})
 	}
 
 	return mustCatalog(t, defs...)
@@ -415,7 +415,7 @@ func policyEvalCases(_ context.Context, t *testing.T) []evalCase {
 			provider: failingProvider{},
 			catalog: mustCatalog(
 				t,
-				segment.Definition{Name: segBeta, Type: segment.TypeValkey, OnError: segment.OnErrorNotMember},
+				segment.Definition{Name: segBeta, Dynamic: true, OnError: segment.OnErrorNotMember},
 			),
 			wantVariant: variantOn,
 			wantStatus:  segment.StatusStoreError,
@@ -427,7 +427,7 @@ func policyEvalCases(_ context.Context, t *testing.T) []evalCase {
 			provider: failingProvider{},
 			catalog: mustCatalog(
 				t,
-				segment.Definition{Name: segBeta, Type: segment.TypeValkey, OnError: segment.OnErrorMember},
+				segment.Definition{Name: segBeta, Dynamic: true, OnError: segment.OnErrorMember},
 			),
 			wantVariant: variantOn,
 			wantStatus:  segment.StatusStoreError,
@@ -439,19 +439,19 @@ func policyEvalCases(_ context.Context, t *testing.T) []evalCase {
 			provider: failingProvider{},
 			catalog: mustCatalog(
 				t,
-				segment.Definition{Name: segBeta, Type: segment.TypeValkey, OnError: segment.OnErrorUnknown},
+				segment.Definition{Name: segBeta, Dynamic: true, OnError: segment.OnErrorUnknown},
 			),
 			wantVariant: variantOff,
 			wantStatus:  segment.StatusStoreError,
 		},
 		{
 			name: "defined segment, healthy", query: nikunjyInclude, key: keyAlice,
-			catalog:     mustCatalog(t, segment.Definition{Name: segBeta, Type: segment.TypeFile}),
+			catalog:     mustCatalog(t, segment.Definition{Name: segBeta}),
 			wantVariant: variantOn, wantStatus: segment.StatusHealthy,
 		},
 		{
 			name: "undefined segment matches nobody", query: nikunjyInclude, key: keyAlice,
-			catalog:     mustCatalog(t, segment.Definition{Name: segOther, Type: segment.TypeFile}),
+			catalog:     mustCatalog(t, segment.Definition{Name: segOther}),
 			wantVariant: variantOff, wantStatus: segment.StatusNone,
 			wantCacheable: true,
 		},
@@ -459,7 +459,7 @@ func policyEvalCases(_ context.Context, t *testing.T) []evalCase {
 			name:          "undefined segment under not matches everybody",
 			query:         nikunjyExclude,
 			key:           keyAlice,
-			catalog:       mustCatalog(t, segment.Definition{Name: segOther, Type: segment.TypeFile}),
+			catalog:       mustCatalog(t, segment.Definition{Name: segOther}),
 			wantVariant:   variantOn,
 			wantStatus:    segment.StatusNone,
 			wantCacheable: true,
@@ -870,15 +870,15 @@ func TestSegmentWarningForAnUndefinedSegment(t *testing.T) {
 		{name: "no definitions at all: no warning", query: `key in segment("ghost")`},
 		{
 			name: "defined", query: `key in segment("beta")`,
-			catalog: mustCatalog(t, segment.Definition{Name: segBeta, Type: segment.TypeFile}),
+			catalog: mustCatalog(t, segment.Definition{Name: segBeta}),
 		},
 		{
 			name: "undefined nikunjy", query: `key in segment("ghost")`, wantWarning: true,
-			catalog: mustCatalog(t, segment.Definition{Name: segBeta, Type: segment.TypeFile}),
+			catalog: mustCatalog(t, segment.Definition{Name: segBeta}),
 		},
 		{
 			name: "undefined json", query: `{"inSegment": [{"var": "k"}, "ghost"]}`, wantWarning: true,
-			catalog: mustCatalog(t, segment.Definition{Name: segBeta, Type: segment.TypeFile}),
+			catalog: mustCatalog(t, segment.Definition{Name: segBeta}),
 		},
 	}
 

@@ -18,6 +18,7 @@ import (
 const (
 	plainURL                = "https://h.example/a"
 	get                     = "Get"
+	post                    = "Post"
 	parseREDACTEDInvalidURL = `parse "[REDACTED]": invalid URL`
 	secretmarker            = "SECRETMARKER"
 )
@@ -27,23 +28,22 @@ var (
 	errFailedToParseLocation = errors.New("failed to parse Location header")
 	errBadHTTPSUSECRETMARKER = errors.New("bad https://u:SECRETMARKER-p@h/p?t=SECRETMARKER-q here")
 	errRandomError           = errors.New("random error")
+	errApostrophe            = errors.New("fetch https://h.example/p?sig='SECRETMARKER-x failed")
+	errQuoted                = errors.New("fetch 'https://u:SECRETMARKER@h.example/p?q=1' failed")
+	errBadURL                = errors.New("bad")
 )
 
 func TestRedactURLError(t *testing.T) {
 	t.Parallel()
 
-	const secretURL = "https://user:SECRETMARKER-pass@hooks.example.com/services/SECRETMARKER-token?key=SECRETMARKER-q"
+	const secretURL = "https://user:SECRETMARKER-pass@hooks.example.com/services/token?key=SECRETMARKER-q#SECRETMARKER-f"
 
 	closed := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	closedURL := closed.URL
 	closed.Close()
 
-	_, parseErr := url.Parse(
-		"https://{}hooks.example.com/SECRETMARKER-token", //nolint:staticcheck // SA1007: the invalid URL is the point
-	)
-	require.Error(t, parseErr)
-
-	req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, closedURL+"/SECRETMARKER-token", http.NoBody)
+	req, reqErr := http.NewRequestWithContext(
+		t.Context(), http.MethodGet, closedURL+"/path?sig=SECRETMARKER", http.NoBody)
 	require.NoError(t, reqErr)
 
 	resp, doErr := http.DefaultClient.Do(req)
@@ -60,19 +60,19 @@ func TestRedactURLError(t *testing.T) {
 		wantMessage string
 		wantSame    bool
 	}{
-		{name: "url.Parse error", err: parseErr, wantMessage: parseREDACTEDInvalidURL},
-		{name: "http client error", err: doErr, wantMessage: `Get "[REDACTED]": dial tcp`},
+		{name: "http client error", err: doErr, wantMessage: `Get "` + closedURL + `/path": dial tcp`},
 		{
-			name: "url.Error from a custom client", wantMessage: `Post "[REDACTED]": boom`,
-			err: &url.Error{Op: "Post", URL: secretURL, Err: errBoom},
+			name:        "url.Error from a custom client",
+			wantMessage: `Post "https://hooks.example.com/services/token": boom`,
+			err:         &url.Error{Op: post, URL: secretURL, Err: errBoom},
 		},
 		{
-			name: "wrapped url.Error", wantMessage: `Get "[REDACTED]": EOF`,
+			name: "wrapped url.Error", wantMessage: `wrapped: Get "https://hooks.example.com/services/token": EOF`,
 			err: fmt.Errorf("wrapped: %w", &url.Error{Op: get, URL: secretURL, Err: io.EOF}),
 		},
 		{
 			name:        "malformed redirect location",
-			wantMessage: `Get "[REDACTED]": invalid Location header`,
+			wantMessage: `Get "https://hooks.example.com/services/token": invalid Location header`,
 			err: &url.Error{
 				Op:  get,
 				URL: secretURL,
@@ -85,12 +85,30 @@ func TestRedactURLError(t *testing.T) {
 		},
 		{
 			name:        "cause quoting an url",
-			wantMessage: `Get "[REDACTED]": bad [REDACTED] here`,
-			err: &url.Error{
-				Op:  get,
-				URL: secretURL,
-				Err: errBadHTTPSUSECRETMARKER,
-			},
+			wantMessage: `Get "https://hooks.example.com/services/token": bad https://h/p here`,
+			err:         &url.Error{Op: get, URL: secretURL, Err: errBadHTTPSUSECRETMARKER},
+		},
+		{
+			name:        "a plain text error with a URL in a wrapped chain",
+			wantMessage: "calling: store failed for https://h.example/p: boom",
+			err: fmt.Errorf("calling: %w", fmt.Errorf(
+				"store failed for https://user:SECRETMARKER-pw@h.example/p?sig=SECRETMARKER-abc#SECRETMARKER-f: %w",
+				errBoom)),
+		},
+		{
+			name:        "a URL at the end of a sentence keeps its punctuation",
+			wantMessage: "bad url https://h.example/p.",
+			err:         fmt.Errorf("%w url https://h.example/p?sig=SECRETMARKER%s", errBadURL, "."),
+		},
+		{
+			name:        "an apostrophe inside the URL does not end it",
+			wantMessage: "fetch https://h.example/p failed",
+			err:         errApostrophe,
+		},
+		{
+			name:        "a URL in single quotes ends at the closing quote",
+			wantMessage: "fetch 'https://h.example/p' failed",
+			err:         errQuoted,
 		},
 		{
 			name:        "plain error is untouched",
@@ -111,7 +129,7 @@ func TestRedactURLError(t *testing.T) {
 				return
 			}
 
-			assert.NotContains(t, got.Error(), secretmarker)
+			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v|%s", got, got, got, got), secretmarker)
 			assert.Contains(t, got.Error(), tt.wantMessage)
 
 			if tt.wantSame {
@@ -125,29 +143,75 @@ func TestRedactURLError(t *testing.T) {
 	}
 }
 
+func TestRedactSecretPathError(t *testing.T) {
+	t.Parallel()
+
+	const hook = "https://hooks.example.com/services/SECRETMARKER-token?key=q"
+
+	tests := []struct {
+		err         error
+		wantIs      error
+		name        string
+		wantMessage string
+	}{
+		{
+			name: "url.Error", err: &url.Error{Op: post, URL: hook, Err: errBoom},
+			wantMessage: `Post "https://hooks.example.com": boom`, wantIs: errBoom,
+		},
+		{
+			name: "plain text with the path secret", err: fmt.Errorf("send: %w: %s", errBoom, hook),
+			wantMessage: "send: boom: https://hooks.example.com", wantIs: errBoom,
+		},
+		{
+			name: "a wrapped url.Error", err: fmt.Errorf("send: %w", &url.Error{Op: post, URL: hook, Err: io.EOF}),
+			wantMessage: `send: Post "https://hooks.example.com": EOF`, wantIs: io.EOF,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := urlredact.RedactSecretPathError(tt.err)
+			assert.Equal(t, tt.wantMessage, got.Error())
+			assert.NotContains(t, fmt.Sprintf("%v|%+v|%#v", got, got, got), secretmarker)
+			assert.ErrorIs(t, got, tt.wantIs)
+		})
+	}
+
+	assert.NoError(t, urlredact.RedactSecretPathError(nil))
+}
+
 func TestRedactURL(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		raw  string
-		want string
+		name         string
+		raw          string
+		want         string
+		wantHostOnly string
 	}{
 		{
-			name: "userinfo and query dropped",
-			raw:  "https://user:SECRETMARKER@flags.example.com/SECRETMARKER/b.yaml?token=SECRETMARKER#frag",
-			want: "https://flags.example.com",
+			name:         "userinfo, query and fragment dropped, the path kept",
+			raw:          "https://user:SECRETMARKER@flags.example.com/dir/b.yaml?token=SECRETMARKER#frag",
+			want:         "https://flags.example.com/dir/b.yaml",
+			wantHostOnly: "https://flags.example.com",
 		},
-		{name: "scheme and host kept", raw: "http://localhost:8080/flags", want: "http://localhost:8080"},
-		{name: "unparsable value replaced", raw: "http://us:SECRETMARKER@host:bad/x", want: urlredact.RedactedURL},
+		{
+			name: "scheme host and path kept", raw: "http://localhost:8080/flags",
+			want: "http://localhost:8080/flags", wantHostOnly: "http://localhost:8080",
+		},
+		{
+			name: "unparsable value replaced", raw: "http://us:SECRETMARKER@host:bad/x",
+			want: urlredact.RedactedURL, wantHostOnly: urlredact.RedactedURL,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := urlredact.RedactURL(tt.raw)
-			assert.Equal(t, tt.want, got)
-			assert.NotContains(t, got, secretmarker)
+			assert.Equal(t, tt.want, urlredact.RedactURL(tt.raw))
+			assert.Equal(t, tt.wantHostOnly, urlredact.RedactSecretPathURL(tt.raw))
 		})
 	}
 }
@@ -247,4 +311,39 @@ func TestWithoutSecrets(t *testing.T) {
 	}
 
 	assert.Nil(t, urlredact.WithoutSecrets(nil))
+}
+
+func TestRedactURLError_KeepsTheChain(t *testing.T) {
+	t.Parallel()
+
+	chain := fmt.Errorf("calling https://u:SECRETMARKER@h.example/p?q=SECRETMARKER: %w", errBoom)
+	got := urlredact.RedactURLError(chain)
+
+	require.ErrorIs(t, got, errBoom)
+	assert.Equal(t, "calling https://h.example/p: boom", got.Error())
+}
+
+func TestErrorText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		err  error
+		name string
+		want string
+	}{
+		{name: "nil", err: nil, want: ""},
+		{name: "no URL", err: errBoom, want: "boom"},
+		{
+			name: "a URL in the text", want: "the store failed: https://h.example/x: boom",
+			err: fmt.Errorf("the store failed: https://u:p@h.example/x?sig=SECRETMARKER#f: %w", errBoom),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, urlredact.ErrorText(tt.err))
+		})
+	}
 }

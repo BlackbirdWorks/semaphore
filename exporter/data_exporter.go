@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // componentExporter is the component of the lines the exporter manager logs, see [logctx.Component].
@@ -243,7 +244,7 @@ func (d *DataExporter[T]) FlushQueue(ctx context.Context) error {
 
 	if err != nil {
 		if d != nil && d.logger != nil {
-			d.logger.ErrorContext(ctx, "error while exporting the pending events", slog.String("error", err.Error()))
+			d.logger.ErrorContext(ctx, "error while exporting the pending events", slogkit.Err(err))
 		}
 
 		return fmt.Errorf("process pending events: %w", err)

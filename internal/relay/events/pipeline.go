@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // Pipeline is the behaviour of the queue of one exporter: what a full queue does, the limit of a batch in bytes, the
@@ -213,7 +214,7 @@ func (c *countingExporter) exhaust(ctx context.Context, count, attempts int, err
 	logger := logctx.From(ctx)
 	attrs := []slog.Attr{
 		slog.Int("events", count), slog.Int("attempts", attempts), slog.String("class", string(classify(err))),
-		slog.String("error", err.Error()),
+		slogkit.Err(err),
 	}
 
 	if keep {

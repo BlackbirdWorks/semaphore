@@ -559,10 +559,10 @@ func TestE2EEngine(t *testing.T) {
 	require.NoError(t, err)
 
 	catalog, err := segment.NewCatalog(
-		segment.Definition{Name: segBeta, Type: segment.TypeRedis},
+		segment.Definition{Name: segBeta, Dynamic: true},
 		segment.Definition{
 			Name:    "blocked",
-			Type:    segment.TypeRedis,
+			Dynamic: true,
 			OnError: segment.OnErrorUnknown,
 		}, // the deny rule opts in
 	)

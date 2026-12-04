@@ -142,9 +142,8 @@ the lookup bound). `redisdial` and `valkeydial` are the two kinds today.
    (`internal/relay/relaycore/new.go`). Two kinds of one type are an error (`ErrDuplicateKind`). Nothing in the core
    changes.
 
-The catalog of the segment definitions (`flagruntime/segcatalog.go`) still gives a dynamic segment the domain type
-`segment.TypeRedis` as a placeholder until the connection tells its kind; it is a value of the domain enum, not a
-client, and the enum has no "dynamic" value.
+The catalog of the segment definitions (`flagruntime/segcatalog.go`) marks a dynamic segment with the boolean
+`segment.Definition.Dynamic`; the store kind is not part of the definition, the connection of the bootstrap file tells it.
 
 The rule that keeps the core free of client libraries is the layer rule "No client library in the core"
 (`TestCheckLayers_Repository`): `segmentstore` and `dialkit` are `core`, so an import of go-redis or valkey-go there

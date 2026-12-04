@@ -73,3 +73,16 @@ func (b Builder) azureOptions() *azblob.ClientOptions {
 
 	return &azblob.ClientOptions{Transport: &http.Client{Transport: providers.Transport(nil)}}
 }
+
+// webhookClient is the HTTP client of the kinds whose URL path is a secret (the chat notifiers, the webhook notifier
+// and the webhook exporter): with tracing on, every request has a client span that records the scheme and the host of
+// the URL only, and with tracing off it is nil, the default client of the kind. A caller sets a field of an interface
+// type only when it is not nil (a nil pointer in an interface is not a nil interface).
+func (b Builder) webhookClient() *http.Client {
+	providers := b.tracing()
+	if !providers.Enabled() {
+		return nil
+	}
+
+	return providers.HTTPClient(0, nil, tracing.WithSecretPath())
+}

@@ -157,7 +157,7 @@
   {
    "name": "a replica that is behind, notified with the date only",
    "source": "relay",
-   "basis": "the date of a configuration is the createdAt of its manifest, the same on every replica; a replica that is behind it checks its control plane before it answers (relay design)",
+   "basis": "the date of a configuration is the createdAt of its manifest, the same on every replica; a replica that is behind it checks its flag sources before it answers (relay design)",
    "relays": {"a": {"poll": "1s", "stream": true}, "b": {"poll": "1h"}},
    "store": [{"name": "set-a", "document": "v1", "keys": ["key-a"]}],
    "steps": [

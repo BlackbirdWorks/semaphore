@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // DefaultSyncInterval is the pause between two checks of a source.
@@ -234,7 +235,7 @@ func logRound(ctx context.Context, round *Round, took time.Duration) {
 	case round.Err != nil:
 		level = slog.LevelWarn
 
-		attrs = append(attrs, slog.String("error", round.Err.Error()))
+		attrs = append(attrs, slogkit.Err(round.Err))
 	}
 
 	logctx.From(ctx).LogAttrs(ctx, level, "segment sync round", attrs...)

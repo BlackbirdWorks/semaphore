@@ -12,25 +12,72 @@ var (
 	errInvalidLocationHeaderIn = errors.New("invalid Location header in the redirect response")
 )
 
-// RedactedURL replaces the URL of an error that must not leak it.
+// RedactedURL replaces a URL that must not be shown at all (one that can not be parsed, so its content is unknown).
 const RedactedURL = "[REDACTED]"
 
-var embeddedURL = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://[^\s"']*`)
+// trailingPunctuation ends a URL that sits in a sentence: it is not part of the URL.
+const trailingPunctuation = ".,;:!)]}>"
 
-// RedactURLError removes the URLs from the errors returned by net/http and net/url.
+// schemeStart finds where a URL of a text starts: a scheme and "://" (the end of a URL is found by [reduceText]).
+var schemeStart = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://`)
+
+// RedactURLError reduces every URL in the text of err by the rule of the package (scheme, host and path stay): the URL
+// of a [*url.Error] and the URLs that a plain text error quotes (a wrapped chain, a cause that quotes a redirect
+// target). The operation and the root cause are kept so the error stays actionable, and the chain stays: [errors.Is]
+// and [errors.As] still reach what err wraps. An error with no URL in it is returned as it is.
 //
-// Those errors embed the full request URL, but the URL of a webhook (Slack, Discord, ...) or of an
-// endpoint may carry a secret (token in the path, credentials in the user info or in the query string).
-// The operation and the root cause are kept so the error stays actionable. When the cause itself quotes a
-// URL (for example a malformed redirect Location header), the cause is rewritten without it. The cause of a
-// parse error is always replaced, because it quotes the unparsable input.
+// A URL that can not be parsed is replaced entirely ([RedactedURL]), and the cause of a parse error is dropped, because
+// it quotes the unparsable input. The error that is returned prints the reduced text with every verb, but the original
+// error stays reachable through [errors.Unwrap]: do not print what it unwraps to.
 func RedactURLError(err error) error {
-	var urlErr *url.Error
-	if !errors.As(err, &urlErr) {
-		return err
+	return redactError(err, false)
+}
+
+// ErrorText is the text of err with the URLs in it reduced by the rule of the package: the text to put in a status, a
+// problem or an event that an operator reads. A nil error is the empty text.
+func ErrorText(err error) string {
+	if err == nil {
+		return ""
 	}
 
-	cause := urlErr.Err
+	return RedactURLError(err).Error()
+}
+
+// RedactSecretPathError is [RedactURLError] for a kind whose URL path is the secret: only the scheme and the host of
+// each URL stay.
+func RedactSecretPathError(err error) error {
+	return redactError(err, true)
+}
+
+func redactError(err error, hostOnly bool) error {
+	if err == nil {
+		return nil
+	}
+
+	if urlErr, ok := errors.AsType[*url.Error](err); ok {
+		redacted := reduceURLError(urlErr, hostOnly)
+
+		msg := err.Error()
+		if msg == urlErr.Error() {
+			// the error is the *url.Error itself: its type, with Timeout and Temporary, stays
+			return redacted
+		}
+
+		shown := strings.ReplaceAll(msg, urlErr.Error(), redacted.Error())
+
+		return &textError{text: reduceText(shown, hostOnly), err: err}
+	}
+
+	if msg := err.Error(); strings.Contains(msg, "://") {
+		if reduced := reduceText(msg, hostOnly); reduced != msg {
+			return &textError{text: reduced, err: err}
+		}
+	}
+
+	return err
+}
+
+func reduceURLError(urlErr *url.Error, hostOnly bool) error {
 	if urlErr.Op == "parse" {
 		// The causes of url.Parse quote a part of the raw input (for example `invalid port ":secret" after
 		// host` when the password of "https://user:secret" is read as a port), and the input can not be
@@ -38,41 +85,132 @@ func RedactURLError(err error) error {
 		return &url.Error{Op: urlErr.Op, URL: RedactedURL, Err: errInvalidURL}
 	}
 
+	cause := urlErr.Err
 	if cause != nil {
 		msg := cause.Error()
+
 		switch {
 		case strings.Contains(msg, "Location header"):
 			// the redirect target is quoted, possibly without a scheme.
 			cause = errInvalidLocationHeaderIn
-		case embeddedURL.MatchString(msg):
-			cause = redactedCauseError(embeddedURL.ReplaceAllString(msg, RedactedURL))
+		case strings.Contains(msg, "://"):
+			if reduced := reduceText(msg, hostOnly); reduced != msg {
+				cause = &textError{text: reduced, err: cause}
+			}
 		}
 	}
 
-	return &url.Error{Op: urlErr.Op, URL: RedactedURL, Err: cause}
+	return &url.Error{Op: urlErr.Op, URL: reduceRaw(urlErr.URL, hostOnly), Err: cause}
 }
 
-// RedactURL returns a URL that is safe to put in an error or a log: only the scheme and the host are kept.
-// The user info, the path (tokens are sometimes carried by it), the query string and the fragment may carry
-// credentials, so they are dropped.
-// A value that can not be parsed is replaced entirely, because its content is unknown.
+// RedactURL returns a URL that is safe to put in an error or a log: the scheme, the host and the path are kept, the
+// user info, the query string and the fragment are dropped. A value that can not be parsed is replaced entirely,
+// because its content is unknown.
 func RedactURL(raw string) string {
-	u, err := url.Parse(raw)
+	return reduceRaw(raw, false)
+}
+
+// RedactSecretPathURL is [RedactURL] for a URL whose path is the secret: only the scheme and the host are kept.
+func RedactSecretPathURL(raw string) string {
+	return reduceRaw(raw, true)
+}
+
+func reduceRaw(raw string, hostOnly bool) string {
+	parsed, err := url.Parse(raw)
 	if err != nil {
 		return RedactedURL
 	}
 
-	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+	return reduceURL(parsed, hostOnly).String()
 }
 
-// redactedCauseError is the text of an error cause, once the URLs it embeds are replaced.
-type redactedCauseError string
+func reduceURL(parsed *url.URL, hostOnly bool) *url.URL {
+	clean := WithoutSecrets(parsed)
+	if hostOnly {
+		clean.Path, clean.RawPath, clean.Opaque = "", "", ""
+	}
 
-func (e redactedCauseError) Error() string { return string(e) }
+	return clean
+}
+
+// reduceText replaces every URL that text quotes by its reduced form, in one pass over the text: the starts of the URLs
+// are found once, and each URL ends at the first of the next start, a space, a double quote, "<" or ">". A URL that
+// follows a single quote may hold apostrophes (a URL character): a closing quote is only the last apostrophe of its
+// span, so that what lies before it is dropped with the URL. When the end is ambiguous, more is dropped, never less.
+// The cost is linear in the length of the text, whatever it holds.
+func reduceText(text string, hostOnly bool) string {
+	starts := schemeStart.FindAllStringIndex(text, -1)
+	if len(starts) == 0 {
+		return text
+	}
+
+	var out strings.Builder
+
+	pos := 0
+
+	for i, loc := range starts {
+		start := loc[0]
+
+		limit := len(text)
+		if i+1 < len(starts) {
+			limit = starts[i+1][0]
+		}
+
+		end := loc[1]
+		for end < limit && !isURLEnd(text[end]) {
+			end++
+		}
+
+		if start > 0 && text[start-1] == '\'' {
+			// a URL that a single quote opened ends before the closing quote, the last apostrophe of the span (what is
+			// before it is dropped with the URL: an apostrophe is a character of a URL, and a secret may follow one)
+			span := strings.TrimRight(text[start:end], trailingPunctuation)
+			if strings.HasSuffix(span, "'") {
+				end = start + len(span) - 1
+			}
+		}
+
+		found := text[start:end]
+		trimmed := strings.TrimRight(found, trailingPunctuation)
+
+		out.WriteString(text[pos:start])
+		out.WriteString(reduceRaw(trimmed, hostOnly))
+		out.WriteString(found[len(trimmed):])
+
+		pos = end
+	}
+
+	out.WriteString(text[pos:])
+
+	return out.String()
+}
+
+// isURLEnd tells if a byte can not be part of a URL of a text: a space, a double quote, "<" or ">".
+func isURLEnd(char byte) bool {
+	switch char {
+	case ' ', '\t', '\n', '\r', '\f', '"', '<', '>':
+		return true
+	}
+
+	return false
+}
+
+// textError is an error with the text of the error it wraps reduced. It prints the reduced text with every verb and
+// wraps the original, so [errors.Is] and [errors.As] still work.
+type textError struct {
+	err  error
+	text string
+}
+
+func (e *textError) Error() string { return e.text }
+
+func (e *textError) GoString() string { return e.text }
+
+func (e *textError) Unwrap() error { return e.err }
 
 // WithoutSecrets returns a copy of u that is safe to record: the user info, the query string and the fragment are
-// dropped, the scheme, the host and the path are kept. Unlike [RedactURL] it keeps the path, for a client span whose
-// URL must still say which object was asked for. The path of a client that carries a token in it must not use it.
+// dropped, the scheme, the host and the path are kept (the rule of the package, and of the client spans). The path of a
+// client that carries a token in it must not use it: see [RedactSecretPathError].
 func WithoutSecrets(u *url.URL) *url.URL {
 	if u == nil {
 		return nil

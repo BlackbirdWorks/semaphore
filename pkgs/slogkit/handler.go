@@ -2,10 +2,12 @@ package slogkit
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"io"
 	"log/slog"
 	"math"
+	"net/url"
 	"runtime"
 	"strconv"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
 // Output keys.
@@ -400,22 +403,32 @@ func appendFloat(buf []byte, isJSON bool, num float64) []byte {
 	}
 }
 
-// appendAny encodes the values that are not of a basic kind. An error is its message, and a slice of strings
-// a list (comma separated in logfmt). Everything else goes through encoding/json (the encoded value is quoted in
-// logfmt), which allocates: keep these values out of the hot paths.
+// appendAny encodes the values that are not of a basic kind. An error is its message with the URLs in it reduced to
+// scheme, host and path ([urlredact.RedactURLError]), a URL value is the same ([urlredact.WithoutSecrets]), so a call
+// site that forgets cannot leak a secret of a URL; only attributes that hold an error or a URL value are looked at, no
+// string is rewritten. A slice of strings is a list (comma separated in logfmt). Everything else goes through
+// encoding/json (the encoded value is quoted in logfmt), which allocates: keep these values out of the hot paths.
 func appendAny(buf []byte, isJSON bool, val any) []byte {
 	switch typed := val.(type) {
 	case nil:
 		return append(buf, "null"...)
 	case error:
-		return appendString(buf, isJSON, typed.Error())
+		return appendString(buf, isJSON, urlredact.RedactURLError(typed).Error())
+	case *url.URL:
+		if typed == nil {
+			return append(buf, "null"...)
+		}
+
+		return appendString(buf, isJSON, urlredact.WithoutSecrets(typed).String())
+	case url.URL:
+		return appendString(buf, isJSON, urlredact.WithoutSecrets(&typed).String())
 	case []byte:
 		return appendString(buf, isJSON, string(typed))
 	case []string:
 		return appendStrings(buf, isJSON, typed)
 	}
 
-	encoded, err := jsonv2.Marshal(val, jsonkit.Wire())
+	encoded, err := jsonv2.Marshal(val, jsonkit.Wire(), jsonv2.WithMarshalers(nestedURLs()))
 	if err != nil {
 		return appendString(buf, isJSON, "unsupported value type")
 	}
@@ -526,4 +539,21 @@ func appendEscaped(buf []byte, str string) []byte {
 	}
 
 	return buf
+}
+
+// nestedURLs makes a URL value inside a struct, a slice or a map that is logged show scheme, host and path only, as a
+// URL attribute does: the default encoding of a [url.URL] writes its query and its fragment.
+func nestedURLs() *jsonv2.Marshalers {
+	return jsonv2.JoinMarshalers(
+		jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, value *url.URL) error {
+			if value == nil {
+				return enc.WriteToken(jsontext.Null)
+			}
+
+			return enc.WriteToken(jsontext.String(urlredact.WithoutSecrets(value).String()))
+		}),
+		jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, value url.URL) error {
+			return enc.WriteToken(jsontext.String(urlredact.WithoutSecrets(&value).String()))
+		}),
+	)
 }

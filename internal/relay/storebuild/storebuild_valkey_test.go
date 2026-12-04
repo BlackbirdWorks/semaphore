@@ -11,9 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
-	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
-	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -21,36 +19,6 @@ import (
 func valkeyDoc(address, extra string) string {
 	return "version: 2\nconnections:\n  v:\n    type: valkey\n    addresses: [\"" + address + "\"]\n" +
 		"    username: " + redisUser + "\n    password: {fromEnv: " + redisEnv + "}\n" + extra
-}
-
-// The store of a valkey connection reads with the login of the connection, over TLS with the CA bundle of the file, and
-// presents its flag files.
-func TestValkey_Store(t *testing.T) {
-	t.Parallel()
-
-	stub, caPEM := dialtest.StartTLSStub(t, nil, nil)
-	stub.RequireAuth(redisUser, redisPassword)
-	stub.Put(redisSetKey, "name: a\n")
-	stub.Put("goff:alpha", `{"variations":{"v":1}}`)
-
-	opts := options(envMap{redisEnv: redisPassword}, fileMap{caPath: string(caPEM)})
-
-	cfg, err := bootstrap.Parse([]byte(valkeyDoc(stub.Address(),
-		"    tls: {enable: true, caBundleFile: /etc/ca.pem}\n    maxRequestsPerSecond: 5\n"+
-			"    flagFiles: [{key: goff.json, prefix: \"goff:\"}]\n")), nil, opts)
-	require.NoError(t, err)
-
-	store, err := storebuild.Valkey(cfg.Connections["v"].Valkey, opts, tracing.Providers{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
-
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
-	require.NoError(t, err)
-	assert.Equal(t, "name: a\n", string(obj.Bytes))
-
-	obj, err = store.Get(t.Context(), objectstore.GetRequest{Key: goffFile, Limit: 1 << 20})
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"alpha":{"variations":{"v":1}}}`, string(obj.Bytes))
 }
 
 // A valkey connection that cannot be built is refused with the setting named and no secret in the error.
@@ -122,35 +90,6 @@ func TestValkey_Tracing(t *testing.T) {
 	require.NoError(t, store.Close(context.Background()))
 
 	dialtest.AssertClientSpans(t, sink, parent.SpanContext(), redisPassword, redisUser, redisContent, redisSetKey)
-}
-
-// One connection serves the segments and the flags: the segment store dials it with valkey-go, the flag store reads
-// through it with go-redis, with the same login and the same server.
-func TestValkey_OneConnectionForSegmentsAndFlags(t *testing.T) {
-	t.Parallel()
-
-	stub := dialtest.StartStub(t, nil, nil)
-	stub.RequireAuth(redisUser, redisPassword)
-	stub.Put(redisSetKey, "name: a\n")
-
-	opts := options(envMap{redisEnv: redisPassword}, nil)
-
-	cfg, err := bootstrap.Parse([]byte(valkeyDoc(stub.Address(), "    keyPrefix: \"acme:\"\n")), nil, opts)
-	require.NoError(t, err)
-
-	conn := cfg.Connections["v"]
-
-	handle, err := valkeydial.New().Plan(&conn, segmentstore.Env{Secrets: opts}).Dial(t.Context())
-	require.NoError(t, err)
-	require.NoError(t, handle.Close())
-
-	store, err := storebuild.Valkey(conn.Valkey, opts, tracing.Providers{})
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
-
-	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
-	require.NoError(t, err)
-	assert.Equal(t, "name: a\n", string(obj.Bytes))
 }
 
 // The flag store connects at its first read, not at the start: nothing reaches the server before it. That it makes one

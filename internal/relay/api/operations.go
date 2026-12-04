@@ -449,7 +449,7 @@ func probeOperation(id, path, summary, description, reasons string) *huma.Operat
 
 func operationLivez() *huma.Operation {
 	op := probeOperation("livez", "/livez", "Liveness",
-		"200 `{\"live\": true}` while the process serves. It never depends on the control plane or any flag set. "+
+		"200 `{\"live\": true}` while the process serves. It never depends on the flag sources or any flag set. "+
 			"Served by the relay runtime. No API key.", "")
 	delete(op.Responses, statusKey(http.StatusServiceUnavailable))
 

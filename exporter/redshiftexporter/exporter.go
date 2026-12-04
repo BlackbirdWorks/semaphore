@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 const (
@@ -630,7 +631,7 @@ func buildRows(ctx context.Context, events []exporter.ExportableEvent) ([]row, s
 	if len(skippedKeys) > 0 {
 		logger.WarnContext(ctx, "redshift exporter: events skipped because they cannot be converted to JSON",
 			slog.Int("count", len(skippedKeys)), slog.Any("keys", uniqueKeys(skippedKeys)),
-			slog.String("error", firstErr.Error()))
+			slogkit.Err(firstErr))
 	}
 
 	return rows, eventType, nil
