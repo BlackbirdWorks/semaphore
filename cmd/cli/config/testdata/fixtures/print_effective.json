@@ -25,11 +25,11 @@
       "responseChecksumValidation": "whenSupported"
     }
   },
+  "startTimeout": "60s",
   "flagSets": {
     "pollInterval": "60s",
     "jitter": 0.1,
     "maxObjects": 20000,
-    "startTimeout": "60s",
     "sources": [
       {
         "connection": "control",

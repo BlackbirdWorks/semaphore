@@ -235,7 +235,6 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `flagSets.sources[].connection` | string | yes |  | live |  |  |
 | `flagSets.sources[].key` | string |  |  | live |  |  |
 | `flagSets.sources[].prefix` | string |  |  | live |  |  |
-| `flagSets.startTimeout` | duration |  | `60s` | restart |  |  |
 | `flags` | object |  |  | live |  |  |
 | `flags.apiKeys` | list of string |  |  | live |  |  |
 | `flags.segments` | list of object |  |  | live |  |  |
@@ -321,6 +320,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.validateFlags.maxJsonBodySize` | size |  |  | restart |  |  |
 | `server.validateFlags.maxTomlBodySize` | size |  |  | restart |  |  |
 | `server.validateFlags.maxYamlBodySize` | size |  |  | restart |  |  |
+| `startTimeout` | duration |  | `60s` | restart |  |  |
 | `version` | integer | yes |  | restart | one of `2` |  |
 
 ## Flag set file

@@ -34,6 +34,9 @@ type heldStore struct {
 	*chainStore
 
 	holds map[string]chan struct{}
+	// seen are the deadlines of the contexts of the requests, in order; delay is how long each request takes
+	seen  []time.Time
+	delay atomic.Int64
 	down  atomic.Bool
 	mu    sync.Mutex
 }
@@ -42,7 +45,21 @@ func newHeldStore(files map[string]string) *heldStore {
 	return &heldStore{chainStore: newChainStore(files), holds: map[string]chan struct{}{}}
 }
 
+func (h *heldStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	err := h.observe(ctx)
+	if err != nil {
+		return objectstore.Object{}, err
+	}
+
+	return h.chainStore.Get(ctx, req)
+}
+
 func (h *heldStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	err := h.observe(ctx)
+	if err != nil {
+		return objectstore.ListPage{}, err
+	}
+
 	h.mu.Lock()
 	gate := h.holds[req.Prefix]
 	h.mu.Unlock()
@@ -75,6 +92,36 @@ func (h *heldStore) hold(prefix string) func() {
 	h.mu.Unlock()
 
 	return sync.OnceFunc(func() { close(gate) })
+}
+
+// observe notes the deadline of the context of a request (the zero time for none) and takes the delay of the store; a
+// request whose context ends first fails like a store that is down.
+func (h *heldStore) observe(ctx context.Context) error {
+	deadline, _ := ctx.Deadline()
+
+	h.mu.Lock()
+	h.seen = append(h.seen, deadline)
+	h.mu.Unlock()
+
+	wait := time.Duration(h.delay.Load())
+	if wait <= 0 {
+		return nil
+	}
+
+	select {
+	case <-time.After(wait):
+		return nil
+	case <-ctx.Done():
+		return &objectstore.FetchError{Err: ctx.Err(), Reason: textDown, Retryable: true}
+	}
+}
+
+// deadlines are the deadlines that the requests so far carried.
+func (h *heldStore) deadlines() []time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return slices.Clone(h.seen)
 }
 
 // startRig is a change source with a lane for each place, and a consumer that runs on what the lanes send, both on the
@@ -130,13 +177,21 @@ func startUp(
 ) *startRig {
 	t.Helper()
 
+	// the one start deadline of the relay: the consumer and the first pass of every source share it
+	deadline := time.Now().Add(startBound)
+
 	backends := map[string]polling.Backend{}
 	for name, store := range stores {
 		backends[name] = polling.Backend{Store: store, Lister: store}
 	}
 
 	src, err := polling.New(&polling.Config{
-		Backends: backends, Sources: specs, Concurrency: 2, DisableJitter: true, PollInterval: 24 * time.Hour,
+		Backends:      backends,
+		Sources:       specs,
+		Concurrency:   2,
+		DisableJitter: true,
+		PollInterval:  24 * time.Hour,
+		StartDeadline: deadline,
 	})
 	require.NoError(t, err)
 
@@ -149,7 +204,7 @@ func startUp(
 	rec := &recorder{}
 	rig := &startRig{}
 	cons := flagdata.New(&flagdata.Config{
-		Applier: rec, Expected: expected, StartTimeout: startBound, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
+		Applier: rec, Expected: expected, StartDeadline: deadline, Logger: slog.New(slog.NewJSONHandler(logs, nil)),
 		OnGeneration: func(gen *flagdata.Generation) {
 			rig.wmu.Lock()
 			defer rig.wmu.Unlock()
@@ -227,7 +282,7 @@ func TestStartup_OneSourceHangs(t *testing.T) {
 
 		status = rig.cons.Status()
 		assert.True(t, status.Ready)
-		assert.True(t, status.StartTimedOut)
+		assert.True(t, status.StartTimedOut, "the start deadline passed")
 		assert.Equal(t, 1, status.FlagSets)
 		assert.Equal(t, uint64(1), status.Generation, "the bound makes no generation")
 		require.Len(t, status.Incomplete, 1)
@@ -240,13 +295,15 @@ func TestStartup_OneSourceHangs(t *testing.T) {
 			assert.Fail(t, "the ready channel is not closed")
 		}
 
-		// the source answers: its flag set appears, and the problem is gone
+		// the request that the start bound cut is an error; the source answers at its next poll: its flag set appears, and
+		// the problem is gone
 		releaseB()
+		time.Sleep(24 * time.Hour)
 		synctest.Wait()
 
 		status = rig.cons.Status()
 		assert.True(t, status.Ready)
-		assert.False(t, status.StartTimedOut)
+		assert.True(t, status.StartTimedOut, "sticky: the start deadline passed in this process")
 		assert.Empty(t, status.Incomplete)
 		assert.Empty(t, status.Waiting)
 		assert.Equal(t, 2, status.FlagSets)
@@ -463,6 +520,7 @@ func TestStartup_FileOfAnEarlierSourceIsNotServedByALaterOne(t *testing.T) {
 		assert.Equal(t, 0, status.FlagSets, "the file is still the earlier source's: nobody else serves it")
 
 		releaseEarlier()
+		time.Sleep(24 * time.Hour) // the cut request is looked at again at the next poll
 		synctest.Wait()
 
 		status = rig.cons.Status()
@@ -583,6 +641,7 @@ func TestStartup_NoPartialGenerationGoesToTheCacheDirectory(t *testing.T) {
 		assert.Len(t, rig.written[0].Objects, 2, "the flag set of the source that answered")
 
 		releaseB()
+		time.Sleep(24 * time.Hour) // the cut request is looked at again at the next poll
 		synctest.Wait()
 
 		require.Equal(t, 2, rig.writtenCount())
@@ -727,5 +786,29 @@ func TestStartup_SilentSourceKeepsItsCachedPart(t *testing.T) {
 		assert.ElementsMatch(t, []string{nameTeam, nameTeamB}, third.served(t))
 
 		third.stop()
+	})
+}
+
+// A stop during the start wait ends the run at once and is no start timeout: the relay is not made ready by it, and the
+// status does not say that the start deadline passed.
+func TestStartup_StopDuringTheWaitIsNoStartTimeout(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		cons := flagdata.New(&flagdata.Config{
+			Applier: &recorder{}, Expected: []flagsource.Scope{downScope()}, StartDeadline: time.Now().Add(startBound),
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+
+		go func() { done <- cons.Run(ctx, make(chan flagsource.Event)) }()
+
+		synctest.Wait()
+		cancel()
+		synctest.Wait()
+
+		require.NoError(t, <-done)
+		assert.False(t, cons.Status().Ready)
+		assert.False(t, cons.Status().StartTimedOut)
 	})
 }
