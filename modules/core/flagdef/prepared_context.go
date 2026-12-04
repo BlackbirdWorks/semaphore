@@ -20,6 +20,11 @@ import (
 // other or at the same time. Nothing here is pooled or reused by another request: the value is garbage when the
 // request ends. What a flag needs for itself (the bucketing key, the evaluation date, the typed objects it decoded)
 // lives in its own query context, never in this value.
+//
+// The context of the caller is BORROWED, not copied, for the lifetime of the prepared value: the caller must not
+// change it (nor the enrichment map) until the last flag of the request is evaluated. The relay builds one context per
+// request and does not touch it afterwards. A change made anyway is not seen by the queries (they read the map built
+// at the first use) but is by [PreparedContext.GetCustom].
 type PreparedContext struct {
 	// base is the context of the caller, or the view of it with the enrichment merged in.
 	base  ffcontext.Context
