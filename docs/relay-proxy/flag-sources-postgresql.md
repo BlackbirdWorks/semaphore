@@ -203,6 +203,11 @@ GRANT SELECT ON go_feature_flag TO semaphore;
   the port and the database. It holds no statement, no parameter, no row, no user and no URI. On a failure it holds the
   SQLSTATE and nothing else.
 
+## Client settings
+
+The connection takes a `client` section for the options of its HTTP, AWS or database client that it has no key of its own
+for: see [client settings of a connection](connection-client-settings.md).
+
 ## If it does not work
 
 Read the log of the relay, in this order:

@@ -172,6 +172,11 @@ name.
 
 - A redirect to another host or port is not followed, and the token never leaves for another origin.
 
+## Client settings
+
+The connection takes a `client` section for the options of its HTTP, AWS or database client that it has no key of its own
+for: see [client settings of a connection](connection-client-settings.md).
+
 ## If it does not work
 
 When a flag set never appears and nothing is logged: a flag set file that answers `404` at start is waiting for the

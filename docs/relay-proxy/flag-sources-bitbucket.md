@@ -153,6 +153,11 @@ flagSets:
 | `timeouts.connect`, `timeouts.responseHeader`, `timeouts.request` | `10s`, `20s`, `30s` | The longest a dial, the response headers and one request may take |
 | `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
 
+## Client settings
+
+The connection takes a `client` section for the options of its HTTP, AWS or database client that it has no key of its own
+for: see [client settings of a connection](connection-client-settings.md).
+
 ## If it does not work
 
 When a flag set never appears and nothing is logged: a flag set file that answers `404` at start is waiting for the

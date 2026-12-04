@@ -212,6 +212,11 @@ files with it, until the table can be read again.
   credentials. When the service refuses a request, the span of the SDK carries the error message of the service, which
   can name the account and the role that were refused.
 
+## Client settings
+
+The connection takes a `client` section for the options of its HTTP, AWS or database client that it has no key of its own
+for: see [client settings of a connection](connection-client-settings.md).
+
 ## If it does not work
 
 Read the log of the relay, in this order:

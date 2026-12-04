@@ -388,6 +388,8 @@ server:
 connections:
   main: {type: s3, bucket: b}
   cache: {type: valkey, addresses: ["h:1"], client: {maxFlushDelay: 20us}}
+  web: {type: http, url: "https://flags.example.com", client: {maxIdleConns: 4}}
+  db: {type: postgresql, uri: {fromEnv: PG_URI}, client: {maxConns: 4}}
 flagSets:
   sources: [{connection: main}]
   pollInterval: 30s
@@ -461,6 +463,18 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 		{
 			name:        "a changed client section of a connection is reported",
 			edits:       [][2]string{{"maxFlushDelay: 20us", "maxFlushDelay: 40us"}},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingConnections},
+		},
+		{
+			name:        "a changed client section of an http connection is reported",
+			edits:       [][2]string{{"maxIdleConns: 4", "maxIdleConns: 8"}},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingConnections},
+		},
+		{
+			name:        "a changed client section of a postgresql connection is reported",
+			edits:       [][2]string{{"maxConns: 4", "maxConns: 8"}},
 			wantAdmin:   []string{adminOne},
 			wantPending: []string{flagruntime.SettingConnections},
 		},

@@ -219,9 +219,11 @@ cluster of three primaries; TLS, a login that is refused and timeouts against a 
 
 ## Client settings of a connection
 
-A `valkey` or `redis` connection takes any other option of its client library in a `client` section. The keys are the
-field names of the options struct of the library, written as the library spells them (`MaxFlushDelay`) or in lowerCamel
-form (`maxFlushDelay`; a leading run of capitals is lowered, so `SelectDB` is `selectDB` and `DB` is `db`).
+A `valkey` or `redis` connection takes any other option of its client library in a `client` section. The rules that
+every kind shares (strict, bounded, checked at start, no duplicate of a typed setting) are on
+[Client settings of a connection](connection-client-settings.md). The keys are the field names of the options struct of
+the library, written as the library spells them (`MaxFlushDelay`) or in lowerCamel form (`maxFlushDelay`; a leading run
+of capitals is lowered, so `SelectDB` is `selectDB` and `DB` is `db`).
 
 ```yaml
 connections:
@@ -245,17 +247,8 @@ connections:
 The second entry is how a different behaviour is made: a second connection, never a setting of one store. Point a flag
 source or a segment at the entry by name.
 
-The rule: `client` tunes a connection. It never changes where the connection goes, how it logs in, the topology mode,
-or which node answers a read.
+The kind-specific parts:
 
-- **Strict, typed and bounded.**
-  - An unknown key is an error that names the nearest keys you can set.
-  - A wrong type, a duplicate (`maxFlushDelay` and `MaxFlushDelay` name one field) and a number outside its range are
-    errors with the path (`client.ringScaleEachConn`); the message never shows the value.
-  - A duration is a string such as `5s`. A nested struct is a nested mapping.
-  - A field that YAML cannot carry (a function, an interface, a channel, TLS material, a point in time) is refused.
-  - Why bounded: a size that the library allocates up front (the ring of a connection, a buffer, the connections of
-    a multiplex) can run a process out of memory or make the library panic.
 - **Refused keys.** Each refusal names the reason and, where there is one, the setting to use.
   - Duplicates a setting of the connection: `InitAddress` and `Addrs` (`addresses`), `SelectDB` and `DB` (`db`),
     `Username`, `Password`, `TLSConfig` (`username`, `password`, `tls`), `IsClusterMode` (`cluster`), `MaxRetries`,
@@ -278,9 +271,6 @@ or which node answers a read.
   `WriteBufferEachConn` 1 KiB to 1 MiB, `BlockingPoolSize` 1 to 256; redis `MinIdleConns` 0 to 64,
   `MaxIdleConns` and `MaxActiveConns` 0 to 256, `ReadBufferSize` and `WriteBufferSize` 1 KiB to 1 MiB. Why: the
   buffers of the largest allowed pool stay at 512 MiB.
-- **Checked at start.** The relay builds the client of every `valkey` and `redis` connection when it starts, used or
-  not, so a bad `client` section stops the start with the path (`connections.<name>.client.<key>`). A changed section
-  needs a restart, like every connection setting.
 - **A bad value can still fail later.** The relay cannot tell what the server accepts: a client name with a space, a
   `db` that the server does not have or `db` with a cluster endpoint fail when the client connects. The status then
   reads "store unavailable", with the cause in the log.
