@@ -7,6 +7,8 @@
 # Usage:
 #   FUZZTIME=10s .github/ci-scripts/fuzz.sh ./   fuzz every package of the modules
 #   .github/ci-scripts/fuzz.sh --list ./         print "<module> <dir>" for each package with fuzz tests
+#   .github/ci-scripts/fuzz.sh --list            the same for every module of the repository (every go.mod): no Go
+#                                                toolchain and no task needed, which is all the CI plan job has to do
 #   FUZZTIME=10s .github/ci-scripts/fuzz.sh --dir <module> <dir>        fuzz the targets of one package
 set -euo pipefail
 
@@ -22,6 +24,15 @@ run_go() {
 	else
 		"$gocmd" "$@"
 	fi
+}
+
+# Every module of the repository, as the Taskfile spells them: the directory of its go.mod, with a trailing slash.
+modules() {
+	find . \( -name .git -o -name node_modules -o -name testdata \) -prune -o -name go.mod -print | sort |
+		while read -r gomod; do
+			dir=$(dirname "$gomod")
+			echo "${dir%/}/"
+		done
 }
 
 # Directories (relative to the module) holding Fuzz* functions.
@@ -61,6 +72,10 @@ fi
 case "$1" in
 --list)
 	shift
+	if [[ $# -eq 0 ]]; then
+		mapfile -t found < <(modules)
+		set -- "${found[@]}"
+	fi
 	for module in "$@"; do
 		for dir in $(fuzz_dirs "$module"); do
 			echo "${module} ${dir}"
