@@ -18,6 +18,11 @@ type message string
 
 func (m message) Error() string { return string(m) }
 
+const (
+	quotedHost   = `'https://h'`
+	fetchHostEnd = `fetch https://h end`
+)
+
 // Several URLs in one text are all reduced, also when one ends at a closing quote and the next one follows at once.
 func TestErrorText_SeveralURLs(t *testing.T) {
 	t.Parallel()
@@ -42,17 +47,17 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 			name:         "three single-quoted URLs, with a comma, a semicolon and nothing",
 			text:         `'https://h/1?s=SECRET1','https://h/2?s=SECRET2';'https://h/3?s=SECRET3''https://h/4?s=SECRET4'`,
 			want:         `'https://h/1'`,
-			wantHostOnly: `'https://h'`,
+			wantHostOnly: quotedHost,
 		},
 		{
 			name: "an apostrophe in the query of a single-quoted URL",
 			text: `'https://h/p?x=a'b-SECRET'`,
-			want: `'https://h/p'`, wantHostOnly: `'https://h'`,
+			want: `'https://h/p'`, wantHostOnly: quotedHost,
 		},
 		{
 			name: "an apostrophe in the user info of a single-quoted URL",
 			text: `'https://u'x:SECRETPW@h/p'`,
-			want: `'https://h/p'`, wantHostOnly: `'https://h'`,
+			want: `'https://h/p'`, wantHostOnly: quotedHost,
 		},
 		{
 			name: "a quoted URL and an unquoted one without a space",
@@ -72,12 +77,12 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		{
 			name: "a URL in the fragment of another URL",
 			text: `fetch https://h/p#next=https://o/SECRET2 end`,
-			want: `fetch https://h/p end`, wantHostOnly: `fetch https://h end`,
+			want: `fetch https://h/p end`, wantHostOnly: fetchHostEnd,
 		},
 		{
 			name: "a URL in the query of a URL in the query of another URL",
 			text: `fetch https://h/p?a=https://o/x?b=https://p/SECRET3 end`,
-			want: `fetch https://h/p end`, wantHostOnly: `fetch https://h end`,
+			want: `fetch https://h/p end`, wantHostOnly: fetchHostEnd,
 		},
 		{
 			name: "a URL in the path of another URL loses its user info and its query",
@@ -92,7 +97,7 @@ func TestErrorText_SeveralURLs(t *testing.T) {
 		{
 			name: "two URLs with a comma and no space, the first with a query: the second is part of it",
 			text: `fetch https://h/a?x=1,https://h2/b?y=SECRET7 end`,
-			want: `fetch https://h/a end`, wantHostOnly: `fetch https://h end`,
+			want: `fetch https://h/a end`, wantHostOnly: fetchHostEnd,
 		},
 		{
 			name: "double-quoted URLs",

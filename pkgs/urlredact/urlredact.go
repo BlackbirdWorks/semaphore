@@ -160,28 +160,9 @@ func reduceText(text string, hostOnly bool) string {
 			continue // in the query or the fragment of the URL that was just reduced
 		}
 
-		end, inQuery := loc[1], false
-
-		for end < len(text) && !isURLEnd(text[end]) {
-			for next < len(starts) && starts[next][0] < end {
-				next++
-			}
-
-			if !inQuery && next < len(starts) && starts[next][0] == end {
-				break // the next URL starts here
-			}
-
-			inQuery = inQuery || text[end] == '?' || text[end] == '#'
-			end++
-		}
-
+		end := endOfURL(text, loc[1], starts, &next)
 		if start > 0 && text[start-1] == '\'' {
-			// a URL that a single quote opened ends before the closing quote, the last apostrophe of the span (what is
-			// before it is dropped with the URL: an apostrophe is a character of a URL, and a secret may follow one)
-			span := strings.TrimRight(text[start:end], trailingPunctuation)
-			if strings.HasSuffix(span, "'") {
-				end = start + len(span) - 1
-			}
+			end = beforeClosingQuote(text, start, end)
 		}
 
 		found := text[start:end]
@@ -197,6 +178,40 @@ func reduceText(text string, hostOnly bool) string {
 	out.WriteString(text[pos:])
 
 	return out.String()
+}
+
+// endOfURL is the end of the URL whose body starts at from: the first space, double quote, "<" or ">", or the start of
+// the next URL while the URL has no query and no fragment. next is the index of the first start that is not before the
+// byte that is read; it only moves forward, so the text is read once.
+func endOfURL(text string, from int, starts [][]int, next *int) int {
+	end, inQuery := from, false
+
+	for end < len(text) && !isURLEnd(text[end]) {
+		for *next < len(starts) && starts[*next][0] < end {
+			*next++
+		}
+
+		if !inQuery && *next < len(starts) && starts[*next][0] == end {
+			break // the next URL starts here
+		}
+
+		inQuery = inQuery || text[end] == '?' || text[end] == '#'
+		end++
+	}
+
+	return end
+}
+
+// beforeClosingQuote moves the end of a URL that a single quote opened before the closing quote, the last apostrophe
+// of the span (what is before it is dropped with the URL: an apostrophe is a character of a URL, and a secret may
+// follow one).
+func beforeClosingQuote(text string, start, end int) int {
+	span := strings.TrimRight(text[start:end], trailingPunctuation)
+	if strings.HasSuffix(span, "'") {
+		return start + len(span) - 1
+	}
+
+	return end
 }
 
 // isURLEnd tells if a byte can not be part of a URL of a text: a space, a double quote, "<" or ">".
