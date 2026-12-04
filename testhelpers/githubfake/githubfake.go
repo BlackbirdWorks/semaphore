@@ -6,6 +6,7 @@ package githubfake
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,22 +30,28 @@ type Request struct {
 
 // Server is an [http.Handler] for /<prefix>/repos/<slug>/contents/<path>?ref=<branch>.
 type Server struct {
-	files  *httpfake.Server
-	dirs   map[string]bool
-	root   string
-	branch string
-	seen   apifake.Journal[Request]
-	gate   apifake.Gate
-	dirMu  sync.Mutex
+	files   *httpfake.Server
+	dirs    map[string]bool
+	root    string
+	apiURL  string
+	appBase string
+	issue   func(jwt string) (int, string)
+	jwts    []string
+	appMu   sync.Mutex
+	branch  string
+	seen    apifake.Journal[Request]
+	gate    apifake.Gate
+	dirMu   sync.Mutex
 }
 
 // New returns a server for the repository slug (owner/repo) and the branch. prefix is the path of the API below the
 // host: empty for github.com, /api/v3 for GitHub Enterprise Server.
 func New(prefix, slug, branch string) *Server {
 	return &Server{
-		files:  httpfake.New(httpfake.ETag),
-		root:   strings.TrimRight(prefix, "/") + "/repos/" + slug + "/contents/",
-		branch: branch,
+		files:   httpfake.New(httpfake.ETag),
+		appBase: strings.TrimRight(prefix, "/") + "/app/installations/",
+		root:    strings.TrimRight(prefix, "/") + "/repos/" + slug + "/contents/",
+		branch:  branch,
 	}
 }
 
@@ -85,6 +92,40 @@ func (s *Server) Dir(path string) {
 	s.dirs[path] = true
 }
 
+// Installation makes the server answer POST /app/installations/<id>/access_tokens, the exchange of the JWT of a
+// GitHub App for an installation token. issue gets the bearer JWT of the request and returns the status and the body
+// of the answer; it may call [Server.RequireToken] for the token it hands out. It is called under no lock of the fake.
+func (s *Server) Installation(id int64, issue func(jwt string) (status int, body string)) {
+	s.appMu.Lock()
+	defer s.appMu.Unlock()
+
+	s.apiURL = s.appBase + strconv.FormatInt(id, 10) + "/access_tokens"
+	s.issue = issue
+}
+
+// Exchanges returns the JWT of each exchange request, in order.
+func (s *Server) Exchanges() []string {
+	s.appMu.Lock()
+	defer s.appMu.Unlock()
+
+	return append([]string(nil), s.jwts...)
+}
+
+func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
+	jwt, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+
+	s.appMu.Lock()
+	s.jwts = append(s.jwts, jwt)
+	issue := s.issue
+	s.appMu.Unlock()
+
+	status, body := issue(jwt)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(body))
+}
+
 // Requests returns what the requests carried, in order.
 func (s *Server) Requests() []Request { return s.seen.All() }
 
@@ -93,6 +134,16 @@ func (s *Server) Counts() httpfake.Counts { return s.files.Counts() }
 
 // ServeHTTP implements [http.Handler].
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.appMu.Lock()
+	app := s.issue != nil && r.Method == http.MethodPost && r.URL.Path == s.apiURL
+	s.appMu.Unlock()
+
+	if app {
+		s.exchange(w, r)
+
+		return
+	}
+
 	path, found := strings.CutPrefix(r.URL.Path, s.root)
 	if !found || r.Method != http.MethodGet {
 		http.NotFound(w, r)

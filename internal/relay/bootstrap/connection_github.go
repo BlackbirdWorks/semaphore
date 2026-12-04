@@ -29,6 +29,13 @@ type GitHubConnection struct {
 	// GithubToken is the access token, as a secret reference: a fine-grained personal access token with read access
 	// to Contents is enough. Without it only public repositories can be read.
 	GithubToken Secret `json:"githubToken,omitzero" yaml:"githubToken,omitempty"`
+	// AppID, InstallationID and AppPrivateKey are GitHub App authentication, instead of githubToken: set all three or
+	// none. The relay signs a JWT with the private key (PEM, as a secret reference: never inline in a flag set file),
+	// exchanges it for an installation token with read access to Contents, and renews that token in memory before it
+	// expires.
+	AppID          int64  `json:"appId,omitempty"          yaml:"appId,omitempty"`
+	InstallationID int64  `json:"installationId,omitempty" yaml:"installationId,omitempty"`
+	AppPrivateKey  Secret `json:"appPrivateKey,omitzero"   yaml:"appPrivateKey,omitempty"`
 }
 
 func (g *GitHubConnection) applyDefaults() {
@@ -66,6 +73,27 @@ func (g *GitHubConnection) validate(val *validator, path string) {
 
 	validateAPIConnection(val, path, g.Endpoint, g.TLS, g.Timeouts)
 	val.secret(path+".githubToken", g.GithubToken)
+	val.secret(path+".appPrivateKey", g.AppPrivateKey)
+	g.validateAuth(val, path)
+}
+
+// validateAuth checks that the connection has the token or the App settings, never both and never a part of the App
+// settings.
+func (g *GitHubConnection) validateAuth(val *validator, path string) {
+	set := 0
+	for _, given := range []bool{g.AppID != 0, g.InstallationID != 0, g.AppPrivateKey.IsSet()} {
+		if given {
+			set++
+		}
+	}
+
+	switch {
+	case set == 0:
+	case g.GithubToken.IsSet():
+		val.failf(path, ErrInvalidValue, "githubToken and the App settings (appId, installationId, appPrivateKey) are exclusive")
+	case set < 3 || g.AppID < 0 || g.InstallationID < 0:
+		val.failf(path, ErrInvalidValue, "appId, installationId and appPrivateKey must all be set, with positive ids")
+	}
 }
 
 // validateAPIConnection checks the settings that the API connections (github, gitlab, bitbucket) share: the endpoint,
