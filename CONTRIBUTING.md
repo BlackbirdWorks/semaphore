@@ -42,9 +42,9 @@ task apidiff          # exported API of ./flagspec/... against the last release 
 UPDATE_FIXTURES=1 go test ./internal/relay/api   # refresh the fixtures (OpenAPI document, HTTP behaviour) after a deliberate change
 ```
 
-If you created a `go.work` with `task workspace-init` before `modules/core` and `rules` were folded into the root module,
-run `go work edit -dropuse=./modules/core -dropuse=./rules` once from the repository root (or delete `go.work` and run
-`task workspace-init` again); otherwise Go fails reading the removed go.mod files.
+If you still have a `go.work` from before `modules/core` and `rules` were folded into the root module, delete it or run
+`go work edit -dropuse=./modules/core -dropuse=./rules` once from the repository root; otherwise Go fails reading the
+removed go.mod files.
 
 Optional: `pre-commit install` runs `gofumpt` and the import-order linter before each commit.
 
