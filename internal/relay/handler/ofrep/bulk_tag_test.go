@@ -738,10 +738,10 @@ func newBehindResolver(t *testing.T) *behindResolver {
 	}
 
 	oldCfg, freshCfg := mock.FileConfig(write(oldFlagYAML)), mock.FileConfig(write(newFlagYAML))
-	oldSet := mock.Engine{GoFeatureFlag: mock.NewClient(t, &oldCfg)}
-	freshSet := mock.Engine{GoFeatureFlag: mock.NewClient(t, &freshCfg)}
+	oldSet := mock.Engine{Client: mock.NewClient(t, &oldCfg)}
+	freshSet := mock.Engine{Client: mock.NewClient(t, &freshCfg)}
 	nextCfg := mock.FileConfig(write(nextFlagYAML))
-	nextSet := mock.Engine{GoFeatureFlag: mock.NewClient(t, &nextCfg)}
+	nextSet := mock.Engine{Client: mock.NewClient(t, &nextCfg)}
 
 	return &behindResolver{
 		Resolver: &mock.Resolver{Set: versionedSet{FlagSet: oldSet, etag: servedETag}, Default: true},

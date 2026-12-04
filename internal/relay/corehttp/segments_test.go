@@ -599,7 +599,7 @@ func evalOFREP(t *testing.T, rig *v2, flag, key string) evalBody {
 	return got
 }
 
-func evalGOFF(t *testing.T, rig *v2, flag, key string) (bool, map[string]any) {
+func evalClient(t *testing.T, rig *v2, flag, key string) (bool, map[string]any) {
 	t.Helper()
 
 	code, _, body := do(t, http.MethodPost, rig.url+"/v1/feature/"+flag+"/eval",
@@ -776,7 +776,7 @@ func assertNotCacheable(t *testing.T, rig *v2) {
 	assert.NotContains(t, vip.Metadata, flagruntime.LegacyMetadataCacheable)
 	assert.Equal(t, "core", vip.Metadata["team"], "the other metadata of the flag stays")
 
-	cacheable, metadata := evalGOFF(t, rig, "dyn-flag", "vip")
+	cacheable, metadata := evalClient(t, rig, "dyn-flag", "vip")
 	assert.False(t, cacheable)
 	assert.NotContains(t, metadata, flagruntime.MetadataCacheable)
 	assert.NotContains(t, metadata, flagruntime.LegacyMetadataCacheable)

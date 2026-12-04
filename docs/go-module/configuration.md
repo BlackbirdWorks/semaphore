@@ -1,6 +1,6 @@
 # Configuration
 
-Initialize `semaphore` by passing an [`ffclient.Config`](https://pkg.go.dev/github.com/blackbirdworks/semaphore#Config) struct to `ffclient.New` (uses `context.Background()`) or `ffclient.NewWithContext(ctx, cfg)` (passes a custom context for retriever initialization).
+Initialize `semaphore` by passing an [`semaphore.Config`](https://pkg.go.dev/github.com/blackbirdworks/semaphore#Config) struct to `semaphore.New` (uses `context.Background()`) or `semaphore.NewWithContext(ctx, cfg)` (passes a custom context for retriever initialization).
 
 ## Configuration fields
 
@@ -25,7 +25,7 @@ Initialize `semaphore` by passing an [`ffclient.Config`](https://pkg.go.dev/gith
 ## Example
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     LeveledLogger:   slog.Default(),
     Environment:     os.Getenv("MYAPP_ENV"),
@@ -40,7 +40,7 @@ client, err := ffclient.New(&ffclient.Config{
             },
         },
     },
-    DataExporter: ffclient.DataExporter{
+    DataExporter: semaphore.DataExporter{
         FlushInterval:    10 * time.Second,
         MaxEventInMemory: 1000,
         Exporter: &file.Exporter{
@@ -53,12 +53,12 @@ client, err := ffclient.New(&ffclient.Config{
 
 ## Working with multiple clients
 
-There is no package-level singleton client. Create a client with `ffclient.New` at startup, pass it where flags are evaluated, and call `Close` when your application stops.
+There is no package-level singleton client. Create a client with `semaphore.New` at startup, pass it where flags are evaluated, and call `Close` when your application stops.
 
-You can create multiple [`GoFeatureFlag`](https://pkg.go.dev/github.com/blackbirdworks/semaphore#GoFeatureFlag) clients in the same application, each with its own configuration, retrievers, and flags. Keep track of each client instance in your application code:
+You can create multiple [`Client`](https://pkg.go.dev/github.com/blackbirdworks/semaphore#Client) clients in the same application, each with its own configuration, retrievers, and flags. Keep track of each client instance in your application code:
 
 ```go
-x, err := ffclient.New(&ffclient.Config{
+x, err := semaphore.New(&semaphore.Config{
     Retriever: &httpretriever.Retriever{URL: "http://example.com/flag-config.yaml"},
 })
 if err != nil {
@@ -66,7 +66,7 @@ if err != nil {
 }
 defer x.Close()
 
-y, err := ffclient.New(&ffclient.Config{
+y, err := semaphore.New(&semaphore.Config{
     Retriever: &httpretriever.Retriever{URL: "http://example.com/test2.yaml"},
 })
 if err != nil {
@@ -81,7 +81,7 @@ y.BoolVariation("test-flag", user, false)
 
 ## Offline mode
 
-Set `Offline: true` in `ffclient.Config` to stop remote retrieval, data export, and notifications and fall back to default values (useful for on-premise or disconnected environments).
+Set `Offline: true` in `semaphore.Config` to stop remote retrieval, data export, and notifications and fall back to default values (useful for on-premise or disconnected environments).
 
 ## Advanced configuration
 

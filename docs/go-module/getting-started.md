@@ -47,10 +47,10 @@ This splits traffic: 20% receive `my-new-feature` and 80% receive `my-old-featur
 
 ## SDK initialization
 
-Initialize `ffclient` with the location of your flag file:
+Initialize `semaphore` with the location of your flag file:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &fileretriever.Retriever{
         Path: "flag-config.yaml",

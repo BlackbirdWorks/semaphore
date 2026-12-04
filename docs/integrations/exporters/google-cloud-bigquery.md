@@ -31,16 +31,16 @@ The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `ev
 
 ## Configure the Go module
 
-Add the following configuration to your `ffclient.Config{}` object:
+Add the following configuration to your `semaphore.Config{}` object:
 
 ```go
 googleCredentials := []byte(`{...}`)
 
-ffConfig := ffclient.Config{
+ffConfig := semaphore.Config{
     // ...
-    DataExporters: []ffclient.DataExporter{
+    DataExporters: []semaphore.DataExporter{
         {
-            ExporterEventType: ffclient.FeatureEventExporter,
+            ExporterEventType: semaphore.FeatureEventExporter,
             Exporter: &bigqueryexporter.Exporter{
                 ProjectID:         "my-project-id",
                 DatasetID:         "semaphore_events",
@@ -50,7 +50,7 @@ ffConfig := ffclient.Config{
             },
         },
         {
-            ExporterEventType: ffclient.TrackingEventExporter,
+            ExporterEventType: semaphore.TrackingEventExporter,
             Exporter: &bigqueryexporter.Exporter{
                 ProjectID:         "my-project-id",
                 DatasetID:         "semaphore_events",
@@ -62,7 +62,7 @@ ffConfig := ffclient.Config{
     },
     // ...
 }
-client, err := ffclient.New(ffConfig)
+client, err := semaphore.New(ffConfig)
 defer client.Close()
 ```
 

@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -94,7 +94,7 @@ func runCollectEvalDataTests(t *testing.T, tests []collectEvalDataCase) {
 			defer os.Remove(exporterFile.Name())
 
 			cfg := mock.FileConfig(configFlagsLocation)
-			cfg.DataExporters = []ffclient.DataExporter{mock.FileExporter(exporterFile.Name(), "")}
+			cfg.DataExporters = []semaphore.DataExporter{mock.FileExporter(exporterFile.Name(), "")}
 			flagsetManager := newCollectFlagSets(t, tt.named, &cfg)
 
 			ctrl := controller.NewCollectEvalData(
@@ -267,7 +267,7 @@ func Test_collect_eval_data_Handler_ErrorsAndMetadata(t *testing.T) {
 }
 
 // newCollectFlagSets serves the configuration as the default flag set, or as the flag set of fixtures.PlaceholderTest.
-func newCollectFlagSets(tb testing.TB, named bool, cfg *ffclient.Config) *mock.FlagSets {
+func newCollectFlagSets(tb testing.TB, named bool, cfg *semaphore.Config) *mock.FlagSets {
 	tb.Helper()
 
 	if !named {
@@ -378,9 +378,9 @@ func Test_collect_tracking_and_evaluation_events(t *testing.T) {
 			}()
 
 			cfg := mock.FileConfig(configFlagsLocation)
-			cfg.DataExporters = []ffclient.DataExporter{
+			cfg.DataExporters = []semaphore.DataExporter{
 				mock.FileExporter(evalExporter.Name(), ""),
-				mock.FileExporter(trackingExporter.Name(), ffclient.TrackingEventExporter),
+				mock.FileExporter(trackingExporter.Name(), semaphore.TrackingEventExporter),
 			}
 			flagsetManager := newCollectFlagSets(t, tt.named, &cfg)
 

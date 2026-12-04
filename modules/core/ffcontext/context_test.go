@@ -60,13 +60,13 @@ func TestUserAddCustomAttribute(t *testing.T) {
 	}
 }
 
-func TestExtractGOFFProtectedFields(t *testing.T) {
+func TestExtractProtectedFields(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name string
 		ctx  ffcontext.EvaluationContext
-		want ffcontext.GoffContextSpecifics
+		want ffcontext.ContextSpecifics
 	}{
 		{
 			name: "context goff specifics as map[string]string",
@@ -76,7 +76,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 						Format(time.RFC3339),
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: new(time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC)),
 			},
@@ -88,7 +88,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					fixtures.CurrentDateTime: time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC),
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: new(time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC)),
 			},
@@ -102,7 +102,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					),
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: new(time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC)),
 			},
@@ -115,7 +115,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 						Format(time.RFC3339),
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: new(time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC)),
 			},
@@ -125,7 +125,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 			ctx: ffcontext.NewEvaluationContextBuilder(fixtures.TargetingKeyMy).
 				AddCustom(fixtures.GoFeatureFlagOrg, nil).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: nil,
 			},
@@ -133,31 +133,31 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 		{
 			name: "no context goff specifics",
 			ctx:  ffcontext.NewEvaluationContextBuilder(fixtures.TargetingKeyMy).Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				CurrentDateTime: nil,
 			},
 		},
 		{
-			name: "context goff specifics as GoffContextSpecifics type",
+			name: "context goff specifics as ContextSpecifics type",
 			ctx: ffcontext.NewEvaluationContextBuilder(fixtures.TargetingKeyMy).
-				AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.GoffContextSpecifics{
+				AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.ContextSpecifics{
 					CurrentDateTime: new(time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC)),
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: new(time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC)),
 			},
 		},
 		{
-			name: "context goff specifics as GoffContextSpecifics type contains flagList",
+			name: "context goff specifics as ContextSpecifics type contains flagList",
 			ctx: ffcontext.NewEvaluationContextBuilder(fixtures.TargetingKeyMy).
-				AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.GoffContextSpecifics{
+				AddCustom(fixtures.GoFeatureFlagOrg, ffcontext.ContextSpecifics{
 					CurrentDateTime: new(time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC)),
 					FlagList:        []string{fixtures.FlagKeyOne, fixtures.FlagKeyTwo},
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: new(time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC)),
 				FlagList:        []string{fixtures.FlagKeyOne, fixtures.FlagKeyTwo},
@@ -172,7 +172,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					flagListKey: []string{fixtures.FlagKeyOne, fixtures.FlagKeyTwo},
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: new(time.Date(2022, 8, 1, 0, 0, 10, 0, time.UTC)),
 				FlagList:        []string{fixtures.FlagKeyOne, fixtures.FlagKeyTwo},
@@ -185,7 +185,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					flagListKey: []string{fixtures.FlagKeyOne, fixtures.FlagKeyTwo},
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey: true,
 				FlagList:      []string{fixtures.FlagKeyOne, fixtures.FlagKeyTwo},
 			},
@@ -202,7 +202,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					},
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey: true,
 				ExporterMetadata: map[string]any{
 					"toto": 123,
@@ -219,7 +219,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					fixtures.CurrentDateTime: "invalid-date-format",
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: nil,
 			},
@@ -231,7 +231,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					fixtures.CurrentDateTime: 12345,
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:   true,
 				CurrentDateTime: nil,
 			},
@@ -243,7 +243,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					flagListKey: []any{fixtures.FlagKeyOne, 123, fixtures.FlagKeyTwo, true, "flag3"},
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey: true,
 				FlagList:      []string{fixtures.FlagKeyOne, fixtures.FlagKeyTwo, "flag3"},
 			},
@@ -255,7 +255,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					flagListKey: "not-a-list",
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey: true,
 				FlagList:      nil,
 			},
@@ -267,7 +267,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 					exporterMetadataKey: "not-a-map",
 				}).
 				Build(),
-			want: ffcontext.GoffContextSpecifics{
+			want: ffcontext.ContextSpecifics{
 				UsedLegacyKey:    true,
 				ExporterMetadata: nil,
 			},
@@ -278,7 +278,7 @@ func TestExtractGOFFProtectedFields(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := tt.ctx.ExtractGOFFProtectedFields()
+			got := tt.ctx.ExtractProtectedFields()
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -424,7 +424,7 @@ func TestEvaluationContextToMap_DoesNotMutateContext(t *testing.T) {
 	})
 }
 
-func TestExtractGOFFProtectedFieldsSemaphoreAndLegacyKeys(t *testing.T) {
+func TestExtractProtectedFieldsSemaphoreAndLegacyKeys(t *testing.T) {
 	t.Parallel()
 
 	newDate := "2025-01-02T03:04:05Z"
@@ -518,7 +518,7 @@ func TestExtractGOFFProtectedFieldsSemaphoreAndLegacyKeys(t *testing.T) {
 				ctx.AddCustomAttribute(k, v)
 			}
 
-			got := ctx.ExtractGOFFProtectedFields()
+			got := ctx.ExtractProtectedFields()
 			assert.Equal(t, tt.wantFlags, got.FlagList)
 			assert.Equal(t, tt.wantMeta, got.ExporterMetadata)
 

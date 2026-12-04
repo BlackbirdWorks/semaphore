@@ -1,4 +1,4 @@
-package ffclient
+package semaphore
 
 import (
 	"errors"
@@ -88,7 +88,7 @@ type Config struct {
 	PollingInterval time.Duration
 	// EventQueueSize (optional) is the size of the queue between the flag evaluations and the
 	// data exporters. The evaluations never wait for the exporters: when the queue is full
-	// (exporters not keeping up) the event is dropped and counted (GoFeatureFlag.DroppedEvents).
+	// (exporters not keeping up) the event is dropped and counted (Client.DroppedEvents).
 	// Default: DefaultEventQueueSize.
 	EventQueueSize int
 	// ExporterCleanQueueInterval (optional) is the duration between each cleaning of the queue by the thread in charge

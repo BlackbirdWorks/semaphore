@@ -1,4 +1,4 @@
-package ffclient_test
+package semaphore_test
 
 import (
 	jsonv2 "encoding/json/v2"
@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ffclient "github.com/blackbirdworks/semaphore"
+	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -100,13 +100,13 @@ func TestAllFlagsState(t *testing.T) {
 	tests := []struct {
 		name         string
 		wantJSONFile string
-		config       ffclient.Config
+		config       semaphore.Config
 		wantValid    bool
 		initModule   bool
 	}{
 		{
 			name: "Valid multiple types",
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientAllFlags,
 				},
@@ -118,7 +118,7 @@ func TestAllFlagsState(t *testing.T) {
 		},
 		{
 			name: "module not init",
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientAllFlags,
 				},
@@ -129,7 +129,7 @@ func TestAllFlagsState(t *testing.T) {
 		},
 		{
 			name: offline,
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Offline: true,
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientAllFlags,
@@ -145,24 +145,24 @@ func TestAllFlagsState(t *testing.T) {
 			t.Parallel()
 
 			exportDir := t.TempDir()
-			tt.config.DataExporter = ffclient.DataExporter{
+			tt.config.DataExporter = semaphore.DataExporter{
 				FlushInterval:    1000,
 				MaxEventInMemory: 1,
 				Exporter:         &fileexporter.Exporter{OutputDir: exportDir},
 			}
 
 			var (
-				goff *ffclient.GoFeatureFlag
+				goff *semaphore.Client
 				err  error
 			)
 			if tt.initModule {
-				goff, err = ffclient.New(&tt.config)
+				goff, err = semaphore.New(&tt.config)
 				require.NoError(t, err)
 
 				defer goff.Close()
 			} else {
 				// we close directly so we can test with module not init
-				goff, _ = ffclient.New(&tt.config)
+				goff, _ = semaphore.New(&tt.config)
 				goff.Close()
 			}
 
@@ -189,13 +189,13 @@ func TestGetFlagStates(t *testing.T) {
 		evaluationContext ffcontext.EvaluationContext
 		name              string
 		wantJSONFile      string
-		config            ffclient.Config
+		config            semaphore.Config
 		wantValid         bool
 		initModule        bool
 	}{
 		{
 			name: "Valid multiple flags",
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientGetFlagstates,
 				},
@@ -211,7 +211,7 @@ func TestGetFlagStates(t *testing.T) {
 		},
 		{
 			name: "empty list of flags in context",
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientGetFlagstates,
 				},
@@ -227,7 +227,7 @@ func TestGetFlagStates(t *testing.T) {
 		},
 		{
 			name: "no field in the context",
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientGetFlagstates,
 				},
@@ -239,7 +239,7 @@ func TestGetFlagStates(t *testing.T) {
 		},
 		{
 			name: offline,
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Offline: true,
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientAllFlags,
@@ -256,30 +256,30 @@ func TestGetFlagStates(t *testing.T) {
 
 			// init logger
 			exportDir := t.TempDir()
-			tt.config.DataExporter = ffclient.DataExporter{
+			tt.config.DataExporter = semaphore.DataExporter{
 				FlushInterval:    1000,
 				MaxEventInMemory: 1,
 				Exporter:         &fileexporter.Exporter{OutputDir: exportDir},
 			}
 
 			var (
-				goff *ffclient.GoFeatureFlag
+				goff *semaphore.Client
 				err  error
 			)
 			if tt.initModule {
-				goff, err = ffclient.New(&tt.config)
+				goff, err = semaphore.New(&tt.config)
 				require.NoError(t, err)
 
 				defer goff.Close()
 			} else {
 				// we close directly so we can test with module not init
-				goff, _ = ffclient.New(&tt.config)
+				goff, _ = semaphore.New(&tt.config)
 				goff.Close()
 			}
 
 			allFlagsState := goff.GetFlagStates(
 				tt.evaluationContext,
-				tt.evaluationContext.ExtractGOFFProtectedFields().FlagList,
+				tt.evaluationContext.ExtractProtectedFields().FlagList,
 			)
 			assert.Equal(t, tt.wantValid, allFlagsState.IsValid())
 
@@ -301,13 +301,13 @@ func TestAllFlagsFromCache(t *testing.T) {
 	tests := []struct {
 		wantErr    assert.ErrorAssertionFunc
 		name       string
-		config     ffclient.Config
+		config     semaphore.Config
 		wantFlags  int
 		initModule bool
 	}{
 		{
 			name: "Valid multiple types",
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientAllFlags,
 				},
@@ -318,7 +318,7 @@ func TestAllFlagsFromCache(t *testing.T) {
 		},
 		{
 			name: "module not init",
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientAllFlags,
 				},
@@ -328,7 +328,7 @@ func TestAllFlagsFromCache(t *testing.T) {
 		},
 		{
 			name: offline,
-			config: ffclient.Config{
+			config: semaphore.Config{
 				Offline: true,
 				Retriever: &fileretriever.Retriever{
 					Path: testdataFfclientAllFlags,
@@ -343,11 +343,11 @@ func TestAllFlagsFromCache(t *testing.T) {
 			t.Parallel()
 
 			var (
-				goff *ffclient.GoFeatureFlag
+				goff *semaphore.Client
 				err  error
 			)
 			if tt.initModule {
-				goff, err = ffclient.New(&tt.config)
+				goff, err = semaphore.New(&tt.config)
 				require.NoError(t, err)
 
 				defer goff.Close()
@@ -358,7 +358,7 @@ func TestAllFlagsFromCache(t *testing.T) {
 				assert.Len(t, flags, tt.wantFlags)
 			} else {
 				// we close directly so we can test with module not init
-				goff, _ = ffclient.New(&tt.config)
+				goff, _ = semaphore.New(&tt.config)
 				goff.Close()
 
 				_, getFlagsFromCacheErr := goff.GetFlagsFromCache()
@@ -380,7 +380,7 @@ func TestGetFlagsFromCacheReadOnly(t *testing.T) {
     - date: 2999-01-01T00:00:00Z
       defaultRule: {variation: B}
 `), 0o600))
-	goff, err := ffclient.New(&ffclient.Config{Retriever: &fileretriever.Retriever{Path: path}})
+	goff, err := semaphore.New(&semaphore.Config{Retriever: &fileretriever.Retriever{Path: path}})
 	require.NoError(t, err)
 
 	defer goff.Close()

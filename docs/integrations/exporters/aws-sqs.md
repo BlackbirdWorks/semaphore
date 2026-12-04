@@ -32,13 +32,13 @@ The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `ev
 
 ## Configure the Go module
 
-Add the following configuration to your `ffclient.Config{}` object:
+Add the following configuration to your `semaphore.Config{}` object:
 
 ```go
 awsConfig, _ := config.LoadDefaultConfig(context.Background())
-ffConfig := ffclient.Config{
+ffConfig := semaphore.Config{
     // ...
-    DataExporter: ffclient.DataExporter{
+    DataExporter: semaphore.DataExporter{
         // ...
         Exporter: &sqsexporter.Exporter{
             QueueURL:  "https://sqs.eu-west-1.amazonaws.com/XXX/test-queue",
@@ -47,7 +47,7 @@ ffConfig := ffclient.Config{
     },
     // ...
 }
-client, err := ffclient.New(ffConfig)
+client, err := semaphore.New(ffConfig)
 defer client.Close()
 ```
 

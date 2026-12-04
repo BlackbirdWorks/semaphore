@@ -219,7 +219,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 		flagset = fresh
 	}
 
-	flagList := evalCtx.ExtractGOFFProtectedFields().FlagList
+	flagList := evalCtx.ExtractProtectedFields().FlagList
 
 	// when every flag of the request has an answer that nothing but the request and the flag set decides, a client that
 	// holds the tag of the answer is answered without an evaluation (see bulkKey)

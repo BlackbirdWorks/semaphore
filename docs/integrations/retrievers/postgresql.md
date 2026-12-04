@@ -60,10 +60,10 @@ The PostgreSQL retriever is **flagset-aware**. When flagsets are enabled, it fil
 
 ## Configure the Go module
 
-Add the retriever to `ffclient.Config{}`:
+Add the retriever to `semaphore.Config{}`:
 
 ```go
-client, err := ffclient.New(&ffclient.Config{
+client, err := semaphore.New(&semaphore.Config{
     PollingInterval: 3 * time.Second,
     Retriever: &postgresqlretriever.Retriever{
         URI:   "postgres://user:password@localhost:5432/dbname",

@@ -1,4 +1,4 @@
-package ffclient_test
+package semaphore_test
 
 import (
 	"testing"

@@ -1,4 +1,4 @@
-package ffclient
+package semaphore
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 
 // GetFlagStates is evaluating all the flags in flagsToEvaluate based on the context provided.
 // If flagsToEvaluate is nil or empty, it will evaluate all the flags available in Semaphore.
-func (g *GoFeatureFlag) GetFlagStates(
+func (g *Client) GetFlagStates(
 	evaluationCtx ffcontext.Context,
 	flagsToEvaluate []string,
 ) flagstate.AllFlags {
@@ -68,7 +68,7 @@ func (g *GoFeatureFlag) GetFlagStates(
 }
 
 // AllFlagsState return a flagstate.AllFlags that contains all the flags for a specific user.
-func (g *GoFeatureFlag) AllFlagsState(evaluationCtx ffcontext.Context) flagstate.AllFlags {
+func (g *Client) AllFlagsState(evaluationCtx ffcontext.Context) flagstate.AllFlags {
 	if g == nil {
 		return flagstate.AllFlags{}
 	}
@@ -79,7 +79,7 @@ func (g *GoFeatureFlag) AllFlagsState(evaluationCtx ffcontext.Context) flagstate
 // GetFlagsFromCache returns all the flags present in the cache with their
 // current state when calling this method. If cache hasn't been initialized, an
 // error reporting this is returned.
-func (g *GoFeatureFlag) GetFlagsFromCache() (map[string]flagdef.Flag, error) {
+func (g *Client) GetFlagsFromCache() (map[string]flagdef.Flag, error) {
 	return g.GetFlagsFromCacheWithContext(context.Background())
 }
 
@@ -88,7 +88,7 @@ func (g *GoFeatureFlag) GetFlagsFromCache() (map[string]flagdef.Flag, error) {
 // look at them) and must not change them, nor hand them to code that does.
 // It is the cheap way to evaluate every flag again and again, a copy rebuilds the state that
 // is memoized for the scheduled rollouts.
-func (g *GoFeatureFlag) GetFlagsFromCacheReadOnly() (map[string]flagdef.Flag, error) {
+func (g *Client) GetFlagsFromCacheReadOnly() (map[string]flagdef.Flag, error) {
 	res, err := g.retrieverManager.GetFlagsFromCacheReadOnly(context.Background())
 	if err != nil {
 		return res, fmt.Errorf("getting the flags from the cache: %w", err)
@@ -100,7 +100,7 @@ func (g *GoFeatureFlag) GetFlagsFromCacheReadOnly() (map[string]flagdef.Flag, er
 // GetFlagsFromCacheWithContext returns all the flags present in the cache with their
 // current state when calling this method. If cache hasn't been initialized, an
 // error reporting this is returned. The provided context is used for the operation.
-func (g *GoFeatureFlag) GetFlagsFromCacheWithContext(ctx context.Context) (map[string]flagdef.Flag, error) {
+func (g *Client) GetFlagsFromCacheWithContext(ctx context.Context) (map[string]flagdef.Flag, error) {
 	res, err := g.retrieverManager.GetFlagsFromCache(ctx)
 	if err != nil {
 		return res, fmt.Errorf("getting the flags from the cache: %w", err)
