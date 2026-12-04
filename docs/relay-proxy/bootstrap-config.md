@@ -599,7 +599,7 @@ key is refused with an error that names `cacheDir`).
 
 ### `connections.<name>`
 
-Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `http`, `github`, `gitlab` or `bitbucket` connection; a flag file (the `flags` section, or a flag file of a flag set file) can also use a `mongodb`, `postgresql` or `dynamodb` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis` and `valkey` are accepted. Types that are planned
+Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `valkey`, `http`, `github`, `gitlab` or `bitbucket` connection; a flag file (the `flags` section, or a flag file of a flag set file) can also use a `mongodb`, `postgresql` or `dynamodb` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis` and `valkey` are accepted. Types that are planned
 but not built yet (`webhook`, `kafka`, `mysql`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
@@ -716,6 +716,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | `valkey` | `pipelining` | string | `always` | `always`, `auto` |
 | `valkey` | `blockingPipeline` | integer | `0` (never) | 0 or more |
 | `valkey` | `retry` | boolean | `false` | |
+| `valkey` | `flagFiles[].key`, `flagFiles[].prefix`, `maxRequestsPerSecond` | | none | as for `redis`; for [flag sources](flag-sources-redis.md#valkey) only. A flag source reads through the client that the other settings of the connection make |
 | `valkey` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands (see [Valkey](../configure-flags/segments-valkey.md#atomic-existence-check)) |
 | `valkey` | `forceSingleClient` | boolean | `false` | one address only; keeps valkey-go from probing for a cluster |
 | `valkey` | `timeouts.connect` | duration | valkey-go default (`5s`) | positive; one dial attempt (connect, TLS, authentication and the handshake) must end within it, or it counts as failed and is tried again: a store that needs longer never connects until it is raised |

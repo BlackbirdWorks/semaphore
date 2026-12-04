@@ -3,8 +3,6 @@ package redisstore
 import (
 	"context"
 	"errors"
-	"slices"
-	"strings"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -33,23 +31,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 		return objectstore.ListPage{}, err
 	}
 
-	names := s.names(scanned, &req)
-
-	if req.Token != "" {
-		start, _ := slices.BinarySearch(names, req.Token)
-		if start < len(names) && names[start] == req.Token {
-			start++
-		}
-
-		names = names[start:]
-	}
-
-	next := ""
-
-	if size := objectstore.PageSize(req.Limit); len(names) > size {
-		names = names[:size]
-		next = names[size-1]
-	}
+	names, next := storekit.ListPage(storekit.ListNames(scanned, s.virtual, &req), &req)
 
 	page := objectstore.ListPage{Next: next, Entries: make([]objectstore.ListEntry, 0, len(names))}
 
@@ -67,36 +49,6 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 	}
 
 	return page, nil
-}
-
-// names are the keys of a listing, sorted: the keys that a Get can read, and the flag files whose key is under the
-// prefix, below the folder of the delimiter.
-func (s *Store) names(scanned []string, req *objectstore.ListRequest) []string {
-	seen := make(map[string]struct{}, len(scanned)+len(s.virtual))
-	names := make([]string, 0, len(scanned)+len(s.virtual))
-
-	keep := func(name string) {
-		_, dup := seen[name]
-		if dup || !strings.HasPrefix(name, req.Prefix) || !storekit.ValidCloudKey(name) ||
-			(req.Delimiter != "" && strings.Contains(name[len(req.Prefix):], req.Delimiter)) {
-			return
-		}
-
-		seen[name] = struct{}{}
-		names = append(names, name)
-	}
-
-	for name := range s.virtual {
-		keep(name)
-	}
-
-	for _, key := range scanned {
-		keep(key)
-	}
-
-	slices.Sort(names)
-
-	return names
 }
 
 // describe is the entry of a key: its marker and size come from its value.
