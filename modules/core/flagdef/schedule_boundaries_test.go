@@ -543,10 +543,8 @@ func TestInternalFlag_Warnings_ProgressiveDates(t *testing.T) {
 		{
 			name: "rule of a scheduled step with reversed dates", build: func(flg *flagdef.InternalFlag) {
 				flg.Scheduled = &[]flagdef.ScheduledStep{{
-					Date: &start,
-					InternalFlag: flagdef.InternalFlag{
-						DefaultRule: &flagdef.Rule{ProgressiveRollout: rollout(&later, &start)},
-					},
+					Date:        &start,
+					DefaultRule: &flagdef.Rule{ProgressiveRollout: rollout(&later, &start)},
 				}}
 			},
 			wantWarnings: []string{"scheduledRollout[0].defaultRule.progressiveRollout: " + reversedRollout},
