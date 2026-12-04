@@ -188,12 +188,17 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 		_, _ = w.Write([]byte("no"))
 	})
 	// every status that has a label of its own, and one that has none
-	for path, status := range map[string]int{
-		"/nocontent": http.StatusNoContent, "/bad": http.StatusBadRequest, "/forbidden": http.StatusForbidden,
-		"/missing": http.StatusNotFound, "/toolarge": http.StatusRequestEntityTooLarge,
-		"/boom": http.StatusInternalServerError, "/teapot": http.StatusTeapot,
-	} {
-		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
+	statuses := []struct {
+		path   string
+		status int
+	}{
+		{"/nocontent", http.StatusNoContent}, {"/bad", http.StatusBadRequest}, {"/forbidden", http.StatusForbidden},
+		{"/missing", http.StatusNotFound}, {"/toolarge", http.StatusRequestEntityTooLarge},
+		{"/boom", http.StatusInternalServerError}, {"/teapot", http.StatusTeapot},
+	}
+
+	for _, entry := range statuses {
+		mux.HandleFunc("GET "+entry.path, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(entry.status) })
 	}
 
 	mux.HandleFunc("GET /stream", func(w http.ResponseWriter, _ *http.Request) {
@@ -234,16 +239,16 @@ func TestPrometheus_RecordersAreNotShared(t *testing.T) {
 		perRoute = 25
 	)
 
-	paths := []string{
-		"/plain", "/unchanged", "/refused", "/stream", "/hijack", "/nocontent", "/bad", "/forbidden", "/missing",
-		"/toolarge", "/boom", "/teapot",
-	}
+	paths := make([]string, 0, 5+len(statuses))
+	paths = append(paths, "/plain", "/unchanged", "/refused", "/stream", "/hijack")
 	wantStatus := map[string]int{
 		"/plain": http.StatusOK, "/unchanged": http.StatusNotModified, "/refused": http.StatusUnauthorized,
-		"/stream": http.StatusOK, "/hijack": http.StatusOK, "/nocontent": http.StatusNoContent,
-		"/bad": http.StatusBadRequest, "/forbidden": http.StatusForbidden, "/missing": http.StatusNotFound,
-		"/toolarge": http.StatusRequestEntityTooLarge, "/boom": http.StatusInternalServerError,
-		"/teapot": http.StatusTeapot,
+		"/stream": http.StatusOK, "/hijack": http.StatusOK,
+	}
+
+	for _, entry := range statuses {
+		paths = append(paths, entry.path)
+		wantStatus[entry.path] = entry.status
 	}
 
 	var wg sync.WaitGroup
