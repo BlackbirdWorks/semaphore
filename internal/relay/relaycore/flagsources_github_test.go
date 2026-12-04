@@ -3,7 +3,6 @@ package relaycore_test
 import (
 	"errors"
 	"net/http/httptest"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,8 +25,8 @@ const (
 )
 
 // githubConn is the body of a github connection named by the tests, on a GitHub Enterprise Server address.
-func githubConn(url, more string) string {
-	return "    type: github\n    repositorySlug: acme/flags\n    endpoint: " + url + "/api/v3\n" +
+func githubConn(address, more string) string {
+	return "    type: github\n    repositorySlug: acme/flags\n    endpoint: " + address + "/api/v3\n" +
 		"    githubToken: {fromEnv: " + githubTokenEnv + "}\n" + more
 }
 
@@ -133,7 +132,7 @@ func assertGitHubURLs(t *testing.T, sink *spanSink, origin string) {
 			}
 
 			full := attr.Value.AsString()
-			if parsed, err := url.Parse(full); err == nil && parsed.Path == "" {
+			if hostOnlyURL(full) {
 				// the client span of a webhook kind of the harness: scheme and host only, its path is a secret
 				continue
 			}

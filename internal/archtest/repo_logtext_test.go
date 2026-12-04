@@ -17,9 +17,11 @@ import (
 
 // logCallNames are the methods of a logger and the constructors of an attribute of log/slog that take the data of a
 // log line. A call of one of them in non-test code must pass an error as the error value, never as its text.
-var logCallNames = []string{
-	"Debug", "Info", "Warn", "Error", "DebugContext", "InfoContext", "WarnContext", "ErrorContext", "Log", "LogAttrs",
-	"String", "Any",
+func logCallNames() []string {
+	return []string{
+		"Debug", "Info", "Warn", "Error", "DebugContext", "InfoContext", "WarnContext", "ErrorContext", "Log",
+		"LogAttrs", "String", "Any",
+	}
 }
 
 // errorTextArgs lists the arguments of the log calls of one file that are the text of an error: a call `x.Error()`,
@@ -42,7 +44,7 @@ func errorTextArgs(t *testing.T, path string, src any) []string {
 		}
 
 		sel, isSel := call.Fun.(*ast.SelectorExpr)
-		if !isSel || !slices.Contains(logCallNames, sel.Sel.Name) {
+		if !isSel || !slices.Contains(logCallNames(), sel.Sel.Name) {
 			return true
 		}
 

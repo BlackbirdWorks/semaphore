@@ -3,7 +3,6 @@ package relaycore_test
 import (
 	"errors"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -25,8 +24,8 @@ const (
 )
 
 // gitlabConn is the body of a gitlab connection named by the tests, on a self-managed address with a path prefix.
-func gitlabConn(url string) string {
-	return "    type: gitlab\n    repositorySlug: acme/team/flags\n    endpoint: " + url + "/gitlab\n" +
+func gitlabConn(address string) string {
+	return "    type: gitlab\n    repositorySlug: acme/team/flags\n    endpoint: " + address + "/gitlab\n" +
 		"    gitlabToken: {fromEnv: " + gitlabTokenEnv + "}\n"
 }
 
@@ -132,7 +131,7 @@ func assertGitLabURLs(t *testing.T, sink *spanSink, origin string) {
 			}
 
 			full := attr.Value.AsString()
-			if parsed, err := url.Parse(full); err == nil && parsed.Path == "" {
+			if hostOnlyURL(full) {
 				// the client span of a webhook kind of the harness: scheme and host only, its path is a secret
 				continue
 			}

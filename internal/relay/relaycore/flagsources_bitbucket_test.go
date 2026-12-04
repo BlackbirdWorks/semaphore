@@ -3,7 +3,6 @@ package relaycore_test
 import (
 	"errors"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -25,8 +24,8 @@ const (
 )
 
 // bitbucketConn is the body of a bitbucket connection named by the tests, on an address with a path prefix.
-func bitbucketConn(url string) string {
-	return "    type: bitbucket\n    repositorySlug: acme/flags\n    endpoint: " + url + "/bb\n" +
+func bitbucketConn(address string) string {
+	return "    type: bitbucket\n    repositorySlug: acme/flags\n    endpoint: " + address + "/bb\n" +
 		"    bitbucketToken: {fromEnv: " + bitbucketTokenEnv + "}\n"
 }
 
@@ -132,7 +131,7 @@ func assertBitbucketURLs(t *testing.T, sink *spanSink, origin string) {
 			}
 
 			full := attr.Value.AsString()
-			if parsed, err := url.Parse(full); err == nil && parsed.Path == "" {
+			if hostOnlyURL(full) {
 				// the client span of a webhook kind of the harness: scheme and host only, its path is a secret
 				continue
 			}

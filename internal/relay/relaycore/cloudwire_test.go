@@ -96,36 +96,13 @@ func (s *spanSink) assertClientSpans(t *testing.T, wire *cloudWire, secrets ...s
 func (s *spanSink) assertClientSpanCount(t *testing.T, requests int64, secrets ...string) {
 	t.Helper()
 
-	var clients, others []sdktrace.ReadOnlySpan
+	passes := s.passSpans()
+	clients, others := s.splitClientSpans(passes)
 
-	passes := map[trace.SpanID]sdktrace.ReadOnlySpan{}
-
-	for _, span := range s.Ended() {
-		if span.Name() == "flagsource poll" {
-			passes[span.SpanContext().SpanID()] = span
-		}
-	}
-
-	for _, span := range s.Ended() {
-		if span.SpanKind() != trace.SpanKindClient {
-			continue
-		}
-
-		// the client spans of the other components (the webhook kinds of the exporters and the notifiers, which run in
-		// their own background spans) are not requests of a pass
-		if _, ok := passes[span.Parent().SpanID()]; ok {
-			clients = append(clients, span)
-		} else {
-			others = append(others, span)
-		}
-	}
-
+	// the client spans of the other components (the webhook kinds of the exporters and the notifiers, which run in
+	// their own background spans) are not requests of a pass, and carry no secret either
 	for _, span := range others {
-		for _, attr := range span.Attributes() {
-			for _, secret := range secrets {
-				assert.NotContains(t, attr.Value.String(), secret)
-			}
-		}
+		assertNoSecret(t, span, secrets)
 	}
 
 	require.NotEmpty(t, passes)
@@ -135,11 +112,56 @@ func (s *spanSink) assertClientSpanCount(t *testing.T, requests int64, secrets .
 		pass, ok := passes[call.Parent().SpanID()]
 		require.True(t, ok, "the request %s is a child of a pass", call.Name())
 		assert.Equal(t, pass.SpanContext().TraceID(), call.SpanContext().TraceID())
+		assertNoSecret(t, call, secrets)
+	}
+}
 
-		for _, attr := range call.Attributes() {
-			for _, secret := range secrets {
-				assert.NotContains(t, attr.Value.String(), secret)
-			}
+// passSpans are the spans of the passes of the flag sources by span ID.
+func (s *spanSink) passSpans() map[trace.SpanID]sdktrace.ReadOnlySpan {
+	passes := map[trace.SpanID]sdktrace.ReadOnlySpan{}
+
+	for _, span := range s.Ended() {
+		if span.Name() == "flagsource poll" {
+			passes[span.SpanContext().SpanID()] = span
 		}
 	}
+
+	return passes
+}
+
+// splitClientSpans separates the client spans that are a child of a pass from the other client spans.
+func (s *spanSink) splitClientSpans(
+	passes map[trace.SpanID]sdktrace.ReadOnlySpan,
+) (clients, others []sdktrace.ReadOnlySpan) {
+	for _, span := range s.Ended() {
+		if span.SpanKind() != trace.SpanKindClient {
+			continue
+		}
+
+		if _, ok := passes[span.Parent().SpanID()]; ok {
+			clients = append(clients, span)
+		} else {
+			others = append(others, span)
+		}
+	}
+
+	return clients, others
+}
+
+// assertNoSecret checks that no attribute of the span holds one of the secrets.
+func assertNoSecret(t *testing.T, span sdktrace.ReadOnlySpan, secrets []string) {
+	t.Helper()
+
+	for _, attr := range span.Attributes() {
+		for _, secret := range secrets {
+			assert.NotContains(t, attr.Value.String(), secret)
+		}
+	}
+}
+
+// hostOnlyURL tells if the URL has no path: the client span of a webhook kind, whose path is a secret.
+func hostOnlyURL(full string) bool {
+	parsed, err := url.Parse(full)
+
+	return err == nil && parsed.Path == ""
 }

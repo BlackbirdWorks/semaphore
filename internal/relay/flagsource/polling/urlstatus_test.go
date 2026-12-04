@@ -18,8 +18,8 @@ func TestSource_StatusHasNoURLSecrets(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
 		failErr  error
+		name     string
 		failList bool
 		failGet  bool
 	}{
