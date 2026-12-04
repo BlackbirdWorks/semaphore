@@ -3134,6 +3134,10 @@
                     "type": "array",
                     "minItems": 1
                 },
+                "db": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "blockingPipeline": {
                     "type": "integer",
                     "minimum": 0

@@ -106,6 +106,8 @@ type ValkeyConnection struct {
 	FlagFiles []RedisFlagFile `json:"flagFiles,omitempty" yaml:"flagFiles,omitempty"`
 	// Addresses are host:port. valkey-go finds out whether they are a cluster.
 	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
+	// DB is the database number. It does not apply to a cluster.
+	DB int `json:"db,omitzero" jsonschema:"minimum=0" yaml:"db,omitempty"`
 	// BlockingPipeline is the number of commands of one call from which valkey-go uses a dedicated connection.
 	// Zero (default) means never.
 	BlockingPipeline int `json:"blockingPipeline,omitzero" jsonschema:"minimum=0" yaml:"blockingPipeline,omitempty"`

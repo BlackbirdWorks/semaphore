@@ -68,31 +68,70 @@ type valkeyHandle struct {
 	timeout time.Duration
 }
 
+// The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
+// the connection goes, how it logs in, the topology mode, or which node answers a read.
+const (
+	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
+	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
+	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
+)
+
 // ClientPolicy classifies the fields of [valkey.ClientOption] for the client section of a connection: the ones the
-// connection has a setting of its own for, and every credential, are refused. A test walks the struct and fails when
-// a field with a credential-like name is in neither list.
+// connection has a setting of its own for, the credentials, the ones that change where or how the client connects or
+// which node answers a read, and every size that the library allocates or panics on get a refusal or a range. A test
+// walks the struct and fails when a field with a credential-like name is in neither list, or a numeric field has no
+// range.
 func ClientPolicy() optyaml.Policy {
-	const secret = "a secret is never written inline: use "
+	const (
+		kb = 1 << 10
+		mb = 1 << 20
+		hr = int64(time.Hour)
+	)
 
 	return optyaml.Policy{
 		Refused: map[string]string{
-			"InitAddress":             "use addresses",
-			"Username":                "use username",
-			"Password":                secret + "password (a secret reference)",
-			"AuthCredentialsFn":       secret + "password (a secret reference)",
-			"TLSConfig":               "use tls",
-			"ForceSingleClient":       "use forceSingleClient",
-			"DisableRetry":            "use retry",
-			"AlwaysPipelining":        "use pipelining",
-			"BlockingPipeline":        "use blockingPipeline",
-			"ConnWriteTimeout":        "use timeouts.io",
-			"Dialer.Timeout":          "use timeouts.connect",
-			"Sentinel.Username":       "sentinel credentials are not supported",
-			"Sentinel.Password":       "sentinel credentials are not supported",
-			"Sentinel.TLSConfig":      "sentinel TLS is not supported",
-			"Sentinel.Dialer.Timeout": "use timeouts.connect",
+			"InitAddress":       "use addresses",
+			"Username":          "use username",
+			"Password":          reasonSecret,
+			"AuthCredentialsFn": reasonSecret,
+			"TLSConfig":         "use tls",
+			"ForceSingleClient": "use forceSingleClient",
+			"DisableRetry":      "use retry",
+			"AlwaysPipelining":  "use pipelining",
+			"BlockingPipeline":  "use blockingPipeline",
+			"ConnWriteTimeout":  "use timeouts.io",
+			"Dialer.Timeout":    "use timeouts.connect",
+			"SelectDB":          "use db",
+			"Sentinel":          reasonTopology,
+			"Standalone":        reasonTopology + " (and replica reads can deliver an older flag state)",
+			"ReplicaOnly":       reasonReplicas,
+			"SendToReplicas":    reasonReplicas,
+			"ReplicaSelector":   reasonReplicas,
+			"ReadNodeSelector":  reasonReplicas,
 		},
 		ReviewedSafe: map[string]string{},
+		// The ranges keep the library from allocating a huge ring or buffer up front (RingScaleEachConn is the exponent
+		// of a ring of 2^N nodes per connection: from 40 up it runs out of memory, from 64 up it panics inside the
+		// library), and keep the connection count and the buffers per connection at a size that a relay can hold.
+		Bounds: map[string]optyaml.Range{
+			"RingScaleEachConn":                   {Min: 8, Max: 14}, // the library default is 10; below 8 it advises against
+			"PipelineMultiplex":                   {Min: 0, Max: 4},  // 2^N connections; the library allows 8 (256)
+			"ReadBufferEachConn":                  {Min: kb, Max: 4 * mb},
+			"WriteBufferEachConn":                 {Min: kb, Max: 4 * mb},
+			"CacheSizeEachConn":                   {Min: kb, Max: 1 << 30},
+			"BlockingPoolSize":                    {Min: 1, Max: 4096},
+			"BlockingPoolMinSize":                 {Min: 0, Max: 4096},
+			"BlockingPoolCleanup":                 {Min: int64(time.Second), Max: 24 * hr},
+			"ConnLifetime":                        {Min: int64(time.Second), Max: 24 * hr},
+			"MaxFlushDelay":                       {Min: 0, Max: int64(time.Second)},
+			"ClusterOption.ShardsRefreshInterval": {Min: int64(time.Second), Max: 24 * hr},
+			"ClusterOption.MaxMovedRedirections":  {Min: 0, Max: 100},
+			"Dialer.FallbackDelay":                {Min: 0, Max: int64(time.Minute)},
+			"Dialer.KeepAlive":                    {Min: int64(time.Second), Max: hr},
+			"Dialer.KeepAliveConfig.Idle":         {Min: int64(time.Second), Max: hr},
+			"Dialer.KeepAliveConfig.Interval":     {Min: int64(time.Second), Max: hr},
+			"Dialer.KeepAliveConfig.Count":        {Min: 1, Max: 100},
+		},
 	}
 }
 
@@ -118,7 +157,7 @@ func ClientOption(
 	}
 
 	opt := valkey.ClientOption{
-		InitAddress: conn.Addresses, Username: conn.Username, Password: password.Reveal(), TLSConfig: tlsCfg,
+		InitAddress: conn.Addresses, SelectDB: conn.DB, Username: conn.Username, Password: password.Reveal(), TLSConfig: tlsCfg,
 		ForceSingleClient: conn.ForceSingleClient,
 		// the lookups go through DoMulti, which is never cached: the resolver caches
 		DisableCache:     true,

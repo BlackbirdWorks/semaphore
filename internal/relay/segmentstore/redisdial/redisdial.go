@@ -111,38 +111,95 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 	return opts, nil
 }
 
+// The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
+// the connection goes, how it logs in, the topology mode, or which node answers a read.
+const (
+	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
+	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
+	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
+	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest state"
+	reasonSizes    = "its sizes are not bounded for the relay: use the typed settings and the other keys of the section"
+)
+
 // ClientPolicy classifies the fields of [redis.UniversalOptions] for the client section of a connection: the ones the
-// connection has a setting of its own for, and every credential, are refused. A test walks the struct and fails when
-// a field with a credential-like name is in neither list.
+// connection has a setting of its own for, the credentials, the ones that change where or how the client connects or
+// which node answers a read, and every size that the library allocates get a refusal or a range. A test walks the
+// struct and fails when a field with a credential-like name is in neither list, or a numeric field has no range.
 func ClientPolicy() optyaml.Policy {
 	const (
-		secret   = "a secret is never written inline: use "
-		sentinel = "sentinel credentials are not supported"
+		kb     = 1 << 10
+		mb     = 1 << 20
+		sec    = int64(time.Second)
+		hr     = int64(time.Hour)
+		ms     = int64(time.Millisecond)
+		minute = int64(time.Minute)
 	)
 
+	refused := map[string]string{
+		"Addrs":                        "use addresses",
+		"DB":                           "use db",
+		"IsClusterMode":                "use cluster",
+		"Username":                     "use username",
+		"Password":                     reasonSecret,
+		"CredentialsProvider":          reasonSecret,
+		"CredentialsProviderContext":   reasonSecret,
+		"StreamingCredentialsProvider": reasonSecret,
+		"SentinelUsername":             reasonTopology,
+		"SentinelPassword":             reasonTopology,
+		"MasterName":                   reasonTopology,
+		"MaintNotificationsConfig":     "the server could hand the client another endpoint: " + reasonTopology,
+		"TLSConfig":                    "use tls",
+		"MaxRetries":                   "use maxRetries",
+		"PoolSize":                     "use poolSize",
+		"DialTimeout":                  "use timeouts.connect",
+		"ReadTimeout":                  "use timeouts.read",
+		"WriteTimeout":                 "use timeouts.write",
+		"ContextTimeoutEnabled":        "fixed by the relay: a lookup ends at its timeout",
+		"ReadOnly":                     reasonReplicas,
+		"RouteByLatency":               reasonReplicas,
+		"RouteRandomly":                reasonReplicas,
+		"RouteByLatencyTolerance":      reasonReplicas,
+		"AutoPipelineOptions":          reasonSizes,
+		"CommandMetadata":              reasonSizes,
+	}
+
+	for _, name := range []string{
+		"ClientSideCache", "ClientSideCacheConfig", "ClientSideCacheTrackingMode", "ClientSideCacheable",
+		"ClientSideCacheStrategy", "ClientSideCacheRefreshOnInvalidate", "ClientSideCacheCoalesceMisses",
+		"ClientSideCacheInvalidationBatchWindow",
+	} {
+		refused[name] = reasonCache
+	}
+
 	return optyaml.Policy{
-		Refused: map[string]string{
-			"Addrs":                        "use addresses",
-			"DB":                           "use db",
-			"IsClusterMode":                "use cluster",
-			"Username":                     "use username",
-			"Password":                     secret + "password (a secret reference)",
-			"CredentialsProvider":          secret + "password (a secret reference)",
-			"CredentialsProviderContext":   secret + "password (a secret reference)",
-			"StreamingCredentialsProvider": secret + "password (a secret reference)",
-			"SentinelUsername":             sentinel,
-			"SentinelPassword":             sentinel,
-			"TLSConfig":                    "use tls",
-			"MaxRetries":                   "use maxRetries",
-			"PoolSize":                     "use poolSize",
-			"DialTimeout":                  "use timeouts.connect",
-			"ReadTimeout":                  "use timeouts.read",
-			"WriteTimeout":                 "use timeouts.write",
-			"ContextTimeoutEnabled":        "fixed by the relay: a lookup ends at its timeout",
-		},
+		Refused: refused,
 		ReviewedSafe: map[string]string{
 			"AuthEmptyPassword":         "a flag that sends AUTH with an empty password: holds no secret",
 			"SentinelAuthEmptyPassword": "a flag that sends AUTH with an empty password: holds no secret",
+		},
+		Bounds: map[string]optyaml.Range{
+			"Protocol":                    {Min: 2, Max: 3},
+			"MinRetryBackoff":             {Min: ms, Max: minute},
+			"MaxRetryBackoff":             {Min: ms, Max: minute},
+			"DialerRetries":               {Min: 0, Max: 10},
+			"DialerRetryTimeout":          {Min: ms, Max: minute},
+			"ReadBufferSize":              {Min: kb, Max: 4 * mb},
+			"WriteBufferSize":             {Min: kb, Max: 4 * mb},
+			"PipelineReadBufferSize":      {Min: kb, Max: 4 * mb},
+			"PipelineWriteBufferSize":     {Min: kb, Max: 4 * mb},
+			"PipelinePoolSize":            {Min: 1, Max: 256},
+			"PipelineMinIdleConns":        {Min: 0, Max: 64},
+			"MaxConcurrentDials":          {Min: 1, Max: 256},
+			"PoolTimeout":                 {Min: ms, Max: minute},
+			"MinIdleConns":                {Min: 0, Max: 64},
+			"MaxIdleConns":                {Min: 0, Max: 1024},
+			"MaxActiveConns":              {Min: 0, Max: 1024},
+			"ConnMaxIdleTime":             {Min: sec, Max: 24 * hr},
+			"ConnMaxLifetime":             {Min: sec, Max: 24 * hr},
+			"ConnMaxLifetimeJitter":       {Min: 0, Max: hr},
+			"ConnMaxLifetimeReapInterval": {Min: sec, Max: hr},
+			"MaxRedirects":                {Min: 0, Max: 100},
+			"FailingTimeoutSeconds":       {Min: 1, Max: 3600},
 		},
 	}
 }

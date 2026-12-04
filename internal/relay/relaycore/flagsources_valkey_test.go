@@ -2,6 +2,7 @@ package relaycore_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -48,4 +49,42 @@ func TestFlagSourcesValkey_BuildFailureNamesTheConnection(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "connections.repo", buildErr.Path)
 	assert.Contains(t, err.Error(), "tls.caBundleFile")
+}
+
+// A bad client section of a valkey or redis connection stops the start, whichever way the connection is used: by a flag
+// source, by segments only, or by nothing at all. The error names the connection and the key.
+func TestNew_ClientSectionIsCheckedAtStartForEveryConnection(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		connection string
+	}{
+		{name: "valkey, used by a segment only", connection: `{type: valkey, addresses: ["127.0.0.1:1"], client: {maxFlushDelayy: 1s}}`},
+		{name: "valkey, used by nothing", connection: `{type: valkey, addresses: ["127.0.0.1:1"], client: {ringScaleEachConn: 64}}`},
+		{name: "redis, used by a segment only", connection: `{type: redis, addresses: ["127.0.0.1:1"], client: {minIdleConns: "2"}}`},
+		{name: "redis, used by nothing", connection: `{type: redis, addresses: ["127.0.0.1:1"], client: {readOnly: true}}`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			hookURL, _ := hookServer(t)
+			opts := secretOptions(map[string]string{hookEnv: hookURL})
+			deps, _ := newDeps(t, opts)
+
+			doc := "version: 2\nconnections:\n  other: " + tt.connection + "\n" +
+				flagTail("    - {connection: other2, prefix: flagsets/}\n", "")
+			doc = strings.Replace(doc, "version: 2\nconnections:\n", "version: 2\nconnections:\n  other2: {type: file, path: /tmp}\n", 1)
+
+			_, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
+			require.Error(t, err)
+
+			buildErr, ok := errors.AsType[*relaycore.BuildError](err)
+			require.True(t, ok)
+			assert.Equal(t, "connections.other", buildErr.Path)
+			assert.Contains(t, err.Error(), "client.")
+		})
+	}
 }

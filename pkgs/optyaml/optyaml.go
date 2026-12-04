@@ -40,10 +40,19 @@ type Policy struct {
 	// ReviewedSafe lists the dotted paths of fields whose names look like a credential (see [Unclassified]) and that
 	// were read and found to hold none, with the reason.
 	ReviewedSafe map[string]string
+	// Bounds maps the dotted Go path of a numeric field (an integer or a duration) to the range the field may take.
+	// A field of a size that the library allocates up front, or that can make it panic, needs one. A number outside
+	// its range is an error that names the range and never the value.
+	Bounds map[string]Range
+}
+
+// Range is an inclusive range of an integer field, or of a duration field in nanoseconds.
+type Range struct {
+	Min, Max int64
 }
 
 // credentialName matches the names of the fields that may carry a credential.
-var credentialName = regexp.MustCompile(`(?i)pass|secret|token|credential|username|auth|key|cert`)
+var credentialName = regexp.MustCompile(`(?i)pass|secret|token|credential|username|auth|key|cert|bearer|iam|sasl|jwt|oauth|principal|cookie|signature|hmac|session|login`)
 
 // Decode sets the fields of dst, a pointer to a struct, from raw, the decoded YAML mapping. Fields that raw does not
 // name keep their value. Every problem is reported, in the order of the keys, each with its path ("client.Dialer.X").
@@ -53,10 +62,20 @@ func Decode(dst any, raw map[string]any, policy Policy) error {
 		return fmt.Errorf("%w: the target is not a pointer to a struct", ErrSetting)
 	}
 
-	d := decoder{policy: policy}
-	d.structValue(value.Elem(), raw, "client", "", 0)
+	// decode into a copy: dst changes only when every key is good
+	scratch := reflect.New(value.Elem().Type())
+	scratch.Elem().Set(value.Elem())
 
-	return errors.Join(d.errs...)
+	d := decoder{policy: policy}
+	d.structValue(scratch.Elem(), raw, "client", "", 0)
+
+	if len(d.errs) > 0 {
+		return errors.Join(d.errs...)
+	}
+
+	value.Elem().Set(scratch.Elem())
+
+	return nil
 }
 
 type decoder struct {
@@ -78,16 +97,27 @@ func (d *decoder) structValue(target reflect.Value, raw map[string]any, path, go
 	}
 
 	index := fieldIndex(target.Type())
+	named := map[int]string{}
 
 	for _, key := range sortedKeys(raw) {
 		keyPath := path + "." + key
 
 		pos, ok := index[key]
 		if !ok {
-			d.failf(keyPath, "unknown key; the nearest names are %s", strings.Join(nearest(key, index), ", "))
+			d.failf(keyPath, "unknown key; the nearest names are %s",
+				strings.Join(d.nearest(key, target.Type(), goPath), ", "))
 
 			continue
 		}
+
+		first, twice := named[pos]
+		if twice {
+			d.failf(keyPath, "names the same field as %q", first)
+
+			continue
+		}
+
+		named[pos] = key
 
 		field := target.Type().Field(pos)
 		fieldPath := join(goPath, field.Name)
@@ -124,7 +154,7 @@ func (d *decoder) value(target reflect.Value, given any, path, goPath string, de
 		d.value(elem.Elem(), given, path, goPath, depth)
 		target.Set(elem)
 	case t == reflect.TypeFor[time.Duration]():
-		d.duration(target, given, path)
+		d.duration(target, given, path, goPath)
 	case t.Kind() == reflect.Struct:
 		mapping, ok := given.(map[string]any)
 		if !ok {
@@ -139,11 +169,11 @@ func (d *decoder) value(target reflect.Value, given any, path, goPath string, de
 	case t.Kind() == reflect.Map:
 		d.mapValue(target, given, path, goPath, depth)
 	default:
-		d.scalar(target, given, path)
+		d.scalar(target, given, path, goPath)
 	}
 }
 
-func (d *decoder) duration(target reflect.Value, given any, path string) {
+func (d *decoder) duration(target reflect.Value, given any, path, goPath string) {
 	text, ok := given.(string)
 	if !ok {
 		d.failf(path, "expected a duration written as a string such as 5s")
@@ -158,7 +188,26 @@ func (d *decoder) duration(target reflect.Value, given any, path string) {
 		return
 	}
 
-	target.SetInt(int64(parsed))
+	if d.inRange(goPath, path, int64(parsed), true) {
+		target.SetInt(int64(parsed))
+	}
+}
+
+// inRange reports whether num is in the range that the policy gives the field, and fails when it is not. A field
+// with no range is free.
+func (d *decoder) inRange(goPath, path string, num int64, isDuration bool) bool {
+	bound, bounded := d.policy.Bounds[goPath]
+	if !bounded || (num >= bound.Min && num <= bound.Max) {
+		return true
+	}
+
+	if isDuration {
+		d.failf(path, "expected a duration from %s to %s", time.Duration(bound.Min), time.Duration(bound.Max))
+	} else {
+		d.failf(path, "expected an integer from %d to %d", bound.Min, bound.Max)
+	}
+
+	return false
 }
 
 func (d *decoder) slice(target reflect.Value, given any, path, goPath string, depth int) {
@@ -198,7 +247,7 @@ func (d *decoder) mapValue(target reflect.Value, given any, path, goPath string,
 }
 
 // scalar sets a boolean, a number or a string. No coercion: 1 is no boolean and 3 is no string.
-func (d *decoder) scalar(target reflect.Value, given any, path string) {
+func (d *decoder) scalar(target reflect.Value, given any, path, goPath string) {
 	t := target.Type()
 
 	switch {
@@ -215,11 +264,11 @@ func (d *decoder) scalar(target reflect.Value, given any, path string) {
 			return
 		}
 	case isInt(t.Kind()):
-		d.integer(target, given, path)
+		d.integer(target, given, path, goPath)
 
 		return
 	case isUint(t.Kind()):
-		d.unsigned(target, given, path)
+		d.unsigned(target, given, path, goPath)
 
 		return
 	case t.Kind() == reflect.Float32 || t.Kind() == reflect.Float64:
@@ -233,7 +282,7 @@ func (d *decoder) scalar(target reflect.Value, given any, path string) {
 	d.failf(path, "expected %s", describe(t))
 }
 
-func (d *decoder) integer(target reflect.Value, given any, path string) {
+func (d *decoder) integer(target reflect.Value, given any, path, goPath string) {
 	num, ok := asInt64(given)
 	if !ok || target.OverflowInt(num) {
 		d.failf(path, "expected %s", describe(target.Type()))
@@ -241,10 +290,12 @@ func (d *decoder) integer(target reflect.Value, given any, path string) {
 		return
 	}
 
-	target.SetInt(num)
+	if d.inRange(goPath, path, num, false) {
+		target.SetInt(num)
+	}
 }
 
-func (d *decoder) unsigned(target reflect.Value, given any, path string) {
+func (d *decoder) unsigned(target reflect.Value, given any, path, goPath string) {
 	num, ok := asInt64(given)
 	if big, isBig := given.(uint64); isBig {
 		if target.OverflowUint(big) {
@@ -253,7 +304,9 @@ func (d *decoder) unsigned(target reflect.Value, given any, path string) {
 			return
 		}
 
-		target.SetUint(big)
+		if d.inRange(goPath, path, math.MaxInt64, false) {
+			target.SetUint(big)
+		}
 
 		return
 	}
@@ -264,7 +317,9 @@ func (d *decoder) unsigned(target reflect.Value, given any, path string) {
 		return
 	}
 
-	target.SetUint(uint64(num))
+	if d.inRange(goPath, path, num, false) {
+		target.SetUint(uint64(num))
+	}
 }
 
 func asInt64(given any) (int64, bool) {
@@ -401,13 +456,18 @@ func sortedKeys(m map[string]any) []string {
 	return keys
 }
 
-// nearest is the names closest to key, the lowerCamel spelling of each field, best first.
-func nearest(key string, index map[string]int) []string {
-	names := make([]string, 0, len(index)/spellings)
+// nearest is the names closest to key: the lowerCamel spelling of each field that a key can set, best first. A field
+// that cannot be set, or that the policy refuses, is never offered.
+func (d *decoder) nearest(key string, t reflect.Type, goPath string) []string {
+	names := make([]string, 0, t.NumField())
 
-	for name := range index {
-		if name == lowerCamel(name) {
-			names = append(names, name)
+	for field := range t.Fields() {
+		if !field.IsExported() || unsettable(field.Type) != "" {
+			continue
+		}
+
+		if _, refused := d.policy.Refused[join(goPath, field.Name)]; !refused {
+			names = append(names, lowerCamel(field.Name))
 		}
 	}
 
@@ -459,77 +519,90 @@ func join(path, name string) string {
 	return path + "." + name
 }
 
-// Settable lists the dotted Go paths of the fields of t that a YAML mapping can set: every exported field that
-// [unsettable] does not rule out, structs included and followed. A test walks it to classify the fields of a library
-// struct.
-func Settable(t reflect.Type) []string {
-	var out []string
+// leaf is a field that a YAML mapping can set.
+type leaf struct {
+	typ  reflect.Type
+	path string
+}
 
-	collect(t, "", 0, &out)
+// Settable lists the dotted Go paths of the fields of t that a YAML mapping can set: every exported field that
+// [unsettable] does not rule out and the policy does not refuse, structs included and followed, also through the
+// element types of slices and maps. A test walks it to classify the fields of a library struct.
+func Settable(t reflect.Type, policy Policy) []string {
+	leaves := collect(t, "", 0, policy)
+	out := make([]string, len(leaves))
+
+	for i, one := range leaves {
+		out[i] = one.path
+	}
+
 	slices.Sort(out)
 
 	return out
 }
 
-func collect(t reflect.Type, prefix string, depth int, out *[]string) {
+func collect(t reflect.Type, prefix string, depth int, policy Policy) []leaf {
 	if depth > maxDepth {
-		return
+		return nil
 	}
 
+	var out []leaf
+
 	for field := range t.Fields() {
-		if !field.IsExported() || unsettable(field.Type) != "" {
+		path := join(prefix, field.Name)
+		_, refused := policy.Refused[path]
+
+		if !field.IsExported() || refused || unsettable(field.Type) != "" {
 			continue
 		}
 
-		path := join(prefix, field.Name)
-		*out = append(*out, path)
+		out = append(out, leaf{path: path, typ: field.Type})
 
-		elem := field.Type
-		for elem.Kind() == reflect.Pointer {
-			elem = elem.Elem()
-		}
-
-		if elem.Kind() == reflect.Struct {
-			collect(elem, path, depth+1, out)
+		if elem := structOf(field.Type); elem != nil {
+			out = append(out, collect(elem, path, depth+1, policy)...)
 		}
 	}
+
+	return out
+}
+
+// structOf is the struct that a field type holds, through pointers, slices and maps, or nil.
+func structOf(t reflect.Type) reflect.Type {
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Map {
+		t = t.Elem()
+	}
+
+	if t.Kind() == reflect.Struct {
+		return t
+	}
+
+	return nil
 }
 
 // Unclassified lists the settable fields of t whose names look like a credential (password, secret, token, credential,
-// username, auth, key, cert) that the policy neither refuses nor lists as reviewed safe, and the entries of the policy
-// that name no field of t. Both lists must be empty: a library upgrade that adds a field with such a name, or renames
-// one, then fails a test instead of opening a hole.
+// username, auth, key, cert and the other words of [credentialName]) that the policy neither refuses nor lists as
+// reviewed safe, and the entries of the policy that name no field of t. Both lists must be empty: a library upgrade
+// that adds a field with such a name, or renames one, then fails a test instead of opening a hole.
 func Unclassified(t reflect.Type, policy Policy) ([]string, []string) {
 	var unclassified, stale []string
 
-	settable := Settable(t)
-
-	for _, path := range settable {
+	for _, path := range Settable(t, policy) {
 		name := path[strings.LastIndex(path, ".")+1:]
-		_, refused := policy.Refused[path]
 		_, safe := policy.ReviewedSafe[path]
 
-		if credentialName.MatchString(name) && !refused && !safe {
+		if credentialName.MatchString(name) && !safe {
 			unclassified = append(unclassified, path)
 		}
 	}
 
-	known := func(path string) bool {
-		if slices.Contains(settable, path) {
-			return true
-		}
-
-		return hasField(t, path)
-	}
-
 	for path := range policy.Refused {
-		if !known(path) {
+		if !hasField(t, path) {
 			stale = append(stale, path)
 		}
 	}
 
 	for path := range policy.ReviewedSafe {
-		if !known(path) {
+		if !hasField(t, path) {
 			stale = append(stale, path)
 		}
 	}
@@ -537,6 +610,44 @@ func Unclassified(t reflect.Type, policy Policy) ([]string, []string) {
 	slices.Sort(stale)
 
 	return unclassified, stale
+}
+
+// Unbounded lists the settable numeric fields of t (integers, unsigned integers, floats and durations) that the policy
+// gives no range, and the ranges of the policy that name no such field. Both lists must be empty: a field of a size
+// that the library allocates, or that can make it panic, is then never open to a number that crashes the process.
+func Unbounded(t reflect.Type, policy Policy) ([]string, []string) {
+	var unbounded []string
+
+	numeric := map[string]bool{}
+
+	for _, one := range collect(t, "", 0, policy) {
+		kind := one.typ.Kind()
+		for kind == reflect.Pointer {
+			one.typ = one.typ.Elem()
+			kind = one.typ.Kind()
+		}
+
+		if (kind >= reflect.Int && kind <= reflect.Float64) || one.typ == reflect.TypeFor[time.Duration]() {
+			numeric[one.path] = true
+
+			if _, ok := policy.Bounds[one.path]; !ok {
+				unbounded = append(unbounded, one.path)
+			}
+		}
+	}
+
+	var stale []string
+
+	for path := range policy.Bounds {
+		if !numeric[path] {
+			stale = append(stale, path)
+		}
+	}
+
+	slices.Sort(unbounded)
+	slices.Sort(stale)
+
+	return unbounded, stale
 }
 
 // hasField reports whether the dotted path names a field of t, settable or not (a refused func has a name too).
@@ -552,10 +663,7 @@ func hasField(t reflect.Type, path string) bool {
 		return true
 	}
 
-	elem := field.Type
-	for elem.Kind() == reflect.Pointer {
-		elem = elem.Elem()
-	}
+	elem := structOf(field.Type)
 
-	return elem.Kind() == reflect.Struct && hasField(elem, rest)
+	return elem != nil && hasField(elem, rest)
 }

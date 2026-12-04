@@ -83,8 +83,8 @@ connections:
       read: 1s
       write: 1s
     client:
+      connMaxIdleTime: 90s
       minIdleConns: 2
-      routeByLatency: true
     atomic: true
     maxRetries: 2
     poolSize: 20

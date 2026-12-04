@@ -75,7 +75,7 @@ connections:
     maxRetries: 2
     poolSize: 20
     atomic: true
-    client: {minIdleConns: 2, routeByLatency: true}
+    client: {minIdleConns: 2, connMaxIdleTime: 90s}
 exporters:
   evals-kinesis:
     kind: kinesis

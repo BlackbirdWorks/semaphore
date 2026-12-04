@@ -131,8 +131,18 @@ func TestStoreConnectionErrors(t *testing.T) {
 		},
 		{
 			name:    "redis key on a valkey connection",
-			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], db: 1}\n",
-			wantErr: bootstrap.ErrUnknownKey, wantPath: dbPath, wantLine: 3,
+			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], poolSize: 3}\n",
+			wantErr: bootstrap.ErrUnknownKey, wantPath: "connections.v.poolSize", wantLine: 3,
+		},
+		{
+			name:    "database of a valkey cluster",
+			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\", \"h:2\"], db: 1}\n",
+			wantErr: bootstrap.ErrNotAllowed, wantPath: dbPath, wantLine: 3,
+		},
+		{
+			name:    "negative valkey database",
+			doc:     "version: 2\nconnections:\n  v: {type: valkey, addresses: [\"h:1\"], db: -1}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: dbPath, wantLine: 3,
 		},
 		{
 			name:    "database of a cluster",

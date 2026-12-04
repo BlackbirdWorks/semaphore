@@ -261,7 +261,7 @@ func TestSettable(t *testing.T) {
 		"SelectDB", "Size",
 	}
 
-	assert.Equal(t, want, optyaml.Settable(reflect.TypeFor[options]()))
+	assert.Equal(t, want, optyaml.Settable(reflect.TypeFor[options](), optyaml.Policy{}))
 }
 
 func TestUnclassified(t *testing.T) {
@@ -296,4 +296,111 @@ func TestUnclassified(t *testing.T) {
 			assert.Equal(t, tt.wantStale, stale)
 		})
 	}
+}
+
+// A number outside its range is an error that names the range and never the value; a number inside it is set.
+func TestDecode_Bounds(t *testing.T) {
+	t.Parallel()
+
+	policy := optyaml.Policy{Bounds: map[string]optyaml.Range{
+		"Count": {Min: 1, Max: 10}, "Size": {Min: 2, Max: 4}, "Delay": {Min: int64(time.Second), Max: int64(time.Minute)},
+	}}
+
+	tests := []struct {
+		raw     map[string]any
+		name    string
+		wantErr string
+		want    options
+	}{
+		{name: "minimum", raw: map[string]any{"count": 1, "size": 2, "delay": "1s"},
+			want: options{Count: 1, Size: 2, Delay: time.Second}},
+		{name: "maximum", raw: map[string]any{"count": 10, "size": 4, "delay": "1m"},
+			want: options{Count: 10, Size: 4, Delay: time.Minute}},
+		{name: "integer below", raw: map[string]any{"count": 0}, wantErr: "client.count: invalid client setting: expected an integer from 1 to 10"},
+		{name: "integer above", raw: map[string]any{"count": 11}, wantErr: "expected an integer from 1 to 10"},
+		{name: "unsigned below", raw: map[string]any{"size": 1}, wantErr: "client.size: invalid client setting: expected an integer from 2 to 4"},
+		{name: "unsigned huge", raw: map[string]any{"size": uint64(1) << 63}, wantErr: "expected a non-negative integer"},
+		{name: "duration below", raw: map[string]any{"delay": "1ms"}, wantErr: "client.delay: invalid client setting: expected a duration from 1s to 1m0s"},
+		{name: "duration above", raw: map[string]any{"delay": "2m"}, wantErr: "expected a duration from 1s to 1m0s"},
+		{name: "unbounded keys are free", raw: map[string]any{"db": 1 << 40}, want: options{DB: 1 << 40}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got options
+
+			err := optyaml.Decode(&got, tt.raw, policy)
+			if tt.wantErr != "" {
+				require.ErrorIs(t, err, optyaml.ErrSetting)
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), "1099511627776")
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// Two keys that differ only by form name one field: an error that names both.
+func TestDecode_DuplicateField(t *testing.T) {
+	t.Parallel()
+
+	var got options
+
+	err := optyaml.Decode(&got, map[string]any{"delay": "1s", "Delay": "2s"}, optyaml.Policy{})
+	require.ErrorIs(t, err, optyaml.ErrSetting)
+	require.ErrorContains(t, err, `client.delay: invalid client setting: names the same field as "Delay"`)
+	assert.Zero(t, got.Delay)
+}
+
+// Decode changes the target only when every key is good, and a suggestion is a field that can be set.
+func TestDecode_AllOrNothingAndSuggestions(t *testing.T) {
+	t.Parallel()
+
+	got := options{Name: "kept"}
+
+	err := optyaml.Decode(&got, map[string]any{"name": "new", "count": 300}, optyaml.Policy{})
+	require.Error(t, err)
+	assert.Equal(t, options{Name: "kept"}, got, "an error leaves the target as it was")
+
+	err = optyaml.Decode(&got, map[string]any{"hok": 1}, optyaml.Policy{})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "hook", "a func cannot be set, so it is not offered")
+
+	err = optyaml.Decode(&got, map[string]any{"passwor": 1}, optyaml.Policy{Refused: map[string]string{keyPassword: "x"}})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "password", "a refused field is not offered")
+}
+
+type listed struct {
+	Items   []inner
+	ByName  map[string]*inner
+	Counter int
+}
+
+// The walk follows the structs inside slices and maps, and Unbounded tells the numeric fields that have no range.
+func TestUnbounded_AndSliceDescent(t *testing.T) {
+	t.Parallel()
+
+	typ := reflect.TypeFor[listed]()
+
+	assert.Equal(t, []string{
+		"ByName", "ByName.Depth", "ByName.Label", "ByName.Timeout", "Counter", "Items", "Items.Depth", "Items.Label",
+		"Items.Timeout",
+	}, optyaml.Settable(typ, optyaml.Policy{}))
+
+	unbounded, stale := optyaml.Unbounded(typ, optyaml.Policy{Bounds: map[string]optyaml.Range{
+		"Counter": {Min: 0, Max: 1}, "Items.Depth": {Min: 0, Max: 1}, "Nope": {Min: 0, Max: 1},
+	}})
+
+	assert.Equal(t, []string{"ByName.Depth", "ByName.Timeout", "Items.Timeout"}, unbounded)
+	assert.Equal(t, []string{"Nope"}, stale)
+
+	unclassified, _ := optyaml.Unclassified(reflect.TypeFor[struct{ BearerToken, Principal, X string }](), optyaml.Policy{})
+	assert.Equal(t, []string{"BearerToken", "Principal"}, unclassified)
 }

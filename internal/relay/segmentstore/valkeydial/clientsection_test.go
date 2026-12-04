@@ -1,7 +1,11 @@
 package valkeydial_test
 
 import (
+	"maps"
 	"reflect"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,19 +36,19 @@ func TestClientOption_ClientSection(t *testing.T) {
 	}{
 		{
 			name: "the settings of the section, in both spellings",
-			body: oneAddress + `, client: {DisableCache: false, blockingPoolSize: 9, MaxFlushDelay: 20us, ` +
-				`ringScaleEachConn: 3, selectDB: 4, clientName: sem, dialer: {keepAlive: 7s}, ` +
-				`standalone: {replicaAddress: ["r:1"]}, clientSetInfo: [a, b]}`,
+			body: oneAddress + `, db: 4, client: {DisableCache: false, blockingPoolSize: 9, MaxFlushDelay: 20us, ` +
+				`ringScaleEachConn: 9, clientName: sem, dialer: {keepAlive: 7s}, ` +
+				`clusterOption: {maxMovedRedirections: 5}, clientSetInfo: [a, b]}`,
 			want: func(t *testing.T, opt *valkey.ClientOption) {
 				t.Helper()
 				assert.False(t, opt.DisableCache)
 				assert.Equal(t, 9, opt.BlockingPoolSize)
 				assert.Equal(t, 20*time.Microsecond, opt.MaxFlushDelay)
-				assert.Equal(t, 3, opt.RingScaleEachConn)
-				assert.Equal(t, 4, opt.SelectDB)
+				assert.Equal(t, 9, opt.RingScaleEachConn)
+				assert.Equal(t, 4, opt.SelectDB, "the typed db")
 				assert.Equal(t, "sem", opt.ClientName)
 				assert.Equal(t, 7*time.Second, opt.Dialer.KeepAlive)
-				assert.Equal(t, []string{"r:1"}, opt.Standalone.ReplicaAddress)
+				assert.Equal(t, 5, opt.ClusterOption.MaxMovedRedirections)
 				assert.Equal(t, []string{"a", "b"}, opt.ClientSetInfo)
 				assert.Equal(t, []string{"a:1"}, opt.InitAddress, "the typed settings stay")
 				assert.False(t, opt.AlwaysPipelining, "pipelining is auto by default")
@@ -113,9 +117,20 @@ func TestClientOption_ClientSectionRefused(t *testing.T) {
 		{
 			"sentinel password",
 			`sentinel: {password: x}`,
-			"client.sentinel.password: invalid client setting: refused: sentinel",
+			"client.sentinel: invalid client setting: refused: the client section never changes where",
 		},
-		{"function", `sendToReplicas: x`, "cannot be set from YAML (func)"},
+		{"sentinel master", `Sentinel: {MasterSet: m}`, "client.Sentinel: invalid client setting: refused: the client section"},
+		{"standalone replicas", `standalone: {replicaAddress: ["r:1"]}`, "client.standalone: invalid client setting: refused"},
+		{"replica only", `replicaOnly: true`, "refused: replica reads can deliver an older flag state"},
+		{"replica function", `sendToReplicas: x`, "client.sendToReplicas: invalid client setting: refused: replica reads"},
+		{"database", `selectDB: 2`, "refused: use db"},
+		{"ring too large", `ringScaleEachConn: 64`, "client.ringScaleEachConn: invalid client setting: expected an integer from 8 to 14"},
+		{"ring too small", `ringScaleEachConn: 7`, "expected an integer from 8 to 14"},
+		{"multiplex too large", `pipelineMultiplex: 5`, "client.pipelineMultiplex: invalid client setting: expected an integer from 0 to 4"},
+		{"buffer too large", `readBufferEachConn: 1000000000`, "expected an integer from 1024 to 4194304"},
+		{"lifetime too short", `connLifetime: 1ns`, "client.connLifetime: invalid client setting: expected a duration from 1s to 24h0m0s"},
+		{"same field twice", `maxFlushDelay: 1s, MaxFlushDelay: 2s`, `names the same field as "MaxFlushDelay"`},
+		{"function", `onInvalidations: x`, "cannot be set from YAML (func)"},
 		{"unknown key", `maxFlushDelayy: 1s`, "unknown key; the nearest names are maxFlushDelay"},
 		{"wrong type", `maxFlushDelay: 5`, "client.maxFlushDelay: invalid client setting: expected a duration"},
 	}
@@ -188,4 +203,59 @@ func TestPlan_ClientSectionError(t *testing.T) {
 	require.ErrorIs(t, err, optyaml.ErrSetting)
 	require.ErrorContains(t, err, "client.bogus")
 	assert.NotContains(t, err.Error(), "secret-host")
+}
+
+// clientSection is a client section with one key set to a value: a nested mapping for a dotted path, and a duration
+// as the string that the section takes.
+func clientSection(t *testing.T, typ reflect.Type, path string, value int64) string {
+	t.Helper()
+
+	head, rest, nested := strings.Cut(path, ".")
+
+	field, ok := typ.FieldByName(head)
+	require.True(t, ok, path)
+
+	switch {
+	case nested:
+		elem := field.Type
+		for elem.Kind() == reflect.Pointer {
+			elem = elem.Elem()
+		}
+
+		return "{" + head + ": " + clientSection(t, elem, rest, value) + "}"
+	case field.Type == reflect.TypeFor[time.Duration]():
+		return "{" + head + ": " + time.Duration(value).String() + "}"
+	}
+
+	return "{" + head + ": " + strconv.FormatInt(value, 10) + "}"
+}
+
+// No number that the section accepts crashes the client: every numeric key is bounded, and a client dials a server
+// with the smallest and the largest value of every range.
+func TestClientPolicy_BoundsAreSafe(t *testing.T) {
+	t.Parallel()
+
+	policy := valkeydial.ClientPolicy()
+
+	unbounded, stale := optyaml.Unbounded(reflect.TypeFor[valkey.ClientOption](), policy)
+	assert.Empty(t, unbounded, "give these numeric fields a range in ClientPolicy")
+	assert.Empty(t, stale, "these ranges name no numeric field")
+
+	for _, path := range slices.Sorted(maps.Keys(policy.Bounds)) {
+		bound := policy.Bounds[path]
+
+		for name, value := range map[string]int64{"minimum": bound.Min, "maximum": bound.Max} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				stub := dialtest.StartStub(t, nil, nil)
+				conn := valkeyConn(t, `addresses: ["`+stub.Address()+`"], forceSingleClient: true, client: `+
+					clientSection(t, reflect.TypeFor[valkey.ClientOption](), path, value))
+
+				handle, err := valkeydial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
+				require.NoError(t, err)
+				require.NoError(t, handle.Close())
+			})
+		}
+	}
 }

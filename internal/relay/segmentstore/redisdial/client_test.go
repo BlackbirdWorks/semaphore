@@ -1,7 +1,11 @@
 package redisdial_test
 
 import (
+	"maps"
 	"reflect"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -21,19 +26,17 @@ func TestOptions_ClientSection(t *testing.T) {
 	t.Parallel()
 
 	opts, err := redisdial.Options(redisConn(t, `addresses: ["a:1"], poolSize: 4, client: {minIdleConns: 2, `+
-		`ReadOnly: true, routeByLatency: true, connMaxIdleTime: 90s, clientName: sem, protocol: 3, `+
-		`autoPipelineOptions: {maxBatchSize: 10}, maxRedirects: 5}`).Redis, bootstrap.LoadOptions{})
+		`connMaxIdleTime: 90s, clientName: sem, protocol: 3, maxRedirects: 5, poolTimeout: 2s, `+
+		`failingTimeoutSeconds: 20}`).Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	assert.Equal(t, 2, opts.MinIdleConns)
-	assert.True(t, opts.ReadOnly)
-	assert.True(t, opts.RouteByLatency)
+	assert.Equal(t, 2*time.Second, opts.PoolTimeout)
+	assert.Equal(t, 20, opts.FailingTimeoutSeconds)
 	assert.Equal(t, 90*time.Second, opts.ConnMaxIdleTime)
 	assert.Equal(t, "sem", opts.ClientName)
 	assert.Equal(t, 3, opts.Protocol)
 	assert.Equal(t, 5, opts.MaxRedirects)
-	require.NotNil(t, opts.AutoPipelineOptions)
-	assert.Equal(t, 10, opts.AutoPipelineOptions.MaxBatchSize)
 	assert.Equal(t, 4, opts.PoolSize, "the typed settings stay")
 	assert.True(t, opts.ContextTimeoutEnabled)
 }
@@ -57,7 +60,17 @@ func TestOptions_ClientSectionRefused(t *testing.T) {
 			`password: hunter2`,
 			"client.password: invalid client setting: refused: a secret is never written inline",
 		},
-		{"sentinel password", `sentinelPassword: hunter2`, "refused: sentinel credentials are not supported"},
+		{"sentinel password", `sentinelPassword: hunter2`, "refused: the client section never changes where"},
+		{"master name", `masterName: m`, "client.masterName: invalid client setting: refused: the client section never changes"},
+		{"maintenance notifications", `maintNotificationsConfig: {}`, "refused: the server could hand the client another endpoint"},
+		{"read only", `readOnly: true`, "refused: replica reads can deliver an older flag state"},
+		{"route by latency", `routeByLatency: true`, "refused: replica reads"},
+		{"route randomly", `routeRandomly: true`, "refused: replica reads"},
+		{"client side cache", `clientSideCacheConfig: {}`, "refused: a client-side cache can serve a value older"},
+		{"auto pipeline", `autoPipelineOptions: {}`, "refused: its sizes are not bounded"},
+		{"min idle too large", `minIdleConns: 100000`, "client.minIdleConns: invalid client setting: expected an integer from 0 to 64"},
+		{"buffer too large", `readBufferSize: 1000000000`, "expected an integer from 1024 to 4194304"},
+		{"same field twice", `minIdleConns: 1, MinIdleConns: 2`, `names the same field as "MinIdleConns"`},
 		{
 			"credentials provider",
 			`credentialsProvider: x`,
@@ -104,7 +117,7 @@ func TestOptions_ConnectionsAreIndependent(t *testing.T) {
 
 	cfg, err := bootstrap.Parse([]byte(`version: 2
 connections:
-  a: {type: redis, addresses: ["a:1"], client: {minIdleConns: 2, readOnly: true}}
+  a: {type: redis, addresses: ["a:1"], client: {minIdleConns: 2, clientName: one}}
   b: {type: redis, addresses: ["a:1"], client: {minIdleConns: 7}}
   c: {type: redis, addresses: ["a:1"]}
 `), nil, bootstrap.LoadOptions{})
@@ -120,7 +133,7 @@ connections:
 	require.NoError(t, err)
 
 	assert.Equal(t, []int{2, 7, 0}, []int{one.MinIdleConns, two.MinIdleConns, none.MinIdleConns})
-	assert.Equal(t, []bool{true, false, false}, []bool{one.ReadOnly, two.ReadOnly, none.ReadOnly})
+	assert.Equal(t, []string{"one", "", ""}, []string{one.ClientName, two.ClientName, none.ClientName})
 }
 
 // NewClient and the plan dial through the same options, so a bad client section stops both, with its path.
@@ -136,4 +149,59 @@ func TestNewClient_ClientSectionError(t *testing.T) {
 	_, err = redisdial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
 	require.ErrorIs(t, err, optyaml.ErrSetting)
 	assert.NotContains(t, err.Error(), "secret-host")
+}
+
+// clientSection is a client section with one key set to a value: a nested mapping for a dotted path, and a duration
+// as the string that the section takes.
+func clientSection(t *testing.T, typ reflect.Type, path string, value int64) string {
+	t.Helper()
+
+	head, rest, nested := strings.Cut(path, ".")
+
+	field, ok := typ.FieldByName(head)
+	require.True(t, ok, path)
+
+	switch {
+	case nested:
+		elem := field.Type
+		for elem.Kind() == reflect.Pointer {
+			elem = elem.Elem()
+		}
+
+		return "{" + head + ": " + clientSection(t, elem, rest, value) + "}"
+	case field.Type == reflect.TypeFor[time.Duration]():
+		return "{" + head + ": " + time.Duration(value).String() + "}"
+	}
+
+	return "{" + head + ": " + strconv.FormatInt(value, 10) + "}"
+}
+
+// No number that the section accepts crashes the client: every numeric key is bounded, and a client dials a server
+// with the smallest and the largest value of every range.
+func TestClientPolicy_BoundsAreSafe(t *testing.T) {
+	t.Parallel()
+
+	policy := redisdial.ClientPolicy()
+
+	unbounded, stale := optyaml.Unbounded(reflect.TypeFor[redis.UniversalOptions](), policy)
+	assert.Empty(t, unbounded, "give these numeric fields a range in ClientPolicy")
+	assert.Empty(t, stale, "these ranges name no numeric field")
+
+	for _, path := range slices.Sorted(maps.Keys(policy.Bounds)) {
+		bound := policy.Bounds[path]
+
+		for name, value := range map[string]int64{"minimum": bound.Min, "maximum": bound.Max} {
+			t.Run(path+" "+name, func(t *testing.T) {
+				t.Parallel()
+
+				stub := dialtest.StartStub(t, nil, nil)
+				conn := redisConn(t, `addresses: ["`+stub.Address()+`"], client: `+
+					clientSection(t, reflect.TypeFor[redis.UniversalOptions](), path, value))
+
+				handle, err := redisdial.New().Plan(conn, segmentstore.Env{}).Dial(t.Context())
+				require.NoError(t, err)
+				require.NoError(t, handle.Close())
+			})
+		}
+	}
 }
