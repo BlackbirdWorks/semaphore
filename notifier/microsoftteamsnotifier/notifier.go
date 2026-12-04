@@ -1,6 +1,7 @@
 package microsoftteamsnotifier
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -29,7 +30,7 @@ type Notifier struct {
 }
 
 // Notify is the notifying all the changes to the notifier.
-func (c *Notifier) Notify(diff notifier.DiffCache) error {
+func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	if c.MicrosoftTeamsWebhookURL == "" {
 		return errNoWebhookURL
 	}
@@ -48,7 +49,10 @@ func (c *Notifier) Notify(diff notifier.DiffCache) error {
 		}
 	}
 
-	err = c.teamsClient.Send(c.MicrosoftTeamsWebhookURL, msg)
+	sendCtx, cancel := context.WithTimeout(ctx, goteamsnotify.DefaultWebhookSendTimeout)
+	defer cancel()
+
+	err = c.teamsClient.SendWithContext(sendCtx, c.MicrosoftTeamsWebhookURL, msg)
 	if err != nil {
 		return fmt.Errorf("error: (Microsoft Teams Notifier) send webhook: %w", err)
 	}

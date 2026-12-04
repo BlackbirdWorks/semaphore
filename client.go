@@ -100,7 +100,7 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 // initializeNotificationService is a function that will initialize the notification service with the notifiers.
 func initializeNotificationService(config *Config) *notification.Dispatcher {
 	notifiers := config.Notifiers
-	notifiers = append(notifiers, &notification.LogNotifier{Logger: config.internalLogger})
+	notifiers = append(notifiers, &notification.LogNotifier{})
 
 	return notification.NewDispatcher(notifiers)
 }

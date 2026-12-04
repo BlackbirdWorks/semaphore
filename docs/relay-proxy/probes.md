@@ -196,10 +196,10 @@ else stops. See the [bootstrap file page](bootstrap-config.md#shutdown).
   `SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults: 10 + 15 + 10 + 3 = 38, plus 10 seconds of margin:
   `terminationGracePeriodSeconds: 48`.
 - A `preStop` hook is not needed: the drain delay does what a `sleep` in `preStop` does.
-- The window of the exporters does not come out of `timeout`: a request that uses the whole timeout leaves the
+- The window of the exporters and notifiers does not come out of `timeout`: a request that uses the whole timeout leaves the
   exporters their `drainTimeout`. What a destination that does not answer cannot take by then is counted as `drain`
   drops, see [Shutdown](bootstrap-config.md#shutdown).
-- A shutdown that ends in the hard stop exits with status 1.
+- A shutdown that ends in the hard stop exits with status 1. A notifier call cut alone exits with 0 and logs a warning.
 
 ```yaml
 spec:

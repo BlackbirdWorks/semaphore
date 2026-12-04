@@ -301,7 +301,7 @@ func checkNotify(t *testing.T, tt *notifyCase) {
 
 	c := slacknotifier.Notifier{SlackWebhookURL: target}
 
-	err := c.Notify(tt.args.diff)
+	err := c.Notify(t.Context(), tt.args.diff)
 	if tt.expected.err {
 		require.Error(t, err)
 		assert.ErrorContains(t, err, tt.expected.errMsg)

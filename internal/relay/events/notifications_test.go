@@ -963,7 +963,7 @@ type gatedNotifier struct {
 	label   string
 }
 
-func (g *gatedNotifier) Notify(diff notifier.DiffCache) error {
+func (g *gatedNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
 	if g.entered != nil {
 		select {
 		case g.entered <- struct{}{}:

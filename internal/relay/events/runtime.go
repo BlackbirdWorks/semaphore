@@ -124,22 +124,34 @@ func (r *Runtime) Shutdown(
 	return report, errors.Join(notErr, dispErr)
 }
 
-// DrainExporters is the first part of [Runtime.Shutdown]: it stops taking events, delivers what the queue holds to the
+// DrainEvents is the first part of [Runtime.Shutdown]: it stops taking events, delivers what the queue holds to the
 // exporters and closes each of them, every exporter within its own drain deadline and all of them within ctx. The
-// notifiers are not touched, so the change worker can go on feeding them. A later [Runtime.Shutdown] finds the
-// exporters closed and returns their report.
-func (r *Runtime) DrainExporters(ctx context.Context) (ShutdownReport, error) {
+// notifiers drain in the same window, side by side with the exporters: they deliver the changes they hold, and a call
+// that is still running when ctx ends is cancelled through its context. No change is taken after it. A later
+// [Runtime.Shutdown] finds both closed and returns the report of the exporters.
+func (r *Runtime) DrainEvents(ctx context.Context) (ShutdownReport, error) {
+	var notErr error
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() { notErr = r.Notifications.Shutdown(ctx) })
+
 	report, err := r.Dispatcher.Shutdown(ctx)
-	if err != nil {
-		return report, fmt.Errorf("drain the exporters: %w", err)
+
+	wg.Wait()
+
+	if err != nil || notErr != nil {
+		return report, fmt.Errorf("drain the exporters and notifiers: %w", errors.Join(err, notErr))
 	}
 
 	return report, nil
 }
 
-// ExporterDrainWindow is the longest drain deadline of the exporters that run or are closing: the window that
-// [Runtime.DrainExporters] needs.
-func (r *Runtime) ExporterDrainWindow() time.Duration { return r.Dispatcher.longestDrain() }
+// DrainWindow is the window that [Runtime.DrainEvents] needs: the longest drain deadline of the exporters that run
+// or are closing, or the drain timeout of the notifiers when that is longer.
+func (r *Runtime) DrainWindow() time.Duration {
+	return max(r.Dispatcher.longestDrain(), r.Notifications.cfg.DrainTimeout)
+}
 
 // Status returns the snapshot of the dispatcher and the notifications.
 func (r *Runtime) Status() Status {

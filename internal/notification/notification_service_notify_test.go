@@ -1,6 +1,7 @@
 package notification_test
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"sync/atomic"
@@ -65,7 +66,7 @@ type notifierMock struct {
 	calls atomic.Int32
 }
 
-func (n *notifierMock) Notify(notifier.DiffCache) error {
+func (n *notifierMock) Notify(context.Context, notifier.DiffCache) error {
 	n.calls.Add(1)
 
 	return n.err

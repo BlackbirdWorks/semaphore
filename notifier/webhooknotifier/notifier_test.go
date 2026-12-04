@@ -91,7 +91,7 @@ func runWebhookCase(t *testing.T, tt *webhookNotifierCase) {
 		whNotifier.Meta = map[string]string{"hostname": "toto"}
 	}
 
-	err := whNotifier.Notify(tt.args.diff)
+	err := whNotifier.Notify(t.Context(), tt.args.diff)
 
 	if tt.expected.err {
 		require.Error(t, err)

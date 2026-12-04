@@ -404,26 +404,31 @@ in every stage below. The shutdown has three stages, in this order:
    HTTP servers stop gracefully: the requests in flight finish. The timeout (`server.shutdown.timeout`, or
    `SEMAPHORE_SHUTDOWN_TIMEOUT`, default `15s`) bounds the streams and the servers; a request still in flight when it ends
    is cut and the process exits with status 1.
-2. **The exporters drain.** Once the servers stopped, the events of the last requests are in, and each exporter sends
+2. **The exporters and notifiers drain.** Once the servers stopped, the events of the last requests are in, and each exporter sends
    what it holds. Every exporter has a window of its own, `exporters.<name>.drainTimeout` (default `10s`), that starts
    when the servers stopped: it does not come out of the timeout, and a stage 1 that used the whole timeout leaves it
    whole. An exporter is stopped only when its window has passed: the call to its destination is cancelled, the
    events it did not confirm are counted as `drain` drops in the exporter status, there is one `warn` line with their
    number (never the events or the error of the destination), and the exit status is 1. The window of the stage is the
-   longest `drainTimeout`.
-3. **Everything else stops.** The loops end, the notifiers drain what is queued within what is left of the timeout (the rest is dropped and counted),
-   the cache directory is written, the connections and the clients of the stores are released, and OpenTelemetry stops
+   longest exporter `drainTimeout`, or `10s` when that is shorter (the window of the notifiers, which has no setting).
+   The notifiers drain in the same window, side by side with the exporters: each sends the changes it holds, and when
+   the window ends the context of a call still running is cancelled and what is queued is dropped and counted. No
+   change is taken after this stage.
+3. **Everything else stops.** The loops end, the cache directory is written, the connections and the clients of the stores are released, and OpenTelemetry stops
    last, so that the spans of the steps above are exported: it flushes within its own 3 seconds.
 
 The timeout covers stages 1 and 3 together: the clock of the timeout does not run during stage 2, so stage 3 has what
-was left of the timeout when the servers stopped (nothing, if stage 1 used all of it). The exporter windows are on top of
+was left of the timeout when the servers stopped (nothing, if stage 1 used all of it). The window of stage 2 is on top of
 the timeout.
 
-The longest a shutdown takes is therefore `drainDelay + timeout + the longest exporter drainTimeout + 3 seconds`; with
+The longest a shutdown takes is therefore `drainDelay + timeout + the stage 2 window (the longest exporter drainTimeout, at least 10 seconds) + 3 seconds`; with
 `SEMAPHORE_SHUTDOWN_DRAIN_DELAY=10s` and the defaults it is 10 + 15 + 10 + 3 = 38 seconds. A clean shutdown exits with 0;
 one that cut a request or an exporter, or stopped a part that did not answer, logs `shutdown: stopped hard` with what was
-cut and exits with 1. Nothing waits for ever: a call to a store that ignores its context, or a notifier call in progress,
-cannot be cancelled, so the relay stops waiting for it at its deadline and the process exit ends it.
+cut and exits with 1. A notifier call that is cut at the end of stage 2 alone does not change the exit status (0) and
+logs no `shutdown: stopped hard`: the `warn` line "the notifiers were cut at the end of the drain window" names them, and
+the changes they did not deliver are counted as dropped. Nothing waits for ever: the context of a notifier call in progress is cancelled at the end of stage 2,
+and a call to a store or a notifier that ignores its context cannot be cancelled, so the relay stops waiting for it at its
+deadline and the process exit ends it.
 
 Both settings are read at the start (a reload does not change them), are durations of at most `10m` (the timeout is positive, the drain delay may be `0s`), and the variable wins over the file, and a value that does not parse
 stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for Kubernetes.

@@ -76,7 +76,7 @@ func TestNotifierPrometheus_Notify(t *testing.T) {
 			m, err := metric.NewMetrics()
 			require.NoError(t, err)
 
-			require.NoError(t, metric.NewPrometheusNotifier(m).Notify(tt.diff))
+			require.NoError(t, metric.NewPrometheusNotifier(m).Notify(t.Context(), tt.diff))
 
 			assert.Equal(t, tt.want, series(t, m, changes, created, updated, deleted, byCreat, byUpdat, byDelet))
 		})

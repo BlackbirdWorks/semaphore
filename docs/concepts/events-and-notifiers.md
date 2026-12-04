@@ -109,6 +109,8 @@ With the default sizes, the most events the relay holds for one exporter is the 
 - Each notifier has its own queue (64 changes) and delivers in order. A slow or failing notifier loses its own changes
   (counted `dropped`) and never delays the others.
 - There is no per-call timeout; the Teams notifier gives each call 5 seconds.
+- On shutdown the notifiers deliver what they hold in the same window as the exporters. A call still running at the end
+  of the window is cancelled; this alone does not change the exit status, a warning names the notifiers.
 - Several relay instances each send their own notification.
 
 ## Secrets
@@ -124,7 +126,7 @@ no label per flag, flag set or event value, and counters do not reset on a reloa
 A notifier counts a change after its call returns, so a receiver can hold it a moment before the counter shows it.
 Order is kept per notifier name, also across a reload or a remove and add of the name.
 The status of a name adds the changes waiting in all its instances (`queued`) and the calls in progress (`inFlight`).
-When a drain is cut, what still waits is counted as dropped at once; a call in progress stays in flight until it returns.
+When a drain is cut, what still waits is counted as dropped at once; the context of the call in progress is cancelled; the result is counted when the call returns.
 
 | Metric | Labels |
 | --- | --- |

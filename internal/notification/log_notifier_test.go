@@ -9,6 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -30,10 +31,8 @@ func runLogNotifierTests(t *testing.T, tests []logNotifierCase) {
 
 			handler := slogassert.New(t, slog.LevelDebug, nil)
 			logger := slog.New(handler)
-			c := &notification.LogNotifier{
-				Logger: logger,
-			}
-			_ = c.Notify(tt.diff)
+			c := &notification.LogNotifier{}
+			_ = c.Notify(logctx.With(t.Context(), logger), tt.diff)
 			handler.AssertPrecise(*tt.expectedLog)
 		})
 	}
