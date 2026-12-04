@@ -119,7 +119,7 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
   - `retryReads` and `retryWrites` are off: the relay tries again at the next poll.
   - `serverSelectionTimeoutMS` is `timeouts.request`.
   - `appName` is `semaphore`.
-- A read never goes over `timeouts.request`. A server that cannot be reached is a failed poll after that time.
+- A read never goes over `timeouts.request`. A server that cannot be reached is a failed poll after that time. The MongoDB driver (v2) ignores `socketTimeoutMS` in the URI: `timeouts.request` is the only bound of a read.
 
 ## What the relay does with an answer
 
