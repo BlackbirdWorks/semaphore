@@ -17,7 +17,7 @@ const unknownID = "zzz9"
 // swapDuringRead is the state of a flag set that is read while swaps land: each of the changes is broadcast while the
 // state is read (after the client subscribed, before the baseline is fixed), and the read returns the given state.
 func swapDuringRead(
-	t *testing.T, svc *stream.SSEServiceImpl, changes []stream.ConfigIdentity, read stream.ConfigIdentity,
+	t *testing.T, svc *stream.SSEHub, changes []stream.ConfigIdentity, read stream.ConfigIdentity,
 ) stream.State {
 	t.Helper()
 
@@ -169,7 +169,7 @@ func TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn(t *te
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				svc := stream.NewSSEService()
+				svc := stream.NewSSEHub()
 
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -197,7 +197,7 @@ func TestSSEServiceDeliversTheEventOfTheStateTheClientConnectedAt(t *testing.T) 
 
 	synctest.Test(t, func(t *testing.T) {
 		limiter := stream.NewLimiter()
-		svc := stream.NewSSEService(stream.WithLimiter(limiter))
+		svc := stream.NewSSEHub(stream.WithLimiter(limiter))
 
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -237,7 +237,7 @@ func TestWebsocketDeliversTheDiffOfTheSwapOfTheBaseline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketService()
+			svc := stream.NewWebsocketHub()
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -286,7 +286,7 @@ func TestSSEServiceDoesNotReplayEventsToANewClient(t *testing.T) {
 			t.Parallel()
 
 			synctest.Test(t, func(t *testing.T) {
-				svc := stream.NewSSEService()
+				svc := stream.NewSSEHub()
 
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -313,7 +313,7 @@ func TestSSEServiceSupersedesAWaitingEventWithTheNewestOne(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		limiter := stream.NewLimiter()
-		svc := stream.NewSSEService(stream.WithLimiter(limiter))
+		svc := stream.NewSSEHub(stream.WithLimiter(limiter))
 
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

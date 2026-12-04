@@ -282,7 +282,7 @@ variation = "false_var"
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			fCache := cache.New(notification.NewService([]notifier.Notifier{}), "",
+			fCache := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "",
 				slog.Default())
 
 			newFlags, err := dto.ConvertToFlagStruct(tt.args.loadedFlags, tt.flagFormat)
@@ -461,7 +461,7 @@ test-flag2:
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			fCache := cache.New(notification.NewService([]notifier.Notifier{}), "", nil)
+			fCache := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", nil)
 
 			newFlags, err := dto.ConvertToFlagStruct(tt.args.loadedFlags, tt.flagFormat)
 			if tt.wantErr {
@@ -497,7 +497,7 @@ test-flag2:
 	}
 }
 
-func Test_cacheManagerImpl_GetLatestUpdateDate(t *testing.T) {
+func Test_cacheManager_GetLatestUpdateDate(t *testing.T) {
 	t.Parallel()
 
 	loadedFlags := []byte(`test-flag:
@@ -514,7 +514,7 @@ func Test_cacheManagerImpl_GetLatestUpdateDate(t *testing.T) {
   trackEvents: false
 `)
 
-	fCache := cache.New(notification.NewService([]notifier.Notifier{}), "", nil)
+	fCache := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", nil)
 	timeBefore := fCache.GetLatestUpdateDate()
 	newFlags, _ := dto.ConvertToFlagStruct(loadedFlags, protocol.FormatYAML)
 	_ = fCache.UpdateCache(newFlags, slog.Default(), true)
@@ -549,7 +549,7 @@ func Test_persistCacheAndRestartCacheWithIt(t *testing.T) {
 	err = yaml.Unmarshal(loadedFlags, &loadedFlagsMap)
 	require.NoError(t, err)
 
-	fCache := cache.New(notification.NewService([]notifier.Notifier{}), file.Name(), nil)
+	fCache := cache.New(notification.NewDispatcher([]notifier.Notifier{}), file.Name(), nil)
 	err = fCache.UpdateCache(loadedFlagsMap, slog.Default(), true)
 	require.NoError(t, err)
 	allFlags1, err := fCache.AllFlags()
@@ -565,7 +565,7 @@ func Test_persistCacheAndRestartCacheWithIt(t *testing.T) {
 	}, 30*time.Second, 5*time.Millisecond, "the cache file was never written")
 
 	// we start a new cache with the file persisted
-	fCache2 := cache.New(notification.NewService([]notifier.Notifier{}), "", nil)
+	fCache2 := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", nil)
 	content, err := os.ReadFile(file.Name())
 	require.NoError(t, err)
 
@@ -874,7 +874,7 @@ func TestCacheManagerPersist(t *testing.T) {
 
 			handler := slogassert.New(t, slog.LevelDebug, nil)
 			logger := slog.New(handler)
-			m := cache.New(notification.NewService([]notifier.Notifier{}), path, logger)
+			m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, logger)
 
 			require.NoError(t, m.UpdateCache(tt.flags(t), logger, false))
 			m.Close() // waits for the persistence goroutine
@@ -888,7 +888,7 @@ func TestCacheManagerPersist(t *testing.T) {
 func TestCacheManagerReadsAfterClose(t *testing.T) {
 	t.Parallel()
 
-	m := cache.New(notification.NewService([]notifier.Notifier{}), "", nil)
+	m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", nil)
 	m.Close()
 
 	_, err := m.AllFlags()

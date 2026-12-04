@@ -22,25 +22,10 @@ var (
 	errImpossibleToReadThe = errors.New("impossible to read the flag before the initialisation")
 )
 
-var _ Manager = (*ManagerImpl)(nil)
-
-// Manager caches the flag configurations and gives access to the flags.
-type Manager interface {
-	UpdateCache(newFlags map[string]dto.DTO, log *slog.Logger, notifyChanges bool) error
-	Close()
-	GetFlag(key string) (*flagdef.InternalFlag, error)
-	// AllFlags returns a snapshot of the flags that the caller is free to change.
-	AllFlags() (map[string]flagdef.Flag, error)
-	// AllFlagsReadOnly returns the flags of the cache without copying them (cheap): the caller must only
-	// read them, and must not keep them or hand them to code that does not.
-	AllFlagsReadOnly() (map[string]flagdef.Flag, error)
-	GetLatestUpdateDate() time.Time
-}
-
-// ManagerImpl is the default Manager implementation, which keeps the flags in memory.
+// Manager caches the flag configurations in memory and gives access to the flags.
 //
 //nolint:govet // fieldalignment: the original order is 3-5% faster on GetFlag (cache-line layout, measured)
-type ManagerImpl struct {
+type Manager struct {
 	// inMemoryCache is the current flag cache: it is replaced as a whole by UpdateCache, so the
 	// evaluations read it without taking any lock (nil when the manager is closed).
 	inMemoryCache atomic.Pointer[InMemoryCache]
@@ -56,13 +41,13 @@ type ManagerImpl struct {
 	service *flagdef.Service
 }
 
-// Option customizes the ManagerImpl that New creates.
-type Option func(*ManagerImpl)
+// Option customizes the Manager that New creates.
+type Option func(*Manager)
 
 // WithService makes the manager validate its flags with svc, which the caller owns (and closes).
 // By default the manager creates a Service of its own.
 func WithService(svc *flagdef.Service) Option {
-	return func(m *ManagerImpl) { m.service = svc }
+	return func(m *Manager) { m.service = svc }
 }
 
 // New returns a cache manager configured with the given options.
@@ -71,10 +56,10 @@ func New(
 	persistentFlagConfigurationFile string,
 	logger *slog.Logger,
 	opts ...Option,
-) *ManagerImpl {
+) *Manager {
 	logger = nilguard.LoggerOrDiscard(logger)
 
-	mgr := &ManagerImpl{
+	mgr := &Manager{
 		logger:                          logger,
 		mutex:                           sync.RWMutex{},
 		notificationService:             notificationService,
@@ -94,7 +79,7 @@ func New(
 }
 
 // UpdateCache replaces the cached flags with the flags of the new configuration.
-func (c *ManagerImpl) UpdateCache(
+func (c *Manager) UpdateCache(
 	newFlags map[string]dto.DTO,
 	log *slog.Logger,
 	notifyChanges bool,
@@ -126,7 +111,7 @@ func (c *ManagerImpl) UpdateCache(
 }
 
 // Close releases the resources of the cache manager.
-func (c *ManagerImpl) Close() {
+func (c *Manager) Close() {
 	// Wait for the in-flight persistence goroutines: nothing must write the persistent flag
 	// configuration file after Close() returned. This cannot deadlock nor race with a new
 	// PersistCache because the retriever manager stops the polling before calling Close(),
@@ -142,7 +127,7 @@ func (c *ManagerImpl) Close() {
 }
 
 // GetFlag returns the cached flag with the given key, or an error if the flag does not exist.
-func (c *ManagerImpl) GetFlag(key string) (*flagdef.InternalFlag, error) {
+func (c *Manager) GetFlag(key string) (*flagdef.InternalFlag, error) {
 	current := c.inMemoryCache.Load()
 	if current == nil {
 		return nil, errImpossibleToReadThe
@@ -152,7 +137,7 @@ func (c *ManagerImpl) GetFlag(key string) (*flagdef.InternalFlag, error) {
 }
 
 // AllFlags returns a copy of all the cached flags.
-func (c *ManagerImpl) AllFlags() (map[string]flagdef.Flag, error) {
+func (c *Manager) AllFlags() (map[string]flagdef.Flag, error) {
 	current := c.inMemoryCache.Load()
 	if current == nil {
 		return nil, errImpossibleToReadThe
@@ -162,7 +147,7 @@ func (c *ManagerImpl) AllFlags() (map[string]flagdef.Flag, error) {
 }
 
 // AllFlagsReadOnly returns all the cached flags without copying them, and callers must not modify them.
-func (c *ManagerImpl) AllFlagsReadOnly() (map[string]flagdef.Flag, error) {
+func (c *Manager) AllFlagsReadOnly() (map[string]flagdef.Flag, error) {
 	current := c.inMemoryCache.Load()
 	if current == nil {
 		return nil, errImpossibleToReadThe
@@ -172,7 +157,7 @@ func (c *ManagerImpl) AllFlagsReadOnly() (map[string]flagdef.Flag, error) {
 }
 
 // GetLatestUpdateDate returns the time of the last cache update.
-func (c *ManagerImpl) GetLatestUpdateDate() time.Time {
+func (c *Manager) GetLatestUpdateDate() time.Time {
 	c.mutex.RLock()
 	defer c.mutex.RUnlock()
 
@@ -183,7 +168,7 @@ func (c *ManagerImpl) GetLatestUpdateDate() time.Time {
 // It is useful to have a fallback in case of a problem with the retrievers, such as a network issue.
 //
 // The persistence is done in a goroutine to not block the main thread.
-func (c *ManagerImpl) PersistCache(oldCache, newCache map[string]flagdef.Flag) {
+func (c *Manager) PersistCache(oldCache, newCache map[string]flagdef.Flag) {
 	c.persistWg.Go(func() {
 		_, statErr := os.Stat(c.persistentFlagConfigurationFile)
 		if !os.IsNotExist(statErr) && cmp.Equal(oldCache, newCache) {

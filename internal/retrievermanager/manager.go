@@ -51,7 +51,7 @@ type ManagerConfig struct {
 // Manager is a struct that managed the retrievers.
 type Manager struct {
 	bgUpdater        backgroundUpdater
-	cacheManager     cache.Manager
+	cacheManager     *cache.Manager
 	logger           *slog.Logger
 	retrievers       []retriever.Retriever
 	managed          []retriever.Managed
@@ -66,7 +66,7 @@ type Manager struct {
 
 // NewManager create a new Manager.
 func NewManager(
-	config ManagerConfig, retrievers []retriever.Retriever, cacheManager cache.Manager, logger *slog.Logger) *Manager {
+	config ManagerConfig, retrievers []retriever.Retriever, cacheManager *cache.Manager, logger *slog.Logger) *Manager {
 	return &Manager{
 		retrievers:       retrievers,
 		managed:          adaptAll(retrievers),

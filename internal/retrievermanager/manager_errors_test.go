@@ -50,7 +50,7 @@ func (*shutdownFailingRetriever) Status() retriever.Status            { return r
 
 func newErrorManager(r retriever.Retriever, conf retrievermanager.ManagerConfig) *retrievermanager.Manager {
 	logger := slog.New(slog.DiscardHandler)
-	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 
 	return retrievermanager.NewManager(conf, []retriever.Retriever{r}, cacheManager, logger)
 }

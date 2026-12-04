@@ -104,7 +104,7 @@ Shifts the bucket boundaries to:
 ## The broadcast to WebSocket clients
 
 A change of a flag set reaches the WebSocket clients of that flag set (and only them: a client belongs to the flag set
-of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never waits for a client.
+of its key) through `stream.WebsocketHub.BroadcastFlagChanges`. It never waits for a client.
 
 - **One message for all.** The diff is encoded once with the JSON encoder of the standard library (the bytes that a
   per-client `WriteJSON` made, newline included) and prepared once as a `websocket.PreparedMessage` (the library builds its frame on the first write and shares it with
@@ -153,7 +153,7 @@ of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never
   fetches the state again, which is the recovery of the protocol. The others are not delayed by it, except that a stalled client holds a
   writer until its write times out: the clients of its own flag set wait if the flag set's share of the writers is
   stalled, the other flag sets do not.
-- **Observable.** `WebsocketServiceImpl.Stats` counts the writes, the timeouts, the write errors, the clients closed
+- **Observable.** `WebsocketHub.Stats` counts the writes, the timeouts, the write errors, the clients closed
   for a full queue, the messages pending and the live writers; the `semaphore_streams_websocket_*` metrics expose them.
   `WaitIdle` waits until nothing is queued.
 - **Shutdown.** `Streams.Close(ctx)` stops the change workers, waits (within ctx) for the writers to take what was

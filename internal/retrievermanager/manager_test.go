@@ -142,7 +142,7 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 
 			ctx := context.Background()
 			logger := slog.New(slog.DiscardHandler)
-			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 
 			config := retrievermanager.ManagerConfig{
 				FileFormat:              protocol.FormatYAML,
@@ -317,7 +317,7 @@ variation = "A"
 
 			ctx := context.Background()
 			logger := slog.New(slog.DiscardHandler)
-			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 
 			r := &formatHintingRetriever{format: tt.hintFormat, content: tomlContent}
 			config := retrievermanager.ManagerConfig{
@@ -444,7 +444,7 @@ func newPollingManager(
 	t.Helper()
 
 	logger := slog.New(slog.DiscardHandler)
-	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in ffclient.Config.
 	return retrievermanager.NewManager(retrievermanager.ManagerConfig{
 		FileFormat:          protocol.FormatJSON,
@@ -586,7 +586,7 @@ func TestManagerStopPollingWithPollingDisabled(t *testing.T) {
 
 	ctx := context.Background()
 	logger := slog.New(slog.DiscardHandler)
-	cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", logger)
+	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{
 		FileFormat:      protocol.FormatJSON,
 		PollingInterval: -1 * time.Second,

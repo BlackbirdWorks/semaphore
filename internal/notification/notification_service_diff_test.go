@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-func TestServiceImpl_Notify_Difference(t *testing.T) {
+func TestDispatcher_Notify_Difference(t *testing.T) {
 	t.Parallel()
 
 	type args struct {
@@ -247,7 +247,7 @@ func TestServiceImpl_Notify_Difference(t *testing.T) {
 			t.Parallel()
 
 			rec := &recordingNotifier{}
-			svc := notification.NewService([]notifier.Notifier{rec})
+			svc := notification.NewDispatcher([]notifier.Notifier{rec})
 
 			svc.Notify(tt.args.oldCache, tt.args.newCache, slog.New(slog.DiscardHandler))
 			svc.Close()

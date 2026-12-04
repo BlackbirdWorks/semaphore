@@ -52,7 +52,7 @@ func TestManager_RetrieverLoggerFromContext(t *testing.T) {
 			service, logs := slogutil.NewObserver(slog.LevelDebug)
 			before := service.Handler()
 			mock := mockretriever.NewInitializableRetriever(standardName)
-			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", service)
+			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", service)
 
 			manager := retrievermanager.NewManager(
 				retrievermanager.ManagerConfig{FileFormat: protocol.FormatYAML},
@@ -135,7 +135,7 @@ func TestManager_RetrieveLoggerFromContext(t *testing.T) {
 			service, logs := slogutil.NewObserver(slog.LevelDebug)
 			source := &loggerRetriever{retrieved: make(chan *slog.Logger, 8)}
 			ticks := make(chan time.Time, 1)
-			cacheManager := cache.New(notification.NewService([]notifier.Notifier{}), "", service)
+			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", service)
 
 			manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{
 				FileFormat:      protocol.FormatJSON,

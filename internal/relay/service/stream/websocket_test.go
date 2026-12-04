@@ -75,7 +75,7 @@ func (m *mockConn) Close() error {
 }
 
 // waitIdle waits until the service has nothing queued or being written.
-func waitIdle(tb testing.TB, svc *stream.WebsocketServiceImpl) {
+func waitIdle(tb testing.TB, svc *stream.WebsocketHub) {
 	tb.Helper()
 
 	ctx, cancel := context.WithTimeout(tb.Context(), anonBound)
@@ -97,7 +97,7 @@ func awaitSignal[T any](tb testing.TB, signal <-chan T, failure string) {
 
 // closeBounded closes the service and fails the test, after releasing what the writers may be stuck on, when the close
 // does not return within the bound.
-func closeBounded(tb testing.TB, svc *stream.WebsocketServiceImpl, release func()) {
+func closeBounded(tb testing.TB, svc *stream.WebsocketHub, release func()) {
 	tb.Helper()
 
 	done := make(chan struct{})
@@ -277,7 +277,7 @@ func TestBroadcastFlagChangesPayload(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketService(tt.options...)
+			svc := stream.NewWebsocketHub(tt.options...)
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -309,7 +309,7 @@ func TestBroadcastFlagChangesOrderAndIsolation(t *testing.T) {
 		broadcasts = 8
 	)
 
-	svc := stream.NewWebsocketService()
+	svc := stream.NewWebsocketHub()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -373,7 +373,7 @@ func TestBroadcastFlagChangesPerFlagset(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketService()
+			svc := stream.NewWebsocketHub()
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -398,7 +398,7 @@ func TestBroadcastFlagChangesPerFlagset(t *testing.T) {
 func TestDeregister(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketService()
+	svc := stream.NewWebsocketHub()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -417,7 +417,7 @@ func TestDeregister(t *testing.T) {
 func TestClose(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketService()
+	svc := stream.NewWebsocketHub()
 	conn1, conn2 := newMockConn(), newMockConn()
 	svc.Register(conn1, fixtures.FlagsetDefault)
 	svc.Register(conn2, fixtures.FlagsetDefault)
@@ -446,7 +446,7 @@ func TestClose(t *testing.T) {
 func TestBroadcastFlagChangesDeadLock(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketService()
+	svc := stream.NewWebsocketHub()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -506,7 +506,7 @@ func (c *blockedCloseConn) Close() error {
 
 // broadcastsReturn runs the broadcasts on their own goroutine and fails the test when they do not return: a broadcast
 // that waits for a client never ends here, because the transport is blocked.
-func broadcastsReturn(tb testing.TB, svc *stream.WebsocketServiceImpl, flagset string, count int) {
+func broadcastsReturn(tb testing.TB, svc *stream.WebsocketHub, flagset string, count int) {
 	tb.Helper()
 
 	done := make(chan struct{})
@@ -549,7 +549,7 @@ func TestWebsocketQueueFullCloseNeverBlocksTheBroadcast(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketService(stream.WithWebsocketWriters(8))
+			svc := stream.NewWebsocketHub(stream.WithWebsocketWriters(8))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -670,7 +670,7 @@ func TestWebsocketFlagsetCapKeepsFlagsetsApart(t *testing.T) {
 		waiting = 3
 	)
 
-	svc := stream.NewWebsocketService(stream.WithWebsocketWriters(writers))
+	svc := stream.NewWebsocketHub(stream.WithWebsocketWriters(writers))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -768,7 +768,7 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 		changes  = 20
 	)
 
-	svc := stream.NewWebsocketService()
+	svc := stream.NewWebsocketHub()
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -954,7 +954,7 @@ func TestWebsocketDisconnectAnonymous(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketService()
+			svc := stream.NewWebsocketHub()
 			anonA, anonB, keyedA := &closableConn{}, &closableConn{}, &closableConn{}
 
 			svc.RegisterAnonymous(anonA, setA)
@@ -1003,7 +1003,7 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewSSEService()
+			svc := stream.NewSSEHub()
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -1098,7 +1098,7 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 
 	baseline := libraryGoroutines()
 
-	svc := stream.NewSSEService(stream.WithSSEHeartbeatInterval(0))
+	svc := stream.NewSSEHub(stream.WithSSEHeartbeatInterval(0))
 	subscribed := make(chan string, clients)
 
 	svc.SetOnSubscribe(func(id string) { subscribed <- id })

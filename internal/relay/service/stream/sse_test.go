@@ -74,7 +74,7 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
-			sseService := stream.NewSSEService()
+			sseService := stream.NewSSEHub()
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))
@@ -178,7 +178,7 @@ func TestSSEService_Close(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 
-			sseService := stream.NewSSEService()
+			sseService := stream.NewSSEHub()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))
 			defer srv.Close()
@@ -297,7 +297,7 @@ func TestSSEService_Comments(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 			defer cancel()
 
-			sseService := stream.NewSSEService(
+			sseService := stream.NewSSEHub(
 				stream.WithSSEHeartbeatInterval(tt.heartbeatInterval),
 				stream.WithReconnectWindow(tt.reconnectMin, tt.reconnectMax),
 				stream.WithJitter(func() float64 { return tt.jitter }),
@@ -421,7 +421,7 @@ func TestSSEService_BroadcastConfigChange(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			sseService := stream.NewSSEService()
+			sseService := stream.NewSSEHub()
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			srv := httptest.NewServer(http.HandlerFunc(sseService.ServeHTTP))

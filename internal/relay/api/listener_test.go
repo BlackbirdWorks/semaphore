@@ -331,7 +331,7 @@ func listenerServer(t *testing.T, opsPort int, logger *slog.Logger) api.Server {
 
 	return newTestServer(t, conf, &service.Services{
 		Metrics:          metrics,
-		WebsocketService: stream.NewWebsocketService(),
+		WebsocketService: stream.NewWebsocketHub(),
 		MonitoringService: &probeService{
 			mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
 		},
@@ -387,7 +387,7 @@ func routesServer(t *testing.T, conf opsConfig) api.Server {
 	cfg.flags = newDefaultFlags(t, nil)
 
 	return newTestServer(t, cfg, &service.Services{
-		Metrics: metrics, WebsocketService: stream.NewWebsocketService(), MonitoringService: monitoring,
+		Metrics: metrics, WebsocketService: stream.NewWebsocketHub(), MonitoringService: monitoring,
 	}, newTestLogger(t).Slog)
 }
 

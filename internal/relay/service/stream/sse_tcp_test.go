@@ -45,13 +45,13 @@ func tcpEvent(i int) string {
 // tcpServer is the SSE service on a real listener (127.0.0.1:0). closed gets the remote address of every connection the
 // server ended.
 type tcpServer struct {
-	svc    *stream.SSEServiceImpl
+	svc    *stream.SSEHub
 	srv    *httptest.Server
 	closed chan string
 	subs   chan string
 }
 
-func startTCPServer(ctx context.Context, svc *stream.SSEServiceImpl) *tcpServer {
+func startTCPServer(ctx context.Context, svc *stream.SSEHub) *tcpServer {
 	server := &tcpServer{svc: svc, closed: make(chan string, 16), subs: make(chan string, 16)}
 
 	svc.SetOnSubscribe(func(id string) { server.subs <- id })
@@ -187,7 +187,7 @@ func TestSSEServiceSlowReaderOnARealSocket_LatestWins(t *testing.T) {
 
 	pprof.Do(t.Context(), pprof.Labels(tcpLabel, t.Name()), func(ctx context.Context) {
 		limiter := stream.NewLimiter()
-		svc := stream.NewSSEService(stream.WithLimiter(limiter), stream.WithWriteTimeout(tcpBlockedWrite))
+		svc := stream.NewSSEHub(stream.WithLimiter(limiter), stream.WithWriteTimeout(tcpBlockedWrite))
 		server := startTCPServer(ctx, svc)
 		transport := &http.Transport{}
 
@@ -258,7 +258,7 @@ func TestSSEServiceSlowReaderOnARealSocket_DisconnectedAfterTheWriteTimeout(t *t
 	t.Parallel()
 
 	pprof.Do(t.Context(), pprof.Labels(tcpLabel, t.Name()), func(ctx context.Context) {
-		svc := stream.NewSSEService(stream.WithWriteTimeout(200 * time.Millisecond))
+		svc := stream.NewSSEHub(stream.WithWriteTimeout(200 * time.Millisecond))
 		server := startTCPServer(ctx, svc)
 
 		_, slowConn := slowClient(ctx, t, server)

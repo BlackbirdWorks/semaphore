@@ -54,7 +54,7 @@ func TestWebsocketBaselineAfterAWriterTookTheDiff(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketService()
+			svc := stream.NewWebsocketHub()
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
