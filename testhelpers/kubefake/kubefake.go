@@ -22,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
 
+// openedBuffer is the number of stream openings that [Server.WatchOpened] holds.
+const openedBuffer = 64
+
 // Request is what one request carried.
 type Request struct {
 	// Method is the HTTP method.
@@ -42,12 +45,14 @@ type state struct {
 	data            map[string]string
 	binaryData      map[string][]byte
 	resourceVersion string
+	uid             string
 }
 
 // metadata is the metadata of the document of a ConfigMap.
 type metadata struct {
 	Name            string `json:"name"`
 	Namespace       string `json:"namespace"`
+	UID             string `json:"uid"`
 	ResourceVersion string `json:"resourceVersion"`
 	Created         string `json:"creationTimestamp"`
 }
@@ -60,6 +65,12 @@ type configMapDoc struct {
 	APIVersion string            `json:"apiVersion"`
 	Metadata   metadata          `json:"metadata"`
 }
+
+// The kind and the status of the document of a failed answer.
+const (
+	kindStatus    = "Status"
+	statusFailure = "Failure"
+)
 
 // statusDoc is the document of a failed answer.
 type statusDoc struct {
@@ -78,18 +89,32 @@ type Server struct {
 
 	maps    map[string]*state
 	docs    map[string][]byte
+	opened  chan struct{}
+	streams []*watchStream
 	hold    func(context.Context) error
 	stall   func(context.Context) error
 	seen    apifake.Journal[Request]
 	gate    apifake.Gate
 	mu      sync.Mutex
 	version int
+	uids    int
 	failing int
+	// streamError is the code of the error frame that every new stream starts with, zero for none.
+	streamError int
+	// resumeFailing is the status of the watch requests that carry a resourceVersion, zero for none.
+	resumeFailing int
+	// watchFailing is the status of the watch requests only, zero for none.
+	watchFailing int
+	// expire makes the next watch request that carries a resourceVersion get a 410 event.
+	expire bool
 }
 
 // New returns a server with no ConfigMap.
 func New() *Server {
-	return &Server{Server: httpfake.New(httpfake.None), maps: map[string]*state{}, docs: map[string][]byte{}}
+	return &Server{
+		Server: httpfake.New(httpfake.None), maps: map[string]*state{}, docs: map[string][]byte{},
+		opened: make(chan struct{}, openedBuffer),
+	}
 }
 
 func path(namespace, name string) string {
@@ -101,11 +126,22 @@ func (s *Server) Create(namespace, name string, data map[string]string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	entry := &state{data: map[string]string{}, binaryData: map[string][]byte{}, created: clock.Now()}
+	s.uids++
+
+	entry := &state{
+		data: map[string]string{}, binaryData: map[string][]byte{}, created: clock.Now(),
+		uid: "uid-" + strconv.Itoa(s.uids),
+	}
 	maps.Copy(entry.data, data)
+
+	kind := "ADDED"
+	if s.maps[path(namespace, name)] != nil {
+		kind = "MODIFIED"
+	}
 
 	s.maps[path(namespace, name)] = entry
 	s.publish(namespace, name, entry)
+	s.sendState(kind, namespace, name, s.docs[path(namespace, name)])
 }
 
 // SetKey writes one key of a ConfigMap: text goes to data when it is valid UTF-8, as the API requires, and to
@@ -134,6 +170,7 @@ func (s *Server) SetKey(namespace, name, key string, value []byte) {
 	}
 
 	s.publish(namespace, name, entry)
+	s.sendState("MODIFIED", namespace, name, s.docs[path(namespace, name)])
 }
 
 // RemoveKey deletes one key of a ConfigMap.
@@ -149,12 +186,20 @@ func (s *Server) RemoveKey(namespace, name, key string) {
 	delete(entry.data, key)
 	delete(entry.binaryData, key)
 	s.publish(namespace, name, entry)
+	s.sendState("MODIFIED", namespace, name, s.docs[path(namespace, name)])
 }
 
 // DeleteConfigMap deletes the ConfigMap: it is answered 404.
 func (s *Server) DeleteConfigMap(namespace, name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	entry := s.maps[path(namespace, name)]
+	if entry != nil {
+		// the deletion has a version of its own, later than every write
+		s.publish(namespace, name, entry)
+		s.sendState("DELETED", namespace, name, s.docs[path(namespace, name)])
+	}
 
 	delete(s.maps, path(namespace, name))
 	delete(s.docs, path(namespace, name))
@@ -171,6 +216,48 @@ func (s *Server) ResourceVersion(namespace, name string) string {
 	}
 
 	return ""
+}
+
+// SkipVersions makes the next write get a resourceVersion that is n later than the last one: the cluster holds other
+// objects, so the versions of one ConfigMap jump. A test uses it to make a bookmark that is far ahead.
+func (s *Server) SkipVersions(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.version += n
+}
+
+// SetVersion gives the ConfigMap that resourceVersion, which may be lower than the last one (a replica that is behind,
+// a restored etcd): the same object, the same uid, no event. It does nothing for a ConfigMap that is not there.
+func (s *Server) SetVersion(namespace, name string, version int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	entry := s.maps[path(namespace, name)]
+	if entry == nil {
+		return
+	}
+
+	entry.resourceVersion = strconv.Itoa(version)
+	s.render(namespace, name, entry)
+}
+
+// ErrorFrames makes every new watch stream start with an ERROR event of that code (500, 504, 404 ...) and end: the
+// request is answered 200, the failure is in the stream. Zero ends it.
+func (s *Server) ErrorFrames(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.streamError = code
+}
+
+// FailResume makes the server answer the watch requests that carry a resourceVersion with the status (504 is the
+// answer of a version that is too large); a watch without one is served. Zero ends it.
+func (s *Server) FailResume(status int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.resumeFailing = status
 }
 
 // Fail makes the server answer every request with the status (401, 403, 500, ...) until it is called with zero.
@@ -222,6 +309,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	failing := s.failing
 	key := strings.TrimPrefix(r.URL.Path, "/")
+	namespace, name, watching := watchTarget(r)
+	refused := s.watchRefusal(r, watching)
 	known := s.maps[key] != nil
 	hold, stall, doc := s.hold, s.stall, s.docs[key]
 	s.mu.Unlock()
@@ -232,6 +321,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		status(w, http.StatusUnauthorized, "Unauthorized", token)
 	case failing != 0:
 		status(w, failing, http.StatusText(failing), token)
+	case refused != 0:
+		status(w, refused, http.StatusText(refused), token)
+	case watching:
+		s.serveWatch(w, r, namespace, name)
 	case r.Method != http.MethodGet:
 		status(w, http.StatusMethodNotAllowed, "MethodNotAllowed", token)
 	case !known:
@@ -246,10 +339,15 @@ func (s *Server) publish(namespace, name string, entry *state) {
 	s.version++
 	entry.resourceVersion = strconv.Itoa(s.version)
 
+	s.render(namespace, name, entry)
+}
+
+// render stores the document of the ConfigMap as it is now. The caller holds the lock.
+func (s *Server) render(namespace, name string, entry *state) {
 	doc, err := jsonv2.Marshal(configMapDoc{
 		Kind: "ConfigMap", APIVersion: "v1", Data: entry.data, BinaryData: entry.binaryData,
 		Metadata: metadata{
-			Name: name, Namespace: namespace, ResourceVersion: entry.resourceVersion,
+			Name: name, Namespace: namespace, UID: entry.uid, ResourceVersion: entry.resourceVersion,
 			Created: entry.created.UTC().Format(time.RFC3339),
 		},
 	}, jsonkit.Wire())
@@ -268,7 +366,12 @@ func status(w http.ResponseWriter, code int, reason, echo string) {
 	w.WriteHeader(code)
 
 	body, err := jsonv2.Marshal(statusDoc{
-		Kind: "Status", APIVersion: "v1", Status: "Failure", Message: reason + " " + echo, Reason: reason, Code: code,
+		Kind:       "Status",
+		APIVersion: "v1",
+		Status:     statusFailure,
+		Message:    reason + " " + echo,
+		Reason:     reason,
+		Code:       code,
 	}, jsonkit.Wire())
 	if err == nil { // the document holds strings and an integer only: it always encodes
 		_, _ = w.Write(body)

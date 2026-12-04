@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -86,6 +87,8 @@ type Status struct {
 	Accelerator *eventaccel.Status `json:"eventAccelerator,omitzero"`
 	// CacheDirDisabled is the reason there is no cache directory although one was asked for; empty otherwise.
 	CacheDirDisabled string `json:"cacheDirDisabled,omitempty"`
+	// KubernetesWatches are the watches of the kubernetesConfigMap connections, in name order.
+	KubernetesWatches []KubernetesWatchStatus `json:"kubernetesWatches,omitempty"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.
 	RequestLimits []RequestLimitStatus `json:"requestLimits,omitempty"`
 	// Reloads counts the rounds of the engine by outcome since the core was built.
@@ -177,6 +180,10 @@ type Core struct {
 	accel  *eventaccel.Accelerator
 	events *events.Runtime
 	state  *statedir.Store
+	// watched are the ConfigMap stores that [Core.Run] watches, by connection name.
+	watched map[string]*configmapstore.Store
+	// configMaps are all the ConfigMap stores, by connection name.
+	configMaps map[string]*configmapstore.Store
 	// limits are the request limits of the connections that have one, by connection name.
 	limits map[string]*ratelimit.Store
 	log    *slog.Logger
@@ -261,8 +268,8 @@ func (c *Core) Status() Status {
 	}
 
 	return Status{
-		FlagSources:      FlagSourcesStatus{Source: c.src.Stats(), Data: c.data.Status()},
-		RequestLimits:    c.requestLimits(),
+		FlagSources:   FlagSourcesStatus{Source: c.src.Stats(), Data: c.data.Status()},
+		RequestLimits: c.requestLimits(), KubernetesWatches: c.kubernetesWatches(),
 		Accelerator:      c.acceleratorStatus(),
 		CacheDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),
@@ -290,6 +297,36 @@ func (c *Core) requestLimits() []RequestLimitStatus {
 		out = append(out, RequestLimitStatus{
 			Connection: name, MaxPerSecond: limit.PerSecond(), Refused: limit.Refused(),
 		})
+	}
+
+	return out
+}
+
+// KubernetesWatchStatus is the watch of one kubernetesConfigMap connection.
+type KubernetesWatchStatus struct {
+	// Connection is the name of the connection.
+	Connection string `json:"connection"`
+	// Watch is the state of its watch; the state is [configmapstore.WatchOff] when the watch is turned off.
+	Watch configmapstore.WatchStatus `json:"watch"`
+	// InsecureTLS is true when its kubeconfig file turns the verification of the API server certificate off.
+	InsecureTLS bool `json:"insecureTls"`
+}
+
+// kubernetesWatches reads the ConfigMap connections, in name order: their watch, or "off", and the TLS check.
+func (c *Core) kubernetesWatches() []KubernetesWatchStatus {
+	out := make([]KubernetesWatchStatus, 0, len(c.configMaps))
+
+	for _, name := range slices.Sorted(maps.Keys(c.configMaps)) {
+		// the store counts the reads it refused whether its watch runs or not
+		one := KubernetesWatchStatus{
+			Connection: name, Watch: c.configMaps[name].WatchStatus(), InsecureTLS: c.configMaps[name].InsecureTLS(),
+		}
+
+		if _, watched := c.watched[name]; !watched {
+			one.Watch.State, one.Watch.Reason = configmapstore.WatchOff, ""
+		}
+
+		out = append(out, one)
 	}
 
 	return out

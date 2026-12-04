@@ -680,6 +680,9 @@ Extra keys per type:
 | `kubernetesConfigMap` | `configMap` | string | required | the name of the ConfigMap: its data keys are the keys of the connection |
 | `kubernetesConfigMap` | `endpoint` | string | none (the service account of the pod) | the address of the API server; `https`, or `http` for a loopback host; no credentials, query or fragment |
 | `kubernetesConfigMap` | `tokenFile` | string | none | with `endpoint` only: a file with the bearer token, read at every request |
+| `kubernetesConfigMap` | `kubeconfig` | string | none | the path of a kubeconfig file, for a relay outside the cluster; only this file is read (never `KUBECONFIG` or `~/.kube/config`); not with `endpoint`, `tokenFile` or `tls.caBundleFile`, see [Kubernetes ConfigMap](flag-sources-kubernetes-configmap.md#a-kubeconfig-file) |
+| `kubernetesConfigMap` | `context` | string | the `current-context` of the file | with `kubeconfig` only: the context to use |
+| `kubernetesConfigMap` | `watch` | boolean | `true` | a watch on the ConfigMap, so that a change is read at once instead of at the next poll; needs the verb `watch`; the poll goes on either way, see [The watch](flag-sources-kubernetes-configmap.md#the-watch) |
 | `kubernetesConfigMap` | `tls.caBundleFile`, `tls.minVersion` | string | the CA of the service account, `1.2` | the bundle only with `endpoint`; it replaces the system roots |
 | `kubernetesConfigMap` | `timeouts.request` | duration | `30s` | the longest one read may take, at most `10m` |
 | `redis` | `flagFiles[].key` | string | none | a flag source of the layout of GO Feature Flag: the name of the flag file, a clean relative key that ends in `.json`; it is no key of the server, see [Redis](flag-sources-redis.md) |

@@ -227,7 +227,10 @@ func TestConfigMapStore_Get_Answers(t *testing.T) {
 			name: "408", arrange: func(a interface{ Fail(int) }) { a.Fail(408) }, wantReason: objectstore.ReasonError,
 			wantRetryable: true,
 		},
-		{name: "the ConfigMap does not exist", missingMap: true, wantSentinel: objectstore.ErrNotFound},
+		{
+			name: "the ConfigMap does not exist", missingMap: true, wantSentinel: configmapstore.ErrConfigMapMissing,
+			wantReason: objectstore.ReasonError, wantRetryable: true,
+		},
 		{name: "the key does not exist", key: "other.yaml", wantSentinel: objectstore.ErrNotFound},
 		{name: "a key that is refused", key: "../x", wantReason: objectstore.ReasonDenied},
 	}
@@ -259,7 +262,9 @@ func TestConfigMapStore_Get_Answers(t *testing.T) {
 			if tt.wantSentinel != nil {
 				require.ErrorIs(t, err, tt.wantSentinel)
 
-				return
+				if tt.wantReason == "" {
+					return
+				}
 			}
 
 			fetchErr, ok := errorAs(err)
@@ -483,7 +488,12 @@ func TestConfigMapStore_Get_Content(t *testing.T) {
 	api.DeleteConfigMap(nsName, cmName)
 
 	_, err = read(t.Context(), store, keyA, changed.ETag)
-	require.ErrorIs(t, err, objectstore.ErrNotFound)
+	require.ErrorIs(
+		t,
+		err,
+		configmapstore.ErrConfigMapMissing,
+		"the container is missing: a failure, not a missing object",
+	)
 
 	api.Create(nsName, cmName, map[string]string{keyA: "a: 2\n"})
 
