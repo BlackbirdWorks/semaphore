@@ -220,3 +220,11 @@ func TestPolicy_BoundsAreSafe(t *testing.T) {
 		}
 	}
 }
+
+// Check gives the error of Apply, and none for a good section.
+func TestCheck(t *testing.T) {
+	t.Parallel()
+
+	require.NoError(t, httpsettings.Check(map[string]any{keyMaxIdle: 2}, nil, root))
+	require.ErrorIs(t, httpsettings.Check(map[string]any{keyProxy: "x"}, nil, root), optyaml.ErrSetting)
+}

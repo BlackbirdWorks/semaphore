@@ -90,3 +90,9 @@ func Apply(transport *http.Transport, raw map[string]any, typed map[string]strin
 
 	return nil
 }
+
+// Check reports the error that [Apply] would give for raw, without a transport: it is for a caller that builds the
+// transport later, or not at all, and must still stop a bad section at the start.
+func Check(raw map[string]any, typed map[string]string, root string) error {
+	return Apply(&http.Transport{}, raw, typed, root)
+}

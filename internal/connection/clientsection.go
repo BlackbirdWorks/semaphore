@@ -132,7 +132,7 @@ func decodeClient(kind string, raw map[string]any) (clientSection, error) {
 			RetryModeStandard, RetryModeAdaptive)
 	}
 
-	err = httpsettings.Apply(&http.Transport{}, section.http, transportTyped(), "client."+httpKey)
+	err = httpsettings.Check(section.http, transportTyped(), "client."+httpKey)
 	if err != nil {
 		return clientSection{}, fmt.Errorf("%w", err)
 	}
