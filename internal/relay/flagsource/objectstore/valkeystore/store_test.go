@@ -426,7 +426,9 @@ func TestValkeyStore_Cluster_SlotsNotCovered(t *testing.T) {
 				cluster.Put(prefixSets+pad(i)+".yaml", "n: 1\n")
 			}
 
-			store := storeWith(t, cluster.Addresses(), func(o *valkey.ClientOption) { o.ForceSingleClient = false }, nil)
+			store := storeWith(
+				t, cluster.Addresses(), func(o *valkey.ClientOption) { o.ForceSingleClient = false }, nil,
+			)
 
 			_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
 			require.NoError(t, err, "the client is made while the cluster is whole")

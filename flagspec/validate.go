@@ -345,7 +345,8 @@ func validateAPIKeys(probs *problems, owner entry, path string, set *FlagSet, ke
 // accepted here is not dropped when the relay loads it: variations present, not null and all of one type, a
 // default rule, enabled targeting rules with a query and an outcome, declared variations, valid percentages
 // (finite, not negative, a non-zero sum), complete progressive rollouts (both steps, variations), and the same
-// checks on scheduled steps (whose rules may be partial updates of a named rule). A disabled targeting rule is not checked. It does not compile queries; the engine does.
+// checks on scheduled steps (whose rules may be partial updates of a named rule). A disabled targeting rule is not
+// checked. It does not compile queries; the engine does.
 //
 // Problems have Kind EntryFlag and the flag name in Name, so a caller can keep the good flags.
 func ValidateFlags(flags Flags) error {

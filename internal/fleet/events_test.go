@@ -1097,7 +1097,9 @@ func runOutage(t *testing.T, tt *outageRow) {
 		assert.EqualValues(t, exp.Handed, offered, name+" handed")
 		assert.Zero(t, exp.Dropped.Total(), name+" dropped")
 		assert.Zero(t, exp.FlushFailures, name+" failed flushes")
-		assert.Less(t, int64(exp.Queued), int64(batchSize), name+" holds less than a batch: every full batch was flushed")
+		assert.Less(
+			t, int64(exp.Queued), int64(batchSize), name+" holds less than a batch: every full batch was flushed",
+		)
 		assert.EqualValues(t, exp.Exported, int64(offered)-int64(exp.Queued), name+" exported")
 	}
 

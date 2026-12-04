@@ -612,8 +612,14 @@ func TestPostgresStore_Get_LeftOutIsLoggedOnChange(t *testing.T) {
 		rows      []pgfake.Row
 		wantLines int
 	}{
-		{name: "one row left out", rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")}, wantLines: 1},
-		{name: "the same state", rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")}, wantLines: 1},
+		{
+			name: "one row left out", wantLines: 1,
+			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")},
+		},
+		{
+			name: "the same state", wantLines: 1,
+			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")},
+		},
 		{
 			name: "two rows left out", wantLines: 2,
 			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]"), pgfake.JSON("string", `"x"`)},

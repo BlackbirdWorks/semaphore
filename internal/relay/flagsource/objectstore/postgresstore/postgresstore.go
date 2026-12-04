@@ -112,9 +112,9 @@ type Config struct {
 type Store struct {
 	pool    *pgxpool.Pool
 	logger  *slog.Logger
+	leftOut storekit.LeftOut
 	columns Columns
 	closing ctxwait.Group
-	leftOut storekit.LeftOut
 	timeout time.Duration
 }
 

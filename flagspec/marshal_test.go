@@ -733,8 +733,8 @@ func TestMarshalledFieldsHaveAYamlName(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
 		value any
+		name  string
 	}{
 		{name: "Document", value: flagspec.Document{}},
 		{name: "FlagSetFile", value: flagspec.FlagSetFile{}},

@@ -58,8 +58,8 @@ func (p *ProgressiveRolloutStep) mergeStep(updatedStep *ProgressiveRolloutStep) 
 	}
 }
 
-// rulesWarnings lists the progressive rollouts of the default rule and of the targeting rules of the flag whose end date
-// is not after the initial date, with the path of the rule (prefix is the path of a scheduled step, with its dot).
+// rulesWarnings lists the progressive rollouts of the default rule and of the targeting rules of the flag whose end
+// date is not after the initial date, with the path of the rule (prefix is the path of a scheduled step, with its dot).
 // GO Feature Flag accepts such a rollout, and each evaluation of the rule fails; the texts hold no flag content.
 func (f *InternalFlag) rulesWarnings(prefix string) []string {
 	var out []string
