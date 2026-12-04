@@ -75,6 +75,13 @@ A URL in a log line, an error, a status or a trace span is shown with its scheme
   notifier and the webhook exporter. Their path is the secret.
 - A URL that cannot be parsed shows as `[REDACTED]`.
 - Inside free text (an error message) only a URL that has a scheme (`https://...`) is recognised; `host:443/path?sig=x` written without one is not.
+
+What the reduction does not cover:
+
+- Credentials that are not inside a `scheme://` URL: a DSN such as `user:pass@tcp(host)/db`, a key/value DSN such as
+  `password=...`, `host:443/path?sig=...` written without a scheme, and any secret in free text.
+- Do not put a secret in such a place. Typed settings take secrets by reference (`fromEnv`, `fromFile`), never as a
+  value.
 - Warning: for every other kind (an HTTP flag source, an object store endpoint) the path is shown. Do not put a secret
   in the path of such a URL: send it as a header (the `headers` setting of an HTTP connection).
 - Text that is not a URL (a token that sits in a plain string) is not recognised. A secret in a log message you write
