@@ -108,9 +108,14 @@ What a source (polling or push) must do for the consumer to be right:
     look, loaded or failed), or when the start bound passes. A restored state is served at once and is no first pull: the disk may be partial. The
     consumer reports it as `Status.Ready`, and `/readyz` is ready when it is true and the engine decided the generation
     that the consumer made (applied or rejected). Ready never goes back.
-  - **Start bound.** `flagSets.startTimeout` (default one minute) is the deadline of a `context.WithTimeout` that
-    `Consumer.Run` derives from its own context: no timer, no stored deadline. The consumer ends it when the first pull
-    is complete, and a cancelled run leaves no goroutine.
+  - **Start bound.** `startTimeout` (default one minute, a top-level key) is ONE deadline for everything that must
+    come up: `relaycore.New` computes it once (a time value) and hands it to the polling source (`Config.StartDeadline`),
+    the consumer (`Config.StartDeadline`) and the segment stores (`Options.StartDeadline`). The polling lane puts it on
+    the requests of the FIRST pass of each source only (`lane.request`, a context deadline below the pass context, so a
+    stop is still a stop); a request still running at the deadline fails, and that source ends its pass with an
+    incomplete result while the sources that answered are applied. The first dial of a segment store takes it too, a
+    redial never. The consumer waits on a context of its own run for the deadline and cancels it when the first pull is
+    complete. Nothing holds the deadline after the start: no timer, no wrapper in the path of a later poll.
   - **A place that has not reported** is in `Pass.Waiting` and in `Pass.Incomplete`: the status names it (`waitingFor`,
     `incompleteSources`) and `/readyz` says `degraded`. A lane whose first pass fails sends the end of a pass too, so
     a failure counts as a report.

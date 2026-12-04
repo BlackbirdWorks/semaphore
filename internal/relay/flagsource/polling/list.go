@@ -173,6 +173,9 @@ func uncoveredByFolder(lists *listCache, keys wanted) map[string][]string {
 func (s *lane) listFolder(
 	ctx context.Context, lists *listCache, connection, folder string, members []string,
 ) bool {
+	ctx, endRequest := s.request(ctx)
+	defer endRequest()
+
 	backend, known := s.backends[connection]
 	if !known || backend.Lister == nil {
 		return false
@@ -247,6 +250,9 @@ func scanFolder(
 // is used: a HEAD when the store has one, else a listing of the one key. A failed request says nothing: the key is read
 // instead and its time is the one of the read.
 func (s *lane) probe(ctx context.Context, lists *listCache, connection, key string) {
+	ctx, endRequest := s.request(ctx)
+	defer endRequest()
+
 	memo := connection + "\x00" + key
 	if _, ok := lists.singles[memo]; ok {
 		return
@@ -308,6 +314,9 @@ func (s *lane) probe(ctx context.Context, lists *listCache, connection, key stri
 // rest of the connection costs nothing for the pass. Once a request of the connection succeeded, a 404 is a missing
 // key.
 func (s *lane) confirmAbsent(ctx context.Context, lists *listCache, connection, memo, key string) {
+	ctx, endRequest := s.request(ctx)
+	defer endRequest()
+
 	if _, ok := lists.alive[connection]; ok {
 		lists.singles[memo] = nil
 
@@ -346,6 +355,9 @@ func (lc *listCache) single(connection, key string) (bool, *objectstore.ListEntr
 // the caller can tell a problem of the prefix from a failed store. A listing that the request limit of the connection
 // refused keeps its pages, and the next call resumes from the last one.
 func (s *lane) list(ctx context.Context, lists *listCache, connection, prefix string, maxKeys int) *listed {
+	ctx, endRequest := s.request(ctx)
+	defer endRequest()
+
 	memo := fmt.Sprintf("%s\x00%s\x00%d", connection, prefix, maxKeys)
 	if found, ok := lists.memo[memo]; ok {
 		return found
