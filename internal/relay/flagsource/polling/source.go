@@ -15,9 +15,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -617,7 +617,7 @@ func (s *Source) jitterValue() float64 {
 		return 0
 	}
 
-	return poller.Clamp(s.cfg.Jitter())
+	return jitter.Clamp(s.cfg.Jitter())
 }
 
 // laneKeyOf is the key of the lane of a source.

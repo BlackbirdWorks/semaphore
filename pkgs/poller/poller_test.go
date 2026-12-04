@@ -500,22 +500,6 @@ func TestWaitAndTicker(t *testing.T) {
 	})
 }
 
-func TestClamp(t *testing.T) {
-	t.Parallel()
-
-	assert.InDelta(t, 0.0, poller.Clamp(-1), 0)
-	assert.InDelta(t, 0.25, poller.Clamp(0.25), 0)
-	assert.Less(t, poller.Clamp(1), 1.0)
-	assert.Less(t, poller.Clamp(7), 1.0)
-	assert.InDelta(t, 0.0, poller.Clamp(zeroOverZero()), 0)
-}
-
-func zeroOverZero() float64 {
-	var zero float64
-
-	return zero / zero
-}
-
 // TestRefused: a refused configuration is told from the end of a context.
 func TestRefused(t *testing.T) {
 	t.Parallel()
