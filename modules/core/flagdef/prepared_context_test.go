@@ -11,8 +11,14 @@ import (
 )
 
 const (
-	leakAttr = "leak"
-	leakVal  = "from-another-flag"
+	leakAttr   = "leak"
+	leakVal    = "from-another-flag"
+	envAttr    = "env"
+	keyAttr    = "key"
+	nestedAttr = "nested"
+	planAttr   = "plan"
+	proPlan    = "pro"
+	prodEnv    = "prod"
 )
 
 // queryFlag is a flag with one rule: the variation is "on" (true) when the query matches.
@@ -21,11 +27,11 @@ func queryFlag(t *testing.T, svc *flagdef.Service, query string) *flagdef.Intern
 
 	flag := &flagdef.InternalFlag{
 		Variations: &map[string]*any{
-			"on":  new(any(true)),
-			"off": new(any(false)),
+			"on":       new(any(true)),
+			variantOff: new(any(false)),
 		},
 		Rules:       &[]flagdef.Rule{{Query: new(query), VariationResult: new("on")}},
-		DefaultRule: &flagdef.Rule{VariationResult: new("off")},
+		DefaultRule: &flagdef.Rule{VariationResult: new(variantOff)},
 	}
 	require.NoError(t, flag.IsValid(svc))
 
@@ -40,8 +46,8 @@ func TestPreparedContext_FlagsDoNotWriteTheSharedMap(t *testing.T) {
 	svc := flagdef.NewService()
 	t.Cleanup(svc.Close)
 
-	request := ffcontext.NewEvaluationContextBuilder("user-1").AddCustom("plan", "pro").Build()
-	shared := map[string]any{"env": "prod"}
+	request := ffcontext.NewEvaluationContextBuilder("user-1").AddCustom(planAttr, proPlan).Build()
+	shared := map[string]any{envAttr: prodEnv}
 	prepared := flagdef.PrepareContext(request, shared)
 
 	sees := queryFlag(t, svc, leakAttr+` eq "`+leakVal+`"`)
@@ -69,14 +75,16 @@ func TestPreparedContext_FlagsDoNotWriteTheSharedMap(t *testing.T) {
 	assert.Equal(t, true, value, "the enrichment and the request are in the shared map")
 
 	// the map the flags read is the one that was built from the request and the enrichment, and nothing else
-	for path, want := range map[string]any{"plan": "pro", "env": "prod", "key": "user-1", "targetingKey": "user-1"} {
+	for path, want := range map[string]any{
+		planAttr: proPlan, envAttr: prodEnv, keyAttr: "user-1", "targetingKey": "user-1",
+	} {
 		got, found := prepared.Attribute([]string{path})
 		assert.True(t, found)
 		assert.Equal(t, want, got, path)
 	}
 
-	assert.Equal(t, map[string]any{"env": "prod"}, shared, "the enrichment of the caller is not modified")
-	assert.Equal(t, map[string]any{"plan": "pro"}, request.GetCustom(), "the context of the caller is not modified")
+	assert.Equal(t, map[string]any{envAttr: prodEnv}, shared, "the enrichment of the caller is not modified")
+	assert.Equal(t, map[string]any{planAttr: proPlan}, request.GetCustom(), "the context of the caller is not modified")
 }
 
 // The flags of a request may be evaluated at the same time: the shared value is only read (run with -race).
@@ -87,8 +95,8 @@ func TestPreparedContext_ConcurrentFlags(t *testing.T) {
 	t.Cleanup(svc.Close)
 
 	prepared := flagdef.PrepareContext(
-		ffcontext.NewEvaluationContextBuilder("user-1").AddCustom("plan", "pro").Build(),
-		map[string]any{"env": "prod"},
+		ffcontext.NewEvaluationContextBuilder("user-1").AddCustom(planAttr, proPlan).Build(),
+		map[string]any{envAttr: prodEnv},
 	)
 
 	flags := []*flagdef.InternalFlag{
@@ -113,7 +121,7 @@ func TestPreparedContext_SameAsPerFlagEnrichment(t *testing.T) {
 	svc := flagdef.NewService()
 	t.Cleanup(svc.Close)
 
-	enrichment := map[string]any{"env": "prod", "plan": "enterprise"}
+	enrichment := map[string]any{envAttr: prodEnv, "plan": "enterprise"}
 
 	tests := []struct {
 		request ffcontext.Context
@@ -131,7 +139,11 @@ func TestPreparedContext_SameAsPerFlagEnrichment(t *testing.T) {
 			query:   `beta eq true and env eq "prod"`,
 		},
 		{name: "nil request", request: nil, query: `env eq "prod"`},
-		{name: "anonymous by the enrichment", request: ffcontext.NewEvaluationContext("u"), query: `anonymous eq false`},
+		{
+			name:    "anonymous by the enrichment",
+			request: ffcontext.NewEvaluationContext("u"),
+			query:   `anonymous eq false`,
+		},
 	}
 
 	for _, tt := range tests {
@@ -143,7 +155,11 @@ func TestPreparedContext_SameAsPerFlagEnrichment(t *testing.T) {
 			want, wantDetails := flag.Value("f", tt.request, flagdef.Context{
 				Service: svc, EvaluationContextEnrichment: enrichment,
 			})
-			got, gotDetails := flag.Value("f", flagdef.PrepareContext(tt.request, enrichment), flagdef.Context{Service: svc})
+			got, gotDetails := flag.Value(
+				"f",
+				flagdef.PrepareContext(tt.request, enrichment),
+				flagdef.Context{Service: svc},
+			)
 
 			assert.Equal(t, want, got)
 			assert.Equal(t, wantDetails, gotDetails)
@@ -155,13 +171,13 @@ func TestPreparedContext_Methods(t *testing.T) {
 	t.Parallel()
 
 	prepared := flagdef.PrepareContext(
-		ffcontext.NewEvaluationContextBuilder("user-1").AddCustom("nested", map[string]any{"id": "x"}).Build(),
+		ffcontext.NewEvaluationContextBuilder("user-1").AddCustom(nestedAttr, map[string]any{"id": "x"}).Build(),
 		map[string]any{"anonymous": true},
 	)
 
 	assert.Equal(t, "user-1", prepared.GetKey())
 	assert.True(t, prepared.IsAnonymous())
-	assert.Contains(t, prepared.GetCustom(), "nested")
+	assert.Contains(t, prepared.GetCustom(), nestedAttr)
 	assert.Nil(t, prepared.ExtractProtectedFields().CurrentDateTime)
 
 	prepared.AddCustomAttribute("added", "late")
@@ -173,9 +189,9 @@ func TestPreparedContext_Methods(t *testing.T) {
 		path   []string
 		wantOK bool
 	}{
-		{name: "nested", path: []string{"nested", "id"}, want: "x", wantOK: true},
+		{name: nestedAttr, path: []string{nestedAttr, "id"}, want: "x", wantOK: true},
 		{name: "absent", path: []string{"absent"}, want: nil, wantOK: true},
-		{name: "through a scalar", path: []string{"key", "deeper"}, want: nil, wantOK: false},
+		{name: "through a scalar", path: []string{keyAttr, "deeper"}, want: nil, wantOK: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

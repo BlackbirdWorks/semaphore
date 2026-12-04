@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -17,16 +19,14 @@ func BenchmarkRequestContext_RuleFlags(b *testing.B) {
 	flags := make([]*flagdef.InternalFlag, 50)
 	for i := range flags {
 		flags[i] = &flagdef.InternalFlag{
-			Variations: &map[string]*any{"on": new(any(true)), "off": new(any(false))},
+			Variations: &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
 			Rules: &[]flagdef.Rule{{
 				Query:           new(`group eq "group-` + strconv.Itoa(i) + `" and plan eq "pro"`),
 				VariationResult: new("on"),
 			}},
-			DefaultRule: &flagdef.Rule{VariationResult: new("off")},
+			DefaultRule: &flagdef.Rule{VariationResult: new(variantOff)},
 		}
-		if err := flags[i].IsValid(svc); err != nil {
-			b.Fatal(err)
-		}
+		require.NoError(b, flags[i].IsValid(svc))
 	}
 
 	builder := ffcontext.NewEvaluationContextBuilder("user-1")
@@ -35,7 +35,7 @@ func BenchmarkRequestContext_RuleFlags(b *testing.B) {
 	}
 
 	request := builder.AddCustom("group", "group-7").AddCustom("plan", "pro").Build()
-	enrichment := map[string]any{"env": "prod", "region": "eu"}
+	enrichment := map[string]any{envAttr: prodEnv, "region": "eu"}
 
 	b.Run("per-flag", func(b *testing.B) {
 		b.ReportAllocs()

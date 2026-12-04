@@ -12,6 +12,13 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
+const (
+	typedFlag  = "typed-flag"
+	userAttr   = "user"
+	notAMember = "not a member"
+	bobKey     = "bob"
+)
+
 // A bulk request prepares the context once (enrichment merged, attribute map built) and shares it by all its flags:
 // every flag must answer as it does when it is evaluated alone, with rules, enrichment and dynamic segments.
 func TestEvaluator_BulkEqualsEachFlagAlone(t *testing.T) {
@@ -34,20 +41,20 @@ func TestEvaluator_BulkEqualsEachFlagAlone(t *testing.T) {
 		wantOn string
 	}{
 		{name: "member by the targeting key", ctx: ffcontext.NewEvaluationContext(memberAlice), wantOn: audienceFlag},
-		{name: "not a member", ctx: ffcontext.NewEvaluationContext("bob"), wantOn: "plain-flag"},
-		{name: "nil context", ctx: nil, wantOn: "plain-flag"},
+		{name: notAMember, ctx: ffcontext.NewEvaluationContext(bobKey), wantOn: plainFlagName},
+		{name: "nil context", ctx: nil, wantOn: plainFlagName},
 		{
 			name:       "member by an attribute of the enrichment",
-			ctx:        ffcontext.NewEvaluationContext("bob"),
-			enrichment: map[string]any{"user": map[string]any{"id": memberAlice}},
-			wantOn:     "typed-flag",
+			ctx:        ffcontext.NewEvaluationContext(bobKey),
+			enrichment: map[string]any{userAttr: map[string]any{"id": memberAlice}},
+			wantOn:     typedFlag,
 		},
 		{
 			name: "enrichment wins over the request",
-			ctx: ffcontext.NewEvaluationContextBuilder("bob").
-				AddCustom("user", map[string]any{"id": "bob"}).Build(),
-			enrichment: map[string]any{"user": map[string]any{"id": memberAlice}},
-			wantOn:     "typed-flag",
+			ctx: ffcontext.NewEvaluationContextBuilder(bobKey).
+				AddCustom(userAttr, map[string]any{"id": bobKey}).Build(),
+			enrichment: map[string]any{userAttr: map[string]any{"id": memberAlice}},
+			wantOn:     typedFlag,
 		},
 	}
 
@@ -77,7 +84,8 @@ func TestEvaluator_BulkEqualsEachFlagAlone(t *testing.T) {
 				assert.Equal(t, want.VariationType, got.VariationType, key)
 				assert.Equal(t, want.Reason, got.Reason, key)
 				assert.Equal(t, want.ErrorCode, got.ErrorCode, key)
-				assertSameState(t, key, got, each.states[key])
+				wantEach := each.states[key]
+				assertSameState(t, key, &got, &wantEach)
 			}
 
 			assert.Equal(t, true, flags[tt.wantOn].Value, tt.wantOn)
@@ -85,7 +93,7 @@ func TestEvaluator_BulkEqualsEachFlagAlone(t *testing.T) {
 	}
 }
 
-func assertSameState(t *testing.T, key string, want, got flagstate.FlagState) {
+func assertSameState(t *testing.T, key string, want, got *flagstate.FlagState) {
 	t.Helper()
 
 	assert.Equal(t, want.Value, got.Value, key)
