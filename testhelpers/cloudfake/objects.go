@@ -1,4 +1,4 @@
-// Package cloudfake holds fakes of the two cloud object stores the control plane reads: the media download of the
+// Package cloudfake holds fakes of the two cloud object stores the relay reads: the media download of the
 // Google Cloud Storage JSON API and the Get Blob request of Azure Blob Storage. Each fake is an [http.Handler] and a
 // [storetest.Backend], with the faults and hangs the conformance suites arrange.
 package cloudfake

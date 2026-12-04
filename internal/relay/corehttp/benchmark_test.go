@@ -784,7 +784,7 @@ func BenchmarkCollector(b *testing.B) {
 }
 
 // BenchmarkReload measures the swap of a generation in the running relay for a flag set of 1000 and 10000 flags: the
-// control plane publishes a generation whose flags object changed, the reader fetches and checks it, the engine
+// flag source publishes a generation whose flags object changed, the reader fetches and checks it, the engine
 // parses, validates and builds the flag set and swaps it in. The two variants of the flags alternate, so every round
 // changes the object. The published files are written outside the timed section.
 func BenchmarkReload(b *testing.B) {

@@ -47,7 +47,7 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	stopWatching := context.AfterFunc(s.stopCtx, cancel) //nolint:contextcheck // the stop request is the server's own
 	defer stopWatching()
 
-	// The control plane checks that requests ask for run on the run context of the caller, not on one of a request and
+	// The flag source checks that requests ask for run on the run context of the caller, not on one of a request and
 	// not on the one that Stop ends: a bulk evaluation that is still in flight while the servers drain gets its check.
 	// They end when the servers have stopped (this function returns) or when the caller ends its run context, which
 	// the relay does after the servers and the exporters; the start waits for them.

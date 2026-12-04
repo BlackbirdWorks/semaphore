@@ -707,7 +707,7 @@ func (v versionedSet) ConfigETag() string { return v.etag }
 
 func (versionedSet) ConfigModified() time.Time { return time.Unix(1000, 0) }
 
-// behindResolver is a replica that serves the old flags until its control plane check loads the new ones.
+// behindResolver is a replica that serves the old flags until its flag source check loads the new ones.
 type behindResolver struct {
 	*mock.Resolver
 
@@ -845,7 +845,7 @@ func startGate(t *testing.T, gate *configsync.Gate) *configsync.Gate {
 	return gate
 }
 
-// runningGate is the option of a controller that checks the control plane on the clock of the process.
+// runningGate is the option of a controller that checks the flag sources on the clock of the process.
 func runningGate(t *testing.T) ofrep.Option {
 	t.Helper()
 
@@ -869,7 +869,7 @@ func bulkRequest(t *testing.T, ctrl *ofrep.EvaluateCtrl, query string) (*httptes
 	return rec, nil
 }
 
-// A client that names a configuration that never comes costs the control plane at most one check per interval, and
+// A client that names a configuration that never comes costs the flag sources at most one check per interval, and
 // every request is answered.
 func TestBulkEvaluationHostileClientBudget(t *testing.T) {
 	t.Parallel()
@@ -988,7 +988,7 @@ func (v versionedSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{Versioned: v}
 }
 
-// Capabilities states that the replica polls its control plane on request.
+// Capabilities states that the replica polls its flag sources on request.
 func (b *behindResolver) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: b}
 }
