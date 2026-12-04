@@ -15,7 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/schemadoc"
-	"github.com/blackbirdworks/semaphore/model/dto"
+	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )
 
 // helpWidth is the width of the help text, so that it does not depend on the terminal.
