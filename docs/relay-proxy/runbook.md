@@ -21,8 +21,11 @@ What to do:
 - Fix the store, the credentials or the network. The relay looks again by itself, with a growing delay that is capped
   (5 minutes), and recovers without a restart.
 - Alert on `semaphore_config_age_seconds`, not on `/readyz`.
-- A replica that restarts during the outage serves the saved state at once when `cacheDir` is set. Without
-  it the replica waits: `/readyz` answers `waiting-for-flag-sets`.
+- A replica that restarts during the outage serves the saved state at once when `cacheDir` is set and holds a valid
+  saved generation. Without one it has no flag sets from that store, and its clients get `401` until the store is back.
+- A store that fails its first look has reported: `/readyz` is ready as soon as that look ends, with the store as a
+  problem in `/info`. A store that does not answer keeps `/readyz` at `waiting-for-flag-sets` until
+  `flagSets.startTimeout` (one minute by default) passes.
 
 ## A flag set file is invalid
 

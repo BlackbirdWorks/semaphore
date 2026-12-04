@@ -41,6 +41,8 @@ const (
 	bodyStarted  = `{"ready":true}`
 	bodyEmpty    = `{"ready":true,"state":"empty"}`
 	bodyDegraded = `{"ready":true,"state":"degraded"}`
+	// slowSets is a source that has not answered in the tests of the first pull.
+	slowSets = "slow/sets/"
 )
 
 // fakeStatus is a core status the test changes between the questions.
@@ -59,7 +61,21 @@ func runtimeStatus(snapshot, generation uint64, sets map[string]*flagruntime.Fla
 ) *relaycore.Status {
 	return &relaycore.Status{Bootstrapped: snapshot > 0, Source: relaycore.SourceStatus{Runtime: &flagruntime.Status{
 		Snapshot: snapshot, Generation: generation, FlagSets: sets, Objects: objects,
-	}}}
+	}}, FlagSources: relaycore.FlagSourcesStatus{Data: flagdata.Status{Ready: generation > 0, Generation: generation}}}
+}
+
+// withData sets the flag data of a status.
+func withData(status *relaycore.Status, data *flagdata.Status) *relaycore.Status {
+	status.FlagSources.Data = *data
+
+	return status
+}
+
+// withRound sets the generation of the last round of the engine in a status.
+func withRound(status *relaycore.Status, generation uint64) *relaycore.Status {
+	status.Source.Round.Generation = generation
+
+	return status
 }
 
 func serving() map[string]*flagruntime.FlagSetStatus {
@@ -157,6 +173,40 @@ func TestReadiness(t *testing.T) {
 					wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 			},
 		},
+		{"the first pull ends with a source that has not answered, which is added to the status", []step{
+			{name: "one source is served, the other has not answered", status: withData(
+				runtimeStatus(2, 1, serving(), okObject),
+				&flagdata.Status{
+					Generation: 1,
+					Waiting:    []string{slowSets},
+					Incomplete: []flagdata.IncompleteSource{{Source: slowSets}},
+				},
+			), wantReadyz: 503, wantReadyBod: notReadyWaiting, wantStartz: 200, wantStartBod: bodyStarted},
+			{name: "the start bound passed", status: withData(
+				runtimeStatus(2, 1, serving(), okObject),
+				&flagdata.Status{
+					Ready: true, StartTimedOut: true, Generation: 1,
+					Incomplete: []flagdata.IncompleteSource{{Source: slowSets}},
+				},
+			), wantReadyz: 200, wantReadyBod: bodyDegraded, wantStartz: 200, wantStartBod: bodyStarted},
+			{name: "the source answers", status: runtimeStatus(3, 2, serving(), okObject), wantReadyz: 200,
+				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
+			{name: "a source is added: it is a problem, and the relay stays ready", status: withData(
+				runtimeStatus(3, 2, serving(), okObject),
+				&flagdata.Status{
+					Ready: true, Generation: 2, Waiting: []string{"new/sets/"},
+					Incomplete: []flagdata.IncompleteSource{{Source: "new/sets/"}},
+				},
+			), wantReadyz: 200, wantReadyBod: bodyDegraded, wantStartz: 200, wantStartBod: bodyStarted},
+		}},
+		{"the relay is ready when the engine decided the last generation, applied or not", []step{
+			{name: "the engine has not decided the last generation", status: withData(
+				runtimeStatus(2, 1, serving(), okObject), &flagdata.Status{Ready: true, Generation: 2},
+			), wantReadyz: 503, wantReadyBod: notReadyWaiting, wantStartz: 200, wantStartBod: bodyStarted},
+			{name: "the engine rejected it: the generation before is served", status: withRound(withData(
+				runtimeStatus(2, 1, serving(), okObject), &flagdata.Status{Ready: true, Generation: 2},
+			), 2), wantReadyz: 200, wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
+		}},
 		{"cache directory restore is ready at once", []step{
 			{name: "restored generation", status: runtimeStatus(1, 7, serving(), okObject), wantReadyz: 200,
 				wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
@@ -185,10 +235,12 @@ func TestReadiness(t *testing.T) {
 		{"an event accelerator that is down never makes the relay not ready", []step{
 			{name: "the queue is unreachable", status: &relaycore.Status{
 				Bootstrapped: true, Source: runtimeStatus(2, 1, serving(), okObject).Source,
+				FlagSources: runtimeStatus(2, 1, serving(), okObject).FlagSources,
 				Accelerator: &eventaccel.Status{State: eventaccel.StateUnreachable, ReceiveErrors: 9},
 			}, wantReadyz: 200, wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 			{name: "the accelerator stopped", status: &relaycore.Status{
 				Bootstrapped: true, Source: runtimeStatus(2, 1, serving(), okObject).Source,
+				FlagSources: runtimeStatus(2, 1, serving(), okObject).FlagSources,
 				Accelerator: &eventaccel.Status{State: eventaccel.StateStopped},
 			}, wantReadyz: 200, wantReadyBod: bodyServing, wantStartz: 200, wantStartBod: bodyStarted},
 		}},
@@ -553,6 +605,16 @@ func (rig *v2) tick(tb testing.TB) {
 	rig.settle(tb)
 }
 
+// awaitIncomplete waits until the flag data has taken the failure of a source into its status: the pass of the reader
+// ends before the flag data handles what it sent, so a probe asked at once may still see the state before it.
+func (rig *v2) awaitIncomplete(tb testing.TB) {
+	tb.Helper()
+
+	require.Eventually(tb, func() bool {
+		return len(rig.core.Status().FlagSources.Data.Incomplete) > 0
+	}, waitBound, time.Millisecond, "the failure of the source is not in the status")
+}
+
 func (rig *v2) wantProbe(tb testing.TB, path string, wantCode int, wantBody string) {
 	tb.Helper()
 
@@ -569,9 +631,13 @@ func TestProbes_OutageAfterGoodLoadNeverUnready(t *testing.T) {
 
 	require.NoError(t, os.Rename(rig.dir, rig.dir+".gone"))
 
+	rig.tick(t)
+	rig.awaitIncomplete(t)
+
 	for range 25 {
 		rig.tick(t)
-		rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
+		// the store is down: the relay stays ready and serves what it has, and the body says that a source is not fine
+		rig.wantProbe(t, "/readyz", http.StatusOK, bodyDegraded)
 		rig.wantProbe(t, "/livez", http.StatusOK, `{"live":true}`)
 	}
 
@@ -634,7 +700,8 @@ func TestProbes_CacheDirRestoreWithStoreDownIsReady(t *testing.T) {
 		cacheDir: cacheDir, cold: true, down: true, dir: filepath.Join(t.TempDir(), "down"),
 	})
 	second.awaitGeneration(t, 1)
-	second.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
+	second.awaitIncomplete(t)
+	second.wantProbe(t, "/readyz", http.StatusOK, bodyDegraded)
 	assert.Equal(t, cachestate.RestoreRestored, second.core.Status().Source.State.Restore)
 	assert.Equal(t, uint64(1), second.core.Status().Source.Runtime.Generation)
 }
@@ -701,9 +768,11 @@ func TestInfo_Degraded(t *testing.T) {
 	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
-	// the dates come from the clocks of the stores: the fixture pins the rest
+	// the dates come from the clocks of the stores: the fixture pins the rest, except the two counters of polling rounds
+	// (see roundCounters)
 	info.LatestCacheRefresh, info.Flagsets = nil, nil
 	info.Config.Staleness = model.StalenessInfo{}
+	roundCounters(t, info.Config.FlagSources)
 
 	got, err := jsonv2.Marshal(info, jsonkit.Indented("  "))
 	require.NoError(t, err)
@@ -906,4 +975,18 @@ func TestInfo_LostClaimIsListed(t *testing.T) {
 	raw, err := jsonv2.Marshal(info, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), tenantKey, "an API key is never in /info")
+}
+
+// roundCounters takes the two counters of polling rounds, passes and passesSeen, out of the comparison of an /info
+// fixture, and asserts what holds whatever the scheduling: the flag data handled the end of every pass (equal) and a
+// pass ended (not zero). Their values depend on how many rounds the reader ran when the test asked. No other field is
+// touched: the state, the sources, the counts of flag sets and flags and the generation stay exact.
+func roundCounters(t *testing.T, sources *model.FlagSourceInfo) {
+	t.Helper()
+
+	require.NotNil(t, sources)
+	assert.Equal(t, sources.Passes, sources.PassesSeen, "the end of every pass was handled")
+	assert.Positive(t, sources.Passes)
+
+	sources.Passes, sources.PassesSeen = 0, 0
 }

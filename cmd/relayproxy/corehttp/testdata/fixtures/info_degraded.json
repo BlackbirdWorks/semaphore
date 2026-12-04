@@ -45,9 +45,9 @@
         }
       ],
       "generation": 4,
-      "passes": 4,
+      "passes": 0,
       "failures": 0,
-      "passesSeen": 4,
+      "passesSeen": 0,
       "flagSets": 2,
       "flags": 18
     },

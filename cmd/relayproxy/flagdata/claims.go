@@ -74,7 +74,7 @@ func pick(claimants []*claimant) *picked {
 			got.origins = append(got.origins, claim.unt.origin)
 		}
 
-		if chosen == nil || chosen != claim.unt.cur {
+		if !claim.unt.ghost && (chosen == nil || chosen != claim.unt.cur) {
 			got.invalid = append(
 				got.invalid,
 				Problem{File: claim.unt.label, Reason: claim.reason, KeptPrevious: chosen != nil && !chosen.stub},
@@ -121,6 +121,9 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+
+	// a claim moved only when the generation that holds the move was built
+	c.trackClaims(claimants)
 
 	// the choice is the served state only now that the generation is built
 	next := map[string]*variant{}
@@ -447,4 +450,44 @@ func collectObjects(selected []*variant, origins []string) *collected {
 	}
 
 	return col
+}
+
+// trackClaims notes who serves each claim, and which claims changed hands since the last pass while the first pull is
+// open.
+func (c *Consumer) trackClaims(claimants []*claimant) {
+	now := map[string]claimHolder{}
+
+	for _, claim := range claimants {
+		if claim.unt.ghost || claim.chosen == nil || claim.chosen.stub {
+			continue
+		}
+
+		for _, id := range claimsOfVariant(claim.chosen) {
+			now[id] = claimHolder{file: claim.unt.label, set: claim.chosen.name}
+		}
+	}
+
+	if c.firstPullOpen {
+		for id, holder := range now {
+			if was, ok := c.claimed[id]; ok && was.file != holder.file {
+				c.moves = append(c.moves, claimMove{
+					kind: claimKindOf(id), set: holder.set, from: was.file, to: holder.file,
+				})
+			}
+		}
+	}
+
+	c.claimed = now
+}
+
+// claimKindOf is the words for the kind of a claim identity.
+func claimKindOf(id string) string {
+	switch {
+	case strings.HasPrefix(id, "k\x00"):
+		return "API key"
+	case strings.HasPrefix(id, "p\x00"):
+		return "public flag key"
+	}
+
+	return "name"
 }

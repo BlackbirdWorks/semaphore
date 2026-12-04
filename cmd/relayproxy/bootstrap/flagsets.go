@@ -11,10 +11,10 @@ type FlagSets struct {
 	// in a look: the budget of each source. A source over its budget (or over 1 GiB) is left as it is for that look, and
 	// the other sources go on.
 	MaxObjects *int `json:"maxObjects,omitempty" jsonschema:"minimum=1,default=20000" yaml:"maxObjects,omitempty"`
-	// StartTimeout is how long a relay that starts with no state waits for every source to be listed once. When it is
-	// set and the time is over, the relay becomes ready with the sources that were listed; the flag sets of the others
-	// are not known, so their API keys answer as unknown keys until those sources are listed. Absent, the relay waits
-	// for ever, which is the safe choice for the teams whose bucket is down.
+	// StartTimeout is how long a starting relay waits for every source to report once (listed, or failed) before it
+	// turns ready. Every flag set is served as soon as its own source has loaded; the wait only decides when /readyz
+	// says ready. When the time is over the relay is ready, the sources that have not answered show as problems in the
+	// status, and their flag sets are served when they load. It must be positive; the default is one minute.
 	StartTimeout *Duration `json:"startTimeout,omitempty" yaml:"startTimeout,omitempty"`
 	// EventAccelerator makes the relay look at the sources as soon as an S3 notification says that something changed;
 	// it is off when absent. The polling at pollInterval stays, whatever the queue does.

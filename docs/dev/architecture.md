@@ -216,11 +216,35 @@ What a source (polling or push) must do for the consumer to be right:
 - **`Incomplete` isolates a place.** A place that could not be listed (down, throttled, denied, too many keys) is named
   in `Incomplete` and is not in `Present`. The consumer leaves every flag set file of that place exactly as it is: not
   gone, no claim released, last good version kept. The other places are applied. A source sends nothing for a place it
-  did not look at in this pass, and a pass in which no place could be listed is not sent at all.
+  did not look at in this pass. A pass in which no place could be listed still sends the end of a pass with the place in
+  `Incomplete`: for a lane that had not ended one, that is its first report.
 - **No pass number.** The consumer counts the passes that it saw itself; an event has no pass number, because a source
   that restarts would begin again.
-- **Readiness.** A start with no state restored from the cache directory applies nothing until a pass has an empty
-  `Incomplete`: a relay never starts answering `401` for a team whose source was down at the start.
+- **Start-up and readiness.** Every pass end is applied, the first one included: a flag set is served as soon as its own
+  source has loaded, and sources never wait for each other.
+  - **First pull.** It is complete when no place is in `Pass.Waiting` (the places whose lane has not ended its first
+    look, loaded or failed), or when the start bound passes. A restored state is served at once and is no first pull: the disk may be partial. The
+    consumer reports it as `Status.Ready`, and `/readyz` is ready when it is true and the engine decided the generation
+    that the consumer made (applied or rejected). Ready never goes back.
+  - **Start bound.** `flagSets.startTimeout` (default one minute) is the deadline of a `context.WithTimeout` that
+    `Consumer.Run` derives from its own context: no timer, no stored deadline. The consumer ends it when the first pull
+    is complete, and a cancelled run leaves no goroutine.
+  - **A place that has not reported** is in `Pass.Waiting` and in `Pass.Incomplete`: the status names it (`waitingFor`,
+    `incompleteSources`) and `/readyz` says `degraded`. A lane whose first pass fails sends the end of a pass too, so
+    a failure counts as a report.
+  - **Ownership at start.** Which source reads a flag set file is decided by the order of the sources and by which
+    prefix contains the file, never by which lane answers first, so a later source never serves a file that an earlier
+    one may own. A claim between two different files (one name or API key) is decided by rank at each pass end, as on a
+    running relay: when the later source loads first, its file is served, and when the earlier one loads the key moves
+    to it once, with one generation per move.
+  - **A restored state** is served at once. The ids of the restored flag sets are kept until a source confirms them
+    (`Status.Unconfirmed`). A restored flag set stays only while a place of one of its connections cannot be listed; it
+    goes when that place lists without it, or when every place is listed. Only restored flag sets stay this way: a file
+    that this process served and that a place reports gone is gone at once.
+  - **Cache writes.** `publish` hands a generation to the cache directory only when no place is waiting, so a partial
+    generation is never saved; it is served all the same.
+  - **Claim moves.** While the first pull is open, a name, API key or public flag key that moves to the file of an
+    earlier source is logged once (the flag set and the files, never a key) and counted in `Status.ClaimMoves`.
 
 Rules of the contract:
 
@@ -285,8 +309,8 @@ Nothing is stored on disk and no memory of the process decides a claim.
 - **Public flag keys of a stub.** The flag keys of a public flag set are in its flag files, so a stub claims its name
   only.
 - **Transient failure of the flag set file itself.** Never read: unknown claims. The source sends no event for it and
-  puts its place in `Pass.Incomplete`; nothing of that source changes, and a start with no state is not ready until a
-  pass lists every source and reads every file once. Read before: `Unreadable` with a transient reason and no bytes,
+  puts its place in `Pass.Incomplete`; nothing of that source changes, and the source is a problem in the status until a
+  pass reads the file; the first look of the source has ended, so the first pull does not wait for it. Read before: `Unreadable` with a transient reason and no bytes,
   the consumer keeps its claims and last good version, and the other flag sets are not touched.
 - **Definitive failure of the flag set file itself** (not found, refused, too large, empty, not a flag set file): no
   claims, listed as invalid, blocks nothing.
