@@ -199,6 +199,13 @@ func (s *Store) Commit(ctx context.Context, commit *segmentadmin.Commit) (segmen
 	return result, fell, nil
 }
 
+// isUnknownCommand tells whether a server error says that the command does not exist (an old server without
+// UNLINK). go-redis types the reply error ([redis.Error]) and strips the "ERR " some servers add; the reply has no
+// code for it, so the text after that prefix is the only signal.
+func isUnknownCommand(err error) bool {
+	return redis.HasErrorPrefix(err, "unknown command")
+}
+
 // Unlink implements [segmentadmin.Store].
 func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
 	var (
@@ -208,7 +215,7 @@ func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error)
 
 	for _, key := range keys {
 		count, err := s.client.Unlink(ctx, key).Result()
-		if segmentadmin.IsUnknownCommand(err) {
+		if isUnknownCommand(err) {
 			fell = true
 			count, err = s.client.Del(ctx, key).Result()
 		}

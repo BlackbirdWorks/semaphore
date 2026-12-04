@@ -10,7 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
-var _ Service = (*ServiceImpl)(nil)
+var _ Service = (*Dispatcher)(nil)
 
 // Service dispatches flag change notifications to the notifiers.
 type Service interface {
@@ -18,15 +18,15 @@ type Service interface {
 	Notify(oldCache, newCache map[string]flagdef.Flag, log *slog.Logger)
 }
 
-// ServiceImpl is the default Service implementation.
-type ServiceImpl struct {
+// Dispatcher is the default Service implementation.
+type Dispatcher struct {
 	waitGroup *sync.WaitGroup
 	Notifiers []notifier.Notifier
 }
 
-// NewService returns a notification service that sends flag changes to the notifiers.
-func NewService(notifiers []notifier.Notifier) *ServiceImpl {
-	return &ServiceImpl{
+// NewDispatcher returns a notification service that sends flag changes to the notifiers.
+func NewDispatcher(notifiers []notifier.Notifier) *Dispatcher {
+	return &Dispatcher{
 		Notifiers: notifiers,
 		waitGroup: &sync.WaitGroup{},
 	}
@@ -36,7 +36,7 @@ func NewService(notifiers []notifier.Notifier) *ServiceImpl {
 // oldCache is the old cache of the flags.
 // newCache is the new cache of the flags.
 // log is the logger to use.
-func (c *ServiceImpl) Notify(oldCache, newCache map[string]flagdef.Flag, log *slog.Logger) {
+func (c *Dispatcher) Notify(oldCache, newCache map[string]flagdef.Flag, log *slog.Logger) {
 	diff := c.getDifferences(oldCache, newCache)
 	if diff.HasDiff() {
 		for _, n := range c.Notifiers {
@@ -49,7 +49,7 @@ func (c *ServiceImpl) Notify(oldCache, newCache map[string]flagdef.Flag, log *sl
 
 				err := notif.Notify(diff)
 				if err != nil {
-					log.Error("error while calling the notifier", slog.Any("error", err.Error()))
+					log.Error("error while calling the notifier", slog.Any("error", err))
 				}
 			}()
 		}
@@ -57,12 +57,12 @@ func (c *ServiceImpl) Notify(oldCache, newCache map[string]flagdef.Flag, log *sl
 }
 
 // Close stops the notification service.
-func (c *ServiceImpl) Close() {
+func (c *Dispatcher) Close() {
 	c.waitGroup.Wait()
 }
 
 // getDifferences is checking what are the difference in the updated cache.
-func (*ServiceImpl) getDifferences(
+func (*Dispatcher) getDifferences(
 	oldCache, newCache map[string]flagdef.Flag) notifier.DiffCache {
 	diff := notifier.DiffCache{
 		Deleted: map[string]flagdef.Flag{},

@@ -331,7 +331,7 @@ func listenerServer(t *testing.T, opsPort int, logger *slog.Logger) api.Server {
 
 	return newTestServer(t, conf, &service.Services{
 		Metrics:          metrics,
-		WebsocketService: stream.NewWebsocketService(),
+		WebsocketService: stream.NewWebsocketBroker(),
 		MonitoringService: &probeService{
 			mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
 		},
@@ -387,7 +387,7 @@ func routesServer(t *testing.T, conf opsConfig) api.Server {
 	cfg.flags = newDefaultFlags(t, nil)
 
 	return newTestServer(t, cfg, &service.Services{
-		Metrics: metrics, WebsocketService: stream.NewWebsocketService(), MonitoringService: monitoring,
+		Metrics: metrics, WebsocketService: stream.NewWebsocketBroker(), MonitoringService: monitoring,
 	}, newTestLogger(t).Slog)
 }
 
@@ -625,7 +625,7 @@ func TestServer_OpsListener(t *testing.T) {
 			wantStatus: http.StatusUnauthorized, onOps: true,
 		},
 		{
-			name: "ofrep bulk", method: http.MethodPost, path: "/ofrep/v1/evaluate/flags",
+			name: "ofrep bulk", method: http.MethodPost, path: bulkPath,
 			wantStatus: http.StatusUnauthorized,
 		},
 		{

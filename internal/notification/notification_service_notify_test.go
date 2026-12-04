@@ -44,7 +44,7 @@ func TestNotificationServiceNotify(t *testing.T) {
 			t.Parallel()
 			handler := slogassert.New(t, slog.LevelDebug, nil)
 			mockNotifier := &notifierMock{err: tt.notifierErr}
-			c := notification.NewService([]notifier.Notifier{mockNotifier})
+			c := notification.NewDispatcher([]notifier.Notifier{mockNotifier})
 
 			c.Notify(tt.oldCache, tt.newCache, slog.New(handler))
 			c.Close() // waits for the notifier goroutines

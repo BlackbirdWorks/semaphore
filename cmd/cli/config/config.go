@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"reflect"
-	"strings"
 
 	"github.com/alecthomas/kong"
 
@@ -156,7 +155,7 @@ func handleParseError(err error, args []string, streams *helper.Streams) error {
 		return fmt.Errorf("%w: %w", helper.ErrUsage, err)
 	}
 
-	if parseErr.Context.Selected() == nil && strings.HasPrefix(parseErr.Error(), "expected one of ") {
+	if parseErr.Context.Selected() == nil && helper.IsMissingSubcommand(parseErr) {
 		return parseErr.Context.PrintUsage(false) //nolint:wrapcheck // PrintUsage writes directly to stdout
 	}
 

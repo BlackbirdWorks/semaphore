@@ -23,7 +23,7 @@ import (
 func BenchmarkWebsocketBroadcast(b *testing.B) {
 	for _, clients := range []int{1, 100, 1000, 10000} {
 		b.Run("clients="+strconv.Itoa(clients), func(b *testing.B) {
-			svc := stream.NewWebsocketService()
+			svc := stream.NewWebsocketBroker()
 
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 

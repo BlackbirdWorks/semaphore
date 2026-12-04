@@ -170,10 +170,12 @@ func (d *decodeError) isDateError() bool {
 		return true
 	}
 
-	_, isToml := errors.AsType[*toml.DecodeError](d.err)
+	// go-toml reports a bad date as a [toml.DecodeError] with a message and no kind, sentinel or wrapped error (the
+	// [time.ParseError] above is for the other formats), so the message is the only signal as of v2.4.
+	decodeErr, isToml := errors.AsType[*toml.DecodeError](d.err)
 
-	return isToml && (strings.Contains(d.err.Error(), "parsing time") ||
-		strings.Contains(d.err.Error(), "dates are expected to have the format"))
+	return isToml && (strings.Contains(decodeErr.Error(), "parsing time") ||
+		strings.Contains(decodeErr.Error(), "dates are expected to have the format"))
 }
 
 // maxPath is the longest field path, in characters, that a message repeats.

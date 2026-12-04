@@ -3,5 +3,6 @@ Content-Type: application/json
 Vary: Origin
 X-Gofeatureflag-Version: v0.0.0-fixture
 X-Semaphore-Version: v0.0.0-fixture
+X-Content-Type-Options: nosniff
 ---
 "{\"errorCode\":\"INVALID_REQUEST\",\"errorDetails\":\"impossible to read request body: code=400, message=Bad Request, err=jsontext: unexpected EOF after offset 1\"}\n"

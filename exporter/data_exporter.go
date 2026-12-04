@@ -25,29 +25,6 @@ const (
 	defaultMaxEventInMemory = int64(100000)
 )
 
-// DataExporter is an exporter that receives the evaluation events of type T.
-type DataExporter[T ExportableEvent] interface {
-	// Start is launching the ticker to periodically flush the data
-	Start()
-	// Stop stops the ticker, waits for the periodic flush and flushes the data one last time, all within ctx. When
-	// ctx ends first it cancels the flushes in progress (the context of their Export call), abandons what it did
-	// not send and returns an error that wraps the cause of ctx.
-	Stop(ctx context.Context) error
-	// Flush is sending the data to the exporter
-	Flush(ctx context.Context)
-	// IsBulk return false if we should directly send the data as soon as it is produce
-	IsBulk() bool
-	// GetConsumerID return the consumer ID used in the event store
-	GetConsumerID() string
-	// GetMaxEventInMemory return the maximum number of event you keep in the cache before calling Flush()
-	GetMaxEventInMemory() int64
-	// FlushQueue is Flush that returns the error of the flush (the manager uses it to back off). The context of the
-	// Export call ends with ctx and with the abort of [DataExporter.Stop].
-	FlushQueue(ctx context.Context) error
-}
-
-var _ DataExporter[*FeatureEvent] = (*dataExporterImpl[*FeatureEvent])(nil)
-
 // Config is the configuration of an exporter.
 type Config struct {
 	Exporter Exporter
@@ -74,7 +51,9 @@ type Config struct {
 	MaxFlushBackoff time.Duration
 }
 
-type dataExporterImpl[T ExportableEvent] struct {
+// DataExporter receives the events of type T from the shared event store and flushes them to one exporter, every
+// flush interval and when the exporter holds enough events.
+type DataExporter[T ExportableEvent] struct {
 	eventStore EventStore[T]
 	logger     *slog.Logger
 	daemonChan chan struct{}
@@ -100,7 +79,7 @@ type dataExporterImpl[T ExportableEvent] struct {
 // NewDataExporter create a new DataExporter with the given exporter and his consumer information to consume the data
 // from the shared event store.
 func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
-	eventStore EventStore[T], logger *slog.Logger) DataExporter[T] {
+	eventStore EventStore[T], logger *slog.Logger) *DataExporter[T] {
 	if exporter.FlushInterval == 0 {
 		exporter.FlushInterval = defaultFlushInterval
 	}
@@ -109,7 +88,7 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 		exporter.MaxEventInMemory = defaultMaxEventInMemory
 	}
 
-	return &dataExporterImpl[T]{
+	return &DataExporter[T]{
 		consumerID: consumerID,
 		eventStore: eventStore,
 		logger:     nilguard.LoggerOrDiscard(logger).With(slog.String(componentKey, componentExporter)),
@@ -121,7 +100,7 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 
 // Start is launching the ticker to periodically flush the data
 // If we have a live exporter we don't start the daemon.
-func (d *dataExporterImpl[T]) Start() {
+func (d *DataExporter[T]) Start() {
 	// we don't start the daemon if we are not in bulk mode
 	if !d.IsBulk() {
 		return
@@ -168,7 +147,7 @@ func (d *dataExporterImpl[T]) Start() {
 // the exporter can follow it, so the exporter can be closed. When ctx ends first Stop cancels the flushes in progress
 // (the context of their Export call; an exporter that ignores it keeps its goroutine until the call returns), flushes
 // nothing more and returns the error. It is safe to call it several times.
-func (d *dataExporterImpl[T]) Stop(ctx context.Context) error {
+func (d *DataExporter[T]) Stop(ctx context.Context) error {
 	// we don't start the daemon if we are not in bulk mode
 	if !d.IsBulk() {
 		return d.flushLast(ctx)
@@ -196,7 +175,7 @@ func (d *dataExporterImpl[T]) Stop(ctx context.Context) error {
 }
 
 // flushLast is the last flush of Stop; a context that has ended sends nothing.
-func (d *dataExporterImpl[T]) flushLast(ctx context.Context) error {
+func (d *DataExporter[T]) flushLast(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return d.abandon(ctx, fmt.Errorf("the last flush did not run: %w", context.Cause(ctx)))
 	}
@@ -221,7 +200,7 @@ func (d *dataExporterImpl[T]) flushLast(ctx context.Context) error {
 }
 
 // abandon cancels the flushes in progress when ctx ended, and returns err.
-func (d *dataExporterImpl[T]) abandon(ctx context.Context, err error) error {
+func (d *DataExporter[T]) abandon(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		d.flights.abort(context.Cause(ctx))
 	}
@@ -230,12 +209,12 @@ func (d *dataExporterImpl[T]) abandon(ctx context.Context, err error) error {
 }
 
 // Flush is sending the data to the exporter.
-func (d *dataExporterImpl[T]) Flush(ctx context.Context) {
+func (d *DataExporter[T]) Flush(ctx context.Context) {
 	_ = d.FlushQueue(ctx)
 }
 
 // FlushQueue is Flush, it also returns the error of the flush (the manager uses it to back off).
-func (d *dataExporterImpl[T]) FlushQueue(ctx context.Context) error {
+func (d *DataExporter[T]) FlushQueue(ctx context.Context) error {
 	store := d.eventStore
 
 	// the flush is a flight: the abort of Stop cancels it, and with it the context that the exporter gets
@@ -280,22 +259,22 @@ func (d *dataExporterImpl[T]) FlushQueue(ctx context.Context) error {
 }
 
 // IsBulk return false if we should directly send the data as soon as it is produce.
-func (d *dataExporterImpl[T]) IsBulk() bool {
+func (d *DataExporter[T]) IsBulk() bool {
 	return d.exporter.Exporter.IsBulk()
 }
 
 // GetConsumerID return the consumer ID used in the event store.
-func (d *dataExporterImpl[T]) GetConsumerID() string {
+func (d *DataExporter[T]) GetConsumerID() string {
 	return d.consumerID
 }
 
 // GetMaxEventInMemory return the maximum number of event you keep in the cache before calling Flush().
-func (d *dataExporterImpl[T]) GetMaxEventInMemory() int64 {
+func (d *DataExporter[T]) GetMaxEventInMemory() int64 {
 	return d.exporter.MaxEventInMemory
 }
 
 // sendEvents is sending the events to the exporter.
-func (d *dataExporterImpl[T]) sendEvents(ctx context.Context, events []T) error {
+func (d *DataExporter[T]) sendEvents(ctx context.Context, events []T) error {
 	if len(events) == 0 {
 		return nil
 	}

@@ -1,6 +1,6 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://github.com/blackbirdworks/semaphore/internal/relay/flagsource/set-file",
+    "$id": "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/flagsetfile-schema.json",
     "$ref": "#/$defs/SetFile",
     "$defs": {
         "Entry": {

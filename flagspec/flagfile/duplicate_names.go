@@ -237,7 +237,10 @@ func tomlDuplicate(data []byte) []FlagError {
 		return nil
 	}
 
-	if !strings.Contains(err.Error(), "already defined") && !strings.Contains(err.Error(), "already exists") {
+	// go-toml reports a repeated name as a [toml.DecodeError] with a message and no kind, sentinel or wrapped error,
+	// so the message (the only signal as of v2.4) tells it from every other decode failure.
+	message := decodeErr.Error()
+	if !strings.Contains(message, "already defined") && !strings.Contains(message, "already exists") {
 		return nil
 	}
 
