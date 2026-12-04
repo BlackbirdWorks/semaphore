@@ -96,6 +96,41 @@ func TestProxy_ForwardsBothWays(t *testing.T) {
 	assert.Equal(t, "ping\n", got)
 }
 
+// A delay is latency, not a rate: a chunk that arrives while another one is held waits for its own delay, not for the
+// end of the other one. With a forwarder that sleeps inline the second request waits for the first one's hold and then
+// for its own, in each direction (about three delays in all, against two).
+func TestProxy_DelayIsLatencyNotARate(t *testing.T) {
+	t.Parallel()
+
+	const delay = 400 * time.Millisecond
+
+	proxy := startProxy(t)
+	proxy.SetDelay(delay)
+
+	conn := dial(t, proxy)
+	reader := bufio.NewReader(conn)
+
+	_, err := conn.Write([]byte("first\n"))
+	require.NoError(t, err)
+
+	// the first chunk is held by the proxy now; the second one arrives a fraction of the delay later
+	<-time.After(delay / 8)
+
+	start := time.Now()
+	_, err = conn.Write([]byte("second\n"))
+	require.NoError(t, err)
+
+	first, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "first\n", first)
+
+	second, err := reader.ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, "second\n", second)
+
+	assert.Less(t, time.Since(start), delay*5/2, "the second request is held for its own delay in each direction")
+}
+
 func TestProxy_DelayHoldsEveryDirection(t *testing.T) {
 	t.Parallel()
 

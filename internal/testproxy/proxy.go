@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,6 +15,8 @@ import (
 const (
 	dialTimeout = 2 * time.Second
 	chunkSize   = 32 * 1024
+	// queueDepth is how many chunks wait for their time in one direction before the reader waits too.
+	queueDepth = 1024
 )
 
 // Proxy forwards the connections that reach Addr to the target.
@@ -171,34 +174,71 @@ func (p *Proxy) accept() {
 	}
 }
 
-// pump copies src to dst chunk by chunk, holding each chunk for the current delay, and closes both ends at the end.
-func (p *Proxy) pump(dst, src net.Conn) {
-	defer func() {
-		_ = dst.Close()
-		_ = src.Close()
+// held is a chunk that waits for its time: due is zero when no delay was set when it was read.
+type held struct {
+	due  time.Time
+	data []byte
+}
 
-		p.untrack(dst, src)
-	}()
+// pump copies src to dst chunk by chunk, and closes both ends at the end. Each chunk is held for the delay that was
+// set when it was read, counted from the moment it was read: a chunk that arrives while another one waits is not
+// queued behind that wait, as it would not be on a real network, where a delay is latency and not a rate.
+func (p *Proxy) pump(dst, src net.Conn) {
+	queue := make(chan held, queueDepth)
+	stopped := make(chan struct{})
+
+	p.wg.Go(func() {
+		defer func() {
+			close(stopped)
+
+			_ = dst.Close()
+			_ = src.Close()
+
+			p.untrack(dst, src)
+		}()
+
+		p.forward(dst, queue)
+	})
+
+	defer close(queue)
 
 	buf := make([]byte, chunkSize)
 
 	for {
 		read, err := src.Read(buf)
 		if read > 0 {
+			chunk := held{data: slices.Clone(buf[:read])}
 			if wait := time.Duration(p.delay.Load()); wait > 0 {
-				select {
-				case <-time.After(wait):
-				case <-p.done:
-					return
-				}
+				chunk.due = time.Now().Add(wait)
 			}
 
-			_, werr := dst.Write(buf[:read])
-			if werr != nil {
+			select {
+			case queue <- chunk:
+			case <-stopped:
+				return
+			case <-p.done:
 				return
 			}
 		}
 
+		if err != nil {
+			return
+		}
+	}
+}
+
+// forward writes the chunks of the queue to dst, each one when it is due, until the queue is closed and empty.
+func (p *Proxy) forward(dst net.Conn, queue <-chan held) {
+	for chunk := range queue {
+		if wait := time.Until(chunk.due); !chunk.due.IsZero() && wait > 0 {
+			select {
+			case <-time.After(wait):
+			case <-p.done:
+				return
+			}
+		}
+
+		_, err := dst.Write(chunk.data)
 		if err != nil {
 			return
 		}
