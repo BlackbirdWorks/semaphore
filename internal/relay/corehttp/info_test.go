@@ -612,3 +612,25 @@ semaphore_config_unknown_fields{kind="segments"} 0
 	))
 	assert.Equal(t, 2, strings.Count(logs.all(), `msg="unknown fields cleared in flag files and segments files"`))
 }
+
+// The warnings of an object are counted in /info, as the rejected flags are; none shows nothing.
+func TestInfo_ObjectWarnings(t *testing.T) {
+	t.Parallel()
+
+	warnings := []flagruntime.FlagWarning{{Flag: "x", Reason: "experimentation: ends before it starts"}, {Flag: "y"}}
+	objects := map[string]*flagruntime.ObjectStatus{
+		usedName:   {Name: usedName, Kind: kindFlags, State: flagruntime.ObjectOK, Warnings: warnings},
+		unusedName: {Name: unusedName, Kind: kindFlags, State: flagruntime.ObjectOK},
+	}
+
+	status := relaycore.Status{Source: relaycore.SourceStatus{Runtime: &flagruntime.Status{Objects: objects}}}
+
+	got := infoOfStatus(t, &status)
+	counts := map[string]int{}
+
+	for _, obj := range got.Objects {
+		counts[obj.Name] = obj.Warnings
+	}
+
+	assert.Equal(t, map[string]int{usedName: 2, unusedName: 0}, counts)
+}

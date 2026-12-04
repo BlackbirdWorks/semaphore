@@ -1,7 +1,6 @@
 package flagdef
 
 import (
-	"log/slog"
 	"slices"
 	"strconv"
 	"time"
@@ -18,37 +17,40 @@ type ExperimentationRollout struct {
 }
 
 // endsBeforeItStarts reports a window that no instant is inside of: the end is before the start. GO Feature Flag
-// accepts such a window and never has the flag active inside it, so it is a warning, never a refusal.
+// accepts such a window (it has no check of it) and never has the flag active inside it, so it is a warning, never a refusal.
 func (e *ExperimentationRollout) endsBeforeItStarts() bool {
 	return e != nil && e.Start != nil && e.End != nil && e.End.Before(*e.Start)
 }
 
-// warnExperimentationWindows logs a warning for each time setting of the flag that has no effect the way it was meant:
-// an experimentation window whose end is before its start, which no instant is inside of, and a scheduled step without
-// a date, which never applies. The window is the one the flag has after the steps of each instant: the steps are merged
-// in date order, the way the engine applies them (steps with the same date apply together), so a step that sets only a
-// start or only an end is checked against the ends it inherits. The flag is still accepted, as GO Feature Flag
-// accepts it.
-func (s *Service) warnExperimentationWindows(flag *InternalFlag) {
+// Warnings lists what is wrong with the time settings of the flag, although it is accepted as GO Feature Flag accepts
+// it: an experimentation window whose end is before its start (no instant is inside of it, so the flag serves its
+// default value all the time) and a scheduled step without a date (it never applies). The window is the one the flag
+// has after the steps of each instant: the steps are merged in date order, the way the engine applies them (steps with
+// the same date apply together), so a step that sets only a start or only an end is checked against the ends it
+// inherits. The texts hold no flag content: only the settings of the time window. The list is empty for a flag with no
+// such problem; it is read when the status of a loaded flag file is built, so it is reported once for each change of
+// the file and never logged again at each reload.
+func (f *InternalFlag) Warnings() []string {
+	var out []string
+
 	effective := ExperimentationRollout{}
 
-	if flag.Experimentation != nil {
-		effective = *flag.Experimentation
+	if f.Experimentation != nil {
+		effective = *f.Experimentation
 	}
 
-	s.warnReversedWindow("experimentation", flag.Experimentation)
+	out = appendReversedWindow(out, "experimentation", f.Experimentation)
 
-	if flag.Scheduled == nil {
-		return
+	if f.Scheduled == nil {
+		return out
 	}
 
-	steps := *flag.Scheduled
+	steps := *f.Scheduled
 	order := make([]int, 0, len(steps))
 
 	for i := range steps {
 		if steps[i].Date == nil {
-			s.logger.Warn("the scheduled step has no date: it never applies",
-				slog.String("where", "scheduledRollout["+strconv.Itoa(i)+"]"))
+			out = append(out, "scheduledRollout["+strconv.Itoa(i)+"]: the step has no date: it never applies")
 
 			continue
 		}
@@ -65,11 +67,13 @@ func (s *Service) warnExperimentationWindows(flag *InternalFlag) {
 		}
 
 		if touched := mergeWindows(&effective, steps, order[start:end]); touched >= 0 {
-			s.warnReversedWindow("scheduledRollout["+strconv.Itoa(touched)+"].experimentation", &effective)
+			out = appendReversedWindow(out, "scheduledRollout["+strconv.Itoa(touched)+"].experimentation", &effective)
 		}
 
 		start = end
 	}
+
+	return out
 }
 
 // mergeWindows merges the experimentation of the steps (indexes into steps, in apply order) into the window, and
@@ -97,15 +101,12 @@ func mergeWindows(window *ExperimentationRollout, steps []ScheduledStep, group [
 	return touched
 }
 
-// warnReversedWindow logs a window whose end is before its start.
-func (s *Service) warnReversedWindow(where string, window *ExperimentationRollout) {
+// appendReversedWindow adds the text of a window whose end is before its start.
+func appendReversedWindow(out []string, where string, window *ExperimentationRollout) []string {
 	if !window.endsBeforeItStarts() {
-		return
+		return out
 	}
 
-	s.logger.Warn("the experimentation ends before it starts: no instant is inside the window",
-		slog.String("where", where),
-		slog.Time("start", *window.Start),
-		slog.Time("end", *window.End),
-	)
+	return append(out, where+": the experimentation ends ("+window.End.UTC().Format(time.RFC3339)+
+		") before it starts ("+window.Start.UTC().Format(time.RFC3339)+"): no instant is inside the window")
 }
