@@ -12,7 +12,7 @@ var (
 	ErrNoFlagSets = bootstrap.ErrNoFlagSets
 	// ErrUnknownConnection is returned when a section names a connection that the file does not define.
 	ErrUnknownConnection = errors.New("unknown connection")
-	// ErrAcceleratorNeedsS3 is returned when the event accelerator is set and the control plane is not an S3 bucket.
+	// ErrAcceleratorNeedsS3 is returned when the event accelerator is set and the flag source is not an S3 bucket.
 	ErrAcceleratorNeedsS3 = errors.New("the event accelerator needs an s3 source")
 	// ErrNilConfig is returned when no bootstrap configuration is given.
 	ErrNilConfig = errors.New("no bootstrap configuration")

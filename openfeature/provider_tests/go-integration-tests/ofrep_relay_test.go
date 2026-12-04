@@ -157,33 +157,42 @@ func runOFREPRelay(t *testing.T, cfgPath, baseURL, opsURL string) error {
 		case <-time.After(ofrepReadyTick):
 			// /readyz answers for this process only once it logged the addresses it listens on (another process may
 			// hold a port this one failed to bind), and it is still running
-			logged := output.String()
-			if !strings.Contains(logged, `"address":"`+strings.TrimPrefix(baseURL, "http://")+`"`) ||
-				!strings.Contains(logged, `"address":"`+strings.TrimPrefix(opsURL, "http://")+`"`) {
+			if !ofrepListening(output.String(), baseURL, opsURL) || !ofrepReady(t, client, opsURL) {
 				continue
 			}
 
-			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, opsURL+"/readyz", http.NoBody)
-			require.NoError(t, err)
-
-			resp, err := client.Do(req)
-			if err == nil {
-				_ = resp.Body.Close()
-
-				if resp.StatusCode == http.StatusOK {
-					select {
-					case <-exited:
-						return fmt.Errorf(
-							"relay exited before it was ready: %w",
-							ofrepRelayExitError{output: output.String()},
-						)
-					default:
-						return nil
-					}
-				}
+			select {
+			case <-exited:
+				return fmt.Errorf("relay exited before it was ready: %w", ofrepRelayExitError{output: output.String()})
+			default:
+				return nil
 			}
 		}
 	}
+}
+
+// ofrepListening tells that the log of the process holds the addresses of both listeners: /readyz answers for this
+// process only once it logged them (another process may hold a port this one failed to bind).
+func ofrepListening(logged, baseURL, opsURL string) bool {
+	return strings.Contains(logged, `"address":"`+strings.TrimPrefix(baseURL, "http://")+`"`) &&
+		strings.Contains(logged, `"address":"`+strings.TrimPrefix(opsURL, "http://")+`"`)
+}
+
+// ofrepReady asks /readyz of the ops listener and tells whether it answered 200.
+func ofrepReady(t *testing.T, client *http.Client, opsURL string) bool {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, opsURL+"/readyz", http.NoBody)
+	require.NoError(t, err)
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+
+	_ = resp.Body.Close()
+
+	return resp.StatusCode == http.StatusOK
 }
 
 type ofrepRelayExitError struct{ output string }

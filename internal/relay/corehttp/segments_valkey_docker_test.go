@@ -820,8 +820,6 @@ func awaitFlag(t *testing.T, rig *v2, flag string, wantMember bool, msg string) 
 func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 	t.Parallel()
 
-	allFlags := []string{flagSet, flagKeys, flagUnknown, flagSnap}
-
 	for _, acl := range aclCases() {
 		t.Run(acl.kind, func(t *testing.T) {
 			t.Parallel()
@@ -838,38 +836,7 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 			}
 
 			// a failure names the commands that the store refused
-			t.Cleanup(func() {
-				if !t.Failed() {
-					return
-				}
-
-				entries, err := store.client.Do(context.Background(), store.client.B().Arbitrary("ACL", "LOG").Build()).
-					ToArray()
-				if err != nil {
-					t.Logf("ACL LOG: %v", err)
-
-					return
-				}
-
-				t.Logf("ACL LOG has %d entries", len(entries))
-
-				for i := range entries {
-					entry := entries[i]
-					fields, _ := entry.AsMap()
-					object, user := fields["object"], fields["username"]
-					objectText, _ := object.ToString()
-					userText, _ := user.ToString()
-					t.Logf("denied for %s: %s", userText, objectText)
-				}
-			})
-
-			grant := func(tb testing.TB, user string, commands []string) {
-				tb.Helper()
-
-				args := append([]string{user, "on", ">pw", "~*", "-@all"}, commands...)
-				cmd := store.client.B().Arbitrary("ACL", "SETUSER").Args(args...).Build()
-				require.NoError(tb, store.client.Do(tb.Context(), cmd).Error())
-			}
+			t.Cleanup(func() { logACLDenials(t, store) })
 
 			t.Run("the line is on the page", func(t *testing.T) {
 				t.Parallel()
@@ -887,65 +854,120 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 			t.Run("the line is sufficient", func(t *testing.T) {
 				t.Parallel()
 
-				grant(t, "relay", acl.line)
+				grantACL(t, store, "relay", acl.line)
 
 				rig := aclRig(t, store, acl.kind, "relay", "pw")
 
-				for _, flag := range allFlags {
+				for _, flag := range aclAllFlags() {
 					awaitFlag(t, rig, flag, true, flag+" works with the documented line")
 				}
 
 				rig.awaitReady(t)
 
-				// the user cannot write, and can read what the line says
-				for cmd, wantOK := range map[string][]string{
-					"SET aud x": nil, "SADD aud x": nil, "DEL aud": nil, "FLUSHALL": nil, "CONFIG GET *": nil,
-					"SMISMEMBER aud alice": {"OK"}, "GET snap-version": {"OK"},
-				} {
-					fields := strings.Fields(cmd)
-					res, err := store.client.Do(
-						t.Context(),
-						store.client.B().
-							Arbitrary("ACL", "DRYRUN").
-							Args("relay", fields[0]).
-							Args(fields[1:]...).
-							Build(),
-					).ToString()
-					require.NoError(t, err, cmd)
-
-					if wantOK != nil {
-						assert.Equal(t, "OK", res, cmd)
-					} else {
-						assert.Contains(t, res, "no permissions", cmd)
-					}
-				}
+				assertRelayCannotWrite(t, store)
 			})
 
 			for _, removed := range acl.line {
 				t.Run("without "+removed, func(t *testing.T) {
 					t.Parallel()
 
-					user := "no-" + strings.TrimPrefix(removed, "+")
-					rest := slices.DeleteFunc(slices.Clone(acl.line), func(c string) bool { return c == removed })
-					grant(t, user, rest)
-
-					rig := aclRig(t, store, acl.kind, user, "pw")
-
-					for _, flag := range acl.needed[removed] {
-						awaitFlag(t, rig, flag, false, flag+" needs "+removed)
-					}
-
-					if len(acl.needed[removed]) == 0 {
-						for _, flag := range allFlags {
-							awaitFlag(t, rig, flag, true, flag+" works without "+removed)
-						}
-					}
-
-					rig.awaitReady(t)
+					runWithoutCommand(t, store, &acl, removed)
 				})
 			}
 		})
 	}
+}
+
+func aclAllFlags() []string { return []string{flagSet, flagKeys, flagUnknown, flagSnap} }
+
+// logACLDenials logs what the store refused when the test failed.
+func logACLDenials(t *testing.T, store *valkeyStore) {
+	t.Helper()
+
+	if !t.Failed() {
+		return
+	}
+
+	entries, err := store.client.Do(context.Background(), store.client.B().Arbitrary("ACL", "LOG").Build()).ToArray()
+	if err != nil {
+		t.Logf("ACL LOG: %v", err)
+
+		return
+	}
+
+	t.Logf("ACL LOG has %d entries", len(entries))
+
+	for i := range entries {
+		fields, _ := entries[i].AsMap()
+		object, user := fields["object"], fields["username"]
+		objectText, _ := object.ToString()
+		userText, _ := user.ToString()
+		t.Logf("denied for %s: %s", userText, objectText)
+	}
+}
+
+// grantACL creates the user with the given commands only.
+func grantACL(tb testing.TB, store *valkeyStore, user string, commands []string) {
+	tb.Helper()
+
+	args := append([]string{user, "on", ">pw", "~*", "-@all"}, commands...)
+	cmd := store.client.B().Arbitrary("ACL", "SETUSER").Args(args...).Build()
+	require.NoError(tb, store.client.Do(tb.Context(), cmd).Error())
+}
+
+// assertRelayCannotWrite checks that the user cannot write, and can read what the line says.
+func assertRelayCannotWrite(t *testing.T, store *valkeyStore) {
+	t.Helper()
+
+	for cmd, wantOK := range map[string][]string{
+		"SET aud x": nil, "SADD aud x": nil, "DEL aud": nil, "FLUSHALL": nil, "CONFIG GET *": nil,
+		"SMISMEMBER aud alice": {"OK"}, "GET snap-version": {"OK"},
+	} {
+		res := aclDryRun(t, store, "relay", cmd)
+
+		if wantOK != nil {
+			assert.Equal(t, "OK", res, cmd)
+		} else {
+			assert.Contains(t, res, "no permissions", cmd)
+		}
+	}
+}
+
+// aclDryRun asks the store whether the user may run the command (ACL DRYRUN).
+func aclDryRun(t *testing.T, store *valkeyStore, user, command string) string {
+	t.Helper()
+
+	fields := strings.Fields(command)
+	res, err := store.client.Do(
+		t.Context(),
+		store.client.B().Arbitrary("ACL", "DRYRUN").Args(user, fields[0]).Args(fields[1:]...).Build(),
+	).ToString()
+	require.NoError(t, err, command)
+
+	return res
+}
+
+// runWithoutCommand takes one command out of the documented line: the flags that need it fail, the rest work.
+func runWithoutCommand(t *testing.T, store *valkeyStore, acl *aclCase, removed string) {
+	t.Helper()
+
+	user := "no-" + strings.TrimPrefix(removed, "+")
+	rest := slices.DeleteFunc(slices.Clone(acl.line), func(c string) bool { return c == removed })
+	grantACL(t, store, user, rest)
+
+	rig := aclRig(t, store, acl.kind, user, "pw")
+
+	for _, flag := range acl.needed[removed] {
+		awaitFlag(t, rig, flag, false, flag+" needs "+removed)
+	}
+
+	if len(acl.needed[removed]) == 0 {
+		for _, flag := range aclAllFlags() {
+			awaitFlag(t, rig, flag, true, flag+" works without "+removed)
+		}
+	}
+
+	rig.awaitReady(t)
 }
 
 // The certificates are valid for a wide fixed window: TLS verification reads the real time, and the test must not

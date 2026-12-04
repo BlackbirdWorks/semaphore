@@ -187,7 +187,7 @@ func (c *CloudConnection) member() any {
 	return nil
 }
 
-// GoogleStorageConnection is a connection of type googleStorage: the objects of the control plane are objects of one
+// GoogleStorageConnection is a connection of type googleStorage: the flag set objects are objects of one
 // Google Cloud Storage bucket, read with generation preconditions.
 type GoogleStorageConnection struct {
 	RequestLimit `yaml:",inline"`
@@ -204,7 +204,7 @@ type GoogleStorageConnection struct {
 	CredentialsJSON Secret `json:"credentialsJson,omitzero" yaml:"credentialsJson,omitempty"`
 }
 
-// AzureBlobStorageConnection is a connection of type azureBlobStorage: the objects of the control plane are blobs of
+// AzureBlobStorageConnection is a connection of type azureBlobStorage: the flag set objects are blobs of
 // one container, read with If-None-Match.
 type AzureBlobStorageConnection struct {
 	RequestLimit `yaml:",inline"`

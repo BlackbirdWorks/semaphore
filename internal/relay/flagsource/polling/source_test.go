@@ -730,15 +730,11 @@ func TestSource_Poll_Tracing(t *testing.T) {
 
 			ended := sink.Ended()
 
-			var parent sdktrace.ReadOnlySpan
+			passes := spansNamed(ended, spanPoll)
 
-			for _, span := range ended {
-				if span.Name() == spanPoll {
-					parent = span
-				}
-			}
+			require.NotEmpty(t, passes, "a pass has a span")
 
-			require.NotNil(t, parent, "a pass has a span")
+			parent := passes[len(passes)-1]
 			assert.Equal(t, trace.SpanKindInternal, parent.SpanKind())
 			assert.False(t, parent.Parent().IsValid(), "the pass is the root of its trace")
 			assert.Equal(t, tt.wantStatus, parent.Status().Code)
@@ -752,20 +748,40 @@ func TestSource_Poll_Tracing(t *testing.T) {
 				assert.Equal(t, "1", attrs["semaphore.flagsource.listed"])
 			}
 
-			requests := 0
-
-			for _, span := range ended {
-				if span.Name() == "store.list" || span.Name() == "store.get" {
-					requests++
-
-					assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID(), "no orphan request")
-					assert.Equal(t, parent.SpanContext().TraceID(), span.SpanContext().TraceID())
-				}
-			}
-
-			assert.Positive(t, requests)
+			assert.Positive(t, requestsUnder(t, ended, parent))
 		})
 	}
+}
+
+// spansNamed are the spans with the name.
+func spansNamed(ended []sdktrace.ReadOnlySpan, name string) []sdktrace.ReadOnlySpan {
+	var found []sdktrace.ReadOnlySpan
+
+	for _, span := range ended {
+		if span.Name() == name {
+			found = append(found, span)
+		}
+	}
+
+	return found
+}
+
+// requestsUnder checks that every store request span is a child of the parent in its trace, and counts them.
+func requestsUnder(t *testing.T, ended []sdktrace.ReadOnlySpan, parent sdktrace.ReadOnlySpan) int {
+	t.Helper()
+
+	requests := 0
+
+	for _, span := range ended {
+		if span.Name() == "store.list" || span.Name() == "store.get" {
+			requests++
+
+			assert.Equal(t, parent.SpanContext().SpanID(), span.Parent().SpanID(), "no orphan request")
+			assert.Equal(t, parent.SpanContext().TraceID(), span.SpanContext().TraceID())
+		}
+	}
+
+	return requests
 }
 
 // A source without providers builds no span object: nothing is recorded, and the answers are the same.

@@ -889,6 +889,31 @@ func readUntil(ctx context.Context, started chan<- struct{}, rig *v2, method, ta
 	return log
 }
 
+// assertAnswersOfOneGeneration checks that no reader failed and that every answer is one of the two generations, and
+// returns the number of answers.
+func assertAnswersOfOneGeneration(t *testing.T, logs []readLog, answerA, answerB readAnswer) int {
+	t.Helper()
+
+	total := 0
+
+	for i := range logs {
+		assert.Empty(t, logs[i].failures, "reader %d failed", i)
+
+		for _, answer := range logs[i].answers {
+			total++
+
+			if answer != answerA && answer != answerB {
+				assert.Failf(
+					t, "an answer that is the body and the tag of neither generation", "tag %s: %s",
+					answer.tag, answer.body,
+				)
+			}
+		}
+	}
+
+	return total
+}
+
 // The answers that are served from stored bytes are the answers of one generation, never a mix of two: clients read
 // the flag change and the configuration without stopping while the relay swaps between two generations again and
 // again. The generations differ in every flag (the name of its default rule), in a variation and in the flags they
@@ -978,22 +1003,7 @@ func TestE2E_ReadAnswersAreOfOneGenerationDuringSwaps(t *testing.T) {
 			stop()
 			group.Wait()
 
-			total := 0
-
-			for i := range readers {
-				assert.Empty(t, logs[i].failures, "reader %d failed", i)
-
-				for _, answer := range logs[i].answers {
-					total++
-
-					if answer != answerA && answer != answerB {
-						assert.Failf(
-							t, "an answer that is the body and the tag of neither generation", "tag %s: %s",
-							answer.tag, answer.body,
-						)
-					}
-				}
-			}
+			total := assertAnswersOfOneGeneration(t, logs, answerA, answerB)
 
 			assert.Positive(t, total, "the readers got answers during the swaps")
 		})

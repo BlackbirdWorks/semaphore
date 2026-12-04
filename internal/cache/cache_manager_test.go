@@ -809,21 +809,7 @@ func Test_CacheManager_ReadWhileUpdating(t *testing.T) {
 			for range 4 {
 				wg.Go(func() {
 					for !stop.Load() {
-						// Only a reader racing with Close may see the "not initialised" error.
-						f, err := mgr.GetFlag(flagOne)
-						if err == nil {
-							assert.NotNil(t, f)
-						} else if !tt.close {
-							//nolint:testifylint // called inside worker goroutine where require is unsafe
-							assert.NoError(t, err)
-						}
-
-						all, err := mgr.AllFlags()
-						if err == nil {
-							assert.Len(t, all, tt.wantFlags)
-						} else if !tt.close {
-							assert.NoError(t, err)
-						}
+						readCompleteCache(t, mgr, tt.wantFlags, tt.close)
 					}
 				})
 			}
@@ -839,6 +825,26 @@ func Test_CacheManager_ReadWhileUpdating(t *testing.T) {
 			stop.Store(true)
 			wg.Wait()
 		})
+	}
+}
+
+// readCompleteCache reads one flag and all the flags, and checks that they are complete. Only a reader racing with
+// Close (mayFail) may see the "not initialised" error.
+func readCompleteCache(t *testing.T, mgr *cache.Manager, wantFlags int, mayFail bool) {
+	t.Helper()
+
+	f, err := mgr.GetFlag(flagOne)
+	if err == nil {
+		assert.NotNil(t, f)
+	} else if !mayFail {
+		assert.Fail(t, "get the flag", "%v", err)
+	}
+
+	all, err := mgr.AllFlags()
+	if err == nil {
+		assert.Len(t, all, wantFlags)
+	} else if !mayFail {
+		assert.Fail(t, "get all the flags", "%v", err)
 	}
 }
 

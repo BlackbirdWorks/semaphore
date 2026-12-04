@@ -174,7 +174,7 @@ func TestSettingsFrom(t *testing.T) {
 	}
 }
 
-// The refresh endpoint polls the control plane at once, through the poll of the schedule, and says what it found. Only
+// The refresh endpoint polls the flag sources at once, through the poll of the schedule, and says what it found. Only
 // an admin key may ask.
 func TestRefreshPollsNow(t *testing.T) {
 	t.Parallel()

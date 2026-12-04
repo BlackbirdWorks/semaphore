@@ -258,6 +258,24 @@ func (use timeUse) classify(call *ast.CallExpr, timers map[string]bool, inLoop b
 	return ""
 }
 
+// collect records, by position, the shape of every schedule call under root. Inside a loop, a function literal that
+// the loop declares is not run by it: a loop inside it is found on its own.
+func (use timeUse) collect(root ast.Node, inLoop bool, timers map[string]bool, sites map[int]string) {
+	ast.Inspect(root, func(node ast.Node) bool {
+		if _, lit := node.(*ast.FuncLit); lit && inLoop && node != root {
+			return false
+		}
+
+		if call, ok := node.(*ast.CallExpr); ok {
+			if shape := use.classify(call, timers, inLoop); shape != "" {
+				sites[int(call.Pos())] = shape
+			}
+		}
+
+		return true
+	})
+}
+
 // schedulesInSource lists the shapes of a schedule in the source of a file, one entry for each site.
 func schedulesInSource(t *testing.T, name string, src []byte) []string {
 	t.Helper()
@@ -274,22 +292,7 @@ func schedulesInSource(t *testing.T, name string, src []byte) []string {
 	timers := use.timerNames(file)
 	sites := map[int]string{} // by position: a nested loop sees a call twice
 
-	collect := func(root ast.Node, inLoop bool) {
-		ast.Inspect(root, func(node ast.Node) bool {
-			// a function literal that the loop declares is not run by it: a loop inside it is found on its own
-			if _, lit := node.(*ast.FuncLit); lit && inLoop && node != root {
-				return false
-			}
-
-			if call, ok := node.(*ast.CallExpr); ok {
-				if shape := use.classify(call, timers, inLoop); shape != "" {
-					sites[int(call.Pos())] = shape
-				}
-			}
-
-			return true
-		})
-	}
+	collect := func(root ast.Node, inLoop bool) { use.collect(root, inLoop, timers, sites) }
 
 	collect(file, false)
 

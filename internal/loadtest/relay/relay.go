@@ -219,7 +219,7 @@ func (r *Relay) Republish(ctx context.Context, flagsYAML string) error {
 	return err
 }
 
-// Refresh polls the control plane now (what the admin refresh does) and returns the generation that the relay serves
+// Refresh polls the flag sources now (what the admin refresh does) and returns the generation that the relay serves
 // once the engine decided what the poll found. It fails when the engine did not apply the generation.
 func (r *Relay) Refresh(ctx context.Context) (uint64, error) {
 	res, err := r.core.Refresh(ctx)

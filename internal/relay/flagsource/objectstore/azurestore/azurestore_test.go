@@ -474,6 +474,30 @@ func (h *headerSink) all() []string {
 	return append([]string(nil), h.traceparent...)
 }
 
+// clientSpans are the ended spans of the client kind.
+func clientSpans(sink *tracetest.SpanRecorder) []sdktrace.ReadOnlySpan {
+	var clients []sdktrace.ReadOnlySpan
+
+	for _, span := range sink.Ended() {
+		if span.SpanKind() == trace.SpanKindClient {
+			clients = append(clients, span)
+		}
+	}
+
+	return clients
+}
+
+// assertNoAttributeHolds checks that no attribute of any ended span contains the secret.
+func assertNoAttributeHolds(t *testing.T, sink *tracetest.SpanRecorder, secret, msg string) {
+	t.Helper()
+
+	for _, span := range sink.Ended() {
+		for _, kv := range span.Attributes() {
+			assert.NotContains(t, kv.Value.String(), secret, msg)
+		}
+	}
+}
+
 // A read through the store has a client span, a child of the span of the context, and carries the trace context.
 func TestAzureStore_Tracing(t *testing.T) {
 	t.Parallel()
@@ -538,23 +562,15 @@ func TestAzureStore_Tracing(t *testing.T) {
 				return
 			}
 
-			var client sdktrace.ReadOnlySpan
+			clients := clientSpans(sink)
 
-			for _, span := range sink.Ended() {
-				if span.SpanKind() == trace.SpanKindClient {
-					client = span
-				}
-			}
+			require.NotEmpty(t, clients, "the request has a client span")
 
-			require.NotNil(t, client, "the request has a client span")
+			client := clients[len(clients)-1]
 			assert.Equal(t, parent.SpanContext().SpanID(), client.Parent().SpanID())
 			assert.Equal(t, tt.wantStatus, client.Status().Code)
 
-			for _, span := range sink.Ended() {
-				for _, kv := range span.Attributes() {
-					assert.NotContains(t, kv.Value.String(), azKey(), "the key of the account is in no attribute")
-				}
-			}
+			assertNoAttributeHolds(t, sink, azKey(), "the key of the account is in no attribute")
 
 			sent := headers.all()
 			require.Len(t, sent, 1)

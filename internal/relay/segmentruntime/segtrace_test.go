@@ -203,6 +203,23 @@ func (b *cutBinder) Bind(
 	return &segmentruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}, nil
 }
 
+// countRefreshSpans counts the spans of a version check or a snapshot refresh, and the ones that ended with an error.
+func countRefreshSpans(ended []sdktrace.ReadOnlySpan) (int, int) {
+	var refreshes, failed int
+
+	for _, span := range ended {
+		if span.Name() == "segments version check" || span.Name() == "segments snapshot refresh" {
+			refreshes++
+
+			if span.Status().Code == codes.Error {
+				failed++
+			}
+		}
+	}
+
+	return refreshes, failed
+}
+
 // A refresh that fails because the relay stops is not an error: the span has no error status. The same failure with the
 // relay running has it.
 func TestRunVersions_BackgroundSpans_CutIsNoError(t *testing.T) {
@@ -252,17 +269,7 @@ func TestRunVersions_BackgroundSpans_CutIsNoError(t *testing.T) {
 				rig.tick.tick(t, 12)
 			}
 
-			var refreshes, failed int
-
-			for _, span := range sink.Ended() {
-				if span.Name() == "segments version check" || span.Name() == "segments snapshot refresh" {
-					refreshes++
-
-					if span.Status().Code == codes.Error {
-						failed++
-					}
-				}
-			}
+			refreshes, failed := countRefreshSpans(sink.Ended())
 
 			assert.Positive(t, refreshes)
 			assert.Equal(t, tt.wantFailed, failed > 0)

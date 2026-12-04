@@ -118,23 +118,7 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 				require.NoError(t, sseService.BroadcastFlagChanges(tt.subscribeFlagset, notifier.DiffCache{}))
 			}
 
-			fields := map[string]string{}
-
-			scanner := bufio.NewScanner(resp.Body)
-			for scanner.Scan() {
-				line := scanner.Text()
-				if strings.HasPrefix(line, ":") {
-					continue // SSE comment (connection comment or heartbeat), ignored by clients
-				}
-
-				if line == "" && len(fields) > 0 {
-					break
-				}
-
-				if key, value, ok := strings.Cut(line, ": "); ok {
-					fields[key] = value
-				}
-			}
+			fields := readSSEEvent(resp.Body)
 
 			// The event id is a timestamp, it tells us which broadcast was received.
 			id, err := strconv.ParseInt(fields["id"], 10, 64)
@@ -153,6 +137,30 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 			assert.NotContains(t, fields["data"], "flag-", "the flag diff must not be sent")
 		})
 	}
+}
+
+// readSSEEvent reads the fields of the first event of the stream: the comments are ignored, the event ends at the
+// first empty line.
+func readSSEEvent(body io.Reader) map[string]string {
+	fields := map[string]string{}
+
+	scanner := bufio.NewScanner(body)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, ":") {
+			continue // SSE comment (connection comment or heartbeat), ignored by clients
+		}
+
+		if line == "" && len(fields) > 0 {
+			break
+		}
+
+		if key, value, ok := strings.Cut(line, ": "); ok {
+			fields[key] = value
+		}
+	}
+
+	return fields
 }
 
 func TestSSEService_Close(t *testing.T) {

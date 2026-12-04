@@ -278,7 +278,6 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return err
 	}
 
-	svc.warnExperimentationWindows(f)
 	svc.retainQueries(f.Rules)
 
 	if f.Scheduled != nil {

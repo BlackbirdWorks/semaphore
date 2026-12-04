@@ -19,6 +19,10 @@ type ObjectStatus struct {
 	Reason string `json:"reason"`
 	// Rejected lists the flags that failed validation.
 	Rejected []FlagRejection `json:"rejected"`
+	// Warnings lists the flags that are accepted but have a setting that does not do what it says (a window that ends
+	// before it starts, a step without a date). They are listed once for each change of the object, never logged at
+	// each reload.
+	Warnings []FlagWarning `json:"warnings,omitempty"`
 	// UnknownFieldPaths lists the first unknown field paths noticed when decoding this object (bounded).
 	UnknownFieldPaths []string `json:"unknownFieldPaths,omitempty"`
 	// Flags is the number of flags held (flag sets held, for a document).
@@ -38,4 +42,12 @@ type FlagRejection struct {
 	Reason string `json:"reason"`
 	// Kept says that the flag keeps its previous definition.
 	Kept bool `json:"kept"`
+}
+
+// FlagWarning is one flag that is accepted with a setting that has no effect the way it was meant.
+type FlagWarning struct {
+	// Flag is the flag key.
+	Flag string `json:"flag"`
+	// Reason says what is wrong. It names the setting and the dates of the window, never flag content.
+	Reason string `json:"reason"`
 }

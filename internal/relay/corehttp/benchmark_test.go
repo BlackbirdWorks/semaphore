@@ -188,26 +188,33 @@ func BenchmarkRefusal(b *testing.B) {
 			}
 
 			b.Run(endpoint.name+"/"+tt.name, func(b *testing.B) {
-				req, body := newRefusalRequest(b, &endpoint, &tt)
-				sink := &sinkWriter{header: http.Header{}}
-
-				b.ReportAllocs()
-
-				for b.Loop() {
-					sink.reset()
-
-					if endpoint.method == http.MethodPost {
-						req.Body = io.NopCloser(bytes.NewReader(body))
-						req.ContentLength = int64(len(body))
-					}
-
-					handler.ServeHTTP(sink, req)
-
-					if sink.status != tt.want {
-						require.Equal(b, tt.want, sink.status)
-					}
-				}
+				benchRefusal(b, handler, &endpoint, &tt)
 			})
+		}
+	}
+}
+
+// benchRefusal sends the request of the case to the endpoint again and again, and checks the status.
+func benchRefusal(b *testing.B, handler http.Handler, endpoint *refusalEndpoint, tt *refusalCase) {
+	b.Helper()
+
+	req, body := newRefusalRequest(b, endpoint, tt)
+	sink := &sinkWriter{header: http.Header{}}
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		sink.reset()
+
+		if endpoint.method == http.MethodPost {
+			req.Body = io.NopCloser(bytes.NewReader(body))
+			req.ContentLength = int64(len(body))
+		}
+
+		handler.ServeHTTP(sink, req)
+
+		if sink.status != tt.want {
+			require.Equal(b, tt.want, sink.status)
 		}
 	}
 }
@@ -603,69 +610,82 @@ func BenchmarkHotPaths(b *testing.B) {
 				continue
 			}
 
-			first := newLeanRequest(b, route.method, route.path, route.body, "")
-			require.Equal(b, http.StatusOK, first.serve(rig.handler), route.name)
-
-			variants := []struct {
-				name        string
-				ifNoneMatch string
-				want        int
-			}{{name: "200", want: http.StatusOK}}
-
-			if route.conditional {
-				rec := newLeanRequest(b, route.method, route.path, route.body, "")
-				require.Equal(b, http.StatusOK, rec.serve(rig.handler), route.name)
-
-				tag := rec.sink.header.Get("ETag")
-				require.NotEmpty(b, tag, route.name)
-
-				variants = append(variants, struct {
-					name        string
-					ifNoneMatch string
-					want        int
-				}{name: "304", ifNoneMatch: tag, want: http.StatusNotModified})
-			}
-
-			for _, tt := range variants {
+			for _, tt := range hotVariants(b, rig.handler, &route) {
 				prefix := route.name + "/flags=" + strconv.Itoa(flags) + "/" + tt.name
 
-				b.Run(prefix+"/serial", func(b *testing.B) {
-					lean := newLeanRequest(b, route.method, route.path, route.body, tt.ifNoneMatch)
-
-					b.ReportAllocs()
-
-					var status int
-
-					for b.Loop() {
-						status = lean.serve(rig.handler)
-					}
-
-					require.Equal(b, tt.want, status)
-				})
-
-				b.Run(prefix+"/parallel", func(b *testing.B) {
-					source := requestSource(func() *leanRequest {
-						return newLeanRequest(b, route.method, route.path, route.body, tt.ifNoneMatch)
-					})
-
-					var failures atomic.Int64
-
-					b.ReportAllocs()
-					b.ResetTimer()
-					b.RunParallel(func(pb *testing.PB) {
-						lean := source()
-
-						for pb.Next() {
-							if lean.serve(rig.handler) != tt.want {
-								failures.Add(1)
-							}
-						}
-					})
-					require.Zero(b, failures.Load(), "the answers with another status")
-				})
+				b.Run(prefix+"/serial", func(b *testing.B) { benchHotSerial(b, rig.handler, &route, &tt) })
+				b.Run(prefix+"/parallel", func(b *testing.B) { benchHotParallel(b, rig.handler, &route, &tt) })
 			}
 		}
 	}
+}
+
+// hotVariant is one request of a hot route: the `200`, or the `304` of a request with the tag of the answer.
+type hotVariant struct {
+	name        string
+	ifNoneMatch string
+	want        int
+}
+
+// hotVariants checks that the route answers `200`, and returns its variants: a conditional route has the `304` too.
+func hotVariants(b *testing.B, handler http.Handler, route *hotRoute) []hotVariant {
+	b.Helper()
+
+	first := newLeanRequest(b, route.method, route.path, route.body, "")
+	require.Equal(b, http.StatusOK, first.serve(handler), route.name)
+
+	variants := []hotVariant{{name: "200", want: http.StatusOK}}
+
+	if route.conditional {
+		rec := newLeanRequest(b, route.method, route.path, route.body, "")
+		require.Equal(b, http.StatusOK, rec.serve(handler), route.name)
+
+		tag := rec.sink.header.Get("ETag")
+		require.NotEmpty(b, tag, route.name)
+
+		variants = append(variants, hotVariant{name: "304", ifNoneMatch: tag, want: http.StatusNotModified})
+	}
+
+	return variants
+}
+
+func benchHotSerial(b *testing.B, handler http.Handler, route *hotRoute, tt *hotVariant) {
+	b.Helper()
+
+	lean := newLeanRequest(b, route.method, route.path, route.body, tt.ifNoneMatch)
+
+	b.ReportAllocs()
+
+	var status int
+
+	for b.Loop() {
+		status = lean.serve(handler)
+	}
+
+	require.Equal(b, tt.want, status)
+}
+
+func benchHotParallel(b *testing.B, handler http.Handler, route *hotRoute, tt *hotVariant) {
+	b.Helper()
+
+	source := requestSource(func() *leanRequest {
+		return newLeanRequest(b, route.method, route.path, route.body, tt.ifNoneMatch)
+	})
+
+	var failures atomic.Int64
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		lean := source()
+
+		for pb.Next() {
+			if lean.serve(handler) != tt.want {
+				failures.Add(1)
+			}
+		}
+	})
+	require.Zero(b, failures.Load(), "the answers with another status")
 }
 
 // BenchmarkRefusalParallel is the refusal of a request for its API key from all the cores at once, through the whole
@@ -764,7 +784,7 @@ func BenchmarkCollector(b *testing.B) {
 }
 
 // BenchmarkReload measures the swap of a generation in the running relay for a flag set of 1000 and 10000 flags: the
-// control plane publishes a generation whose flags object changed, the reader fetches and checks it, the engine
+// flag source publishes a generation whose flags object changed, the reader fetches and checks it, the engine
 // parses, validates and builds the flag set and swaps it in. The two variants of the flags alternate, so every round
 // changes the object. The published files are written outside the timed section.
 func BenchmarkReload(b *testing.B) {

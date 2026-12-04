@@ -81,6 +81,18 @@ func Test_AllFlags_ReturnsDetachedFlags(t *testing.T) {
 	}
 }
 
+// disableAll disables every flag of the snapshot, which the caller may change.
+func disableAll(t *testing.T, snap map[string]flagdef.Flag) {
+	t.Helper()
+
+	for _, f := range snap {
+		d := true
+		if iflag, ok := f.(*flagdef.InternalFlag); assert.True(t, ok) {
+			iflag.Disable = &d
+		}
+	}
+}
+
 // Test_AllFlags_HeldSnapshotWhileUpdating holds snapshots and mutates them while the cache is
 // replaced concurrently (meant to run with -race).
 func Test_AllFlags_HeldSnapshotWhileUpdating(t *testing.T) {
@@ -99,12 +111,7 @@ func Test_AllFlags_HeldSnapshotWhileUpdating(t *testing.T) {
 					return
 				}
 
-				for _, f := range snap {
-					d := true
-					if iflag, ok := f.(*flagdef.InternalFlag); assert.True(t, ok) {
-						iflag.Disable = &d
-					}
-				}
+				disableAll(t, snap)
 
 				live, getFlagErr := mgr.GetFlag(flagOne)
 				if getFlagErr == nil {

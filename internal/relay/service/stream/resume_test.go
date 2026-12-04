@@ -3,6 +3,7 @@ package stream_test
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -85,12 +86,7 @@ func readWire(body *bufio.Scanner, out chan<- wireEvent) {
 		switch {
 		case line == "":
 			if hasData {
-				name := event
-				if name == "" {
-					name = "message"
-				}
-
-				out <- wireEvent{id: lastID, event: name, data: data}
+				out <- wireEvent{id: lastID, event: cmp.Or(event, "message"), data: data}
 			}
 
 			event, data, hasData = "", "", false
@@ -207,6 +203,24 @@ func TestBehind(t *testing.T) {
 	}
 }
 
+// idsUntilSentinel returns the ids of the events up to the sentinel, which ends the list.
+func idsUntilSentinel(t *testing.T, events <-chan wireEvent) []string {
+	t.Helper()
+
+	var gotIDs []string
+
+	for {
+		got := nextEvent(t, events)
+		require.Equal(t, "message", got.event)
+
+		if got.id == etagSentinel {
+			return gotIDs
+		}
+
+		gotIDs = append(gotIDs, got.id)
+	}
+}
+
 func TestSSEService_Resume(t *testing.T) {
 	t.Parallel()
 
@@ -308,20 +322,7 @@ func TestSSEService_Resume(t *testing.T) {
 			// the sentinel ends the list: everything that was queued for the client comes before it
 			require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: etagSentinel}))
 
-			var gotIDs []string
-
-			for {
-				got := nextEvent(t, events)
-				require.Equal(t, "message", got.event)
-
-				if got.id == etagSentinel {
-					break
-				}
-
-				gotIDs = append(gotIDs, got.id)
-			}
-
-			assert.Equal(t, tt.wantIDs, gotIDs)
+			assert.Equal(t, tt.wantIDs, idsUntilSentinel(t, events))
 
 			// the failure is counted and logged once, and the line has neither the error nor a key
 			wantErrors := uint64(0)

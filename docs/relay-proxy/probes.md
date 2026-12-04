@@ -64,7 +64,7 @@ curl -s http://localhost:1031/readyz
 | `flagSets` | Per flag set: state `ready`, `degraded` or `pending`, problems, flags, API key count, rejected flags, and `segments` (static and dynamic counts, `dynamicStates`) |
 | `segmentStores` | Each connection that serves segments: `name`, `kind`, `state` (`idle`, `connecting`, `connected`, `error`, `closed`) |
 | `segmentBindings` | `live` bindings, and per connection the `snapshot` sets by state with their `members` |
-| `objects` | State, reason, checksums, rejected flags and `kept` (rejected flags still served from an earlier version) |
+| `objects` | State, reason, checksums, rejected flags and `kept` (rejected flags still served from an earlier version), and `warnings` (flags that are accepted with a setting that cannot work, such as an experimentation window that ends before it starts: it serves the default value, as in GO Feature Flag) |
 | `unknownFields` | When non-zero: `kind`, `count` and bounded `fields` paths |
 | `state` | The cache directory: `enabled`, `lastSaveError`, `saves`, `saveErrors`, `keptFlags` |
 | `withdrawn`, `pendingRestart`, `disabledAdminKeys` | Removed flag sets, settings that wait for a restart, disabled admin keys |

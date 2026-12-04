@@ -65,6 +65,45 @@ func permutations(names []string) [][]string {
 	return out
 }
 
+// assertRolloutMatchesLegacy compares the rule with the legacy algorithm over every summation order of the
+// percentages, for 3000 keys.
+func assertRolloutMatchesLegacy(t *testing.T, r *flagdef.Rule, percentages map[string]float64) {
+	t.Helper()
+
+	names := make([]string, 0, len(percentages))
+	for n := range percentages {
+		names = append(names, n)
+	}
+
+	slices.Sort(names)
+	orders := permutations(names)
+
+	for k := range 3000 {
+		key := fmt.Sprint(userPrefix, k)
+
+		legacy := map[string]bool{}
+		for _, o := range orders {
+			legacy[legacyEvaluate(percentages, o, key, fixtures.FlagKeyMy)] = true
+		}
+
+		variation, err := r.EvaluatePercentageRollout(key, fixtures.FlagKeyMy)
+		require.NoError(t, err, key)
+		require.Positive(t, percentages[variation], "variation without share for %s", key)
+		again, _ := r.EvaluatePercentageRollout(key, fixtures.FlagKeyMy)
+		require.Equal(t, variation, again, "not deterministic for %s", key)
+
+		switch {
+		case len(legacy) == 1 && !legacy[""]:
+			require.True(t, legacy[variation], "user %s moved to %s", key, variation)
+		case len(legacy) == 1: // the legacy code failed for every order
+		case legacy[""]:
+			// legacy failed for some orders: the variation is one of the legacy ones or the fallback.
+		default:
+			require.True(t, legacy[variation], "user %s: %s is not one of %v", key, variation, legacy)
+		}
+	}
+}
+
 // TestRule_EvaluatePercentageRollout pins the bucketing of known keys, produced by the code before the fix of the
 // modulus (a user must keep the same variation, including when the sum of the percentages is not exact). Every row
 // is also compared with the legacy algorithm over every summation order of the percentages, for 3000 keys:
@@ -238,38 +277,7 @@ func TestRule_EvaluatePercentageRollout(t *testing.T) {
 
 			assert.Equal(t, tt.want, got)
 
-			names := make([]string, 0, len(tt.percentages))
-			for n := range tt.percentages {
-				names = append(names, n)
-			}
-
-			slices.Sort(names)
-			orders := permutations(names)
-
-			for k := range 3000 {
-				key := fmt.Sprint(userPrefix, k)
-
-				legacy := map[string]bool{}
-				for _, o := range orders {
-					legacy[legacyEvaluate(tt.percentages, o, key, fixtures.FlagKeyMy)] = true
-				}
-
-				variation, err := r.EvaluatePercentageRollout(key, fixtures.FlagKeyMy)
-				require.NoError(t, err, key)
-				require.Positive(t, tt.percentages[variation], "variation without share for %s", key)
-				again, _ := r.EvaluatePercentageRollout(key, fixtures.FlagKeyMy)
-				require.Equal(t, variation, again, "not deterministic for %s", key)
-
-				switch {
-				case len(legacy) == 1 && !legacy[""]:
-					require.True(t, legacy[variation], "user %s moved to %s", key, variation)
-				case len(legacy) == 1: // the legacy code failed for every order
-				case legacy[""]:
-					// legacy failed for some orders: the variation is one of the legacy ones or the fallback.
-				default:
-					require.True(t, legacy[variation], "user %s: %s is not one of %v", key, variation, legacy)
-				}
-			}
+			assertRolloutMatchesLegacy(t, &r, tt.percentages)
 		})
 	}
 }

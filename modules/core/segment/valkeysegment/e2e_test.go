@@ -885,6 +885,25 @@ func classOf(err error) string {
 	return "other"
 }
 
+// loadCalls is the lookups of one call of the load: the ids spread over the id space, in both layouts in turn.
+func loadCalls(gor, i, size int) ([]segment.Lookup, []int) {
+	calls := make([]segment.Lookup, size)
+	ids := make([]int, size)
+
+	for pos := range calls {
+		ids[pos] = (gor*131 + i*17 + pos*7) % loadIDSpace
+
+		name := segBeta
+		if pos%2 == 1 {
+			name = segFlags
+		}
+
+		calls[pos] = lk(name, idOf(ids[pos]))
+	}
+
+	return calls, ids
+}
+
 // runLoad makes total calls over the goroutines, with mixed batch sizes and both layouts, and checks every answer
 // against the seeded membership. atMid runs once, on the goroutine that makes the call after a third of them.
 func runLoad(tb testing.TB, prov segment.Provider, goroutines, total int, atMid func()) *loadStats {
@@ -920,19 +939,7 @@ func runLoad(tb testing.TB, prov segment.Provider, goroutines, total int, atMid 
 				}
 
 				size := loadSize(gor + i)
-				calls := make([]segment.Lookup, size)
-				ids := make([]int, size)
-
-				for pos := range calls {
-					ids[pos] = (gor*131 + i*17 + pos*7) % loadIDSpace
-
-					name := segBeta
-					if pos%2 == 1 {
-						name = segFlags
-					}
-
-					calls[pos] = lk(name, idOf(ids[pos]))
-				}
+				calls, ids := loadCalls(gor, i, size)
 
 				begin := time.Now()
 				err := prov.Contains(context.Background(), calls)

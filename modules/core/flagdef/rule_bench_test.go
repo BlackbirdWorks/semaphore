@@ -145,53 +145,28 @@ func BenchmarkRuleEvaluate_NikunjyLargeIn(b *testing.B) {
 // BenchmarkInternalFlagValue_MultiRule evaluates a flag whose targeting rules all
 // carry a query, the last one matching, so every rule reads the evaluation context.
 func BenchmarkInternalFlagValue_MultiRule(b *testing.B) {
-	svc := flagdef.NewService()
-
-	rules := make([]flagdef.Rule, 0, 5)
-	for _, group := range []string{"group-a", "group-b", "group-c", "group-d", groupE} {
-		rules = append(rules, flagdef.Rule{
-			Query:           new(`group eq "` + group + `" and plan eq "pro"`),
-			VariationResult: new("on"),
-		})
-	}
-
-	flg := flagdef.InternalFlag{
-		Variations: &map[string]*any{
-			"on":                  new(any(true)),
-			fixtures.VariationOff: new(any(false)),
-		},
-		Rules:       &rules,
-		DefaultRule: &flagdef.Rule{VariationResult: new(fixtures.VariationOff)},
-	}
-	ctx := ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyOne).
-		AddCustom(fixtures.AttrGroup, groupE).
-		AddCustom(fixtures.AttrPlan, fixtures.PlanPro).
-		AddCustom("region", "eu").
-		AddCustom("beta", true).
-		Build()
-	flagCtx := flagdef.Context{DefaultSdkValue: false, Service: svc}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-
-	for range b.N {
-		_, _ = flg.Value("multi-rule", ctx, flagCtx)
-	}
+	benchMultiRule(b, "multi-rule", func(group string) string {
+		return `group eq "` + group + `" and plan eq "pro"`
+	})
 }
 
 // BenchmarkInternalFlagValue_MultiRuleJSONLogic is BenchmarkInternalFlagValue_MultiRule
 // with JsonLogic queries, which read the evaluation context as JSON.
 func BenchmarkInternalFlagValue_MultiRuleJSONLogic(b *testing.B) {
+	benchMultiRule(b, "multi-rule-jsonlogic", func(group string) string {
+		return `{"and": [{"==": [{"var": "group"}, "` + group + `"]}, {"==": [{"var": "plan"}, "pro"]}]}`
+	})
+}
+
+// benchMultiRule evaluates a flag of five rules, the last one matching, with the query that queryOf gives for a group.
+func benchMultiRule(b *testing.B, flagKey string, queryOf func(group string) string) {
+	b.Helper()
+
 	svc := flagdef.NewService()
 
 	rules := make([]flagdef.Rule, 0, 5)
 	for _, group := range []string{"group-a", "group-b", "group-c", "group-d", groupE} {
-		rules = append(rules, flagdef.Rule{
-			Query: new(
-				`{"and": [{"==": [{"var": "group"}, "` + group + `"]}, {"==": [{"var": "plan"}, "pro"]}]}`,
-			),
-			VariationResult: new("on"),
-		})
+		rules = append(rules, flagdef.Rule{Query: new(queryOf(group)), VariationResult: new("on")})
 	}
 
 	flg := flagdef.InternalFlag{
@@ -214,7 +189,7 @@ func BenchmarkInternalFlagValue_MultiRuleJSONLogic(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
-		_, _ = flg.Value("multi-rule-jsonlogic", ctx, flagCtx)
+		_, _ = flg.Value(flagKey, ctx, flagCtx)
 	}
 }
 

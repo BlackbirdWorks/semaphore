@@ -9,6 +9,7 @@ import (
 	"time"
 
 	prom "github.com/prometheus/client_golang/prometheus"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -300,6 +301,27 @@ func TestMetrics_IncValidateFlags(t *testing.T) {
 	assert.NotPanics(t, func() { (&metric.Metrics{}).IncValidateFlags(metric.ValidateFlagsOutcomeValid) })
 }
 
+// buildVersions returns the version label of every sample of the build info.
+func buildVersions(families []*dto.MetricFamily) []string {
+	var versions []string
+
+	for _, family := range families {
+		if family.GetName() != "semaphore_build_info" {
+			continue
+		}
+
+		for _, sample := range family.GetMetric() {
+			for _, label := range sample.GetLabel() {
+				if label.GetName() == "version" {
+					versions = append(versions, label.GetValue())
+				}
+			}
+		}
+	}
+
+	return versions
+}
+
 func TestNewMetrics(t *testing.T) {
 	t.Parallel()
 
@@ -325,21 +347,7 @@ func TestNewMetrics(t *testing.T) {
 			families, err := metrics.Registry.Gather()
 			require.NoError(t, err)
 
-			var versions []string
-
-			for _, family := range families {
-				if family.GetName() != "semaphore_build_info" {
-					continue
-				}
-
-				for _, sample := range family.GetMetric() {
-					for _, label := range sample.GetLabel() {
-						if label.GetName() == "version" {
-							versions = append(versions, label.GetValue())
-						}
-					}
-				}
-			}
+			versions := buildVersions(families)
 
 			assert.Equal(t, []string{tt.wantVersion}, versions)
 		})
