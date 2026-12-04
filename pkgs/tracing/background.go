@@ -2,7 +2,6 @@ package tracing
 
 import (
 	"context"
-	"log/slog"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -29,6 +28,7 @@ const (
 	ComponentExporter   = "exporter"
 	ComponentSegments   = "segments"
 	ComponentEventQueue = "eventqueue"
+	ComponentConfigSync = "configsync"
 )
 
 // backgroundOptions is the number of start options that [Providers.Background] adds to those of the caller.
@@ -63,16 +63,4 @@ func (p Providers) Background(
 	start := p.TracerProvider.Tracer(ScopeName).Start
 
 	return started(start(ctx, component+" "+operation, options...))
-}
-
-// LoggerOf returns logger with the trace and span IDs of the span that ctx carries, as the lines of a request have them
-// (use it for the lines of a background pass, whose context carries the span that [Providers.Background] started). It
-// returns logger itself when ctx carries no span (tracing is off).
-func LoggerOf(ctx context.Context, logger *slog.Logger) *slog.Logger {
-	sc := trace.SpanContextFromContext(ctx)
-	if !sc.IsValid() {
-		return logger
-	}
-
-	return logger.With(slog.String("trace_id", sc.TraceID().String()), slog.String("span_id", sc.SpanID().String()))
 }

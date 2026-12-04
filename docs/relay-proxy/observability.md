@@ -82,7 +82,8 @@ Filter on one attribute, set on the root span of both kinds:
 | Attribute | Values |
 |---|---|
 | `semaphore.work` | `request` (the server span), `background` (the root span of a pass) |
-| `semaphore.component` | on background roots: `flagsource`, `exporter`, `segments`, `eventqueue` |
+| `semaphore.component` | on background roots: `flagsource`, `exporter`, `segments`, `eventqueue`, `configsync` |
+| `semaphore.flagsource.prefixes` | the configured prefix or key of each flag source, never a query string |
 
 Example filters, in the words of any backend:
 
@@ -93,9 +94,18 @@ Example filters, in the words of any backend:
 
 The log lines of a pass carry its `trace_id` and `span_id`, as the lines of a request do.
 
-How many background traces: with the defaults, one `flagsource poll` for each source each minute, one `exporter flush` for each flush of an exporter (every minute by default, sooner when a batch is full), and for each segments connection one `segments version check` and one `segments snapshot refresh` for each version interval (5 seconds unless the segment sets another). They follow the sampler like any root span.
+How many background traces with the defaults:
 
-To keep them out of a backend, drop `semaphore.work = "background"` in the collector (a filter or tail sampling processor) or keep a share with `parentbased_traceidratio`. The relay has no setting of its own for it.
+- `flagsource poll`: one for each source each minute.
+- `exporter flush`: one for each flush of an exporter (every minute, sooner when a batch is full).
+- `segments version check`: one for each version interval of a binding (5 seconds by default), when the set has a version key.
+- `segments snapshot refresh`: one for each snapshot interval of a binding (the shortest interval its segments set, 5 seconds by default).
+- A snapshot binding that has not loaded yet retries about once a second: up to 60 roots a minute until it loads.
+- `eventqueue receive`: one for each long poll turn of the event accelerator.
+
+Sampling does not tell the two apart. `parentbased_traceidratio` samples requests and background roots alike. To keep requests and drop (or sample apart) the background work, filter or sample in the collector on `semaphore.work`. The relay has no setting of its own for it.
+
+A shutdown is not an error: a poll, a flush or a refresh that is cut because the relay stops has no error status.
 
 How many spans, and what happens to them:
 

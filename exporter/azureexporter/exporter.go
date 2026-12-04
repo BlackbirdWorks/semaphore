@@ -111,7 +111,7 @@ func (f *Exporter) Export(
 			continue
 		}
 
-		uploadFileErr := f.uploadFile(ctx, client, logger, fileHandle, outputDir, fileName)
+		uploadFileErr := f.uploadFile(ctx, client, fileHandle, outputDir, fileName)
 		if uploadFileErr != nil {
 			return uploadFileErr
 		}
@@ -165,11 +165,12 @@ func (f *Exporter) initializeAzureClient() (*azblob.Client, error) {
 func (f *Exporter) uploadFile(
 	ctx context.Context,
 	client *azblob.Client,
-	logger *slog.Logger,
 	fileHandle *os.File,
 	outputDir, fileName string,
 ) error {
 	defer func() { _ = fileHandle.Close() }()
+
+	logger := logctx.From(ctx)
 
 	// prepend the path
 	source := fileName

@@ -1,7 +1,9 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -24,7 +26,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -111,7 +115,12 @@ func Test_Tracing(t *testing.T) {
 				conf.flags = newDefaultFlags(t, nil)
 			}
 
-			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			var logged bytes.Buffer
+
+			slogger, err := slogkit.New("json", "debug", slogkit.WithWriter(&logged))
+			require.NoError(t, err)
+
+			logger := slogger.Slog
 			// without a flag set manager the endpoints that need one answer 500: the span of a failure is checked.
 			srv := newTestServer(t, conf, &service.Services{}, logger,
 				api.WithTracing(provider, propagation.TraceContext{}))
@@ -138,14 +147,20 @@ func Test_Tracing(t *testing.T) {
 			)
 
 			// the access record carries the trace and span IDs of the span, like the other lines of the request.
-			entries := logs.All()
+			// (the handler of the logger adds them from the context; each line has them exactly once)
+			lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
+			records := make([]string, 0, len(lines))
 
-			records := make([]string, 0, len(entries))
-			for _, entry := range entries {
-				fields := entry.ContextMap()
-				assert.Equal(t, span.SpanContext().TraceID().String(), fields["trace_id"], entry.Message)
-				assert.Equal(t, span.SpanContext().SpanID().String(), fields["span_id"], entry.Message)
-				records = append(records, entry.Message)
+			for _, line := range lines {
+				var fields map[string]any
+
+				require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+				assert.Equal(t, span.SpanContext().TraceID().String(), fields["trace_id"], line)
+				assert.Equal(t, span.SpanContext().SpanID().String(), fields["span_id"], line)
+				assert.Equal(t, 1, strings.Count(line, `"trace_id"`), line)
+
+				msg, _ := fields["msg"].(string)
+				records = append(records, msg)
 			}
 
 			assert.Contains(t, records, tt.wantRecord)
@@ -476,4 +491,46 @@ func TestWithGlobalTelemetry(t *testing.T) {
 			assert.Equal(t, !tt.wantInstalled, otel.GetTracerProvider() == trace.TracerProvider(sentinel))
 		})
 	}
+}
+
+// The error handler that the server installs logs through the logger of the server, which the server puts in the
+// context that it gives to the installation. The handler is process-wide state: the test restores it.
+func TestWithGlobalTelemetry_ErrorHandlerLogsThroughTheServerLogger(t *testing.T) {
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://example.com:4318")
+
+	before, beforePropagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+
+	t.Cleanup(func() {
+		otel.SetTracerProvider(before)
+		otel.SetTextMapPropagator(beforePropagator)
+		otel.SetErrorHandler(otel.ErrorHandlerFunc(func(error) {}))
+	})
+
+	listener, port := testhelpers.ListenLocal(t)
+	conf := &testConf{settings: api.Settings{Mode: api.ServerModeHTTP, Port: port}}
+	conf.flags = newDefaultFlags(t, nil)
+
+	t.Cleanup(conf.flags.Close)
+
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	srv := newTestServer(t, conf, &service.Services{}, logger,
+		api.WithListener(listener), api.WithGlobalTelemetry())
+
+	go srv.StartWithContext(context.Background())
+
+	t.Cleanup(func() { srv.Stop(context.Background()) })
+
+	waitForServer(t, fmt.Sprintf(httpLocalhostD, port))
+
+	otel.Handle(errBind)
+
+	lines := 0
+
+	for _, rec := range logs.All() {
+		if rec.Message == "OTel error" {
+			lines++
+		}
+	}
+
+	assert.Equal(t, 1, lines)
 }

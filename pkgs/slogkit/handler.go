@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -28,6 +30,10 @@ const (
 	MessageKey = "msg"
 	// ErrorKey is the key of the attribute made by [Err].
 	ErrorKey = "error"
+	// TraceIDKey and SpanIDKey are the keys of the trace and span IDs that the handler adds to a record logged with
+	// the context of a valid span, unless the logger or the record already has a TraceIDKey attribute.
+	TraceIDKey = "trace_id"
+	SpanIDKey  = "span_id"
 )
 
 // Format is an output format of the handler.
@@ -83,6 +89,8 @@ type handler struct {
 	core   *core
 	prefix string
 	attrs  []slog.Attr
+	// hasTrace is true when attrs already holds the trace ID (a request logger has it): the handler adds none then.
+	hasTrace bool
 }
 
 func (h *handler) Enabled(_ context.Context, l slog.Level) bool {
@@ -101,7 +109,22 @@ func (h *handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 		merged = append(merged, prefixAttr(h.prefix, a))
 	}
 
-	return &handler{core: h.core, prefix: h.prefix, attrs: merged}
+	return &handler{core: h.core, prefix: h.prefix, attrs: merged, hasTrace: h.hasTrace || hasKey(attrs, TraceIDKey)}
+}
+
+// hasKey reports whether the attributes (and the groups without a key, which the output inlines) hold key.
+func hasKey(attrs []slog.Attr, key string) bool {
+	for _, a := range attrs {
+		if a.Key == key {
+			return true
+		}
+
+		if a.Key == "" && a.Value.Kind() == slog.KindGroup && hasKey(a.Value.Group(), key) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // prefixAttr gives the key of an attribute added under a group its dotted name.
@@ -120,11 +143,11 @@ func (h *handler) WithGroup(name string) slog.Handler {
 		return h
 	}
 
-	return &handler{core: h.core, prefix: h.prefix + name + ".", attrs: h.attrs}
+	return &handler{core: h.core, prefix: h.prefix + name + ".", attrs: h.attrs, hasTrace: h.hasTrace}
 }
 
 //nolint:gocritic // hugeParam: signature fixed by log/slog.Handler
-func (h *handler) Handle(_ context.Context, r slog.Record) error {
+func (h *handler) Handle(ctx context.Context, r slog.Record) error {
 	bufPtr, _ := h.core.pool.Get().(*[]byte)
 	buf := (*bufPtr)[:0]
 	isJSON := Format(h.core.format.Load()) == FormatJSON
@@ -158,6 +181,8 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 		return true
 	})
 
+	buf = h.appendTrace(ctx, buf, isJSON, &r)
+
 	if isJSON {
 		buf = append(buf, '}')
 	}
@@ -174,6 +199,35 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	}
 
 	return err //nolint:wrapcheck // the error of the writer is returned as is
+}
+
+// appendTrace adds the trace and span IDs of the span that ctx carries, so that every line logged with the context of
+// a span (a request, a background pass) has them. A line that has them already (the logger of a request) gets none.
+func (h *handler) appendTrace(ctx context.Context, buf []byte, isJSON bool, r *slog.Record) []byte {
+	if h.hasTrace || ctx == nil {
+		return buf
+	}
+
+	spanCtx := trace.SpanContextFromContext(ctx)
+	if !spanCtx.IsValid() {
+		return buf
+	}
+
+	found := false
+
+	r.Attrs(func(a slog.Attr) bool {
+		found = hasKey([]slog.Attr{a}, TraceIDKey)
+
+		return !found
+	})
+
+	if found {
+		return buf
+	}
+
+	buf = appendAttr(buf, isJSON, "", slog.String(TraceIDKey, spanCtx.TraceID().String()))
+
+	return appendAttr(buf, isJSON, "", slog.String(SpanIDKey, spanCtx.SpanID().String()))
 }
 
 func appendSeconds(buf []byte, t time.Time) []byte {

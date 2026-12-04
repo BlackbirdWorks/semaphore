@@ -19,8 +19,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// The span of a pass, and its attributes. The attributes name places that the operator configured and counts: no key of
-// an object, no content.
+// The span of a pass, and its attributes. The attributes name places that the operator configured (a connection of
+// the bootstrap file, the prefix or the key of a flag set file, which is configuration) and counts: no content, no key
+// of an object that the pass found, and never a query string.
 const (
 	passOperation    = "poll"
 	attrConnections  = "semaphore.flagsource.connections"
@@ -32,6 +33,8 @@ const (
 	resultOK         = "ok"
 	resultIncomplete = "incomplete"
 	resultFailed     = "failed"
+	// resultCancelled is a pass that ended because its context did (the relay stops): it is not an error.
+	resultCancelled = "cancelled"
 )
 
 // maxCauseLinks is how many requests a pass links to: the first ones that asked for it since the last pass started.
@@ -262,7 +265,7 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	res, err := s.compute(ctx)
 	if err != nil {
 		s.failed(ctx, err, false)
-		s.endPass(span, nil, err)
+		s.endPass(ctx, span, nil, err)
 
 		if ctx.Err() == nil {
 			out.failed(ctx, s)
@@ -278,7 +281,7 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	err = out.send(ctx, s, res)
 	if err != nil {
 		err = fmt.Errorf("polling: %w", err)
-		s.endPass(span, res, err)
+		s.endPass(ctx, span, res, err)
 
 		return err
 	}
@@ -292,12 +295,12 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 		// the pass delivered what it could: the places that failed stay as they were, and the failure is recorded
 		err = fmt.Errorf("%w: %s", ErrPass, strings.Join(res.trouble, "; "))
 		s.failed(ctx, err, true)
-		s.endPass(span, res, err)
+		s.endPass(ctx, span, res, err)
 
 		return err
 	}
 
-	s.endPass(span, res, nil)
+	s.endPass(ctx, span, res, nil)
 
 	s.mu.Lock()
 	s.errMsg, s.errAt = "", time.Time{}
@@ -306,16 +309,27 @@ func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error 
 	s.mu.Unlock()
 
 	if recovered {
-		tracing.LoggerOf(ctx, s.log).LogAttrs(ctx, slog.LevelInfo, "flag source recovered")
+		s.log.LogAttrs(ctx, slog.LevelInfo, "flag source recovered")
 	}
 
 	return nil
 }
 
+// place is the configured place of a source for a span: its prefix or its key, with no query string or fragment (a key
+// that is a path of a URL could carry a signed query).
+func place(src SourceSpec) string {
+	text := src.Prefix + src.Key
+	if cut := strings.IndexAny(text, "?#"); cut >= 0 {
+		text = text[:cut]
+	}
+
+	return text
+}
+
 // endPass puts the outcome of a pass on its span: where it looked, what it listed, what changed, and the result. A
 // pass that failed, or that delivered only in part, has the error status; the description is the class of the failure,
 // never its text. It builds nothing when the span records nothing.
-func (s *lane) endPass(span tracing.Span, res *passResult, err error) {
+func (s *lane) endPass(ctx context.Context, span tracing.Span, res *passResult, err error) {
 	if !span.IsRecording() {
 		return
 	}
@@ -330,7 +344,7 @@ func (s *lane) endPass(span tracing.Span, res *passResult, err error) {
 			connections = append(connections, src.Connection)
 		}
 
-		prefixes = append(prefixes, src.Prefix+src.Key)
+		prefixes = append(prefixes, place(src))
 	}
 
 	attrs := []attribute.KeyValue{
@@ -341,6 +355,9 @@ func (s *lane) endPass(span tracing.Span, res *passResult, err error) {
 
 	switch {
 	case err == nil:
+	case ctx.Err() != nil:
+		// the relay is stopping: the pass was cut, which is not an error
+		attrs[2] = attribute.String(attrResult, resultCancelled)
 	case res == nil:
 		attrs[2] = attribute.String(attrResult, resultFailed)
 
@@ -377,19 +394,17 @@ func (s *lane) failed(ctx context.Context, err error, partial bool) {
 	s.lastLogged = msg
 	s.mu.Unlock()
 
-	log := tracing.LoggerOf(ctx, s.log)
-
 	switch {
 	case !first:
 	case partial:
-		log.LogAttrs(
+		s.log.LogAttrs(
 			ctx,
 			slog.LevelWarn,
 			"flag source: part of the pass failed, what could not be read stays as it was",
 			slog.String("error", msg),
 		)
 	default:
-		log.LogAttrs(ctx, slog.LevelWarn, "flag source: the pass failed, the previous state stays",
+		s.log.LogAttrs(ctx, slog.LevelWarn, "flag source: the pass failed, the previous state stays",
 			slog.String("error", msg))
 	}
 }

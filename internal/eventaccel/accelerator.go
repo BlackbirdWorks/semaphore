@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -183,7 +184,7 @@ func New(cfg *Config) (*Accelerator, error) {
 		own.MinInterval = DefaultMinInterval
 	}
 
-	own.Logger = nilguard.LoggerOrDiscard(own.Logger)
+	own.Logger = logctx.Component(nilguard.LoggerOrDiscard(own.Logger), tracing.ComponentEventQueue)
 
 	if own.Wait == nil {
 		own.Wait = ctxwait.Sleep
@@ -318,6 +319,10 @@ func (a *Accelerator) receiveOnce(ctx context.Context, state *consumer) bool {
 
 		a.receiveErrors.Add(1)
 		a.setState(ctx, StateUnreachable, err)
+
+		// the span is the receive, not the wait that follows; the status has no text of the error (it can hold a URL)
+		span.SetStatus(codes.Error, "receive failed")
+		span.End()
 
 		// a wait that grows to a minute, spread so that the replicas of a fleet do not come back together
 		state.failures++

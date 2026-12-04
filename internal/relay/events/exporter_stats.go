@@ -172,17 +172,17 @@ func (*countingExporter) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(boo
 // the engine manager's: it hands the exporter batches that respect it.
 func (c *countingExporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	ctx, span := c.startFlush(ctx, events)
-	err := c.exportBatch(ctx, tracing.LoggerOf(ctx, logctx.From(ctx)), events)
+	err := c.exportBatch(ctx, events)
 
-	span.end(err)
+	span.end(ctx, err)
 
 	return err
 }
 
 // attempt makes one call of the exporter and counts it.
-func (c *countingExporter) attempt(ctx context.Context, logger *slog.Logger, events []exporter.ExportableEvent) error {
+func (c *countingExporter) attempt(ctx context.Context, events []exporter.ExportableEvent) error {
 	start := clock.Now()
-	err := c.call(ctx, logger, events)
+	err := c.call(ctx, events)
 	elapsed := clock.Now().Sub(start)
 
 	stats := c.name
@@ -207,7 +207,6 @@ func (c *countingExporter) attempt(ctx context.Context, logger *slog.Logger, eve
 // its own, where a panic would end the process.
 func (c *countingExporter) call(
 	ctx context.Context,
-	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) (err error) {
 	defer func() {
@@ -217,8 +216,8 @@ func (c *countingExporter) call(
 		}
 
 		// the value of a panic can carry a secret: only its type is kept
-		if logger != nil && c.panicLogged.CompareAndSwap(false, true) {
-			logger.LogAttrs(ctx, slog.LevelError, "the exporter panicked: the flush is treated as failed",
+		if c.panicLogged.CompareAndSwap(false, true) {
+			logctx.From(ctx).LogAttrs(ctx, slog.LevelError, "the exporter panicked: the flush is treated as failed",
 				slog.String("type", fmt.Sprintf("%T", rec)))
 		}
 

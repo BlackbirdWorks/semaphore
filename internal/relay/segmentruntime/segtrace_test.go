@@ -12,7 +12,9 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -28,13 +30,16 @@ func TestRunVersions_BackgroundSpans(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	providers := tracing.New(provider, nil, nil)
-	rig := startTracedSnapshotRig(t, audienceDoc(), providers)
+
+	// the loop runs in a context that carries the span of a request: its passes are still roots
+	loopCtx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	rig := startTracedSnapshotRig(loopCtx, t, audienceDoc(), providers)
 
 	rig.source.Set(audienceSegmentName, []string{memberAlice})
 	rig.tick.tick(t, 12)
 
 	// a request evaluates while the loop runs
-	ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	ctx := loopCtx
 	_, err := rig.eval.BoolVariationDetails(ctx, rig.holder.Load().FlagSets["a"], "audience-flag",
 		ffcontext.NewEvaluationContext(memberAlice), false)
 	require.NoError(t, err)
@@ -82,3 +87,98 @@ func TestRunVersions_BackgroundSpans(t *testing.T) {
 }
 
 func attributeString(key, value string) attribute.KeyValue { return attribute.String(key, value) }
+
+// cutSource is a source whose version read stops the relay (calls stop) and fails: the failure is the cut.
+type cutSource struct {
+	*segmenttest.MemorySource
+
+	stop func()
+}
+
+func (c *cutSource) Version(context.Context, string) (string, error) {
+	if c.stop != nil {
+		c.stop()
+	}
+
+	return "", errStoreDown
+}
+
+// cutBinder binds the connection to a [cutSource].
+type cutBinder struct {
+	source *cutSource
+}
+
+func (b *cutBinder) Bind(
+	string,
+	segment.MissingKey,
+	[]segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	return &segmentruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}, nil
+}
+
+// A refresh that fails because the relay stops is not an error: the span has no error status. The same failure with the
+// relay running has it.
+func TestRunVersions_BackgroundSpans_CutIsNoError(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		cut        bool
+		wantFailed bool
+	}{
+		{name: "the relay stops during the refresh", cut: true, wantFailed: false},
+		{name: "the store fails with the relay running", wantFailed: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+
+			t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
+
+			base, stop := context.WithCancel(t.Context())
+			defer stop()
+
+			bind := func(source *segmenttest.MemorySource) segmentruntime.Binder {
+				cut := &cutSource{MemorySource: source}
+				if tt.cut {
+					cut.stop = stop
+				}
+
+				return &cutBinder{source: cut}
+			}
+
+			rig := startRigWith(base, t, audienceDoc(), tracing.New(provider, nil, nil), bind)
+			rig.source.Set(audienceSegmentName, []string{memberAlice})
+
+			if tt.cut {
+				// one tick: the pass stops the relay and ends; the loop ends with it
+				<-rig.tick.entered
+
+				rig.tick.ticks <- struct{}{}
+
+				rig.tick.awaitEnd(t)
+			} else {
+				rig.tick.tick(t, 12)
+			}
+
+			var refreshes, failed int
+
+			for _, span := range sink.Ended() {
+				if span.Name() == "segments version check" || span.Name() == "segments snapshot refresh" {
+					refreshes++
+
+					if span.Status().Code == codes.Error {
+						failed++
+					}
+				}
+			}
+
+			assert.Positive(t, refreshes)
+			assert.Equal(t, tt.wantFailed, failed > 0)
+		})
+	}
+}

@@ -1,8 +1,6 @@
 package tracing_test
 
 import (
-	"bytes"
-	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -80,31 +78,4 @@ func TestRequestSpanOptions(t *testing.T) {
 		[]attribute.KeyValue{attribute.String(tracing.AttrWork, tracing.WorkRequest)},
 		ended[0].Attributes(),
 	)
-}
-
-func TestLoggerOf(t *testing.T) {
-	t.Parallel()
-
-	t.Run("a context with a span adds its ids", func(t *testing.T) {
-		t.Parallel()
-
-		providers, _, _ := newProviders(t)
-
-		ctx, span := providers.Background(t.Context(), tracing.ComponentExporter, "flush")
-
-		var buf bytes.Buffer
-
-		tracing.LoggerOf(ctx, slog.New(slog.NewTextHandler(&buf, nil))).InfoContext(ctx, "x")
-
-		assert.Contains(t, buf.String(), "trace_id="+span.SpanContext().TraceID().String())
-		assert.Contains(t, buf.String(), "span_id="+span.SpanContext().SpanID().String())
-	})
-
-	t.Run("a context without a span gives the logger back", func(t *testing.T) {
-		t.Parallel()
-
-		logger := slog.New(slog.DiscardHandler)
-
-		assert.Same(t, logger, tracing.LoggerOf(t.Context(), logger))
-	})
 }

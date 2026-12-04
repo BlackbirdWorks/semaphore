@@ -51,6 +51,20 @@ import (
 // The ops listener has the same chain, with the tracing of the admin API only (the other endpoints are not traced)
 // and without the body dump. The authentication and the ETag are per route: they are middleware of the operations.
 
+// tracingProviders are the providers of the work that the server starts for itself (the checks that requests ask for):
+// the ones the server was given, else the ones of the OpenTelemetry service.
+func (s *Server) tracingProviders() reltracing.Providers {
+	if s.tracerProvider != nil {
+		return reltracing.New(s.tracerProvider, s.meterProvider, s.propagator)
+	}
+
+	if s.otelService == nil {
+		return reltracing.Providers{}
+	}
+
+	return s.otelService.Providers()
+}
+
 func (s *Server) tracingOptions() []tracing.Option {
 	// the meter provider is the one of the service: the HTTP server metrics of the requests go where the runtime
 	// metrics go. Nothing is process-wide: the provider is given where it is used.

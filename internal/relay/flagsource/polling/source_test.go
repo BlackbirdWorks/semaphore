@@ -645,6 +645,8 @@ type tracedStore struct {
 	*memStore
 
 	tracer trace.Tracer
+	// onList (optional) runs when a listing starts: a test cancels the pass from it.
+	onList func()
 }
 
 func (s *tracedStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
@@ -655,6 +657,10 @@ func (s *tracedStore) Get(ctx context.Context, req objectstore.GetRequest) (obje
 }
 
 func (s *tracedStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	if s.onList != nil {
+		s.onList()
+	}
+
 	_, span := s.tracer.Start(ctx, "store.list", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
 
@@ -684,7 +690,7 @@ func TestSource_Poll_Tracing(t *testing.T) {
 	}{
 		{name: "a pass that worked", wantResult: "ok", wantStatus: codes.Unset},
 		{
-			name: "a pass that cannot list fails", failList: true, wantResult: "failed",
+			name: "a pass that cannot list fails", failList: true, wantResult: resultFailed,
 			wantStatus: codes.Error, wantErr: true,
 		},
 		{

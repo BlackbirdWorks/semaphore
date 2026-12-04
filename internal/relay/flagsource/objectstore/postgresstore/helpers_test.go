@@ -116,3 +116,10 @@ func guarded(name, config, relation, where string) string {
 }
 
 func sprintf(verb string, value any) string { return strings.TrimSpace(fmt.Sprintf(verb, value)) }
+
+// lastLine is the last line of a log text.
+func lastLine(text string) string {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+
+	return lines[len(lines)-1]
+}

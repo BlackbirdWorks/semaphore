@@ -546,6 +546,12 @@ func TestSyncRound(t *testing.T) {
 			assert.Equal(t, tt.wantSwaps, countOf(store.Calls(), "SWAP"))
 			assert.Equal(t, tt.wantWarn, strings.Contains(logs.String(), "level=WARN"))
 			assert.Equal(t, len(tt.wantOutcomes), strings.Count(logs.String(), "segment sync round"))
+			assert.Equal(t, len(tt.wantOutcomes), strings.Count(logs.String(), "component=segmentsync"),
+				"each line of a round carries the component of the sync")
+
+			// the logger of the options is not changed: its own lines carry no component
+			opts.Log.Info("service line")
+			assert.True(t, strings.HasSuffix(strings.TrimSpace(logs.String()), `msg="service line"`))
 			assert.Contains(t, logs.String(), tt.wantLog)
 			assert.NotContains(t, logs.String(), "a1")
 		})

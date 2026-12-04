@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
-	"sync"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -27,24 +26,10 @@ func bodyDumpSkipper(logger *slog.Logger) func(r *http.Request) bool {
 // bodyDumpHandler logs request bodies with truncation for large payloads.
 // Bodies larger than maxBodyLogSize are truncated and suffixed with a marker.
 func bodyDumpHandler() func(r *http.Request, body []byte) {
-	maxBodyLogSize := 8192 // 8KiB
-	truncatedBodySuffix := []byte("... truncated ...")
-	truncatedSize := maxBodyLogSize + len(truncatedBodySuffix)
-
-	newTruncatedBuf := func() *[]byte {
-		buf := make([]byte, truncatedSize)
-		copy(buf[maxBodyLogSize:], truncatedBodySuffix)
-
-		return &buf
-	}
-
-	// use a sync.Pool to reuse the same buffer for large requests - this
-	// reduces allocations and can significantly improve performance.
-	bufferPool := &sync.Pool{
-		New: func() any {
-			return newTruncatedBuf()
-		},
-	}
+	const (
+		maxBodyLogSize      = 8192 // 8KiB
+		truncatedBodySuffix = "... truncated ..."
+	)
 
 	return func(r *http.Request, reqBody []byte) {
 		ctx := r.Context()
@@ -61,20 +46,13 @@ func bodyDumpHandler() func(r *http.Request, body []byte) {
 			return
 		}
 
-		// body is too large, truncate the request body and log it
-		bufPtr, ok := bufferPool.Get().(*[]byte)
-		if !ok {
-			bufPtr = newTruncatedBuf()
-		}
-
-		truncated := *bufPtr
-		copy(truncated[:maxBodyLogSize], reqBody[:maxBodyLogSize])
+		// body is too large, truncate the request body and log it: the text is made for this one line, so no request
+		// content is kept in a buffer that outlives it
 		logger.LogAttrs(
 			ctx,
 			slog.LevelDebug,
 			"Request info",
-			slog.String("request_body", string(truncated)),
+			slog.String("request_body", string(reqBody[:maxBodyLogSize])+truncatedBodySuffix),
 		)
-		bufferPool.Put(bufPtr)
 	}
 }

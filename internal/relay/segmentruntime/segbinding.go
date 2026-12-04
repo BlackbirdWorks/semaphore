@@ -490,7 +490,7 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		err := b.res.RefreshVersions(call, b.versioner)
 
 		cancel()
-		b.endSpan(span, err)
+		b.endSpan(ctx, span, err)
 
 		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
 
@@ -503,7 +503,7 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
 		failures := b.refreshHolders(spanCtx, env)
 
-		b.endSpan(span, errors.Join(failures...))
+		b.endSpan(ctx, span, errors.Join(failures...))
 
 		errs = append(errs, failures...)
 
@@ -538,11 +538,12 @@ const (
 
 // endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets
 // the error status with a description that is no text of the error.
-func (b *segBinding) endSpan(span tracing.Span, err error) {
+func (b *segBinding) endSpan(ctx context.Context, span tracing.Span, err error) {
 	if span.IsRecording() {
 		span.SetAttributes(attribute.String("semaphore.segment.connection", b.connection))
 
-		if err != nil {
+		// a refresh cut because the relay stops is not an error
+		if err != nil && ctx.Err() == nil {
 			span.SetStatus(codes.Error, "segment store refresh failed")
 		}
 	}

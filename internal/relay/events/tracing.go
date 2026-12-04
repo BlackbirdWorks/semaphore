@@ -44,8 +44,9 @@ func (c *countingExporter) startFlush(
 }
 
 // end ends the span; a failed flush is an error status without the message (it can carry a secret).
-func (s flushSpan) end(err error) {
-	if err != nil {
+func (s flushSpan) end(ctx context.Context, err error) {
+	// a flush cut because the relay stops (the end of the shutdown window) is not an error
+	if err != nil && ctx.Err() == nil {
 		s.span.SetStatus(codes.Error, "flush failed")
 	}
 

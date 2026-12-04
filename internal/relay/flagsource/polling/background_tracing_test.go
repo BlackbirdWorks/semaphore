@@ -1,26 +1,41 @@
 package polling_test
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
+
+// resultFailed is the result attribute of a pass that failed.
+const resultFailed = "failed"
 
 // spanPoll is the name of the root span of a poll.
 const spanPoll = "flagsource poll"
 
 // tracedSource is a source over a store whose requests are client spans, and the recorder of the spans.
 func tracedSource(t *testing.T) (*polling.Source, tracing.Providers, *tracetest.SpanRecorder) {
+	t.Helper()
+
+	return tracedSourceWith(t, nil, nil)
+}
+
+// tracedSourceWith is [tracedSource] with a tune of the store and of the configuration.
+func tracedSourceWith(
+	t *testing.T, tuneStore func(*tracedStore), tuneConfig func(*polling.Config),
+) (*polling.Source, tracing.Providers, *tracetest.SpanRecorder) {
 	t.Helper()
 
 	sink := tracetest.NewSpanRecorder()
@@ -30,14 +45,24 @@ func tracedSource(t *testing.T) (*polling.Source, tracing.Providers, *tracetest.
 
 	mem := newMemStore(map[string]string{fileA: flagFile(1), setsPrefix + "a.yaml": setA})
 	store := &tracedStore{memStore: mem, tracer: provider.Tracer("test")}
+
+	if tuneStore != nil {
+		tuneStore(store)
+	}
+
 	providers := tracing.New(provider, nil, nil)
 
-	src, err := polling.New(&polling.Config{
+	cfg := &polling.Config{
 		Backends:    map[string]polling.Backend{connSrc: {Store: store, Lister: store}},
 		Sources:     []polling.SourceSpec{sourceSpec()},
 		Concurrency: 2,
 		Tracing:     providers,
-	})
+	}
+	if tuneConfig != nil {
+		tuneConfig(cfg)
+	}
+
+	src, err := polling.New(cfg)
 	require.NoError(t, err)
 
 	return src, providers, sink
@@ -149,4 +174,90 @@ func TestSource_Refresh_TracingLinksTheRequest(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, linked, "one poll answers the request and links to it")
+}
+
+// The log line of a failed pass has the component of the source and the IDs of the span of the pass, once each.
+func TestSource_Poll_TracingLogLine(t *testing.T) {
+	t.Parallel()
+
+	var logged bytes.Buffer
+
+	service, err := slogkit.New("json", "debug", slogkit.WithWriter(&logged))
+	require.NoError(t, err)
+
+	src, providers, sink := tracedSourceWith(t,
+		func(store *tracedStore) { store.failList, store.failErr = true, errDown },
+		func(cfg *polling.Config) { cfg.Logger = service.Slog })
+
+	ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	require.Error(t, src.Poll(ctx, make(chan flagsource.Event, 8)))
+	request.End()
+
+	got := polls(sink)
+	require.Len(t, got, 1)
+
+	line := logged.String()
+	assert.Contains(t, line, `"component":"flagsource"`)
+	assert.Contains(t, line, `"trace_id":"`+got[0].SpanContext().TraceID().String()+`"`)
+	assert.Contains(t, line, `"span_id":"`+got[0].SpanContext().SpanID().String()+`"`)
+	assert.Equal(t, 1, strings.Count(line, `"trace_id"`), line)
+	assert.NotContains(t, line, request.SpanContext().TraceID().String(), "the line is not the request's")
+}
+
+// A pass cut because the relay stops is not an error; a pass that fails is; a place with a query string in its key
+// is recorded without it.
+func TestSource_Poll_TracingStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		wantResult string
+		wantStatus codes.Code
+		cancel     bool
+	}{
+		{name: "a failed pass", wantStatus: codes.Error, wantResult: resultFailed},
+		{name: "a cancelled pass", cancel: true, wantStatus: codes.Unset, wantResult: "cancelled"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			src, _, sink := tracedSourceWith(t, func(store *tracedStore) {
+				store.failList, store.failErr = true, errDown
+
+				if tt.cancel {
+					// the relay stops while the pass lists
+					store.failErr = context.Canceled
+					store.onList = cancel
+				}
+			}, nil)
+
+			require.Error(t, src.Poll(ctx, make(chan flagsource.Event, 8)))
+
+			got := polls(sink)
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.wantStatus, got[0].Status().Code)
+			assert.Equal(t, tt.wantResult, spanAttributes(got[0])["semaphore.flagsource.result"])
+		})
+	}
+}
+
+func TestSource_Poll_TracingPlaceHasNoQuery(t *testing.T) {
+	t.Parallel()
+
+	const secret = "SECRETSIG"
+
+	src, _, sink := tracedSourceWith(t, nil, func(cfg *polling.Config) {
+		cfg.Sources = []polling.SourceSpec{{Connection: connSrc, Prefix: "sets?X-Signature=" + secret + "#frag/"}}
+	})
+
+	_ = src.Poll(t.Context(), make(chan flagsource.Event, 8))
+
+	got := polls(sink)
+	require.Len(t, got, 1)
+	assert.Equal(t, `["sets"]`, spanAttributes(got[0])["semaphore.flagsource.prefixes"])
 }

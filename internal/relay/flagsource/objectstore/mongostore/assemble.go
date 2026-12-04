@@ -10,7 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const (
@@ -119,8 +119,8 @@ func (b *builder) finish() (*flagSet, error) {
 
 // report logs what the file leaves out of the collection, once for every state that is served (an unchanged collection
 // is answered before this). It names the collection and counts; nothing of a document.
-func (f *flagSet) report(ctx context.Context, logger *slog.Logger, database, collection string) {
-	logger = nilguard.LoggerOrDiscard(logger)
+func (f *flagSet) report(ctx context.Context, database, collection string) {
+	logger := logctx.From(ctx)
 
 	if f.notFlag > 0 {
 		logger.LogAttrs(ctx, slog.LevelError, "mongodb collection: documents without a string flag field are left out",

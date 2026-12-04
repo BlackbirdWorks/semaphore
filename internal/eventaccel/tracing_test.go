@@ -1,8 +1,13 @@
 package eventaccel_test
 
 import (
+	"bytes"
 	"context"
+	jsonv2 "encoding/json/v2"
 	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +19,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -46,13 +53,18 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 		wantMessages string
 		steps        []step
 		wantBatch    bool
+		wantFailed   bool
 	}{
 		{
 			name:         "a turn with messages is a root span, the parent of the receive and of the delete request",
 			steps:        []step{{messages: []string{s3Event("ObjectCreated:Put", key, etagABC)}}},
 			wantMessages: "1", wantBatch: true,
 		},
-		{name: "a receive that failed still has its root span", steps: []step{{err: errQueueDown}}},
+		{
+			name:       "a receive that failed still has its root span, with the error status",
+			steps:      []step{{err: errQueueDown}},
+			wantFailed: true,
+		},
 		{name: "an empty long poll has its root span, the parent of the receive", steps: []step{{}}},
 	}
 
@@ -75,12 +87,23 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 			poller := &recordingPoller{got: make(chan string, 4), answer: true}
 			window := make(chan struct{})
 
+			var (
+				logged    syncBuffer
+				endedWait atomic.Bool
+			)
+
+			service, err := slogkit.New("json", "debug", slogkit.WithWriter(&logged))
+			require.NoError(t, err)
+
 			acc, err := eventaccel.New(&eventaccel.Config{
 				Queue:   queue,
 				Poller:  poller,
 				Watches: []eventaccel.Watch{{Bucket: bucket, Prefix: key}},
 				Wait: func(ctx context.Context, d time.Duration) error {
 					if d != 10*time.Second {
+						// the backoff after a failed receive: the span of the turn has ended before it
+						endedWait.Store(len(batchSpans(sink)) > 0)
+
 						return nil
 					}
 
@@ -93,10 +116,14 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 				},
 				Jitter:  func() float64 { return 0.5 },
 				Tracing: tracing.New(provider, nil, nil),
+				Logger:  service.Slog,
 			})
 			require.NoError(t, err)
 
-			ctx, cancel := context.WithCancel(t.Context())
+			// the loop runs in a context that carries the span of a request: its turns are still roots
+			providers := tracing.New(provider, nil, nil)
+			requestCtx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+			ctx, cancel := context.WithCancel(requestCtx)
 			done := make(chan error, 1)
 
 			go func() { done <- acc.Run(ctx) }()
@@ -105,7 +132,20 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 			cancel()
 			require.NoError(t, <-done)
 
+			request.End()
+
 			batches := batchSpans(sink)
+
+			for _, turn := range batches {
+				assert.NotEqual(t, request.SpanContext().TraceID(), turn.SpanContext().TraceID())
+			}
+
+			if tt.wantFailed {
+				assert.True(t, endedWait.Load(), "the span of a failed receive ends before the backoff wait")
+				assert.Equal(t, codes.Error, batches[0].Status().Code)
+				assert.Equal(t, "receive failed", batches[0].Status().Description)
+				assertLineOfTurn(t, logged.String(), batches[0])
+			}
 
 			if !tt.wantBatch {
 				require.NotEmpty(t, batches, "every turn has a root span, the parent of its receive request")
@@ -179,4 +219,47 @@ func childrenNamed(sink *tracetest.SpanRecorder, parent sdktrace.ReadOnlySpan, n
 	}
 
 	return count
+}
+
+// assertLineOfTurn checks that a line of the log has the component of the queue and the IDs of the span of the turn.
+func assertLineOfTurn(t *testing.T, logs string, turn sdktrace.ReadOnlySpan) {
+	t.Helper()
+
+	for line := range strings.SplitSeq(strings.TrimSpace(logs), "\n") {
+		var fields map[string]any
+
+		require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+
+		if fields["component"] == "eventqueue" &&
+			fields["trace_id"] == turn.SpanContext().TraceID().String() &&
+			fields["span_id"] == turn.SpanContext().SpanID().String() {
+			assert.Equal(t, 1, strings.Count(line, `"trace_id"`), line)
+
+			return
+		}
+	}
+
+	assert.Fail(t, "no line has the component and the IDs of the turn", logs)
+}
+
+// syncBuffer is a buffer that the logger of the accelerator and the test share.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	n, _ := b.buf.Write(p)
+
+	return n, nil
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.buf.String()
 }

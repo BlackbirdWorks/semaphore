@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const (
@@ -275,7 +276,7 @@ func TestOtelService_Install_SDKLogger(t *testing.T) {
 			svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))
 
 			require.NoError(t, svc.Init(t.Context(), &opentelemetry.Settings{}))
-			svc.Install(t.Context(), logger)
+			svc.Install(logctx.With(t.Context(), logger))
 
 			if tt.tracesNone {
 				// no tracer provider: the logger of the SDK is the one of the relay all the same

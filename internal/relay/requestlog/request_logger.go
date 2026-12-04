@@ -11,7 +11,6 @@ import (
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -109,7 +108,7 @@ func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Rec
 			Status:    r.Status,
 			Size:      r.Size,
 		}
-		Log(ctx, logger, &rec)
+		Log(logctx.With(ctx, logger), &rec)
 	}
 }
 
@@ -155,23 +154,18 @@ func requestLevel(status int) slog.Level {
 	}
 }
 
-// Log logs a request at the level of its status: server errors are errors, client errors warnings
-// (a refused API key, 401, is debug), the rest is debug. Nothing is built when the level is disabled.
-func Log(ctx context.Context, logger *slog.Logger, r *Record) {
+// Log logs a request at the level of its status, with the logger the context carries ([logctx.From]): server errors
+// are errors, client errors warnings (a refused API key, 401, is debug), the rest is debug. Nothing is built when the
+// level is disabled.
+func Log(ctx context.Context, r *Record) {
+	logger := logctx.From(ctx)
 	level := requestLevel(r.Status)
 
 	if !logger.Enabled(ctx, level) {
 		return
 	}
 
-	// a record function replaces the record of the library, which adds the IDs of the span: do it here, once the level
-	// is known to be enabled (formatting the IDs allocates).
-	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {
-		logger = logger.With(
-			slog.String("trace_id", sc.TraceID().String()),
-			slog.String("span_id", sc.SpanID().String()),
-		)
-	}
+	// the trace and span IDs of the request are added by the handler of the logger, from the context
 
 	attrs := []slog.Attr{
 		slogkit.Err(r.Err),

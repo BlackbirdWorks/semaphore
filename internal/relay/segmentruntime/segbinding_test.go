@@ -309,10 +309,23 @@ type snapshotRig struct {
 func startSnapshotRig(t *testing.T, doc string) *snapshotRig {
 	t.Helper()
 
-	return startTracedSnapshotRig(t, doc, tracing.Providers{})
+	return startTracedSnapshotRig(t.Context(), t, doc, tracing.Providers{})
 }
 
-func startTracedSnapshotRig(t *testing.T, doc string, providers tracing.Providers) *snapshotRig {
+// startTracedSnapshotRig starts the loop in a context derived from base (a test gives one that carries a span).
+func startTracedSnapshotRig(
+	base context.Context, t *testing.T, doc string, providers tracing.Providers,
+) *snapshotRig {
+	t.Helper()
+
+	return startRigWith(base, t, doc, providers, nil)
+}
+
+// startRigWith is [startTracedSnapshotRig] with a binder of its own (nil: the in-memory one of the rig).
+func startRigWith(
+	base context.Context, t *testing.T, doc string, providers tracing.Providers,
+	bind func(*segmenttest.MemorySource) segmentruntime.Binder,
+) *snapshotRig {
 	t.Helper()
 
 	rig := &snapshotRig{
@@ -320,11 +333,16 @@ func startTracedSnapshotRig(t *testing.T, doc string, providers tracing.Provider
 		reports: make(chan string, 64), logs: &logLines{},
 	}
 
+	var binder segmentruntime.Binder = &memBinder{source: rig.source}
+	if bind != nil {
+		binder = bind(rig.source)
+	}
+
 	stores := segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}}
 	eng := flagruntime.NewEngine(nil, newService(t), rig.holder, flagruntime.WithSegmentStores(stores),
-		flagruntime.WithSegments(&segmentruntime.Env{Binder: &memBinder{source: rig.source}, Tracing: providers}))
+		flagruntime.WithSegments(&segmentruntime.Env{Binder: binder, Tracing: providers}))
 
-	ctx, cancel := context.WithCancel(t.Context())
+	ctx, cancel := context.WithCancel(base)
 
 	var loops sync.WaitGroup
 

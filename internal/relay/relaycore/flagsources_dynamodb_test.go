@@ -1,12 +1,14 @@
 package relaycore_test
 
 import (
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
 )
 
@@ -111,4 +113,31 @@ func TestCore_FlagsSection_DynamoDBRequestTimeout(t *testing.T) {
 
 	assert.Equal(t, 0, harness.core.Status().FlagSources.Data.Flags)
 	assert.Len(t, srv.Requests(), 1)
+}
+
+// The store of a connection that the core builds logs through the logger of the core, with the component of the
+// store: the logger comes from the context the core builds its stores in.
+func TestCore_FlagsSection_DynamoDBStoreLogsThroughTheCoreLogger(t *testing.T) {
+	t.Parallel()
+
+	srv := dynamofake.New(t)
+	srv.SetTable("flagtable",
+		`{"flag":{"S":"`+flagName+`"},"variations":{"M":{"v":{"N":"7"}}},"defaultRule":{"M":{"variation":{"S":"v"}}}}`,
+		`{"other":{"S":"not a flag"}}`)
+
+	var logs syncBuffer
+
+	hookURL, _ := hookServer(t)
+	opts := secretOptions(map[string]string{hookEnv: hookURL, "AK": dynamoAccessKey, "SK": dynamoSecretKey})
+	doc := "version: 2\nconnections:\n  ddb:\n    type: dynamodb\n    region: us-east-1\n    endpoint: " + srv.URL() +
+		"\n    credentials: {type: static, accessKeyId: {fromEnv: AK}, secretAccessKey: {fromEnv: SK}}\n" +
+		"flags:\n  sources:\n    - {connection: ddb, key: flagtable.json}\n" +
+		"flagSets:\n  jitter: 0\nexporters:\n  tracked: {kind: log}\n"
+
+	store := &flagStore{tune: func(deps *relaycore.Deps) { deps.Logger = slog.New(slog.NewJSONHandler(&logs, nil)) }}
+	harness := startFlags(t, doc, opts, store)
+	harness.awaitGeneration(t, 1)
+
+	assert.Contains(t, logs.String(), "dynamodb table: items without a string flag attribute")
+	assert.Contains(t, logs.String(), `"component":"dynamostore"`)
 }

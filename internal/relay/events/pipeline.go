@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -134,12 +135,11 @@ func (c *countingExporter) flushStart(ctx context.Context) time.Time {
 // A retry that the drain deadline ends returns the error: the events stay with the manager, which is closing.
 func (c *countingExporter) exportBatch(
 	ctx context.Context,
-	logger *slog.Logger,
 	events []exporter.ExportableEvent,
 ) error {
 	retry := &c.pipe.Retry
 	if retry.MaxAttempts <= 0 {
-		return c.single(ctx, logger, events)
+		return c.single(ctx, events)
 	}
 
 	start := c.flushStart(ctx)
@@ -151,7 +151,7 @@ func (c *countingExporter) exportBatch(
 			return errHalted
 		}
 
-		err := c.attempt(ctx, logger, events)
+		err := c.attempt(ctx, events)
 		if err == nil {
 			return nil
 		}
@@ -159,7 +159,7 @@ func (c *countingExporter) exportBatch(
 		wait := backoff.Wait(attempt)
 
 		if attempt >= retry.MaxAttempts || retry.MaxElapsed > 0 && c.now().Sub(start)+wait > retry.MaxElapsed {
-			return c.exhaust(ctx, logger, len(events), attempt, err)
+			return c.exhaust(ctx, len(events), attempt, err)
 		}
 
 		select {
@@ -173,14 +173,14 @@ func (c *countingExporter) exportBatch(
 }
 
 // single is one attempt, then the rule of onExhausted: the export of a pipeline without retry.
-func (c *countingExporter) single(ctx context.Context, logger *slog.Logger, events []exporter.ExportableEvent) error {
+func (c *countingExporter) single(ctx context.Context, events []exporter.ExportableEvent) error {
 	if c.halted() {
 		return errHalted
 	}
 
-	err := c.attempt(ctx, logger, events)
+	err := c.attempt(ctx, events)
 	if err != nil && c.pipe.Retry.Drop {
-		return c.exhaust(ctx, logger, len(events), 1, err)
+		return c.exhaust(ctx, len(events), 1, err)
 	}
 
 	return err
@@ -207,28 +207,27 @@ func (c *countingExporter) retryBackoff() poller.Backoff {
 
 // exhaust ends the retry of a batch: with the policy drop the batch is dropped and counted, otherwise the error goes
 // back to the engine manager, which keeps the events.
-func (c *countingExporter) exhaust(ctx context.Context, logger *slog.Logger, count, attempts int, err error) error {
+func (c *countingExporter) exhaust(ctx context.Context, count, attempts int, err error) error {
 	keep := !c.pipe.Retry.Drop
 
-	if logger != nil {
-		attrs := []slog.Attr{
-			slog.Int("events", count), slog.Int("attempts", attempts), slog.String("class", string(classify(err))),
-			slog.String("error", err.Error()),
-		}
+	logger := logctx.From(ctx)
+	attrs := []slog.Attr{
+		slog.Int("events", count), slog.Int("attempts", attempts), slog.String("class", string(classify(err))),
+		slog.String("error", err.Error()),
+	}
 
-		if keep {
-			logger.LogAttrs(
-				ctx,
-				slog.LevelWarn,
-				"a batch is kept for the next flush: the export failed through every attempt",
-				attrs...)
-		} else {
-			logger.LogAttrs(
-				ctx,
-				slog.LevelError,
-				"a batch is dropped: the export failed through every attempt",
-				attrs...)
-		}
+	if keep {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelWarn,
+			"a batch is kept for the next flush: the export failed through every attempt",
+			attrs...)
+	} else {
+		logger.LogAttrs(
+			ctx,
+			slog.LevelError,
+			"a batch is dropped: the export failed through every attempt",
+			attrs...)
 	}
 
 	if keep {

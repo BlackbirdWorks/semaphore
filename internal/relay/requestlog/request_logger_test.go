@@ -1,6 +1,7 @@
 package requestlog_test
 
 import (
+	"bytes"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -211,13 +213,6 @@ var errBoom = errors.New("boom")
 func TestLog(t *testing.T) {
 	t.Parallel()
 
-	tracedSpan := trace.NewSpanContext(trace.SpanContextConfig{
-		TraceID: trace.TraceID{
-			0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e, 0x0e, 0x47, 0x36,
-		},
-		SpanID: trace.SpanID{0x00, 0xf0, 0x67, 0xaa, 0x0e, 0x0e, 0x0e, 0x0e},
-	})
-
 	tests := []struct {
 		wantContext map[string]any
 		name        string
@@ -275,17 +270,6 @@ func TestLog(t *testing.T) {
 			},
 		},
 		{
-			name:      "traced",
-			rec:       requestlog.Record{Status: http.StatusOK, Method: http.MethodGet, URI: "/"},
-			span:      tracedSpan,
-			wantLevel: slog.LevelDebug, wantMessage: fixtures.LogMessageSuccess,
-			wantContext: map[string]any{
-				remoteIP: "", latency: "0s", hostKey: "", fixtures.LogKeyRequest: "GET /", statusKey: int64(200),
-				sizeKey: int64(0), userAgent: "", requestID: "", "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
-				"span_id": "00f067aa0e0e0e0e",
-			},
-		},
-		{
 			name:      "redirection",
 			rec:       requestlog.Record{Status: http.StatusFound, Method: http.MethodGet, URI: "/"},
 			wantLevel: slog.LevelDebug, wantMessage: "Redirection",
@@ -310,13 +294,78 @@ func TestLog(t *testing.T) {
 
 			obs, logs := slogutil.NewObserver(slog.LevelDebug)
 			ctx := trace.ContextWithSpanContext(t.Context(), tt.span)
-			requestlog.Log(ctx, obs, &tt.rec)
+			requestlog.Log(logctx.With(ctx, obs), &tt.rec)
 
 			got := logs.All()
 			require.Len(t, got, 1)
 			assert.Equal(t, tt.wantLevel, got[0].Level)
 			assert.Equal(t, tt.wantMessage, got[0].Message)
 			assert.Equal(t, tt.wantContext, got[0].ContextMap())
+		})
+	}
+}
+
+// A line of a request logged with the context of its span has the trace and span IDs exactly once, whether the logger
+// of the request has them already (the library puts them there) or the handler adds them from the context.
+func TestLog_TraceIDs(t *testing.T) {
+	t.Parallel()
+
+	tracedSpan := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID{
+			0x4b,
+			0xf9,
+			0x2f,
+			0x35,
+			0x77,
+			0xb3,
+			0x4d,
+			0xa6,
+			0xa3,
+			0xce,
+			0x92,
+			0x9d,
+			0x0e,
+			0x0e,
+			0x47,
+			0x36,
+		},
+		SpanID:     trace.SpanID{0x00, 0xf0, 0x67, 0xaa, 0x0e, 0x0e, 0x0e, 0x0e},
+		TraceFlags: trace.FlagsSampled,
+	})
+
+	tests := []struct {
+		name       string
+		withLogger bool
+	}{
+		{name: "added by the handler from the context"},
+		{name: "already on the logger of the request", withLogger: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			service, err := slogkit.New("json", "debug", slogkit.WithWriter(&out))
+			require.NoError(t, err)
+
+			logger := service.Slog
+			if tt.withLogger {
+				logger = logger.With(slog.String("trace_id", tracedSpan.TraceID().String()),
+					slog.String("span_id", tracedSpan.SpanID().String()))
+			}
+
+			ctx := trace.ContextWithSpanContext(t.Context(), tracedSpan)
+			requestlog.Log(
+				logctx.With(ctx, logger),
+				&requestlog.Record{Status: http.StatusOK, Method: http.MethodGet, URI: "/"},
+			)
+
+			line := out.String()
+			assert.Equal(t, 1, strings.Count(line, `"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"`), line)
+			assert.Equal(t, 1, strings.Count(line, `"span_id":"00f067aa0e0e0e0e"`), line)
+			assert.Equal(t, 1, strings.Count(line, "trace_id"), line)
 		})
 	}
 }
