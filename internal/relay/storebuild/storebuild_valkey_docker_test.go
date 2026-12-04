@@ -100,7 +100,7 @@ func TestValkey_ClientSectionsPerConnection(t *testing.T) {
 		"  flags: {type: valkey, addresses: [\"" + server.Addrs[0] + "\"], forceSingleClient: true, " +
 		"client: {clientName: sem-flags}}\n" +
 		"  segs: {type: valkey, addresses: [\"" + server.Addrs[0] + "\"], forceSingleClient: true, " +
-		"client: {clientName: sem-segs, selectDB: 1}}\n"
+		"db: 1, client: {clientName: sem-segs}}\n"
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
