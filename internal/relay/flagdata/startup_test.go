@@ -45,36 +45,6 @@ func newHeldStore(files map[string]string) *heldStore {
 	return &heldStore{chainStore: newChainStore(files), holds: map[string]chan struct{}{}}
 }
 
-// observe notes the deadline of the context of a request (the zero time for none) and takes the delay of the store; a
-// request whose context ends first fails like a store that is down.
-func (h *heldStore) observe(ctx context.Context) error {
-	deadline, _ := ctx.Deadline()
-
-	h.mu.Lock()
-	h.seen = append(h.seen, deadline)
-	h.mu.Unlock()
-
-	wait := time.Duration(h.delay.Load())
-	if wait <= 0 {
-		return nil
-	}
-
-	select {
-	case <-time.After(wait):
-		return nil
-	case <-ctx.Done():
-		return &objectstore.FetchError{Err: ctx.Err(), Reason: textDown, Retryable: true}
-	}
-}
-
-// deadlines are the deadlines that the requests so far carried.
-func (h *heldStore) deadlines() []time.Time {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	return slices.Clone(h.seen)
-}
-
 func (h *heldStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	err := h.observe(ctx)
 	if err != nil {
@@ -122,6 +92,36 @@ func (h *heldStore) hold(prefix string) func() {
 	h.mu.Unlock()
 
 	return sync.OnceFunc(func() { close(gate) })
+}
+
+// observe notes the deadline of the context of a request (the zero time for none) and takes the delay of the store; a
+// request whose context ends first fails like a store that is down.
+func (h *heldStore) observe(ctx context.Context) error {
+	deadline, _ := ctx.Deadline()
+
+	h.mu.Lock()
+	h.seen = append(h.seen, deadline)
+	h.mu.Unlock()
+
+	wait := time.Duration(h.delay.Load())
+	if wait <= 0 {
+		return nil
+	}
+
+	select {
+	case <-time.After(wait):
+		return nil
+	case <-ctx.Done():
+		return &objectstore.FetchError{Err: ctx.Err(), Reason: textDown, Retryable: true}
+	}
+}
+
+// deadlines are the deadlines that the requests so far carried.
+func (h *heldStore) deadlines() []time.Time {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return slices.Clone(h.seen)
 }
 
 // startRig is a change source with a lane for each place, and a consumer that runs on what the lanes send, both on the

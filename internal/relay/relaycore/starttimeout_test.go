@@ -14,9 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
 
-// The start deadline reaches the polling source for a flag source of every connection kind: the source applies it to the
-// first request of each of its sources (see the tests of the polling source and of the flag data), whatever the store
-// behind the connection is.
+// The start deadline reaches the polling source for a flag source of every connection kind: the source applies it to
+// the first request of each of its sources (see the tests of the polling source and of the flag data), whatever the
+// store behind the connection is.
 func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 	t.Parallel()
 

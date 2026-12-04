@@ -136,8 +136,8 @@ type Config struct {
 	// Default is the flag set that the bootstrap file defines itself (the `flags` section): its name is
 	// [flagsource.DefaultFlagSetName] and its entries name their connection. Nil when the file has none.
 	Default *flagsource.SetFile
-	// StartDeadline is the start deadline of the relay: the requests of the FIRST pass of each source carry it as a context
-	// deadline, and no later pass does. A request that it cuts is a retryable timeout of its source (the sources that
+	// StartDeadline is the start deadline of the relay: the requests of the FIRST pass of each source carry it as a
+	// context deadline, and no later pass does. A request that it cuts is a retryable timeout of its source (the sources that
 	// answered are applied), never a stop. Zero is none.
 	StartDeadline time.Time
 	// Sources say where to look.

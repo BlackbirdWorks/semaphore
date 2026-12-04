@@ -2,6 +2,7 @@ package segmentstore_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -20,7 +21,15 @@ type dialLog struct {
 	mu        sync.Mutex
 }
 
-func (d *dialLog) dial(ctx context.Context) (segmentstore.Handle, error) {
+func (d *dialLog) seen() []time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return append([]time.Time(nil), d.deadlines...)
+}
+
+// hang notes the deadline of the context of the dial, and waits for its end.
+func (d *dialLog) hang(ctx context.Context) error {
 	deadline, _ := ctx.Deadline()
 
 	d.mu.Lock()
@@ -29,14 +38,7 @@ func (d *dialLog) dial(ctx context.Context) (segmentstore.Handle, error) {
 
 	<-ctx.Done()
 
-	return nil, ctx.Err()
-}
-
-func (d *dialLog) seen() []time.Time {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	return append([]time.Time(nil), d.deadlines...)
+	return fmt.Errorf("dial: %w", ctx.Err())
 }
 
 // The FIRST dial of a segment store is cut at the start deadline when that comes before the connect timeout of the
@@ -56,7 +58,9 @@ func TestConnections_StartDeadlineBoundsTheFirstDialOnly(t *testing.T) {
 
 		conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
 			Kinds: testKinds(t), RetryInterval: retry, StartDeadline: begin.Add(startTimeout),
-			Dialers: map[string]segmentstore.Dialer{connCache: log.dial},
+			Dialers: map[string]segmentstore.Dialer{
+				connCache: func(ctx context.Context) (segmentstore.Handle, error) { return nil, log.hang(ctx) },
+			},
 		})
 
 		_, err := conns.Bind(connCache, segment.MissingNotMember, nil)

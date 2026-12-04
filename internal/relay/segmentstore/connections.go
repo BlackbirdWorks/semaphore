@@ -434,22 +434,33 @@ func (c *Connections) connect(ctx context.Context, dials *sync.WaitGroup) {
 	}
 }
 
-// dial connects one connection and keeps the client.
-func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
+// dialContext is the context of one dial: bound by the connect timeout of the connection, and the FIRST dial of the
+// connection also by the start deadline of the relay (whichever ends first); a redial never carries it.
+func (c *Connections) dialContext(ctx context.Context, conn *connection) (context.Context, context.CancelFunc) {
 	dialCtx, cancel := context.WithTimeout(ctx, conn.dialBound)
-	defer cancel()
 
-	// the first dial also carries the start deadline of the relay, whichever ends first; a redial never does
 	select {
 	case <-conn.first:
+		return dialCtx, cancel
 	default:
-		if time.Now().Before(c.startDeadline) {
-			var endStart context.CancelFunc
-
-			dialCtx, endStart = context.WithDeadline(dialCtx, c.startDeadline)
-			defer endStart()
-		}
 	}
+
+	if !time.Now().Before(c.startDeadline) {
+		return dialCtx, cancel
+	}
+
+	dialCtx, endStart := context.WithDeadline(dialCtx, c.startDeadline)
+
+	return dialCtx, func() {
+		endStart()
+		cancel()
+	}
+}
+
+// dial connects one connection and keeps the client.
+func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
+	dialCtx, cancel := c.dialContext(ctx, conn)
+	defer cancel()
 
 	res := dialUntil(dialCtx, conn)
 	if errors.Is(res.err, errDialRunning) {

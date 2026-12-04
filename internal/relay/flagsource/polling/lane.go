@@ -414,8 +414,8 @@ func (s *lane) failed(ctx context.Context, err error, partial bool) {
 	}
 }
 
-// request returns the context of one store request: during the first pass of the lane it carries the start deadline, and
-// it never does after. The pass context is the parent, so a stop still ends the request as a stop; the deadline ends
+// request returns the context of one store request: during the first pass of the lane it carries the start deadline,
+// and it never does after. The pass context is the parent, so a stop still ends the request as a stop; the deadline ends
 // only the request, which fails as a timeout of its source. The caller calls the returned function when it is done.
 func (s *lane) request(ctx context.Context) (context.Context, context.CancelFunc) {
 	if !s.starting.Load() {

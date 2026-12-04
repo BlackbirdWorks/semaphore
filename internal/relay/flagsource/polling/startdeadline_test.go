@@ -2,6 +2,7 @@ package polling_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -25,6 +26,33 @@ type slowStore struct {
 	seen  []time.Time
 	delay time.Duration
 	smu   sync.Mutex
+}
+
+func (s *slowStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	err := s.take(ctx)
+	if err != nil {
+		return objectstore.Object{}, err
+	}
+
+	return s.memStore.Get(ctx, req)
+}
+
+func (s *slowStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
+	err := s.take(ctx)
+	if err != nil {
+		return objectstore.ListPage{}, err
+	}
+
+	return s.memStore.List(ctx, req)
+}
+
+func (s *slowStore) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
+	err := s.take(ctx)
+	if err != nil {
+		return objectstore.ListEntry{}, err
+	}
+
+	return s.memStore.Head(ctx, key)
 }
 
 func (s *slowStore) setDelay(wait time.Duration) {
@@ -56,35 +84,8 @@ func (s *slowStore) take(ctx context.Context) error {
 	case <-time.After(wait):
 		return nil
 	case <-ctx.Done():
-		return context.Cause(ctx)
+		return fmt.Errorf("request: %w", context.Cause(ctx))
 	}
-}
-
-func (s *slowStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
-	err := s.take(ctx)
-	if err != nil {
-		return objectstore.Object{}, err
-	}
-
-	return s.memStore.Get(ctx, req)
-}
-
-func (s *slowStore) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
-	err := s.take(ctx)
-	if err != nil {
-		return objectstore.ListPage{}, err
-	}
-
-	return s.memStore.List(ctx, req)
-}
-
-func (s *slowStore) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
-	err := s.take(ctx)
-	if err != nil {
-		return objectstore.ListEntry{}, err
-	}
-
-	return s.memStore.Head(ctx, key)
 }
 
 type startRun struct {

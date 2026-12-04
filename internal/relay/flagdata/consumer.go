@@ -53,10 +53,10 @@ type Config struct {
 	Logger       *slog.Logger
 	Now          func() time.Time
 	OnGeneration func(*Generation)
-	// StartDeadline is the start deadline of the relay (bootstrap key startTimeout): the consumer waits for every source to
-	// report once (listed, or failed) until then. It is the deadline of a context that [Consumer.Run] makes for the wait and
-	// cancels when the first pull is complete. Zero is no bound (the relay never sets it: the bootstrap file has a default
-	// and refuses zero).
+	// StartDeadline is the start deadline of the relay (bootstrap key startTimeout): the consumer waits for every source
+	// to report once (listed, or failed) until then. It is the deadline of a context that [Consumer.Run] makes for the
+	// wait and cancels when the first pull is complete. Zero is no bound (the relay never sets it: the bootstrap file has
+	// a default and refuses zero).
 	StartDeadline time.Time
 	// Expected are the places that a first look has to list: what a relay that has not finished its first pull is waiting
 	// for before the first look has ended.
@@ -207,16 +207,10 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 	defer c.running.Store(false)
 
 	// the start wait is a context of this run only: it is cancelled with the first pull, and nothing holds it after that
-	start, endStart := c.startContext(ctx)
-	defer func() { endStart() }()
+	expired, endStart := c.startWait(ctx)
+	defer endStart()
 
 	for {
-		var expired <-chan struct{}
-
-		if start != nil {
-			expired = start.Done()
-		}
-
 		select {
 		case <-ctx.Done():
 			return nil
@@ -227,10 +221,10 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 
 			c.onEvent(ctx, &event)
 
-			if c.pulled && start != nil {
+			if c.pulled && expired != nil {
 				endStart()
 
-				start = nil
+				expired = nil
 			}
 		case <-expired:
 			if ctx.Err() != nil {
@@ -241,7 +235,7 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 			c.expire(ctx)
 			endStart()
 
-			start = nil
+			expired = nil
 		}
 	}
 }
@@ -270,14 +264,16 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 	}
 }
 
-// startContext returns the context whose deadline is the start deadline, and the function that releases it. A consumer
-// with no deadline, or one that has pulled already, has none: the context is nil.
-func (c *Consumer) startContext(ctx context.Context) (context.Context, context.CancelFunc) {
+// startWait returns the channel that the start deadline closes, and the function that releases it. A consumer with no
+// deadline, or one that has pulled already, has none: the channel is nil and never closes.
+func (c *Consumer) startWait(ctx context.Context) (<-chan struct{}, context.CancelFunc) {
 	if c.cfg.StartDeadline.IsZero() || c.pulled {
 		return nil, func() {}
 	}
 
-	return context.WithDeadline(ctx, c.cfg.StartDeadline)
+	startCtx, cancel := context.WithDeadline(ctx, c.cfg.StartDeadline)
+
+	return startCtx.Done(), cancel
 }
 
 // onEvent handles one event of the run. An event that comes at or after the deadline finds the start over: it is told
