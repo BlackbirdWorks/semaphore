@@ -14,12 +14,13 @@ Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergenc
 - Root `.go` files: the engine, `package ffclient` (`feature_flag.go`, `variation*.go`, `config*.go`, `tracking.go`).
 - `cmd/relayproxy/`: relay proxy (`net/http` ServeMux, huma operations, `log/slog`, Prometheus, OpenTelemetry); the OpenAPI document is generated from the registered operations at runtime (`api.OpenAPI`), `cmd/relayproxy/api/testdata/fixtures/openapi.json` pins it.
 - `cmd/cli/`, `cmd/jsonschema-generator/`: command line (`evaluate`, `lint`, `generate`) and the schema generator.
-- `modules/core/`: flag, context, evaluation, `clock` (directories of the root module, not separate modules).
+- `modules/core/`: flag definitions, evaluation context, evaluation, segments, `clock` (directories of the root module, not separate modules).
+- `flagspec/`: the document model of flag set files, flag files and segments files, and `flagspec/flagcheck`.
 - `rules/`: the rules engine (query parser and evaluator, own `LICENSE`); `rules/parser` holds antlr generated files.
 - `internal/cache/`: flag cache.
 - `pkgs/`: shared helpers that know nothing of the application (one small package for each concern); look there and in the standard library before writing a helper. A scheduled loop (interval, jitter, backoff, stop) is `pkgs/poller`; `internal/archtest` fails for a `time.NewTicker` or `time.Tick` outside it, and for a `time.After`, `time.NewTimer`, `Timer.Reset` or `time.Sleep` wait inside a `for` loop outside it and `pkgs/ctxwait` (that directory is exempt from the loop waits only); the allow-list is in `internal/archtest/poller_test.go`.
 - `retriever/`, `exporter/`, `notifier/`: integrations (flag sources, evaluation-data sinks, change notifications).
-- `testhelpers/` (mocks, `gopherstack` emulator helpers), `testdata/`: test helpers and fixtures.
+- `testhelpers/` (fakes of external services, `mock`, `fixture`, `gopherstack` emulator helpers), `testdata/`: test helpers and fixtures.
 - `openfeature/provider_tests/`: compatibility tests of the relay proxy against real OpenFeature providers.
 - `.github/ci-scripts/`: CI helper scripts (test sharding, coverage, fuzz); `docs/`: Markdown documentation (`docs/README.md`) and inline VitePress site (`docs/.vitepress/`).
 - `.schema/flag-schema.json`: JSON schema of the flag file.

@@ -93,3 +93,59 @@ Shifts the bucket boundaries to:
 > [!NOTE]
 > Deterministic hashing guarantees consistent assignment for a fixed configuration, but editing percentages shifts bucket boundaries and may reassign some users.
 
+## The broadcast to WebSocket clients
+
+A change of a flag set reaches the WebSocket clients of that flag set (and only them: a client belongs to the flag set
+of its key) through `stream.WebsocketServiceImpl.BroadcastFlagChanges`. It never waits for a client.
+
+- **One message for all.** The diff is encoded once with the JSON encoder of the standard library (the bytes that a
+  per-client `WriteJSON` made, newline included) and prepared once as a `websocket.PreparedMessage` (the library builds its frame on the first write and shares it with
+  every connection of the same setting). Every client of the
+  flag set is handed that same message: nothing is encoded or framed per client, and no per-client byte is spliced in.
+  The payload is the same for every client of a flag set, so the wire format did not change.
+- **A queue per client.** Each client has a ring of `WebsocketQueueDepth` (64) messages, allocated when it registers.
+  A broadcast puts the message in the ring of each client and wakes a writer: the cost per client is one lock and no
+  allocation.
+- **A fixed pool of writers.** `DefaultWebsocketWriters` (64, `stream.WithWebsocketWriters`) goroutines take clients that
+  have messages, write one message each and put the client at the back of the run queue when more wait. A write is
+  network I/O, not CPU work, and a client that does not read holds its writer until the write timeout, so the pool is
+  larger than the number of cores. Writers start when there is work and end when the service closes.
+- **Flag sets do not stall each other.** The run queue is one FIFO per flag set, and a rotation lists the flag sets
+  that have clients waiting. A writer takes the first flag set of the rotation, serves the oldest client of it, and the
+  flag set goes to the back of the rotation if it still has clients waiting. A flag set holds at most a quarter of the
+  pool in flight (`maxWriters/4`, 16 of 64): at its cap it leaves the rotation, and re-enters when one of its writers
+  ends. So stalled clients of one flag set cannot pin every writer, a flag set under its cap with work always gets the
+  next free writer, and the order of one client and of one flag set does not change. The cap holds when only one flag
+  set has work. `Stats().CapDeferred` counts the clients that waited for it.
+- **Closing a retired client.** A client that is removed for a full queue is out of the registry and counted by the
+  broadcaster, but the broadcaster does no network I/O: a client that waits for a writer gets a close job in the run
+  queue of its flag set, served by a writer like a write; a client inside a write is closed by one goroutine for it,
+  which ends the write. `BroadcastFlagChanges` must be called from one goroutine for the service (the relay's single
+  lane does).
+- **A client that joins.** The handler registers the connection, then reads the snapshot (the number of the swap) of
+  the state it serves, and gives it to the service (`Baseline`). From the registration until the baseline the
+  connection is held (`RegisterAnonymous` and `RegisterKeyed` hold it): broadcasts are queued for it, and no writer
+  takes one before the baseline is known. Then the messages of swaps that are older than the baseline are dropped
+  (the client has their changes), and the others are written in order, once each: a swap is published before it is
+  broadcast, so a change that is broadcast after the registration is either in the baseline (and then its own diff is
+  still sent: the client may not have it, and a repeat names the same flags with the same values) or newer than it.
+  A change that is broadcast before the registration is in the state that the baseline names. A keyed connection is
+  held from `RegisterKeyed`, not from the check of its key: a change that comes between the two waits for it, and a
+  key that was revoked by then ends the connection before anything is written. The change worker merges the changes
+  of one flag set that wait together, so a client can get two swaps as one message; the service itself never merges,
+  reorders, drops (but for the older swaps above) or repeats a message. A burst of `WebsocketQueueDepth` swaps while
+  a connection is held closes it like any slow client.
+- **Order and one writer per connection.** A client is in the run queue once, so its writes are serial and in the order
+  of the broadcasts. The ping loop shares the connection mutex of `threadSafeConn`, so a ping and a broadcast never
+  interleave.
+- **The write deadline.** Each write runs under the write timeout (`stream.WithWriteTimeout`, ten seconds by default,
+  set on the connection as a deadline).
+- **The slow client rule.** A message is a diff: it can be neither merged with the next one nor dropped. A client whose
+  write fails or times out, or that has `WebsocketQueueDepth` messages waiting, is closed and removed. It reconnects and
+  fetches the state again, which is the recovery of the protocol. The others are not delayed by it, except that a stalled client holds a
+  writer until its write times out: the clients of its own flag set wait if the flag set's share of the writers is
+  stalled, the other flag sets do not.
+- **Observable.** `WebsocketServiceImpl.Stats` counts the writes, the timeouts, the write errors, the clients closed
+  for a full queue, the messages pending and the live writers; the `semaphore_streams_websocket_*` metrics expose them.
+  `WaitIdle` waits until nothing is queued.
+- **Shutdown.** See [Shutdown](../relay-proxy/bootstrap-config.md#shutdown) for the order in which the relay stops.
