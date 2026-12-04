@@ -112,27 +112,27 @@ func WithSegments(env *segmentruntime.Env) Option {
 // is bounded by the number of flag sets, and no name is lost. Events still in the pending table when Run returns
 // are dropped, and the channel is closed.
 type Engine struct {
-	stores     segmentruntime.Stores
-	segEnv     *segmentruntime.Env
-	hooks      Hooks
-	builder    *Builder
-	announced  map[string]struct{}
-	content    chan *Content
-	boot       chan *bootstrap.Config
-	changes    chan Change
+	stores    segmentruntime.Stores
+	segEnv    *segmentruntime.Env
+	hooks     Hooks
+	builder   *Builder
+	announced map[string]struct{}
+	content   chan *Content
+	boot      chan *bootstrap.Config
+	changes   chan Change
 	// sched holds the changes of the schedule ticks that the loop of the engine has not taken yet.
-	sched      *schedule
-	queue      *pendingQueue
-	roundDone  atomic.Pointer[chan struct{}]
-	logger     *slog.Logger
-	last       atomic.Pointer[RoundResult]
-	running    map[string]runningObject
-	cur        *Runtime
-	rejected   *Reload
-	baseline   *bootstrap.Config
-	holder     *Holder
+	sched     *schedule
+	queue     *pendingQueue
+	roundDone atomic.Pointer[chan struct{}]
+	logger    *slog.Logger
+	last      atomic.Pointer[RoundResult]
+	running   map[string]runningObject
+	cur       *Runtime
+	rejected  *Reload
+	baseline  *bootstrap.Config
+	holder    *Holder
 	// svc builds the flags as they are served at a date, for the schedule ticks.
-	svc *flagdef.Service
+	svc        *flagdef.Service
 	decided    atomic.Pointer[decision]
 	secrets    bootstrap.LoadOptions
 	roundStart time.Time

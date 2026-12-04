@@ -54,15 +54,15 @@ func (f *InternalFlag) EffectiveAt(svc *Service, at time.Time) (*InternalFlag, e
 // between. A step that is due but sets nothing that differs is no change. It returns the flag as it is served at each
 // date (shared, read only). An error of the build of a step is no change: the evaluations of the flag fail the same
 // way before and after.
-func (f *InternalFlag) ChangedBetween(svc *Service, from, to time.Time) (*InternalFlag, *InternalFlag, bool) {
-	before, errBefore := f.EffectiveAt(svc, from)
-	after, errAfter := f.EffectiveAt(svc, to)
+func (f *InternalFlag) ChangedBetween(svc *Service, earlier, later time.Time) (*InternalFlag, *InternalFlag, bool) {
+	before, errBefore := f.EffectiveAt(svc, earlier)
+	after, errAfter := f.EffectiveAt(svc, later)
 
 	if errBefore != nil || errAfter != nil {
 		return nil, nil, false
 	}
 
-	if before.isExperimentationOver(from) != after.isExperimentationOver(to) {
+	if before.isExperimentationOver(earlier) != after.isExperimentationOver(later) {
 		return before, after, true
 	}
 
