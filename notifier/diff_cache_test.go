@@ -42,20 +42,7 @@ func TestDiffCache_HasDiff(t *testing.T) {
 			name: "only Deleted",
 			fields: fields{
 				Deleted: map[string]flagdef.Flag{
-					fixtures.FlagKeyBare: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(true)),
-							fixtures.VariationTrue:    new(any(true)),
-							fixtures.VariationFalse:   new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleDefault),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyBare: bareFlag(true),
 				},
 				Added:   map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{},
@@ -66,20 +53,7 @@ func TestDiffCache_HasDiff(t *testing.T) {
 			name: "only Added",
 			fields: fields{
 				Added: map[string]flagdef.Flag{
-					fixtures.FlagKeyBare: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(true)),
-							fixtures.VariationTrue:    new(any(true)),
-							fixtures.VariationFalse:   new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleDefault),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyBare: bareFlag(true),
 				},
 				Deleted: map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{},
@@ -93,34 +67,8 @@ func TestDiffCache_HasDiff(t *testing.T) {
 				Deleted: map[string]flagdef.Flag{},
 				Updated: map[string]notifier.DiffUpdated{
 					fixtures.FlagKeyBare: {
-						Before: &flagdef.InternalFlag{
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(true)),
-								fixtures.VariationTrue:    new(any(true)),
-								fixtures.VariationFalse:   new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name: new(fixtures.RuleDefault),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						After: &flagdef.InternalFlag{
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-								fixtures.VariationFalse:   new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name: new(fixtures.RuleDefault),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
+						Before: bareFlag(true),
+						After:  bareFlag(false),
 					},
 				},
 			},
@@ -130,67 +78,15 @@ func TestDiffCache_HasDiff(t *testing.T) {
 			name: "all fields",
 			fields: fields{
 				Added: map[string]flagdef.Flag{
-					fixtures.FlagKeyBare: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(true)),
-							fixtures.VariationTrue:    new(any(true)),
-							fixtures.VariationFalse:   new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleDefault),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyBare: bareFlag(true),
 				},
 				Deleted: map[string]flagdef.Flag{
-					fixtures.FlagKeyBare: &flagdef.InternalFlag{
-						Variations: &map[string]*any{
-							fixtures.VariationDefault: new(any(true)),
-							fixtures.VariationTrue:    new(any(true)),
-							fixtures.VariationFalse:   new(any(true)),
-						},
-						DefaultRule: &flagdef.Rule{
-							Name: new(fixtures.RuleDefault),
-							Percentages: &map[string]float64{
-								fixtures.VariationFalse: 0,
-								fixtures.VariationTrue:  100,
-							},
-						},
-					},
+					fixtures.FlagKeyBare: bareFlag(true),
 				},
 				Updated: map[string]notifier.DiffUpdated{
 					fixtures.FlagKeyBare: {
-						Before: &flagdef.InternalFlag{
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(true)),
-								fixtures.VariationTrue:    new(any(true)),
-								fixtures.VariationFalse:   new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name: new(fixtures.RuleDefault),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
-						After: &flagdef.InternalFlag{
-							Variations: &map[string]*any{
-								fixtures.VariationDefault: new(any(false)),
-								fixtures.VariationTrue:    new(any(true)),
-								fixtures.VariationFalse:   new(any(true)),
-							},
-							DefaultRule: &flagdef.Rule{
-								Name: new(fixtures.RuleDefault),
-								Percentages: &map[string]float64{
-									fixtures.VariationFalse: 0,
-									fixtures.VariationTrue:  100,
-								},
-							},
-						},
+						Before: bareFlag(true),
+						After:  bareFlag(false),
 					},
 				},
 			},
@@ -208,5 +104,23 @@ func TestDiffCache_HasDiff(t *testing.T) {
 			}
 			assert.Equal(t, tt.want, d.HasDiff())
 		})
+	}
+}
+
+// bareFlag is the flag of the cases: the variation "default" holds defaultValue, the default rule rolls out "true".
+func bareFlag(defaultValue bool) *flagdef.InternalFlag {
+	return &flagdef.InternalFlag{
+		Variations: &map[string]*any{
+			fixtures.VariationDefault: new(any(defaultValue)),
+			fixtures.VariationTrue:    new(any(true)),
+			fixtures.VariationFalse:   new(any(true)),
+		},
+		DefaultRule: &flagdef.Rule{
+			Name: new(fixtures.RuleDefault),
+			Percentages: &map[string]float64{
+				fixtures.VariationFalse: 0,
+				fixtures.VariationTrue:  100,
+			},
+		},
 	}
 }

@@ -66,14 +66,7 @@ func TestGroup_Wait(t *testing.T) {
 					cancel(tt.cause)
 				}
 
-				err := group.Wait(ctx)
-
-				if tt.wantError == "" {
-					require.NoError(t, err)
-				} else {
-					require.ErrorIs(t, err, tt.wantIs)
-					require.EqualError(t, err, tt.wantError)
-				}
+				assertWaitError(t, group.Wait(ctx), tt.wantError, tt.wantIs)
 
 				assert.Equal(t, tt.wantRunning, group.Running())
 
@@ -86,6 +79,20 @@ func TestGroup_Wait(t *testing.T) {
 			})
 		})
 	}
+}
+
+// assertWaitError checks the error of Wait: none when wantError is empty, else the text and the cause.
+func assertWaitError(t *testing.T, err error, wantError string, wantIs error) {
+	t.Helper()
+
+	if wantError == "" {
+		require.NoError(t, err)
+
+		return
+	}
+
+	require.ErrorIs(t, err, wantIs)
+	require.EqualError(t, err, wantError)
 }
 
 // A Done with no Add before it is a bug of the caller, which [sync.WaitGroup] panics on too: a count below zero would

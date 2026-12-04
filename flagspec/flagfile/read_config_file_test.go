@@ -21,8 +21,9 @@ const (
 	varB          = "var_b"
 )
 
-// goffFlags are the flags of the goff test files in every format.
-func goffFlags() map[string]dto.DTO {
+// goffFlagsWith are the flags of the goff test files; the format decides the Go type of the numbers: first and second
+// are the values of the variations of the second flag and meta its metadata value.
+func goffFlagsWith(first, second, meta any) map[string]dto.DTO {
 	return map[string]dto.DTO{
 		fixtures.FlagKeyTest: {
 			Variations: &map[string]*any{
@@ -47,14 +48,14 @@ func goffFlags() map[string]dto.DTO {
 		},
 		fixtures.FlagKeyTestSecond: {
 			Variations: &map[string]*any{
-				varA: new(any(1)),
-				varB: new(any(2)),
+				varA: new(first),
+				varB: new(second),
 			},
 			DefaultRule: &flagdef.Rule{
 				VariationResult: new(varB),
 			},
 			Metadata: &map[string]any{
-				fixtures.DefaultValue: 123,
+				fixtures.DefaultValue: meta,
 			},
 			TrackEvents:     nil,
 			Disable:         nil,
@@ -67,6 +68,9 @@ func goffFlags() map[string]dto.DTO {
 		},
 	}
 }
+
+// goffFlags are the flags of the goff test files in every format that reads numbers as int.
+func goffFlags() map[string]dto.DTO { return goffFlagsWith(1, 2, 123) }
 
 func TestLoadConfigFile(t *testing.T) {
 	t.Parallel()
@@ -97,99 +101,15 @@ func TestLoadConfigFile(t *testing.T) {
 			name:          "should load the flag file as json",
 			inputFilePath: "testdata/flag.goff.json",
 			configFormat:  protocol.FormatJSON,
-			expected: map[string]dto.DTO{
-				fixtures.FlagKeyTest: {
-					Variations: &map[string]*any{
-						varA: new(any(true)),
-						varB: new(any(false)),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varA),
-					},
-					Metadata: &map[string]any{
-						fixtures.DescriptionField: fixtures.SimpleFeatureFlagDescription,
-						fixtures.DefaultValue:     false,
-					},
-					TrackEvents:     nil,
-					Disable:         nil,
-					Version:         nil,
-					Converter:       nil,
-					Rules:           nil,
-					BucketingKey:    nil,
-					Scheduled:       nil,
-					Experimentation: nil,
-				},
-				fixtures.FlagKeyTestSecond: {
-					Variations: &map[string]*any{
-						varA: new(any(1.0)),
-						varB: new(any(2.0)),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varB),
-					},
-					Metadata: &map[string]any{
-						fixtures.DefaultValue: 123.0,
-					},
-					TrackEvents:     nil,
-					Disable:         nil,
-					Version:         nil,
-					Converter:       nil,
-					Rules:           nil,
-					BucketingKey:    nil,
-					Scheduled:       nil,
-					Experimentation: nil,
-				},
-			},
-			expectErr: false,
+			expected:      goffFlagsWith(1.0, 2.0, 123.0),
+			expectErr:     false,
 		},
 		{
 			name:          "should load the flag file as toml",
 			inputFilePath: "testdata/flag.goff.toml",
 			configFormat:  protocol.FormatTOML,
-			expected: map[string]dto.DTO{
-				fixtures.FlagKeyTest: {
-					Variations: &map[string]*any{
-						varA: new(any(true)),
-						varB: new(any(false)),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varA),
-					},
-					Metadata: &map[string]any{
-						fixtures.DescriptionField: fixtures.SimpleFeatureFlagDescription,
-						fixtures.DefaultValue:     false,
-					},
-					TrackEvents:     nil,
-					Disable:         nil,
-					Version:         nil,
-					Converter:       nil,
-					Rules:           nil,
-					BucketingKey:    nil,
-					Scheduled:       nil,
-					Experimentation: nil,
-				},
-				fixtures.FlagKeyTestSecond: {
-					Variations: &map[string]*any{
-						varA: new(any(int64(1))),
-						varB: new(any(int64(2))),
-					},
-					DefaultRule: &flagdef.Rule{
-						VariationResult: new(varB),
-					},
-					Metadata: &map[string]any{
-						fixtures.DefaultValue: int64(123),
-					},
-					TrackEvents:     nil,
-					Disable:         nil,
-					Version:         nil,
-					Converter:       nil,
-					Rules:           nil,
-					BucketingKey:    nil,
-					Scheduled:       nil,
-					Experimentation: nil,
-				},
-			},
-			expectErr: false,
+			expected:      goffFlagsWith(int64(1), int64(2), int64(123)),
+			expectErr:     false,
 		},
 		{
 			name:               "should load the flag file as yaml from a default location",
