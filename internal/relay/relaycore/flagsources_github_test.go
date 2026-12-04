@@ -3,6 +3,7 @@ package relaycore_test
 import (
 	"errors"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -131,9 +132,14 @@ func assertGitHubURLs(t *testing.T, sink *spanSink, origin string) {
 				continue
 			}
 
+			full := attr.Value.AsString()
+			if parsed, err := url.Parse(full); err == nil && parsed.Path == "" {
+				// the client span of a webhook kind of the harness: scheme and host only, its path is a secret
+				continue
+			}
+
 			seen++
 
-			full := attr.Value.AsString()
 			assert.True(t, strings.HasPrefix(full, origin+"/api/v3/repos/acme/flags/contents/"), full)
 			assert.True(t, strings.HasSuffix(full, ".yaml"), full)
 			assert.NotContains(t, full, "?")

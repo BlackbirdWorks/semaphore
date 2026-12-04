@@ -3,6 +3,7 @@ package relaycore_test
 import (
 	"errors"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -130,9 +131,14 @@ func assertBitbucketURLs(t *testing.T, sink *spanSink, origin string) {
 				continue
 			}
 
+			full := attr.Value.AsString()
+			if parsed, err := url.Parse(full); err == nil && parsed.Path == "" {
+				// the client span of a webhook kind of the harness: scheme and host only, its path is a secret
+				continue
+			}
+
 			seen++
 
-			full := attr.Value.AsString()
 			assert.True(t, strings.HasPrefix(full, origin+"/bb/2.0/repositories/acme/flags/src/main/"), full)
 			assert.True(t, strings.HasSuffix(full, ".yaml"), full)
 			assert.NotContains(t, full, "?")

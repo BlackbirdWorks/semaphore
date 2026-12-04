@@ -3,6 +3,7 @@ package relaycore_test
 import (
 	"errors"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -130,9 +131,14 @@ func assertGitLabURLs(t *testing.T, sink *spanSink, origin string) {
 				continue
 			}
 
+			full := attr.Value.AsString()
+			if parsed, err := url.Parse(full); err == nil && parsed.Path == "" {
+				// the client span of a webhook kind of the harness: scheme and host only, its path is a secret
+				continue
+			}
+
 			seen++
 
-			full := attr.Value.AsString()
 			assert.True(
 				t,
 				strings.HasPrefix(full, origin+"/gitlab/api/v4/projects/acme%2Fteam%2Fflags/repository/files/"),

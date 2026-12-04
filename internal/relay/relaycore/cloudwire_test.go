@@ -96,16 +96,35 @@ func (s *spanSink) assertClientSpans(t *testing.T, wire *cloudWire, secrets ...s
 func (s *spanSink) assertClientSpanCount(t *testing.T, requests int64, secrets ...string) {
 	t.Helper()
 
-	var clients []sdktrace.ReadOnlySpan
+	var clients, others []sdktrace.ReadOnlySpan
 
 	passes := map[trace.SpanID]sdktrace.ReadOnlySpan{}
 
 	for _, span := range s.Ended() {
-		switch {
-		case span.Name() == "flagsource poll":
+		if span.Name() == "flagsource poll" {
 			passes[span.SpanContext().SpanID()] = span
-		case span.SpanKind() == trace.SpanKindClient:
+		}
+	}
+
+	for _, span := range s.Ended() {
+		if span.SpanKind() != trace.SpanKindClient {
+			continue
+		}
+
+		// the client spans of the other components (the webhook kinds of the exporters and the notifiers, which run in
+		// their own background spans) are not requests of a pass
+		if _, ok := passes[span.Parent().SpanID()]; ok {
 			clients = append(clients, span)
+		} else {
+			others = append(others, span)
+		}
+	}
+
+	for _, span := range others {
+		for _, attr := range span.Attributes() {
+			for _, secret := range secrets {
+				assert.NotContains(t, attr.Value.String(), secret)
+			}
 		}
 	}
 
