@@ -32,8 +32,18 @@ const maxAnswerBytes = 16 << 20
 
 // Config is the setting of a [Store].
 type Config struct {
-	// CABundlePEM are the certificate authorities that sign the API server of Endpoint, instead of the system roots.
-	CABundlePEM []byte
+	// Tracing are the OpenTelemetry providers of the store: with them enabled every request has a client span and
+	// carries the trace context and the baggage of the context of the call, from the stock HTTP instrumentation
+	// (client-go takes it as the WrapTransport of its setting). The zero value instruments nothing.
+	Tracing tracing.Providers
+	// LookupEnv reads the service address of the cluster (KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT) for the
+	// in-cluster access. Nil means [os.LookupEnv].
+	LookupEnv func(string) (string, bool)
+	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
+	Wait poller.Waiter
+	// Jitter returns a value in [0, 1) that spreads the pauses and the length of the streams; nil is the random source
+	// of the system.
+	Jitter func() float64
 	// Namespace is the namespace of the ConfigMap.
 	Namespace string
 	// ConfigMap is the name of the ConfigMap: its data keys are the keys of the store.
@@ -54,18 +64,8 @@ type Config struct {
 	Kubeconfig string
 	// KubeContext is the context of the kubeconfig file; empty means its current-context. Only with Kubeconfig.
 	KubeContext string
-	// Tracing are the OpenTelemetry providers of the store: with them enabled every request has a client span and
-	// carries the trace context and the baggage of the context of the call, from the stock HTTP instrumentation
-	// (client-go takes it as the WrapTransport of its setting). The zero value instruments nothing.
-	Tracing tracing.Providers
-	// LookupEnv reads the service address of the cluster (KUBERNETES_SERVICE_HOST and KUBERNETES_SERVICE_PORT) for the
-	// in-cluster access. Nil means [os.LookupEnv].
-	LookupEnv func(string) (string, bool)
-	// Wait is the pause between two streams of [Store.Watch]; nil is a timer.
-	Wait poller.Waiter
-	// Jitter returns a value in [0, 1) that spreads the pauses and the length of the streams; nil is the random source
-	// of the system.
-	Jitter func() float64
+	// CABundlePEM are the certificate authorities that sign the API server of Endpoint, instead of the system roots.
+	CABundlePEM []byte
 	// MinTLSVersion is the lowest TLS version; zero means TLS 1.2.
 	MinTLSVersion uint16
 	// RequestTimeout bounds one Get or List from the request to the last byte of the answer. Zero means
