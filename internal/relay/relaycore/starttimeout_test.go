@@ -37,19 +37,22 @@ func TestNew_EveryFlagSourceKindCarriesTheStartBound(t *testing.T) {
 		{name: "s3", sources: byPrefix, connection: "{type: s3, region: us-east-1, bucket: flags}"},
 		{name: "http", sources: byKey, connection: "{type: http, url: \"http://127.0.0.1:1\"}"},
 		{
-			name:       "github",
-			sources:    byKey,
-			connection: "{type: github, repositorySlug: acme/flags, githubToken: {fromEnv: TOKEN}, endpoint: \"http://127.0.0.1:1/api/v3\"}",
+			name:    "github",
+			sources: byKey,
+			connection: "{type: github, repositorySlug: acme/flags, githubToken: {fromEnv: TOKEN}, " +
+				"endpoint: \"http://127.0.0.1:1/api/v3\"}",
 		},
 		{
-			name:       "gitlab",
-			sources:    byKey,
-			connection: "{type: gitlab, repositorySlug: acme/flags, gitlabToken: {fromEnv: TOKEN}, endpoint: \"http://127.0.0.1:1\"}",
+			name:    "gitlab",
+			sources: byKey,
+			connection: "{type: gitlab, repositorySlug: acme/flags, gitlabToken: {fromEnv: TOKEN}, " +
+				"endpoint: \"http://127.0.0.1:1\"}",
 		},
 		{
-			name:       "bitbucket",
-			sources:    byKey,
-			connection: "{type: bitbucket, repositorySlug: acme/flags, bitbucketToken: {fromEnv: TOKEN}, endpoint: \"http://127.0.0.1:1\"}",
+			name:    "bitbucket",
+			sources: byKey,
+			connection: "{type: bitbucket, repositorySlug: acme/flags, bitbucketToken: {fromEnv: TOKEN}, " +
+				"endpoint: \"http://127.0.0.1:1\"}",
 		},
 		{name: "redis", sources: byPrefix, connection: "{type: redis, addresses: [\"127.0.0.1:1\"]}"},
 		{
@@ -103,7 +106,7 @@ func TestNew_EveryFlagSourceKindCarriesTheStartBound(t *testing.T) {
 // A server that never answers does not hold the relay past the start timeout: when it passes, the request of the hung
 // source is cancelled and the source reports an error (a problem in the status, no secret in it), the relay is ready,
 // the flag set of the source that answered was served before that, and the hung source comes up by its next poll once
-// the server answers. The test sets the timeout short on purpose: the expiry is certain, nothing is waited for by sleep.
+// the server answers. The timeout is short on purpose: the expiry is certain, and nothing is waited for by sleep.
 func TestE2E_StartTimeoutCancelsTheHungSourceAndItComesUpLater(t *testing.T) {
 	t.Parallel()
 

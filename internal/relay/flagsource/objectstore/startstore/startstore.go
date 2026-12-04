@@ -83,8 +83,11 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		var getErr error
 
 		obj, getErr = s.inner.Get(c, req)
+		if getErr != nil {
+			return fmt.Errorf("get: %w", getErr)
+		}
 
-		return getErr
+		return nil
 	})
 
 	return obj, err
@@ -111,8 +114,11 @@ func (l *Lister) List(ctx context.Context, req objectstore.ListRequest) (objects
 		var listErr error
 
 		page, listErr = l.inner.List(c, req)
+		if listErr != nil {
+			return fmt.Errorf("list: %w", listErr)
+		}
 
-		return listErr
+		return nil
 	})
 
 	return page, err
@@ -129,8 +135,11 @@ func (l *Lister) Head(ctx context.Context, key string) (objectstore.ListEntry, e
 		var headErr error
 
 		entry, headErr = l.inner.Head(c, key)
+		if headErr != nil {
+			return fmt.Errorf("head: %w", headErr)
+		}
 
-		return headErr
+		return nil
 	})
 
 	return entry, err

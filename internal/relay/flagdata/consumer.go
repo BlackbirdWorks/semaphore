@@ -233,29 +233,6 @@ func (c *Consumer) Run(ctx context.Context, events <-chan flagsource.Event) erro
 	}
 }
 
-// startDone is the channel that the end of the start bound closes; nil (never) once the first pull is complete.
-func (c *Consumer) startDone() <-chan struct{} {
-	if c.pulled {
-		return nil
-	}
-
-	return c.cfg.Start.Done()
-}
-
-// onEvent handles one event of the run. An event that comes at or after the deadline finds the start over: the bound
-// is told first, so that the order of the two wake-ups does not change what the status says.
-func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
-	if !c.pulled && c.cfg.Start.Expired() {
-		c.expire(ctx)
-	}
-
-	c.process(ctx, event)
-
-	if c.pulled {
-		c.cfg.Start.End()
-	}
-}
-
 // Handle reacts to one event. It is what Run calls for each event; it must not be called while Run runs.
 func (c *Consumer) Handle(ctx context.Context, event *flagsource.Event) { c.process(ctx, event) }
 
@@ -277,6 +254,29 @@ func (c *Consumer) Await(ctx context.Context, passes uint64) error {
 		case <-ctx.Done():
 			return fmt.Errorf("flagdata: await: %w", context.Cause(ctx))
 		}
+	}
+}
+
+// startDone is the channel that the end of the start bound closes; nil (never) once the first pull is complete.
+func (c *Consumer) startDone() <-chan struct{} {
+	if c.pulled {
+		return nil
+	}
+
+	return c.cfg.Start.Done()
+}
+
+// onEvent handles one event of the run. An event that comes at or after the deadline finds the start over: the bound
+// is told first, so that the order of the two wake-ups does not change what the status says.
+func (c *Consumer) onEvent(ctx context.Context, event *flagsource.Event) {
+	if !c.pulled && c.cfg.Start.Expired() {
+		c.expire(ctx)
+	}
+
+	c.process(ctx, event)
+
+	if c.pulled {
+		c.cfg.Start.End()
 	}
 }
 
