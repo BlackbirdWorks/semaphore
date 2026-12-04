@@ -1,0 +1,105 @@
+package relaycore_test
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+)
+
+const scheduledFlag = flagName + `:
+  variations: {v: 1, w: 2}
+  defaultRule: {variation: v}
+  scheduledRollout:
+    - date: 2030-01-01T12:00:00Z
+      defaultRule: {variation: w}
+`
+
+// The loop of the schedule ticks hands the time of the relay clock to the engine: a step that takes effect between two
+// ticks reaches the change hook (the streams and the notifiers) as one change of its flag set, with no change of the
+// content behind it; a tick with no step due gives none.
+func TestCore_ScheduledStepIsBroadcast(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	opts := secretOptions(map[string]string{hookEnv: deadURL})
+	deps, harness := newDeps(t, opts)
+
+	changes := make(chan flagruntime.Change, 16)
+	times := make(chan time.Time)
+
+	var clockNow atomic.Pointer[time.Time]
+
+	deps.Broadcast = func(change flagruntime.Change) { changes <- change }
+	deps.Now = func() time.Time { return *clockNow.Load() }
+	// each wait of the loop takes the next time from the test: the tick that follows reads it
+	deps.ScheduleWait = func(ctx context.Context, _ time.Duration, _ <-chan struct{}) error {
+		select {
+		case next := <-times:
+			clockNow.Store(&next)
+
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+
+	publication := twoSets(t, filePut(t, dir))
+	publication.flags[objA] = []byte(scheduledFlag)
+	publication.publish()
+
+	harness.start(t, parse(t, fileDoc(dir, ""), opts), deps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	// the two flag sets of the first generation
+	for range 2 {
+		select {
+		case change := <-changes:
+			assert.NotEmpty(t, change.Diff.Added)
+		case <-time.After(waitBound):
+			require.FailNow(t, "the change of the first generation did not arrive")
+		}
+	}
+
+	at := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
+
+	// the first tick records its time; the next one waits for it to end
+	times <- at(11)
+	times <- at(11)
+
+	assert.Empty(t, changes, "no step is due before the date")
+
+	// the tick that crosses the date; the next wait comes after it ended
+	times <- at(12)
+	times <- at(12)
+
+	select {
+	case change := <-changes:
+		assert.Equal(t, "one", change.FlagSet)
+		assert.Equal(t, []string{flagName}, sortedNames(change.Diff.Updated))
+		assert.Empty(t, change.Diff.Added)
+		assert.Empty(t, change.Diff.Deleted)
+	case <-time.After(waitBound):
+		require.FailNow(t, "the scheduled step was not broadcast")
+	}
+
+	times <- at(13)
+	times <- at(13)
+
+	assert.Empty(t, changes, "a step is announced once")
+}
+
+func sortedNames[V any](m map[string]V) []string {
+	names := make([]string, 0, len(m))
+	for name := range m {
+		names = append(names, name)
+	}
+
+	return names
+}

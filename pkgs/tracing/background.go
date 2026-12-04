@@ -29,6 +29,7 @@ const (
 	ComponentSegments   = "segments"
 	ComponentEventQueue = "eventqueue"
 	ComponentConfigSync = "configsync"
+	ComponentSchedule   = "schedule"
 )
 
 // backgroundOptions is the number of start options that [Providers.Background] adds to those of the caller.

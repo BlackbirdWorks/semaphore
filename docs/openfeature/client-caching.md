@@ -199,15 +199,16 @@ GO Feature Flag providers detect a change (see below).
 ### Results that are not cacheable
 
 A result without the marker can differ at the next evaluation with no change of the flag file: the time moved (a
-scheduled step, an experimentation window, a progressive ramp) or a store changed (a dynamic segment). No event of the
-stream announces such a change, because no file changed. Choose one of two ways, and choose per flag:
+scheduled step, an experimentation window, a progressive ramp) or a store changed (a dynamic segment). The stream
+announces a scheduled step and an experimentation window that opens or closes (within about a second of its date), but
+not a progressive ramp or a dynamic segment, because no file changed. Choose one of two ways, and choose per flag:
 
 - **Re-evaluate on each use.** It is correct by construction. Choose it when the value gates something that must be
   right (a kill switch, access to a feature), or when the evaluation is rare.
 - **Hold it for a short TTL.** Choose it when the evaluation is frequent and the cost is the request, not the answer.
   The right TTL is the time the application can live with a stale value for this flag. The relay gives no number: it
   does not say when the next step of a rollout is due. A progressive ramp moves slowly, so a TTL of the order of the
-  polling interval of the application is enough; a scheduled step is a time the operator knows, and an SDK cannot read it.
+  polling interval of the application is enough; a scheduled step is announced by the stream, and a client that does not stream cannot read its date.
   Whatever the TTL, a change event for the flag set ends it early.
 
 Never cache a result that failed (`errorCode` set), whatever the marker says: the relay does not mark one cacheable.

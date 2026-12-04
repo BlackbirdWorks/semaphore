@@ -54,6 +54,7 @@ func (c *Core) Run(ctx context.Context) error {
 	var loops sync.WaitGroup
 
 	loops.Go(func() { c.engine.Run(runCtx) })
+	loops.Go(func() { c.runSchedule(runCtx) })
 	loops.Go(func() { _ = c.data.Run(runCtx, c.feed) })
 	loops.Go(func() { c.segs.Run(runCtx) })
 	loops.Go(func() {

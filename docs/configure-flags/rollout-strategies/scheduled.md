@@ -71,8 +71,13 @@ Nothing is edited and nothing is reloaded.
 
 - **Polling clients** get the new value at their next request. The bulk `ETag` of `POST /ofrep/v1/evaluate/flags` changes
   when a value changes, so a request that holds the old tag gets `200` with the new body, not `304`.
-- **Stream clients** are not told when a date passes. The change streams and `GET /v1/flag/change` only move when a flag
-  file changes (the same as GO Feature Flag).
+- **Stream clients** are told within about a second after a scheduled step takes effect, or an experimentation window opens
+  or closes: the change streams (SSE and websocket) send the same change event as for an edit of the flag file, and the
+  client fetches the new value. Nothing is sent when a step sets what the flag already was.
+  - GO Feature Flag sends no such event: its streams move only when a flag file changes.
+  - The notifiers (webhook, Slack and the others) receive the same change.
+  - A progressive rollout moves continuously and is not announced.
+  - The date is the clock of the relay, not the `currentDateTime` that a client sends.
 - **In-process SDKs** can evaluate the schedule themselves: `POST /v1/flag/configuration` serves `scheduledRollout`,
   `experimentation` and `progressiveRollout` as they are in the file.
 

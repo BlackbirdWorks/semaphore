@@ -103,6 +103,9 @@ type FlagSet struct {
 	configOnce sync.Once
 	preTagOnce sync.Once
 	sortedOnce sync.Once
+	// dated is the sorted keys of the flags that depend on the date, made by the first call of datedKeys.
+	dated     []string
+	datedOnce sync.Once
 }
 
 // ConfigETag is the identity of the configuration the flag set serves: the hash of its flags (and of the segments

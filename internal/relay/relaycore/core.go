@@ -32,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -53,8 +54,11 @@ type Deps struct {
 	StateFS statedir.FS
 	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
 	NewManager events.NewManagerFunc
-	// Now is the clock of the request limits of the connections; nil is [clock.Now].
+	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Now].
 	Now func() time.Time
+	// ScheduleWait is the timer of the loop that announces the scheduled steps that took effect; nil is
+	// [poller.Wait]. A test drives the ticks with it.
+	ScheduleWait poller.Waiter
 	// Broadcast is called with every change of a flag set, see [events.RuntimeConfig.Broadcast].
 	Broadcast func(flagruntime.Change)
 	// Hooks are the hooks of the reconcile engine.
@@ -179,6 +183,10 @@ type Core struct {
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
 	svc  *flagdef.Service
+	// scheduleWait, now and tracing are the timer, the clock and the providers of the loop of the schedule ticks.
+	scheduleWait poller.Waiter
+	now          func() time.Time
+	tracing      tracing.Providers
 	// segWait is the timer of the watcher of the version keys.
 	segWait segmentruntime.Wait
 	// jitter is the serialized source of Deps.Jitter, nil when there is none.
