@@ -63,20 +63,46 @@ var (
 // One exchange runs at a time (see [GitHubAppTokens.Authorize]); no two exchanges start less than [appRetryDelay]
 // apart, whether the first one succeeded or not.
 type GitHubAppTokens struct {
-	key     *rsa.PrivateKey
-	now     func() time.Time
-	lastErr error
-	flight  *tokenFlight
 	// expires, refresh and next are the end of the token, the time its renewal starts and the earliest time of the
 	// next exchange.
 	expires time.Time
 	refresh time.Time
 	next    time.Time
-	token   storekit.Secret
+	lastErr error
+	key     *rsa.PrivateKey
+	now     func() time.Time
+	flight  *tokenFlight
 	address *url.URL
+	token   storekit.Secret
 	appID   int64
-	install int64
 	mu      sync.Mutex
+}
+
+// NewGitHubAppTokens checks the App settings and returns the source of installation tokens for the API address
+// (the endpoint of the contents API: https://api.github.com or https://host/api/v3). now nil means the clock of the
+// module. Its [GitHubAppTokens.Authorize] is a [Config.Authorize].
+func NewGitHubAppTokens(
+	appID, install int64, privateKey storekit.Secret, endpoint string, now func() time.Time,
+) (*GitHubAppTokens, error) {
+	if appID <= 0 || install <= 0 || !privateKey.IsSet() {
+		return nil, ErrGitHubAuth
+	}
+
+	key, err := parseAppKey(privateKey.Reveal())
+	if err != nil {
+		return nil, err
+	}
+
+	if now == nil {
+		now = clock.Now
+	}
+
+	address, err := url.Parse(endpoint + "/app/installations/" + strconv.FormatInt(install, 10) + "/access_tokens")
+	if err != nil {
+		return nil, fmt.Errorf("%w: the endpoint is not an address", ErrGitHubAuth)
+	}
+
+	return &GitHubAppTokens{key: key, now: now, address: address, appID: appID}, nil
 }
 
 // tokenFlight is the exchange that is in progress. done is closed when it ended; err is its result.
@@ -95,9 +121,6 @@ type grant struct {
 func (*GitHubAppTokens) Format(f fmt.State, _ rune) {
 	_, _ = f.Write([]byte("githubAppTokens{[redacted]}"))
 }
-
-// MarshalJSON implements [json.Marshaler]: a marker, never the token or the key.
-func (*GitHubAppTokens) MarshalJSON() ([]byte, error) { return []byte(`"[redacted]"`), nil }
 
 // LogValue implements [slog.LogValuer].
 func (*GitHubAppTokens) LogValue() slog.Value {
@@ -308,31 +331,4 @@ func accept(body io.Reader, now time.Time) (grant, error) {
 	}
 
 	return grant{token: storekit.NewSecret(token), expires: expires}, nil
-}
-
-// NewGitHubAppTokens checks the App settings and returns the source of installation tokens for the API address
-// (the endpoint of the contents API: https://api.github.com or https://host/api/v3). now nil means the clock of the
-// module. Its [GitHubAppTokens.Authorize] is a [Config.Authorize].
-func NewGitHubAppTokens(
-	appID, install int64, privateKey storekit.Secret, endpoint string, now func() time.Time,
-) (*GitHubAppTokens, error) {
-	if appID <= 0 || install <= 0 || !privateKey.IsSet() {
-		return nil, ErrGitHubAuth
-	}
-
-	key, err := parseAppKey(privateKey.Reveal())
-	if err != nil {
-		return nil, err
-	}
-
-	if now == nil {
-		now = clock.Now
-	}
-
-	address, err := url.Parse(endpoint + "/app/installations/" + strconv.FormatInt(install, 10) + "/access_tokens")
-	if err != nil {
-		return nil, fmt.Errorf("%w: the endpoint is not an address", ErrGitHubAuth)
-	}
-
-	return &GitHubAppTokens{key: key, now: now, address: address, appID: appID}, nil
 }

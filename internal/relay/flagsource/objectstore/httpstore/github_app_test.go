@@ -1004,8 +1004,9 @@ func TestGitHubAppTokens_NeverPrints(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "Bearer "+appToken(1), auth, "the token is held")
 
-	asJSON, err := jsonv2.Marshal(tokens, jsonkit.Wire())
-	require.NoError(t, err)
+	// a type with no exported field is refused by the encoder: nothing is written
+	_, err = jsonv2.Marshal(tokens, jsonkit.Wire())
+	require.Error(t, err)
 
 	asYAML, err := yaml.Marshal(tokens)
 	require.NoError(t, err)
@@ -1018,8 +1019,8 @@ func TestGitHubAppTokens_NeverPrints(t *testing.T) {
 		LogAttrs(t.Context(), slog.LevelInfo, "tokens", slog.Any("tokens", tokens))
 
 	for name, out := range map[string]string{
-		"verbs": fmt.Sprintf("%v %+v %#v %s", tokens, tokens, tokens, tokens), "json": string(asJSON),
-		"yaml": string(asYAML), "log": logged.String(),
+		"verbs": fmt.Sprintf("%v %+v %#v %s", tokens, tokens, tokens, tokens),
+		"yaml":  string(asYAML), "log lines": logged.String(),
 	} {
 		assert.NotContains(t, out, appTokenMarker, name)
 		assert.NotContains(t, out, "PRIVATE KEY", name)

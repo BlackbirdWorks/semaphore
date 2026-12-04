@@ -128,10 +128,10 @@ func (cfg *GitHubConfig) appAuthorizer(endpoint string) (func(context.Context, *
 		return nil, ErrGitHubAuth
 	}
 
-	tokens, err := newInstallationTokens(cfg.AppID, cfg.InstallationID, cfg.AppPrivateKey, endpoint, cfg.Now)
+	tokens, err := NewGitHubAppTokens(cfg.AppID, cfg.InstallationID, cfg.AppPrivateKey, endpoint, cfg.Now)
 	if err != nil {
 		return nil, err
 	}
 
-	return tokens.authorize, nil
+	return tokens.Authorize, nil
 }
