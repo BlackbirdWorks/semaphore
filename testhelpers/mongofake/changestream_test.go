@@ -18,6 +18,7 @@ const (
 	collection  = "c"
 	opInsert    = "insert"
 	opInvalid   = "invalidate"
+	opIn        = "$in"
 	codeHistory = 286
 	codeNoSet   = 40573
 )
@@ -191,17 +192,17 @@ func errorAs(err error) (mongo.CommandError, bool) {
 	return command, isCommand
 }
 
-// pipelineOf is the pipeline of the flag source: the events of the collections it reads, and the ones that end a stream.
+// pipelineOf is the pipeline of the flag source: the events of the collections it reads, and those that end a stream.
 func pipelineOf(names ...string) mongo.Pipeline {
-	list := bson.A{}
+	list := make(bson.A, 0, len(names))
 	for _, name := range names {
 		list = append(list, name)
 	}
 
 	return mongo.Pipeline{{{Key: "$match", Value: bson.D{{Key: "$or", Value: bson.A{
-		bson.D{{Key: "ns.coll", Value: bson.D{{Key: "$in", Value: list}}}},
-		bson.D{{Key: "to.coll", Value: bson.D{{Key: "$in", Value: list}}}},
-		bson.D{{Key: "operationType", Value: bson.D{{Key: "$in", Value: bson.A{opInvalid, "dropDatabase"}}}}},
+		bson.D{{Key: "ns.coll", Value: bson.D{{Key: opIn, Value: list}}}},
+		bson.D{{Key: "to.coll", Value: bson.D{{Key: opIn, Value: list}}}},
+		bson.D{{Key: "operationType", Value: bson.D{{Key: opIn, Value: bson.A{opInvalid, "dropDatabase"}}}}},
 	}}}}}}
 }
 
