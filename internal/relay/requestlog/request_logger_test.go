@@ -2,11 +2,13 @@ package requestlog_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -523,10 +525,10 @@ func TestSkip(t *testing.T) {
 	}
 }
 
-// TestHandler_PutsTheRequestLoggerInTheContext checks that code below the middleware pulls the request logger with
-// logctx.From, that a port called on the stack of the request (here an exporter) gets that same logger, and that
+// TestRequestLogger_FromContext checks that code below the middleware pulls the request logger with
+// requestlog.From, that a port called on the stack of the request (here an exporter) gets that same logger, and that
 // neither carries a background attribute.
-func TestHandler_PutsTheRequestLoggerInTheContext(t *testing.T) {
+func TestRequestLogger_FromContext(t *testing.T) {
 	t.Parallel()
 
 	service, logs := slogutil.NewObserver(slog.LevelDebug)
@@ -534,15 +536,15 @@ func TestHandler_PutsTheRequestLoggerInTheContext(t *testing.T) {
 
 	var fromContext, fromMiddleware *slog.Logger
 
-	handler := logging.Handler(requestlog.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fromContext = logctx.From(r.Context())
+	handler := logging.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fromContext = requestlog.From(r.Context())
 		fromMiddleware = logging.FromContext(r.Context())
 
-		// the export runs on the stack of the request, with the context of the request
-		assert.NoError(t, sink.Export(r.Context(), nil))
-		logctx.From(r.Context()).InfoContext(r.Context(), "in the flow")
+		// the export runs on the stack of the request, with the logger the relay hands it as the data exporter does
+		assert.NoError(t, sink.Export(logctx.With(r.Context(), requestlog.From(r.Context())), nil))
+		requestlog.From(r.Context()).InfoContext(r.Context(), "in the flow")
 		w.WriteHeader(http.StatusOK)
-	})), logging.WithLogger(service))
+	}), logging.WithLogger(service))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil)
 	req.Header.Set("X-Request-ID", fromRequest)
@@ -560,25 +562,83 @@ func TestHandler_PutsTheRequestLoggerInTheContext(t *testing.T) {
 	assert.NotContains(t, records[0].ContextMap(), "component")
 }
 
-// TestHandler_KeepsWhatTheRouterSetsOnTheRequest checks that the pattern the router sets on its request reaches the
-// request the middleware received, as the logging middleware does for its own copy.
-func TestHandler_KeepsWhatTheRouterSetsOnTheRequest(t *testing.T) {
+// TestFrom checks the sources of the logger of a request, in order: the one the context carries, the request logger
+// of the logging middleware, the default.
+func TestFrom(t *testing.T) {
 	t.Parallel()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /something", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	explicit := slog.New(slog.DiscardHandler)
+	service := slog.New(slog.DiscardHandler)
 
-	var seen string
+	tests := []struct {
+		build func(t *testing.T) context.Context
+		want  func(t *testing.T, ctx context.Context) *slog.Logger
+		name  string
+	}{
+		{
+			name: "the logger of the context wins over the request logger",
+			build: func(*testing.T) context.Context {
+				return logctx.With(logging.NewContext(context.Background(), service), explicit)
+			},
+			want: func(*testing.T, context.Context) *slog.Logger { return explicit },
+		},
+		{
+			name:  "the request logger is the fallback",
+			build: func(*testing.T) context.Context { return logging.NewContext(context.Background(), service) },
+			want:  func(*testing.T, context.Context) *slog.Logger { return service },
+		},
+		{
+			name:  "no logger gives the default",
+			build: func(*testing.T) context.Context { return context.Background() },
+			want:  func(*testing.T, context.Context) *slog.Logger { return slog.Default() },
+		},
+	}
 
-	outer := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		requestlog.Handler(mux).ServeHTTP(w, r)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		seen = r.Pattern
-	})
+			ctx := tt.build(t)
+			assert.Same(t, tt.want(t, ctx), requestlog.From(ctx))
+		})
+	}
+}
 
-	outer.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil))
+// TestRequestLogger_OnePerRequestUnderConcurrency checks that goroutines of one request (segment prefetch, bulk
+// helpers) that ask for its logger together get the same one, built once, and that the next request gets its own.
+func TestRequestLogger_OnePerRequestUnderConcurrency(t *testing.T) {
+	t.Parallel()
 
-	assert.Equal(t, getSomethingRoute, seen)
+	const askers = 32
+
+	service, _ := slogutil.NewObserver(slog.LevelDebug)
+
+	var seen [2][askers]*slog.Logger
+
+	for round := range seen {
+		handler := logging.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			var wg sync.WaitGroup
+
+			ctx := r.Context()
+
+			for i := range askers {
+				wg.Go(func() { seen[round][i] = requestlog.From(ctx) })
+			}
+
+			wg.Wait()
+		}), logging.WithLogger(service))
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, something, nil)
+		handler.ServeHTTP(httptest.NewRecorder(), req)
+	}
+
+	for round := range seen {
+		for _, logger := range seen[round] {
+			assert.Same(t, seen[round][0], logger)
+		}
+	}
+
+	assert.NotSame(t, seen[0][0], seen[1][0], "a request has a logger of its own")
 }
 
 // A line of a level that the logger does not write is not built: the success of a request is a debug line.

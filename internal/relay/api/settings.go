@@ -82,6 +82,9 @@ type Settings struct {
 	// CollectorMaxEvents is the largest number of events in one request of the data collector; zero is
 	// [controller.DefaultCollectorMaxEvents].
 	CollectorMaxEvents int
+	// WebsocketPingInterval is the period of the keep-alive pings of the websocket change stream; zero or less is the
+	// default of one second. Tests that need a stream no ping can reach set an hour.
+	WebsocketPingInterval time.Duration
 	// Port is the port of the API listener.
 	Port int
 	// MonitoringPort is the port of the dedicated monitoring listener, 0 when the API listener serves the

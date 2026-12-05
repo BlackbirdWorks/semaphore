@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 )
 
 // bodyDumpSkipper returns the skipper of the body dump middleware.
@@ -34,7 +34,7 @@ func bodyDumpHandler() func(r *http.Request, body []byte) {
 	return func(r *http.Request, reqBody []byte) {
 		ctx := r.Context()
 
-		logger := logctx.From(ctx)
+		logger := requestlog.From(ctx)
 		if len(reqBody) <= maxBodyLogSize {
 			logger.LogAttrs(
 				ctx,

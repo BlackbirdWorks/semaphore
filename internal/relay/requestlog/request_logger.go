@@ -44,29 +44,18 @@ func skipURL(target *url.URL) bool {
 	return false
 }
 
-// Handler puts the logger of the request into the request context, for [logctx.From]: everything that runs in the flow
-// of the request (handlers, evaluation, a port call on the stack of the request) pulls the request logger from its
-// context and logs with the attributes of the request. It runs after the logging middleware, which builds that
-// logger; the logger lives as long as the request context and is never copied into work that outlives the request.
-func Handler(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		withLogger := r.WithContext(logctx.With(ctx, logging.FromContext(ctx)))
+// From returns the logger of the code that serves a request: the logger the context carries ([logctx.With], as the
+// access log puts the one of its record), else the request logger of the logging middleware, which it builds the
+// first time it is asked for and keeps for the whole request, else [slog.Default]. Code of the relay that runs in the
+// flow of a request calls it where code outside the relay calls [logctx.From]: the library packages (the root
+// package, the exporters, the retrievers) never know the HTTP middleware, and the relay hands them a logger with
+// [logctx.With] before it calls them.
+func From(ctx context.Context) *slog.Logger {
+	if logger, ok := logctx.Lookup(ctx); ok {
+		return logger
+	}
 
-		// what the router and the form parser set on the request they receive goes back to the one this handler got,
-		// as the logging middleware does for its own copy
-		defer func() {
-			if withLogger.MultipartForm != nil {
-				r.MultipartForm = withLogger.MultipartForm
-			}
-
-			if withLogger.Pattern != "" {
-				r.Pattern = withLogger.Pattern
-			}
-		}()
-
-		next.ServeHTTP(w, withLogger)
-	})
+	return logging.FromContext(ctx)
 }
 
 // Skip is the skipper of the access log: the monitoring endpoints are not logged, unless the debug level is on
@@ -154,11 +143,11 @@ func requestLevel(status int) slog.Level {
 	}
 }
 
-// Log logs a request at the level of its status, with the logger the context carries ([logctx.From]): server errors
+// Log logs a request at the level of its status, with the logger of the request ([From]): server errors
 // are errors, client errors warnings (a refused API key, 401, is debug), the rest is debug. Nothing is built when the
 // level is disabled.
 func Log(ctx context.Context, r *Record) {
-	logger := logctx.From(ctx)
+	logger := From(ctx)
 	level := requestLevel(r.Status)
 
 	if !logger.Enabled(ctx, level) {

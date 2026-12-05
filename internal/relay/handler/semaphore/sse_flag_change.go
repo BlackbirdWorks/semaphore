@@ -6,9 +6,9 @@ import (
 	"net/http"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // SSEFlagChange is the controller for the SSE flag change endpoint.
@@ -41,7 +41,7 @@ func (h *SSEFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		)
 	}
 
-	logctx.From(r.Context()).LogAttrs(
+	requestlog.From(r.Context()).LogAttrs(
 		r.Context(),
 		slog.LevelDebug,
 		"SSE client connecting",

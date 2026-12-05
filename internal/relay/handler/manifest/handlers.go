@@ -13,8 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -64,7 +64,7 @@ func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
 		return nil, fmt.Errorf("getting the flag set of the manifest: %w", httpErr)
 	}
 
-	logger := logctx.From(ctx)
+	logger := requestlog.From(ctx)
 
 	flags, err := flagset.GetFlagsFromCacheWithContext(ctx)
 	if err != nil {
