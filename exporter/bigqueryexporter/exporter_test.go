@@ -229,10 +229,32 @@ func usageColumns() []string {
 	}
 }
 
+func usageStart() time.Time { return time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC) }
+
 func usageRecord() *exporter.UsageEvent {
-	start := time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+	start := usageStart()
 
 	return exporter.NewUsageEvent("tenant", "flag-a", 5, start.Add(42*time.Second), start, start.Add(time.Minute))
+}
+
+// maskInstance replaces the random instance id in the insert id of usage rows, which a test can not know.
+func maskInstance(batches [][]sentRow) [][]sentRow {
+	masked := make([][]sentRow, len(batches))
+
+	for i, batch := range batches {
+		masked[i] = make([]sentRow, len(batch))
+
+		for j, row := range batch {
+			parts := strings.SplitN(row.InsertID, "|", 3)
+			if len(parts) == 3 && parts[0] == "usage" {
+				row.InsertID = "usage|<instance>|" + parts[2]
+			}
+
+			masked[i][j] = row
+		}
+	}
+
+	return masked
 }
 
 func TestExporter_IsBulk(t *testing.T) {
@@ -514,7 +536,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 			name: "a usage record", events: []exporter.ExportableEvent{usageRecord()},
 			wantLines: []string{insertUsage},
 			wantRows: map[string][][]sentRow{insertUsage: {{{
-				InsertID: "flag-a|tenant|1796810460",
+				InsertID: "usage|<instance>|2026-12-09T10:00:00.000Z|2026-12-09T10:01:00.000Z|6:tenant|flag-a",
 				JSON: map[string]any{
 					rowKind:        "usage",
 					"flag_set":     "tenant",
@@ -566,7 +588,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 			assert.Equal(t, tt.wantLines, append([]string(nil), fake.lines()...))
 
 			for line, want := range tt.wantRows {
-				assert.Equal(t, want, fake.rows(t, line))
+				assert.Equal(t, want, maskInstance(fake.rows(t, line)))
 			}
 
 			if tt.wantSchemas != nil {
@@ -683,4 +705,53 @@ func trackingEvent() *exporter.TrackingEvent {
 		EvaluationContext: nil,
 		TrackingDetails:   nil,
 	}
+}
+
+// The insert id of a usage row is the same on every retry of a record and differs between replicas, windows and
+// flags: BigQuery drops rows with the same id, and every usage row is a count that must be kept.
+func TestExporter_Export_UsageInsertID(t *testing.T) {
+	t.Parallel()
+
+	ok := statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK}
+	start := usageRecord()
+
+	// the same flag and flag set, a window of the same replica that ends 300 ms later: in the same second as the first
+	from := usageStart().Add(300 * time.Millisecond)
+	later := exporter.NewUsageEvent("tenant", "flag-a", 7, from, from, from.Add(time.Minute))
+
+	send := func(exp *bigqueryexporter.Exporter, fake *fakeBigQuery, events ...exporter.ExportableEvent) []string {
+		require.NoError(t, exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events))
+
+		var ids []string
+
+		batches := fake.rows(t, insertDefaultUsage)
+		for _, row := range batches[len(batches)-1] {
+			ids = append(ids, row.InsertID)
+		}
+
+		return ids
+	}
+
+	newExporter := func(fake *fakeBigQuery) *bigqueryexporter.Exporter {
+		return &bigqueryexporter.Exporter{
+			ProjectID:     fakeProject,
+			DatasetID:     fixtures.FakeDataset,
+			ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+		}
+	}
+
+	fake := newFakeBigQuery(t, ok)
+	replicaA, replicaB := newExporter(fake), newExporter(fake)
+
+	first := send(replicaA, fake, start)
+	retry := send(replicaA, fake, start)
+	otherReplica := send(replicaB, fake, start)
+	otherWindow := send(replicaA, fake, later)
+
+	assert.Equal(t, first, retry, "a retry of a record keeps its id")
+	assert.NotEqual(t, first, otherReplica, "two replicas, the same window: two ids")
+	assert.NotEqual(t, first, otherWindow, "two windows of one replica: two ids")
+
+	require.NoError(t, replicaA.Close())
+	require.NoError(t, replicaB.Close())
 }
