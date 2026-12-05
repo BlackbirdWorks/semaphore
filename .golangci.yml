@@ -298,8 +298,7 @@ linters:
               desc: Use math/rand/v2 instead, see https://go.dev/blog/randv2
         "flagspec is dependency-light":
           # The public document format package: its production files import only the standard library and
-          # gopkg.in/yaml.v3 and the validation of its own rules (pkgs/validate over the validator library, as the
-          # owner agreed), so an external control plane can import it cheaply (see issue #11). Only the files
+          # gopkg.in/yaml.v3, so an external control plane can import it cheaply (see issue #11). Only the files
           # of the root package: the optional subpackages (flagcheck, s3publish) may import the engine and the
           # AWS SDK.
           files:
@@ -308,7 +307,6 @@ linters:
           allow:
             - $gostd
             - gopkg.in/yaml.v3
-            - github.com/blackbirdworks/semaphore/pkgs/validate
         "non-main files":
           files:
             - "!**/main.go"
@@ -582,7 +580,7 @@ linters:
           # field without a rule: revive knows only the tags of the library. A test of pkgs/validate keeps the names of
           # pkgs/validate in this list.
           arguments:
-            - "validate,-,filled,hostport,endpoint,nospace,printable,notblank,cloudkeyjson,cloudprefix,cloudpath,kubenamespace,kubename,name,kafkaversion,overflow"
+            - "validate,-,filled,hostport,endpoint,nospace,printable,notblank,cloudkeyjson,cloudprefix,cloudpath,kubenamespace,kubename,kafkaversion,overflow"
 
     sloglint:
       # Enforce not using global loggers.

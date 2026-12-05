@@ -149,9 +149,9 @@ type Document struct {
 
 	Kind	string	`json:"kind" yaml:"kind"`
 
-	Channel	string	`json:"channel" validate:"required" yaml:"channel"`
+	Channel	string	`json:"channel" yaml:"channel"`
 
-	Generation	uint64	`json:"generation" validate:"min=1" yaml:"generation"`
+	Generation	uint64	`json:"generation" yaml:"generation"`
 
 	CreatedAt	*"time".Time	`json:"createdAt,omitempty" yaml:"createdAt,omitempty"`
 
@@ -176,23 +176,17 @@ type FieldError struct {
 	Index	int
 }
 type Flag struct {
-	TrackEvents	*bool	`json:"trackEvents,omitempty" yaml:"trackEvents,omitempty"`
-	Disable		*bool	`json:"disable,omitempty"     yaml:"disable,omitempty"`
-	Version		*string	`json:"version,omitzero"      yaml:"version,omitempty"`
-	Converter	*string	`json:"converter,omitzero"    yaml:"converter,omitempty"`
-
-	Variations	map[string]any	`json:"variations,omitempty" validate:"filled" yaml:"variations,omitempty"`
-
-	Targeting	[]Rule	`json:"targeting,omitempty" validate:"dive" yaml:"targeting,omitempty"`
-
-	BucketingKey	*string	`json:"bucketingKey,omitzero" yaml:"bucketingKey,omitempty"`
-
-	DefaultRule	*Rule	`json:"defaultRule,omitzero" validate:"required" yaml:"defaultRule,omitempty"`
-
-	ScheduledRollout	[]ScheduledStep	`json:"scheduledRollout,omitempty" validate:"dive" yaml:"scheduledRollout,omitempty"`
-
-	Experimentation	*Experimentation	`json:"experimentation,omitzero" yaml:"experimentation,omitempty"`
-	Metadata	map[string]any		`json:"metadata,omitempty"       yaml:"metadata,omitempty"`
+	TrackEvents		*bool			`json:"trackEvents,omitempty"      yaml:"trackEvents,omitempty"`
+	Disable			*bool			`json:"disable,omitempty"          yaml:"disable,omitempty"`
+	Version			*string			`json:"version,omitzero"           yaml:"version,omitempty"`
+	Converter		*string			`json:"converter,omitzero"         yaml:"converter,omitempty"`
+	Variations		map[string]any		`json:"variations,omitempty"       yaml:"variations,omitempty"`
+	Targeting		[]Rule			`json:"targeting,omitempty"        yaml:"targeting,omitempty"`
+	BucketingKey		*string			`json:"bucketingKey,omitzero"      yaml:"bucketingKey,omitempty"`
+	DefaultRule		*Rule			`json:"defaultRule,omitzero"       yaml:"defaultRule,omitempty"`
+	ScheduledRollout	[]ScheduledStep		`json:"scheduledRollout,omitempty" yaml:"scheduledRollout,omitempty"`
+	Experimentation		*Experimentation	`json:"experimentation,omitzero"   yaml:"experimentation,omitempty"`
+	Metadata		map[string]any		`json:"metadata,omitempty"         yaml:"metadata,omitempty"`
 }
 type FlagCheck struct {
 	Unknown	[]string
@@ -232,21 +226,21 @@ type KindError struct {
 }
 type MemberList []string
 type Object struct {
-	Name	string	`json:"name" validate:"name" yaml:"name"`
+	Name	string	`json:"name" yaml:"name"`
 
 	Kind	string	`json:"kind" yaml:"kind"`
 
-	Connection	string	`json:"connection" validate:"required" yaml:"connection"`
+	Connection	string	`json:"connection" yaml:"connection"`
 
-	Key	string	`json:"key" validate:"required" yaml:"key"`
+	Key	string	`json:"key" yaml:"key"`
 
 	Format	string	`json:"format" yaml:"format"`
 
-	Version	int	`json:"version,omitzero" validate:"gte=0,lte=1" yaml:"version,omitempty"`
+	Version	int	`json:"version,omitzero" yaml:"version,omitempty"`
 
 	Checksum	Checksum	`json:"checksum" yaml:"checksum"`
 
-	Size	int64	`json:"size" validate:"gte=0" yaml:"size"`
+	Size	int64	`json:"size" yaml:"size"`
 
 	VersionID	string	`json:"versionId,omitempty" yaml:"versionId,omitempty"`
 
@@ -268,22 +262,17 @@ type Rule struct {
 	Percentage		map[string]float64	`json:"percentage,omitempty"        yaml:"percentage,omitempty"`
 	ProgressiveRollout	*ProgressiveRollout	`json:"progressiveRollout,omitzero" yaml:"progressiveRollout,omitempty"`
 	Disable			*bool			`json:"disable,omitempty"           yaml:"disable,omitempty"`
-
-	OnError	*string	`json:"onError,omitzero" validate:"omitempty,oneof=skip match" yaml:"onError,omitempty"`
+	OnError			*string			`json:"onError,omitzero"            yaml:"onError,omitempty"`
 }
 type ScheduledStep struct {
-	Date		*"time".Time	`json:"date,omitempty"        yaml:"date,omitempty"`
-	TrackEvents	*bool		`json:"trackEvents,omitempty" yaml:"trackEvents,omitempty"`
-	Disable		*bool		`json:"disable,omitempty"     yaml:"disable,omitempty"`
-	Version		*string		`json:"version,omitzero"      yaml:"version,omitempty"`
-	Variations	map[string]any	`json:"variations,omitempty"  yaml:"variations,omitempty"`
-
-	Targeting	[]Rule	`json:"targeting,omitempty" validate:"dive" yaml:"targeting,omitempty"`
-
-	BucketingKey	*string	`json:"bucketingKey,omitzero" yaml:"bucketingKey,omitempty"`
-
-	DefaultRule	*Rule	`json:"defaultRule,omitzero" yaml:"defaultRule,omitempty"`
-
+	Date		*"time".Time		`json:"date,omitempty"           yaml:"date,omitempty"`
+	TrackEvents	*bool			`json:"trackEvents,omitempty"    yaml:"trackEvents,omitempty"`
+	Disable		*bool			`json:"disable,omitempty"        yaml:"disable,omitempty"`
+	Version		*string			`json:"version,omitzero"         yaml:"version,omitempty"`
+	Variations	map[string]any		`json:"variations,omitempty"     yaml:"variations,omitempty"`
+	Targeting	[]Rule			`json:"targeting,omitempty"      yaml:"targeting,omitempty"`
+	BucketingKey	*string			`json:"bucketingKey,omitzero"    yaml:"bucketingKey,omitempty"`
+	DefaultRule	*Rule			`json:"defaultRule,omitzero"     yaml:"defaultRule,omitempty"`
 	Experimentation	*Experimentation	`json:"experimentation,omitzero" yaml:"experimentation,omitempty"`
 	Metadata	map[string]any		`json:"metadata,omitempty"       yaml:"metadata,omitempty"`
 }
