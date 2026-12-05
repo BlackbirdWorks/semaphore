@@ -32,11 +32,11 @@ func TestExporter_Export_Usage(t *testing.T) {
 	}{
 		{
 			name: "json", format: protocol.FormatJSON, wantExt: ".json",
-			wantContent: usagefixture.JSONFirst + "\n" + usagefixture.JSONSecond + "\n",
+			wantContent: usagefixture.JSONFirst() + "\n" + usagefixture.JSONSecond() + "\n",
 		},
 		{
 			name: "csv with the default template of a usage record", format: protocol.FormatCSV, wantExt: ".csv",
-			wantContent: usagefixture.CSVFirst + usagefixture.CSVSecond,
+			wantContent: usagefixture.CSVFirst() + usagefixture.CSVSecond(),
 		},
 		{
 			name: "csv with a template of the operator", format: protocol.FormatCSV, wantExt: ".csv",

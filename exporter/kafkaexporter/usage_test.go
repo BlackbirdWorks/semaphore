@@ -27,7 +27,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 
 	// the key of a message is the flag set, so a consumer partitions the records by it
 	assert.Equal(t, []sentMessage{
-		{topic: mockTopic, key: "tenant", value: usagefixture.JSONFirst},
-		{topic: mockTopic, key: "other", value: usagefixture.JSONSecond},
+		{topic: mockTopic, key: "tenant", value: usagefixture.JSONFirst()},
+		{topic: mockTopic, key: "other", value: usagefixture.JSONSecond()},
 	}, rec.sent())
 }

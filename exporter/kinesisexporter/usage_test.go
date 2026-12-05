@@ -21,5 +21,5 @@ func TestExporter_Export_Usage(t *testing.T) {
 
 	require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))
 
-	assert.Equal(t, [][]string{{usagefixture.JSONFirst, usagefixture.JSONSecond}}, fake.dataOf())
+	assert.Equal(t, [][]string{{usagefixture.JSONFirst(), usagefixture.JSONSecond()}}, fake.dataOf())
 }

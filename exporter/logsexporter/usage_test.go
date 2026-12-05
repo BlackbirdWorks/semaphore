@@ -25,8 +25,16 @@ func TestExporter_Export_Usage(t *testing.T) {
 		{
 			name: "the default format of a usage record",
 			wantLogs: []string{
-				usagefixture.LogFirst,
-				`[2026-12-09T10:01:00Z] flagSet="other", flag="b-flag", count=1, lastUsed="2026-12-09T10:00:03.000Z"`,
+				usagefixture.LogFirst(),
+				usagefixture.LogSecond(),
+			},
+		},
+		{
+			// the wire format of the default text, pinned on purpose as text
+			name: "the wire format of the default format",
+			wantLogs: []string{
+				`[2025-06-15T12:01:00Z] flagSet="tenant", flag="my-flag", count=42, lastUsed="2025-06-15T12:00:42.017Z"`,
+				`[2025-06-15T12:01:00Z] flagSet="other", flag="b-flag", count=1, lastUsed="2025-06-15T12:00:03.000Z"`,
 			},
 		},
 		{
