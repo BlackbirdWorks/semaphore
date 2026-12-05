@@ -16,8 +16,9 @@ import (
 
 // localZoneUses counts the places of one file that depend on the time zone of the machine: the [time.Local] variable,
 // [time.LoadLocation] and [time.ParseInLocation] (a zone that the code names is a decision to review), and the Local
-// method of a time, and a method that prints or splits a time that comes from time.Now or time.Unix* with no UTC (or
-// In) before it (`time.Now().Format(...)`, `time.Unix(x, 0).Hour()`: the zone of the machine is printed). Times are UTC in semaphore: a zone-less input is read as UTC and an output is printed in UTC.
+// method of a time, and a method that prints or splits a time that comes from [time.Now] or [time.Unix] with no UTC (or
+// In) before it (`time.Now().Format(...)`, `time.Unix(x, 0).Hour()`: the zone of the machine is printed). Times are
+// UTC in semaphore: a zone-less input is read as UTC and an output is printed in UTC.
 func localZoneUses(t *testing.T, path string, src any) int {
 	t.Helper()
 
@@ -52,8 +53,8 @@ func localZoneUses(t *testing.T, path string, src any) int {
 	return count
 }
 
-// machineZoneMethod tells if the method prints or splits a time in its own zone: on a time that comes from time.Now or
-// from the Unix constructors, that zone is the one of the machine.
+// machineZoneMethod tells if the method prints or splits a time in its own zone: on a time that comes from [time.Now]
+// or from the Unix constructors, that zone is the one of the machine.
 func machineZoneMethod(name string) bool {
 	return slices.Contains([]string{
 		"Format", "AppendFormat", "String", "Date", "Clock", "Year", "Month", "Day", "Hour", "Minute", "Weekday",
@@ -61,8 +62,9 @@ func machineZoneMethod(name string) bool {
 	}, name)
 }
 
-// machineZoneReceiver tells if the receiver of a method is a time in the zone of the machine: a call of time.Now,
-// time.Unix, time.UnixMilli or time.UnixMicro, with only zone-keeping methods (Add, AddDate, Round, Truncate) after it.
+// machineZoneReceiver tells if the receiver of a method is a time in the zone of the machine: a call of [time.Now],
+// [time.Unix], [time.UnixMilli] or [time.UnixMicro], with only zone-keeping
+// methods (Add, AddDate, Round, Truncate) after it.
 // A UTC or In call in the chain gives the time a zone, so the chain stops being machine-zone there.
 func machineZoneReceiver(expr ast.Expr, names map[string]bool) bool {
 	for {
@@ -162,7 +164,10 @@ func TestLocalZoneUses_Detects(t *testing.T) {
 		{name: "Format of Unix", body: `x := time.Unix(1, 0).Format(time.RFC3339)`, want: 1},
 		{name: "Hour of UnixMilli", body: `x := time.UnixMilli(1).Hour()`, want: 1},
 		{name: "Day of UnixMicro", body: `x := time.UnixMicro(1).Day()`, want: 1},
-		{name: "Format after Add and Truncate", body: `x := time.Now().Add(time.Hour).Truncate(time.Hour).Format("15")`, want: 1},
+		{
+			name: "Format after Add and Truncate",
+			body: `x := time.Now().Add(time.Hour).Truncate(time.Hour).Format("15")`, want: 1,
+		},
 	}
 
 	for _, tt := range tests {

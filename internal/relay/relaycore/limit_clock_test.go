@@ -32,7 +32,8 @@ func TestCore_DefaultClockRequestLimitFollowsElapsedTime(t *testing.T) {
 		opts := secretOptions(map[string]string{httpTokenEnv: httpToken, hookEnv: hookURL})
 		deps, harness := newDeps(t, opts)
 
-		doc := "version: 2\nconnections:\n  web:\n" + httpConn(srv.URL, "    maxRequestsPerSecond: "+strconv.Itoa(2)+"\n") +
+		limit := "    maxRequestsPerSecond: " + strconv.Itoa(2) + "\n"
+		doc := "version: 2\nconnections:\n  web:\n" + httpConn(srv.URL, limit) +
 			flagTail(httpSources("web", "sets/one.yaml"), "")
 
 		harness.start(t, parse(t, doc, opts), deps)

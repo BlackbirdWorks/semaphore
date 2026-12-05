@@ -17,11 +17,18 @@ const (
 	outerEnv = "SEMAPHORE_CHILDTEST_OUTER"
 	// innerEnv marks the child of the fixture.
 	innerEnv = "SEMAPHORE_CHILDTEST_INNER"
+
+	modePass  = "pass"
+	modeSkip  = "skip"
+	modeFail  = "fail"
+	modePanic = "panic"
 )
 
 // TestFixture is the test that [childtest.Run] runs again. It does nothing unless TestRun starts it: it then runs
 // Run (the parent), and in the child of that it does what outerEnv says.
 func TestFixture(t *testing.T) {
+	t.Parallel()
+
 	mode := os.Getenv(outerEnv)
 	if mode == "" {
 		return
@@ -34,11 +41,11 @@ func TestFixture(t *testing.T) {
 	}
 
 	switch mode {
-	case "skip":
+	case modeSkip:
 		t.Skip("the body cannot run here")
-	case "fail":
+	case modeFail:
 		require.Fail(t, "the body failed")
-	case "panic":
+	case modePanic:
 		panic("the body panicked")
 	}
 }
@@ -51,22 +58,22 @@ func TestRun_ReportsWhatTheChildDid(t *testing.T) {
 	tests := []struct {
 		name       string
 		mode       string
-		wantFailed bool
 		wantOutput []string
 		wantAbsent []string
+		wantFailed bool
 	}{
-		{name: "pass", mode: "pass", wantOutput: []string{"--- PASS: TestFixture"}},
+		{name: "pass", mode: modePass, wantOutput: []string{"--- PASS: TestFixture"}},
 		{
-			name: "skip", mode: "skip",
+			name: "skip", mode: modeSkip,
 			wantOutput: []string{"--- SKIP: TestFixture", "the child skipped: the body cannot run here"},
 			wantAbsent: []string{"--- PASS: TestFixture"},
 		},
 		{
-			name: "fail", mode: "fail", wantFailed: true,
+			name: "fail", mode: modeFail, wantFailed: true,
 			wantOutput: []string{"--- FAIL: TestFixture", "the body failed"},
 		},
 		{
-			name: "panic", mode: "panic", wantFailed: true,
+			name: "panic", mode: modePanic, wantFailed: true,
 			wantOutput: []string{"--- FAIL: TestFixture", "the body panicked"},
 		},
 	}
