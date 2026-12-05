@@ -169,7 +169,8 @@ func TestUsageOps_Answers(t *testing.T) {
 		},
 		{name: "bad instant", path: opsUsageUnused + "?since=yesterday", wantStatus: http.StatusBadRequest},
 		{
-			name: "from after to", path: opsUsageFlags + "?from=" + opsInstant(time.Hour) + "&to=" + opsInstant(-time.Hour),
+			name:       "from after to",
+			path:       opsUsageFlags + "?from=" + opsInstant(time.Hour) + "&to=" + opsInstant(-time.Hour),
 			wantStatus: http.StatusBadRequest,
 		},
 		{name: "unknown exporter", path: opsUsageLast + "?exporter=nope", wantStatus: http.StatusNotFound},
