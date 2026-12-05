@@ -260,15 +260,20 @@ func join(prefix, rel string) string {
 }
 
 // comparePaths orders two paths by their text, except that an index in brackets counts as a number: addresses[2]
-// comes before addresses[12].
+// comes before addresses[12], and leading zeros do not count. It is a total order: the paths are compared as
+// sequences (numbers by value, the rest by byte) and a path that ends first is the smaller; paths that are equal as
+// sequences (a[01] and a[1]) are ordered by their original text.
 func comparePaths(left, right string) int {
-	for lpos, rpos := 0, 0; lpos < len(left) && rpos < len(right); {
-		if lpos > 0 && rpos > 0 && left[lpos-1] == '[' && right[rpos-1] == '[' && isDigit(left[lpos]) &&
-			isDigit(right[rpos]) {
-			endLeft, endRight := digitsEnd(left, lpos), digitsEnd(right, rpos)
-			numLeft, numRight := strings.TrimLeft(left[lpos:endLeft], "0"), strings.TrimLeft(right[rpos:endRight], "0")
+	normLeft, normRight := withoutLeadingZeros(left), withoutLeadingZeros(right)
 
-			// a longer run of digits (without the zeros before them) is a bigger number
+	lpos, rpos := 0, 0
+	for lpos < len(normLeft) && rpos < len(normRight) {
+		if lpos > 0 && rpos > 0 && normLeft[lpos-1] == '[' && normRight[rpos-1] == '[' && isDigit(normLeft[lpos]) &&
+			isDigit(normRight[rpos]) {
+			endLeft, endRight := digitsEnd(normLeft, lpos), digitsEnd(normRight, rpos)
+			numLeft, numRight := normLeft[lpos:endLeft], normRight[rpos:endRight]
+
+			// a longer run of digits is a bigger number: the zeros before them are gone
 			if order := cmp.Or(cmp.Compare(len(numLeft), len(numRight)), cmp.Compare(numLeft, numRight)); order != 0 {
 				return order
 			}
@@ -278,15 +283,55 @@ func comparePaths(left, right string) int {
 			continue
 		}
 
-		if left[lpos] != right[rpos] {
-			return cmp.Compare(left[lpos], right[rpos])
+		if normLeft[lpos] != normRight[rpos] {
+			return cmp.Compare(normLeft[lpos], normRight[rpos])
 		}
 
 		lpos++
 		rpos++
 	}
 
-	return cmp.Compare(len(left), len(right))
+	// the one that ended first is the smaller; when both end together the original text decides
+	return cmp.Or(
+		cmp.Compare(boolInt(lpos < len(normLeft)), boolInt(rpos < len(normRight))),
+		cmp.Compare(left, right),
+	)
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+
+	return 0
+}
+
+// withoutLeadingZeros removes the zeros in front of the digits of an index in brackets ("[007]" becomes "[7]", "[000]"
+// becomes "[0]").
+func withoutLeadingZeros(path string) string {
+	var out strings.Builder
+
+	for pos := 0; pos < len(path); {
+		out.WriteByte(path[pos])
+		pos++
+
+		if path[pos-1] != '[' || pos >= len(path) || !isDigit(path[pos]) {
+			continue
+		}
+
+		end := digitsEnd(path, pos)
+
+		digits := strings.TrimLeft(path[pos:end], "0")
+		if digits == "" {
+			digits = "0"
+		}
+
+		out.WriteString(digits)
+
+		pos = end
+	}
+
+	return out.String()
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }

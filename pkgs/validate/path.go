@@ -183,7 +183,7 @@ func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor,
 
 		path.WriteString("." + spelled)
 
-		if below != "" && below[0] != '[' {
+		if below != "" && below[0] != '[' && below[0] != '.' {
 			path.WriteByte('.')
 		}
 

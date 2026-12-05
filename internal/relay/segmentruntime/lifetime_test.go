@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"weak"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -427,8 +428,20 @@ func TestLifetime_ALookupInFlightDoesNotWriteTheNewObject(t *testing.T) {
 	assert.Equal(t, segment.NotMember, again[0].State, "the new object asks the store: newest state wins")
 }
 
+// firstGeneration builds the first generation and returns the live view with a weak pointer to it: what the first
+// generation made must be free to go once the reloads left it behind.
+func firstGeneration(t *testing.T, builder *flagruntime.Builder) (*liveView, weak.Pointer[segmentruntime.View]) {
+	t.Helper()
+
+	first := buildAndCommit(t, builder, viewContent(t, lifeDoc(lifeSeg(segLRUA, "    lru: {ttl: 1m}\n")))).
+		Runtime.FlagSets["a"].Segments.View
+
+	return newLiveView(first), weak.Make(first)
+}
+
 // Lookups run while the segments are reloaded over and over (a ttl that changes every time, a neighbour that comes and
-// goes): the race detector sees nothing, and every answer is right. The objects that are dropped leave no goroutine.
+// goes): the race detector sees nothing, and every answer is right. The first generation is garbage at the end, and
+// the segment that was removed is not served.
 func TestLifetime_ReloadsWhileLookupsRun(t *testing.T) {
 	t.Parallel()
 
@@ -437,10 +450,7 @@ func TestLifetime_ReloadsWhileLookupsRun(t *testing.T) {
 	source := lifeSource()
 	builder := viewBuilderWith(t, lifeEnv(&memBinder{source: source}))
 
-	live := newLiveView(buildAndCommit(t, builder, viewContent(t, lifeDoc(lifeSeg(segLRUA, "    lru: {ttl: 1m}\n")))).
-		Runtime.FlagSets["a"].Segments.View)
-
-	before := runtime.NumGoroutine()
+	live, dropped := firstGeneration(t, builder)
 
 	var wg sync.WaitGroup
 
@@ -477,15 +487,20 @@ func TestLifetime_ReloadsWhileLookupsRun(t *testing.T) {
 	close(done)
 	wg.Wait()
 
-	for range 100_000 {
-		if runtime.NumGoroutine() <= before {
+	final := live.get().LookupStatus()
+	assert.Len(t, final, 1, "the segment that came and went is not served any more")
+	assert.Contains(t, final, segLRUA)
+
+	// the objects of the first generation are not kept alive by what came after: the weak pointer to its view clears
+	for range 100 {
+		runtime.GC()
+
+		if dropped.Value() == nil {
 			return
 		}
-
-		runtime.Gosched()
 	}
 
-	assert.LessOrEqual(t, runtime.NumGoroutine(), before, "a dropped object leaves no goroutine")
+	assert.Nil(t, dropped.Value(), "a dropped generation is garbage")
 }
 
 // liveView is the view that the lookups use: the reload swaps it, as the engine swaps its runtime.

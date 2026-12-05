@@ -1,7 +1,9 @@
 package validate_test
 
 import (
+	"cmp"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"reflect"
 	"strings"
@@ -623,4 +625,157 @@ func TestValidator_Alias(t *testing.T) {
 	assert.Equal(t, "oneof", got[0].Tag)
 	assert.Equal(t, "a b", got[0].Param)
 	assert.Equal(t, "allowed values: a or b", got[0].Detail)
+}
+
+type nestedMaps struct {
+	Entries map[string]map[string]entry `validate:"dive,dive" yaml:"entries"`
+}
+
+// A map of maps gives the path with one dot between the keys.
+func TestValidator_Validate_NestedMaps(t *testing.T) {
+	t.Parallel()
+
+	got, err := newValidator(t).Validate("m", &nestedMaps{Entries: map[string]map[string]entry{"a": {"b": {}}}})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, "m.entries.a.b.name", got[0].Path)
+}
+
+// refToken is a piece of a path for the reference order: a number (an index in brackets, zeros ignored) or a byte.
+type refToken struct {
+	text  string
+	value string
+	isNum bool
+}
+
+func refTokens(path string) []refToken {
+	var out []refToken
+
+	for pos := 0; pos < len(path); pos++ {
+		if pos > 0 && path[pos-1] == '[' && path[pos] >= '0' && path[pos] <= '9' {
+			end := pos
+			for end < len(path) && path[end] >= '0' && path[end] <= '9' {
+				end++
+			}
+
+			digits := strings.TrimLeft(path[pos:end], "0")
+			if digits == "" {
+				digits = "0"
+			}
+
+			out = append(out, refToken{isNum: true, value: digits})
+			pos = end - 1
+
+			continue
+		}
+
+		out = append(out, refToken{text: path[pos : pos+1]})
+	}
+
+	return out
+}
+
+func refCompare(left, right string) int {
+	leftTokens, rightTokens := refTokens(left), refTokens(right)
+
+	for i := range min(len(leftTokens), len(rightTokens)) {
+		lhs, rhs := leftTokens[i], rightTokens[i]
+
+		var order int
+
+		switch {
+		case lhs.isNum && rhs.isNum:
+			order = cmp.Or(cmp.Compare(len(lhs.value), len(rhs.value)), cmp.Compare(lhs.value, rhs.value))
+		case lhs.isNum:
+			order = cmp.Compare(lhs.value[:1], rhs.text)
+		case rhs.isNum:
+			order = cmp.Compare(lhs.text, rhs.value[:1])
+		default:
+			order = cmp.Compare(lhs.text, rhs.text)
+		}
+
+		if order != 0 {
+			return order
+		}
+	}
+
+	return cmp.Or(cmp.Compare(len(leftTokens), len(rightTokens)), cmp.Compare(left, right))
+}
+
+// The order of the violations is total and does not depend on the order in which the library finds them: random keys
+// with leading zeros, long digit runs and keys that hold other paths give one list each time, sorted like the
+// reference.
+func TestValidator_Validate_OrderIsTotal(t *testing.T) {
+	t.Parallel()
+
+	rng := rand.New(rand.NewPCG(1, 2))
+	pieces := []string{"a", "[", "]", "0", "00", "000001", "1", "12", "9", "123456789012345678901234", ".name", "."}
+
+	for round := range 30 {
+		keys := map[string]entry{}
+
+		for len(keys) < 40 {
+			var key strings.Builder
+			for range 1 + rng.IntN(6) {
+				key.WriteString(pieces[rng.IntN(len(pieces))])
+			}
+
+			keys[key.String()] = entry{}
+		}
+
+		checker := newValidator(t)
+
+		var first []string
+
+		for run := range 10 {
+			got, err := checker.Validate("m", &mapped{Entries: keys})
+			require.NoError(t, err)
+
+			paths := make([]string, 0, len(got))
+			for _, violation := range got {
+				paths = append(paths, violation.Path)
+			}
+
+			if run == 0 {
+				first = paths
+
+				continue
+			}
+
+			require.Equal(t, first, paths, "round %d: the same list on every run", round)
+		}
+
+		for i := 1; i < len(first); i++ {
+			assert.LessOrEqual(
+				t,
+				refCompare(first[i-1], first[i]),
+				0,
+				"round %d: %q before %q",
+				round,
+				first[i-1],
+				first[i],
+			)
+		}
+	}
+}
+
+// Two paths that are equal once their zeros are gone, and one that goes on after the other ends, are ordered.
+func TestValidator_Validate_OrderOfPathsThatEndAtDifferentPlaces(t *testing.T) {
+	t.Parallel()
+
+	for range 20 {
+		got, err := newValidator(t).Validate("m", &mapped{Entries: map[string]entry{
+			"a[000001]": {}, "a[1].name": {}, "a[01]": {}, "a[1]": {},
+		}})
+		require.NoError(t, err)
+
+		paths := make([]string, 0, len(got))
+		for _, violation := range got {
+			paths = append(paths, violation.Path)
+		}
+
+		assert.Equal(t, []string{
+			"m.entries.a[000001].name", "m.entries.a[01].name", "m.entries.a[1].name", "m.entries.a[1].name.name",
+		}, paths)
+	}
 }
