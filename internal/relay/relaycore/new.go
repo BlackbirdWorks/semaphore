@@ -121,7 +121,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 	c.mongoWatched, c.mongos = built.mongoWatched, built.mongos
 	c.warnInsecure(ctx)
 
-	c.limits = limitRequests(cfg, built.stores, built.listers, now)
+	c.limits = limitRequests(cfg, built.stores, built.listers, elapsedClock(deps))
 
 	err = c.assembleFlagData(cfg, deps, built.stores, built.listers)
 	if err != nil {
@@ -409,4 +409,14 @@ func (c *Core) warnInsecure(ctx context.Context) {
 				slog.String("connection", name))
 		}
 	}
+}
+
+// elapsedClock is the clock of the window of a token bucket, which is elapsed time: the monotonic clock, unless a test
+// injects one.
+func elapsedClock(deps *Deps) func() time.Time {
+	if deps.Now != nil {
+		return deps.Now
+	}
+
+	return clock.Mono
 }

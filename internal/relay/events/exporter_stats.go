@@ -181,9 +181,9 @@ func (c *countingExporter) Export(ctx context.Context, events []exporter.Exporta
 
 // attempt makes one call of the exporter and counts it.
 func (c *countingExporter) attempt(ctx context.Context, events []exporter.ExportableEvent) error {
-	start := clock.Now()
+	start := clock.Start()
 	err := c.call(ctx, events)
-	elapsed := clock.Now().Sub(start)
+	elapsed := clock.Since(start)
 
 	stats := c.name
 	stats.flushes.Add(1)

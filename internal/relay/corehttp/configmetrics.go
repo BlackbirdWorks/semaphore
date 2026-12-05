@@ -209,7 +209,9 @@ func (c *ConfigCollector) Collect(out chan<- prom.Metric) {
 	gauge(c.lastSuccess, last)
 
 	if sync := status.FlagSources.Source.LastPass; !sync.IsZero() {
-		gauge(c.age, max(0, clock.Now().Sub(sync).Seconds()))
+		// the age of a date that the status publishes: a difference of two dates, which is never negative
+		today := clock.Now()
+		gauge(c.age, max(0, today.Sub(sync).Seconds()))
 	}
 
 	gauge(c.pending, pending)
@@ -303,8 +305,12 @@ func (c *ConfigCollector) collectRejected(out chan<- prom.Metric, reloads *relay
 	}
 
 	oldest := 0.0
+
 	if !sum.oldestNotOK.IsZero() {
-		oldest = max(0, clock.Now().Sub(sum.oldestNotOK).Seconds())
+		// the age of a date that the status publishes (see above)
+		today := clock.Now()
+
+		oldest = max(0, today.Sub(sum.oldestNotOK).Seconds())
 	}
 
 	gauge(c.objectAge, oldest)

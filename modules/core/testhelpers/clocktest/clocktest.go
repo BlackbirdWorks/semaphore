@@ -7,8 +7,16 @@
 package clocktest
 
 import (
+	"bytes"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
 	"sync/atomic"
+	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
@@ -18,11 +26,12 @@ func Instant() time.Time {
 	return time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 }
 
-// Freeze pins clock.Now to Instant. Call it from TestMain only, before m.Run.
+// Freeze pins the dates and the elapsed time of the clock to Instant (an elapsed time is zero). Call it from
+// TestMain only, before m.Run.
 func Freeze() {
 	instant := Instant()
-	//nolint:reassign // the one place that overrides the clock, from the TestMain of the packages that need it.
-	clock.Now = func() time.Time { return instant }
+
+	clock.Pin(func() time.Time { return instant }, func() time.Time { return instant })
 }
 
 // FreezeStepping pins clock.Now to a deterministic stepping clock: the first call returns Instant, and
@@ -31,11 +40,62 @@ func Freeze() {
 // assert that a date advances (a cache refresh after a poll or a forced refresh). Call it from TestMain
 // only, before m.Run, and never reassign the clock afterwards.
 func FreezeStepping(step time.Duration) {
-	var calls atomic.Int64
+	var dates, elapsed atomic.Int64
 
 	instant := Instant()
-	//nolint:reassign // the one place that overrides the clock, from the TestMain of the packages that need it.
-	clock.Now = func() time.Time {
-		return instant.Add(time.Duration(calls.Add(1)-1) * step)
+
+	clock.Pin(
+		func() time.Time { return instant.Add(time.Duration(dates.Add(1)-1) * step) },
+		func() time.Time { return instant.Add(time.Duration(elapsed.Add(1)-1) * step) },
+	)
+}
+
+// Control drives the two readings of the clock apart, for [Isolated]: a step of the system clock moves the dates and
+// leaves the elapsed time alone, as NTP or a resumed virtual machine does.
+type Control struct {
+	wall    atomic.Int64
+	elapsed atomic.Int64
+}
+
+// StepWall moves the dates of the clock by d, which may be negative: the system clock was set.
+func (c *Control) StepWall(d time.Duration) { c.wall.Add(int64(d)) }
+
+// StepElapsed moves the elapsed time by d: time passed.
+func (c *Control) StepElapsed(d time.Duration) { c.elapsed.Add(int64(d)) }
+
+// childEnv marks the process that runs the body of [Isolated].
+const childEnv = "SEMAPHORE_CLOCKTEST_CHILD"
+
+// selfExe is this test binary, as Linux names it (the tests of semaphore run on Linux).
+const selfExe = "/proc/self/exe"
+
+// Isolated runs body in a new process of the test binary, in which only this test runs, with a clock that body
+// drives: the two readings start at [Instant] and move only by [Control.StepWall] and [Control.StepElapsed]. The test
+// must call it first, from a top-level test function, and do nothing else; no other test shares the clock it changes.
+func Isolated(t *testing.T, body func(t *testing.T, c *Control)) {
+	t.Helper()
+
+	if os.Getenv(childEnv) != "" {
+		control := &Control{}
+		control.wall.Store(Instant().UnixNano())
+		control.elapsed.Store(Instant().UnixNano())
+
+		clock.Pin(
+			func() time.Time { return time.Unix(0, control.wall.Load()).UTC() },
+			func() time.Time { return time.Unix(0, control.elapsed.Load()) },
+		)
+		body(t, control)
+
+		return
 	}
+
+	function, _, _ := strings.Cut(t.Name(), "/")
+	cmd := exec.CommandContext(t.Context(), selfExe)
+	cmd.Args = append(cmd.Args, "-test.run=^"+regexp.QuoteMeta(function)+"$")
+	cmd.Env = append(os.Environ(), childEnv+"=1", "GOCOVERDIR="+t.TempDir())
+
+	var out bytes.Buffer
+
+	cmd.Stdout, cmd.Stderr = &out, &out
+	require.NoError(t, cmd.Run(), out.String())
 }

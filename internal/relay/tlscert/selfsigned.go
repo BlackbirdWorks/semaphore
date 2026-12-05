@@ -92,7 +92,7 @@ type generator struct {
 // [RenewBefore] before its end replaces it by a new one. Nothing is written to disk.
 func NewSelfSigned(cfg SelfSignedConfig) (*Store, error) {
 	if cfg.Now == nil {
-		cfg.Now = func() time.Time { return clock.Now() }
+		cfg.Now = clock.Now
 	}
 
 	if cfg.Hostname == nil {

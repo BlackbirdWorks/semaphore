@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/zonetest"
 )
 
@@ -26,4 +27,41 @@ func TestNow_IsUTC(t *testing.T) {
 		assert.Equal(t, "Z", now.Format("Z07:00"))
 		assert.WithinDuration(t, time.Now(), now, time.Minute)
 	})
+}
+
+// Elapsed time follows the monotonic reading and a date follows the wall clock: a step of the system clock moves
+// the one and not the other, and an elapsed time is never negative.
+func TestSince_FollowsElapsedTimeNotDates(t *testing.T) {
+	t.Parallel()
+
+	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
+		start := clock.Start()
+		before := clock.Now()
+
+		control.StepWall(-time.Hour)
+		control.StepElapsed(5 * time.Second)
+
+		assert.Equal(t, 5*time.Second, clock.Since(start))
+		assert.Equal(t, -time.Hour, clock.Now().Sub(before))
+		assert.Equal(t, 5*time.Second, clock.Mono().Sub(clock.Mono().Add(-5*time.Second)))
+
+		control.StepElapsed(-time.Minute)
+		assert.Zero(t, clock.Since(start), "an elapsed time is never negative")
+	})
+}
+
+func TestReadings_OfTheMachine(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, time.UTC, clock.Now().Location())
+
+	// the same readings as the defaults, pinned again: it changes nothing for the tests that run in parallel
+	clock.Pin(func() time.Time { return time.Now().UTC() }, time.Now)
+
+	start := clock.Start()
+
+	assert.WithinDuration(t, time.Now(), clock.Mono(), time.Minute)
+	assert.GreaterOrEqual(t, clock.Since(start), time.Duration(0))
 }

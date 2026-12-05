@@ -82,4 +82,4 @@ func (e *Engine) logRejected(ctx context.Context, res *Reload) {
 }
 
 // roundDuration is the time since the round started, on the injected clock.
-func (e *Engine) roundDuration() time.Duration { return clock.Now().Sub(e.roundStart) }
+func (e *Engine) roundDuration() time.Duration { return clock.Since(e.roundStart) }

@@ -76,7 +76,7 @@ func New(cfg Config) (*Store, error) {
 	}
 
 	if store.now == nil {
-		store.now = func() time.Time { return clock.Now() }
+		store.now = clock.Now
 	}
 
 	if store.interval <= 0 {
