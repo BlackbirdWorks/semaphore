@@ -1,0 +1,18 @@
+static:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+tracked:
+  trackEvents: true
+  version: "1.2.3"
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+untracked:
+  trackEvents: false
+  version: 7
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+disabled:
+  disable: true
+  metadata: {reason: off}
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}

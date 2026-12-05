@@ -1,0 +1,8 @@
+nulls:
+  variations:
+    a: {x: null, list: [null, {y: null}], empty: []}
+  defaultRule: {variation: a}
+empty-metadata:
+  variations: {a: 1}
+  defaultRule: {variation: a}
+  metadata:

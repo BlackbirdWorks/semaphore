@@ -1,0 +1,5 @@
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - {name: remote, connection: store, mode: lookup, key: members, missingKey: unknown}
+  - {name: snap, connection: store, key: set, version: {value: "3"}}

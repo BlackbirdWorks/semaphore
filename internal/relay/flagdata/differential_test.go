@@ -1,0 +1,330 @@
+package flagdata_test
+
+import (
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	jsonv2 "encoding/json/v2"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
+)
+
+//go:embed testdata/fixtures
+var goldenFS embed.FS
+
+const (
+	goldenCold   = "differential-cold.txt"
+	goldenReload = "differential-reload.txt"
+	// listedFlags is the size of a flag set up to which every flag is listed in the golden files.
+	listedFlags = 100
+	diffSetKey  = "flagsets/diff.yaml"
+	// minCases is the floor of the corpus: the files that this test reads.
+	minCases = 280
+)
+
+// setText is the flag set file of a case.
+func setText(tcase *corpusCase) string {
+	var text strings.Builder
+
+	if !tcase.public {
+		text.WriteString("apiKeys: [key-a]\n")
+	}
+
+	for _, kind := range []flagsource.FileKind{flagsource.FileFlags, flagsource.FileSegments} {
+		heading := true
+
+		for i := range tcase.files {
+			if tcase.files[i].kind != kind {
+				continue
+			}
+
+			if heading {
+				text.WriteString(string(kind) + ":\n")
+
+				heading = false
+			}
+
+			text.WriteString("  - {key: " + tcase.files[i].key + "}\n")
+		}
+	}
+
+	return text.String()
+}
+
+// eventOf is the event of a flag set file whose files hold the bodies that bodyOf gives.
+func eventOf(tcase *corpusCase, bodyOf func(*corpusFile) string) flagsource.Event {
+	text := setText(tcase)
+	sum := sha256.New()
+	sum.Write([]byte(text))
+
+	event := flagsource.Event{Kind: flagsource.KindSet, Set: ref(diffSetKey), Bytes: []byte(text)}
+
+	for i := range tcase.files {
+		body := bodyOf(&tcase.files[i])
+		sum.Write([]byte(body))
+
+		fsum := sha256.Sum256([]byte(body))
+		event.Files = append(event.Files, flagsource.File{
+			Ref: ref(
+				tcase.files[i].key,
+			),
+			Kind:   tcase.files[i].kind,
+			Marker: hex.EncodeToString(fsum[:]),
+			Bytes:  []byte(body),
+		})
+	}
+
+	event.Marker = hex.EncodeToString(sum.Sum(nil))
+
+	return event
+}
+
+// loadMode is what a case loads before its files: nothing, an unrelated version, or an earlier revision of the same
+// files (the flags are the same texts, so a reader that keeps what it read of a flag finds them again).
+type loadMode int
+
+const (
+	loadCold loadMode = iota
+	loadReload
+	loadRevision
+)
+
+// revisionOf is the file with a comment or a space added at its end: other bytes, the same flags.
+func revisionOf(file *corpusFile) string {
+	if strings.HasSuffix(file.key, "."+extJSON) {
+		return file.body + "\n"
+	}
+
+	return file.body + "\n# earlier\n"
+}
+
+// outcomeOf loads one flag set file as the relay does: the consumer validates its files, the builder builds what the
+// consumer hands over, and the result is written as text: the status, the problems, every object with its states,
+// reasons, rejections, warnings and unknown fields, and a digest of every built flag. With reload set, a first
+// version of the files is loaded before.
+func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) string {
+	t.Helper()
+
+	rec := &recorder{}
+	clk := newFakeClock()
+	cons := flagdata.New(&flagdata.Config{Applier: rec, Now: clk.Now, MaxTotalBytes: tcase.maxBytes})
+
+	svc := flagdef.NewService()
+	t.Cleanup(svc.Close)
+
+	builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
+
+	var (
+		runtime *flagruntime.Runtime
+		done    int
+	)
+
+	apply := func() {
+		for _, content := range rec.all()[done:] {
+			built, err := builder.Build(t.Context(), content)
+			require.NoError(t, err)
+
+			builder.Commit(built)
+
+			runtime = built.Runtime
+			done++
+		}
+	}
+
+	feed := func(event flagsource.Event) {
+		cons.Handle(t.Context(), &event)
+
+		end := pass(diffSetKey)
+		cons.Handle(t.Context(), &end)
+		apply()
+	}
+
+	switch mode {
+	case loadReload:
+		feed(eventOf(tcase, baseFile))
+	case loadRevision:
+		feed(eventOf(tcase, revisionOf))
+	case loadCold:
+	}
+
+	feed(eventOf(tcase, func(file *corpusFile) string { return file.body }))
+
+	var out strings.Builder
+
+	status := cons.Status()
+
+	fmt.Fprintf(&out, "generation=%d flagSets=%d flags=%d lastError=%q\n",
+		status.Generation, status.FlagSets, status.Flags, status.LastError)
+
+	for _, problem := range status.Invalid {
+		fmt.Fprintf(
+			&out,
+			"invalid file=%s keptPrevious=%t reason=%q\n",
+			problem.File,
+			problem.KeptPrevious,
+			problem.Reason,
+		)
+	}
+
+	if runtime == nil {
+		out.WriteString("no runtime\n")
+
+		return out.String()
+	}
+
+	describe(t, &out, runtime)
+
+	return out.String()
+}
+
+// describe writes what a runtime serves and reports.
+func describe(t *testing.T, out *strings.Builder, runtime *flagruntime.Runtime) {
+	t.Helper()
+
+	names := make([]string, 0, len(runtime.Status.Objects))
+	for name := range runtime.Status.Objects {
+		names = append(names, name)
+	}
+
+	slices.Sort(names)
+
+	for _, name := range names {
+		// the checksum is in the name of a flags object, and the set document is told by its flags
+		obj := *runtime.Status.Objects[name]
+		obj.Checksum = ""
+
+		encoded, err := jsonv2.Marshal(&obj, jsonkit.Wire(), jsonv2.Deterministic(true))
+		require.NoError(t, err)
+
+		out.WriteString("object " + string(encoded) + "\n")
+	}
+
+	sets := make([]string, 0, len(runtime.FlagSets))
+	for name := range runtime.FlagSets {
+		sets = append(sets, name)
+	}
+
+	slices.Sort(sets)
+
+	for _, name := range sets {
+		describeSet(t, out, name, runtime.FlagSets[name])
+	}
+}
+
+// describeSet writes the flags of a flag set: each by a digest of its definition, a large set by one digest of all.
+func describeSet(t *testing.T, out *strings.Builder, name string, set *flagruntime.FlagSet) {
+	t.Helper()
+
+	fmt.Fprintf(out, "flagset %s flags=%d\n", name, len(set.Flags))
+
+	flags := make([]string, 0, len(set.Flags))
+	for flag := range set.Flags {
+		flags = append(flags, flag)
+	}
+
+	slices.Sort(flags)
+
+	all := sha256.New()
+
+	for _, flag := range flags {
+		encoded, err := jsonv2.Marshal(set.Flags[flag], jsonkit.Wire(), jsonv2.Deterministic(true))
+		if err != nil {
+			// a value that JSON cannot hold (NaN): the text of the error stands for the definition
+			encoded = []byte(err.Error())
+		}
+
+		sum := sha256.Sum256(encoded)
+
+		all.Write([]byte(flag))
+		all.Write(sum[:])
+
+		if len(flags) <= listedFlags {
+			fmt.Fprintf(out, "  flag %q %s\n", flag, hex.EncodeToString(sum[:8]))
+		}
+	}
+
+	if len(flags) > listedFlags {
+		fmt.Fprintf(out, "  all flags %s\n", hex.EncodeToString(all.Sum(nil)[:8]))
+	}
+}
+
+// Every flag set file of the corpus, loaded cold and loaded as a reload of an earlier version, gives the answer that
+// the golden files hold. The golden files were written by the load path as it was before the change that parses a
+// changed file once, so a change of that path that moves an accepted file, a refused one, an error text, a problem or
+// a built flag fails here.
+func TestLoadPath_Differential(t *testing.T) {
+	t.Parallel()
+
+	cases := corpusCases(t)
+
+	require.GreaterOrEqual(t, len(cases), minCases)
+
+	for _, mode := range []struct {
+		golden string
+		load   loadMode
+	}{{goldenCold, loadCold}, {goldenReload, loadReload}} {
+		t.Run(strings.TrimSuffix(path.Base(mode.golden), ".txt"), func(t *testing.T) {
+			t.Parallel()
+
+			results := make([]string, len(cases))
+
+			// the group returns when its parallel cases have ended
+			t.Run("cases", func(t *testing.T) {
+				for i := range cases {
+					t.Run(cases[i].name, func(t *testing.T) {
+						t.Parallel()
+
+						results[i] = outcomeOf(t, &cases[i], mode.load)
+					})
+				}
+			})
+
+			var out strings.Builder
+
+			for i := range cases {
+				fmt.Fprintf(&out, "== %s\n%s", cases[i].name, results[i])
+			}
+
+			fixture.Assert(t, goldenFS, mode.golden, out.String())
+		})
+	}
+}
+
+// A flag set file that was loaded before as the same flags with other bytes (a comment added) ends in the same
+// state as a cold load of it, whatever the load path keeps of the flags it read the first time: only the number of
+// the generation differs.
+func TestLoadPath_RevisionEqualsCold(t *testing.T) {
+	t.Parallel()
+
+	cases := corpusCases(t)
+
+	for i := range cases {
+		t.Run(cases[i].name, func(t *testing.T) {
+			t.Parallel()
+
+			cold := outcomeOf(t, &cases[i], loadCold)
+			revised := outcomeOf(t, &cases[i], loadRevision)
+
+			assert.Equal(t, withoutGeneration(cold), withoutGeneration(revised))
+		})
+	}
+}
+
+// withoutGeneration blanks the number of the generation in the text of an outcome.
+func withoutGeneration(outcome string) string {
+	return regexp.MustCompile(`generation=\d+`).ReplaceAllString(outcome, "generation=N")
+}

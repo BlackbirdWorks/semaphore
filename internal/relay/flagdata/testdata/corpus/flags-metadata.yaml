@@ -1,0 +1,13 @@
+nested:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+  metadata:
+    team: payments
+    owner: {name: ops, tags: [a, b]}
+    list: [1, 2, {x: 1}]
+    n: 1.5
+    t: true
+flat:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+  metadata: {team: payments, tier: gold}

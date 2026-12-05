@@ -1,0 +1,6 @@
+apiVersion: semaphore/v1
+kind: Segments
+segments:
+  - {name: both, connection: store, members: [a]}
+  - {name: Bad Name, members: []}
+  - {name: ok, members: [x]}
