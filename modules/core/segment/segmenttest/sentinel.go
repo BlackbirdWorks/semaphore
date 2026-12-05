@@ -290,8 +290,8 @@ func (s *Sentinel) StopMaster(tb testing.TB) {
 }
 
 // FreezeReplica stops the replica process (SIGSTOP) and waits until every sentinel counts it down: no sentinel can then
-// promote it, so a master that stops after this call stays without a master until [Sentinel.ThawReplica]. The wait is on
-// what the sentinels report, never a pause, so no test depends on winning a race against a failover.
+// promote it, so a master that stops after this call stays without a master until [Sentinel.ThawReplica]. The wait is
+// on what the sentinels report, never a pause, so no test depends on winning a race against a failover.
 func (s *Sentinel) FreezeReplica(tb testing.TB) {
 	tb.Helper()
 
@@ -324,18 +324,6 @@ func (s *Sentinel) ThawReplica(tb testing.TB) {
 	tb.Helper()
 
 	s.signalReplica(tb, "CONT")
-}
-
-// signalReplica sends a signal to the replica process of the container.
-func (s *Sentinel) signalReplica(tb testing.TB, signal string) {
-	tb.Helper()
-
-	code, out, err := s.container.Exec(context.Background(),
-		[]string{"sh", "-c", "kill -" + signal + " $(cat " + replicaPIDFile + ")"})
-	require.NoError(tb, err)
-
-	body, _ := boundedio.Read(out, maxOutput)
-	require.Zero(tb, code, "kill -%s of the replica: %s", signal, strings.TrimSpace(string(body)))
 }
 
 // AwaitNewMaster waits until the sentinels hand out an address other than old, and returns it. A sentinel that says
@@ -455,4 +443,16 @@ func (s *Sentinel) logs() string {
 	body, _ := boundedio.Read(logs, maxOutput)
 
 	return string(body)
+}
+
+// signalReplica sends a signal to the replica process of the container.
+func (s *Sentinel) signalReplica(tb testing.TB, signal string) {
+	tb.Helper()
+
+	code, out, err := s.container.Exec(context.Background(),
+		[]string{"sh", "-c", "kill -" + signal + " $(cat " + replicaPIDFile + ")"})
+	require.NoError(tb, err)
+
+	body, _ := boundedio.Read(out, maxOutput)
+	require.Zero(tb, code, "kill -%s of the replica: %s", signal, strings.TrimSpace(string(body)))
 }
