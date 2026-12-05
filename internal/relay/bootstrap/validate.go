@@ -371,20 +371,6 @@ func (v *validator) httpURL(path, value string) {
 	}
 }
 
-// hostPort checks a host:port address without user information.
-func (v *validator) hostPort(path, value string) {
-	host, port, err := net.SplitHostPort(value)
-	portNumber, portErr := strconv.Atoi(port)
-	signed := !plainPort(port)
-
-	switch {
-	case strings.Contains(value, "@"):
-		v.failf(path, ErrInvalidValue, "credentials in the address are not allowed")
-	case err != nil || host == "" || portErr != nil || signed || portNumber < 1 || portNumber > maxPort:
-		v.failf(path, ErrInvalidValue, "expected host:port")
-	}
-}
-
 func (v *validator) adminKeys() {
 	seen := map[string]int{}
 

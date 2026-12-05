@@ -17,6 +17,8 @@ func ruleRoots() []reflect.Type {
 		reflect.TypeFor[ValkeyConnection](),
 		reflect.TypeFor[Segments](),
 		reflect.TypeFor[Observability](),
+		reflect.TypeFor[Exporter](),
+		reflect.TypeFor[KafkaSettings](),
 		reflect.TypeFor[Retry](),
 		reflect.TypeFor[KubernetesConfigMapConnection](),
 		reflect.TypeFor[GoogleStorageConnection](),

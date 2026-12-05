@@ -1255,6 +1255,7 @@
                 },
                 "maxBytes": {
                     "$ref": "#/$defs/ByteSize",
+                    "maximum": 1073741824,
                     "description": "Largest batch handed to the exporter, in bytes of its events as JSON. A batch is cut when this or maxEventInMemory is reached; an event larger than this goes alone. Unset or zero: no byte limit."
                 },
                 "blockTimeout": {
@@ -1753,13 +1754,16 @@
                     "$ref": "#/$defs/Duration"
                 },
                 "bytes": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "messages": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "maxMessages": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -1848,7 +1852,8 @@
                     "type": "boolean"
                 },
                 "maxOpenRequests": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -1901,7 +1906,8 @@
                     ]
                 },
                 "maxMessageBytes": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "compressionLevel": {
                     "type": "integer"
@@ -1916,13 +1922,16 @@
                     "$ref": "#/$defs/Duration"
                 },
                 "maxBufferBytes": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "max": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 },
                 "maxBufferLength": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -1934,7 +1943,8 @@
                     "$ref": "#/$defs/Duration"
                 },
                 "max": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -1974,7 +1984,8 @@
                     "$ref": "#/$defs/Secret"
                 },
                 "version": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,
@@ -2013,7 +2024,8 @@
                     "type": "array"
                 },
                 "channelBufferSize": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": 0
                 }
             },
             "additionalProperties": false,

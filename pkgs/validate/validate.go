@@ -76,6 +76,12 @@ func (v *Validator) Tag(name, message string, check func(field reflect.Value, pa
 	v.messages[name] = message
 }
 
+// Alias registers name as a short form of a list of rules, for a list too long for a struct tag line:
+// Alias("overflow", "oneof=a b c"). The rules of the alias report under their own names.
+func (v *Validator) Alias(name, rules string) {
+	v.engine.RegisterAlias(name, rules)
+}
+
 // Message sets the text of a rule that a struct-level function reports (see [Struct]); {param} stands for the
 // parameter of the report.
 func (v *Validator) Message(tag, message string) {

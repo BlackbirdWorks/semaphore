@@ -32,15 +32,17 @@ type KafkaSettings struct {
 	// Topic is the topic the events are published to.
 	Topic string `json:"topic" yaml:"topic"`
 	// Version is the Kafka version, such as 3.6.0 (sarama `Version`).
-	Version string `json:"version,omitempty" yaml:"version,omitempty"`
+	Version string `json:"version,omitempty" validate:"omitempty,kafkaversion" yaml:"version,omitempty"`
+
 	// ClientID is sarama `ClientID`.
 	ClientID string `json:"clientId,omitempty" yaml:"clientId,omitempty"`
 	// RackID is sarama `RackID`.
 	RackID string `json:"rackId,omitempty" yaml:"rackId,omitempty"`
 	// Addresses are the bootstrap brokers, host:port.
-	Addresses []string `json:"addresses" yaml:"addresses"`
+	Addresses []string `json:"addresses" validate:"dive,excludes=@,hostport" yaml:"addresses"`
+
 	// ChannelBufferSize is sarama `ChannelBufferSize`.
-	ChannelBufferSize int `json:"channelBufferSize,omitzero" yaml:"channelBufferSize,omitempty"`
+	ChannelBufferSize int `json:"channelBufferSize,omitzero" validate:"min=0" yaml:"channelBufferSize,omitempty"`
 }
 
 // KafkaNet is sarama `Net`.
@@ -55,7 +57,7 @@ type KafkaNet struct {
 	// ResolveCanonicalBootstrapServers is the sarama field of the same name.
 	ResolveCanonicalBootstrapServers *bool `json:"resolveCanonicalBootstrapServers,omitempty" yaml:"resolveCanonicalBootstrapServers,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxOpenRequests is sarama `MaxOpenRequests`.
-	MaxOpenRequests int `json:"maxOpenRequests,omitzero" yaml:"maxOpenRequests,omitempty"`
+	MaxOpenRequests int `json:"maxOpenRequests,omitzero" validate:"min=0" yaml:"maxOpenRequests,omitempty"`
 }
 
 // KafkaTLS is sarama `Net.TLS`. The certificates are files, read when the exporter is built.
@@ -76,22 +78,28 @@ type KafkaTLS struct {
 // KafkaSASL is sarama `Net.SASL`. Password is `Net.SASL.Password`; Enable, Handshake, Mechanism (PLAIN when
 // empty), User, AuthIdentity, SCRAMAuthzID and Version are the fields of the same names.
 type KafkaSASL struct {
-	GSSAPI       *KafkaGSSAPI `json:"gssapi,omitzero"        yaml:"gssapi,omitempty"`
-	Enable       *bool        `json:"enable,omitempty"       yaml:"enable,omitempty"`
-	Handshake    *bool        `json:"handshake,omitempty"    yaml:"handshake,omitempty"`
-	Mechanism    string       `json:"mechanism,omitempty"    jsonschema:"enum=PLAIN,enum=SCRAM-SHA-256,enum=SCRAM-SHA-512,enum=GSSAPI" yaml:"mechanism,omitempty"` //nolint:lll // struct tags can not be wrapped
-	User         string       `json:"user,omitempty"         yaml:"user,omitempty"`
-	AuthIdentity string       `json:"authIdentity,omitempty" yaml:"authIdentity,omitempty"`
-	SCRAMAuthzID string       `json:"scramAuthzId,omitempty" yaml:"scramAuthzId,omitempty"`
-	Password     Secret       `json:"password,omitzero"      yaml:"password,omitempty"`
-	Version      int          `json:"version,omitzero"       yaml:"version,omitempty"`
+	GSSAPI *KafkaGSSAPI `json:"gssapi,omitzero" validate:"required_if=Mechanism GSSAPI" yaml:"gssapi,omitempty"`
+
+	Enable    *bool `json:"enable,omitempty"    yaml:"enable,omitempty"`
+	Handshake *bool `json:"handshake,omitempty" yaml:"handshake,omitempty"`
+
+	Mechanism string `json:"mechanism,omitempty" validate:"omitempty,oneof=PLAIN SCRAM-SHA-256 SCRAM-SHA-512 GSSAPI" yaml:"mechanism,omitempty"` //nolint:lll // struct tags can not be wrapped
+
+	User         string `json:"user,omitempty"         yaml:"user,omitempty"`
+	AuthIdentity string `json:"authIdentity,omitempty" yaml:"authIdentity,omitempty"`
+	SCRAMAuthzID string `json:"scramAuthzId,omitempty" yaml:"scramAuthzId,omitempty"`
+	Password     Secret `json:"password,omitzero"      yaml:"password,omitempty"`
+
+	Version int `json:"version,omitzero" validate:"min=0" yaml:"version,omitempty"`
 }
 
 // KafkaGSSAPI is sarama `Net.SASL.GSSAPI`, for the GSSAPI mechanism. AuthType is user or keytab; Password is
 // `Password`; the other fields are those of the same names.
 type KafkaGSSAPI struct {
-	DisablePAFXFAST    *bool  `json:"disablePafxfast,omitempty"    yaml:"disablePafxfast,omitempty"`
-	AuthType           string `json:"authType,omitempty" jsonschema:"enum=user,enum=keytab" yaml:"authType,omitempty"` //nolint:lll,tagalign // struct tags can not be wrapped
+	DisablePAFXFAST *bool `json:"disablePafxfast,omitempty" yaml:"disablePafxfast,omitempty"`
+
+	AuthType string `json:"authType,omitempty" validate:"omitempty,oneof=user keytab" yaml:"authType,omitempty"`
+
 	KeyTabPath         string `json:"keyTabPath,omitempty"         yaml:"keyTabPath,omitempty"`
 	KerberosConfigPath string `json:"kerberosConfigPath,omitempty" yaml:"kerberosConfigPath,omitempty"`
 	ServiceName        string `json:"serviceName,omitempty"        yaml:"serviceName,omitempty"`

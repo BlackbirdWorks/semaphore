@@ -582,7 +582,7 @@ linters:
           # field without a rule: revive knows only the tags of the library. A test of pkgs/validate keeps the names of
           # pkgs/validate in this list.
           arguments:
-            - "validate,-,filled,hostport,endpoint,nospace,printable,notblank,cloudkeyjson,cloudprefix,cloudpath,kubenamespace,kubename,name"
+            - "validate,-,filled,hostport,endpoint,nospace,printable,notblank,cloudkeyjson,cloudprefix,cloudpath,kubenamespace,kubename,name,kafkaversion,overflow"
 
     sloglint:
       # Enforce not using global loggers.

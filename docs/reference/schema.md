@@ -135,7 +135,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka` | object | for `kafka` |  | restart |  | Only for `kafka`. |
 | `exporters.<name>.kafka.addresses` | list of string | yes |  | restart |  |  |
 | `exporters.<name>.kafka.apiVersionsRequest` | boolean |  |  | restart |  |  |
-| `exporters.<name>.kafka.channelBufferSize` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.channelBufferSize` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.clientId` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata.allowAutoTopicCreation` | boolean |  |  | restart |  |  |
@@ -143,13 +143,13 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.metadata.refreshFrequency` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata.retry` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata.retry.backoff` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.metadata.retry.max` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.metadata.retry.max` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.metadata.singleFlight` | boolean |  |  | restart |  |  |
 | `exporters.<name>.kafka.metadata.timeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.net` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.dialTimeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.keepAlive` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.net.maxOpenRequests` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.net.maxOpenRequests` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.net.readTimeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.resolveCanonicalBootstrapServers` | boolean |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl` | object |  |  | restart |  |  |
@@ -169,7 +169,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.net.sasl.password` | secret |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl.scramAuthzId` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl.user` | string |  |  | restart |  |  |
-| `exporters.<name>.kafka.net.sasl.version` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.net.sasl.version` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.net.tls` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.tls.caFile` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.tls.certFile` | string |  |  | restart |  |  |
@@ -182,32 +182,32 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.producer.compression` | string |  |  | restart | one of `none`, `gzip`, `snappy`, `lz4`, `zstd` |  |
 | `exporters.<name>.kafka.producer.compressionLevel` | integer |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.flush` | object |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.flush.bytes` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.flush.bytes` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.flush.frequency` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.flush.maxMessages` | integer |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.flush.messages` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.flush.maxMessages` | integer |  |  | restart | at least 0 |  |
+| `exporters.<name>.kafka.producer.flush.messages` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.idempotent` | boolean |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.maxMessageBytes` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.maxMessageBytes` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.partitioner` | string |  |  | restart | one of `hash`, `random`, `roundrobin` |  |
 | `exporters.<name>.kafka.producer.requiredAcks` | string |  |  | restart | one of `none`, `local`, `all` |  |
 | `exporters.<name>.kafka.producer.retry` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.retry.backoff` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.retry.max` | integer |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.retry.maxBufferBytes` | integer |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.retry.maxBufferLength` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.retry.max` | integer |  |  | restart | at least 0 |  |
+| `exporters.<name>.kafka.producer.retry.maxBufferBytes` | integer |  |  | restart | at least 0 |  |
+| `exporters.<name>.kafka.producer.retry.maxBufferLength` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.timeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.transaction` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.transaction.id` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.transaction.retry` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.producer.transaction.retry.backoff` | duration |  |  | restart |  |  |
-| `exporters.<name>.kafka.producer.transaction.retry.max` | integer |  |  | restart |  |  |
+| `exporters.<name>.kafka.producer.transaction.retry.max` | integer |  |  | restart | at least 0 |  |
 | `exporters.<name>.kafka.producer.transaction.timeout` | duration |  |  | restart |  |  |
 | `exporters.<name>.kafka.rackId` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.topic` | string | yes |  | restart |  |  |
 | `exporters.<name>.kafka.version` | string |  |  | restart |  |  |
 | `exporters.<name>.kind` | string | yes |  | restart | one of `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry` |  |
 | `exporters.<name>.logFormat` | string |  |  | restart |  | Only for `log`. |
-| `exporters.<name>.maxBytes` | size |  |  | restart |  |  |
+| `exporters.<name>.maxBytes` | size |  |  | restart | at most 1073741824 |  |
 | `exporters.<name>.maxEventInMemory` | integer |  | `100000` | restart | at least 1 |  |
 | `exporters.<name>.meta` | map of string |  |  | restart |  |  |
 | `exporters.<name>.outputDir` | string | for `file` |  | restart |  | Only for `file`. |

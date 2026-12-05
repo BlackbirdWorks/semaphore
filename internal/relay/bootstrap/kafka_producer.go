@@ -22,22 +22,29 @@ type KafkaProducer struct {
 	// Idempotent is sarama `Producer.Idempotent`.
 	Idempotent *bool `json:"idempotent,omitempty" yaml:"idempotent,omitempty"`
 	// RequiredAcks is sarama `Producer.RequiredAcks`: none, local or all.
-	RequiredAcks string `json:"requiredAcks,omitempty" jsonschema:"enum=none,enum=local,enum=all" yaml:"requiredAcks,omitempty"` //nolint:lll // struct tags can not be wrapped
+	RequiredAcks string `json:"requiredAcks,omitempty" validate:"omitempty,oneof=none local all" yaml:"requiredAcks,omitempty"` //nolint:lll // struct tags can not be wrapped
+
 	// Compression is sarama `Producer.Compression`.
-	Compression string `json:"compression,omitempty" jsonschema:"enum=none,enum=gzip,enum=snappy,enum=lz4,enum=zstd" yaml:"compression,omitempty"` //nolint:lll // struct tags can not be wrapped
+	Compression string `json:"compression,omitempty" validate:"omitempty,oneof=none gzip snappy lz4 zstd" yaml:"compression,omitempty"` //nolint:lll // struct tags can not be wrapped
+
 	// Partitioner picks the sarama `Producer.Partitioner` constructor.
-	Partitioner string `json:"partitioner,omitempty" jsonschema:"enum=hash,enum=random,enum=roundrobin" yaml:"partitioner,omitempty"` //nolint:lll // struct tags can not be wrapped
+	Partitioner string `json:"partitioner,omitempty" validate:"omitempty,oneof=hash random roundrobin" yaml:"partitioner,omitempty"` //nolint:lll // struct tags can not be wrapped
+
 	// MaxMessageBytes and CompressionLevel are the sarama fields of the same names.
-	MaxMessageBytes  int `json:"maxMessageBytes,omitzero"  yaml:"maxMessageBytes,omitempty"`
+	MaxMessageBytes int `json:"maxMessageBytes,omitzero" validate:"min=0" yaml:"maxMessageBytes,omitempty"`
+
 	CompressionLevel int `json:"compressionLevel,omitzero" yaml:"compressionLevel,omitempty"`
 }
 
 // KafkaFlush is sarama `Producer.Flush`.
 type KafkaFlush struct {
-	Frequency   *Duration `json:"frequency,omitempty"  yaml:"frequency,omitempty"`
-	Bytes       int       `json:"bytes,omitzero"       yaml:"bytes,omitempty"`
-	Messages    int       `json:"messages,omitzero"    yaml:"messages,omitempty"`
-	MaxMessages int       `json:"maxMessages,omitzero" yaml:"maxMessages,omitempty"`
+	Frequency *Duration `json:"frequency,omitempty" yaml:"frequency,omitempty"`
+
+	Bytes int `json:"bytes,omitzero" validate:"min=0" yaml:"bytes,omitempty"`
+
+	Messages int `json:"messages,omitzero" validate:"min=0" yaml:"messages,omitempty"`
+
+	MaxMessages int `json:"maxMessages,omitzero" validate:"min=0" yaml:"maxMessages,omitempty"`
 }
 
 // KafkaTransaction is sarama `Producer.Transaction`.

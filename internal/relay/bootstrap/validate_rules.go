@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"errors"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -43,6 +44,8 @@ const (
 	tagKubeconfigCA      = "kubeconfig_ca"
 	tagKubeconfigTLS13   = "kubeconfig_tls_floor"
 	tagNotBlank          = "notblank"
+	tagKafkaTLSPair      = "kafka_tls_pair"
+	tagBackoffOrder      = "backoff_order"
 	tagCloudKeyJSON      = "cloudkeyjson"
 	tagCloudPrefix       = "cloudprefix"
 )
@@ -90,6 +93,8 @@ func customRules() []customRule {
 		{ErrNotAllowed, tagKubeconfigAuth, "the kubeconfig file brings its own credentials"},
 		{ErrNotAllowed, tagKubeconfigCA, "the kubeconfig file brings its own CA"},
 		{ErrNotAllowed, tagKubeconfigTLS13, "a kubeconfig client keeps the TLS 1.2 floor of client-go"},
+		{ErrInvalidValue, tagKafkaTLSPair, "certFile and keyFile go together"},
+		{ErrInvalidValue, tagBackoffOrder, "expected at most maxBackoff ({param})"},
 		{ErrInvalidValue, tagCloudKeyJSON, "expected a clean relative key that ends in .json"},
 		{ErrInvalidValue, tagCloudPrefix, "expected a prefix without control characters, at most " +
 			strconv.Itoa(storekit.MaxCloudKeyBytes) + " bytes"},
@@ -99,7 +104,7 @@ func customRules() []customRule {
 // sentinelOf returns the sentinel error of a rule that failed: a missing value for required and filled, the sentinel
 // of a custom rule, and an invalid value for every other tag (min, max, oneof, hostport).
 func sentinelOf(tag string) error {
-	if tag == "required" || tag == "filled" || tag == tagNotBlank {
+	if tag == "required" || tag == "filled" || tag == tagNotBlank || tag == "required_if" {
 		return ErrMissingValue
 	}
 
@@ -121,7 +126,12 @@ func newRules() *validate.Validator {
 
 	rules.Tag(tagCloudKeyJSON, "", cloudKeyJSON)
 	rules.Tag(tagCloudPrefix, "", cloudPrefix)
+	rules.Alias("overflow", "oneof="+OverflowDropNewest+" "+OverflowDropOldest+" "+OverflowBlock)
 	rules.Tag(tagNotBlank, "", notBlank)
+	rules.Tag("kafkaversion", "expected a version such as 3.6.0", func(field reflect.Value, _ string) bool {
+		return kafkaVersionRE.MatchString(field.String())
+	})
+	rules.Message("required_if=Mechanism GSSAPI", "the GSSAPI mechanism needs its settings")
 	rules.Tag("kubenamespace", "expected a Kubernetes namespace name", onName(storekit.ValidKubeNamespace))
 	rules.Tag("kubename", "expected a Kubernetes ConfigMap name", onName(storekit.ValidKubeName))
 	rules.Tag("cloudpath", "expected a clean relative path", onName(storekit.ValidCloudPrefix))
@@ -139,6 +149,8 @@ func newRules() *validate.Validator {
 	validate.Struct(rules, googleRule)
 	validate.Struct(rules, azureRule)
 	validate.Struct(rules, configMapRule)
+	validate.Struct(rules, kafkaNetRule)
+	validate.Struct(rules, retryRule)
 
 	return rules
 }
@@ -418,5 +430,21 @@ func configMapRule(conn *KubernetesConfigMapConnection, report validate.Report) 
 		if caBundle {
 			report("tls.caBundleFile", tagServiceCA, "")
 		}
+	}
+}
+
+var kafkaVersionRE = regexp.MustCompile(`^\d+\.\d+\.\d+(\.\d+)?$`)
+
+// kafkaNetRule: a client certificate needs its key, and the key its certificate.
+func kafkaNetRule(network *KafkaNet, report validate.Report) {
+	if tls := network.TLS; tls != nil && (tls.CertFile == "") != (tls.KeyFile == "") {
+		report("tls", tagKafkaTLSPair, "")
+	}
+}
+
+// retryRule: the first backoff is not longer than the cap.
+func retryRule(retry *ExporterRetry, report validate.Report) {
+	if retry.InitialBackoff != nil && retry.MaxBackoff != nil && *retry.InitialBackoff > *retry.MaxBackoff {
+		report("initialBackoff", tagBackoffOrder, retry.MaxBackoff.String())
 	}
 }
