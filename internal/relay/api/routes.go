@@ -238,7 +238,8 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced)
 	cFlagChangeAPI := controller.NewAPIFlagChange(s.flagSets(), s.services.Metrics)
 	cFlagConfiguration := controller.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
-	cWsFlagChange := controller.NewWsFlagChange(s.services.WebsocketService, s.flagSets())
+	cWsFlagChange := controller.NewWsFlagChange(
+		s.services.WebsocketService, s.flagSets(), controller.WithPingInterval(s.settings.WebsocketPingInterval))
 	cSSEFlagChange := controller.NewSSEFlagChange(s.services.SSEService, s.flagSets())
 
 	// /v1: the evaluation API

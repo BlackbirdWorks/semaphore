@@ -75,6 +75,40 @@ func TestWithAndFrom(t *testing.T) {
 	}
 }
 
+func TestLookup(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.DiscardHandler)
+
+	tests := []struct {
+		build      func() context.Context
+		want       *slog.Logger
+		name       string
+		wantCarrys bool
+	}{
+		{
+			name:  "a logger is found",
+			build: func() context.Context { return logctx.With(context.Background(), logger) },
+			want:  logger, wantCarrys: true,
+		},
+		{name: "a bare context carries none", build: context.Background},
+		{
+			name:  "a nil logger carries none",
+			build: func() context.Context { return logctx.With(context.Background(), nil) },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := logctx.Lookup(tt.build())
+			assert.Equal(t, tt.wantCarrys, ok)
+			assert.Same(t, tt.want, got)
+		})
+	}
+}
+
 func TestWith_NilLoggerIsTheSameContext(t *testing.T) {
 	t.Parallel()
 
