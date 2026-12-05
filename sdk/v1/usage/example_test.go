@@ -63,7 +63,9 @@ func ExampleNewValkey() {
 	since := time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC)
 
 	checkout := usage.Flag{FlagSet: setDefault, Key: keyCheckout}
+
 	totals, _ := reader.FlagsFrom(ctx, since, checkout, usage.FlagSet{Name: "other"})
+
 	for _, total := range totals {
 		fmt.Println(total.Flag.FlagSet, total.Flag.Key, total.Count)
 	}

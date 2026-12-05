@@ -86,6 +86,8 @@ func TestStore_Contract(t *testing.T) {
 	t.Parallel()
 
 	usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+		t.Helper()
+
 		store, seed := newStore(t)
 
 		return store, seed
@@ -184,7 +186,8 @@ func TestStore_StoreFaults(t *testing.T) {
 			return failed(err)
 		},
 		"counts whole": func(s usage.Store) error {
-			_, err := s.Counts(t.Context(), "s", usage.Daily, moment.Truncate(24*time.Hour), moment.Add(24*time.Hour), nil)
+			dayStart := moment.Truncate(24 * time.Hour)
+			_, err := s.Counts(t.Context(), "s", usage.Daily, dayStart, dayStart.Add(24*time.Hour), nil)
 
 			return failed(err)
 		},

@@ -179,7 +179,8 @@ func TestClient_Selectors(t *testing.T) {
 
 		r := newRig()
 
-		got, err := r.client.FlagsFrom(t.Context(), from, flag("a", "g"), usage.FlagSet{Name: "b"}, usage.FlagSet{Name: "a"})
+		sel := []usage.Selector{flag("a", "g"), usage.FlagSet{Name: "b"}, usage.FlagSet{Name: "a"}}
+		got, err := r.client.FlagsFrom(t.Context(), from, sel...)
 		require.NoError(t, err)
 
 		keys := make([]usage.Flag, len(got))

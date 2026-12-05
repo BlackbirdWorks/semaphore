@@ -110,7 +110,8 @@ func TestUsagePublic_ImportBoundary(t *testing.T) {
 				standard = false
 			}
 
-			assert.True(t, standard || importPath == pkgValkeyGo || family || testSupport, "%s imports %s", path, importPath)
+			allowed := standard || importPath == pkgValkeyGo || family || testSupport
+			assert.True(t, allowed, "%s imports %s", path, importPath)
 		}
 	}
 }
