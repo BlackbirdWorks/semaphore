@@ -50,16 +50,16 @@ type Exporter struct {
 	// Dial makes the client. It runs at the first export (and again after a failed dial), never when the exporter is
 	// built, so a store that is down at start does not stop the relay.
 	Dial func() (valkey.Client, error)
+	// Now is the clock of the pruning and of the expiry of the "last" set; nil takes [clock.Now].
+	Now    func() time.Time
+	client valkey.Client
 	// KeyPrefix starts every key; it holds no brace. Empty takes [DefaultKeyPrefix].
 	KeyPrefix string
 	// HourlyRetention is how long after its end an hourly bucket lives; zero turns hourly buckets off.
 	HourlyRetention time.Duration
 	// DailyRetention is how long after its end a daily bucket lives; zero turns daily buckets off.
 	DailyRetention time.Duration
-	// Now is the clock of the pruning and of the expiry of the "last" set; nil takes [clock.Now].
-	Now func() time.Time
 
-	client valkey.Client
 	mu     sync.Mutex
 	closed bool
 }
@@ -82,28 +82,6 @@ func (e *Exporter) Close() error {
 	return nil
 }
 
-func (e *Exporter) conn() (valkey.Client, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	if e.closed {
-		return nil, ErrClosed
-	}
-
-	if e.client != nil {
-		return e.client, nil
-	}
-
-	client, err := e.Dial()
-	if err != nil {
-		return nil, fmt.Errorf("valkeyexporter: connect: %w", err)
-	}
-
-	e.client = client
-
-	return client, nil
-}
-
 // bucket is the counts of one bucket key of a flush.
 type bucket struct {
 	counts map[string]int64
@@ -118,13 +96,13 @@ type setBatch struct {
 }
 
 func (b *setBatch) add(key string, expireAt time.Time, flag string, count int64) {
-	bk := b.buckets[key]
-	if bk == nil {
-		bk = &bucket{counts: map[string]int64{}, expireAt: expireAt.Unix()}
-		b.buckets[key] = bk
+	held := b.buckets[key]
+	if held == nil {
+		held = &bucket{counts: map[string]int64{}, expireAt: expireAt.Unix()}
+		b.buckets[key] = held
 	}
 
-	bk.counts[flag] += count
+	held.counts[flag] += count
 }
 
 // Export writes the records in one pipelined batch.
@@ -142,7 +120,16 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	client, err := e.conn()
+	return e.flush(ctx, sets)
+}
+
+// flush sends the batch of the sets as one pipeline.
+func (e *Exporter) flush(ctx context.Context, sets map[string]*setBatch) error {
+	e.mu.Lock()
+	err := e.open()
+	client := e.client
+	e.mu.Unlock()
+
 	if err != nil {
 		return err
 	}
@@ -155,7 +142,8 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	)
 
 	for _, res := range client.DoMulti(ctx, cmds...) {
-		if resErr := res.Error(); resErr != nil {
+		resErr := res.Error()
+		if resErr != nil {
 			failed++
 
 			if first == nil {
@@ -167,6 +155,26 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	if first != nil {
 		return fmt.Errorf("%w: %d of %d commands failed: %w", ErrBatch, failed, len(cmds), first)
 	}
+
+	return nil
+}
+
+// open makes the client when there is none; the caller holds the lock.
+func (e *Exporter) open() error {
+	if e.closed {
+		return ErrClosed
+	}
+
+	if e.client != nil {
+		return nil
+	}
+
+	client, err := e.Dial()
+	if err != nil {
+		return fmt.Errorf("valkeyexporter: connect: %w", err)
+	}
+
+	e.client = client
 
 	return nil
 }
@@ -247,13 +255,13 @@ func (e *Exporter) commands(client valkey.Client, sets map[string]*setBatch, now
 		batch := sets[name]
 
 		for _, key := range slices.Sorted(maps.Keys(batch.buckets)) {
-			bk := batch.buckets[key]
+			data := batch.buckets[key]
 
-			for _, flag := range slices.Sorted(maps.Keys(bk.counts)) {
-				cmds = append(cmds, client.B().Hincrby().Key(key).Field(flag).Increment(bk.counts[flag]).Build())
+			for _, flag := range slices.Sorted(maps.Keys(data.counts)) {
+				cmds = append(cmds, client.B().Hincrby().Key(key).Field(flag).Increment(data.counts[flag]).Build())
 			}
 
-			cmds = append(cmds, client.B().Expireat().Key(key).Timestamp(bk.expireAt).Build())
+			cmds = append(cmds, client.B().Expireat().Key(key).Timestamp(data.expireAt).Build())
 		}
 
 		lastKey := prefix + ":{" + escape(name) + "}:last"

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net"
 	"slices"
@@ -39,14 +40,14 @@ const (
 // HINCRBY, EXPIREAT, ZREMRANGEBYSCORE). The real server is the judge in the docker tests; this one lets the untagged
 // tests pin the commands and the keys without a container.
 type fakeStore struct {
-	ln      net.Listener
-	done    chan struct{}
-	data    map[string]*entry
-	conns   map[net.Conn]struct{}
-	log     []string
-	wg      sync.WaitGroup
-	mu      sync.Mutex
-	nextErr fault
+	listener net.Listener
+	done     chan struct{}
+	data     map[string]*entry
+	conns    map[net.Conn]struct{}
+	log      []string
+	wg       sync.WaitGroup
+	mu       sync.Mutex
+	nextErr  fault
 	// skip is how many data commands pass before the fault applies.
 	skip int
 }
@@ -54,15 +55,21 @@ type fakeStore struct {
 func startFake(t *testing.T) *fakeStore {
 	t.Helper()
 
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	fake := &fakeStore{ln: ln, done: make(chan struct{}), data: map[string]*entry{}, conns: map[net.Conn]struct{}{}}
+	fake := &fakeStore{
+		listener: listener,
+		done:     make(chan struct{}),
+		data:     map[string]*entry{},
+		conns:    map[net.Conn]struct{}{},
+	}
 
 	fake.wg.Go(fake.accept)
 	t.Cleanup(func() {
 		close(fake.done)
-		_ = ln.Close()
+
+		_ = listener.Close()
 
 		fake.mu.Lock()
 		for conn := range fake.conns {
@@ -76,7 +83,7 @@ func startFake(t *testing.T) *fakeStore {
 	return fake
 }
 
-func (f *fakeStore) addr() string { return f.ln.Addr().String() }
+func (f *fakeStore) addr() string { return f.listener.Addr().String() }
 
 // inject makes the data command after skip others do what fault says.
 func (f *fakeStore) inject(next fault, skip int) {
@@ -100,29 +107,27 @@ func (f *fakeStore) snapshot() map[string]entry {
 
 	out := map[string]entry{}
 
-	for key, e := range f.data {
-		out[key] = entry{hash: copyMap(e.hash), zset: copyMap(e.zset), expireAt: e.expireAt}
+	for key, held := range f.data {
+		out[key] = entry{hash: copyMap(held.hash), zset: copyMap(held.zset), expireAt: held.expireAt}
 	}
 
 	return out
 }
 
-func copyMap(in map[string]int64) map[string]int64 {
-	if in == nil {
+func copyMap(src map[string]int64) map[string]int64 {
+	if src == nil {
 		return nil
 	}
 
-	out := make(map[string]int64, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
+	out := make(map[string]int64, len(src))
+	maps.Copy(out, src)
 
 	return out
 }
 
 func (f *fakeStore) accept() {
 	for {
-		conn, err := f.ln.Accept()
+		conn, err := f.listener.Accept()
 		if err != nil {
 			return
 		}
@@ -208,78 +213,90 @@ func (f *fakeStore) dispatch(args []string) (string, bool) {
 }
 
 func (f *fakeStore) get(key string) *entry {
-	e := f.data[key]
-	if e == nil {
-		e = &entry{}
-		f.data[key] = e
+	held := f.data[key]
+	if held == nil {
+		held = &entry{}
+		f.data[key] = held
 	}
 
-	return e
+	return held
 }
 
 func (f *fakeStore) apply(name string, args []string) string {
 	switch name {
 	case "HINCRBY":
-		e := f.get(args[1])
-		if e.hash == nil {
-			e.hash = map[string]int64{}
-		}
-
-		n, _ := strconv.ParseInt(args[3], 10, 64)
-		e.hash[args[2]] += n
-
-		return ":" + strconv.FormatInt(e.hash[args[2]], 10) + "\r\n"
+		return f.hincrby(args)
 	case "EXPIREAT":
-		e, ok := f.data[args[1]]
-		if !ok {
-			return ":0\r\n"
-		}
-
-		e.expireAt, _ = strconv.ParseInt(args[2], 10, 64)
-		if e.expireAt <= now().Unix() {
-			delete(f.data, args[1]) // a time in the past deletes the key, as on a real server
-		}
-
-		return ":1\r\n"
+		return f.expireat(args)
 	case "ZADD":
-		if !strings.EqualFold(args[2], "GT") {
-			return "-ERR the fake takes ZADD GT only\r\n"
-		}
-
-		e := f.get(args[1])
-		if e.zset == nil {
-			e.zset = map[string]int64{}
-		}
-
-		added := 0
-
-		for i := 3; i+1 < len(args); i += 2 {
-			score, _ := strconv.ParseInt(args[i], 10, 64)
-
-			old, exists := e.zset[args[i+1]]
-			if !exists {
-				added++
-			}
-
-			if !exists || score > old {
-				e.zset[args[i+1]] = score
-			}
-		}
-
-		return ":" + strconv.Itoa(added) + "\r\n"
+		return f.zadd(args)
 	case "ZREMRANGEBYSCORE":
-		e, ok := f.data[args[1]]
+		held, ok := f.data[args[1]]
 		if !ok {
 			return ":0\r\n"
 		}
 
-		return f.pruneZSet(e, args[2], args[3])
+		return f.pruneZSet(held, args[2], args[3])
 	}
 
 	return "-ERR unknown command\r\n"
 }
 
-func (f *fakeStore) pruneZSet(e *entry, lo, hi string) string {
+func (f *fakeStore) hincrby(args []string) string {
+	held := f.get(args[1])
+	if held.hash == nil {
+		held.hash = map[string]int64{}
+	}
+
+	n, _ := strconv.ParseInt(args[3], 10, 64)
+	held.hash[args[2]] += n
+
+	return ":" + strconv.FormatInt(held.hash[args[2]], 10) + "\r\n"
+}
+
+func (f *fakeStore) expireat(args []string) string {
+	held, ok := f.data[args[1]]
+	if !ok {
+		return ":0\r\n"
+	}
+
+	held.expireAt, _ = strconv.ParseInt(args[2], 10, 64)
+	if held.expireAt <= now().Unix() {
+		delete(f.data, args[1]) // a time in the past deletes the key, as on a real server
+	}
+
+	return ":1\r\n"
+}
+
+func (f *fakeStore) zadd(args []string) string {
+	if !strings.EqualFold(args[2], "GT") {
+		return "-ERR the fake takes ZADD GT only\r\n"
+	}
+
+	held := f.get(args[1])
+	if held.zset == nil {
+		held.zset = map[string]int64{}
+	}
+
+	added := 0
+
+	for i := 3; i+1 < len(args); i += 2 {
+		score, _ := strconv.ParseInt(args[i], 10, 64)
+
+		old, exists := held.zset[args[i+1]]
+		if !exists {
+			added++
+		}
+
+		if !exists || score > old {
+			held.zset[args[i+1]] = score
+		}
+	}
+
+	return ":" + strconv.Itoa(added) + "\r\n"
+}
+
+func (f *fakeStore) pruneZSet(held *entry, lo, hi string) string {
 	if lo != "-inf" || !strings.HasPrefix(hi, "(") {
 		return "-ERR the fake takes -inf and an exclusive bound only\r\n"
 	}
@@ -287,17 +304,17 @@ func (f *fakeStore) pruneZSet(e *entry, lo, hi string) string {
 	limit, _ := strconv.ParseInt(hi[1:], 10, 64)
 	removed := 0
 
-	for member, score := range e.zset {
+	for member, score := range held.zset {
 		if score < limit {
-			delete(e.zset, member)
+			delete(held.zset, member)
 
 			removed++
 		}
 	}
 
-	if len(e.zset) == 0 {
-		for key, held := range f.data {
-			if held == e {
+	if len(held.zset) == 0 {
+		for key, other := range f.data {
+			if other == held {
 				delete(f.data, key) // an empty sorted set is no key
 			}
 		}
@@ -324,13 +341,13 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 	args := make([]string, 0, count)
 
 	for range count {
-		header, err := reader.ReadString('\n')
-		if err != nil {
-			return nil, fmt.Errorf("read: %w", err)
+		header, readErr := reader.ReadString('\n')
+		if readErr != nil {
+			return nil, fmt.Errorf("read: %w", readErr)
 		}
 
-		size, err := strconv.Atoi(strings.TrimSpace(header[1:]))
-		if err != nil || size < 0 {
+		size, sizeErr := strconv.Atoi(strings.TrimSpace(header[1:]))
+		if sizeErr != nil || size < 0 {
 			return nil, errProtocol
 		}
 

@@ -39,42 +39,49 @@ func realEnv(t *testing.T, srv *segmenttest.Server) env {
 func readAll(t *testing.T, client valkey.Client, prefix string) map[string]entry {
 	t.Helper()
 
-	ctx := t.Context()
-
-	keys, err := client.Do(ctx, client.B().Keys().Pattern(prefix+":*").Build()).AsStrSlice()
+	keys, err := client.Do(t.Context(), client.B().Keys().Pattern(prefix+":*").Build()).AsStrSlice()
 	require.NoError(t, err)
 
 	out := map[string]entry{}
-
 	for _, key := range keys {
-		kind, err := client.Do(ctx, client.B().Type().Key(key).Build()).ToString()
-		require.NoError(t, err)
-
-		e := entry{}
-
-		switch kind {
-		case "hash":
-			e.hash, err = client.Do(ctx, client.B().Hgetall().Key(key).Build()).AsIntMap()
-			require.NoError(t, err)
-		case "zset":
-			scores, zerr := client.Do(ctx, client.B().Zrange().Key(key).Min("0").Max("-1").Withscores().Build()).AsZScores()
-			require.NoError(t, zerr)
-
-			e.zset = map[string]int64{}
-			for _, member := range scores {
-				e.zset[member.Member] = int64(member.Score)
-			}
-		default:
-			require.Failf(t, "unexpected type", "%s is %s", key, kind)
-		}
-
-		e.expireAt, err = client.Do(ctx, client.B().Expiretime().Key(key).Build()).AsInt64()
-		require.NoError(t, err)
-
-		out[key] = e
+		out[key] = readKey(t, client, key)
 	}
 
 	return out
+}
+
+// readKey reads one key with plain commands: the type, the content and the instant of expiry.
+func readKey(t *testing.T, client valkey.Client, key string) entry {
+	t.Helper()
+
+	ctx := t.Context()
+
+	kind, err := client.Do(ctx, client.B().Type().Key(key).Build()).ToString()
+	require.NoError(t, err)
+
+	var held entry
+
+	switch kind {
+	case "hash":
+		held.hash, err = client.Do(ctx, client.B().Hgetall().Key(key).Build()).AsIntMap()
+		require.NoError(t, err)
+	case "zset":
+		scores, zerr := client.Do(ctx, client.B().Zrange().Key(key).Min("0").Max("-1").Withscores().Build()).
+			AsZScores()
+		require.NoError(t, zerr)
+
+		held.zset = map[string]int64{}
+		for _, member := range scores {
+			held.zset[member.Member] = int64(member.Score)
+		}
+	default:
+		require.Failf(t, "unexpected type", "%s is %s", key, kind)
+	}
+
+	held.expireAt, err = client.Do(ctx, client.B().Expiretime().Key(key).Build()).AsInt64()
+	require.NoError(t, err)
+
+	return held
 }
 
 func TestExporter_Export_RealServer(t *testing.T) {
@@ -82,7 +89,11 @@ func TestExporter_Export_RealServer(t *testing.T) {
 
 	srv := segmenttest.StartServer(t, segmenttest.ValkeyImage)
 
-	runScenarios(t, func(t *testing.T) env { return realEnv(t, srv) }, true)
+	runScenarios(t, func(t *testing.T) env {
+		t.Helper()
+
+		return realEnv(t, srv)
+	}, true)
 }
 
 func TestExporter_Export_RealServerRedis(t *testing.T) {
@@ -90,7 +101,11 @@ func TestExporter_Export_RealServerRedis(t *testing.T) {
 
 	srv := segmenttest.StartServer(t, segmenttest.RedisImage)
 
-	runScenarios(t, func(t *testing.T) env { return realEnv(t, srv) }, true)
+	runScenarios(t, func(t *testing.T) env {
+		t.Helper()
+
+		return realEnv(t, srv)
+	}, true)
 }
 
 // TestExporter_Export_Cluster: every key of one flag set is in one slot, and a flush works on a cluster.
@@ -112,9 +127,9 @@ func TestExporter_Export_Cluster(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
-	sets := []string{"tenant", "a}:{b", "a b:c", "", "%", "}x", "ünï"}
+	sets := []string{"tenant", setBraced, setSpaced, "", "%", "}x", setUnicode}
 
-	var events []exporter.ExportableEvent
+	events := make([]exporter.ExportableEvent, 0, 2*len(sets))
 	for _, set := range sets {
 		events = append(events, usage(set, "f", 3, used), usage(set, "g", 4, used))
 	}
@@ -124,7 +139,7 @@ func TestExporter_Export_Cluster(t *testing.T) {
 	slots := map[string]int64{}
 
 	for _, set := range sets {
-		tag := map[string]string{"a}:{b": "a%7D:%7Bb", "": "%", "%": "%25", "}x": "%7Dx"}[set]
+		tag := map[string]string{setBraced: "a%7D:%7Bb", "": "%", "%": "%25", "}x": "%7Dx"}[set]
 		if tag == "" {
 			tag = set
 		}
@@ -134,8 +149,8 @@ func TestExporter_Export_Cluster(t *testing.T) {
 		var first int64
 
 		for i, key := range keys {
-			slot, err := client.Do(t.Context(), client.B().ClusterKeyslot().Key(key).Build()).AsInt64()
-			require.NoError(t, err)
+			slot, slotErr := client.Do(t.Context(), client.B().ClusterKeyslot().Key(key).Build()).AsInt64()
+			require.NoError(t, slotErr)
 
 			if i == 0 {
 				first = slot
@@ -146,8 +161,8 @@ func TestExporter_Export_Cluster(t *testing.T) {
 
 		slots[set] = first
 
-		counts, err := client.Do(t.Context(), client.B().Hgetall().Key(keys[1]).Build()).AsIntMap()
-		require.NoError(t, err)
+		counts, countErr := client.Do(t.Context(), client.B().Hgetall().Key(keys[1]).Build()).AsIntMap()
+		require.NoError(t, countErr)
 		assert.Equal(t, map[string]int64{"f": 3, "g": 4}, counts, set)
 	}
 
@@ -163,6 +178,8 @@ func TestExporter_Export_StoreMemory(t *testing.T) {
 
 	for _, flags := range []int{1000, 10000} {
 		t.Run(strconv.Itoa(flags)+" flags", func(t *testing.T) {
+			t.Parallel()
+
 			client, err := store.dial()
 			require.NoError(t, err)
 
@@ -170,7 +187,11 @@ func TestExporter_Export_StoreMemory(t *testing.T) {
 
 			prefix := "m" + strconv.Itoa(flags)
 			exp := &valkeyexporter.Exporter{
-				Dial: store.dial, KeyPrefix: prefix, HourlyRetention: hourlyDefault, DailyRetention: dailyDefault, Now: now,
+				Dial:            store.dial,
+				KeyPrefix:       prefix,
+				HourlyRetention: hourlyDefault,
+				DailyRetention:  dailyDefault,
+				Now:             now,
 			}
 
 			defer func() { assert.NoError(t, exp.Close()) }()
@@ -187,11 +208,17 @@ func TestExporter_Export_StoreMemory(t *testing.T) {
 			for _, key := range []string{
 				hourKey(prefix, "tenant", "2099-06-15T11"), dayKey(prefix, "tenant", "2099-06-15"), lastKey(prefix, "tenant"),
 			} {
-				size, err := client.Do(context.Background(), client.B().MemoryUsage().Key(key).Build()).AsInt64()
-				require.NoError(t, err)
+				size, sizeErr := client.Do(context.Background(), client.B().MemoryUsage().Key(key).Build()).AsInt64()
+				require.NoError(t, sizeErr)
 				assert.Positive(t, size)
 
-				t.Logf("MEMORY USAGE %s: %d bytes for %d flags (%d bytes per flag)", key, size, flags, size/int64(flags))
+				t.Logf(
+					"MEMORY USAGE %s: %d bytes for %d flags (%d bytes per flag)",
+					key,
+					size,
+					flags,
+					size/int64(flags),
+				)
 			}
 		})
 	}

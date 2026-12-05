@@ -36,10 +36,10 @@ func SpecsFrom(cfg *bootstrap.Config) Specs {
 type Builder struct {
 	// Factory gives the AWS clients and configurations of the connections. It is required for the AWS kinds.
 	Factory *connection.Factory
-	// Secrets reads the secrets of the entries (environment and files).
-	Secrets bootstrap.LoadOptions
 	// Now is the clock of the exporters that expire data on a store (the valkey exporter); nil is [clock.Now].
 	Now func() time.Time
+	// Secrets reads the secrets of the entries (environment and files).
+	Secrets bootstrap.LoadOptions
 }
 
 // identity is the running hash that gives the identity of an entry: the spec, the resolved secrets and the

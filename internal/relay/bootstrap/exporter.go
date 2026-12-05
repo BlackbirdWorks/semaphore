@@ -39,10 +39,12 @@ type Exporter struct {
 
 	Kafka *KafkaSettings `json:"kafka,omitzero" yaml:"kafka,omitempty"`
 
-	// HourlyRetention is how long after its end an hourly usage bucket of a valkey exporter lives. Unset means 168h (7 days).
+	// HourlyRetention is how long after its end an hourly usage bucket of a valkey exporter lives. Unset means 168h
+	// (7 days).
 	HourlyRetention *Duration `json:"hourlyRetention,omitempty" validate:"-" yaml:"hourlyRetention,omitempty"`
 
-	// DailyRetention is how long after its end a daily usage bucket of a valkey exporter lives. Unset means 720h (30 days).
+	// DailyRetention is how long after its end a daily usage bucket of a valkey exporter lives. Unset means 720h
+	// (30 days).
 	DailyRetention *Duration `json:"dailyRetention,omitempty" validate:"-" yaml:"dailyRetention,omitempty"`
 
 	// HourlyBuckets turns the hourly buckets of a valkey exporter off when false. Unset means on.

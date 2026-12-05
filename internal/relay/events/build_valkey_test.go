@@ -14,6 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
+const connStore = "store"
+
+const envPass = "VK_PASS"
+
 const valkeyConnections = `version: 2
 connections:
   store: {type: valkey, addresses: ["127.0.0.1:1"], password: {fromEnv: VK_PASS}}
@@ -28,32 +32,41 @@ func TestBuilder_ValkeyExporter(t *testing.T) {
 		name          string
 		body          string
 		wantPrefix    string
+		wantEventType string
 		wantHourly    time.Duration
 		wantDaily     time.Duration
-		wantEventType string
 	}{
 		{
 			name:       "defaults",
 			body:       "exporters:\n  e: {kind: valkey, connection: store, eventType: usage}\n",
-			wantPrefix: "semaphore:usage", wantHourly: 7 * 24 * time.Hour, wantDaily: 30 * 24 * time.Hour,
-			wantEventType: "usage",
+			wantPrefix: valkeyexporter.DefaultKeyPrefix, wantHourly: 7 * 24 * time.Hour, wantDaily: 30 * 24 * time.Hour,
+			wantEventType: events.EventTypeUsage,
 		},
 		{
 			name: "every setting",
 			body: "exporters:\n  e: {kind: valkey, connection: store, eventType: usage, keyPrefix: acme, " +
 				"hourlyRetention: 12h, dailyRetention: 48h}\n",
-			wantPrefix: "acme", wantHourly: 12 * time.Hour, wantDaily: 48 * time.Hour, wantEventType: "usage",
+			wantPrefix:    "acme",
+			wantHourly:    12 * time.Hour,
+			wantDaily:     48 * time.Hour,
+			wantEventType: events.EventTypeUsage,
 		},
 		{
 			name: "hourly buckets off",
 			body: "exporters:\n  e: {kind: valkey, connection: store, eventType: usage, hourlyBuckets: false, " +
 				"hourlyRetention: 12h}\n",
-			wantPrefix: "semaphore:usage", wantHourly: 0, wantDaily: 30 * 24 * time.Hour, wantEventType: "usage",
+			wantPrefix:    valkeyexporter.DefaultKeyPrefix,
+			wantHourly:    0,
+			wantDaily:     30 * 24 * time.Hour,
+			wantEventType: events.EventTypeUsage,
 		},
 		{
-			name: "daily buckets off",
-			body: "exporters:\n  e: {kind: valkey, connection: store, eventType: usage, dailyBuckets: false}\n",
-			wantPrefix: "semaphore:usage", wantHourly: 7 * 24 * time.Hour, wantDaily: 0, wantEventType: "usage",
+			name:          "daily buckets off",
+			body:          "exporters:\n  e: {kind: valkey, connection: store, eventType: usage, dailyBuckets: false}\n",
+			wantPrefix:    valkeyexporter.DefaultKeyPrefix,
+			wantHourly:    7 * 24 * time.Hour,
+			wantDaily:     0,
+			wantEventType: events.EventTypeUsage,
 		},
 	}
 
@@ -61,7 +74,7 @@ func TestBuilder_ValkeyExporter(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, opts := parseDoc(t, valkeyConnections+tt.body, map[string]string{"VK_PASS": "s3cret-pass"})
+			cfg, opts := parseDoc(t, valkeyConnections+tt.body, map[string]string{envPass: "s3cret-pass"})
 
 			built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 			require.NoError(t, err)
@@ -83,7 +96,11 @@ func TestBuilder_ValkeyExporter(t *testing.T) {
 func TestBuilder_ValkeyExporter_Clock(t *testing.T) {
 	t.Parallel()
 
-	cfg, opts := parseDoc(t, valkeyConnections+"exporters:\n  e: {kind: valkey, connection: other, eventType: usage}\n", nil)
+	cfg, opts := parseDoc(
+		t,
+		valkeyConnections+"exporters:\n  e: {kind: valkey, connection: other, eventType: usage}\n",
+		nil,
+	)
 	instant := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	built, err := events.Builder{Secrets: opts, Now: func() time.Time { return instant }}.
@@ -99,40 +116,55 @@ func TestBuilder_ValkeyExporter_Errors(t *testing.T) {
 	t.Parallel()
 
 	conns := func() map[string]bootstrap.Connection {
-		cfg, _ := parseDoc(t, valkeyConnections+"exporters:\n  e: {kind: log}\n", map[string]string{"VK_PASS": "x"})
+		cfg, _ := parseDoc(t, valkeyConnections+"exporters:\n  e: {kind: log}\n", map[string]string{envPass: "x"})
 
 		return cfg.Connections
 	}
 
 	tests := []struct {
+		name    string
 		wantErr error
 		exp     bootstrap.Exporter
-		name    string
 	}{
 		{
-			name: "the feature event type", wantErr: events.ErrInvalidSettings,
-			exp: bootstrap.Exporter{Kind: bootstrap.ExporterValkey, Connection: "store", EventType: "feature"},
+			name:    "the feature event type",
+			wantErr: events.ErrInvalidSettings,
+			exp: bootstrap.Exporter{
+				Kind:       bootstrap.ExporterValkey,
+				Connection: connStore,
+				EventType:  events.EventTypeFeature,
+			},
 		},
 		{
 			name: "no event type", wantErr: events.ErrInvalidSettings,
-			exp: bootstrap.Exporter{Kind: bootstrap.ExporterValkey, Connection: "store"},
+			exp: bootstrap.Exporter{Kind: bootstrap.ExporterValkey, Connection: connStore},
 		},
 		{
 			name: "no connection", wantErr: events.ErrInvalidSettings,
-			exp: bootstrap.Exporter{Kind: bootstrap.ExporterValkey, EventType: "usage"},
+			exp: bootstrap.Exporter{Kind: bootstrap.ExporterValkey, EventType: events.EventTypeUsage},
 		},
 		{
-			name: "an unknown connection", wantErr: events.ErrUnknownConnection,
-			exp: bootstrap.Exporter{Kind: bootstrap.ExporterValkey, Connection: "nope", EventType: "usage"},
+			name:    "an unknown connection",
+			wantErr: events.ErrUnknownConnection,
+			exp: bootstrap.Exporter{
+				Kind:       bootstrap.ExporterValkey,
+				Connection: "nope",
+				EventType:  events.EventTypeUsage,
+			},
 		},
 		{
-			name: "a connection of another type", wantErr: events.ErrWrongConnectionKind,
-			exp: bootstrap.Exporter{Kind: bootstrap.ExporterValkey, Connection: "cache", EventType: "usage"},
+			name:    "a connection of another type",
+			wantErr: events.ErrWrongConnectionKind,
+			exp: bootstrap.Exporter{
+				Kind:       bootstrap.ExporterValkey,
+				Connection: "cache",
+				EventType:  events.EventTypeUsage,
+			},
 		},
 		{
 			name: "both bucket kinds off", wantErr: events.ErrInvalidSettings,
 			exp: bootstrap.Exporter{
-				Kind: bootstrap.ExporterValkey, Connection: "store", EventType: "usage",
+				Kind: bootstrap.ExporterValkey, Connection: connStore, EventType: events.EventTypeUsage,
 				HourlyBuckets: new(false), DailyBuckets: new(false),
 			},
 		},
@@ -158,7 +190,7 @@ func TestBuilder_ValkeyExporter_Identity(t *testing.T) {
 	build := func(prefix, pass string) string {
 		cfg, opts := parseDoc(t, valkeyConnections+
 			"exporters:\n  e: {kind: valkey, connection: store, eventType: usage, keyPrefix: "+prefix+"}\n",
-			map[string]string{"VK_PASS": pass})
+			map[string]string{envPass: pass})
 
 		built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 		require.NoError(t, err)
@@ -172,13 +204,13 @@ func TestBuilder_ValkeyExporter_Identity(t *testing.T) {
 	assert.NotEqual(t, same, build("a", "two"), "a rotated password rebuilds the exporter")
 }
 
-// TestBuilder_ValkeyExporter_UnreachableStore: building never dials; the flush fails with the class of the failure, with
-// no address and no secret in it.
+// TestBuilder_ValkeyExporter_UnreachableStore: building never dials; the flush fails with the class of the
+// failure, with no address and no secret in it.
 func TestBuilder_ValkeyExporter_UnreachableStore(t *testing.T) {
 	t.Parallel()
 
 	cfg, opts := parseDoc(t, valkeyConnections+"exporters:\n  e: {kind: valkey, connection: store, eventType: usage}\n",
-		map[string]string{"VK_PASS": "s3cret-pass-value"})
+		map[string]string{envPass: "s3cret-pass-value"})
 
 	built, err := events.Builder{Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
 	require.NoError(t, err, "a store that is down does not stop the build")

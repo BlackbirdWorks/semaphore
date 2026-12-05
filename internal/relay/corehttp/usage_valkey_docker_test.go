@@ -22,6 +22,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
+const firstFlag = "flag-0"
+
 // hashOf reads a hash of the store as integers; ok is false until the key exists.
 func hashOf(client valkey.Client, key string) (map[string]int64, bool) {
 	out, err := client.Do(context.Background(), client.B().Hgetall().Key(key).Build()).AsIntMap()
@@ -67,13 +69,13 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 	})
 	usageRig := &usageRig{v2: rig, clk: clk, ticks: ticks}
 
-	list := bulkList("flag-0", "flag-2", "flag-4")
+	list := bulkList(firstFlag, "flag-2", "flag-4")
 
 	// an OFREP single evaluation of flag-0 three times, then a bulk 200 and five bulk 304
 	clk.at(time.Second)
 
 	for range 3 {
-		require.Equal(t, http.StatusOK, usageRig.single(t, "flag-0"))
+		require.Equal(t, http.StatusOK, usageRig.single(t, firstFlag))
 	}
 
 	status, header, _ := bulkPost(t, rig, tenantKey, list, "")
@@ -104,7 +106,7 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 	client := store.client
 	hourKey, dayKey, lastKey := "e2e:{tenant}:h:2026-12-09T10", "e2e:{tenant}:d:2026-12-09", "e2e:{tenant}:last"
 
-	wantCounts := map[string]int64{"flag-0": 9, "flag-2": 6, "flag-4": 6}
+	wantCounts := map[string]int64{firstFlag: 9, "flag-2": 6, "flag-4": 6}
 
 	require.Eventually(t, func() bool {
 		got, ok := hashOf(client, dayKey)
@@ -115,7 +117,8 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 	hourly, _ := hashOf(client, hourKey)
 	assert.Equal(t, wantCounts, hourly)
 
-	last, err := client.Do(t.Context(), client.B().Zrange().Key(lastKey).Min("0").Max("-1").Withscores().Build()).AsZScores()
+	last, err := client.Do(t.Context(), client.B().Zrange().Key(lastKey).Min("0").Max("-1").Withscores().Build()).
+		AsZScores()
 	require.NoError(t, err)
 
 	gotLast := map[string]int64{}
@@ -124,7 +127,7 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 	}
 
 	used := usageEpoch().Add(5 * time.Second).Unix()
-	assert.Equal(t, map[string]int64{"flag-0": used, "flag-2": used, "flag-4": used}, gotLast)
+	assert.Equal(t, map[string]int64{firstFlag: used, "flag-2": used, "flag-4": used}, gotLast)
 
 	expire := func(key string) int64 {
 		at, expErr := client.Do(t.Context(), client.B().Expiretime().Key(key).Build()).AsInt64()
@@ -159,8 +162,22 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 
 	for _, span := range clientSpans() {
 		for _, attr := range span.Attributes() {
-			assert.NotContains(t, attr.Value.Emit(), "flag-", "no flag key in the attribute %s of %s", attr.Key, span.Name())
-			assert.NotContains(t, attr.Value.Emit(), "e2e:", "no store key in the attribute %s of %s", attr.Key, span.Name())
+			assert.NotContains(
+				t,
+				attr.Value.String(),
+				"flag-",
+				"no flag key in the attribute %s of %s",
+				attr.Key,
+				span.Name(),
+			)
+			assert.NotContains(
+				t,
+				attr.Value.String(),
+				"e2e:",
+				"no store key in the attribute %s of %s",
+				attr.Key,
+				span.Name(),
+			)
 		}
 	}
 }

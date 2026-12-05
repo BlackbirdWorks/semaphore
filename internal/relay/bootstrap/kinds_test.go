@@ -14,6 +14,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
+const (
+	pathExporterBucket    = "exporters.e.bucket"
+	pathExporterEventType = "exporters.e.eventType"
+)
+
 const kindConns = `version: 2
 connections:
   s: {type: s3, region: r, bucket: b}
@@ -69,13 +74,13 @@ func TestExporterKinds(t *testing.T) {
 			name:     "s3 connection without bucket",
 			body:     "kind: s3\n    connection: nobucket",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "exporters.e.connection",
+			wantPath: pathExporterConn,
 		},
 		{
 			name:     "s3 without connection",
 			body:     "kind: s3",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "exporters.e.connection",
+			wantPath: pathExporterConn,
 		},
 		{name: "kinesis stream on the exporter", body: "kind: kinesis\n    connection: k\n    streamName: x"},
 		{name: "kinesis stream on the connection", body: "kind: kinesis\n    connection: ks"},
@@ -90,7 +95,7 @@ func TestExporterKinds(t *testing.T) {
 			name:     "googleStorage without bucket",
 			body:     "kind: googleStorage",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "exporters.e.bucket",
+			wantPath: pathExporterBucket,
 		},
 		{name: "sqs queue on the exporter", body: "kind: sqs\n    connection: q\n    queueUrl: https://sqs.example/q"},
 		{name: "sqs queue on the connection", body: "kind: sqs\n    connection: qq"},
@@ -175,37 +180,37 @@ func TestExporterKinds(t *testing.T) {
 			name:     "valkey without event type",
 			body:     "kind: valkey\n    connection: v",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "exporters.e.eventType",
+			wantPath: pathExporterEventType,
 		},
 		{
 			name:     "valkey with feature events",
 			body:     "kind: valkey\n    connection: v\n    eventType: feature",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "exporters.e.eventType",
+			wantPath: pathExporterEventType,
 		},
 		{
 			name:     "valkey with tracking events",
 			body:     "kind: valkey\n    connection: v\n    eventType: tracking",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "exporters.e.eventType",
+			wantPath: pathExporterEventType,
 		},
 		{
 			name:     "valkey without connection",
 			body:     "kind: valkey\n    eventType: usage",
 			wantErr:  bootstrap.ErrMissingValue,
-			wantPath: "exporters.e.connection",
+			wantPath: pathExporterConn,
 		},
 		{
 			name:     "valkey with an unknown connection",
 			body:     "kind: valkey\n    connection: nope\n    eventType: usage",
 			wantErr:  bootstrap.ErrDanglingReference,
-			wantPath: "exporters.e.connection",
+			wantPath: pathExporterConn,
 		},
 		{
 			name:     "valkey with a redis connection",
 			body:     "kind: valkey\n    connection: r\n    eventType: usage",
 			wantErr:  bootstrap.ErrWrongConnectionType,
-			wantPath: "exporters.e.connection",
+			wantPath: pathExporterConn,
 		},
 		{
 			name:     "valkey with a brace in the prefix",
@@ -235,7 +240,7 @@ func TestExporterKinds(t *testing.T) {
 			name:     "valkey with a key of another kind",
 			body:     "kind: valkey\n    connection: v\n    eventType: usage\n    bucket: b",
 			wantErr:  bootstrap.ErrNotAllowed,
-			wantPath: "exporters.e.bucket",
+			wantPath: pathExporterBucket,
 		},
 		{
 			name: "opentelemetry",
