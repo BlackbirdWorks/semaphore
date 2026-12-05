@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -69,19 +70,22 @@ func TestExporter_Export_Commands(t *testing.T) {
 
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
-	last := time.Date(2025, 6, 15, 11, 59, 30, 0, time.UTC)
+	instant := clocktest.Instant()
+	last := instant.Add(-30 * time.Second)
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "f", 5, last)}))
 
-	wantExpireHour := time.Date(2025, 6, 15, 13, 0, 0, 0, time.UTC).Unix()
-	wantExpireDay := time.Date(2025, 6, 16, 2, 0, 0, 0, time.UTC).Unix()
-	wantExpireLast := time.Date(2025, 6, 15, 14, 0, 0, 0, time.UTC).Unix()
-	wantCutoff := time.Date(2025, 6, 15, 10, 0, 0, 0, time.UTC).Unix()
+	wantExpireHour := last.Truncate(time.Hour).Add(time.Hour + time.Hour).Unix()
+	wantExpireDay := last.Truncate(24 * time.Hour).Add(24*time.Hour + 2*time.Hour).Unix()
+	wantExpireLast := instant.Add(2 * time.Hour).Unix()
+	wantCutoff := instant.Add(-2 * time.Hour).Unix()
+	hourBucket := last.Format(hourText)
+	dayBucket := last.Format(dayText)
 
 	assert.Equal(t, []string{
-		"HINCRBY p:{s}:d:2025-06-15 f 5",
-		"EXPIREAT p:{s}:d:2025-06-15 " + itoa(wantExpireDay),
-		"HINCRBY p:{s}:h:2025-06-15T11 f 5",
-		"EXPIREAT p:{s}:h:2025-06-15T11 " + itoa(wantExpireHour),
+		"HINCRBY p:{s}:d:" + dayBucket + " f 5",
+		"EXPIREAT p:{s}:d:" + dayBucket + " " + itoa(wantExpireDay),
+		"HINCRBY p:{s}:h:" + hourBucket + " f 5",
+		"EXPIREAT p:{s}:h:" + hourBucket + " " + itoa(wantExpireHour),
 		"ZADD p:{s}:last GT " + itoa(last.Unix()) + " f",
 		"ZREMRANGEBYSCORE p:{s}:last -inf (" + itoa(wantCutoff),
 		"EXPIREAT p:{s}:last " + itoa(wantExpireLast),

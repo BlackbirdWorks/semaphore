@@ -144,7 +144,9 @@ func TestExporter_Export_Cluster(t *testing.T) {
 			tag = set
 		}
 
-		keys := []string{hourKey("u", tag, "2099-06-15T11"), dayKey("u", tag, "2099-06-15"), lastKey("u", tag)}
+		keys := []string{
+			hourKey("u", tag, used.Format(hourText)), dayKey("u", tag, used.Format(dayText)), lastKey("u", tag),
+		}
 
 		var first int64
 
@@ -206,7 +208,8 @@ func TestExporter_Export_StoreMemory(t *testing.T) {
 			require.NoError(t, exp.Export(t.Context(), events))
 
 			for _, key := range []string{
-				hourKey(prefix, "tenant", "2099-06-15T11"), dayKey(prefix, "tenant", "2099-06-15"), lastKey(prefix, "tenant"),
+				hourKey(prefix, "tenant", used.Format(hourText)), dayKey(prefix, "tenant", used.Format(dayText)),
+				lastKey(prefix, "tenant"),
 			} {
 				size, sizeErr := client.Do(context.Background(), client.B().MemoryUsage().Key(key).Build()).AsInt64()
 				require.NoError(t, sizeErr)

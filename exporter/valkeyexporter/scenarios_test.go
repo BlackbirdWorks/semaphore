@@ -36,8 +36,27 @@ const (
 	dailyDefault  = valkeyexporter.DefaultDailyRetention
 )
 
-// now is the frozen clock of the package (clocktest.Instant): 2099-06-15 12:00 UTC.
+// now is the one instant of the exporter tests, given to every exporter as its clock. It is not clocktest.Instant: the
+// docker tests run against a real server, which drops a key whose expiry is already past on the clock of the machine,
+// so the instant lies far in the future. Every other instant of the tests is an offset of it.
 func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
+
+const (
+	hourText = "2006-01-02T15"
+	dayText  = "2006-01-02"
+	// stampText is the layout of the instants of a usage record.
+	stampText = "2006-01-02T15:04:05.000Z07:00"
+)
+
+// lastSeenOf is the instant the records of the scenarios were last used: half a minute before the end of the hour
+// that holds now.
+func lastSeenOf() time.Time { return now().Add(-30*time.Second + 250*time.Millisecond) }
+
+// hourStartOf is the start of the hour of lastSeenOf.
+func hourStartOf() time.Time { return lastSeenOf().Truncate(time.Hour) }
+
+// midnightOf is the start of the day of now.
+func midnightOf() time.Time { return now().Truncate(24 * time.Hour) }
 
 func usage(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
 	return exporter.NewUsageEvent(set, flag, count, lastUsed, lastUsed.Add(-time.Minute), lastUsed)
@@ -85,9 +104,10 @@ func scenarios() []scenario {
 }
 
 func countScenarios() []scenario {
-	lastSeen := time.Date(2099, 6, 15, 11, 59, 30, 250000000, time.UTC)
-	hourStart := time.Date(2099, 6, 15, 11, 0, 0, 0, time.UTC)
-	dayEnd := time.Date(2099, 6, 16, 0, 0, 0, 0, time.UTC)
+	lastSeen := lastSeenOf()
+	hourStart := hourStartOf()
+	midnight := midnightOf()
+	dayEnd := midnight.Add(24 * time.Hour)
 
 	return []scenario{
 		{
@@ -95,12 +115,16 @@ func countScenarios() []scenario {
 			batches: []batch{std(usage("tenant", "f", 5, lastSeen))},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
-					hourKey(prefix, "tenant", "2099-06-15T11"): hourEntry(
+					hourKey(prefix, "tenant", hourStart.Format(hourText)): hourEntry(
 						hourStart.Add(time.Hour),
 						hourlyDefault,
 						map[string]int64{"f": 5},
 					),
-					dayKey(prefix, "tenant", "2099-06-15"): hourEntry(dayEnd, dailyDefault, map[string]int64{"f": 5}),
+					dayKey(prefix, "tenant", midnight.Format(dayText)): hourEntry(
+						dayEnd,
+						dailyDefault,
+						map[string]int64{"f": 5},
+					),
 					lastKey(prefix, "tenant"): lastEntry(
 						dailyDefault,
 						map[string]int64{"f": unix(lastSeen)},
@@ -125,12 +149,12 @@ func countScenarios() []scenario {
 			},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
-					hourKey(prefix, "a", "2099-06-15T11"): hourEntry(
+					hourKey(prefix, "a", hourStart.Format(hourText)): hourEntry(
 						hourStart.Add(time.Hour),
 						hourlyDefault,
 						map[string]int64{"x": 3, "y": 4},
 					),
-					dayKey(prefix, "a", "2099-06-15"): hourEntry(
+					dayKey(prefix, "a", midnight.Format(dayText)): hourEntry(
 						dayEnd,
 						dailyDefault,
 						map[string]int64{"x": 3, "y": 4},
@@ -139,13 +163,20 @@ func countScenarios() []scenario {
 						dailyDefault,
 						map[string]int64{"x": unix(lastSeen), "y": unix(lastSeen)},
 					),
-					hourKey(prefix, "b", "2099-06-15T11"): hourEntry(
+					hourKey(prefix, "b", hourStart.Format(hourText)): hourEntry(
 						hourStart.Add(time.Hour),
 						hourlyDefault,
 						map[string]int64{"x": 8},
 					),
-					dayKey(prefix, "b", "2099-06-15"): hourEntry(dayEnd, dailyDefault, map[string]int64{"x": 8}),
-					lastKey(prefix, "b"):              lastEntry(dailyDefault, map[string]int64{"x": unix(lastSeen)}),
+					dayKey(prefix, "b", midnight.Format(dayText)): hourEntry(
+						dayEnd,
+						dailyDefault,
+						map[string]int64{"x": 8},
+					),
+					lastKey(prefix, "b"): lastEntry(
+						dailyDefault,
+						map[string]int64{"x": unix(lastSeen)},
+					),
 				}
 			},
 		},
@@ -157,12 +188,12 @@ func countScenarios() []scenario {
 			},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
-					hourKey(prefix, "s", "2099-06-15T11"): hourEntry(
+					hourKey(prefix, "s", hourStart.Format(hourText)): hourEntry(
 						hourStart.Add(time.Hour),
 						hourlyDefault,
 						map[string]int64{"f": 42, "g": 3},
 					),
-					dayKey(prefix, "s", "2099-06-15"): hourEntry(
+					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
 						dayEnd,
 						dailyDefault,
 						map[string]int64{"f": 42, "g": 3},
@@ -178,9 +209,10 @@ func countScenarios() []scenario {
 }
 
 func orderScenarios() []scenario {
-	lastSeen := time.Date(2099, 6, 15, 11, 59, 30, 250000000, time.UTC)
-	hourStart := time.Date(2099, 6, 15, 11, 0, 0, 0, time.UTC)
-	dayEnd := time.Date(2099, 6, 16, 0, 0, 0, 0, time.UTC)
+	lastSeen := lastSeenOf()
+	hourStart := hourStartOf()
+	midnight := midnightOf()
+	dayEnd := midnight.Add(24 * time.Hour)
 
 	return []scenario{
 		{
@@ -191,23 +223,30 @@ func orderScenarios() []scenario {
 			},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
-					hourKey(prefix, "s", "2099-06-15T11"): hourEntry(
+					hourKey(prefix, "s", hourStart.Format(hourText)): hourEntry(
 						hourStart.Add(time.Hour),
 						hourlyDefault,
 						map[string]int64{"f": 1},
 					),
-					hourKey(prefix, "s", "2099-06-15T10"): hourEntry(
+					hourKey(prefix, "s", hourStart.Add(-time.Hour).Format(hourText)): hourEntry(
 						hourStart,
 						hourlyDefault,
 						map[string]int64{"f": 1},
 					),
-					hourKey(prefix, "s", "2099-06-15T09"): hourEntry(
+					hourKey(prefix, "s", hourStart.Add(-2*time.Hour).Format(hourText)): hourEntry(
 						hourStart.Add(-time.Hour),
 						hourlyDefault,
 						map[string]int64{"f": 1},
 					),
-					dayKey(prefix, "s", "2099-06-15"): hourEntry(dayEnd, dailyDefault, map[string]int64{"f": 3}),
-					lastKey(prefix, "s"):              lastEntry(dailyDefault, map[string]int64{"f": unix(lastSeen)}),
+					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
+						dayEnd,
+						dailyDefault,
+						map[string]int64{"f": 3},
+					),
+					lastKey(prefix, "s"): lastEntry(
+						dailyDefault,
+						map[string]int64{"f": unix(lastSeen)},
+					),
 				}
 			},
 		},
@@ -216,22 +255,31 @@ func orderScenarios() []scenario {
 			batches: []batch{std(
 				// a record whose window opened in the previous day and whose last use is after midnight
 				exporter.NewUsageEvent("s", "f", 7,
-					time.Date(2099, 6, 15, 0, 0, 0, 100000000, time.UTC),
-					time.Date(2099, 6, 14, 23, 59, 30, 0, time.UTC), time.Date(2099, 6, 15, 0, 0, 30, 0, time.UTC)),
-				usage("s", "f", 3, time.Date(2099, 6, 14, 23, 59, 59, 900000000, time.UTC)),
+					midnight.Add(100*time.Millisecond), midnight.Add(-30*time.Second), midnight.Add(30*time.Second)),
+				usage("s", "f", 3, midnight.Add(-100*time.Millisecond)),
 			)},
 			want: func(prefix string) map[string]entry {
-				midnight := time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC)
-
 				return map[string]entry{
-					hourKey(prefix, "s", "2099-06-15T00"): hourEntry(
+					hourKey(prefix, "s", midnight.Format(hourText)): hourEntry(
 						midnight.Add(time.Hour),
 						hourlyDefault,
 						map[string]int64{"f": 7},
 					),
-					hourKey(prefix, "s", "2099-06-14T23"): hourEntry(midnight, hourlyDefault, map[string]int64{"f": 3}),
-					dayKey(prefix, "s", "2099-06-15"):     hourEntry(dayEnd, dailyDefault, map[string]int64{"f": 7}),
-					dayKey(prefix, "s", "2099-06-14"):     hourEntry(midnight, dailyDefault, map[string]int64{"f": 3}),
+					hourKey(prefix, "s", midnight.Add(-time.Hour).Format(hourText)): hourEntry(
+						midnight,
+						hourlyDefault,
+						map[string]int64{"f": 3},
+					),
+					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
+						dayEnd,
+						dailyDefault,
+						map[string]int64{"f": 7},
+					),
+					dayKey(prefix, "s", midnight.Add(-24*time.Hour).Format(dayText)): hourEntry(
+						midnight,
+						dailyDefault,
+						map[string]int64{"f": 3},
+					),
 					lastKey(prefix, "s"): lastEntry(
 						dailyDefault,
 						map[string]int64{"f": unix(midnight)},
@@ -244,8 +292,15 @@ func orderScenarios() []scenario {
 			batches: []batch{{events: []exporter.ExportableEvent{usage("s", "f", 1, lastSeen)}, daily: dailyDefault}},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
-					dayKey(prefix, "s", "2099-06-15"): hourEntry(dayEnd, dailyDefault, map[string]int64{"f": 1}),
-					lastKey(prefix, "s"):              lastEntry(dailyDefault, map[string]int64{"f": unix(lastSeen)}),
+					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
+						dayEnd,
+						dailyDefault,
+						map[string]int64{"f": 1},
+					),
+					lastKey(prefix, "s"): lastEntry(
+						dailyDefault,
+						map[string]int64{"f": unix(lastSeen)},
+					),
 				}
 			},
 		},
@@ -253,9 +308,12 @@ func orderScenarios() []scenario {
 }
 
 func settingScenarios() []scenario {
-	lastSeen := time.Date(2099, 6, 15, 11, 59, 30, 250000000, time.UTC)
-	hourStart := time.Date(2099, 6, 15, 11, 0, 0, 0, time.UTC)
-	dayEnd := time.Date(2099, 6, 16, 0, 0, 0, 0, time.UTC)
+	lastSeen := lastSeenOf()
+	hourStart := hourStartOf()
+	midnight := midnightOf()
+	dayEnd := midnight.Add(24 * time.Hour)
+	oldAge := 20 * 24 * time.Hour
+	oldDay := midnight.Add(-oldAge)
 
 	return []scenario{
 		{
@@ -265,7 +323,7 @@ func settingScenarios() []scenario {
 			},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
-					hourKey(prefix, "s", "2099-06-15T11"): hourEntry(
+					hourKey(prefix, "s", hourStart.Format(hourText)): hourEntry(
 						hourStart.Add(time.Hour),
 						48*time.Hour,
 						map[string]int64{"f": 1},
@@ -286,13 +344,20 @@ func settingScenarios() []scenario {
 			},
 			want: func(string) map[string]entry {
 				return map[string]entry{
-					hourKey("mine", "s", "2099-06-15T11"): hourEntry(
+					hourKey("mine", "s", hourStart.Format(hourText)): hourEntry(
 						hourStart.Add(time.Hour),
 						time.Hour,
 						map[string]int64{"f": 1},
 					),
-					dayKey("mine", "s", "2099-06-15"): hourEntry(dayEnd, 2*time.Hour, map[string]int64{"f": 1}),
-					lastKey("mine", "s"):              lastEntry(2*time.Hour, map[string]int64{"f": unix(lastSeen)}),
+					dayKey("mine", "s", midnight.Format(dayText)): hourEntry(
+						dayEnd,
+						2*time.Hour,
+						map[string]int64{"f": 1},
+					),
+					lastKey("mine", "s"): lastEntry(
+						2*time.Hour,
+						map[string]int64{"f": unix(lastSeen)},
+					),
 				}
 			},
 		},
@@ -329,12 +394,12 @@ func settingScenarios() []scenario {
 					{"", "%", "f", 32},
 					{"%", "%25", "f", 64},
 				} {
-					out[hourKey(prefix, row.tag, "2099-06-15T11")] = hourEntry(
+					out[hourKey(prefix, row.tag, hourStart.Format(hourText))] = hourEntry(
 						hourStart.Add(time.Hour),
 						hourlyDefault,
 						map[string]int64{row.flag: row.count},
 					)
-					out[dayKey(prefix, row.tag, "2099-06-15")] = hourEntry(
+					out[dayKey(prefix, row.tag, midnight.Format(dayText))] = hourEntry(
 						dayEnd,
 						dailyDefault,
 						map[string]int64{row.flag: row.count},
@@ -348,19 +413,23 @@ func settingScenarios() []scenario {
 		{
 			name: "an instant in another zone is bucketed in UTC",
 			batches: []batch{std(&exporter.UsageEvent{
-				Kind: exporter.UsageKind, FlagSet: "s", Key: "f", Count: 2, LastUsed: "2099-06-15T16:30:00.000+05:30",
+				Kind: exporter.UsageKind, FlagSet: "s", Key: "f", Count: 2, LastUsed: hourStart.In(time.FixedZone("plus-five-thirty", 5*3600+30*60)).Format(stampText),
 			})},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
-					hourKey(prefix, "s", "2099-06-15T11"): hourEntry(
+					hourKey(prefix, "s", hourStart.Format(hourText)): hourEntry(
 						hourStart.Add(time.Hour),
 						hourlyDefault,
 						map[string]int64{"f": 2},
 					),
-					dayKey(prefix, "s", "2099-06-15"): hourEntry(dayEnd, dailyDefault, map[string]int64{"f": 2}),
+					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
+						dayEnd,
+						dailyDefault,
+						map[string]int64{"f": 2},
+					),
 					lastKey(prefix, "s"): lastEntry(
 						dailyDefault,
-						map[string]int64{"f": unix(time.Date(2099, 6, 15, 11, 0, 0, 0, time.UTC))},
+						map[string]int64{"f": unix(hourStart)},
 					),
 				}
 			},
@@ -368,14 +437,14 @@ func settingScenarios() []scenario {
 		{
 			name:     "a record older than every retention leaves nothing behind",
 			fakeOnly: true,
-			batches:  []batch{std(usage("s", "f", 1, now().Add(-40*24*time.Hour)))},
+			batches:  []batch{std(usage("s", "f", 1, midnightOf().Add(-40*24*time.Hour)))},
 			want:     func(string) map[string]entry { return map[string]entry{} },
 		},
 		{
 			name:     "the last set drops the flags older than the longest retention of the writer",
 			fakeOnly: true,
 			batches: []batch{
-				std(usage("s", "old", 1, now().Add(-20*24*time.Hour))),
+				std(usage("s", "old", 1, oldDay)),
 				{
 					events: []exporter.ExportableEvent{usage("s", flagNew, 1, lastSeen)},
 					hourly: time.Hour,
@@ -384,14 +453,18 @@ func settingScenarios() []scenario {
 			},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{
-					hourKey(prefix, "s", "2099-06-15T11"): hourEntry(
+					hourKey(prefix, "s", hourStart.Format(hourText)): hourEntry(
 						hourStart.Add(time.Hour),
 						time.Hour,
 						map[string]int64{flagNew: 1},
 					),
-					dayKey(prefix, "s", "2099-06-15"): hourEntry(dayEnd, 240*time.Hour, map[string]int64{flagNew: 1}),
-					dayKey(prefix, "s", "2099-05-26"): hourEntry(
-						time.Date(2099, 5, 27, 0, 0, 0, 0, time.UTC),
+					dayKey(prefix, "s", midnight.Format(dayText)): hourEntry(
+						dayEnd,
+						240*time.Hour,
+						map[string]int64{flagNew: 1},
+					),
+					dayKey(prefix, "s", oldDay.Format(dayText)): hourEntry(
+						oldDay.Add(24*time.Hour),
 						dailyDefault,
 						map[string]int64{"old": 1},
 					),
