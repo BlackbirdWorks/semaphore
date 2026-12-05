@@ -93,19 +93,18 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 }
 
 // encodeValues replaces the object and array values of the states with the encodings that the flag set stored.
-func encodeValues(enc service.ValueEncoder, states map[string]flagstate.FlagState) {
+func encodeValues(enc service.ValueEncoder, states map[string]*flagstate.FlagState) {
 	for key, state := range states {
 		spliced := helper.EncodedOr(enc, key, state.VariationType, state.Reason, state.Value)
 		if _, replaced := spliced.(flagstate.EncodedValue); replaced {
 			state.Value = spliced
-			states[key] = state
 		}
 	}
 }
 
 // countBulk counts the call and, when the metric has a series by flag name, each flag of the answer: on the series that
 // the flag set resolved when it was built, by name for a flag set that has none.
-func (h *AllFlags) countBulk(flagset service.FlagSet, states map[string]flagstate.FlagState) {
+func (h *AllFlags) countBulk(flagset service.FlagSet, states map[string]*flagstate.FlagState) {
 	h.metrics.IncAllFlagCall()
 
 	if !h.metrics.ShouldCollectBulkMetrics() {

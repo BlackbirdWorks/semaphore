@@ -1,0 +1,74 @@
+{
+  "[user-1|vip] ofrep bulk": {
+    "etag": "\"558-04d63eeb61311d29fb72ee8b08e6acb5a7c26cf4\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"meta-flag\",\"value\":\"on\",\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},{\"key\":\"tracked-flag\",\"value\":2,\"reason\":\"TARGETING_MATCH\",\"variant\":\"B\",\"metadata\":{\"description\":\"tracked\",\"evaluatedRuleName\":\"vip\"}},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] ofrep bulk list": {
+    "etag": "\"270-fcd637088c9a14a08ba1ff3e1a1a32ef60d29394\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bigint-flag\":{\"value\":9007199254740993,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"exp-flag\":{\"value\":1e+21,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"meta-flag\":{\"value\":\"on\",\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"nested\":{\"k\":[1,2]},\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},\"tracked-flag\":{\"value\":2,\"timestamp\":1749988800,\"variationType\":\"B\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"TARGETING_MATCH\",\"metadata\":{\"description\":\"tracked\",\"evaluatedRuleName\":\"vip\"}},\"unicode-flag\":{\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-1|vip] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bigint-flag\":{\"value\":9007199254740993,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"exp-flag\":{\"value\":1e+21,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"unicode-flag\":{\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk": {
+    "etag": "\"523-164d7c30af3b917a9ff886a5796c989421b3a2d7\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"meta-flag\",\"value\":\"on\",\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},{\"key\":\"tracked-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"description\":\"tracked\"}},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] ofrep bulk list": {
+    "etag": "\"270-fcd637088c9a14a08ba1ff3e1a1a32ef60d29394\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bigint-flag\":{\"value\":9007199254740993,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"exp-flag\":{\"value\":1e+21,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"meta-flag\":{\"value\":\"on\",\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"nested\":{\"k\":[1,2]},\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},\"tracked-flag\":{\"value\":1,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\",\"metadata\":{\"description\":\"tracked\"}},\"unicode-flag\":{\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[user-2|basic] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bigint-flag\":{\"value\":9007199254740993,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"exp-flag\":{\"value\":1e+21,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"unicode-flag\":{\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk": {
+    "etag": "\"523-164d7c30af3b917a9ff886a5796c989421b3a2d7\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"meta-flag\",\"value\":\"on\",\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},{\"key\":\"tracked-flag\",\"value\":1,\"reason\":\"STATIC\",\"variant\":\"A\",\"metadata\":{\"description\":\"tracked\"}},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[|] ofrep bulk list": {
+    "etag": "\"270-fcd637088c9a14a08ba1ff3e1a1a32ef60d29394\"",
+    "contentType": "application/json",
+    "body": "{\"flags\":[{\"key\":\"bigint-flag\",\"value\":9007199254740993,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"exp-flag\",\"value\":1e+21,\"reason\":\"STATIC\",\"variant\":\"A\"},{\"key\":\"unicode-flag\",\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"reason\":\"STATIC\",\"variant\":\"A\"}]}\n",
+    "status": 200
+  },
+  "[|] v1 all": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bigint-flag\":{\"value\":9007199254740993,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"exp-flag\":{\"value\":1e+21,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"meta-flag\":{\"value\":\"on\",\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":false,\"errorCode\":\"\",\"reason\":\"STATIC\",\"metadata\":{\"big\":9007199254740993,\"count\":3,\"nested\":{\"k\":[1,2]},\"on\":true,\"ratio\":0.25,\"team\":\"équipe\"}},\"tracked-flag\":{\"value\":1,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"DEFAULT\",\"metadata\":{\"description\":\"tracked\"}},\"unicode-flag\":{\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  },
+  "[|] v1 all list": {
+    "etag": "",
+    "contentType": "application/json",
+    "body": "{\"flags\":{\"bigint-flag\":{\"value\":9007199254740993,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"exp-flag\":{\"value\":1e+21,\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"},\"unicode-flag\":{\"value\":\"héllo 日本 😀 \\u003c\\u0026\\u003e\\u2028\\\"q\\\"\",\"timestamp\":1749988800,\"variationType\":\"A\",\"trackEvents\":true,\"errorCode\":\"\",\"reason\":\"STATIC\"}},\"valid\":true}\n",
+    "status": 200
+  }
+}
