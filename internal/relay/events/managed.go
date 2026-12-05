@@ -56,9 +56,8 @@ type managed struct {
 	batch     int
 	closeOnce sync.Once
 	state     atomic.Int32
-	// eventType is the one type of events the exporter takes: [EventTypeFeature], [EventTypeTracking] or
-	// [EventTypeUsage].
-	eventType string
+	// eventType is the one type of events the exporter takes.
+	eventType eventKind
 	// finalized says that the counters of the instance were folded in those of its name.
 	finalized atomic.Bool
 }
@@ -114,7 +113,7 @@ func newManaged(
 		finished:    make(chan struct{}),
 		batch:       sizes.batch,
 		logger:      logger,
-		eventType:   normalEventType(def.EventType),
+		eventType:   kindOfType(def.EventType),
 	}
 
 	inst.queue = mgr.QueueEvents
@@ -198,27 +197,39 @@ func (m *managed) dropOverflow() {
 // wants says whether the exporter takes the event: a tracking exporter takes the tracking events, a usage exporter
 // the usage records, any other exporter the feature events.
 func (m *managed) wants(event Event) bool {
-	return eventTypeOf(event) == m.eventType
+	return kindOf(event) == m.eventType
 }
 
-// normalEventType is the event type of an entry: the feature type when it names none.
-func normalEventType(eventType string) string {
-	if eventType == "" {
-		return EventTypeFeature
+// eventKind is the type of events of an exporter or of an event, as a number: the feature type is the zero value.
+type eventKind uint8
+
+const (
+	kindFeature eventKind = iota
+	kindTracking
+	kindUsage
+)
+
+// kindOfType is the kind of the eventType of an entry: the feature kind when it names none.
+func kindOfType(eventType string) eventKind {
+	switch eventType {
+	case EventTypeTracking:
+		return kindTracking
+	case EventTypeUsage:
+		return kindUsage
+	default:
+		return kindFeature
 	}
-
-	return eventType
 }
 
-// eventTypeOf is the type of an event.
-func eventTypeOf(event Event) string {
+// kindOf is the kind of an event.
+func kindOf(event Event) eventKind {
 	switch event.(type) {
 	case *exporter.TrackingEvent:
-		return EventTypeTracking
+		return kindTracking
 	case *exporter.UsageEvent:
-		return EventTypeUsage
+		return kindUsage
 	default:
-		return EventTypeFeature
+		return kindFeature
 	}
 }
 

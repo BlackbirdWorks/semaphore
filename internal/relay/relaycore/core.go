@@ -18,7 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/adaptermetric"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
-	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
@@ -33,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
@@ -188,7 +188,7 @@ type Core struct {
 	events *events.Runtime
 	// usage counts the answers that hold each flag; the HTTP layer counts on it, the events runtime exports it.
 	usage *usage.Ledger
-	state  *statedir.Store
+	state *statedir.Store
 	// watched are the ConfigMap stores that [Core.Run] watches, by connection name.
 	watched map[string]*configmapstore.Store
 	// configMaps are all the ConfigMap stores, by connection name.

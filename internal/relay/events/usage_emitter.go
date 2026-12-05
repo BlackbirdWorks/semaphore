@@ -42,11 +42,12 @@ type UsageEmitter struct {
 	now     func() time.Time
 	ticks   <-chan time.Time
 	logger  *slog.Logger
+	cancel  context.CancelFunc
+	done    chan struct{}
 	// window is the length of the window in nanoseconds, the smallest flush interval of the exporters of usage records.
-	window atomic.Int64
-	cancel context.CancelFunc
-	done   chan struct{}
-	once   sync.Once
+	window  atomic.Int64
+	mu      sync.Mutex
+	stopped bool
 }
 
 // NewUsageEmitter returns an emitter that is not running: [UsageEmitter.Start] runs its windows.
@@ -57,7 +58,11 @@ func NewUsageEmitter(cfg *UsageEmitterConfig) *UsageEmitter {
 	}
 
 	return &UsageEmitter{
-		ledger: cfg.Ledger, collect: cfg.Collect, now: now, ticks: cfg.Ticks, logger: nilguard.LoggerOrDiscard(cfg.Logger),
+		ledger:  cfg.Ledger,
+		collect: cfg.Collect,
+		now:     now,
+		ticks:   cfg.Ticks,
+		logger:  nilguard.LoggerOrDiscard(cfg.Logger),
 	}
 }
 
@@ -79,22 +84,60 @@ func (e *UsageEmitter) Flush() {
 	end := e.now().UTC()
 	queued := 0
 
-	for _, rec := range e.ledger.Drain(end) {
-		if e.collect(rec.Event(end)) {
+	records := e.ledger.Drain(end)
+
+	for i := range records {
+		if e.collect(records[i].Event(end)) {
 			queued++
 
 			continue
 		}
 
-		e.ledger.Defer(rec)
+		e.ledger.Defer(&records[i])
 	}
 
 	e.ledger.Ended(queued)
 }
 
+// Start runs the loop of the windows; the end of ctx or [UsageEmitter.Stop] ends it. It does nothing when the loop runs
+// already or when the emitter was stopped.
+func (e *UsageEmitter) Start(ctx context.Context) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.cancel != nil || e.stopped {
+		return
+	}
+
+	loopCtx, cancel := context.WithCancel(ctx)
+	e.cancel = cancel
+	e.done = make(chan struct{})
+
+	go e.run(loopCtx, e.done)
+}
+
+// Stop ends the loop, waits for it, and ends the last window: the counts of the answers that were served since the last
+// tick reach the exporters before they drain. It is safe to call it again.
+func (e *UsageEmitter) Stop() {
+	e.mu.Lock()
+	e.stopped = true
+	cancel, done := e.cancel, e.done
+	e.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+
+	e.Flush()
+}
+
+// Stats is a snapshot of the usage counters.
+func (e *UsageEmitter) Stats() usage.Stats { return e.ledger.Stats() }
+
 // run ends a window at each tick until ctx ends.
-func (e *UsageEmitter) run(ctx context.Context) {
-	defer close(e.done)
+func (e *UsageEmitter) run(ctx context.Context, done chan<- struct{}) {
+	defer close(done)
 
 	cfg := &poller.Config{Ticks: e.ticks, Interval: time.Duration(e.window.Load())}
 	if cfg.Interval <= 0 {
@@ -111,27 +154,15 @@ func (e *UsageEmitter) run(ctx context.Context) {
 	}
 }
 
-// Start runs the loop of the windows; the end of ctx or [UsageEmitter.Stop] ends it.
-func (e *UsageEmitter) Start(ctx context.Context) {
-	e.once.Do(func() {
-		loopCtx, cancel := context.WithCancel(ctx)
-		e.cancel = cancel
-		e.done = make(chan struct{})
-
-		go e.run(loopCtx)
-	})
+// UsageStatus is the state of the per-flag usage counters.
+type UsageStatus struct {
+	// Flags is the number of flags that have a counter, Pending the number of them that hold a count the next window
+	// will report.
+	Flags   int `json:"flags"`
+	Pending int `json:"pending"`
+	// Windows is the number of windows that ended. Queued is the number of usage records the exporters took, Deferred
+	// the number they refused (their counts are carried into the next window).
+	Windows  int64 `json:"windows"`
+	Queued   int64 `json:"queued"`
+	Deferred int64 `json:"deferred"`
 }
-
-// Stop ends the loop, waits for it, and ends the last window: the counts of the answers that were served since the last
-// tick reach the exporters before they drain. It is safe to call it again.
-func (e *UsageEmitter) Stop() {
-	if e.cancel != nil {
-		e.cancel()
-		<-e.done
-	}
-
-	e.Flush()
-}
-
-// Stats is a snapshot of the usage counters.
-func (e *UsageEmitter) Stats() usage.Stats { return e.ledger.Stats() }

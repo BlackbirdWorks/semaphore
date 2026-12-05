@@ -191,24 +191,40 @@ func (unsupportedEvent) GetCreationDate() int64                           { retu
 func (unsupportedEvent) FormatInJSON() ([]byte, error)                    { return nil, nil }
 func (unsupportedEvent) FormatInCSV(_ *template.Template) ([]byte, error) { return nil, nil }
 
+// The names of the columns that the rows of several tables share.
+const (
+	rowKind     = "kind"
+	rowKey      = "key"
+	rowCreation = "creation_date"
+)
+
+// kindString is the column of the kind, in the form the schemas of the tests have it.
+const kindString = "kind:STRING"
+
+// keyString is the column of the key of the flag or of the event, in the form the schemas of the tests have it.
+const keyString = "key:STRING"
+
+// creationDateInteger is the column of the creation date, in the form the schemas of the tests have it.
+const creationDateInteger = "creation_date:INTEGER"
+
 func featureColumns() []string {
 	return []string{
-		"kind:STRING", "context_kind:STRING", "user_key:STRING", "creation_date:INTEGER", "key:STRING",
+		kindString, "context_kind:STRING", "user_key:STRING", creationDateInteger, keyString,
 		"variation:STRING", "value:JSON", "default:BOOLEAN", "version:STRING", "source:STRING", "metadata:JSON",
 	}
 }
 
 func trackingColumns() []string {
 	return []string{
-		"kind:STRING", "context_kind:STRING", "user_key:STRING", "creation_date:INTEGER", "key:STRING",
+		kindString, "context_kind:STRING", "user_key:STRING", creationDateInteger, keyString,
 		"tracking_details:JSON", "evaluation_context:JSON",
 	}
 }
 
 func usageColumns() []string {
 	return []string{
-		"kind:STRING", "flag_set:STRING", "key:STRING", "count:INTEGER", "last_used:TIMESTAMP",
-		"window_start:TIMESTAMP", "window_end:TIMESTAMP", "creation_date:INTEGER",
+		kindString, "flag_set:STRING", keyString, "count:INTEGER", "last_used:TIMESTAMP",
+		"window_start:TIMESTAMP", "window_end:TIMESTAMP", creationDateInteger,
 	}
 }
 
@@ -310,33 +326,6 @@ func TestExporter_Export(t *testing.T) {
 					"evaluation_context": `{"country":"FR"}`,
 				},
 			}}}},
-		},
-		{
-			name: "a usage record", events: []exporter.ExportableEvent{usageRecord()}, table: usageTable, status: ok,
-			wantLines: []string{insertUsage},
-			wantRows: map[string][][]sentRow{insertUsage: {{{
-				InsertID: "flag-a|tenant|1796810460",
-				JSON: map[string]any{
-					"kind":          "usage",
-					"flag_set":      "tenant",
-					"key":           "flag-a",
-					"count":         float64(5),
-					"last_used":     "2026-12-09T10:00:42.000Z",
-					"window_start":  "2026-12-09T10:00:00.000Z",
-					"window_end":    "2026-12-09T10:01:00.000Z",
-					"creation_date": float64(1796810460),
-				},
-			}}}},
-		},
-		{
-			name: "auto migrate creates the usage table", table: usageTable, status: ok, autoMigrate: true,
-			events:    []exporter.ExportableEvent{usageRecord()},
-			wantLines: []string{datasetsPath, tablesPath, insertUsage}, wantSchemas: [][]string{usageColumns()},
-			wantRowCounts: map[string][]int{insertUsage: {1}},
-		},
-		{
-			name: "usage records and feature events do not mix", events: []exporter.ExportableEvent{usageRecord(), feature},
-			table: usageTable, status: ok, wantErr: "mixed event types",
 		},
 		{
 			name: "a mixed batch", events: []exporter.ExportableEvent{feature, tracking, feature}, table: featureTable,
@@ -484,6 +473,85 @@ func TestExporter_Export(t *testing.T) {
 				}
 
 				assert.Equal(t, want, counts)
+			}
+
+			if tt.wantSchemas != nil {
+				assert.Equal(t, tt.wantSchemas, fake.schemas(t))
+			}
+
+			require.NoError(t, exp.Close())
+		})
+	}
+}
+
+// A usage record has a table of its own, with TIMESTAMP columns for its instants, and does not mix with another type.
+func TestExporter_Export_Usage(t *testing.T) {
+	t.Parallel()
+
+	ok := statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK}
+
+	tests := []struct {
+		wantRows    map[string][][]sentRow
+		name        string
+		wantErr     string
+		events      []exporter.ExportableEvent
+		wantLines   []string
+		wantSchemas [][]string
+		autoMigrate bool
+	}{
+		{
+			name: "a usage record", events: []exporter.ExportableEvent{usageRecord()},
+			wantLines: []string{insertUsage},
+			wantRows: map[string][][]sentRow{insertUsage: {{{
+				InsertID: "flag-a|tenant|1796810460",
+				JSON: map[string]any{
+					rowKind:        "usage",
+					"flag_set":     "tenant",
+					rowKey:         "flag-a",
+					"count":        float64(5),
+					"last_used":    "2026-12-09T10:00:42.000Z",
+					"window_start": "2026-12-09T10:00:00.000Z",
+					"window_end":   "2026-12-09T10:01:00.000Z",
+					rowCreation:    float64(1796810460),
+				},
+			}}}},
+		},
+		{
+			name: "auto migrate creates the usage table", autoMigrate: true,
+			events:    []exporter.ExportableEvent{usageRecord()},
+			wantLines: []string{datasetsPath, tablesPath, insertUsage}, wantSchemas: [][]string{usageColumns()},
+		},
+		{
+			name:    "usage records and feature events do not mix",
+			events:  []exporter.ExportableEvent{usageRecord(), featureWith(true)},
+			wantErr: "mixed event types",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeBigQuery(t, ok)
+			exp := &bigqueryexporter.Exporter{
+				ProjectID:     fakeProject,
+				DatasetID:     fixtures.FakeDataset,
+				TableName:     usageTable,
+				AutoMigrate:   tt.autoMigrate,
+				ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+			}
+
+			err := exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), tt.events)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantLines, append([]string(nil), fake.lines()...))
+
+			for line, want := range tt.wantRows {
+				assert.Equal(t, want, fake.rows(t, line))
 			}
 
 			if tt.wantSchemas != nil {

@@ -39,6 +39,7 @@ const (
 	formatJSON    = "json"
 	formatCSV     = "csv"
 	formatParquet = "parquet"
+	suffixCSV     = ".csv"
 )
 
 func featureEvents() []exporter.ExportableEvent {
@@ -96,13 +97,13 @@ func TestWriter_Write(t *testing.T) {
 		},
 		{
 			name: "csv in any case", set: settings{Format: "CSV"}, events: featureEvents(),
-			wantSuffix: ".csv", wantLines: 2, wantFormat: formatCSV,
+			wantSuffix: suffixCSV, wantLines: 2, wantFormat: formatCSV,
 		},
 		{
 			name:       "csv with a template",
 			set:        settings{Format: formatCSV, CsvTemplate: "{{ .UserKey}};{{ .Key}}\n"},
 			events:     featureEvents(),
-			wantSuffix: ".csv", wantFormat: formatCSV, wantContent: "abcd;random-key\nefgh;random-key\n",
+			wantSuffix: suffixCSV, wantFormat: formatCSV, wantContent: "abcd;random-key\nefgh;random-key\n",
 		},
 		{
 			name:       "file name from the template",
@@ -136,13 +137,18 @@ func TestWriter_Write(t *testing.T) {
 			events: usageEvents(), wantSuffix: parquetSuffix, wantFormat: formatParquet,
 		},
 		{
-			name: "json of usage records", events: usageEvents(), wantSuffix: ".json", wantLines: 2, wantFormat: formatJSON,
+			name:       "json of usage records",
+			events:     usageEvents(),
+			wantSuffix: ".json",
+			wantLines:  2,
+			wantFormat: formatJSON,
 		},
 		{
 			name: "csv of usage records", set: settings{
-				Format: formatCSV, CsvTemplate: "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowEnd}}\n",
+				Format:      formatCSV,
+				CsvTemplate: "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowEnd}}\n",
 			},
-			events: usageEvents(), wantSuffix: ".csv", wantFormat: formatCSV,
+			events: usageEvents(), wantSuffix: suffixCSV, wantFormat: formatCSV,
 			wantContent: "usage;tenant;flag-a;5;2026-12-09T10:00:42.000Z;2026-12-09T10:01:00.000Z\n" +
 				"usage;tenant;flag-b;1;2026-12-09T10:00:03.000Z;2026-12-09T10:01:00.000Z\n",
 		},
@@ -310,13 +316,13 @@ func TestWriter_Write_ParquetUsageRoundTrip(t *testing.T) {
 
 	defer func() { _ = file.Close() }()
 
-	pr, err := reader.NewParquetReader(file, new(exporter.UsageEvent), 1)
+	rows, err := reader.NewParquetReader(file, new(exporter.UsageEvent), 1)
 	require.NoError(t, err)
 
-	defer pr.ReadStop()
+	defer rows.ReadStop()
 
-	got := make([]exporter.UsageEvent, int(pr.GetNumRows()))
-	require.NoError(t, pr.Read(&got))
+	got := make([]exporter.UsageEvent, int(rows.GetNumRows()))
+	require.NoError(t, rows.Read(&got))
 
 	want := make([]exporter.UsageEvent, 0, len(usageEvents()))
 	for _, event := range usageEvents() {

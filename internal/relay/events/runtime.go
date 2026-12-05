@@ -26,6 +26,13 @@ type RuntimeConfig struct {
 	After func(time.Duration) <-chan time.Time
 	Now   func() time.Time
 	Rand  func() float64
+	// Usage is the ledger of the per-flag usage counters. The runtime turns it on while an exporter takes usage
+	// records, ends a window at every flush interval of those exporters and hands one record for each used flag to
+	// them. Nil: no usage records.
+	Usage *usage.Ledger
+	// UsageTicks ends a usage window at each value received, instead of the flush interval of the exporters: the
+	// clock of the windows for a test. Nil keeps the interval.
+	UsageTicks <-chan time.Time
 	// ExporterDrainContext and NotifierDrainContext replace the drain deadline of each side, see
 	// [DispatcherConfig.DrainContext].
 	ExporterDrainContext DrainContextFunc
@@ -40,28 +47,21 @@ type RuntimeConfig struct {
 	NotifierQueueSize int
 	// DrainTimeout is the deadline of the drain of what a reload replaces or removes, for an exporter that sets none.
 	DrainTimeout time.Duration
-	// Usage is the ledger of the per-flag usage counters. The runtime turns it on while an exporter takes usage
-	// records, ends a window at every flush interval of those exporters and hands one record for each used flag to
-	// them. Nil: no usage records.
-	Usage *usage.Ledger
-	// UsageTicks ends a usage window at each value received, instead of the flush interval of the exporters: the
-	// clock of the windows for a test. Nil keeps the interval.
-	UsageTicks <-chan time.Time
 }
 
 // Runtime is the dispatcher and the notification worker under one lifecycle.
 type Runtime struct {
 	Dispatcher    *Dispatcher
 	Notifications *Notifications
-	builder       Builder
 	usage         *UsageEmitter
+	builder       Builder
 	// reloadMu serialises the reloads.
 	reloadMu sync.Mutex
 }
 
 // NewRuntime returns a runtime with no exporter and no notifier.
 func NewRuntime(cfg *RuntimeConfig) *Runtime {
-	rt := &Runtime{
+	runtime := &Runtime{
 		builder: cfg.Builder,
 		Dispatcher: NewDispatcher(&DispatcherConfig{
 			Logger: cfg.Logger, NewManager: cfg.NewManager, Builder: cfg.Builder, QueueSize: cfg.QueueSize,
@@ -75,12 +75,13 @@ func NewRuntime(cfg *RuntimeConfig) *Runtime {
 	}
 
 	if cfg.Usage != nil {
-		rt.usage = NewUsageEmitter(&UsageEmitterConfig{
-			Ledger: cfg.Usage, Collect: rt.Dispatcher.Collect, Now: cfg.Now, Ticks: cfg.UsageTicks, Logger: cfg.Logger,
+		runtime.usage = NewUsageEmitter(&UsageEmitterConfig{
+			Ledger: cfg.Usage, Collect: runtime.Dispatcher.Collect, Now: cfg.Now, Ticks: cfg.UsageTicks,
+			Logger: cfg.Logger,
 		})
 	}
 
-	return rt
+	return runtime
 }
 
 // Start starts the dispatcher and the consumer of the changes channel (nil for none). The end of ctx shuts both
@@ -179,50 +180,21 @@ func (r *Runtime) DrainWindow() time.Duration {
 	return max(r.Dispatcher.longestDrain(), r.Notifications.cfg.DrainTimeout)
 }
 
-// endUsage ends the last usage window before the exporters drain: the counts of the answers served since the last
-// tick are records in the queue by the time the dispatcher stops taking events. Called again it finds nothing new.
-func (r *Runtime) endUsage() {
-	if r.usage != nil {
-		r.usage.Stop()
-	}
-}
-
-// syncUsage turns the counters on while an exporter takes usage records, and sets the window to the shortest flush
-// interval of those exporters.
-func (r *Runtime) syncUsage(defs []ExporterDef) {
-	if r.usage == nil {
-		return
-	}
-
-	window := time.Duration(0)
-
-	for i := range defs {
-		if defs[i].EventType != EventTypeUsage {
-			continue
-		}
-
-		every := cmp.Or(defs[i].Config.FlushInterval, DefaultUsageWindow)
-		window = cmp.Or(min(window, every), every)
-	}
-
-	r.usage.SetWindow(window)
-}
-
 // Status returns the snapshot of the dispatcher and the notifications.
 func (r *Runtime) Status() Status {
-	st := r.Dispatcher.Status()
-	st.Notifiers = r.Notifications.Status().Notifiers
+	status := r.Dispatcher.Status()
+	status.Notifiers = r.Notifications.Status().Notifiers
 
 	if r.usage != nil {
 		if stats := r.usage.Stats(); stats.Enabled {
-			st.Usage = UsageStatus{
+			status.Usage = UsageStatus{
 				Flags: stats.Flags, Pending: stats.Pending, Windows: stats.Drains, Queued: stats.Queued,
 				Deferred: stats.Deferred,
 			}
 		}
 	}
 
-	return st
+	return status
 }
 
 // swapped is what the swap of both sides gives: the report so far and what left, to wait for.
@@ -284,4 +256,33 @@ func (r *Runtime) swapBoth(ctx context.Context, expDefs []ExporterDef, notDefs [
 	out.report.Notifiers, out.leavingNotifiers = r.Notifications.swapSetLocked(ctx, notDefs)
 
 	return out, nil
+}
+
+// endUsage ends the last usage window before the exporters drain: the counts of the answers served since the last
+// tick are records in the queue by the time the dispatcher stops taking events. Called again it finds nothing new.
+func (r *Runtime) endUsage() {
+	if r.usage != nil {
+		r.usage.Stop()
+	}
+}
+
+// syncUsage turns the counters on while an exporter takes usage records, and sets the window to the shortest flush
+// interval of those exporters.
+func (r *Runtime) syncUsage(defs []ExporterDef) {
+	if r.usage == nil {
+		return
+	}
+
+	window := time.Duration(0)
+
+	for i := range defs {
+		if defs[i].EventType != EventTypeUsage {
+			continue
+		}
+
+		every := cmp.Or(defs[i].Config.FlushInterval, DefaultUsageWindow)
+		window = cmp.Or(min(window, every), every)
+	}
+
+	r.usage.SetWindow(window)
 }

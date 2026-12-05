@@ -267,11 +267,11 @@ func (d *Dispatcher) swap(next *dispatchState) {
 
 		for _, inst := range next.active {
 			switch inst.eventType {
-			case EventTypeTracking:
+			case kindTracking:
 				tracking++
-			case EventTypeUsage:
+			case kindUsage:
 				usage++
-			default:
+			case kindFeature:
 				feature++
 			}
 		}

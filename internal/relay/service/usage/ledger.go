@@ -19,8 +19,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
-// listSeen is the number of distinct flags of a request list that are kept on the stack to skip a flag named twice.
-const listSeen = 32
+// seenWords is the size, in words of 64 bits, of the bit set on the stack that skips a flag a request list names twice:
+// it holds flag sets of up to 4096 flags; a larger one makes its own.
+const seenWords = 64
+
+// wordBits is the number of bits of a word of the bit set.
+const wordBits = 64
 
 type slotKey struct {
 	set  string
@@ -60,27 +64,34 @@ type Ledger struct {
 	deferred atomic.Int64
 }
 
-// NewLedger returns a ledger, disabled. now is the clock of the instants (nil is [clock.Now]); the first window starts
-// at its first reading.
+// NewLedger returns a ledger, disabled. now is the clock of the instants (nil is [clock.Now]); it is not read before
+// the counting is turned on, and the first window starts then.
 func NewLedger(now func() time.Time) *Ledger {
 	if now == nil {
 		now = clock.Now
 	}
 
 	return &Ledger{
-		now:         now,
-		slots:       make(map[slotKey]*slot),
-		sets:        make(map[*Set]struct{}),
-		windowStart: now().UTC(),
+		now:   now,
+		slots: make(map[slotKey]*slot),
+		sets:  make(map[*Set]struct{}),
 	}
 }
 
 // SetEnabled turns the counting on or off: it is on while an exporter takes usage records. Off, a request costs one
 // load of a flag and nothing is counted.
-func (l *Ledger) SetEnabled(on bool) {
-	if l != nil {
-		l.enabled.Store(on)
+func (l *Ledger) SetEnabled(enable bool) {
+	if l == nil {
+		return
 	}
+
+	if enable && !l.enabled.Load() {
+		l.mu.Lock()
+		l.windowStart = l.now().UTC()
+		l.mu.Unlock()
+	}
+
+	l.enabled.Store(enable)
 }
 
 // Enabled reports whether the ledger counts.
@@ -90,9 +101,10 @@ func (l *Ledger) Enabled() bool { return l != nil && l.enabled.Load() }
 // immutable: many requests read it at once. A nil set counts nothing.
 type Set struct {
 	ledger *Ledger
-	slots  map[string]*slot
-	name   string
-	list   []*slot
+	// index is the position of each flag in list.
+	index map[string]int
+	name  string
+	list  []*slot
 	// all counts the answers that held every flag of the set: a drain adds it to the counter of each flag, so that the
 	// cost of counting a whole flag set does not depend on its size. allLast is the instant of the latest.
 	all     atomic.Int64
@@ -109,13 +121,13 @@ func (l *Ledger) Retain(name string, size int, keys iter.Seq[string]) *Set {
 		return nil
 	}
 
-	set := &Set{ledger: l, name: name, slots: make(map[string]*slot, max(size, 0)), list: make([]*slot, 0, max(size, 0))}
+	set := &Set{ledger: l, name: name, index: make(map[string]int, max(size, 0)), list: make([]*slot, 0, max(size, 0))}
 
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	for flag := range keys {
-		if _, again := set.slots[flag]; again {
+		if _, again := set.index[flag]; again {
 			continue
 		}
 
@@ -129,7 +141,7 @@ func (l *Ledger) Retain(name string, size int, keys iter.Seq[string]) *Set {
 
 		held.refs++
 		held.idle = false
-		set.slots[flag] = held
+		set.index[flag] = len(set.list)
 		set.list = append(set.list, held)
 	}
 
@@ -145,33 +157,24 @@ func (s *Set) Release() {
 		return
 	}
 
-	l := s.ledger
+	ledger := s.ledger
 
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	ledger.mu.Lock()
+	defer ledger.mu.Unlock()
 
 	for _, held := range s.list {
 		held.refs--
 	}
 
-	if l.enabled.Load() {
+	if ledger.enabled.Load() {
 		// the next drain folds what the set counted as a whole
 		return
 	}
 
 	// nothing is counted while the ledger is off, so nothing waits for a fold
 	s.gone.Store(true)
-	delete(l.sets, s)
-	l.pruneUnheld(s)
-}
-
-// pruneUnheld drops the slots of a released set that nobody holds and that hold no count.
-func (l *Ledger) pruneUnheld(s *Set) {
-	for _, held := range s.list {
-		if held.refs == 0 && held.count.Load() == 0 {
-			delete(l.slots, held.key)
-		}
-	}
+	delete(ledger.sets, s)
+	ledger.pruneUnheld(s)
 }
 
 // Len is the number of flags of the set.
@@ -189,7 +192,7 @@ func (s *Set) Holds(flag string) bool {
 		return false
 	}
 
-	_, ok := s.slots[flag]
+	_, ok := s.index[flag]
 
 	return ok
 }
@@ -201,13 +204,13 @@ func (s *Set) Count(flag string) bool {
 		return false
 	}
 
-	held, ok := s.slots[flag]
+	pos, ok := s.index[flag]
 	if !ok {
 		return false
 	}
 
 	if s.ledger.enabled.Load() {
-		s.hit(held, s.ledger.now().UnixNano())
+		s.hit(s.list[pos], s.ledger.now().UnixNano())
 	}
 
 	return true
@@ -229,42 +232,29 @@ func (s *Set) CountList(flags []string) {
 
 	now := s.ledger.now().UnixNano()
 
-	var stack [listSeen]*slot
+	// one bit for each flag of the set marks the flags of the list that were counted: no allocation for a flag set of up
+	// to 4096 flags, whatever the length of the list
+	var stack [seenWords]uint64
 
-	seen := stack[:0]
-
-	var spill map[*slot]struct{}
+	seen := stack[:]
+	if words := (len(s.list) + wordBits - 1) / wordBits; words > len(seen) {
+		seen = make([]uint64, words)
+	}
 
 	for _, flag := range flags {
-		held, ok := s.slots[flag]
+		pos, ok := s.index[flag]
 		if !ok {
 			continue
 		}
 
-		if spill != nil {
-			if _, dup := spill[held]; dup {
-				continue
-			}
-
-			spill[held] = struct{}{}
-		} else {
-			if slices.Contains(seen, held) {
-				continue
-			}
-
-			if len(seen) == cap(seen) {
-				spill = make(map[*slot]struct{}, 2*len(seen))
-				for _, earlier := range seen {
-					spill[earlier] = struct{}{}
-				}
-
-				spill[held] = struct{}{}
-			} else {
-				seen = append(seen, held)
-			}
+		word, bit := pos/wordBits, uint64(1)<<(pos%wordBits)
+		if seen[word]&bit != 0 {
+			continue
 		}
 
-		s.hit(held, now)
+		seen[word] |= bit
+
+		s.hit(s.list[pos], now)
 	}
 }
 
@@ -293,55 +283,6 @@ func (s *Set) hit(held *slot, now int64) {
 	}
 }
 
-// revive puts a slot back in the table after a drain took it out while a request still counted on it.
-func (l *Ledger) revive(held *slot) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	l.reviveLocked(held)
-}
-
-func (l *Ledger) reviveLocked(held *slot) {
-	if held.pruned.Load() {
-		if _, ok := l.slots[held.key]; !ok {
-			l.slots[held.key] = held
-		}
-
-		held.pruned.Store(false)
-	}
-
-	held.idle = false
-}
-
-// foldLate adds what a set counted as a whole after its last fold to the flags of the set.
-func (l *Ledger) foldLate(s *Set) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	l.fold(s)
-}
-
-// fold adds the count of whole answers of the set to every flag of it, and starts that count again. The ledger lock
-// is held.
-func (l *Ledger) fold(s *Set) {
-	n := s.all.Swap(0)
-	if n == 0 {
-		return
-	}
-
-	last := s.allLast.Load()
-
-	for _, held := range s.list {
-		held.count.Add(n)
-
-		if held.last.Load() < last {
-			held.last.Store(last)
-		}
-
-		l.reviveLocked(held)
-	}
-}
-
 // Record is the use of one flag in one window.
 type Record struct {
 	Last    time.Time
@@ -352,7 +293,7 @@ type Record struct {
 }
 
 // Event is the usage record for the exporters: the window of the record ends at end.
-func (r Record) Event(end time.Time) *exporter.UsageEvent {
+func (r *Record) Event(end time.Time) *exporter.UsageEvent {
 	return exporter.NewUsageEvent(r.FlagSet, r.Key, r.Count, r.Last, r.Start, end)
 }
 
@@ -415,34 +356,9 @@ func (l *Ledger) Drain(end time.Time) []Record {
 	return out
 }
 
-// retire drops the slot of a flag that no set holds and that was not used for a whole window. The window of grace
-// lets a request that began before the reload finish counting on it.
-func (l *Ledger) retire(key slotKey, held *slot) {
-	if held.refs > 0 {
-		return
-	}
-
-	if !held.idle {
-		held.idle = true
-
-		return
-	}
-
-	held.pruned.Store(true)
-
-	// an answer that was counted after the check above keeps the slot
-	if held.count.Load() != 0 {
-		held.pruned.Store(false)
-
-		return
-	}
-
-	delete(l.slots, key)
-}
-
 // Defer gives the record of a refused export back: its count is carried into the next window, and so is the start of
 // its window. The memory is the one of the flag, no matter how many windows are refused.
-func (l *Ledger) Defer(rec Record) {
+func (l *Ledger) Defer(rec *Record) {
 	if l == nil {
 		return
 	}
@@ -472,14 +388,14 @@ func (l *Ledger) Defer(rec Record) {
 	l.deferred.Add(1)
 }
 
-// Ended closes a window: n is the number of its records that the exporters took. It is the last step of a window, after
-// the records were handed over and the refused ones given back with [Ledger.Defer].
-func (l *Ledger) Ended(n int) {
+// Ended closes a window: taken is the number of its records that the exporters took. It is the last step of a window,
+// after the records were handed over and the refused ones given back with [Ledger.Defer].
+func (l *Ledger) Ended(taken int) {
 	if l == nil {
 		return
 	}
 
-	l.queued.Add(int64(max(n, 0)))
+	l.queued.Add(int64(max(taken, 0)))
 	l.drains.Add(1)
 }
 
@@ -529,4 +445,87 @@ func (l *Ledger) Stats() Stats {
 	}
 
 	return out
+}
+
+// pruneUnheld drops the slots of a released set that nobody holds and that hold no count.
+func (l *Ledger) pruneUnheld(s *Set) {
+	for _, held := range s.list {
+		if held.refs == 0 && held.count.Load() == 0 {
+			delete(l.slots, held.key)
+		}
+	}
+}
+
+// revive puts a slot back in the table after a drain took it out while a request still counted on it.
+func (l *Ledger) revive(held *slot) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.reviveLocked(held)
+}
+
+func (l *Ledger) reviveLocked(held *slot) {
+	if held.pruned.Load() {
+		if _, ok := l.slots[held.key]; !ok {
+			l.slots[held.key] = held
+		}
+
+		held.pruned.Store(false)
+	}
+
+	held.idle = false
+}
+
+// foldLate adds what a set counted as a whole after its last fold to the flags of the set.
+func (l *Ledger) foldLate(s *Set) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.fold(s)
+}
+
+// fold adds the count of whole answers of the set to every flag of it, and starts that count again. The ledger lock
+// is held.
+func (l *Ledger) fold(set *Set) {
+	whole := set.all.Swap(0)
+	if whole == 0 {
+		return
+	}
+
+	last := set.allLast.Load()
+
+	for _, held := range set.list {
+		held.count.Add(whole)
+
+		if held.last.Load() < last {
+			held.last.Store(last)
+		}
+
+		l.reviveLocked(held)
+	}
+}
+
+// retire drops the slot of a flag that no set holds and that was not used for a whole window. The window of grace
+// lets a request that began before the reload finish counting on it.
+func (l *Ledger) retire(key slotKey, held *slot) {
+	if held.refs > 0 {
+		return
+	}
+
+	if !held.idle {
+		held.idle = true
+
+		return
+	}
+
+	held.pruned.Store(true)
+
+	// an answer that was counted after the check above keeps the slot
+	if held.count.Load() != 0 {
+		held.pruned.Store(false)
+
+		return
+	}
+
+	delete(l.slots, key)
 }

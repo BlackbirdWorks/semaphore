@@ -81,11 +81,11 @@ func (u *UsageEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error)
 	var buf bytes.Buffer
 
 	err := csvTemplate.Execute(&buf, struct {
-		UsageEvent
+		*UsageEvent
 
 		FormattedDate string
 	}{
-		UsageEvent:    *u,
+		UsageEvent:    u,
 		FormattedDate: time.Unix(u.GetCreationDate(), 0).UTC().Format(time.RFC3339),
 	})
 	if err != nil {

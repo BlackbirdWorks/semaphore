@@ -146,26 +146,32 @@ func (b Builder) Exporters(ctx context.Context, specs Specs) ([]ExporterDef, err
 	return defs, nil
 }
 
-func (b Builder) exporter(
-	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
-) (ExporterDef, error) {
-	if exp.EventType != "" && exp.EventType != EventTypeFeature &&
-		exp.EventType != EventTypeTracking && exp.EventType != EventTypeUsage {
-		return ExporterDef{}, fmt.Errorf("%w: eventType %q", ErrUnsupportedEventType, exp.EventType)
-	}
-
-	// the OpenTelemetry exporter makes one span of each evaluation: it has nothing to make of a count
-	if exp.EventType == EventTypeUsage && exp.Kind == bootstrap.ExporterOTel {
-		return ExporterDef{}, fmt.Errorf("%w: eventType %q is not taken by the %s exporter",
-			ErrUnsupportedEventType, exp.EventType, exp.Kind)
+// checkEventType checks the event type of an entry, and the templates that read the fields of its events.
+func checkEventType(exp *bootstrap.Exporter) error {
+	switch exp.EventType {
+	case "", EventTypeFeature, EventTypeTracking:
+	case EventTypeUsage:
+		// the OpenTelemetry exporter makes one span of each evaluation: it has nothing to make of a count
+		if exp.Kind == bootstrap.ExporterOTel {
+			return fmt.Errorf("%w: eventType %q is not taken by the %s exporter",
+				ErrUnsupportedEventType, exp.EventType, exp.Kind)
+		}
+	default:
+		return fmt.Errorf("%w: eventType %q", ErrUnsupportedEventType, exp.EventType)
 	}
 
 	err := checkTemplate("csvTemplate", exp.CsvTemplate, exp.EventType)
 	if err != nil {
-		return ExporterDef{}, err
+		return err
 	}
 
-	err = checkTemplate("logFormat", exp.LogFormat, exp.EventType)
+	return checkTemplate("logFormat", exp.LogFormat, exp.EventType)
+}
+
+func (b Builder) exporter(
+	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
+) (ExporterDef, error) {
+	err := checkEventType(exp)
 	if err != nil {
 		return ExporterDef{}, err
 	}

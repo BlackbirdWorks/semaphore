@@ -591,8 +591,8 @@ func (v *view) attach(metrics *metric.Metrics, before *viewsByName) {
 	}
 }
 
-// attachUsage resolves the usage counters of the flags of the view, once. The counters are the ledger's, shared by every
-// generation of the flag set that holds the flag, so a count survives a reload.
+// attachUsage resolves the usage counters of the flags of the view, once. The counters are the ledger's, shared by
+// every generation of the flag set that holds the flag, so a count survives a reload.
 func (v *view) attachUsage(ledger *usage.Ledger) {
 	if ledger == nil || v.usage.Load() != nil {
 		return

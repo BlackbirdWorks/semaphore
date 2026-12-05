@@ -2,6 +2,7 @@ package corehttp_test
 
 import (
 	"context"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
@@ -13,8 +14,6 @@ import (
 	"testing"
 	"time"
 
-	jsonv2 "encoding/json/v2"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -23,18 +22,43 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-var usageEpoch = time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC)
+// usageEpoch() is the start of the first window of the tests.
+func usageEpoch() time.Time { return time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC) }
 
-// flushLine is the flushInterval of the exporter of usage records, as the end of its entry.
-func (o *usageOptions) flushLine() string {
-	if o.flushInterval == "" {
+// The keys of the records of the flags of a flag set called tenant.
+const (
+	keyFlag0 = "tenant/flag-0"
+	keyFlag1 = "tenant/flag-1"
+	keyFlag2 = "tenant/flag-2"
+	keyFlag3 = "tenant/flag-3"
+)
+
+// exporters is the entry of the exporter of usage records, as lines of the exporters block; none for no options.
+func (o *usageOptions) exporters() string {
+	if o == nil {
 		return ""
 	}
 
-	return ", flushInterval: " + o.flushInterval
+	line := "  usage: {kind: log, eventType: usage"
+	if o.flushInterval != "" {
+		line += ", flushInterval: " + o.flushInterval
+	}
+
+	return line + "}\n"
+}
+
+// tune sets the clock and the ticks of the windows in the dependencies of the core; nothing for no options.
+func (o *usageOptions) tune(deps *relaycore.Deps) {
+	if o == nil {
+		return
+	}
+
+	deps.Now = o.now
+	deps.UsageTicks = o.ticks
 }
 
 // usageRecorder is the exporter manager of the usage records: it keeps the records it is given.
@@ -62,8 +86,8 @@ type usageClock struct{ ns atomic.Int64 }
 
 func (c *usageClock) Now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
 
-// at sets the clock to the epoch of the tests plus d.
-func (c *usageClock) at(d time.Duration) { c.ns.Store(usageEpoch.Add(d).UnixNano()) }
+// at sets the clock to the epoch of the tests plus offset.
+func (c *usageClock) at(offset time.Duration) { c.ns.Store(usageEpoch().Add(offset).UnixNano()) }
 
 // usageRig is a rig whose core has an exporter of usage records, a clock the test sets and windows the test ends.
 type usageRig struct {
@@ -91,40 +115,45 @@ func newUsageRigWith(tb testing.TB, opts *v2Options) *usageRig {
 	return &usageRig{v2: newV2With(tb, opts), clk: clk, ticks: ticks}
 }
 
-// endWindow ends the window at the epoch plus d and returns the records it made, by flag set and key. want is the
+// endWindow ends the window at the epoch plus offset and returns the records it made, by flag set and key. want is the
 // number of records the window must hand to the exporters.
-func (u *usageRig) endWindow(tb testing.TB, d time.Duration, want int) map[string]*exporter.UsageEvent {
+func (u *usageRig) endWindow(tb testing.TB, offset time.Duration, want int) map[string]*exporter.UsageEvent {
 	tb.Helper()
 
 	before := u.core.Usage().Stats()
 
-	u.clk.at(d)
+	u.clk.at(offset)
 
 	select {
-	case u.ticks <- usageEpoch.Add(d):
+	case u.ticks <- usageEpoch().Add(offset):
 	case <-time.After(waitBound):
 		require.FailNow(tb, "the window did not end")
 	}
 
-	require.Eventually(tb, func() bool { return u.core.Usage().Stats().Drains > before.Drains }, waitBound, time.Millisecond)
+	require.Eventually(
+		tb,
+		func() bool { return u.core.Usage().Stats().Drains > before.Drains },
+		waitBound,
+		time.Millisecond,
+	)
 
 	assert.Equal(tb, int64(want), u.core.Usage().Stats().Queued-before.Queued, "the records handed to the exporters")
 
 	return u.receive(tb, want)
 }
 
-// receive waits for n records at the exporter.
-func (u *usageRig) receive(tb testing.TB, n int) map[string]*exporter.UsageEvent {
+// receive waits for count records at the exporter.
+func (u *usageRig) receive(tb testing.TB, count int) map[string]*exporter.UsageEvent {
 	tb.Helper()
 
-	out := make(map[string]*exporter.UsageEvent, n)
+	out := make(map[string]*exporter.UsageEvent, count)
 
-	for range n {
+	for range count {
 		select {
 		case record := <-u.usage.got:
 			out[record.FlagSet+"/"+record.Key] = record
 		case <-time.After(waitBound):
-			require.FailNow(tb, "a usage record did not reach the exporter", "got %d of %d", len(out), n)
+			require.FailNow(tb, "a usage record did not reach the exporter", "got %d of %d", len(out), count)
 		}
 	}
 
@@ -207,9 +236,9 @@ func TestUsage_NotModifiedAnswersCountEveryFlag(t *testing.T) {
 	tag := header.Get("ETag")
 
 	first := rig.endWindow(t, time.Minute, 3)
-	assert.Equal(t, map[string]int64{"tenant/flag-0": 1, "tenant/flag-2": 1, "tenant/flag-4": 1}, recordCounts(first))
+	assert.Equal(t, map[string]int64{keyFlag0: 1, keyFlag2: 1, "tenant/flag-4": 1}, recordCounts(first))
 	assert.Equal(t, [3]string{"2026-12-09T10:00:01.000Z", "2026-12-09T10:00:00.000Z", "2026-12-09T10:01:00.000Z"},
-		windowOf(first["tenant/flag-0"]))
+		windowOf(first[keyFlag0]))
 
 	// a client that only gets 304: five requests, none evaluates a flag
 	answers, evaluations := bulkAnswers(t, rig.v2), bulkCount(t, rig.v2)
@@ -225,7 +254,7 @@ func TestUsage_NotModifiedAnswersCountEveryFlag(t *testing.T) {
 	assert.InDelta(t, evaluations, bulkCount(t, rig.v2), 0, "no flag was evaluated for the 304")
 
 	second := rig.endWindow(t, 2*time.Minute, 3)
-	assert.Equal(t, map[string]int64{"tenant/flag-0": 5, "tenant/flag-2": 5, "tenant/flag-4": 5}, recordCounts(second))
+	assert.Equal(t, map[string]int64{keyFlag0: 5, keyFlag2: 5, "tenant/flag-4": 5}, recordCounts(second))
 
 	for key, record := range second {
 		assert.Equal(t, [3]string{"2026-12-09T10:01:14.000Z", "2026-12-09T10:01:00.000Z", "2026-12-09T10:02:00.000Z"},
@@ -289,9 +318,9 @@ func prefixed(prefix string, keys []string) []string {
 	return out
 }
 
-func manyNames(n int) []string {
-	out := make([]string, 0, n+3)
-	for i := range n {
+func manyNames(count int) []string {
+	out := make([]string, 0, count+3)
+	for i := range count {
 		out = append(out, fmt.Sprintf("flag-%d", i))
 	}
 
@@ -340,70 +369,89 @@ func TestUsage_EveryRouteCountsEveryServedFlag(t *testing.T) {
 		{
 			name: "single OFREP evaluations", wantFeatureEvent: 3, // flag-0 twice and the event of the missing flag
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				assert.Equal(t, http.StatusOK, rig.single(t, "flag-0"))
 				assert.Equal(t, http.StatusOK, rig.single(t, "flag-0"))
 				assert.Equal(t, http.StatusOK, rig.single(t, "flag-3"), "a flag with trackEvents false")
 				assert.Equal(t, http.StatusNotFound, rig.single(t, "no-such-flag"))
 			},
-			want: map[string]int64{"tenant/flag-0": 2, "tenant/flag-3": 1},
+			want: map[string]int64{keyFlag0: 2, keyFlag3: 1},
 		},
 		{
 			name: "single evaluation of a flag with trackEvents false", wantFeatureEvent: 0,
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				assert.Equal(t, http.StatusOK, rig.single(t, "flag-2"))
 			},
-			want: map[string]int64{"tenant/flag-2": 1},
+			want: map[string]int64{keyFlag2: 1},
 		},
 		{
 			name: "legacy evaluations", wantFeatureEvent: 2, // flag-1 and the event of the missing flag
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				rig.eval(t, "flag-1")
 				rig.eval(t, "flag-2")
 				rig.eval(t, "flag-2")
 				rig.eval(t, "no-such-flag")
 			},
-			want: map[string]int64{"tenant/flag-1": 1, "tenant/flag-2": 2},
+			want: map[string]int64{keyFlag1: 1, keyFlag2: 2},
 		},
 		{
 			name: "bulk 200 with a list",
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				status, _, _ := bulkPost(t, rig.v2, tenantKey, bulkList("flag-0", "flag-3", "nope"), "")
 				assert.Equal(t, http.StatusOK, status)
 			},
-			want: map[string]int64{"tenant/flag-0": 1, "tenant/flag-3": 1},
+			want: map[string]int64{keyFlag0: 1, keyFlag3: 1},
 		},
 		{
 			name: "bulk 200 without a list",
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				status, _, _ := bulkPost(t, rig.v2, tenantKey, plainBody, "")
 				assert.Equal(t, http.StatusOK, status)
 			},
-			want: map[string]int64{"tenant/flag-0": 1, "tenant/flag-1": 1, "tenant/flag-2": 1, "tenant/flag-3": 1},
+			want: map[string]int64{keyFlag0: 1, keyFlag1: 1, keyFlag2: 1, keyFlag3: 1},
 		},
 		{
 			name: "all flags without a list",
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				rig.allFlags(t, `{"evaluationContext":{"key":"u"}}`)
 				rig.allFlags(t, `{"evaluationContext":{"key":"u"}}`)
 			},
-			want: map[string]int64{"tenant/flag-0": 2, "tenant/flag-1": 2, "tenant/flag-2": 2, "tenant/flag-3": 2},
+			want: map[string]int64{keyFlag0: 2, keyFlag1: 2, keyFlag2: 2, keyFlag3: 2},
 		},
 		{
 			name: "all flags with a list",
 			run: func(t *testing.T, rig *usageRig) {
-				rig.allFlags(t, `{"evaluationContext":{"key":"u","custom":{"semaphore":{"flagList":["flag-2","nope","flag-2"]}}}}`)
+				t.Helper()
+
+				rig.allFlags(
+					t,
+					`{"evaluationContext":{"key":"u","custom":{"semaphore":{"flagList":["flag-2","nope","flag-2"]}}}}`,
+				)
 			},
-			want: map[string]int64{"tenant/flag-2": 1},
+			want: map[string]int64{keyFlag2: 1},
 		},
 		{
 			name: "every route together", wantFeatureEvent: 1,
 			run: func(t *testing.T, rig *usageRig) {
+				t.Helper()
+
 				rig.single(t, "flag-0")
 				rig.eval(t, "flag-3")
 				rig.allFlags(t, `{"evaluationContext":{"key":"u"}}`)
 				bulkPost(t, rig.v2, tenantKey, bulkList("flag-1"), "")
 			},
-			want: map[string]int64{"tenant/flag-0": 2, "tenant/flag-1": 2, "tenant/flag-2": 1, "tenant/flag-3": 2},
+			want: map[string]int64{keyFlag0: 2, keyFlag1: 2, keyFlag2: 1, keyFlag3: 2},
 		},
 	}
 
@@ -442,11 +490,17 @@ func TestUsage_FlagSetsCountApart(t *testing.T) {
 
 	bulkPost(t, rig.v2, otherKey, bulkList("flag-0", "flag-1"), "")
 
-	status, _, _ := do(t, http.MethodPost, rig.url+pathOFREPBulk, bulkList("flag-1"), http.Header{contentType: {applicationJSON}})
+	status, _, _ := do(
+		t,
+		http.MethodPost,
+		rig.url+pathOFREPBulk,
+		bulkList("flag-1"),
+		http.Header{contentType: {applicationJSON}},
+	)
 	require.Equal(t, http.StatusOK, status, "no key: the public flags")
 
 	assert.Equal(t, map[string]int64{
-		"tenant/flag-0": 3, "other/flag-0": 1, "other/flag-1": 1, flagruntime.PublicName + "/flag-1": 1,
+		keyFlag0: 3, "other/flag-0": 1, "other/flag-1": 1, flagruntime.PublicName + "/flag-1": 1,
 	}, recordCounts(rig.endWindow(t, time.Minute, 4)))
 }
 
@@ -473,7 +527,7 @@ func TestUsage_ReloadBetweenRequests(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rig.single(t, "flag-1"), "the flag is gone")
 
 	got := rig.endWindow(t, time.Minute, 3)
-	assert.Equal(t, map[string]int64{"tenant/flag-0": 2, "tenant/flag-1": 2, "tenant/flag-9": 2}, recordCounts(got),
+	assert.Equal(t, map[string]int64{keyFlag0: 2, keyFlag1: 2, "tenant/flag-9": 2}, recordCounts(got),
 		"the removed flag has its count, once")
 
 	// the removed flags leave the ledger after a window of grace; the flags of the generation stay
@@ -490,7 +544,11 @@ func TestUsage_ReloadBetweenRequests(t *testing.T) {
 
 	rig.single(t, "flag-9")
 
-	assert.Equal(t, map[string]int64{"tenant/flag-9": 1, "renamed/flag-9": 1}, recordCounts(rig.endWindow(t, 4*time.Minute, 2)))
+	assert.Equal(
+		t,
+		map[string]int64{"tenant/flag-9": 1, "renamed/flag-9": 1},
+		recordCounts(rig.endWindow(t, 4*time.Minute, 2)),
+	)
 }
 
 // A graceful shutdown ends the last window: the answers since the last tick are exported before the exporters drain.
@@ -512,7 +570,7 @@ func TestUsage_ShutdownFlushesPendingCounts(t *testing.T) {
 	require.NoError(t, err)
 
 	got := rig.receive(t, 3)
-	assert.Equal(t, map[string]int64{"tenant/flag-0": 2, "tenant/flag-1": 1, "tenant/flag-2": 1}, recordCounts(got))
+	assert.Equal(t, map[string]int64{keyFlag0: 2, keyFlag1: 1, keyFlag2: 1}, recordCounts(got))
 
 	for _, record := range got {
 		assert.Equal(t, "2026-12-09T10:00:45.000Z", record.WindowEnd)
@@ -538,6 +596,42 @@ func TestUsage_WithoutAnExporter(t *testing.T) {
 	assert.Zero(t, rig.core.Status().Events.Usage)
 }
 
+// serveMixed sends the request of one of the three kinds through the handler of the rig, without a socket: a bulk
+// request that holds the tag, a request for every flag, a single evaluation.
+func (u *usageRig) serveMixed(tb testing.TB, kind int, list, tag string) {
+	tb.Helper()
+
+	path, body, headers := pathOFREPBulk, list, keyHeader(tenantKey)
+
+	switch kind {
+	case 0:
+		headers.Set("If-None-Match", tag)
+	case 1:
+		path, body = pathAllFlags, `{"evaluationContext":{"key":"u"}}`
+	default:
+		path, body = pathOFREPOne+"flag-2", userCtx
+	}
+
+	req := httptest.NewRequestWithContext(tb.Context(), http.MethodPost, path, strings.NewReader(body))
+	maps.Copy(req.Header, headers)
+
+	rec := httptest.NewRecorder()
+	u.handler.ServeHTTP(rec, req)
+	assert.Contains(tb, []int{http.StatusOK, http.StatusNotModified}, rec.Code)
+}
+
+// addMixed adds what a request of the kind of serveMixed counts: the two flags of the list, every flag, or one flag.
+func addMixed(want map[string]int64, kind int) {
+	if kind != 2 {
+		want[keyFlag0]++
+		want[keyFlag1]++
+	}
+
+	if kind != 0 {
+		want[keyFlag2]++
+	}
+}
+
 // Many requests of every route while windows end: the counts of all the windows add up to the number of answers times
 // the flags of each, with none lost and none counted twice across the swap of the counters.
 func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
@@ -546,6 +640,7 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	const (
 		workers  = 6
 		requests = 120
+		kinds    = 3
 	)
 
 	rig := newUsageRig(t, loadtest.ManyFlagsYAML(3))
@@ -555,54 +650,35 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	require.Equal(t, http.StatusOK, status)
 
 	tag := header.Get("ETag")
-	total := map[string]int64{"tenant/flag-0": 1, "tenant/flag-1": 1}
 
 	var (
-		wg   sync.WaitGroup
-		stop = make(chan struct{})
-		done sync.WaitGroup
+		serving sync.WaitGroup
+		windows sync.WaitGroup
+		stop    = make(chan struct{})
 	)
 
 	// the windows end while the requests come
-	done.Go(func() {
+	windows.Go(func() {
 		for window := 1; ; window++ {
 			select {
 			case <-stop:
 				return
-			case rig.ticks <- usageEpoch.Add(time.Duration(window) * time.Second):
+			case rig.ticks <- usageEpoch().Add(time.Duration(window) * time.Second):
 			}
 		}
 	})
 
-	call := func(path, body string, headers http.Header) {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
-		maps.Copy(req.Header, headers)
-
-		rec := httptest.NewRecorder()
-		rig.handler.ServeHTTP(rec, req)
-		assert.Contains(t, []int{http.StatusOK, http.StatusNotModified}, rec.Code)
-	}
-
 	for worker := range workers {
-		wg.Go(func() {
+		serving.Go(func() {
 			for i := range requests {
-				switch (worker + i) % 3 {
-				case 0:
-					headers := keyHeader(tenantKey)
-					headers.Set("If-None-Match", tag)
-					call(pathOFREPBulk, list, headers)
-				case 1:
-					call(pathAllFlags, `{"evaluationContext":{"key":"u"}}`, keyHeader(tenantKey))
-				default:
-					call(pathOFREPOne+"flag-2", userCtx, keyHeader(tenantKey))
-				}
+				rig.serveMixed(t, (worker+i)%kinds, list, tag)
 			}
 		})
 	}
 
-	wg.Wait()
+	serving.Wait()
 	close(stop)
-	done.Wait()
+	windows.Wait()
 
 	ctx, cancel := context.WithTimeout(t.Context(), waitBound)
 	defer cancel()
@@ -610,22 +686,11 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	_, err := rig.core.DrainEvents(ctx)
 	require.NoError(t, err)
 
-	want := maps.Clone(total)
-	want["tenant/flag-2"] = 0
+	want := map[string]int64{keyFlag0: 1, keyFlag1: 1, keyFlag2: 0} // the first 200 counted the two flags of the list
 
 	for worker := range workers {
 		for i := range requests {
-			switch (worker + i) % 3 {
-			case 0:
-				want["tenant/flag-0"]++
-				want["tenant/flag-1"]++
-			case 1:
-				want["tenant/flag-0"]++
-				want["tenant/flag-1"]++
-				want["tenant/flag-2"]++
-			default:
-				want["tenant/flag-2"]++
-			}
+			addMixed(want, (worker+i)%kinds)
 		}
 	}
 

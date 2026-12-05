@@ -121,6 +121,10 @@ const (
 	sqlTypeSuper   = "SUPER"
 )
 
+func creationDateColumn() column {
+	return column{name: "creation_date", sqlType: sqlTypeBigint, kind: bigintColumn}
+}
+
 func textCol(name string, maxBytes int) column {
 	return column{name: name, sqlType: fmt.Sprintf("VARCHAR(%d)", maxBytes), kind: textColumn, maxBytes: maxBytes}
 }
@@ -130,7 +134,7 @@ func featureEventColumns() []column {
 		textCol("kind", maxKindBytes),
 		textCol("context_kind", maxKindBytes),
 		textCol("user_key", maxUserKeyBytes),
-		{name: "creation_date", sqlType: sqlTypeBigint, kind: bigintColumn},
+		creationDateColumn(),
 		textCol("key", maxKeyBytes),
 		textCol("variation", maxKeyBytes),
 		{name: "value", sqlType: sqlTypeSuper, kind: superColumn},
@@ -146,7 +150,7 @@ func trackingEventColumns() []column {
 		textCol("kind", maxKindBytes),
 		textCol("context_kind", maxKindBytes),
 		textCol("user_key", maxUserKeyBytes),
-		{name: "creation_date", sqlType: sqlTypeBigint, kind: bigintColumn},
+		creationDateColumn(),
 		textCol("key", maxKeyBytes),
 		{name: "tracking_details", sqlType: sqlTypeSuper, kind: superColumn},
 		{name: "evaluation_context", sqlType: sqlTypeSuper, kind: superColumn},
@@ -162,7 +166,7 @@ func usageEventColumns() []column {
 		textCol("last_used", maxKindBytes),
 		textCol("window_start", maxKindBytes),
 		textCol("window_end", maxKindBytes),
-		{name: "creation_date", sqlType: sqlTypeBigint, kind: bigintColumn},
+		creationDateColumn(),
 	}
 }
 

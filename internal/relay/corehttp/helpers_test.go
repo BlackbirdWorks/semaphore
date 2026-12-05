@@ -388,6 +388,8 @@ type v2Options struct {
 	// tracer, when set, is the tracer provider of the relay: the core builds its clients with it and the server traces
 	// the requests with it, as the startup wiring does with the provider of the OpenTelemetry service.
 	tracer *sdktrace.TracerProvider
+	// usage adds an exporter of event type usage to the file, and drives its windows: nil adds none.
+	usage *usageOptions
 	// beforeSwap vetoes a candidate runtime (a rejected round); nil lets every candidate through.
 	beforeSwap func(*flagruntime.Runtime) error
 	// secrets resolve the fromEnv and fromFile references of the file; the zero value resolves none.
@@ -416,8 +418,6 @@ type v2Options struct {
 	raw bool
 	// bulkNames makes the metric of the bulk evaluations count by flag name.
 	bulkNames bool
-	// usage adds an exporter of event type usage to the file, and drives its windows: nil adds none.
-	usage *usageOptions
 }
 
 // usageOptions drive the usage windows of a rig: the clock of the instants (nil is the clock of the package) and the
@@ -506,10 +506,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		stateLine = "cacheDir: " + opts.cacheDir + "\n"
 	}
 
-	exporters := "exporters:\n  tracked: {kind: log}\n"
-	if opts.usage != nil {
-		exporters += "  usage: {kind: log, eventType: usage" + opts.usage.flushLine() + "}\n"
-	}
+	exporters := "exporters:\n  tracked: {kind: log}\n" + opts.usage.exporters()
 
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
 		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
@@ -576,13 +573,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		},
 	}
 
-	if opts.usage != nil {
-		deps.Now = opts.usage.now
-
-		if opts.usage.ticks != nil {
-			deps.UsageTicks = opts.usage.ticks
-		}
-	}
+	opts.usage.tune(deps)
 
 	var serverOpts []api.Option
 
