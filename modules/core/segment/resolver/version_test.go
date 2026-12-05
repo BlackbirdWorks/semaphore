@@ -305,13 +305,14 @@ type heldVersions struct {
 
 func (h heldVersions) Version(context.Context, string) (string, error) {
 	h.entered <- struct{}{}
+
 	<-h.release
 
 	return h.token, nil
 }
 
-// A version that was read for the definition of a segment before a reload is not installed on the object that the reload
-// made: the new object has no version until a read that started after it.
+// A version that was read for the definition of a segment before a reload is not installed on the object that the
+// reload made: the new object has no version until a read that started after it.
 func TestRefreshVersionsDropsATokenReadForAReplacedObject(t *testing.T) {
 	t.Parallel()
 

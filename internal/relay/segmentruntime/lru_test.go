@@ -288,10 +288,9 @@ func (c *failsAfter) Err() error {
 }
 
 // A generation that is built and not committed (or whose build stops at the first steps, where the context is looked
-// at; later failures are in TestLifetime_ACandidateThatStopsAfterThePrepareChangesNothing and ..._AVetoedSwapChangesNothing)
-// changes nothing of the running one:
-// the settings and the entries of the cache of a segment stay as they were, and the other segment keeps its entries.
-// Once the generation is committed the settings of the segment that changed are the new ones, and its cache is empty.
+// at; the later failures are in the lifetime tests) changes nothing of the running one: the settings and the entries
+// of the cache of a segment stay as they were, and the other segment keeps its entries. Once the generation is
+// committed the settings of the segment that changed are the new ones, and its cache is empty.
 func TestEnv_LRUCandidateChangesNothingUntilCommitted(t *testing.T) {
 	t.Parallel()
 
