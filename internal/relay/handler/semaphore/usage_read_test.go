@@ -243,6 +243,13 @@ func TestUsageRead_Errors(t *testing.T) {
 
 			return failure(err)
 		}},
+		{name: "empty flag key", readers: good, want: http.StatusBadRequest, call: func(c *semaphore.UsageRead) error {
+			_, err := c.Totals(t.Context(), &semaphore.UsageTotalsInput{
+				FlagSet: usageSet, Keys: []string{""}, UsageWindow: semaphore.UsageWindow{From: "2099-06-15"},
+			})
+
+			return failure(err)
+		}},
 		{name: "unknown flag set", readers: good, want: http.StatusNotFound, call: func(c *semaphore.UsageRead) error {
 			_, err := c.Unused(t.Context(), &semaphore.UsageUnusedInput{FlagSet: "nope", Since: "2099-06-16"})
 

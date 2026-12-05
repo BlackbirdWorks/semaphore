@@ -377,7 +377,8 @@ func TestClient_BucketChoice(t *testing.T) {
 		want       int64
 	}{
 		{"inside the hourly retention", at(15, 9, 30), at(15, 11, 0), usage.ResolutionHour, false, 7},
-		{"whole days in the middle come from daily buckets", at(14, 13, 0), at(16, 6, 0), usage.ResolutionMixed, false, 11},
+		{"whole days in the middle come from daily buckets", at(14, 13, 0), at(16, 6, 0),
+			usage.ResolutionMixed, false, 11},
 		{"first hour expired: daily buckets answer", at(14, 11, 30), at(15, 0, 0), usage.ResolutionDay, false, 3},
 		{"just inside the boundary", at(14, 12, 0), at(14, 13, 0), usage.ResolutionHour, false, 0},
 	}
