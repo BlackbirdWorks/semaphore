@@ -48,45 +48,68 @@ const (
 // writesInFunction counts the writes into a metadata map in one function (its closures included).
 func writesInFunction(fn *ast.FuncDecl) int {
 	aliases := map[string]bool{}
-
-	isMetadata := func(expr ast.Expr) bool {
-		switch typed := expr.(type) {
-		case *ast.SelectorExpr:
-			return typed.Sel.Name == metadataName
-		case *ast.Ident:
-			return typed.Name == metadataLocalName || aliases[typed.Name]
-		default:
-			return false
-		}
-	}
-
 	count := 0
 
 	ast.Inspect(fn.Body, func(node ast.Node) bool {
 		switch typed := node.(type) {
 		case *ast.AssignStmt:
-			for i, left := range typed.Lhs {
-				if index, ok := left.(*ast.IndexExpr); ok && isMetadata(index.X) {
-					count++
-				}
-
-				if ident, ok := left.(*ast.Ident); ok && i < len(typed.Rhs) && readsMetadata(typed.Rhs[i]) {
-					aliases[ident.Name] = true
-				}
-			}
+			count += assignWrites(typed, aliases)
 		case *ast.IncDecStmt:
-			if index, ok := typed.X.(*ast.IndexExpr); ok && isMetadata(index.X) {
+			if isMetadataIndex(typed.X, aliases) {
 				count++
 			}
 		case *ast.CallExpr:
-			if ident, ok := typed.Fun.(*ast.Ident); ok && ident.Name == deleteBuiltin && len(typed.Args) > 0 &&
-				isMetadata(typed.Args[0]) {
+			if isMetadataDelete(typed, aliases) {
 				count++
 			}
 		}
 
 		return true
 	})
+
+	return count
+}
+
+// isMetadataName tells whether the expression names the metadata map of an answer.
+func isMetadataName(expr ast.Expr, aliases map[string]bool) bool {
+	switch typed := expr.(type) {
+	case *ast.SelectorExpr:
+		return typed.Sel.Name == metadataName
+	case *ast.Ident:
+		return typed.Name == metadataLocalName || aliases[typed.Name]
+	default:
+		return false
+	}
+}
+
+// isMetadataIndex tells whether the expression is an element of the metadata map of an answer.
+func isMetadataIndex(expr ast.Expr, aliases map[string]bool) bool {
+	index, ok := expr.(*ast.IndexExpr)
+
+	return ok && isMetadataName(index.X, aliases)
+}
+
+// isMetadataDelete tells whether the call is a delete on the metadata map of an answer.
+func isMetadataDelete(call *ast.CallExpr, aliases map[string]bool) bool {
+	ident, ok := call.Fun.(*ast.Ident)
+
+	return ok && ident.Name == deleteBuiltin && len(call.Args) > 0 && isMetadataName(call.Args[0], aliases)
+}
+
+// assignWrites counts the metadata elements an assignment sets, and remembers the variables that it makes an alias of
+// the metadata map.
+func assignWrites(assign *ast.AssignStmt, aliases map[string]bool) int {
+	count := 0
+
+	for i, left := range assign.Lhs {
+		if isMetadataIndex(left, aliases) {
+			count++
+		}
+
+		if ident, ok := left.(*ast.Ident); ok && i < len(assign.Rhs) && readsMetadata(assign.Rhs[i]) {
+			aliases[ident.Name] = true
+		}
+	}
 
 	return count
 }
@@ -121,7 +144,7 @@ func metadataWriteAllowList() []readAllAllowed {
 		},
 		{
 			File: "modules/core/flagdef/metadata_constructor.go", Count: 1,
-			Reason: "the compile step: adds the rule name to the clone it just made (fallback of a flag that was not validated)",
+			Reason: "adds the rule name to the clone it just made (the fallback of a flag that was not validated)",
 		},
 	}
 }
@@ -163,7 +186,10 @@ func TestMetadataWriteCount(t *testing.T) {
 		src  string
 		want int
 	}{
-		{name: "index assignment on a Metadata field", src: "package p\nfunc f(r R) { r.Metadata[\"k\"] = 1 }", want: 1},
+		{
+			name: "index assignment on a Metadata field",
+			src:  "package p\nfunc f(r R) { r.Metadata[\"k\"] = 1 }", want: 1,
+		},
 		{name: "delete on a Metadata field", src: "package p\nfunc f(r R) { delete(r.Metadata, \"k\") }", want: 1},
 		{name: "a variable named metadata", src: "package p\nfunc f(metadata M) { metadata[\"k\"] = 1 }", want: 1},
 		{
@@ -177,7 +203,10 @@ func TestMetadataWriteCount(t *testing.T) {
 		{name: "in a closure", src: "package p\nfunc f(r R) { g := func() { r.Metadata[\"k\"] = 1 }\n g() }", want: 1},
 		{name: "a read", src: "package p\nfunc f(r R) { _ = r.Metadata[\"k\"]; n := len(r.Metadata); _ = n }", want: 0},
 		{name: "another map", src: "package p\nfunc f(m M) { m[\"k\"] = 1; delete(m, \"j\") }", want: 0},
-		{name: "a copy that is not an alias", src: "package p\nfunc f(r R) { m := copyOf(r.Metadata)\n m[\"k\"] = 1 }", want: 0},
+		{
+			name: "a copy that is not an alias",
+			src:  "package p\nfunc f(r R) { m := copyOf(r.Metadata)\n m[\"k\"] = 1 }", want: 0,
+		},
 	}
 
 	for _, tt := range tests {

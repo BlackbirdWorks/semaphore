@@ -14,12 +14,17 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+const (
+	namedUser = "named-user"
+	ruleNamed = "named"
+)
+
 func outcomeFlag(metadata map[string]any, disabled bool) *flagdef.InternalFlag {
 	flag := &flagdef.InternalFlag{
 		Metadata:   &metadata,
-		Variations: &map[string]*any{"on": new(any(true)), "off": new(any(false))},
+		Variations: &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
 		Rules: &[]flagdef.Rule{
-			{Name: new("named"), Query: new(`key eq "named-user"`), VariationResult: new("on")},
+			{Name: new(ruleNamed), Query: new(`key eq "named-user"`), VariationResult: new("on")},
 			{Query: new(`key eq "plain-user"`), VariationResult: new("on")},
 		},
 		DefaultRule: &flagdef.Rule{VariationResult: new("off")},
@@ -38,32 +43,32 @@ func pointerOf(m map[string]any) uintptr { return reflect.ValueOf(m).Pointer() }
 func TestInternalFlag_AnswersShareTheirMetadata(t *testing.T) {
 	t.Parallel()
 
-	nested := map[string]any{"team": "a", "tags": []any{"x"}}
+	nested := map[string]any{teamPlan: "a", tagsName: []any{"x"}}
 	tests := []struct {
-		name         string
 		metadata     map[string]any
+		want         map[string]any
+		name         string
 		user         string
 		disabled     bool
 		skipValidate bool
 		wantShared   bool
-		want         map[string]any
 	}{
-		{name: "named rule", metadata: map[string]any{"team": "a"}, user: "named-user", wantShared: true,
-			want: map[string]any{"team": "a", "evaluatedRuleName": "named"}},
-		{name: "rule without name", metadata: map[string]any{"team": "a"}, user: "plain-user", wantShared: true,
-			want: map[string]any{"team": "a"}},
-		{name: "default rule", metadata: map[string]any{"team": "a"}, user: "other", wantShared: true,
-			want: map[string]any{"team": "a"}},
-		{name: "disabled", metadata: map[string]any{"team": "a"}, user: "other", disabled: true, wantShared: true,
-			want: map[string]any{"team": "a"}},
-		{name: "no metadata", metadata: nil, user: "named-user", wantShared: true,
-			want: map[string]any{"evaluatedRuleName": "named"}},
-		{name: "container in the metadata", metadata: nested, user: "named-user", wantShared: false,
-			want: map[string]any{"team": "a", "tags": []any{"x"}, "evaluatedRuleName": "named"}},
-		{name: "container, disabled", metadata: nested, user: "other", disabled: true, wantShared: false,
-			want: map[string]any{"team": "a", "tags": []any{"x"}}},
-		{name: "not validated", metadata: map[string]any{"team": "a"}, user: "named-user", skipValidate: true,
-			wantShared: false, want: map[string]any{"team": "a", "evaluatedRuleName": "named"}},
+		{name: "named rule", metadata: map[string]any{teamPlan: "a"}, user: namedUser, wantShared: true,
+			want: map[string]any{teamPlan: "a", ruleNameKey: ruleNamed}},
+		{name: "rule without name", metadata: map[string]any{teamPlan: "a"}, user: "plain-user", wantShared: true,
+			want: map[string]any{teamPlan: "a"}},
+		{name: "default rule", metadata: map[string]any{teamPlan: "a"}, user: segOther, wantShared: true,
+			want: map[string]any{teamPlan: "a"}},
+		{name: "disabled", metadata: map[string]any{teamPlan: "a"}, user: segOther, disabled: true, wantShared: true,
+			want: map[string]any{teamPlan: "a"}},
+		{name: "no metadata", metadata: nil, user: namedUser, wantShared: true,
+			want: map[string]any{ruleNameKey: ruleNamed}},
+		{name: "container in the metadata", metadata: nested, user: namedUser, wantShared: false,
+			want: map[string]any{teamPlan: "a", tagsName: []any{"x"}, ruleNameKey: ruleNamed}},
+		{name: "container, disabled", metadata: nested, user: segOther, disabled: true, wantShared: false,
+			want: map[string]any{teamPlan: "a", tagsName: []any{"x"}}},
+		{name: "not validated", metadata: map[string]any{teamPlan: "a"}, user: namedUser, skipValidate: true,
+			wantShared: false, want: map[string]any{teamPlan: "a", ruleNameKey: ruleNamed}},
 	}
 
 	for _, tt := range tests {
@@ -87,7 +92,7 @@ func TestInternalFlag_AnswersShareTheirMetadata(t *testing.T) {
 				"whether the two answers hold the same map")
 
 			if tt.metadata != nil {
-				assert.NotContains(t, tt.metadata, "evaluatedRuleName", "the metadata of the flag is not changed")
+				assert.NotContains(t, tt.metadata, ruleNameKey, "the metadata of the flag is not changed")
 			}
 		})
 	}
@@ -98,15 +103,15 @@ func TestInternalFlag_ScheduledAnswersShareTheirMetadata(t *testing.T) {
 	t.Parallel()
 
 	svc := flagdef.NewService()
-	flag := outcomeFlag(map[string]any{"team": "a"}, false)
+	flag := outcomeFlag(map[string]any{teamPlan: "a"}, false)
 	flag.Scheduled = &[]flagdef.ScheduledStep{{Date: new(clocktest.Instant().Add(-time.Hour)), Version: new("v2")}}
 	require.NoError(t, flag.IsValid(svc))
 
-	ctx := ffcontext.NewEvaluationContextBuilder("named-user").Build()
+	ctx := ffcontext.NewEvaluationContextBuilder(namedUser).Build()
 	_, first := flag.Value(fixtures.FlagKeyBare, ctx, flagdef.Context{Service: svc})
 	_, second := flag.Value(fixtures.FlagKeyBare, ctx, flagdef.Context{Service: svc})
 
-	want := map[string]any{"team": "a", "evaluatedRuleName": "named"}
+	want := map[string]any{teamPlan: "a", ruleNameKey: ruleNamed}
 	assert.Equal(t, want, first.Metadata)
 	assert.Equal(t, pointerOf(first.Metadata), pointerOf(second.Metadata))
 }

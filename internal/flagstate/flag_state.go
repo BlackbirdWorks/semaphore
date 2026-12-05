@@ -29,8 +29,8 @@ type FlagState struct { //nolint:govet // fieldalignment: field order is the key
 const MetadataSegmentStatus = "semaphore_segmentStatus"
 
 // MetadataWithStatus is the metadata of the state as it is sent: the metadata itself when the segment lookups were
-// healthy or there was none, else a copy of the metadata with MetadataSegmentStatus set (the map of a state can be shared
-// by the states of its flag).
+// healthy or there was none, else a copy of the metadata with MetadataSegmentStatus set (the map of a state can be
+// shared by the states of its flag).
 func (f *FlagState) MetadataWithStatus() map[string]any {
 	return WithSegmentStatus(f.Metadata, f.SegmentStatus)
 }

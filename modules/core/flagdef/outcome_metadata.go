@@ -4,14 +4,14 @@ import "maps"
 
 // OutcomeMetadata is the metadata of every answer that a flag can give, built once when the flag is validated (or built
 // from its scheduled steps) instead of once for each evaluation. The maps are SHARED by every answer of the flag and
-// are READ-ONLY: a caller that wants to add or delete a key copies the map first, and a caller that hands the map out to
-// code that may write it (the library clients) copies it with [CloneMetadata].
+// are READ-ONLY: a caller that wants to add or delete a key copies the map first, and a caller that hands the map
+// out to code that may write it (the library clients) copies it with [CloneMetadata].
 type OutcomeMetadata struct {
+	// base is the metadata of the flag itself: the answer of the default rule, of a disabled flag and of an error.
+	base map[string]any
 	// rules is the metadata of the answer of each rule, by the index of the rule: the metadata of the flag plus the
 	// name of the rule. A rule without a name answers with base.
 	rules []map[string]any
-	// base is the metadata of the flag itself: the answer of the default rule, of a disabled flag and of an error.
-	base map[string]any
 }
 
 // buildOutcomeMetadata builds the shared metadata of the answers of the flag. A flag whose metadata holds an object or
@@ -79,3 +79,18 @@ func (f *InternalFlag) baseMetadata() map[string]any {
 // Equal makes the notifier ignore the outcome metadata: it is derived from the metadata and the rules of the flag,
 // which are compared.
 func (*OutcomeMetadata) Equal(*OutcomeMetadata) bool { return true }
+
+// answerMetadataOf returns the metadata of the answer that the rule at ruleIndex (none when nil) of the flag gave. The
+// flag is the one that was evaluated (f, or the memoized flag that its scheduled steps made). The map is the shared one
+// when the flag has it, else a map that the answer owns.
+func answerMetadataOf(f, flag *InternalFlag, ruleIndex *int, ruleName *string) map[string]any {
+	if shared, ok := flag.sharedAnswerMetadata(ruleIndex); ok {
+		return shared
+	}
+
+	if flag == f {
+		return constructMetadata(flag.GetMetadata(), ruleName)
+	}
+
+	return constructMetadata(flag.detachedMetadata(), ruleName)
+}

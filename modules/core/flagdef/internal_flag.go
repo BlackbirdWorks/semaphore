@@ -162,12 +162,7 @@ func (f *InternalFlag) Value(
 	value := flag.GetVariationValue(variationSelection.name)
 	ruleName := variationSelection.ruleName
 
-	metadata, shared := flag.sharedAnswerMetadata(variationSelection.ruleIndex)
-	if !shared && flag == f {
-		metadata = constructMetadata(flag.GetMetadata(), ruleName)
-	} else if !shared {
-		metadata = constructMetadata(flag.detachedMetadata(), ruleName)
-	}
+	metadata := answerMetadataOf(f, flag, variationSelection.ruleIndex, ruleName)
 
 	if flag != f {
 		// flag is a memoized (shared, read-only) flag built from the scheduled rollout steps: the rule name is shared
