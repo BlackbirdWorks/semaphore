@@ -26,6 +26,11 @@ type PostgreSQLConnection struct {
 	// roots, and checks the name of the server.
 	TLS      *HTTPTLS       `json:"tls,omitempty"      yaml:"tls,omitempty"`
 	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
+	// Client sets the plain values of the connection pool (maxConns, minConns, minIdleConns, maxConnLifetime,
+	// maxConnLifetimeJitter, maxConnIdleTime, healthCheckPeriod, connectTimeout) and the session parameters
+	// application_name, statement_timeout, lock_timeout and idle_in_transaction_session_timeout (runtimeParams). The
+	// decoding is strict and typed. See docs/relay-proxy/connection-client-settings.md.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 	// Columns are the names of the columns of the tables.
 	Columns *PostgreSQLColumns `json:"columns,omitempty" yaml:"columns,omitempty"`
 	Type    string             `json:"type"              jsonschema:"enum=postgresql" yaml:"type"`

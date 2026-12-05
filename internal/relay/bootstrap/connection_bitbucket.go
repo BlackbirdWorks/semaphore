@@ -8,7 +8,8 @@ const DefaultBitbucketBranch = "main"
 // BitbucketConnection is a connection of type bitbucket: the flag set files and flag files are files of one branch of
 // a Bitbucket Cloud repository, read through the source API. A key is the path of a file in the repository.
 type BitbucketConnection struct {
-	RequestLimit `yaml:",inline"`
+	RequestLimit      `yaml:",inline"`
+	HTTPClientSection `yaml:",inline"`
 
 	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`

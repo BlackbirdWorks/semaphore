@@ -1,6 +1,7 @@
 package cmdline_test
 
 import (
+	"io"
 	"strings"
 	"testing"
 
@@ -194,4 +195,22 @@ func TestUsage(t *testing.T) {
 			assert.Contains(t, strings.Join(strings.Fields(got), " "), strings.Join(strings.Fields(tt.want), " "))
 		})
 	}
+}
+
+// brokenWriter fails every write.
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+// WriteUsage writes the usage text, and returns the error of a writer that fails.
+func TestWriteUsage(t *testing.T) {
+	t.Parallel()
+
+	var out strings.Builder
+
+	require.NoError(t, cmdline.WriteUsage(&out))
+	assert.Equal(t, cmdline.Usage(), out.String())
+
+	err := cmdline.WriteUsage(brokenWriter{})
+	require.ErrorIs(t, err, io.ErrClosedPipe)
 }

@@ -11,6 +11,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 - [Installation](relay-proxy/install.md)
 - [Getting started](relay-proxy/getting-started.md) and [with a directory](relay-proxy/getting-started-file-store.md) (no emulator)
 - [Bootstrap file](relay-proxy/bootstrap-config.md) (the configuration of the relay: connections, flag sets, API keys, exporters)
+- [Client settings of a connection](relay-proxy/connection-client-settings.md) (the `client` section: pool and transport options of a connection)
 - [Flag sets from your buckets](relay-proxy/flag-sources.md) (the relay finds flag set files in S3 or a directory and serves them; several buckets, rate limit, rollback), from [Google Cloud Storage](relay-proxy/flag-sources-gcs.md), from [Azure Blob Storage](relay-proxy/flag-sources-azure.md), from [an HTTP server](relay-proxy/flag-sources-http.md) from [a GitHub repository](relay-proxy/flag-sources-github.md) from [a GitLab project](relay-proxy/flag-sources-gitlab.md) from [a Bitbucket repository](relay-proxy/flag-sources-bitbucket.md) from [a Kubernetes ConfigMap](relay-proxy/flag-sources-kubernetes-configmap.md) from [MongoDB](relay-proxy/flag-sources-mongodb.md) from [PostgreSQL](relay-proxy/flag-sources-postgresql.md) and from [DynamoDB](relay-proxy/flag-sources-dynamodb.md)
 - [Schema reference](reference/schema.md) (generated: bootstrap file and segments documents)
 - [Relay core](relay-proxy/relay-core.md) (how the relay starts, reloads in place and shuts down)
@@ -40,7 +41,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 ## Configure flags
 - [Flag format](configure-flags/create-flags.md)
 - [Targeting rules](configure-flags/target-with-flags.md)
-- [Segments](configure-flags/segments.md), [Segments - static](configure-flags/segments-static.md), [Segments - dynamic](configure-flags/segments-dynamic.md), [Inline lists or dynamic segments](configure-flags/segments-choosing.md) ([Redis](configure-flags/segments-redis.md), [Valkey](configure-flags/segments-valkey.md))
+- [Segments](configure-flags/segments.md), [Segments - static](configure-flags/segments-static.md), [Segments - dynamic](configure-flags/segments-dynamic.md), [Inline lists or dynamic segments](configure-flags/segments-choosing.md) ([Redis](configure-flags/segments-redis.md), [Valkey](configure-flags/segments-valkey.md), [MongoDB](configure-flags/segments-mongodb.md))
 - [Rollout strategies](configure-flags/rollout-strategies/README.md): [percentage](configure-flags/rollout-strategies/percentage.md), [progressive](configure-flags/rollout-strategies/progressive.md), [scheduled](configure-flags/rollout-strategies/scheduled.md), [experimentation](configure-flags/rollout-strategies/experimentation.md)
 - [Custom bucketing](configure-flags/custom-bucketing.md)
 

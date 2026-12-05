@@ -151,3 +151,68 @@ func TestListNames_ListPage(t *testing.T) {
 	page, _ = storekit.ListPage(names, &objectstore.ListRequest{Token: "sets/zz"})
 	assert.Empty(t, page)
 }
+
+func TestCheckSlotCoverage(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		covered int64
+		wantErr bool
+	}{
+		{name: "every slot", covered: storekit.ClusterSlots},
+		{name: "none", covered: 0, wantErr: true},
+		{name: "one short", covered: storekit.ClusterSlots - 1, wantErr: true},
+		{name: "overlapping ranges", covered: storekit.ClusterSlots + 1, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := storekit.CheckSlotCoverage(tt.covered)
+			if !tt.wantErr {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, storekit.ErrSlotsUncovered)
+
+			var fetch *objectstore.FetchError
+
+			require.ErrorAs(t, err, &fetch)
+			assert.True(t, fetch.Retryable)
+			assert.Equal(t, objectstore.ReasonError, fetch.Reason)
+		})
+	}
+}
+
+func TestLeftOut_Observe(t *testing.T) {
+	t.Parallel()
+
+	type read struct {
+		table             string
+		notFlag, replaced int
+		want              storekit.LeftOutChange
+	}
+
+	reads := []read{
+		{table: "a"},
+		{table: "a", notFlag: 2, want: storekit.LeftOutChanged},
+		{table: "a", notFlag: 2},
+		{table: "b", notFlag: 2, want: storekit.LeftOutChanged},
+		{table: "a", notFlag: 3, want: storekit.LeftOutChanged},
+		{table: "a", notFlag: 3, replaced: 1, want: storekit.LeftOutChanged},
+		{table: "a", want: storekit.LeftOutCleared},
+		{table: "a"},
+		{table: "a", notFlag: 3, replaced: 1, want: storekit.LeftOutChanged},
+		{table: "b", want: storekit.LeftOutCleared},
+	}
+
+	var seen storekit.LeftOut
+
+	for i, step := range reads {
+		assert.Equal(t, step.want, seen.Observe(step.table, step.notFlag, step.replaced), "read %d", i)
+	}
+}

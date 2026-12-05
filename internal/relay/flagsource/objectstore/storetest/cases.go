@@ -78,7 +78,7 @@ func (m *manualDeadline) Err() error {
 // expire makes the deadline pass.
 func (m *manualDeadline) expire() { m.once.Do(func() { close(m.done) }) }
 
-func allCases() []contractCase {
+func coreCases() []contractCase {
 	return []contractCase{
 		{name: "get-unconditional", run: caseGetUnconditional},
 		{name: "conditional-unchanged-is-not-modified", run: caseConditionalUnchanged},

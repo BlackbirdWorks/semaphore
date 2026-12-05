@@ -558,3 +558,24 @@ func TestStub_ShutdownEndsAHold(t *testing.T) {
 
 	<-entered
 }
+
+func TestStub_FailCommandTimes(t *testing.T) {
+	t.Parallel()
+
+	stub := dialtest.StartStub(t, nil, nil)
+	stub.Put("a", "1")
+
+	client := clientOf(t, stub.Address(), nil)
+
+	stub.FailCommandTimes("get", "-LOADING x\r\n", 2)
+	require.ErrorContains(t, client.Get(t.Context(), "a").Err(), "LOADING")
+	require.ErrorContains(t, client.Get(t.Context(), "a").Err(), "LOADING")
+
+	got, err := client.Get(t.Context(), "a").Result()
+	require.NoError(t, err)
+	assert.Equal(t, "1", got, "the third read is answered")
+
+	stub.FailCommandTimes("get", "-LOADING x\r\n", 5)
+	stub.FailCommand("get", "")
+	require.NoError(t, client.Get(t.Context(), "a").Err(), "a cleared fault answers again")
+}

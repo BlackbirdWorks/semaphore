@@ -21,6 +21,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections` | map of object |  |  | restart | names match `^[a-z][a-z0-9-]{0,62}$` |  |
 | `connections.<name>.bucket` | string | yes |  | restart | matches `\S` | Only for `googleStorage`, `s3`. |
 | `connections.<name>.caBundleFile` | string |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`. |
+| `connections.<name>.client` | map |  |  | restart |  | More options of the AWS client of the connection: retryMode (standard or adaptive), useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here. Only for `azureBlobStorage`, `bitbucket`, `dynamodb`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `postgresql`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.credentials` | object |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redshift`, `s3`, `sqs`. |
 | `connections.<name>.credentials.accessKeyId` | secret | for `static` |  | restart |  | Only for `static`. |
 | `connections.<name>.credentials.externalId` | secret |  |  | restart |  | Only for `assumeRole`. |
@@ -72,10 +73,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.kubeconfig` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
 | `connections.<name>.namespace` | string | yes |  | restart | matches `\S` | Only for `kubernetesConfigMap`. |
 | `connections.<name>.tokenFile` | string |  |  | restart |  | Only for `kubernetesConfigMap`. |
-| `connections.<name>.watch` | boolean |  | `true` | restart |  | Only for `kubernetesConfigMap`. |
-| `connections.<name>.addresses` | list of string | yes |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
+| `connections.<name>.watch` | boolean |  | `true` | restart |  | Only for `kubernetesConfigMap`, `mongodb`. |
+| `connections.<name>.addresses` | list of string |  |  | restart | at least items: 1 | Only for `redis`, `valkey`. |
 | `connections.<name>.atomic` | boolean |  |  | restart |  | Only for `redis`, `valkey`. |
-| `connections.<name>.client` | map |  |  | restart |  | Any other option of the client library of the connection (valkey-go ClientOption for valkey, go-redis UniversalOptions for redis), by the name the library gives it, written as in Go (MaxFlushDelay) or in lowerCamel form (maxFlushDelay). Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a field that YAML cannot carry are errors, and the keys of the connection that have a setting of its own, with every credential, are refused. The keys are not listed here: they are the fields of the options struct of the pinned library version. A different behaviour is a second connection. Only for `redis`, `valkey`. |
 | `connections.<name>.cluster` | boolean |  |  | restart |  | Only for `redis`. |
 | `connections.<name>.db` | integer |  |  | restart | at least 0 | Only for `redis`, `valkey`. |
 | `connections.<name>.flagFiles` | list of object |  |  | restart |  | Only for `redis`, `valkey`. |
@@ -87,6 +87,11 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.password` | secret |  |  | restart |  | Only for `redis`, `valkey`. |
 | `connections.<name>.poolSize` | integer |  |  | restart | at least 1 | Only for `redis`. |
 | `connections.<name>.script` | boolean |  |  | restart |  | Only for `redis`. |
+| `connections.<name>.sentinel` | object |  |  | restart |  | Only for `redis`, `valkey`. |
+| `connections.<name>.sentinel.addresses` | list of string | yes |  | restart | at least items: 1 |  |
+| `connections.<name>.sentinel.masterName` | string | yes |  | restart | matches `^\S+$` |  |
+| `connections.<name>.sentinel.password` | secret |  |  | restart |  |  |
+| `connections.<name>.sentinel.username` | string |  |  | restart |  |  |
 | `connections.<name>.timeouts.read` | duration |  |  | restart |  |  |
 | `connections.<name>.timeouts.write` | duration |  |  | restart |  |  |
 | `connections.<name>.tls.enable` | boolean |  |  | restart |  |  |

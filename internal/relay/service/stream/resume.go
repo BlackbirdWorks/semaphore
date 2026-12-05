@@ -79,7 +79,7 @@ func eventFrame(config ConfigIdentity) (frame, error) {
 		return frame{}, fmt.Errorf("encoding the event: %w", err)
 	}
 
-	id := config.ETag
+	id := config.ID()
 	if id == "" {
 		id = strconv.FormatInt(clock.Now().UnixNano(), 10)
 	}
@@ -123,5 +123,5 @@ func (r *resume) start(lastID string) (ConfigIdentity, bool, error) {
 		return ConfigIdentity{}, false, fmt.Errorf("reading the state of the flag set: %w", err)
 	}
 
-	return config, lastID != "" && Behind(lastID, config.ETag), nil
+	return config, lastID != "" && Behind(lastID, config.ID()), nil
 }

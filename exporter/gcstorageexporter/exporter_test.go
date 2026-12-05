@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -486,6 +487,49 @@ func TestGoogleStorage_Export_UploadError(t *testing.T) {
 		err,
 		"error: [GCP Exporter] impossible to copy the file from upload.json to bucket test: googleapi: Error 500: boom",
 	)
+}
+
+// A client that cannot be made (credentials that are no JSON) is reported before anything is written.
+func TestGoogleStorage_Export_ClientError(t *testing.T) {
+	t.Parallel()
+
+	gcsExp := gcstorageexporter.Exporter{
+		Bucket:  fixtures.PlaceholderTest,
+		Options: []option.ClientOption{option.WithAuthCredentialsJSON(option.ServiceAccount, []byte("not json"))},
+	}
+
+	err := gcsExp.Export(logctx.With(context.Background(), slog.Default()), nil)
+	require.ErrorContains(t, err, "create GCS client")
+}
+
+// The temporary directory of the files is made in TMPDIR: a TMPDIR that does not exist is reported. The rows set an
+// environment variable, so they are not parallel.
+func TestGoogleStorage_Export_Environment(t *testing.T) {
+	tests := []struct {
+		name    string
+		subdir  string
+		wantErr string
+	}{
+		{
+			name:    "a temporary directory that does not exist",
+			subdir:  "missing",
+			wantErr: "create temp dir for GCS export",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("TMPDIR", filepath.Join(t.TempDir(), tt.subdir))
+
+			gcsExp := gcstorageexporter.Exporter{
+				Bucket:  fixtures.PlaceholderTest,
+				Options: []option.ClientOption{option.WithoutAuthentication()},
+			}
+
+			err := gcsExp.Export(logctx.With(context.Background(), slog.Default()), nil)
+			require.ErrorContains(t, err, tt.wantErr)
+		})
+	}
 }
 
 func TestGoogleCloudStorage_IsBulk(t *testing.T) {

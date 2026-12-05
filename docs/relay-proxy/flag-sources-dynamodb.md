@@ -69,8 +69,8 @@ flags:
 - Make `flag` the only key of the table (the partition key, no sort key). Any other key attribute of the table would be
   part of the definition of every flag.
 - An item without a `flag` attribute, or with one that is not a string, is left out. **A left-out item means that flag
-  is not served.** The relay logs it at every poll (see [If it does not work](#if-it-does-not-work)); the other flags
-  are served.
+  is not served.** The relay logs it once when it appears and again when the number of items changes (also when none is left out any more), not at every poll (see
+  [If it does not work](#if-it-does-not-work)); the other flags are served.
 - Two items with the same `flag` (possible only with a sort key): the one whose definition is greater as JSON text is
   used, and the relay logs it. The definition that is not used still counts toward the size limit. The answer never
   depends on the order of the scan.
@@ -211,6 +211,11 @@ files with it, until the table can be read again.
 - A read has a client span for each request, from the tracing of the AWS SDK (`DynamoDB.Scan`). It holds no item and no
   credentials. When the service refuses a request, the span of the SDK carries the error message of the service, which
   can name the account and the role that were refused.
+
+## Client settings
+
+The connection takes a `client` section for the options of its HTTP, AWS or database client that it has no key of its own
+for: see [client settings of a connection](connection-client-settings.md).
 
 ## If it does not work
 

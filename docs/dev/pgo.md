@@ -180,8 +180,11 @@ gh workflow run pgo.yml -R BlackbirdWorks/semaphore
 - The body has the date, the commit profiled, the workload, the top functions of the new profile and the overlap.
 - The branch is `automation/pgo-refresh`, committed with the GraphQL `createCommitOnBranch` mutation, so GitHub signs it
   (the ruleset requires signed commits).
-  - The branch is recreated from the current `main` commit when no pull request is open, so a new pull request is never
-    behind `main`. A rerun with the pull request still open adds a commit on top and updates it.
+  - The branch is created (or recreated, when no pull request is open) at the head of `main` at that moment, not at the
+    commit the profile was measured on: the run takes an hour, and `GITHUB_TOKEN` never has the `workflows` permission, so
+    GitHub may refuse a branch whose workflow files differ from `main`. The profile stays the one measured at its
+    commit, committed on top of a possibly newer `main`. If the branch cannot be created the job says so and names the
+    secret `PGO_PR_TOKEN` (a token with that permission). A rerun with the pull request still open adds a commit on top and updates it.
 - The ruleset requires no approving review, so the workflow approves nothing. It enables auto-merge
   (`gh pr merge --auto --squash`): the pull request merges when the required checks pass.
 - A pull request opened with `GITHUB_TOKEN` starts no workflow, so the job dispatches `ci.yml` on the branch

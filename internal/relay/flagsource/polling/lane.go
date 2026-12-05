@@ -95,7 +95,15 @@ type lane struct {
 	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the
 	// context, not with a read that hangs.
 	delivering uint64
-	backing    atomic.Bool
+	// forced is the time (unix nanoseconds) of the last nudge that woke the lane while it waited after a failed pass.
+	forced  atomic.Int64
+	backing atomic.Bool
+	// forcedPass is true from a nudge that the lane took to the end of the pass that follows; forcedFails counts the
+	// passes started by a nudge that failed one after the other: the floor between two nudges grows with it.
+	forcedPass  atomic.Bool
+	forcedFails atomic.Int64
+	// clearMisses asks the next pass to forget the backoff of the flag files that were missing.
+	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
 	starting atomic.Bool
 	causesMu sync.Mutex
@@ -128,6 +136,49 @@ func (s *lane) label() string {
 	}
 
 	return s.scope.String()
+}
+
+// nudgeFloor is the shortest time between two passes that a nudge starts in a lane that waits after a failed pass: a
+// stream of events cannot defeat the backoff of a store that fails. It doubles with each pass in a row that a nudge
+// started and that failed, up to the backoff cap of the lane, and goes back to this value when a pass works.
+const nudgeFloor = time.Second
+
+// floorAfter is the floor between two nudges after fails passes in a row that a nudge started and that failed.
+func (s *lane) floorAfter(fails int64) time.Duration {
+	floor := nudgeFloor
+
+	for range max(fails-1, 0) {
+		floor *= backoffFactor
+
+		if limit := s.cfg.BackoffMax; limit > 0 && floor >= limit {
+			return limit
+		}
+	}
+
+	return floor
+}
+
+// nudged asks for a pass now on behalf of a nudge (an event that says something changed), and tells whether the lane
+// takes it. The pass reads again the flag files that were missing, whatever their backoff says. A lane that waits after
+// a failed pass is woken too, at most once in the floor (see [nudgeFloor]): the pass that fails again grows the backoff
+// from where it was, as the pass of the schedule does.
+func (s *lane) nudged() bool {
+	if s.backing.Load() {
+		now := s.now().UnixNano()
+
+		last := s.forced.Load()
+		if last != 0 && now-last < int64(s.floorAfter(s.forcedFails.Load())) {
+			return false
+		}
+
+		s.forced.Store(now)
+	}
+
+	s.forcedPass.Store(true)
+	s.clearMisses.Store(true)
+	s.wake()
+
+	return true
 }
 
 func (s *lane) wake() {
@@ -246,9 +297,14 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	}
 	s.mu.Unlock()
 
+	if s.clearMisses.Swap(false) {
+		clear(s.misses)
+	}
+
 	err := s.pass(ctx, out, causes)
 
 	s.starting.Store(false)
+	s.countForced(ctx, err)
 
 	s.mu.Lock()
 	s.ended = s.started
@@ -261,6 +317,19 @@ func (s *lane) runPass(ctx context.Context, out outlet) error {
 	s.mu.Unlock()
 
 	return err
+}
+
+// countForced counts a pass that a nudge started and that failed, for the floor of the next nudge; a pass that works
+// resets it. A pass that ended with the context says nothing.
+func (s *lane) countForced(ctx context.Context, err error) {
+	forced := s.forcedPass.Swap(false)
+
+	switch {
+	case err == nil:
+		s.forcedFails.Store(0)
+	case forced && ctx.Err() == nil:
+		s.forcedFails.Add(1)
+	}
 }
 
 func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error {

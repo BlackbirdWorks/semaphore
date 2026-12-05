@@ -75,6 +75,11 @@ flagSets:
 
 `endpoint` must be `https`, or `http` for a loopback address. It carries no user, query or fragment.
 
+## Client settings
+
+The connection takes a `client` section for the options of its HTTP, AWS or database client that it has no key of its own
+for: see [client settings of a connection](connection-client-settings.md).
+
 ## If it does not work
 
 The relay logs `the pass failed` with the reason, keeps the last good flag sets and tries again at the next poll. The

@@ -964,7 +964,8 @@ func TestRunHelpVersionPrecedence(t *testing.T) {
 		args       []string
 		wantCode   int
 	}{
-		{name: "help=false and version", args: []string{"--help=false", versionFlag}, wantStdout: "semaphore "},
+		{name: "help=false and version", args: []string{"--help=false", versionFlag},
+			wantStdout: "semaphore " + linkedVersion + "\ncommit: " + linkedCommit + "\n"},
 		{name: "version=false starts normally", args: []string{"--version=false"}, wantCode: 1,
 			wantStderr: "configuration error"},
 		{name: "help and version", args: []string{helpFlag, versionFlag}, wantStdout: "Usage: semaphore"},
@@ -980,7 +981,8 @@ func TestRunHelpVersionPrecedence(t *testing.T) {
 
 			var stdout, stderr bytes.Buffer
 
-			code := relayapp.Main(t.Context(), tt.args, &stdout, &stderr, noEnv, relayapp.Build{})
+			code := relayapp.Main(t.Context(), tt.args, &stdout, &stderr, noEnv,
+				relayapp.Build{Version: linkedVersion, Commit: linkedCommit, Date: linkedDate})
 
 			assert.Equal(t, tt.wantCode, code)
 			assert.Contains(t, stdout.String(), tt.wantStdout)
@@ -989,15 +991,46 @@ func TestRunHelpVersionPrecedence(t *testing.T) {
 	}
 }
 
+// The link flags of the version tests.
+const (
+	linkedVersion = "v9.8.7"
+	linkedCommit  = "0123abc"
+	linkedDate    = "2026-01-02T03:04:05Z"
+)
+
 func TestRunPrintsTheVersion(t *testing.T) {
 	t.Parallel()
 
-	var stdout bytes.Buffer
+	tests := []struct {
+		name       string
+		build      relayapp.Build
+		wantHeader string
+	}{
+		{
+			name:       "a linked build prints what was linked, line by line",
+			build:      relayapp.Build{Version: linkedVersion, Commit: linkedCommit, Date: linkedDate},
+			wantHeader: "semaphore v9.8.7\ncommit: 0123abc\nbuilt: 2026-01-02T03:04:05Z\ngo: ",
+		},
+		{
+			name:       "a build that links only a version has unknown for the rest",
+			build:      relayapp.Build{Version: linkedVersion, Commit: "", Date: ""},
+			wantHeader: "semaphore v9.8.7\ncommit: unknown\nbuilt: unknown\ngo: ",
+		},
+	}
 
-	code := relayapp.Main(t.Context(), []string{versionFlag}, &stdout, io.Discard, noEnv, relayapp.Build{})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	assert.Equal(t, 0, code)
-	assert.True(t, strings.HasPrefix(stdout.String(), "semaphore "), stdout.String())
+			var stdout bytes.Buffer
+
+			code := relayapp.Main(t.Context(), []string{versionFlag}, &stdout, io.Discard, noEnv, tt.build)
+
+			assert.Equal(t, 0, code)
+			assert.True(t, strings.HasPrefix(stdout.String(), tt.wantHeader), stdout.String())
+			assert.Regexp(t, `\nfips140: (true|false)\n$`, stdout.String())
+		})
+	}
 }
 
 // The format of the file is the format of the logs: "text" is logfmt.

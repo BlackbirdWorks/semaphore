@@ -36,6 +36,9 @@ type Config struct {
 	// Prefix is put before every key, with a slash between: a key of the flag set file is read at <prefix>/<key>. Empty
 	// means none.
 	Prefix string
+	// Client is the client section of the connection: the plain fields of the HTTP transport, see
+	// [storekit.NewCloudTransportWith].
+	Client map[string]any
 	// Endpoint overrides the JSON API address, for an emulator or a private endpoint (https://host/storage/v1/). With
 	// no CredentialsJSON the requests carry no credentials at all.
 	Endpoint string
@@ -127,7 +130,10 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 	}
 
 	// the address of the endpoint is not in the options of the transport: it takes the credentials only
-	base := storekit.NewCloudTransport(cfg.Endpoint)
+	base, err := storekit.NewCloudTransportWith(cfg.Endpoint, cfg.Client)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
 
 	trip := storekit.WholeObjectsOnly(base)
 

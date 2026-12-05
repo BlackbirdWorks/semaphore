@@ -178,6 +178,7 @@ export default withMermaid({
         items: [
           { text: 'Overview', link: '/relay-proxy/' },
           { text: 'Bootstrap File', link: '/relay-proxy/bootstrap-config' },
+          { text: 'Client Settings of a Connection', link: '/relay-proxy/connection-client-settings' },
           { text: 'Flag Sets from Your Buckets', link: '/relay-proxy/flag-sources' },
           { text: 'Flag Sets from Google Cloud Storage', link: '/relay-proxy/flag-sources-gcs' },
           { text: 'Flag Sets from Azure Blob Storage', link: '/relay-proxy/flag-sources-azure' },
@@ -220,6 +221,7 @@ export default withMermaid({
             items: [
               { text: 'Redis', link: '/configure-flags/segments-redis' },
               { text: 'Valkey', link: '/configure-flags/segments-valkey' },
+              { text: 'MongoDB', link: '/configure-flags/segments-mongodb' },
             ],
           },
           { text: 'Custom Bucketing', link: '/configure-flags/custom-bucketing' },

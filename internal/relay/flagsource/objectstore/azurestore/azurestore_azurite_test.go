@@ -228,6 +228,39 @@ func TestAzurite(t *testing.T) {
 		storetest.RunLister(t, "azurite", emulator.lister(""))
 		storetest.RunLister(t, "azurite with a prefix", emulator.lister("teams/a"))
 	})
+	t.Run("client section", func(t *testing.T) {
+		t.Parallel()
+
+		// the smallest and the largest value of every range of the section, and the switches, serve a read
+		for name, client := range map[string]map[string]any{
+			"smallest": {
+				"maxIdleConns": 0, "maxIdleConnsPerHost": 0, "maxConnsPerHost": 0, "idleConnTimeout": "0s",
+				"tlsHandshakeTimeout": "0s", "responseHeaderTimeout": "0s", "expectContinueTimeout": "0s",
+				"readBufferSize": 0, "writeBufferSize": 0,
+			},
+			"largest": {
+				"maxIdleConns": 1024, "maxIdleConnsPerHost": 1024, "maxConnsPerHost": 1024, "idleConnTimeout": "24h",
+				"tlsHandshakeTimeout": "1m", "responseHeaderTimeout": "1m", "expectContinueTimeout": "1m",
+				"readBufferSize": 1048576, "writeBufferSize": 1048576,
+			},
+			"switches": {"disableKeepAlives": true, "forceAttemptHTTP2": false},
+		} {
+			container := emulator.container(t)
+			backend := &azuriteBackend{client: emulator.client, tb: t, container: container}
+			require.NoError(t, backend.Put("a.yaml", []byte("flags: {}")))
+
+			store, err := azurestore.New(&azurestore.Config{
+				AccountName: azurite.AccountName, Container: container, Endpoint: emulator.service,
+				AccountKey: storekit.NewSecret(azurite.AccountKey), Client: client,
+			})
+			require.NoError(t, err, name)
+			t.Cleanup(store.CloseIdleConnections)
+
+			obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: "a.yaml", Limit: 1 << 10})
+			require.NoError(t, err, name)
+			assert.Equal(t, "flags: {}", string(obj.Bytes), name)
+		}
+	})
 	t.Run("directory entries", func(t *testing.T) {
 		t.Parallel()
 

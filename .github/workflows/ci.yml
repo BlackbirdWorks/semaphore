@@ -524,14 +524,10 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - uses: $/.github/actions/setup-go
-        with:
-          cache: "false"
-          download: "false"
       - name: List packages with fuzz targets
         id: plan
         run: |
-          list=$(task fuzz-list)
+          list=$(.github/ci-scripts/fuzz.sh --list)
           echo "$list"
           [[ -n "$list" ]] || { echo "::error::no fuzz targets found"; exit 1; }
           matrix=$(jq -Rsc '{include: (split("\n") | map(select(length > 0) | split(" ") | {module: .[0], dir: .[1]}))}' <<< "$list")

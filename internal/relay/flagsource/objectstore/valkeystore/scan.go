@@ -83,7 +83,11 @@ func scanPrimaries(ctx context.Context, client valkey.Client, match string, add 
 	nodes := client.Nodes()
 	done := map[string]struct{}{}
 
+	var covered int64
+
 	for _, slot := range slots {
+		covered += slotSpan(slot)
+
 		host, port, ok := primaryOf(slot)
 		if !ok {
 			return fmt.Errorf("cluster slots: %w", storekit.NoPrimaryScanned())
@@ -112,7 +116,30 @@ func scanPrimaries(ctx context.Context, client valkey.Client, match string, add 
 		return fmt.Errorf("scan: %w", storekit.NoPrimaryScanned())
 	}
 
+	// the ranges name the primaries: a view that leaves slots out is a listing of part of the keys
+	err = storekit.CheckSlotCoverage(covered)
+	if err != nil {
+		return fmt.Errorf("cluster slots: %w", err)
+	}
+
 	return nil
+}
+
+// slotSpan is the number of slots of one range of CLUSTER SLOTS, 0 for one that is malformed.
+func slotSpan(slot valkey.ValkeyMessage) int64 {
+	parts, err := slot.ToArray()
+	if err != nil || len(parts) < minSlotParts {
+		return 0
+	}
+
+	first, firstErr := parts[0].AsInt64()
+	last, lastErr := parts[1].AsInt64()
+
+	if firstErr != nil || lastErr != nil || last < first {
+		return 0
+	}
+
+	return last - first + 1
 }
 
 // primaryOf is the host and the port of the primary of one range of slots of CLUSTER SLOTS: [start, end, [host, port,

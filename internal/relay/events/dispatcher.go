@@ -352,7 +352,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 
 	if gone := exported + overflow + drain + blocked + exhausted; handed > gone {
 		queued := handed - gone
-		status.Queued = int64(queued) //nolint:gosec // event counts do not reach 2^63
+		status.Queued = queued
 		status.Waiting = queued - min(held, queued)
 	}
 

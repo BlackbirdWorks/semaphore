@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/configmapstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -33,6 +34,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -54,8 +56,11 @@ type Deps struct {
 	StateFS statedir.FS
 	// NewManager builds the exporter managers, see [events.RuntimeConfig.NewManager]; nil takes the default.
 	NewManager events.NewManagerFunc
-	// Now is the clock of the request limits of the connections; nil is [clock.Now].
+	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Now].
 	Now func() time.Time
+	// ScheduleWait is the timer of the loop that announces the scheduled steps that took effect; nil is
+	// [poller.Wait]. A test drives the ticks with it.
+	ScheduleWait poller.Waiter
 	// Broadcast is called with every change of a flag set, see [events.RuntimeConfig.Broadcast].
 	Broadcast func(flagruntime.Change)
 	// Hooks are the hooks of the reconcile engine.
@@ -85,6 +90,8 @@ type Status struct {
 	CacheDirDisabled string `json:"cacheDirDisabled,omitempty"`
 	// KubernetesWatches are the watches of the kubernetesConfigMap connections, in name order.
 	KubernetesWatches []KubernetesWatchStatus `json:"kubernetesWatches,omitempty"`
+	// MongoDBWatches are the watches of the mongodb connections, in name order.
+	MongoDBWatches []MongoDBWatchStatus `json:"mongodbWatches,omitempty"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.
 	RequestLimits []RequestLimitStatus `json:"requestLimits,omitempty"`
 	// Reloads counts the rounds of the engine by outcome since the core was built.
@@ -180,12 +187,19 @@ type Core struct {
 	watched map[string]*configmapstore.Store
 	// configMaps are all the ConfigMap stores, by connection name.
 	configMaps map[string]*configmapstore.Store
+	// mongos are all the MongoDB stores by connection name, mongoWatched the ones whose watch is on.
+	mongos       map[string]*mongostore.Store
+	mongoWatched map[string]*mongostore.Store
 	// limits are the request limits of the connections that have one, by connection name.
 	limits map[string]*ratelimit.Store
 	log    *slog.Logger
 	// segs owns the stores of the dynamic segments.
 	segs *segmentstore.Connections
 	svc  *flagdef.Service
+	// scheduleWait, now and tracing are the timer, the clock and the providers of the loop of the schedule ticks.
+	scheduleWait poller.Waiter
+	now          func() time.Time
+	tracing      tracing.Providers
 	// segWait is the timer of the watcher of the version keys.
 	segWait segmentruntime.Wait
 	// jitter is the serialized source of Deps.Jitter, nil when there is none.
@@ -262,6 +276,7 @@ func (c *Core) Status() Status {
 	return Status{
 		FlagSources:   FlagSourcesStatus{Source: c.src.Stats(), Data: c.data.Status()},
 		RequestLimits: c.requestLimits(), KubernetesWatches: c.kubernetesWatches(),
+		MongoDBWatches:   c.mongoDBWatches(),
 		Accelerator:      c.acceleratorStatus(),
 		CacheDirDisabled: c.stateDisabled, Events: c.events.Status(), Source: source,
 		Reloads: c.reloads.Snapshot(), ShuttingDown: c.shutdownStarted.Load(),

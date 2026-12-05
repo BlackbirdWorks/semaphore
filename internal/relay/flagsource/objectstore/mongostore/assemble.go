@@ -5,11 +5,13 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"log/slog"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -19,10 +21,6 @@ const (
 	flagField = "flag"
 	// idField is the identifier MongoDB adds to every document. It is no part of a flag and is left out.
 	idField = "_id"
-	// memberOverhead is what a member adds to the document at the least besides its name and value: the two quotes of
-	// the name and the colon. The count never goes over the size of the document, so a read stops early only for a
-	// file that is over the limit.
-	memberOverhead = 3
 )
 
 // flagSet is the answer of one read: the virtual flag file, and what was left out of it.
@@ -38,17 +36,14 @@ type flagSet struct {
 // definitions, with the names in order, so that the same documents give the same bytes whatever the order they were
 // read in (the SHA-256 of the file is its ETag).
 type builder struct {
-	flags     map[string]jsontext.Value
-	sizes     map[string]int64
-	limit     int64
-	total     int64
+	file      *storekit.FlagFile
 	documents int
 	notFlag   int
 	replaced  int
 }
 
 func newBuilder(limit int64) *builder {
-	return &builder{flags: map[string]jsontext.Value{}, sizes: map[string]int64{}, limit: limit}
+	return &builder{file: storekit.NewFlagFile(limit)}
 }
 
 // add takes one document, as GO Feature Flag reads it: the flag field names the flag and is removed, the other fields
@@ -66,18 +61,13 @@ func (b *builder) add(raw bson.Raw) error {
 		return nil
 	}
 
-	if old, again := b.sizes[name]; again {
-		b.total -= old
+	if _, again := b.file.Definition(name); again {
 		b.replaced++
 	}
 
-	size := int64(len(name)+len(definition)) + memberOverhead
-
-	b.flags[name], b.sizes[name] = definition, size
-	b.total += size
-
-	if b.total > b.limit {
-		return objectstore.ErrTooLarge
+	err := b.file.Put(name, definition)
+	if err != nil {
+		return fmt.Errorf("mongodb flag file: %w", err)
 	}
 
 	return nil
@@ -115,7 +105,7 @@ func flagOf(raw bson.Raw) (string, jsontext.Value, bool) {
 
 // finish writes the flag set file.
 func (b *builder) finish() (*flagSet, error) {
-	body, err := json.Marshal(b.flags, jsonkit.Wire())
+	body, err := b.file.Marshal()
 	if err != nil {
 		return nil, &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
 	}

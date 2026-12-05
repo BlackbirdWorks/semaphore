@@ -1,10 +1,14 @@
 package valkeydial_test
 
 import (
+	"context"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
@@ -91,4 +95,147 @@ func TestDialer_Lazy(t *testing.T) {
 		bootstrap.LoadOptions{}, tracing.Providers{})
 	_, err = bad()
 	require.Error(t, err)
+}
+
+// A server that is loading is retried a few times when the connection retries, then its answer comes back: the store
+// reports a server error that a later poll retries, never a timeout that hides the answer.
+func TestDialer_LoadingServer(t *testing.T) {
+	t.Parallel()
+
+	const loading = "-LOADING Redis is loading the dataset in memory\r\n"
+
+	tests := []struct {
+		name         string
+		settings     string
+		loadingTimes int
+		wantLoading  bool
+		wantReads    int
+		// wantMoreReads is the least count of reads of a row that retries until its bound
+		wantMoreReads int
+	}{
+		{
+			// half of the lookup timeout bounds the retries of a loading server: the answer comes back before the deadline
+			name: "loading for ever", settings: suiteSettings + ", retry: true, lookupTimeout: 100ms", loadingTimes: -1,
+			wantLoading: true, wantMoreReads: 4,
+		},
+		{
+			name: "loading twice, then the value", settings: suiteSettings + ", retry: true", loadingTimes: 2,
+			wantReads: 3,
+		},
+		{
+			name: "no retry: the answer at once", settings: suiteSettings, loadingTimes: -1,
+			wantLoading: true, wantReads: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, map[string]string{"k": "v"})
+
+			conn := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+tt.settings)
+
+			client, err := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
+			require.NoError(t, err)
+
+			t.Cleanup(client.Close)
+
+			if tt.loadingTimes < 0 {
+				stub.FailCommand("get", loading)
+			} else {
+				stub.FailCommandTimes("get", loading, tt.loadingTimes)
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+
+			value, err := client.Do(ctx, client.B().Get().Key("k").Build()).ToString()
+
+			require.NoError(t, ctx.Err(), "the answer came back long before the deadline")
+
+			if tt.wantLoading {
+				reply, isReply := valkey.IsValkeyErr(err)
+				require.True(t, isReply, "the server error, not a timeout")
+				assert.True(t, reply.IsLoading())
+			} else {
+				require.NoError(t, err)
+				assert.Equal(t, "v", value)
+			}
+
+			reads := 0
+
+			for _, args := range stub.Commands() {
+				if strings.EqualFold(args[0], "get") {
+					reads++
+				}
+			}
+
+			if tt.wantMoreReads > 0 {
+				assert.GreaterOrEqual(t, reads, tt.wantMoreReads, "a loading server is retried first")
+			} else {
+				assert.Equal(t, tt.wantReads, reads)
+			}
+		})
+	}
+}
+
+// The waits of a loading server add up to the bound exactly, never over it, and then the retry stops.
+func TestClientOption_LoadingWaitsAddUpToTheBound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		settings  string
+		wantBound time.Duration
+	}{
+		{name: "half of the lookup timeout", settings: "lookupTimeout: 100ms", wantBound: 50 * time.Millisecond},
+		{name: "half of timeouts.io", settings: "timeouts: {io: 1s}", wantBound: 500 * time.Millisecond},
+		{name: "one second when nothing is set", settings: "", wantBound: time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, nil, map[string]string{"k": "v"})
+			stub.FailCommand("get", "-LOADING x\r\n")
+
+			plain := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+suiteSettings)
+
+			client, err := valkeydial.Dialer(plain.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
+			require.NoError(t, err)
+
+			t.Cleanup(client.Close)
+
+			loading := client.Do(t.Context(), client.B().Get().Key("k").Build()).Error()
+			require.Error(t, loading)
+
+			body := "addresses: [\"x:1\"], " + suiteSettings + ", retry: true"
+			if tt.settings != "" {
+				body += ", " + tt.settings
+			}
+
+			opt, _, err := valkeydial.ClientOption(valkeyConn(t, body).Valkey, bootstrap.LoadOptions{})
+			require.NoError(t, err)
+
+			var total time.Duration
+
+			stopped := false
+
+			for attempts := 1; attempts <= 100; attempts++ {
+				delay := opt.RetryDelay(attempts, client.B().Get().Key("k").Build(), loading)
+				if delay < 0 {
+					stopped = true
+
+					break
+				}
+
+				total += delay
+			}
+
+			assert.True(t, stopped, "the retry of a loading server stops")
+			assert.Equal(t, tt.wantBound, total, "the waits add up to the bound")
+		})
+	}
 }

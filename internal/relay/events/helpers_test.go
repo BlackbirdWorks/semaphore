@@ -609,7 +609,7 @@ func assertExporterAccounting(tb testing.TB, status *events.Status, when string)
 		assert.Equal(
 			tb,
 			exp.Handed,
-			gone+uint64(max(exp.Queued, 0)),
+			gone+exp.Queued,
 			"%s: %s: handed = exported + overflow + drain + queued",
 			when,
 			exp.Name,

@@ -94,7 +94,8 @@ One connection serves many tables. The `key` names one of them:
 - One row is one flag. The column `flag_name` is its name. The column `config` is its definition, as in
   [create flags](../configure-flags/create-flags.md). It must be a JSON object. A `JSONB` and a `TEXT` column were tested.
 - A row with no name, or with a `config` that is NULL, not valid JSON or not an object, is left out. The relay logs it
-  (see [If it does not work](#if-it-does-not-work)); the other flags are served.
+  once when it appears and again when the number of rows changes (also when none is left out any more), not at every poll (see
+  [If it does not work](#if-it-does-not-work)); the other flags are served.
 - Two rows with the same flag name: the definition that sorts last (compared as text, after the relay writes it in
   its canonical form) is used, and the relay logs it. The order the database returns the rows in does not matter.
 - The relay builds one JSON document from the table, with the flags in the order of their names and the members of
@@ -202,6 +203,11 @@ GRANT SELECT ON go_feature_flag TO semaphore;
 - A trace of a read has a span for each connection and each statement (`SELECT`). The span names the server address,
   the port and the database. It holds no statement, no parameter, no row, no user and no URI. On a failure it holds the
   SQLSTATE and nothing else.
+
+## Client settings
+
+The connection takes a `client` section for the options of its HTTP, AWS or database client that it has no key of its own
+for: see [client settings of a connection](connection-client-settings.md).
 
 ## If it does not work
 

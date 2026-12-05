@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
+	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -477,10 +478,9 @@ func TestPostgresStore_Get_Failures(t *testing.T) {
 	t.Run("a server that is not there", func(t *testing.T) {
 		t.Parallel()
 
+		// an address that nobody serves for the whole test: a closed server could give its port to another test
 		srv := pgfake.New(t)
-		uri := srv.URI(reader, readerPW)
-
-		srv.Close()
+		uri := strings.Replace(srv.URI(reader, readerPW), srv.Host(), cutoff.Address(t), 1)
 
 		_, err := read(t.Context(), storeOn(t, uri, nil), keyFlags, "")
 		require.ErrorIs(t, err, postgresstore.ErrUnavailable)
@@ -516,10 +516,14 @@ func TestPostgresStore_Close(t *testing.T) {
 
 	_, err := read(t.Context(), store, keyFlags, "")
 	require.NoError(t, err)
-	assert.Equal(t, 1, srv.Connections())
+
+	// The server counts every TCP connection that it accepts. That is at least the one of the read, and can be more:
+	// the pool may open another one, and the driver opens one more for the cancel request of a statement whose context
+	// ends while it runs. How many is no part of the contract; what Close promises is that none stays open.
+	assert.GreaterOrEqual(t, srv.Connections(), 1, "the read opened a connection")
 
 	require.NoError(t, store.Close(context.Background()))
-	require.NoError(t, srv.AwaitNoConnections(t.Context()), "the pool closes its connections")
+	require.NoError(t, srv.AwaitNoConnections(t.Context()), "the pool closes every connection that the server saw")
 	require.NoError(t, store.Close(context.Background()), "a second close is harmless")
 }
 
@@ -596,5 +600,46 @@ func TestPostgresStore_Get_Limit(t *testing.T) {
 			require.ErrorIs(t, err, tcase.wantErr)
 			assert.Empty(t, obj.Bytes, "a failed read returns no body")
 		})
+	}
+}
+
+// The line of the rows that are left out comes when they appear and when their number changes: a poll of the same
+// state logs nothing, and it comes again after the condition cleared and came back.
+func TestPostgresStore_Get_LeftOutIsLoggedOnChange(t *testing.T) {
+	t.Parallel()
+
+	logger, logs := capturedLogger()
+	srv, store := fakeStore(t, func(cfg *postgresstore.Config) { cfg.Logger = logger })
+
+	steps := []struct {
+		name      string
+		rows      []pgfake.Row
+		wantLines int
+	}{
+		{
+			name: "one row left out", wantLines: 1,
+			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")},
+		},
+		{
+			name: "the same state", wantLines: 1,
+			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")},
+		},
+		{
+			name: "two rows left out", wantLines: 2,
+			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]"), pgfake.JSON("string", `"x"`)},
+		},
+		{name: "clean again", rows: []pgfake.Row{pgfake.JSON(flagA, "{}")}, wantLines: 3},
+		{
+			name: "one row left out again", wantLines: 4,
+			rows: []pgfake.Row{pgfake.JSON(flagA, "{}"), pgfake.JSON("array", "[1]")},
+		},
+	}
+
+	for _, step := range steps {
+		srv.Define("", table, pgfake.DefaultColumns(), step.rows...)
+
+		_, err := read(t.Context(), store, keyFlags, "")
+		require.NoError(t, err, step.name)
+		assert.Equal(t, step.wantLines, strings.Count(logs.String(), "postgresql table: "), step.name)
 	}
 }

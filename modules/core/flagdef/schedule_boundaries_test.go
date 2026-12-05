@@ -493,3 +493,80 @@ func TestInternalFlag_Warnings_StepWithoutADate(t *testing.T) {
 		assert.Equal(t, valueOld, value)
 	}
 }
+
+// A progressive rollout whose end date is not after its initial date is accepted, as GO Feature Flag accepts it: the
+// rule has no rollout to follow, and an evaluation of it fails. Warnings says so, with the path of the rule and no
+// content of the flag.
+func TestInternalFlag_Warnings_ProgressiveDates(t *testing.T) {
+	t.Parallel()
+
+	start := clocktest.Instant()
+	rollout := func(initial, end *time.Time) *flagdef.ProgressiveRollout {
+		return &flagdef.ProgressiveRollout{
+			Initial: &flagdef.ProgressiveRolloutStep{Variation: new("A"), Percentage: new(0.0), Date: initial},
+			End:     &flagdef.ProgressiveRolloutStep{Variation: new("B"), Percentage: new(100.0), Date: end},
+		}
+	}
+	later := start.Add(time.Hour)
+
+	tests := []struct {
+		build        func(flg *flagdef.InternalFlag)
+		name         string
+		wantWarnings []string
+	}{
+		{name: "dates in order", build: func(flg *flagdef.InternalFlag) {
+			flg.DefaultRule.ProgressiveRollout = rollout(&start, &later)
+		}},
+		{name: "a date left out is not judged", build: func(flg *flagdef.InternalFlag) {
+			flg.DefaultRule.ProgressiveRollout = rollout(&start, nil)
+		}},
+		{
+			name: "default rule with reversed dates", build: func(flg *flagdef.InternalFlag) {
+				flg.DefaultRule.ProgressiveRollout = rollout(&later, &start)
+			},
+			wantWarnings: []string{"defaultRule.progressiveRollout: " + reversedRollout},
+		},
+		{
+			name: "default rule with equal dates", build: func(flg *flagdef.InternalFlag) {
+				flg.DefaultRule.ProgressiveRollout = rollout(&start, &start)
+			},
+			wantWarnings: []string{"defaultRule.progressiveRollout: " + reversedRollout},
+		},
+		{
+			name: "targeting rule with reversed dates", build: func(flg *flagdef.InternalFlag) {
+				flg.Rules = &[]flagdef.Rule{
+					{Name: new(vipRule), Query: new(`tier eq "vip"`), ProgressiveRollout: rollout(&later, &start)},
+				}
+			},
+			wantWarnings: []string{"targeting[0].progressiveRollout: " + reversedRollout},
+		},
+		{
+			name: "rule of a scheduled step with reversed dates", build: func(flg *flagdef.InternalFlag) {
+				flg.Scheduled = &[]flagdef.ScheduledStep{{
+					Date:        &start,
+					DefaultRule: &flagdef.Rule{ProgressiveRollout: rollout(&later, &start)},
+				}}
+			},
+			wantWarnings: []string{"scheduledRollout[0].defaultRule.progressiveRollout: " + reversedRollout},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var logs bytes.Buffer
+
+			svc := flagdef.NewService(flagdef.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))))
+			flg := boundaryFlag()
+			tt.build(flg)
+
+			require.NoError(t, flg.IsValid(svc), "the flag is accepted")
+			assert.Empty(t, logs.String(), "validation logs nothing")
+			assert.Equal(t, tt.wantWarnings, flg.Warnings())
+		})
+	}
+}
+
+const reversedRollout = "the end date is not after the initial date: " +
+	"the rule has no rollout to follow and its evaluation fails"

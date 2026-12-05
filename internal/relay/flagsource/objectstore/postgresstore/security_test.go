@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -109,9 +110,8 @@ func TestPostgresStore_Security(t *testing.T) {
 		t.Parallel()
 
 		srv := pgfake.New(t)
-		uri, host := srv.URI(plantedUser, plantedPassword), srv.Host()
-
-		srv.Close()
+		host := cutoff.Address(t)
+		uri := strings.Replace(srv.URI(plantedUser, plantedPassword), srv.Host(), host, 1)
 
 		_, err := read(t.Context(), storeOn(t, uri, nil), keyFlags, "")
 		require.Error(t, err)

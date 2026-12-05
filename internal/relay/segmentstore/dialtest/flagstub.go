@@ -35,14 +35,17 @@ const (
 type extras struct {
 	faultKey map[string]string
 	faultCmd map[string]string
-	held     map[string]func(context.Context)
-	stalled  map[string]func(context.Context)
-	topology *topology
-	user     string
-	password string
-	log      [][]string
-	mu       sync.Mutex
-	needAuth bool
+	// faultLeft is the number of commands that a fault of faultCmd still answers; a name that is not in it answers
+	// until it is cleared.
+	faultLeft map[string]int
+	held      map[string]func(context.Context)
+	stalled   map[string]func(context.Context)
+	topology  *topology
+	user      string
+	password  string
+	log       [][]string
+	mu        sync.Mutex
+	needAuth  bool
 }
 
 // session is the state of one connection.
@@ -114,11 +117,44 @@ func (s *Stub) FailCommand(name, raw string) {
 
 	if raw == "" {
 		delete(s.extra.faultCmd, strings.ToUpper(name))
+		delete(s.extra.faultLeft, strings.ToUpper(name))
 
 		return
 	}
 
 	s.extra.faultCmd[strings.ToUpper(name)] = raw
+}
+
+// FailCommandTimes makes the next times commands of that name answer with raw, then goes back to the normal answers.
+func (s *Stub) FailCommandTimes(name, raw string, times int) {
+	s.FailCommand(name, raw)
+
+	s.extra.mu.Lock()
+	defer s.extra.mu.Unlock()
+
+	if s.extra.faultLeft == nil {
+		s.extra.faultLeft = map[string]int{}
+	}
+
+	s.extra.faultLeft[strings.ToUpper(name)] = times
+}
+
+// spend counts one answer of the fault of a command name against its limit, and drops the fault when none is left.
+// The caller holds the lock.
+func (s *Stub) spend(name string) {
+	left, limited := s.extra.faultLeft[name]
+	if !limited {
+		return
+	}
+
+	if left <= 1 {
+		delete(s.extra.faultLeft, name)
+		delete(s.extra.faultCmd, name)
+
+		return
+	}
+
+	s.extra.faultLeft[name] = left - 1
 }
 
 // HoldKey makes a GET of the key call hold before it is answered, with a context that ends when the client closes the
@@ -328,8 +364,14 @@ func (s *Stub) take(name string, args []string) intake {
 
 	plan := intake{needAuth: s.extra.needAuth, fault: s.extra.faultCmd[name]}
 
-	if plan.fault == "" && isRead(name) {
+	switch {
+	case plan.fault != "":
+		s.spend(name)
+	case isRead(name):
 		plan.fault = s.extra.faultCmd[cmdGet] // a fault of GET is a fault of every command that reads a value
+		if plan.fault != "" {
+			s.spend(cmdGet)
+		}
 	}
 
 	if isRead(name) && len(args) >= argsOfGet {

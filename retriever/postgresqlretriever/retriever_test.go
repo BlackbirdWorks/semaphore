@@ -69,7 +69,7 @@ func TestPostgreSQLRetriever(t *testing.T) {
 			assertErr: assert.Error,
 			columns: map[string]string{
 				flagNameColumn:          "invalid_flag_name",
-				"flagset":               "invalid_flagset",
+				colFlagset:              "invalid_flagset",
 				fixtures.ConfigFlagName: "invalid_config",
 			},
 		},
@@ -541,8 +541,8 @@ func TestRetrieverEdgeCases(t *testing.T) {
 			URI:   connectionString,
 			Table: "custom_flags",
 			Columns: map[string]string{
-				flagNameColumn:          "name",
-				"flagset":               "environment",
+				flagNameColumn:          colName,
+				colFlagset:              "environment",
 				fixtures.ConfigFlagName: "configuration",
 			},
 		}

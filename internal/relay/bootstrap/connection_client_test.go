@@ -76,3 +76,73 @@ func TestConnectionClientSection(t *testing.T) {
 		})
 	}
 }
+
+// The client section of the HTTP and AWS kinds is carried as written, for each kind that builds such a client.
+func TestConnectionClientSection_HTTPAndAWSKinds(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]any{"maxIdleConns": 4, "idleConnTimeout": "30s"}
+	section := ", client: {maxIdleConns: 4, idleConnTimeout: 30s}}\n"
+
+	tests := []struct {
+		got  func(conn bootstrap.Connection) map[string]any
+		name string
+		doc  string
+	}{
+		{
+			name: "http", doc: "  v: {type: http, url: \"https://flags.example.com\"" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.HTTP.Client },
+		},
+		{
+			name: "github", doc: "  v: {type: github, repositorySlug: a/b" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.GitHub.Client },
+		},
+		{
+			name: "gitlab", doc: "  v: {type: gitlab, repositorySlug: a/b" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.GitLab.Client },
+		},
+		{
+			name: "bitbucket", doc: "  v: {type: bitbucket, repositorySlug: a/b" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.Bitbucket.Client },
+		},
+		{
+			name: "s3", doc: "  v: {type: s3, bucket: b, region: us-east-1" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.S3.Client },
+		},
+		{
+			name: bootstrap.TypeKinesis, doc: "  v: {type: kinesis, stream: s, region: us-east-1" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Kinesis.Client },
+		},
+		{
+			name: bootstrap.TypeSQS,
+			doc:  "  v: {type: sqs, queueUrl: \"https://sqs.us-east-1.amazonaws.com/1/q\", region: us-east-1" + section,
+			got:  func(c bootstrap.Connection) map[string]any { return c.SQS.Client },
+		},
+		{
+			name: "postgresql", doc: "  v: {type: postgresql, uri: {fromEnv: PG_URI}" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.PostgreSQL().Client },
+		},
+		{
+			name: bootstrap.TypeGoogleStorage, doc: "  v: {type: googleStorage, bucket: b" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.GoogleStorage().Client },
+		},
+		{
+			name: "azureBlobStorage", doc: "  v: {type: azureBlobStorage, accountName: a, container: c" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.AzureBlobStorage().Client },
+		},
+		{
+			name: "dynamodb", doc: "  v: {type: dynamodb, region: us-east-1" + section,
+			got: func(c bootstrap.Connection) map[string]any { return c.Cloud.Dynamo.Client },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n"+tt.doc), nil, bootstrap.LoadOptions{})
+			require.NoError(t, err)
+			assert.Equal(t, want, tt.got(cfg.Connections["v"]))
+		})
+	}
+}

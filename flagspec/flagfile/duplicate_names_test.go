@@ -169,6 +169,10 @@ func TestDuplicateNames(t *testing.T) {
 		}},
 		// TOML: the decoder refuses the repeat, the parser of the library gives the path
 		{
+			name: "toml flag keys that differ by case are two flags", format: formatTOML,
+			body: "[f]\ndisable = true\n[F]\ndisable = false\n",
+		},
+		{
 			name: "toml table twice", format: formatTOML,
 			body: "[f]\n[f.variations]\na=1\n[f]\n",
 			want: []wantDuplicate{{"f", "duplicate flag name, the flag is written twice (repeated at line 4)"}},

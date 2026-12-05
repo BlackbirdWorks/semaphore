@@ -330,7 +330,7 @@ func TestCore_StoresThatAreNotFlagSources(t *testing.T) {
 		map[string]string{
 			hookEnv:     hookURL,
 			"AZ_KEY":    base64Key,
-			"MONGO_URI": "mongodb://127.0.0.1:1",
+			mongoURIEnv: "mongodb://127.0.0.1:1",
 			"PG_URI":    "postgres://u:p@127.0.0.1:1/db",
 		},
 	)

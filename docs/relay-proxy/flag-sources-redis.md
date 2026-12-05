@@ -149,8 +149,8 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
 - Redis keeps no time for a key, so the relay has none for a flag set file (its modification time is left empty). Changes
   are found by content, so every edit is served.
 - With a cluster (`cluster: true`, or several `addresses`) every master is scanned and each pipeline goes to the node of
-  each key. GO Feature Flag has no cluster support. Verified against a stub cluster only: no real Redis Cluster was run.
-- Redis Sentinel is not supported by the connection.
+  each key. A listing that does not cover all 16384 slots fails (see the cluster notes below). GO Feature Flag has no cluster support. Verified against a stub cluster only: no real Redis Cluster was run.
+- Redis Sentinel is supported by the `sentinel` section: see [Redis Sentinel and Valkey Sentinel](#redis-sentinel-and-valkey-sentinel).
 - A `type: valkey` connection is a flag source too: see [Valkey](#valkey).
 
 ## Valkey
@@ -193,19 +193,93 @@ flagSets:
   commands, the limits, the answers and the table above are the same. The valkey connection takes `flagFiles` and
   `maxRequestsPerSecond` like the redis one.
 - **A cluster** (valkey-go finds out whether the addresses are one) is scanned on every primary, and the reads go to
-  the node of each key. A listing that reaches no primary (a cluster in a failover) fails and is tried again at the next
+  the node of each key. A listing fails when the cluster does not name a primary for every one of its 16384 slots, as
+  with a shard that has no primary or that is down for good: the flags keep what they served, and the listing is tried
+  again at each poll. A listing that reaches no primary (a cluster in a failover) fails and is tried again at the next
   poll: the flag sets keep what they served, they are never taken as deleted.
 - `keyPrefix` and `atomic` are settings of the segments: a flag source does not use them. `lookupTimeout` is the
   segments' lookup bound, but it also sets the default read and write timeout of the connection's client (ten lookup
   timeouts, at least 1s), which the flag source uses unless `timeouts.io` is set.
 - With the default `retry: false`, a read that was cancelled while it waited can leave a connection that the next read
   finds cut: that read fails once and the poll that follows reads again. `retry: true` lets valkey-go send it again, and
-  also makes it keep trying while the server is loading, until the deadline of the read.
+  also makes it try again while the server answers `LOADING`, on the backoff of the library (from a microsecond up to
+  a second), for at most the smaller of one second and half of `timeouts.io` or `lookupTimeout` when the connection sets
+  them. Then the answer of the server comes back and the poll fails with the class `error` (not a timeout), tried again
+  at the next poll.
 - A `valkey` connection has no `db` (the database is 0), `cluster`, `maxRetries` or `poolSize`.
 
 Verified against a real Valkey 8 and a real Redis 7 (the `docker` tests: the conformance suites, the layout of GO
 Feature Flag, an ACL user, one valkey connection serving flags and segments through the bootstrap file) and a real Valkey
 cluster of three primaries; TLS, a login that is refused and timeouts against a stand-in server only.
+
+## Redis Sentinel and Valkey Sentinel
+
+A connection finds its master through Sentinel when it has a `sentinel` section instead of `addresses`. It works the same
+for `type: redis` and `type: valkey`, for the flags and for the segments of the connection.
+
+```yaml
+version: 2
+connections:
+  cache:
+    type: valkey            # or: type: redis
+    sentinel:
+      masterName: mymaster
+      addresses: ["s1.internal:26379", "s2.internal:26379", "s3.internal:26379"]
+      username: sentinel-reader            # optional: the ACL user of the sentinels
+      password: {fromEnv: SENTINEL_PASSWORD}   # optional
+    password: {fromEnv: VALKEY_PASSWORD}   # the master's own password
+    db: 0
+flagSets:
+  sources:
+    - {connection: cache, prefix: flagsets/}
+```
+
+- `sentinel.masterName` and `sentinel.addresses` are required. Give three sentinels or more, so that a failover is still
+  possible when one is down.
+- `sentinel` and `addresses` exclude each other, and `sentinel` is not a cluster: it refuses `cluster: true` (redis) and
+  `forceSingleClient` (valkey). `db` works.
+- The sentinels have their own login (`sentinel.username`, `sentinel.password`). The `username` and `password` of the
+  connection are the ones of the master. A password is always a secret reference, never inline.
+- `tls` is one setting for both: the sentinels and the master are dialled with it.
+  - The master is dialled at the address the sentinels return, usually an IP.
+  - Without `tls.serverName` the certificate is checked against that address. Set `tls.serverName`, or make the
+    sentinels announce host names.
+- The `client:` section cannot set these keys; its error says `use sentinel`.
+
+What happens in a failover:
+
+- **Reads and writes go to the master**, never to a replica.
+- While there is no master, the reads fail as an unavailable store. The relay keeps serving the last good flags and
+  removes nothing. The polls that follow read again as soon as the sentinels have promoted a replica, with no restart,
+  and the next change you write to the new master is served.
+- Replication is asynchronous: a write that the old master acknowledged just before the failover can be lost. Check the
+  flags you wrote shortly before a failover, and write them again if they are gone.
+- A relay that starts when no sentinel answers, or with a wrong `masterName`, behaves as one that starts with an
+  unreachable server: it is ready when `startTimeout` passes and tries again at each poll.
+- A wrong sentinel password fails the connection as a store that cannot be reached, and never prints a password or an
+  address. The status text differs by kind: `valkey` says the store refused the credentials, `redis` says the store is
+  unavailable (go-redis hands over the answers of all sentinels in one error).
+
+How each kind follows a failover, and the longest it can keep an old master:
+
+| Kind | It follows the failover by | Longest on an old master |
+|---|---|---|
+| `valkey` | the `+switch-master` message, a `ROLE` check when it switches, and a check of the sentinels every 5 seconds | about 5 seconds |
+| `redis` | the `+switch-master` message; every connection is also closed after 30 seconds, and the next one asks the sentinels for the master again | 30 seconds (by default) |
+
+- In a healthy failover both kinds switch as soon as the message arrives.
+- The bounds matter only when a message is lost, or when an old master stays alive and still thinks it is the master.
+- `redis` takes `client: {connMaxLifetime: ..., connMaxLifetimeJitter: ...}` to change the 30 seconds. go-redis closes a
+  connection at the lifetime plus or minus a random jitter, so the oldest connection that can serve a read is the
+  lifetime plus the jitter: that sum is at most 5 minutes with a sentinel connection, and a larger one is refused at the
+  start. The jitter is 0 unless you set it.
+- Traces: the data commands name the node that was dialled. go-redis does not trace its own calls to the sentinels.
+
+Verified against a real deployment (one master, one replica, three sentinels, run by the `docker` tests) for both
+connection types: the flags and the segments served through the sentinels, a failover with the master stopped, a
+sentinel login, a wrong sentinel password and a wrong master name. TLS to the sentinels is verified by the options that
+the relay hands to the client only. A lost failover message was not reproduced against a real deployment: the 30
+seconds of `redis` are verified as the option that the relay hands to the client, and in the go-redis source.
 
 ## What the relay does with an answer
 
@@ -219,9 +293,11 @@ cluster of three primaries; TLS, a login that is refused and timeouts against a 
 
 ## Client settings of a connection
 
-A `valkey` or `redis` connection takes any other option of its client library in a `client` section. The keys are the
-field names of the options struct of the library, written as the library spells them (`MaxFlushDelay`) or in lowerCamel
-form (`maxFlushDelay`; a leading run of capitals is lowered, so `SelectDB` is `selectDB` and `DB` is `db`).
+A `valkey` or `redis` connection takes any other option of its client library in a `client` section. The rules that
+every kind shares (strict, bounded, checked at start, no duplicate of a typed setting) are on
+[Client settings of a connection](connection-client-settings.md). The keys are the field names of the options struct of
+the library, written as the library spells them (`MaxFlushDelay`) or in lowerCamel form (`maxFlushDelay`; a leading run
+of capitals is lowered, so `SelectDB` is `selectDB` and `DB` is `db`).
 
 ```yaml
 connections:
@@ -245,27 +321,18 @@ connections:
 The second entry is how a different behaviour is made: a second connection, never a setting of one store. Point a flag
 source or a segment at the entry by name.
 
-The rule: `client` tunes a connection. It never changes where the connection goes, how it logs in, the topology mode,
-or which node answers a read.
+The kind-specific parts:
 
-- **Strict, typed and bounded.**
-  - An unknown key is an error that names the nearest keys you can set.
-  - A wrong type, a duplicate (`maxFlushDelay` and `MaxFlushDelay` name one field) and a number outside its range are
-    errors with the path (`client.ringScaleEachConn`); the message never shows the value.
-  - A duration is a string such as `5s`. A nested struct is a nested mapping.
-  - A field that YAML cannot carry (a function, an interface, a channel, TLS material, a point in time) is refused.
-  - Why bounded: a size that the library allocates up front (the ring of a connection, a buffer, the connections of
-    a multiplex) can run a process out of memory or make the library panic.
 - **Refused keys.** Each refusal names the reason and, where there is one, the setting to use.
   - Duplicates a setting of the connection: `InitAddress` and `Addrs` (`addresses`), `SelectDB` and `DB` (`db`),
     `Username`, `Password`, `TLSConfig` (`username`, `password`, `tls`), `IsClusterMode` (`cluster`), `MaxRetries`,
     `PoolSize`, `DialTimeout`, `ReadTimeout` and `WriteTimeout` (`maxRetries`, `poolSize`, `timeouts.*`) for `redis`;
     `AlwaysPipelining`, `BlockingPipeline`, `DisableRetry`, `ForceSingleClient`, `ConnWriteTimeout` and
     `Dialer.Timeout` (`pipelining`, `blockingPipeline`, `retry`, `forceSingleClient`, `timeouts.io`,
-    `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` is fixed by the relay.
+    `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` and, for `valkey`, `RetryDelay` (the bound on `LOADING` above) and `DisableCache` are fixed by the relay.
   - Credentials: every key that carries one (`Password`, `Username`, `AuthCredentialsFn`, the credential providers,
     sentinel credentials). An inline secret in the bootstrap file stays impossible: use `password`, a secret reference.
-  - Changes where or how it connects, or the topology: `Sentinel` and `Standalone` (valkey), `MasterName`,
+  - Changes where or how it connects, or the topology (the master set and the sentinels have the `sentinel` section): `Sentinel` and `Standalone` (valkey), `MasterName`,
     `SentinelUsername`, `SentinelPassword` and `MaintNotificationsConfig` (redis; a server could hand the client
     another endpoint).
   - Replica reads: `ReplicaOnly`, `SendToReplicas`, `ReplicaSelector`, `ReadNodeSelector` (valkey), `ReadOnly`,
@@ -278,9 +345,6 @@ or which node answers a read.
   `WriteBufferEachConn` 1 KiB to 1 MiB, `BlockingPoolSize` 1 to 256; redis `MinIdleConns` 0 to 64,
   `MaxIdleConns` and `MaxActiveConns` 0 to 256, `ReadBufferSize` and `WriteBufferSize` 1 KiB to 1 MiB. Why: the
   buffers of the largest allowed pool stay at 512 MiB.
-- **Checked at start.** The relay builds the client of every `valkey` and `redis` connection when it starts, used or
-  not, so a bad `client` section stops the start with the path (`connections.<name>.client.<key>`). A changed section
-  needs a restart, like every connection setting.
 - **A bad value can still fail later.** The relay cannot tell what the server accepts: a client name with a space, a
   `db` that the server does not have or `db` with a cluster endpoint fail when the client connects. The status then
   reads "store unavailable", with the cause in the log.

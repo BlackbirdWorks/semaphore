@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -179,6 +180,11 @@ func load(file string, deps *Deps) (*bootstrap.Config, error) {
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: file}, bootstrap.LoadOptions{
 		LookupEnv: deps.LookupEnv, ReadFile: deps.ReadFile,
 	})
+	if err == nil {
+		// the client sections are checked at the start of the relay: a file that it refuses is not valid
+		err = storebuild.CheckClients(cfg)
+	}
+
 	if err != nil {
 		code := helper.ExitFailure
 		if _, ok := errors.AsType[*bootstrap.Error](err); ok {

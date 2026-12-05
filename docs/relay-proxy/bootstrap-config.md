@@ -612,7 +612,7 @@ key is refused with an error that names `cacheDir`).
 
 ### `connections.<name>`
 
-Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `valkey`, `http`, `github`, `gitlab` or `bitbucket` connection; a flag file (the `flags` section, or a flag file of a flag set file) can also use a `mongodb`, `postgresql` or `dynamodb` connection; the other types serve exporters and segment stores. The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis` and `valkey` are accepted. Types that are planned
+Every connection has a `type`. A flag set source uses an `s3`, `file`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `redis`, `valkey`, `http`, `github`, `gitlab` or `bitbucket` connection; a flag file (the `flags` section, or a flag file of a flag set file) can also use a `mongodb`, `postgresql` or `dynamodb` connection; the other types serve exporters and segment stores (`redis`, `valkey` and `mongodb` serve dynamic segments). The types `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis` and `valkey` are accepted. Types that are planned
 but not built yet (`webhook`, `kafka`, `mysql`,
 `pubsub`, `bigquery`) fail with `type not supported yet`; any other value is an unknown type.
 
@@ -636,6 +636,9 @@ Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs
 | `timeouts.request` | duration | `30s` | positive |
 | `retry.maxAttempts` | integer | `3` | 1 to 20 |
 | `retry.maxBackoff` | duration | `20s` | positive |
+| `client` | map | none | more options of the AWS client (`retryMode`, `useDualStackEndpoint`, `useFIPSEndpoint`, `http`, ...); strict and bounded, see [client settings](connection-client-settings.md) |
+
+The `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage` and `postgresql` types take a `client` map too, for the options of their HTTP transport or connection pool that they have no key of their own for: see [client settings](connection-client-settings.md).
 
 Extra keys per type:
 
@@ -691,6 +694,7 @@ Extra keys per type:
 | `mongodb` | `database` | string | required | the database that holds the collections; a collection is the key of a flag source, `<collection>.json` |
 | `mongodb` | `tls.caBundleFile`, `tls.minVersion` | string | none, `1.2` | the bundle replaces the system roots and turns TLS on; the version applies when TLS is on |
 | `mongodb` | `timeouts.request` | duration | `30s` | the longest one read may take, at most `10m` |
+| `mongodb` | `watch` | boolean | `true` | a change stream on the database, so that a change is read at once instead of at the next poll; needs a replica set (or Atlas) and the privilege `changeStream`; the poll goes on either way, see [The watch](flag-sources-mongodb.md#the-watch) |
 | `postgresql` | `uri` | secret | required | `fromEnv` or `fromFile`; the connection string with the user and the password, see [PostgreSQL](flag-sources-postgresql.md) |
 | `postgresql` | `columns.flagName`, `columns.config`, `columns.flagset` | string | `flag_name`, `config`, `flagset` | the names of the columns |
 | `postgresql` | `tls.caBundleFile`, `tls.minVersion` | string | none, `1.2` | the bundle replaces the system roots, turns TLS on and checks the name of the server; the version applies when TLS is on |
@@ -715,7 +719,10 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 
 | Type | Key | Type | Default | Allowed |
 |---|---|---|---|---|
-| both | `addresses` | list of strings | required | `host:port` (IPv6 in brackets), no credentials, no white space, no duplicate; at least one |
+| both | `addresses` | list of strings | required unless `sentinel` | `host:port` (IPv6 in brackets), no credentials, no white space, no duplicate; at least one; not with `sentinel` |
+| both | `sentinel.masterName` | string | required with `sentinel` | the name the sentinels monitor the master by; no white space |
+| both | `sentinel.addresses` | list of strings | required with `sentinel` | the sentinels, `host:port` as for `addresses`; at least one, three or more advised; the master is found through them |
+| both | `sentinel.username`, `sentinel.password` | string, secret | none | the login of the sentinels, apart from the `username` and `password` of the master; the password is a secret reference (`fromEnv` or `fromFile`), never inline. See [Sentinel](flag-sources-redis.md#redis-sentinel-and-valkey-sentinel) |
 | both | `username` | string | none | |
 | both | `password` | secret | none | `fromEnv` or `fromFile` (an inline value is refused unless inline secrets are allowed) |
 | both | `tls.enable` | boolean | `false` | |
@@ -723,7 +730,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | both | `tls.serverName` | string | none | needs `tls.enable: true` |
 | both | `keyPrefix` | string | `semaphore:segment:` | no white space |
 | both | `lookupTimeout` | duration | `100ms` | positive; bounds one lookup call |
-| `redis` | `cluster` | boolean | `false` | a single address that is a cluster endpoint; several addresses are a cluster already |
+| `redis` | `cluster` | boolean | `false` | not with `sentinel`; a single address that is a cluster endpoint; several addresses are a cluster already |
 | both | `db` | integer | `0` | 0 or more; not with several addresses (a cluster); a single address that is a cluster fails at the first connection, so use `cluster: true` (`redis`) or leave `db` unset |
 | `redis` | `timeouts.connect` | duration | go-redis default (`5s`) | `1s` or more; the dial of one connection (TCP and the TLS handshake); one dial attempt (connect, TLS, authentication and the probe `PING`) must end within `timeouts.connect` plus `timeouts.read`, or it counts as failed and is tried again; a file with a smaller value that was accepted before is refused now: raise it to `1s` or remove it |
 | `redis` | `timeouts.read`, `timeouts.write` | duration | go-redis defaults (`5s`, and the write timeout follows the read timeout) | `1s` or more; the read and write timeout of a socket operation. They bound the handshake that opens a connection (`HELLO` and the commands after it), not only the lookups, which is why they are never below `1s`: a value that is too small fails the handshake on a link with ordinary latency; a file with a smaller value that was accepted before is refused now: raise it to `1s` or remove it |
@@ -737,7 +744,7 @@ Settings of the store types `redis` and `valkey` (stores of [dynamic segments](.
 | `valkey` | `retry` | boolean | `false` | |
 | `valkey` | `flagFiles[].key`, `flagFiles[].prefix`, `maxRequestsPerSecond` | | none | as for `redis`; for [flag sources](flag-sources-redis.md#valkey) only. A flag source reads through the client that the other settings of the connection make |
 | `valkey` | `atomic` | boolean | `true` (unset) | `EXISTS` and `SMISMEMBER` of a set in one `MULTI`/`EXEC`; only with `missingKey: unknown`; `false` sends them as two commands (see [Valkey](../configure-flags/segments-valkey.md#atomic-existence-check)) |
-| `valkey` | `forceSingleClient` | boolean | `false` | one address only; keeps valkey-go from probing for a cluster |
+| `valkey` | `forceSingleClient` | boolean | `false` | one address only, and not with `sentinel`; keeps valkey-go from probing for a cluster |
 | `valkey` | `timeouts.connect` | duration | valkey-go default (`5s`) | positive; one dial attempt (connect, TLS, authentication and the handshake) must end within it, or it counts as failed and is tried again: a store that needs longer never connects until it is raised |
 | `valkey` | `timeouts.io` | duration | ten `lookupTimeout`s, at least `1s` | `1s` to `1m` and `lookupTimeout` or more; the read and write timeout of a connection (`ConnWriteTimeout`); it bounds the handshake that opens the connection (together with `timeouts.connect`), not only the lookups, which is why it is never below `1s`: a file with a smaller value that was accepted before is refused now, raise it to `1s` or remove it; it also ends the wait behind a peer that stopped reading |
 

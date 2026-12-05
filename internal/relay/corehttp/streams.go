@@ -100,7 +100,9 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		// the SSE service fails only when it can not encode its fixed event, it has nothing to tell the core
 		var config stream.ConfigIdentity
 		if change.Config != nil {
-			config = stream.ConfigIdentity{ETag: change.Config.ETag, ModifiedAt: change.Config.ModifiedAt}
+			config = stream.ConfigIdentity{
+				ETag: change.Config.ETag, ModifiedAt: change.Config.ModifiedAt, Stamp: change.Config.Stamp,
+			}
 		}
 
 		config.Snapshot = change.Snapshot

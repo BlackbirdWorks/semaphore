@@ -15,9 +15,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
-	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -150,7 +150,8 @@ func (s *Source) SetDefault(def *flagsource.SetFile) bool {
 	return changed
 }
 
-// Nudge implements [flagsource.Source]: it asks for a pass now, of every place that is not waiting after a failed pass.
+// Nudge implements [flagsource.Source]: it asks for a pass now, of every place. A nudge is the evidence of a change, so
+// a place that waits after a failed pass is woken too (see [lane.nudged]).
 func (s *Source) Nudge() bool {
 	s.mu.Lock()
 	targets := s.targets()
@@ -159,13 +160,9 @@ func (s *Source) Nudge() bool {
 	taken := false
 
 	for _, one := range targets {
-		if one.backing.Load() {
-			continue
+		if one.nudged() {
+			taken = true
 		}
-
-		one.wake()
-
-		taken = true
 	}
 
 	return taken
@@ -617,7 +614,7 @@ func (s *Source) jitterValue() float64 {
 		return 0
 	}
 
-	return poller.Clamp(s.cfg.Jitter())
+	return jitter.Clamp(s.cfg.Jitter())
 }
 
 // laneKeyOf is the key of the lane of a source.

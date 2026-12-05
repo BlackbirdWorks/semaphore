@@ -211,7 +211,9 @@ const otelhttpPath = "go.opentelemetry.io/contrib/instrumentation/net/http/otelh
 func TestOtelhttp_Repository(t *testing.T) {
 	t.Parallel()
 
-	constructors := []string{"NewTransport", "Transport", "NewHandler", "NewMiddleware"}
+	constructors := []string{
+		"NewTransport", "Transport", "NewHandler", "NewMiddleware", "Get", "Head", "Post", "PostForm",
+	}
 
 	for _, problem := range repositoryUses(t, tracingDir, otelhttpPath, constructors...) {
 		assert.Fail(t, problem+": build client spans through tracing.Providers.Transport, which hides the secrets of "+

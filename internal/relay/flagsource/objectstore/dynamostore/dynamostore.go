@@ -48,6 +48,7 @@ type Store struct {
 	provider   Provider
 	logger     *slog.Logger
 	connection string
+	leftOut    storekit.LeftOut
 	timeout    time.Duration
 }
 
@@ -109,7 +110,7 @@ func TableOf(key string) (string, bool) {
 //   - Each Scan has its own request timeout (see [WithRequestTimeout]); the read as a whole ends after [OverallFactor]
 //     request timeouts, or with the context of the caller.
 //   - The size of the items that are left out counts toward the limit.
-//   - The items that are left out are logged at every read.
+//   - The items that are left out are logged when they appear and when their number changes, not at every read.
 //   - The SDK retries a throttled or failed page by its own retryer, set on the connection (retry.maxAttempts); the
 //     store adds no retry of its own.
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
@@ -143,8 +144,9 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, err
 	}
 
-	// the items that are left out are logged at every read, also when the file did not change
-	set.report(logctx.With(ctx, s.logger), s.connection, table)
+	// the items that are left out are logged once when they appear or their number changes, also when the file did
+	// not change
+	set.report(logctx.With(ctx, s.logger), &s.leftOut, s.connection, table)
 
 	sum := sha256.Sum256(body)
 	etag := hex.EncodeToString(sum[:])

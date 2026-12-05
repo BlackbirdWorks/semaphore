@@ -4,9 +4,11 @@ import (
 	"embed"
 	"encoding/json/jsontext"
 	"math"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -693,4 +695,56 @@ func TestAnAliasedStringIsNotTurnedIntoATimestamp(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, fixtureTime(2).UTC(), got.CreatedAt.UTC())
 	})
+}
+
+// yamlNameViolations lists the exported fields of the type, and of every type it holds, that have no yaml name.
+func yamlNameViolations(typ reflect.Type, seen map[reflect.Type]bool) []string {
+	for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice {
+		typ = typ.Elem()
+	}
+
+	if typ.Kind() != reflect.Struct || typ == reflect.TypeFor[time.Time]() || seen[typ] {
+		return nil
+	}
+
+	seen[typ] = true
+
+	var bad []string
+
+	for field := range typ.Fields() {
+		if !field.IsExported() {
+			continue
+		}
+
+		name, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+		if name == "" {
+			bad = append(bad, typ.String()+"."+field.Name)
+		}
+
+		bad = append(bad, yamlNameViolations(field.Type, seen)...)
+	}
+
+	return bad
+}
+
+// TestMarshalledFieldsHaveAYamlName walks every field of the documents that Marshal writes: each exported field names
+// itself in YAML (or is left out with "-"), because the writer refuses a field with no name.
+func TestMarshalledFieldsHaveAYamlName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		value any
+		name  string
+	}{
+		{name: "Document", value: flagspec.Document{}},
+		{name: "FlagSetFile", value: flagspec.FlagSetFile{}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Empty(t, yamlNameViolations(reflect.TypeOf(tt.value), map[reflect.Type]bool{}))
+		})
+	}
 }

@@ -387,6 +387,19 @@ func storeFixture(kind string, writes ...string) secretFixture {
 	}
 }
 
+// sentinelFixture is a connection that finds its master through sentinels, with the password of the master and the one
+// of the sentinels.
+func sentinelFixture(kind string, writes ...string) secretFixture {
+	return secretFixture{
+		name:   kind + " sentinel",
+		writes: writes,
+		build: func(resource, value string) string {
+			return "connections:\n  " + resource + ": {type: " + kind + ", password: " + value +
+				", sentinel: {masterName: m, addresses: [\"s:1\"], username: u, password: " + value + "}}\n"
+		},
+	}
+}
+
 func tlsFixture(writes ...string) secretFixture {
 	return secretFixture{
 		name:       "tls",
@@ -452,6 +465,10 @@ func secretRules() map[string][]secretFixture {
 		"TLS.Key":                   {tlsFixture("TLS.Cert", "TLS.Key")},
 		"RedisConnection.Password":  {storeFixture("redis", "RedisConnection.Password")},
 		"ValkeyConnection.Password": {storeFixture("valkey", "ValkeyConnection.Password")},
+		"StoreSentinel.Password": {
+			sentinelFixture("redis", "RedisConnection.Password", "StoreSentinel.Password"),
+			sentinelFixture("valkey", "ValkeyConnection.Password", "StoreSentinel.Password"),
+		},
 		"GoogleStorageConnection.CredentialsJSON": {{
 			name: "googleStorage", writes: []string{"GoogleStorageConnection.CredentialsJSON"},
 			build: func(resource, value string) string {

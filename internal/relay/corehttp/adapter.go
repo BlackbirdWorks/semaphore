@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
@@ -343,6 +344,9 @@ func (v *view) GetCacheRefreshDate() time.Time { return v.set.ModifiedAt }
 
 // ConfigETag is the identity of the configuration of the flag set.
 func (v *view) ConfigETag() string { return v.set.ConfigETag() }
+
+// ConfigStamp names the scheduled steps that have taken effect now (see [flagruntime.FlagSet.Stamp]).
+func (v *view) ConfigStamp() string { return v.set.Stamp(clock.Now()) }
 
 // ConfigSnapshot is the snapshot of the swap that produced the configuration of the flag set: the view is made when
 // the flag set is rebuilt, and kept while it is not.

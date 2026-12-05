@@ -60,6 +60,16 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 		},
 		{name: "redis", sources: byPrefix, connection: "{type: redis, addresses: [\"127.0.0.1:1\"]}"},
 		{
+			name:       "redis sentinel",
+			sources:    byPrefix,
+			connection: "{type: redis, sentinel: {masterName: m, addresses: [\"127.0.0.1:1\"]}}",
+		},
+		{
+			name:       "valkey sentinel",
+			sources:    byPrefix,
+			connection: "{type: valkey, sentinel: {masterName: m, addresses: [\"127.0.0.1:1\"]}}",
+		},
+		{
 			name:       "mongodb",
 			uri:        "mongodb://127.0.0.1:1",
 			sources:    inFlags,

@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -56,4 +57,85 @@ func TestBindBody_ReadFailure(t *testing.T) {
 			assert.Equal(t, tt.wantMessage, httpErr.Message)
 		})
 	}
+}
+
+// countingReader serves an endless stream of spaces and counts what it served.
+type countingReader struct{ served int64 }
+
+func (c *countingReader) Read(buf []byte) (int, error) {
+	for i := range buf {
+		buf[i] = ' '
+	}
+
+	c.served += int64(len(buf))
+
+	return len(buf), nil
+}
+
+// A body of more than MaxBodyBytes is a 413, announced or not; one at the limit is read; a stream with no end is cut
+// near the limit, never read to its end.
+func TestBindBody_Limit(t *testing.T) {
+	t.Parallel()
+
+	pad := func(size int) string { return `{"a":1}` + strings.Repeat(" ", size-len(`{"a":1}`)) }
+
+	tests := []struct {
+		body       io.Reader
+		name       string
+		length     int64
+		wantStatus int
+		wantServed int64
+	}{
+		{name: "at the limit", body: strings.NewReader(pad(helper.MaxBodyBytes)), length: helper.MaxBodyBytes},
+		{
+			name: "one byte over, announced", body: strings.NewReader(pad(helper.MaxBodyBytes + 1)),
+			length: helper.MaxBodyBytes + 1, wantStatus: http.StatusRequestEntityTooLarge,
+		},
+		{
+			name: "one byte over, not announced", body: strings.NewReader(pad(helper.MaxBodyBytes + 1)), length: -1,
+			wantStatus: http.StatusRequestEntityTooLarge,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", tt.body)
+			req.ContentLength = tt.length
+			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+			var target struct{ A int }
+
+			err := helper.BindBody(req, &target)
+			if tt.wantStatus == 0 {
+				require.NoError(t, err)
+				assert.Equal(t, 1, target.A)
+
+				return
+			}
+
+			var httpErr *helper.HTTPError
+			require.ErrorAs(t, err, &httpErr)
+			assert.Equal(t, tt.wantStatus, httpErr.Code)
+		})
+	}
+
+	t.Run("a stream with no end is cut", func(t *testing.T) {
+		t.Parallel()
+
+		stream := &countingReader{}
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", stream)
+		req.ContentLength = -1
+		req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+		var target struct{}
+
+		err := helper.BindBody(req, &target)
+
+		var httpErr *helper.HTTPError
+		require.ErrorAs(t, err, &httpErr)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, httpErr.Code)
+		assert.Less(t, stream.served, int64(helper.MaxBodyBytes)+(1<<20), "the stream was not read to an end")
+	})
 }

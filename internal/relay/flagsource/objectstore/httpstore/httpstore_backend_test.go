@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 )
 
 // validators is what a test server sends to let a client ask "has it changed?".
@@ -396,14 +397,11 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 			},
 		},
 		{
-			name: "a refused connection",
+			name: "a server that ends every connection at once",
 			setup: func(t *testing.T, _ *httpstore.Config) string {
 				t.Helper()
 
-				srv, _ := startHTTP(t, serveBody(bodyPayload))
-				srv.Close()
-
-				return srv.URL + path
+				return "http://" + cutoff.Address(t) + path
 			},
 		},
 		{

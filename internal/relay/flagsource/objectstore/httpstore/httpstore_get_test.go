@@ -952,3 +952,26 @@ func TestHTTPStore_ConditionalOutcomes(t *testing.T) {
 		})
 	}
 }
+
+// A server that matches If-None-Match by its start (the Go standard library does: "abc"x matches "abc") answers 304 to
+// a validator that was never issued. The 304 names the real ETag, which is not the one held, so the store never says
+// "not modified" for it: the held object is not the current one.
+func TestHTTPStore_Get_MadeUpValidatorIsNeverNotModified(t *testing.T) {
+	t.Parallel()
+
+	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(headerETag, etagABC)
+		http.ServeContent(w, r, "a", time.Time{}, strings.NewReader("v1"))
+	}))
+	store := storeOn(t, srv.URL, nil)
+
+	first, err := getHTTP(t.Context(), store, "a", "")
+	require.NoError(t, err)
+
+	_, err = getHTTP(t.Context(), store, "a", first.ETag)
+	require.ErrorIs(t, err, objectstore.ErrNotModified, "the issued validator is unchanged")
+
+	_, err = getHTTP(t.Context(), store, "a", tagETagABC+"x")
+	require.NotErrorIs(t, err, objectstore.ErrNotModified, "a made-up validator is never unchanged")
+	require.Error(t, err)
+}

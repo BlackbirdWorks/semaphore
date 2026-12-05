@@ -124,14 +124,33 @@ func (s *SSEBroker) BroadcastFlagChanges(flagsetName string, _ notifier.DiffCach
 type ConfigIdentity struct {
 	ModifiedAt time.Time
 	ETag       string
+	// Stamp names the scheduled steps that have taken effect (see [service.ConfigVersioned.ConfigStamp]): empty for
+	// none. It does not change the ETag the event carries, only the id of the event.
+	Stamp string
 	// Snapshot orders the configurations of a flag set: the number of the swap of the relay that produced it, which only
 	// grows. A stream never announces a change that is older than the state its client connected at, nor older than
 	// one it announced already. Zero means unknown: the event is not compared with any other.
 	Snapshot uint64
 }
 
-// BroadcastConfigChange sends the refetchEvaluation event with the identity of the configuration. The event id is the
-// ETag of the configuration (see [eventFrame]), so a client can resume with it on any replica.
+// ID is the id of the event that announces the configuration, and the id a client resumes with: the ETag, followed by
+// "~" and the stamp when a scheduled step has taken effect. A step changes what the flag set serves with no change of
+// its ETag, so the stamp makes the event of the step another event than the one of the configuration, and a client that
+// holds the id of the configuration is told of the step. Empty when the configuration has no ETag.
+func (c ConfigIdentity) ID() string {
+	if c.ETag == "" || c.Stamp == "" {
+		return c.ETag
+	}
+
+	return c.ETag + stampSeparator + c.Stamp
+}
+
+// stampSeparator joins the ETag and the stamp in an event id; an ETag is hexadecimal and a stamp is base 36, so neither
+// holds it.
+const stampSeparator = "~"
+
+// BroadcastConfigChange sends the refetchEvaluation event with the identity of the configuration. The event id is
+// [ConfigIdentity.ID] (see [eventFrame]), so a client can resume with it on any replica.
 func (s *SSEBroker) BroadcastConfigChange(flagsetName string, config ConfigIdentity) error {
 	built, err := eventFrame(config)
 	if err != nil {
@@ -527,7 +546,7 @@ func (s *SSEBroker) begin(ctx context.Context, observer *sseObserver, start *res
 	if !behind {
 		// a client that holds the state is not told of the live event that repeats it: the id it has is the one served
 		if lastID != "" && err == nil {
-			observer.told = config.ETag
+			observer.told = config.ID()
 		}
 
 		return ""

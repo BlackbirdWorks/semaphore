@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 )
 
 // ErrBackoff is returned by [Run] and [Backoff.Validate] for a [Backoff] that cannot be run.
@@ -81,14 +83,5 @@ func (b Backoff) Wait(failures int) time.Duration {
 		return delay
 	}
 
-	return time.Duration(float64(delay) * (b.Floor + (1-b.Floor)*unit(b.Rand())))
-}
-
-// unit brings v into [0, 1]; a NaN is 0.
-func unit(v float64) float64 {
-	if math.IsNaN(v) {
-		return 0
-	}
-
-	return min(max(v, 0), 1)
+	return time.Duration(float64(delay) * (b.Floor + (1-b.Floor)*jitter.Clamp(b.Rand())))
 }

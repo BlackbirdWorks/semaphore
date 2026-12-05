@@ -58,6 +58,7 @@ func (c *Core) Run(ctx context.Context) error {
 	var loops sync.WaitGroup
 
 	loops.Go(func() { c.engine.Run(runCtx) })
+	loops.Go(func() { c.runSchedule(runCtx) })
 	loops.Go(func() { _ = c.data.Run(runCtx, c.feed) })
 	loops.Go(func() { c.segs.Run(runCtx) })
 	loops.Go(func() {
@@ -299,14 +300,20 @@ const lateReleaseBound = 5 * time.Second
 // own interval is due (100ms is the shortest interval of a definition).
 const segmentVersionTick = 100 * time.Millisecond
 
-// runWatches starts the watch of every ConfigMap connection that has one: a change of the ConfigMap asks the change
-// source for a pass at once (the pass reads the ConfigMap, so the watch carries no state and the polling stays the
-// safety net). The watches end with ctx, and [sync.WaitGroup.Wait] of the caller joins them.
+// runWatches starts the watch of every ConfigMap and mongodb connection that has one: a change of the ConfigMap or
+// of a collection asks the change source for a pass at once (the pass reads the object, so the watch carries no state
+// and the polling stays the safety net). The watches end with ctx, and [sync.WaitGroup.Wait] of the caller joins them.
 func (c *Core) runWatches(ctx context.Context, loops *sync.WaitGroup) {
 	ctx = logctx.With(ctx, logctx.Component(c.log, tracing.ComponentFlagSource))
 
 	for _, name := range slices.Sorted(maps.Keys(c.watched)) {
 		store := c.watched[name]
+
+		loops.Go(func() { store.Watch(ctx, func() { c.src.Nudge() }) })
+	}
+
+	for _, name := range slices.Sorted(maps.Keys(c.mongoWatched)) {
+		store := c.mongoWatched[name]
 
 		loops.Go(func() { store.Watch(ctx, func() { c.src.Nudge() }) })
 	}

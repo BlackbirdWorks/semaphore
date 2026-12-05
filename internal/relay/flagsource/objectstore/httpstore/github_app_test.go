@@ -37,6 +37,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 )
 
@@ -904,10 +905,7 @@ func TestGitHubApp_FloorAndCap(t *testing.T) {
 func TestGitHubApp_ExchangeUnreachable(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(githubfake.New("", ghSlug, ghBranchMain))
-	endpoint := srv.URL
-
-	srv.Close()
+	endpoint := "http://" + cutoff.Address(t)
 
 	_, key := appKey(t, false)
 	store, err := newGitHubStore(&httpstore.GitHubConfig{

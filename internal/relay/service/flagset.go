@@ -113,6 +113,11 @@ type ConfigVersioned interface {
 	// grows. The change streams never announce a change that is older than the state their client connected at.
 	// Zero when unknown (embed [UnorderedConfig]).
 	ConfigSnapshot() uint64
+	// ConfigStamp names the scheduled steps that have taken effect in the configuration: empty when none has (and for a
+	// flag set with no schedule), else a text that changes each time a step or an experimentation window boundary is
+	// passed. It is the same on every replica at the same time. The change streams add it to the id of their events, so
+	// that the event of a step is another event than the one of the configuration it belongs to.
+	ConfigStamp() string
 }
 
 // UnorderedConfig is the default of [ConfigVersioned.ConfigSnapshot] for a flag set that does not know the order of its
@@ -121,6 +126,9 @@ type UnorderedConfig struct{}
 
 // ConfigSnapshot is zero: unknown.
 func (UnorderedConfig) ConfigSnapshot() uint64 { return 0 }
+
+// ConfigStamp is empty: no step is known.
+func (UnorderedConfig) ConfigStamp() string { return "" }
 
 // EventAcceptor is a [FlagSet] that tells whether it accepted an event (feature or tracking): its queue to the
 // exporters is bounded

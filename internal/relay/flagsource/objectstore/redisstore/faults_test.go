@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/redisstore"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 )
@@ -284,6 +285,66 @@ func TestRedisStore_Cluster(t *testing.T) {
 	fetch, ok := errorAs(err)
 	require.True(t, ok)
 	assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
+}
+
+// A cluster whose view of the slots leaves some out has no complete listing: the masters it names hold only part of
+// the keys, so the listing is a retryable failure, never a short page that reads as the other keys deleted. The next
+// listing, with the whole view back, is whole again.
+func TestRedisStore_Cluster_SlotsNotCovered(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		ranges [][2]int
+	}{
+		{name: "one third of the slots", ranges: [][2]int{{0, 5460}}},
+		{name: "a gap in the middle", ranges: [][2]int{{0, 5460}, {10923, 16383}}},
+		{name: "the last slot missing", ranges: [][2]int{{0, 16382}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cluster := dialtest.StartCluster(t, 3)
+
+			for i := range 6 {
+				cluster.Put(prefixSets+pad(i)+".yaml", "n: 1\n")
+			}
+
+			client := redis.NewClusterClient(&redis.ClusterOptions{
+				Addrs: cluster.Addresses(), ContextTimeoutEnabled: true, MaxRetries: -1, DisableIdentity: true,
+				ReadTimeout: time.Second, DialTimeout: time.Second,
+			})
+
+			store, err := redisstore.New(&redisstore.Config{Client: client, Cluster: client})
+			require.NoError(t, err)
+
+			t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
+
+			_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
+			require.NoError(t, err, "the cluster is whole")
+
+			for _, node := range cluster.Nodes() {
+				node.FailCommand("CLUSTER", slotsReply(cluster.Nodes()[0].Address(), tt.ranges))
+			}
+
+			_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
+
+			fetch, ok := errorAs(err)
+			require.True(t, ok)
+			require.ErrorIs(t, fetch, storekit.ErrSlotsUncovered)
+			assert.True(t, fetch.Retryable, "the last good state is kept and the next poll lists again")
+
+			for _, node := range cluster.Nodes() {
+				node.FailCommand("CLUSTER", "")
+			}
+
+			page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
+			require.NoError(t, err)
+			assert.Len(t, page.Entries, 6)
+		})
+	}
 }
 
 // The password and the user name of the client are in no result of the store: not in a failed read, not in a failed

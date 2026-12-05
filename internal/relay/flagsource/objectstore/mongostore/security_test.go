@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -105,9 +106,7 @@ func TestMongoStore_Security(t *testing.T) {
 	t.Run("a server that is not there", func(t *testing.T) {
 		t.Parallel()
 
-		srv := mongofake.New(t)
-		host := srv.Host()
-		srv.Close()
+		host := cutoff.Address(t)
 
 		store := storeOn(t, "mongodb://"+urlUser(plantedUser, plantedPassword)+"@"+host, func(cfg *mongostore.Config) {
 			cfg.RequestTimeout = failFast

@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -119,6 +120,15 @@ type Config struct {
 	Authorize func(ctx context.Context, client *http.Client) (string, error) `json:"-" yaml:"-"`
 	// Now is the clock of the wait after a throttling answer (see [Store]); nil means [clock.Now].
 	Now func() time.Time `json:"-" yaml:"-"`
+	// ListingBody recognises, by the shape of the body of a 200 answer, the listing that a server sends for a key that
+	// is a directory (see [ErrHTTPDirectory]). It is for a server that serves a file with any media type, so that
+	// DirectoryMedia cannot tell the two apart. It must be false for every body that a valid file can have. Nil means
+	// no body is tested.
+	ListingBody func(body []byte) bool `json:"-" yaml:"-"`
+	// Client sets the plain fields of the transport of the store (the pool and the waits, see [httpsettings]). The
+	// keys of a setting that the store has of its own (the connect and header timeouts), the proxy, the dialer, TLS
+	// and the size limits are refused. It is applied before the tracing wrapper, which no key reaches.
+	Client map[string]any `json:"-" yaml:"-"`
 	// BaseURL is the address the keys are resolved below: https://host/prefix. No credentials, query or fragment.
 	BaseURL string
 	// Accept is the Accept header of every request. Empty means "*/*".
@@ -131,11 +141,6 @@ type Config struct {
 	// answers a key that is a directory with a listing of that type, and the store refuses it with [ErrHTTPDirectory].
 	// Empty means every 200 is the object.
 	DirectoryMedia string
-	// ListingBody recognises, by the shape of the body of a 200 answer, the listing that a server sends for a key that
-	// is a directory (see [ErrHTTPDirectory]). It is for a server that serves a file with any media type, so that
-	// DirectoryMedia cannot tell the two apart. It must be false for every body that a valid file can have. Nil means
-	// no body is tested.
-	ListingBody func(body []byte) bool `json:"-" yaml:"-"`
 	// RemainingHeaders are more headers that carry the number of requests that remain, next to <prefix>Remaining. A
 	// count of zero or less closes the store until the reset time on any answer, not only on a 403 or 429 (the
 	// retriever of GO Feature Flag for Bitbucket reads X-RateLimit-Limit so). Empty means none. It only counts with
@@ -171,6 +176,37 @@ type Config struct {
 	// KeyAsSegment sends the whole key as one path segment: every "/" of the key is sent as %2F (and "." as %2E, "+"
 	// as %2B), as the repository files API of GitLab wants it. Otherwise each element of the key is a path segment.
 	KeyAsSegment bool
+}
+
+// tlsConfig is the TLS setting of the transport: TLS 1.2 or the version of the setting, and the system roots with
+// the CA bundle of the setting added.
+func tlsConfig(cfg *Config) (*tls.Config, error) {
+	tlsCfg := &tls.Config{MinVersion: max(cfg.MinTLSVersion, tls.VersionTLS12)}
+
+	if len(cfg.CABundlePEM) == 0 {
+		return tlsCfg, nil
+	}
+
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+
+	if !pool.AppendCertsFromPEM(cfg.CABundlePEM) {
+		return nil, fmt.Errorf("%w: the CA bundle holds no certificate", objectstore.ErrInvalidConfig)
+	}
+
+	tlsCfg.RootCAs = pool
+
+	return tlsCfg, nil
+}
+
+// ClientTyped names the keys of the client section that a connection of the HTTP kinds has a setting of its own for.
+func ClientTyped() map[string]string {
+	return map[string]string{
+		"TLSHandshakeTimeout":   "use timeouts.connect",
+		"ResponseHeaderTimeout": "use timeouts.responseHeader",
+	}
 }
 
 // Store is an [objectstore.ObjectStore] over an HTTP server (a static file host, an object store behind a CDN, an
@@ -236,19 +272,9 @@ func New(cfg *Config) (*Store, error) {
 		return nil, err
 	}
 
-	tlsCfg := &tls.Config{MinVersion: max(cfg.MinTLSVersion, tls.VersionTLS12)}
-
-	if len(cfg.CABundlePEM) > 0 {
-		pool, poolErr := x509.SystemCertPool()
-		if poolErr != nil || pool == nil {
-			pool = x509.NewCertPool()
-		}
-
-		if !pool.AppendCertsFromPEM(cfg.CABundlePEM) {
-			return nil, fmt.Errorf("%w: the CA bundle holds no certificate", objectstore.ErrInvalidConfig)
-		}
-
-		tlsCfg.RootCAs = pool
+	tlsCfg, err := tlsConfig(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	err = checkTimeouts(cfg)
@@ -291,6 +317,11 @@ func New(cfg *Config) (*Store, error) {
 		// the checksums of the listed objects cover the bytes as served: nothing is decoded on the way
 		DisableCompression: true,
 		ForceAttemptHTTP2:  true,
+	}
+
+	err = httpsettings.Apply(transport, cfg.Client, ClientTyped(), "client")
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", objectstore.ErrInvalidConfig, err)
 	}
 
 	return &Store{

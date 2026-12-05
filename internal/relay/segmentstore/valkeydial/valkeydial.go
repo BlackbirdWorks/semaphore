@@ -90,6 +90,7 @@ const (
 const (
 	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
 	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
+	reasonSentinel = "the master and the sentinels change where the connection goes and carry credentials: use sentinel"
 	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
 )
 
@@ -108,12 +109,14 @@ func ClientPolicy() optyaml.Policy {
 			"TLSConfig":         "use tls",
 			"ForceSingleClient": "use forceSingleClient",
 			"DisableRetry":      "use retry",
+			"RetryDelay":        "the relay bounds the retry of a server that is loading",
+			"DisableCache":      "the relay presets it: it reads the server state, never a cached value",
 			"AlwaysPipelining":  "use pipelining",
 			"BlockingPipeline":  "use blockingPipeline",
 			"ConnWriteTimeout":  "use timeouts.io",
 			"Dialer.Timeout":    "use timeouts.connect",
 			"SelectDB":          "use db",
-			"Sentinel":          reasonTopology,
+			"Sentinel":          reasonSentinel,
 			"Standalone":        reasonTopology + " (and replica reads can deliver an older flag state)",
 			"ReplicaOnly":       reasonReplicas,
 			"SendToReplicas":    reasonReplicas,
@@ -181,6 +184,7 @@ func ClientOption(
 		DisableRetry:     !conn.Retry,
 		AlwaysPipelining: conn.Pipelining == bootstrap.PipeliningAlways,
 		BlockingPipeline: conn.BlockingPipeline,
+		RetryDelay:       retryDelayFor(loadingBound(conn)),
 	}
 	if opt.BlockingPipeline == 0 {
 		opt.BlockingPipeline = math.MaxInt // a batch of any size stays on the shared connection
@@ -197,6 +201,17 @@ func ClientOption(
 		}
 	}
 
+	if sentinel := &conn.Sentinel; sentinel.IsSet() {
+		sentinelOpt, sentinelErr := sentinelOption(sentinel, tlsCfg, conn.Timeouts, secrets)
+		if sentinelErr != nil {
+			return valkey.ClientOption{}, 0, sentinelErr
+		}
+
+		// valkey-go asks the sentinels (InitAddress) for the master and follows a failover; ReplicaOnly and
+		// SendToReplicas stay off, so every command goes to the master
+		opt.InitAddress, opt.Sentinel = sentinel.Addresses, sentinelOpt
+	}
+
 	// the keys of the client section are the options that no setting above covers; those are refused
 	err = optyaml.Decode(&opt, conn.Client, ClientPolicy())
 	if err != nil {
@@ -204,6 +219,106 @@ func ClientOption(
 	}
 
 	return opt, timeout, nil
+}
+
+// CheckClient checks the client section of a connection as [ClientOption] does, and nothing else: no secret is
+// resolved, no file is read and no client is made. It is for the check of a file before the relay starts.
+func CheckClient(conn *bootstrap.ValkeyConnection) error {
+	err := optyaml.Decode(&valkey.ClientOption{}, conn.Client, ClientPolicy())
+	if err != nil {
+		return fmt.Errorf("valkey client: %w", err)
+	}
+
+	return nil
+}
+
+// The retry delay of the connection. The library retries a server that answers LOADING until the deadline of the call,
+// and the store would then report a timeout instead of the answer of the server. Here a loading server is retried on
+// the schedule of the library, an exponential backoff of 2^attempts microseconds up to one second, until the waits
+// that the schedule has added up reach loadingBound (the last wait is cut to what is left of it); then its answer is
+// returned (the store maps it to a retryable "error"). The bound is the smaller of one second and half of the shortest
+// read deadline that the connection names (timeouts.io, lookupTimeout), so the answer always comes back well before
+// the deadline. Every other failure waits
+// the same schedule with no bound, as the library does; its jitter (the library adds up to the same amount again at
+// random) is not copied, because the default delay function of the library is not exported.
+const (
+	maxRetryDelay   = time.Second
+	maxBackoffShift = 20
+	// halfOf is the share of a read deadline that a loading server may use.
+	halfOf = 2
+)
+
+// backoff is the delay before the retry that follows the failure number attempts of a call (the first failure is 1).
+func backoff(attempts int) time.Duration {
+	return min(maxRetryDelay, time.Duration(1<<min(maxBackoffShift, attempts))*time.Microsecond)
+}
+
+// loadingBound is how long a call keeps retrying a server that is loading.
+func loadingBound(conn *bootstrap.ValkeyConnection) time.Duration {
+	bound := maxRetryDelay
+
+	if conn.LookupTimeout != nil {
+		bound = min(bound, time.Duration(*conn.LookupTimeout)/halfOf)
+	}
+
+	if t := conn.Timeouts; t != nil && dialkit.Duration(t.IO) > 0 {
+		bound = min(bound, dialkit.Duration(t.IO)/halfOf)
+	}
+
+	return bound
+}
+
+// retryDelayFor is [valkey.ClientOption.RetryDelay] of a connection: a negative delay means no retry. It only runs when
+// the retry of the connection is on, and the client section cannot set it (a function has no YAML form). The waits of a
+// loading server add up to the bound exactly: the last one is cut to what is left of it.
+func retryDelayFor(bound time.Duration) valkey.RetryDelayFn {
+	return func(attempts int, _ valkey.Completed, err error) time.Duration {
+		delay := backoff(attempts)
+
+		reply, isReply := valkey.IsValkeyErr(err)
+		if !isReply || !reply.IsLoading() {
+			return delay
+		}
+
+		var waited time.Duration
+
+		for failure := 1; failure < attempts; failure++ {
+			waited += min(backoff(failure), max(bound-waited, 0))
+		}
+
+		if waited >= bound {
+			return -1
+		}
+
+		return min(delay, bound-waited)
+	}
+}
+
+// topologyRefresh is how often valkey-go asks the sentinels again which node is the master. valkey-go follows a
+// failover by the +switch-master event; without this check a single missed event keeps the client on a demoted
+// master until a restart, which would serve an older state.
+const topologyRefresh = 5 * time.Second
+
+// sentinelOption is the valkey-go Sentinel option of a connection: the master set, the login of the sentinels, and the
+// TLS setting and the connect timeout of the connection (the sentinels and the master share them).
+func sentinelOption(
+	sentinel *bootstrap.StoreSentinel, tlsCfg *tls.Config, timeouts *bootstrap.ValkeyTimeouts,
+	secrets bootstrap.LoadOptions,
+) (valkey.SentinelOption, error) {
+	password, err := sentinel.Password.Resolve(secrets)
+	if err != nil && sentinel.Password.IsSet() {
+		return valkey.SentinelOption{}, fmt.Errorf("sentinel.password: %w", err)
+	}
+
+	opt := valkey.SentinelOption{
+		MasterSet: sentinel.MasterName, Username: sentinel.Username, Password: password.Reveal(), TLSConfig: tlsCfg,
+		TopologyRefreshInterval: topologyRefresh,
+	}
+	if timeouts != nil {
+		opt.Dialer.Timeout = dialkit.Duration(timeouts.Connect)
+	}
+
+	return opt, nil
 }
 
 func dial(

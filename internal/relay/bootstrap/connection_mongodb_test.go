@@ -115,6 +115,32 @@ func TestMongoDBConnection_Defaults(t *testing.T) {
 	assert.Equal(t, 30*time.Second, time.Duration(*conn.Timeouts.Request))
 	assert.True(t, cfg.Connections["db"].KeyOnly(), "a collection is named by its key: no listing")
 	assert.Zero(t, cfg.Connections["db"].MaxRequestsPerSecond())
+	assert.True(t, conn.WatchEnabled(), "the change stream is on by default")
+}
+
+func TestMongoDBConnection_WatchEnabled(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		doc  string
+		want bool
+	}{
+		{name: "no setting", doc: mongoDocHead + mongoBody, want: true},
+		{name: "on", doc: mongoDocHead + mongoBody + "    watch: true\n", want: true},
+		{name: "off", doc: mongoDocHead + mongoBody + "    watch: false\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.want, cfg.Connections["db"].Cloud.Mongo.WatchEnabled())
+		})
+	}
 }
 
 // The connection prints no more than its type, and its URI is never in a dump.

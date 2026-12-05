@@ -268,7 +268,7 @@ func TestDispatcher_CutDrainReconcilesWhenTheExporterFinishesLate(t *testing.T) 
 			assert.Equal(t, events.StateCut, cut.Exporters[0].State)
 			assert.Equal(
 				t,
-				int64(4),
+				uint64(4),
 				cut.Exporters[0].Queued,
 				"the events are pending: neither exported nor dropped yet",
 			)

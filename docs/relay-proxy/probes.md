@@ -59,13 +59,14 @@ curl -s http://localhost:1031/readyz
 | `flagSources` | The flag set files: last look (`lastPass`), `passes`, `failures`, `lastError`, the `objects` served, the `invalid` files with their reason, the sources still waited for (`waitingFor`), the sources that could not be listed (`incompleteSources`), `startTimedOut`, the counts of flag sets and flags, see [flag sets from your buckets](flag-sources.md#see-what-the-relay-holds) |
 | `requestLimits`, `eventAccelerator` | Per connection request limit and its refused count; the [event accelerator](event-accelerator.md) state |
 | `kubernetesWatches` | Per `kubernetesConfigMap` connection with a watch: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `stopped`), the `reason` it does not watch, its counts (events, streams, stale reads) and `insecureTls`, see [The watch](flag-sources-kubernetes-configmap.md#the-watch) |
+| `mongodbWatches` | Per `mongodb` connection: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `not-available`, `stopped`), the `reason` it does not watch (`forbidden`, `standalone`, `unavailable`) and its counts (events, streams, received), see [The watch](flag-sources-mongodb.md#the-watch) |
 | `lastReload`, `lastApplied`, `lastRejected` | Rounds with outcome, code, generation and time. `lastRejected` stays until a later round is applied |
 | `reloads` | Rounds by outcome |
 | `staleness` | Last confirmation by the bucket, last successful reload, age in seconds |
 | `flagSets` | Per flag set: state `ready`, `degraded` or `pending`, problems, flags, API key count, rejected flags, and `segments` (static and dynamic counts, `dynamicStates`) |
 | `segmentStores` | Each connection that serves segments: `name`, `kind`, `state` (`idle`, `connecting`, `connected`, `error`, `closed`) |
 | `segmentBindings` | `live` bindings, and per connection the `snapshot` sets by state with their `members` |
-| `objects` | State, reason, checksums, rejected flags and `kept` (rejected flags still served from an earlier version), and `warnings`, a count of the flags that are accepted with a setting that cannot work, such as an experimentation window that ends before it starts (it serves the default value, as in GO Feature Flag). `/info` shows the count only: neither the flag name nor the reason is listed there or logged |
+| `objects` | State, reason, checksums, rejected flags and `kept` (rejected flags still served from an earlier version), and `warnings`, a count of the flags that are accepted with a setting that cannot work, such as a progressive rollout whose end date is not after its initial date, or an experimentation window that ends before it starts (it serves the default value, as in GO Feature Flag). `/info` shows the count only: neither the flag name nor the reason is listed there or logged |
 | `unknownFields` | When non-zero: `kind`, `count` and bounded `fields` paths |
 | `state` | The cache directory: `enabled`, `lastSaveError`, `saves`, `saveErrors`, `keptFlags` |
 | `withdrawn`, `pendingRestart`, `disabledAdminKeys` | Removed flag sets, settings that wait for a restart, disabled admin keys |

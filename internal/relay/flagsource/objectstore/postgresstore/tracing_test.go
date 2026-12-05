@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -208,9 +209,7 @@ func TestPostgresStore_Tracing_ConnectionFailure(t *testing.T) {
 	exporter, providers, provider := recorded()
 
 	srv := pgfake.New(t)
-	uri := srv.URI(plantedUser, plantedPassword)
-
-	srv.Close()
+	uri := strings.Replace(srv.URI(plantedUser, plantedPassword), srv.Host(), cutoff.Address(t), 1)
 
 	store := storeOn(t, uri, func(cfg *postgresstore.Config) { cfg.Tracing = providers })
 
