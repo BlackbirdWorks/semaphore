@@ -184,6 +184,7 @@ func TestValidateSegments_LRU(t *testing.T) {
 			t.Parallel()
 
 			doc := &flagspec.SegmentsDocument{Segments: []flagspec.SegmentDefinition{tt.segment}}
+
 			err := flagspec.ValidateSegments(doc)
 			if tt.wantPath == "" {
 				require.NoError(t, err)

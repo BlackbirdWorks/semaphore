@@ -623,29 +623,29 @@ func TestSegmentsLRU(t *testing.T) {
 		wantShards   int
 	}{
 		{
-			name: "left out", lru: "{}", wantTTL: bootstrap.DefaultSegmentTTL,
+			name: "left out", lru: "lru: {}", wantTTL: bootstrap.DefaultSegmentTTL,
 			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
-		{name: "lru off", lru: "off", wantOff: true},
-		{name: "lru quoted off", lru: `"off"`, wantOff: true},
-		{name: "lru false", lru: "false", wantOff: true},
+		{name: "lru off", lru: "lru: off", wantOff: true},
+		{name: "lru quoted off", lru: "lru: \"off\"", wantOff: true},
+		{name: "lru false", lru: "lru: false", wantOff: true},
 		{
-			name: "lru on", lru: "on", wantTTL: bootstrap.DefaultSegmentTTL,
-			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
-			wantShards: bootstrap.DefaultSegmentShards,
-		},
-		{
-			name: "lru true", lru: strconv.FormatBool(true), wantTTL: bootstrap.DefaultSegmentTTL,
+			name: "lru on", lru: "lru: on", wantTTL: bootstrap.DefaultSegmentTTL,
 			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
 		{
-			name: "every key", lru: "{ttl: 1m, negativeTtl: 2s, maxEntries: 50, shards: 2}",
+			name: "lru true", lru: "lru: true", wantTTL: bootstrap.DefaultSegmentTTL,
+			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
+			wantShards: bootstrap.DefaultSegmentShards,
+		},
+		{
+			name: "every key", lru: "lru: {ttl: 1m, negativeTtl: 2s, maxEntries: 50, shards: 2}",
 			wantTTL: time.Minute, wantNegative: 2 * time.Second, wantEntries: 50, wantShards: 2,
 		},
 		{
-			name: "some keys", lru: "{maxEntries: 50}", wantTTL: bootstrap.DefaultSegmentTTL,
+			name: "some keys", lru: "lru: {maxEntries: 50}", wantTTL: bootstrap.DefaultSegmentTTL,
 			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: 50,
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
@@ -655,7 +655,7 @@ func TestSegmentsLRU(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			doc := segmentsHead + "segments:\n  lru: " + tt.lru + "\n"
+			doc := segmentsHead + "segments:\n  " + tt.lru + "\n"
 			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 			require.NoError(t, err)
 
