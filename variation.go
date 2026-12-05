@@ -386,11 +386,8 @@ func getVariation[T model.JSONType](
 		Segments:                    client.config.SegmentProvider,
 	}
 
-	res, err := evaluation.Evaluate[T](targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue)
-	// the metadata of an answer is shared by the answers of its flag: the caller gets a map of its own
-	res.Metadata = flagdef.CloneMetadata(res.Metadata)
-
-	return res, err
+	// the metadata of an answer can be shared by the answers of its flag: the caller gets a map of its own
+	return evaluation.EvaluateOwned[T](targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue)
 }
 
 // startEventWorker starts the goroutines that move the evaluation events from the queue to the

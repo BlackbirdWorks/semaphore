@@ -9,17 +9,12 @@ import (
 
 var errUnknownSegmentStatus = errors.New("unknown segment status")
 
-// OFREPMetadata is the metadata of an OFREP evaluation result as it is sent: [RelayMetadata] for a flag that has no
-// metadata of its own (the common case), [MapMetadata] for the metadata of a flag that has. The interface is sealed:
-// only the two types of this package implement it, and the stock encoder writes the dynamic value.
+// The metadata member of an OFREP evaluation result holds one of two dynamic values: a [RelayMetadata] for a flag that
+// has no metadata of its own (the common case), or the map[string]any of a flag that has (shared and read-only, or a
+// copy with the keys of the relay added). The member is an any, not an interface of this package: the stock encoder
+// finds the encoder of a plain map in its cache without an allocation, and a named map type costs it one.
 //
-// Both encode as one JSON object with the keys in ascending order, so a result has the same bytes whichever type it
-// holds.
-type OFREPMetadata interface {
-	sealedOFREPMetadata()
-	// Empty reports whether the metadata has no key, so the result leaves the "metadata" member out.
-	Empty() bool
-}
+// Both encode as one JSON object with the keys in ascending order, so a result has the same bytes whichever it holds.
 
 // RelayMetadata is the metadata of a result of a flag that has no metadata of its own: only the keys that the relay
 // itself knows. The fields are declared in the ascending order of their JSON keys, the order in which a map of the same
@@ -38,8 +33,6 @@ type RelayMetadata struct {
 
 // Empty reports whether no key is set.
 func (m RelayMetadata) Empty() bool { return m == RelayMetadata{} }
-
-func (RelayMetadata) sealedOFREPMetadata() {}
 
 // SegmentStatus is the health of the segment lookups of an answer, for the keys of [RelayMetadata].
 type SegmentStatus uint8
@@ -68,17 +61,19 @@ func (s SegmentStatus) MarshalText() ([]byte, error) {
 	return nil, fmt.Errorf("%w: %d", errUnknownSegmentStatus, uint8(s))
 }
 
-// MapMetadata is the metadata of a flag that has metadata of its own, with the keys of the relay added: the map is
-// the one the evaluation gave (shared and read-only) or a copy of it.
-type MapMetadata map[string]any
-
-// Empty reports whether the map has no key.
-func (m MapMetadata) Empty() bool { return len(m) == 0 }
-
-func (MapMetadata) sealedOFREPMetadata() {}
-
 // isEmptyMetadata reports whether a result has no metadata to write.
-func isEmptyMetadata(m OFREPMetadata) bool { return m == nil || m.Empty() }
+func isEmptyMetadata(m any) bool {
+	switch typed := m.(type) {
+	case nil:
+		return true
+	case RelayMetadata:
+		return typed.Empty()
+	case map[string]any:
+		return len(typed) == 0
+	default:
+		return false
+	}
+}
 
 // TransformSchema gives the "metadata" member the schema that it has when it is a map: an object with any keys. The
 // schema generator reads an interface as any value, which would say less than the encoding writes (huma calls it on

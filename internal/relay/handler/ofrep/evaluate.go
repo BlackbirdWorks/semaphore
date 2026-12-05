@@ -286,7 +286,7 @@ func (h *EvaluateCtrl) setSingleMetadata(
 		owned = true
 	}
 
-	response.Metadata = model.MapMetadata(documentMetadata(metadata, owned))
+	response.Metadata = documentMetadata(metadata, owned)
 }
 
 // reportedStatus is the status of the segment lookups for the metadata of an answer: none when they were healthy or

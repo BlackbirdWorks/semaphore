@@ -66,10 +66,26 @@ func FromFlagEvaluation(key string, evaluationCtx ffcontext.Context,
 	return FromFlagEvaluationAt(clock.Now(), key, evaluationCtx, flagCtx, currentFlag)
 }
 
-// FromFlagEvaluationAt builds the state of a flag evaluated at the given instant.
+// FromFlagEvaluationAt builds the state of a flag evaluated at the given instant. Its metadata can be the map that the
+// flag shares with all its answers: it is read-only, see [FromFlagEvaluationOwnedAt].
 func FromFlagEvaluationAt(evaluatedAt time.Time, key string, evaluationCtx ffcontext.Context,
 	flagCtx flagdef.Context, currentFlag flagdef.Flag) FlagState {
+	return fromEvaluation(evaluatedAt, key, evaluationCtx, flagCtx, currentFlag, false)
+}
+
+// FromFlagEvaluationOwnedAt is [FromFlagEvaluationAt] for a caller that hands the state out: its metadata belongs to
+// the caller (a map that the flag shares is copied once).
+func FromFlagEvaluationOwnedAt(evaluatedAt time.Time, key string, evaluationCtx ffcontext.Context,
+	flagCtx flagdef.Context, currentFlag flagdef.Flag) FlagState {
+	return fromEvaluation(evaluatedAt, key, evaluationCtx, flagCtx, currentFlag, true)
+}
+
+func fromEvaluation(evaluatedAt time.Time, key string, evaluationCtx ffcontext.Context,
+	flagCtx flagdef.Context, currentFlag flagdef.Flag, owned bool) FlagState {
 	flagValue, resolutionDetails := currentFlag.Value(key, evaluationCtx, flagCtx)
+	if owned && resolutionDetails.MetadataShared {
+		resolutionDetails.Metadata = flagdef.CloneSharedMetadata(resolutionDetails.Metadata)
+	}
 
 	// if the flag is disabled, we are ignoring it.
 	if resolutionDetails.Reason == flagdef.ReasonDisabled {

@@ -129,40 +129,49 @@ func (f *InternalFlag) Value(
 
 	key, keyError := flag.GetBucketingKeyValue(evaluationCtx)
 	if keyError != nil {
+		metadata, shared := f.baseMetadata()
+
 		return flagContext.DefaultSdkValue, ResolutionDetails{
-			Variant:      VariationSDKDefault,
-			Reason:       ReasonError,
-			ErrorCode:    ErrorCodeTargetingKeyMissing,
-			ErrorMessage: keyError.Error(),
-			Metadata:     f.baseMetadata(),
+			Variant:        VariationSDKDefault,
+			Reason:         ReasonError,
+			ErrorCode:      ErrorCodeTargetingKeyMissing,
+			ErrorMessage:   keyError.Error(),
+			Metadata:       metadata,
+			MetadataShared: shared,
 		}
 	}
 
 	if flag.IsDisable() || flag.isExperimentationOver(evaluationDate) {
+		metadata, shared := f.baseMetadata()
+
 		return flagContext.DefaultSdkValue, ResolutionDetails{
-			Variant:   VariationSDKDefault,
-			Reason:    ReasonDisabled,
-			Cacheable: f.isCacheable(),
-			Metadata:  f.baseMetadata(),
+			Variant:        VariationSDKDefault,
+			Reason:         ReasonDisabled,
+			Cacheable:      f.isCacheable(),
+			Metadata:       metadata,
+			MetadataShared: shared,
 		}
 	}
 
 	variationSelection, err := flag.selectVariation(svc, flagName, key, evaluationCtx, &flagContext)
 	if err != nil {
+		metadata, shared := flag.baseMetadata()
+
 		return flagContext.DefaultSdkValue,
 			ResolutionDetails{
-				Variant:      VariationSDKDefault,
-				Reason:       ReasonError,
-				ErrorCode:    ErrorFlagConfiguration,
-				ErrorMessage: err.Error(),
-				Metadata:     flag.baseMetadata(),
+				Variant:        VariationSDKDefault,
+				Reason:         ReasonError,
+				ErrorCode:      ErrorFlagConfiguration,
+				ErrorMessage:   err.Error(),
+				Metadata:       metadata,
+				MetadataShared: shared,
 			}
 	}
 
 	value := flag.GetVariationValue(variationSelection.name)
 	ruleName := variationSelection.ruleName
 
-	metadata := answerMetadataOf(f, flag, variationSelection.ruleIndex, ruleName)
+	metadata, shared := answerMetadataOf(f, flag, variationSelection.ruleIndex, ruleName)
 
 	if flag != f {
 		// flag is a memoized (shared, read-only) flag built from the scheduled rollout steps: the rule name is shared
@@ -183,7 +192,8 @@ func (f *InternalFlag) Value(
 		Cacheable: variationSelection.cacheable,
 		Metadata:  metadata,
 
-		SegmentStatus: variationSelection.segmentStatus,
+		MetadataShared: shared,
+		SegmentStatus:  variationSelection.segmentStatus,
 	}
 }
 
@@ -732,6 +742,12 @@ func (f *InternalFlag) detachedMetadata() map[string]any {
 // are returned as they are. The value a flag returns is the one stored in the cache, shared by every evaluation.
 func CloneValue(val any) any {
 	return cloneVariationValue(val)
+}
+
+// CloneSharedMetadata returns a copy of the metadata that a flag shares with its answers (see
+// [ResolutionDetails.MetadataShared]): one allocation, no walk of the entries, since a shared map holds no container.
+func CloneSharedMetadata(metadata map[string]any) map[string]any {
+	return maps.Clone(metadata)
 }
 
 // CloneMetadata returns a deep copy of the metadata of a flag, nil for nil. The metadata a flag holds is the

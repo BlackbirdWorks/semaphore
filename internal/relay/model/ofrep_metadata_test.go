@@ -59,7 +59,7 @@ func TestRelayMetadata_SameBytesAsMap(t *testing.T) {
 				Key: "k", Value: true, Reason: reasonStatic, Variant: "A", Metadata: meta,
 			}
 			mapped := &model.OFREPEvaluateSuccessResponse{
-				Key: "k", Value: true, Reason: reasonStatic, Variant: "A", Metadata: model.MapMetadata(asMap),
+				Key: "k", Value: true, Reason: reasonStatic, Variant: "A", Metadata: asMap,
 			}
 
 			got, err := jsonv2.Marshal(typed, jsonkit.Wire())

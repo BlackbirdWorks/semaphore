@@ -67,13 +67,13 @@ func (f *InternalFlag) sharedAnswerMetadata(ruleIndex *int) (map[string]any, boo
 }
 
 // baseMetadata returns the metadata of the flag for an answer that no rule gave (a disabled flag, an error): the map
-// that the flag shares with its answers when it has it, else a copy that the answer owns.
-func (f *InternalFlag) baseMetadata() map[string]any {
+// that the flag shares with its answers when it has it (true), else a copy that the answer owns (false).
+func (f *InternalFlag) baseMetadata() (map[string]any, bool) {
 	if out := f.Outcomes; out != nil {
-		return out.base
+		return out.base, true
 	}
 
-	return CloneMetadata(f.GetMetadata())
+	return CloneMetadata(f.GetMetadata()), false
 }
 
 // Equal makes the notifier ignore the outcome metadata: it is derived from the metadata and the rules of the flag,
@@ -82,15 +82,15 @@ func (*OutcomeMetadata) Equal(*OutcomeMetadata) bool { return true }
 
 // answerMetadataOf returns the metadata of the answer that the rule at ruleIndex (none when nil) of the flag gave. The
 // flag is the one that was evaluated (f, or the memoized flag that its scheduled steps made). The map is the shared one
-// when the flag has it, else a map that the answer owns.
-func answerMetadataOf(f, flag *InternalFlag, ruleIndex *int, ruleName *string) map[string]any {
+// when the flag has it (true), else a map that the answer owns (false).
+func answerMetadataOf(f, flag *InternalFlag, ruleIndex *int, ruleName *string) (map[string]any, bool) {
 	if shared, ok := flag.sharedAnswerMetadata(ruleIndex); ok {
-		return shared
+		return shared, true
 	}
 
 	if flag == f {
-		return constructMetadata(flag.GetMetadata(), ruleName)
+		return constructMetadata(flag.GetMetadata(), ruleName), false
 	}
 
-	return constructMetadata(flag.detachedMetadata(), ruleName)
+	return constructMetadata(flag.detachedMetadata(), ruleName), false
 }

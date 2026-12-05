@@ -16,6 +16,10 @@ type ResolutionDetails struct {
 	// evaluations. On the disabled and error paths, and for a scheduled flag, the nested objects and arrays are
 	// copies too; on the other paths they are the ones of the flag and must be treated as read-only.
 	Metadata map[string]any
+	// MetadataShared is true when Metadata is the map that the flag shares with all its answers (built when the flag
+	// was validated): it is read-only and holds no object or list, so a caller that hands it out copies it with
+	// [CloneSharedMetadata]. When it is false the map belongs to this answer already.
+	MetadataShared bool
 	// Variant indicates the name of the variant used when evaluating the flag
 	Variant string
 	// Reason indicates the reason of the decision

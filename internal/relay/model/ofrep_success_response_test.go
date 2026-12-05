@@ -216,7 +216,7 @@ func TestOFREPResponses_StoredValueSameBytes(t *testing.T) {
 
 	single := func(v any) *model.OFREPEvaluateSuccessResponse {
 		return &model.OFREPEvaluateSuccessResponse{
-			Key: "k", Value: v, Reason: reasonStatic, Variant: "A", Metadata: model.MapMetadata{"b": true, "a": 1},
+			Key: "k", Value: v, Reason: reasonStatic, Variant: "A", Metadata: map[string]any{"b": true, "a": 1},
 		}
 	}
 	item := func(v any) model.OFREPFlagBulkEvaluateSuccessResponse {
