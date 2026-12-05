@@ -420,7 +420,10 @@ func TestMetadataWriteCount(t *testing.T) {
 		{name: "a hand-off of the getter", src: "package p\nfunc f(r R) { g(r.GetMetadata()) }", want: 1},
 		{name: "a write through a pointer", src: "package p\nfunc f(r R) { (*r.Metadata)[\"k\"] = 1 }", want: 1},
 		{name: "a delete through a pointer", src: "package p\nfunc f(r R) { delete(*r.Metadata, \"k\") }", want: 1},
-		{name: "a write through a pointer alias", src: "package p\nfunc f(r R) { m := *r.Metadata\n m[\"k\"] = 1 }", want: 1},
+		{
+			name: "a write through a pointer alias",
+			src:  "package p\nfunc f(r R) { m := *r.Metadata\n m[\"k\"] = 1 }", want: 1,
+		},
 		{
 			name: "an alias of an alias",
 			src:  "package p\nfunc f(r R) { m := r.Metadata\n n := m\n n[\"k\"] = 1 }", want: 1,
