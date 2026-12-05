@@ -275,10 +275,10 @@ type Source struct {
 	// skipped is the number of documents without a string _id that the last read of each segment left out: the line of
 	// the log is written when the number changes, not at every read.
 	skipped map[string]int
-	direct  bool
 	name    string
 	timeout time.Duration
 	mu      sync.Mutex
+	direct  bool
 }
 
 var (

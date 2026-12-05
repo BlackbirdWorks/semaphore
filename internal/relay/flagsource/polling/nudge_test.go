@@ -185,7 +185,8 @@ func TestSource_Nudge_FloorGrowsWithFailedForcedPasses(t *testing.T) {
 		clock.advance(time.Nanosecond)
 		require.True(t, src.Nudge(), "at the floor of %s", floor)
 
-		assert.Equal(t, time.Duration(1<<(i+3))*nudgeInterval, <-sched.waits, "the backoff of the schedule grows as before")
+		wantWait := time.Duration(1<<(i+3)) * nudgeInterval
+		assert.Equal(t, wantWait, <-sched.waits, "the backoff of the schedule grows as before")
 	}
 
 	// a pass that works: the floor is a second again

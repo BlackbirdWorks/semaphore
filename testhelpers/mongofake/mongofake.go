@@ -98,11 +98,11 @@ type Server struct {
 	conns    []net.Conn
 	changes  changeLog
 	wg       sync.WaitGroup
+	nextID   int64
+	fault    Fault
+	mu       sync.Mutex
 	// secondary is the role that hello reports: a secondary has secondary true and is no writable primary.
 	secondary atomic.Bool
-	nextID    int64
-	fault     Fault
-	mu        sync.Mutex
 	secure    bool
 }
 
@@ -269,6 +269,9 @@ func (s *Server) Close() {
 
 	s.wg.Wait()
 }
+
+// SetSecondary makes hello answer as a secondary (true) or as a primary (false), from the next answer on: a step-down.
+func (s *Server) SetSecondary(secondary bool) { s.secondary.Store(secondary) }
 
 func (s *Server) accept() {
 	defer s.wg.Done()
@@ -437,9 +440,6 @@ func helloAnswer(secondary bool) bson.D {
 		bson.E{Key: "logicalSessionTimeoutMinutes", Value: int32(sessionMinutes)},
 	)
 }
-
-// SetSecondary makes hello answer as a secondary (true) or as a primary (false), from the next answer on: a step-down.
-func (s *Server) SetSecondary(secondary bool) { s.secondary.Store(secondary) }
 
 // handle answers one command, and says whether the connection stays open.
 func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.D, bool) {

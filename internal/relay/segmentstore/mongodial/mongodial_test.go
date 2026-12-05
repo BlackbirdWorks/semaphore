@@ -26,8 +26,9 @@ import (
 )
 
 const (
-	database = "audiences"
-	uriEnv   = "SEG_MONGO_URI"
+	memberAlice = "alice"
+	database    = "audiences"
+	uriEnv      = "SEG_MONGO_URI"
 	// segBeta is the segment of most tests; fieldID and fieldVersion are the fields of the documents.
 	segBeta      = "beta"
 	fieldID      = "_id"
@@ -644,10 +645,10 @@ func TestSource_DirectConnectionToASecondary(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr   error
 		name      string
 		query     string
 		secondary bool
-		wantErr   error
 	}{
 		{name: "a direct connection to a primary", query: "directConnection=true"},
 		{name: "a direct connection to a secondary", query: "directConnection=true", secondary: true,
@@ -659,11 +660,11 @@ func TestSource_DirectConnectionToASecondary(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			st := newStore(t)
-			require.NoError(t, st.seed(segBeta, []string{"alice", "bob"}))
-			st.srv.SetSecondary(tt.secondary)
+			data := newStore(t)
+			require.NoError(t, data.seed(segBeta, []string{memberAlice, "bob"}))
+			data.srv.SetSecondary(tt.secondary)
 
-			handle, err := dialOn(t, st.srv.URI()+"/?"+tt.query, "")
+			handle, err := dialOn(t, data.srv.URI()+"/?"+tt.query, "")
 			require.NoError(t, err)
 
 			binding := bound(t, handle, segBeta)
@@ -690,7 +691,7 @@ func TestSource_DirectConnectionToASecondary(t *testing.T) {
 				assert.Empty(t, members)
 
 				// the election that follows the step-down: the reads are served again
-				st.srv.SetSecondary(false)
+				data.srv.SetSecondary(false)
 
 				_, err = binding.Versioner.Version(t.Context(), segBeta)
 				require.NoError(t, err)
@@ -700,7 +701,7 @@ func TestSource_DirectConnectionToASecondary(t *testing.T) {
 
 			require.NoError(t, versionErr)
 			require.NoError(t, membersErr)
-			assert.Equal(t, []string{"alice", "bob"}, members)
+			assert.Equal(t, []string{memberAlice, "bob"}, members)
 		})
 	}
 }

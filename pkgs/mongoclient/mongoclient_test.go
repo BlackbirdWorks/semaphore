@@ -17,7 +17,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
-const wantTimeout = 7 * time.Second
+const (
+	wantTimeout = 7 * time.Second
+	plainURI    = "mongodb://127.0.0.1:27017"
+)
 
 func TestOptions(t *testing.T) {
 	t.Parallel()
@@ -30,7 +33,7 @@ func TestOptions(t *testing.T) {
 		wantMinTLS  uint16
 		wantTLSUsed bool
 	}{
-		{name: "plain", uri: "mongodb://127.0.0.1:27017"},
+		{name: "plain", uri: plainURI},
 		{name: "a URI that asks for TLS", uri: "mongodb://127.0.0.1:27017/?tls=true", wantTLSUsed: true,
 			wantMinTLS: tls.VersionTLS12},
 		{name: "the lowest version is raised", uri: "mongodb://127.0.0.1:27017/?tls=true", wantTLSUsed: true,
@@ -49,7 +52,7 @@ func TestOptions(t *testing.T) {
 		{name: "a preferred secondary", uri: "mongodb://127.0.0.1:27017/?readPreference=secondaryPreferred",
 			wantErr: mongoclient.ErrReadPreference},
 		{name: "a bad scheme", uri: "http://host", wantErr: mongoclient.ErrURI},
-		{name: "a CA bundle without a certificate", uri: "mongodb://127.0.0.1:27017",
+		{name: "a CA bundle without a certificate", uri: plainURI,
 			setting: mongoclient.TLS{CABundlePEM: []byte("nothing")}, wantErr: mongoclient.ErrTLS},
 	}
 
@@ -123,9 +126,9 @@ func TestDirect(t *testing.T) {
 		uri  string
 		want bool
 	}{
-		{name: "direct", uri: "mongodb://127.0.0.1:27017/?directConnection=true", want: true},
-		{name: "direct switched off", uri: "mongodb://127.0.0.1:27017/?directConnection=false"},
-		{name: "not set", uri: "mongodb://127.0.0.1:27017"},
+		{name: "direct", uri: plainURI + "/?directConnection=true", want: true},
+		{name: "direct switched off", uri: plainURI + "/?directConnection=false"},
+		{name: "not set", uri: plainURI},
 	}
 
 	for _, tt := range tests {

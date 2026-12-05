@@ -102,11 +102,11 @@ type Store struct {
 	tracing   tracing.Providers
 	name      string
 	hosts     string
-	direct    bool
 	timeout   time.Duration
 	nextWatch int
 	mu        sync.Mutex
 	closed    bool
+	direct    bool
 }
 
 var _ objectstore.ObjectStore = (*Store)(nil)

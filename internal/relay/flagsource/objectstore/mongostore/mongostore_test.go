@@ -649,7 +649,10 @@ func TestMongoStore_Get_DirectConnectionToASecondary(t *testing.T) {
 		wantSecondary bool
 	}{
 		{name: "a direct connection to a primary", query: "directConnection=true"},
-		{name: "a direct connection to a secondary", query: "directConnection=true", secondary: true, wantSecondary: true},
+		{
+			name: "a direct connection to a secondary", query: "directConnection=true", secondary: true,
+			wantSecondary: true,
+		},
 		{name: "a connection that is not direct is not asked", query: "appName=x", secondary: true},
 	}
 
@@ -667,14 +670,14 @@ func TestMongoStore_Get_DirectConnectionToASecondary(t *testing.T) {
 
 			if !tt.wantSecondary {
 				require.NoError(t, err)
-				assert.Equal(t, wantOneFlag, string(got.Bytes))
+				assert.JSONEq(t, wantOneFlag, string(got.Bytes))
 
 				return
 			}
 
 			fetch, ok := errors.AsType[*objectstore.FetchError](err)
 			require.True(t, ok, "%v", err)
-			assert.ErrorIs(t, err, mongostore.ErrSecondary)
+			require.ErrorIs(t, err, mongostore.ErrSecondary)
 			assert.True(t, fetch.Retryable)
 			assert.Equal(t, objectstore.ReasonError, fetch.Reason)
 
@@ -683,7 +686,7 @@ func TestMongoStore_Get_DirectConnectionToASecondary(t *testing.T) {
 
 			got, err = read(t.Context(), store, keyFlags, "")
 			require.NoError(t, err)
-			assert.Equal(t, wantOneFlag, string(got.Bytes))
+			assert.JSONEq(t, wantOneFlag, string(got.Bytes))
 		})
 	}
 }
