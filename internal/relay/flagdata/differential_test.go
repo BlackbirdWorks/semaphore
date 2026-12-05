@@ -243,8 +243,9 @@ func describeSet(t *testing.T, out *strings.Builder, name string, set *flagrunti
 	for _, flag := range flags {
 		encoded, err := jsonv2.Marshal(set.Flags[flag], jsonkit.Wire(), jsonv2.Deterministic(true))
 		if err != nil {
-			// a value that JSON cannot hold (NaN): the text of the error stands for the definition
-			encoded = []byte(err.Error())
+			// a value that JSON cannot hold (NaN): a fixed word stands for the definition, as the text of the error of
+			// the encoder differs from one process to the next
+			encoded = []byte("unencodable")
 		}
 
 		sum := sha256.Sum256(encoded)

@@ -495,7 +495,7 @@ generation=1 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-b902591e","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "f" 7d6a9cd37351639e
+  flag "f" ce7b7fd5bce27b90
 == toml-good
 generation=1 flagSets=1 flags=0 lastError=""
 object {"name":"f-b8b7fb4fb9e2-92f1cf15","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
