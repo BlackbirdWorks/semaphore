@@ -13,7 +13,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
-	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -153,7 +152,7 @@ func TestRequestFlagSetName(t *testing.T) {
 			var served *http.Request
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-			logging.Handler(requestlog.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r })),
+			logging.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r }),
 				logging.WithLogger(logger)).
 				ServeHTTP(httptest.NewRecorder(), req)
 

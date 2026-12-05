@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -58,6 +59,20 @@ func TestWithAndFrom(t *testing.T) {
 			name:  "a nil logger on a bare context gives the default",
 			build: func() context.Context { return logctx.With(context.Background(), nil) },
 			want:  slog.Default(),
+		},
+		{
+			name: "a request logger is the fallback",
+			build: func() context.Context {
+				return logging.NewContext(context.Background(), first)
+			},
+			want: first,
+		},
+		{
+			name: "With wins over the request logger",
+			build: func() context.Context {
+				return logctx.With(logging.NewContext(context.Background(), first), second)
+			},
+			want: second,
 		},
 		{
 			name:  "a fresh context loses it",

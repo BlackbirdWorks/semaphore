@@ -12,6 +12,8 @@ package logctx
 import (
 	"context"
 	"log/slog"
+
+	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 )
 
 // ComponentKey is the attribute that names the kind of component whose background work logs a line.
@@ -35,12 +37,13 @@ func With(ctx context.Context, logger *slog.Logger) context.Context {
 	return context.WithValue(ctx, ctxKey{}, logger)
 }
 
-// From returns the logger that ctx carries (the same pointer that [With] stored), or [slog.Default] when it
-// carries none.
+// From returns the logger that ctx carries (the same pointer that [With] stored). A context of a request served
+// behind the logging middleware carries the logger of the request without [With]: it is built the first time it is asked
+// for and is the same for the whole request ([logging.FromContext]). Otherwise it is [slog.Default].
 func From(ctx context.Context) *slog.Logger {
 	logger, ok := ctx.Value(ctxKey{}).(*slog.Logger)
 	if !ok || logger == nil {
-		return slog.Default()
+		return logging.FromContext(ctx)
 	}
 
 	return logger
