@@ -23,12 +23,12 @@ type RelayMetadata struct {
 	// EvaluatedRuleName is the name of the rule that gave the answer.
 	EvaluatedRuleName string `json:"evaluatedRuleName,omitzero"`
 	// LegacyCacheable is the legacy key "gofeatureflag_cacheable", sent with every cacheable answer.
-	LegacyCacheable bool `json:"gofeatureflag_cacheable,omitzero"`
+	LegacyCacheable bool `json:"gofeatureflag_cacheable,omitzero"` //nolint:tagliatelle // fixed wire name of the client contract
 	// Cacheable is the key "semaphore_cacheable".
-	Cacheable bool `json:"semaphore_cacheable,omitzero"`
+	Cacheable bool `json:"semaphore_cacheable,omitzero"` //nolint:tagliatelle // fixed wire name of the client contract
 	// SegmentStatus is the key "semaphore_segmentStatus": STALE, NOT_CONFIGURED or STORE_ERROR. It is a number that
 	// writes its name, which keeps the struct free of a second string.
-	SegmentStatus SegmentStatus `json:"semaphore_segmentStatus,omitzero"`
+	SegmentStatus SegmentStatus `json:"semaphore_segmentStatus,omitzero"` //nolint:tagliatelle // fixed wire name of the client contract
 }
 
 // Empty reports whether no key is set.
