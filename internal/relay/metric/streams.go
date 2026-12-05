@@ -98,6 +98,8 @@ type WebsocketBroadcast struct {
 	closed   *prom.Desc
 	pending  *prom.Desc
 	writers  *prom.Desc
+	flagsets *prom.Desc
+	visited  *prom.Desc
 }
 
 var _ prom.Collector = (*WebsocketBroadcast)(nil)
@@ -124,6 +126,15 @@ func NewWebsocketBroadcast(reg prom.Registerer, stats func() stream.WebsocketSta
 			nil,
 			nil,
 		),
+		flagsets: prom.NewDesc(prom.BuildFQName(SubSystem, "streams", "websocket_flagsets"),
+			"Flag sets that have connected websocket clients.", nil, nil),
+		visited: prom.NewDesc(
+			prom.BuildFQName(SubSystem, "streams", "websocket_broadcast_visited_total"),
+			"Websocket clients that flag change broadcasts looked at: a broadcast looks at the clients of its own flag "+
+				"set only.",
+			nil,
+			nil,
+		),
 	}
 
 	err := reg.Register(collector)
@@ -145,6 +156,10 @@ func (s *WebsocketBroadcast) Describe(descs chan<- *prom.Desc) {
 	descs <- s.pending
 
 	descs <- s.writers
+
+	descs <- s.flagsets
+
+	descs <- s.visited
 }
 
 // Collect implements [prom.Collector].
@@ -158,6 +173,10 @@ func (s *WebsocketBroadcast) Collect(metrics chan<- prom.Metric) {
 	metrics <- prom.MustNewConstMetric(s.pending, prom.GaugeValue, float64(stats.Pending))
 
 	metrics <- prom.MustNewConstMetric(s.writers, prom.GaugeValue, float64(stats.Writers))
+
+	metrics <- prom.MustNewConstMetric(s.flagsets, prom.GaugeValue, float64(stats.FlagSets))
+
+	metrics <- prom.MustNewConstMetric(s.visited, prom.CounterValue, float64(stats.Visited))
 
 	metrics <- prom.MustNewConstMetric(s.closed, prom.CounterValue, float64(stats.WriteTimeouts), "write_timeout")
 

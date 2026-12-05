@@ -65,6 +65,12 @@ type WebsocketStats struct {
 	Pending int64
 	// Writers is the number of writer goroutines alive; it never exceeds the size of the pool.
 	Writers int
+	// FlagSets is the number of flag sets that have a client: a flag set without one is not kept. It is read apart
+	// from the other fields, so under churn it may differ from [WebsocketService.Connections] for an instant.
+	FlagSets int
+	// Visited are the clients that broadcasts looked at: a broadcast looks at the clients of its own flag set only, so a
+	// broadcast to a flag set of n clients adds n, whatever the other flag sets hold.
+	Visited uint64
 }
 
 // KeyedWebsocketService is what a websocket service does for the connections that authenticated with an API key.
@@ -185,6 +191,12 @@ type wsEntry struct {
 // clients that have messages, one message at a time, each write under the write timeout. A client whose write fails or
 // times out, or that has [WebsocketQueueDepth] messages waiting, is closed and removed: it reconnects, which is the
 // recovery of the protocol.
+//
+// Lock order: mutex (the registry), then indexMu (the clients of each flag set), then the lock of a client, which a
+// broadcast takes under the read lock of indexMu to queue its message; runMu is taken after the client lock is
+// released, never under indexMu. The client lock can be held only for a few field updates (a writer releases it
+// before it writes to the connection), so a broadcast under indexMu never waits for the network. Never take mutex or
+// indexMu while holding a client lock or runMu.
 type WebsocketBroker struct {
 	sets               map[string]*flagsetRun
 	anonymous          map[WebsocketConnector]struct{}
@@ -195,6 +207,7 @@ type WebsocketBroker struct {
 	log                *slog.Logger
 	limiter            *Limiter
 	clients            map[WebsocketConnector]*wsClient
+	index              map[string]map[*wsClient]struct{}
 	waiters            []chan struct{}
 	writers            ctxwait.Group
 	closers            ctxwait.Group
@@ -212,10 +225,12 @@ type WebsocketBroker struct {
 	writeErrors        atomic.Uint64
 	maxWriters         int
 	timeouts           atomic.Uint64
+	visited            atomic.Uint64
 	hasher             keyHasher
 	closeOnce          sync.Once
 	closedOnce         sync.Once
 	idleMu             sync.Mutex
+	indexMu            sync.RWMutex
 	runMu              sync.Mutex
 	stopped            bool
 	stopping           bool
@@ -229,6 +244,7 @@ func NewWebsocketBroker(opts ...Option) *WebsocketBroker {
 	svc := &WebsocketBroker{
 		clients:            map[WebsocketConnector]*wsClient{},
 		sets:               map[string]*flagsetRun{},
+		index:              map[string]map[*wsClient]struct{}{},
 		anonymous:          map[WebsocketConnector]struct{}{},
 		keyed:              map[WebsocketConnector]uint64{},
 		hasher:             newKeyHasher(),
@@ -262,7 +278,7 @@ func (w *WebsocketBroker) BroadcastFlagChanges(flagsetName string, diff notifier
 // message of a newer swap, or was given the state of a newer one (see [WebsocketBroker.Baseline]), does not get
 // this one. The diff of the swap of the baseline is sent: the client may not have it.
 func (w *WebsocketBroker) BroadcastChange(flagsetName string, snapshot uint64, diff notifier.DiffCache) {
-	if !w.hasClient(flagsetName) {
+	if !w.hasClients(flagsetName) {
 		return
 	}
 
@@ -278,15 +294,23 @@ func (w *WebsocketBroker) BroadcastChange(flagsetName string, snapshot uint64, d
 
 	var slow []*wsClient
 
-	w.mutex.RLock()
+	// only the clients of this flag set are visited; indexMu is the last lock taken, and nothing is written to a
+	// connection under it (enqueue only queues)
+	w.indexMu.RLock()
 
-	for _, client := range w.clients {
-		if client.flagset == flagsetName && !w.enqueue(client, entry) {
+	var visited uint64
+
+	for client := range w.index[flagsetName] {
+		visited++
+
+		if !w.enqueue(client, entry) {
 			slow = append(slow, client)
 		}
 	}
 
-	w.mutex.RUnlock()
+	w.indexMu.RUnlock()
+
+	w.visited.Add(visited)
 
 	for _, client := range slow {
 		w.log.LogAttrs(context.Background(), slog.LevelDebug, "closing a websocket client that does not keep up")
@@ -355,6 +379,8 @@ func (w *WebsocketBroker) Stats() WebsocketStats {
 		QueueFull:     w.queueFull.Load(),
 		Pending:       w.pending.Load(),
 		Writers:       w.liveWriters(),
+		FlagSets:      w.flagSets(),
+		Visited:       w.visited.Load(),
 	}
 }
 
@@ -429,7 +455,7 @@ func (w *WebsocketBroker) Register(conn WebsocketConnector, flagsetName string) 
 		return
 	}
 
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName}
+	w.addLocked(&wsClient{conn: conn, flagset: flagsetName})
 }
 
 // RegisterAnonymous is Register for a connection that has no API key.
@@ -441,7 +467,7 @@ func (w *WebsocketBroker) RegisterAnonymous(conn WebsocketConnector, flagsetName
 		return
 	}
 
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName, held: true}
+	w.addLocked(&wsClient{conn: conn, flagset: flagsetName, held: true})
 	w.anonymous[conn] = struct{}{}
 }
 
@@ -458,7 +484,7 @@ func (w *WebsocketBroker) RegisterKeyed(conn WebsocketConnector, flagsetName, ap
 
 	// the client is in the list at once and held: a change that is broadcast before the key is checked again, or
 	// before the baseline is read, waits for the connection, so none falls between the registration and the baseline
-	w.clients[conn] = &wsClient{conn: conn, flagset: flagsetName, held: true}
+	w.addLocked(&wsClient{conn: conn, flagset: flagsetName, held: true})
 	w.keyed[conn] = id
 }
 
@@ -505,7 +531,7 @@ func (w *WebsocketBroker) DisconnectRevoked(routes KeyRoutes) []func() {
 
 		retired = append(retired, client)
 
-		delete(w.clients, conn)
+		w.removeLocked(client)
 		delete(w.keyed, conn)
 
 		closers = append(closers, func() { closeConn(conn) })
@@ -536,7 +562,7 @@ func (w *WebsocketBroker) DisconnectAnonymous(keep string) {
 		if client.flagset != keep || keep == "" {
 			revoked = append(revoked, client)
 
-			delete(w.clients, conn)
+			w.removeLocked(client)
 			delete(w.anonymous, conn)
 		}
 	}
@@ -555,8 +581,10 @@ func (w *WebsocketBroker) Deregister(conn WebsocketConnector) {
 	w.mutex.Lock()
 
 	client := w.clients[conn]
+	if client != nil {
+		w.removeLocked(client)
+	}
 
-	delete(w.clients, conn)
 	delete(w.anonymous, conn)
 	delete(w.keyed, conn)
 
@@ -605,17 +633,70 @@ func (w *WebsocketBroker) WaitForCleanup(ctx context.Context) error {
 	}
 }
 
-func (w *WebsocketBroker) hasClient(flagsetName string) bool {
-	w.mutex.RLock()
-	defer w.mutex.RUnlock()
+func (w *WebsocketBroker) flagSets() int {
+	w.indexMu.RLock()
+	defer w.indexMu.RUnlock()
 
-	for _, client := range w.clients {
-		if client.flagset == flagsetName {
-			return true
-		}
+	return len(w.index)
+}
+
+// hasClients tells whether a flag set has a client: the index holds no empty set.
+func (w *WebsocketBroker) hasClients(flagsetName string) bool {
+	w.indexMu.RLock()
+	defer w.indexMu.RUnlock()
+
+	return len(w.index[flagsetName]) > 0
+}
+
+// addLocked registers the client, in the registry and in the index of its flag set, in one step under mutex: a
+// broadcast that starts after the registration returned finds it. A client that the connection had before is
+// replaced: the new client joins its bucket and the old one leaves its own in one critical section of indexMu, new
+// first, so a broadcast never finds the connection missing, not even when the old client was the last of its flag set.
+// The caller holds mutex.
+func (w *WebsocketBroker) addLocked(client *wsClient) {
+	previous := w.clients[client.conn]
+	w.clients[client.conn] = client
+
+	w.indexMu.Lock()
+	defer w.indexMu.Unlock()
+
+	set := w.index[client.flagset]
+	if set == nil {
+		set = map[*wsClient]struct{}{}
+		w.index[client.flagset] = set
 	}
 
-	return false
+	set[client] = struct{}{}
+
+	if previous != nil {
+		w.dropIndexedLocked(previous)
+	}
+}
+
+// removeLocked takes the client out of the registry and the index. The caller holds mutex.
+func (w *WebsocketBroker) removeLocked(client *wsClient) {
+	delete(w.clients, client.conn)
+	w.unindexLocked(client)
+}
+
+// unindexLocked takes the client out of the index of its flag set, and the set out of the index with its last
+// client, so the index never outgrows the flag sets that have clients. The caller holds mutex.
+func (w *WebsocketBroker) unindexLocked(client *wsClient) {
+	w.indexMu.Lock()
+	defer w.indexMu.Unlock()
+
+	w.dropIndexedLocked(client)
+}
+
+// dropIndexedLocked is unindexLocked for a caller that holds indexMu.
+func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {
+	set := w.index[client.flagset]
+
+	delete(set, client)
+
+	if len(set) == 0 {
+		delete(w.index, client.flagset)
+	}
 }
 
 // enqueue puts msg in the queue of the client and schedules a writer. It reports false when the queue is full. It
@@ -996,7 +1077,7 @@ func (w *WebsocketBroker) remove(client *wsClient) bool {
 	w.mutex.Lock()
 
 	if w.clients[client.conn] == client {
-		delete(w.clients, client.conn)
+		w.removeLocked(client)
 		delete(w.anonymous, client.conn)
 		delete(w.keyed, client.conn)
 	}
@@ -1046,6 +1127,9 @@ func (w *WebsocketBroker) shutdown() {
 	}
 
 	clear(w.clients)
+	w.indexMu.Lock()
+	clear(w.index)
+	w.indexMu.Unlock()
 	clear(w.anonymous)
 	clear(w.keyed)
 
