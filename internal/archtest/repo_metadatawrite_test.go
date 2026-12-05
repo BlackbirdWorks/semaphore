@@ -430,7 +430,9 @@ func TestMetadataWriteCount(t *testing.T) {
 		},
 		{
 			name: "an alias of an alias written before its source in the text",
-			src:  "package p\nfunc f(r R) { var n M\n for { n = early\n late = r.Metadata\n early = late\n n[\"k\"] = 1 } }", want: 1,
+			src: "package p\nfunc f(r R) { var n M\n for { n = early\n late = r.Metadata\n early = late\n" +
+				" n[\"k\"] = 1 } }",
+			want: 1,
 		},
 		{name: "a var declaration", src: "package p\nfunc f(r R) { var m = r.Metadata\n m[\"k\"] = 1 }", want: 1},
 	}
