@@ -55,16 +55,19 @@ func TestLibraryHasNoHTTPFramework(t *testing.T) {
 	}
 }
 
-// TestRequestPathLoggerFromRequestlog fails when the handlers and the HTTP layer of the relay pull the logger of a
-// request with logctx.From: a request context carries the request logger of the logging middleware, which only
-// requestlog.From knows, so logctx.From would hand them the default logger and their lines would lose the attributes
-// of the request. The background code of the relay and the library keep logctx.From.
+// TestRequestPathLoggerFromRequestlog fails when the handlers, helpers, services and HTTP layer of the relay pull
+// the logger of a request with logctx.From: a request context carries the request logger of the logging middleware,
+// which only requestlog.From knows, so logctx.From would hand them the default logger and their lines would lose the
+// attributes of the request. The background code of the relay and the library keep logctx.From.
 func TestRequestPathLoggerFromRequestlog(t *testing.T) {
 	t.Parallel()
 
 	var found []string
 
-	for _, dir := range []string{"../../internal/relay/handler", "../../internal/relay/api"} {
+	for _, dir := range []string{
+		"../../internal/relay/handler", "../../internal/relay/api", "../../internal/relay/helper",
+		"../../internal/relay/service", "../../internal/relay/corehttp",
+	} {
 		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr

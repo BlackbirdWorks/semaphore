@@ -1,8 +1,11 @@
 # Logging
 
 One rule: **a function that takes a context does not take a logger.** The logger is in the context, and the function
-pulls it with `logctx.From(ctx)` (package `pkgs/logctx`). `internal/archtest` fails for a non-test function that takes
-both a `context.Context` and a `*slog.Logger`.
+pulls it with `logctx.From(ctx)` (package `pkgs/logctx`), or with `requestlog.From(ctx)` when it is code of
+`internal/relay` that runs in the flow of a request (handlers, helpers, services): the request logger is built by the
+logging middleware the first time it is asked for, and only `requestlog.From` finds it. `internal/archtest` fails for a
+non-test function that takes both a `context.Context` and a `*slog.Logger`, and for a `logctx.From` call in the request
+path packages of the relay.
 
 ```go
 func (s *Store) report(ctx context.Context, table string) {

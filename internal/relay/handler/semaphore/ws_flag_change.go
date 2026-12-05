@@ -2,6 +2,7 @@ package semaphore
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -306,8 +307,22 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 	for {
 		select {
 		case <-ticker.C:
+			// a tick that is ready when the request ends must not win against the end of it: the stream is over
+			if ctx.Err() != nil {
+				requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
+
+				return
+			}
+
 			// Send a ping message to the client
 			err := conn.ping()
+			if errors.Is(err, websocket.ErrCloseSent) {
+				// the close handshake finished between the tick and the ping: a clean close, like the end of the request
+				requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
+
+				return
+			}
+
 			if err != nil {
 				requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug,
 					"closing websocket connection",

@@ -1,6 +1,8 @@
-// Package logctx carries a [*slog.Logger] in a context, so that a function pulls the logger of the request or of the
-// run from its context instead of taking it as a parameter. The logger is put in once, at the edge (the start of a
-// run, a request); code below it calls [From].
+// Package logctx carries a [*slog.Logger] in a context, so that a function pulls the logger of the run from its
+// context instead of taking it as a parameter. The logger is put in once, at the edge (the start of a run); code below
+// it calls [From]. The code of the relay that serves a request does not call [From]: the request logger is built by
+// the logging middleware when it is first asked for, and that code asks for it with requestlog.From (in
+// internal/relay), which tries the logger of this package first.
 //
 //	ctx = logctx.With(ctx, logger)
 //	logctx.From(ctx).InfoContext(ctx, "started")

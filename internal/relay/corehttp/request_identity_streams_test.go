@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
@@ -50,8 +51,15 @@ func TestRequestIdentity_Streams(t *testing.T) {
 	require.NoError(t, err)
 
 	srv, err := corehttp.New(rig.core, &corehttp.Config{
-		Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics,
-		Readiness: rig.ready, Logger: observer,
+		// no keep-alive ping can tick during the test: the close of the websocket always ends the same way
+		Settings: &api.Settings{
+			MonitoringPort:        opsPort,
+			WebsocketPingInterval: time.Hour,
+		},
+		Streams:   rig.streams,
+		Metrics:   metrics,
+		Readiness: rig.ready,
+		Logger:    observer,
 	}, api.WithTracing(provider, tracing.New(provider, nil, nil).Propagator))
 	require.NoError(t, err)
 
@@ -166,4 +174,53 @@ func identityWebsocket(t *testing.T, target string, headers http.Header) int {
 	require.NoError(t, conn.Close())
 
 	return resp.StatusCode
+}
+
+// TestWebsocket_CleanCloseEndsTheKeepAliveTheSameWay checks that a client that closes its websocket ends the
+// keep-alive loop with one line, whatever the interval: a tick that is ready when the close handshake finishes does
+// not turn a clean close into a failed ping.
+func TestWebsocket_CleanCloseEndsTheKeepAliveTheSameWay(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		interval time.Duration
+	}{
+		{name: "a tick every nanosecond", interval: time.Nanosecond},
+		{name: "no tick", interval: time.Hour},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newV2(t)
+			observer, logs := slogutil.NewObserver(slog.LevelDebug)
+			done := make(chan struct{}, 1)
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			srv, err := corehttp.New(rig.core, &corehttp.Config{
+				Settings: &api.Settings{MonitoringPort: opsPort, WebsocketPingInterval: tt.interval},
+				Streams:  rig.streams, Metrics: metrics, Readiness: rig.ready, Logger: observer,
+			})
+			require.NoError(t, err)
+
+			chain := srv.Handler()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				chain.ServeHTTP(w, r)
+
+				done <- struct{}{}
+			}))
+			t.Cleanup(server.Close)
+
+			identityWebsocket(t, server.URL+pathWS+"?apiKey="+tenantKey, http.Header{})
+			<-done
+
+			assert.Len(t, logs.FilterMessage("stopping ping pong loop").All(), 1)
+			// the connection service logs the close of the connection once, the keep-alive loop adds none
+			assert.Len(t, logs.FilterMessage("closing websocket connection").All(), 1)
+		})
+	}
 }
