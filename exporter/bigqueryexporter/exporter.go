@@ -22,7 +22,8 @@ var (
 )
 
 const (
-	defaultTableName = "feature_flag_evaluations"
+	defaultTableName      = "feature_flag_evaluations"
+	defaultUsageTableName = "flag_usage"
 
 	featureEventType  = "feature"
 	trackingEventType = "tracking"
@@ -104,12 +105,12 @@ func (e *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
-	rows, schema, err := e.buildRows(events)
+	batch, err := e.buildRows(events)
 	if err != nil {
 		return err
 	}
 
-	if len(rows) == 0 {
+	if len(batch.rows) == 0 {
 		return nil
 	}
 
@@ -118,7 +119,7 @@ func (e *Exporter) Export(
 		return initClientErr
 	}
 
-	return e.exportRows(ctx, e.tableName(), schema, rows)
+	return e.exportRows(ctx, e.tableName(batch.eventType), batch.schema, batch.rows)
 }
 
 // IsBulk returns true because BigQuery rows are flushed in batches.
@@ -140,12 +141,17 @@ func (e *Exporter) Close() error {
 	return errors.Join(client.Close())
 }
 
-func (e *Exporter) tableName() string {
-	if e.TableName == "" {
+// tableName is the table of the events of the type: the one that is set, else the default table of the type (the usage
+// records have a schema of their own, so they never share the table of the feature events).
+func (e *Exporter) tableName(eventType string) string {
+	switch {
+	case e.TableName != "":
+		return e.TableName
+	case eventType == usageEventType:
+		return defaultUsageTableName
+	default:
 		return defaultTableName
 	}
-
-	return e.TableName
 }
 
 func (e *Exporter) initClient(ctx context.Context) error {
@@ -174,14 +180,21 @@ func (e *Exporter) initClient(ctx context.Context) error {
 	return e.initErr
 }
 
-func (*Exporter) buildRows(events []exporter.ExportableEvent) ([]rowSaver, bigquery.Schema, error) {
+// rowBatch is the rows of the events of one type, with the schema and the type.
+type rowBatch struct {
+	schema    bigquery.Schema
+	eventType string
+	rows      []rowSaver
+}
+
+func (*Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error) {
 	rows := make([]rowSaver, 0, len(events))
 	eventType := ""
 
 	for _, event := range events {
 		row, rowType, err := buildRow(event)
 		if err != nil {
-			return nil, nil, err
+			return rowBatch{}, err
 		}
 
 		if rowType == "" {
@@ -194,13 +207,13 @@ func (*Exporter) buildRows(events []exporter.ExportableEvent) ([]rowSaver, bigqu
 		}
 
 		if eventType != rowType {
-			return nil, nil, errBigqueryExporterReceivedMixed
+			return rowBatch{}, errBigqueryExporterReceivedMixed
 		}
 
 		rows = append(rows, row)
 	}
 
-	return rows, schemaForEventType(eventType), nil
+	return rowBatch{rows: rows, schema: schemaForEventType(eventType), eventType: eventType}, nil
 }
 
 // buildRow converts a single exportable event into a BigQuery row and reports

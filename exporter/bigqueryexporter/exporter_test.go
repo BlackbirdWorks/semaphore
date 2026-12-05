@@ -26,19 +26,20 @@ import (
 )
 
 const (
-	fakeProject     = "fake-project"
-	datasetsPath    = "POST /projects/fake-project/datasets"
-	tablesPath      = "POST /projects/fake-project/datasets/fake-dataset/tables"
-	insertFeature   = "POST /projects/fake-project/datasets/fake-dataset/tables/feature-table/insertAll"
-	insertTracking  = "POST /projects/fake-project/datasets/fake-dataset/tables/tracking-table/insertAll"
-	insertUsage     = "POST /projects/fake-project/datasets/fake-dataset/tables/usage-table/insertAll"
-	insertDefault   = "POST /projects/fake-project/datasets/fake-dataset/tables/feature_flag_evaluations/insertAll"
-	featureTable    = "feature-table"
-	trackingTable   = "tracking-table"
-	usageTable      = "usage-table"
-	amount          = "amount"
-	country         = "country"
-	unsupportedFunc = "marshal from Go func"
+	fakeProject        = "fake-project"
+	datasetsPath       = "POST /projects/fake-project/datasets"
+	tablesPath         = "POST /projects/fake-project/datasets/fake-dataset/tables"
+	insertFeature      = "POST /projects/fake-project/datasets/fake-dataset/tables/feature-table/insertAll"
+	insertTracking     = "POST /projects/fake-project/datasets/fake-dataset/tables/tracking-table/insertAll"
+	insertDefaultUsage = "POST /projects/fake-project/datasets/fake-dataset/tables/flag_usage/insertAll"
+	insertUsage        = "POST /projects/fake-project/datasets/fake-dataset/tables/usage-table/insertAll"
+	insertDefault      = "POST /projects/fake-project/datasets/fake-dataset/tables/feature_flag_evaluations/insertAll"
+	featureTable       = "feature-table"
+	trackingTable      = "tracking-table"
+	usageTable         = "usage-table"
+	amount             = "amount"
+	country            = "country"
+	unsupportedFunc    = "marshal from Go func"
 	// maxRowsPerInsert is the number of rows BigQuery accepts in one streaming insert, with a margin.
 	maxRowsPerInsert = 10000
 )
@@ -484,6 +485,15 @@ func TestExporter_Export(t *testing.T) {
 	}
 }
 
+// tableOf is the table of the usage test: the one it names, or none for the default table.
+func tableOf(none bool) string {
+	if none {
+		return ""
+	}
+
+	return usageTable
+}
+
 // A usage record has a table of its own, with TIMESTAMP columns for its instants, and does not mix with another type.
 func TestExporter_Export_Usage(t *testing.T) {
 	t.Parallel()
@@ -498,6 +508,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 		wantLines   []string
 		wantSchemas [][]string
 		autoMigrate bool
+		noTable     bool
 	}{
 		{
 			name: "a usage record", events: []exporter.ExportableEvent{usageRecord()},
@@ -515,6 +526,10 @@ func TestExporter_Export_Usage(t *testing.T) {
 					rowCreation:    float64(1796810460),
 				},
 			}}}},
+		},
+		{
+			name: "the default table of usage records", events: []exporter.ExportableEvent{usageRecord()},
+			wantLines: []string{insertDefaultUsage}, noTable: true,
 		},
 		{
 			name: "auto migrate creates the usage table", autoMigrate: true,
@@ -536,7 +551,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 			exp := &bigqueryexporter.Exporter{
 				ProjectID:     fakeProject,
 				DatasetID:     fixtures.FakeDataset,
-				TableName:     usageTable,
+				TableName:     tableOf(tt.noTable),
 				AutoMigrate:   tt.autoMigrate,
 				ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
 			}
