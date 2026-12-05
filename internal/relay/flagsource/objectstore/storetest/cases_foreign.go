@@ -11,7 +11,9 @@ func allCases() []contractCase {
 
 // caseForeignETag: a reader that sends an ETag which the store never issued (a token of another store, a weak form, a
 // quoted one, a very long one) gets the object whole. The tag is not an error of the request and it is not a match:
-// "not modified" is for the ETag of the bytes at the key and for no other.
+// "not modified" is for the ETag of the bytes at the key and for no other. The wildcard "*" is left out: in HTTP it
+// means "any current representation", so a server may treat it as a match or refuse it (Azurite answers 400, the
+// emulator of S3 fails the read), and the relay never sends it.
 func caseForeignETag(t TB, fixture Fixture) {
 	t.Helper()
 
@@ -26,7 +28,6 @@ func caseForeignETag(t TB, fixture Fixture) {
 		`"never-issued"`,
 		`W/"never-issued"`,
 		"0",
-		"*",
 	}
 
 	for _, etag := range foreign {
