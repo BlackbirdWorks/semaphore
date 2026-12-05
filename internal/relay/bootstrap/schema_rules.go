@@ -20,6 +20,11 @@ func ruleRoots() []reflect.Type {
 		reflect.TypeFor[Exporter](),
 		reflect.TypeFor[KafkaSettings](),
 		reflect.TypeFor[Retry](),
+		reflect.TypeFor[TLS](),
+		reflect.TypeFor[Credentials](),
+		reflect.TypeFor[S3Connection](),
+		reflect.TypeFor[HTTPConnection](),
+		reflect.TypeFor[HTTPTimeouts](),
 		reflect.TypeFor[KubernetesConfigMapConnection](),
 		reflect.TypeFor[GoogleStorageConnection](),
 		reflect.TypeFor[AzureBlobStorageConnection](),
@@ -37,8 +42,10 @@ func applyRules(root *jsonschema.Schema) {
 	}
 
 	// the tag stays short: the default of the lowest TLS version is set here
-	if prop, ok := root.Definitions["HTTPTLS"].Properties.Get("minVersion"); ok {
-		prop.Default = TLSVersion12
+	for _, name := range []string{"HTTPTLS", "TLS"} {
+		if prop, ok := root.Definitions[name].Properties.Get("minVersion"); ok {
+			prop.Default = TLSVersion12
+		}
 	}
 }
 

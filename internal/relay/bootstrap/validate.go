@@ -450,6 +450,7 @@ func (v *validator) connection(path string, conn Connection) {
 		return
 	}
 
+	v.taggedAWS(path, conn)
 	v.awsSettings(path, conn.aws())
 
 	if conn.SQS != nil {
@@ -458,18 +459,26 @@ func (v *validator) connection(path string, conn Connection) {
 
 	if s := conn.S3; s != nil {
 		v.require(path+".region", strings.TrimSpace(s.Region) != "", "")
-		v.oneOf(path+".requestChecksumCalculation", s.RequestChecksumCalculation, ChecksumWhenSupported,
-			ChecksumWhenRequired)
-		v.oneOf(path+".responseChecksumValidation", s.ResponseChecksumValidation, ChecksumWhenSupported,
-			ChecksumWhenRequired)
+	}
+}
+
+// taggedAWS checks the tags of the s3, kinesis, sqs or redshift member of a connection (dynamodb has its own).
+func (v *validator) taggedAWS(path string, conn Connection) {
+	switch {
+	case conn.S3 != nil:
+		v.tagged(path, conn.S3)
+	case conn.Kinesis != nil:
+		v.tagged(path, conn.Kinesis)
+	case conn.SQS != nil:
+		v.tagged(path, conn.SQS)
+	case conn.Redshift != nil:
+		v.tagged(path, conn.Redshift)
 	}
 }
 
 // awsSettings checks the settings that every AWS connection shares: the credentials, the attempts and the endpoint.
 func (v *validator) awsSettings(path string, awsCfg *AWS) {
 	v.credentials(path+".credentials", awsCfg.Credentials)
-
-	v.tagged(path+".retry", awsCfg.Retry)
 
 	v.httpURL(path+".endpoint", awsCfg.Endpoint)
 }
@@ -491,16 +500,9 @@ func credentialKeys(kind string) ([]string, []string, bool) {
 }
 
 func (v *validator) credentials(path string, cred *Credentials) {
-	v.secret(path+".accessKeyId", cred.AccessKeyID)
-	v.secret(path+".secretAccessKey", cred.SecretAccessKey)
-	v.secret(path+".sessionToken", cred.SessionToken)
-	v.secret(path+".externalId", cred.ExternalID)
-
 	allowed, required, found := credentialKeys(cred.Type)
 	if !found {
-		v.failf(path+".type", ErrInvalidValue, "allowed values: chain, static, assumeRole, webIdentity")
-
-		return
+		return // the type is a tag (oneof)
 	}
 
 	v.allowed(path, reflect.ValueOf(*cred), append([]string{keyType}, allowed...), required)

@@ -310,21 +310,21 @@ type AWS struct {
 	// useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate,
 	// useARNRegion and disableMultiRegionAccessPoints; the http key holds the options of the HTTP transport. The
 	// decoding is strict and typed. See docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 	// Endpoint overrides the service endpoint, for emulators.
-	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
-	Region   string `json:"region,omitempty"   yaml:"region,omitempty"`
+	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
+	Region   string `json:"region,omitempty"   validate:"-" yaml:"region,omitempty"`
 	// CABundleFile is a PEM file of certificate authorities trusted in addition to the system roots.
-	CABundleFile string `json:"caBundleFile,omitempty" yaml:"caBundleFile,omitempty"`
+	CABundleFile string `json:"caBundleFile,omitempty" validate:"-" yaml:"caBundleFile,omitempty"`
 }
 
 // Credentials selects how the AWS client authenticates.
 type Credentials struct {
-	Type            string `json:"type,omitempty"           jsonschema:"enum=chain,enum=static,enum=assumeRole,enum=webIdentity,default=chain" yaml:"type,omitempty"` //nolint:lll // struct tags can not be wrapped
-	RoleARN         string `json:"roleArn,omitempty"        yaml:"roleArn,omitempty"`
-	SessionName     string `json:"sessionName,omitempty"    yaml:"sessionName,omitempty"`
+	Type            string `json:"type,omitempty"           jsonschema:"default=chain"       validate:"oneof=chain static assumeRole webIdentity" yaml:"type,omitempty"` //nolint:lll // struct tags can not be wrapped
+	RoleARN         string `json:"roleArn,omitempty"        validate:"-"                     yaml:"roleArn,omitempty"`
+	SessionName     string `json:"sessionName,omitempty"    validate:"-"                     yaml:"sessionName,omitempty"`
 	ExternalID      Secret `json:"externalId,omitzero"      yaml:"externalId,omitempty"`
-	TokenFile       string `json:"tokenFile,omitempty"      yaml:"tokenFile,omitempty"`
+	TokenFile       string `json:"tokenFile,omitempty"      validate:"-"                     yaml:"tokenFile,omitempty"`
 	AccessKeyID     Secret `json:"accessKeyId,omitzero"     yaml:"accessKeyId,omitempty"`
 	SecretAccessKey Secret `json:"secretAccessKey,omitzero" yaml:"secretAccessKey,omitempty"`
 	SessionToken    Secret `json:"sessionToken,omitzero"    yaml:"sessionToken,omitempty"`
@@ -333,9 +333,9 @@ type Credentials struct {
 // Timeouts of the AWS client.
 type Timeouts struct {
 	// Connect defaults to 10s.
-	Connect *Duration `json:"connect,omitempty" yaml:"connect,omitempty"`
+	Connect *Duration `json:"connect,omitempty" validate:"-" yaml:"connect,omitempty"`
 	// Request defaults to 30s.
-	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
+	Request *Duration `json:"request,omitempty" validate:"-" yaml:"request,omitempty"`
 }
 
 // Retry settings of the AWS client.

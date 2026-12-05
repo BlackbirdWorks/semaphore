@@ -19,14 +19,14 @@ type GitHubConnection struct {
 	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 
-	Type string `json:"type" jsonschema:"enum=github" yaml:"type"`
+	Type string `json:"type" jsonschema:"enum=github" validate:"-" yaml:"type"`
 	// RepositorySlug is the repository: owner/repo.
-	RepositorySlug string `json:"repositorySlug,omitempty" yaml:"repositorySlug,omitempty"`
+	RepositorySlug string `json:"repositorySlug,omitempty" validate:"-" yaml:"repositorySlug,omitempty"`
 	// Branch is the branch, tag or commit that is read. Default main.
-	Branch string `json:"branch,omitempty" jsonschema:"default=main" yaml:"branch,omitempty"`
+	Branch string `json:"branch,omitempty" jsonschema:"default=main" validate:"-" yaml:"branch,omitempty"`
 	// Endpoint is the API address of GitHub Enterprise Server, for example https://github.example.com/api/v3. Default
 	// https://api.github.com. https, or http for a loopback host.
-	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
+	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
 	// GithubToken is the access token, as a secret reference: a fine-grained personal access token with read access
 	// to Contents is enough. Without it only public repositories can be read.
 	GithubToken Secret `json:"githubToken,omitzero" yaml:"githubToken,omitempty"`
@@ -36,9 +36,9 @@ type GitHubConnection struct {
 	// renews that token in memory before it expires.
 	AppPrivateKey Secret `json:"appPrivateKey,omitzero" yaml:"appPrivateKey,omitempty"`
 	// AppID is the ID of the GitHub App.
-	AppID int64 `json:"appId,omitempty" yaml:"appId,omitempty"`
+	AppID int64 `json:"appId,omitempty" validate:"-" yaml:"appId,omitempty"`
 	// InstallationID is the ID of the installation of the App on the repository.
-	InstallationID int64 `json:"installationId,omitempty" yaml:"installationId,omitempty"`
+	InstallationID int64 `json:"installationId,omitempty" validate:"-" yaml:"installationId,omitempty"`
 }
 
 func (g *GitHubConnection) applyDefaults() {
@@ -74,9 +74,8 @@ func (g *GitHubConnection) validate(val *validator, path string) {
 		val.failf(path+".repositorySlug", ErrInvalidValue, "expected owner/repo")
 	}
 
-	validateAPIConnection(val, path, g.Endpoint, g.TLS, g.Timeouts)
-	val.secret(path+".githubToken", g.GithubToken)
-	val.secret(path+".appPrivateKey", g.AppPrivateKey)
+	validateAPIConnection(val, path, g.Endpoint, g.Timeouts)
+	val.tagged(path, g)
 	g.validateAuth(val, path)
 }
 
@@ -102,8 +101,9 @@ func (g *GitHubConnection) validateAuth(val *validator, path string) {
 }
 
 // validateAPIConnection checks the settings that the API connections (github, gitlab, bitbucket) share: the endpoint,
-// which must be an https (or loopback http) address without credentials, the TLS version and the timeouts.
-func validateAPIConnection(val *validator, path, endpoint string, tlsCfg *HTTPTLS, timeouts *HTTPTimeouts) {
+// which must be an https (or loopback http) address without credentials, and the timeouts against the request. The
+// TLS version, the bound of each timeout and the secrets are tags.
+func validateAPIConnection(val *validator, path, endpoint string, timeouts *HTTPTimeouts) {
 	if endpoint != "" {
 		err := storekit.ValidHTTPBaseURL(endpoint, false)
 		if err != nil {
@@ -111,10 +111,6 @@ func validateAPIConnection(val *validator, path, endpoint string, tlsCfg *HTTPTL
 			val.failf(path+".endpoint", ErrInvalidValue, "%s",
 				strings.TrimPrefix(err.Error(), objectstore.ErrInvalidConfig.Error()+": "))
 		}
-	}
-
-	if tlsCfg != nil {
-		val.oneOf(path+".tls.minVersion", tlsCfg.MinVersion, TLSVersion12, TLSVersion13)
 	}
 
 	validateHTTPTimeouts(val, path+".timeouts", timeouts)

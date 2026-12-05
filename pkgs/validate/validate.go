@@ -210,11 +210,16 @@ func (v *Validator) detail(tag, param string, kind reflect.Type, fieldRules stri
 
 // orList writes values as "a, b or c" ("a or b" for two).
 func orList(values []string) string {
-	if len(values) < 2 {
-		return strings.Join(values, "")
+	if len(values) == 0 {
+		return ""
 	}
 
-	return strings.Join(values[:len(values)-1], ", ") + " or " + values[len(values)-1]
+	last := values[len(values)-1]
+	if len(values) == 1 {
+		return last
+	}
+
+	return strings.Join(values[:len(values)-1], ", ") + " or " + last
 }
 
 // bound returns the parameter of the min or max rule in a tag, or "".

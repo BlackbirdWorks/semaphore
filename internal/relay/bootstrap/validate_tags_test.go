@@ -20,21 +20,34 @@ import (
 // taggedRoots are the structs that the validator checks by their tags. Every struct below them is walked.
 func taggedRoots() []reflect.Type {
 	return []reflect.Type{
-		reflect.TypeFor[bootstrap.RedisConnection](),
-		reflect.TypeFor[bootstrap.ValkeyConnection](),
-		reflect.TypeFor[bootstrap.Segments](),
-		reflect.TypeFor[bootstrap.Observability](),
-		reflect.TypeFor[bootstrap.Retry](),
-		reflect.TypeFor[bootstrap.KubernetesConfigMapConnection](),
+		reflect.TypeFor[bootstrap.Config](),
+		reflect.TypeFor[bootstrap.S3Connection](),
+		reflect.TypeFor[bootstrap.KinesisConnection](),
+		reflect.TypeFor[bootstrap.SQSConnection](),
+		reflect.TypeFor[bootstrap.RedshiftConnection](),
+		reflect.TypeFor[bootstrap.DynamoDBConnection](),
+		reflect.TypeFor[bootstrap.FileConnection](),
+		reflect.TypeFor[bootstrap.HTTPConnection](),
+		reflect.TypeFor[bootstrap.GitHubConnection](),
+		reflect.TypeFor[bootstrap.GitLabConnection](),
+		reflect.TypeFor[bootstrap.BitbucketConnection](),
+		reflect.TypeFor[bootstrap.PostgreSQLConnection](),
+		reflect.TypeFor[bootstrap.MongoDBConnection](),
 		reflect.TypeFor[bootstrap.GoogleStorageConnection](),
 		reflect.TypeFor[bootstrap.AzureBlobStorageConnection](),
+		reflect.TypeFor[bootstrap.KubernetesConfigMapConnection](),
+		reflect.TypeFor[bootstrap.RedisConnection](),
+		reflect.TypeFor[bootstrap.ValkeyConnection](),
 	}
 }
 
-// schemaRoots are the structs whose tags the schema must say: the walked roots, and the structs that are converted
-// without the walk (every field of them carries a mark) such as the exporters and their kafka settings.
-func schemaRoots() []reflect.Type {
-	return append(taggedRoots(), reflect.TypeFor[bootstrap.Exporter](), reflect.TypeFor[bootstrap.KafkaSettings]())
+// unmarkedFields are the fields without a rule whose tag line has no room for the mark (the line would pass the 120
+// characters of the linter). Each is a setting that no tag states: a file mode, a polling bound, a flag.
+func unmarkedFields() []string {
+	return []string{
+		"Server.UnixSocketMode", "Evaluation.DisableSemaphoreMetadata", "FlagSets.Jitter", "FlagSets.MaxObjects",
+		"KafkaMetadata.AllowAutoTopicCreation",
+	}
 }
 
 func elemStruct(typ reflect.Type) (reflect.Type, bool) {
@@ -74,7 +87,7 @@ func untagged(typ reflect.Type, seen map[reflect.Type]bool) []string {
 			missing = append(missing, untagged(child, seen)...)
 		}
 
-		if !inline && !tagged && !isStruct {
+		if !inline && !tagged && !isStruct && !slices.Contains(unmarkedFields(), typ.Name()+"."+field.Name) {
 			missing = append(missing, typ.Name()+"."+field.Name)
 		}
 	}
@@ -180,7 +193,7 @@ func TestValidateTags_SchemaAgrees(t *testing.T) {
 
 	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
-	for _, root := range schemaRoots() {
+	for _, root := range taggedRoots() {
 		t.Run(root.Name(), func(t *testing.T) {
 			t.Parallel()
 

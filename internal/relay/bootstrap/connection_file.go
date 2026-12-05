@@ -5,7 +5,7 @@ package bootstrap
 type FileConnection struct {
 	RequestLimit `yaml:",inline"`
 
-	Type string `json:"type" jsonschema:"enum=file" yaml:"type"`
+	Type string `json:"type" jsonschema:"enum=file" validate:"-" yaml:"type"`
 	// Path is the root directory. Object keys are resolved below it and can not leave it.
-	Path string `json:"path,omitempty" yaml:"path,omitempty"`
+	Path string `json:"path,omitempty" validate:"-" yaml:"path,omitempty"`
 }

@@ -4,7 +4,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
@@ -23,12 +22,12 @@ type HTTPTLS struct {
 // HTTPTimeouts are the timeouts of an http connection. Each one bounds one phase; Request bounds the whole Get.
 type HTTPTimeouts struct {
 	// Connect bounds the dial, and the TLS handshake on its own. Defaults to 10s.
-	Connect *Duration `json:"connect,omitempty" yaml:"connect,omitempty"`
+	Connect *Duration `json:"connect,omitempty" validate:"omitempty,max=10m" yaml:"connect,omitempty"`
 	// ResponseHeader bounds the wait for the response headers after the request was sent. Defaults to 20s, at most
 	// the request timeout.
-	ResponseHeader *Duration `json:"responseHeader,omitempty" yaml:"responseHeader,omitempty"`
+	ResponseHeader *Duration `json:"responseHeader,omitempty" validate:"omitempty,max=10m" yaml:"responseHeader,omitempty"`
 	// Request bounds one Get from the dial to the last byte of the body. Defaults to 30s.
-	Request *Duration `json:"request,omitempty" yaml:"request,omitempty"`
+	Request *Duration `json:"request,omitempty" validate:"omitempty,max=10m" yaml:"request,omitempty"`
 }
 
 // HTTPClientSection is the client section of the connections that talk HTTP (http, github, gitlab, bitbucket).
@@ -37,7 +36,7 @@ type HTTPClientSection struct {
 	// maxConnsPerHost, idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize,
 	// writeBufferSize). The decoding is strict and typed; a key that has a setting of its own (timeouts), the proxy,
 	// the dialer, TLS and the size limits are refused. See docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 }
 
 // HTTPConnection is a connection of type http: the flag set objects are files below a base URL, read
@@ -52,14 +51,14 @@ type HTTPConnection struct {
 	Headers map[string]Secret `json:"headers,omitempty" yaml:"headers,omitempty"`
 	// MaxRedirects is the number of redirects followed, to the configured origin only and never to a lower scheme.
 	// Default 3, 0 follows none.
-	MaxRedirects *int `json:"maxRedirects,omitempty" jsonschema:"minimum=0,maximum=10" yaml:"maxRedirects,omitempty"`
+	MaxRedirects *int `json:"maxRedirects,omitempty" validate:"omitempty,min=0,max=10" yaml:"maxRedirects,omitempty"`
 
-	Type string `json:"type" jsonschema:"enum=http" yaml:"type"`
+	Type string `json:"type" jsonschema:"enum=http" validate:"-" yaml:"type"`
 	// URL is the base URL: a key is read at <url>/<key>. https, or http for a loopback host (or with
 	// allowCleartext). No credentials, query or fragment.
-	URL string `json:"url,omitempty" yaml:"url,omitempty"`
+	URL string `json:"url,omitempty" validate:"-" yaml:"url,omitempty"`
 	// AllowCleartext lets url be http:// for a host that is not a loopback address. Default false.
-	AllowCleartext bool `json:"allowCleartext,omitzero" yaml:"allowCleartext,omitempty"`
+	AllowCleartext bool `json:"allowCleartext,omitzero" validate:"-" yaml:"allowCleartext,omitempty"`
 }
 
 func (h *HTTPConnection) applyDefaults() {
@@ -92,16 +91,7 @@ func (t *HTTPTimeouts) applyDefaults() *HTTPTimeouts {
 func (h *HTTPConnection) validate(val *validator, path string) {
 	h.validateURL(val, path+".url")
 	h.validateHeaders(val, path+".headers")
-
-	if h.TLS != nil {
-		val.oneOf(path+".tls.minVersion", h.TLS.MinVersion, TLSVersion12, TLSVersion13)
-	}
-
-	if h.MaxRedirects != nil && (*h.MaxRedirects < 0 || *h.MaxRedirects > storekit.MaxHTTPRedirects) {
-		val.failf(path+".maxRedirects", ErrInvalidValue, "expected an integer between 0 and %d",
-			storekit.MaxHTTPRedirects)
-	}
-
+	val.tagged(path, h)
 	validateHTTPTimeouts(val, path+".timeouts", h.Timeouts)
 }
 
@@ -152,21 +142,9 @@ func (h *HTTPConnection) validateHeaders(val *validator, path string) {
 	}
 }
 
+// validateHTTPTimeouts checks that no phase is longer than the request (the bound of each is a tag).
 func validateHTTPTimeouts(val *validator, path string, timeouts *HTTPTimeouts) {
-	if timeouts == nil {
-		return
-	}
-
-	for _, phase := range []struct {
-		limit *Duration
-		key   string
-	}{{timeouts.Connect, keyConnect}, {timeouts.ResponseHeader, "responseHeader"}, {timeouts.Request, "request"}} {
-		if phase.limit != nil && time.Duration(*phase.limit) > storekit.MaxHTTPTimeout {
-			val.failf(path+"."+phase.key, ErrInvalidValue, "expected at most %s", storekit.MaxHTTPTimeout)
-		}
-	}
-
-	if timeouts.Request == nil {
+	if timeouts == nil || timeouts.Request == nil {
 		return
 	}
 

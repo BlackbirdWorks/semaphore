@@ -41,7 +41,7 @@ func (v *validator) listenerTLS(base string, listener *Listener) {
 	}
 
 	v.tlsSource(base+".tls", listener.TLS)
-	v.oneOf(base+".tls.minVersion", listener.TLS.MinVersion, TLSVersion12, TLSVersion13)
+	v.tagged(base+".tls", listener.TLS)
 }
 
 // tlsSource checks that the block has one source: files, cert and key, or neither (a generated certificate).
@@ -86,20 +86,12 @@ func (v *validator) tlsSource(base string, block *TLS) {
 
 // secretRef checks tls.cert or tls.key. A fromFile reference is refused: a pair of files is certFile and keyFile,
 // which the relay looks at again and reloads when they change; a secret is read once, at start, so the two file forms
-// would behave differently.
+// would behave differently. The other rules of a secret are the tags of [Secret] (see tagged).
 func (v *validator) secretRef(path string, secret Secret) {
-	if !secret.IsSet() {
-		return
-	}
-
 	if secret.kind == secretFromFile {
 		v.failf(path, ErrInvalidValue,
 			"fromFile is not accepted here: use certFile and keyFile, which are read again when the files change")
-
-		return
 	}
-
-	v.secret(path, secret)
 }
 
 func (v *validator) selfSignedHosts(path string, hosts []string) {
