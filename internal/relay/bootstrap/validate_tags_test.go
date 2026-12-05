@@ -31,6 +31,12 @@ func taggedRoots() []reflect.Type {
 	}
 }
 
+// schemaRoots are the structs whose tags the schema must say: the walked roots, and the structs that are converted
+// without the walk (every field of them carries a mark) such as the exporters and their kafka settings.
+func schemaRoots() []reflect.Type {
+	return append(taggedRoots(), reflect.TypeFor[bootstrap.Exporter](), reflect.TypeFor[bootstrap.KafkaSettings]())
+}
+
 func elemStruct(typ reflect.Type) (reflect.Type, bool) {
 	for typ.Kind() == reflect.Pointer || typ.Kind() == reflect.Slice || typ.Kind() == reflect.Map {
 		typ = typ.Elem()
@@ -174,7 +180,7 @@ func TestValidateTags_SchemaAgrees(t *testing.T) {
 
 	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
-	for _, root := range taggedRoots() {
+	for _, root := range schemaRoots() {
 		t.Run(root.Name(), func(t *testing.T) {
 			t.Parallel()
 
