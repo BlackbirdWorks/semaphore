@@ -19,8 +19,8 @@ func TestWebsocketRemovalFromAnyPlace(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		clients int
 		leaving []int
+		clients int
 	}{
 		{name: "the only client", clients: 1, leaving: []int{0}},
 		{name: "the first", clients: 5, leaving: []int{0}},
@@ -123,15 +123,15 @@ func TestWebsocketMovedClientsAreRemovedByTheirOwnPlace(t *testing.T) {
 }
 
 // A connection that registers again keeps one place: in the same flag set it replaces its old client (which sits
-// anywhere in the slice) and the others keep theirs; in another flag set it leaves the first and joins the second. Every
-// flag set hears a change once per connection that it holds.
+// anywhere in the slice) and the others keep theirs; in another flag set it leaves the first and joins the second.
+// Every flag set hears a change once per connection that it holds.
 func TestWebsocketReRegistrationKeepsOnePlace(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name     string
-		again    int
 		newSet   string
+		again    int
 		wantA    uint64
 		wantB    uint64
 		wantSets int

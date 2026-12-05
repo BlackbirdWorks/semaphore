@@ -195,11 +195,11 @@ type wsEntry struct {
 // recovery of the protocol.
 //
 // Lock order: mutex (the registry), then indexMu (the clients of each flag set; its write lock is the only one that
-// changes the slices and the slots, so a broadcast under its read lock walks a slice that nobody changes), then the lock of a client, which a
-// broadcast takes under the read lock of indexMu to queue its message; runMu is taken after the client lock is
-// released, never under indexMu. The client lock can be held only for a few field updates (a writer releases it
-// before it writes to the connection), so a broadcast under indexMu never waits for the network. Never take mutex or
-// indexMu while holding a client lock or runMu.
+// changes the slices and the slots, so a broadcast under its read lock walks a slice that nobody changes), then the
+// lock of a client, which a broadcast takes under the read lock of indexMu to queue its message; runMu is taken after
+// the client lock is released, never under indexMu. The client lock can be held only for a few field updates (a writer
+// releases it before it writes to the connection), so a broadcast under indexMu never waits for the network. Never take
+// mutex or indexMu while holding a client lock or runMu.
 type WebsocketBroker struct {
 	sets      map[string]*flagsetRun
 	anonymous map[WebsocketConnector]struct{}
