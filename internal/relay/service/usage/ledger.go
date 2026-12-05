@@ -56,6 +56,9 @@ type Ledger struct {
 	slots       map[slotKey]*slot
 	sets        map[*Set]struct{}
 	windowStart time.Time
+	// windowMark is the start of the window as elapsed time: how long the window lasted is [clock.Since] of it, never
+	// a difference of two dates.
+	windowMark clock.Mark
 	// enabled is false while no exporter takes usage records: the counts are not made at all.
 	enabled  atomic.Bool
 	mu       sync.Mutex
@@ -64,18 +67,24 @@ type Ledger struct {
 	deferred atomic.Int64
 }
 
-// NewLedger returns a ledger, disabled. now is the clock of the instants (nil is [clock.Now]); it is not read before
-// the counting is turned on, and the first window starts then.
+// NewLedger returns a ledger, disabled. now is the clock of the dates (nil reads [clock.Now]): the last use of a flag
+// and the start of the first window are stamps. It is not read before the counting is turned on, and the first window
+// starts then. How long a window lasted is elapsed time (see [Ledger.Drain]).
 func NewLedger(now func() time.Time) *Ledger {
-	if now == nil {
-		now = clock.Now
-	}
-
 	return &Ledger{
 		now:   now,
 		slots: make(map[slotKey]*slot),
 		sets:  make(map[*Set]struct{}),
 	}
+}
+
+// date is the current date, in UTC.
+func (l *Ledger) date() time.Time {
+	if l.now == nil {
+		return clock.Now()
+	}
+
+	return l.now().UTC()
 }
 
 // SetEnabled turns the counting on or off: it is on while an exporter takes usage records. Off, a request costs one
@@ -87,7 +96,8 @@ func (l *Ledger) SetEnabled(enable bool) {
 
 	if enable && !l.enabled.Load() {
 		l.mu.Lock()
-		l.windowStart = l.now().UTC()
+		l.windowStart = l.date()
+		l.windowMark = clock.Start()
 		l.mu.Unlock()
 	}
 
@@ -210,7 +220,7 @@ func (s *Set) Count(flag string) bool {
 	}
 
 	if s.ledger.enabled.Load() {
-		s.hit(s.list[pos], s.ledger.now().UnixNano())
+		s.hit(s.list[pos], s.ledger.date().UnixNano())
 	}
 
 	return true
@@ -230,7 +240,7 @@ func (s *Set) CountList(flags []string) {
 		return
 	}
 
-	now := s.ledger.now().UnixNano()
+	now := s.ledger.date().UnixNano()
 
 	// one bit for each flag of the set marks the flags of the list that were counted: no allocation for a flag set of up
 	// to 4096 flags, whatever the length of the list
@@ -264,7 +274,7 @@ func (s *Set) CountAll() {
 		return
 	}
 
-	s.allLast.Store(s.ledger.now().UnixNano())
+	s.allLast.Store(s.ledger.date().UnixNano())
 	s.all.Add(1)
 
 	// a drain made the last fold of the set before this add: the count goes to the flags now
@@ -285,19 +295,40 @@ func (s *Set) hit(held *slot, now int64) {
 
 // Record is the use of one flag in one window.
 type Record struct {
-	Last    time.Time
-	Start   time.Time
+	Last  time.Time
+	Start time.Time
+	// End is the end of the window: the date that the records of one drain share, never before Start.
+	End     time.Time
 	FlagSet string
 	Key     string
 	Count   int64
 }
 
-// Event is the usage record for the exporters: the window of the record ends at end.
-func (r *Record) Event(end time.Time) *exporter.UsageEvent {
-	return exporter.NewUsageEvent(r.FlagSet, r.Key, r.Count, r.Last, r.Start, end)
+// Event is the usage record for the exporters.
+func (r *Record) Event() *exporter.UsageEvent {
+	return exporter.NewUsageEvent(r.FlagSet, r.Key, r.Count, r.Last, r.Start, r.End)
 }
 
-// Drain ends the window at end: it returns one record for every flag that was used since the last drain, sorted by
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+
+	return a
+}
+
+func earlierOf(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+
+	return a
+}
+
+// Drain ends the window at end, a date (the clock of the stamps), and starts the next one there. A step of the system
+// clock must not turn the dates of a record around, so the end is never before the start of the window plus the time
+// that the window lasted as elapsed time: windowEnd = max(end, windowStart + elapsed). The last use of a flag is a
+// stamp too and is held inside the window, between its start and its end. It returns one record for every flag that was used since the last drain, sorted by
 // flag set and key, and starts every counter again from zero (an atomic swap: an answer counted while the drain runs is
 // in this window or in the next, never in both and never in none). A record whose export was refused is given back with
 // [Ledger.Defer].
@@ -323,7 +354,9 @@ func (l *Ledger) Drain(end time.Time) []Record {
 	}
 
 	start := l.windowStart
+	end = laterOf(end, start.Add(clock.Since(l.windowMark)))
 	l.windowStart = end
+	l.windowMark = clock.Start()
 
 	var out []Record
 
@@ -345,7 +378,8 @@ func (l *Ledger) Drain(end time.Time) []Record {
 		held.since = time.Time{}
 
 		out = append(out, Record{
-			FlagSet: key.set, Key: key.flag, Count: count, Last: time.Unix(0, held.last.Load()).UTC(), Start: from,
+			FlagSet: key.set, Key: key.flag, Count: count, Start: from, End: end,
+			Last: laterOf(from, earlierOf(end, time.Unix(0, held.last.Load()).UTC())),
 		})
 	}
 
