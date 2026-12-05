@@ -460,3 +460,163 @@ func TestMongoStore_Watch_EventsAreHints(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{},"b":{}}`, string(got.Bytes))
 }
+
+// A collection that is renamed over a collection that the store reads is a change of it (the way to publish a flag set
+// by loading a temporary collection), and so is the rename of it away: it is not there any more.
+func TestMongoStore_Watch_Rename(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		rename    func(*mongofake.Server)
+		wantErr   error
+		name      string
+		wantFlags string
+	}{
+		{
+			name: "a temporary collection is renamed over the served one",
+			rename: func(srv *mongofake.Server) {
+				srv.Set(database, "tmp", flagDoc(1, "new"))
+				srv.Rename(database, "tmp", collection)
+			},
+			wantFlags: `{"new":{}}`,
+		},
+		{
+			name:    "the served collection is renamed away",
+			rename:  func(srv *mongofake.Server) { srv.Rename(database, collection, "old") },
+			wantErr: objectstore.ErrNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			r := startWatch(t, replicaSet)
+			r.opened(t)
+			r.event(t)
+
+			tt.rename(r.srv)
+			r.event(t)
+
+			got, err := read(t.Context(), r.store, keyFlags, "")
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.JSONEq(t, tt.wantFlags, string(got.Bytes))
+		})
+	}
+}
+
+// The server sends only the events of the collections that the store reads, and nothing of the documents: the events of
+// the others do not cross the wire.
+func TestMongoStore_Watch_ServerSideFilter(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, replicaSet)
+	r.opened(t)
+	r.event(t)
+
+	for range 100 {
+		r.srv.Emit(database, "unrelated", opInsert)
+	}
+
+	r.srv.Set(database, collection, flagDoc(1, "a"), flagDoc(2, "b"))
+	r.event(t)
+
+	assert.Equal(t, 1, r.srv.EventsDelivered(), "the one event of the collection that is read")
+	assert.Equal(t, uint64(1), r.store.WatchStatus().Received)
+}
+
+// A collection that the store reads after the stream is open is added to the stream: it is opened again at its token
+// with a pipeline that names it, and a change of the new collection is told.
+func TestMongoStore_Watch_NewCollection(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, replicaSet)
+	r.opened(t)
+	r.event(t)
+
+	r.srv.Set(database, "second", flagDoc(1, "x"))
+
+	_, err := read(t.Context(), r.store, "second.json", "")
+	require.NoError(t, err)
+
+	r.opened(t) // the stream of the new pipeline
+
+	r.srv.Set(database, "second", flagDoc(1, "x"), flagDoc(2, "y"))
+	r.event(t)
+
+	got, err := read(t.Context(), r.store, "second.json", "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"x":{},"y":{}}`, string(got.Bytes))
+	assert.Equal(t, uint64(2), r.store.WatchStatus().Streams)
+}
+
+// A server that closes every stream at once, without an error, is asked less and less often.
+func TestMongoStore_Watch_StreamsThatEndAtOnce(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, replicaSet, func(srv *mongofake.Server) { srv.EndStreamsAtOnce(true) })
+
+	assert.Equal(t, time.Second*3/4, r.pause(t))
+	assert.Equal(t, mongostore.WatchRetrying, r.store.WatchStatus().State)
+
+	r.resume(t)
+
+	assert.Equal(t, time.Second*3/2, r.pause(t), "the pause grew")
+	assert.Equal(t, 1, warnings(r.logs), "one warning for the outage")
+}
+
+// A stream that lived ends the outage: the next outage warns again and its backoff starts at the floor.
+func TestMongoStore_Watch_SecondOutage(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, replicaSet, func(srv *mongofake.Server) { srv.InjectOn("aggregate", mongofake.FaultError) })
+
+	assert.Equal(t, time.Second*3/4, r.pause(t))
+	assert.Equal(t, 1, warnings(r.logs))
+
+	r.srv.InjectOn("aggregate", mongofake.FaultNone)
+	r.resume(t)
+	r.opened(t)
+	r.event(t)
+
+	// the stream lives: it gives an event
+	r.srv.Emit(database, collection, opInsert)
+	r.event(t)
+
+	// a second outage: the stream is cut and cannot be opened again
+	r.srv.InjectOn("aggregate", mongofake.FaultError)
+	r.srv.KillStreams()
+
+	assert.Equal(t, time.Second*3/4, r.pause(t), "the backoff starts again")
+	assert.Equal(t, 2, warnings(r.logs), "the second outage is said too")
+}
+
+// A server that does not answer the close of a stream does not hold the watch: the close is bounded.
+func TestMongoStore_Watch_CloseIsBounded(t *testing.T) {
+	t.Parallel()
+
+	r := startWatch(t, replicaSet)
+	r.opened(t)
+	r.event(t)
+
+	hold := make(chan struct{})
+
+	r.srv.Hold(func(ctx context.Context) error {
+		select {
+		case <-hold:
+			return nil
+		case <-ctx.Done():
+			return context.Cause(ctx)
+		}
+	})
+	t.Cleanup(func() { close(hold) })
+
+	r.stop()
+	waitFor(t, r.done, "the watch ends although the server holds the close")
+}

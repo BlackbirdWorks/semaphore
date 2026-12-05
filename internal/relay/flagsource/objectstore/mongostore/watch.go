@@ -6,12 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
@@ -64,6 +69,10 @@ const (
 	// watchDeniedPause is the pause between two attempts that the server refuses or cannot serve: a role or a
 	// deployment is rarely changed while the relay runs, so one request in this time is the whole cost.
 	watchDeniedPause = 5 * time.Minute
+	// watchAwait is how long the server holds a read of the stream that has no event.
+	watchAwait = 5 * time.Second
+	// watchCloseBound bounds the close of a stream: a server that does not answer never holds the shutdown.
+	watchCloseBound = 5 * time.Second
 	// watchFloor is the share of a pause that the jitter never takes.
 	watchFloor = 0.5
 )
@@ -72,6 +81,7 @@ const (
 // which a stream cannot resume (the history is gone, the stream cannot be resumed, the position is gone).
 const (
 	operationInvalidate         = "invalidate"
+	operationDropDatabase       = "dropDatabase"
 	codeChangeStreamUnsupported = 40573
 	codeHistoryLost             = 286
 	codeFatal                   = 280
@@ -91,6 +101,9 @@ type WatchStatus struct {
 	Events uint64 `json:"events"`
 	// Streams counts the streams that were opened, the first one included.
 	Streams uint64 `json:"streams"`
+	// Received counts the events that the server sent. The server sends only the events of the collections that the
+	// store reads, so it is the load of the stream.
+	Received uint64 `json:"received"`
 }
 
 // watchState is the shared status of the watch of a store.
@@ -122,6 +135,13 @@ func (w *watchState) snapshot() WatchStatus {
 	}
 
 	return snapshot
+}
+
+func (w *watchState) received() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.status.Received++
 }
 
 func (w *watchState) count(events, streams uint64) {
@@ -165,6 +185,10 @@ func (s *Store) Watch(ctx context.Context, changed func()) {
 		out := w.stream(ctx)
 		if ctx.Err() != nil {
 			break
+		}
+
+		if out.restart {
+			continue
 		}
 
 		if s.wait(ctx, w.pause(ctx, out)) != nil {
@@ -224,8 +248,33 @@ func (s *Store) rand() float64 {
 // serve records that the store reads the collection: the watch asks for a pass only for those.
 func (s *Store) serve(collection string) {
 	s.mu.Lock()
+	_, known := s.served[collection]
 	s.served[collection] = struct{}{}
 	s.mu.Unlock()
+
+	if known {
+		return
+	}
+
+	// a stream that does not name it is opened again, at its token, with the pipeline that does
+	select {
+	case s.grown <- struct{}{}:
+	default:
+	}
+}
+
+// takeServed returns the names of the collections that the store reads, sorted, and forgets the signal that one was
+// added: the stream that is opened with them names them all.
+func (s *Store) takeServed() []string {
+	select {
+	case <-s.grown:
+	default:
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return slices.Sorted(maps.Keys(s.served))
 }
 
 func (s *Store) serves(collection string) bool {
@@ -255,28 +304,44 @@ type outcome struct {
 	err error
 	// state and reason are the state that the end leads to when it is not a plain failure; empty for a failure.
 	state, reason string
-	// progress tells that the stream gave at least one event: it worked.
-	progress bool
+	// healthy tells that the stream lived: it gave an event, or the server answered a read of it that had no event.
+	healthy bool
+	// restart tells that the stream was ended on purpose, to open it again with the collections that the store reads
+	// now: there is nothing to wait for.
+	restart bool
 }
 
-// stream opens one stream and reads it until it ends.
+// stream opens one stream and reads it until it ends. The span is the work of the attempt to open it: it ends when the
+// stream is established or has failed.
 func (w *watcher) stream(ctx context.Context) outcome {
 	store := w.store
+	names := store.takeServed()
 
-	ctx, span := store.tracing.Background(ctx, tracing.ComponentFlagSource, "mongodb watch")
-	defer span.End()
+	spanCtx, span := store.tracing.Background(ctx, tracing.ComponentFlagSource, "mongodb watch",
+		trace.WithAttributes(attribute.String("server.address", store.hosts)))
 
 	// the bound is for the opening of the stream: the stream itself lives until the context of the watch ends
-	openCtx, cancel := context.WithTimeout(ctx, store.timeout)
-	changes, err := store.database.Watch(openCtx, mongo.Pipeline{}, w.options())
+	openCtx, cancel := context.WithTimeout(spanCtx, store.timeout)
+	changes, err := store.database.Watch(openCtx, pipelineOf(names), w.options())
 
 	cancel()
 
 	if err != nil {
+		span.SetAttributes(attribute.String("semaphore.watch.state", WatchRetrying))
+		span.End()
+
 		return w.failed(err)
 	}
 
-	defer func() { _ = changes.Close(context.WithoutCancel(ctx)) }()
+	span.SetAttributes(attribute.String("semaphore.watch.state", WatchWatching))
+	span.End()
+
+	defer func() {
+		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), min(store.timeout, watchCloseBound))
+		defer closeCancel()
+
+		_ = changes.Close(closeCtx)
+	}()
 
 	store.state.count(0, 1)
 
@@ -296,7 +361,7 @@ func (w *watcher) stream(ctx context.Context) outcome {
 }
 
 func (w *watcher) options() *options.ChangeStreamOptionsBuilder {
-	opts := options.ChangeStream()
+	opts := options.ChangeStream().SetMaxAwaitTime(watchAwait)
 	if w.token != nil {
 		opts.SetResumeAfter(w.token)
 	}
@@ -304,16 +369,82 @@ func (w *watcher) options() *options.ChangeStreamOptionsBuilder {
 	return opts
 }
 
-// read follows the events of a stream until it ends.
+// pipelineOf is what the server does with the events before it sends them: only the events of the collections that the
+// store reads (and the ones that end the stream) are sent, and only the fields that [watcher.take] reads, never the
+// document. The resume token is the field _id of an event, and stays.
+func pipelineOf(collections []string) mongo.Pipeline {
+	names := bson.A{}
+	for _, name := range collections {
+		names = append(names, name)
+	}
+
+	return mongo.Pipeline{
+		{{Key: "$match", Value: bson.D{{Key: "$or", Value: bson.A{
+			bson.D{{Key: "ns.coll", Value: bson.D{{Key: "$in", Value: names}}}},
+			bson.D{{Key: "to.coll", Value: bson.D{{Key: "$in", Value: names}}}},
+			bson.D{
+				{
+					Key:   "operationType",
+					Value: bson.D{{Key: "$in", Value: bson.A{operationInvalidate, operationDropDatabase}}},
+				},
+			},
+		}}}}},
+		{{Key: "$project", Value: bson.D{
+			{Key: "_id", Value: 1}, {Key: "operationType", Value: 1}, {Key: "ns", Value: 1}, {Key: "to", Value: 1},
+		}}},
+	}
+}
+
+// read follows the events of a stream until it ends. The stream is ended on purpose when the store reads a collection
+// that the pipeline of the stream does not name.
 func (w *watcher) read(ctx context.Context, changes *mongo.ChangeStream) outcome {
-	var out outcome
+	var (
+		out     outcome
+		restart atomic.Bool
+	)
 
-	for changes.Next(ctx) {
-		out.progress = true
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
-		if w.take(changes.Current) {
-			w.token = bytes.Clone(changes.ResumeToken())
+	go func() {
+		select {
+		case <-w.store.grown:
+			restart.Store(true)
+			cancel()
+		case <-streamCtx.Done():
 		}
+	}()
+
+	empty := 0
+
+	for {
+		if changes.TryNext(streamCtx) {
+			w.store.state.received()
+			w.healthy(&out)
+
+			if w.take(changes.Current) {
+				w.token = bytes.Clone(changes.ResumeToken())
+			}
+
+			continue
+		}
+
+		if streamCtx.Err() != nil || changes.Err() != nil || changes.ID() == 0 {
+			break
+		}
+
+		// The first answer without an event is the batch that the stream was opened with; the second is the server
+		// answering a read of the open stream: it lives.
+		empty++
+		if empty >= 2 {
+			w.healthy(&out)
+		}
+	}
+
+	if restart.Load() && ctx.Err() == nil {
+		out.restart = true
+
+		return out
 	}
 
 	err := changes.Err()
@@ -322,17 +453,29 @@ func (w *watcher) read(ctx context.Context, changes *mongo.ChangeStream) outcome
 	}
 
 	failed := w.failed(err)
-	failed.progress = out.progress
+	failed.healthy = out.healthy
 
 	return failed
 }
 
-// take handles one event: a reason for a pass when it is about a collection that the store reads, or about the
-// database. The content of the event is never looked at. It returns false for an event that ends the stream for good
-// (an invalidation): there is nothing to resume after it.
+// healthy records that the stream lives: the failures and the outage that came before it are over.
+func (w *watcher) healthy(out *outcome) {
+	if out.healthy {
+		return
+	}
+
+	out.healthy = true
+	w.failures = 0
+	w.warned = false
+}
+
+// take handles one event: a reason for a pass when it is about a collection that the store reads (the one that is
+// renamed, or the one that is renamed over), or about the database. The content of the event is never looked at. It
+// returns false for an event that ends the stream for good (an invalidation): there is nothing to resume after it.
 func (w *watcher) take(event bson.Raw) bool {
 	operation, _ := event.Lookup("operationType").StringValueOK()
 	collection, _ := event.Lookup("ns", "coll").StringValueOK()
+	target, _ := event.Lookup("to", "coll").StringValueOK()
 
 	if operation == operationInvalidate {
 		w.token = nil // an invalidated stream cannot be resumed: the next one starts at the current state
@@ -342,7 +485,7 @@ func (w *watcher) take(event bson.Raw) bool {
 		return false
 	}
 
-	if collection == "" || w.store.serves(collection) {
+	if collection == "" || w.store.serves(collection) || (target != "" && w.store.serves(target)) {
 		w.nudge()
 	}
 
@@ -397,14 +540,8 @@ func (w *watcher) pause(ctx context.Context, out outcome) time.Duration {
 		return denied.Wait(1)
 	}
 
-	if out.err != nil && !out.progress {
-		w.failures++
-
-		if w.failures >= watchResetAfter {
-			w.token = nil // a token that never works: start again from the current state
-		}
-
-		// a stream that opens and ends in an error flips the state back and forth: one warning for the outage
+	if out.err != nil || !out.healthy {
+		// a stream that opens and ends flips the state back and forth: one warning for the outage
 		if store.state.set(WatchRetrying, WatchReasonUnavailable) && !w.warned {
 			w.warned = true
 
@@ -412,9 +549,16 @@ func (w *watcher) pause(ctx context.Context, out outcome) time.Duration {
 				"the MongoDB watch is not available: changes are found by the polling until it is back",
 				store.where()...)
 		}
-	} else {
-		w.failures = 0
-		w.warned = false
+	}
+
+	if !out.healthy {
+		// a stream that ended before it lived (with an error or without) is a failure, so a server that closes every
+		// stream at once is not asked in a loop
+		w.failures++
+
+		if w.failures >= watchResetAfter {
+			w.token = nil // a token that never works: start again from the current state
+		}
 	}
 
 	backoff := poller.Backoff{Base: watchBase, Max: watchMaxPause, Floor: watchFloor, Rand: store.rand}

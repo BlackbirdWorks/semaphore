@@ -88,6 +88,17 @@ func segmentsRelay(t *testing.T, uri string) (*rig, segmentGate) {
 	harness.settle(t)
 	harness.awaitGeneration(t, 1)
 
+	// the evaluations of the rows are events for the exporter of the harness, which holds 256: drain them
+	go func() {
+		for {
+			select {
+			case <-harness.exports.got:
+			case <-t.Context().Done():
+				return
+			}
+		}
+	}()
+
 	return harness, gate
 }
 

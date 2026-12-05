@@ -449,6 +449,14 @@ func (s *Server) handle(ctx context.Context, sess *session, msg *message) (bson.
 	case "ping", "endSessions":
 		return ok(), true
 	case "killCursors":
+		s.mu.Lock()
+		hold := s.hold
+		s.mu.Unlock()
+
+		if hold != nil && hold(ctx) != nil {
+			return nil, false
+		}
+
 		return s.killCursors(msg.command), true
 	case "saslStart":
 		reply, accepted := s.login(msg.command)

@@ -18,4 +18,6 @@ type MongoDBWatchInfo struct {
 	Events uint64 `json:"events"`
 	// Streams counts the streams that were opened, the first one included.
 	Streams uint64 `json:"streams"`
+	// Received counts the events that the server sent; it sends only those of the collections that the relay reads.
+	Received uint64 `json:"received"`
 }

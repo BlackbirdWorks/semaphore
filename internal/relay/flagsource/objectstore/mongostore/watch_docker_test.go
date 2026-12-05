@@ -5,11 +5,13 @@ package mongostore_test
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/v2/bson"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
@@ -17,6 +19,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mongoreal"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
+
+// noiseDocuments is the number of inserts into a collection that nobody reads.
+const noiseDocuments = 10_000
 
 // realWatch is a store whose watch runs against a real server; the events are a channel.
 type realWatch struct {
@@ -119,6 +124,8 @@ func TestMongoStore_RealReplicaSet_Watch(t *testing.T) {
 	}{
 		{name: "a change is told at once", run: scenarioRealChange},
 		{name: "a collection that is dropped and made again", run: scenarioRealDropped},
+		{name: "a collection that is renamed over the served one", run: scenarioRealRename},
+		{name: "the events of other collections stay on the server", run: scenarioRealFilter},
 	}
 
 	for _, scenario := range scenarios {
@@ -187,6 +194,53 @@ func scenarioRealDropped(t *testing.T, srv *mongoreal.Server) {
 	got, err := read(t.Context(), watch.store, "dropped.json", "")
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"back":{}}`, string(got.Bytes))
+}
+
+func scenarioRealRename(t *testing.T, srv *mongoreal.Server) {
+	t.Helper()
+
+	watch := startRealWatch(t, srv, "published")
+	watch.settle(t)
+
+	_, err := srv.Admin.Database(database).Collection("staged").InsertOne(t.Context(), flagDoc(1, "fresh"))
+	require.NoError(t, err)
+
+	// a temporary collection is loaded and renamed over the served one: the only event of the target is the rename
+	err = srv.Admin.Database("admin").RunCommand(t.Context(), bson.D{
+		{Key: "renameCollection", Value: database + ".staged"},
+		{Key: "to", Value: database + ".published"},
+		{Key: "dropTarget", Value: true},
+	}).Err()
+	require.NoError(t, err)
+
+	waitFor(t, watch.events, "the rename is told")
+
+	got, err := read(t.Context(), watch.store, "published.json", "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"fresh":{}}`, string(got.Bytes))
+}
+
+func scenarioRealFilter(t *testing.T, srv *mongoreal.Server) {
+	t.Helper()
+
+	watch := startRealWatch(t, srv, "filtered")
+	watch.settle(t)
+
+	noise := srv.Admin.Database(database).Collection("noise")
+	docs := make([]any, 0, noiseDocuments)
+
+	for i := range noiseDocuments {
+		docs = append(docs, flagDoc(i, "n"+strconv.Itoa(i)))
+	}
+
+	_, err := noise.InsertMany(t.Context(), docs)
+	require.NoError(t, err)
+
+	watch.insert(t, 2, "b") // the event of the served collection comes after the ten thousand of the other one
+
+	status := watch.store.WatchStatus()
+	assert.Equal(t, uint64(1), status.Received, "the events of the other collection never left the server")
+	assert.Equal(t, mongostore.WatchWatching, status.State)
 }
 
 // A real standalone server has no change streams: the watch is one warning and the state "not-available", and the reads

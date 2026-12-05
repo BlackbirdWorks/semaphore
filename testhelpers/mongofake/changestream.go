@@ -23,6 +23,7 @@ const (
 
 	operationInvalidate = "invalidate"
 	operationUpdate     = "update"
+	operationRename     = "rename"
 	operationDrop       = "drop"
 )
 
@@ -31,13 +32,19 @@ type streamEvent struct {
 	operation  string
 	database   string
 	collection string
-	seq        int
+	// target is the collection that a rename moves to.
+	target string
+	seq    int
 }
 
 // stream is one open change stream: where its next event is in the log, and the database it watches.
 type stream struct {
+	// match is the $match stage of the pipeline of the stream: the server sends only the events that it accepts.
+	match    bson.Raw
 	database string
 	next     int
+	// ended makes the next read answer that the cursor is closed, with no error.
+	ended bool
 }
 
 // changeLog is what the fake keeps for the change streams. A server that is not a replica set refuses them, as a
@@ -53,9 +60,13 @@ type changeLog struct {
 	// history that the server no longer has.
 	floor int
 	// next is the sequence number of the next event.
-	next    int
-	opened  int
-	enabled bool
+	next   int
+	opened int
+	// delivered counts the events that the server sent to a stream.
+	delivered int
+	enabled   bool
+	// endAtOnce makes a stream end at its first read.
+	endAtOnce bool
 }
 
 // EnableChangeStreams makes the server a replica set for the change streams: aggregate with $changeStream opens a
@@ -125,6 +136,59 @@ func (s *Server) StreamOpened() <-chan struct{} {
 	return s.changes.openings
 }
 
+// EndStreams closes the cursor of every open stream, with no error: the next read of a stream answers that the cursor
+// is closed, as a server that ends a stream cleanly does.
+func (s *Server) EndStreams() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, str := range s.changes.streams {
+		str.ended = true
+	}
+
+	s.wakeLocked()
+}
+
+// EndStreamsAtOnce makes every stream that is opened from now on end at its first read, with no error and no event:
+// a server that closes each stream as soon as it is opened.
+func (s *Server) EndStreamsAtOnce(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.changes.endAtOnce = on
+}
+
+// EventsDelivered is the number of change events that the server sent to the streams, whatever they were.
+func (s *Server) EventsDelivered() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.changes.delivered
+}
+
+// Rename moves the collection over the target (an existing target is replaced, as with dropTarget) and emits the
+// rename event, which names the source in ns and the target in to.
+func (s *Server) Rename(database, from, target string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	docs := s.data[database+"."+from]
+	delete(s.data, database+"."+from)
+
+	s.data[database+"."+target] = docs
+
+	if !s.changes.enabled {
+		return
+	}
+
+	s.changes.events = append(s.changes.events, streamEvent{
+		seq: s.changes.next, operation: operationRename, database: database, collection: from, target: target,
+	})
+	s.changes.next++
+
+	s.wakeLocked()
+}
+
 // OpenStreams is the number of change streams that are open.
 func (s *Server) OpenStreams() int {
 	s.mu.Lock()
@@ -179,7 +243,12 @@ func (s *Server) aggregate(database string, command bson.Raw) bson.D {
 		s.changes.streams = map[int64]*stream{}
 	}
 
-	s.changes.streams[id] = &stream{database: database, next: start}
+	s.changes.streams[id] = &stream{
+		database: database,
+		next:     start,
+		match:    matchOf(command),
+		ended:    s.changes.endAtOnce,
+	}
 	s.changes.opened++
 
 	if s.changes.openings == nil {
@@ -195,6 +264,120 @@ func (s *Server) aggregate(database string, command bson.Raw) bson.D {
 		{Key: "firstBatch", Value: bson.A{}}, {Key: "id", Value: id}, {Key: "ns", Value: database + ".$cmd.aggregate"},
 		{Key: "postBatchResumeToken", Value: token(start - 1)},
 	}})
+}
+
+// matchOf is the $match stage of the pipeline, nil when it has none.
+func matchOf(command bson.Raw) bson.Raw {
+	stages, isArray := command.Lookup("pipeline").ArrayOK()
+	if !isArray {
+		return nil
+	}
+
+	values, err := stages.Values()
+	if err != nil {
+		return nil
+	}
+
+	for _, value := range values[min(1, len(values)):] {
+		stage, isDoc := value.DocumentOK()
+		if !isDoc {
+			continue
+		}
+
+		if match, found := stage.Lookup("$match").DocumentOK(); found {
+			return match
+		}
+	}
+
+	return nil
+}
+
+// accepts tells whether the $match of a stream accepts the event: the fake knows $or, $in and the equality of the
+// three fields that the store matches on.
+func eventAccepts(match bson.Raw, event streamEvent) bool {
+	elements, err := match.Elements()
+	if err != nil {
+		return true
+	}
+
+	for _, element := range elements {
+		if element.Key() == "$or" {
+			if !anyAccepts(element.Value(), event) {
+				return false
+			}
+
+			continue
+		}
+
+		if !fieldAccepts(element.Key(), element.Value(), event) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func anyAccepts(alternatives bson.RawValue, event streamEvent) bool {
+	list, isArray := alternatives.ArrayOK()
+	if !isArray {
+		return false
+	}
+
+	values, err := list.Values()
+	if err != nil {
+		return false
+	}
+
+	for _, value := range values {
+		doc, isDoc := value.DocumentOK()
+		if isDoc && eventAccepts(doc, event) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func fieldAccepts(path string, want bson.RawValue, event streamEvent) bool {
+	var got string
+
+	switch path {
+	case "operationType":
+		got = event.operation
+	case "ns.coll":
+		got = event.collection
+	case "to.coll":
+		got = event.target
+	}
+
+	if got == "" {
+		return false
+	}
+
+	condition, isDoc := want.DocumentOK()
+	if !isDoc {
+		text, _ := want.StringValueOK()
+
+		return text == got
+	}
+
+	list, isArray := condition.Lookup("$in").ArrayOK()
+	if !isArray {
+		return false
+	}
+
+	values, err := list.Values()
+	if err != nil {
+		return false
+	}
+
+	for _, value := range values {
+		if text, _ := value.StringValueOK(); text == got {
+			return true
+		}
+	}
+
+	return false
 }
 
 // resumeToken is the resumeAfter token of the first stage of the pipeline.
@@ -241,6 +424,8 @@ func (s *Server) streamMore(ctx context.Context, command bson.Raw) (bson.D, bool
 		}
 
 		batch, ended := s.pendingLocked(str)
+		ended = ended || str.ended
+
 		if len(batch) > 0 || ended {
 			if ended {
 				delete(s.changes.streams, id)
@@ -296,11 +481,22 @@ func (s *Server) pendingLocked(str *stream) ([]any, bool) {
 			continue
 		}
 
+		if str.match != nil && !eventAccepts(str.match, event) {
+			continue
+		}
+
 		doc := bson.D{
 			{Key: fieldID, Value: token(event.seq)}, {Key: "operationType", Value: event.operation},
 			{Key: "ns", Value: bson.D{{Key: "db", Value: event.database}, {Key: "coll", Value: event.collection}}},
 		}
+		if event.target != "" {
+			doc = append(doc, bson.E{Key: "to", Value: bson.D{
+				{Key: "db", Value: event.database}, {Key: "coll", Value: event.target},
+			}})
+		}
+
 		batch = append(batch, doc)
+		s.changes.delivered++
 
 		if event.operation == operationInvalidate {
 			return batch, true

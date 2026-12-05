@@ -82,19 +82,18 @@ func TestE2E_FlagSourcesMongoDBRealWatch(t *testing.T) {
 	require.Len(t, invalid, 1)
 	assert.True(t, invalid[0].KeptPrevious)
 
-	// the collection is back: a flag file that was missing is not asked for in every pass, so the reader is ticked
+	// the collection is back with new content: served through the watch alone (the reader has no tick here), also
+	// although the flag file was missing a moment ago
 	realWrite(t, srv, mongoCollection, flagDoc(20))
 
-	for range missingSkip + 1 {
+	require.Eventually(t, func() bool {
 		got, _ = harness.value("")
-		if got == 20 {
-			break
-		}
 
-		harness.poll(t)
-	}
+		return assert.ObjectsAreEqualValues(20, got)
+	}, waitBound, time.Millisecond)
 
-	assert.EqualValues(t, 20, got)
+	require.Eventually(t, func() bool { return len(harness.core.Status().FlagSources.Data.Invalid) == 0 },
+		waitBound, time.Millisecond)
 }
 
 // A real standalone server has no change streams: the relay starts, says so in /info and serves the flags by the poll.

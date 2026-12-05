@@ -165,17 +165,26 @@ func TestE2E_FlagSourcesMongoDBDroppedCollection(t *testing.T) {
 			assert.True(t, invalid[0].KeptPrevious)
 			assert.Contains(t, invalid[0].Reason, "the object does not exist")
 
-			// the collection is back with a new value: served, and the problem is gone. A flag file that was missing
-			// is not asked for in every pass (up to eight passes are skipped), so the reader is ticked until it is.
+			// the collection is back with a new value: served, and the problem is gone. With the watch the event does it
+			// alone; without it the reader is ticked (a flag file that was missing is not asked for in every pass: up to
+			// eight passes are skipped).
 			srv.Set(mongoDB, mongoCollection, flagDoc(5))
 
 			for range missingSkip + 1 {
 				got, _ = harness.value("")
-				if got == 5 {
+				if assert.ObjectsAreEqualValues(5, got) || watch {
 					break
 				}
 
 				harness.poll(t)
+			}
+
+			if watch {
+				require.Eventually(t, func() bool {
+					got, _ = harness.value("")
+
+					return assert.ObjectsAreEqualValues(5, got)
+				}, waitBound, time.Millisecond)
 			}
 
 			assert.EqualValues(t, 5, got)
