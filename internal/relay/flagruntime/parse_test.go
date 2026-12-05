@@ -138,6 +138,9 @@ func TestFlagsObjectsAreParsedLikeTheEngineParser(t *testing.T) {
 
 				accepted++
 
+				// the outcome metadata is derived by the validation that the served flag went through
+				want.Outcomes = got.Outcomes
+
 				assert.Equal(t, &want, got, "flag %s", name)
 			}
 

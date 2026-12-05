@@ -46,6 +46,7 @@ func (g *Client) GetFlagStates(
 			}
 
 			state := flagstate.FromFlagEvaluationAt(evaluatedAt, key, prepared, flagCtx, currentFlag)
+			state.Metadata = flagdef.CloneMetadata(state.Metadata)
 			flagStates.AddFlag(key, &state)
 		}
 
@@ -63,6 +64,7 @@ func (g *Client) GetFlagStates(
 
 	for key, currentFlag := range flags {
 		state := flagstate.FromFlagEvaluationAt(evaluatedAt, key, prepared, flagCtx, currentFlag)
+		state.Metadata = flagdef.CloneMetadata(state.Metadata)
 
 		allFlags.AddFlag(key, &state)
 	}

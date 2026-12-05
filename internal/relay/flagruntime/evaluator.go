@@ -128,8 +128,9 @@ func newEnrichment(configured map[string]any, environment string) *enrichment {
 //     [Evaluator.GetFlagStates], the value of a tracked event) and the containers that the metadata holds (nested
 //     objects and arrays) are those of the flag: they are READ-ONLY. Encode them, do not change them. A caller that
 //     must change one takes a copy with [flagdef.CloneValue] or [flagdef.CloneMetadata].
-//   - The metadata map itself, and the result structs, are new for every evaluation (the engine builds them): the
-//     caller owns them and may add keys, as [Evaluator.ResponseMetadata] does.
+//   - The metadata map of a result is built once for the flag (when it is validated) and shared by every evaluation
+//     that gives the same answer: it is READ-ONLY too. A caller that adds or deletes a key copies it first (see
+//     flagstate.CopyMetadata), as [Evaluator.ResponseMetadata] does. The result structs are new for every evaluation.
 //   - [Evaluator.JSONVariationDetails] and [Evaluator.JSONArrayVariationDetails] return a copy of the value: the
 //     caller owns it.
 //   - The default value that the caller passed in is returned as given.

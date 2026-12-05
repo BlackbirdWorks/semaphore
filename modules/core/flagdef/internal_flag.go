@@ -73,6 +73,11 @@ type InternalFlag struct {
 
 	// Metadata is a field containing information about your flag such as an issue tracker link, a description, etc ...
 	Metadata *map[string]any `json:"metadata,omitzero" toml:"metadata,omitempty" yaml:"metadata,omitempty"`
+
+	// Outcomes is the metadata of every answer of the flag, built when the flag is validated. Derived data, see
+	// [OutcomeMetadata]: it is not part of the definition. It is exported only because the notifier compares flags with
+	// cmp.Equal, which rejects unexported fields.
+	Outcomes *OutcomeMetadata `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
 }
 
 // Value is returning the Value associate to the flag.
@@ -129,7 +134,7 @@ func (f *InternalFlag) Value(
 			Reason:       ReasonError,
 			ErrorCode:    ErrorCodeTargetingKeyMissing,
 			ErrorMessage: keyError.Error(),
-			Metadata:     CloneMetadata(f.GetMetadata()),
+			Metadata:     f.baseMetadata(),
 		}
 	}
 
@@ -138,7 +143,7 @@ func (f *InternalFlag) Value(
 			Variant:   VariationSDKDefault,
 			Reason:    ReasonDisabled,
 			Cacheable: f.isCacheable(),
-			Metadata:  CloneMetadata(f.GetMetadata()),
+			Metadata:  f.baseMetadata(),
 		}
 	}
 
@@ -150,25 +155,28 @@ func (f *InternalFlag) Value(
 				Reason:       ReasonError,
 				ErrorCode:    ErrorFlagConfiguration,
 				ErrorMessage: err.Error(),
-				Metadata:     flag.detachedMetadata(),
+				Metadata:     flag.baseMetadata(),
 			}
 	}
 
 	value := flag.GetVariationValue(variationSelection.name)
 	ruleName := variationSelection.ruleName
 
-	var metadata map[string]any
-	if flag == f {
+	metadata, shared := flag.sharedAnswerMetadata(variationSelection.ruleIndex)
+	if !shared && flag == f {
 		metadata = constructMetadata(flag.GetMetadata(), ruleName)
-	} else {
-		// the metadata and the rule name of a memoized flag are shared too (see detachedMetadata).
+	} else if !shared {
 		metadata = constructMetadata(flag.detachedMetadata(), ruleName)
+	}
+
+	if flag != f {
+		// flag is a memoized (shared, read-only) flag built from the scheduled rollout steps: the rule name is shared
+		// with it, and the caller owns the value it receives, as it did when the flag was copied at each evaluation.
 		if ruleName != nil {
 			name := *ruleName
 			ruleName = &name
 		}
-		// flag is a memoized (shared, read-only) flag built from the scheduled rollout steps: the
-		// caller owns the value it receives, as it did when the flag was copied at each evaluation.
+
 		value = cloneVariationValue(value)
 	}
 
@@ -287,6 +295,7 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 	}
 
 	f.resolveRules(svc, evaluators)
+	f.buildOutcomeMetadata()
 
 	// The queries are parsed now: index them to evaluate the rules without hashing them.
 	nikunjycache.Index(svc.nikunjy, ruleAccess(), f.Rules, ruleQueries, evaluators)
@@ -533,6 +542,7 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 		if err == nil {
 			// the rules that a step added or changed are resolved once, with the flag that is shared
 			built.resolveRules(svc, nil)
+			built.buildOutcomeMetadata()
 		}
 
 		return built, err

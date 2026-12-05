@@ -799,7 +799,7 @@ func TestDescribeChanges_coversEveryField(t *testing.T) {
 		{
 			name: fixtures.FlagKeyBare,
 			typ:  reflect.TypeFor[flagdef.InternalFlag](),
-			wantHandled: []string{"BucketingKey", "DefaultRule", disable, "Experimentation", "Metadata",
+			wantHandled: []string{"BucketingKey", "DefaultRule", disable, "Experimentation", "Metadata", "Outcomes",
 				"Rules", "Scheduled", "TrackEvents", "Variations", "Version"},
 		},
 		{
