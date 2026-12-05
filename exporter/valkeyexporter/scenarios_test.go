@@ -13,9 +13,13 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
 // env is a store that the scenarios run against: the fake of the untagged tests, a real server in the docker tests.
+// entry is what a key holds, read from the fake or from a real server.
+type entry = valkeyfake.Entry
+
 type env struct {
 	dial func() (valkey.Client, error)
 	// snapshot reads every key under the prefix.
@@ -68,12 +72,12 @@ func unix(t time.Time) int64 { return t.Unix() }
 
 // hourEntry is an hourly bucket that ends at end and lives retention longer.
 func hourEntry(end time.Time, retention time.Duration, counts map[string]int64) entry {
-	return entry{hash: counts, expireAt: unix(end.Add(retention))}
+	return entry{Hash: counts, ExpireAt: unix(end.Add(retention))}
 }
 
 // lastEntry is a "last" set; it expires the longest retention after the clock.
 func lastEntry(horizon time.Duration, members map[string]int64) entry {
-	return entry{zset: members, expireAt: unix(now().Add(horizon))}
+	return entry{ZSet: members, ExpireAt: unix(now().Add(horizon))}
 }
 
 func scenarios() []scenario {

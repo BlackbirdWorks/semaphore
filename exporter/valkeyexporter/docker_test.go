@@ -63,22 +63,22 @@ func readKey(t *testing.T, client valkey.Client, key string) entry {
 
 	switch kind {
 	case "hash":
-		held.hash, err = client.Do(ctx, client.B().Hgetall().Key(key).Build()).AsIntMap()
+		held.Hash, err = client.Do(ctx, client.B().Hgetall().Key(key).Build()).AsIntMap()
 		require.NoError(t, err)
 	case "zset":
 		scores, zerr := client.Do(ctx, client.B().Zrange().Key(key).Min("0").Max("-1").Withscores().Build()).
 			AsZScores()
 		require.NoError(t, zerr)
 
-		held.zset = map[string]int64{}
+		held.ZSet = map[string]int64{}
 		for _, member := range scores {
-			held.zset[member.Member] = int64(member.Score)
+			held.ZSet[member.Member] = int64(member.Score)
 		}
 	default:
 		require.Failf(t, "unexpected type", "%s is %s", key, kind)
 	}
 
-	held.expireAt, err = client.Do(ctx, client.B().Expiretime().Key(key).Build()).AsInt64()
+	held.ExpireAt, err = client.Do(ctx, client.B().Expiretime().Key(key).Build()).AsInt64()
 	require.NoError(t, err)
 
 	return held

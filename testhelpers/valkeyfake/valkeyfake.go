@@ -142,6 +142,37 @@ func (s *Store) Keys() int {
 	return len(s.data)
 }
 
+// Entry is what a key holds: a hash or a sorted set (member to score), and its expiry (Unix seconds, zero for none).
+type Entry struct {
+	Hash     map[string]int64
+	ZSet     map[string]int64
+	ExpireAt int64
+}
+
+// Snapshot is a copy of every key held.
+func (s *Store) Snapshot() map[string]Entry {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	out := make(map[string]Entry, len(s.data))
+
+	for key, held := range s.data {
+		copied := Entry{ExpireAt: held.expireAt}
+
+		if held.hash != nil {
+			copied.Hash = maps.Clone(held.hash)
+		}
+
+		if held.zset != nil {
+			copied.ZSet = maps.Clone(held.zset)
+		}
+
+		out[key] = copied
+	}
+
+	return out
+}
+
 // Hash is a copy of the hash at the key and its expiry (Unix seconds, zero for none); nil when there is no such hash.
 func (s *Store) Hash(key string) (map[string]int64, int64) {
 	s.mu.Lock()

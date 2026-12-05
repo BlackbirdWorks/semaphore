@@ -15,25 +15,26 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
 var errDial = errors.New("dial refused")
 
-func fakeEnv(t *testing.T) (env, *fakeStore) {
+func fakeEnv(t *testing.T) (env, *valkeyfake.Store) {
 	t.Helper()
 
-	fake := startFake(t)
+	fake := valkeyfake.Start(t, now)
 
 	return env{
 		dial: func() (valkey.Client, error) {
 			return valkey.NewClient(valkey.ClientOption{
-				InitAddress: []string{fake.addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+				InitAddress: []string{fake.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
 			})
 		},
 		snapshot: func(t *testing.T, prefix string) map[string]entry {
 			t.Helper()
 
-			snap := fake.snapshot()
+			snap := fake.Snapshot()
 			for key := range snap {
 				assert.True(t, strings.HasPrefix(key, prefix+":{"), key)
 
@@ -84,7 +85,7 @@ func TestExporter_Export_Commands(t *testing.T) {
 		"ZADD p:{s}:last GT " + itoa(last.Unix()) + " f",
 		"ZREMRANGEBYSCORE p:{s}:last -inf (" + itoa(wantCutoff),
 		"EXPIREAT p:{s}:last " + itoa(wantExpireLast),
-	}, fake.commands())
+	}, fake.Commands())
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
@@ -171,12 +172,12 @@ func TestExporter_Export_DialFails(t *testing.T) {
 	batch := []exporter.ExportableEvent{usage("s", "f", 1, now().Add(-time.Minute))}
 
 	require.ErrorIs(t, exp.Export(t.Context(), batch), errDial)
-	assert.Empty(t, fake.commands())
+	assert.Empty(t, fake.Commands())
 
 	// the store comes back: the next flush dials again
 	fail.Store(false)
 	require.NoError(t, exp.Export(t.Context(), batch))
-	assert.NotEmpty(t, fake.commands())
+	assert.NotEmpty(t, fake.Commands())
 }
 
 func TestExporter_Export_StoreFaults(t *testing.T) {
@@ -185,27 +186,27 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 	tests := []struct {
 		name         string
 		wantErrs     []error
-		fault        fault
+		fault        valkeyfake.Fault
 		skip         int
 		wantCommands int
 		deadline     bool
 	}{
 		{
 			name:         "an error answer of one command fails the batch",
-			fault:        faultError,
+			fault:        valkeyfake.FaultError,
 			skip:         2,
 			wantErrs:     []error{valkeyexporter.ErrBatch},
 			wantCommands: 7,
 		},
 		{
 			name:     "a connection that closes fails the batch",
-			fault:    faultClose,
+			fault:    valkeyfake.FaultClose,
 			skip:     1,
 			wantErrs: []error{valkeyexporter.ErrBatch},
 		},
 		{
 			name:     "a store that never answers fails at the deadline",
-			fault:    faultHang,
+			fault:    valkeyfake.FaultHang,
 			skip:     0,
 			deadline: true,
 			wantErrs: []error{valkeyexporter.ErrBatch, context.DeadlineExceeded},
@@ -217,7 +218,7 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 			t.Parallel()
 
 			store, fake := fakeEnv(t)
-			fake.inject(tt.fault, tt.skip)
+			fake.Inject(tt.fault, tt.skip)
 
 			exp := &valkeyexporter.Exporter{
 				Dial:            store.dial,
@@ -246,7 +247,7 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 			}
 
 			if tt.wantCommands > 0 {
-				assert.Len(t, fake.commands(), tt.wantCommands, "no command is retried by the exporter")
+				assert.Len(t, fake.Commands(), tt.wantCommands, "no command is retried by the exporter")
 			}
 		})
 	}
