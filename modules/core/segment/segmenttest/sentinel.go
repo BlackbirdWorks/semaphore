@@ -5,6 +5,7 @@ package segmenttest
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -36,6 +37,9 @@ const (
 	sentinelDownAfterMs    = 1000
 	sentinelFailoverMs     = 3000
 	nameBytes              = 4
+	startBytes             = 2
+	lowestPort             = 20000
+	fallbackCeiling        = 29999
 	maxOutput              = 1 << 20
 )
 
@@ -122,8 +126,7 @@ func tryStart(tb testing.TB, opts *SentinelOptions) *Sentinel {
 	dep.container = node
 
 	if !dep.awaitReady(ctx) {
-		logs := dep.logs()
-		tb.Logf("the deployment is not ready (a port taken, or the sentinels do not agree): trying again\n%s", logs)
+		tb.Logf("the deployment is not ready (a port taken, or the sentinels do not agree): trying again\n%s", dep.logs())
 		_ = testcontainers.TerminateContainer(node)
 
 		return nil
@@ -139,39 +142,28 @@ func tryStart(tb testing.TB, opts *SentinelOptions) *Sentinel {
 	return dep
 }
 
-// logs are the logs of the container, as far as they can be read.
-func (s *Sentinel) logs() string {
-	logs, err := s.container.Logs(context.Background())
-	if err != nil {
-		return ""
-	}
-
-	body, _ := boundedio.Read(logs, maxOutput)
-
-	return string(body)
-}
-
 // freePorts returns count ports that nothing listens on now. The container takes the ports as they are, so they must be
 // known before it starts (it shares the network of the host). They are taken from below the ephemeral range of the
 // kernel (net.ipv4.ip_local_port_range), where no outgoing connection of any process can take one in the window between
 // this check and the start; a process that listens on one of them is found by the check, or by the retry of the setup.
 func freePorts(count int) ([]string, error) {
-	low, high := portSpan()
-	start := make([]byte, 2)
+	high := portCeiling()
+	start := make([]byte, startBytes)
 
 	_, err := rand.Read(start)
 	if err != nil {
 		return nil, fmt.Errorf("random port: %w", err)
 	}
 
-	span := high - low + 1
-	first := int(start[0])<<8 | int(start[1])
+	span := high - lowestPort + 1
+	first := int(binary.BigEndian.Uint16(start))
 	ports := make([]string, 0, count)
 
 	for i := 0; i < span && len(ports) < count; i++ {
-		port := strconv.Itoa(low + (first+i)%span)
+		port := strconv.Itoa(lowestPort + (first+i)%span)
 
-		listener, listenErr := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", port))
+		listener, listenErr := (&net.ListenConfig{}).Listen(
+			context.Background(), "tcp", net.JoinHostPort("127.0.0.1", port))
 		if listenErr != nil {
 			continue
 		}
@@ -191,30 +183,25 @@ func freePorts(count int) ([]string, error) {
 // errNoPorts is the failure of a span of ports that has fewer free ports than a deployment needs.
 var errNoPorts = errors.New("not enough free ports")
 
-// portSpan is the span of the ports of a deployment: from 20000 up to the port before the ephemeral range of the
-// kernel, or to 29999 when the range cannot be read.
-func portSpan() (int, int) {
-	const (
-		lowest  = 20000
-		general = 29999
-	)
-
+// portCeiling is the last port of the span of the ports of a deployment: the port before the ephemeral range of the
+// kernel, or 29999 when the range cannot be read or leaves no room.
+func portCeiling() int {
 	text, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
 	if err != nil {
-		return lowest, general
+		return fallbackCeiling
 	}
 
 	fields := strings.Fields(string(text))
 	if len(fields) < 1 {
-		return lowest, general
+		return fallbackCeiling
 	}
 
 	ephemeral, err := strconv.Atoi(fields[0])
-	if err != nil || ephemeral-1 < lowest+dataNodes+sentinelCount {
-		return lowest, general
+	if err != nil || ephemeral-1 < lowestPort+dataNodes+sentinelCount {
+		return fallbackCeiling
 	}
 
-	return lowest, min(ephemeral-1, general)
+	return min(ephemeral-1, fallbackCeiling)
 }
 
 // SentinelClient is a go-redis client of one sentinel, for the questions the sentinel answers.
@@ -394,4 +381,16 @@ func (s *Sentinel) ready(ctx context.Context) bool {
 	}
 
 	return true
+}
+
+// logs are the logs of the container, as far as they can be read.
+func (s *Sentinel) logs() string {
+	logs, err := s.container.Logs(context.Background())
+	if err != nil {
+		return ""
+	}
+
+	body, _ := boundedio.Read(logs, maxOutput)
+
+	return string(body)
 }

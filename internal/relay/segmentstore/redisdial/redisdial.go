@@ -89,17 +89,11 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 		Addrs: conn.Addresses, DB: conn.DB, Username: conn.Username, Password: password.Reveal(),
 		TLSConfig: tlsCfg, IsClusterMode: conn.Cluster, ContextTimeoutEnabled: true,
 	}
-	if sentinel := &conn.Sentinel; sentinel.IsSet() {
-		// go-redis makes a failover client of these: it asks the sentinels for the master, follows a failover and
-		// reads and writes the master only (the replica and routing options stay off, and the client section cannot
-		// turn them on). The sentinels and the master share the TLS setting.
-		sentinelPassword, sentinelErr := sentinel.Password.Resolve(secrets)
-		if sentinelErr != nil && sentinel.Password.IsSet() {
-			return nil, fmt.Errorf("sentinel.password: %w", sentinelErr)
+	if conn.Sentinel.IsSet() {
+		err = applySentinel(opts, &conn.Sentinel, secrets)
+		if err != nil {
+			return nil, err
 		}
-
-		opts.Addrs, opts.MasterName = sentinel.Addresses, sentinel.MasterName
-		opts.SentinelUsername, opts.SentinelPassword = sentinel.Username, sentinelPassword.Reveal()
 	}
 
 	if conn.MaxRetries != nil {
@@ -129,6 +123,21 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 	}
 
 	return opts, nil
+}
+
+// applySentinel makes the options those of a failover client: go-redis asks the sentinels for the master, follows a
+// failover and reads and writes the master only (the replica and routing options stay off, and the client section
+// cannot turn them on). The sentinels and the master share the TLS setting.
+func applySentinel(opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, secrets bootstrap.LoadOptions) error {
+	password, err := sentinel.Password.Resolve(secrets)
+	if err != nil && sentinel.Password.IsSet() {
+		return fmt.Errorf("sentinel.password: %w", err)
+	}
+
+	opts.Addrs, opts.MasterName = sentinel.Addresses, sentinel.MasterName
+	opts.SentinelUsername, opts.SentinelPassword = sentinel.Username, password.Reveal()
+
+	return nil
 }
 
 // The connection lifetime of a sentinel connection. go-redis follows a failover by the +switch-master message of the
