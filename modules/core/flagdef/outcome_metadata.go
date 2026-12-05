@@ -40,7 +40,7 @@ func (f *InternalFlag) buildOutcomeMetadata() {
 
 		withName := make(map[string]any, len(base)+1)
 		maps.Copy(withName, base)
-		withName[evaluatedRuleNameKey] = *name
+		withName[EvaluatedRuleNameKey] = *name
 		out.rules[i] = withName
 	}
 

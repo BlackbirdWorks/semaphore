@@ -590,7 +590,7 @@ func Test_Evaluate_CacheableMetadata(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rec.Code)
 
-			var resp model.OFREPEvaluateSuccessResponse
+			var resp evaluateResponse
 			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &resp, jsonkit.Lenient()))
 			assert.Equal(t, true, resp.Metadata[ofrep.LegacyMetadataCacheable], "the legacy key is always sent")
 			assert.Equal(t, true, resp.Metadata["gofeatureflag_cacheable"])
@@ -799,7 +799,7 @@ func Test_Evaluate_OFREPReasonMapping(t *testing.T) {
 			mux.ServeHTTP(rec, req)
 			require.Equal(t, http.StatusOK, rec.Code)
 
-			var single model.OFREPEvaluateSuccessResponse
+			var single evaluateResponse
 			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &single, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantReason, single.Reason, "single evaluation reason")
 

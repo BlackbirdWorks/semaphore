@@ -33,6 +33,18 @@ own-reserved-odd:
     semaphore_cacheable: "yes"
     gofeatureflag_cacheable: 0
     other: {a: b}
+own-rulename-only:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: vip, query: 'tier eq "vip"', variation: on}
+  defaultRule: {name: default, variation: off}
+  metadata: {evaluatedRuleName: own-only}
+own-rulename-number:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: vip, query: 'tier eq "vip"', variation: on}
+  defaultRule: {name: default, variation: off}
+  metadata: {evaluatedRuleName: 5}
 own-reserved-false:
   variations: {on: true, off: false}
   defaultRule: {name: default, variation: on}

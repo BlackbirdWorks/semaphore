@@ -13,11 +13,11 @@ import (
 //
 //nolint:govet // fieldalignment: field order is the serialized key order, which the bulk ETag depends on
 type OFREPEvaluateSuccessResponse struct {
-	Key      string         `json:"key"`
-	Value    any            `json:"value,omitzero"`
-	Reason   string         `json:"reason"`
-	Variant  string         `json:"variant"`
-	Metadata map[string]any `json:"metadata,omitempty"`
+	Key      string        `json:"key"`
+	Value    any           `json:"value,omitzero"`
+	Reason   string        `json:"reason"`
+	Variant  string        `json:"variant"`
+	Metadata OFREPMetadata `json:"metadata,omitempty"`
 }
 
 // MarshalJSONTo is the streaming method that encoding/json calls (in the Go versions that build it on
@@ -53,7 +53,7 @@ func writeResult(
 	w.Key("variant")
 	w.String(r.Variant)
 
-	if len(r.Metadata) > 0 {
+	if !isEmptyMetadata(r.Metadata) {
 		w.Key("metadata")
 		w.Any(r.Metadata)
 	}

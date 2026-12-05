@@ -238,9 +238,15 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
 const cacheableKeys = 2
 
-// singleMetadata is the metadata of the answer to a single evaluation. The map of the result can be shared by every
-// answer of its flag, so the keys that this answer adds go into a copy of it, made only when there is a key to add.
-func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[string]any {
+// singleMetadata is the metadata of the answer to a single evaluation. A flag with no metadata of its own gives a
+// [model.RelayMetadata]: the keys of the relay are fields, no map is built. The map of any other result can be shared
+// by every answer of its flag, so the keys that this answer adds go into a copy of it, made only when there is a key
+// to add.
+func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) model.OFREPMetadata {
+	if name, relayOnly := relayKeysOnly(flagValue.Metadata); relayOnly {
+		return h.relayMetadata(flagValue, name)
+	}
+
 	metadata := flagValue.Metadata
 	owned := false
 
@@ -260,7 +266,44 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[str
 		owned = true
 	}
 
-	return documentMetadata(metadata, owned)
+	return model.MapMetadata(documentMetadata(metadata, owned))
+}
+
+// relayMetadata is the metadata of an answer of a flag that has no metadata of its own, and, at most, the name of the
+// rule that gave the answer. It is nil when the answer has no key.
+func (h *EvaluateCtrl) relayMetadata(flagValue *coremodel.RawVarResult, ruleName string) model.OFREPMetadata {
+	meta := model.RelayMetadata{
+		EvaluatedRuleName: ruleName,
+		LegacyCacheable:   flagValue.Cacheable,
+		Cacheable:         flagValue.Cacheable && !h.legacyMetadataOnly,
+		SegmentStatus:     "",
+	}
+
+	if !h.legacyMetadataOnly && flagValue.SegmentStatus.Reported() {
+		meta.SegmentStatus = flagValue.SegmentStatus.String()
+	}
+
+	if meta.Empty() {
+		return nil
+	}
+
+	return meta
+}
+
+// relayKeysOnly reports whether the metadata of a result holds no key but, at most, the name of the rule that gave the
+// answer, and returns the name. A map that holds only that key with a name that is a string gives the same bytes as the
+// typed keys, so a flag that wrote such a key itself is told apart by nothing but the bytes, which are the same.
+func relayKeysOnly(metadata map[string]any) (string, bool) {
+	switch len(metadata) {
+	case 0:
+		return "", true
+	case 1:
+		name, ok := metadata[flagdef.EvaluatedRuleNameKey].(string)
+
+		return name, ok && name != ""
+	default:
+		return "", false
+	}
 }
 
 // noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.

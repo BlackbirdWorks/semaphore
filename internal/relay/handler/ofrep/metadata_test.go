@@ -609,7 +609,7 @@ func TestSegmentStatusInTheResponses(t *testing.T) {
 			mux.ServeHTTP(single, req)
 			require.Equal(t, http.StatusOK, single.Code, single.Body.String())
 
-			var one model.OFREPEvaluateSuccessResponse
+			var one evaluateResponse
 			require.NoError(t, jsonv2.Unmarshal(single.Body.Bytes(), &one, jsonkit.Lenient()))
 			assertBulk(t, wantFor(tt.flag, tt.wantBeta), tt.flag, one.Metadata)
 

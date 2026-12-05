@@ -45,7 +45,7 @@ func (r *OFREPFlagBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encod
 	}
 
 	item := OFREPEvaluateSuccessResponse{
-		Key: r.Key, Value: r.Value, Reason: r.Reason, Variant: r.Variant, Metadata: r.Metadata,
+		Key: r.Key, Value: r.Value, Reason: r.Reason, Variant: r.Variant, Metadata: MapMetadata(r.Metadata),
 	}
 
 	return writeResult(enc, &item, stored, r)
