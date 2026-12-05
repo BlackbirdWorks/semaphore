@@ -23,6 +23,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
+const (
+	keyRuleName  = "evaluatedRuleName"
+	keyCacheable = "semaphore_cacheable"
+	keyLegacy    = "gofeatureflag_cacheable"
+	keySegment   = "semaphore_segmentStatus"
+	metaTeam     = "team"
+	metaCore     = "core"
+)
+
 // metadataFlagSet answers every evaluation with the given result.
 type metadataFlagSet struct {
 	service.FlagSet
@@ -49,58 +58,59 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 
 	tests := []struct {
 		want      map[string]any
-		name      string
 		metadata  map[string]any
+		name      string
 		status    segment.Status
 		cacheable bool
 	}{
 		{name: "empty", metadata: nil, want: nil},
 		{name: "empty map", metadata: map[string]any{}, want: nil},
 		{
-			name: "rule name only", metadata: map[string]any{"evaluatedRuleName": "vip"},
-			want: map[string]any{"evaluatedRuleName": "vip"},
+			name: "rule name only", metadata: map[string]any{keyRuleName: "vip"},
+			want: map[string]any{keyRuleName: "vip"},
 		},
 		{
-			name: "rule name only, cacheable", metadata: map[string]any{"evaluatedRuleName": "vip"}, cacheable: true,
+			name: "rule name only, cacheable", metadata: map[string]any{keyRuleName: "vip"}, cacheable: true,
 			want: map[string]any{
-				"evaluatedRuleName": "vip", "semaphore_cacheable": true, "gofeatureflag_cacheable": true,
+				keyRuleName: "vip", keyCacheable: true, keyLegacy: true,
 			},
 		},
 		{
-			name: "empty rule name", metadata: map[string]any{"evaluatedRuleName": ""},
-			want: map[string]any{"evaluatedRuleName": ""},
+			name: "empty rule name", metadata: map[string]any{keyRuleName: ""},
+			want: map[string]any{keyRuleName: ""},
 		},
 		{
-			name: "rule name that is not a string", metadata: map[string]any{"evaluatedRuleName": float64(7)},
-			want: map[string]any{"evaluatedRuleName": float64(7)},
+			name: "rule name that is not a string", metadata: map[string]any{keyRuleName: float64(7)},
+			want: map[string]any{keyRuleName: float64(7)},
 		},
 		{
-			name: "own keys", metadata: map[string]any{"team": "core", "level": 2},
-			want: map[string]any{"team": "core", "level": float64(2)},
+			name: "own keys", metadata: map[string]any{metaTeam: metaCore, "level": 2},
+			want: map[string]any{metaTeam: metaCore, "level": float64(2)},
 		},
 		{
-			name: "own keys with a rule name and a stale segment", metadata: map[string]any{"team": "core", "evaluatedRuleName": "r"},
+			name:     "own keys with a rule name and a stale segment",
+			metadata: map[string]any{metaTeam: metaCore, keyRuleName: "r"},
 			status: segment.StatusStale,
-			want:   map[string]any{"team": "core", "evaluatedRuleName": "r", "semaphore_segmentStatus": "STALE"},
+			want:   map[string]any{metaTeam: metaCore, keyRuleName: "r", keySegment: "STALE"},
 		},
 		{
 			name:     "own cacheable keys, not cacheable answer",
-			metadata: map[string]any{"semaphore_cacheable": true, "team": "core"},
-			want:     map[string]any{"semaphore_cacheable": true, "team": "core"},
+			metadata: map[string]any{keyCacheable: true, metaTeam: metaCore},
+			want:     map[string]any{keyCacheable: true, metaTeam: metaCore},
 		},
 		{
 			name: "own cacheable keys overwritten by a cacheable answer", cacheable: true,
-			metadata: map[string]any{"semaphore_cacheable": false, "gofeatureflag_cacheable": false},
-			want:     map[string]any{"semaphore_cacheable": true, "gofeatureflag_cacheable": true},
+			metadata: map[string]any{keyCacheable: false, keyLegacy: false},
+			want:     map[string]any{keyCacheable: true, keyLegacy: true},
 		},
 		{
 			name: "nested values are not sent", cacheable: true,
-			metadata: map[string]any{"team": "core", "labels": map[string]any{"a": 1}, "owners": []any{"x"}, "none": nil},
-			want:     map[string]any{"team": "core", "semaphore_cacheable": true, "gofeatureflag_cacheable": true},
+			metadata: map[string]any{metaTeam: metaCore, "labels": map[string]any{"a": 1}, "owners": []any{"x"}, "none": nil},
+			want:     map[string]any{metaTeam: metaCore, keyCacheable: true, keyLegacy: true},
 		},
 		{
 			name: "segment status without metadata", status: segment.StatusNotConfigured,
-			want: map[string]any{"semaphore_segmentStatus": "NOT_CONFIGURED"},
+			want: map[string]any{keySegment: "NOT_CONFIGURED"},
 		},
 	}
 
@@ -112,7 +122,8 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 
 			before := maps.Clone(tt.metadata)
 			set := &metadataFlagSet{result: coremodel.RawVarResult{
-				Value: true, VariationType: "v1", Reason: reasonStatic,
+				TrackEvents: false, VariationType: "v1", Failed: false, Version: "", Reason: reasonStatic,
+				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status,
 			}}
 			resolver := &mock.Resolver{Set: set, Default: true}

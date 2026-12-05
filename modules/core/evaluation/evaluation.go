@@ -25,7 +25,7 @@ func Evaluate[T model.JSONType](
 	flagCtx flagdef.Context,
 	expectedType string,
 	sdkDefaultValue T) (model.VariationResult[T], error) {
-	res, _, err := evaluate(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue)
+	res, _, err := evaluateShared(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue)
 
 	return res, err
 }
@@ -40,7 +40,7 @@ func EvaluateOwned[T model.JSONType](
 	flagCtx flagdef.Context,
 	expectedType string,
 	sdkDefaultValue T) (model.VariationResult[T], error) {
-	res, shared, err := evaluate(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue)
+	res, shared, err := evaluateShared(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue)
 	if shared {
 		res.Metadata = flagdef.CloneSharedMetadata(res.Metadata)
 	}
@@ -48,8 +48,8 @@ func EvaluateOwned[T model.JSONType](
 	return res, err
 }
 
-// evaluate is the evaluation of both entry points, and tells whether the metadata of the result is a shared map.
-func evaluate[T model.JSONType](
+// evaluateShared is the evaluation of both entry points, and tells whether the metadata of the result is a shared map.
+func evaluateShared[T model.JSONType](
 	targetFlag flagdef.Flag,
 	flagKey string,
 	evaluationCtx ffcontext.Context,

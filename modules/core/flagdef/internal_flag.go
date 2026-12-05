@@ -129,16 +129,7 @@ func (f *InternalFlag) Value(
 
 	key, keyError := flag.GetBucketingKeyValue(evaluationCtx)
 	if keyError != nil {
-		metadata, shared := f.baseMetadata()
-
-		return flagContext.DefaultSdkValue, ResolutionDetails{
-			Variant:        VariationSDKDefault,
-			Reason:         ReasonError,
-			ErrorCode:      ErrorCodeTargetingKeyMissing,
-			ErrorMessage:   keyError.Error(),
-			Metadata:       metadata,
-			MetadataShared: shared,
-		}
+		return flagContext.DefaultSdkValue, f.failedAnswer(ErrorCodeTargetingKeyMissing, keyError)
 	}
 
 	if flag.IsDisable() || flag.isExperimentationOver(evaluationDate) {
@@ -155,17 +146,7 @@ func (f *InternalFlag) Value(
 
 	variationSelection, err := flag.selectVariation(svc, flagName, key, evaluationCtx, &flagContext)
 	if err != nil {
-		metadata, shared := flag.baseMetadata()
-
-		return flagContext.DefaultSdkValue,
-			ResolutionDetails{
-				Variant:        VariationSDKDefault,
-				Reason:         ReasonError,
-				ErrorCode:      ErrorFlagConfiguration,
-				ErrorMessage:   err.Error(),
-				Metadata:       metadata,
-				MetadataShared: shared,
-			}
+		return flagContext.DefaultSdkValue, flag.failedAnswer(ErrorFlagConfiguration, err)
 	}
 
 	value := flag.GetVariationValue(variationSelection.name)
@@ -742,6 +723,21 @@ func (f *InternalFlag) detachedMetadata() map[string]any {
 // are returned as they are. The value a flag returns is the one stored in the cache, shared by every evaluation.
 func CloneValue(val any) any {
 	return cloneVariationValue(val)
+}
+
+// failedAnswer is the answer of the flag when the evaluation failed with the error: the default value, the error
+// reason and the base metadata of the flag.
+func (f *InternalFlag) failedAnswer(code ErrorCode, err error) ResolutionDetails {
+	metadata, shared := f.baseMetadata()
+
+	return ResolutionDetails{
+		Variant:        VariationSDKDefault,
+		Reason:         ReasonError,
+		ErrorCode:      code,
+		ErrorMessage:   err.Error(),
+		Metadata:       metadata,
+		MetadataShared: shared,
+	}
 }
 
 // CloneSharedMetadata returns a copy of the metadata that a flag shares with its answers (see
