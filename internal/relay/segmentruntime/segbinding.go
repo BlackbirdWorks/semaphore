@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -60,11 +59,9 @@ type segBinding struct {
 	// lastOK is, for each holder, the time (of the loop) of its last refresh that worked.
 	lastOK     map[string]time.Time
 	connection string
-	// lookupID is the identity of the lookup definitions together.
-	lookupID  string
-	snapshots []string
-	lookups   []string
-	next      atomic.Int64 // unix nanoseconds of the next poll
+	snapshots  []string
+	lookups    []string
+	next       atomic.Int64 // unix nanoseconds of the next poll
 	// lookupNext and snapNext are the next version read of the lookups and the next refresh of the snapshot sets.
 	lookupNext atomic.Int64
 	snapNext   atomic.Int64
@@ -103,16 +100,16 @@ type carriedHolder struct {
 	id     string
 }
 
+// carriedLookup is the resolver of the lookup segments of a connection. The next generation keeps it and swaps, for
+// each segment, the object of the segment (its cache, breaker and version) when the definition of the segment changed.
 type carriedLookup struct {
-	res       *resolver.Resolver
-	versioner segment.Versioner
-	id        string
-	versioned bool
+	res *resolver.Resolver
 }
 
 // defIdentity is what a binding needs to serve a definition the same way: everything of the definition except its name
-// and its failure policy (the catalog applies that one). The lru never counts, and for a snapshot definition the
-// interval of the version does not either: the interval is the one of the binding.
+// and its failure policy (the catalog applies that one). The lru counts: a lookup segment whose definition changed in
+// any field, its lru included, is a new object with an empty cache. For a snapshot definition the interval of the
+// version does not count: the interval is the one of the binding.
 func defIdentity(def *flagspec.SegmentDefinition) string {
 	same := *def
 	same.Name, same.OnError = "", ""
@@ -122,10 +119,6 @@ func defIdentity(def *flagspec.SegmentDefinition) string {
 	if same.Layout == "" {
 		same.Layout = string(segment.LayoutSet) // an omitted layout is the set layout
 	}
-
-	// the lru does not count: a snapshot has no cache, and a changed lru of a lookup is applied to the resolver that
-	// the binding carries over (see [resolver.Resolver.Reconfigure]), which rebuilds the cache of that segment alone
-	same.LRU = nil
 
 	if isSnapshot(def) {
 		if same.Version != nil {
@@ -169,9 +162,7 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 		}
 
 		if _, still := keys[key]; still && held.b.res != nil {
-			out.lookups[key] = carriedLookup{
-				res: held.b.res, versioner: held.b.versioner, id: held.b.lookupID, versioned: held.b.versioned,
-			}
+			out.lookups[key] = carriedLookup{res: held.b.res}
 		}
 	}
 
@@ -299,7 +290,6 @@ func (e *Env) bindObject(
 	}
 	values := map[string]string{}
 	reuse := map[string]*snapshot.Holder{}
-	lookupIDs := make([]string, 0, len(defs))
 
 	for _, def := range defs {
 		bounds = append(bounds, BoundDefinition{
@@ -325,9 +315,8 @@ func (e *Env) bindObject(
 			continue
 		}
 
-		lookupIDs = append(lookupIDs, def.Name+"="+id)
-
 		opts := e.tuning(def.LRU)
+		opts.Identity = id
 		// a segment without a cache has no entries that a version could invalidate: its version key is not read
 		opts.Versioned = versionKey(def) != "" && !opts.NoCache
 		segs[def.Name] = opts
@@ -347,9 +336,6 @@ func (e *Env) bindObject(
 	if err != nil {
 		return nil, fmt.Errorf("bind the segments of connection %q: %w", key.connection, err)
 	}
-
-	slices.Sort(lookupIDs)
-	out.lookupID = strings.Join(lookupIDs, "\n")
 
 	slices.Sort(out.lookups)
 	slices.Sort(out.snapshots)
@@ -371,8 +357,8 @@ func (b *segBinding) build(
 ) {
 	switch {
 	case len(segs) == 0:
-	case take.lookup.res != nil && take.lookup.id == b.lookupID:
-		b.reuseResolver(key, segs, values, take.lookup)
+	case take.lookup.res != nil:
+		b.reuseResolver(binding, key, segs, values, take.lookup)
 	default:
 		b.openResolver(env, binding, key, segs, values)
 	}
@@ -409,12 +395,18 @@ func (b *segBinding) build(
 	b.snapshots = served
 }
 
-// reuseResolver keeps the resolver of the previous generation, with its caches, and applies the lru settings of the
-// definitions to it: the cache of a segment whose settings changed starts empty, the others keep their entries.
+// reuseResolver keeps the resolver of the previous generation and gives it the segments of this one: a segment whose
+// definition did not change keeps its object (cache, breaker, version), one that changed or is new gets a new one, and
+// one that is gone is dropped (see [resolver.Resolver.PrepareReconfigure]). Nothing is changed here: the swap is
+// applied when the generation is committed, so that a generation that is never used leaves the running one as it is.
 func (b *segBinding) reuseResolver(
-	key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string, prev carriedLookup,
+	binding *Binding,
+	key bindKey,
+	segs map[string]resolver.SegmentOptions,
+	values map[string]string,
+	prev carriedLookup,
 ) {
-	reconfigure, err := prev.res.PrepareReconfigure(segs)
+	reconfigure, err := prev.res.PrepareReconfigure(binding.Provider, segs)
 	if err != nil {
 		b.refuseLookups(key, err)
 
@@ -429,7 +421,8 @@ func (b *segBinding) reuseResolver(
 		}
 	}
 
-	b.res, b.versioner, b.versioned = prev.res, prev.versioner, prev.versioned
+	b.res, b.versioner = prev.res, binding.Versioner
+	b.versioned = b.versioned && binding.Versioner != nil
 }
 
 // openResolver builds the resolver of the lookups of the binding.

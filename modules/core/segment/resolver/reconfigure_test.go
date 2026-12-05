@@ -13,6 +13,18 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
+// reconfigure applies a new set of segments at once.
+func reconfigure(res *resolver.Resolver, next map[string]resolver.SegmentOptions) error {
+	apply, err := res.PrepareReconfigure(nil, next)
+	if err != nil {
+		return err
+	}
+
+	apply()
+
+	return nil
+}
+
 func TestResolver_Reconfigure(t *testing.T) {
 	t.Parallel()
 
@@ -72,7 +84,7 @@ func TestResolver_Reconfigure(t *testing.T) {
 			warm := []segment.Lookup{lk(segBeta, idAlice), lk(segGamma, idAlice)}
 			require.NoError(t, res.Contains(context.Background(), warm))
 
-			require.ErrorIs(t, res.Reconfigure(tt.next), tt.wantErr)
+			require.ErrorIs(t, reconfigure(res, tt.next), tt.wantErr)
 
 			status := res.Status().Segments
 			assert.Equal(t, tt.wantBeta, status[segBeta].Entries)
@@ -173,7 +185,7 @@ func TestResolver_Reconfigure_KeepsTheBreakerOfAnUntouchedSegment(t *testing.T) 
 	next := map[string]resolver.SegmentOptions{
 		segBeta: {BreakerFailures: 1, NoCache: true}, segGamma: {BreakerFailures: 2, NoCache: true},
 	}
-	require.NoError(t, res.Reconfigure(next))
+	require.NoError(t, reconfigure(res, next))
 
 	status := res.Status().Segments
 	assert.Equal(t, resolver.BreakerOpen, status[segBeta].Breaker, "an untouched segment keeps its open breaker")
@@ -191,7 +203,7 @@ func TestResolver_PrepareReconfigure_ChangesNothingUntilApplied(t *testing.T) {
 
 	require.NoError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
 
-	apply, err := res.PrepareReconfigure(map[string]resolver.SegmentOptions{segBeta: {TTL: time.Hour}})
+	apply, err := res.PrepareReconfigure(nil, map[string]resolver.SegmentOptions{segBeta: {TTL: time.Hour}})
 	require.NoError(t, err)
 
 	before := res.Status().Segments[segBeta]

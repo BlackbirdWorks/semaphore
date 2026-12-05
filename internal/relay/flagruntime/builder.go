@@ -90,6 +90,8 @@ type Builder struct {
 	flags refCache[*parsedFlags]
 	docs  refCache[*parsedDoc]
 	opts  BuilderOptions
+	// committedGeneration is the generation of the last candidate that was committed.
+	committedGeneration uint64
 }
 
 // NewBuilder returns a Builder that validates flags with svc, which the caller owns.
@@ -111,8 +113,18 @@ func NewBuilder(svc *flagdef.Service, opts BuilderOptions) *Builder {
 func (b *Builder) CachedParses() int { return b.flags.len() + b.docs.len() }
 
 // Commit makes a candidate the base of the next build: the parse caches drop what the content no longer
-// references. A candidate that was not stored must not be committed.
+// references, and the dynamic segments swap in the objects of the candidate (a cache of a changed segment starts
+// empty, the others are kept). A candidate that was not stored must not be committed.
+//
+// The newest state wins: the engine builds and commits one generation at a time, in order, and a candidate of an older
+// generation than the last one committed would put the running state back, so it is ignored.
 func (b *Builder) Commit(built *Built) {
+	if built.Runtime.Generation < b.committedGeneration {
+		return
+	}
+
+	b.committedGeneration = built.Runtime.Generation
+
 	b.flags.apply(built.flagSet, built.incF, built.decF)
 	b.docs.apply(built.docSet, built.incD, built.decD)
 	b.cur = built.next

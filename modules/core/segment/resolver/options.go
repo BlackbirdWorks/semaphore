@@ -69,6 +69,9 @@ type SegmentOptions struct {
 	NoCache bool
 	// NoBreaker turns the breaker of the segment off.
 	NoBreaker bool
+	// Identity says what the segment is (its definition). A segment that is reconfigured with another Identity is a new
+	// object: an empty cache, a new breaker, no version. Empty is the same identity for every call.
+	Identity string
 	// Versioned makes [Resolver.RefreshVersions] ask for the version of the segment. Without it the segment has no
 	// version and only the time-to-live applies.
 	Versioned bool
