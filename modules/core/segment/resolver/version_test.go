@@ -295,3 +295,45 @@ func TestRefreshVersionsIsAdmittedLikeALookup(t *testing.T) {
 	require.NoError(t, got)
 	require.NoError(t, res.Shutdown(context.Background()), "nothing in flight any more")
 }
+
+// heldVersions is a versioner whose read waits for the test and answers a fixed token.
+type heldVersions struct {
+	entered chan struct{}
+	release chan struct{}
+	token   string
+}
+
+func (h heldVersions) Version(context.Context, string) (string, error) {
+	h.entered <- struct{}{}
+
+	<-h.release
+
+	return h.token, nil
+}
+
+// A version that was read for the definition of a segment before a reload is not installed on the object that the
+// reload made: the new object has no version until a read that started after it.
+func TestRefreshVersionsDropsATokenReadForAReplacedObject(t *testing.T) {
+	t.Parallel()
+
+	res := newResolver(t, segmenttest.NewMemorySource(nil), &resolver.Options{
+		Segments: map[string]resolver.SegmentOptions{segAlphaName: {Versioned: true, Identity: "old"}},
+	})
+	held := heldVersions{entered: make(chan struct{}), release: make(chan struct{}), token: "OLD"}
+	done := make(chan error, 1)
+
+	go func() { done <- res.RefreshVersions(context.Background(), held) }()
+
+	<-held.entered // the read of the old definition is in the store
+
+	apply, err := res.PrepareReconfigure(nil, map[string]resolver.SegmentOptions{
+		segAlphaName: {Versioned: true, Identity: "new"},
+	})
+	require.NoError(t, err)
+	apply()
+
+	close(held.release)
+	require.NoError(t, <-done)
+
+	assert.Empty(t, res.Status().Segments[segAlphaName].Version, "the token of the old definition is dropped")
+}

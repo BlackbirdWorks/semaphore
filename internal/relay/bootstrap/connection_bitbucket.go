@@ -14,13 +14,13 @@ type BitbucketConnection struct {
 	TLS      *HTTPTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *HTTPTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
 
-	Type string `json:"type" jsonschema:"enum=bitbucket" yaml:"type"`
+	Type string `json:"type" jsonschema:"enum=bitbucket" validate:"-" yaml:"type"`
 	// RepositorySlug is the repository: workspace/repo.
-	RepositorySlug string `json:"repositorySlug,omitempty" yaml:"repositorySlug,omitempty"`
+	RepositorySlug string `json:"repositorySlug,omitempty" validate:"-" yaml:"repositorySlug,omitempty"`
 	// Branch is the branch, tag or commit that is read. Default main.
-	Branch string `json:"branch,omitempty" jsonschema:"default=main" yaml:"branch,omitempty"`
+	Branch string `json:"branch,omitempty" jsonschema:"default=main" validate:"-" yaml:"branch,omitempty"`
 	// Endpoint is the API address, without /2.0. Default https://api.bitbucket.org. https, or http for a loopback host.
-	Endpoint string `json:"endpoint,omitempty" yaml:"endpoint,omitempty"`
+	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
 	// BitbucketToken is the access token, as a secret reference: a repository or workspace access token with read
 	// access to the repository. Without it only public repositories can be read.
 	BitbucketToken Secret `json:"bitbucketToken,omitzero" yaml:"bitbucketToken,omitempty"`
@@ -39,6 +39,6 @@ func (b *BitbucketConnection) validate(val *validator, path string) {
 		val.failf(path+".repositorySlug", ErrInvalidValue, "expected workspace/repo")
 	}
 
-	validateAPIConnection(val, path, b.Endpoint, b.TLS, b.Timeouts)
-	val.secret(path+".bitbucketToken", b.BitbucketToken)
+	validateAPIConnection(val, path, b.Endpoint, b.Timeouts)
+	val.tagged(path, b)
 }

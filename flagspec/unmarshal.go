@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"io"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -303,7 +304,12 @@ func (w *walker) fieldsOf(typ reflect.Type) map[string]reflect.Type {
 	fields := make(map[string]reflect.Type, typ.NumField())
 
 	for field := range typ.Fields() {
-		if name, _, _ := strings.Cut(field.Tag.Get("yaml"), ","); name != "" && name != "-" {
+		name, options, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+
+		switch {
+		case options == "inline" && field.Type.Kind() == reflect.Struct:
+			maps.Copy(fields, w.fieldsOf(field.Type)) // the keys of an embedded struct are keys of this one
+		case name != "" && name != "-":
 			fields[name] = field.Type
 		}
 	}
@@ -580,6 +586,13 @@ func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, err
 	}
 }
 
+// strictKeys reports the types whose unknown key is an error and no warning: the mapping of lru is new, so that a
+// misspelled key (or the old cache key next to it) cannot silently lose a limit. The rest of the file stays forward
+// compatible.
+func strictKeys(typ reflect.Type) bool {
+	return typ == reflect.TypeFor[SegmentLRU]() || typ == reflect.TypeFor[LRUSettings]()
+}
+
 func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, depth int) error {
 	if node.Kind != yaml.MappingNode {
 		return w.fail(path, node, "expected a mapping")
@@ -603,6 +616,8 @@ func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, 
 			err = w.walk(child, item.value, typ.Elem(), depth+1)
 		} else if fieldType, known := fields[item.key]; known {
 			err = w.walk(child, item.value, fieldType, depth+1)
+		} else if strictKeys(typ) {
+			err = w.fail(child, item.value, "unknown key")
 		} else {
 			w.unknown = append(w.unknown, child.String())
 		}
@@ -617,9 +632,25 @@ func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, 
 	return nil
 }
 
+// walkDuration checks a [Duration]: a string such as "30s", above zero.
+func (w *walker) walkDuration(path *pathElem, node *yaml.Node) error {
+	var duration Duration
+
+	err := duration.UnmarshalYAML(node)
+	if err != nil {
+		return w.fail(path, node, err.Error())
+	}
+
+	return nil
+}
+
 func (w *walker) walkScalar(path *pathElem, node *yaml.Node, typ reflect.Type) error {
 	if node.Kind != yaml.ScalarNode {
 		return w.fail(path, node, "expected a scalar value")
+	}
+
+	if typ == reflect.TypeFor[Duration]() {
+		return w.walkDuration(path, node)
 	}
 
 	switch typ.Kind() { //nolint:exhaustive // the other kinds are not part of the format

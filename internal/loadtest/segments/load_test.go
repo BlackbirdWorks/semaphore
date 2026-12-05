@@ -30,8 +30,7 @@ const (
 	segmentsMax = 8
 	workers     = 16
 	warmPool    = 100
-	loadResolve = "segments:\n  resolver:\n    callTimeout: 5s\n" +
-		"    default: {ttl: 5m, negativeTtl: 5m, maxEntries: 200000}\n"
+	loadResolve = "segments:\n  lru: {ttl: 5m, negativeTtl: 5m, maxEntries: 200000}\n  resolver:\n    callTimeout: 5s\n"
 	oneSnapshot = "  - {name: s0, connection: audiences, mode: snapshot, key: set0, " +
 		"version: {key: set0-version, interval: 1s}}\n"
 	loadConn    = "forceSingleClient: true, lookupTimeout: 1s, timeouts: {connect: 1s, io: 30s}"

@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
 // maxDepth bounds the nesting the loader follows, so a hostile document cannot exhaust the stack.
@@ -147,6 +149,12 @@ func (w *walker) leaf(path string, node *yaml.Node, t reflect.Type) {
 
 	err := node.Decode(reflect.New(t).Interface())
 	if err == nil {
+		return
+	}
+
+	if errors.Is(err, flagspec.ErrInvalidDuration) {
+		w.failf(path, node.Line, ErrInvalidDuration, "%s", flagspec.ErrInvalidDuration.Error())
+
 		return
 	}
 

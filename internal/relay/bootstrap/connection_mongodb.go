@@ -22,12 +22,12 @@ type MongoDBConnection struct {
 	// Watch turns the change stream on the database on (the default) or off. With it a change of a collection is read
 	// at once; the polling of the flag sources stays the safety net either way. It needs a replica set (or Atlas) and
 	// the changeStream privilege; a standalone server is one warning and the polling alone.
-	Watch *bool  `json:"watch,omitempty" jsonschema:"default=true" yaml:"watch,omitempty"`
-	Type  string `json:"type"            jsonschema:"enum=mongodb" yaml:"type"`
+	Watch *bool  `json:"watch,omitempty" jsonschema:"default=true" validate:"-" yaml:"watch,omitempty"`
+	Type  string `json:"type"            jsonschema:"enum=mongodb" validate:"-" yaml:"type"`
 	// Database is the database that holds the collections.
-	Database string `json:"database,omitempty" yaml:"database,omitempty"`
+	Database string `json:"database,omitempty" validate:"-" yaml:"database,omitempty"`
 	// URI is the connection string, as a secret reference: it holds the user and the password.
-	URI Secret `json:"uri,omitzero" yaml:"uri,omitempty"`
+	URI Secret `json:"uri,omitzero" validate:"required" yaml:"uri,omitempty"`
 }
 
 // WatchEnabled tells whether the change stream runs: on unless watch is set to false.
@@ -47,23 +47,13 @@ func (m *MongoDBConnection) applyDefaults() {
 
 // validate checks the connection at the path.
 func (m *MongoDBConnection) validate(val *validator, path string) {
-	val.require(path+".uri", m.URI.IsSet(), "")
-	val.secret(path+".uri", m.URI)
+	val.tagged(path, m)
 
 	switch {
 	case m.Database == "":
 		val.fail(path+".database", ErrMissingValue)
 	case !storekit.ValidMongoDatabase(m.Database):
 		val.failf(path+".database", ErrInvalidValue, "expected a MongoDB database name")
-	}
-
-	if m.TLS != nil {
-		val.oneOf(path+".tls.minVersion", m.TLS.MinVersion, TLSVersion12, TLSVersion13)
-	}
-
-	if m.Timeouts != nil && m.Timeouts.Request != nil &&
-		*m.Timeouts.Request > Duration(storekit.MaxCloudRequestTimeout) {
-		val.failf(path+".timeouts.request", ErrInvalidValue, "expected at most %s", storekit.MaxCloudRequestTimeout)
 	}
 }
 

@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -19,6 +18,9 @@ import (
 
 // A dynamic segment in the lookup mode is served: the members of the store target, the answer of a healthy store
 // carries no status, a store that fails answers not a member with STORE_ERROR, and the flag is never cacheable.
+// uncachedDoc is the lookup segment of lookupDoc with no cache: a second call goes to the store.
+const uncachedDoc = lookupDoc + "    lru: {enabled: false}\n"
+
 func TestDynamicSegmentIsServed(t *testing.T) {
 	t.Parallel()
 
@@ -120,13 +122,8 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 
 			// no cache: a second call to the store would show, where a cached answer would hide it
-			noCache := true
-			env := &segmentruntime.Env{
-				Binder: &memBinder{source: source}, Resolver: &bootstrap.SegmentResolver{
-					Default: bootstrap.SegmentTuning{NoCache: &noCache},
-				},
-			}
-			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc)).Runtime.FlagSets["a"]
+			env := &segmentruntime.Env{Binder: &memBinder{source: source}}
+			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, uncachedDoc)).Runtime.FlagSets["a"]
 
 			assert.Equal(t, true, tt.run(set))
 			assert.Equal(t, tt.wantCalls, source.Calls(segmenttest.OpContains))
@@ -152,7 +149,7 @@ func TestSegmentViewFollowsTheFlagSet(t *testing.T) {
 	assert.Same(t, first.Runtime.FlagSets["a"].Segments.View, same.Runtime.FlagSets["a"].Segments.View)
 	assert.Equal(t, int32(1), binder.binds.Load(), "an unchanged flag set binds nothing")
 
-	changed := viewContent(t, lookupDoc+"    cache: {ttl: 1m}\n")
+	changed := viewContent(t, lookupDoc+"    lru: {ttl: 1m}\n")
 	changed.Generation = 3
 	other := buildAndCommit(t, builder, changed)
 
@@ -193,13 +190,8 @@ func TestPrefetchReadsTheEnrichedAttributes(t *testing.T) {
 			t.Parallel()
 
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
-			noCache := true
-			env := &segmentruntime.Env{
-				Binder: &memBinder{source: source}, Resolver: &bootstrap.SegmentResolver{
-					Default: bootstrap.SegmentTuning{NoCache: &noCache},
-				},
-			}
-			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, lookupDoc)).Runtime.FlagSets["a"]
+			env := &segmentruntime.Env{Binder: &memBinder{source: source}}
+			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, uncachedDoc)).Runtime.FlagSets["a"]
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 				EvaluationContextEnrichment: tt.enrich,
 			})

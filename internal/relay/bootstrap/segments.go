@@ -1,6 +1,10 @@
 package bootstrap
 
-import "time"
+import (
+	"time"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
+)
 
 // The defaults of the segment resolver and of the segment stores. They are the defaults of
 // modules/core/segment/resolver and of the segment providers (a test pins them).
@@ -30,48 +34,43 @@ const (
 type Segments struct {
 	// WaitForStores makes /readyz wait for the first dial outcome (connected or failed) of every segment store that the
 	// served generation needs. Default true. False makes the relay ready as soon as a generation is applied.
-	WaitForStores *bool           `json:"waitForStores,omitempty" yaml:"waitForStores,omitempty"`
-	Resolver      SegmentResolver `json:"resolver,omitzero"       yaml:"resolver"`
+	WaitForStores *bool `json:"waitForStores,omitempty" validate:"-" yaml:"waitForStores,omitempty"`
+	// LRU is the cache of the lookup segments: the settings every segment starts from (a segment overrides them in its
+	// segments file). Settings only: a segment can turn its cache off with `enabled: false`, the bootstrap file cannot.
+	LRU      flagspec.LRUSettings `json:"lru,omitzero"      validate:"-"    yaml:"lru"`
+	Resolver SegmentResolver      `json:"resolver,omitzero" yaml:"resolver"`
 }
 
 // SegmentResolver is the settings of the resolver that sits in front of the stores.
 type SegmentResolver struct {
 	// CallTimeout bounds the shared call to a store. Default 2s.
-	CallTimeout *Duration `json:"callTimeout,omitempty" yaml:"callTimeout,omitempty"`
+	CallTimeout *Duration `json:"callTimeout,omitempty" validate:"-" yaml:"callTimeout,omitempty"`
 	// ShutdownGrace bounds how long the old resolver may take to stop after a reload. Default 5s.
-	ShutdownGrace *Duration `json:"shutdownGrace,omitempty" yaml:"shutdownGrace,omitempty"`
+	ShutdownGrace *Duration `json:"shutdownGrace,omitempty" validate:"-" yaml:"shutdownGrace,omitempty"`
 	// MaxOverdue is the number of overdue store calls from which no new call starts. Default 8.
-	MaxOverdue *int `json:"maxOverdue,omitempty" jsonschema:"minimum=1" yaml:"maxOverdue,omitempty"`
+	MaxOverdue *int `json:"maxOverdue,omitempty" validate:"omitempty,min=1" yaml:"maxOverdue,omitempty"`
 	// MaxIDBytes is the longest id that is looked up. Default 512.
-	MaxIDBytes *int `json:"maxIdBytes,omitempty" jsonschema:"minimum=1" yaml:"maxIdBytes,omitempty"`
+	MaxIDBytes *int `json:"maxIdBytes,omitempty" validate:"omitempty,min=1" yaml:"maxIdBytes,omitempty"`
 	// Default is the cache and breaker settings of every segment.
 	Default SegmentTuning `json:"default,omitzero" yaml:"default"`
 }
 
-// SegmentTuning is the cache and breaker settings of the segments. An unset value takes the default.
+// SegmentTuning is the breaker settings of the segments. An unset value takes the default.
 type SegmentTuning struct {
-	// TTL is how long a member is cached. Default 30s.
-	TTL *Duration `json:"ttl,omitempty" yaml:"ttl,omitempty"`
-	// NegativeTTL is how long a non-member is cached. Default 5s.
-	NegativeTTL *Duration `json:"negativeTtl,omitempty" yaml:"negativeTtl,omitempty"`
 	// BreakerCooldown is how long the breaker stays open. Default 10s.
-	BreakerCooldown *Duration `json:"breakerCooldown,omitempty" yaml:"breakerCooldown,omitempty"`
-	// MaxEntries bounds the cache of a segment. Default 10000.
-	MaxEntries *int `json:"maxEntries,omitempty" jsonschema:"minimum=1" yaml:"maxEntries,omitempty"`
-	// Shards is the number of locks of the cache. Default 16.
-	Shards *int `json:"shards,omitempty" jsonschema:"minimum=1" yaml:"shards,omitempty"`
+	BreakerCooldown *Duration `json:"breakerCooldown,omitempty" validate:"-" yaml:"breakerCooldown,omitempty"`
 	// BreakerFailures is the number of consecutive failed calls that open the breaker. Default 5.
-	BreakerFailures *int `json:"breakerFailures,omitempty" jsonschema:"minimum=1" yaml:"breakerFailures,omitempty"`
-	// NoCache turns the cache off.
-	NoCache *bool `json:"noCache,omitempty" yaml:"noCache,omitempty"`
+	BreakerFailures *int `json:"breakerFailures,omitempty" validate:"omitempty,min=1" yaml:"breakerFailures,omitempty"`
 	// NoBreaker turns the breaker off.
-	NoBreaker *bool `json:"noBreaker,omitempty" yaml:"noBreaker,omitempty"`
+	NoBreaker *bool `json:"noBreaker,omitempty" validate:"-" yaml:"noBreaker,omitempty"`
 	// Normalize is none (default) or trimLower, applied to the ids before the cache and the store.
-	Normalize string `json:"normalize,omitempty" jsonschema:"enum=none,enum=trimLower" yaml:"normalize,omitempty"`
+	Normalize string `json:"normalize,omitempty" validate:"omitempty,oneof=none trimLower" yaml:"normalize,omitempty"`
 }
 
 func (s *Segments) applyDefaults() {
 	s.WaitForStores = orDefault(s.WaitForStores, true)
+
+	applyLRUDefaults(&s.LRU)
 
 	r := &s.Resolver
 	r.CallTimeout = orDefault(r.CallTimeout, Duration(DefaultSegmentCallTimeout))
@@ -84,14 +83,28 @@ func (s *Segments) applyDefaults() {
 		def.Normalize = NormalizeNone
 	}
 
-	def.TTL = orDefault(def.TTL, Duration(DefaultSegmentTTL))
-	def.NegativeTTL = orDefault(def.NegativeTTL, Duration(DefaultSegmentNegativeTTL))
 	def.BreakerCooldown = orDefault(def.BreakerCooldown, Duration(DefaultSegmentBreakerCooldown))
-	def.MaxEntries = orDefault(def.MaxEntries, DefaultSegmentMaxEntries)
-	def.Shards = orDefault(def.Shards, DefaultSegmentShards)
 	def.BreakerFailures = orDefault(def.BreakerFailures, DefaultSegmentBreakerFailures)
-	def.NoCache = orDefault(def.NoCache, false)
 	def.NoBreaker = orDefault(def.NoBreaker, false)
+}
+
+func applyLRUDefaults(lru *flagspec.LRUSettings) {
+	lru.TTL = orDefault(lru.TTL, flagspec.Duration(DefaultSegmentTTL))
+	lru.NegativeTTL = orDefault(lru.NegativeTTL, flagspec.Duration(DefaultSegmentNegativeTTL))
+	lru.MaxEntries = orDefault(lru.MaxEntries, DefaultSegmentMaxEntries)
+	lru.Shards = orDefault(lru.Shards, DefaultSegmentShards)
+}
+
+// EffectiveLRU is segments.lru with the defaults applied (the defaults alone when the file has no segments section).
+func (c *Config) EffectiveLRU() flagspec.LRUSettings {
+	var section Segments
+	if c.Segments != nil {
+		section = *c.Segments
+	}
+
+	section.applyDefaults()
+
+	return section.LRU
 }
 
 // EffectiveResolver is the settings of the segment resolver that the relay runs with: the segments section of the file

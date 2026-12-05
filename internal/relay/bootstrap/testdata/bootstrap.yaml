@@ -126,9 +126,10 @@ flagSets:
 cacheDir: /var/lib/semaphore
 segments:
   waitForStores: true
+  lru: {ttl: 30s, negativeTtl: 5s, maxEntries: 10000, shards: 16}
   resolver:
     callTimeout: 2s
     shutdownGrace: 5s
     maxOverdue: 8
     maxIdBytes: 512
-    default: {normalize: trimLower, ttl: 30s, negativeTtl: 5s, maxEntries: 10000, shards: 16, breakerFailures: 5, breakerCooldown: 10s}
+    default: {normalize: trimLower, breakerFailures: 5, breakerCooldown: 10s}

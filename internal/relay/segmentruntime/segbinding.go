@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -44,7 +43,11 @@ type segBinding struct {
 	tracing   tracing.Providers
 	versioner segment.Versioner
 	res       *resolver.Resolver
-	holders   map[string]*snapshot.Holder
+	// apply changes the carried resolver to the settings of this binding (the caches of the changed segments, the
+	// versions). It runs when the generation is committed: a generation that is built and not committed changes nothing
+	// of the resolver that the running one uses.
+	apply   func()
+	holders map[string]*snapshot.Holder
 	// ids is the identity of each definition that the binding serves, see [defIdentity]. The next generation of the
 	// object takes over what an unchanged identity built.
 	ids map[string]string
@@ -56,11 +59,9 @@ type segBinding struct {
 	// lastOK is, for each holder, the time (of the loop) of its last refresh that worked.
 	lastOK     map[string]time.Time
 	connection string
-	// lookupID is the identity of the lookup definitions together.
-	lookupID  string
-	snapshots []string
-	lookups   []string
-	next      atomic.Int64 // unix nanoseconds of the next poll
+	snapshots  []string
+	lookups    []string
+	next       atomic.Int64 // unix nanoseconds of the next poll
 	// lookupNext and snapNext are the next version read of the lookups and the next refresh of the snapshot sets.
 	lookupNext atomic.Int64
 	snapNext   atomic.Int64
@@ -99,16 +100,19 @@ type carriedHolder struct {
 	id     string
 }
 
+// carriedLookup is the resolver of the lookup segments of a connection. The next generation keeps it and swaps, for
+// each segment, the object of the segment (its cache, breaker and version) when the definition of the segment changed.
 type carriedLookup struct {
-	res       *resolver.Resolver
-	versioner segment.Versioner
-	id        string
-	versioned bool
+	res *resolver.Resolver
 }
 
 // defIdentity is what a binding needs to serve a definition the same way: everything of the definition except its name
-// and its failure policy (the catalog applies that one). For a snapshot definition the cache block and the interval of
-// the version do not count: a snapshot has no cache, and the interval is the one of the binding.
+// and its failure policy (the catalog applies that one). The definition is compared as it is written, with the
+// omitted mode, missing key and layout read as their defaults: a lookup segment whose definition changed in any field
+// (the connection, key, layout, missing key, each key of the version, the lru) is a new object with an empty cache,
+// breaker and version. That includes an lru that changes nothing: adding `lru: {}` or `lru: {ttl: 30s}` (the default)
+// is a change of the text and resets the object. For a snapshot definition the interval of the version does not
+// count: the interval is the one of the binding.
 func defIdentity(def *flagspec.SegmentDefinition) string {
 	same := *def
 	same.Name, same.OnError = "", ""
@@ -120,8 +124,6 @@ func defIdentity(def *flagspec.SegmentDefinition) string {
 	}
 
 	if isSnapshot(def) {
-		same.Cache = nil
-
 		if same.Version != nil {
 			version := *same.Version
 			version.Interval = ""
@@ -163,9 +165,7 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 		}
 
 		if _, still := keys[key]; still && held.b.res != nil {
-			out.lookups[key] = carriedLookup{
-				res: held.b.res, versioner: held.b.versioner, id: held.b.lookupID, versioned: held.b.versioned,
-			}
+			out.lookups[key] = carriedLookup{res: held.b.res}
 		}
 	}
 
@@ -228,6 +228,24 @@ func NewCache(
 	return cache
 }
 
+// Commit applies what the bindings built for this generation carry over from the running one (new settings of the
+// caches, the versions): the generation is now the running one. A binding that was never built has nothing to apply.
+func (c *Cache) Commit() {
+	if c == nil {
+		return
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	for _, held := range c.built {
+		if held.b != nil && held.b.apply != nil {
+			held.b.apply()
+			held.b.apply = nil
+		}
+	}
+}
+
 // binding returns the binding that serves the segment, built on first use. The segment is a served dynamic definition
 // of the object that the cache was made for.
 func (c *Cache) binding(name string) (*segBinding, error) {
@@ -275,7 +293,6 @@ func (e *Env) bindObject(
 	}
 	values := map[string]string{}
 	reuse := map[string]*snapshot.Holder{}
-	lookupIDs := make([]string, 0, len(defs))
 
 	for _, def := range defs {
 		bounds = append(bounds, BoundDefinition{
@@ -301,10 +318,10 @@ func (e *Env) bindObject(
 			continue
 		}
 
-		lookupIDs = append(lookupIDs, def.Name+"="+id)
-
-		opts := e.tuning(def.Cache)
-		opts.Versioned = versionKey(def) != ""
+		opts := e.tuning(def.LRU)
+		opts.Identity = id
+		// a segment without a cache has no entries that a version could invalidate: its version key is not read
+		opts.Versioned = versionKey(def) != "" && !opts.NoCache
 		segs[def.Name] = opts
 		out.lookups = append(out.lookups, def.Name)
 
@@ -322,9 +339,6 @@ func (e *Env) bindObject(
 	if err != nil {
 		return nil, fmt.Errorf("bind the segments of connection %q: %w", key.connection, err)
 	}
-
-	slices.Sort(lookupIDs)
-	out.lookupID = strings.Join(lookupIDs, "\n")
 
 	slices.Sort(out.lookups)
 	slices.Sort(out.snapshots)
@@ -344,28 +358,12 @@ func (b *segBinding) build(
 	env *Env, binding *Binding, key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string,
 	take *buildCarry,
 ) {
-	if len(segs) > 0 && take.lookup.res != nil && take.lookup.id == b.lookupID {
-		b.res, b.versioner, b.versioned = take.lookup.res, take.lookup.versioner, take.lookup.versioned
-	} else if len(segs) > 0 {
-		opts := env.options(key.connection)
-		opts.Segments = segs
-
-		res, err := resolver.New(binding.Provider, opts)
-		if err != nil {
-			// the lookups of the connection are refused; its snapshot definitions are served on their own
-			for _, name := range b.lookups {
-				b.refused[name] = fmt.Errorf("the resolver of connection %q: %w", key.connection, err)
-			}
-
-			b.versioned = false
-		} else {
-			for name, value := range values {
-				res.SetVersion(name, value)
-			}
-
-			b.res, b.versioner = res, binding.Versioner
-			b.versioned = b.versioned && binding.Versioner != nil
-		}
+	switch {
+	case len(segs) == 0:
+	case take.lookup.res != nil:
+		b.reuseResolver(binding, key, segs, values, take.lookup)
+	default:
+		b.openResolver(env, binding, key, segs, values)
 	}
 
 	b.lastClass = map[string]snapshot.Class{}
@@ -398,6 +396,67 @@ func (b *segBinding) build(
 	}
 
 	b.snapshots = served
+}
+
+// reuseResolver keeps the resolver of the previous generation and gives it the segments of this one: a segment whose
+// definition did not change keeps its object (cache, breaker, version), one that changed or is new gets a new one, and
+// one that is gone is dropped (see [resolver.Resolver.PrepareReconfigure]). Nothing is changed here: the swap is
+// applied when the generation is committed, so that a generation that is never used leaves the running one as it is.
+func (b *segBinding) reuseResolver(
+	binding *Binding,
+	key bindKey,
+	segs map[string]resolver.SegmentOptions,
+	values map[string]string,
+	prev carriedLookup,
+) {
+	reconfigure, err := prev.res.PrepareReconfigure(binding.Provider, segs)
+	if err != nil {
+		b.refuseLookups(key, err)
+
+		return
+	}
+
+	b.apply = func() {
+		reconfigure()
+
+		for name, value := range values {
+			prev.res.SetVersion(name, value)
+		}
+	}
+
+	b.res, b.versioner = prev.res, binding.Versioner
+	b.versioned = b.versioned && binding.Versioner != nil
+}
+
+// openResolver builds the resolver of the lookups of the binding.
+func (b *segBinding) openResolver(
+	env *Env, binding *Binding, key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string,
+) {
+	opts := env.options(key.connection)
+	opts.Segments = segs
+
+	res, err := resolver.New(binding.Provider, opts)
+	if err != nil {
+		b.refuseLookups(key, err)
+
+		return
+	}
+
+	for name, value := range values {
+		res.SetVersion(name, value)
+	}
+
+	b.res, b.versioner = res, binding.Versioner
+	b.versioned = b.versioned && binding.Versioner != nil
+}
+
+// refuseLookups refuses the lookups of the connection; its snapshot definitions are served on their own.
+func (b *segBinding) refuseLookups(key bindKey, err error) {
+	for _, name := range b.lookups {
+		b.refused[name] = fmt.Errorf("the resolver of connection %q: %w", key.connection, err)
+	}
+
+	b.versioned = false
 }
 
 func minInterval(cur, other time.Duration) time.Duration {
@@ -505,30 +564,12 @@ func (e *pollEnv) alive() {
 	}
 }
 
-// poll reads the version keys and refreshes the holders, then schedules the next poll at the earliest deadline of what
+// poll refreshes the holders and reads the version keys, then schedules the next poll at the earliest deadline of what
 // it serves. Each holder has a deadline of its own ([DefaultPullTimeout]): a slow set cannot starve the next one, and
 // a pull may take longer than the interval. The failures are the ones that are new: a holder that fails the same way
 // as at the last poll is not reported again. Only the end of ctx stops the poll before the last holder.
 func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []error {
 	var errs []error
-
-	if b.versioned && b.res != nil && now.UnixNano() >= b.lookupNext.Load() {
-		env.alive()
-
-		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, versionOperation)
-		pass := span.SpanContext()
-		call, cancel := context.WithTimeout(spanCtx, b.lookupInterval)
-		err := b.res.RefreshVersions(call, b.versioner)
-
-		cancel()
-		b.endSpan(ctx, span, err)
-
-		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
-
-		if err != nil {
-			errs = append(errs, &passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass})
-		}
-	}
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
 		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
@@ -542,6 +583,29 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 		}
 
 		b.snapNext.Store(now.Add(b.snapInterval).UnixNano())
+	}
+
+	if b.versioned && b.res != nil && now.UnixNano() >= b.lookupNext.Load() {
+		env.alive()
+
+		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, versionOperation)
+		pass := span.SpanContext()
+		// The interval says when the next read is due, not how long this one may take: each read is bound by the call
+		// timeout of the resolver (the one a request lookup gets), and this deadline only ends a pass that a store
+		// ignores. A read cut at the interval would time out on a store whose round trip reaches it, and the
+		// connection that the lookups share with it would fail those lookups too. The holders are refreshed first, so a
+		// slow read of a version never keeps a snapshot set of the connection waiting.
+		call, cancel := context.WithTimeout(spanCtx, b.pullTimeout)
+		err := b.res.RefreshVersions(call, b.versioner)
+
+		cancel()
+		b.endSpan(ctx, span, err)
+
+		b.lookupNext.Store(now.Add(b.lookupInterval).UnixNano())
+
+		if err != nil {
+			errs = append(errs, &passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass})
+		}
 	}
 
 	// wake at the earliest pending deadline of the lookups and of the snapshot sets, and sooner for a set not loaded yet

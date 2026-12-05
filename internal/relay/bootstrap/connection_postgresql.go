@@ -8,11 +8,11 @@ import (
 // the one that GO Feature Flag uses.
 type PostgreSQLColumns struct {
 	// FlagName holds the name of the flag. Defaults to flag_name.
-	FlagName string `json:"flagName,omitempty" yaml:"flagName,omitempty"`
+	FlagName string `json:"flagName,omitempty" validate:"-" yaml:"flagName,omitempty"`
 	// Flagset holds the flag set of the row. Defaults to flagset. It is read only for a key with a flag set.
-	Flagset string `json:"flagset,omitempty" yaml:"flagset,omitempty"`
+	Flagset string `json:"flagset,omitempty" validate:"-" yaml:"flagset,omitempty"`
 	// Config holds the JSON definition of the flag. Defaults to config.
-	Config string `json:"config,omitempty" yaml:"config,omitempty"`
+	Config string `json:"config,omitempty" validate:"-" yaml:"config,omitempty"`
 }
 
 // PostgreSQLConnection is a connection of type postgresql: a flag file is one table of one database, read with one
@@ -30,13 +30,13 @@ type PostgreSQLConnection struct {
 	// maxConnLifetimeJitter, maxConnIdleTime, healthCheckPeriod, connectTimeout) and the session parameters
 	// application_name, statement_timeout, lock_timeout and idle_in_transaction_session_timeout (runtimeParams). The
 	// decoding is strict and typed. See docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
+	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 	// Columns are the names of the columns of the tables.
 	Columns *PostgreSQLColumns `json:"columns,omitempty" yaml:"columns,omitempty"`
-	Type    string             `json:"type"              jsonschema:"enum=postgresql" yaml:"type"`
+	Type    string             `json:"type"              jsonschema:"enum=postgresql" validate:"-" yaml:"type"`
 	// URI is the connection string (a postgres:// URL or key=value pairs), as a secret reference: it holds the user and
 	// the password, and names the database.
-	URI Secret `json:"uri,omitzero" yaml:"uri,omitempty"`
+	URI Secret `json:"uri,omitzero" validate:"required" yaml:"uri,omitempty"`
 }
 
 func (p *PostgreSQLConnection) applyDefaults() {
@@ -53,8 +53,7 @@ func (p *PostgreSQLConnection) applyDefaults() {
 
 // validate checks the connection at the path.
 func (p *PostgreSQLConnection) validate(val *validator, path string) {
-	val.require(path+".uri", p.URI.IsSet(), "")
-	val.secret(path+".uri", p.URI)
+	val.tagged(path, p)
 
 	if p.Columns != nil {
 		for name, value := range map[string]string{
@@ -65,15 +64,6 @@ func (p *PostgreSQLConnection) validate(val *validator, path string) {
 					"expected a PostgreSQL name: not empty, no NUL, at most 63 bytes")
 			}
 		}
-	}
-
-	if p.TLS != nil {
-		val.oneOf(path+".tls.minVersion", p.TLS.MinVersion, TLSVersion12, TLSVersion13)
-	}
-
-	if p.Timeouts != nil && p.Timeouts.Request != nil &&
-		*p.Timeouts.Request > Duration(storekit.MaxCloudRequestTimeout) {
-		val.failf(path+".timeouts.request", ErrInvalidValue, "expected at most %s", storekit.MaxCloudRequestTimeout)
 	}
 }
 

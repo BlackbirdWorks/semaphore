@@ -128,6 +128,10 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 			oldMaster, err := dep.MasterAddr(ctx)
 			require.NoError(t, err)
 
+			// the replica is frozen and counted down by every sentinel before the master stops, so no promotion can happen
+			// while the lookup below runs: the window "no master" is held open, not raced
+			dep.FreezeReplica(t)
+
 			stopped := time.Now()
 
 			dep.StopMaster(t)
@@ -137,6 +141,12 @@ func TestSentinel_SegmentsAndFailover_Docker(t *testing.T) {
 			assert.NotContains(t, err.Error(), sentinelData)
 			assert.NotContains(t, err.Error(), sentinelPassword)
 
+			current, err := dep.MasterAddr(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, oldMaster, current, "no replica could be promoted while the lookup failed")
+
+			// the replica runs again: the sentinels promote it
+			dep.ThawReplica(t)
 			dep.AwaitNewMaster(t, oldMaster)
 			t.Logf("%s: the sentinels promoted a replica after %s", tt.name, time.Since(stopped))
 			require.Eventually(t, func() bool {

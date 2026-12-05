@@ -3,5 +3,5 @@ kind: Segments
 segments:
   - name: churned
     connection: audiences
-    cache:
+    lru:
       ttl: 30s

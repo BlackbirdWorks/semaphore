@@ -656,7 +656,9 @@ func wantSegmentsV1() *flagspec.SegmentsDocument {
 				Layout:     segKeys,
 				MissingKey: flagspec.SegmentMissingUnknown,
 				Version:    &flagspec.SegmentVersion{Value: "2026-11-27"},
-				Cache:      &flagspec.SegmentCache{MaxEntries: 50000, TTL: "30s"},
+				LRU: &flagspec.SegmentLRU{
+					MaxEntries: new(50000), TTL: new(flagspec.Duration(30 * time.Second)),
+				},
 			},
 		},
 	}

@@ -28,19 +28,21 @@ type KafkaSettings struct {
 	Metadata *KafkaMetadata `json:"metadata,omitzero" yaml:"metadata,omitempty"`
 	Producer *KafkaProducer `json:"producer,omitzero" yaml:"producer,omitempty"`
 	// APIVersionsRequest is sarama `ApiVersionsRequest`.
-	APIVersionsRequest *bool `json:"apiVersionsRequest,omitempty" yaml:"apiVersionsRequest,omitempty"`
+	APIVersionsRequest *bool `json:"apiVersionsRequest,omitempty" validate:"-" yaml:"apiVersionsRequest,omitempty"`
 	// Topic is the topic the events are published to.
-	Topic string `json:"topic" yaml:"topic"`
+	Topic string `json:"topic" validate:"-" yaml:"topic"`
 	// Version is the Kafka version, such as 3.6.0 (sarama `Version`).
-	Version string `json:"version,omitempty" yaml:"version,omitempty"`
+	Version string `json:"version,omitempty" validate:"omitempty,kafkaversion" yaml:"version,omitempty"`
+
 	// ClientID is sarama `ClientID`.
-	ClientID string `json:"clientId,omitempty" yaml:"clientId,omitempty"`
+	ClientID string `json:"clientId,omitempty" validate:"-" yaml:"clientId,omitempty"`
 	// RackID is sarama `RackID`.
-	RackID string `json:"rackId,omitempty" yaml:"rackId,omitempty"`
+	RackID string `json:"rackId,omitempty" validate:"-" yaml:"rackId,omitempty"`
 	// Addresses are the bootstrap brokers, host:port.
-	Addresses []string `json:"addresses" yaml:"addresses"`
+	Addresses []string `json:"addresses" validate:"dive,excludes=@,hostport" yaml:"addresses"`
+
 	// ChannelBufferSize is sarama `ChannelBufferSize`.
-	ChannelBufferSize int `json:"channelBufferSize,omitzero" yaml:"channelBufferSize,omitempty"`
+	ChannelBufferSize int `json:"channelBufferSize,omitzero" validate:"min=0" yaml:"channelBufferSize,omitempty"`
 }
 
 // KafkaNet is sarama `Net`.
@@ -48,54 +50,62 @@ type KafkaNet struct {
 	TLS  *KafkaTLS  `json:"tls,omitzero"  yaml:"tls,omitempty"`
 	SASL *KafkaSASL `json:"sasl,omitzero" yaml:"sasl,omitempty"`
 	// DialTimeout, ReadTimeout, WriteTimeout and KeepAlive are the sarama fields of the same names.
-	DialTimeout  *Duration `json:"dialTimeout,omitempty"  yaml:"dialTimeout,omitempty"`
-	ReadTimeout  *Duration `json:"readTimeout,omitempty"  yaml:"readTimeout,omitempty"`
-	WriteTimeout *Duration `json:"writeTimeout,omitempty" yaml:"writeTimeout,omitempty"`
-	KeepAlive    *Duration `json:"keepAlive,omitempty"    yaml:"keepAlive,omitempty"`
+	DialTimeout  *Duration `json:"dialTimeout,omitempty"  validate:"-" yaml:"dialTimeout,omitempty"`
+	ReadTimeout  *Duration `json:"readTimeout,omitempty"  validate:"-" yaml:"readTimeout,omitempty"`
+	WriteTimeout *Duration `json:"writeTimeout,omitempty" validate:"-" yaml:"writeTimeout,omitempty"`
+	KeepAlive    *Duration `json:"keepAlive,omitempty"    validate:"-" yaml:"keepAlive,omitempty"`
 	// ResolveCanonicalBootstrapServers is the sarama field of the same name.
-	ResolveCanonicalBootstrapServers *bool `json:"resolveCanonicalBootstrapServers,omitempty" yaml:"resolveCanonicalBootstrapServers,omitempty"` //nolint:lll // struct tags can not be wrapped
+	ResolveCanonicalBootstrapServers *bool `json:"resolveCanonicalBootstrapServers,omitempty" validate:"-" yaml:"resolveCanonicalBootstrapServers,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxOpenRequests is sarama `MaxOpenRequests`.
-	MaxOpenRequests int `json:"maxOpenRequests,omitzero" yaml:"maxOpenRequests,omitempty"`
+	MaxOpenRequests int `json:"maxOpenRequests,omitzero" validate:"min=0" yaml:"maxOpenRequests,omitempty"`
 }
 
 // KafkaTLS is sarama `Net.TLS`. The certificates are files, read when the exporter is built.
 type KafkaTLS struct {
 	// Enable is sarama `Net.TLS.Enable`.
-	Enable *bool `json:"enable,omitempty" yaml:"enable,omitempty"`
+	Enable *bool `json:"enable,omitempty" validate:"-" yaml:"enable,omitempty"`
 	// InsecureSkipVerify is the field of the same name of the TLS configuration.
-	InsecureSkipVerify *bool `json:"insecureSkipVerify,omitempty" yaml:"insecureSkipVerify,omitempty"`
+	InsecureSkipVerify *bool `json:"insecureSkipVerify,omitempty" validate:"-" yaml:"insecureSkipVerify,omitempty"`
 	// ServerName is the field of the same name of the TLS configuration.
-	ServerName string `json:"serverName,omitempty" yaml:"serverName,omitempty"`
+	ServerName string `json:"serverName,omitempty" validate:"-" yaml:"serverName,omitempty"`
 	// CAFile is a PEM file of the authorities that sign the brokers (`RootCAs`).
-	CAFile string `json:"caFile,omitempty" yaml:"caFile,omitempty"`
+	CAFile string `json:"caFile,omitempty" validate:"-" yaml:"caFile,omitempty"`
 	// CertFile and KeyFile are the PEM files of the client certificate (`Certificates`).
-	CertFile string `json:"certFile,omitempty" yaml:"certFile,omitempty"`
-	KeyFile  string `json:"keyFile,omitempty"  yaml:"keyFile,omitempty"`
+	CertFile string `json:"certFile,omitempty" validate:"-" yaml:"certFile,omitempty"`
+	KeyFile  string `json:"keyFile,omitempty"  validate:"-" yaml:"keyFile,omitempty"`
 }
 
 // KafkaSASL is sarama `Net.SASL`. Password is `Net.SASL.Password`; Enable, Handshake, Mechanism (PLAIN when
 // empty), User, AuthIdentity, SCRAMAuthzID and Version are the fields of the same names.
 type KafkaSASL struct {
-	GSSAPI       *KafkaGSSAPI `json:"gssapi,omitzero"        yaml:"gssapi,omitempty"`
-	Enable       *bool        `json:"enable,omitempty"       yaml:"enable,omitempty"`
-	Handshake    *bool        `json:"handshake,omitempty"    yaml:"handshake,omitempty"`
-	Mechanism    string       `json:"mechanism,omitempty"    jsonschema:"enum=PLAIN,enum=SCRAM-SHA-256,enum=SCRAM-SHA-512,enum=GSSAPI" yaml:"mechanism,omitempty"` //nolint:lll // struct tags can not be wrapped
-	User         string       `json:"user,omitempty"         yaml:"user,omitempty"`
-	AuthIdentity string       `json:"authIdentity,omitempty" yaml:"authIdentity,omitempty"`
-	SCRAMAuthzID string       `json:"scramAuthzId,omitempty" yaml:"scramAuthzId,omitempty"`
-	Password     Secret       `json:"password,omitzero"      yaml:"password,omitempty"`
-	Version      int          `json:"version,omitzero"       yaml:"version,omitempty"`
+	GSSAPI *KafkaGSSAPI `json:"gssapi,omitzero" validate:"required_if=Mechanism GSSAPI" yaml:"gssapi,omitempty"`
+
+	Enable    *bool `json:"enable,omitempty"    validate:"-" yaml:"enable,omitempty"`
+	Handshake *bool `json:"handshake,omitempty" validate:"-" yaml:"handshake,omitempty"`
+
+	Mechanism string `json:"mechanism,omitempty" validate:"omitempty,oneof=PLAIN SCRAM-SHA-256 SCRAM-SHA-512 GSSAPI" yaml:"mechanism,omitempty"` //nolint:lll // struct tags can not be wrapped
+
+	User         string `json:"user,omitempty"         validate:"-"              yaml:"user,omitempty"`
+	AuthIdentity string `json:"authIdentity,omitempty" validate:"-"              yaml:"authIdentity,omitempty"`
+	SCRAMAuthzID string `json:"scramAuthzId,omitempty" validate:"-"              yaml:"scramAuthzId,omitempty"`
+	Password     Secret `json:"password,omitzero"      yaml:"password,omitempty"`
+
+	Version int `json:"version,omitzero" validate:"min=0" yaml:"version,omitempty"`
 }
 
 // KafkaGSSAPI is sarama `Net.SASL.GSSAPI`, for the GSSAPI mechanism. AuthType is user or keytab; Password is
 // `Password`; the other fields are those of the same names.
 type KafkaGSSAPI struct {
-	DisablePAFXFAST    *bool  `json:"disablePafxfast,omitempty"    yaml:"disablePafxfast,omitempty"`
-	AuthType           string `json:"authType,omitempty" jsonschema:"enum=user,enum=keytab" yaml:"authType,omitempty"` //nolint:lll,tagalign // struct tags can not be wrapped
-	KeyTabPath         string `json:"keyTabPath,omitempty"         yaml:"keyTabPath,omitempty"`
-	KerberosConfigPath string `json:"kerberosConfigPath,omitempty" yaml:"kerberosConfigPath,omitempty"`
-	ServiceName        string `json:"serviceName,omitempty"        yaml:"serviceName,omitempty"`
-	Username           string `json:"username,omitempty"           yaml:"username,omitempty"`
-	Realm              string `json:"realm,omitempty"              yaml:"realm,omitempty"`
-	Password           Secret `json:"password,omitzero"            yaml:"password,omitempty"`
+	DisablePAFXFAST *bool `json:"disablePafxfast,omitempty" validate:"-" yaml:"disablePafxfast,omitempty"`
+
+	AuthType string `json:"authType,omitempty" validate:"omitempty,oneof=user keytab" yaml:"authType,omitempty"`
+
+	KeyTabPath string `json:"keyTabPath,omitempty" validate:"-" yaml:"keyTabPath,omitempty"`
+
+	KerberosConfigPath string `json:"kerberosConfigPath,omitempty" validate:"-" yaml:"kerberosConfigPath,omitempty"`
+
+	ServiceName string `json:"serviceName,omitempty" validate:"-"              yaml:"serviceName,omitempty"`
+	Username    string `json:"username,omitempty"    validate:"-"              yaml:"username,omitempty"`
+	Realm       string `json:"realm,omitempty"       validate:"-"              yaml:"realm,omitempty"`
+	Password    Secret `json:"password,omitzero"     yaml:"password,omitempty"`
 }
