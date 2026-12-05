@@ -121,20 +121,16 @@ func TestSegmentStatus_MarshalText(t *testing.T) {
 func TestOFREPEvaluateSuccessResponse_StoredValueMetadata(t *testing.T) {
 	t.Parallel()
 
+	const bare = `{"key":"k","value":1,"reason":"STATIC","variant":"A"}`
+
 	tests := []struct {
 		metadata any
 		name     string
 		want     string
 	}{
-		{name: "nil", metadata: nil, want: `{"key":"k","value":1,"reason":"STATIC","variant":"A"}`},
-		{
-			name: "no key set", metadata: &model.RelayMetadata{},
-			want: `{"key":"k","value":1,"reason":"STATIC","variant":"A"}`,
-		},
-		{
-			name: "empty map", metadata: map[string]any{},
-			want: `{"key":"k","value":1,"reason":"STATIC","variant":"A"}`,
-		},
+		{name: "nil", metadata: nil, want: bare},
+		{name: "no key set", metadata: &model.RelayMetadata{}, want: bare},
+		{name: "empty map", metadata: map[string]any{}, want: bare},
 		{
 			name: "relay keys", metadata: &model.RelayMetadata{Cacheable: true},
 			want: `{"key":"k","value":1,"reason":"STATIC","variant":"A","metadata":{"semaphore_cacheable":true}}`,
@@ -166,7 +162,7 @@ func TestOFREPEvaluateSuccessResponse_StoredValueMetadata(t *testing.T) {
 func TestOFREPEvaluateSuccessResponse_TransformSchema(t *testing.T) {
 	t.Parallel()
 
-	resp := &model.OFREPEvaluateSuccessResponse{}
+	resp := &model.OFREPEvaluateSuccessResponse{Key: "", Value: nil, Reason: "", Variant: "", Metadata: nil}
 	schema := &huma.Schema{Properties: map[string]*huma.Schema{"metadata": {}, "other": {}}}
 
 	got := resp.TransformSchema(nil, schema)

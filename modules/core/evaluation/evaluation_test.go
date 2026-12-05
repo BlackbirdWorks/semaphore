@@ -303,5 +303,6 @@ func TestEvaluateOwned_CopiesTheSharedMetadata(t *testing.T) {
 	assert.NotEqual(t, reflect.ValueOf(owned).Pointer(), reflect.ValueOf(owned2).Pointer())
 
 	owned["written"] = true
+
 	assert.NotContains(t, run(false), "written")
 }
