@@ -297,6 +297,7 @@ func TestFlagSeries_Holds(t *testing.T) {
 		{name: "one more flag", size: 3, names: []string{"a", "b", "c"}},
 		{name: "one flag less", size: 1, names: []string{"a"}},
 		{name: "one flag renamed", size: 2, names: []string{"a", "c"}},
+		{name: "names that are not distinct are outside the contract", size: 2, names: []string{"a", "a"}, want: true},
 		{name: "a released set", release: true, size: 2, names: []string{"a", "b"}},
 	}
 

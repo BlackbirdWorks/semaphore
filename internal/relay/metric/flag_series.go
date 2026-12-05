@@ -82,7 +82,8 @@ func (m *Metrics) RetainFlagSeries(size int, names iter.Seq[string]) *FlagSeries
 }
 
 // Holds reports whether the set holds exactly the named flags (size of them): a generation with the same flags
-// takes the set over and retains nothing.
+// takes the set over and retains nothing. The names must be distinct (the keys of a map are): the check is that the
+// count matches and that every name is held.
 func (s *FlagSeries) Holds(size int, names iter.Seq[string]) bool {
 	if s == nil || len(s.entries) != size || s.released.Load() {
 		return false

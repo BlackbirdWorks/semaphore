@@ -12,8 +12,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
 const (
@@ -213,5 +215,234 @@ func TestServer_MetricsCountPerFlagThroughTheViews(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+const (
+	otherObject   = "flags-other"
+	revisedSuffix = "# revision "
+)
+
+// otherSet is a second flag set of a scenario, with its own flag object.
+func otherSet(name string) flagspec.FlagSet {
+	return flagspec.FlagSet{Name: name, Sources: []string{otherObject}, APIKeys: []string{otherKey}}
+}
+
+func renamed(name string) []byte {
+	return []byte(strings.Replace(flagsYAML, changeTenantFlag+":", name+":", 1))
+}
+
+func sameNames(revision int) []byte {
+	return []byte(flagsYAML + revisedSuffix + strconv.Itoa(revision) + "\n")
+}
+
+// The views of a reload that keeps the flag names of a flag set take over its series (nothing is retained or released
+// for them); a reload that changes them, or a flag set that goes, hands the series back. Through the real rig and the
+// registry: every count lands on one series (none lost, reset or counted twice, also a count made through the
+// counters of the view that the reload replaced), a flag is never released while a flag set holds it, and at the end
+// the registry holds the series of the flags of the flag sets that are there, no more.
+func TestAdapter_CountWith_SeriesAcrossReloads(t *testing.T) {
+	t.Parallel()
+
+	type step func(rig *v2)
+
+	both := func(rig *v2) {
+		rig.flags[otherObject] = []byte(flagsYAML)
+		rig.sets = append(rig.sets, otherSet(otherSetName))
+	}
+
+	tests := []struct {
+		name  string
+		setup step
+		steps []step
+	}{
+		{
+			name: "the same names three times then a rename",
+			steps: []step{
+				func(rig *v2) { rig.flags[flagsObject] = sameNames(1) },
+				func(rig *v2) { rig.flags[flagsObject] = sameNames(2) },
+				func(rig *v2) { rig.flags[flagsObject] = sameNames(3) },
+				func(rig *v2) { rig.flags[flagsObject] = renamed("renamed-flag") },
+			},
+		},
+		{
+			name: "A to A prime to B to A",
+			steps: []step{
+				func(rig *v2) { rig.flags[flagsObject] = sameNames(1) },
+				func(rig *v2) { rig.flags[flagsObject] = renamed("flag-b") },
+				func(rig *v2) { rig.flags[flagsObject] = []byte(flagsYAML) },
+			},
+		},
+		{
+			name:  "two flag sets with the same flag names, one of them renamed",
+			setup: both,
+			steps: []step{
+				func(rig *v2) { rig.flags[otherObject] = sameNames(1) },
+				func(rig *v2) { rig.flags[otherObject] = renamed("only-in-other") },
+				func(rig *v2) { rig.flags[flagsObject] = renamed("only-in-tenant") },
+			},
+		},
+		{
+			name:  "a flag set removed and added again",
+			setup: both,
+			steps: []step{
+				func(rig *v2) { rig.sets = rig.sets[:1] },
+				func(rig *v2) { rig.sets = append(rig.sets, otherSet(otherSetName)) },
+			},
+		},
+		{
+			name:  "a flag set renamed with the same flags",
+			setup: both,
+			steps: []step{
+				func(rig *v2) { rig.sets[1].Name = "renamed-set" },
+				func(rig *v2) { rig.sets[1].Name = otherSetName },
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			run := newReloadRun(t)
+
+			if tt.setup != nil {
+				tt.setup(run.rig)
+				run.reload()
+			}
+
+			run.countAll()
+
+			for _, apply := range tt.steps {
+				inFlight := run.counters()
+
+				apply(run.rig)
+				run.reload()
+
+				for _, counters := range inFlight {
+					assert.True(t, counters.CountEvaluation(steadyFlag), "a count through the replaced view")
+					assert.True(t, counters.CountBulk(steadyFlag))
+
+					run.want[steadyFlag]++
+				}
+
+				run.countAll()
+			}
+
+			run.check()
+		})
+	}
+}
+
+// reloadRun is a rig with an adapter that counts on the registry of its metrics, and the count that each flag must
+// have in it.
+type reloadRun struct {
+	t       *testing.T
+	rig     *v2
+	adapter *corehttp.Adapter
+	metrics *metric.Metrics
+	want    map[string]float64
+}
+
+func newReloadRun(t *testing.T) *reloadRun {
+	t.Helper()
+
+	rig := newV2(t)
+	adapter := corehttp.NewAdapter(rig.core)
+
+	metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: true, Version: ""})
+	require.NoError(t, err)
+
+	adapter.CountWith(metrics)
+
+	return &reloadRun{t: t, rig: rig, adapter: adapter, metrics: metrics, want: map[string]float64{}}
+}
+
+// reload publishes the files of the rig and waits for the relay to serve them. A flag that no flag set holds any more
+// has no series: when it comes back it counts from zero.
+func (r *reloadRun) reload() {
+	r.t.Helper()
+
+	r.rig.publish(r.t)
+	r.rig.poll(r.t)
+
+	live := r.liveFlags()
+
+	for flag := range r.want {
+		if !live[flag] {
+			delete(r.want, flag)
+		}
+	}
+}
+
+// counters are the counters of the views of the flag sets that the relay serves now.
+func (r *reloadRun) counters() []service.FlagCounter {
+	var out []service.FlagCounter
+
+	for _, key := range []string{tenantKey, otherKey} {
+		flagSet, err := r.adapter.FlagSet(key)
+		if err == nil {
+			out = append(out, flagSet.Capabilities().Counters)
+		}
+	}
+
+	return out
+}
+
+// liveFlags are the flags that a flag set holds now.
+func (r *reloadRun) liveFlags() map[string]bool {
+	live := map[string]bool{}
+
+	for _, key := range []string{tenantKey, otherKey} {
+		flagSet, err := r.adapter.FlagSet(key)
+		if err != nil {
+			continue
+		}
+
+		flags, flagsErr := flagSet.GetFlagsFromCache()
+		require.NoError(r.t, flagsErr)
+
+		for flag := range flags {
+			live[flag] = true
+		}
+	}
+
+	return live
+}
+
+// countAll counts every flag of the flag sets that the relay serves now, once, on their current views.
+func (r *reloadRun) countAll() {
+	for _, key := range []string{tenantKey, otherKey} {
+		flagSet, err := r.adapter.FlagSet(key)
+		if err != nil {
+			continue
+		}
+
+		flags, flagsErr := flagSet.GetFlagsFromCache()
+		require.NoError(r.t, flagsErr)
+
+		counters := flagSet.Capabilities().Counters
+
+		for flag := range flags {
+			assert.True(r.t, counters.CountEvaluation(flag), flag)
+			assert.True(r.t, counters.CountBulk(flag), flag)
+
+			r.want[flag]++
+		}
+	}
+}
+
+// check compares the registry with the counts: the series of the flags that the flag sets hold, each with its exact
+// count, and no other.
+func (r *reloadRun) check() {
+	live := r.liveFlags()
+
+	for _, family := range []string{evaluationsMetric, bulkFlagMetric} {
+		got := gatherCounters(r.t, r.metrics, family)
+		assert.Len(r.t, got, len(live), family)
+
+		for flag := range live {
+			assert.InDelta(r.t, r.want[flag], got[family+"{flag_name="+flag+"}"], 0, "%s %s", family, flag)
+		}
 	}
 }
