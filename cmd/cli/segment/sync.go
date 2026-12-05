@@ -37,7 +37,7 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	}
 
 	opts := &segmentadmin.SyncOptions{
-		Log:      slog.New(slog.NewTextHandler(streams.Stderr, &slog.HandlerOptions{ReplaceAttr: slogkit.UTCTime})),
+		Log:      slogkit.NewTextLogger(streams.Stderr, slog.LevelInfo),
 		Interval: cmd.Interval,
 		Reader: segmentadmin.ReaderOptions{
 			Format: segmentadmin.Format(cmd.Format), Column: cmd.Column, MaxLineBytes: cmd.MaxLineBytes,

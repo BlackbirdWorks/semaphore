@@ -90,12 +90,7 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 
 	logger := nilguard.Discard()
 	if debug {
-		logger = slog.New(
-			slog.NewTextHandler(
-				streams.Stderr,
-				&slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: slogkit.UTCTime},
-			),
-		)
+		logger = slogkit.NewTextLogger(streams.Stderr, slog.LevelDebug)
 	}
 
 	store, err := deps.Connect(ctx, res.conn, res.secrets)

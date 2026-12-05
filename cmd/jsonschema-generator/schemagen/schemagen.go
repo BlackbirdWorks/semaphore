@@ -115,7 +115,7 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 		return fmt.Errorf("impossible to generate the bootstrap jsonschema: %w", err)
 	}
 
-	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{ReplaceAttr: slogkit.UTCTime}))
+	logger := slogkit.NewTextLogger(stderr, slog.LevelInfo)
 	logger.Info("Writing bootstrap jsonschema", slog.String("path", cfg.BootstrapSchemaLocation))
 
 	err = os.WriteFile(cfg.BootstrapSchemaLocation, bootstrapSchema, 0o600)

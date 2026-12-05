@@ -48,3 +48,24 @@ func TestUTCTime_LeavesOtherAttributes(t *testing.T) {
 	text := slog.String(slog.TimeKey, "x")
 	assert.Equal(t, text, slogkit.UTCTime(nil, text))
 }
+
+// The logger of a command line tool prints the time of a record in UTC whatever the zone of the machine, and keeps the
+// level it was given.
+func TestNewTextLogger(t *testing.T) {
+	t.Parallel()
+
+	zonetest.Each(t, func(t *testing.T) {
+		t.Helper()
+
+		var buf bytes.Buffer
+
+		logger := slogkit.NewTextLogger(&buf, slog.LevelInfo)
+		record := slog.NewRecord(time.Unix(1893499200, 0), slog.LevelInfo, "m", 0)
+
+		require.NoError(t, logger.Handler().Handle(t.Context(), record))
+		assert.Regexp(t, `^time=2030-01-01T12:00:00(\.0+)?Z level=INFO msg=m\n$`, buf.String())
+
+		assert.False(t, logger.Enabled(t.Context(), slog.LevelDebug))
+		assert.True(t, slogkit.NewTextLogger(&buf, slog.LevelDebug).Enabled(t.Context(), slog.LevelDebug))
+	})
+}

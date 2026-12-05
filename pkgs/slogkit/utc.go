@@ -1,6 +1,9 @@
 package slogkit
 
-import "log/slog"
+import (
+	"io"
+	"log/slog"
+)
 
 // UTCTime is a [slog.HandlerOptions.ReplaceAttr] function that prints the time of a record in UTC: the stock text
 // and JSON handlers print it in the zone of the machine, with its offset.
@@ -10,4 +13,11 @@ func UTCTime(groups []string, attr slog.Attr) slog.Attr {
 	}
 
 	return attr
+}
+
+// NewTextLogger returns the logger of a command line tool: the stock text handler on w, at level, with the time of a
+// record in UTC ([UTCTime]). Every command builds its logger here, so that no one forgets the time attribute (an
+// architecture test refuses the stock handlers elsewhere).
+func NewTextLogger(w io.Writer, level slog.Leveler) *slog.Logger {
+	return slog.New(slog.NewTextHandler(w, &slog.HandlerOptions{Level: level, ReplaceAttr: UTCTime}))
 }

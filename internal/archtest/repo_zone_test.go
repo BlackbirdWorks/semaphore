@@ -285,3 +285,68 @@ func TestClockMisuse_Repository(t *testing.T) {
 		assert.Fail(t, file+" uses the clock wrongly "+strconv.Itoa(count)+" times")
 	}
 }
+
+// stockHandlerUses counts, in one file, the calls of slog.NewTextHandler and slog.NewJSONHandler: the stock handlers
+// print the time of a record in the zone of the machine unless ReplaceAttr is slogkit.UTCTime. The command line tools
+// build their logger with slogkit.NewTextLogger, which sets it, and the pkgs/slogkit package builds the logger of the
+// relay; no other file builds a stock handler.
+func stockHandlerUses(t *testing.T, path string, src any) int {
+	t.Helper()
+
+	if strings.Contains(filepath.ToSlash(path), "pkgs/slogkit/") {
+		return 0
+	}
+
+	file, err := parser.ParseFile(token.NewFileSet(), path, src, parser.SkipObjectResolution)
+	require.NoError(t, err)
+
+	count := 0
+
+	ast.Inspect(file, func(node ast.Node) bool {
+		sel, ok := node.(*ast.SelectorExpr)
+		if ok && isTimePackage(sel.X, map[string]bool{"slog": true}) &&
+			(sel.Sel.Name == "NewTextHandler" || sel.Sel.Name == "NewJSONHandler") {
+			count++
+		}
+
+		return true
+	})
+
+	return count
+}
+
+func TestStockHandlerUses_Detects(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		path string
+		body string
+		want int
+	}{
+		{name: "the constructor of slogkit", path: fileA, body: `_ = slogkit.NewTextLogger(w, 0)`, want: 0},
+		{name: "text handler", path: fileA, body: `_ = slog.NewTextHandler(w, nil)`, want: 1},
+		{name: "json handler", path: fileA, body: `_ = slog.NewJSONHandler(w, nil)`, want: 1},
+		{name: "as a value", path: fileA, body: `use(slog.NewTextHandler)`, want: 1},
+		{name: "in slogkit", path: "pkgs/slogkit/a.go", body: `_ = slog.NewTextHandler(w, nil)`, want: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := "package a\n\nfunc f() {\n\t" + tt.body + "\n}\n"
+			assert.Equal(t, tt.want, stockHandlerUses(t, tt.path, src))
+		})
+	}
+}
+
+// TestStockHandler_Repository fails when non-test code builds a stock slog handler outside pkgs/slogkit: its time
+// attribute would print the zone of the machine. Use slogkit.NewTextLogger.
+func TestStockHandler_Repository(t *testing.T) {
+	t.Parallel()
+
+	for file, count := range scanCalls(t, filepath.Join("..", ".."), stockHandlerUses) {
+		assert.Fail(t, file+" builds a stock slog handler "+strconv.Itoa(count)+" times: use slogkit.NewTextLogger")
+	}
+}
