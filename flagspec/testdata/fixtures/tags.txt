@@ -34,6 +34,7 @@ Flag.DefaultRule *flagspec.Rule json="defaultRule,omitzero" yaml="defaultRule,om
 Flag.ScheduledRollout []flagspec.ScheduledStep json="scheduledRollout,omitempty" yaml="scheduledRollout,omitempty"
 Flag.Experimentation *flagspec.Experimentation json="experimentation,omitzero" yaml="experimentation,omitempty"
 Flag.Metadata map[string]interface {} json="metadata,omitempty" yaml="metadata,omitempty"
+Flag.SpanAttributes *flagspec.SpanAttributes json="spanAttributes,omitzero" yaml="spanAttributes,omitempty"
 Rule.Name *string json="name,omitzero" yaml="name,omitempty"
 Rule.Query *string json="query,omitzero" yaml="query,omitempty"
 Rule.Variation *string json="variation,omitzero" yaml="variation,omitempty"

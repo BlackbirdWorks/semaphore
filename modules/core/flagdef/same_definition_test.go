@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // baseDefinition is a flag that sets every field that a configuration can set.
@@ -31,7 +32,8 @@ func baseDefinition() *flagdef.InternalFlag {
 			Rules:   &[]flagdef.Rule{{Name: new("r")}},
 		}},
 		TrackEvents: new(true), Disable: new(false), Version: new("v1"),
-		Metadata: &map[string]any{"owner": "squad"},
+		Metadata:       &map[string]any{"owner": "squad"},
+		SpanAttributes: &spanattr.AttributeLists{RequestHeaders: []string{"x-tenant-id"}, FlagMetadata: []string{"owner"}},
 	}
 }
 
@@ -96,6 +98,7 @@ func TestInternalFlag_SameDefinition(t *testing.T) {
 		{name: "disable", change: func(f *flagdef.InternalFlag) { f.Disable = new(true) }},
 		{name: "version", change: func(f *flagdef.InternalFlag) { f.Version = new("v9") }},
 		{name: "metadata", change: func(f *flagdef.InternalFlag) { (*f.Metadata)["owner"] = "elsewhere" }},
+		{name: "span attributes", change: func(f *flagdef.InternalFlag) { f.SpanAttributes.FlagMetadata = []string{"team"} }},
 	}
 
 	for _, tt := range tests {
@@ -143,7 +146,7 @@ func TestInternalFlag_SameDefinition_CoversEveryField(t *testing.T) {
 			name: "flag", typ: reflect.TypeFor[flagdef.InternalFlag](),
 			want: []string{
 				"BucketingKey", "DefaultRule", "Disable", "Experimentation", "Metadata", "Rules", "Scheduled",
-				"TrackEvents", "Variations", "Version",
+				"SpanAttributes", "TrackEvents", "Variations", "Version",
 			},
 		},
 		{

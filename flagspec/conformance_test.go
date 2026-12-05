@@ -1034,7 +1034,10 @@ func TestEngineFieldParity(t *testing.T) {
 		},
 		{
 			"scheduled step", reflect.TypeFor[flagdef.ScheduledStep](), reflect.TypeFor[flagspec.ScheduledStep](),
-			map[string]string{"scheduledRollout": "a step does not nest another schedule in the format"},
+			map[string]string{
+				"scheduledRollout": "a step does not nest another schedule in the format",
+				"spanAttributes":   "the span attributes belong to the flag: a step does not change them",
+			},
 		},
 	}
 
