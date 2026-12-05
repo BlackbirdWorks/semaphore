@@ -88,3 +88,28 @@ func TestRelayMetadata_UnknownSegmentStatusIsRefused(t *testing.T) {
 	_, err := jsonv2.Marshal(model.RelayMetadata{SegmentStatus: model.SegmentStatus(200)}, jsonkit.Wire())
 	require.Error(t, err)
 }
+
+// Each status writes the name that the map of an answer holds.
+func TestSegmentStatus_MarshalText(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		want   string
+		status model.SegmentStatus
+	}{
+		{status: model.SegmentStatusNone, want: ""},
+		{status: model.SegmentStatusStale, want: "STALE"},
+		{status: model.SegmentStatusNotConfigured, want: "NOT_CONFIGURED"},
+		{status: model.SegmentStatusStoreError, want: "STORE_ERROR"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := tt.status.MarshalText()
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
