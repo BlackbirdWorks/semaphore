@@ -181,8 +181,10 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
   - Every read goes to the primary, so that the newest state is the one that is served: a secondary can lag. A URI with
     another `readPreference` (`secondary`, `nearest`, ...) is refused at the start, with the error
     `the URI asks for a read preference other than primary`. Options that a `mongodb+srv://` URI gets from the TXT
-    record of its DNS name are read by the driver when the options are built, so they are subject to the same rule: a
-    `readPreference` from a TXT record is refused too, and the relay sets the primary after them in any case.
+    record of its DNS name are merged into the URI by the driver before this check (read from the driver source; not
+    run against a DNS server), so a `readPreference` of another mode in a TXT record is refused with the same error.
+    Read preference tags and a maximum staleness are refused by the driver itself, as `the URI cannot be parsed`. The
+    relay sets the primary after all of them in any case.
   - `directConnection=true` makes the driver read the one server of the URI, whatever its role, and ignore the read
     preference. A standalone server and a single-node replica set are fine that way. When the server is a secondary,
     the relay refuses to read from it: before each read of a flag file, and before each read of the version or of the

@@ -12,10 +12,10 @@ import (
 	"net/http"
 	"os"
 	"reflect"
-	"regexp"
 	"runtime"
 	"runtime/pprof"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -674,7 +674,7 @@ func runFleet(t *testing.T, store *fleetStore) {
 	run.phase.Store(phaseAfter)
 
 	eventCtx, cancelEvents := context.WithTimeout(ctx, settleBound)
-	watching.check(eventCtx, t, rel.BaseURL)
+	watching.check(eventCtx, t, rel.BaseURL, flt.Now())
 	cancelEvents()
 
 	wg.Wait()
@@ -995,7 +995,7 @@ func openWatchers(
 
 // check runs after the reload was served: every stream client got the event of the change, with the ETag of the new
 // configuration as its id, and the flag configuration answers the new version with a new ETag, and 304 for it.
-func (group *watchers) check(ctx context.Context, t *testing.T, base string) {
+func (group *watchers) check(ctx context.Context, t *testing.T, base string, now time.Time) {
 	t.Helper()
 
 	for _, w := range group.list {
@@ -1007,12 +1007,12 @@ func (group *watchers) check(ctx context.Context, t *testing.T, base string) {
 			assert.Equal(t, eventRefetch, event.Type, name+": event type")
 			assert.NotEmpty(t, event.ETag, name+": the event names the configuration")
 			// the id is the version of the configuration, and the stamp of the dates that passed when the flag set has some
-			idForm := "^" + regexp.QuoteMeta(event.ETag) + "$"
-			if hasPastDate(w.set) {
-				idForm = "^" + regexp.QuoteMeta(event.ETag) + "~[0-9a-z]+$"
+			wantID := event.ETag
+			if stamp := stampOf(w.set, now); stamp != "" {
+				wantID += "~" + stamp
 			}
 
-			assert.Regexp(t, idForm, event.ID, name+": the id of the event is the version of the configuration")
+			assert.Equal(t, wantID, event.ID, name+": the id is the version and the stamp of the dates passed")
 			assert.Regexp(t, `^[0-9a-f]+$`, event.ETag, name+": the version is the hash of the flag set")
 
 			current, err := configure(ctx, group.client, base, w.set, w.configETag)
@@ -1031,21 +1031,40 @@ func (group *watchers) check(ctx context.Context, t *testing.T, base string) {
 	}
 }
 
-// hasPastDate reports whether a flag of the set, as served after the reload, has a date that has passed at the instant
-// of the run: a step that was applied, a window or a progressive rollout that started. Such a flag set has a stamp.
-func hasPastDate(set *fleet.Set) bool {
-	past := []fleet.Shape{
-		fleet.ShapeStepApplied, fleet.ShapeRampInside, fleet.ShapeRampAfter, fleet.ShapeWindowIn, fleet.ShapeWindowOut,
-	}
+// stampOf is the stamp that the relay puts in the event id of a flag set at the instant: the date of the latest
+// boundary that has passed (the date of a step, the start or the end of an experimentation window; a progressive
+// rollout is no boundary), in nanoseconds in base 36, or none.
+func stampOf(set *fleet.Set, now time.Time) string {
+	var latest time.Time
 
-	for i := range set.Flags {
-		if slices.Contains(past, set.Flags[i].Def(2).Shape) {
-			return true
+	passed := func(date time.Time) {
+		if !date.After(now) && date.After(latest) {
+			latest = date
 		}
 	}
 
-	return false
+	for i := range set.Flags {
+		def := set.Flags[i].Def(2)
+
+		for _, step := range def.Steps {
+			passed(step.At)
+		}
+
+		if def.Window != nil {
+			passed(def.Window.Start)
+			passed(def.Window.End)
+		}
+	}
+
+	if latest.IsZero() {
+		return ""
+	}
+
+	return strconv.FormatInt(latest.UnixNano(), stampBase)
 }
+
+// stampBase is the base of the text of a stamp.
+const stampBase = 36
 
 // requireQuiet checks that no stream client got an event yet: nothing changed since the streams were opened.
 func (group *watchers) requireQuiet(t *testing.T) {

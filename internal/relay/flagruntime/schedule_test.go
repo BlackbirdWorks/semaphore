@@ -148,6 +148,73 @@ func TestEngine_ScheduleTick_SwapInTheWindow(t *testing.T) {
 	assert.Empty(t, r.eng.Changes(), "one change, not two")
 }
 
+// A swap that changes the definition of a flag and a step of the same flag in the same window are one change: its
+// Before is what was served before the window (the old definition), and its config carries the later of the stamps of
+// the swap and of the tick.
+func TestEngine_ScheduleTick_SwapAndStepInTheSameWindow(t *testing.T) {
+	t.Parallel()
+
+	const (
+		oldFlags = `
+s:
+  variations: {a: 1, b: 2, c: 3}
+  defaultRule: {variation: a}
+  scheduledRollout:
+    - date: 2030-01-01T12:00:00Z
+      defaultRule: {variation: b}
+`
+		newFlags = `
+s:
+  variations: {a: 1, b: 2, c: 3}
+  defaultRule: {variation: c}
+  scheduledRollout:
+    - date: 2030-01-01T12:00:00Z
+      defaultRule: {variation: b}
+`
+	)
+
+	var (
+		armed  atomic.Bool
+		holder atomic.Pointer[rig]
+	)
+
+	r := newRig(t, flagruntime.Hooks{BeforeSwap: func(*flagruntime.Runtime) error {
+		if armed.CompareAndSwap(true, false) {
+			holder.Load().eng.ScheduleTick(at(12, 30))
+		}
+
+		return nil
+	}})
+	holder.Store(r)
+	r.start()
+
+	r.feed(content(1, objs{
+		"f":      obj(flagruntime.KindFlags, []byte(oldFlags)),
+		setsName: setsObj(t, fset("a", src("f"), keyA)),
+	}))
+	require.Equal(t, "a", r.nextChange().FlagSet)
+	require.Zero(t, r.eng.ScheduleTick(at(11, 59)))
+
+	armed.Store(true)
+	r.feed(content(2, objs{
+		"f":      obj(flagruntime.KindFlags, []byte(newFlags)),
+		setsName: setsObj(t, fset("a", src("f"), keyA)),
+	}))
+
+	change := r.nextChange()
+	require.Equal(t, []string{"s"}, sortedKeys(change.Diff.Updated))
+	assert.Empty(t, r.eng.Changes(), "one change, not two")
+
+	update := change.Diff.Updated["s"]
+	assert.Equal(t, "a", *update.Before.Internal().DefaultRule.VariationResult, "what was served before the window")
+	assert.NotNil(t, update.After.Internal(), "the flag after the window")
+
+	set, ok := r.holder.Load().FlagSetByName("a")
+	require.True(t, ok)
+	require.NotNil(t, change.Config)
+	assert.Equal(t, set.Stamp(at(12, 30)), change.Config.Stamp, "the stamp of the latest date")
+}
+
 // The stamp of a flag set names the dates that have passed: empty before the first, another text after each, and the
 // same for every flag set with the same dates.
 func TestFlagSet_Stamp(t *testing.T) {

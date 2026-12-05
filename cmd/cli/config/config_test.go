@@ -396,3 +396,67 @@ func TestDefaultDepsIsWired(t *testing.T) {
 	assert.NotNil(t, deps.LookupEnv)
 	assert.NotNil(t, deps.ReadFile)
 }
+
+// The client section of a connection is checked by the same code that the relay starts with: a file that the relay
+// refuses is not valid, whatever the kind, and no secret is read for it.
+func TestValidate_ClientSections(t *testing.T) {
+	t.Parallel()
+
+	const wantPath = "connections.v.client"
+
+	tests := []struct {
+		name      string
+		line      string
+		wantError string
+	}{
+		{name: "http, a proxy", line: `type: http, url: "https://flags.example.com", client: {proxy: x}`,
+			wantError: wantPath},
+		{name: "http, a good section", line: `type: http, url: "https://flags.example.com", client: {maxIdleConns: 4}`},
+		{name: "github, a refused key", line: `type: github, repositorySlug: a/b, client: {tlsClientConfig: {}}`,
+			wantError: wantPath},
+		{name: "aws, a key with the endpoint", line: `type: s3, bucket: b, region: us-east-1, ` +
+			`endpoint: "https://s3.example.com", client: {useFIPSEndpoint: true}`,
+			wantError: "cannot be combined with endpoint"},
+		{name: "aws, false with the endpoint", line: `type: s3, bucket: b, region: us-east-1, ` +
+			`endpoint: "https://s3.example.com", client: {useFIPSEndpoint: false}`},
+		{name: "postgresql, a refused parameter", line: `type: postgresql, uri: {fromEnv: PG_URI}, ` +
+			`client: {runtimeParams: {search_path: x}}`, wantError: wantPath},
+		{name: "postgresql, a good section", line: `type: postgresql, uri: {fromEnv: PG_URI}, client: {maxConns: 2}`},
+		{name: "redis, a refused key", line: `type: redis, addresses: ["h:1"], client: {readOnly: true}`,
+			wantError: wantPath},
+		{name: "redis, the jitter of a sentinel connection", line: `type: redis, ` +
+			`sentinel: {masterName: m, addresses: ["s:1"]}, client: {connMaxLifetimeJitter: 1h}`,
+			wantError: "the lifetime plus the jitter"},
+		{name: "valkey, a refused key", line: `type: valkey, addresses: ["h:1"], client: {disableCache: false}`,
+			wantError: wantPath},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			deps := config.Deps{
+				LookupEnv: func(string) (string, bool) { return "", false },
+				ReadFile: func(string) ([]byte, error) {
+					return []byte("version: 2\nconnections:\n  v: {" + tt.line + "}\n" +
+						"  s: {type: s3, bucket: b, region: us-east-1}\nflagSets:\n  sources: [{connection: s}]\n"), nil
+				},
+			}
+
+			var out, errOut bytes.Buffer
+
+			err := config.Run([]string{cmdValidate, "f.yaml"}, &helper.Streams{Stdout: &out, Stderr: &errOut}, deps)
+
+			if tt.wantError == "" {
+				require.NoError(t, err)
+				assert.Equal(t, "f.yaml: valid\n", out.String())
+
+				return
+			}
+
+			require.Error(t, err)
+			assert.Equal(t, helper.ExitInvalid, helper.ExitCodeOf(err), err.Error())
+			assert.Contains(t, err.Error(), tt.wantError)
+		})
+	}
+}

@@ -99,7 +99,8 @@ func noSecrets() bootstrap.LoadOptions {
 }
 
 // A sentinel connection closes its connections at an age, so that a missed failover message cannot keep one on a
-// demoted master: 30s by default, the value of the client section up to 5m, and nothing above.
+// demoted master: 30s by default, the value of the client section up to 5m, and nothing above. The lifetime plus the
+// jitter that go-redis adds at random is bounded the same way.
 func TestOptions_Sentinel_ConnectionLifetime(t *testing.T) {
 	t.Parallel()
 
@@ -108,6 +109,7 @@ func TestOptions_Sentinel_ConnectionLifetime(t *testing.T) {
 		client       string
 		wantErr      string
 		wantLifetime time.Duration
+		wantJitter   time.Duration
 	}{
 		{name: "the default", wantLifetime: 30 * time.Second},
 		{name: "a shorter one", client: ", client: {connMaxLifetime: 10s}", wantLifetime: 10 * time.Second},
@@ -115,6 +117,26 @@ func TestOptions_Sentinel_ConnectionLifetime(t *testing.T) {
 		{
 			name: "a longer one", client: ", client: {connMaxLifetime: 6m}",
 			wantErr: "client.connMaxLifetime: invalid client setting: expected at most 5m0s with sentinel",
+		},
+		{
+			name: "a jitter with the default lifetime", client: ", client: {connMaxLifetimeJitter: 1m}",
+			wantLifetime: 30 * time.Second, wantJitter: time.Minute,
+		},
+		{
+			name:   "a jitter that takes the default lifetime over the maximum",
+			client: ", client: {connMaxLifetimeJitter: 1h}",
+			wantErr: "client.connMaxLifetimeJitter: invalid client setting: " +
+				"the lifetime plus the jitter is at most 5m0s",
+		},
+		{
+			name:    "the maximum lifetime and any jitter",
+			client:  ", client: {connMaxLifetime: 5m, connMaxLifetimeJitter: 1s}",
+			wantErr: "client.connMaxLifetimeJitter: invalid client setting: the lifetime plus the jitter is at most 5m0s",
+		},
+		{
+			name:         "lifetime plus jitter exactly at the maximum",
+			client:       ", client: {connMaxLifetime: 4m, connMaxLifetimeJitter: 1m}",
+			wantLifetime: 4 * time.Minute, wantJitter: time.Minute,
 		},
 	}
 
@@ -138,6 +160,7 @@ func TestOptions_Sentinel_ConnectionLifetime(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantLifetime, opts.ConnMaxLifetime)
+			assert.Equal(t, tt.wantJitter, opts.ConnMaxLifetimeJitter)
 		})
 	}
 }

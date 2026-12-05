@@ -265,12 +265,14 @@ How each kind follows a failover, and the longest it can keep an old master:
 | Kind | It follows the failover by | Longest on an old master |
 |---|---|---|
 | `valkey` | the `+switch-master` message, a `ROLE` check when it switches, and a check of the sentinels every 5 seconds | about 5 seconds |
-| `redis` | the `+switch-master` message; every connection is also closed after 30 seconds, and the next one asks the sentinels for the master again | 30 seconds |
+| `redis` | the `+switch-master` message; every connection is also closed after 30 seconds, and the next one asks the sentinels for the master again | 30 seconds (by default) |
 
 - In a healthy failover both kinds switch as soon as the message arrives.
 - The bounds matter only when a message is lost, or when an old master stays alive and still thinks it is the master.
-- `redis` takes `client: {connMaxLifetime: ...}` to change the 30 seconds, from 1 second up to 5 minutes. A longer value
-  is refused with a sentinel connection.
+- `redis` takes `client: {connMaxLifetime: ..., connMaxLifetimeJitter: ...}` to change the 30 seconds. go-redis closes a
+  connection at the lifetime plus or minus a random jitter, so the oldest connection that can serve a read is the
+  lifetime plus the jitter: that sum is at most 5 minutes with a sentinel connection, and a larger one is refused at the
+  start. The jitter is 0 unless you set it.
 - Traces: the data commands name the node that was dialled. go-redis does not trace its own calls to the sentinels.
 
 Verified against a real deployment (one master, one replica, three sentinels, run by the `docker` tests) for both
@@ -327,7 +329,7 @@ The kind-specific parts:
     `PoolSize`, `DialTimeout`, `ReadTimeout` and `WriteTimeout` (`maxRetries`, `poolSize`, `timeouts.*`) for `redis`;
     `AlwaysPipelining`, `BlockingPipeline`, `DisableRetry`, `ForceSingleClient`, `ConnWriteTimeout` and
     `Dialer.Timeout` (`pipelining`, `blockingPipeline`, `retry`, `forceSingleClient`, `timeouts.io`,
-    `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` and, for `valkey`, `RetryDelay` (the bound on `LOADING` above) are fixed by the relay.
+    `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` and, for `valkey`, `RetryDelay` (the bound on `LOADING` above) and `DisableCache` are fixed by the relay.
   - Credentials: every key that carries one (`Password`, `Username`, `AuthCredentialsFn`, the credential providers,
     sentinel credentials). An inline secret in the bootstrap file stays impossible: use `password`, a secret reference.
   - Changes where or how it connects, or the topology (the master set and the sentinels have the `sentinel` section): `Sentinel` and `Standalone` (valkey), `MasterName`,

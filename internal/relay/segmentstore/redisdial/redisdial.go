@@ -109,20 +109,33 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 			dialkit.Duration(t.Write)
 	}
 
-	// the keys of the client section are the options that no setting above covers; those are refused
-	err = optyaml.Decode(opts, conn.Client, ClientPolicy())
+	err = applyClient(opts, conn)
 	if err != nil {
-		return nil, fmt.Errorf("redis client: %w", err)
-	}
-
-	if conn.Sentinel.IsSet() {
-		err = boundSentinelLifetime(opts)
-		if err != nil {
-			return nil, err
-		}
+		return nil, err
 	}
 
 	return opts, nil
+}
+
+// applyClient sets the keys of the client section, the options that no setting of the connection covers (those are
+// refused), and the bounds of a sentinel connection.
+func applyClient(opts *redis.UniversalOptions, conn *bootstrap.RedisConnection) error {
+	err := optyaml.Decode(opts, conn.Client, ClientPolicy())
+	if err != nil {
+		return fmt.Errorf("redis client: %w", err)
+	}
+
+	if conn.Sentinel.IsSet() {
+		return boundSentinelLifetime(opts)
+	}
+
+	return nil
+}
+
+// CheckClient checks the client section of a connection as [Options] does, and nothing else: no secret is resolved,
+// no file is read and no client is made. It is for the check of a file before the relay starts.
+func CheckClient(conn *bootstrap.RedisConnection) error {
+	return applyClient(&redis.UniversalOptions{}, conn)
 }
 
 // applySentinel makes the options those of a failover client: go-redis asks the sentinels for the master, follows a
@@ -152,14 +165,21 @@ const (
 )
 
 // boundSentinelLifetime sets the default lifetime of the connections of a sentinel connection, and refuses a longer
-// one from the client section.
+// one from the client section. go-redis closes a connection at the lifetime plus or minus a random jitter, so the
+// bound is on the lifetime plus the jitter: the oldest connection that can serve a read is that old.
 func boundSentinelLifetime(opts *redis.UniversalOptions) error {
-	switch {
-	case opts.ConnMaxLifetime == 0:
+	if opts.ConnMaxLifetime == 0 {
 		opts.ConnMaxLifetime = sentinelLifetime
+	}
+
+	switch {
 	case opts.ConnMaxLifetime > sentinelLifetimeMax:
 		return fmt.Errorf("redis client: client.connMaxLifetime: %w: expected at most %s with sentinel, so that a "+
 			"missed failover message cannot keep a connection on a demoted master", optyaml.ErrSetting, sentinelLifetimeMax)
+	case opts.ConnMaxLifetime+max(opts.ConnMaxLifetimeJitter, 0) > sentinelLifetimeMax:
+		return fmt.Errorf("redis client: client.connMaxLifetimeJitter: %w: the lifetime plus the jitter is at most %s "+
+			"with sentinel, so that a missed failover message cannot keep a connection on a demoted master",
+			optyaml.ErrSetting, sentinelLifetimeMax)
 	}
 
 	return nil

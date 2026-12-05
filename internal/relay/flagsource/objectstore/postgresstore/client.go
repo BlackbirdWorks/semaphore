@@ -120,6 +120,14 @@ func ApplyClient(poolCfg *pgxpool.Config, raw map[string]any) error {
 	return nil
 }
 
+// CheckSettings checks a client section as the store does when it starts, on the pool setting that the store starts
+// from, with no URI, secret or connection. It is for the check of a file before the relay starts.
+func CheckSettings(poolCfg *pgxpool.Config, raw map[string]any) error {
+	poolCfg.MaxConns, poolCfg.MinConns = maxConns, 0
+
+	return ApplyClient(poolCfg, raw)
+}
+
 // checkClient checks what the ranges cannot say: the pool sizes against each other and the startup parameters.
 func checkClient(settings *ClientSettings) error {
 	if settings.MinConns > settings.MaxConns {
