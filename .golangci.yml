@@ -575,6 +575,12 @@ linters:
           disabled: true # taste, no idiom behind it
         - name: enforce-switch-style
           disabled: true # taste, no idiom behind it
+        - name: struct-tag
+          # The names that pkgs/validate and the bootstrap package register for the `validate` struct tag, and "-" for a
+          # field without a rule: revive knows only the tags of the library. A test of pkgs/validate keeps the names of
+          # pkgs/validate in this list.
+          arguments:
+            - "validate,-,filled,hostport,endpoint,nospace,printable,notblank,cloudkeyjson,cloudprefix,cloudpath,kubenamespace,kubename"
 
     sloglint:
       # Enforce not using global loggers.

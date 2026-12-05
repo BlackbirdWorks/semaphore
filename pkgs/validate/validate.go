@@ -10,11 +10,10 @@ import (
 	"github.com/go-playground/validator/v10"
 )
 
-// TagName is the key of the struct tag that holds the rules: `rule:"required,min=1"`. It is not "validate" because the
-// linter of the repository (revive, struct-tag) knows only the tags of the library under that key and refuses a rule
-// that this package registers; a mistake in a tag is found by [Validator.Validate], which reports an unknown tag as an
-// error.
-const TagName = "rule"
+// TagName is the key of the struct tag that holds the rules: `validate:"required,min=1"`, the key the library reads
+// by default. The custom names this package registers are listed for the linter in `.golangci.yml` (revive struct-tag);
+// a test keeps the two lists equal.
+const TagName = "validate"
 
 // ErrValidation is the class of the errors of this package that are not a violation: a value that cannot be
 // validated at all (not a struct), or a rule that cannot be registered.
@@ -46,7 +45,6 @@ type Validator struct {
 // endpoint, nocreds, nospace, noblank, printable, httpurl and nouserinfo.
 func New() *Validator {
 	engine := validator.New(validator.WithRequiredStructEnabled())
-	engine.SetTagName(TagName)
 	engine.RegisterTagNameFunc(func(field reflect.StructField) string {
 		name, _ := keyOf(&field)
 
@@ -128,11 +126,13 @@ func (v *Validator) Validate(prefix string, value any) ([]Violation, error) {
 	out := make([]Violation, 0, len(list))
 
 	for _, item := range list {
+		path, fieldRules := relativePath(root, item.Namespace())
+
 		out = append(out, Violation{
-			Path:   join(prefix, relativePath(root, item.Namespace())),
+			Path:   join(prefix, path),
 			Tag:    item.Tag(),
 			Param:  item.Param(),
-			Detail: v.detail(item.Tag(), item.Param(), item.Type()),
+			Detail: v.detail(item.Tag(), item.Param(), item.Type(), fieldRules),
 		})
 	}
 
@@ -163,27 +163,34 @@ func (v *Validator) run(value any) (validator.ValidationErrors, error) {
 	return found, failed
 }
 
-// detail makes the text of a rule from its tag and parameter.
-func (v *Validator) detail(tag, param string, kind reflect.Type) string {
-	if tag == "between" {
-		low, high, _ := strings.Cut(param, ":")
-		if kind == reflect.TypeFor[time.Duration]() {
-			return "expected a duration from " + low + " to " + high
-		}
+// detail makes the text of a rule from its tag and parameter. fieldRules is the whole tag of the field: a field with
+// a min and a max says both ends of the range, whichever of the two failed.
+func (v *Validator) detail(tag, param string, kind reflect.Type, fieldRules string) string {
+	if tag == keyMin || tag == keyMax {
+		low, high := bound(fieldRules, keyMin), bound(fieldRules, keyMax)
+		if low != "" && high != "" {
+			if kind == reflect.TypeFor[time.Duration]() {
+				return "expected a duration from " + low + " to " + high
+			}
 
-		return "expected an integer from " + low + " to " + high
+			return "expected an integer from " + low + " to " + high
+		}
 	}
 
 	if kind == reflect.TypeFor[time.Duration]() {
 		switch tag {
-		case "min":
+		case keyMin:
 			return "expected a duration of at least " + param
-		case "max":
+		case keyMax:
 			return "expected a duration of at most " + param
 		}
 	}
 
-	text, ok := v.messages[tag]
+	text, ok := v.messages[tag+"="+param]
+	if !ok {
+		text, ok = v.messages[tag]
+	}
+
 	if !ok {
 		return "rule " + tag
 	}
@@ -193,6 +200,17 @@ func (v *Validator) detail(tag, param string, kind reflect.Type) string {
 	}
 
 	return strings.ReplaceAll(text, "{param}", param)
+}
+
+// bound returns the parameter of the min or max rule in a tag, or "".
+func bound(fieldRules, key string) string {
+	for rule := range strings.SplitSeq(fieldRules, ",") {
+		if name, value, found := strings.Cut(rule, "="); found && name == key {
+			return value
+		}
+	}
+
+	return ""
 }
 
 // join puts a relative path behind a prefix.

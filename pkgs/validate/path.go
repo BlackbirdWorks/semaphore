@@ -25,21 +25,24 @@ func keyOf(field *reflect.StructField) (string, bool) {
 
 // relativePath turns the namespace of the library (RootType.field.list[2].key) into the path of the document by
 // walking root: a name becomes its key, an inline struct vanishes, a map key follows a dot and an index stays in
-// brackets.
-func relativePath(root reflect.Type, namespace string) string {
+// brackets. The second result is the rule tag of the last field on the path.
+func relativePath(root reflect.Type, namespace string) (string, string) {
 	rest := namespace
 
 	// the library starts the namespace with the name of the type, and with nothing for an unnamed struct
 	if named := deref(root); named != nil && named.Name() != "" {
 		_, after, found := strings.Cut(namespace, ".")
 		if !found {
-			return ""
+			return "", ""
 		}
 
 		rest = after
 	}
 
-	var path strings.Builder
+	var (
+		path strings.Builder
+		tag  string
+	)
 
 	current := root
 
@@ -61,12 +64,12 @@ func relativePath(root reflect.Type, namespace string) string {
 				end = len(rest)
 			}
 
-			current = named(&path, current, rest[:end])
+			current = named(&path, &tag, current, rest[:end])
 			rest = rest[end:]
 		}
 	}
 
-	return path.String()
+	return path.String(), tag
 }
 
 // indexed writes one map key or slice index and returns the element type.
@@ -89,7 +92,7 @@ func indexed(path *strings.Builder, current reflect.Type, key string) reflect.Ty
 }
 
 // named writes the key of the field called name and returns its type.
-func named(path *strings.Builder, current reflect.Type, name string) reflect.Type {
+func named(path *strings.Builder, tag *string, current reflect.Type, name string) reflect.Type {
 	current = deref(current)
 
 	if current == nil || current.Kind() != reflect.Struct {
@@ -108,6 +111,8 @@ func named(path *strings.Builder, current reflect.Type, name string) reflect.Typ
 		if !inline {
 			writeKey(path, name)
 		}
+
+		*tag = field.Tag.Get(TagName)
 
 		return field.Type
 	}

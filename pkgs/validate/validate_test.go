@@ -1,12 +1,15 @@
 package validate_test
 
 import (
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
@@ -14,45 +17,44 @@ import (
 const (
 	tagMin       = "min"
 	tagHostport  = "hostport"
-	tagNoCreds   = "nocreds"
+	tagExcludes  = "excludes"
 	tagNoSpace   = "nospace"
 	tagEndpoint  = "endpoint"
 	tagPrintable = "printable"
-	tagHTTPURL   = "httpurl"
 )
 
 type limit struct {
-	PerSecond *int `rule:"omitempty,min=1" yaml:"perSecond,omitempty"`
+	PerSecond *int `validate:"omitempty,min=1" yaml:"perSecond,omitempty"`
 }
 
 type timeouts struct {
-	Connect *span `rule:"omitempty,min=1s,max=1m" yaml:"connect,omitempty"`
+	Connect *span `validate:"omitempty,min=1s,max=1m" yaml:"connect,omitempty"`
 }
 
 type span time.Duration
 
 type node struct {
-	Name string `rule:"required"      yaml:"name"`
-	Role string `rule:"oneof=api ops" yaml:"role"`
+	Name string `validate:"required"      yaml:"name"`
+	Role string `validate:"oneof=api ops" yaml:"role"`
 }
 
 type document struct {
 	limit `yaml:",inline"`
 
-	Timeouts *timeouts       `rule:"omitempty"                     yaml:"timeouts"`
-	Groups   map[string]node `rule:"dive"                          yaml:"groups"`
+	Timeouts *timeouts       `validate:"omitempty"                        yaml:"timeouts"`
+	Groups   map[string]node `validate:"dive"                             yaml:"groups"`
 	Secret   string          `yaml:"secret"`
 	Plain    string          `yaml:"-"`
-	Label    string          `json:"label"                         rule:"max=3"`
-	Nodes    []node          `rule:"dive"                          yaml:"nodes"`
-	Hosts    []string        `rule:"dive,nocreds,nospace,hostport" yaml:"hosts"`
-	Level    int             `rule:"min=1"                         yaml:"level"`
+	Label    string          `json:"label"                                validate:"max=3"`
+	Nodes    []node          `validate:"dive"                             yaml:"nodes"`
+	Hosts    []string        `validate:"dive,excludes=@,nospace,hostport" yaml:"hosts"`
+	Level    int             `validate:"min=1"                            yaml:"level"`
 }
 
 type listed struct {
-	Mode  string   `rule:"filled" yaml:"mode"`
-	Names []string `rule:"filled" yaml:"names"`
-	Num   int      `rule:"filled" yaml:"num"`
+	Mode  string   `validate:"filled" yaml:"mode"`
+	Names []string `validate:"filled" yaml:"names"`
+	Num   int      `validate:"filled" yaml:"num"`
 }
 
 // filled refuses what required lets through: an empty list.
@@ -151,7 +153,7 @@ func TestValidator_Validate_Paths(t *testing.T) {
 			name:      "a rule of each element of a list",
 			value:     document{Level: 1, Hosts: []string{"a:1", "u:p@a:1", "a b:1", "a:0", "a:01", "a"}},
 			wantPaths: []string{"doc.hosts[1]", "doc.hosts[2]", "doc.hosts[3]", "doc.hosts[4]", "doc.hosts[5]"},
-			wantTags:  []string{tagNoCreds, tagNoSpace, tagHostport, tagHostport, tagHostport},
+			wantTags:  []string{tagExcludes, tagNoSpace, tagHostport, tagHostport, tagHostport},
 		},
 		{
 			name:      "several violations in field order",
@@ -202,7 +204,7 @@ func TestValidator_Validate_Detail(t *testing.T) {
 		{
 			name:       "a rule of this package",
 			value:      document{Level: 1, Hosts: []string{secret + "@h:1"}},
-			wantDetail: "credentials in the address are not allowed",
+			wantDetail: "credentials in the address are not allowed", wantParam: "@",
 		},
 	}
 
@@ -245,20 +247,13 @@ func TestNew_Rules(t *testing.T) {
 		{tag: tagEndpoint, value: "u@collector:4317"},
 		{tag: tagEndpoint, value: "ftp://collector"},
 		{tag: tagEndpoint, value: "https://u:p@collector"},
-		{tag: tagNoCreds, value: "h:1", wantPass: true},
-		{tag: tagNoCreds, value: "u@h:1"},
+		{tag: "excludes=@", value: "h:1", wantPass: true},
+		{tag: "excludes=@", value: "u@h:1"},
 		{tag: tagNoSpace, value: "a-b", wantPass: true},
 		{tag: tagNoSpace, value: "a b"},
-		{tag: "noblank", value: "a b", wantPass: true},
-		{tag: "noblank", value: "a\tb"},
 		{tag: tagPrintable, value: "master", wantPass: true},
 		{tag: tagPrintable, value: "ma ster"},
 		{tag: tagPrintable, value: "ma\x01ster"},
-		{tag: tagHTTPURL, value: "https://h/x", wantPass: true},
-		{tag: tagHTTPURL, value: "ftp://h/x"},
-		{tag: tagHTTPURL, value: "https://"},
-		{tag: "nouserinfo", value: "https://h/x", wantPass: true},
-		{tag: "nouserinfo", value: "https://u:p@h/x"},
 	}
 
 	for _, tt := range tests {
@@ -267,7 +262,7 @@ func TestNew_Rules(t *testing.T) {
 
 			typ := reflect.StructOf([]reflect.StructField{{
 				Name: "Value", Type: reflect.TypeFor[string](),
-				Tag: reflect.StructTag(`yaml:"value" rule:"omitempty,` + tt.tag + `"`),
+				Tag: reflect.StructTag(`yaml:"value" validate:"omitempty,` + tt.tag + `"`),
 			}})
 			value := reflect.New(typ)
 			value.Elem().Field(0).SetString(tt.value)
@@ -282,7 +277,9 @@ func TestNew_Rules(t *testing.T) {
 			}
 
 			require.Len(t, got, 1)
-			assert.Equal(t, tt.tag, got[0].Tag)
+
+			wantTag, _, _ := strings.Cut(tt.tag, "=")
+			assert.Equal(t, wantTag, got[0].Tag)
 			assert.Equal(t, "p.value", got[0].Path)
 		})
 	}
@@ -295,7 +292,7 @@ type pair struct {
 }
 
 type holder struct {
-	Items []pair `rule:"dive" yaml:"items"`
+	Items []pair `validate:"dive" yaml:"items"`
 }
 
 // pairChecker is a validator whose struct-level rule on pair is strict about the number of names when asked to.
@@ -348,21 +345,22 @@ func TestValidator_Errors(t *testing.T) {
 	_, err := checker.Validate("", 42)
 	require.ErrorIs(t, err, validate.ErrValidation)
 
-	got, err := checker.Validate("", &struct {
-		Unknown string `rule:"nosuchtag"`
-	}{})
+	unknown := reflect.New(reflect.StructOf([]reflect.StructField{{
+		Name: "Unknown", Type: reflect.TypeFor[string](), Tag: reflect.StructTag(`validate:"nosuchtag"`),
+	}}))
+
+	got, err := checker.Validate("", unknown.Interface())
 	assert.Empty(t, got)
 	require.ErrorIs(t, err, validate.ErrValidation)
 }
 
 type ranged struct {
-	Span  *span `rule:"omitempty,between=1s:1m" yaml:"span"`
-	Count int   `rule:"between=0:20"            yaml:"count"`
-	Bad   int   `rule:"between=x"               yaml:"bad"`
+	Span  *span `validate:"omitempty,min=1s,max=1m" yaml:"span"`
+	Count int   `validate:"min=0,max=20"            yaml:"count"`
 }
 
-// between states both ends of a range, for a duration and for a number.
-func TestNew_Between(t *testing.T) {
+// a field with a min and a max states both ends of a range, for a duration and for a number.
+func TestValidator_Validate_Range(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -371,12 +369,6 @@ func TestNew_Between(t *testing.T) {
 		wantDetail string
 		value      ranged
 	}{
-		{
-			name:       "inside, and a malformed pair fails",
-			value:      ranged{Span: new(span(time.Second)), Count: 20},
-			wantPath:   "r.bad",
-			wantDetail: "expected an integer from x to ",
-		},
 		{
 			name:       "a duration below",
 			value:      ranged{Span: new(span(time.Millisecond))},
@@ -420,4 +412,48 @@ func TestValidator_SetupError(t *testing.T) {
 	got, err := checker.Validate("", &document{})
 	assert.Empty(t, got)
 	require.ErrorIs(t, err, validate.ErrValidation)
+}
+
+// The linter accepts a custom name in a validate tag only when .golangci.yml lists it: the names this package registers
+// must all be there.
+func TestTags_ListedForTheLinter(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("../../.golangci.yml")
+	require.NoError(t, err)
+
+	var config struct {
+		Linters struct {
+			Settings struct {
+				Revive struct {
+					Rules []struct {
+						Name      string   `yaml:"name"`
+						Arguments []string `yaml:"arguments"`
+					} `yaml:"rules"`
+				} `yaml:"revive"`
+			} `yaml:"settings"`
+		} `yaml:"linters"`
+	}
+
+	require.NoError(t, yaml.Unmarshal(raw, &config))
+
+	var listed []string
+
+	for _, rule := range config.Linters.Settings.Revive.Rules {
+		if rule.Name != "struct-tag" {
+			continue
+		}
+
+		for _, argument := range rule.Arguments {
+			if key, options, _ := strings.Cut(argument, ","); key == validate.TagName {
+				listed = strings.Split(options, ",")
+			}
+		}
+	}
+
+	require.NotEmpty(t, listed, "struct-tag of revive has no list for the validate key")
+
+	for _, name := range validate.Tags() {
+		assert.Contains(t, listed, name)
+	}
 }

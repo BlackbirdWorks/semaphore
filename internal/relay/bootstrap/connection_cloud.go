@@ -11,7 +11,7 @@ import (
 // CloudTimeouts are the timeouts of a googleStorage or azureBlobStorage connection.
 type CloudTimeouts struct {
 	// Request bounds one Get from the request to the last byte of the body. Defaults to 30s, at most 10m.
-	Request *Duration `json:"request,omitempty" rule:"omitempty,max=10m" yaml:"request,omitempty"`
+	Request *Duration `json:"request,omitempty" validate:"omitempty,max=10m" yaml:"request,omitempty"`
 }
 
 // CloudConnection is the member of a [Connection] of type googleStorage, azureBlobStorage, kubernetesConfigMap,
@@ -194,17 +194,17 @@ type GoogleStorageConnection struct {
 	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
 	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
 	// docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" rule:"-" yaml:"client,omitempty"`
+	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 
-	Timeouts *CloudTimeouts `json:"timeouts,omitzero" rule:"omitempty" yaml:"timeouts,omitempty"`
+	Timeouts *CloudTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`
 
-	Type string `json:"type" jsonschema:"enum=googleStorage" rule:"-" yaml:"type"`
+	Type string `json:"type" jsonschema:"enum=googleStorage" validate:"-" yaml:"type"`
 
-	Bucket string `json:"bucket,omitempty" rule:"notblank" yaml:"bucket,omitempty"`
+	Bucket string `json:"bucket,omitempty" validate:"notblank" yaml:"bucket,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
-	Prefix string `json:"prefix,omitempty" rule:"cloudpath" yaml:"prefix,omitempty"`
+	Prefix string `json:"prefix,omitempty" validate:"cloudpath" yaml:"prefix,omitempty"`
 	// Endpoint overrides the JSON API address, for an emulator: https, or http for a loopback host.
-	Endpoint string `json:"endpoint,omitempty" rule:"-" yaml:"endpoint,omitempty"`
+	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
 	// CredentialsJSON is the key file of a service account, as a secret reference. Without it the ambient credentials
 	// of the environment are used (application default credentials), or none when endpoint is set.
 	CredentialsJSON Secret `json:"credentialsJson,omitzero" yaml:"credentialsJson,omitempty"`
@@ -220,19 +220,19 @@ type AzureBlobStorageConnection struct {
 	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
 	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
 	// docs/relay-proxy/connection-client-settings.md.
-	Client map[string]any `json:"client,omitempty" rule:"-" yaml:"client,omitempty"`
+	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 
-	Timeouts *CloudTimeouts `json:"timeouts,omitzero" rule:"omitempty" yaml:"timeouts,omitempty"`
+	Timeouts *CloudTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`
 
-	Type string `json:"type" jsonschema:"enum=azureBlobStorage" rule:"-" yaml:"type"`
+	Type string `json:"type" jsonschema:"enum=azureBlobStorage" validate:"-" yaml:"type"`
 
-	AccountName string `json:"accountName,omitempty" rule:"notblank" yaml:"accountName,omitempty"`
-	Container   string `json:"container,omitempty"   rule:"notblank" yaml:"container,omitempty"`
+	AccountName string `json:"accountName,omitempty" validate:"notblank" yaml:"accountName,omitempty"`
+	Container   string `json:"container,omitempty"   validate:"notblank" yaml:"container,omitempty"`
 	// Prefix is put before every key, with a slash between. Empty means none.
-	Prefix string `json:"prefix,omitempty" rule:"cloudpath" yaml:"prefix,omitempty"`
+	Prefix string `json:"prefix,omitempty" validate:"cloudpath" yaml:"prefix,omitempty"`
 	// Endpoint overrides the address of the blob service, for an emulator or a private endpoint: https, or http for a
 	// loopback host. Default https://<accountName>.blob.core.windows.net.
-	Endpoint string `json:"endpoint,omitempty" rule:"-" yaml:"endpoint,omitempty"`
+	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`
 	// AccountKey is the shared key of the account, as a secret reference. Without it the default Azure credential chain
 	// of the environment is used.
 	AccountKey Secret `json:"accountKey,omitzero" yaml:"accountKey,omitempty"`

@@ -6,7 +6,6 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 )
 
@@ -19,20 +18,40 @@ type rule struct {
 	message string
 }
 
+// The tags of the library whose texts and ranges this package knows.
+const (
+	keyMin = "min"
+	keyMax = "max"
+)
+
 // baseMessages are the texts of the tags of the library that the repository uses.
 func baseMessages() map[string]string {
 	return map[string]string{
-		"required": "",
-		"min":      "expected at least {param}",
-		"max":      "expected at most {param}",
-		"gt":       "expected more than {param}",
-		"gte":      "expected at least {param}",
-		"lt":       "expected less than {param}",
-		"lte":      "expected at most {param}",
-		"eq":       "expected {param}",
-		"len":      "expected a length of {param}",
-		"oneof":    "allowed values: {param}",
+		"required":   "",
+		"min":        "expected at least {param}",
+		"excludes=@": "credentials in the address are not allowed",
+		"max":        "expected at most {param}",
+		"gt":         "expected more than {param}",
+		"gte":        "expected at least {param}",
+		"lt":         "expected less than {param}",
+		"lte":        "expected at most {param}",
+		"eq":         "expected {param}",
+		"len":        "expected a length of {param}",
+		"oneof":      "allowed values: {param}",
 	}
+}
+
+// Tags returns the names of the rules that [New] registers besides the tags of the library. The linter must know them
+// (revive, struct-tag, in .golangci.yml).
+func Tags() []string {
+	rules := builtinRules()
+	names := make([]string, 0, len(rules))
+
+	for _, rule := range rules {
+		names = append(names, rule.name)
+	}
+
+	return names
 }
 
 func builtinRules() []rule {
@@ -43,18 +62,8 @@ func builtinRules() []rule {
 			name: "endpoint", check: onString(endpoint),
 			message: "expected an http or https URL or host:port, without credentials",
 		},
-		{name: "nocreds", message: "credentials in the address are not allowed", check: onString(noCredentials)},
-		{name: "addrspace", message: "expected host:port without white space", check: onString(noSpace)},
-		{name: "between", message: "", check: between},
 		{name: "nospace", message: "expected no white space", check: onString(noSpace)},
-		{name: "noblank", message: "expected no white space", check: onString(noBlank)},
 		{name: "printable", message: "expected a name without white space", check: onString(printable)},
-		{name: "httpurl", message: "expected an http or https URL", check: onString(httpURL)},
-		{
-			name:    "nouserinfo",
-			message: "credentials in the URL are not allowed, use a secret reference",
-			check:   onString(noUserInfo),
-		},
 	}
 }
 
@@ -67,28 +76,6 @@ func filled(field reflect.Value, _ string) bool {
 	}
 
 	return true
-}
-
-// between accepts a number or a duration from the low to the high end of the parameter, both included: between=1s:1m
-// or between=0:20. A field of another kind, or a parameter that is no pair of the kind, fails.
-func between(field reflect.Value, param string) bool {
-	low, high, found := strings.Cut(param, ":")
-	if !found {
-		return false
-	}
-
-	if field.Type() == reflect.TypeFor[time.Duration]() {
-		lowDuration, lowErr := time.ParseDuration(low)
-		highDuration, highErr := time.ParseDuration(high)
-		value := time.Duration(field.Int())
-
-		return lowErr == nil && highErr == nil && value >= lowDuration && value <= highDuration
-	}
-
-	lowNumber, lowErr := strconv.ParseInt(low, 10, 64)
-	highNumber, highErr := strconv.ParseInt(high, 10, 64)
-
-	return field.CanInt() && lowErr == nil && highErr == nil && field.Int() >= lowNumber && field.Int() <= highNumber
 }
 
 // onString makes a rule of a check on a string; a field of another kind fails the rule.
@@ -131,9 +118,6 @@ func plainPort(port string) bool {
 func noCredentials(value string) bool { return !strings.Contains(value, "@") }
 
 func noSpace(value string) bool { return !strings.ContainsFunc(value, unicode.IsSpace) }
-
-// noBlank rejects the four ASCII blanks: space, tab, carriage return and line feed.
-func noBlank(value string) bool { return !strings.ContainsAny(value, " \t\r\n") }
 
 // printable rejects white space and control characters.
 func printable(value string) bool {

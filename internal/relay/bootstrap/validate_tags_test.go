@@ -78,8 +78,8 @@ func untagged(typ reflect.Type, seen map[reflect.Type]bool) []string {
 
 type (
 	markedStruct struct {
-		Name  string `rule:"required" yaml:"name"`
-		Other string `rule:"-"        yaml:"other"`
+		Name  string `validate:"required" yaml:"name"`
+		Other string `validate:"-"        yaml:"other"`
 	}
 	forgottenStruct struct {
 		Name string `yaml:"name"`
@@ -87,7 +87,7 @@ type (
 	nestedStruct struct {
 		Inner  forgottenStruct   `yaml:"inner"`
 		Hidden string            `yaml:"-"`
-		Items  []forgottenStruct `rule:"dive"  yaml:"items"`
+		Items  []forgottenStruct `validate:"dive" yaml:"items"`
 	}
 )
 
@@ -186,8 +186,8 @@ func TestValidateTags_SchemaAgrees(t *testing.T) {
 		t.Parallel()
 
 		type drift struct {
-			Count *int   `json:"count" rule:"omitempty,min=1,max=9"`
-			Mode  string `json:"mode"  rule:"oneof=a c"`
+			Count *int   `json:"count" validate:"omitempty,min=1,max=9"`
+			Mode  string `json:"mode"  validate:"oneof=a c"`
 		}
 
 		defs := schemaDefs{"drift": {Properties: map[string]schemaProperty{
