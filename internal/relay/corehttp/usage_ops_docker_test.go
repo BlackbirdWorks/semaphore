@@ -1,0 +1,138 @@
+//go:build docker
+
+package corehttp_test
+
+import (
+	jsonv2 "encoding/json/v2"
+	"log/slog"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/usage/v1"
+)
+
+// TestUsageOps_RealValkeyEqualsPublicReader runs the whole path against a real server: evaluations on the main port,
+// the end of the window, the flush of the valkey exporter, then the ops API and a reader built apart by usage.New
+// answer the same.
+func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
+	t.Parallel()
+
+	store := startValkey(t)
+
+	clk := &usageClock{}
+	clk.at(0)
+
+	ticks := make(chan time.Time)
+
+	rig := buildV2(t, &v2Options{
+		flags: loadtest.ManyFlagsYAML(4),
+		connections: "  usagestore: {type: valkey, addresses: [\"" + store.address + "\"], forceSingleClient: true," +
+			" timeouts: {connect: 2s}}\n",
+		usage: &usageOptions{
+			now: clk.Now, ticks: ticks,
+			more: "  valkeyusage: {kind: valkey, connection: usagestore, eventType: usage, keyPrefix: " +
+				opsUsagePrefix + ", flushInterval: 100ms}\n",
+		},
+	}, func(_ string, cfg exporter.Config, logger *slog.Logger) events.EventManager {
+		return exporter.NewManager[events.Event]([]exporter.Config{cfg}, 0, logger)
+	})
+	usageRig := &usageRig{v2: rig, clk: clk, ticks: ticks}
+
+	clk.at(time.Second)
+
+	for range 3 {
+		require.Equal(t, http.StatusOK, usageRig.single(t, firstFlag))
+	}
+
+	usageRig.single(t, "flag-1")
+
+	clk.at(time.Minute)
+
+	before := rig.core.Usage().Stats().Drains
+
+	select {
+	case ticks <- usageEpoch().Add(time.Minute):
+	case <-time.After(waitBound):
+		require.FailNow(t, "the window did not end")
+	}
+
+	require.Eventually(t, func() bool { return rig.core.Usage().Stats().Drains > before }, waitBound, time.Millisecond)
+
+	own, err := usage.New(store.client, usage.WithKeyPrefix(opsUsagePrefix), usage.WithClock(clk.Now))
+	require.NoError(t, err)
+
+	from, to := usageEpoch(), usageEpoch().Add(time.Hour)
+	query := "?from=" + from.Format(time.RFC3339) + "&to=" + to.Format(time.RFC3339)
+
+	// the flush is asynchronous: wait for the store to hold both flags, then compare every answer
+	var want usage.Result
+
+	require.Eventually(t, func() bool {
+		got, readErr := own.Totals(t.Context(), setName, nil, from, to)
+		want = got
+
+		return readErr == nil && len(got.Counts) == 2
+	}, waitBound, 10*time.Millisecond, "the flush wrote the counts")
+
+	assert.Equal(t, map[string]int64{firstFlag: 3, "flag-1": 1}, want.Counts)
+
+	status, body := opsGet(t, rig.opsURL, opsUsageFlags+query, adminKey)
+	require.Equal(t, http.StatusOK, status, body)
+
+	var totals struct {
+		Counts     map[string]int64 `json:"counts"`
+		Resolution string           `json:"resolution"`
+		Partial    bool             `json:"partial"`
+	}
+
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &totals, jsonkit.Lenient()))
+	assert.Equal(t, want.Counts, totals.Counts)
+	assert.Equal(t, string(want.Resolution), totals.Resolution)
+	assert.Equal(t, want.Partial, totals.Partial)
+
+	wantLast, err := own.LastUsed(t.Context(), setName, nil)
+	require.NoError(t, err)
+
+	status, body = opsGet(t, rig.opsURL, opsUsageLast, adminKey)
+	require.Equal(t, http.StatusOK, status, body)
+
+	var last struct {
+		LastUsed map[string]time.Time `json:"lastUsed"`
+	}
+
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &last, jsonkit.Lenient()))
+	assert.Equal(t, wantLast, last.LastUsed)
+
+	wantNever, err := own.NeverUsed(t.Context(), setName, []string{"flag-0", "flag-1", "flag-2", "flag-3"})
+	require.NoError(t, err)
+
+	status, body = opsGet(t, rig.opsURL, opsUsageUnused+"?since="+usageEpoch().Format(time.RFC3339), adminKey)
+	require.Equal(t, http.StatusOK, status, body)
+
+	var unused struct {
+		Flags []struct {
+			Flag      string `json:"flag"`
+			NeverUsed bool   `json:"neverUsed"`
+		} `json:"flags"`
+	}
+
+	require.NoError(t, jsonv2.Unmarshal([]byte(body), &unused, jsonkit.Lenient()))
+
+	var never []string
+
+	for _, flag := range unused.Flags {
+		require.True(t, flag.NeverUsed, flag.Flag)
+
+		never = append(never, flag.Flag)
+	}
+
+	assert.Equal(t, wantNever, never)
+}
