@@ -66,13 +66,13 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 		{name: "empty", metadata: nil, want: nil},
 		{name: "empty map", metadata: map[string]any{}, want: nil},
 		{
-			name: "rule name only", metadata: map[string]any{keyRuleName: "vip"},
-			want: map[string]any{keyRuleName: "vip"},
+			name: "rule name only", metadata: map[string]any{keyRuleName: ruleVIP},
+			want: map[string]any{keyRuleName: ruleVIP},
 		},
 		{
-			name: "rule name only, cacheable", metadata: map[string]any{keyRuleName: "vip"}, cacheable: true,
+			name: "rule name only, cacheable", metadata: map[string]any{keyRuleName: ruleVIP}, cacheable: true,
 			want: map[string]any{
-				keyRuleName: "vip", keyCacheable: true, keyLegacy: true,
+				keyRuleName: ruleVIP, keyCacheable: true, keyLegacy: true,
 			},
 		},
 		{
@@ -105,8 +105,10 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 		},
 		{
 			name: "nested values are not sent", cacheable: true,
-			metadata: map[string]any{metaTeam: metaCore, "labels": map[string]any{"a": 1}, "owners": []any{"x"}, "none": nil},
-			want:     map[string]any{metaTeam: metaCore, keyCacheable: true, keyLegacy: true},
+			metadata: map[string]any{
+				metaTeam: metaCore, "labels": map[string]any{"a": 1}, "owners": []any{"x"}, "none": nil,
+			},
+			want: map[string]any{metaTeam: metaCore, keyCacheable: true, keyLegacy: true},
 		},
 		{
 			name: "segment status without metadata", status: segment.StatusNotConfigured,
