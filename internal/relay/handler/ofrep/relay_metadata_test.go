@@ -90,8 +90,8 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 		{
 			name:     "own keys with a rule name and a stale segment",
 			metadata: map[string]any{metaTeam: metaCore, keyRuleName: "r"},
-			status: segment.StatusStale,
-			want:   map[string]any{metaTeam: metaCore, keyRuleName: "r", keySegment: "STALE"},
+			status:   segment.StatusStale,
+			want:     map[string]any{metaTeam: metaCore, keyRuleName: "r", keySegment: "STALE"},
 		},
 		{
 			name:     "own cacheable keys, not cacheable answer",
