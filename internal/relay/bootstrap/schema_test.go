@@ -616,7 +616,7 @@ func emptyValueCases() []emptyValueCase {
 		{setting: "RedisConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},
 		{setting: "ValkeyConnection.type", doc: "connections: {a: {type: \"\", addresses: [\"h:1\"]}}"},
 		{
-			setting: "ValkeyConnection.pipelining", wantAccept: true, wantDefault: "always",
+			setting: "ValkeyConnection.pipelining", wantAccept: true, wantDefault: "auto",
 			doc: "connections: {a: {type: valkey, addresses: [\"h:1\"], pipelining: \"\"}}",
 			got: func(cfg *bootstrap.Config) string { return cfg.Connections["a"].Valkey.Pipelining },
 		},

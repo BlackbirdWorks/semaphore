@@ -47,6 +47,7 @@ func JSONSchema() ([]byte, error) {
 
 	restrictNamedMaps(root)
 	setDurationDefaults(root)
+	describeValkey(root)
 	allowEmptyEnums(root)
 	describePipeline(root)
 	requireByKind(root)
@@ -202,6 +203,7 @@ const (
 	defStreams       = "Streams"
 	kafkaProducerDef = "KafkaProducer"
 	defValkey        = "ValkeyConnection"
+	defRedis         = "RedisConnection"
 	// minClusterAddresses is the number of addresses from which a store connection is a cluster.
 	minClusterAddresses = 2
 )
@@ -278,7 +280,7 @@ func requireNonBlank(root *jsonschema.Schema) {
 // are conditions on the discriminating keys. What the schema cannot say (the port range of an address) is in the
 // loader only.
 func storeRules(root *jsonschema.Schema) {
-	for _, name := range []string{"RedisConnection", defValkey} {
+	for _, name := range []string{defRedis, defValkey} {
 		def := root.Definitions[name]
 		def.Required = append(def.Required, "addresses")
 
@@ -292,7 +294,7 @@ func storeRules(root *jsonschema.Schema) {
 	multiple := withProp("addresses", &jsonschema.Schema{MinItems: &two}, "addresses")
 	zeroDB := withProp("db", &jsonschema.Schema{Const: 0})
 
-	redis := root.Definitions["RedisConnection"]
+	redis := root.Definitions[defRedis]
 	redis.AllOf = append(redis.AllOf,
 		&jsonschema.Schema{If: cluster, Then: zeroDB},
 		&jsonschema.Schema{If: multiple, Then: zeroDB},
@@ -319,6 +321,30 @@ func withProp(name string, prop *jsonschema.Schema, required ...string) *jsonsch
 	props.Set(name, prop)
 
 	return &jsonschema.Schema{Properties: props, Required: required}
+}
+
+// clientText is the description of the client section of a redis or a valkey connection.
+const clientText = "Any other option of the client library of the connection (valkey-go ClientOption for valkey, " +
+	"go-redis UniversalOptions for redis), by the name the library gives it, written as in Go (MaxFlushDelay) or in " +
+	"lowerCamel " +
+	"form (maxFlushDelay). Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and " +
+	"a field that YAML cannot carry are errors, and the keys of the connection that have a setting of its own, with " +
+	"every credential, are refused. The keys are not listed here: they are the fields of the options struct of the " +
+	"pinned library version. A different behaviour is a second connection."
+
+// describeValkey sets the values and the default of the pipelining of a valkey connection, and the description of the
+// client section of a valkey and of a redis connection.
+func describeValkey(root *jsonschema.Schema) {
+	for _, def := range []string{defValkey, defRedis} {
+		if prop, ok := root.Definitions[def].Properties.Get("client"); ok {
+			prop.Description = clientText
+		}
+	}
+
+	if prop, ok := root.Definitions[defValkey].Properties.Get("pipelining"); ok {
+		prop.Enum = []any{PipeliningAlways, PipeliningAuto}
+		prop.Default = PipeliningAuto
+	}
 }
 
 // describePipeline sets the enumeration, the defaults and the descriptions of the pipeline settings of an exporter

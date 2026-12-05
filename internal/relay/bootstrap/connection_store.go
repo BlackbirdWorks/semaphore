@@ -36,6 +36,11 @@ type RedisConnection struct {
 
 	TLS      *StoreTLS      `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *RedisTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
+	// Client sets any other option of the go-redis client (`UniversalOptions`) of this connection, by the name go-redis
+	// gives it (MinIdleConns or minIdleConns). The decoding is strict and typed. A key that has a setting of its own
+	// above (addresses, db, cluster, username, password, tls, poolSize, maxRetries, timeouts) is refused, and so is
+	// every credential. A different client behaviour is a second connection.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
 	// matters with segments.missingKey unknown. On a cluster each set is a transaction of its own.
 	Atomic *bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
@@ -77,6 +82,11 @@ type ValkeyConnection struct {
 
 	TLS      *StoreTLS       `json:"tls,omitzero"      yaml:"tls,omitempty"`
 	Timeouts *ValkeyTimeouts `json:"timeouts,omitzero" yaml:"timeouts,omitempty"`
+	// Client sets any other option of the valkey-go client (`ClientOption`) of this connection, by the name valkey-go
+	// gives it (MaxFlushDelay or maxFlushDelay). The decoding is strict and typed. A key that has a setting of its own
+	// above (addresses, username, password, tls, pipelining, blockingPipeline, retry, forceSingleClient, timeouts)
+	// is refused, and so is every credential. A different client behaviour is a second connection.
+	Client map[string]any `json:"client,omitempty" yaml:"client,omitempty"`
 	// Atomic sends the existence check and SMISMEMBER of a set segment in one MULTI/EXEC. Unset means on; it only
 	// matters with segments.missingKey unknown. The transaction goes to the primary.
 	Atomic *bool `json:"atomic,omitempty" yaml:"atomic,omitempty"`
@@ -84,8 +94,10 @@ type ValkeyConnection struct {
 	LookupTimeout *Duration `json:"lookupTimeout,omitempty" yaml:"lookupTimeout,omitempty"`
 	Type          string    `json:"type"                    jsonschema:"enum=valkey"       yaml:"type"`
 	Username      string    `json:"username,omitempty"      yaml:"username,omitempty"`
-	// Pipelining is always (default) or auto, as in the valkey segment provider.
-	Pipelining string `json:"pipelining,omitempty" jsonschema:"enum=always,enum=auto,default=always" yaml:"pipelining,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// Pipelining is auto (default) or always. auto is the valkey-go default: a call that is alone on a connection is
+	// sent and read directly, and the background pipeline starts under concurrent load. always reads in the background
+	// even for a lone call.
+	Pipelining string `json:"pipelining,omitempty" yaml:"pipelining,omitempty"`
 	// KeyPrefix is the default prefix of the keys of the segments. Unset means semaphore:segment:.
 	KeyPrefix string `json:"keyPrefix,omitempty" yaml:"keyPrefix,omitempty"`
 	Password  Secret `json:"password,omitzero"   yaml:"password,omitempty"`
@@ -94,6 +106,8 @@ type ValkeyConnection struct {
 	FlagFiles []RedisFlagFile `json:"flagFiles,omitempty" yaml:"flagFiles,omitempty"`
 	// Addresses are host:port. valkey-go finds out whether they are a cluster.
 	Addresses []string `json:"addresses,omitempty" yaml:"addresses,omitempty"`
+	// DB is the database number. It does not apply to a cluster.
+	DB int `json:"db,omitzero" jsonschema:"minimum=0" yaml:"db,omitempty"`
 	// BlockingPipeline is the number of commands of one call from which valkey-go uses a dedicated connection.
 	// Zero (default) means never.
 	BlockingPipeline int `json:"blockingPipeline,omitzero" jsonschema:"minimum=0" yaml:"blockingPipeline,omitempty"`

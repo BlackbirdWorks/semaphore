@@ -138,6 +138,14 @@ func (v *validator) valkeySettings(path string, conn *ValkeyConnection) {
 		}
 	}
 
+	if conn.DB < 0 {
+		v.failf(path+".db", ErrInvalidValue, "expected a number from 0")
+	}
+
+	if conn.DB != 0 && len(conn.Addresses) > 1 {
+		v.failf(path+".db", ErrNotAllowed, "a cluster has no database number")
+	}
+
 	if conn.ForceSingleClient && len(conn.Addresses) > 1 {
 		v.failf(path+".forceSingleClient", ErrNotAllowed, "one address only")
 	}

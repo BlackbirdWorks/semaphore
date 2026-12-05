@@ -82,6 +82,9 @@ connections:
       connect: 2s
       read: 1s
       write: 1s
+    client:
+      connMaxIdleTime: 90s
+      minIdleConns: 2
     atomic: true
     maxRetries: 2
     poolSize: 20
@@ -99,6 +102,9 @@ connections:
     timeouts:
       connect: 2s
       io: 1s
+    client:
+      blockingPoolSize: 32
+      maxFlushDelay: 20us
     atomic: true
     lookupTimeout: 150ms
     type: valkey

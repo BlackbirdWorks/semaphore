@@ -88,7 +88,7 @@ Client-side caching is not used: lookups go through `DoMulti`, which valkey-go n
 | Option | What it trades |
 |---|---|
 | `pipelining` `always` | The client reads in the background even for a lone call; a disconnect inside a batch keeps the replies already read and a cancel ends the call at once. |
-| `pipelining` `auto` (the valkey-go default) | A lone call is written and read synchronously and the background reader starts under concurrent load; a transport failure inside a batch loses the whole batch (all unknown) and a cancel is seen only at the deadline: a reply that arrives after the cancel and before the deadline is returned as the answer (a correct one). |
+| `pipelining` `auto` (the valkey-go default and the relay default) | A lone call is written and read synchronously and the background reader starts under concurrent load; a transport failure inside a batch loses the whole batch (all unknown) and a cancel is seen only at the deadline: a reply that arrives after the cancel and before the deadline is returned as the answer (a correct one). |
 | `blockingPipeline` | From this many commands in one call valkey-go moves the call to a dedicated connection, where a cancel waits for the connection to close. `0` keeps every call on the shared connection. |
 | `retry` | `true` lets valkey-go send a failed read again behind the call timeout, so a lookup may be sent twice. |
 | `ConnWriteTimeout` (relay proxy: `timeouts.io`) | The read and write timeout of each connection. valkey-go applies it to every command of a connection, including the handshake that opens it (it has no separate handshake timeout; `timeouts.connect` can end the handshake sooner), so a value below 1 s is refused: it could fail the start against a healthy store on a link with ordinary latency. It also ends the wait of a call behind a peer that stopped reading until the ring is full. Unset: the value of your client option, else ten call timeouts and at least 1 s (`DefaultConnWriteTimeout`). A value below the call timeout closes connections that are only slow: the relay proxy refuses `timeouts.io` below `lookupTimeout`, the Go option is not checked against `Timeout`. A small value also raises the rate of the background `PING` of valkey-go (it is a fraction of this timeout). |
@@ -112,7 +112,7 @@ Client-side caching is not used: lookups go through `DoMulti`, which valkey-go n
   resolver does not count such a call for the breaker, and nothing is cached from it (an unknown answer never is). An error reply (`WRONGTYPE`, `NOPERM`) is class `server` and fails only its command. A reply of the wrong
   shape is class `protocol` and no lookup of the call is answered.
 - The call ends at its `Timeout` at the latest, except when a slow peer stops reading until the ring of a connection is
-  full. With `pipelining: always` (default) a cancel by the caller also ends the call at once. A client you pass to
+  full. With `pipelining: always` (the relay default is `auto`; the default of the Go package `valkeysegment` is still `always`) a cancel by the caller also ends the call at once. A client you pass to
   `New` should be created with `AlwaysPipelining`.
 - `Shutdown` stops new calls, waits for the calls in flight until its context ends, then closes an owned client. It is
   safe to call twice.
