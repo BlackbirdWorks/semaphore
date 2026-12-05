@@ -96,6 +96,10 @@ func wholeReadAllowList() []readAllAllowed {
 		{File: "openfeature/provider_tests/ofrep-conformance/validator.go", Count: 1, Reason: reasonOwnFile},
 		{File: "testhelpers/fixture/check.go", Count: 1, Reason: reasonOwnFile},
 		{File: "testhelpers/gcs_mock.go", Count: 1, Reason: reasonOwnFile},
+		{
+			File: "modules/core/segment/segmenttest/sentinel.go", Count: 1,
+			Reason: "a test helper that reads one kernel file (the range of the local ports): its size is fixed",
+		},
 		{File: "testhelpers/mock/mockretriever/file.go", Count: 1, Reason: reasonOwnFile},
 		{File: "flagspec/flagfile/read_config_file.go", Count: 1, Reason: reasonOwnFile},
 		{File: "rules/cmd/main.go", Count: 2, Reason: reasonOwnFile + " (a developer tool)"},
