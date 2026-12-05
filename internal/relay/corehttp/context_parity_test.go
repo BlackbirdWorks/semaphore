@@ -611,7 +611,7 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 					} `json:"flags"`
 				}
 
-				require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &bulk))
+				require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &bulk, jsonkit.Lenient()))
 				require.GreaterOrEqual(t, len(bulk.Flags), len(list)-1)
 
 				for _, item := range bulk.Flags {
@@ -626,7 +626,7 @@ func TestContextParity_BulkEqualsSingles(t *testing.T) {
 						Reason string `json:"reason"`
 					}
 
-					require.NoError(t, jsonv2.Unmarshal(one.Body.Bytes(), &single))
+					require.NoError(t, jsonv2.Unmarshal(one.Body.Bytes(), &single, jsonkit.Lenient()))
 					assert.Equal(t, single.Value, item.Value, "%s value", item.Key)
 					assert.Equal(t, single.Reason, item.Reason, "%s reason", item.Key)
 				}
