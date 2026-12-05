@@ -2,7 +2,7 @@
 # Commit a new default.pgo on the PGO_BRANCH branch and open, or update, the pull request (docs/dev/pgo.md).
 #   pgo-open-pr.sh PROFILE BODY_FILE
 # Environment: GH_TOKEN (the workflow token), REPO (owner/name), BASE_SHA (the commit of the default branch that the
-# profile was produced on), PGO_BRANCH (the fixed branch name: a rerun updates the same pull request),
+# profile was measured on: only named in the log, the branch starts at the head of main as it is NOW), PGO_BRANCH (the fixed branch name: a rerun updates the same pull request),
 # PGO_TOKEN_KIND (github: GITHUB_TOKEN, whose pull request starts no workflow; custom: PGO_PR_TOKEN, whose does; default github).
 #
 # The commit is made with the GraphQL createCommitOnBranch mutation, so GitHub creates and signs it: there is no git
@@ -21,6 +21,25 @@ trap 'rm -rf "$work"' EXIT
 [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::BASE_SHA is not a commit id" >&2; exit 1; }
 "$(dirname "$0")/pgo.sh" validate "$profile"
 
+# The branch starts at the head of main at this moment, not at BASE_SHA: the run takes an hour, and a branch whose workflow
+# files differ from main is refused to a token that has no workflows permission (the GITHUB_TOKEN never has it).
+create_branch() {
+	local tip
+	tip=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha) || {
+		echo "::error::cannot read the head of main (step: read main)" >&2
+		exit 1
+	}
+	[[ "$tip" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the head of main is not a commit id: $tip" >&2; exit 1; }
+	echo "the profile was measured at $BASE_SHA; the branch starts at the head of main, $tip" >&2
+	gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$PGO_BRANCH" -f "sha=$tip" > /dev/null || {
+		echo "::error::cannot create the branch $PGO_BRANCH at $tip (step: create the branch). If the message says the" \
+			"resource is not accessible, a workflow file differs from the default branch and GITHUB_TOKEN may not" \
+			"create such a ref: set the secret PGO_PR_TOKEN (PGO_TOKEN_KIND=custom), docs/dev/pgo.md" >&2
+		exit 1
+	}
+	printf '%s' "$tip"
+}
+
 title="perf: refresh the PGO profile of the relay proxy"
 number=$(gh pr list --repo "$REPO" --head "$PGO_BRANCH" --state open --json number --jq '.[0].number // empty')
 
@@ -31,14 +50,12 @@ if head=$(gh api "repos/$REPO/git/ref/heads/$PGO_BRANCH" --jq .object.sha 2> /de
 	else
 		# no open pull request: the branch is a leftover of a merged or closed one and is behind main (a commit on top
 		# of it would conflict with the squash merge of the earlier profile). It belongs to the workflow: start again.
-		echo "the branch exists at $head without an open pull request: recreated from $BASE_SHA"
+		echo "the branch exists at $head without an open pull request: recreated from main"
 		gh api -X DELETE "repos/$REPO/git/refs/heads/$PGO_BRANCH"
-		gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$PGO_BRANCH" -f "sha=$BASE_SHA" > /dev/null
-		head=$BASE_SHA
+		head=$(create_branch)
 	fi
 else
-	gh api "repos/$REPO/git/refs" -f "ref=refs/heads/$PGO_BRANCH" -f "sha=$BASE_SHA" > /dev/null
-	head=$BASE_SHA
+	head=$(create_branch)
 fi
 
 # The content goes through files: 344 KB of base64 is over the 128 KB limit of one command line argument.
