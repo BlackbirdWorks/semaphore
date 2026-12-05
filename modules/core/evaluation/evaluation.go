@@ -25,7 +25,7 @@ func Evaluate[T model.JSONType](
 	flagCtx flagdef.Context,
 	expectedType string,
 	sdkDefaultValue T) (model.VariationResult[T], error) {
-	return evaluate(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, false)
+	return evaluateFlag(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, false)
 }
 
 // EvaluateOwned is [Evaluate] for a caller that hands the result out: the metadata of the result belongs to the caller.
@@ -38,12 +38,12 @@ func EvaluateOwned[T model.JSONType](
 	flagCtx flagdef.Context,
 	expectedType string,
 	sdkDefaultValue T) (model.VariationResult[T], error) {
-	return evaluate(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, true)
+	return evaluateFlag(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, true)
 }
 
-// evaluate is the evaluation of both entry points: with owned, a metadata map that the flag shares is copied. It is one
-// function, not two stacked calls, so that the result is built once.
-func evaluate[T model.JSONType](
+// evaluateFlag is the evaluation of both entry points: with owned, a metadata map that the flag shares is copied. It
+// is one function, not two stacked calls, so that the result is built once.
+func evaluateFlag[T model.JSONType](
 	targetFlag flagdef.Flag,
 	flagKey string,
 	evaluationCtx ffcontext.Context,
