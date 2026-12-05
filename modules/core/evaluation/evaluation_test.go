@@ -1,6 +1,7 @@
 package evaluation_test
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -259,4 +260,48 @@ func Test_evaluate_typeMisMatch(t *testing.T) {
 		SegmentStatus: 0,
 	}
 	assert.Equal(t, want, got)
+}
+
+// Evaluate hands out the metadata map that the flag shares, EvaluateOwned a copy of it that the caller may write to.
+func TestEvaluateOwned_CopiesTheSharedMetadata(t *testing.T) {
+	t.Parallel()
+
+	meta := map[string]any{"team": "a"}
+	flag := &flagdef.InternalFlag{
+		Metadata: &meta,
+		Variations: &map[string]*any{
+			"on":                  new(any(true)),
+			fixtures.VariationOff: new(any(false)),
+		},
+		DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+	}
+	svc := flagdef.NewService()
+	require.NoError(t, flag.IsValid(svc))
+
+	run := func(owned bool) map[string]any {
+		call := evaluation.Evaluate[bool]
+		if owned {
+			call = evaluation.EvaluateOwned[bool]
+		}
+
+		got, err := call(
+			flag, fixtures.FlagKeyMy, ffcontext.NewEvaluationContext(targetingKeyUUID),
+			flagdef.Context{Service: svc}, "bool", false,
+		)
+		require.NoError(t, err)
+
+		return got.Metadata
+	}
+
+	shared, shared2 := run(false), run(false)
+	owned, owned2 := run(true), run(true)
+
+	assert.Equal(t, meta, shared)
+	assert.Equal(t, meta, owned)
+	assert.Equal(t, reflect.ValueOf(shared).Pointer(), reflect.ValueOf(shared2).Pointer())
+	assert.NotEqual(t, reflect.ValueOf(owned).Pointer(), reflect.ValueOf(shared).Pointer())
+	assert.NotEqual(t, reflect.ValueOf(owned).Pointer(), reflect.ValueOf(owned2).Pointer())
+
+	owned["written"] = true
+	assert.NotContains(t, run(false), "written")
 }
