@@ -510,9 +510,9 @@ func (s *Server) answerData(ctx context.Context, sess *session, name string, com
 		return nil, false
 	}
 
-	reply, keep, failed := faultReply(fault, name, database)
+	faulted, keep, failed := faultReply(fault, name, database)
 	if failed {
-		return reply, keep
+		return faulted, keep
 	}
 
 	if name == commandGet {

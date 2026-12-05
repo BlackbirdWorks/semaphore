@@ -55,7 +55,11 @@ func writeSegment(srv *mongofake.Server, version int, ids ...string) {
 	}
 
 	srv.Set(mongoDB, segBeta, docs...)
-	srv.Set(mongoDB, "versions", bson.D{{Key: fieldID, Value: segBeta}, {Key: fieldVersion, Value: strconv.Itoa(version)}})
+	srv.Set(
+		mongoDB,
+		"versions",
+		bson.D{{Key: fieldID, Value: segBeta}, {Key: fieldVersion, Value: strconv.Itoa(version)}},
+	)
 }
 
 // segmentsRelay starts a relay whose flag set uses the segment beta of a mongodb connection at the URI; the loop of the

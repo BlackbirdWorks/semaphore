@@ -285,7 +285,8 @@ func (s *Source) Version(ctx context.Context, name string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.timeout)
 	defer cancel()
 
-	raw, err := s.database.Collection(opts.versionCollection).FindOne(ctx, bson.D{{Key: idField, Value: opts.versionID}}).
+	raw, err := s.database.Collection(opts.versionCollection).
+		FindOne(ctx, bson.D{{Key: idField, Value: opts.versionID}}).
 		Raw()
 
 	switch {
@@ -330,7 +331,12 @@ func (s *Source) Members(ctx context.Context, name string) iter.Seq2[string, err
 }
 
 // stream yields the members of the cursor, and the failure that ends it.
-func (s *Source) stream(ctx context.Context, cursor *mongo.Cursor, opts *segmentOptions, yield func(string, error) bool) {
+func (s *Source) stream(
+	ctx context.Context,
+	cursor *mongo.Cursor,
+	opts *segmentOptions,
+	yield func(string, error) bool,
+) {
 	documents, skipped := 0, 0
 
 	for cursor.Next(ctx) {
@@ -367,8 +373,10 @@ func (s *Source) stream(ctx context.Context, cursor *mongo.Cursor, opts *segment
 	}
 
 	if skipped > 0 {
-		logctx.From(ctx).LogAttrs(ctx, slog.LevelError, "mongodb segment: documents whose _id is not a string are left out",
-			slog.String("database", s.name), slog.String("collection", opts.collection), slog.Int("documents", skipped))
+		logctx.From(ctx).
+			LogAttrs(ctx, slog.LevelError, "mongodb segment: documents whose _id is not a string are left out",
+				slog.String("database", s.name),
+				slog.String("collection", opts.collection), slog.Int("documents", skipped))
 	}
 }
 
@@ -387,7 +395,11 @@ func (s *Source) exists(ctx context.Context, collection string) (bool, error) {
 func (s *Source) optionsOf(name string) (segmentOptions, error) {
 	opts, ok := s.segments[name]
 	if !ok {
-		return segmentOptions{}, fmt.Errorf("mongodb segment: %q is not configured: %w", name, segment.ErrSegmentMissing)
+		return segmentOptions{}, fmt.Errorf(
+			"mongodb segment: %q is not configured: %w",
+			name,
+			segment.ErrSegmentMissing,
+		)
 	}
 
 	return opts, nil

@@ -54,10 +54,17 @@ func TestMongoFakeServer_ChangeStream_Events(t *testing.T) {
 		wantOp    string
 		wantAfter bool
 	}{
-		{name: "a set is an update", emit: func(s *mongofake.Server) { s.Set(database, collection, bson.D{{Key: fieldID, Value: 1}}) },
-			wantOp: "update"},
+		{
+			name:   "a set is an update",
+			emit:   func(s *mongofake.Server) { s.Set(database, collection, bson.D{{Key: fieldID, Value: 1}}) },
+			wantOp: "update",
+		},
 		{name: "a drop", emit: func(s *mongofake.Server) { s.Drop(database, collection) }, wantOp: "drop"},
-		{name: "an emitted event", emit: func(s *mongofake.Server) { s.Emit(database, collection, opInsert) }, wantOp: opInsert},
+		{
+			name:   "an emitted event",
+			emit:   func(s *mongofake.Server) { s.Emit(database, collection, opInsert) },
+			wantOp: opInsert,
+		},
 		{name: "an invalidation ends the stream", emit: func(s *mongofake.Server) { s.Emit(database, "", opInvalid) },
 			wantOp: opInvalid, wantAfter: true},
 	}

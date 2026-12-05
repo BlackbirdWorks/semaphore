@@ -25,8 +25,8 @@ type realWatch struct {
 	events chan struct{}
 	waits  chan time.Duration
 	done   chan struct{}
-	coll   string
 	admin  *mongoreal.Server
+	coll   string
 }
 
 // startRealWatch makes the collection (one flag, a), reads it once and runs the watch. The pause between two streams
@@ -105,7 +105,8 @@ func (w *realWatch) insert(t *testing.T, id int, name string) time.Duration {
 }
 
 // The change stream of a real single-node replica set: a change is told at once (the poll is not involved: the store
-// has none), and a collection that is dropped and made again is told both times. The pass that an event asks for reads the collection as it is then.
+// has none), and a collection that is dropped and made again is told both times. The pass that an event asks for reads
+// the collection as it is then.
 func TestMongoStore_RealReplicaSet_Watch(t *testing.T) {
 	t.Parallel()
 
@@ -216,5 +217,4 @@ func TestMongoStore_RealStandalone_Watch(t *testing.T) {
 	got, err := read(t.Context(), watch.store, "plain.json", "")
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"a":{}}`, string(got.Bytes))
-
 }

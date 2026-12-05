@@ -236,7 +236,12 @@ func TestMongoStore_Watch_Changes(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.JSONEq(t, tt.wantFlags, string(got.Bytes))
-			assert.Equal(t, uint64(2), r.store.WatchStatus().Events, "the start and the change, and nothing for another collection")
+			assert.Equal(
+				t,
+				uint64(2),
+				r.store.WatchStatus().Events,
+				"the start and the change, and nothing for another collection",
+			)
 			assert.Equal(t, mongostore.WatchWatching, r.store.WatchStatus().State)
 		})
 	}
