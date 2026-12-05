@@ -120,7 +120,7 @@ func (s *Server) tracing(extra ...tracing.Option) middleware.Func {
 
 // IsHealthPath reports whether the path of a request is one of the health and probe endpoints, once cleaned like the
 // listener does before the router. It builds nothing for a path that is clean already, which is every path a client
-// SDK calls: the answer is the one of path.Clean("/"+requestPath) in every case.
+// SDK calls: the answer is the one of [path.Clean]("/"+requestPath) in every case.
 func IsHealthPath(requestPath string) bool {
 	rel := cleanedPath(requestPath)
 
@@ -139,7 +139,7 @@ func IsAdminPath(requestPath string) bool {
 	return strings.HasPrefix(cleanedPath(requestPath), "admin/")
 }
 
-// cleanedPath returns path.Clean("/"+requestPath) without its leading slash. A path that has no empty segment, no
+// cleanedPath returns [path.Clean]("/"+requestPath) without its leading slash. A path that has no empty segment, no
 // segment that starts with a dot and no trailing slash is its own clean form, and it is returned as it is (the
 // answer for a slash is the empty string); any other path is cleaned.
 func cleanedPath(requestPath string) string {

@@ -23,14 +23,20 @@ func oracleAdmin(requestPath string) bool {
 // generatedPaths is every path of up to four segments out of segments that matter to the cleaning (empty, dots,
 // the health names, the admin prefix, encoded forms), with none, one or two leading slashes.
 func generatedPaths() []string {
-	segments := []string{
-		"", ".", "..", "health", "livez", "readyz", "startupz", "admin", "v1", ".h", "health.", "%2e", "health%2F", "é",
+	segments := make([]string, 0, 20)
+	segments = append(segments, "", ".", "..", "admin", "v1", ".h", "%2e", "é")
+
+	for _, health := range []string{healthPath, livezPath, readyzPath, startupzPath} {
+		name := strings.TrimPrefix(health, "/")
+		segments = append(segments, name, name+".", name+"%2F")
 	}
-	paths := []string{""}
+
+	paths := make([]string, 0, 1<<14)
+	paths = append(paths, "")
 	level := []string{""}
 
 	for range 4 {
-		var next []string
+		next := make([]string, 0, len(segments)*len(level))
 
 		for _, prefix := range level {
 			for _, segment := range segments {
@@ -47,7 +53,7 @@ func generatedPaths() []string {
 		level = next
 	}
 
-	var out []string
+	out := make([]string, 0, 5*len(paths))
 
 	for _, p := range paths {
 		out = append(out, p, "/"+p, "//"+p, p+"/", "/"+p+"/")
@@ -80,7 +86,7 @@ func TestIsHealthPath_Examples(t *testing.T) {
 		want bool
 	}{
 		{path: "/health", want: true},
-		{path: "health", want: true},
+		{path: strings.TrimPrefix(readyzPath, "/"), want: true},
 		{path: "//health", want: true},
 		{path: "/health/", want: true},
 		{path: "/x/../livez", want: true},
