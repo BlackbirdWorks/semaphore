@@ -6,6 +6,7 @@ For people who work on Semaphore itself. Users of the relay or of the Go module 
 - [Architecture](architecture.md) (the layers, the import rules the tests enforce, where a new adapter goes)
 - [The change source and the flag data](change-source.md) (the port between a store and the flag data, events, claim rules, dates, the object store port)
 - [Ports and capabilities](ports-and-capabilities.md) (optional behaviour is part of a port, wrappers forward it, the check that keeps it so)
+- [Validation](validation.md) (the rule tags of the bootstrap file, how to add a rule, how paths and messages are made)
 - [Logging](logging.md) (the logger comes from the context; the `component` values)
 - [Telemetry](telemetry.md) (instrumented clients, how to add one, the OpenTelemetry export)
 - [Releasing](releasing.md) (cut, verify and roll back a release; what a release publishes)
