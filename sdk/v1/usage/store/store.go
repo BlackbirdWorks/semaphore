@@ -19,10 +19,13 @@ const (
 	Daily
 )
 
+// dayStep is the length of a daily bucket.
+const dayStep = 24 * time.Hour
+
 // Step is the length of one bucket.
 func (r Resolution) Step() time.Duration {
 	if r == Daily {
-		return 24 * time.Hour
+		return dayStep
 	}
 
 	return time.Hour
@@ -45,9 +48,9 @@ type KeySeries struct {
 
 // KeyLastUsed is the last use of one flag key.
 type KeyLastUsed struct {
-	Key string
 	// At is the last use (UTC); zero when Seen is false.
-	At time.Time
+	At  time.Time
+	Key string
 	// Seen is false for a key the store has no last use for.
 	Seen bool
 }

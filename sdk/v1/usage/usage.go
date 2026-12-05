@@ -3,7 +3,6 @@ package usage
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -72,112 +71,6 @@ type FlagSet struct {
 
 func (Flag) selector()    {}
 func (FlagSet) selector() {}
-
-// FlagTotal is the count of a flag over [From, To): the effective period, rounded outward to whole buckets.
-type FlagTotal struct {
-	Flag     Flag
-	Count    int64
-	From, To time.Time
-}
-
-// FlagSeries is the buckets of a flag in time order, zero-filled.
-type FlagSeries struct {
-	Flag    Flag
-	Buckets []Bucket
-}
-
-// FlagLastUsed is the last use of a flag; Seen is false (and At zero) for a flag the store has no last use for.
-type FlagLastUsed struct {
-	Flag Flag
-	At   time.Time
-	Seen bool
-}
-
-// FlagPage is a page of flags last used before an instant, oldest first. Next is the offset of the following page and
-// is meaningful only when More is true.
-type FlagPage struct {
-	Flags []FlagLastUsed
-	Next  int
-	More  bool
-}
-
-// Granularity is the size of the buckets of [Reader.SeriesBetween].
-type Granularity int
-
-// The granularities.
-const (
-	// Hour gives one point per UTC hour.
-	Hour Granularity = iota + 1
-	// Day gives one point per UTC day.
-	Day
-)
-
-// String is the name used in APIs: "hour" or "day".
-func (g Granularity) String() string {
-	switch g {
-	case Hour:
-		return "hour"
-	case Day:
-		return "day"
-	}
-
-	return fmt.Sprintf("granularity(%d)", int(g))
-}
-
-// ParseGranularity reads "hour" or "day".
-func ParseGranularity(text string) (Granularity, error) {
-	switch text {
-	case "hour":
-		return Hour, nil
-	case "day":
-		return Day, nil
-	}
-
-	return 0, fmt.Errorf("%w: %q", ErrInvalidGranularity, text)
-}
-
-// ResolutionName says which buckets answered a window.
-type ResolutionName string
-
-// The names.
-const (
-	// ResolutionHour: every bucket was hourly.
-	ResolutionHour ResolutionName = "hour"
-	// ResolutionMixed: whole days came from daily buckets, the edges from hourly buckets.
-	ResolutionMixed ResolutionName = "mixed"
-	// ResolutionDay: every bucket was daily; the period was rounded outward to whole days.
-	ResolutionDay ResolutionName = "day"
-)
-
-// Period is a span of UTC time, From included and To excluded.
-type Period struct {
-	From, To time.Time
-}
-
-// Window is the answer of [Reader.FlagsBetween].
-type Window struct {
-	// Totals has one entry per selected flag, in the order of the selectors.
-	Totals []FlagTotal
-	// Period is the effective period: the asked one rounded outward to whole hours (or days).
-	Period Period
-	// Resolution says which buckets answered.
-	Resolution ResolutionName
-	// Partial is true when the retention told to the client says that a bucket of the period may have expired, so a
-	// count can be too low. It is never true when no retention was told.
-	Partial bool
-}
-
-// SeriesWindow is the answer of [Reader.SeriesBetween].
-type SeriesWindow struct {
-	// Series has one entry per selected flag, in the order of the selectors.
-	Series []FlagSeries
-	// Period is the effective period: the asked one rounded outward to whole buckets.
-	Period Period
-	// Granularity is the size of every bucket.
-	Granularity Granularity
-	// Partial is true when a bucket of the period may have expired (see [Window.Partial]).
-	Partial bool
-}
 
 // Reader reads flag usage. [Client] implements it; a test of a caller can implement it by hand or use a [Client] on
 // the in-memory store of package usagetest.

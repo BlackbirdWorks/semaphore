@@ -12,8 +12,8 @@ const (
 
 // segment is a run of buckets of one resolution, [from, to) aligned to it.
 type segment struct {
-	res      Resolution
 	from, to time.Time
+	res      Resolution
 }
 
 // starts lists the first instants of the buckets of the segment.
@@ -46,7 +46,7 @@ func (c *Client) ret(res Resolution) retention {
 }
 
 // finish sets partial: a bucket may have expired when the first (oldest) bucket of a segment has.
-func (c *Client) finish(out plan, now time.Time) plan {
+func (c *Client) finish(out *plan, now time.Time) *plan {
 	for _, seg := range out.segments {
 		if c.ret(seg.res).expired(seg.from.Add(seg.res.Step()), now) {
 			out.partial = true
@@ -58,10 +58,10 @@ func (c *Client) finish(out plan, now time.Time) plan {
 
 // planTotal chooses the buckets of a total. A period that is not aligned is rounded OUTWARD to whole hours (and to
 // whole days when only daily buckets can answer); whole UTC days are read from daily buckets, the edges from hourly.
-func (c *Client) planTotal(from, until, now time.Time) (plan, error) {
+func (c *Client) planTotal(from, until, now time.Time) (*plan, error) {
 	from, until = from.UTC(), until.UTC()
 	if !from.Before(until) {
-		return plan{}, ErrInvalidPeriod
+		return nil, ErrInvalidPeriod
 	}
 
 	hourly := !c.hourly.off() && c.hourlyUsable(from, now)
@@ -71,12 +71,12 @@ func (c *Client) planTotal(from, until, now time.Time) (plan, error) {
 	case hourly && daily:
 		return c.finish(c.mixed(from, until), now), nil
 	case hourly:
-		return c.finish(c.single(Hourly, from, until, ResolutionHour), now), nil
+		return c.finish(single(Hourly, from, until, ResolutionHour), now), nil
 	case daily:
-		return c.finish(c.single(Daily, from, until, ResolutionDay), now), nil
+		return c.finish(single(Daily, from, until, ResolutionDay), now), nil
 	}
 
-	return plan{}, ErrResolutionUnavailable
+	return nil, ErrResolutionUnavailable
 }
 
 // hourlyUsable: with a known retention, hourly buckets answer the edges only when the first edge hour is not expired;
@@ -89,25 +89,25 @@ func (c *Client) hourlyUsable(from, now time.Time) bool {
 	return !c.hourly.expired(from.Truncate(hour).Add(hour), now)
 }
 
-func (c *Client) single(res Resolution, from, to time.Time, name ResolutionName) plan {
+func single(res Resolution, from, to time.Time, name ResolutionName) *plan {
 	step := res.Step()
 	start, end := from.Truncate(step), ceil(to, step)
 
-	return plan{
+	return &plan{
 		period: Period{From: start, To: end}, resolution: name, segments: []segment{{res: res, from: start, to: end}},
 	}
 }
 
 // mixed reads whole days from daily buckets and the edges from hourly ones.
-func (c *Client) mixed(from, to time.Time) plan {
+func (*Client) mixed(from, to time.Time) *plan {
 	start, end := from.Truncate(hour), ceil(to, hour)
 	firstDay, lastDay := ceil(start, day), end.Truncate(day)
 
 	if !firstDay.Before(lastDay) {
-		return c.single(Hourly, from, to, ResolutionHour)
+		return single(Hourly, from, to, ResolutionHour)
 	}
 
-	out := plan{period: Period{From: start, To: end}, resolution: ResolutionMixed}
+	out := &plan{period: Period{From: start, To: end}, resolution: ResolutionMixed}
 
 	if start.Before(firstDay) {
 		out.segments = append(out.segments, segment{res: Hourly, from: start, to: firstDay})
@@ -127,28 +127,28 @@ func (c *Client) mixed(from, to time.Time) plan {
 }
 
 // planSeries chooses the buckets of a series: one bucket per point.
-func (c *Client) planSeries(from, until, now time.Time, gran Granularity) (plan, error) {
+func (c *Client) planSeries(from, until, now time.Time, gran Granularity) (*plan, error) {
 	from, until = from.UTC(), until.UTC()
 	if !from.Before(until) {
-		return plan{}, ErrInvalidPeriod
+		return nil, ErrInvalidPeriod
 	}
 
 	switch gran {
 	case Hour:
 		if c.hourly.off() {
-			return plan{}, ErrResolutionUnavailable
+			return nil, ErrResolutionUnavailable
 		}
 
-		return c.finish(c.single(Hourly, from, until, ResolutionHour), now), nil
+		return c.finish(single(Hourly, from, until, ResolutionHour), now), nil
 	case Day:
 		if c.daily.off() {
-			return plan{}, ErrResolutionUnavailable
+			return nil, ErrResolutionUnavailable
 		}
 
-		return c.finish(c.single(Daily, from, until, ResolutionDay), now), nil
+		return c.finish(single(Daily, from, until, ResolutionDay), now), nil
 	}
 
-	return plan{}, fmt.Errorf("%w: %d", ErrInvalidGranularity, int(gran))
+	return nil, fmt.Errorf("%w: %d", ErrInvalidGranularity, int(gran))
 }
 
 // ceil rounds up to a multiple of step since the epoch (UTC).

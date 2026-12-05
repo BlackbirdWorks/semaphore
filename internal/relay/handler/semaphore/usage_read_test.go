@@ -33,10 +33,10 @@ func usageAt(hour, minute int) time.Time {
 // usageReaders gives one reader, or the error of the lookup.
 type usageReaders struct {
 	err    error
-	reader usage.Reader
+	reader *usage.Client
 }
 
-func (u usageReaders) UsageReader(name string) (usage.Reader, string, error) {
+func (u usageReaders) UsageReader(name string) (*usage.Client, string, error) {
 	if name == "" {
 		name = "usage-store"
 	}
@@ -53,7 +53,7 @@ func (u usageFlags) FlagKeys(flagSet string) ([]string, bool) {
 }
 
 // usageStore writes the records with the real exporter into a fake store and returns a reader of it.
-func usageStore(t *testing.T) (func() (valkey.Client, error), usage.Reader) {
+func usageStore(t *testing.T) (func() (valkey.Client, error), *usage.Client) {
 	t.Helper()
 
 	store := valkeyfake.Start(t, usageNow)

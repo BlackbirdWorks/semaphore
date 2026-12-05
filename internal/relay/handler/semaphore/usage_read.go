@@ -98,19 +98,9 @@ func (h *UsageRead) Unused(ctx context.Context, req *UsageUnusedInput) (*UsageUn
 		return nil, err
 	}
 
-	knownFlags := make([]usage.Flag, len(known))
-	for i, key := range known {
-		knownFlags[i] = usage.Flag{FlagSet: req.FlagSet, Key: key}
-	}
-
-	neverFlags, err := reader.NeverUsed(ctx, knownFlags...)
+	never, err := neverSeen(ctx, reader, req.FlagSet, known)
 	if err != nil {
-		return nil, usageFailure(ctx, err)
-	}
-
-	never := make([]string, len(neverFlags))
-	for i, flag := range neverFlags {
-		never[i] = flag.Key
+		return nil, err
 	}
 
 	limit := req.Limit
@@ -199,6 +189,26 @@ func (h *UsageRead) readTotals(
 	return out, nil
 }
 
+// neverSeen is the keys of the known flags that the store has no last use for.
+func neverSeen(ctx context.Context, reader *usage.Client, flagSet string, known []string) ([]string, error) {
+	knownFlags := make([]usage.Flag, len(known))
+	for i, key := range known {
+		knownFlags[i] = usage.Flag{FlagSet: flagSet, Key: key}
+	}
+
+	neverFlags, err := reader.NeverUsed(ctx, knownFlags...)
+	if err != nil {
+		return nil, usageFailure(ctx, err)
+	}
+
+	never := make([]string, len(neverFlags))
+	for i, flag := range neverFlags {
+		never[i] = flag.Key
+	}
+
+	return never, nil
+}
+
 // appendStale adds the flags that went quiet to the page, after the flags that were never seen. room is what is left
 // of the page: when none is, only the next position tells that a stale flag follows.
 func appendStale(out *UsageUnused, page usage.FlagPage, room, neverCount int) {
@@ -221,7 +231,7 @@ func appendStale(out *UsageUnused, page usage.FlagPage, room, neverCount int) {
 }
 
 // readerOf finds the reader of the entry: 404 when the relay has no such store, 503 when its client cannot be made.
-func (h *UsageRead) readerOf(ctx context.Context, name string) (usage.Reader, string, error) {
+func (h *UsageRead) readerOf(ctx context.Context, name string) (*usage.Client, string, error) {
 	reader, resolved, err := h.readers.UsageReader(name)
 
 	switch {

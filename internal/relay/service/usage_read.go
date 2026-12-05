@@ -17,7 +17,7 @@ var (
 type UsageReaders interface {
 	// UsageReader returns the reader of the entry with the name, and the name; the empty name is the first entry by
 	// name. The error wraps [ErrNoUsageStore], [ErrUnknownUsageStore] or [usage.ErrStore].
-	UsageReader(name string) (usage.Reader, string, error)
+	UsageReader(name string) (*usage.Client, string, error)
 }
 
 // FlagKeyLister lists the flags of the flag sets that are loaded.

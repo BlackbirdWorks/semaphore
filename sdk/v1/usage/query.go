@@ -26,8 +26,8 @@ func (g *group) fetchKeys() []string {
 
 // grouped is the validated selectors, grouped by flag set in the order of first appearance.
 type grouped struct {
-	sets   []*group
 	byName map[string]*group
+	sets   []*group
 }
 
 // group validates the selectors and groups them by flag set.
@@ -39,14 +39,14 @@ func groupSelectors(sel []Selector) (grouped, error) {
 
 		whole := false
 
-		switch s := one.(type) {
+		switch typed := one.(type) {
 		case Flag:
-			name, key = s.FlagSet, s.Key
+			name, key = typed.FlagSet, typed.Key
 			if key == "" {
 				return grouped{}, ErrEmptyKey
 			}
 		case FlagSet:
-			name, whole = s.Name, true
+			name, whole = typed.Name, true
 		}
 
 		if name == "" {
@@ -74,7 +74,14 @@ func groupSelectors(sel []Selector) (grouped, error) {
 }
 
 // check passes a cancelled context through before any store call.
-func check(ctx context.Context) error { return ctx.Err() }
+func check(ctx context.Context) error {
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("usage: %w", err)
+	}
+
+	return nil
+}
 
 func storeErr(err error) error { return fmt.Errorf("%w: %w", ErrStore, err) }
 
@@ -123,7 +130,7 @@ func expand(sel []Selector, byName map[string]counts, keysOf func(counts) []stri
 }
 
 // FlagsBetween implements [Reader].
-func (c *Client) FlagsBetween(ctx context.Context, from, to time.Time, sel ...Selector) (Window, error) {
+func (c *Client) FlagsBetween(ctx context.Context, from, until time.Time, sel ...Selector) (Window, error) {
 	if len(sel) == 0 {
 		return Window{Totals: []FlagTotal{}}, check(ctx)
 	}
@@ -133,12 +140,13 @@ func (c *Client) FlagsBetween(ctx context.Context, from, to time.Time, sel ...Se
 		return Window{}, err
 	}
 
-	chosen, err := c.planTotal(from, to, c.now().UTC())
+	chosen, err := c.planTotal(from, until, c.now().UTC())
 	if err != nil {
 		return Window{}, err
 	}
 
-	if err = check(ctx); err != nil {
+	err = check(ctx)
+	if err != nil {
 		return Window{}, err
 	}
 
@@ -178,7 +186,7 @@ func (c *Client) FlagsFrom(ctx context.Context, from time.Time, sel ...Selector)
 
 // SeriesBetween implements [Reader].
 func (c *Client) SeriesBetween(
-	ctx context.Context, from, to time.Time, gran Granularity, sel ...Selector,
+	ctx context.Context, from, until time.Time, gran Granularity, sel ...Selector,
 ) (SeriesWindow, error) {
 	if len(sel) == 0 {
 		return SeriesWindow{Series: []FlagSeries{}, Granularity: gran}, check(ctx)
@@ -189,12 +197,13 @@ func (c *Client) SeriesBetween(
 		return SeriesWindow{}, err
 	}
 
-	chosen, err := c.planSeries(from, to, c.now().UTC(), gran)
+	chosen, err := c.planSeries(from, until, c.now().UTC(), gran)
 	if err != nil {
 		return SeriesWindow{}, err
 	}
 
-	if err = check(ctx); err != nil {
+	err = check(ctx)
+	if err != nil {
 		return SeriesWindow{}, err
 	}
 
@@ -266,7 +275,8 @@ func (c *Client) LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed,
 		return nil, err
 	}
 
-	if err = check(ctx); err != nil {
+	err = check(ctx)
+	if err != nil {
 		return nil, err
 	}
 
@@ -317,7 +327,8 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 		return FlagPage{}, ErrInvalidPage
 	}
 
-	if err := check(ctx); err != nil {
+	err := check(ctx)
+	if err != nil {
 		return FlagPage{}, err
 	}
 

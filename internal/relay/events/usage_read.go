@@ -38,12 +38,12 @@ type UsageSource struct {
 type lazyReader struct {
 	source   *UsageSource
 	client   valkey.Client
-	reader   usage.Reader
+	reader   *usage.Client
 	identity string
 	mu       sync.Mutex
 }
 
-func (l *lazyReader) get() (usage.Reader, error) {
+func (l *lazyReader) get() (*usage.Client, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -136,7 +136,7 @@ func (u *usageReaders) find(name string) (*lazyReader, bool) {
 
 // UsageReader returns the reader of the usage store of an exporter, with the name of the entry. The empty name is the
 // first entry by name. [ErrNoUsageStore] says that there is none; [ErrUnknownUsageStore] that the name is not one.
-func (r *Runtime) UsageReader(name string) (usage.Reader, string, error) {
+func (r *Runtime) UsageReader(name string) (*usage.Client, string, error) {
 	current := r.readers.Load()
 	if current == nil || len(current.names) == 0 {
 		return nil, "", ErrNoUsageStore
