@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
-	"slices"
 	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
@@ -119,10 +118,38 @@ func (s *Server) tracing(extra ...tracing.Option) middleware.Func {
 	}
 }
 
-// isHealthPath reports whether the path of a request is one of the health and probe endpoints, once cleaned like the
-// listener does before the router.
-func isHealthPath(requestPath string) bool {
-	return slices.Contains(healthPaths(), path.Clean("/"+requestPath))
+// IsHealthPath reports whether the path of a request is one of the health and probe endpoints, once cleaned like the
+// listener does before the router. It builds nothing for a path that is clean already, which is every path a client
+// SDK calls: the answer is the one of [path.Clean]("/"+requestPath) in every case.
+func IsHealthPath(requestPath string) bool {
+	rel := cleanedPath(requestPath)
+
+	for _, health := range healthPaths() {
+		if len(health) == len(rel)+1 && health[1:] == rel {
+			return true
+		}
+	}
+
+	return false
+}
+
+// IsAdminPath reports whether the path of a request is under /admin/, once cleaned like the listener does before the
+// router (see [IsHealthPath]).
+func IsAdminPath(requestPath string) bool {
+	return strings.HasPrefix(cleanedPath(requestPath), "admin/")
+}
+
+// cleanedPath returns [path.Clean]("/"+requestPath) without its leading slash. A path that has no empty segment, no
+// segment that starts with a dot and no trailing slash is its own clean form, and it is returned as it is (the
+// answer for a slash is the empty string); any other path is cleaned.
+func cleanedPath(requestPath string) string {
+	rel := strings.TrimLeft(requestPath, "/")
+	if rel == "" || (!strings.HasPrefix(rel, ".") && !strings.HasSuffix(rel, "/") &&
+		!strings.Contains(rel, "//") && !strings.Contains(rel, "/.")) {
+		return rel
+	}
+
+	return strings.TrimPrefix(path.Clean("/"+requestPath), "/")
 }
 
 // adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
@@ -133,7 +160,7 @@ func (s *Server) adminTracing() middleware.Func {
 		traced := s.tracing()(next)
 
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if strings.HasPrefix(path.Clean("/"+r.URL.Path), "/admin/") {
+			if IsAdminPath(r.URL.Path) {
 				traced.ServeHTTP(w, r)
 
 				return
@@ -150,7 +177,7 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 	if s.tracingEnabled() {
 		// the probes are polled all day: a span each is noise.
 		chain = append(chain, s.tracing(tracing.WithRequestFilter(func(r *http.Request) bool {
-			return !isHealthPath(r.URL.Path)
+			return !IsHealthPath(r.URL.Path)
 		})))
 	}
 

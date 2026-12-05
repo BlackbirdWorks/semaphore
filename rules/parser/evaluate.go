@@ -15,6 +15,19 @@ var (
 	errInvalidRule2 = errors.New("Invalid rule") //nolint:staticcheck // ST1005: the text is observable
 )
 
+// Source is the top level of the attributes that a rule reads: Attribute returns the value of a name, nil when there is
+// none. A nested value is a map[string]any. A Source is only read, and must be safe for the concurrent calls that
+// the caller makes.
+type Source interface {
+	Attribute(name string) any
+}
+
+// MapSource is the Source of a map.
+type MapSource map[string]any
+
+// Attribute returns the value of name in the map.
+func (m MapSource) Attribute(name string) any { return m[name] }
+
 // Evaluator evaluates a single parsed rule against attribute maps.
 //
 // It is safe for concurrent Process calls: a call writes nothing to the evaluator, and the debug error of a call is a
@@ -92,9 +105,14 @@ func (e *Evaluator) SegmentTerms() []SegmentTerm {
 // reached is then true and the other results mean nothing; an error met before that term is the error of the rule and
 // reached is false. When it returns reached false the rule is decided without
 // any membership, and match and err are what Process returns for a rule without segment terms.
+func (e *Evaluator) ProcessUntilSegment(items map[string]any) (bool, bool, error) {
+	return e.ProcessUntilSegmentSource(MapSource(items))
+}
+
+// ProcessUntilSegmentSource is ProcessUntilSegment over a Source.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) ProcessUntilSegment(items map[string]any) (match, reached bool, retErr error) {
+func (e *Evaluator) ProcessUntilSegmentSource(src Source) (match, reached bool, retErr error) {
 	defer func() {
 		info := recover()
 		if info != nil {
@@ -107,7 +125,7 @@ func (e *Evaluator) ProcessUntilSegment(items map[string]any) (match, reached bo
 		return false, false, errInvalidRule2
 	}
 
-	state := evalState{item: items}
+	state := evalState{src: src}
 	state.stack.Reserve(e.spill)
 
 	result := e.root.evalToSegment(&state)
@@ -130,9 +148,14 @@ func (e *Evaluator) ProcessUntilSegment(items map[string]any) (match, reached bo
 // depends on a term whose state is SegmentUnknown. An operand that is reached is evaluated, whatever the state of an
 // earlier term, and an error of such an operand is the error of the rule. Like Process, it is safe for concurrent
 // use and it never modifies items or states.
+func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState) (Match, error) {
+	return e.ProcessSegmentsSource(MapSource(items), states)
+}
+
+// ProcessSegmentsSource is ProcessSegments over a Source.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState) (ret Match, retErr error) {
+func (e *Evaluator) ProcessSegmentsSource(src Source, states []SegmentState) (ret Match, retErr error) {
 	defer func() {
 		info := recover()
 		if info != nil {
@@ -149,7 +172,7 @@ func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState)
 		return MatchUnknown, errInvalidRule2
 	}
 
-	state := evalState{item: items}
+	state := evalState{src: src}
 	state.stack.Reserve(e.spill)
 
 	result := e.root.evalMatch(&state, states)
@@ -242,7 +265,12 @@ func stoppable(action func() error) error {
 // Process evaluates items against the rule. It builds no debug error: a term whose attribute is missing or has
 // the wrong type is false, and the evaluation makes no allocation for it. Use [Evaluator.ProcessDebug] to know why.
 func (e *Evaluator) Process(items map[string]any) (bool, error) {
-	st := evalState{item: items}
+	return e.ProcessSource(MapSource(items))
+}
+
+// ProcessSource is Process over a Source: the attributes are read where they are, with no map built for the call.
+func (e *Evaluator) ProcessSource(src Source) (bool, error) {
+	st := evalState{src: src}
 
 	return e.run(&st)
 }
@@ -255,7 +283,7 @@ func (e *Evaluator) Process(items map[string]any) (bool, error) {
 //
 // The results are the match, the debug error and the error of the evaluation, in that order.
 func (e *Evaluator) ProcessDebug(items map[string]any) (bool, *NestedError, error) {
-	st := evalState{item: items}
+	st := evalState{src: MapSource(items)}
 	match, err := e.run(&st)
 
 	return match, st.debug.build(), err

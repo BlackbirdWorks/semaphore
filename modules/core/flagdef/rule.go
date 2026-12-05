@@ -148,6 +148,8 @@ type queryContext struct {
 	// parsedEvalCtxAsMap, shared and read only.
 	prepared           *PreparedContext
 	parsedEvalCtxAsMap map[string]any
+	// attrs is what the nikunjy queries and the segment lookups read: the attributes of ctx where they are.
+	attrs *attributeSource
 	// typed holds the decoded JSON form of the typed objects of the context that the evaluation read, see
 	// typedAttribute.
 	typed                map[string]typedObject
@@ -164,10 +166,80 @@ func (q *queryContext) mapOnce() map[string]any {
 			return q.parsedEvalCtxAsMap
 		}
 
+		if q.attrs != nil {
+			// from the parts that the queries read, so the context is read once whatever the formats of the queries
+			q.parsedEvalCtxAsMap = evalcore.AttributeMap(q.attrs.custom, q.attrs.key, q.attrs.anonymous)
+
+			return q.parsedEvalCtxAsMap
+		}
+
 		q.parsedEvalCtxAsMap = evalcore.ContextToMap(q.ctx)
 	}
 
 	return q.parsedEvalCtxAsMap
+}
+
+// attributeSource is the attribute map of the queries (see [evalcore.ContextToMap]) read where it is: the custom
+// attributes of the context, with the names that the map sets on top of them. Nothing is copied. The attributes are
+// read only, as the map was, so every rule of the flag, and every flag of a prepared request, may read it.
+type attributeSource struct {
+	custom    map[string]any
+	keyBox    any
+	key       string
+	anonymous bool
+	keyBoxed  bool
+	// direct says custom already is the map of the queries, names included.
+	direct bool
+}
+
+// Attribute returns what the map of [evalcore.ContextToMap] holds for the name: the targeting key under "key" and
+// "targetingKey", the anonymous status (a bool, false for an attribute of another type) under "anonymous", and the
+// custom attribute of any other name.
+func (s *attributeSource) Attribute(name string) any {
+	if s.direct {
+		return s.custom[name]
+	}
+
+	switch name {
+	case "anonymous":
+		return s.anonymous
+	case "key", "targetingKey":
+		if !s.keyBoxed {
+			s.keyBox, s.keyBoxed = s.key, true
+		}
+
+		return s.keyBox
+	default:
+		return s.custom[name]
+	}
+}
+
+// source returns the attributes of the context for the queries, read in place on first use.
+func (q *queryContext) source() *attributeSource {
+	if q.attrs == nil {
+		if q.prepared != nil {
+			// the map of the request is shared by its flags: so is its source
+			q.attrs = q.prepared.querySource()
+
+			return q.attrs
+		}
+
+		if q.parsedEvalCtxAsMap != nil {
+			// the map is built already: read it, the context is not read again
+			q.attrs = &attributeSource{
+				custom: q.parsedEvalCtxAsMap, key: "", anonymous: false, keyBox: nil, keyBoxed: false, direct: true,
+			}
+
+			return q.attrs
+		}
+
+		q.attrs = &attributeSource{
+			custom: q.ctx.GetCustom(), key: q.ctx.GetKey(), anonymous: q.ctx.IsAnonymous(), keyBox: nil,
+			keyBoxed: false, direct: false,
+		}
+	}
+
+	return q.attrs
 }
 
 func (q *queryContext) jsonOnce() ([]byte, error) {
@@ -229,11 +301,11 @@ func evaluateNikunjy(eval *parser.Evaluator, query string, queryCtx *queryContex
 		}
 	}()
 
-	return processNikunjy(queryCtx.svc.logger, eval, query, queryCtx.mapOnce())
+	return processNikunjy(queryCtx.svc.logger, eval, query, queryCtx.source())
 }
 
-func processNikunjy(logger *slog.Logger, ev *parser.Evaluator, query string, mapCtx map[string]any) bool {
-	ok, err := ev.Process(mapCtx)
+func processNikunjy(logger *slog.Logger, ev *parser.Evaluator, query string, attrs parser.Source) bool {
+	ok, err := ev.ProcessSource(attrs)
 	if err != nil {
 		logger.Error("error while evaluating the nikunjy query",
 			slog.String(queryName, query), slog.Any(errorLiteral, err))
@@ -251,8 +323,6 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 		return true
 	}
 
-	mapCtx := queryCtx.mapOnce()
-
 	// Catch any panics that may occur during evaluation
 	defer func() {
 		if r := recover(); r != nil {
@@ -265,7 +335,7 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 		}
 	}()
 
-	// mapCtx is shared by every rule of the flag: a query engine must not modify it.
+	// the map of the context is shared by every rule of the flag: a query engine must not modify it.
 	switch compiled.format {
 	case JSONLogicQueryFormat:
 		data, err := queryCtx.dataOnce()
@@ -273,7 +343,7 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 			queryCtx.svc.logger.ErrorContext(
 				context.Background(),
 				"error while marshalling the context for the jsonlogic query",
-				slog.Any("mapCtx", mapCtx),
+				slog.Any("mapCtx", queryCtx.mapOnce()),
 				slog.Any(errorLiteral, err),
 			)
 
@@ -298,7 +368,7 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 			return false
 		}
 
-		return processNikunjy(queryCtx.svc.logger, evaluator, query, mapCtx)
+		return processNikunjy(queryCtx.svc.logger, evaluator, query, queryCtx.source())
 	}
 }
 

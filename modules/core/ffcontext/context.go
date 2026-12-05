@@ -87,7 +87,9 @@ func (u EvaluationContext) GetCustom() map[string]any {
 	return u.attributes
 }
 
-// AddCustomAttribute allows to add a attributes attribute into the user.
+// AddCustomAttribute allows to add a attributes attribute into the user. The write goes into the map of the context
+// itself: for a context made by [AdoptEvaluationContext] that is the map that the caller gave up, so the caller sees it
+// (and no other goroutine may read the map while the write runs). An empty name is ignored.
 func (u EvaluationContext) AddCustomAttribute(name string, value any) {
 	if name != "" {
 		u.attributes[name] = value
