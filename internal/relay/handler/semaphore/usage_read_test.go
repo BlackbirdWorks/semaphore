@@ -1,0 +1,272 @@
+package semaphore_test
+
+import (
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
+	"github.com/blackbirdworks/semaphore/usage/v1"
+)
+
+func usageNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
+
+func usageAt(day, hour, minute int) time.Time {
+	return time.Date(2099, 6, day, hour, minute, 0, 0, time.UTC)
+}
+
+// usageReaders gives one reader, or the error of the lookup.
+type usageReaders struct {
+	err    error
+	reader *usage.Reader
+}
+
+func (u usageReaders) UsageReader(name string) (*usage.Reader, string, error) {
+	if name == "" {
+		name = "usage-store"
+	}
+
+	return u.reader, name, u.err
+}
+
+type usageFlags map[string][]string
+
+func (u usageFlags) FlagKeys(flagSet string) ([]string, bool) {
+	keys, ok := u[flagSet]
+
+	return keys, ok
+}
+
+// usageStore writes the records with the real exporter into a fake store and returns a reader of it.
+func usageStore(t *testing.T) (dial func() (valkey.Client, error), reader *usage.Reader) {
+	t.Helper()
+
+	store := valkeyfake.Start(t, usageNow)
+	dial = func() (valkey.Client, error) {
+		return valkey.NewClient(valkey.ClientOption{
+			InitAddress: []string{store.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+		})
+	}
+
+	exp := &valkeyexporter.Exporter{
+		Dial: dial, HourlyRetention: valkeyexporter.DefaultHourlyRetention,
+		DailyRetention: valkeyexporter.DefaultDailyRetention, Now: usageNow,
+	}
+
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+
+	rec := func(flag string, count int64, at time.Time) exporter.ExportableEvent {
+		return exporter.NewUsageEvent("tenant", flag, count, at, at.Add(-time.Minute), at)
+	}
+
+	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{
+		rec("f", 5, usageAt(15, 9, 0)), rec("g", 3, usageAt(15, 9, 30)), rec("f", 2, usageAt(15, 10, 0)),
+	}))
+
+	client, err := dial()
+	require.NoError(t, err)
+	t.Cleanup(client.Close)
+
+	reader, err = usage.New(client, usage.WithClock(usageNow))
+	require.NoError(t, err)
+
+	return dial, reader
+}
+
+func httpErrorOf(t *testing.T, err error) (int, string) {
+	t.Helper()
+
+	var httpErr *helper.HTTPError
+
+	require.ErrorAs(t, err, &httpErr)
+
+	return httpErr.Code, httpErr.Message
+}
+
+func TestUsageRead_Answers(t *testing.T) {
+	t.Parallel()
+
+	dial, reader := usageStore(t)
+	ctrl := semaphore.NewUsageRead(
+		usageReaders{reader: reader}, usageFlags{"tenant": {"f", "g", "never"}}, usageNow)
+
+	window := semaphore.UsageWindow{From: "2099-06-15T09:00:00", To: "2099-06-15T11:00:00Z", Granularity: "hour"}
+
+	t.Run("many flags with a series", func(t *testing.T) {
+		t.Parallel()
+
+		out, err := ctrl.Totals(t.Context(), &semaphore.UsageTotalsInput{UsageWindow: window, FlagSet: "tenant"})
+		require.NoError(t, err)
+
+		assert.Equal(t, map[string]int64{"f": 7, "g": 3}, out.Body.Counts)
+		assert.Equal(t, "hour", out.Body.Resolution)
+		assert.Equal(t, "usage-store", out.Body.Exporter)
+		assert.Equal(t, usageAt(15, 9, 0), out.Body.Period.From)
+		assert.Equal(t, usageAt(15, 11, 0), out.Body.Period.To)
+		require.NotNil(t, out.Body.Series)
+		assert.Equal(t, "hour", out.Body.Series.Granularity)
+		assert.Equal(
+			t,
+			[]semaphore.UsagePoint{{Start: usageAt(15, 9, 0), Count: 5}, {Start: usageAt(15, 10, 0), Count: 2}},
+			out.Body.Series.Flags["f"],
+		)
+	})
+
+	t.Run("one flag is the totals of that flag", func(t *testing.T) {
+		t.Parallel()
+
+		in := semaphore.UsageFlagInput{UsageWindow: window, FlagSet: "tenant", Flag: "f"}
+		out, err := ctrl.Flag(t.Context(), &in)
+		require.NoError(t, err)
+		assert.Equal(t, map[string]int64{"f": 7}, out.Body.Counts)
+	})
+
+	t.Run("equals the package answer", func(t *testing.T) {
+		t.Parallel()
+
+		client, err := dial()
+		require.NoError(t, err)
+		t.Cleanup(client.Close)
+
+		own, err := usage.New(client, usage.WithClock(usageNow))
+		require.NoError(t, err)
+
+		want, err := own.Totals(t.Context(), "tenant", []string{"f", "g"}, usageAt(15, 9, 0), usageAt(15, 11, 0))
+		require.NoError(t, err)
+
+		got, err := ctrl.Totals(t.Context(), &semaphore.UsageTotalsInput{
+			UsageWindow: window, FlagSet: "tenant", Keys: []string{"g", "f"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, want.Counts, got.Body.Counts)
+		assert.Equal(t, string(want.Resolution), got.Body.Resolution)
+		assert.Equal(t, want.Partial, got.Body.Partial)
+	})
+
+	t.Run("last use", func(t *testing.T) {
+		t.Parallel()
+
+		out, err := ctrl.Last(t.Context(), &semaphore.UsageLastInput{FlagSet: "tenant", Keys: []string{"f", "never"}})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]time.Time{"f": usageAt(15, 10, 0)}, out.Body.LastUsed)
+	})
+
+	t.Run("unused pages: never seen first, then oldest", func(t *testing.T) {
+		t.Parallel()
+
+		in := &semaphore.UsageUnusedInput{FlagSet: "tenant", Since: "2099-06-16", Limit: 2}
+		first, err := ctrl.Unused(t.Context(), in)
+		require.NoError(t, err)
+		require.Len(t, first.Body.Flags, 2)
+		assert.Equal(t, "never", first.Body.Flags[0].Flag)
+		assert.True(t, first.Body.Flags[0].NeverUsed)
+		assert.Nil(t, first.Body.Flags[0].LastUsed)
+		assert.Equal(t, "g", first.Body.Flags[1].Flag)
+		assert.Equal(t, 2, first.Body.Next)
+
+		in.Offset = first.Body.Next
+		second, err := ctrl.Unused(t.Context(), in)
+		require.NoError(t, err)
+		require.Len(t, second.Body.Flags, 1)
+		assert.Equal(t, "f", second.Body.Flags[0].Flag)
+		assert.Equal(t, usageAt(15, 10, 0), *second.Body.Flags[0].LastUsed)
+		assert.Zero(t, second.Body.Next)
+	})
+}
+
+func TestUsageRead_Errors(t *testing.T) {
+	t.Parallel()
+
+	_, reader := usageStore(t)
+	flags := usageFlags{"tenant": {"f"}}
+	good := usageReaders{reader: reader}
+	store := errors.New("dial tcp 10.9.8.7:6379: secret-address")
+
+	tests := []struct {
+		call    func(ctrl *semaphore.UsageRead) error
+		readers usageReaders
+		name    string
+		want    int
+	}{
+		{name: "no from", readers: good, want: http.StatusBadRequest, call: func(c *semaphore.UsageRead) error {
+			_, err := c.Totals(t.Context(), &semaphore.UsageTotalsInput{FlagSet: "tenant"})
+
+			return err
+		}},
+		{name: "bad granularity", readers: good, want: http.StatusBadRequest, call: func(c *semaphore.UsageRead) error {
+			_, err := c.Totals(t.Context(), &semaphore.UsageTotalsInput{
+				FlagSet: "tenant", UsageWindow: semaphore.UsageWindow{From: "2099-06-15", Granularity: "week"},
+			})
+
+			return err
+		}},
+		{name: "bad instant", readers: good, want: http.StatusBadRequest, call: func(c *semaphore.UsageRead) error {
+			_, err := c.Last(t.Context(), &semaphore.UsageLastInput{FlagSet: "tenant"})
+			require.NoError(t, err)
+
+			_, err = c.Unused(t.Context(), &semaphore.UsageUnusedInput{FlagSet: "tenant", Since: "yesterday"})
+
+			return err
+		}},
+		{name: "from after to", readers: good, want: http.StatusBadRequest, call: func(c *semaphore.UsageRead) error {
+			_, err := c.Flag(t.Context(), &semaphore.UsageFlagInput{
+				FlagSet: "tenant", Flag: "f", UsageWindow: semaphore.UsageWindow{From: "2099-06-15", To: "2099-06-14"},
+			})
+
+			return err
+		}},
+		{name: "unknown flag set", readers: good, want: http.StatusNotFound, call: func(c *semaphore.UsageRead) error {
+			_, err := c.Unused(t.Context(), &semaphore.UsageUnusedInput{FlagSet: "nope", Since: "2099-06-16"})
+
+			return err
+		}},
+		{
+			name: "no usage store", readers: usageReaders{err: service.ErrNoUsageStore}, want: http.StatusNotFound,
+			call: func(c *semaphore.UsageRead) error {
+				_, err := c.Last(t.Context(), &semaphore.UsageLastInput{FlagSet: "tenant"})
+
+				return err
+			},
+		},
+		{
+			name: "unknown exporter", readers: usageReaders{err: service.ErrUnknownUsageStore},
+			want: http.StatusNotFound, call: func(c *semaphore.UsageRead) error {
+				_, err := c.Last(t.Context(), &semaphore.UsageLastInput{FlagSet: "tenant", Exporter: "x"})
+
+				return err
+			},
+		},
+		{
+			name: "store down at dial", readers: usageReaders{err: errors.Join(usage.ErrStore, store)},
+			want: http.StatusServiceUnavailable, call: func(c *semaphore.UsageRead) error {
+				_, err := c.Last(t.Context(), &semaphore.UsageLastInput{FlagSet: "tenant"})
+
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.call(semaphore.NewUsageRead(tt.readers, flags, usageNow))
+			require.Error(t, err)
+
+			code, message := httpErrorOf(t, err)
+			assert.Equal(t, tt.want, code)
+			assert.NotContains(t, message, "10.9.8.7")
+			assert.NotContains(t, message, "secret-address")
+		})
+	}
+}
