@@ -271,6 +271,8 @@ f:
 		{name: "no date has passed", now: at(11, 0), body: twoSteps},
 		{name: "one step has passed", now: at(13, 0), body: twoSteps, want: at(12, 0)},
 		{name: "two steps passed while a client was away: the latest", now: at(15, 0), body: twoSteps, want: at(14, 0)},
+		{name: "a boundary exactly at now has passed", now: at(12, 0), body: twoSteps, want: at(12, 0)},
+		{name: "a boundary one nanosecond ahead has not", now: at(12, 0).Add(-time.Nanosecond), body: twoSteps},
 		{name: "a flag set with no date", now: at(15, 0), body: noDates},
 	}
 
