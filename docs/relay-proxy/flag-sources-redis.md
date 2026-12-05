@@ -150,7 +150,7 @@ redis-cli ACL SETUSER semaphore on '>change-me' '~flagsets/*' '~flags/*' '~goff:
   are found by content, so every edit is served.
 - With a cluster (`cluster: true`, or several `addresses`) every master is scanned and each pipeline goes to the node of
   each key. A listing that does not cover all 16384 slots fails (see the cluster notes below). GO Feature Flag has no cluster support. Verified against a stub cluster only: no real Redis Cluster was run.
-- Redis Sentinel is not supported by the connection.
+- Redis Sentinel is supported by the `sentinel` section: see [Redis Sentinel and Valkey Sentinel](#redis-sentinel-and-valkey-sentinel).
 - A `type: valkey` connection is a flag source too: see [Valkey](#valkey).
 
 ## Valkey
@@ -210,6 +210,73 @@ Verified against a real Valkey 8 and a real Redis 7 (the `docker` tests: the con
 Feature Flag, an ACL user, one valkey connection serving flags and segments through the bootstrap file) and a real Valkey
 cluster of three primaries; TLS, a login that is refused and timeouts against a stand-in server only.
 
+## Redis Sentinel and Valkey Sentinel
+
+A connection finds its master through Sentinel when it has a `sentinel` section instead of `addresses`. It works the same
+for `type: redis` and `type: valkey`, for the flags and for the segments of the connection.
+
+```yaml
+version: 2
+connections:
+  cache:
+    type: valkey            # or: type: redis
+    sentinel:
+      masterName: mymaster
+      addresses: ["s1.internal:26379", "s2.internal:26379", "s3.internal:26379"]
+      username: sentinel-reader            # optional: the ACL user of the sentinels
+      password: {fromEnv: SENTINEL_PASSWORD}   # optional
+    password: {fromEnv: VALKEY_PASSWORD}   # the master's own password
+    db: 0
+flagSets:
+  sources:
+    - {connection: cache, prefix: flagsets/}
+```
+
+- `sentinel.masterName` and `sentinel.addresses` are required. Give three sentinels or more, so that a failover is still
+  possible when one is down.
+- `sentinel` and `addresses` exclude each other, and `sentinel` is not a cluster: it refuses `cluster: true` (redis) and
+  `forceSingleClient` (valkey). `db` works.
+- The sentinels have their own login (`sentinel.username`, `sentinel.password`). The `username` and `password` of the
+  connection are the ones of the master. A password is always a secret reference, never inline.
+- `tls` is one setting for both: the sentinels and the master are dialled with it.
+  - The master is dialled at the address the sentinels return, usually an IP.
+  - Without `tls.serverName` the certificate is checked against that address. Set `tls.serverName`, or make the
+    sentinels announce host names.
+- The `client:` section cannot set these keys; its error says `use sentinel`.
+
+What happens in a failover:
+
+- **Reads and writes go to the master**, never to a replica.
+- While there is no master, the reads fail as an unavailable store. The relay keeps serving the last good flags and
+  removes nothing. The polls that follow read again as soon as the sentinels have promoted a replica, with no restart,
+  and the next change you write to the new master is served.
+- Replication is asynchronous: a write that the old master acknowledged just before the failover can be lost. Check the
+  flags you wrote shortly before a failover, and write them again if they are gone.
+- A relay that starts when no sentinel answers, or with a wrong `masterName`, behaves as one that starts with an
+  unreachable server: it is ready when `startTimeout` passes and tries again at each poll.
+- A wrong sentinel password fails the connection as a store that cannot be reached, and never prints a password or an
+  address. The status text differs by kind: `valkey` says the store refused the credentials, `redis` says the store is
+  unavailable (go-redis hands over the answers of all sentinels in one error).
+
+How each kind follows a failover, and the longest it can keep an old master:
+
+| Kind | It follows the failover by | Longest on an old master |
+|---|---|---|
+| `valkey` | the `+switch-master` message, a `ROLE` check when it switches, and a check of the sentinels every 5 seconds | about 5 seconds |
+| `redis` | the `+switch-master` message; every connection is also closed after 30 seconds, and the next one asks the sentinels for the master again | 30 seconds |
+
+- In a healthy failover both kinds switch as soon as the message arrives.
+- The bounds matter only when a message is lost, or when an old master stays alive and still thinks it is the master.
+- `redis` takes `client: {connMaxLifetime: ...}` to change the 30 seconds, from 1 second up to 5 minutes. A longer value
+  is refused with a sentinel connection.
+- Traces: the data commands name the node that was dialled. go-redis does not trace its own calls to the sentinels.
+
+Verified against a real deployment (one master, one replica, three sentinels, run by the `docker` tests) for both
+connection types: the flags and the segments served through the sentinels, a failover with the master stopped, a
+sentinel login, a wrong sentinel password and a wrong master name. TLS to the sentinels is verified by the options that
+the relay hands to the client only. A lost failover message was not reproduced against a real deployment: the 30
+seconds of `redis` are verified as the option that the relay hands to the client, and in the go-redis source.
+
 ## What the relay does with an answer
 
 | Answer | What happens |
@@ -261,7 +328,7 @@ The kind-specific parts:
     `timeouts.connect`) for `valkey`; `ContextTimeoutEnabled` and, for `valkey`, `RetryDelay` (the bound on `LOADING` above) are fixed by the relay.
   - Credentials: every key that carries one (`Password`, `Username`, `AuthCredentialsFn`, the credential providers,
     sentinel credentials). An inline secret in the bootstrap file stays impossible: use `password`, a secret reference.
-  - Changes where or how it connects, or the topology: `Sentinel` and `Standalone` (valkey), `MasterName`,
+  - Changes where or how it connects, or the topology (the master set and the sentinels have the `sentinel` section): `Sentinel` and `Standalone` (valkey), `MasterName`,
     `SentinelUsername`, `SentinelPassword` and `MaintNotificationsConfig` (redis; a server could hand the client
     another endpoint).
   - Replica reads: `ReplicaOnly`, `SendToReplicas`, `ReplicaSelector`, `ReadNodeSelector` (valkey), `ReadOnly`,

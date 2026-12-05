@@ -2502,6 +2502,45 @@
         "RedisConnection": {
             "allOf": [
                 {
+                    "anyOf": [
+                        {
+                            "required": [
+                                "addresses"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "sentinel"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "not": {
+                        "required": [
+                            "addresses",
+                            "sentinel"
+                        ]
+                    }
+                },
+                {
+                    "if": {
+                        "properties": {
+                            "sentinel": true
+                        },
+                        "required": [
+                            "sentinel"
+                        ]
+                    },
+                    "then": {
+                        "properties": {
+                            "cluster": {
+                                "const": false
+                            }
+                        }
+                    }
+                },
+                {
                     "if": {
                         "properties": {
                             "cluster": {
@@ -2589,6 +2628,9 @@
                     },
                     "type": "array"
                 },
+                "sentinel": {
+                    "$ref": "#/$defs/StoreSentinel"
+                },
                 "addresses": {
                     "items": {
                         "type": "string",
@@ -2611,8 +2653,7 @@
             "additionalProperties": false,
             "type": "object",
             "required": [
-                "type",
-                "addresses"
+                "type"
             ]
         },
         "RedisFlagFile": {
@@ -2966,6 +3007,34 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "StoreSentinel": {
+            "properties": {
+                "addresses": {
+                    "items": {
+                        "type": "string",
+                        "pattern": "^(\\[[^\\s@\\]]+\\]|[^\\s@:\\[\\]]+):(0|[1-9][0-9]*)$"
+                    },
+                    "type": "array",
+                    "minItems": 1
+                },
+                "masterName": {
+                    "type": "string",
+                    "pattern": "^\\S+$"
+                },
+                "username": {
+                    "type": "string"
+                },
+                "password": {
+                    "$ref": "#/$defs/Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "required": [
+                "addresses",
+                "masterName"
+            ]
+        },
         "StoreTLS": {
             "allOf": [
                 {
@@ -3115,6 +3184,28 @@
         "ValkeyConnection": {
             "allOf": [
                 {
+                    "anyOf": [
+                        {
+                            "required": [
+                                "addresses"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "sentinel"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "not": {
+                        "required": [
+                            "addresses",
+                            "sentinel"
+                        ]
+                    }
+                },
+                {
                     "if": {
                         "properties": {
                             "addresses": {
@@ -3184,6 +3275,9 @@
                     },
                     "type": "array"
                 },
+                "sentinel": {
+                    "$ref": "#/$defs/StoreSentinel"
+                },
                 "addresses": {
                     "items": {
                         "type": "string",
@@ -3210,8 +3304,7 @@
             "additionalProperties": false,
             "type": "object",
             "required": [
-                "type",
-                "addresses"
+                "type"
             ]
         },
         "ValkeyTimeouts": {

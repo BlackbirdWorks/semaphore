@@ -118,12 +118,12 @@ func TestClientOption_ClientSectionRefused(t *testing.T) {
 		{
 			"sentinel password",
 			`sentinel: {password: x}`,
-			"client.sentinel: invalid client setting: refused: the client section never changes where",
+			"client.sentinel: invalid client setting: refused: the master and the sentinels change where",
 		},
 		{
 			"sentinel master",
 			`Sentinel: {MasterSet: m}`,
-			"client.Sentinel: invalid client setting: refused: the client section",
+			"client.Sentinel: invalid client setting: refused: the master and the sentinels change where",
 		},
 		{
 			"standalone replicas",

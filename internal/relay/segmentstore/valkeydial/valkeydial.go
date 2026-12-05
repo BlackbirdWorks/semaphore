@@ -90,6 +90,7 @@ const (
 const (
 	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
 	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
+	reasonSentinel = "the master and the sentinels change where the connection goes and carry credentials: use sentinel"
 	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
 )
 
@@ -114,7 +115,7 @@ func ClientPolicy() optyaml.Policy {
 			"ConnWriteTimeout":  "use timeouts.io",
 			"Dialer.Timeout":    "use timeouts.connect",
 			"SelectDB":          "use db",
-			"Sentinel":          reasonTopology,
+			"Sentinel":          reasonSentinel,
 			"Standalone":        reasonTopology + " (and replica reads can deliver an older flag state)",
 			"ReplicaOnly":       reasonReplicas,
 			"SendToReplicas":    reasonReplicas,
@@ -199,6 +200,17 @@ func ClientOption(
 		}
 	}
 
+	if sentinel := &conn.Sentinel; sentinel.IsSet() {
+		sentinelOpt, sentinelErr := sentinelOption(sentinel, tlsCfg, conn.Timeouts, secrets)
+		if sentinelErr != nil {
+			return valkey.ClientOption{}, 0, sentinelErr
+		}
+
+		// valkey-go asks the sentinels (InitAddress) for the master and follows a failover; ReplicaOnly and
+		// SendToReplicas stay off, so every command goes to the master
+		opt.InitAddress, opt.Sentinel = sentinel.Addresses, sentinelOpt
+	}
+
 	// the keys of the client section are the options that no setting above covers; those are refused
 	err = optyaml.Decode(&opt, conn.Client, ClientPolicy())
 	if err != nil {
@@ -227,6 +239,33 @@ func retryDelay(attempts int, _ valkey.Completed, err error) time.Duration {
 	}
 
 	return min(maxRetryDelay, time.Duration(1<<min(maxBackoffShift, attempts))*time.Microsecond)
+}
+
+// topologyRefresh is how often valkey-go asks the sentinels again which node is the master. valkey-go follows a
+// failover by the +switch-master event; without this check a single missed event keeps the client on a demoted
+// master until a restart, which would serve an older state.
+const topologyRefresh = 5 * time.Second
+
+// sentinelOption is the valkey-go Sentinel option of a connection: the master set, the login of the sentinels, and the
+// TLS setting and the connect timeout of the connection (the sentinels and the master share them).
+func sentinelOption(
+	sentinel *bootstrap.StoreSentinel, tlsCfg *tls.Config, timeouts *bootstrap.ValkeyTimeouts,
+	secrets bootstrap.LoadOptions,
+) (valkey.SentinelOption, error) {
+	password, err := sentinel.Password.Resolve(secrets)
+	if err != nil && sentinel.Password.IsSet() {
+		return valkey.SentinelOption{}, fmt.Errorf("sentinel.password: %w", err)
+	}
+
+	opt := valkey.SentinelOption{
+		MasterSet: sentinel.MasterName, Username: sentinel.Username, Password: password.Reveal(), TLSConfig: tlsCfg,
+		TopologyRefreshInterval: topologyRefresh,
+	}
+	if timeouts != nil {
+		opt.Dialer.Timeout = dialkit.Duration(timeouts.Connect)
+	}
+
+	return opt, nil
 }
 
 func dial(

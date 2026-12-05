@@ -89,6 +89,13 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 		Addrs: conn.Addresses, DB: conn.DB, Username: conn.Username, Password: password.Reveal(),
 		TLSConfig: tlsCfg, IsClusterMode: conn.Cluster, ContextTimeoutEnabled: true,
 	}
+	if conn.Sentinel.IsSet() {
+		err = applySentinel(opts, &conn.Sentinel, secrets)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	if conn.MaxRetries != nil {
 		opts.MaxRetries = *conn.MaxRetries
 	}
@@ -108,7 +115,54 @@ func Options(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOptions) (*r
 		return nil, fmt.Errorf("redis client: %w", err)
 	}
 
+	if conn.Sentinel.IsSet() {
+		err = boundSentinelLifetime(opts)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	return opts, nil
+}
+
+// applySentinel makes the options those of a failover client: go-redis asks the sentinels for the master, follows a
+// failover and reads and writes the master only (the replica and routing options stay off, and the client section
+// cannot turn them on). The sentinels and the master share the TLS setting.
+func applySentinel(
+	opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, secrets bootstrap.LoadOptions,
+) error {
+	password, err := sentinel.Password.Resolve(secrets)
+	if err != nil && sentinel.Password.IsSet() {
+		return fmt.Errorf("sentinel.password: %w", err)
+	}
+
+	opts.Addrs, opts.MasterName = sentinel.Addresses, sentinel.MasterName
+	opts.SentinelUsername, opts.SentinelPassword = sentinel.Username, password.Reveal()
+
+	return nil
+}
+
+// The connection lifetime of a sentinel connection. go-redis follows a failover by the +switch-master message of the
+// sentinels only: it checks no role when it connects. A connection that outlives a missed message would stay on a
+// demoted master, so every connection is closed at this age and the next one asks the sentinels for the master again
+// (every dial of the failover client does). The client section may set connMaxLifetime, up to the maximum.
+const (
+	sentinelLifetime    = 30 * time.Second
+	sentinelLifetimeMax = 5 * time.Minute
+)
+
+// boundSentinelLifetime sets the default lifetime of the connections of a sentinel connection, and refuses a longer
+// one from the client section.
+func boundSentinelLifetime(opts *redis.UniversalOptions) error {
+	switch {
+	case opts.ConnMaxLifetime == 0:
+		opts.ConnMaxLifetime = sentinelLifetime
+	case opts.ConnMaxLifetime > sentinelLifetimeMax:
+		return fmt.Errorf("redis client: client.connMaxLifetime: %w: expected at most %s with sentinel, so that a "+
+			"missed failover message cannot keep a connection on a demoted master", optyaml.ErrSetting, sentinelLifetimeMax)
+	}
+
+	return nil
 }
 
 // The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
@@ -138,6 +192,7 @@ const (
 	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
 	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
 	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
+	reasonSentinel = "the master and the sentinels change where the connection goes and carry credentials: use sentinel"
 	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest"
 	reasonSizes    = "its sizes are not bounded for the relay: use the typed settings and the other keys of the section"
 )
@@ -165,9 +220,9 @@ func ClientPolicy() optyaml.Policy {
 		"CredentialsProvider":          reasonSecret,
 		"CredentialsProviderContext":   reasonSecret,
 		"StreamingCredentialsProvider": reasonSecret,
-		"SentinelUsername":             reasonTopology,
-		"SentinelPassword":             reasonTopology,
-		"MasterName":                   reasonTopology,
+		"SentinelUsername":             reasonSentinel,
+		"SentinelPassword":             reasonSentinel,
+		"MasterName":                   reasonSentinel,
 		"MaintNotificationsConfig":     "the server could hand the client another endpoint: " + reasonTopology,
 		"TLSConfig":                    "use tls",
 		"MaxRetries":                   "use maxRetries",
@@ -237,7 +292,7 @@ func dial(
 		}
 
 		err = client.Ping(ctx).Err()
-		if err != nil && !serverReplied(err) {
+		if err != nil && (!serverReplied(err) || conn.Sentinel.IsSet() && joinedFailure(err)) {
 			_ = client.Close()
 
 			return nil, fmt.Errorf("probe the redis store: %w", dialkit.DialClass(err, redissegment.ErrUnavailable))
@@ -308,6 +363,15 @@ func serverReplied(err error) bool {
 	var reply redis.Error
 
 	return errors.As(err, &reply)
+}
+
+// joinedFailure reports whether err gathers the failures of several attempts. go-redis joins the answers of every
+// sentinel into one error when it cannot find the master (a wrong sentinel login or master name among them, which are
+// replies of a server), so such an error is a store that cannot be reached, never the reply of a data node.
+func joinedFailure(err error) bool {
+	var joined interface{ Unwrap() []error }
+
+	return errors.As(err, &joined)
 }
 
 // Bind implements [segmentstore.Handle].
