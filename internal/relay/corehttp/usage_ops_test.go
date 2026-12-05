@@ -28,9 +28,26 @@ const (
 	opsUsageFlag   = opsUsageFlags + "/flag-0"
 	opsUsageLast   = "/admin/v1/usage/" + setName + "/last-used"
 	opsUsageUnused = "/admin/v1/usage/" + setName + "/unused"
-	opsUsageWindow = "?from=2026-12-09T09:00:00Z&to=2026-12-09T11:00:00Z"
 	opsUsagePrefix = "ops"
 )
+
+// opsUsageWindow is the query of the window that holds the records of [opsUsageStore] in its first hour: from one
+// hour before the static instant of the package to one hour after it.
+func opsUsageWindow() string {
+	return "?from=" + opsInstant(-time.Hour) + "&to=" + opsInstant(time.Hour)
+}
+
+// opsInstant is the static instant of the package moved by offset, as the ops API writes an instant.
+func opsInstant(offset time.Duration) string { return usageEpoch().Add(offset).Format(time.RFC3339) }
+
+// opsAnswer fills the instants of an expected answer: from, now, to are the window and its middle, lastA and lastB the
+// last uses of flag-0 and flag-1.
+func opsAnswer(template string) string {
+	return strings.NewReplacer(
+		"{from}", opsInstant(-time.Hour), "{mid}", opsInstant(0), "{to}", opsInstant(time.Hour),
+		"{lastA}", opsInstant(-time.Second), "{lastB}", opsInstant(-30*time.Minute),
+	).Replace(template)
+}
 
 func opsUsageStore(tb testing.TB) *valkeyfake.Store {
 	tb.Helper()
@@ -112,50 +129,52 @@ func TestUsageOps_Answers(t *testing.T) {
 		wantStatus int
 	}{
 		{
-			name: "totals of every flag with a series", path: opsUsageFlags + opsUsageWindow + "&granularity=hour",
+			name: "totals of every flag with a series", path: opsUsageFlags + opsUsageWindow() + "&granularity=hour",
 			wantStatus: http.StatusOK,
-			want: `{"period":{"from":"2026-12-09T09:00:00Z","to":"2026-12-09T11:00:00Z"},` +
+			want: `{"period":{"from":"{from}","to":"{to}"},` +
 				`"counts":{"flag-0":7,"flag-1":3},` +
-				`"series":{"period":{"from":"2026-12-09T09:00:00Z","to":"2026-12-09T11:00:00Z"},` +
-				`"flags":{"flag-0":[{"start":"2026-12-09T09:00:00Z","count":7},{"start":"2026-12-09T10:00:00Z","count":0}],` +
-				`"flag-1":[{"start":"2026-12-09T09:00:00Z","count":3},{"start":"2026-12-09T10:00:00Z","count":0}]},` +
+				`"series":{"period":{"from":"{from}","to":"{to}"},` +
+				`"flags":{"flag-0":[{"start":"{from}","count":7},{"start":"{mid}","count":0}],` +
+				`"flag-1":[{"start":"{from}","count":3},{"start":"{mid}","count":0}]},` +
 				`"granularity":"hour","partial":false},` +
 				`"flagSet":"tenant","exporter":"valkeyusage","resolution":"hour","partial":false}`,
 		},
 		{
-			name: "totals of named flags", path: opsUsageFlags + opsUsageWindow + "&keys=flag-1&keys=flag-2",
+			name: "totals of named flags", path: opsUsageFlags + opsUsageWindow() + "&keys=flag-1&keys=flag-2",
 			wantStatus: http.StatusOK,
-			want: `{"period":{"from":"2026-12-09T09:00:00Z","to":"2026-12-09T11:00:00Z"},` +
+			want: `{"period":{"from":"{from}","to":"{to}"},` +
 				`"counts":{"flag-1":3},"flagSet":"tenant","exporter":"valkeyusage",` +
 				`"resolution":"hour","partial":false}`,
 		},
 		{
-			name: "one flag", path: opsUsageFlag + opsUsageWindow, wantStatus: http.StatusOK,
-			want: `{"period":{"from":"2026-12-09T09:00:00Z","to":"2026-12-09T11:00:00Z"},` +
+			name: "one flag", path: opsUsageFlag + opsUsageWindow(), wantStatus: http.StatusOK,
+			want: `{"period":{"from":"{from}","to":"{to}"},` +
 				`"counts":{"flag-0":7},"flagSet":"tenant","exporter":"valkeyusage","resolution":"hour","partial":false}`,
 		},
 		{
 			name: "last use", path: opsUsageLast + "?keys=flag-0&keys=flag-2", wantStatus: http.StatusOK,
-			want: `{"lastUsed":{"flag-0":"2026-12-09T09:59:59Z"},"flagSet":"tenant","exporter":"valkeyusage"}`,
+			want: `{"lastUsed":{"flag-0":"{lastA}"},"flagSet":"tenant","exporter":"valkeyusage"}`,
 		},
 		{
-			name: "unused", path: opsUsageUnused + "?since=2026-12-09T10:00:00Z", wantStatus: http.StatusOK,
-			want: `{"since":"2026-12-09T10:00:00Z","flagSet":"tenant","exporter":"valkeyusage","flags":[` +
-				`{"flag":"flag-2","neverUsed":true},{"lastUsed":"2026-12-09T09:30:00Z","flag":"flag-1"},` +
-				`{"lastUsed":"2026-12-09T09:59:59Z","flag":"flag-0"}]}`,
+			name: "unused", path: opsUsageUnused + "?since=" + opsInstant(0), wantStatus: http.StatusOK,
+			want: `{"since":"{mid}","flagSet":"tenant","exporter":"valkeyusage","flags":[` +
+				`{"flag":"flag-2","neverUsed":true},{"lastUsed":"{lastB}","flag":"flag-1"},` +
+				`{"lastUsed":"{lastA}","flag":"flag-0"}]}`,
 		},
 		{name: "no from", path: opsUsageFlags, wantStatus: http.StatusBadRequest},
 		{
 			name:       "bad granularity",
-			path:       opsUsageFlags + opsUsageWindow + "&granularity=week",
+			path:       opsUsageFlags + opsUsageWindow() + "&granularity=week",
 			wantStatus: http.StatusBadRequest,
 		},
 		{name: "bad instant", path: opsUsageUnused + "?since=yesterday", wantStatus: http.StatusBadRequest},
-		{name: "from after to", path: opsUsageFlags + "?from=2026-12-09T11:00:00Z&to=2026-12-09T09:00:00Z",
-			wantStatus: http.StatusBadRequest},
+		{
+			name: "from after to", path: opsUsageFlags + "?from=" + opsInstant(time.Hour) + "&to=" + opsInstant(-time.Hour),
+			wantStatus: http.StatusBadRequest,
+		},
 		{name: "unknown exporter", path: opsUsageLast + "?exporter=nope", wantStatus: http.StatusNotFound},
 		{
-			name: "unknown flag set", path: "/admin/v1/usage/nope/unused?since=2026-12-09T10:00:00Z",
+			name: "unknown flag set", path: "/admin/v1/usage/nope/unused?since=" + opsInstant(0),
 			wantStatus: http.StatusNotFound,
 		},
 	}
@@ -168,7 +187,7 @@ func TestUsageOps_Answers(t *testing.T) {
 			assert.Equal(t, tt.wantStatus, status, body)
 
 			if tt.want != "" {
-				assert.JSONEq(t, tt.want, body)
+				assert.JSONEq(t, opsAnswer(tt.want), body)
 			}
 		})
 	}
@@ -182,10 +201,10 @@ func TestUsageOps_Refusals(t *testing.T) {
 	rig := opsUsageRig(t, opsUsageStore(t).Addr())
 
 	paths := []string{
-		opsUsageFlags + opsUsageWindow,
-		opsUsageFlag + opsUsageWindow,
+		opsUsageFlags + opsUsageWindow(),
+		opsUsageFlag + opsUsageWindow(),
 		opsUsageLast,
-		opsUsageUnused + "?since=2026-12-09",
+		opsUsageUnused + "?since=" + usageEpoch().Format(time.DateOnly),
 	}
 
 	for _, key := range []string{"", "no-such-key", tenantKey} {
@@ -269,7 +288,7 @@ func TestUsageOps_ReloadDuringReads(t *testing.T) {
 				default:
 				}
 
-				status, err := readStatus(t.Context(), rig.opsURL+opsUsageFlags+opsUsageWindow)
+				status, err := readStatus(t.Context(), rig.opsURL+opsUsageFlags+opsUsageWindow())
 				if !assert.NoError(t, err) {
 					return
 				}
@@ -295,7 +314,7 @@ func TestUsageOps_ReloadDuringReads(t *testing.T) {
 
 	// the new entry reads the new prefix: it holds no counts
 	require.Eventually(t, func() bool {
-		status, body := opsGet(t, rig.opsURL, opsUsageFlags+opsUsageWindow, adminKey)
+		status, body := opsGet(t, rig.opsURL, opsUsageFlags+opsUsageWindow(), adminKey)
 
 		return status == http.StatusOK && strings.Contains(body, `"counts":{}`)
 	}, waitBound, time.Millisecond)

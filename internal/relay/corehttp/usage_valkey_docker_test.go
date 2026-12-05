@@ -104,7 +104,12 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 	require.Eventually(t, func() bool { return rig.core.Usage().Stats().Drains > before }, waitBound, time.Millisecond)
 
 	client := store.client
-	hourKey, dayKey, lastKey := "e2e:{tenant}:h:2026-12-09T10", "e2e:{tenant}:d:2026-12-09", "e2e:{tenant}:last"
+	// the records are used five seconds after the epoch: their buckets are the hour and the day of that instant
+	usedAt := usageEpoch().Add(5 * time.Second)
+	hourStart, dayStart := usedAt.Truncate(time.Hour), usedAt.Truncate(24*time.Hour)
+	hourKey := "e2e:{tenant}:h:" + hourStart.Format("2006-01-02T15")
+	dayKey := "e2e:{tenant}:d:" + dayStart.Format(time.DateOnly)
+	lastKey := "e2e:{tenant}:last"
 
 	wantCounts := map[string]int64{firstFlag: 9, "flag-2": 6, "flag-4": 6}
 
@@ -136,8 +141,8 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 		return at
 	}
 
-	assert.Equal(t, time.Date(2026, 12, 9, 11, 0, 0, 0, time.UTC).Add(7*24*time.Hour).Unix(), expire(hourKey))
-	assert.Equal(t, time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC).Add(30*24*time.Hour).Unix(), expire(dayKey))
+	assert.Equal(t, hourStart.Add(time.Hour+7*24*time.Hour).Unix(), expire(hourKey))
+	assert.Equal(t, dayStart.Add(24*time.Hour+30*24*time.Hour).Unix(), expire(dayKey))
 	assert.Equal(t, usageEpoch().Add(time.Minute+30*24*time.Hour).Unix(), expire(lastKey))
 
 	// the client span of the writes: named by commands, holding no flag name and no key
