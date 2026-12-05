@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/blackbirdworks/huma-middleware/middleware/logging"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -61,20 +60,6 @@ func TestWithAndFrom(t *testing.T) {
 			want:  slog.Default(),
 		},
 		{
-			name: "a request logger is the fallback",
-			build: func() context.Context {
-				return logging.NewContext(context.Background(), first)
-			},
-			want: first,
-		},
-		{
-			name: "With wins over the request logger",
-			build: func() context.Context {
-				return logctx.With(logging.NewContext(context.Background(), first), second)
-			},
-			want: second,
-		},
-		{
 			name:  "a fresh context loses it",
 			build: func() context.Context { return context.WithoutCancel(context.Background()) },
 			want:  slog.Default(),
@@ -86,6 +71,40 @@ func TestWithAndFrom(t *testing.T) {
 			t.Parallel()
 
 			assert.Same(t, tt.want, logctx.From(tt.build()))
+		})
+	}
+}
+
+func TestLookup(t *testing.T) {
+	t.Parallel()
+
+	logger := slog.New(slog.DiscardHandler)
+
+	tests := []struct {
+		build      func() context.Context
+		want       *slog.Logger
+		name       string
+		wantCarrys bool
+	}{
+		{
+			name:  "a logger is found",
+			build: func() context.Context { return logctx.With(context.Background(), logger) },
+			want:  logger, wantCarrys: true,
+		},
+		{name: "a bare context carries none", build: context.Background},
+		{
+			name:  "a nil logger carries none",
+			build: func() context.Context { return logctx.With(context.Background(), nil) },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, ok := logctx.Lookup(tt.build())
+			assert.Equal(t, tt.wantCarrys, ok)
+			assert.Same(t, tt.want, got)
 		})
 	}
 }

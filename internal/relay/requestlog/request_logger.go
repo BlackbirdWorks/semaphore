@@ -44,6 +44,20 @@ func skipURL(target *url.URL) bool {
 	return false
 }
 
+// From returns the logger of the code that serves a request: the logger the context carries ([logctx.With], as the
+// access log puts the one of its record), else the request logger of the logging middleware, which it builds the
+// first time it is asked for and keeps for the whole request, else [slog.Default]. Code of the relay that runs in the
+// flow of a request calls it where code outside the relay calls [logctx.From]: the library packages (the root
+// package, the exporters, the retrievers) never know the HTTP middleware, and the relay hands them a logger with
+// [logctx.With] before it calls them.
+func From(ctx context.Context) *slog.Logger {
+	if logger, ok := logctx.Lookup(ctx); ok {
+		return logger
+	}
+
+	return logging.FromContext(ctx)
+}
+
 // Skip is the skipper of the access log: the monitoring endpoints are not logged, unless the debug level is on
 // and everything is logged.
 func Skip(debug bool) func(*http.Request) bool {
@@ -129,11 +143,11 @@ func requestLevel(status int) slog.Level {
 	}
 }
 
-// Log logs a request at the level of its status, with the logger the context carries ([logctx.From]): server errors
+// Log logs a request at the level of its status, with the logger of the request ([From]): server errors
 // are errors, client errors warnings (a refused API key, 401, is debug), the rest is debug. Nothing is built when the
 // level is disabled.
 func Log(ctx context.Context, r *Record) {
-	logger := logctx.From(ctx)
+	logger := From(ctx)
 	level := requestLevel(r.Status)
 
 	if !logger.Enabled(ctx, level) {

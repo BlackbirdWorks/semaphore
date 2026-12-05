@@ -15,7 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -228,7 +227,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// older one is written to it (the service writes nothing before this call)
 	f.websocketService.Baseline(safeConn, f.snapshot(apiKey))
 
-	logger := logctx.From(r.Context())
+	logger := requestlog.From(r.Context())
 	logger.LogAttrs(
 		r.Context(),
 		slog.LevelDebug,
@@ -310,7 +309,7 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 			// Send a ping message to the client
 			err := conn.ping()
 			if err != nil {
-				logctx.From(ctx).LogAttrs(ctx, slog.LevelDebug,
+				requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug,
 					"closing websocket connection",
 					slogkit.Err(err),
 					slog.Any("connection", conn),
@@ -319,7 +318,7 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 				return
 			}
 		case <-ctx.Done():
-			logctx.From(ctx).DebugContext(ctx, "stopping ping pong loop")
+			requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
 
 			return
 		}

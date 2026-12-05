@@ -12,14 +12,15 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
-	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
+	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -28,20 +29,21 @@ import (
 const (
 	identityRequestID = "req-identity-1"
 	identityTraceID   = "4bf92f3577b34da6a3ce929d0e0e4736"
-	identityKeyName   = "X-API-Key"
+	identityKeyName   = "X-Api-Key"
 	identityWrongKey  = "wrong-key-0000"
 	pathSingleBool    = "/ofrep/v1/evaluate/flags/bool-flag"
 )
 
 // identityRequest is one request of the identity run.
 type identityRequest struct {
+	// headers are sent with the request.
 	headers map[string]string
-	// mode is what the source does while the request runs.
-	mode identityMode
-	name string
+	name    string
 	method  string
 	path    string
 	body    string
+	// mode is what the source does while the request runs.
+	mode identityMode
 	// ops sends the request to the ops listener.
 	ops bool
 }
@@ -50,9 +52,8 @@ type identityRequest struct {
 type identityMode int
 
 const (
-	modeNone identityMode = iota
 	// modePanic makes the collection of an event panic.
-	modePanic
+	modePanic identityMode = iota + 1
 	// modeRefreshError makes a refresh of the sources fail.
 	modeRefreshError
 )
@@ -112,9 +113,9 @@ func identityRequests(tag string) []identityRequest {
 		{name: "collector panic", method: http.MethodPost, path: pathCollector, body: collectedEvent, headers: key,
 			mode: modePanic},
 		{name: "ops health", method: http.MethodGet, path: "/health", ops: true},
-		{name: "ops admin refresh fails", method: http.MethodPost, path: "/admin/v1/retriever/refresh", ops: true,
+		{name: "ops admin refresh fails", method: http.MethodPost, path: pathRefresh, ops: true,
 			headers: map[string]string{identityKeyName: adminKey}, mode: modeRefreshError},
-		{name: "ops admin wrong key", method: http.MethodPost, path: "/admin/v1/retriever/refresh", ops: true,
+		{name: "ops admin wrong key", method: http.MethodPost, path: pathRefresh, ops: true,
 			headers: map[string]string{identityKeyName: identityWrongKey}},
 		{name: "eval route", method: http.MethodPost, path: "/v1/feature/bool-flag/eval", body: hotEvalBody,
 			headers: key},
@@ -142,51 +143,59 @@ func identityRender(logs []slogutil.Entry, spans []sdktrace.ReadOnlySpan) string
 	}
 
 	for _, span := range spans {
-		parent := "-"
-		if id := span.Parent().SpanID().String(); names[id] != "" {
-			parent = names[id]
-		} else if span.Parent().IsValid() {
-			parent = "remote"
-		}
-
-		fmt.Fprintf(&out, "span %q kind=%s parent=%s trace=%t", span.Name(), span.SpanKind(), parent,
-			span.SpanContext().TraceID().String() == identityTraceID)
-
-		for _, attr := range span.Attributes() {
-			if volatile(string(attr.Key)) {
-				fmt.Fprintf(&out, " %s=<volatile>", attr.Key)
-
-				continue
-			}
-
-			fmt.Fprintf(&out, " %s=%v", attr.Key, attr.Value.String())
-		}
-
-		fmt.Fprintf(&out, " status=%s(%s)", span.Status().Code, span.Status().Description)
-
-		for _, event := range span.Events() {
-			fmt.Fprintf(&out, " event=%s", event.Name)
-
-			for _, attr := range event.Attributes {
-				if volatile(string(attr.Key)) {
-					fmt.Fprintf(&out, " %s=<volatile>", attr.Key)
-
-					continue
-				}
-
-				fmt.Fprintf(&out, " %s=%.80s", attr.Key, attr.Value.String())
-			}
-		}
-
-		out.WriteString("\n")
+		identitySpan(&out, span, names)
 	}
 
 	return out.String()
 }
 
+// identitySpan prints a span: its name, kind, parent, attributes, status and events.
+func identitySpan(out *strings.Builder, span sdktrace.ReadOnlySpan, names map[string]string) {
+	parent := "-"
+	if id := span.Parent().SpanID().String(); names[id] != "" {
+		parent = names[id]
+	} else if span.Parent().IsValid() {
+		parent = "remote"
+	}
+
+	fmt.Fprintf(out, "span %q kind=%s parent=%s trace=%t", span.Name(), span.SpanKind(), parent,
+		span.SpanContext().TraceID().String() == identityTraceID)
+
+	identityKeyValues(out, span.Attributes(), "%v")
+	fmt.Fprintf(out, " status=%s(%s)", span.Status().Code, span.Status().Description)
+
+	for _, event := range span.Events() {
+		fmt.Fprintf(out, " event=%s", event.Name)
+		identityKeyValues(out, event.Attributes, "%.80s")
+	}
+
+	out.WriteString("\n")
+}
+
+// identityKeyValues prints the attributes of a span or of an event, the volatile ones replaced.
+func identityKeyValues(out *strings.Builder, attrs []attribute.KeyValue, format string) {
+	for _, attr := range attrs {
+		if volatile(string(attr.Key)) {
+			fmt.Fprintf(out, " %s=<volatile>", attr.Key)
+
+			continue
+		}
+
+		fmt.Fprintf(out, " %s="+format, attr.Key, attr.Value.String())
+	}
+}
+
 func volatile(key string) bool {
 	switch key {
-	case "latency", "span_id", "stack", "server.port", "connection", "exception.stacktrace", "network.peer.port", "client.port", "http.server.request.duration":
+	case "latency",
+		"span_id",
+		"stack",
+		"server.port",
+		"connection",
+		"exception.stacktrace",
+		"network.peer.port",
+		"client.port",
+		"http.server.request.duration":
 		return true
 	default:
 		return false

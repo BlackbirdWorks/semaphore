@@ -31,37 +31,6 @@ const (
 	pathWS  = "/stream/v1/ws/flag/change"
 )
 
-// accessSignal forwards the records to the handler it wraps and tells when the access line of a request was written:
-// the line is the last of a request, written after its handler returned, so a test that waits for it sees them all.
-type accessSignal struct {
-	slog.Handler
-
-	done chan struct{}
-}
-
-func (h *accessSignal) Handle(ctx context.Context, record slog.Record) error {
-	err := h.Handler.Handle(ctx, record)
-
-	switch record.Message {
-	case "Success", "Client error", "Server error", "Redirection":
-		h.done <- struct{}{}
-	}
-
-	if err != nil {
-		return fmt.Errorf("observer: %w", err)
-	}
-
-	return nil
-}
-
-func (h *accessSignal) WithAttrs(attrs []slog.Attr) slog.Handler {
-	return &accessSignal{Handler: h.Handler.WithAttrs(attrs), done: h.done}
-}
-
-func (h *accessSignal) WithGroup(name string) slog.Handler {
-	return &accessSignal{Handler: h.Handler.WithGroup(name), done: h.done}
-}
-
 // TestRequestIdentity_Streams pins what a request to a change stream logs and traces (the flag set is added to its
 // lines): refused, a server-sent events stream that the client closes after its first line, and a websocket that the
 // client closes after the upgrade. The fixture is the output of the code before the request logger became lazy.
@@ -75,41 +44,56 @@ func TestRequestIdentity_Streams(t *testing.T) {
 
 	rig := newV2With(t, &v2Options{tracer: provider})
 	observer, logs := slogutil.NewObserver(slog.LevelDebug)
-	done := make(chan struct{}, 8)
-	logger := slog.New(&accessSignal{Handler: observer.Handler(), done: done})
+	done := make(chan struct{}, 1)
 
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)
 
 	srv, err := corehttp.New(rig.core, &corehttp.Config{
 		Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics,
-		Readiness: rig.ready, Logger: logger,
+		Readiness: rig.ready, Logger: observer,
 	}, api.WithTracing(provider, tracing.New(provider, nil, nil).Propagator))
 	require.NoError(t, err)
 
-	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(ts.Close)
+	// the signal is sent when the chain returned: the access line is written and the span is ended
+	chain := srv.Handler()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chain.ServeHTTP(w, r)
 
-	address := strings.TrimPrefix(ts.URL, "http://")
+		done <- struct{}{}
+	}))
+	t.Cleanup(server.Close)
+
+	address := strings.TrimPrefix(server.URL, "http://")
 	headers := http.Header{"X-Request-Id": {identityRequestID}, "User-Agent": {"identity-test"},
 		"Traceparent": {"00-" + identityTraceID + "-00f067aa0e0e0e0e-01"}}
 
 	tests := []struct {
-		run  func(t *testing.T) int
 		name string
+		path string
+		// lines is the number of lines of the answer to read before the client leaves: none reads it to its end.
+		lines     int
+		websocket bool
 	}{
-		{name: "sse wrong key", run: func(t *testing.T) int { return identityGet(t, ts.URL+pathSSE+"?apiKey=wrong", headers, 0) }},
-		{name: "sse missing key", run: func(t *testing.T) int { return identityGet(t, ts.URL+pathSSE, headers, 0) }},
-		{name: "sse open", run: func(t *testing.T) int { return identityGet(t, ts.URL+pathSSE+"?apiKey="+tenantKey, headers, 1) }},
-		{name: "ws wrong key", run: func(t *testing.T) int { return identityGet(t, ts.URL+pathWS+"?apiKey=wrong", headers, 0) }},
-		{name: "ws open", run: func(t *testing.T) int { return identityWebsocket(t, ts.URL, headers) }},
+		{name: "sse wrong key", path: pathSSE + "?apiKey=wrong"},
+		{name: "sse missing key", path: pathSSE},
+		{name: "sse open", path: pathSSE + "?apiKey=" + tenantKey, lines: 1},
+		{name: "ws wrong key", path: pathWS + "?apiKey=wrong"},
+		{name: "ws open", path: pathWS + "?apiKey=" + tenantKey, websocket: true},
 	}
 
 	var got strings.Builder
 
 	for _, tt := range tests {
 		before := len(logs.All())
-		status := tt.run(t)
+
+		var status int
+
+		if tt.websocket {
+			status = identityWebsocket(t, server.URL+tt.path, headers)
+		} else {
+			status = identityGet(t, server.URL+tt.path, headers, tt.lines)
+		}
 
 		<-done
 
@@ -119,7 +103,7 @@ func TestRequestIdentity_Streams(t *testing.T) {
 
 	// the span of a stream ends after its access line: the server waits for every request, then the spans are read,
 	// in the order the requests started
-	ts.Close()
+	server.Close()
 
 	spans := sink.Ended()
 	slices.SortFunc(spans, func(a, b sdktrace.ReadOnlySpan) int { return a.StartTime().Compare(b.StartTime()) })
@@ -164,10 +148,10 @@ func identityGet(t *testing.T, target string, headers http.Header, lines int) in
 }
 
 // identityWebsocket opens the change stream of a websocket and closes it from the client.
-func identityWebsocket(t *testing.T, base string, headers http.Header) int {
+func identityWebsocket(t *testing.T, target string, headers http.Header) int {
 	t.Helper()
 
-	target := "ws" + strings.TrimPrefix(base, "http") + pathWS + "?apiKey=" + tenantKey
+	target = "ws" + strings.TrimPrefix(target, "http")
 
 	conn, resp, err := (&websocket.Dialer{}).DialContext(t.Context(), target, headers)
 	require.NoError(t, err)
@@ -175,10 +159,8 @@ func identityWebsocket(t *testing.T, base string, headers http.Header) int {
 	require.NoError(t, conn.WriteMessage(websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")))
 
-	for {
-		if _, _, readErr := conn.ReadMessage(); readErr != nil {
-			break
-		}
+	for readErr := error(nil); readErr == nil; {
+		_, _, readErr = conn.ReadMessage()
 	}
 
 	require.NoError(t, conn.Close())
