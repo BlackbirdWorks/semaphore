@@ -586,17 +586,21 @@ func TestBuilder_UsageFileName(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		entry     bootstrap.Exporter
 		wantNamed string
+		entry     bootstrap.Exporter
 	}{
 		{
-			name:      "file, usage",
-			entry:     bootstrap.Exporter{Kind: bootstrap.ExporterFile, OutputDir: "/o", EventType: events.EventTypeUsage},
+			name: "file, usage",
+			entry: bootstrap.Exporter{
+				Kind: bootstrap.ExporterFile, OutputDir: "/o", EventType: events.EventTypeUsage,
+			},
 			wantNamed: exporter.DefaultUsageFilenameTemplate,
 		},
 		{
-			name:      "google storage, usage",
-			entry:     bootstrap.Exporter{Kind: bootstrap.ExporterGoogleStorage, Bucket: "b", EventType: events.EventTypeUsage},
+			name: "google storage, usage",
+			entry: bootstrap.Exporter{
+				Kind: bootstrap.ExporterGoogleStorage, Bucket: "b", EventType: events.EventTypeUsage,
+			},
 			wantNamed: exporter.DefaultUsageFilenameTemplate,
 		},
 		{
@@ -607,7 +611,8 @@ func TestBuilder_UsageFileName(t *testing.T) {
 		{
 			name: "file, usage, name of the operator",
 			entry: bootstrap.Exporter{
-				Kind: bootstrap.ExporterFile, OutputDir: "/o", EventType: events.EventTypeUsage, Filename: "mine.{{ .Format}}",
+				Kind: bootstrap.ExporterFile, OutputDir: "/o", EventType: events.EventTypeUsage,
+				Filename: "mine.{{ .Format}}",
 			},
 			wantNamed: "mine.{{ .Format}}",
 		},
@@ -635,8 +640,8 @@ func TestBuilder_UsageFileName(t *testing.T) {
 	}
 }
 
-// A queue that has room for one record a window serves every flag in turn: the record that was refused carries the start
-// of its first window and goes first in the next one.
+// A queue that has room for one record a window serves every flag in turn: the record that was refused carries the
+// start of its first window and goes first in the next one.
 func TestUsageEmitter_Flush_RefusedRecordsGoFirst(t *testing.T) {
 	t.Parallel()
 
@@ -670,6 +675,7 @@ func TestUsageEmitter_Flush_RefusedRecordsGoFirst(t *testing.T) {
 		clk.Set(usageEpoch().Add(time.Duration(window) * time.Minute))
 
 		room = 1
+
 		emitter.Flush()
 	}
 

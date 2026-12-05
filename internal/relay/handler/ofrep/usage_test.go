@@ -3,12 +3,12 @@ package ofrep_test
 import (
 	"cmp"
 	"context"
-	"slices"
-	"sync"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,7 +22,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
-const adminOnlyFlag = "flag-only-for-admin"
+const (
+	adminOnlyFlag = "flag-only-for-admin"
+	boolFlag      = "bool-flag"
+	adminAPIKey   = "admin"
+	unknownAPIKey = "unknown"
+	caseEveryFlag = "every flag"
+)
 
 // An answer that holds a flag counts it as used, once; the flag set decides which names are flags. A bulk answer counts
 // the flags of its list, or every flag when it has none. A request that ended counts nothing.
@@ -163,13 +169,13 @@ func TestEvaluateCtrl_BulkEvaluate_CountsUsageOfNotModified(t *testing.T) {
 		wantSecond []string
 	}{
 		{
-			name: "every flag", body: vipBody,
+			name: caseEveryFlag, body: vipBody,
 			wantFirst: []string{mock.UsageAll}, wantSecond: []string{mock.UsageAll, mock.UsageAll},
 		},
 		{
 			name: "a list of flags", body: listed,
-			wantFirst:  []string{"number-flag", "bool-flag"},
-			wantSecond: []string{"number-flag", "bool-flag", "number-flag", "bool-flag"},
+			wantFirst:  []string{numberFlag, boolFlag},
+			wantSecond: []string{numberFlag, boolFlag, numberFlag, boolFlag},
 		},
 	}
 
@@ -204,13 +210,19 @@ func TestEvaluate_RefusedRequestsCountNothing(t *testing.T) {
 		name       string
 		path       string
 		apiKey     string
-		wantStatus int
 		wantUsage  []string
+		wantStatus int
 	}{
-		{name: "single, admin key", path: ofrepEvaluatePrefix + numberFlag, apiKey: "admin", wantStatus: http.StatusForbidden},
-		{name: "bulk, admin key", path: bulkPath, apiKey: "admin", wantStatus: http.StatusForbidden},
-		{name: "single, unknown key", path: ofrepEvaluatePrefix + numberFlag, apiKey: "unknown", wantStatus: http.StatusBadRequest},
-		{name: "bulk, unknown key", path: bulkPath, apiKey: "unknown", wantStatus: http.StatusBadRequest},
+		{
+			name: "single, admin key", path: ofrepEvaluatePrefix + numberFlag, apiKey: adminAPIKey,
+			wantStatus: http.StatusForbidden,
+		},
+		{name: "bulk, admin key", path: bulkPath, apiKey: adminAPIKey, wantStatus: http.StatusForbidden},
+		{
+			name: "single, unknown key", path: ofrepEvaluatePrefix + numberFlag, apiKey: unknownAPIKey,
+			wantStatus: http.StatusBadRequest,
+		},
+		{name: "bulk, unknown key", path: bulkPath, apiKey: unknownAPIKey, wantStatus: http.StatusBadRequest},
 		{name: "single, no key", path: ofrepEvaluatePrefix + numberFlag, wantStatus: http.StatusBadRequest},
 		{
 			name: "single, flag set key", path: ofrepEvaluatePrefix + numberFlag, apiKey: setKey,
@@ -233,7 +245,7 @@ func TestEvaluate_RefusedRequestsCountNothing(t *testing.T) {
 
 			manager := mock.NewNamed(t, mock.Named{
 				Name: "set", APIKeys: []string{setKey}, Config: mock.FileConfig(configFlagsLocation),
-			}).WithAdminKeys("admin").WithWrap(func(engine mock.Engine) service.FlagSet {
+			}).WithAdminKeys(adminAPIKey).WithWrap(func(engine mock.Engine) service.FlagSet {
 				mu.Lock()
 				defer mu.Unlock()
 

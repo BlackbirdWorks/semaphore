@@ -101,21 +101,6 @@ func (l *Ledger) SetEnabled(enable bool) {
 	l.enabled.Store(enable)
 }
 
-// pendingLocked reports whether a count waits for the next drain. The ledger lock is held.
-func (l *Ledger) pendingLocked() bool {
-	for set := range l.sets {
-		l.fold(set)
-	}
-
-	for _, held := range l.slots {
-		if held.count.Load() > 0 {
-			return true
-		}
-	}
-
-	return false
-}
-
 // Enabled reports whether the ledger counts.
 func (l *Ledger) Enabled() bool { return l != nil && l.enabled.Load() }
 
@@ -501,6 +486,21 @@ func (l *Ledger) Stats() Stats {
 	}
 
 	return out
+}
+
+// pendingLocked reports whether a count waits for the next drain. The ledger lock is held.
+func (l *Ledger) pendingLocked() bool {
+	for set := range l.sets {
+		l.fold(set)
+	}
+
+	for _, held := range l.slots {
+		if held.count.Load() > 0 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // date is the current date, in UTC.

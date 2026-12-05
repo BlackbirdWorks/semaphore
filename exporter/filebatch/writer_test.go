@@ -343,9 +343,9 @@ func TestWriter_Write_DefaultsOfTheEventKind(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		events       []exporter.ExportableEvent
 		wantPrefix   string
 		wantFirstCSV string
+		events       []exporter.ExportableEvent
 	}{
 		{
 			name: "usage", events: usageEvents(), wantPrefix: "flag-usage-",

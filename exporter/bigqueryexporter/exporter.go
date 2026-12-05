@@ -90,6 +90,9 @@ type Exporter struct {
 	// TableName is the table receiving events for this exporter instance.
 	// Default: feature_flag_evaluations
 	TableName string
+	// instance is the random id of this exporter, part of the insert id of its usage rows (see usageInsertID). It is
+	// not written to a row.
+	instance string
 	// GoogleCredentials is an optional Google credentials JSON.
 	// If empty, Application Default Credentials are used.
 	GoogleCredentials []byte
@@ -97,10 +100,8 @@ type Exporter struct {
 	// transport. Empty by default.
 	ClientOptions []option.ClientOption
 	initOnce      sync.Once
-	// instanceOnce and instance: the random id of this exporter, made at its first use and part of the insert id of
-	// its usage rows (see usageInsertID). It is not written to a row.
+	// instanceOnce makes instance at the first use of the exporter.
 	instanceOnce sync.Once
-	instance     string
 	// AutoMigrate creates the dataset and tables with the expected schema if they do not exist.
 	AutoMigrate bool
 }

@@ -617,6 +617,7 @@ func (u *usageRig) serveMixed(tb testing.TB, kind int, list, tag string) {
 
 	rec := httptest.NewRecorder()
 	u.handler.ServeHTTP(rec, req)
+
 	want := http.StatusOK
 	if kind == 0 {
 		// the request holds the tag of the answer: it is the 304 that counts here

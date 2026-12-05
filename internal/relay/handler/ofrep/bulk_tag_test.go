@@ -336,7 +336,7 @@ func TestEvaluateCtrl_BulkEvaluate_SameAnswerWithoutTheMemo(t *testing.T) {
 		name string
 		body string
 	}{
-		{name: "every flag", body: vipBody},
+		{name: caseEveryFlag, body: vipBody},
 		{
 			name: "a list",
 			body: `{"context":{"targetingKey":"u","semaphore":{"flagList":["number-flag","array-flag"]}}}`,
@@ -604,7 +604,7 @@ func TestEvaluateCtrl_BulkEvaluate_Order(t *testing.T) {
 		body     string
 		wantKeys []string
 	}{
-		{name: "every flag", body: vipBody, wantKeys: []string{
+		{name: caseEveryFlag, body: vipBody, wantKeys: []string{
 			bulkArrayFlag,
 			bulkDisabledFlag,
 			"flag-only-for-admin",

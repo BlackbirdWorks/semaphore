@@ -554,10 +554,10 @@ func TestLedger_TurnedOffAndOn(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		countFlag bool
 		wantStart time.Time
+		name      string
 		wantCount int64
+		countFlag bool
 	}{
 		{name: "a count is pending", countFlag: true, wantStart: epoch(), wantCount: 1},
 		{name: "nothing is pending", wantStart: epoch().Add(10*time.Second + time.Hour + time.Minute)},

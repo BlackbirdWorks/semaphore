@@ -240,7 +240,7 @@ func TestFlushDurationIsMeasuredWithTheClock(t *testing.T) {
 
 // passingExporter lets a second pass on the clock in every export.
 type passingExporter struct {
-	nopExporter
+	*nopExporter
 
 	ctl *clocktest.Control
 }
@@ -254,7 +254,7 @@ func (p *passingExporter) Export(ctx context.Context, batch []exporter.Exportabl
 func runFlushDuration(t *testing.T, ctl *clocktest.Control) {
 	t.Helper()
 
-	sink := &passingExporter{ctl: ctl}
+	sink := &passingExporter{nopExporter: &nopExporter{}, ctl: ctl}
 	disp := newDispatcher(t, &events.DispatcherConfig{})
 	require.NoError(t, disp.Start(context.Background()))
 

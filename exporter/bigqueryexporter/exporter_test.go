@@ -244,13 +244,13 @@ func maskInstance(batches [][]sentRow) [][]sentRow {
 	for i, batch := range batches {
 		masked[i] = make([]sentRow, len(batch))
 
-		for j, row := range batch {
+		for col, row := range batch {
 			parts := strings.SplitN(row.InsertID, "|", 3)
 			if len(parts) == 3 && parts[0] == "usage" {
 				row.InsertID = "usage|<instance>|" + parts[2]
 			}
 
-			masked[i][j] = row
+			masked[i][col] = row
 		}
 	}
 
@@ -722,10 +722,11 @@ func TestExporter_Export_UsageInsertID(t *testing.T) {
 	send := func(exp *bigqueryexporter.Exporter, fake *fakeBigQuery, events ...exporter.ExportableEvent) []string {
 		require.NoError(t, exp.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events))
 
-		var ids []string
-
 		batches := fake.rows(t, insertDefaultUsage)
-		for _, row := range batches[len(batches)-1] {
+		last := batches[len(batches)-1]
+		ids := make([]string, 0, len(last))
+
+		for _, row := range last {
 			ids = append(ids, row.InsertID)
 		}
 
