@@ -340,12 +340,15 @@ func TestChaos_AddedLatencyAndCut(t *testing.T) {
 		got, took, err := env.timed(lookupFlag, env.key())
 		require.NoError(t, err)
 		assert.True(t, isStoreErr(got), "%s: %+v", rowGoneUncached, got)
-		assert.GreaterOrEqual(t, took, lookupTimeout*9/10, "the call waited for its deadline")
+		// The promise is an answer or STORE_ERROR within the lookup timeout. It does not promise a failure at the
+		// deadline of this lookup and not before: in the default pipelining mode the calls of one connection share the
+		// earliest deadline, so a lookup can fail with the call that it waits behind. The counter below proves that
+		// each lookup ended as a store failure.
 		assert.LessOrEqual(t, took, evalBound, "%s", rowGoneUncached)
 	}
 
 	after, _ := env.metric(t, "semaphore_segment_unknown_total", map[string]string{"reason": "store"})
-	assert.Greater(t, after, before, "the lookups that timed out are counted as unknown, reason store")
+	assert.GreaterOrEqual(t, after-before, 5.0, "each lookup that timed out is counted as unknown, reason store")
 
 	snap, err := env.eval(snapFlag, "alice")
 	require.NoError(t, err)
