@@ -13,13 +13,14 @@ import (
 )
 
 const (
-	lruPath      = "segments[0].lru"
-	wantMapping  = "expected a mapping"
-	wantAtLeast1 = "must be at least 1"
-	wantAbove0   = "must be above 0"
-	wantDuration = "positive duration"
-	pathLRUTTL   = "segments[0].lru.ttl"
-	wantDisabled = "disabled"
+	lruPath        = "segments[0].lru"
+	wantMapping    = "expected a mapping"
+	wantAtLeast1   = "must be at least 1"
+	wantAbove0     = "must be above 0"
+	wantUnknownKey = "unknown key"
+	wantDuration   = "positive duration"
+	pathLRUTTL     = "segments[0].lru.ttl"
+	wantDisabled   = "disabled"
 )
 
 const lruHead = segmentsHead + "  - {name: a, connection: audiences, mode: lookup, lru: "
@@ -88,16 +89,16 @@ func TestUnmarshalSegments_LRU(t *testing.T) {
 		},
 		{
 			name: "enabled: false does not excuse an unknown key", doc: lruHead + "{enabled: false, bogus: 1}}\n",
-			wantErrText: "unknown key", wantPath: "segments[0].lru.bogus",
+			wantErrText: wantUnknownKey, wantPath: "segments[0].lru.bogus",
 		},
 		{name: "null is no settings at all", doc: lruHead + "null}\n"},
 		{
 			name: "an unknown key is an error", doc: lruHead + "{ttl: 5m, bogus: 1}}\n",
-			wantErrText: "unknown key", wantPath: "segments[0].lru.bogus",
+			wantErrText: wantUnknownKey, wantPath: "segments[0].lru.bogus",
 		},
 		{
 			name: "the old cache key is not an lru key", doc: lruHead + "{cache: {maxEntries: 5}}}\n",
-			wantErrText: "unknown key", wantPath: "segments[0].lru.cache",
+			wantErrText: wantUnknownKey, wantPath: "segments[0].lru.cache",
 		},
 	}
 

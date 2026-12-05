@@ -135,13 +135,13 @@ type (
 	}
 	// the library goes into a list or a map of structs only for the tag dive.
 	noDiveStruct struct {
-		List    []markedStruct            `yaml:"list"`
-		Map     map[string]markedStruct   `yaml:"map"`
-		Pointer *[]markedStruct           `yaml:"pointer"`
-		Array   [2]markedStruct           `yaml:"array"`
-		Marked  []markedStruct            `validate:"-"    yaml:"marked"`
-		Dived   map[string]*markedStruct  `validate:"dive" yaml:"dived"`
-		Strings []string                  `validate:"-"    yaml:"strings"`
+		List    []markedStruct           `yaml:"list"`
+		Map     map[string]markedStruct  `yaml:"map"`
+		Pointer *[]markedStruct          `yaml:"pointer"`
+		Array   [2]markedStruct          `yaml:"array"`
+		Marked  []markedStruct           `validate:"-"    yaml:"marked"`
+		Dived   map[string]*markedStruct `validate:"dive" yaml:"dived"`
+		Strings []string                 `validate:"-"    yaml:"strings"`
 	}
 )
 
@@ -168,8 +168,14 @@ func TestValidateTags_EveryFieldHasARule(t *testing.T) {
 			wantMissing: []string{"forgottenStruct.Name"},
 		},
 		{
-			name: "a list or a map of structs without dive or a mark", root: reflect.TypeFor[noDiveStruct](),
-			wantMissing: []string{"noDiveStruct.List", "noDiveStruct.Map", "noDiveStruct.Pointer", "noDiveStruct.Array"},
+			name: "a list or a map of structs without dive or a mark",
+			root: reflect.TypeFor[noDiveStruct](),
+			wantMissing: []string{
+				"noDiveStruct.List",
+				"noDiveStruct.Map",
+				"noDiveStruct.Pointer",
+				"noDiveStruct.Array",
+			},
 		},
 	}...)
 

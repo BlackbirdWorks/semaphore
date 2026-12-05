@@ -262,27 +262,28 @@ func join(prefix, rel string) string {
 // comparePaths orders two paths by their text, except that an index in brackets counts as a number: addresses[2]
 // comes before addresses[12].
 func comparePaths(left, right string) int {
-	for x, y := 0, 0; x < len(left) && y < len(right); {
-		if x > 0 && y > 0 && left[x-1] == '[' && right[y-1] == '[' && isDigit(left[x]) && isDigit(right[y]) {
-			endLeft, endRight := digitsEnd(left, x), digitsEnd(right, y)
-			numLeft, numRight := strings.TrimLeft(left[x:endLeft], "0"), strings.TrimLeft(right[y:endRight], "0")
+	for lpos, rpos := 0, 0; lpos < len(left) && rpos < len(right); {
+		if lpos > 0 && rpos > 0 && left[lpos-1] == '[' && right[rpos-1] == '[' && isDigit(left[lpos]) &&
+			isDigit(right[rpos]) {
+			endLeft, endRight := digitsEnd(left, lpos), digitsEnd(right, rpos)
+			numLeft, numRight := strings.TrimLeft(left[lpos:endLeft], "0"), strings.TrimLeft(right[rpos:endRight], "0")
 
 			// a longer run of digits (without the zeros before them) is a bigger number
 			if order := cmp.Or(cmp.Compare(len(numLeft), len(numRight)), cmp.Compare(numLeft, numRight)); order != 0 {
 				return order
 			}
 
-			x, y = endLeft, endRight
+			lpos, rpos = endLeft, endRight
 
 			continue
 		}
 
-		if left[x] != right[y] {
-			return cmp.Compare(left[x], right[y])
+		if left[lpos] != right[rpos] {
+			return cmp.Compare(left[lpos], right[rpos])
 		}
 
-		x++
-		y++
+		lpos++
+		rpos++
 	}
 
 	return cmp.Compare(len(left), len(right))

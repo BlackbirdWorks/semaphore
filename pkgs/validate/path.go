@@ -79,21 +79,21 @@ func (w *walker) walk(typ reflect.Type, val reflect.Value, rest string) (string,
 		tag  string
 	)
 
-	at := cursor{typ: typ, val: val, rest: rest}
+	pos := cursor{typ: typ, val: val, rest: rest}
 
-	for at.rest != "" {
-		at.typ, at.val = settle(at.typ, at.val)
+	for pos.rest != "" {
+		pos.typ, pos.val = settle(pos.typ, pos.val)
 
 		var ok bool
 
-		switch at.rest[0] {
+		switch pos.rest[0] {
 		case '.':
-			at.rest = at.rest[1:]
+			pos.rest = pos.rest[1:]
 			ok = true
 		case '[':
-			at, ok = w.bracket(at, &path, &tag)
+			pos, ok = w.bracket(pos, &path, &tag)
 		default:
-			at, ok = w.field(at, &path, &tag)
+			pos, ok = w.field(pos, &path, &tag)
 		}
 
 		if !ok {
@@ -134,21 +134,21 @@ func indirect(val reflect.Value) reflect.Value {
 
 // bracket reads one map key or slice index at the start of the rest: it writes it to the path and returns the place
 // of the element.
-func (w *walker) bracket(at cursor, path *strings.Builder, tag *string) (cursor, bool) {
-	if at.typ != nil && at.typ.Kind() == reflect.Map {
-		return w.mapKey(at, path, tag)
+func (w *walker) bracket(pos cursor, path *strings.Builder, tag *string) (cursor, bool) {
+	if pos.typ != nil && pos.typ.Kind() == reflect.Map {
+		return w.mapKey(pos, path, tag)
 	}
 
-	end := keyEnd(at.rest)
-	index := at.rest[1:end]
-	next := cursor{rest: at.rest[end+1:]}
+	end := keyEnd(pos.rest)
+	index := pos.rest[1:end]
+	next := cursor{rest: pos.rest[end+1:]}
 
-	if at.typ != nil && (at.typ.Kind() == reflect.Slice || at.typ.Kind() == reflect.Array) {
-		next.typ = at.typ.Elem()
+	if pos.typ != nil && (pos.typ.Kind() == reflect.Slice || pos.typ.Kind() == reflect.Array) {
+		next.typ = pos.typ.Elem()
 
 		position, err := strconv.Atoi(index)
-		if err == nil && at.val.IsValid() && position >= 0 && position < at.val.Len() {
-			next.val = at.val.Index(position)
+		if err == nil && pos.val.IsValid() && position >= 0 && position < pos.val.Len() {
+			next.val = pos.val.Index(position)
 		}
 	}
 
@@ -159,24 +159,24 @@ func (w *walker) bracket(at cursor, path *strings.Builder, tag *string) (cursor,
 
 // mapKey reads a map key. Of the keys of the value, the one that the namespace spells and below which the rest of the
 // namespace leads to a field that exists is the key.
-func (w *walker) mapKey(at cursor, path *strings.Builder, tag *string) (cursor, bool) {
-	if !w.strict || !at.val.IsValid() {
-		end := keyEnd(at.rest)
+func (w *walker) mapKey(pos cursor, path *strings.Builder, tag *string) (cursor, bool) {
+	if !w.strict || !pos.val.IsValid() {
+		end := keyEnd(pos.rest)
 
-		path.WriteString("." + at.rest[1:end])
+		path.WriteString("." + pos.rest[1:end])
 
-		return cursor{typ: at.typ.Elem(), rest: at.rest[end+1:]}, true
+		return cursor{typ: pos.typ.Elem(), rest: pos.rest[end+1:]}, true
 	}
 
-	for _, key := range sortedKeys(at.val) {
+	for _, key := range sortedKeys(pos.val) {
 		spelled := fmt.Sprint(key.Interface())
 
-		after, found := strings.CutPrefix(at.rest, "["+spelled+"]")
+		after, found := strings.CutPrefix(pos.rest, "["+spelled+"]")
 		if !found || after != "" && after[0] != '.' && after[0] != '[' {
 			continue
 		}
 
-		below, belowTag, ok := w.walk(at.typ.Elem(), at.val.MapIndex(key), after)
+		below, belowTag, ok := w.walk(pos.typ.Elem(), pos.val.MapIndex(key), after)
 		if !ok {
 			continue
 		}
@@ -211,25 +211,25 @@ func sortedKeys(val reflect.Value) []reflect.Value {
 }
 
 // field writes the key of the field at the start of the rest and returns the place of its value.
-func (w *walker) field(at cursor, path *strings.Builder, tag *string) (cursor, bool) {
-	end := strings.IndexAny(at.rest, ".[")
+func (w *walker) field(pos cursor, path *strings.Builder, tag *string) (cursor, bool) {
+	end := strings.IndexAny(pos.rest, ".[")
 	if end < 0 {
-		end = len(at.rest)
+		end = len(pos.rest)
 	}
 
-	name := at.rest[:end]
-	next := cursor{rest: at.rest[end:]}
+	name := pos.rest[:end]
+	next := cursor{rest: pos.rest[end:]}
 	// a name that the value does not have is a failed reading only when there is a value to read
-	missing := !w.strict || !at.val.IsValid()
+	missing := !w.strict || !pos.val.IsValid()
 
-	if at.typ == nil || at.typ.Kind() != reflect.Struct {
+	if pos.typ == nil || pos.typ.Kind() != reflect.Struct {
 		writeKey(path, name)
 
 		return next, missing
 	}
 
-	for i := range at.typ.NumField() {
-		field := at.typ.Field(i)
+	for i := range pos.typ.NumField() {
+		field := pos.typ.Field(i)
 		key, inline := keyOf(&field)
 
 		if key != name {
@@ -243,8 +243,8 @@ func (w *walker) field(at cursor, path *strings.Builder, tag *string) (cursor, b
 		*tag = field.Tag.Get(TagName)
 		next.typ = field.Type
 
-		if at.val.IsValid() {
-			next.val = at.val.Field(i)
+		if pos.val.IsValid() {
+			next.val = pos.val.Field(i)
 		}
 
 		return next, true

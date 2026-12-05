@@ -146,9 +146,10 @@ const (
 type Notifier struct {
 	Meta map[string]string `json:"meta,omitempty" validate:"-" yaml:"meta,omitempty"`
 
-	Headers     map[string]Secret `json:"headers,omitzero"     validate:"-"                                                          yaml:"headers,omitempty"`
-	Kind        string            `json:"kind"                 jsonschema:"enum=slack,enum=microsoftteams,enum=webhook,enum=discord" validate:"-"             yaml:"kind"` //nolint:lll // struct tags can not be wrapped
-	WebhookURL  Secret            `json:"webhookUrl,omitzero"  yaml:"webhookUrl,omitempty"`
-	EndpointURL Secret            `json:"endpointUrl,omitzero" yaml:"endpointUrl,omitempty"`
-	Secret      Secret            `json:"secret,omitzero"      yaml:"secret,omitempty"`
+	Headers map[string]Secret `json:"headers,omitzero" validate:"-" yaml:"headers,omitempty"`
+
+	Kind        string `json:"kind"                 jsonschema:"enum=slack,enum=microsoftteams,enum=webhook,enum=discord" validate:"-" yaml:"kind"` //nolint:lll // struct tags can not be wrapped
+	WebhookURL  Secret `json:"webhookUrl,omitzero"  yaml:"webhookUrl,omitempty"`
+	EndpointURL Secret `json:"endpointUrl,omitzero" yaml:"endpointUrl,omitempty"`
+	Secret      Secret `json:"secret,omitzero"      yaml:"secret,omitempty"`
 }
