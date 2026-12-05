@@ -9,7 +9,9 @@ import (
 	"errors"
 	"time"
 
+	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/auth"
 )
 
 const appName = "semaphore"
@@ -63,4 +65,33 @@ func Options(uri string, setting TLS, timeout time.Duration) (*options.ClientOpt
 	}
 
 	return opts, nil
+}
+
+// The error codes of the server that mean the credentials or the permission are refused (see the MongoDB error
+// codes): UserNotFound, Unauthorized, AuthenticationFailed, RoleNotFound and the authentication failure of Atlas.
+const (
+	codeUserNotFound  = 11
+	codeUnauthorized  = 13
+	codeAuthFailed    = 18
+	codeRoleNotFound  = 31
+	codeAtlasAuthFail = 8000
+)
+
+// Refused tells an error of authentication or authorisation: a retry does not pass it.
+func Refused(err error) bool {
+	if _, isAuth := errors.AsType[*auth.Error](err); isAuth {
+		return true
+	}
+
+	command, isCommand := errors.AsType[mongo.CommandError](err)
+	if !isCommand {
+		return false
+	}
+
+	switch command.Code {
+	case codeUserNotFound, codeUnauthorized, codeAuthFailed, codeRoleNotFound, codeAtlasAuthFail:
+		return true
+	}
+
+	return false
 }

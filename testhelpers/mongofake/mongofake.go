@@ -584,7 +584,7 @@ func (s *Server) killCursors(command bson.Raw) bson.D {
 func (s *Server) find(database, collection string, command bson.Raw) bson.D {
 	namespace := database + "." + collection
 
-	docs := slices.Clone(s.data[namespace])
+	docs := matching(s.data[namespace], command)
 
 	if direction, isInt := intValue(command.Lookup("sort", "_id")); isInt && direction != 0 {
 		slices.SortStableFunc(docs, func(a, b bson.D) int { return compareID(a, b) * direction })
@@ -641,6 +641,42 @@ func toA(docs []bson.D) []any {
 	}
 
 	return out
+}
+
+// matching are the documents that the filter of the find accepts: every field of the filter equals the field of the
+// document (the only filter the stores send is an equality), and the limit of the command cuts the list.
+func matching(all []bson.D, command bson.Raw) []bson.D {
+	filter, hasFilter := command.Lookup("filter").DocumentOK()
+	out := make([]bson.D, 0, len(all))
+
+	for _, doc := range all {
+		if !hasFilter || accepts(doc, filter) {
+			out = append(out, doc)
+		}
+	}
+
+	return out
+}
+
+func accepts(doc bson.D, filter bson.Raw) bool {
+	raw, err := bson.Marshal(doc)
+	if err != nil {
+		return false
+	}
+
+	elements, err := filter.Elements()
+	if err != nil {
+		return false
+	}
+
+	for _, want := range elements {
+		got, lookupErr := bson.Raw(raw).LookupErr(want.Key())
+		if lookupErr != nil || got.Type != want.Value().Type || !bytes.Equal(got.Value, want.Value().Value) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // listCollections answers with the collection that the filter names (the only filter the store sends is a name).

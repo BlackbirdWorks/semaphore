@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -352,7 +353,7 @@ func (w *watcher) failed(err error) outcome {
 	switch {
 	case commandCode(err) == codeChangeStreamUnsupported:
 		return outcome{err: err, state: WatchNotAvailable, reason: WatchReasonStandalone}
-	case refused(err):
+	case mongoclient.Refused(err):
 		return outcome{err: err, state: WatchPollingOnly, reason: WatchReasonForbidden}
 	}
 
