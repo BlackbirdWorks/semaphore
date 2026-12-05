@@ -69,13 +69,8 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		allFlags = flagset.AllFlagsState(ctx, evaluationCtx)
 	}
 
-	flagNames := make([]string, 0, len(allFlags.GetFlags()))
-	for key := range allFlags.GetFlags() {
-		flagNames = append(flagNames, key)
-	}
-
 	if ctx.Err() == nil {
-		h.metrics.IncAllFlag(flagNames...)
+		h.countBulk(flagset, allFlags.GetFlags())
 	}
 
 	span.SetAttributes(
@@ -104,6 +99,24 @@ func encodeValues(enc service.ValueEncoder, states map[string]flagstate.FlagStat
 		if _, replaced := spliced.(flagstate.EncodedValue); replaced {
 			state.Value = spliced
 			states[key] = state
+		}
+	}
+}
+
+// countBulk counts the call and, when the metric has a series by flag name, each flag of the answer: on the series that
+// the flag set resolved when it was built, by name for a flag set that has none.
+func (h *AllFlags) countBulk(flagset service.FlagSet, states map[string]flagstate.FlagState) {
+	h.metrics.IncAllFlagCall()
+
+	if !h.metrics.ShouldCollectBulkMetrics() {
+		return
+	}
+
+	counters := flagset.Capabilities().Counters
+
+	for key := range states {
+		if counters == nil || !counters.CountBulk(key) {
+			h.metrics.IncBulkFlag(key)
 		}
 	}
 }

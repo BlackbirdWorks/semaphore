@@ -132,7 +132,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	var defaultValue any
 
 	flagValue, _ := flagset.RawVariation(ctx, flagKey, evalCtx, defaultValue)
-	h.countEvaluation(ctx, flagKey, flagValue.ErrorCode)
+	h.countEvaluation(ctx, flagset, flagKey, flagValue.ErrorCode)
 
 	if flagValue.Reason == flagdef.ReasonError {
 		details := "Error while evaluating the flag: " + flagKey
@@ -230,7 +230,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	}
 
 	response.Flags = h.bulkFlags(ctx, flagset, evalCtx, flagList)
-	h.noteBulk(ctx, span, r, &response)
+	h.noteBulk(ctx, span, r, flagset, &response)
 
 	return h.writeTagged(w, r, key, memoizable && ctx.Err() == nil, &response)
 }
@@ -261,10 +261,11 @@ func (h *EvaluateCtrl) singleMetadata(flagValue *coremodel.RawVarResult) map[str
 
 // noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.
 func (h *EvaluateCtrl) noteBulk(
-	ctx context.Context, span tracing.Span, r *http.Request, response *model.OFREPBulkEvaluateSuccessResponse,
+	ctx context.Context, span tracing.Span, r *http.Request, flagset service.FlagSet,
+	response *model.OFREPBulkEvaluateSuccessResponse,
 ) {
 	if ctx.Err() == nil {
-		h.metrics.IncAllFlag(h.countedNames(response.Flags)...)
+		h.countBulk(flagset, response.Flags)
 	}
 
 	span.SetAttributes(
@@ -359,18 +360,22 @@ func (h *EvaluateCtrl) bulkFlagsSorted(
 	return flags
 }
 
-// countedNames are the names of the flags that the bulk metric counts: none unless the metric has a series by flag.
-func (h *EvaluateCtrl) countedNames(flags []model.OFREPFlagBulkEvaluateSuccessResponse) []string {
+// countBulk counts the bulk evaluation and, when the metric has a series by flag name, each flag of the answer: on the
+// series that the flag set resolved when it was built, by name for a flag set that has none.
+func (h *EvaluateCtrl) countBulk(flagset service.FlagSet, flags []model.OFREPFlagBulkEvaluateSuccessResponse) {
+	h.metrics.IncAllFlagCall()
+
 	if !h.metrics.ShouldCollectBulkMetrics() {
-		return nil
+		return
 	}
 
-	names := make([]string, 0, len(flags))
+	counters := flagset.Capabilities().Counters
+
 	for i := range flags {
-		names = append(names, flags[i].Key)
+		if counters == nil || !counters.CountBulk(flags[i].Key) {
+			h.metrics.IncBulkFlag(flags[i].Key)
+		}
 	}
-
-	return names
 }
 
 // behind reports whether the flag set serves another configuration than the one the request names (the
@@ -477,16 +482,25 @@ func ofrepValue(reason string, value any) any {
 
 // countEvaluation counts a served evaluation: no client received the answer of a request that ended, so it is not
 // counted.
-func (h *EvaluateCtrl) countEvaluation(ctx context.Context, flagKey string, code flagdef.ErrorCode) {
+func (h *EvaluateCtrl) countEvaluation(
+	ctx context.Context, flagset service.FlagSet, flagKey string, code flagdef.ErrorCode,
+) {
 	if ctx.Err() != nil {
 		return
 	}
 
 	if code == flagdef.ErrorCodeFlagNotFound {
 		h.metrics.IncFlagNotFoundEvaluation()
-	} else {
-		h.metrics.IncFlagEvaluation(flagKey)
+
+		return
 	}
+
+	// the series that the flag set resolved when it was built, else the name
+	if counters := flagset.Capabilities().Counters; counters != nil && counters.CountEvaluation(flagKey) {
+		return
+	}
+
+	h.metrics.IncFlagEvaluation(flagKey)
 }
 
 // MaxBodyBytes is the size of the largest request body of an evaluation. An evaluation context is a few hundred

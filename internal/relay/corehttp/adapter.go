@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -56,6 +58,8 @@ type Adapter struct {
 	// table is the flag set views of the runtime that was last served: a view is made once per flag set, so
 	// resolving a key does not allocate.
 	table atomic.Pointer[viewTable]
+	// metrics, when set, are what the views count their evaluations on, see [Adapter.CountWith]; guarded by rebuild.
+	metrics *metric.Metrics
 	// rebuild makes the requests that meet a new runtime at the same time build its views once.
 	rebuild sync.Mutex
 }
@@ -191,10 +195,57 @@ func (a *Adapter) views(current *flagruntime.Runtime) map[*flagruntime.FlagSet]*
 	views := a.makeViews(prev, current)
 
 	if a.holder.Load() == current {
+		// the series of the new views are held before those of the views that go: a flag that stays keeps its series
+		for _, made := range views {
+			made.attach(a.metrics)
+		}
+
 		a.table.Store(&viewTable{rt: current, views: views})
+		prev.releaseUnlessIn(views)
 	}
 
 	return views
+}
+
+// CountWith makes the views count the evaluations of their flags on the series of the metrics, resolved when a view
+// is made (see [metric.FlagSeries]): a view of a runtime that is no longer the current one keeps none. Without it, or
+// for a flag the view does not hold, the handlers count by flag name.
+func (a *Adapter) CountWith(metrics *metric.Metrics) {
+	a.rebuild.Lock()
+	defer a.rebuild.Unlock()
+
+	a.metrics = metrics
+
+	for _, held := range a.table.Load().viewsOf() {
+		held.attach(metrics)
+	}
+}
+
+// viewsOf returns the views of the table; a nil table has none.
+func (t *viewTable) viewsOf() map[*flagruntime.FlagSet]*view {
+	if t == nil {
+		return nil
+	}
+
+	return t.views
+}
+
+// releaseUnlessIn gives back the series of the views of the table that the next table does not hold.
+func (t *viewTable) releaseUnlessIn(next map[*flagruntime.FlagSet]*view) {
+	if t == nil {
+		return
+	}
+
+	kept := make(map[*view]struct{}, len(next))
+	for _, held := range next {
+		kept[held] = struct{}{}
+	}
+
+	for _, old := range t.views {
+		if _, stays := kept[old]; !stays {
+			old.series.Load().Release()
+		}
+	}
 }
 
 // makeViews makes the views of the flag sets of a runtime, reusing those of the table that was held before.
@@ -256,9 +307,29 @@ type view struct {
 	date    time.Time
 	adapter *Adapter
 	set     *flagruntime.FlagSet
+	// series are the series of the flags of the flag set, held from the moment the view is kept in the table until
+	// the table drops it; nil before and without metrics.
+	series atomic.Pointer[metric.FlagSeries]
 	// snapshot is the snapshot of the swap that made the view: the one that rebuilt the flag set.
 	snapshot uint64
 }
+
+// attach resolves the series of the flags of the view, once.
+func (v *view) attach(metrics *metric.Metrics) {
+	if metrics == nil || v.series.Load() != nil {
+		return
+	}
+
+	if held := metrics.RetainFlagSeries(maps.Keys(v.set.Flags)); held != nil {
+		v.series.Store(held)
+	}
+}
+
+// CountEvaluation implements [service.FlagCounter].
+func (v *view) CountEvaluation(flagKey string) bool { return v.series.Load().CountEvaluation(flagKey) }
+
+// CountBulk implements [service.FlagCounter].
+func (v *view) CountBulk(flagKey string) bool { return v.series.Load().CountBulk(flagKey) }
 
 var (
 	_ service.FlagSet          = (*view)(nil)
@@ -272,13 +343,14 @@ var (
 	_ service.ConfigVersioned  = (*view)(nil)
 	_ service.EvaluationTagger = (*view)(nil)
 	_ service.OrderedEvaluator = (*view)(nil)
+	_ service.FlagCounter      = (*view)(nil)
 )
 
 // Capabilities implements [service.FlagSet]: the view has every optional behaviour of a flag set.
 func (v *view) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{
 		Public: v, Segments: v, Versioned: v, Events: v, Changes: v, ChangeTags: v, ChangeBodies: v,
-		ConfigTags: v, ConfigBodies: v, Tagger: v, Values: v, Ordered: v,
+		ConfigTags: v, ConfigBodies: v, Tagger: v, Values: v, Ordered: v, Counters: v,
 	}
 }
 

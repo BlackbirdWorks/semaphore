@@ -75,6 +75,8 @@ type Metrics struct {
 	flagCreateCounterVec     prom.CounterVec
 	flagEvaluationCounter    prom.CounterVec
 	opts                     MetricsOpts
+	// series are the flags that the flag set generations hold, see [FlagSeries].
+	series seriesTable
 }
 
 type metricCounters struct {
@@ -327,6 +329,21 @@ func (m *Metrics) IncAllFlag(flagNames ...string) {
 		for _, flagName := range flagNames {
 			m.allFlagCounterWithFlag.With(prom.Labels{flagNameLabel: flagName}).Inc()
 		}
+	}
+}
+
+// IncAllFlagCall increments the number of calls to AllFlag, with no series by flag name: the caller counts each flag
+// of the answer on the series that its flag set resolved ([FlagSeries.CountBulk]), or by name ([Metrics.IncBulkFlag]).
+func (m *Metrics) IncAllFlagCall() {
+	if m.allFlagCounter != nil {
+		m.allFlagCounter.Inc()
+	}
+}
+
+// IncBulkFlag counts one flag in a bulk evaluation by its name, when per-flag-name metrics are collected.
+func (m *Metrics) IncBulkFlag(flagName string) {
+	if m.ShouldCollectBulkMetrics() {
+		m.allFlagCounterWithFlag.With(prom.Labels{flagNameLabel: flagName}).Inc()
 	}
 }
 

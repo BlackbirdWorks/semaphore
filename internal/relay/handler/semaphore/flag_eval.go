@@ -77,8 +77,11 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 			h.metrics.IncFlagNotFoundEvaluation()
 		}
 	} else if ctx.Err() == nil {
-		// no client received the answer of a request that ended: it is not a served evaluation
-		h.metrics.IncFlagEvaluation(flagKey)
+		// no client received the answer of a request that ended: it is not a served evaluation. The series that the
+		// flag set resolved when it was built, else the name.
+		if counters := flagset.Capabilities().Counters; counters == nil || !counters.CountEvaluation(flagKey) {
+			h.metrics.IncFlagEvaluation(flagKey)
+		}
 	}
 
 	// a span that is not recording drops its attributes: the value is not formatted for it
