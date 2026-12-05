@@ -440,6 +440,15 @@ func newV2With(tb testing.TB, opts *v2Options) *v2 {
 	return buildV2(tb, opts, nil)
 }
 
+// exportersYAML is the exporters section of the bootstrap: the log exporter and the usage exporters, or nothing.
+func (o *v2Options) exportersYAML() string {
+	if o.noExporters {
+		return ""
+	}
+
+	return "exporters:\n  tracked: {kind: log}\n" + o.usage.exporters()
+}
+
 // buildV2 is [newV2With] with the manager of the exporters of the core; nil gives the recorder of the rig.
 func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *v2 {
 	tb.Helper()
@@ -508,10 +517,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		stateLine = "cacheDir: " + opts.cacheDir + "\n"
 	}
 
-	exportersLine := "exporters:\n  tracked: {kind: log}\n" + opts.usage.exporters()
-	if opts.noExporters {
-		exportersLine = ""
-	}
+	exportersLine := opts.exportersYAML()
 
 	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
 		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +

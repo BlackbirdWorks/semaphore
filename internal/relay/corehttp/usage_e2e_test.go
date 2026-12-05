@@ -697,10 +697,15 @@ func TestUsage_ConcurrentAnswersWhileWindowsEnd(t *testing.T) {
 	got := map[string]int64{}
 	records := 0
 
-	for len(rig.usage.got) > 0 {
-		record := <-rig.usage.got
-		got[record.FlagSet+"/"+record.Key] += record.Count
-		records++
+	// the exporter has every record the ledger counted as taken: wait for them rather than read a snapshot of the queue
+	for int64(records) < rig.core.Usage().Stats().Queued {
+		select {
+		case record := <-rig.usage.got:
+			got[record.FlagSet+"/"+record.Key] += record.Count
+			records++
+		case <-time.After(waitBound):
+			require.FailNow(t, "a usage record did not reach the exporter", "got %d", records)
+		}
 	}
 
 	assert.Equal(t, want, got, "the records of every window add up to the answers")

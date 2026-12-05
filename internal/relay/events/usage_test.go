@@ -83,7 +83,7 @@ func (u *usageRuntime) endWindow(tb testing.TB, end time.Time) {
 		require.FailNow(tb, "the window did not end")
 	}
 
-	assert.Eventually(tb, func() bool { return u.ledger.Stats().Drains > before }, wait, time.Millisecond)
+	require.Eventually(tb, func() bool { return u.ledger.Stats().Drains > before }, wait, time.Millisecond)
 }
 
 // usageLines are the records written to the files of dir, by end of window and key: the workers of the dispatcher
@@ -126,7 +126,9 @@ func TestRuntime_UsageRecords(t *testing.T) {
 		t.Helper()
 
 		base := t.TempDir()
-		featuresDir, trackingDir, usageDir := filepath.Join(base, "f"), filepath.Join(base, "t"), filepath.Join(base, "u")
+		featuresDir := filepath.Join(base, "f")
+		trackingDir := filepath.Join(base, "t")
+		usageDir := filepath.Join(base, "u")
 
 		exporters := strings.NewReplacer("%F%", featuresDir, "%T%", trackingDir, "%U%", usageDir).Replace(
 			"  features: {kind: file, outputDir: %F%, format: json, flushInterval: 1h}\n" +
