@@ -651,7 +651,10 @@ func TestSet_Count_InFlightWhileTurnedOffAndReleased(t *testing.T) {
 // BenchmarkLedger_Retain is the cost of one view build for a flag set of 1000 flags that an earlier generation holds
 // (the flags keep their slots): with counting off, and on. It reports only.
 func BenchmarkLedger_Retain(b *testing.B) {
-	const flags = 1000
+	const (
+		flags      = 1000
+		drainEvery = 64
+	)
 
 	keys := make([]string, flags)
 	for i := range keys {
@@ -668,8 +671,19 @@ func BenchmarkLedger_Retain(b *testing.B) {
 
 			b.ReportAllocs()
 
+			// counting on keeps each released generation until a drain: the drain runs outside the timed region, every
+			// drainEvery builds, so that the memory does not grow with the number of iterations
+			builds := 0
+
 			for b.Loop() {
 				ledger.Retain("tenant", flags, slices.Values(keys)).Release()
+
+				builds++
+				if enabled && builds%drainEvery == 0 {
+					b.StopTimer()
+					ledger.Drain(clock.Now())
+					b.StartTimer()
+				}
 			}
 		})
 	}
