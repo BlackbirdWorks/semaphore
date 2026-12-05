@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
 const (
@@ -133,4 +134,101 @@ func TestConsumer_Submit_RefusedFileHasNoTree(t *testing.T) {
 	require.Len(t, contents, 1)
 	assert.Zero(t, treesOf(contents[0]))
 	assert.NotEmpty(t, rig.cons.Status().Invalid)
+}
+
+// buildOf builds a content with a new builder and gives what it built.
+func buildOf(t *testing.T, content *flagruntime.Content) *flagruntime.Built {
+	t.Helper()
+
+	svc := flagdef.NewService()
+	t.Cleanup(svc.Close)
+
+	built, err := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{}).Build(t.Context(), content)
+	require.NoError(t, err)
+
+	return built
+}
+
+// A version of a flag set file that a newer one replaces in the same pass is not built, so its tree goes at once and
+// returns its share of the bound: the builder takes the tree of the newest version, and a file of another flag set that
+// fits only because the old tree was dropped gets its tree too.
+func TestConsumer_Submit_SupersededTreeIsDropped(t *testing.T) {
+	t.Parallel()
+
+	size := len(flagFile(1))
+	rec := &recorder{}
+	// room for two trees: the old version, the new one (the third file needs the room of the old one)
+	cons := flagdata.New(&flagdata.Config{Applier: rec, Now: newFakeClock().Now, HeldTreeBytes: 2 * size})
+	rig := &rig{cons: cons, rec: rec}
+
+	rig.feed(
+		setEvent(setOne, setNoName, map[string]string{fileA: flagFile(1)}),
+		setEvent(setOne, setNoName, map[string]string{fileA: flagFile(2)}),
+		setEvent(setTwo, "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n", map[string]string{fileB: flagFile(3)}),
+		pass(setOne, setTwo),
+	)
+
+	contents := rec.all()
+	require.Len(t, contents, 1)
+	assert.Equal(t, 2, treesOf(contents[0]), "the new version and the file of the other flag set")
+
+	built := buildOf(t, contents[0])
+	assert.Equal(t, 2, built.Stats.TreesTaken)
+
+	one := built.Runtime.FlagSets["one"]
+	require.NotNil(t, one)
+
+	want := buildOf(t, &flagruntime.Content{Objects: withoutTrees(contents[0].Objects), Generation: 1})
+	assert.Equal(t, want.Runtime.FlagSets["one"].Flags, one.Flags, "the flags are the ones of the newest bytes")
+	assert.Zero(t, want.Stats.TreesTaken)
+}
+
+// withoutTrees is the objects of a content as the builder would get them from a consumer that holds no tree.
+func withoutTrees(objects map[string]flagruntime.Object) map[string]flagruntime.Object {
+	out := make(map[string]flagruntime.Object, len(objects))
+
+	for name := range objects {
+		obj := objects[name]
+		obj.Tree = nil
+		out[name] = obj
+	}
+
+	return out
+}
+
+// The default bound is 4 MiB of text: a YAML file of that size comes with a tree, one byte more does not.
+func TestConsumer_Submit_DefaultBound(t *testing.T) {
+	t.Parallel()
+
+	const bound = 4 << 20
+
+	tests := []struct {
+		name      string
+		size      int
+		wantTrees int
+	}{
+		{name: "at the bound", size: bound, wantTrees: 1},
+		{name: "one byte over", size: bound + 1, wantTrees: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			// a comment fills the file up to its size
+			body := treeYAMLBody + "# " + strings.Repeat("c", tt.size-len(treeYAMLBody)-3) + "\n"
+			require.Len(t, body, tt.size)
+
+			rec := &recorder{}
+			cons := flagdata.New(&flagdata.Config{Applier: rec, Now: newFakeClock().Now})
+			rig := &rig{cons: cons, rec: rec}
+
+			rig.feed(setEvent(setOne, setNoName, map[string]string{fileA: body}), pass(setOne))
+
+			contents := rec.all()
+			require.Len(t, contents, 1)
+			assert.Equal(t, tt.wantTrees, treesOf(contents[0]))
+			assert.Equal(t, tt.wantTrees, buildOf(t, contents[0]).Stats.TreesTaken)
+		})
+	}
 }

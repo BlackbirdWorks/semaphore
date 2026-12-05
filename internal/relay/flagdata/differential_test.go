@@ -117,11 +117,19 @@ func revisionOf(file *corpusFile) string {
 	return file.body + "\n# earlier\n"
 }
 
+// outcome is what outcomeOf found: the text of the answer, the canonical text of the flags built, and the number of
+// flags objects that the builders read from a tree that the consumer handed over.
+type outcome struct {
+	text   string
+	detail string
+	trees  int
+}
+
 // outcomeOf loads one flag set file as the relay does: the consumer validates its files, the builder builds what the
 // consumer hands over, and the result is written as text: the status, the problems, every object with its states,
 // reasons, rejections, warnings and unknown fields, and a digest of every built flag. With reload set, a first
 // version of the files is loaded before.
-func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) (string, string) {
+func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) outcome {
 	t.Helper()
 
 	rec := &recorder{}
@@ -138,6 +146,7 @@ func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) (string, string) 
 	var (
 		runtime *flagruntime.Runtime
 		done    int
+		trees   int
 	)
 
 	apply := func() {
@@ -147,6 +156,7 @@ func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) (string, string) 
 
 			builder.Commit(built)
 
+			trees += built.Stats.TreesTaken
 			runtime = built.Runtime
 			done++
 		}
@@ -190,14 +200,14 @@ func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) (string, string) 
 	if runtime == nil {
 		out.WriteString("no runtime\n")
 
-		return out.String(), ""
+		return outcome{text: out.String(), trees: trees}
 	}
 
 	var detail strings.Builder
 
 	describe(t, &out, &detail, runtime)
 
-	return out.String(), detail.String()
+	return outcome{text: out.String(), detail: detail.String(), trees: trees}
 }
 
 // describe writes what a runtime serves and reports.
@@ -289,12 +299,16 @@ func TestLoadPath_Differential(t *testing.T) {
 	for _, mode := range []struct {
 		golden string
 		load   loadMode
-	}{{goldenCold, loadCold}, {goldenReload, loadReload}} {
+		// wantTrees is how many flags objects the builders read from a tree, for cases that hold one file of each
+		// format: a YAML file and a JSON file come with a tree, a TOML file does not; a reload reads two files.
+		wantTrees int
+	}{{goldenCold, loadCold, 1}, {goldenReload, loadReload, 2}} {
 		t.Run(strings.TrimSuffix(path.Base(mode.golden), ".txt"), func(t *testing.T) {
 			t.Parallel()
 
 			results := make([]string, len(cases))
 			details := make([]string, len(cases))
+			trees := make([]int, len(cases))
 
 			// the group returns when its parallel cases have ended
 			t.Run("cases", func(t *testing.T) {
@@ -302,7 +316,8 @@ func TestLoadPath_Differential(t *testing.T) {
 					t.Run(cases[i].name, func(t *testing.T) {
 						t.Parallel()
 
-						results[i], details[i] = outcomeOf(t, &cases[i], mode.load)
+						got := outcomeOf(t, &cases[i], mode.load)
+						results[i], details[i], trees[i] = got.text, got.detail, got.trees
 					})
 				}
 			})
@@ -314,6 +329,19 @@ func TestLoadPath_Differential(t *testing.T) {
 			}
 
 			fixture.Assert(t, goldenFS, mode.golden, out.String())
+
+			// the path that the golden files describe is the one with trees
+			want := map[string]int{
+				"flags-types.yaml": mode.wantTrees,
+				"flags-types.json": mode.wantTrees,
+				"flags-types.toml": 0,
+			}
+
+			for i := range cases {
+				if wantCount, named := want[cases[i].name]; named {
+					assert.Equal(t, wantCount, trees[i], cases[i].name)
+				}
+			}
 
 			if t.Failed() {
 				reportChanged(t, fixture.ReadString(t, goldenFS, mode.golden), cases, results, details)
@@ -334,8 +362,8 @@ func TestLoadPath_RevisionEqualsCold(t *testing.T) {
 		t.Run(cases[i].name, func(t *testing.T) {
 			t.Parallel()
 
-			cold, _ := outcomeOf(t, &cases[i], loadCold)
-			revised, _ := outcomeOf(t, &cases[i], loadRevision)
+			cold := outcomeOf(t, &cases[i], loadCold).text
+			revised := outcomeOf(t, &cases[i], loadRevision).text
 
 			assert.Equal(t, withoutGeneration(cold), withoutGeneration(revised))
 		})
@@ -385,7 +413,7 @@ func TestLoadPath_OffsetlessDatesUseServerZone(t *testing.T) {
 			index := slices.IndexFunc(cases, func(c corpusCase) bool { return c.name == tt.name })
 			require.GreaterOrEqual(t, index, 0)
 
-			_, detail := outcomeOf(t, &cases[index], loadCold)
+			detail := outcomeOf(t, &cases[index], loadCold).detail
 			assert.Contains(t, detail, tt.wantDate)
 		})
 	}
@@ -410,13 +438,15 @@ func TestLoadPath_NoTreesEqualsGolden(t *testing.T) {
 			t.Parallel()
 
 			results := make([]string, len(cases))
+			trees := make([]int, len(cases))
 
 			t.Run("cases", func(t *testing.T) {
 				for i := range cases {
 					t.Run(cases[i].name, func(t *testing.T) {
 						t.Parallel()
 
-						results[i], _ = outcomeOf(t, &cases[i], mode.load)
+						got := outcomeOf(t, &cases[i], mode.load)
+						results[i], trees[i] = got.text, got.trees
 					})
 				}
 			})
@@ -428,6 +458,7 @@ func TestLoadPath_NoTreesEqualsGolden(t *testing.T) {
 			}
 
 			assert.Equal(t, fixture.ReadString(t, goldenFS, mode.golden), out.String())
+			assert.Zero(t, slices.Max(trees), "a tree was read although none was held")
 		})
 	}
 }
