@@ -23,6 +23,7 @@ const (
 	atLimit       = "abcd"
 	textABC       = "abc"
 	nameReadError = "read error"
+	textABCDE     = "abcde"
 )
 
 var (
@@ -50,7 +51,7 @@ func TestRead(t *testing.T) {
 		{name: "empty", input: strings.NewReader(""), limit: 4},
 		{name: "below the limit", input: strings.NewReader(textABC), limit: 4, want: textABC},
 		{name: nameAtLimit, input: strings.NewReader(atLimit), limit: 4, want: atLimit},
-		{name: nameOver, input: strings.NewReader("abcde"), limit: 4, tooBig: true},
+		{name: nameOver, input: strings.NewReader(textABCDE), limit: 4, tooBig: true},
 		{name: "zero limit, empty", input: strings.NewReader(""), limit: 0},
 		{name: "zero limit, one byte", input: strings.NewReader("a"), limit: 0, tooBig: true},
 		{name: "no limit in practice", input: strings.NewReader(textABC), limit: math.MaxInt64, want: textABC},
@@ -95,7 +96,7 @@ func TestReadBody(t *testing.T) {
 		tooBig  bool
 	}{
 		{name: nameAtLimit, body: strings.NewReader(atLimit), want: atLimit},
-		{name: nameOver, body: strings.NewReader("abcde"), tooBig: true},
+		{name: nameOver, body: strings.NewReader(textABCDE), tooBig: true},
 		{name: nameReadError, body: failing{}, failure: errBroken},
 	}
 
@@ -211,11 +212,11 @@ func TestReadSized(t *testing.T) {
 		},
 		{
 			name:  "longer than declared, over the limit",
-			input: strings.NewReader("abcde"),
+			input: strings.NewReader(textABCDE),
 			size:  2,
 			limit: 4, tooBig: true,
 		},
-		{name: "longer by one at the limit", input: strings.NewReader("abcde"), size: 4, limit: 4, tooBig: true},
+		{name: "longer by one at the limit", input: strings.NewReader(textABCDE), size: 4, limit: 4, tooBig: true},
 		{
 			name:    "longer, error after the first extra byte",
 			input:   &chunky{text: textABC, end: errBroken},
@@ -241,7 +242,7 @@ func TestReadSized(t *testing.T) {
 		},
 		{
 			name:  "declared above the limit, long stream",
-			input: strings.NewReader("abcde"),
+			input: strings.NewReader(textABCDE),
 			size:  5,
 			limit: 4, tooBig: true,
 		},
@@ -291,7 +292,7 @@ type step struct {
 }
 
 // scripted answers each Read with the next step (what does not fit in the buffer is kept for the next call), and
-// records the size of the buffers that it was offered. After its last step it ends with io.EOF.
+// records the size of the buffers that it was offered. After its last step it ends with [io.EOF].
 type scripted struct {
 	steps   []step
 	offered []int
@@ -305,17 +306,17 @@ func (s *scripted) Read(dst []byte) (int, error) {
 	}
 
 	current := &s.steps[0]
-	n := copy(dst, current.data)
-	current.data = current.data[n:]
+	copied := copy(dst, current.data)
+	current.data = current.data[copied:]
 
 	if current.data != "" {
-		return n, nil
+		return copied, nil
 	}
 
 	err := current.err
 	s.steps = s.steps[1:]
 
-	return n, err
+	return copied, err
 }
 
 // ReadSized answers as Read does for the same stream whatever the declared size is: the data and the error that
@@ -336,8 +337,8 @@ func TestReadSized_SameAsRead(t *testing.T) {
 		{name: "reads of nothing between data", steps: []step{{}, {}, {data: "ab"}, {}, {}, {data: "c"}, {}}, limit: 8},
 		{name: "reads of nothing, then an error", steps: []step{{}, {}, {}, {err: errBroken}}, limit: 8},
 		{name: "reads of nothing, then EOF", steps: []step{{}, {}, {}, {err: io.EOF}}, limit: 8},
-		{name: "over the limit with an error", steps: []step{{data: "abcde", err: errBroken}}, limit: 4},
-		{name: "over the limit with EOF", steps: []step{{data: "abcde", err: io.EOF}}, limit: 4},
+		{name: "over the limit with an error", steps: []step{{data: textABCDE, err: errBroken}}, limit: 4},
+		{name: "over the limit with EOF", steps: []step{{data: textABCDE, err: io.EOF}}, limit: 4},
 		{name: "at the limit with an error", steps: []step{{data: atLimit, err: errBroken}}, limit: 4},
 		{name: "an error at once", steps: []step{{err: errBroken}}, limit: 4},
 		{name: "no data", steps: nil, limit: 4},
@@ -375,8 +376,8 @@ func TestReadSized_FirstReadIsSmall(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		steps []step
 		want  string
+		steps []step
 	}{
 		{name: "stalled at once", steps: []step{{err: errBroken}}},
 		{name: "one byte, then stalled", steps: []step{{data: "x"}, {err: errBroken}}},

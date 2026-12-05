@@ -64,15 +64,10 @@ func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
 	}
 
 	buf := make([]byte, min(size, firstChunk))
-	filled := 0
 
-	for filled < len(buf) {
-		n, err := r.Read(buf[filled:])
-		filled += n
-
-		if err != nil {
-			return endOfSized(buf[:filled], err)
-		}
+	filled, ended, err := fill(r, buf, 0)
+	if ended {
+		return finishSized(buf[:filled], err)
 	}
 
 	if int64(len(buf)) < size {
@@ -80,27 +75,41 @@ func ReadSized(r io.Reader, size, limit int64) ([]byte, error) {
 		copy(full, buf)
 		buf = full
 
-		for filled < len(buf) {
-			n, err := r.Read(buf[filled:])
-			filled += n
-
-			if err != nil {
-				return endOfSized(buf[:filled], err)
-			}
+		filled, ended, err = fill(r, buf, filled)
+		if ended {
+			return finishSized(buf[:filled], err)
 		}
 	}
 
 	return readAfterFull(r, buf, limit)
 }
 
-// endOfSized is the result of a read that ended with err after data: the data on the end of the stream (or no error),
-// the error as [Read] returns it for any other.
-func endOfSized(data []byte, err error) ([]byte, error) {
-	if err == nil || err == io.EOF {
-		return data, nil
+// fill reads r into buf from filled on until buf is full (ended is false) or the stream ended. The end is a nil error
+// at [io.EOF] itself, as for [io.ReadAll], and the wrapped error of the read for any other.
+func fill(r io.Reader, buf []byte, filled int) (int, bool, error) {
+	for filled < len(buf) {
+		got, err := r.Read(buf[filled:])
+		filled += got
+
+		if err != nil {
+			if err == io.EOF {
+				return filled, true, nil
+			}
+
+			return filled, true, fmt.Errorf("%w", err)
+		}
 	}
 
-	return nil, fmt.Errorf("%w", err)
+	return filled, false, nil
+}
+
+// finishSized is the result of a read that ended: the data, or the error without data.
+func finishSized(data []byte, err error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+
+	return data, nil
 }
 
 // readAfterFull finishes a read of a stream that filled its declared size: it ends there, or has more bytes that are
@@ -110,30 +119,46 @@ func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
 	var probe [1]byte
 
 	for {
-		n, err := r.Read(probe[:])
-		if n == 0 {
-			if err != nil {
-				return endOfSized(buf, err)
+		got, err := r.Read(probe[:])
+		if got == 0 {
+			switch err {
+			case nil:
+				continue
+			case io.EOF:
+				return buf, nil
+			default:
+				return nil, fmt.Errorf("%w", err)
 			}
-
-			continue
 		}
 
-		data := append(buf, probe[0])
+		buf = append(buf, probe[0])
+		failure := err
 
-		if err == nil {
+		switch err {
+		case nil:
 			var rest []byte
 
-			rest, err = io.ReadAll(io.LimitReader(r, limit-int64(len(buf))))
-			data = append(data, rest...)
+			rest, failure = io.ReadAll(io.LimitReader(r, limit-int64(len(buf)-1)))
+			buf = append(buf, rest...)
+		case io.EOF:
+			failure = nil
 		}
 
-		if int64(len(data)) > limit {
+		if int64(len(buf)) > limit {
 			return nil, &LimitError{Limit: limit}
 		}
 
-		return endOfSized(data, err)
+		return finishSized(buf, wrapRead(failure))
 	}
+}
+
+// wrapRead wraps the error of a read, and keeps nil.
+func wrapRead(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%w", err)
 }
 
 // LimitBody makes the body of the request fail after limit bytes with a [*http.MaxBytesError], and tells the server
