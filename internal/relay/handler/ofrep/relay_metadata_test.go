@@ -30,6 +30,7 @@ const (
 	keySegment   = "semaphore_segmentStatus"
 	metaTeam     = "team"
 	metaCore     = "core"
+	ruleVIP      = "vip"
 )
 
 // metadataFlagSet answers every evaluation with the given result.
