@@ -152,14 +152,21 @@ const (
 )
 
 // boundSentinelLifetime sets the default lifetime of the connections of a sentinel connection, and refuses a longer
-// one from the client section.
+// one from the client section. go-redis closes a connection at the lifetime plus or minus a random jitter, so the
+// bound is on the lifetime plus the jitter: the oldest connection that can serve a read is that old.
 func boundSentinelLifetime(opts *redis.UniversalOptions) error {
-	switch {
-	case opts.ConnMaxLifetime == 0:
+	if opts.ConnMaxLifetime == 0 {
 		opts.ConnMaxLifetime = sentinelLifetime
+	}
+
+	switch {
 	case opts.ConnMaxLifetime > sentinelLifetimeMax:
 		return fmt.Errorf("redis client: client.connMaxLifetime: %w: expected at most %s with sentinel, so that a "+
 			"missed failover message cannot keep a connection on a demoted master", optyaml.ErrSetting, sentinelLifetimeMax)
+	case opts.ConnMaxLifetime+max(opts.ConnMaxLifetimeJitter, 0) > sentinelLifetimeMax:
+		return fmt.Errorf("redis client: client.connMaxLifetimeJitter: %w: the lifetime plus the jitter is at most %s "+
+			"with sentinel, so that a missed failover message cannot keep a connection on a demoted master",
+			optyaml.ErrSetting, sentinelLifetimeMax)
 	}
 
 	return nil
