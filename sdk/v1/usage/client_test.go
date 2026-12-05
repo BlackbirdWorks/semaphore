@@ -3,6 +3,7 @@ package usage_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -20,6 +21,7 @@ var errBoom = errors.New("boom")
 // counting counts the calls that reach the store.
 type counting struct {
 	usage.Store
+
 	calls atomic.Int64
 }
 
@@ -28,19 +30,34 @@ func (c *counting) Counts(
 ) ([]usage.KeySeries, error) {
 	c.calls.Add(1)
 
-	return c.Store.Counts(ctx, set, res, from, to, keys)
+	got, err := c.Store.Counts(ctx, set, res, from, to, keys)
+	if err != nil {
+		return nil, fmt.Errorf("counting store: %w", err)
+	}
+
+	return got, nil
 }
 
 func (c *counting) LastUsed(ctx context.Context, set string, keys []string) ([]usage.KeyLastUsed, error) {
 	c.calls.Add(1)
 
-	return c.Store.LastUsed(ctx, set, keys)
+	got, err := c.Store.LastUsed(ctx, set, keys)
+	if err != nil {
+		return nil, fmt.Errorf("counting store: %w", err)
+	}
+
+	return got, nil
 }
 
 func (c *counting) Scan(ctx context.Context, set string, before time.Time, page usage.Page) (usage.KeyPage, error) {
 	c.calls.Add(1)
 
-	return c.Store.Scan(ctx, set, before, page)
+	got, err := c.Store.Scan(ctx, set, before, page)
+	if err != nil {
+		return usage.KeyPage{}, fmt.Errorf("counting store: %w", err)
+	}
+
+	return got, nil
 }
 
 func at(day, hour, minute int) time.Time {
@@ -66,7 +83,18 @@ func newRig(opts ...usage.Option) rig {
 	store.Add(usage.Flag{FlagSet: "a", Key: "f"}, at(16, 2, 0), 4)
 	store.Add(usage.Flag{FlagSet: "b", Key: "x"}, at(16, 1, 0), 8)
 
-	return rig{store: store, count: count, client: usage.New(count, append([]usage.Option{usage.WithClock(now)}, opts...)...)}
+	all := append([]usage.Option{usage.WithClock(now)}, opts...)
+
+	return rig{store: store, count: count, client: usage.New(count, all...)}
+}
+
+// failed passes the error of a call under test on, wrapped, so that a table of calls can return it.
+func failed(err error) error {
+	if err != nil {
+		return fmt.Errorf("call: %w", err)
+	}
+
+	return nil
 }
 
 func flag(set, key string) usage.Flag { return usage.Flag{FlagSet: set, Key: key} }
@@ -236,9 +264,21 @@ func TestClient_Grouping(t *testing.T) {
 	sel := []usage.Selector{flag("a", "f"), flag("b", "x"), flag("a", "g"), usage.FlagSet{Name: "c"}, flag("b", "y")}
 
 	calls := map[string]func(r rig) error{
-		"hourly": func(r rig) error { _, err := r.client.FlagsHourly(t.Context(), sel...); return err },
-		"daily":  func(r rig) error { _, err := r.client.FlagsDaily(t.Context(), sel...); return err },
-		"last":   func(r rig) error { _, err := r.client.LastUsed(t.Context(), sel...); return err },
+		"hourly": func(r rig) error {
+			_, err := r.client.FlagsHourly(t.Context(), sel...)
+
+			return failed(err)
+		},
+		"daily": func(r rig) error {
+			_, err := r.client.FlagsDaily(t.Context(), sel...)
+
+			return failed(err)
+		},
+		"last": func(r rig) error {
+			_, err := r.client.LastUsed(t.Context(), sel...)
+
+			return failed(err)
+		},
 	}
 
 	for name, call := range calls {
@@ -388,28 +428,43 @@ func TestClient_Validation(t *testing.T) {
 	}{
 		{func(c *usage.Client) error {
 			_, err := c.FlagsFrom(t.Context(), at(15, 0, 0), flag("", "k"))
-			return err
+
+			return failed(err)
 		}, usage.ErrEmptyFlagSet, "flag without set"},
 		{func(c *usage.Client) error {
 			_, err := c.FlagsFrom(t.Context(), at(15, 0, 0), flag("s", ""))
-			return err
+
+			return failed(err)
 		}, usage.ErrEmptyKey, "flag without key"},
-		{func(c *usage.Client) error { _, err := c.FlagsHourly(t.Context(), usage.FlagSet{}); return err }, usage.ErrEmptyFlagSet, "empty set selector"},
-		{func(c *usage.Client) error { _, err := c.LastUsed(t.Context(), flag("", "k")); return err }, usage.ErrEmptyFlagSet, "last used"},
-		{func(c *usage.Client) error { _, err := c.NeverUsed(t.Context(), flag("s", "")); return err }, usage.ErrEmptyKey, "never used"},
+		{func(c *usage.Client) error {
+			_, err := c.FlagsHourly(t.Context(), usage.FlagSet{})
+
+			return failed(err)
+		}, usage.ErrEmptyFlagSet, "empty set selector"},
+		{func(c *usage.Client) error {
+			_, err := c.LastUsed(t.Context(), flag("", "k"))
+
+			return failed(err)
+		}, usage.ErrEmptyFlagSet, "last used"},
+		{func(c *usage.Client) error {
+			_, err := c.NeverUsed(t.Context(), flag("s", ""))
+
+			return failed(err)
+		}, usage.ErrEmptyKey, "never used"},
 		{func(c *usage.Client) error {
 			_, err := c.UnusedSince(t.Context(), usage.FlagSet{}, at(15, 0, 0), usage.Page{})
-			return err
+
+			return failed(err)
 		}, usage.ErrEmptyFlagSet, "unused set"},
 		{func(c *usage.Client) error {
 			_, err := c.UnusedSince(t.Context(), usage.FlagSet{Name: "s"}, at(15, 0, 0), usage.Page{Offset: -1})
 
-			return err
+			return failed(err)
 		}, usage.ErrInvalidPage, "negative offset"},
 		{func(c *usage.Client) error {
 			_, err := c.UnusedSince(t.Context(), usage.FlagSet{Name: "s"}, at(15, 0, 0), usage.Page{Limit: -1})
 
-			return err
+			return failed(err)
 		}, usage.ErrInvalidPage, "negative limit"},
 	}
 
@@ -430,24 +485,28 @@ func TestClient_StoreErrorAndContext(t *testing.T) {
 	calls := map[string]func(c *usage.Client, ctx context.Context) error{
 		"from": func(c *usage.Client, ctx context.Context) error {
 			_, err := c.FlagsFrom(ctx, at(15, 0, 0), flag("a", "f"))
-			return err
+
+			return failed(err)
 		},
 		"hourly": func(c *usage.Client, ctx context.Context) error {
 			_, err := c.FlagsHourly(ctx, flag("a", "f"))
-			return err
+
+			return failed(err)
 		},
 		"last": func(c *usage.Client, ctx context.Context) error {
 			_, err := c.LastUsed(ctx, flag("a", "f"))
-			return err
+
+			return failed(err)
 		},
 		"unused": func(c *usage.Client, ctx context.Context) error {
 			_, err := c.UnusedSince(ctx, usage.FlagSet{Name: "a"}, at(16, 0, 0), usage.Page{})
 
-			return err
+			return failed(err)
 		},
 		"never": func(c *usage.Client, ctx context.Context) error {
 			_, err := c.NeverUsed(ctx, flag("a", "f"))
-			return err
+
+			return failed(err)
 		},
 	}
 
@@ -489,7 +548,9 @@ func TestClient_Unused(t *testing.T) {
 	assert.True(t, page.More)
 	assert.Equal(t, 1, page.Next)
 
-	page, err = r.client.UnusedSince(t.Context(), usage.FlagSet{Name: "a"}, at(17, 0, 0), usage.Page{Offset: page.Next, Limit: 1})
+	next := usage.Page{Offset: page.Next, Limit: 1}
+
+	page, err = r.client.UnusedSince(t.Context(), usage.FlagSet{Name: "a"}, at(17, 0, 0), next)
 	require.NoError(t, err)
 	assert.Equal(t, "f", page.Flags[0].Flag.Key)
 	assert.False(t, page.More)
@@ -499,7 +560,9 @@ func TestClient_Unused(t *testing.T) {
 func TestClient_NeverUsed(t *testing.T) {
 	t.Parallel()
 
-	got, err := newRig().client.NeverUsed(t.Context(), flag("a", "f"), flag("a", "new"), flag("b", "x"), flag("b", "new2"), flag("a", "new"))
+	known := []usage.Flag{flag("a", "f"), flag("a", "new"), flag("b", "x"), flag("b", "new2"), flag("a", "new")}
+
+	got, err := newRig().client.NeverUsed(t.Context(), known...)
 	require.NoError(t, err)
 	assert.Equal(t, []usage.Flag{flag("a", "new"), flag("b", "new2"), flag("a", "new")}, got)
 }

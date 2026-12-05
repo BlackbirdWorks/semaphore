@@ -99,7 +99,8 @@ func TestUsagePublic_ImportBoundary(t *testing.T) {
 			first, _, _ := strings.Cut(importPath, "/")
 			standard := !strings.Contains(first, ".")
 			family := importPath == publicUsageModule || strings.HasPrefix(importPath, publicUsageModule+"/")
-			testSupport := support && (importPath == "testing" || strings.HasPrefix(importPath, "github.com/stretchr/testify"))
+			testSupport := support &&
+				(importPath == "testing" || strings.HasPrefix(importPath, "github.com/stretchr/testify"))
 
 			if strings.HasPrefix(importPath, publicUsageModule+"/usagetest") && !support {
 				family = false

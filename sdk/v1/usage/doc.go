@@ -20,8 +20,9 @@
 //
 // A call names flags with selectors: a [Flag] is one flag, a [FlagSet] is every flag of a set that has usage data. A
 // call with no selector returns an empty result and asks the store nothing. Results follow the order of the selectors,
-// one entry per selected flag (zero count for a [Flag] without data); the same flag named twice appears twice. Selectors
-// of several flag sets in one call cost one store call per flag set (per bucket run, see [Reader.FlagsFrom]).
+// one entry per selected flag (zero count for a [Flag] without data); the same flag named twice appears twice.
+// Selectors of several flag sets in one call cost one store call per flag set (per bucket run, see
+// [Reader.FlagsFrom]).
 //
 // # Time
 //

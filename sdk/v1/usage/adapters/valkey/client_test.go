@@ -1,6 +1,7 @@
 package valkey_test
 
 import (
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -23,22 +24,37 @@ type seeder struct {
 	keys   layout.Layout
 }
 
-func (s seeder) Add(flag usage.Flag, at time.Time, count int64) {
+func (s seeder) Add(flag usage.Flag, moment time.Time, count int64) {
 	s.tb.Helper()
 
-	hourKey, dayKey := s.keys.HourBucket(flag.FlagSet, at).Key, s.keys.DayBucket(flag.FlagSet, at).Key
+	hourKey, dayKey := s.keys.HourBucket(flag.FlagSet, moment).Key, s.keys.DayBucket(flag.FlagSet, moment).Key
 	b := s.client.B()
 
 	for _, res := range s.client.DoMulti(s.tb.Context(),
 		b.Hincrby().Key(hourKey).Field(flag.Key).Increment(count).Build(),
 		b.Hincrby().Key(dayKey).Field(flag.Key).Increment(count).Build(),
-		b.Zadd().Key(s.keys.LastKey(flag.FlagSet)).Gt().ScoreMember().ScoreMember(float64(at.Unix()), flag.Key).Build(),
+		b.Zadd().Key(s.keys.LastKey(flag.FlagSet)).Gt().ScoreMember().ScoreMember(float64(moment.Unix()), flag.Key).Build(),
 	) {
 		require.NoError(s.tb, res.Error())
 	}
 }
 
-func newFake(t *testing.T) (*valkeyfake.Store, valkeygo.Client) {
+// failed passes the error of a call under test on, wrapped, so that a table of calls can return it.
+func failed(err error) error {
+	if err != nil {
+		return fmt.Errorf("call: %w", err)
+	}
+
+	return nil
+}
+
+// fakeServer is a fake Valkey server and a client of it.
+type fakeServer struct {
+	store  *valkeyfake.Store
+	client valkeygo.Client
+}
+
+func newFake(t *testing.T) fakeServer {
 	t.Helper()
 
 	fake := valkeyfake.Start(t, func() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) })
@@ -49,13 +65,13 @@ func newFake(t *testing.T) (*valkeyfake.Store, valkeygo.Client) {
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
 
-	return fake, client
+	return fakeServer{store: fake, client: client}
 }
 
-func newStore(t *testing.T) (usage.Store, usagetest.Seeder) {
+func newStore(t *testing.T) (*adapter.Store, seeder) {
 	t.Helper()
 
-	_, client := newFake(t)
+	client := newFake(t).client
 
 	store, err := adapter.New(client, "")
 	require.NoError(t, err)
@@ -69,13 +85,17 @@ func newStore(t *testing.T) (usage.Store, usagetest.Seeder) {
 func TestStore_Contract(t *testing.T) {
 	t.Parallel()
 
-	usagetest.RunStoreContract(t, newStore)
+	usagetest.RunStoreContract(t, func(t *testing.T) (usage.Store, usagetest.Seeder) {
+		store, seed := newStore(t)
+
+		return store, seed
+	})
 }
 
 func TestNew_Refuses(t *testing.T) {
 	t.Parallel()
 
-	_, client := newFake(t)
+	client := newFake(t).client
 
 	_, err := adapter.New(nil, "")
 	require.ErrorIs(t, err, adapter.ErrNilClient)
@@ -87,7 +107,7 @@ func TestNew_Refuses(t *testing.T) {
 func TestStore_Prefix(t *testing.T) {
 	t.Parallel()
 
-	_, client := newFake(t)
+	client := newFake(t).client
 
 	store, err := adapter.New(client, "other:prefix")
 	require.NoError(t, err)
@@ -95,17 +115,17 @@ func TestStore_Prefix(t *testing.T) {
 	keys, err := layout.New("other:prefix")
 	require.NoError(t, err)
 
-	at := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
-	seeder{tb: t, client: client, keys: keys}.Add(usage.Flag{FlagSet: "s", Key: "f"}, at, 4)
+	moment := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
+	seeder{tb: t, client: client, keys: keys}.Add(usage.Flag{FlagSet: "s", Key: "f"}, moment, 4)
 
-	got, err := store.Counts(t.Context(), "s", usage.Hourly, at, at.Add(time.Hour), []string{"f"})
+	got, err := store.Counts(t.Context(), "s", usage.Hourly, moment, moment.Add(time.Hour), []string{"f"})
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), got[0].Buckets[0].Count)
 
 	plain, err := adapter.New(client, "")
 	require.NoError(t, err)
 
-	got, err = plain.Counts(t.Context(), "s", usage.Hourly, at, at.Add(time.Hour), []string{"f"})
+	got, err = plain.Counts(t.Context(), "s", usage.Hourly, moment, moment.Add(time.Hour), []string{"f"})
 	require.NoError(t, err)
 	assert.Zero(t, got[0].Buckets[0].Count, "another prefix is another store")
 }
@@ -114,9 +134,9 @@ func TestStore_BadResolution(t *testing.T) {
 	t.Parallel()
 
 	store, _ := newStore(t)
-	at := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
+	moment := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
 
-	_, err := store.Counts(t.Context(), "s", usage.Resolution(9), at, at.Add(time.Hour), nil)
+	_, err := store.Counts(t.Context(), "s", usage.Resolution(9), moment, moment.Add(time.Hour), nil)
 	require.ErrorIs(t, err, adapter.ErrBadResolution)
 }
 
@@ -124,7 +144,7 @@ func TestStore_Big(t *testing.T) {
 	t.Parallel()
 
 	store, seed := newStore(t)
-	at := time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC)
+	moment := time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC)
 
 	// more flags than one HMGET chunk and more buckets than one scan window
 	const flags = 1100
@@ -132,14 +152,14 @@ func TestStore_Big(t *testing.T) {
 	keys := make([]string, flags)
 	for i := range flags {
 		keys[i] = "flag-" + strconv.Itoa(1000+i)
-		seed.Add(usage.Flag{FlagSet: "big", Key: keys[i]}, at.Add(time.Duration(i%40)*time.Hour), 1)
+		seed.Add(usage.Flag{FlagSet: "big", Key: keys[i]}, moment.Add(time.Duration(i%40)*time.Hour), 1)
 	}
 
-	named, err := store.Counts(t.Context(), "big", usage.Hourly, at, at.Add(40*time.Hour), keys)
+	named, err := store.Counts(t.Context(), "big", usage.Hourly, moment, moment.Add(40*time.Hour), keys)
 	require.NoError(t, err)
 	require.Len(t, named, flags)
 
-	whole, err := store.Counts(t.Context(), "big", usage.Hourly, at, at.Add(40*time.Hour), nil)
+	whole, err := store.Counts(t.Context(), "big", usage.Hourly, moment, moment.Add(40*time.Hour), nil)
 	require.NoError(t, err)
 	assert.Equal(t, named, whole, "the named and whole-set reads agree")
 
@@ -155,33 +175,45 @@ func TestStore_Big(t *testing.T) {
 func TestStore_StoreFaults(t *testing.T) {
 	t.Parallel()
 
-	at := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
+	moment := time.Date(2099, 6, 15, 9, 0, 0, 0, time.UTC)
 
 	calls := map[string]func(store usage.Store) error{
 		"counts named": func(s usage.Store) error {
-			_, err := s.Counts(t.Context(), "s", usage.Hourly, at, at.Add(time.Hour), []string{"f"})
+			_, err := s.Counts(t.Context(), "s", usage.Hourly, moment, moment.Add(time.Hour), []string{"f"})
 
-			return err
+			return failed(err)
 		},
 		"counts whole": func(s usage.Store) error {
-			_, err := s.Counts(t.Context(), "s", usage.Daily, at.Truncate(24*time.Hour), at.Add(24*time.Hour), nil)
+			_, err := s.Counts(t.Context(), "s", usage.Daily, moment.Truncate(24*time.Hour), moment.Add(24*time.Hour), nil)
 
-			return err
+			return failed(err)
 		},
-		"last named": func(s usage.Store) error { _, err := s.LastUsed(t.Context(), "s", []string{"f"}); return err },
-		"last whole": func(s usage.Store) error { _, err := s.LastUsed(t.Context(), "s", nil); return err },
-		"scan":       func(s usage.Store) error { _, err := s.Scan(t.Context(), "s", at, usage.Page{}); return err },
+		"last named": func(s usage.Store) error {
+			_, err := s.LastUsed(t.Context(), "s", []string{"f"})
+
+			return failed(err)
+		},
+		"last whole": func(s usage.Store) error {
+			_, err := s.LastUsed(t.Context(), "s", nil)
+
+			return failed(err)
+		},
+		"scan": func(s usage.Store) error {
+			_, err := s.Scan(t.Context(), "s", moment, usage.Page{})
+
+			return failed(err)
+		},
 	}
 
 	for name, call := range calls {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			fake, client := newFake(t)
-			store, err := adapter.New(client, "")
+			server := newFake(t)
+			store, err := adapter.New(server.client, "")
 			require.NoError(t, err)
 
-			fake.Inject(valkeyfake.FaultError, 0)
+			server.store.Inject(valkeyfake.FaultError, 0)
 			assert.Error(t, call(store))
 		})
 	}
