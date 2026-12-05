@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // SyncCmd keeps the segment in step with an s3 object or prefix.
@@ -36,7 +37,7 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 	}
 
 	opts := &segmentadmin.SyncOptions{
-		Log:      slog.New(slog.NewTextHandler(streams.Stderr, nil)),
+		Log:      slog.New(slog.NewTextHandler(streams.Stderr, &slog.HandlerOptions{ReplaceAttr: slogkit.UTCTime})),
 		Interval: cmd.Interval,
 		Reader: segmentadmin.ReaderOptions{
 			Format: segmentadmin.Format(cmd.Format), Column: cmd.Column, MaxLineBytes: cmd.MaxLineBytes,

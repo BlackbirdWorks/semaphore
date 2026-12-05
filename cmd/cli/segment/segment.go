@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // ErrNoInput is the failure of add or remove without an id and without --from.
@@ -89,7 +90,12 @@ func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams,
 
 	logger := nilguard.Discard()
 	if debug {
-		logger = slog.New(slog.NewTextHandler(streams.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		logger = slog.New(
+			slog.NewTextHandler(
+				streams.Stderr,
+				&slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: slogkit.UTCTime},
+			),
+		)
 	}
 
 	store, err := deps.Connect(ctx, res.conn, res.secrets)

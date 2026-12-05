@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/schemadoc"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // helpWidth is the width of the help text, so that it does not depend on the terminal.
@@ -114,7 +115,7 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 		return fmt.Errorf("impossible to generate the bootstrap jsonschema: %w", err)
 	}
 
-	logger := slog.New(slog.NewTextHandler(stderr, nil))
+	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{ReplaceAttr: slogkit.UTCTime}))
 	logger.Info("Writing bootstrap jsonschema", slog.String("path", cfg.BootstrapSchemaLocation))
 
 	err = os.WriteFile(cfg.BootstrapSchemaLocation, bootstrapSchema, 0o600)

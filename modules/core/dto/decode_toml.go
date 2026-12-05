@@ -12,8 +12,8 @@ import (
 
 // unmarshalTOML decodes a TOML flag file into out, a pointer. A date or a date-time with no offset (2030-01-01,
 // 2030-01-01T12:00:00) is read as UTC, so that one file means the same instant on every server: go-toml reads it in
-// the zone of the machine (time.Local) when the target is a [time.Time]. A time with an offset keeps its instant, a
-// time of day (12:00:00) is read as go-toml reads it, and a date written as a string is not a TOML date.
+// the zone of the machine (time.Local) when the target is a [time.Time]. A time of day (12:00:00) is read as UTC on
+// 0000-01-01. A time with an offset keeps its instant, and a date written as a string is not a TOML date.
 //
 // A file with no such date, the usual one, is decoded in one pass. Else the file is read into a tree, each date of a
 // [time.Time] field is made a UTC time with the AsTime method of the library, and the tree is decoded into out.
@@ -54,7 +54,7 @@ func wrapTOML(err error) error {
 	return fmt.Errorf("%w", err)
 }
 
-// hasLocalDate tells if the file holds a date or a date-time with no offset, in any place of its tree.
+// hasLocalDate tells if the file holds a date, a date-time with no offset or a time of day, in any place of its tree.
 func hasLocalDate(data []byte) bool {
 	var parser unstable.Parser
 
@@ -71,7 +71,7 @@ func hasLocalDate(data []byte) bool {
 
 // holdsLocalDate tells if the value is, or holds in an array or an inline table, a date or a date-time with no offset.
 func holdsLocalDate(node *unstable.Node) bool {
-	if node.Kind == unstable.LocalDate || node.Kind == unstable.LocalDateTime {
+	if node.Kind == unstable.LocalDate || node.Kind == unstable.LocalDateTime || node.Kind == unstable.LocalTime {
 		return true
 	}
 
@@ -131,6 +131,8 @@ func utcStruct(node any, target reflect.Type) any {
 			return date.AsTime(time.UTC)
 		case toml.LocalDate:
 			return date.AsTime(time.UTC)
+		case toml.LocalTime:
+			return time.Date(0, time.January, 1, date.Hour, date.Minute, date.Second, date.Nanosecond, time.UTC)
 		}
 
 		return node

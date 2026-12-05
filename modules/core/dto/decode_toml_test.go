@@ -26,7 +26,7 @@ const (
 	zoneHelperEnv = "SEMAPHORE_TOML_ZONE_HELPER"
 	rowPrefix     = "ROW "
 	localNoon     = "2030-01-01T12:00:00"
-	timeOfDay     = "12:00:00"
+	timeOfDay     = "0000-01-01T12:00:00Z"
 	noonUTC       = "2030-01-01T12:00:00Z"
 )
 
@@ -115,15 +115,10 @@ func dateRows() []dateRow {
 	}
 }
 
-// render is the date as the helper process reports it: its instant in UTC, or for a time of day (which has no date and
-// no offset, and that the library places in the zone of the process) its wall clock and its zone.
+// render is the date as the helper process reports it: its instant in UTC.
 func render(date *time.Time) string {
 	if date == nil {
 		return "nil"
-	}
-
-	if date.Year() == 0 {
-		return date.Format(time.TimeOnly)
 	}
 
 	return date.UTC().Format(time.RFC3339Nano)
@@ -250,8 +245,8 @@ func runZoneHelper(t *testing.T, zone string) map[string]string {
 	return rows
 }
 
-// A TOML date or date-time with no offset is UTC, whatever the zone of the server: the file means one instant on all
-// of them. A date with an offset keeps its instant, a string is no TOML date, and a time of day stays in the zone.
+// A TOML date, date-time or time of day with no offset is UTC, whatever the zone of the server: the file means one
+// instant on all of them. A date with an offset keeps its instant, and a string is no TOML date.
 func TestConvertToFlagStruct_TOMLDatesAreUTC(t *testing.T) {
 	t.Parallel()
 
@@ -294,10 +289,6 @@ func TestConvertToFlagStruct_TOMLDatesInProcess(t *testing.T) {
 
 	for _, site := range dateSites() {
 		for _, row := range dateRows() {
-			if row.want == timeOfDay {
-				continue
-			}
-
 			t.Run(site.name+" / "+row.name, func(t *testing.T) {
 				t.Parallel()
 

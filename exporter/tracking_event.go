@@ -67,7 +67,7 @@ func (f *TrackingEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, err
 		FormattedDate string
 	}{
 		TrackingEvent: *f,
-		FormattedDate: time.Unix(f.GetCreationDate(), 0).Format(time.RFC3339),
+		FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("format tracking event CSV: %w", err)

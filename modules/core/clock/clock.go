@@ -7,7 +7,8 @@ package clock
 
 import "time"
 
-// Now returns the current time. It is [time.Now] unless a test package replaced it in its TestMain
+// Now returns the current time, in UTC: a time that semaphore stamps, prints or serves never depends on the zone of
+// the machine. It is [time.Now] in UTC unless a test package replaced it in its TestMain
 // (see the clocktest package): production code must not assign it.
 //
 // It is the only package-level variable that semaphore allows, on purpose: the alternative is to
@@ -16,4 +17,8 @@ import "time"
 // through it: they need the real clock.
 //
 //nolint:gochecknoglobals // single allowed global so tests can swap wall-clock time via clocktest
-var Now = time.Now
+var Now = utcNow
+
+// utcNow is [time.Now] in UTC. The monotonic reading is dropped with the zone: a wall-clock difference of two stamps
+// is what the callers of Now compute.
+func utcNow() time.Time { return time.Now().UTC() }
