@@ -46,7 +46,12 @@ func newLedger(tb testing.TB) (*usage.Ledger, *stepClock) {
 func counts(recs []usage.Record) map[string]int64 {
 	out := make(map[string]int64, len(recs))
 	for _, rec := range recs {
-		out[rec.FlagSet+"/"+rec.Key] = rec.Count
+		name := rec.FlagSet + "/" + rec.Key
+		if _, again := out[name]; again {
+			panic("a drain returned two records for " + name)
+		}
+
+		out[name] = rec.Count
 	}
 
 	return out
@@ -490,4 +495,149 @@ func TestLedger_Drain_SteppedSystemClock(t *testing.T) {
 		assert.False(t, recs[0].Last.Before(recs[0].Start), "last use held inside the window")
 		assert.False(t, recs[0].Last.After(recs[0].End))
 	})
+}
+
+// A request that began before a flag was removed, and counts after the flag came back with a slot of its own, adds to
+// the live slot: the count is not lost, and neither is a second late count.
+func TestSet_Count_LateCountOfAPrunedSlot(t *testing.T) {
+	t.Parallel()
+
+	ledger, clk := newLedger(t)
+
+	old := ledger.Retain("s", 1, slices.Values(names("x")))
+	old.Release()
+
+	// two windows pass with no count: the slot of the removed flag is pruned
+	ledger.Drain(clk.Now())
+	ledger.Drain(clk.Now())
+	assert.Zero(t, ledger.Stats().Flags)
+
+	back := ledger.Retain("s", 1, slices.Values(names("x")))
+	require.True(t, back.Holds("x"))
+	require.Equal(t, 1, back.Len())
+
+	clk.Advance(time.Second)
+	assert.True(t, old.Count("x"), "a request that still holds the old generation")
+	assert.True(t, old.Count("x"))
+	assert.True(t, back.Count("x"))
+
+	recs := ledger.Drain(clk.Now())
+	assert.Equal(t, map[string]int64{"s/x": 3}, counts(recs))
+	require.Len(t, recs, 1)
+	assert.Equal(t, clk.Now(), recs[0].Last)
+}
+
+// The last use never goes back: an answer that was stamped earlier and finished later does not replace a later stamp.
+func TestSet_Count_KeepsTheLatestUse(t *testing.T) {
+	t.Parallel()
+
+	ledger, clk := newLedger(t)
+	set := ledger.Retain("s", 1, slices.Values(names("a")))
+
+	clk.Advance(20 * time.Second)
+	set.Count("a")
+	clk.Advance(-10 * time.Second)
+	set.Count("a")
+	set.CountAll()
+
+	clk.Advance(time.Minute)
+
+	recs := ledger.Drain(clk.Now())
+	require.Len(t, recs, 1)
+	assert.Equal(t, int64(3), recs[0].Count)
+	assert.Equal(t, epoch().Add(20*time.Second), recs[0].Last)
+}
+
+// Counts made before the counting was turned off wait for the next drain, in the window they were made in: turning
+// it on again does not start a new window for them.
+func TestLedger_TurnedOffAndOn(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		countFlag bool
+		wantStart time.Time
+		wantCount int64
+	}{
+		{name: "a count is pending", countFlag: true, wantStart: epoch(), wantCount: 1},
+		{name: "nothing is pending", wantStart: epoch().Add(10*time.Second + time.Hour + time.Minute)},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ledger, clk := newLedger(t)
+			set := ledger.Retain("s", 1, slices.Values(names("a")))
+
+			clk.Advance(10 * time.Second)
+
+			if tt.countFlag {
+				set.Count("a")
+			}
+
+			ledger.SetEnabled(false)
+			assert.False(t, ledger.Enabled())
+
+			clk.Advance(time.Hour)
+			ledger.SetEnabled(true)
+			clk.Advance(time.Minute)
+
+			recs := ledger.Drain(clk.Now())
+			if tt.wantCount == 0 {
+				assert.Empty(t, recs)
+
+				// the window of the next drain starts where this one ended
+				set.Count("a")
+				clk.Advance(time.Second)
+
+				next := ledger.Drain(clk.Now())
+				require.Len(t, next, 1)
+				assert.Equal(t, tt.wantStart, next[0].Start)
+
+				return
+			}
+
+			require.Len(t, recs, 1)
+			assert.Equal(t, tt.wantCount, recs[0].Count)
+			assert.Equal(t, tt.wantStart, recs[0].Start)
+			assert.Equal(t, epoch().Add(10*time.Second), recs[0].Last, "the last use is the one of the answer")
+		})
+	}
+}
+
+// A set released while the counting is off still hands the answers it counted as a whole to the next drain.
+func TestSet_Release_WhileTurnedOffKeepsTheWholeSetCount(t *testing.T) {
+	t.Parallel()
+
+	ledger, clk := newLedger(t)
+	set := ledger.Retain("s", 2, slices.Values(names("a", "b")))
+
+	set.CountAll()
+	ledger.SetEnabled(false)
+	set.Release()
+	ledger.SetEnabled(true)
+
+	clk.Advance(time.Minute)
+	assert.Equal(t, map[string]int64{keyA: 1, keyB: 1}, counts(ledger.Drain(clk.Now())))
+}
+
+// A request that passed the enabled check and adds after the counting was turned off and the set released finds its
+// slot marked and puts it back: its count is not lost.
+func TestSet_Count_InFlightWhileTurnedOffAndReleased(t *testing.T) {
+	t.Parallel()
+
+	ledger, clk := newLedger(t)
+	set := ledger.Retain("s", 1, slices.Values(names("a")))
+
+	ledger.SetEnabled(false)
+	set.Release()
+	assert.Zero(t, ledger.Stats().Flags, "an empty slot of a released set goes")
+
+	ledger.SetEnabled(true)
+	// the same set counts again (the request that began before the release)
+	assert.True(t, set.Count("a"))
+
+	clk.Advance(time.Minute)
+	assert.Equal(t, map[string]int64{keyA: 1}, counts(ledger.Drain(clk.Now())))
 }
