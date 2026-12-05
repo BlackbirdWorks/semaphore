@@ -315,8 +315,8 @@ func TestEvaluateOwned_CopiesTheSharedMetadata(t *testing.T) {
 }
 
 // Evaluate says which metadata maps belong to the result alone, so that the relay writes its keys into them rather than
-// into a copy: the map of a flag over the bound of the shared maps, built for the answer, and the copy that EvaluateOwned
-// makes of a shared one; never the map that the flag shares.
+// into a copy: the map of a flag over the bound of the shared maps, built for the answer; never the map that the flag
+// shares, and never what EvaluateOwned hands out (the caller's own map is not the relay's to write).
 func TestEvaluate_SaysWhichMetadataBelongsToTheResult(t *testing.T) {
 	t.Parallel()
 
@@ -328,8 +328,8 @@ func TestEvaluate_SaysWhichMetadataBelongsToTheResult(t *testing.T) {
 	}{
 		{name: "shared map", keys: 3, wantOwned: false},
 		{name: "map built for the answer", keys: 70, wantOwned: true},
-		{name: "library call, shared map", keys: 3, owned: true, wantOwned: true},
-		{name: "library call, map built for the answer", keys: 70, owned: true, wantOwned: true},
+		{name: "library call, shared map", keys: 3, owned: true, wantOwned: false},
+		{name: "library call, map built for the answer", keys: 70, owned: true, wantOwned: false},
 	}
 
 	for _, tt := range tests {
