@@ -245,7 +245,7 @@ func processNikunjy(logger *slog.Logger, ev *parser.Evaluator, query string, map
 }
 
 //nolint:nonamedreturns // recover sets the result
-func evaluateRule(compiled *compiledQuery, queryCtx *queryContext) (success bool) {
+func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool) {
 	query := compiled.trimmed
 	if query == "" {
 		return true
@@ -601,7 +601,7 @@ func (r *Rule) evaluateOutcome(key, flagName string, queryCtx *queryContext) (st
 // read the query. Any other query is read through the compiled query cache.
 func (r *Rule) evaluateQuery(queryCtx *queryContext) bool {
 	// a query that was resolved with the rule is evaluated without any lookup; a replaced query is not the resolved one
-	if res := r.Resolved; res != nil && r.Query != nil && res.query == *r.Query {
+	if res := r.Resolved; res != nil && r.Query != nil && res.raw == *r.Query {
 		return r.evaluateResolved(res, queryCtx)
 	}
 
