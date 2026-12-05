@@ -112,7 +112,7 @@ func TestFlagSourcesSentinel_Failover_Docker(t *testing.T) {
 			// the relay reads the new master by its polls, with no restart, and the value never goes back
 			var seen []int
 
-			for range 60 {
+			for begin := time.Now(); time.Since(begin) < waitBound; {
 				harness.poll(t)
 
 				got, _ = harness.value("key-one")
