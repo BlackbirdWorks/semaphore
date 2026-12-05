@@ -139,7 +139,8 @@ func (b *Builder) Commit(built *Built) {
 
 // stage is the working state of one Build.
 type stage struct {
-	now     time.Time // the clock at the start of the build: when an object left the state ok
+	now     time.Time  // the clock at the start of the build: when an object left the state ok
+	nowAt   clock.Mark // the elapsed-time mark of now, for the age of the state
 	b       *Builder
 	prev    *state
 	objects map[string]*objState
@@ -222,6 +223,7 @@ func (b *Builder) Build(ctx context.Context, content *Content) (*Built, error) {
 		segs:    b.cur.segs,
 		gen:     content.Generation,
 		now:     b.now(),
+		nowAt:   clock.Start(),
 		built:   &Built{flagSet: map[string]*parsedFlags{}, docSet: map[string]*parsedDoc{}},
 	}
 
@@ -464,17 +466,17 @@ func (st *stage) stampSince(status, prev *ObjectStatus) *ObjectStatus {
 		return status
 	}
 
-	since := st.now
+	since, sinceAt := st.now, st.nowAt
 	if prev != nil && prev.State != ObjectOK && !prev.Since.IsZero() {
-		since = prev.Since
+		since, sinceAt = prev.Since, prev.SinceAt
 	}
 
-	if status.Since.Equal(since) {
+	if status.Since.Equal(since) && status.SinceAt == sinceAt {
 		return status
 	}
 
 	stamped := *status
-	stamped.Since = since
+	stamped.Since, stamped.SinceAt = since, sinceAt
 
 	return &stamped
 }

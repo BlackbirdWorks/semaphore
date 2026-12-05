@@ -121,7 +121,7 @@ func (f *FeatureEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, erro
 		FormattedDate string
 	}{
 		FeatureEvent:  *f,
-		FormattedDate: time.Unix(f.GetCreationDate(), 0).Format(time.RFC3339),
+		FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("format feature event CSV: %w", err)

@@ -833,7 +833,7 @@
         "properties": {
           "cacheRefresh": {
             "examples": [
-              "2022-06-13T11:22:55.941628+02:00"
+              "2022-06-13T09:22:55.941628Z"
             ],
             "format": "date-time",
             "type": "string"
@@ -848,7 +848,7 @@
             },
             "examples": [
               {
-                "default": "2022-06-13T11:22:55.941628+02:00"
+                "default": "2022-06-13T09:22:55.941628Z"
               }
             ],
             "type": "object"

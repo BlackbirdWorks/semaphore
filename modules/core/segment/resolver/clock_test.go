@@ -701,3 +701,34 @@ func stressRound(rng *rand.Rand, res *resolver.Resolver, store *fakeStore, worke
 
 	return wrong
 }
+
+// The breaker of a resolver with no clock of its own runs on elapsed time: a step of the dates does not end the
+// cool-down, and time that passes does.
+func TestResolver_Contains_DefaultClockCooldownFollowsElapsedTime(t *testing.T) {
+	t.Parallel()
+
+	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
+		store := betaStore()
+		store.Fail()
+
+		res := newResolver(t, store, &resolver.Options{
+			Default: resolver.SegmentOptions{NoCache: true, BreakerFailures: 1, BreakerCooldown: time.Minute},
+		})
+		contains := func() error {
+			return res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+		}
+
+		require.ErrorIs(t, contains(), errStore)
+		require.ErrorIs(t, contains(), resolver.ErrCircuitOpen)
+
+		control.StepWall(time.Hour)
+		require.ErrorIs(t, contains(), resolver.ErrCircuitOpen, "dates that move do not end the cool-down")
+
+		store.Heal()
+		control.StepElapsed(time.Minute)
+		require.NoError(t, contains(), "the probe goes through when the cool-down has passed")
+		assert.Equal(t, resolver.BreakerClosed, res.Status().Segments[segBeta].Breaker)
+	})
+}

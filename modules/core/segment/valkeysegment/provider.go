@@ -311,7 +311,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 		return nil
 	}
 
-	started := clock.Now()
+	started := clock.Start()
 	obs := Observation{Lookups: len(lookups)}
 	err := p.lookup(ctx, lookups, &obs)
 
@@ -321,7 +321,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 		) // a call that reached no store operation says nothing of the store (but a client panic does)
 	}
 
-	obs.Duration = clock.Now().Sub(started)
+	obs.Duration = clock.Since(started)
 
 	if p.observer != nil {
 		p.observer.Observe(obs)

@@ -19,8 +19,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 const (
@@ -73,6 +71,7 @@ type Info struct {
 
 // SelfSignedConfig is what [NewSelfSigned] needs.
 type SelfSignedConfig struct {
+	// Now is the clock; nil is [clock.Now] for dates and [clock.Mono] for the pacing of a retry.
 	Now      func() time.Time
 	Hostname func() (string, error)
 	OnRenew  func(Info)
@@ -91,15 +90,15 @@ type generator struct {
 // host name, the bind address and the extra hosts) and returns the store that serves it. The first handshake after
 // [RenewBefore] before its end replaces it by a new one. Nothing is written to disk.
 func NewSelfSigned(cfg SelfSignedConfig) (*Store, error) {
-	if cfg.Now == nil {
-		cfg.Now = func() time.Time { return clock.Now() }
-	}
-
 	if cfg.Hostname == nil {
 		cfg.Hostname = os.Hostname
 	}
 
-	store := &Store{source: SourceSelfSigned, now: cfg.Now, gen: &generator{cfg: cfg}}
+	store := &Store{source: SourceSelfSigned, now: cfg.Now}
+	store.setClocks()
+
+	cfg.Now = store.now
+	store.gen = &generator{cfg: cfg}
 
 	cert, err := store.gen.make()
 	if err != nil {
@@ -157,7 +156,7 @@ func (s *Store) renew() {
 	now := s.now()
 
 	due := s.nextAt.Load()
-	if now.UnixNano() < due {
+	if now.UnixNano() < due || s.retrying() {
 		return
 	}
 
@@ -175,15 +174,22 @@ func (s *Store) renew() {
 	}
 }
 
+// retrying tells that a renewal failed less than [retryAfter] ago, on elapsed time.
+func (s *Store) retrying() bool {
+	until := s.retryAt.Load()
+
+	return until != 0 && s.pace() < until
+}
+
 // replace makes the new certificate, unless another handshake did while this one waited for mu. It holds mu.
 func (s *Store) replace(due int64) {
-	if s.nextAt.Load() != due {
+	if s.nextAt.Load() != due || s.retrying() {
 		return
 	}
 
 	cert, err := s.gen.make()
 	if err != nil {
-		s.nextAt.Store(s.now().Add(retryAfter).UnixNano())
+		s.retryAt.Store(s.pace() + retryAfter.Nanoseconds())
 
 		if s.gen.cfg.OnRenewError != nil {
 			s.gen.cfg.OnRenewError(err)
@@ -193,6 +199,7 @@ func (s *Store) replace(due int64) {
 	}
 
 	s.current.Store(cert)
+	s.retryAt.Store(0)
 	s.nextAt.Store(cert.Leaf.NotAfter.Add(-RenewBefore).UnixNano())
 
 	if s.gen.cfg.OnRenew != nil {

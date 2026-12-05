@@ -69,7 +69,7 @@ type Status struct {
 // snap is an immutable view of the holder. A refresh that fails or finds nothing new publishes a copy with another
 // last error and the same set.
 type snap struct {
-	loadedAt time.Time
+	loadedAt clock.Mark
 	set      *segment.MemberSet
 	version  string
 	lastErr  Class
@@ -214,7 +214,7 @@ func (h *Holder) Status() Status {
 	}
 
 	return Status{
-		Version: cur.version, LastError: cur.lastErr, Members: cur.set.Len(), Age: clock.Now().Sub(cur.loadedAt),
+		Version: cur.version, LastError: cur.lastErr, Members: cur.set.Len(), Age: clock.Since(cur.loadedAt),
 		Pulls: cur.pulls, Loaded: true,
 	}
 }
@@ -270,7 +270,7 @@ func (h *Holder) Refresh(ctx context.Context) error {
 		return h.fail(ctx, cur, class, err)
 	}
 
-	next := &snap{set: set, version: version, loadedAt: clock.Now(), pulls: 1}
+	next := &snap{set: set, version: version, loadedAt: clock.Start(), pulls: 1}
 	if cur != nil {
 		next.pulls = cur.pulls + 1
 	}
@@ -353,7 +353,7 @@ func (h *Holder) fail(ctx context.Context, cur *snap, class Class, err error) er
 // answer the policy. The error is returned when the answer is new, and nil when the segment was already known to be
 // missing under the same version token.
 func (h *Holder) markMissing(cur *snap, version string, err error) error {
-	next := &snap{version: version, lastErr: ClassMissing, missing: true, loadedAt: clock.Now()}
+	next := &snap{version: version, lastErr: ClassMissing, missing: true, loadedAt: clock.Start()}
 	if h.opts.Missing.Effective() == segment.MissingNotMember {
 		next.set = &segment.MemberSet{} // nobody is in a segment that does not exist
 	}
