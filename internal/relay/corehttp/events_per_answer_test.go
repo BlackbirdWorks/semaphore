@@ -9,7 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
 )
 
 // eventsPerAnswerFlags is a flag for each kind of answer that the metadata of an answer tells apart: a static one
@@ -45,6 +44,12 @@ own-meta:
 // eventsPerAnswerRequests is how many requests of each kind the test sends.
 const eventsPerAnswerRequests = 40
 
+// The two variations of the flags of the test.
+const (
+	eventHit  = "hit"
+	eventMiss = "miss"
+)
+
 // The exporters get exactly one feature event for each answer of an evaluation, whatever the route (OFREP single, OFREP
 // bulk, the legacy evaluation) and whatever the kind of answer, and the event is the same for every answer of a flag
 // and a context: its key, variation, value, reason and metadata. The expected events are what main gives (the test
@@ -56,7 +61,7 @@ func TestEventsPerAnswer_OneEventEachSameAsMain(t *testing.T) {
 	rig := newParityRig(t, eventsPerAnswerFlags, "")
 	collector := startParityEvents(rig)
 
-	flagNames := []string{"static", "one-rule", "percentage", "segment", "jsonlogic", "own-meta"}
+	names := flagNames(eventsPerAnswerFlags)
 	ofrepBody := `{"context":{"targetingKey":"vip","tier":"vip","n":5,"team":"eu"}}`
 	v1Body := `{"evaluationContext":{"key":"vip","custom":{"tier":"vip","n":5,"team":"eu"}},"defaultValue":"miss"}`
 
@@ -73,7 +78,7 @@ func TestEventsPerAnswer_OneEventEachSameAsMain(t *testing.T) {
 	for range eventsPerAnswerRequests {
 		send(pathOFREPBulk, ofrepBody)
 
-		for _, flag := range flagNames {
+		for _, flag := range names {
 			send(pathOFREPOne+flag, ofrepBody)
 			send(fmt.Sprintf(pathEval, flag), v1Body)
 		}
@@ -86,7 +91,7 @@ func TestEventsPerAnswer_OneEventEachSameAsMain(t *testing.T) {
 	require.Equal(t, uint64(0), droppedEvents(rig), "the queues are big enough for no drop")
 
 	got := collector.finish(t, rig)
-	require.Len(t, got, wantEach*len(flagNames), "one event for each answer")
+	require.Len(t, got, wantEach*len(names), "one event for each answer")
 
 	counts := map[string]int{}
 	for _, text := range got {
@@ -94,36 +99,36 @@ func TestEventsPerAnswer_OneEventEachSameAsMain(t *testing.T) {
 	}
 
 	// each distinct event is the one of one flag, with the count of the answers of that flag
-	require.Len(t, counts, len(flagNames), "every answer of a flag gives the same event")
+	require.Len(t, counts, len(names), "every answer of a flag gives the same event")
 
-	for _, flag := range flagNames {
-		want, ok := eventsPerAnswerWant()[flag]
-		require.True(t, ok, flag)
+	wants := eventsPerAnswerWant(names)
+	require.Len(t, wants, len(names))
 
-		assert.Equal(t, wantEach, counts[want], flag)
+	for i, flag := range names {
+		assert.Equal(t, wantEach, counts[wants[i]], flag)
 	}
 }
 
 // droppedEvents is the number of events that the relay counted as dropped.
 func droppedEvents(rig *v2) uint64 {
-	return droppedTotal(rig.core.Status().Events)
+	status := rig.core.Status().Events
+
+	return droppedTotal(&status)
 }
 
+// eventsPerAnswerWant is the event of each flag, in the order of the flags, as the exporters get it for the context of
+// the test, with no creation date. The variation of each flag follows the order of eventsPerAnswerFlags: the percentage
+// flag gives "miss" to the key of the test, the others "hit".
+func eventsPerAnswerWant(names []string) []string {
+	variations := []string{eventHit, eventHit, eventMiss, eventHit, eventHit, eventHit}
+	out := make([]string, 0, len(names))
 
-// eventsPerAnswerWant is the event of each flag, as the exporters get it for the context of the test, with no creation
-// date.
-func eventsPerAnswerWant() map[string]string {
-	event := func(key, variation string) string {
-		return fmt.Sprintf(`{"kind":"feature","contextKind":"user","userKey":"vip","creationDate":0,"key":%q,`+
-			`"variation":%q,"value":%q,"default":false,"version":"","source":"SERVER"}`, key, variation, variation)
+	for i, name := range names {
+		event := `{"kind":"feature","contextKind":"user","userKey":"vip","creationDate":0,"key":%q,` +
+			`"variation":%q,"value":%q,"default":false,"version":"","source":"SERVER"}`
+
+		out = append(out, fmt.Sprintf(event, name, variations[i], variations[i]))
 	}
 
-	return map[string]string{
-		"static":     event("static", "hit"),
-		"one-rule":   event("one-rule", "hit"),
-		"percentage": event("percentage", "miss"),
-		"segment":    event("segment", "hit"),
-		"jsonlogic":  event("jsonlogic", "hit"),
-		"own-meta":   event("own-meta", "hit"),
-	}
+	return out
 }

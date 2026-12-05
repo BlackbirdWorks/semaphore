@@ -168,7 +168,7 @@ type eventCheck struct {
 
 // droppedTotal is every event the relay counted as dropped: those of the event channel and those of the hand-off
 // and the queue of each exporter.
-func droppedTotal(status events.Status) uint64 {
+func droppedTotal(status *events.Status) uint64 {
 	total := status.Queue.Dropped.Total()
 
 	for i := range status.Exporters {
@@ -183,7 +183,7 @@ func (r *eventRig) begin() eventCheck {
 	status := r.rig.core.Status().Events
 	check := eventCheck{
 		rig: r, accepted: status.Queue.Accepted, queueFull: status.Queue.Dropped.QueueFull,
-		dropped: droppedTotal(status),
+		dropped: droppedTotal(&status),
 	}
 
 	if manager := r.manager.Load(); manager != nil {
@@ -211,14 +211,16 @@ func (c eventCheck) end(b *testing.B) {
 
 	for {
 		delivered := manager.received.Load() - c.received
-		dropped := droppedTotal(c.rig.rig.core.Status().Events) - c.dropped
+		current := c.rig.rig.core.Status().Events
+		dropped := droppedTotal(&current) - c.dropped
 
 		if delivered+int64(dropped) >= int64(b.N) {
 			break
 		}
 
 		if time.Now().After(deadline) {
-			require.Failf(b, "the benchmark is not valid", "%d events are neither delivered (%d) nor counted as dropped (%d)",
+			require.Failf(b, "the benchmark is not valid",
+				"%d events are neither delivered (%d) nor counted as dropped (%d)",
 				int64(b.N)-delivered-int64(dropped), delivered, dropped)
 		}
 
@@ -227,7 +229,7 @@ func (c eventCheck) end(b *testing.B) {
 
 	status := c.rig.rig.core.Status().Events
 	delivered := manager.received.Load() - c.received
-	dropped := droppedTotal(status) - c.dropped
+	dropped := droppedTotal(&status) - c.dropped
 
 	require.Equal(b, int64(b.N), delivered+int64(dropped), "events that were delivered or counted as dropped")
 	require.Equal(b, uint64(b.N), status.Queue.Accepted-c.accepted+status.Queue.Dropped.QueueFull-c.queueFull,
