@@ -16,6 +16,24 @@ import (
 const DefaultCsvTemplate = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};" +
 	"{{ .Value}};{{ .Default}};{{ .Source}}\n"
 
+// DefaultUsageCsvTemplate is the template of a CSV line for a usage record: the fields of a [UsageEvent].
+const DefaultUsageCsvTemplate = "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowStart}};" +
+	"{{ .WindowEnd}}\n"
+
+// DefaultUsageLogFormat is the log template for a usage record.
+const DefaultUsageLogFormat = "[{{ .FormattedDate}}] flagSet=\"{{ .FlagSet}}\", flag=\"{{ .Key}}\", " +
+	"count={{ .Count}}, lastUsed=\"{{ .LastUsed}}\""
+
+// DefaultCsvTemplateFor returns the default CSV template for the kind of event: usage records have their own, every
+// other event the one of the evaluation events.
+func DefaultCsvTemplateFor(event ExportableEvent) string {
+	if _, ok := event.(*UsageEvent); ok {
+		return DefaultUsageCsvTemplate
+	}
+
+	return DefaultCsvTemplate
+}
+
 // DefaultFilenameTemplate is the template of the file name of an exported file.
 const DefaultFilenameTemplate = "flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
 

@@ -56,10 +56,15 @@ type Writer struct {
 func (f *Writer) Write(events []exporter.ExportableEvent) error {
 	// Parse the template only once
 	f.initTemplates.Do(func() {
+		defaultCSV := exporter.DefaultCsvTemplate
+		if len(events) > 0 {
+			defaultCSV = exporter.DefaultCsvTemplateFor(events[0])
+		}
+
 		f.parsedCSVTemplate = exporter.ParseTemplate(
 			"csvFormat",
 			f.CsvTemplate,
-			exporter.DefaultCsvTemplate,
+			defaultCSV,
 		)
 		f.filenameTemplate = exporter.ParseTemplate(
 			"filenameFormat",
