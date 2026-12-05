@@ -126,6 +126,9 @@ func (e *UsageEmitter) Stop() {
 	e.Flush()
 }
 
+// Stats is a snapshot of the usage counters.
+func (e *UsageEmitter) Stats() usage.Stats { return e.ledger.Stats() }
+
 // date is the current date, in UTC.
 func (e *UsageEmitter) date() time.Time {
 	if e.now == nil {
@@ -134,9 +137,6 @@ func (e *UsageEmitter) date() time.Time {
 
 	return e.now().UTC()
 }
-
-// Stats is a snapshot of the usage counters.
-func (e *UsageEmitter) Stats() usage.Stats { return e.ledger.Stats() }
 
 // run ends a window at each tick until ctx ends.
 func (e *UsageEmitter) run(ctx context.Context, done chan<- struct{}) {

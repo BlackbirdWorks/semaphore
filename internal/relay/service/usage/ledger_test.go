@@ -135,7 +135,8 @@ func TestSet_Count(t *testing.T) {
 	recs := ledger.Drain(epoch().Add(time.Minute))
 	require.Len(t, recs, 1)
 	assert.Equal(t, usage.Record{
-		FlagSet: "s", Key: "a", Count: 2, Last: epoch().Add(9 * time.Second), Start: epoch(), End: epoch().Add(time.Minute),
+		FlagSet: "s", Key: "a", Count: 2, Last: epoch().Add(9 * time.Second), Start: epoch(),
+		End: epoch().Add(time.Minute),
 	}, recs[0])
 
 	assert.Empty(t, ledger.Drain(epoch().Add(2*time.Minute)), "a flag not used in the window has no record")

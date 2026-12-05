@@ -78,15 +78,6 @@ func NewLedger(now func() time.Time) *Ledger {
 	}
 }
 
-// date is the current date, in UTC.
-func (l *Ledger) date() time.Time {
-	if l.now == nil {
-		return clock.Now()
-	}
-
-	return l.now().UTC()
-}
-
 // SetEnabled turns the counting on or off: it is on while an exporter takes usage records. Off, a request costs one
 // load of a flag and nothing is counted.
 func (l *Ledger) SetEnabled(enable bool) {
@@ -328,10 +319,11 @@ func earlierOf(a, b time.Time) time.Time {
 // Drain ends the window at end, a date (the clock of the stamps), and starts the next one there. A step of the system
 // clock must not turn the dates of a record around, so the end is never before the start of the window plus the time
 // that the window lasted as elapsed time: windowEnd = max(end, windowStart + elapsed). The last use of a flag is a
-// stamp too and is held inside the window, between its start and its end. It returns one record for every flag that was used since the last drain, sorted by
-// flag set and key, and starts every counter again from zero (an atomic swap: an answer counted while the drain runs is
-// in this window or in the next, never in both and never in none). A record whose export was refused is given back with
-// [Ledger.Defer].
+// stamp too and is held inside the window, between its start and its end.
+//
+// It returns one record for every flag that was used since the last drain, sorted by flag set and key, and starts
+// every counter again from zero (an atomic swap: an answer counted while the drain runs is in this window or in the
+// next, never in both and never in none). A record whose export was refused is given back with [Ledger.Defer].
 func (l *Ledger) Drain(end time.Time) []Record {
 	if l == nil {
 		return nil
@@ -479,6 +471,15 @@ func (l *Ledger) Stats() Stats {
 	}
 
 	return out
+}
+
+// date is the current date, in UTC.
+func (l *Ledger) date() time.Time {
+	if l.now == nil {
+		return clock.Now()
+	}
+
+	return l.now().UTC()
 }
 
 // pruneUnheld drops the slots of a released set that nobody holds and that hold no count.
