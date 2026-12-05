@@ -282,7 +282,7 @@ func parseInstant(text string) (time.Time, error) {
 	}
 
 	for _, layout := range instantLayouts() {
-		parsed, err = time.ParseInLocation(layout, text, time.UTC)
+		parsed, err = time.Parse(layout, text)
 		if err == nil {
 			return parsed.UTC(), nil
 		}
