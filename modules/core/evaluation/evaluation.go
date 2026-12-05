@@ -25,9 +25,7 @@ func Evaluate[T model.JSONType](
 	flagCtx flagdef.Context,
 	expectedType string,
 	sdkDefaultValue T) (model.VariationResult[T], error) {
-	res, _, err := evaluateShared(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue)
-
-	return res, err
+	return evaluate(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, false)
 }
 
 // EvaluateOwned is [Evaluate] for a caller that hands the result out: the metadata of the result belongs to the caller.
@@ -40,22 +38,19 @@ func EvaluateOwned[T model.JSONType](
 	flagCtx flagdef.Context,
 	expectedType string,
 	sdkDefaultValue T) (model.VariationResult[T], error) {
-	res, shared, err := evaluateShared(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue)
-	if shared {
-		res.Metadata = flagdef.CloneSharedMetadata(res.Metadata)
-	}
-
-	return res, err
+	return evaluate(targetFlag, flagKey, evaluationCtx, flagCtx, expectedType, sdkDefaultValue, true)
 }
 
-// evaluateShared is the evaluation of both entry points, and tells whether the metadata of the result is a shared map.
-func evaluateShared[T model.JSONType](
+// evaluate is the evaluation of both entry points: with owned, a metadata map that the flag shares is copied. It is one
+// function, not two stacked calls, so that the result is built once.
+func evaluate[T model.JSONType](
 	targetFlag flagdef.Flag,
 	flagKey string,
 	evaluationCtx ffcontext.Context,
 	flagCtx flagdef.Context,
 	expectedType string,
-	sdkDefaultValue T) (model.VariationResult[T], bool, error) {
+	sdkDefaultValue T,
+	owned bool) (model.VariationResult[T], error) {
 	flagValue, resolutionDetails := targetFlag.Value(flagKey, evaluationCtx, flagCtx)
 
 	var convertedValue any
@@ -91,8 +86,13 @@ func evaluateShared[T model.JSONType](
 				Metadata:      flagdef.CloneMetadata(targetFlag.GetMetadata()),
 				Cacheable:     false,
 				SegmentStatus: segment.StatusNone,
-			}, false, fmt.Errorf("%w %v", errWrongVariationUsed, flagKey)
+			}, fmt.Errorf("%w %v", errWrongVariationUsed, flagKey)
 		}
+	}
+
+	metadata := resolutionDetails.Metadata
+	if owned && resolutionDetails.MetadataShared {
+		metadata = flagdef.CloneSharedMetadata(metadata)
 	}
 
 	return model.VariationResult[T]{
@@ -105,7 +105,7 @@ func evaluateShared[T model.JSONType](
 		TrackEvents:   targetFlag.IsTrackEvents(),
 		Version:       targetFlag.GetVersion(),
 		Cacheable:     resolutionDetails.Cacheable,
-		Metadata:      resolutionDetails.Metadata,
+		Metadata:      metadata,
 		SegmentStatus: resolutionDetails.SegmentStatus,
-	}, resolutionDetails.MetadataShared, nil
+	}, nil
 }
