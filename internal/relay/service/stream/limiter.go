@@ -64,20 +64,22 @@ const refusalLogEvery = time.Minute
 // the events and says, for each one, whether the line is due and how many events the line stands for. It takes no lock
 // and allocates nothing. The zero value is ready.
 type logPace struct {
-	// logged is the time of the last line, in Unix nanoseconds; unlogged counts the events since.
+	// logged is the time of the last line, in elapsed nanoseconds from the base of the owner, plus one (zero is no line
+	// yet); unlogged counts the events since.
 	logged   atomic.Int64
 	unlogged atomic.Uint64
 }
 
-// note counts an event at the given time. When the last line is at least [refusalLogEvery] old, it returns true and the
-// number of events since that line (this one included): the caller writes the line.
-func (p *logPace) note(at time.Time) (uint64, bool) {
+// note counts an event at the given elapsed time (since a base that the owner keeps: a step of the system clock must
+// not hold the line back). When the last line is at least [refusalLogEvery] old, it returns true and the number of
+// events since that line (this one included): the caller writes the line.
+func (p *logPace) note(elapsed time.Duration) (uint64, bool) {
 	p.unlogged.Add(1)
 
-	now := at.UnixNano()
+	now := int64(elapsed) + 1
 
 	last := p.logged.Load()
-	if now-last < int64(refusalLogEvery) || !p.logged.CompareAndSwap(last, now) {
+	if last != 0 && now-last < int64(refusalLogEvery) || !p.logged.CompareAndSwap(last, now) {
 		return 0, false
 	}
 
@@ -96,6 +98,8 @@ type Limiter struct {
 	retryAfter [][]string
 	refused    [transports][reasons]atomic.Uint64
 	open       [transports]atomic.Int64
+	// base is the elapsed time at which the limiter was made: the pace of the line counts from it.
+	base time.Time
 	// refusals is the pace of the line about refusals.
 	refusals logPace
 	// stale counts, by transport, the change events that a client did not get because it already had a newer one (see
@@ -121,6 +125,7 @@ func NewLimiter(opts ...Option) *Limiter {
 			cfg.maxStreams,
 		),
 		jitter:       cfg.jitter,
+		base:         clock.Mono(),
 		log:          cfg.log,
 		slots:        map[*Slot]struct{}{},
 		reconnectMin: cfg.reconnectMin,
@@ -362,7 +367,7 @@ func (l *Limiter) addStale(transport Transport, count uint64) {
 func (l *Limiter) refuse(ctx context.Context, transport Transport, reason Reason) {
 	l.refused[transport][reason].Add(1)
 
-	count, due := l.refusals.note(clock.Now())
+	count, due := l.refusals.note(clock.Mono().Sub(l.base))
 	if !due {
 		return
 	}

@@ -47,8 +47,18 @@ type Mark struct{ at time.Time }
 // Start begins the measure of an elapsed time.
 func Start() Mark { return Mark{at: mono()} }
 
-// Since is the time elapsed since the mark, never negative and not changed by a step of the system clock.
-func Since(start Mark) time.Duration { return max(mono().Sub(start.at), 0) }
+// IsZero tells that the mark was never started (the zero value of a status that nothing stamped).
+func (m Mark) IsZero() bool { return m.at.IsZero() }
+
+// Since is the time elapsed since the mark, never negative and not changed by a step of the system clock. The zero
+// Mark was never started: no time has been measured, so Since returns 0 for it (not the time since the year 1).
+func Since(start Mark) time.Duration {
+	if start.IsZero() {
+		return 0
+	}
+
+	return max(mono().Sub(start.at), 0)
+}
 
 // Pin replaces the two readings. Only a test package calls it, from its TestMain (the clocktest package): production
 // code never does, and an architecture test checks it.

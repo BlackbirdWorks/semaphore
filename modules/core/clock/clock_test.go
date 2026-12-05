@@ -65,3 +65,14 @@ func TestReadings_OfTheMachine(t *testing.T) {
 	assert.WithinDuration(t, time.Now(), clock.Mono(), time.Minute)
 	assert.GreaterOrEqual(t, clock.Since(start), time.Duration(0))
 }
+
+// A mark that was never started has measured nothing: Since is 0 for it, not the time since the year 1.
+func TestSince_ZeroMarkIsZero(t *testing.T) {
+	t.Parallel()
+
+	var zero clock.Mark
+
+	assert.True(t, zero.IsZero())
+	assert.Zero(t, clock.Since(zero))
+	assert.False(t, clock.Start().IsZero())
+}

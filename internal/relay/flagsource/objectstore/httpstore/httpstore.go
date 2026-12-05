@@ -118,7 +118,8 @@ type Config struct {
 	// an [objectstore.FetchError] for a failure that tells the reader how to treat it; any other error counts as a
 	// retryable one. The value is a secret: it must never be in an error text. Nil means no such header.
 	Authorize func(ctx context.Context, client *http.Client) (string, error) `json:"-" yaml:"-"`
-	// Now is the clock of the wait after a throttling answer (see [Store]); nil means [clock.Now].
+	// Now is the clock of the wait after a throttling answer (see [Store]); nil means [clock.Now] for the dates the
+	// server sends and [clock.Mono] for the wait itself. A clock that is set is read for both (a test drives one).
 	Now func() time.Time `json:"-" yaml:"-"`
 	// ListingBody recognises, by the shape of the body of a 200 answer, the listing that a server sends for a key that
 	// is a directory (see [ErrHTTPDirectory]). It is for a server that serves a file with any media type, so that
@@ -235,7 +236,7 @@ func ClientTyped() map[string]string {
 type Store struct {
 	objectstore.NoLifecycle
 
-	closedUntil time.Time
+	closedUntil time.Time // elapsed time (see [Store.elapsed]), never a date
 	listing     func(body []byte) bool
 	transport   *http.Transport
 	headers     map[string]string
@@ -525,7 +526,18 @@ func (s *Store) current() time.Time {
 	return clock.Now()
 }
 
-// closed returns the throttling error while the store must not call the server, else nil.
+// elapsed is the time of the wait after a throttling answer: elapsed time, which a step of the system clock does not
+// change (the clock of the module, unless a test injects one).
+func (s *Store) elapsed() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+
+	return clock.Mono()
+}
+
+// closed returns the throttling error while the store must not call the server, else nil. The wait is decided on
+// elapsed time; the date in the message is the wall date at which that wait ends.
 func (s *Store) closed() error {
 	s.mu.Lock()
 	until := s.closedUntil
@@ -535,13 +547,15 @@ func (s *Store) closed() error {
 		return nil
 	}
 
-	left := until.Sub(s.current())
+	left := until.Sub(s.elapsed())
 	if left <= 0 {
 		return nil
 	}
 
 	return &objectstore.FetchError{
-		Err:       fmt.Errorf("%w: no request before %s", ErrHTTPRateLimited, until.UTC().Format(time.RFC3339)),
+		Err: fmt.Errorf(
+			"%w: no request before %s", ErrHTTPRateLimited, s.current().Add(left).UTC().Format(time.RFC3339),
+		),
 		Reason:    objectstore.ReasonError,
 		Retryable: true, Throttled: true,
 		RetryAfter: min(left, s.maxRetry),
@@ -549,27 +563,26 @@ func (s *Store) closed() error {
 }
 
 // hold remembers that the server asked for no request before the reset time or the wait of the answer, whichever
-// is the later. A time that is not in the future closes nothing.
+// is the later. A time that is not in the future closes nothing. The reset time is a date of the server: it is
+// turned into a wait once, and the store then follows elapsed time.
 func (s *Store) hold(resp *http.Response, wait time.Duration) {
 	now := s.current()
-
-	var until time.Time
-	if wait > 0 {
-		until = now.Add(wait)
-	}
+	left := max(wait, 0)
 
 	// no request remains, or a 429 that does not say how many remain: the reset time counts
 	remaining := strings.TrimSpace(resp.Header.Get(s.remaining))
 	if s.noneLeft(resp) || remaining == "" && resp.StatusCode == http.StatusTooManyRequests {
 		reset, err := strconv.ParseInt(strings.TrimSpace(resp.Header.Get(s.reset)), 10, 64)
-		if err == nil && reset > 0 && time.Unix(reset, 0).After(until) {
-			until = time.Unix(reset, 0)
+		if err == nil && reset > 0 {
+			left = max(left, time.Unix(reset, 0).Sub(now))
 		}
 	}
 
-	if !until.After(now) {
+	if left <= 0 {
 		return
 	}
+
+	until := s.elapsed().Add(left)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()

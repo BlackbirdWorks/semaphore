@@ -105,12 +105,9 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		return err
 	}
 
-	now := deps.Now
-	if now == nil {
-		now = clock.Now
-	}
-
-	built, err := objectStores(logctx.With(ctx, c.log), c.factory, cfg, deps.Secrets, deps.Tracing, now)
+	// nil is the clock of the module: the stores read dates from clock.Now and their waits from clock.Mono; an
+	// injected clock is read for both
+	built, err := objectStores(logctx.With(ctx, c.log), c.factory, cfg, deps.Secrets, deps.Tracing, deps.Now)
 	if err != nil {
 		return err
 	}

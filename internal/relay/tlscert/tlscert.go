@@ -26,7 +26,8 @@ var ErrLoad = errors.New("tlscert: cannot load the certificate")
 type Config struct {
 	// ReadFile reads a file, [os.ReadFile] when nil.
 	ReadFile func(name string) ([]byte, error)
-	// Now is the clock of the interval, [clock.Now] when nil.
+	// Now is the clock of the interval and of the dates of the certificate; nil is [clock.Now] for the dates and
+	// [clock.Mono] for the interval, and a clock that is set is read for both.
 	Now func() time.Time
 	// OnReload, when set, is called after each reload that found a change: with nil when the new pair is in use, and
 	// with the error (it wraps [ErrLoad]) when the reload failed and the last good pair stays. The caller logs and
@@ -41,8 +42,12 @@ type Config struct {
 
 // Store holds the current certificate of a listener. It is safe for concurrent use.
 type Store struct {
-	read     func(string) ([]byte, error)
-	now      func() time.Time
+	read func(string) ([]byte, error)
+	now  func() time.Time
+	// elapsed and base measure the pacing of the looks at the files (and the retry of a renewal): elapsed time, so a
+	// step of the system clock does not stall them. now is the date, compared with the dates of the certificate.
+	elapsed  func() time.Time
+	base     time.Time
 	onReload func(error)
 	// gen, when set, makes the certificate of a self-signed store, see [NewSelfSigned].
 	gen      *generator
@@ -53,7 +58,11 @@ type Store struct {
 	// lastCert and lastKey are the content of the last look at the files, guarded by mu.
 	lastCert []byte
 	lastKey  []byte
-	nextAt   atomic.Int64
+	// nextAt is the next look at the files (elapsed nanoseconds from base, plus one) of a files store, and the date
+	// (unix nanoseconds) at which a generated certificate is renewed.
+	nextAt atomic.Int64
+	// retryAt is the elapsed time (as nextAt) before which a failed renewal is not tried again; zero is none.
+	retryAt  atomic.Int64
 	interval time.Duration
 	// mu orders the looks at the files.
 	mu sync.Mutex
@@ -75,9 +84,7 @@ func New(cfg Config) (*Store, error) {
 		store.read = os.ReadFile
 	}
 
-	if store.now == nil {
-		store.now = clock.Now
-	}
+	store.setClocks()
 
 	if store.interval <= 0 {
 		store.interval = DefaultInterval
@@ -95,7 +102,7 @@ func New(cfg Config) (*Store, error) {
 
 	store.lastCert, store.lastKey = certPEM, keyPEM
 	store.current.Store(cert)
-	store.nextAt.Store(store.now().Add(store.interval).UnixNano())
+	store.nextAt.Store(store.pace() + store.interval.Nanoseconds())
 
 	return store, nil
 }
@@ -118,6 +125,20 @@ func (s *Store) TLSConfig(minVersion uint16) *tls.Config {
 	}
 }
 
+// setClocks sets the readings of the date and of the elapsed time from the one clock that the caller gave, or from the
+// clock of the module.
+func (s *Store) setClocks() {
+	s.elapsed = s.now
+	if s.now == nil {
+		s.now, s.elapsed = clock.Now, clock.Mono
+	}
+
+	s.base = s.elapsed()
+}
+
+// pace is the elapsed time in nanoseconds since the store was made, plus one so that zero stays free for "none".
+func (s *Store) pace() int64 { return int64(s.elapsed().Sub(s.base)) + 1 }
+
 func (s *Store) refresh() {
 	switch {
 	case s.gen != nil:
@@ -128,7 +149,7 @@ func (s *Store) refresh() {
 		return
 	}
 
-	now := s.now().UnixNano()
+	now := s.pace()
 
 	due := s.nextAt.Load()
 	if now >= due && s.nextAt.CompareAndSwap(due, now+s.interval.Nanoseconds()) {

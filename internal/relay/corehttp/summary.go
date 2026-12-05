@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
 // The states of a resource in /info and in the metrics. A flag set that serves without a problem is "ready".
@@ -43,8 +44,10 @@ type unhealthy struct {
 type summary struct {
 	// oldestNotOK is when the oldest object that is not ok left that state; zero when every object is ok.
 	oldestNotOK time.Time
-	flagSets    map[string]int
-	objects     map[string]int
+	// oldestNotOKAt is the elapsed-time mark of oldestNotOK.
+	oldestNotOKAt clock.Mark
+	flagSets      map[string]int
+	objects       map[string]int
 	// rejected counts the rejected flags present in the objects, by reason (kept, dropped).
 	rejected      map[string]int
 	dynamic       map[string]int
@@ -89,7 +92,7 @@ func (sum *summary) addObjects(objects map[string]*flagruntime.ObjectStatus) {
 
 		if obj.State != flagruntime.ObjectOK {
 			if !obj.Since.IsZero() && (sum.oldestNotOK.IsZero() || obj.Since.Before(sum.oldestNotOK)) {
-				sum.oldestNotOK = obj.Since
+				sum.oldestNotOK, sum.oldestNotOKAt = obj.Since, obj.SinceAt
 			}
 
 			sum.badObject = append(sum.badObject, unhealthy{name: name, state: state})
