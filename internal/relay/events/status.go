@@ -128,6 +128,22 @@ type Status struct {
 	Exporters []ExporterStatus `json:"exporters"`
 	Notifiers []NotifierStatus `json:"notifiers"`
 	Queue     QueueStatus      `json:"queue"`
+	// Usage is the state of the usage counters; it is the zero value (and left out) while no exporter takes usage
+	// records.
+	Usage UsageStatus `json:"usage,omitzero"`
+}
+
+// UsageStatus is the state of the per-flag usage counters.
+type UsageStatus struct {
+	// Flags is the number of flags that have a counter, Pending the number of them that hold a count the next window
+	// will report.
+	Flags   int `json:"flags"`
+	Pending int `json:"pending"`
+	// Windows is the number of windows that ended. Queued is the number of usage records the exporters took, Deferred
+	// the number they refused (their counts are carried into the next window).
+	Windows  int64 `json:"windows"`
+	Queued   int64 `json:"queued"`
+	Deferred int64 `json:"deferred"`
 }
 
 // StatusReader is implemented by [Dispatcher], [Notifications] and [Runtime].

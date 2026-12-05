@@ -243,6 +243,18 @@ type FlagCounter interface {
 	CountBulk(flagKey string) bool
 }
 
+// UsageCounter is a [FlagSet] that counts the answers that hold its flags, for the usage records of the exporters (see
+// [exporter.UsageEvent]). The counters are resolved when the flag set is built: a count is a few atomic operations, with
+// no lock and no allocation, and the cost of a whole-set answer does not depend on the number of flags.
+type UsageCounter interface {
+	// CountUsage counts one answer that held the flag, and reports whether the flag set holds it: a flag that is not
+	// one is not usage.
+	CountUsage(flagKey string) bool
+	// CountUsageList counts one answer that held the listed flags, each once; the names that are not flags of the flag
+	// set are left out. An empty list is every flag of the flag set.
+	CountUsageList(flagKeys []string)
+}
+
 // RefreshOutcome is what a refresh on request found.
 type RefreshOutcome struct {
 	Result            string

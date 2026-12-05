@@ -56,8 +56,9 @@ type managed struct {
 	batch     int
 	closeOnce sync.Once
 	state     atomic.Int32
-	// tracking says that the exporter takes tracking events, and no feature event.
-	tracking bool
+	// eventType is the one type of events the exporter takes: [EventTypeFeature], [EventTypeTracking] or
+	// [EventTypeUsage].
+	eventType string
 	// finalized says that the counters of the instance were folded in those of its name.
 	finalized atomic.Bool
 }
@@ -113,7 +114,7 @@ func newManaged(
 		finished:    make(chan struct{}),
 		batch:       sizes.batch,
 		logger:      logger,
-		tracking:    def.EventType == EventTypeTracking,
+		eventType:   normalEventType(def.EventType),
 	}
 
 	inst.queue = mgr.QueueEvents
@@ -194,12 +195,31 @@ func (m *managed) dropOverflow() {
 	m.name.stats.handoff.Add(1)
 }
 
-// wants says whether the exporter takes the event: a tracking exporter takes the tracking events, any other exporter
-// the feature events.
+// wants says whether the exporter takes the event: a tracking exporter takes the tracking events, a usage exporter
+// the usage records, any other exporter the feature events.
 func (m *managed) wants(event Event) bool {
-	_, isTracking := event.(*exporter.TrackingEvent)
+	return eventTypeOf(event) == m.eventType
+}
 
-	return isTracking == m.tracking
+// normalEventType is the event type of an entry: the feature type when it names none.
+func normalEventType(eventType string) string {
+	if eventType == "" {
+		return EventTypeFeature
+	}
+
+	return eventType
+}
+
+// eventTypeOf is the type of an event.
+func eventTypeOf(event Event) string {
+	switch event.(type) {
+	case *exporter.TrackingEvent:
+		return EventTypeTracking
+	case *exporter.UsageEvent:
+		return EventTypeUsage
+	default:
+		return EventTypeFeature
+	}
 }
 
 // countWanted is the number of events of the batch the exporter takes.

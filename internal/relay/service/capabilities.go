@@ -46,6 +46,9 @@ type FlagSetCapabilities struct {
 	// Counters is set for a flag set that counts its evaluations on series resolved when the flag set was built, see
 	// [FlagCounter].
 	Counters FlagCounter
+	// Usage is set for a flag set that counts the answers that hold its flags for the usage records, see
+	// [UsageCounter].
+	Usage UsageCounter
 }
 
 // NoFlagSetCapabilities is the default of the method Capabilities of [FlagSet]: a flag set that has no optional

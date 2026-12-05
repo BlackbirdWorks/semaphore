@@ -144,6 +144,7 @@ func (f *Writer) writeFile(filePath string, events []exporter.ExportableEvent) e
 func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent) error {
 	parquetFeatureEvents := make([]exporter.FeatureEvent, 0)
 	parquetTrackingEvents := make([]exporter.TrackingEvent, 0)
+	parquetUsageEvents := make([]exporter.UsageEvent, 0)
 
 	for _, event := range events {
 		switch typedEvent := any(event).(type) {
@@ -155,9 +156,17 @@ func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent
 			if typedEvent != nil {
 				parquetTrackingEvents = append(parquetTrackingEvents, *typedEvent)
 			}
+		case *exporter.UsageEvent:
+			if typedEvent != nil {
+				parquetUsageEvents = append(parquetUsageEvents, *typedEvent)
+			}
 		default:
 			// do nothing
 		}
+	}
+
+	if len(parquetUsageEvents) > 0 {
+		return f.writeParquetUsageEvent(filePath, parquetUsageEvents)
 	}
 
 	if len(parquetTrackingEvents) > 0 {
@@ -244,6 +253,41 @@ func (f *Writer) writeParquetTrackingEvent(
 	err = pqWriter.WriteStop()
 	if err != nil {
 		return fmt.Errorf("stop parquet tracking writer: %w", err)
+	}
+
+	return nil
+}
+
+// writeParquetUsageEvent writes the usage records in a parquet file.
+func (f *Writer) writeParquetUsageEvent(filePath string, events []exporter.UsageEvent) error {
+	fileWriter, err := local.NewLocalFileWriter(filePath)
+	if err != nil {
+		return fmt.Errorf("create parquet file writer: %w", err)
+	}
+	defer func() { _ = fileWriter.Close() }()
+
+	pqWriter, err := writer.NewParquetWriter(fileWriter, new(exporter.UsageEvent), int64(runtime.NumCPU()))
+	if err != nil {
+		return fmt.Errorf("create parquet usage writer: %w", err)
+	}
+
+	pqWriter.CompressionType = parquet.CompressionCodec_SNAPPY
+
+	ct, compressionCodecFromStringErr := parquet.CompressionCodecFromString(f.ParquetCompressionCodec)
+	if compressionCodecFromStringErr == nil {
+		pqWriter.CompressionType = ct
+	}
+
+	for _, event := range events {
+		err = pqWriter.Write(event)
+		if err != nil {
+			return fmt.Errorf("error while writing the parquet export file: %w", err)
+		}
+	}
+
+	err = pqWriter.WriteStop()
+	if err != nil {
+		return fmt.Errorf("stop parquet usage writer: %w", err)
 	}
 
 	return nil

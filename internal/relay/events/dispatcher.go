@@ -29,10 +29,10 @@ const (
 	DefaultDrainTimeout = 10 * time.Second
 )
 
-// Event is what the evaluation path hands to the dispatcher: a feature event (*exporter.FeatureEvent) or a tracking
-// event (*exporter.TrackingEvent). The event belongs to the dispatcher from the call of [Dispatcher.Collect]: the
+// Event is what the evaluation path hands to the dispatcher: a feature event (*exporter.FeatureEvent), a tracking
+// event (*exporter.TrackingEvent) or a usage record (*exporter.UsageEvent). The event belongs to the dispatcher from the call of [Dispatcher.Collect]: the
 // caller must not change it afterwards, the exporters read it concurrently. An exporter gets the events of its own
-// type only (see [EventTypeFeature] and [EventTypeTracking]).
+// type only (see [EventTypeFeature], [EventTypeTracking] and [EventTypeUsage]).
 type Event = exporter.ExportableEvent
 
 // EventManager is the engine manager of the events of one exporter.
@@ -152,6 +152,7 @@ type Dispatcher struct {
 	// type of an event, Collect returns at once and the event takes no place in the queue.
 	activeFeature  atomic.Int64
 	activeTracking atomic.Int64
+	activeUsage    atomic.Int64
 	isDone         bool
 }
 
@@ -299,11 +300,14 @@ func (d *Dispatcher) Status() Status {
 
 // exportersFor is the count of the exporters that take the event.
 func (d *Dispatcher) exportersFor(event Event) *atomic.Int64 {
-	if _, isTracking := event.(*exporter.TrackingEvent); isTracking {
+	switch eventTypeOf(event) {
+	case EventTypeTracking:
 		return &d.activeTracking
+	case EventTypeUsage:
+		return &d.activeUsage
+	default:
+		return &d.activeFeature
 	}
-
-	return &d.activeFeature
 }
 
 // status returns the cumulative state of the name; running are the instances that may still hold events.

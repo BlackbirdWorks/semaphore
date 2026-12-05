@@ -1,0 +1,530 @@
+// Package usage counts the answers that hold each flag, with memory that depends on the number of flags and never on
+// the traffic.
+//
+// A request adds one to a counter of the flag (or of its whole flag set), with no lock and no allocation. At the end
+// of each window the owner of the ledger drains it: every flag that was used since the last drain gives one
+// [Record] (count, last use), and its counter starts again from zero. Nothing is kept on disk and nothing is shared
+// between relay replicas: each replica drains its own counters, and the sink adds the records up.
+package usage
+
+import (
+	"cmp"
+	"iter"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/modules/core/clock"
+)
+
+// listSeen is the number of distinct flags of a request list that are kept on the stack to skip a flag named twice.
+const listSeen = 32
+
+type slotKey struct {
+	set  string
+	flag string
+}
+
+// slot is the counter of one flag of one flag set. It is shared by every generation of the flag set that holds the
+// flag, so that a count survives a reload; a flag that no generation holds keeps its slot until the count is drained.
+type slot struct {
+	// since is the start of the oldest window whose count was refused by the exporters and is carried: zero when
+	// none. It belongs to the ledger lock.
+	since time.Time
+	key   slotKey
+	// count is the number of answers since the last drain; last is the instant of the latest, in Unix nanoseconds.
+	count atomic.Int64
+	last  atomic.Int64
+	// refs is the number of live sets that hold the slot, idle is set by a drain that found it unused and unheld; both
+	// belong to the ledger lock.
+	refs int
+	idle bool
+	// pruned is set while the drain takes the slot out of the table: a request that counts on it after that puts it
+	// back (see [Ledger.revive]), so that no count is lost.
+	pruned atomic.Bool
+}
+
+// Ledger holds the counters of the flags of the relay. A nil ledger counts nothing. It is safe for concurrent use.
+type Ledger struct {
+	now         func() time.Time
+	slots       map[slotKey]*slot
+	sets        map[*Set]struct{}
+	windowStart time.Time
+	// enabled is false while no exporter takes usage records: the counts are not made at all.
+	enabled  atomic.Bool
+	mu       sync.Mutex
+	drains   atomic.Int64
+	queued   atomic.Int64
+	deferred atomic.Int64
+}
+
+// NewLedger returns a ledger, disabled. now is the clock of the instants (nil is [clock.Now]); the first window starts
+// at its first reading.
+func NewLedger(now func() time.Time) *Ledger {
+	if now == nil {
+		now = clock.Now
+	}
+
+	return &Ledger{
+		now:         now,
+		slots:       make(map[slotKey]*slot),
+		sets:        make(map[*Set]struct{}),
+		windowStart: now().UTC(),
+	}
+}
+
+// SetEnabled turns the counting on or off: it is on while an exporter takes usage records. Off, a request costs one
+// load of a flag and nothing is counted.
+func (l *Ledger) SetEnabled(on bool) {
+	if l != nil {
+		l.enabled.Store(on)
+	}
+}
+
+// Enabled reports whether the ledger counts.
+func (l *Ledger) Enabled() bool { return l != nil && l.enabled.Load() }
+
+// Set is the counters of the flags of one flag set generation, resolved when the generation is built. The set is
+// immutable: many requests read it at once. A nil set counts nothing.
+type Set struct {
+	ledger *Ledger
+	slots  map[string]*slot
+	name   string
+	list   []*slot
+	// all counts the answers that held every flag of the set: a drain adds it to the counter of each flag, so that the
+	// cost of counting a whole flag set does not depend on its size. allLast is the instant of the latest.
+	all     atomic.Int64
+	allLast atomic.Int64
+	// released is set when the generation is replaced; gone when a drain made the last fold of all.
+	released atomic.Bool
+	gone     atomic.Bool
+}
+
+// Retain returns the set of the named flags of the flag set called name (size is how many there are). The caller calls
+// [Set.Release] when the generation is replaced. The counters of a flag that an earlier generation held are the same.
+func (l *Ledger) Retain(name string, size int, keys iter.Seq[string]) *Set {
+	if l == nil {
+		return nil
+	}
+
+	set := &Set{ledger: l, name: name, slots: make(map[string]*slot, max(size, 0)), list: make([]*slot, 0, max(size, 0))}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	for flag := range keys {
+		if _, again := set.slots[flag]; again {
+			continue
+		}
+
+		key := slotKey{set: name, flag: flag}
+
+		held, ok := l.slots[key]
+		if !ok {
+			held = &slot{key: key}
+			l.slots[key] = held
+		}
+
+		held.refs++
+		held.idle = false
+		set.slots[flag] = held
+		set.list = append(set.list, held)
+	}
+
+	l.sets[set] = struct{}{}
+
+	return set
+}
+
+// Release gives the flags back: a flag that no set holds keeps its count until it is drained, then goes. A second call
+// does nothing.
+func (s *Set) Release() {
+	if s == nil || s.released.Swap(true) {
+		return
+	}
+
+	l := s.ledger
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	for _, held := range s.list {
+		held.refs--
+	}
+
+	if l.enabled.Load() {
+		// the next drain folds what the set counted as a whole
+		return
+	}
+
+	// nothing is counted while the ledger is off, so nothing waits for a fold
+	s.gone.Store(true)
+	delete(l.sets, s)
+	l.pruneUnheld(s)
+}
+
+// pruneUnheld drops the slots of a released set that nobody holds and that hold no count.
+func (l *Ledger) pruneUnheld(s *Set) {
+	for _, held := range s.list {
+		if held.refs == 0 && held.count.Load() == 0 {
+			delete(l.slots, held.key)
+		}
+	}
+}
+
+// Len is the number of flags of the set.
+func (s *Set) Len() int {
+	if s == nil {
+		return 0
+	}
+
+	return len(s.list)
+}
+
+// Holds reports whether the set holds the flag.
+func (s *Set) Holds(flag string) bool {
+	if s == nil {
+		return false
+	}
+
+	_, ok := s.slots[flag]
+
+	return ok
+}
+
+// Count counts one answer that held the flag. It reports whether the set holds the flag: false for a flag that is not
+// one (a missing flag is not usage).
+func (s *Set) Count(flag string) bool {
+	if s == nil {
+		return false
+	}
+
+	held, ok := s.slots[flag]
+	if !ok {
+		return false
+	}
+
+	if s.ledger.enabled.Load() {
+		s.hit(held, s.ledger.now().UnixNano())
+	}
+
+	return true
+}
+
+// CountList counts one answer that held the listed flags, each once whatever the number of times the list names it;
+// the names that are not flags of the set are left out. An empty list is the whole set (see [Set.CountAll]): it is what
+// a request that names no flag asks for.
+func (s *Set) CountList(flags []string) {
+	if s == nil || !s.ledger.enabled.Load() {
+		return
+	}
+
+	if len(flags) == 0 {
+		s.CountAll()
+
+		return
+	}
+
+	now := s.ledger.now().UnixNano()
+
+	var stack [listSeen]*slot
+
+	seen := stack[:0]
+
+	var spill map[*slot]struct{}
+
+	for _, flag := range flags {
+		held, ok := s.slots[flag]
+		if !ok {
+			continue
+		}
+
+		if spill != nil {
+			if _, dup := spill[held]; dup {
+				continue
+			}
+
+			spill[held] = struct{}{}
+		} else {
+			if slices.Contains(seen, held) {
+				continue
+			}
+
+			if len(seen) == cap(seen) {
+				spill = make(map[*slot]struct{}, 2*len(seen))
+				for _, earlier := range seen {
+					spill[earlier] = struct{}{}
+				}
+
+				spill[held] = struct{}{}
+			} else {
+				seen = append(seen, held)
+			}
+		}
+
+		s.hit(held, now)
+	}
+}
+
+// CountAll counts one answer that held every flag of the set: one add, whatever the number of flags.
+func (s *Set) CountAll() {
+	if s == nil || !s.ledger.enabled.Load() {
+		return
+	}
+
+	s.allLast.Store(s.ledger.now().UnixNano())
+	s.all.Add(1)
+
+	// a drain made the last fold of the set before this add: the count goes to the flags now
+	if s.gone.Load() {
+		s.ledger.foldLate(s)
+	}
+}
+
+// hit adds one answer to the counter of a flag.
+func (s *Set) hit(held *slot, now int64) {
+	held.count.Add(1)
+	held.last.Store(now)
+
+	if held.pruned.Load() {
+		s.ledger.revive(held)
+	}
+}
+
+// revive puts a slot back in the table after a drain took it out while a request still counted on it.
+func (l *Ledger) revive(held *slot) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.reviveLocked(held)
+}
+
+func (l *Ledger) reviveLocked(held *slot) {
+	if held.pruned.Load() {
+		if _, ok := l.slots[held.key]; !ok {
+			l.slots[held.key] = held
+		}
+
+		held.pruned.Store(false)
+	}
+
+	held.idle = false
+}
+
+// foldLate adds what a set counted as a whole after its last fold to the flags of the set.
+func (l *Ledger) foldLate(s *Set) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.fold(s)
+}
+
+// fold adds the count of whole answers of the set to every flag of it, and starts that count again. The ledger lock
+// is held.
+func (l *Ledger) fold(s *Set) {
+	n := s.all.Swap(0)
+	if n == 0 {
+		return
+	}
+
+	last := s.allLast.Load()
+
+	for _, held := range s.list {
+		held.count.Add(n)
+
+		if held.last.Load() < last {
+			held.last.Store(last)
+		}
+
+		l.reviveLocked(held)
+	}
+}
+
+// Record is the use of one flag in one window.
+type Record struct {
+	Last    time.Time
+	Start   time.Time
+	FlagSet string
+	Key     string
+	Count   int64
+}
+
+// Event is the usage record for the exporters: the window of the record ends at end.
+func (r Record) Event(end time.Time) *exporter.UsageEvent {
+	return exporter.NewUsageEvent(r.FlagSet, r.Key, r.Count, r.Last, r.Start, end)
+}
+
+// Drain ends the window at end: it returns one record for every flag that was used since the last drain, sorted by
+// flag set and key, and starts every counter again from zero (an atomic swap: an answer counted while the drain runs is
+// in this window or in the next, never in both and never in none). A record whose export was refused is given back with
+// [Ledger.Defer].
+func (l *Ledger) Drain(end time.Time) []Record {
+	if l == nil {
+		return nil
+	}
+
+	end = end.UTC()
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.drains.Add(1)
+
+	for set := range l.sets {
+		l.fold(set)
+
+		if set.released.Load() {
+			// a request that holds the set after this adds to all, then sees gone and folds the rest itself
+			set.gone.Store(true)
+			l.fold(set)
+			delete(l.sets, set)
+		}
+	}
+
+	start := l.windowStart
+	l.windowStart = end
+
+	var out []Record
+
+	for key, held := range l.slots {
+		count := held.count.Swap(0)
+		if count == 0 {
+			l.retire(key, held)
+
+			continue
+		}
+
+		held.idle = false
+
+		from := start
+		if !held.since.IsZero() && held.since.Before(from) {
+			from = held.since
+		}
+
+		held.since = time.Time{}
+
+		out = append(out, Record{
+			FlagSet: key.set, Key: key.flag, Count: count, Last: time.Unix(0, held.last.Load()).UTC(), Start: from,
+		})
+	}
+
+	slices.SortFunc(out, func(a, b Record) int {
+		return cmp.Or(cmp.Compare(a.FlagSet, b.FlagSet), cmp.Compare(a.Key, b.Key))
+	})
+
+	return out
+}
+
+// retire drops the slot of a flag that no set holds and that was not used for a whole window. The window of grace
+// lets a request that began before the reload finish counting on it.
+func (l *Ledger) retire(key slotKey, held *slot) {
+	if held.refs > 0 {
+		return
+	}
+
+	if !held.idle {
+		held.idle = true
+
+		return
+	}
+
+	held.pruned.Store(true)
+
+	// an answer that was counted after the check above keeps the slot
+	if held.count.Load() != 0 {
+		held.pruned.Store(false)
+
+		return
+	}
+
+	delete(l.slots, key)
+}
+
+// Defer gives the record of a refused export back: its count is carried into the next window, and so is the start of
+// its window. The memory is the one of the flag, no matter how many windows are refused.
+func (l *Ledger) Defer(rec Record) {
+	if l == nil {
+		return
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	key := slotKey{set: rec.FlagSet, flag: rec.Key}
+
+	held, ok := l.slots[key]
+	if !ok {
+		held = &slot{key: key}
+		l.slots[key] = held
+	}
+
+	held.count.Add(rec.Count)
+
+	if held.last.Load() < rec.Last.UnixNano() {
+		held.last.Store(rec.Last.UnixNano())
+	}
+
+	if held.since.IsZero() || rec.Start.Before(held.since) {
+		held.since = rec.Start
+	}
+
+	l.reviveLocked(held)
+	l.deferred.Add(1)
+}
+
+// Queued counts n records that the exporters took.
+func (l *Ledger) Queued(n int) {
+	if l != nil && n > 0 {
+		l.queued.Add(int64(n))
+	}
+}
+
+// Stats is a snapshot of the ledger.
+type Stats struct {
+	// Flags is the number of flags the ledger keeps a counter for: the flags of the live flag sets, and the removed
+	// ones whose count is not drained yet.
+	Flags int
+	// Pending is the number of flags that hold a count the next drain will report.
+	Pending int
+	// Drains is the number of windows that ended.
+	Drains int64
+	// Queued is the number of records that the exporters took, and Deferred the number that they refused (their
+	// counts were carried into the next window).
+	Queued   int64
+	Deferred int64
+	// Enabled is true while an exporter takes usage records.
+	Enabled bool
+}
+
+// Stats returns a snapshot of the ledger.
+func (l *Ledger) Stats() Stats {
+	if l == nil {
+		return Stats{}
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	// the answers of whole sets that are not folded yet are pending too
+	for set := range l.sets {
+		l.fold(set)
+	}
+
+	out := Stats{
+		Flags:    len(l.slots),
+		Drains:   l.drains.Load(),
+		Queued:   l.queued.Load(),
+		Deferred: l.deferred.Load(),
+		Enabled:  l.enabled.Load(),
+	}
+
+	for _, held := range l.slots {
+		if held.count.Load() > 0 {
+			out.Pending++
+		}
+	}
+
+	return out
+}

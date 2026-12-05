@@ -36,6 +36,9 @@ const (
 	EventTypeFeature = "feature"
 	// EventTypeTracking is the type of the events a provider tracks (OpenFeature Tracking API).
 	EventTypeTracking = "tracking"
+	// EventTypeUsage is the type of the aggregated usage records of the flags: one record per flag used in a window,
+	// see [exporter.UsageEvent].
+	EventTypeUsage = "usage"
 )
 
 // Defaults of the exporters. They are the ones of version 1, a test checks them against it.
@@ -52,12 +55,20 @@ const (
 	// leading fields of the feature defaults.
 	defaultTrackingLogFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", event=\"{{ .Key}}\""
 	defaultTrackingCSV       = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}\n"
+
+	// The defaults of a usage exporter: the fields a usage record has.
+	defaultUsageLogFormat = "[{{ .FormattedDate}}] flagSet=\"{{ .FlagSet}}\", flag=\"{{ .Key}}\", count={{ .Count}}, " +
+		"lastUsed=\"{{ .LastUsed}}\""
+	defaultUsageCSV = "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};{{ .LastUsed}};{{ .WindowStart}};{{ .WindowEnd}}\n"
 )
 
 // defaultCSVFor is the default CSV template of an exporter of that event type.
 func defaultCSVFor(eventType string) string {
-	if eventType == EventTypeTracking {
+	switch eventType {
+	case EventTypeTracking:
 		return defaultTrackingCSV
+	case EventTypeUsage:
+		return defaultUsageCSV
 	}
 
 	return defaultCSV
@@ -65,8 +76,11 @@ func defaultCSVFor(eventType string) string {
 
 // defaultLogFormatFor is the default log template of an exporter of that event type.
 func defaultLogFormatFor(eventType string) string {
-	if eventType == EventTypeTracking {
+	switch eventType {
+	case EventTypeTracking:
 		return defaultTrackingLogFormat
+	case EventTypeUsage:
+		return defaultUsageLogFormat
 	}
 
 	return defaultLogFormat
@@ -93,8 +107,8 @@ type ExporterDef struct {
 	Name string
 	// Kind is the kind of the exporter.
 	Kind string
-	// EventType is the type of the events the exporter takes: [EventTypeFeature] (also when empty) or
-	// [EventTypeTracking].
+	// EventType is the type of the events the exporter takes: [EventTypeFeature] (also when empty),
+	// [EventTypeTracking] or [EventTypeUsage].
 	EventType string
 	// Identity changes when anything that affects the exporter changes: its settings, its secrets and the
 	// connection it uses. An exporter whose identity did not change is kept by a reload.
@@ -135,8 +149,15 @@ func (b Builder) Exporters(ctx context.Context, specs Specs) ([]ExporterDef, err
 func (b Builder) exporter(
 	ctx context.Context, name string, exp *bootstrap.Exporter, conns map[string]bootstrap.Connection,
 ) (ExporterDef, error) {
-	if exp.EventType != "" && exp.EventType != EventTypeFeature && exp.EventType != EventTypeTracking {
+	if exp.EventType != "" && exp.EventType != EventTypeFeature &&
+		exp.EventType != EventTypeTracking && exp.EventType != EventTypeUsage {
 		return ExporterDef{}, fmt.Errorf("%w: eventType %q", ErrUnsupportedEventType, exp.EventType)
+	}
+
+	// the OpenTelemetry exporter makes one span of each evaluation: it has nothing to make of a count
+	if exp.EventType == EventTypeUsage && exp.Kind == bootstrap.ExporterOTel {
+		return ExporterDef{}, fmt.Errorf("%w: eventType %q is not taken by the %s exporter",
+			ErrUnsupportedEventType, exp.EventType, exp.Kind)
 	}
 
 	err := checkTemplate("csvTemplate", exp.CsvTemplate, exp.EventType)

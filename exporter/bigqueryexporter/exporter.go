@@ -26,6 +26,7 @@ const (
 
 	featureEventType  = "feature"
 	trackingEventType = "tracking"
+	usageEventType    = "usage"
 
 	// maxRowsPerInsert bounds the number of rows sent in a single streaming
 	// insert request. BigQuery limits a streaming insert to 50,000 rows (and
@@ -47,6 +48,11 @@ const (
 	colMetadata          = "metadata"
 	colTrackingDetails   = "tracking_details"
 	colEvaluationContext = "evaluation_context"
+	colFlagSet           = "flag_set"
+	colCount             = "count"
+	colLastUsed          = "last_used"
+	colWindowStart       = "window_start"
+	colWindowEnd         = "window_end"
 )
 
 var _ exporter.Exporter = &Exporter{}
@@ -210,6 +216,8 @@ func buildRow(event exporter.ExportableEvent) (rowSaver, string, error) {
 		row, err := trackingEventRow(evt)
 
 		return row, trackingEventType, err
+	case *exporter.UsageEvent:
+		return usageEventRow(evt), usageEventType, nil
 	default:
 		return rowSaver{}, "", nil
 	}
@@ -223,6 +231,8 @@ func schemaForEventType(eventType string) bigquery.Schema {
 		return featureEventSchema()
 	case trackingEventType:
 		return trackingEventSchema()
+	case usageEventType:
+		return usageEventSchema()
 	default:
 		return nil
 	}
@@ -314,6 +324,23 @@ func trackingEventRow(event *exporter.TrackingEvent) (rowSaver, error) {
 	}, nil
 }
 
+// usageEventRow is the row of a usage record: the instants are TIMESTAMP values in UTC.
+func usageEventRow(event *exporter.UsageEvent) rowSaver {
+	return rowSaver{
+		values: map[string]bigquery.Value{
+			colKind:         event.Kind,
+			colFlagSet:      event.FlagSet,
+			colKey:          event.Key,
+			colCount:        event.Count,
+			colLastUsed:     event.LastUsed,
+			colWindowStart:  event.WindowStart,
+			colWindowEnd:    event.WindowEnd,
+			colCreationDate: event.CreationDate,
+		},
+		insertID: insertID(event),
+	}
+}
+
 func jsonString(value any) (string, error) {
 	b, err := jsonv2.Marshal(value, jsonkit.Wire())
 	if err != nil {
@@ -348,6 +375,19 @@ func trackingEventSchema() bigquery.Schema {
 		{Name: colKey, Type: bigquery.StringFieldType},
 		{Name: colTrackingDetails, Type: bigquery.JSONFieldType},
 		{Name: colEvaluationContext, Type: bigquery.JSONFieldType},
+	}
+}
+
+func usageEventSchema() bigquery.Schema {
+	return bigquery.Schema{
+		{Name: colKind, Type: bigquery.StringFieldType},
+		{Name: colFlagSet, Type: bigquery.StringFieldType},
+		{Name: colKey, Type: bigquery.StringFieldType},
+		{Name: colCount, Type: bigquery.IntegerFieldType},
+		{Name: colLastUsed, Type: bigquery.TimestampFieldType},
+		{Name: colWindowStart, Type: bigquery.TimestampFieldType},
+		{Name: colWindowEnd, Type: bigquery.TimestampFieldType},
+		{Name: colCreationDate, Type: bigquery.IntegerFieldType},
 	}
 }
 
