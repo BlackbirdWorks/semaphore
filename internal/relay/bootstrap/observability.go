@@ -42,5 +42,5 @@ type Tracing struct {
 	// SpanAttributes are what the evaluation spans carry besides their own attributes: request headers
 	// (http.request.header.<lowercase name>) and keys of the flag metadata (flagEvaluation.metadata.<key>). A flag
 	// can add its own entries to these. Read when the relay starts.
-	SpanAttributes spanattr.AttributeLists `json:"spanAttributes,omitzero" validate:"-" yaml:"spanAttributes,omitempty"`
+	SpanAttributes spanattr.AttributeLists `json:"spanAttributes,omitzero" yaml:"spanAttributes,omitempty"`
 }
