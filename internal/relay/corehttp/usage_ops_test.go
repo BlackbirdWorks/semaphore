@@ -1,0 +1,329 @@
+package corehttp_test
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
+	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
+)
+
+// The paths of the usage routes of the ops port, for the flag set of the rig.
+const (
+	opsUsageFlags  = "/admin/v1/usage/" + setName + "/flags"
+	opsUsageFlag   = opsUsageFlags + "/flag-0"
+	opsUsageLast   = "/admin/v1/usage/" + setName + "/last-used"
+	opsUsageUnused = "/admin/v1/usage/" + setName + "/unused"
+	opsUsageWindow = "?from=2026-12-09T09:00:00Z&to=2026-12-09T11:00:00Z"
+	opsUsagePrefix = "ops"
+)
+
+func opsUsageStore(tb testing.TB) *valkeyfake.Store {
+	tb.Helper()
+
+	store := valkeyfake.Start(tb, usageEpoch)
+
+	exp := &valkeyexporter.Exporter{
+		Dial: func() (valkey.Client, error) {
+			return valkey.NewClient(valkey.ClientOption{
+				InitAddress: []string{store.Addr()}, DisableCache: true, DisableRetry: true, ForceSingleClient: true,
+			})
+		},
+		KeyPrefix: opsUsagePrefix, HourlyRetention: valkeyexporter.DefaultHourlyRetention,
+		DailyRetention: valkeyexporter.DefaultDailyRetention, Now: usageEpoch,
+	}
+
+	tb.Cleanup(func() { assert.NoError(tb, exp.Close()) })
+
+	record := func(flag string, count int64, used time.Time) exporter.ExportableEvent {
+		return exporter.NewUsageEvent(setName, flag, count, used, used.Add(-time.Minute), used)
+	}
+
+	hour := usageEpoch().Add(-time.Hour)
+
+	require.NoError(tb, exp.Export(tb.Context(), []exporter.ExportableEvent{
+		record("flag-0", 5, hour),
+		record("flag-1", 3, hour.Add(30*time.Minute)),
+		record("flag-0", 2, hour.Add(time.Hour-time.Second)),
+	}))
+
+	return store
+}
+
+// opsUsageRig is a relay on the real chain with a valkey usage exporter that writes to the store; with no store the
+// relay has no such exporter.
+func opsUsageRig(tb testing.TB, address string) *v2 {
+	tb.Helper()
+
+	opts := &v2Options{flags: loadtest.ManyFlagsYAML(3)}
+
+	if address != "" {
+		opts.connections = "  usagestore: {type: valkey, addresses: [\"" + address + "\"], forceSingleClient: true," +
+			" timeouts: {connect: 1s}}\n"
+		opts.usage = &usageOptions{
+			now: usageEpoch,
+			more: "  valkeyusage: {kind: valkey, connection: usagestore, eventType: usage, keyPrefix: " +
+				opsUsagePrefix + "}\n",
+		}
+	}
+
+	return buildV2(tb, opts, nil)
+}
+
+// opsGet reads a path of the ops port with the admin key; "" sends no key.
+func opsGet(tb testing.TB, base, path, key string) (int, string) {
+	tb.Helper()
+
+	headers := http.Header{}
+	if key != "" {
+		headers = keyHeader(key)
+	}
+
+	status, _, body := do(tb, http.MethodGet, base+path, "", headers)
+
+	return status, string(body)
+}
+
+// TestUsageOps_Answers pins the JSON of every route through the real chain: the server, the admin key, the reader the
+// core makes from the exporter entry, and a store written by the real exporter.
+func TestUsageOps_Answers(t *testing.T) {
+	t.Parallel()
+
+	rig := opsUsageRig(t, opsUsageStore(t).Addr())
+
+	tests := []struct {
+		name       string
+		path       string
+		want       string
+		wantStatus int
+	}{
+		{
+			name: "totals of every flag with a series", path: opsUsageFlags + opsUsageWindow + "&granularity=hour",
+			wantStatus: http.StatusOK,
+			want: `{"period":{"from":"2026-12-09T09:00:00Z","to":"2026-12-09T11:00:00Z"},` +
+				`"counts":{"flag-0":7,"flag-1":3},` +
+				`"series":{"period":{"from":"2026-12-09T09:00:00Z","to":"2026-12-09T11:00:00Z"},` +
+				`"flags":{"flag-0":[{"start":"2026-12-09T09:00:00Z","count":7},{"start":"2026-12-09T10:00:00Z","count":0}],` +
+				`"flag-1":[{"start":"2026-12-09T09:00:00Z","count":3},{"start":"2026-12-09T10:00:00Z","count":0}]},` +
+				`"granularity":"hour","partial":false},` +
+				`"flagSet":"tenant","exporter":"valkeyusage","resolution":"hour","partial":false}`,
+		},
+		{
+			name: "totals of named flags", path: opsUsageFlags + opsUsageWindow + "&keys=flag-1&keys=flag-2",
+			wantStatus: http.StatusOK,
+			want: `{"period":{"from":"2026-12-09T09:00:00Z","to":"2026-12-09T11:00:00Z"},` +
+				`"counts":{"flag-1":3},"flagSet":"tenant","exporter":"valkeyusage",` +
+				`"resolution":"hour","partial":false}`,
+		},
+		{
+			name: "one flag", path: opsUsageFlag + opsUsageWindow, wantStatus: http.StatusOK,
+			want: `{"period":{"from":"2026-12-09T09:00:00Z","to":"2026-12-09T11:00:00Z"},` +
+				`"counts":{"flag-0":7},"flagSet":"tenant","exporter":"valkeyusage","resolution":"hour","partial":false}`,
+		},
+		{
+			name: "last use", path: opsUsageLast + "?keys=flag-0&keys=flag-2", wantStatus: http.StatusOK,
+			want: `{"lastUsed":{"flag-0":"2026-12-09T09:59:59Z"},"flagSet":"tenant","exporter":"valkeyusage"}`,
+		},
+		{
+			name: "unused", path: opsUsageUnused + "?since=2026-12-09T10:00:00Z", wantStatus: http.StatusOK,
+			want: `{"since":"2026-12-09T10:00:00Z","flagSet":"tenant","exporter":"valkeyusage","flags":[` +
+				`{"flag":"flag-2","neverUsed":true},{"lastUsed":"2026-12-09T09:30:00Z","flag":"flag-1"},` +
+				`{"lastUsed":"2026-12-09T09:59:59Z","flag":"flag-0"}]}`,
+		},
+		{name: "no from", path: opsUsageFlags, wantStatus: http.StatusBadRequest},
+		{
+			name:       "bad granularity",
+			path:       opsUsageFlags + opsUsageWindow + "&granularity=week",
+			wantStatus: http.StatusBadRequest,
+		},
+		{name: "bad instant", path: opsUsageUnused + "?since=yesterday", wantStatus: http.StatusBadRequest},
+		{name: "from after to", path: opsUsageFlags + "?from=2026-12-09T11:00:00Z&to=2026-12-09T09:00:00Z",
+			wantStatus: http.StatusBadRequest},
+		{name: "unknown exporter", path: opsUsageLast + "?exporter=nope", wantStatus: http.StatusNotFound},
+		{
+			name: "unknown flag set", path: "/admin/v1/usage/nope/unused?since=2026-12-09T10:00:00Z",
+			wantStatus: http.StatusNotFound,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			status, body := opsGet(t, rig.opsURL, tt.path, adminKey)
+			assert.Equal(t, tt.wantStatus, status, body)
+
+			if tt.want != "" {
+				assert.JSONEq(t, tt.want, body)
+			}
+		})
+	}
+}
+
+// TestUsageOps_Refusals: the usage routes refuse a missing or a wrong key exactly like the other admin routes, a
+// flag-set key is no admin key, and the main port does not serve them at all.
+func TestUsageOps_Refusals(t *testing.T) {
+	t.Parallel()
+
+	rig := opsUsageRig(t, opsUsageStore(t).Addr())
+
+	paths := []string{
+		opsUsageFlags + opsUsageWindow,
+		opsUsageFlag + opsUsageWindow,
+		opsUsageLast,
+		opsUsageUnused + "?since=2026-12-09",
+	}
+
+	for _, key := range []string{"", "no-such-key", tenantKey} {
+		refStatus, refHeader, refBody := do(t, http.MethodPost, rig.opsURL+pathRefresh, "", keyHeader(key))
+		require.Equal(t, http.StatusUnauthorized, refStatus)
+
+		for _, path := range paths {
+			headers := http.Header{}
+			if key != "" {
+				headers = keyHeader(key)
+			}
+
+			status, header, body := do(t, http.MethodGet, rig.opsURL+path, "", headers)
+			assert.Equal(t, refStatus, status, "%q %s", key, path)
+			assert.Equal(t, refHeader.Get("WWW-Authenticate"), header.Get("WWW-Authenticate"), "%q %s", key, path)
+			assert.JSONEq(t, string(refBody), string(body), "%q %s", key, path)
+		}
+	}
+
+	for _, path := range paths {
+		for _, key := range []string{adminKey, tenantKey, ""} {
+			status, _ := opsGet(t, rig.url, path, key)
+			assert.Equal(t, http.StatusNotFound, status, "main port %s", path)
+		}
+	}
+}
+
+// TestUsageOps_NoStoreAndDown: a relay with no exporter that writes usage to a store answers 404 and a store that does
+// not answer is a 503 whose body names no address.
+func TestUsageOps_NoStoreAndDown(t *testing.T) {
+	t.Parallel()
+
+	// an address that nothing listens on: the port of a listener that is closed
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	gone := listener.Addr().String()
+	require.NoError(t, listener.Close())
+
+	tests := []struct {
+		name       string
+		rig        *v2
+		path       string
+		wantStatus int
+	}{
+		{name: "no exporter", rig: opsUsageRig(t, ""), path: opsUsageLast, wantStatus: http.StatusNotFound},
+		{name: "store down", rig: opsUsageRig(t, gone), path: opsUsageLast, wantStatus: http.StatusServiceUnavailable},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			status, body := opsGet(t, tt.rig.opsURL, tt.path, adminKey)
+			assert.Equal(t, tt.wantStatus, status, body)
+			assert.NotContains(t, body, "127.0.0.1")
+		})
+	}
+}
+
+// TestUsageOps_ReloadDuringReads: a reload that replaces the exporter closes its reader while reads are in
+// flight. Every read answers 200 or 503, and after the reload the new entry answers.
+func TestUsageOps_ReloadDuringReads(t *testing.T) {
+	t.Parallel()
+
+	rig := opsUsageRig(t, opsUsageStore(t).Addr())
+
+	const readers = 4
+
+	stop := make(chan struct{})
+	statuses := make(chan int, 1<<12)
+
+	var group sync.WaitGroup
+
+	for range readers {
+		group.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+
+				status, err := readStatus(t.Context(), rig.opsURL+opsUsageFlags+opsUsageWindow)
+				if !assert.NoError(t, err) {
+					return
+				}
+
+				select {
+				case statuses <- status:
+				default:
+				}
+			}
+		})
+	}
+
+	// the same bootstrap file with another prefix: the exporter entry changes, so the reload replaces it (the core
+	// applies only the admin keys live, so the runtime of the exporters is reloaded as the tests of events do)
+	cfg, err := bootstrap.Parse(
+		[]byte(strings.Replace(rig.base, "keyPrefix: "+opsUsagePrefix, "keyPrefix: other", 1)), nil,
+		bootstrap.LoadOptions{})
+	require.NoError(t, err)
+
+	report, err := rig.core.UsageReaders().Reload(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	assert.NotEmpty(t, report.Exporters.Replaced)
+
+	// the new entry reads the new prefix: it holds no counts
+	require.Eventually(t, func() bool {
+		status, body := opsGet(t, rig.opsURL, opsUsageFlags+opsUsageWindow, adminKey)
+
+		return status == http.StatusOK && strings.Contains(body, `"counts":{}`)
+	}, waitBound, time.Millisecond)
+
+	close(stop)
+	group.Wait()
+	close(statuses)
+
+	for status := range statuses {
+		assert.Contains(t, []int{http.StatusOK, http.StatusServiceUnavailable}, status)
+	}
+}
+
+// readStatus is the status of an admin read; it is safe to call off the test goroutine.
+func readStatus(ctx context.Context, url string) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return 0, fmt.Errorf("building the read: %w", err)
+	}
+
+	req.Header.Set(xAPIKey, adminKey)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("reading: %w", err)
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	return resp.StatusCode, nil
+}

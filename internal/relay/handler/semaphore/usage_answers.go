@@ -22,7 +22,7 @@ type UsageUnusedInput struct {
 type UsageUnusedFlag struct {
 	LastUsed  *time.Time `json:"lastUsed,omitempty"`
 	Flag      string     `json:"flag"`
-	NeverUsed bool       `json:"neverUsed,omitempty"`
+	NeverUsed bool       `json:"neverUsed,omitzero"`
 }
 
 // UsageUnused is a page of the flags not used since an instant.
@@ -31,7 +31,7 @@ type UsageUnused struct {
 	FlagSet  string            `json:"flagSet"`
 	Exporter string            `json:"exporter"`
 	Flags    []UsageUnusedFlag `json:"flags"`
-	Next     int               `json:"next,omitempty"`
+	Next     int               `json:"next,omitzero"`
 }
 
 // UsageUnusedOutput is the response of the unused flags.

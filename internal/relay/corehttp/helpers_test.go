@@ -617,7 +617,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
-		Usage: core.Usage(),
+		Usage: core.Usage(), UsageStore: core.UsageReaders(),
 	}, serverOpts...)
 	require.NoError(tb, err)
 
