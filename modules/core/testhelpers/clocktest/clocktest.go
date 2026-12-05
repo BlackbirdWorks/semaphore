@@ -34,20 +34,20 @@ func Freeze() {
 	clock.Pin(func() time.Time { return instant }, func() time.Time { return instant })
 }
 
-// FreezeStepping pins clock.Now to a deterministic stepping clock: the first call returns Instant, and
-// every following call returns a time that is step later than the previous one (strictly increasing
-// and safe for concurrent use, with no relation to the real time). It is for the packages whose tests
-// assert that a date advances (a cache refresh after a poll or a forced refresh). Call it from TestMain
-// only, before m.Run, and never reassign the clock afterwards.
+// FreezeStepping pins the clock to a deterministic stepping clock: the first read returns Instant, and
+// every following read returns a time that is step later than the previous one (strictly increasing
+// and safe for concurrent use, with no relation to the real time). The two readings (clock.Now and clock.Mono,
+// clock.Start and clock.Since) share one counter, so a read of either one moves both: a test that steps time by
+// reading clock.Now moves a component that runs on clock.Mono (a breaker cool-down, a gate, a limiter window) as
+// much. It is for the packages whose tests assert that a date advances (a cache refresh after a poll or a forced
+// refresh). Call it from TestMain only, before m.Run, and never reassign the clock afterwards.
 func FreezeStepping(step time.Duration) {
-	var dates, elapsed atomic.Int64
+	var reads atomic.Int64
 
 	instant := Instant()
+	next := func() time.Time { return instant.Add(time.Duration(reads.Add(1)-1) * step) }
 
-	clock.Pin(
-		func() time.Time { return instant.Add(time.Duration(dates.Add(1)-1) * step) },
-		func() time.Time { return instant.Add(time.Duration(elapsed.Add(1)-1) * step) },
-	)
+	clock.Pin(next, next)
 }
 
 // Control drives the two readings of the clock apart, for [Isolated]: a step of the system clock moves the dates and
