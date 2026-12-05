@@ -43,6 +43,9 @@ type FlagSetCapabilities struct {
 	Values ValueEncoder
 	// Ordered is set for a flag set that evaluates in key order, see [OrderedEvaluator].
 	Ordered OrderedEvaluator
+	// Counters is set for a flag set that counts its evaluations on series resolved when the flag set was built, see
+	// [FlagCounter].
+	Counters FlagCounter
 }
 
 // NoFlagSetCapabilities is the default of the method Capabilities of [FlagSet]: a flag set that has no optional

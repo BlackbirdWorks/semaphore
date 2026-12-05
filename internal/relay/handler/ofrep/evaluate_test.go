@@ -496,13 +496,13 @@ func Test_Evaluate_FlagEvaluationMetric(t *testing.T) {
 		},
 		{
 			name:     "should not count a request that is not evaluated",
-			flagKeys: []string{numberFlag, "unknown-flag"},
+			flagKeys: []string{numberFlag, unknownFlag},
 			bodyFile: testdataDir + ofrepInvalidContextJSON,
 			want:     "",
 		},
 		{
 			name:      "should not count a request that ended",
-			flagKeys:  []string{numberFlag, "unknown-flag"},
+			flagKeys:  []string{numberFlag, unknownFlag},
 			bodyFile:  testdataDir + ofrepValidRequestJSON,
 			cancelled: true,
 			want:      "",
