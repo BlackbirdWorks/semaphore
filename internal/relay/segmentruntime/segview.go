@@ -103,6 +103,16 @@ func durationOr(p *bootstrap.Duration) time.Duration {
 	return time.Duration(*p)
 }
 
+// durationOver is the duration that text spells, or fallback when it is empty (the definition was validated).
+func durationOver(text string, fallback time.Duration) time.Duration {
+	parsed, err := time.ParseDuration(text)
+	if err != nil {
+		return fallback
+	}
+
+	return parsed
+}
+
 func intOr(p *int) int {
 	if p == nil {
 		return 0
@@ -211,13 +221,8 @@ func (e *Env) tuning(lru *flagspec.SegmentLRU) resolver.SegmentOptions {
 		out.NoCache = false
 	}
 
-	if ttl, err := time.ParseDuration(lru.TTL); err == nil {
-		out.TTL = ttl
-	}
-
-	if ttl, err := time.ParseDuration(lru.NegativeTTL); err == nil {
-		out.NegativeTTL = ttl
-	}
+	out.TTL = durationOver(lru.TTL, out.TTL)
+	out.NegativeTTL = durationOver(lru.NegativeTTL, out.NegativeTTL)
 
 	if lru.MaxEntries > 0 {
 		out.MaxEntries = lru.MaxEntries

@@ -117,7 +117,7 @@ func switchSegmentsLRU(root *jsonschema.Schema) {
 	*prop = jsonschema.Schema{
 		Description: prop.Description,
 		OneOf: []*jsonschema.Schema{
-			{Type: jsonString, Enum: []any{"off", "on"}},
+			{Type: jsonString, Enum: []any{lruOff, lruOn}},
 			{Type: "boolean"},
 			settings,
 		},

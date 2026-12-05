@@ -103,9 +103,9 @@ func (e *FieldError) Error() string
 func (e *KindError) Error() string
 func (e *UnsupportedVersionError) Error() string
 func (e *ValidationError) Error() string
+func (l *SegmentLRU) MarshalJSONTo(enc *"encoding/json/jsontext".Encoder) error
 func (l *SegmentLRU) Overrides() bool
 func (l *SegmentLRU) UnmarshalYAML(node *"gopkg.in/yaml.v3".Node) error
-func (l SegmentLRU) MarshalJSONTo(enc *"encoding/json/jsontext".Encoder) error
 func (t *FlagsTree) CheckEntry(entry *FlagEntry) (FlagCheck, error)
 func (t *FlagsTree) Decode(out any) error
 func (t *FlagsTree) Entries() ([]FlagEntry, bool)

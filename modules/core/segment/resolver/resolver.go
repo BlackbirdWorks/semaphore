@@ -520,17 +520,13 @@ func (r *Resolver) Invalidate(name string) {
 
 // SegmentStatus is the state of one segment of the resolver.
 type SegmentStatus struct {
+	// Version is the segment version that cached answers must match, empty when none was learned.
+	Version string
 	// TTL, NegativeTTL, MaxEntries and Shards are the settings of the cache that the segment runs with.
 	TTL         time.Duration
 	NegativeTTL time.Duration
 	MaxEntries  int
 	Shards      int
-	// CacheOff is true for a segment that has no cache: its Entries stay zero and every lookup goes to the store.
-	CacheOff bool
-	// Version is the segment version that cached answers must match, empty when none was learned.
-	Version string
-	// Breaker is the state of the breaker, BreakerClosed when there is none.
-	Breaker BreakerState
 	// Failures is the number of consecutive failed calls counted by a closed breaker.
 	Failures int
 	// Entries is the number of cached answers.
@@ -539,6 +535,10 @@ type SegmentStatus struct {
 	Joined uint64
 	// NotLoaded is the number of lookups not asked because the segment was recently found not loaded.
 	NotLoaded uint64
+	// Breaker is the state of the breaker, BreakerClosed when there is none.
+	Breaker BreakerState
+	// CacheOff is true for a segment that has no cache: its Entries stay zero and every lookup goes to the store.
+	CacheOff bool
 }
 
 // Status is a snapshot of the resolver.

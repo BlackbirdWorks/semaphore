@@ -627,16 +627,16 @@ func TestSegmentsLRU(t *testing.T) {
 			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
-		{name: "off", lru: "off", wantOff: true},
-		{name: "quoted off", lru: `"off"`, wantOff: true},
-		{name: "false", lru: "false", wantOff: true},
+		{name: "lru off", lru: "off", wantOff: true},
+		{name: "lru quoted off", lru: `"off"`, wantOff: true},
+		{name: "lru false", lru: "false", wantOff: true},
 		{
-			name: "on", lru: "on", wantTTL: bootstrap.DefaultSegmentTTL,
+			name: "lru on", lru: "on", wantTTL: bootstrap.DefaultSegmentTTL,
 			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
 		{
-			name: "true", lru: "true", wantTTL: bootstrap.DefaultSegmentTTL,
+			name: "lru true", lru: "true", wantTTL: bootstrap.DefaultSegmentTTL,
 			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: bootstrap.DefaultSegmentMaxEntries,
 			wantShards: bootstrap.DefaultSegmentShards,
 		},
@@ -646,7 +646,8 @@ func TestSegmentsLRU(t *testing.T) {
 		},
 		{
 			name: "some keys", lru: "{maxEntries: 50}", wantTTL: bootstrap.DefaultSegmentTTL,
-			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: 50, wantShards: bootstrap.DefaultSegmentShards,
+			wantNegative: bootstrap.DefaultSegmentNegativeTTL, wantEntries: 50,
+			wantShards: bootstrap.DefaultSegmentShards,
 		},
 	}
 
@@ -654,7 +655,8 @@ func TestSegmentsLRU(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(segmentsHead+"segments:\n  lru: "+tt.lru+"\n"), nil, options(nil, nil, false))
+			doc := segmentsHead + "segments:\n  lru: " + tt.lru + "\n"
+			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, false))
 			require.NoError(t, err)
 
 			got := cfg.EffectiveLRU()
@@ -683,7 +685,7 @@ func TestSegmentsLRU_Marshal(t *testing.T) {
 		wantYAML string
 		wantJSON string
 	}{
-		{name: "off", lru: bootstrap.SegmentsLRU{Off: true}, wantYAML: "off\n", wantJSON: `"off"`},
+		{name: "lru off", lru: bootstrap.SegmentsLRU{Off: true}, wantYAML: "off\n", wantJSON: `"off"`},
 		{
 			name: "settings", lru: bootstrap.SegmentsLRU{Shards: new(4)},
 			wantYAML: "shards: 4\n", wantJSON: `{"shards":4}`,
@@ -696,7 +698,7 @@ func TestSegmentsLRU_Marshal(t *testing.T) {
 
 			gotYAML, err := yaml.Marshal(tt.lru)
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantYAML, string(gotYAML))
+			assert.YAMLEq(t, tt.wantYAML, string(gotYAML))
 
 			gotJSON, err := jsonv2.Marshal(tt.lru, jsonkit.Wire())
 			require.NoError(t, err)

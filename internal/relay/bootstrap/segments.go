@@ -1,11 +1,10 @@
 package bootstrap
 
 import (
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"time"
-
-	jsonv2 "encoding/json/v2"
 
 	"gopkg.in/yaml.v3"
 
@@ -40,12 +39,18 @@ const (
 type Segments struct {
 	// WaitForStores makes /readyz wait for the first dial outcome (connected or failed) of every segment store that the
 	// served generation needs. Default true. False makes the relay ready as soon as a generation is applied.
-	WaitForStores *bool `json:"waitForStores,omitempty" rule:"-"        yaml:"waitForStores,omitempty"`
+	WaitForStores *bool `json:"waitForStores,omitempty" rule:"-" yaml:"waitForStores,omitempty"`
 	// LRU is the cache of the lookup segments: the settings of every segment, or off for no cache. A segments file
 	// can override it for one segment (see flagspec.SegmentLRU).
-	LRU      SegmentsLRU     `json:"lru,omitzero"            yaml:"lru"`
-	Resolver SegmentResolver `json:"resolver,omitzero"       yaml:"resolver"`
+	LRU      SegmentsLRU     `json:"lru,omitzero" yaml:"lru"`
+	Resolver SegmentResolver `json:"resolver,omitzero" yaml:"resolver"`
 }
+
+// The words of segments.lru, and of the lru of a segment.
+const (
+	lruOff = "off"
+	lruOn  = "on"
+)
 
 // ErrInvalidSegmentsLRU is wrapped by the error of a segments.lru that is neither off nor a mapping.
 var ErrInvalidSegmentsLRU = errors.New("invalid segments.lru: write off, on, true, false or a mapping of settings")
@@ -86,11 +91,11 @@ func (l *SegmentsLRU) UnmarshalYAML(node *yaml.Node) error {
 	switch {
 	case node.Kind != yaml.ScalarNode:
 		return ErrInvalidSegmentsLRU
-	case node.Tag == tagStr && node.Value == "off", node.Tag == tagBool && !boolOf(node):
+	case node.Tag == tagStr && node.Value == lruOff, node.Tag == tagBool && !boolOf(node):
 		*l = SegmentsLRU{Off: true}
 
 		return nil
-	case node.Tag == tagStr && node.Value == "on", node.Tag == tagBool:
+	case node.Tag == tagStr && node.Value == lruOn, node.Tag == tagBool:
 		*l = SegmentsLRU{}
 
 		return nil
@@ -108,7 +113,7 @@ func boolOf(node *yaml.Node) bool {
 // MarshalYAML implements [yaml.Marshaler]: off, or the mapping.
 func (l SegmentsLRU) MarshalYAML() (any, error) {
 	if l.Off {
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tagStr, Value: "off"}, nil
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tagStr, Value: lruOff}, nil
 	}
 
 	var node yaml.Node
@@ -127,7 +132,7 @@ func (l SegmentsLRU) MarshalJSON() ([]byte, error) {
 
 	var err error
 	if l.Off {
-		out, err = jsonv2.Marshal("off", jsonkit.Wire())
+		out, err = jsonv2.Marshal(lruOff, jsonkit.Wire())
 	} else {
 		out, err = jsonv2.Marshal(segmentsLRUFields(l), jsonkit.Wire())
 	}
@@ -168,7 +173,7 @@ type SegmentTuning struct {
 func (s *Segments) applyDefaults() {
 	s.WaitForStores = orDefault(s.WaitForStores, true)
 
-	s.LRU.applyDefaults()
+	applyLRUDefaults(&s.LRU)
 
 	r := &s.Resolver
 	r.CallTimeout = orDefault(r.CallTimeout, Duration(DefaultSegmentCallTimeout))
@@ -186,7 +191,7 @@ func (s *Segments) applyDefaults() {
 	def.NoBreaker = orDefault(def.NoBreaker, false)
 }
 
-func (l *SegmentsLRU) applyDefaults() {
+func applyLRUDefaults(l *SegmentsLRU) {
 	if l.Off {
 		return
 	}

@@ -13,8 +13,10 @@ import (
 )
 
 const (
-	segLRUA = "lru-a"
-	segLRUB = "lru-b"
+	segLRUA  = "lru-a"
+	segLRUB  = "lru-b"
+	lruOff   = "off"
+	lruSmall = "{maxEntries: 1, shards: 1}"
 )
 
 // lruDoc is two lookup segments of one connection (so of one resolver) with the given lru lines.
@@ -45,12 +47,12 @@ func askBoth(t *testing.T, view *segmentruntime.View, source *segmenttest.Memory
 	return source.Calls(segmenttest.OpContains) - before
 }
 
-// askOne looks the id up in one segment and returns how many calls the store got.
-func askOne(t *testing.T, view *segmentruntime.View, source *segmenttest.MemorySource, name, id string) int {
+// askOne looks alice up in one segment and returns how many calls the store got.
+func askOne(t *testing.T, view *segmentruntime.View, source *segmenttest.MemorySource, name string) int {
 	t.Helper()
 
 	before := source.Calls(segmenttest.OpContains)
-	lookups := []segment.Lookup{{Segment: name, ID: id}}
+	lookups := []segment.Lookup{{Segment: name, ID: memberAlice}}
 
 	require.NoError(t, view.Contains(t.Context(), lookups))
 	assert.Equal(t, segment.Member, lookups[0].State)
@@ -80,8 +82,8 @@ func TestEnv_LRUPerSegment(t *testing.T) {
 		wantCallB int
 	}{
 		{name: "both cached by default"},
-		{name: "one segment off, the other cached", lruA: "off", wantCallA: 1},
-		{name: "both off", lruA: "off", lruB: "false", wantCallA: 1, wantCallB: 1},
+		{name: "one segment off, the other cached", lruA: lruOff, wantCallA: 1},
+		{name: "both off", lruA: lruOff, lruB: "false", wantCallA: 1, wantCallB: 1},
 		{name: "on is the top level", lruA: "on", lruB: "true"},
 		{name: "top level off", top: &bootstrap.SegmentsLRU{Off: true}, wantCallA: 1, wantCallB: 1},
 		{
@@ -94,7 +96,7 @@ func TestEnv_LRUPerSegment(t *testing.T) {
 		},
 		{
 			name: "top level settings, a segment off", top: &bootstrap.SegmentsLRU{MaxEntries: &one},
-			lruB: "off", wantCallB: 1,
+			lruB: lruOff, wantCallB: 1,
 		},
 	}
 
@@ -108,10 +110,10 @@ func TestEnv_LRUPerSegment(t *testing.T) {
 				Runtime.FlagSets["a"].Segments.View
 			require.NotNil(t, view)
 
-			assert.Equal(t, 1, askOne(t, view, source, segLRUA, memberAlice))
-			assert.Equal(t, 1, askOne(t, view, source, segLRUB, memberAlice))
-			assert.Equal(t, tt.wantCallA, askOne(t, view, source, segLRUA, memberAlice))
-			assert.Equal(t, tt.wantCallB, askOne(t, view, source, segLRUB, memberAlice))
+			assert.Equal(t, 1, askOne(t, view, source, segLRUA))
+			assert.Equal(t, 1, askOne(t, view, source, segLRUB))
+			assert.Equal(t, tt.wantCallA, askOne(t, view, source, segLRUA))
+			assert.Equal(t, tt.wantCallB, askOne(t, view, source, segLRUB))
 		})
 	}
 }
@@ -126,8 +128,8 @@ func TestEnv_LRUMaxEntries(t *testing.T) {
 		lruB      string
 		wantAgain int // store calls of the look-up of the first id after a second id
 	}{
-		{name: "an entry of its own", lruA: "{maxEntries: 1, shards: 1}", lruB: "{maxEntries: 1, shards: 1}", wantAgain: 1},
-		{name: "one segment small, one large", lruA: "{maxEntries: 1, shards: 1}", wantAgain: 1},
+		{name: "an entry of its own", lruA: lruSmall, lruB: lruSmall, wantAgain: 1},
+		{name: "one segment small, one large", lruA: lruSmall, wantAgain: 1},
 		{name: "default size", wantAgain: 0},
 	}
 
@@ -159,8 +161,11 @@ func TestEnv_LRUReloadRebuildsOneSegment(t *testing.T) {
 	}{
 		{name: "nothing changed", next: lruDoc("{ttl: 1m}", "{ttl: 1m}")},
 		{name: "the first segment's ttl changed", next: lruDoc("{ttl: 2m}", "{ttl: 1m}"), wantCallA: 1},
-		{name: "the second segment's size changed", next: lruDoc("{ttl: 1m}", "{ttl: 1m, maxEntries: 5}"), wantCallB: 1},
-		{name: "the first segment turned off", next: lruDoc("off", "{ttl: 1m}"), wantCallA: 1},
+		{
+			name: "the second segment's size changed",
+			next: lruDoc("{ttl: 1m}", "{ttl: 1m, maxEntries: 5}"), wantCallB: 1,
+		},
+		{name: "the first segment turned off", next: lruDoc(lruOff, "{ttl: 1m}"), wantCallA: 1},
 		{name: "the first segment's lru left out", next: lruDoc("", "{ttl: 1m}"), wantCallA: 1},
 	}
 
@@ -172,14 +177,14 @@ func TestEnv_LRUReloadRebuildsOneSegment(t *testing.T) {
 			builder := viewBuilderWith(t, &segmentruntime.Env{Binder: &memBinder{source: source}})
 
 			first := buildAndCommit(t, builder, viewContent(t, lruDoc("{ttl: 1m}", "{ttl: 1m}")))
-			askOne(t, first.Runtime.FlagSets["a"].Segments.View, source, segLRUA, memberAlice)
-			askOne(t, first.Runtime.FlagSets["a"].Segments.View, source, segLRUB, memberAlice)
+			askOne(t, first.Runtime.FlagSets["a"].Segments.View, source, segLRUA)
+			askOne(t, first.Runtime.FlagSets["a"].Segments.View, source, segLRUB)
 
 			next := buildAndCommit(t, builder, revisionContent(t, 2, tt.next))
 			view := next.Runtime.FlagSets["a"].Segments.View
 
-			assert.Equal(t, tt.wantCallA, askOne(t, view, source, segLRUA, memberAlice))
-			assert.Equal(t, tt.wantCallB, askOne(t, view, source, segLRUB, memberAlice))
+			assert.Equal(t, tt.wantCallA, askOne(t, view, source, segLRUA))
+			assert.Equal(t, tt.wantCallB, askOne(t, view, source, segLRUB))
 		})
 	}
 }

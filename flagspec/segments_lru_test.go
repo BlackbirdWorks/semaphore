@@ -11,23 +11,27 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-const lruHead = segmentsHead + "  - {name: a, connection: audiences, mode: lookup, lru: "
+const (
+	lruHead   = segmentsHead + "  - {name: a, connection: audiences, mode: lookup, lru: "
+	lruWords  = "expected off, on, true, false or a mapping"
+	textFalse = "false"
+)
 
 func TestUnmarshalSegments_LRU(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantLRU     *flagspec.SegmentLRU
 		name        string
 		doc         string
 		wantErrText string
-		wantLRU     *flagspec.SegmentLRU
 	}{
 		{name: "left out", doc: segmentsHead + "  - {name: a, connection: audiences, mode: lookup}\n"},
-		{name: "off", doc: lruHead + "off}\n", wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "quoted off", doc: lruHead + "\"off\"}\n", wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "false", doc: lruHead + "false}\n", wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "on", doc: lruHead + "on}\n", wantLRU: &flagspec.SegmentLRU{}},
-		{name: "true", doc: lruHead + "true}\n", wantLRU: &flagspec.SegmentLRU{}},
+		{name: "lru off", doc: lruHead + "off}\n", wantLRU: &flagspec.SegmentLRU{Off: true}},
+		{name: "lru quoted off", doc: lruHead + "\"off\"}\n", wantLRU: &flagspec.SegmentLRU{Off: true}},
+		{name: "lru false", doc: lruHead + textFalse + "}\n", wantLRU: &flagspec.SegmentLRU{Off: true}},
+		{name: "lru on", doc: lruHead + "on}\n", wantLRU: &flagspec.SegmentLRU{}},
+		{name: "lru true", doc: lruHead + textTrue + "}\n", wantLRU: &flagspec.SegmentLRU{}},
 		{
 			name:    "a partial mapping",
 			doc:     lruHead + "{ttl: 5m, maxEntries: 500}}\n",
@@ -38,10 +42,10 @@ func TestUnmarshalSegments_LRU(t *testing.T) {
 			doc:     lruHead + "{ttl: 5m, negativeTtl: 2s, maxEntries: 500, shards: 4}}\n",
 			wantLRU: &flagspec.SegmentLRU{TTL: "5m", NegativeTTL: "2s", MaxEntries: 500, Shards: 4},
 		},
-		{name: "a word", doc: lruHead + "maybe}\n", wantErrText: "expected off, on, true, false or a mapping"},
-		{name: "a number", doc: lruHead + "3}\n", wantErrText: "expected off, on, true, false or a mapping"},
+		{name: "a word", doc: lruHead + "maybe}\n", wantErrText: lruWords},
+		{name: "a number", doc: lruHead + "3}\n", wantErrText: lruWords},
 		{name: "a list", doc: lruHead + "[a]}\n", wantErrText: "expected a mapping"},
-		{name: "a key that is a word", doc: lruHead + "{maxEntries: lots}}\n", wantErrText: "decode"},
+		{name: "a key that is a word", doc: lruHead + "{maxEntries: lots}}\n", wantErrText: "integer"},
 	}
 
 	for _, tt := range tests {
@@ -70,15 +74,15 @@ func TestUnmarshalSegments_LRUJSON(t *testing.T) {
 		`"mode":"lookup","lru":`
 
 	tests := []struct {
+		wantLRU *flagspec.SegmentLRU
 		name    string
 		lru     string
 		wantErr bool
-		wantLRU *flagspec.SegmentLRU
 	}{
-		{name: "off", lru: `"off"`, wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "false", lru: `false`, wantLRU: &flagspec.SegmentLRU{Off: true}},
-		{name: "true", lru: `true`, wantLRU: &flagspec.SegmentLRU{}},
-		{name: "on", lru: `"on"`, wantLRU: &flagspec.SegmentLRU{}},
+		{name: "lru off", lru: `"off"`, wantLRU: &flagspec.SegmentLRU{Off: true}},
+		{name: "lru false", lru: textFalse, wantLRU: &flagspec.SegmentLRU{Off: true}},
+		{name: "lru true", lru: textTrue, wantLRU: &flagspec.SegmentLRU{}},
+		{name: "lru on", lru: `"on"`, wantLRU: &flagspec.SegmentLRU{}},
 		{name: "a mapping", lru: `{"ttl":"5m","shards":2}`, wantLRU: &flagspec.SegmentLRU{TTL: "5m", Shards: 2}},
 		{name: "a number", lru: `1`, wantErr: true},
 		{name: "another word", lru: `"never"`, wantErr: true},
@@ -112,11 +116,11 @@ func TestSegmentLRU_Overrides(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
 		lru  *flagspec.SegmentLRU
+		name string
 		want bool
 	}{
-		{name: "nil", lru: nil},
+		{name: "nil"},
 		{name: "off", lru: &flagspec.SegmentLRU{Off: true}},
 		{name: "empty", lru: &flagspec.SegmentLRU{}},
 		{name: "ttl", lru: &flagspec.SegmentLRU{TTL: "1s"}, want: true},
@@ -130,6 +134,65 @@ func TestSegmentLRU_Overrides(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, tt.lru.Overrides())
+		})
+	}
+}
+
+func TestValidateSegments_LRU(t *testing.T) {
+	t.Parallel()
+
+	lookup := func(lru *flagspec.SegmentLRU) flagspec.SegmentDefinition {
+		return dynamic(func(s *flagspec.SegmentDefinition) { s.Mode, s.LRU = segLookup, lru })
+	}
+
+	tests := []struct {
+		segment  flagspec.SegmentDefinition
+		name     string
+		wantPath string
+		wantText string
+	}{
+		{name: "off is valid", segment: lookup(&flagspec.SegmentLRU{Off: true})},
+		{name: "a full mapping is valid", segment: lookup(&flagspec.SegmentLRU{
+			TTL: "1h", NegativeTTL: "1s", MaxEntries: 5, Shards: 1000,
+		})},
+		{
+			name: "a negative ttl below zero", segment: lookup(&flagspec.SegmentLRU{NegativeTTL: "-5s"}),
+			wantPath: "segments[0].lru.negativeTtl", wantText: "must be above 0",
+		},
+		{
+			name: "shards below one", segment: lookup(&flagspec.SegmentLRU{Shards: -1}),
+			wantPath: "segments[0].lru.shards", wantText: "must be at least 1",
+		},
+		{
+			name: "an lru on a snapshot segment",
+			segment: dynamic(func(s *flagspec.SegmentDefinition) {
+				s.LRU = &flagspec.SegmentLRU{Off: true}
+			}),
+			wantPath: "segments[0].lru", wantText: "applies to lookup mode only",
+		},
+		{
+			name: "an lru on a static segment",
+			segment: flagspec.SegmentDefinition{
+				Name: segStaticName, Members: []string{"a"}, LRU: &flagspec.SegmentLRU{Off: true},
+			},
+			wantPath: "segments[0].lru", wantText: "is for a dynamic segment",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := flagspec.ValidateSegments(&flagspec.SegmentsDocument{Segments: []flagspec.SegmentDefinition{tt.segment}})
+			if tt.wantPath == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorIs(t, err, flagspec.ErrInvalid)
+			assert.Contains(t, err.Error(), tt.wantPath+": ")
+			assert.Contains(t, err.Error(), tt.wantText)
 		})
 	}
 }

@@ -14,6 +14,7 @@ const (
 	segLookup      = "lookup"
 	segmentsHead   = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
 	segConnection  = "audiences"
+	segStaticName  = "beta"
 	segKeys        = "keys"
 	segObjectA     = "segs-a"
 	segBig         = "big"
@@ -32,7 +33,7 @@ func dynamic(mutate func(*flagspec.SegmentDefinition)) flagspec.SegmentDefinitio
 }
 
 func static(members ...string) flagspec.SegmentDefinition {
-	return flagspec.SegmentDefinition{Name: "beta", Members: append([]string{}, members...)}
+	return flagspec.SegmentDefinition{Name: segStaticName, Members: append([]string{}, members...)}
 }
 
 func TestValidateSegments(t *testing.T) {
@@ -205,38 +206,6 @@ func TestValidateSegments(t *testing.T) {
 			wantText: "must be above 0",
 		},
 		{
-			name: "a negative ttl below zero",
-			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
-				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{NegativeTTL: "-5s"}
-			})},
-			wantPath: "segments[0].lru.negativeTtl",
-			wantText: "must be above 0",
-		},
-		{
-			name: "shards below one",
-			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
-				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{Shards: -1}
-			})},
-			wantPath: "segments[0].lru.shards",
-			wantText: "must be at least 1",
-		},
-		{
-			name: "an lru on a snapshot segment",
-			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
-				s.LRU = &flagspec.SegmentLRU{Off: true}
-			})},
-			wantPath: "segments[0].lru",
-			wantText: "applies to lookup mode only",
-		},
-		{
-			name: "an lru on a static segment",
-			segments: []flagspec.SegmentDefinition{{
-				Name: "beta", Members: []string{"a"}, LRU: &flagspec.SegmentLRU{Off: true},
-			}},
-			wantPath: "segments[0].lru",
-			wantText: "is for a dynamic segment",
-		},
-		{
 			name: "cache entries above the bound",
 			segments: []flagspec.SegmentDefinition{dynamic(func(s *flagspec.SegmentDefinition) {
 				s.Mode, s.LRU = segLookup, &flagspec.SegmentLRU{MaxEntries: flagspec.MaxCacheEntries + 1}
@@ -246,7 +215,7 @@ func TestValidateSegments(t *testing.T) {
 		},
 		{
 			name: "a dynamic field on a static segment", segments: []flagspec.SegmentDefinition{{
-				Name: "beta", Members: []string{"a"}, Mode: segLookup,
+				Name: segStaticName, Members: []string{"a"}, Mode: segLookup,
 			}},
 			wantPath: "segments[0].mode", wantText: "is for a dynamic segment",
 		},

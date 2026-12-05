@@ -160,14 +160,14 @@ func (l *SegmentLRU) UnmarshalYAML(node *yaml.Node) error {
 func lruSwitch(node *yaml.Node) (bool, error) {
 	switch {
 	case node.Tag == tagBool:
-		var on bool
+		var enabled bool
 
-		err := node.Decode(&on)
+		err := node.Decode(&enabled)
 		if err != nil {
 			return false, errLRUSwitch
 		}
 
-		return !on, nil
+		return !enabled, nil
 	case node.Tag == tagStr && node.Value == lruOff:
 		return true, nil
 	case node.Tag == tagStr && node.Value == lruOn:
@@ -178,7 +178,7 @@ func lruSwitch(node *yaml.Node) (bool, error) {
 }
 
 // MarshalJSONTo implements [jsonv2.MarshalerTo]: "off", or the object of the keys that are set.
-func (l SegmentLRU) MarshalJSONTo(enc *jsontext.Encoder) error {
+func (l *SegmentLRU) MarshalJSONTo(enc *jsontext.Encoder) error {
 	if l.Off {
 		return writeTokens(enc, jsontext.String(lruOff))
 	}
@@ -451,7 +451,8 @@ func validateLRU(probs *problems, owner entry, path string, lru *SegmentLRU, mod
 	}
 
 	if mode != SegmentModeLookup {
-		probs.addf(owner, CodeInvalidValue, path, "applies to lookup mode only: a snapshot segment holds its set in memory")
+		probs.addf(owner, CodeInvalidValue, path,
+			"applies to lookup mode only: a snapshot segment holds its set in memory")
 	}
 
 	if lru.MaxEntries < 0 || lru.MaxEntries > MaxCacheEntries {

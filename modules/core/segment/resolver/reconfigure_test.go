@@ -16,13 +16,13 @@ func TestResolver_Reconfigure(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
 		next         map[string]resolver.SegmentOptions
+		wantErr      error
+		name         string
 		wantBeta     int // entries of beta after the reconfiguration
 		wantGamma    int
 		wantBetaOff  bool
 		wantGammaOff bool
-		wantErr      error
 	}{
 		{
 			name: "nothing changed: every cache keeps its entries",
@@ -97,6 +97,7 @@ func TestResolver_Contains_LRUOff(t *testing.T) {
 	}
 
 	status := res.Status().Segments[segBeta]
+
 	assert.Len(t, store.callList(), 3, "every lookup goes to the store")
 	assert.True(t, status.CacheOff)
 	assert.Zero(t, status.Entries)
